@@ -1,0 +1,125 @@
+{
+  "document": {
+    "id": "broken-mate-3-deep:Finger",
+    "parts": [
+      {
+        "body_material_assignments": {},
+        "component_patterns": [],
+        "default_material": null,
+        "description": null,
+        "features": [
+          {
+            "id": "00000000-0000-4000-8000-000000000027",
+            "plane_feature_id": null,
+            "sketch_id": "00000000-0000-4000-8000-000000000026",
+            "type": "sketch"
+          },
+          {
+            "draft_angle": null,
+            "draft_outward": true,
+            "end_distance": 10.0,
+            "extrude_type": "boss",
+            "id": "00000000-0000-4000-8000-000000000030",
+            "profile_refs": [],
+            "sketch_feature_id": "00000000-0000-4000-8000-000000000027",
+            "start_distance": 0.0,
+            "target_body_ids": [],
+            "thickness": null,
+            "thickness_direction": "outward",
+            "type": "extrude"
+          }
+        ],
+        "id": "00000000-0000-4000-8000-000000000025",
+        "mates": [],
+        "name": "Finger",
+        "occurrences": [],
+        "part_number": null,
+        "remarks": null,
+        "revision": null,
+        "supplier": null,
+        "supplier_part_number": null
+      }
+    ],
+    "root_part_id": "00000000-0000-4000-8000-000000000025"
+  },
+  "schema_version": 1,
+  "sketches": [
+    {
+      "constraints": [],
+      "entities": [
+        {
+          "construction": false,
+          "end_point_id": "00000000-0000-4000-8000-000000000029",
+          "id": "00000000-0000-4000-8000-00000000002c",
+          "start_point_id": "00000000-0000-4000-8000-000000000028",
+          "type": "line"
+        },
+        {
+          "construction": false,
+          "end_point_id": "00000000-0000-4000-8000-00000000002a",
+          "id": "00000000-0000-4000-8000-00000000002d",
+          "start_point_id": "00000000-0000-4000-8000-000000000029",
+          "type": "line"
+        },
+        {
+          "construction": false,
+          "end_point_id": "00000000-0000-4000-8000-00000000002b",
+          "id": "00000000-0000-4000-8000-00000000002e",
+          "start_point_id": "00000000-0000-4000-8000-00000000002a",
+          "type": "line"
+        },
+        {
+          "construction": false,
+          "end_point_id": "00000000-0000-4000-8000-000000000028",
+          "id": "00000000-0000-4000-8000-00000000002f",
+          "start_point_id": "00000000-0000-4000-8000-00000000002b",
+          "type": "line"
+        }
+      ],
+      "external_references": [],
+      "flip": false,
+      "id": "00000000-0000-4000-8000-000000000026",
+      "mirror_instances": [],
+      "number_counters": {
+        "line": 4,
+        "point": 4
+      },
+      "numbers": {
+        "00000000-0000-4000-8000-000000000028": 1,
+        "00000000-0000-4000-8000-000000000029": 2,
+        "00000000-0000-4000-8000-00000000002a": 3,
+        "00000000-0000-4000-8000-00000000002b": 4,
+        "00000000-0000-4000-8000-00000000002c": 1,
+        "00000000-0000-4000-8000-00000000002d": 2,
+        "00000000-0000-4000-8000-00000000002e": 3,
+        "00000000-0000-4000-8000-00000000002f": 4
+      },
+      "origin_point_id": null,
+      "pattern_instances": [],
+      "plane": "XY",
+      "points": [
+        {
+          "id": "00000000-0000-4000-8000-000000000028",
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000029",
+          "x": 10.0,
+          "y": 0.0
+        },
+        {
+          "id": "00000000-0000-4000-8000-00000000002a",
+          "x": 10.0,
+          "y": 10.0
+        },
+        {
+          "id": "00000000-0000-4000-8000-00000000002b",
+          "x": 0.0,
+          "y": 10.0
+        }
+      ],
+      "rotation_quarter_turns": 0
+    }
+  ]
+}
