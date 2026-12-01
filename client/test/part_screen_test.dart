@@ -2812,13 +2812,13 @@ void main() {
     Set<ReferencePlaneKind> hiddenPlanes(WidgetTester tester) =>
         tester.widget<PartViewport>(find.byType(PartViewport)).hiddenReferencePlanes;
 
-    testWidgets('the tree lists the three default planes under Planes; an eye hides one, the chip then reads partial', (
+    testWidgets('the tree lists the three default planes under Origin; an eye hides one, the chip then reads partial', (
       tester,
     ) async {
       final backend = await pumpScreen(tester, _FakeDocumentBackend(seedFeatures: twoSketches));
       await tester.tap(find.byTooltip('Feature tree'));
       await _settleSheet(tester);
-      await tester.tap(find.text('Planes'));
+      await tester.tap(find.text('Origin'));
       await _settleSheet(tester);
       for (final label in ['XY plane', 'XZ plane', 'YZ plane']) {
         expect(find.text(label), findsOneWidget);
@@ -2851,7 +2851,7 @@ void main() {
       expect(hiddenPlanes(tester), kAllReferencePlanes);
       await tester.tap(find.byTooltip('Feature tree'));
       await _settleSheet(tester);
-      await tester.tap(find.text('Planes'));
+      await tester.tap(find.text('Origin'));
       await _settleSheet(tester);
       await tester.longPress(find.text('YZ plane'));
       await _settleSheet(tester);
@@ -8649,8 +8649,8 @@ void main() {
       Future<Set<String>> storedKeys() async =>
           (await tester.runAsync(() async => (await SharedPreferences.getInstance()).getKeys().where((k) => k.startsWith('assembly_tree_open:'))))!.toSet();
 
-      // A real row (P2 review: keys of rows that do not exist are not stored): the part's own Planes folder.
-      _TreeProbe(tester).model.setOpen('#planes', true);
+      // A real row (P2 review: keys of rows that do not exist are not stored): the part's own Origin folder.
+      _TreeProbe(tester).model.setOpen('#origin', true);
       await tester.pump();
       expect(await storedKeys(), isEmpty, reason: 'no file yet: no key');
 
@@ -8668,8 +8668,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
       Future<String?> text() async => tester.runAsync<String?>(() async => (await SharedPreferences.getInstance()).getString(key));
-      expect(await text(), contains('#planes'));
-      _TreeProbe(tester).model.setOpen('#planes', false);
+      expect(await text(), contains('#origin'));
+      _TreeProbe(tester).model.setOpen('#origin', false);
       await tester.pump();
       expect(await text(), '[]', reason: 'and a change after Keep mine is stored under it');
     });

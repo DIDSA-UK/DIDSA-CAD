@@ -44,7 +44,7 @@ Finder _rows() => find.byWidgetPredicate((w) => w.key is ValueKey && (w.key as V
 
 AssemblyTreeModel _model({bool openFolders = false}) {
   final m = AssemblyTreeModel(tree: _tree())..setLivePart(_live());
-  if (openFolders) m.openAll(['#bodies', '#planes']);
+  if (openFolders) m.openAll(['#origin', '#bodies', '#planes']);
   return m;
 }
 
@@ -57,17 +57,20 @@ void main() {
     final model = _model();
     await tester.pumpWidget(_host(AssemblyTreeView(model: model)));
     final keys = [for (final e in _rows().evaluate()) ((e.widget.key as ValueKey).value as String).substring('tree-row:'.length)];
-    expect(keys, ['', '#bodies', '#planes', '#curves', '#feature:s1', '#feature:e1', '#feature:p1', '#feature:g1', '#feature:s2']);
+    expect(keys, ['', '#origin', '#bodies', '#planes', '#curves', '#feature:s1', '#feature:e1', '#feature:p1', '#feature:g1', '#feature:s2']);
     expect(find.text('Bodies'), findsOneWidget);
     expect(find.text('Surfaces'), findsNothing); // empty folders are not shown
     expect(find.byKey(const ValueKey('tree-state:#feature:e1:lost_reference')), findsOneWidget);
     expect(find.byKey(const ValueKey('tree-state:#feature:g1:rolled_back')), findsOneWidget);
     expect(find.byKey(const ValueKey('tree-eye-off:#feature:s2')), findsOneWidget);
     expect(find.byKey(const ValueKey('tree-state:#feature:s1:none')), findsNothing);
-    // Opening a folder lists its items.
-    await tester.tap(find.byKey(const ValueKey('tree-chevron:#planes')));
+    // Opening a folder lists its items: the default planes are in Origin, the plane feature in Planes (spec section 13, version 4).
+    await tester.tap(find.byKey(const ValueKey('tree-chevron:#origin')));
     await tester.pump();
     expect(_row('#plane:xy'), findsOneWidget);
+    expect(_row('#plane:feature:p1'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('tree-chevron:#planes')));
+    await tester.pump();
     expect(_row('#plane:feature:p1'), findsOneWidget);
   });
 
@@ -194,6 +197,9 @@ void main() {
   });
 
   testWidgets('the body and plane bars; a folder has none', (tester) async {
+    tester.view.physicalSize = const Size(800, 1600); // Origin's three planes make the list longer: keep every row on screen
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final model = _model(openFolders: true);
     await tester.pumpWidget(_host(AssemblyTreeView(
       model: model,

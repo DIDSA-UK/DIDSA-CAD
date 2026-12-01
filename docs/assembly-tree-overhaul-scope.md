@@ -2032,6 +2032,13 @@ from inside an assembly); `_treeRootDisplayName` and the title; the view's Origi
 copy v4; `origin_folder`, `root_name` and the optional `document_name`.
 
 **Nits carried:** (each chunk adds its own here, with the chunk it is for)
+- **X6-1** (X7; high review, nit): a row switched away from keeps its open folder keys across a merge (C10-2), but when it is made live again a
+  folder that emptied in between is not pruned (the same-row refresh prunes it), so it can come back open when it refills. Prune the former row's
+  folder keys on the way back (`setLivePart`, `before.key != live.key` branch).
+- **X6-2** (X7): `AssemblyTreeModel.documentName` is not set by any screen yet (`part_screen.dart` shows `_part?.name`): the root row still reads
+  "Part 1" in the app until X7 passes it. Deliberate (X6 does not touch `part_screen.dart`).
+- **X6-3** (X7): the phone sheet and the desktop tree list the default planes under **Origin** now (X6 only updated the tests that tapped
+  "Planes"); X7 draws the Origin row's own look and counts.
 
 **Owner device checks owed:** after **S1**, X1's part (DeX): Make Focus on a sub-assembly made with Create Component, renamed and saved,
 and mate two of its parts (two picks, and Width); the same in Edit Alone and on the second placement. X2's part (DeX): left
