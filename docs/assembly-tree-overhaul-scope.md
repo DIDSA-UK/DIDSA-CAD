@@ -5,7 +5,7 @@ The prompt was that sub-assemblies and parts don't expand: you cannot see the ch
 leading CAD products do, what ours do today, a ranked list of what's missing and how to add it, and how the tree should treat
 the upstream assembly in Make Focus and Edit Alone, on desktop and on a phone.
 
-**Status:** Phase A built and closed 21 Nov (section 9). Phase B complete 25 Nov (section 10), with the build tree (P1-P3) folded in. Phase C built and merged 1 Dec (section 12); its device-check findings are in `docs/assembly-tree/device-check-findings-2026-12.md`, investigated next (12.8). How every phase is run: section 11.
+**Status:** Phase A built and closed 21 Nov (section 9). Phase B complete 25 Nov (section 10), with the build tree (P1-P3) folded in. Phase C built and merged 1 Dec (section 12); its device-check findings are in `docs/assembly-tree/device-check-findings-2026-12.md`, investigated 1 Dec; the fixes are section 13. How every phase is run: section 11.
 
 **Visual concepts** (desktop, Focus, Edit Alone, phone sheet, deep nesting on a phone, VR room tree) are in the published page
 <https://claude.ai/artifact/9bvc9fbpAnC2uhoq5vxpBW> (private to the owner until shared). This file is the text of record.
@@ -131,6 +131,7 @@ Size: S under 2 days, M up to a week, L more.
 | 17 | Rollback bar | 3 | Desktop draggable bar; phone "Roll back to here" | Flutter | M |
 | 18 | User folders | 3 | Display-only grouping on the Part | Backend, both | M |
 | 19 | VR T2 / T3 (`feature-tree-review-2026-11-11.md`) | 2 | As planned there, plus the context strip and "used N x" and parts opening to features with a "Table" action | VR | M-L |
+| 20 | Rename file... | 3 | A row's More (and the desktop menu) renames the placed Part and its file: the Part's name, its file on the next Save, and every `external_ref` that points at it, in every file that places it. Added from the device checks (owner, 1 Dec: 13.8 answer 3); a component never saved is renamed by Rename itself (X7) | Flutter; VR to follow | M |
 
 **Left out on purpose:** buttons in phone rows (colour disc, always-on eye); mates repeated under every component; subtitles on
 healthy rows ("Moves with ..." only on the selected row or its tooltip; the bracket is enough otherwise); hidden context rows in
@@ -143,7 +144,7 @@ Edit Alone; two trees side by side on a phone.
 | A, foundation | #2, #1, #3, #4, #6, the shared spec and vectors (#11) | The headline fix. VR can adopt the endpoint and bubbles at the same time |
 | B, context | #5, #9, #10, #8; the build tree (P1-P3) | Q2 and Q3 answered (section 8). Briefs: section 10 |
 | C, depth | #7, #13, #12, #14, #15; VR T2 | Run as section 11 says. Briefs: section 12. The VR parts of #7 and #12 move to Phase D with T3 (12.8, answer 8) |
-| D, power | #16, #17, #18; VR T3 | Backend work. Run as section 11 says |
+| D, power | #16, #17, #18, #20; VR T3 | Backend work. Run as section 11 says. #20 added 1 Dec (13.8 answer 3) |
 
 **Tests:** pure model tests against the shared vectors in both clients (paths, merge on refresh, bubbles, names, actions per
 row kind); a widget test that a viewport pick under the second placement of a sub-assembly opens the second branch; a scroll
@@ -1381,7 +1382,7 @@ for Phase B).
 
 | Chunk | Status | PR | Model used | Notes |
 |---|---|---|---|---|
-| C0 Flutter Phase B follow-up | not started | | | Waits for the owner's Phase B device checks; replaces B2.1 |
+| C0 Flutter Phase B follow-up | folded into X5 (13.6) | | | Replaces B2.1; now with F6, F13, F15, F16 from the device checks |
 | C1 contract + Flutter model | merged 25 Nov | #412 | Opus 5.5 | Spec 14, vectors v3 (125 cases, 13 version 2 ones changed: listed in the PR), Flutter model passes v3; item order lost > held > broken > near |
 | C2 Flutter #7 | merged | #416 | Opus 5.5 | A folder per level reads its Part's mates / patterns when it opens (once per Part per tree answer, stale answers dropped); spec-form items (tone form removed); another level's mate selects and highlights, Focus here to edit; the drawer (desktop) and the menu's Mates list the selection's mates; 12.8 C1-1 to C1-6 and C3-3 done |
 | C3 Flutter #13 | merged | #414 | Opus 5.5 | Edit in context on a read-only feature row (double-click / double-tap, phone bar, menu): focus down to its part, Part lens, panel at its rollback point; cancelled by a focus, lens or document change, a newer request or a tool started meanwhile |
@@ -1402,7 +1403,7 @@ for Phase B).
 headset checks for C7, C8 and C9, a methodical pass of the earlier headset checks, and C2's broken-mate check (it needs a
 test document, F10).
 
-**Next: one investigation session** (strongest model). It reproduces and locates each finding, says which come from this
+**Next (done 1 Dec): one investigation session** (strongest model); its briefs are section 13. It reproduces and locates each finding, says which come from this
 work (and from which chunk) and which do not, and writes fix briefs as section 13 in the shape of section 12. It folds in
 what is still open: C0 (now that the Phase B checks are done), and the nits left for after the device checks (C4-7, C5-1,
 C5-2, C10-1 to C10-5, C8-1 to C8-4, C9-1 to C9-4). It does not fix anything itself.
@@ -1522,6 +1523,504 @@ the same in a room's tree).
 
 **Results (1 Dec):** `docs/assembly-tree/device-check-findings-2026-12.md`. Still owed from the list above: C7, C8, C9, a
 methodical pass of B6-B8.1 and C6 on the headset, and C2's broken-mate check.
+
+## 13. Fixes from the device checks: implementation briefs
+
+The owner's device checks of Phases B and C (12.8) found F1-F16 (`docs/assembly-tree/device-check-findings-2026-12.md`). One
+investigation session (1 Dec 2026) located and, where it could, reproduced each; its results are that file's section 4. This
+section turns them into chunks, with what 12.8 still had open: C0 (the Phase B checks are done) and the nits left for after the
+device checks. Written 1 Dec 2026.
+
+**What the findings turned out to be.** Two bugs block work and **neither comes from the overhaul**:
+
+- **F9(b)**, "occurrence not found" when mating inside a sub-assembly: with any focus (Make Focus, Edit Alone, Focus here to
+  edit, Edit in context), a pick's occurrence path is root-based (`asm-1/c1`, read off the root's assembly-mesh), but the mate
+  is posted to the focused Part, where that path does not exist. The backend answers `422 occurrence_not_found`. Reproduced in
+  both halves (a `part_screen_test` probe and a backend test). There since Phase 12 (`b2941d51`, 16 Sep 2026). Create
+  Component, rename and save are not part of the cause; they were simply the way into a sub-assembly.
+- **F11 and F5**, left click and hover on geometry come and go: the desktop layout has no Orbit/Select button, the viewport
+  starts in orbit mode (`_selectionMode = false`), picker tools switch it to selection mode and Move/Rotate (menu and drawer)
+  switches it back. In orbit mode a left click is a background tap, a left drag orbits, there is no hover, and a right click
+  still picks. That is every symptom. An empty click in orbit mode clears only a selected plane (F5); in selection mode it
+  clears the picked entities, and the component only in the Assembly lens, but not a selected mate, plane or tree row. There since the button was left out of the desktop
+  layout (`26dad216`, 30 Oct) on top of Stage 23's two modes.
+
+From the overhaul: F1 (A1's spec 3 names the root row `part_name`; A4 drew it), F6 (B3), F15 (B4's heights) and F16 (B5's
+design). Design requests: F2, F8, F9(a), F13, F16. Not the tree and older: F3, F4, F7, F14. F10 is test data, F12 a pass.
+
+Chunks are **X1-X11** (X10 dissolved), run as eight sessions (13.1). **X1-X4 and X8 are not from the overhaul** and say so; they are here because the device checks found
+them and they share `part_screen.dart` with the rest.
+
+### 13.1 Order, gates and sessions
+
+**Sessions** (owner, 1 Dec: group chunks to save tokens). Ten chunks run as **eight sessions** with nine PRs. A session that
+holds two chunks reads the same files once and, where it opens one PR, pays for one review round. X10 is gone: its items moved to
+the chunks that touch the same code (X4, X6, X7) or were closed (13.8 answer 8).
+
+| Session | Chunks | PRs | Model | Starts | Why grouped |
+|---|---|---|---|---|---|
+| S1 | X1 + X2 | one, `Tree X1+X2` | strongest | now | Both block work, both are in the focus and pointer code of `part_screen.dart` and `part_viewport.dart`, both strongest |
+| S2 | X9 | one | mid-tier | now | Alone: a backend script and files, nothing shared |
+| S3 | X6 (+ C10-2) | one | strongest | now | The contract; C10-2 is the model's, which X6 opens anyway. Manager review (13.5) |
+| S4 | X5 | one | mid-tier | after S1 merges | The phone sheet and the strips: its own area, already C0's size |
+| S5 | X3, then X8 | two | strongest | X3 now; X8 after S4 and X3 merge | Both are the sketcher (`sketch_screen.dart`). X3 touches no `part_screen.dart`, so it goes at once; the same session does X8 when the owner says S4 is merged |
+| S6 | X4 (+ C4-7, C10-4) | one | mid-tier | after S5's X8 merges | Viewport highlights and the mate edit: C4-7 lights mate faces and C10-4 is the viewport's enter, the same code as F4 |
+| S7 | X7 (+ C10-1, C10-5) | one | mid-tier | after S3 and S6 merge | `part_screen.dart`'s side of X6, rename, and the edit-panel nits |
+| S8 | X11 | one | strongest | after S3 merges | VR |
+
+Not grouped, and why: X6 with X7 (the contract runs alongside the chain and needs a manager review; X7 is in the chain); X5 with
+X4 (different code, and together they would be L); X9 with anything (it shares no files).
+
+```
+S1 X1+X2 ──> S4 X5 ──> S5 X8 ──> S6 X4 ──> S7 X7
+                                            ^
+S3 X6 contract ─────────────────────────────┴──> S8 X11 VR
+S5 X3 (now; no part_screen.dart)
+S2 X9 (any time)
+```
+
+- A chunk starts only after the chunks it depends on are **merged to `main`**, and starts from `main`.
+- **`part_screen.dart` chunks run one at a time,** in the order above: X1+X2, X5, X8, X4, X7. X3, X9 and X6 touch no
+  `part_screen.dart` and run alongside. X11 (VR) runs after X6.
+- **Continuing a session (S5):** once S4 **and X3's PR** are merged, the owner sends the same session the worker prompt with
+  `X8`; the worker restarts its branch from the latest `main` (its X3 PR merged, as the session's git rules allow) and opens a
+  new PR. If that session's context has grown long (section 11), start a fresh one instead.
+- **The owner's answers are in** (13.8, 1 Dec); nothing waits on a question.
+- **First to start:** S1, S2, S3 and S5's X3 together.
+- **Owner device checks** at the end, not per chunk (as 10.8 settled), except S1: check it as soon as it merges, since it
+  unblocks desktop testing; and C2's broken-mate check once S2's document is merged.
+
+### 13.2 Contract changes (X6; decided 1 Dec)
+
+Both come from the device checks; the owner decided them on 1 Dec (13.8, answers 1 and 2). The endpoint does not change. After
+X6 merges, changes go through a manager session, as 9.2 says.
+
+**Spec 3, the root row's name (F1; owner: "Filename <Partname>").** Today: "The root row's name is `part_name`." New: when the
+tree's root is the **document's root Part** and the client has a **document name** (an input, `document_name`: the file the
+document was opened from or saved as, without its extension, as the client's title shows it), the root row's name is
+`<document_name> <<part_name>>`, e.g. `Rover <Part 1>`; just `document_name` when the two are the same (compared trimmed, ignoring
+case) or `part_name` looks generated (rule 2); else `part_name` as today. The angle brackets are the instance numbers' form
+(`Bolt <2>`); the root row never carries an instance number, so the two cannot be confused, and the spec says so. A tree rooted elsewhere keeps `part_name`: Edit Alone's tree (rooted at the target's Part), the
+focus-rooted fallback (B3), VR's room tree (Room scope) and a part opened from inside an assembly. The client passes
+`document_name` only for a tree rooted at the document's root Part, so the rule needs no new field in the answer. The flat app's title already shows the file name
+(`part_screen.dart` `_displayPartName`); the tree shows `_part?.name` (`_treeRootDisplayName`), which stays "Part 1" for a
+document started as Part 1 and saved as `Rover.didsa`. VR's root label reads `part_name` the same way
+(`occurrence_tree_model.gd`). (Not chosen: Save As renaming the root Part.)
+
+**Spec 13, the default planes first (F8; owner: option A).** Today the live row lists its children, its Mates and
+Patterns folders, then Bodies / Planes / Surfaces / Curves, then its features; Planes holds the three default planes and the
+plane features. Options:
+
+- **A (chosen):** a new folder **Origin** (`K#origin`, "Origin") is the live row's **first** child, above its child
+  occurrences: the three default planes (`K#plane:xy` / `xz` / `yz`, keys unchanged). The Planes folder keeps only the plane
+  features, where it is today, and is shown only when there are some (like Bodies). Created planes stay below, as the owner said.
+  Fusion's Origin folder and SOLIDWORKS' planes at the top both read this way.
+- **B (not chosen):** the whole Planes folder (default planes and plane features) moves to the top. Simpler, but a created plane then sits
+  above the features it was built from.
+- **C (not chosen):** the three default plane rows sit directly under the live row, at the top, with no folder. Three rows on every part,
+  against rule 3.1 (one line, nothing until it needs attention).
+
+Under A, the `live_part`, `live_part_filter` and `live_part_restore` cases whose expectations list Planes change (the folder
+moves, a default-plane key's parent changes from `K#planes` to `K#origin`); a restore of a stored `K#planes` open key that held
+only default planes opens nothing (say so in the spec). Vectors **version 4**; X6 lists every changed case and why, as C1 did.
+
+### 13.3 Every worker
+
+As 12.3 (and 9.3, 10.3: stale answers dropped with a test, the contract's behaviour kept, screenshots where a render is
+possible, the repo's rules), plus:
+
+- **PR title** `Tree X<n>: <summary>`; body as 13.4. A chunk marked "not from the overhaul" says so in its first line.
+- **Owner-run:** the steps in 13.5 are part of the chunk.
+- **Records:** DIDSA-CAD chunks update their 13.7 row and the 13.8 lists in the same PR, and the finding's row in the findings
+  file's section 4 (status: fixed in X<n>, #PR). VR chunks put that text in their report; the next DIDSA-CAD chunk copies it in.
+- **Leftovers:** a chunk that takes items from 10.8, 12.8 or 13.8 marks each one done (with its test) or carried, by number.
+- **A finding that needs a device** (DeX mouse, touch, GPU) is fixed by its cause and tested at the level a test can reach; the
+  report says which part only the owner's device can confirm.
+
+**The worker prompt** (the owner fills in `<repo>` and `<chunk>`):
+
+```
+Start from main in <repo>. Follow section 13.6 <chunk> of docs/assembly-tree-overhaul-scope.md (on main in DIDSA-UK/DIDSA-CAD);
+reply with the report (13.4) and open the PR. You may commit and push to your session's branch and open the PR. Process
+(section 11, owner-run): when written, run /code-review high on the whole PR (origin/main...HEAD, naming the repo and its
+worktree path) and fix the important findings; then /code-review medium on your fix commits and fix those; nits go to 13.8.
+Update your 13.7 row and the 13.8 lists in the same PR (VR chunks put that text in their report instead). Say what you could
+not verify.
+```
+
+`<repo>` is `DIDSA-UK/DIDSA-CAD` for X1-X9 and `DIDSA-UK/DIDSA-VR` for X11. `<chunk>` is what 13.1's session table names: `X1
+and X2 (one PR)` for S1, `X6` for S3, and so on.
+
+### 13.4 Report format
+
+As 12.4 with `Chunk: X<n>`, plus one line after "Chunk":
+`Findings: <F-numbers fixed, and for each: from the overhaul (chunk) or not>`.
+
+### 13.5 The owner-run steps (section 11)
+
+As 12.5, with 13.x for 12.x:
+
+1. **Worker:** builds the chunk; `/code-review high` on the whole PR (naming the repo and its worktree path); fixes every
+   important finding with a test where it is a bug; `/code-review medium` on its fix commits and fixes those; nits to 13.8;
+   updates 13.7, 13.8 and the findings file (VR: in the report); replies with 13.4.
+2. **Owner:** checks that CI **ran and passed on the PR's head commit**, then merges. For X6, also wait for the manager's review
+   (step 3). After X1 and after X2, try them on DeX (13.8, "Owner device checks").
+3. **Manager session** (the strongest model for X6): opened only for **X6** (spec wording, the reference, the regenerated
+   vectors and the list of changed cases), or when a chunk's rounds stop converging. It posts its findings on the PR, puts nits
+   in 13.8, says "merge", and closes.
+
+### 13.6 The briefs
+
+#### X1. Flutter: mates under a focus use the focused level's paths (F9(b); not from the overhaul) (DIDSA-CAD `client/`)
+
+**Suggested model:** strongest (`part_screen.dart`, every focus mode). **Size:** S-M. **Depends on:** nothing.
+
+**Cause (reproduced):** under a focus the viewport's picks carry **root-based** occurrence paths (`selection_hit_test.dart`
+`hitTestComponentInstanceEntities`: `instance.occurrencePath.join('/')` of the root's `assembly-mesh`). `_confirmMate`
+(`part_screen.dart`) posts the mate to `focusPartId` with those paths unchanged (`_mateEntityRefFor`), and
+`_drivableOccurrenceId` turns `asm-1/c2` into `asm-1`, the focused occurrence itself. A probe test focused in `asm-1` sent
+`POST /document/parts/sub/mates?solve=auto&occurrence_id=asm-1` with references `asm-1/c1` and `asm-1/c2`; the real backend
+answers `422 {"type": "occurrence_not_found", "occurrence_id": "asm-1/c1"}` (`router.py` `_check_mate_occurrence_path`) and
+accepts the same mate as `c1` / `c2`. The client shows the raw JSON body: `_detailOf` unwraps a `detail` string and a nested `detail.detail` string (the gear
+errors' shape), and this answer has neither (only `type` and `occurrence_id`).
+
+**Build:**
+- One helper that rebases a pick's path to the focused level, with the focus path `F` (`_focusStack.currentOccurrencePath`):
+  a path under `F` loses `F`'s segments (`asm-1/c1` -> `c1`); a path equal to `F` becomes `""`; `""` already means the focused Part's own geometry
+  under a focus (the viewport draws the focused Part's bodies as its own; `_scheduleMeasureQuery`'s Edit Alone fix relies on it) and stays
+  `""`. Anything
+  else (a peer or parent of the focus) cannot be picked, since it is not selectable, but is refused with a message rather than
+  sent.
+- Use it everywhere a pick goes to the focused Part: `_mateWireReferences` (the two-pick mates and Width / Symmetric through
+  `WidthPick.references()`, **including the midplane's `bOccurrenceId`**, which the backend checks on its own, and what
+  `mateDrivingOccurrenceId` reads in `width_pick.dart`), `_mateDrivePreference` / `_drivableOccurrenceId`, the preview (`_scheduleMatePreview` and what
+  `_matePreviewMembersFrom` matches), `_checkWidthPairParallel`, and `matePickPointsFor`. Check the component pattern's and the
+  limit / coupler paths the same way and say what else needed it.
+- The reverse for display: `_onMateTap` selects a focused-level mate's references with their level-relative ids, which match no
+  instance under a focus. Prefix the focused level's path first, then the tree root's: `_fullPath([..._focusRelPath,
+  ...ref.occurrenceId.split('/')])`, as C2 does for another level's components (`_fullPath([...owner, c])`). `_fullPath`
+  alone adds only `_appliedTreeRootPath`, which is `[]` under Make Focus, so it would change nothing.
+- `_detailOf` (`document_api_client.dart`): extend its existing nested-detail branch so a structured detail with a `type` and
+  no inner `detail` string reads as the type in words ("occurrence not found: asm-1/c1"), not the raw JSON; the gear errors'
+  shape is unchanged.
+- The fake backend in `part_screen_test.dart` checks a mate's references against the Part it is posted to (422
+  `occurrence_not_found` as the real one does), so a test can no longer pass with the wrong paths.
+
+**Done when:** `part_screen_test` adds: focused on `asm-1` (Make Focus), a mate from two picks under it posts to `sub` with
+`c1` / `c2` and drives `c2`, and is stored; the same in Edit Alone on `asm-1`, after Focus here to edit, and on the second
+placement `asm-2` (its paths, not `asm-1`'s); a Width mate under a focus whose gap faces are on two different parts (`b_occurrence_id` rebased too); a pick on the focused
+Part's own geometry sends `""`;
+a focused-level mate row's tap highlights `asm-1/c1`, `asm-1/c2`; unfocused mates unchanged (the M1-M3 tests pass as they are).
+A backend test that pins the two answers (root-based refused, relative accepted). Analyze and the whole suite pass.
+
+**Don't touch:** the backend's rules (the paths are the client's to get right), the contract, VR.
+
+**Left for later:** nothing known. The owner's check: 13.8.
+
+#### X2. Flutter desktop: a mouse always selects with the left button; an empty click clears everything (F11, F5; not from the overhaul) (DIDSA-CAD `client/`)
+
+**Suggested model:** strongest (pointer routing in `part_viewport.dart`, every tool's mode). **Size:** S-M. **Depends on:** X1
+(one `part_screen.dart` chunk at a time).
+
+**Cause (located; the DeX half not reproducible here):** `_selectionMode` starts `false`; on desktop nothing shows the
+Orbit/Select button (`if (_standaloneSelectionModeFabVisible && !_desktopLayout)`, and the quick column is the phone's). About 50
+tool openers set it `true`; Move/Rotate from the component menu (`ComponentContextMenuAction.moveRotate`) and the drawer's Move
+set it `false`, as do Presentation mode and the sketch orientation step. A probe test on the desktop layout read
+`selectionMode=false` at open, after Move/Rotate and after Esc, with no button. In orbit mode (`part_viewport.dart`): a left
+click goes to `_handleTap` (planes or `onBackgroundTap`, which clears only the plane state), a left drag orbits, `_onPointerHover`
+does nothing, and a right click still selects through the context menu. So an empty click clears only a selected plane (F5). `docs/desktop-input-scope.md` (section 2, "These apply
+whatever the Orbit/Select FAB is set to") meant the left button to select with a mouse; it was never done.
+
+**Build:**
+- With a mouse (`LayoutModeScope.mouseActiveOf`, or the viewport's last pointer kind), the viewport is in selection mode for
+  the left button whatever `_selectionMode` says; middle and right drags already orbit and pan in selection mode (D1). Decide
+  where (the screen passing `_selectionMode || mouse`, or the viewport) and say why. Touch keeps the two modes and the button.
+- Move/Rotate and the orientation step force orbit mode only for touch (with a mouse the gizmo is grabbed with the left button and
+  the view moves with the middle / right buttons, so nothing is lost).
+- An empty click with nothing owning the selection clears **everything selected**, in both lenses: the entities, the component
+  (today `_clearSelectedEntities` clears it only in the Assembly lens), a selected mate (`_selectedMateId`), plane and created
+  plane, a tree-only row selection, and closes the drawer. A tool that owns the
+  selection (Mate, pattern sources, Move/Rotate) keeps today's rule.
+- The hover linking (C4) then works whenever the pointer is over the viewport; check that the viewport-to-row mark still clears on
+  exit.
+
+**Done when:** `part_screen_test` (desktop, mouse): at open `PartViewport.selectionMode` is true for a mouse; still true after
+Move/Rotate from the menu and from the drawer, and after Esc; a left click on empty space clears a selected component (Assembly and
+Part lens), a selected mate row and a selected plane; touch: the button still switches modes and Move/Rotate still turns orbit on. `part_viewport_test`:
+a mouse left press-release over geometry commits a selection and a mouse hover recomputes the hover with the screen's mode off
+(using the CPU hit tests the existing tests use). Analyze and the whole suite pass.
+
+**Don't touch:** the touch gestures, the phone layouts' button, the contract, VR.
+
+**Left for later:** the D6 note in `docs/desktop-input-scope.md` (update its "Orbit/Select button" lines in this chunk).
+
+#### X3. Sketchers: a mouse drag starts where it was pressed (F3; not from the overhaul) (DIDSA-CAD `client/`)
+
+**Suggested model:** strongest (the session goes on to X8). **Size:** S. **Depends on:** nothing (no `part_screen.dart`).
+Session S5: X3's PR first, then X8's in the same session.
+
+**Cause (located by reading, not reproduced: it needs a mouse drag):** a mouse press-drag in the Orbit View picks up an entity
+through `sketch_screen.dart` `_grabEmbeddedEntityAt`, which computes the press point but calls `SketchController.beginPointDrag(id)`
+/ `beginLineDrag(id)` without it. `_beginPointDrag` takes the drag's origin from the controller's `cursorX` / `cursorY`, which
+with a mouse in selection mode is wherever the cursor model last was (hover does not move it; only the draw cursor does).
+`updatePointDrag` moves the point by `(pointer - origin cursor)`, so the first move jumps by the gap between the stale cursor
+and the press. Mouse drag in the sketchers came with `13d417b4` (28 Oct); its check was of a line's end point, where the gap
+can be small.
+
+**Build:** the mouse grab passes the press point; the drag's origin is the press point (the grabbed point's own position stays
+its start). Check the 2D canvas's mouse drag (`sketch_canvas.dart`) and the line and text-resize drags the same way, and the
+touch drag mode (which moves the cursor first, so is probably right): say which needed it.
+
+**Done when:** a controller test: with the cursor model far away, a grab at a circle's centre then a move of 1 mm moves the centre
+1 mm; the same for a line drag; `sketch_canvas_mouse_drag_test` gains the 2D case if it was affected. Analyze and the whole suite
+pass.
+
+**Don't touch:** the drag projector, touch drag mode, `part_screen.dart`.
+
+**Left for later:** nothing.
+
+#### X4. Flutter: Edit Mate on desktop, two highlight flickers (F7, F4, F14; not from the overhaul) (DIDSA-CAD `client/`)
+
+**Suggested model:** mid-tier. **Size:** M. **Depends on:** X8 (one `part_screen.dart` chunk at a time). Session S6, with
+C4-7 and C10-4 (13.1).
+
+**Causes (located; F4 and F14 need a GPU and touch to see):**
+- **F7:** a mate's Edit (`_openMateEdit`, `09611f63`, Sep 2026) is a modal `AlertDialog`: its barrier covers the viewport, it
+  cannot move and pan / orbit stop. New Mate already docks in the desktop's left pane (`_desktopToolPanelOpen` has `_mateActive`).
+- **F4:** `_syncHoverNodeCore` (`part_viewport.dart`, since Jul 2026) draws the hover overlay on a face that is already selected,
+  over the selected-face overlay on the same triangles: two coplanar translucent meshes, which flicker as the pointer moves
+  (the hover node is rebuilt on every move). Not C4: its tree-hover light is a separate node and not drawn from a viewport hover.
+- **F14:** Select Other (`366864a0`, Sep 2026) is a tap then a press-and-hold. The tap selects (painted), the hold's timer undoes
+  that toggle (`_fireSelectOther`: `onSelectionToggle(toUndo)`, unpainted), then the sheet opens and its highlight override paints
+  the candidate: three paints in a few frames. Not C4 (hover linking is desktop only and off while the Select Other sheet is open).
+
+**Build:**
+- **F7:** on the desktop layout, Edit opens in the left pane like New Mate (the same `MatePanel` with its edit state, or a
+  panel of its own beside it), non-modal, so the view moves while it is open and the ghost preview stays; the phone keeps its
+  dialog or moves to the same panel (say which).
+- **F4:** no hover overlay on an entity that is selected (or draw the hover on top with the selected one under it, if the look is
+  better: say which).
+- **F14:** the undo of the first tap and the opening of the sheet happen in one frame (pass the entity to undo to
+  `onSelectOtherRequested` and let the screen do both in one `setState`), so the selection paint goes straight from the tap's
+  pick to the list's candidate.
+- **C4-7** (owner, 1 Dec: 13.8 answer 9): hovering a mate row lights the mate's two referenced faces (or edges, vertices), not
+  its two components: the references carry sub-shapes; resolve each by its full path (X1's rule) through the same highlight
+  builder the selection uses. A mate whose reference is lost lights its component, as today.
+- **C10-4** (12.8): the viewport's `onEnter` reports the hit from before the pointer left; report on enter only when the pointer
+  is where it left, or drop the stale hit until the first move.
+
+**Done when:** `part_screen_test` (desktop): hovering a mate row lights its two faces (by full path, on the second placement
+too) and a lost reference's component; Edit from a mate row's menu opens the panel in the pane with no `ModalBarrier`, the
+viewport receives a drag while it is open, Save and Cancel work as the dialog did; `part_viewport_test`: no hover node for a
+selected face (or its order); a Select Other test: between the hold firing and the sheet there is no frame with the selection
+cleared. Analyze and the whole suite pass.
+
+**Don't touch:** the mate edit's backend calls and its atomic save, the contract, VR.
+
+**Left for later:** the look of F4 and F14 on a device (the owner). C10-4 has no test without a GPU (as C4-5): say so.
+
+#### X5. Flutter: C0, the Phase B follow-up, with F6, F13, F15, F16 (DIDSA-CAD `client/`)
+
+**Suggested model:** mid-tier. **Size:** M. **Depends on:** X1+X2 (one `part_screen.dart` chunk at a time). Session S4.
+
+**Build:**
+- **C0 as 12.6 has it:** 10.8's B5 sheet nits 1-8 (8 optional) and B2's two leftovers, each with its test.
+- **F6 (from B3, #406):** `EditAloneStrip` (`assembly_context_strip.dart`), in its strip form (not the pill, which has no
+  `Spacer`), puts the name in a `Flexible` and a `Spacer` in the same row, so the two split the free width and the name is cut
+  at half of it while "used 2 ×" stays. The name takes all
+  the width the count and Done leave (drop the `Spacer`; `Expanded` or `MainAxisAlignment.spaceBetween`); the count is cut last.
+- **F15 (from B4, #408):** half height is `maxH * 0.5` of the space the sheet is given
+  (`assembly_tree_view.dart` `_sheetFrame`), clamped between peek and full; with a row selected peek is 20 + 48 + 48 + 56 =
+  172 dp. On paper half is about twice peek, so the cause is **not confirmed**: first measure the three heights on the phone
+  layout at 390 x 844 (what `maxH` really is under the app bar and above the Start button; screenshots at each) and put the
+  numbers in the report. Then (owner, 1 Dec: answer 5): "half" becomes two-thirds of the space (or full minus three rows,
+  whichever is lower), so the swipe up from peek clearly shows most of the tree.
+- **F16 (from B5, #409; owner: answer 6, thin lines):** thin indent guides in the phone sheet, one vertical line per level from a
+  parent to its last listed child, drawn under the pinned chain too so a pinned ancestor's line leads into the rows below it. No
+  other change to the chain.
+- **F13 (owner: answer 4, yes):** the phone's tree button (`feature-tree-fab`, top left) moves into the Start button's
+  quick column; the top-left column keeps what is left.
+
+**Done when:** C0's "Done when" (12.6); a view test that a long name with "used 2 ×" in a 360 dp strip keeps more than half the
+width; F15: the drag and snap tests with the new half height; F16: a widget test of the guides (a line per level, ending at the last child, continued under the chain);
+F13: the quick column has the tree button and the old one is gone. Screenshots at 390 x 844. Analyze and the whole suite pass.
+
+**Don't touch:** the contract, the model's rules, VR.
+
+**Left for later:** 10.8 item 9 stays with the owner.
+
+#### X6. Contract: the root row's name, the default planes first (F1, F8) (DIDSA-CAD)
+
+**Suggested model:** strongest. **Size:** M. **Depends on:** nothing (answers 1 and 2 given). Runs alongside the
+`part_screen.dart` chain (it touches none of it). Session S3, with C10-2.
+
+**Build:** spec 3 and spec 13 as 13.2 sets them; `tools/assembly_tree_vectors/` reference, tests and generator
+writing **version 4**, `vectors.json` regenerated (never by hand), with cases at least: `Rover <Part 1>`; a document name equal to the Part's name (one name); a generated Part name (the
+document name alone); no document name (`part_name`); and a tree rooted at another Part (Edit Alone's target) keeping
+`part_name`; under option A, the Origin folder first under a live part with child occurrences and mates, a live part
+with no plane features (no Planes folder), Origin and Planes in a filter (`:hidden` on a hidden default plane) and a restore of an
+old `K#planes` key. The Flutter model (`client/lib/assembly/assembly_tree_model.dart`) passes v4 with its API kept (the
+document name is an optional input; `part_screen.dart` starts passing it in X7). The PR lists every changed case and why.
+- **C10-2** (12.8; pre-existing, the model): `setLivePart` keeps the old live row's open folders for a return, but `merge` drops
+  them when another row was made live. Remember the switched-away key too (a model test), or correct the doc and say why.
+
+**Done when:** `test_reference.py` passes and fails when `vectors.json` differs from the generator; `flutter test
+test/assembly_tree_model_test.dart` passes v4; analyze and the whole suite pass; the manager's review is on the PR and its
+important findings fixed.
+
+**Don't touch:** the endpoint, `part_screen.dart`, the view, VR (X11 copies v4).
+
+**Left for later:** VR (X11).
+
+#### X7. Flutter: X6 in the screen, and rename for a new component (F1, F8, F9(a)) (DIDSA-CAD `client/`)
+
+**Suggested model:** mid-tier. **Size:** M. **Depends on:** X6, X4. Session S7, with C10-1 and C10-5.
+
+**Build:**
+- `part_screen.dart` gives the model the document name (`_displayPartName`'s file name, or nothing) only while the tree is
+  rooted at the document's root Part (not in Edit Alone or the focus-rooted fallback); the root row reads `Rover <Part 1>`.
+- The view draws the Origin folder with the default planes' bar actions unchanged.
+- **F9(a)** (owner, 1 Dec: answer 3, yes). Today Rename always sets the placement's `name_override`; the Part and its file keep
+  "Component 3" (`_onCreateNewComponentPressed` names the Part and auto-assigns `Component 3.didsa`). For a Part that has
+  **never been written** (`_neverWrittenPartIds`) and is placed once, Rename renames the Part and its assigned path (no file to
+  move yet; a collision takes a suffix as `_autoAssignPath` does) and clears the override; otherwise it stays a placement name.
+  **Rename file...** for saved Parts is #20 (section 6, Phase D), not this chunk.
+- **C10-1** (12.8): clear the edit record when a create flow starts, and give Create Plane the "not opened" fallback the other
+  branches have. **C10-5** (12.8): opening another feature of the same Part before the last edit's settle has answered leaves a
+  false unsaved mark after the second edit's Cancel. A test each.
+
+**Done when:** `part_screen_test`: a document saved as `Rover.didsa` shows `Rover <Part 1>` on the root row (desktop and phone), and Edit Alone on
+`Wrist` still shows "Wrist"; the
+default planes in their new place with their bar; F9(a) (Rename on a new component, then Save, writes
+`<new name>.didsa` and the parent refers to it; Rename on a saved Part still sets the placement name); C10-1's and C10-5's
+tests. Analyze and the whole suite pass.
+
+**Don't touch:** the contract (X6 owns it), VR.
+
+#### X8. Flutter: other assembly bodies while sketching in context (F2; not from the overhaul) (DIDSA-CAD `client/`)
+
+**Suggested model:** strongest (the sketcher's viewport and the focus transform). **Size:** M. **Depends on:** X5 (one
+`part_screen.dart` chunk at a time). Session S5, after X3.
+
+**Cause (located):** `_openSketch` pushes `SketchScreen` with `bodies: _visibleBodies` and ghost segments from them: the
+focused Part's own bodies only. The assembly around it is never passed. In-context editing (Phase 20) and C3's way in from the
+tree made this reachable; it was always so.
+
+**Build (owner, 1 Dec: answer 7, view only):** the sketcher's Orbit View draws the other placed instances, as the part screen
+does under a focus (faded, in the focused Part's frame, `focusWorldTransformMatrix`), not pickable; the 2D canvas is unchanged.
+A switch in the sketcher's view menu hides them. Picking or converting their edges (cross-part references) is not in this chunk.
+
+**Done when:** a sketch screen test: opened from Edit in context on a nested part, its viewport has the other instances, faded,
+and a tap on one picks nothing; opened on a part alone, none; the switch hides them. A GUI-harness screenshot if the render
+allows. Analyze and the whole suite pass.
+
+**Don't touch:** sketch references and Convert Entities, the backend, VR.
+
+**Left for later:** referencing other parts' geometry from a sketch (a feature of its own, if wanted).
+
+#### X9. Test document: a broken mate three levels down (F10) (DIDSA-CAD)
+
+**Suggested model:** mid-tier. **Size:** S. **Depends on:** nothing. Session S2.
+
+**Build:** a script (`tools/test_documents/broken_mate_deep.py`, run against the backend's in-process app as the backend tests
+do) that writes a small project: `Rover` > `Arm` (sub-assembly) > `Wrist` (sub-assembly) > two parts with a coincident mate in
+`Wrist`, stored with one part moved off it, so the mate's status is `broken` (`mate_status.py`: beyond tolerance at the stored
+poses), plus one `ok` mate at each level so the folders show both. Written as the files the client opens (one `.didsa` per Part,
+relative `external_ref`s, as Save All writes them: read `docs/save-project-overhaul-scope.md`), into
+`docs/assembly-tree/test-documents/broken-mate-3-deep/` with a README saying how to copy it to the phone (a project folder or a
+server project) and what the check should show. A backend test loads it and asserts the `assembly-tree` answer's rolled-up
+`problems` on each level and the `broken` mate in `Wrist`'s listing; the script has a `--check` that fails when the files differ
+from what it writes.
+
+**Done when:** the files are in the repo, regenerated by the script, and the backend test passes; the README's steps are
+written for the DeX desktop and the phone.
+
+**Don't touch:** the client, the contract.
+
+**Left for later:** the owner runs C2's broken-mate check with it (13.8).
+
+#### X10. (Dissolved, 1 Dec)
+
+Its items moved to the code they share (13.1): C10-2 to X6, C4-7 and C10-4 to X4, C10-1 and C10-5 to X7. C5-1, C5-2 and C10-3
+are closed (owner, 1 Dec: 13.8 answer 8): the flyout works with tools (F12) and no stylus case came up.
+
+#### X11. VR: vectors v4, the root's name, the default planes, the BUILD and feature nits (DIDSA-VR)
+
+**Suggested model:** strongest (the v2 to v4 jump). **Size:** M-L. **Depends on:** X6. Session S8.
+
+**Build:**
+- Copy vectors v4 to `tests/fixtures/assembly_tree_vectors.json`. VR is on **version 2** (`tests/occurrence_tree_model.gd` checks
+  `version == 2`; `SKIPPED_KINDS` is empty), so it jumps over v3 as well, which brought: the `level_folders`,
+  `level_folders_filter` and `level_folders_restore` kinds (VR's Mates folders are Phase D, answer 8: skip them by name), the
+  `mate_names` and `pattern_names` kinds (implement them if cheap, else skip by name and say so), and **13 version 2 cases whose
+  expectations C1 changed** (listed in #412: an open assembly row's bubble moves to its folder, and the item order lost > held >
+  broken > near). Those 13 must pass, which may need model changes of their own; list each in the report. The test's final check
+  requires `skipped == 0`: relax it to the named kinds only, and keep the count checks per kind.
+- `occurrence_tree_model.gd` implements 13.2: the root's `document_name` (the opened file's name; `main.gd` knows
+  it), as `Rover <Part 1>` by spec 3, for the World and Table PARTS trees only (a room's tree is rooted at the room's Part and keeps `part_name`), and the
+  default planes' new place on the BUILD tab.
+- 12.8's VR nits: **C8-1** (body ids `ex#10` tie-break numerically), **C8-2** (a body whose feature is not listed), **C8-3**
+  (a folder press while a feature is selected), **C9-1** (Table before the features are read waits, `_pending_feature`),
+  **C9-2** (a failed feature read retries without closing the row), **C9-3** (`note_part_edited` re-reads only that part's
+  rows), **C9-4** (the bar's `sel` read at press time; `:sketches`). C8-4 stays with #17 (Phase D).
+
+**Done when:** every v4 case VR runs passes; a test per nit taken; the render check's BUILD screenshot with the planes' new
+place. `tests/ci.sh` clean; tests registered (`tests/run_all.sh`, `tests/README.md`).
+
+**Don't touch:** DIDSA-CAD, the contract.
+
+**Left for later:** the headset checks still owed (13.8). The root stays undimmed as the way to a room (13.8 answer 10): no
+change.
+
+### 13.7 Progress
+
+| Chunk (session) | Status | PR | Model used | Notes |
+|---|---|---|---|---|
+| X1 + X2 (S1): mates under a focus (F9(b)); desktop selection (F11, F5) | not started | | | Not from the overhaul. One PR. Blocks mating in sub-assemblies and desktop picking |
+| X3 (S5) sketch mouse drag (F3) | not started | | | Not from the overhaul |
+| X4 (S6) Edit Mate, flickers (F7, F4, F14), C4-7, C10-4 | not started | | | F7, F4, F14 not from the overhaul |
+| X5 (S4) C0 + F6, F13, F15, F16 | not started | | | Replaces C0 (12.6) |
+| X6 (S3) contract (F1, F8), C10-2 | not started | | | Manager review |
+| X7 (S7) X6 in Flutter, F9(a), C10-1, C10-5 | not started | | | |
+| X8 (S5) bodies while sketching (F2) | not started | | | Not from the overhaul |
+| X9 (S2) test document (F10) | not started | | | Lets the owner finish C2's check |
+| X10 | dissolved | | | Items moved to X4, X6, X7; C5-1, C5-2, C10-3 closed |
+| X11 (S8) VR | not started | | | v4 (from v2), root name, Origin folder, C8-1 to C8-3, C9-1 to C9-4 |
+
+### 13.8 Hand-off
+
+**Investigation done (1 Dec 2026).** Findings located and placed; results in the findings file's section 4. In flight: nothing.
+**Next:** S1 (X1 + X2), S2 (X9), S3 (X6) and S5's X3, together (13.1).
+
+**Not verified by the investigation:** nothing was run on DeX, a phone, a GPU or the headset. F9(b) was reproduced (client probe
+and backend test). F11 was reproduced at the state level (the desktop opens in orbit mode and Move/Rotate leaves it there, with
+no button); the pointer behaviour in orbit mode is from reading `part_viewport.dart`, consistent with every symptom. F3, F4, F6,
+F7, F14 and F15 are located by reading. F2, F8, F9(a), F13 and F16 are design requests. The probe tests were not committed (X1
+and X2 write the real ones).
+
+**Owner's answers (1 Dec 2026):**
+1. *F1.* The root row reads "Filename <Partname>" (`Rover <Part 1>`) when the tree is rooted at the document's root Part: spec 3
+   (13.2), X6, X7, X11.
+2. *F8.* Option A: an **Origin** folder first with the three default planes; plane features stay in Planes below (13.2).
+3. *F9(a).* Yes: Rename on a never-saved component renames the Part and its file-to-be (X7). **Rename file...** for saved Parts is
+   added to the plan as #20 (section 6, Phase D).
+4. *F13.* Yes: the phone's tree button moves into the quick column (X5).
+5. *F15.* As recommended: X5 measures first, then half becomes two-thirds of the space.
+6. *F16.* Thin lines (indent guides); no tint on the chain (X5).
+7. *F2.* View only: faded, not pickable, a switch to hide them (X8).
+8. *C5-1, C5-2, C10-3.* Closed.
+9. *C4-7.* Yes, in the tree overhaul: hover lights a mate's two faces (X4).
+10. *Check 10.* The root stays undimmed as the way to a room.
+11. *Sessions.* Group chunks into sessions to save tokens: 13.1's table.
+
+**Nits carried:** (each chunk adds its own here, with the chunk it is for)
+
+**Owner device checks owed:** after **S1**, X1's part (DeX): Make Focus on a sub-assembly made with Create Component, renamed and saved,
+and mate two of its parts (two picks, and Width); the same in Edit Alone and on the second placement. X2's part (DeX): left
+click and hover on faces at open, after Move/Rotate (menu and drawer), after Esc, after closing a tool; an empty click clears a
+component, a mate row and a plane. After **X9**: C2's broken-mate check with the test document (desktop and phone). At the end:
+F3 (drag a circle by its centre and a line's end, Orbit View and 2D), F4, F6, F7, F14, F15, F16, F13, F1, F8, F9(a), F2 as built;
+and from 12.8 still owed: the headset checks for C7, C8 and C9, a methodical pass of B6-B8.1 and C6, and X11's BUILD tab.
 
 ## Sources
 
