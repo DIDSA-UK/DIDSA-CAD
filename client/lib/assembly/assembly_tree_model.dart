@@ -4,7 +4,7 @@ import '../viewport3d/tree_multi_select_controller.dart' show TreeMultiSelectKey
 
 /// The assembly tree's logic: no widgets, no network. It turns an [AssemblyTreeResponseDto]
 /// (`GET /parts/{id}/assembly-tree`) into the flat list of rows a tree draws, following `docs/assembly-tree/spec.md`
-/// (sections 3 to 8, and 11 to 14) rule for rule; `docs/assembly-tree/vectors.json` (version 3) pins the results.
+/// (sections 3 to 8, and 11 to 14) rule for rule; `docs/assembly-tree/vectors.json` (version 4) pins the results.
 ///
 /// Everything is linear in the number of nodes: the names, groups and keys are worked out once per load, and
 /// [visibleRows] walks only what is open (the unsaved counts below each node are cached until the unsaved set changes).
@@ -67,7 +67,9 @@ enum AssemblyRowKind {
   mate('mate'),
   pattern('pattern'),
 
-  /// The live part's folders (spec section 13): they open like a group and never match a filter.
+  /// The live part's folders (spec section 13): they open like a group and never match a filter. [originFolder] is the live row's first
+  /// child (the three default planes); Planes holds only the plane features.
+  originFolder('origin_folder'),
   bodiesFolder('bodies_folder'),
   planesFolder('planes_folder'),
   surfacesFolder('surfaces_folder'),
@@ -82,8 +84,8 @@ enum AssemblyRowKind {
   final String wire;
   const AssemblyRowKind(this.wire);
 
-  /// One of the live part's four folders.
-  bool get isLiveFolder => this == bodiesFolder || this == planesFolder || this == surfacesFolder || this == curvesFolder;
+  /// One of the live part's folders (Origin, Bodies, Planes, Surfaces, Curves).
+  bool get isLiveFolder => this == originFolder || this == bodiesFolder || this == planesFolder || this == surfacesFolder || this == curvesFolder;
 
   /// A body, surface or curve row (the bar: Hide / Show, Zoom, More).
   bool get isLiveItem => this == body || this == surface || this == curve;
@@ -628,6 +630,7 @@ const _nonMatchingKinds = {
   AssemblyRowKind.group,
   AssemblyRowKind.matesFolder,
   AssemblyRowKind.patternsFolder,
+  AssemblyRowKind.originFolder,
   AssemblyRowKind.bodiesFolder,
   AssemblyRowKind.planesFolder,
   AssemblyRowKind.surfacesFolder,
@@ -729,6 +732,30 @@ class AssemblyTreeModel {
     if (value == _grouping) return;
     _grouping = value;
     _invalidate();
+  }
+
+  String? _documentName;
+
+  /// The document's name for the root row (spec section 3, version 4): the file the document was opened from or saved as, without its
+  /// extension. Set it only for a tree rooted at the document's root Part (not Edit Alone's tree, the focus-rooted fallback, a room's tree
+  /// or a part opened from inside an assembly); null (the default) leaves the root row as the Part's name.
+  String? get documentName => _documentName;
+  set documentName(String? value) {
+    if (value == _documentName) return;
+    _documentName = value;
+    _invalidate();
+  }
+
+  /// The root row's label: `Rover <Part 1>` for a document named Rover whose root Part is Part 1, just `Rover` when the two names are the
+  /// same (trimmed, ignoring case) or the Part's name looks generated, else the Part's name (spec section 3). Public for the title and tests.
+  String get rootLabel => rootRowLabel(_tree?.partName ?? '', _documentName);
+
+  /// Spec section 3's root row name for [partName] and an optional [documentName] (null, empty or only spaces: no document name).
+  static String rootRowLabel(String partName, String? documentName) {
+    final doc = (documentName ?? '').trim();
+    if (doc.isEmpty) return partName;
+    if (AssemblyTreeNaming.looksGenerated(partName) || partName.trim().toLowerCase() == doc.toLowerCase()) return doc;
+    return '$doc <$partName>';
   }
 
   /// Part ids (the nodes' `resolvedPartId`) the client has unsaved changes to.
@@ -864,11 +891,15 @@ class AssemblyTreeModel {
   /// [openKeysTouched] stays as it was, and [keysToStore] leaves the key out until the person opens or closes it themselves. Later calls for the
   /// same row refresh the data and leave its open state. A refresh of the same live row drops, like [merge], a selected row and open folders the
   /// live part no longer has. Clearing it, or making another row live, drops a selection that no longer names a row; the old row's open folders
-  /// are kept (a clear then a set of the same row brings them back) but not stored while their rows are gone.
+  /// are kept (a clear then a set of the same row, or another row made live and then this one again, brings them back; a [merge] in between
+  /// keeps them too, C10-2) but not stored while their rows are gone.
   void setLivePart(AssemblyLivePart? live) {
     final before = _live;
     _live = live;
     if (live == null) _liveOpenedFor = null;
+    // C10-2: the row that was live (cleared, or another row made live) keeps its open folders for a return, across [merge] too.
+    if (before != null && (live == null || live.key != before.key)) _formerLiveKeys.add(before.key);
+    if (live != null) _formerLiveKeys.remove(live.key);
     // While cleared, the folders of the row that was live stay storable ([_storable]): a short clear while its data reloads, during which the
     // person opens or closes another row, does not drop them from the store.
     if (live == null) {
@@ -880,7 +911,7 @@ class AssemblyTreeModel {
     // Like merge(): what the refreshed live part no longer has goes (a selected row, a folder that emptied and so starts collapsed when it fills
     // again).
     if (_tree != null && before != null && live != null && before.key == live.key) {
-      _open.removeWhere((k) => !_rowKeyExists(k));
+      _open.removeWhere((k) => !_rowKeyExists(k) && !_formerLiveFolder(k));
       final sel = selectedKey;
       if (sel != null && !_selectionExists(sel)) selectedKey = null;
       _autoOpen.retainAll(_open);
@@ -916,7 +947,20 @@ class AssemblyTreeModel {
   /// The key of the row that was live when the live part was last cleared (null while one is set): its folder keys stay storable.
   String? _clearedLiveKey;
 
-  static const _liveFolderSuffixes = {'bodies', 'planes', 'surfaces', 'curves'};
+  /// Rows that were live and are not now (cleared, or another row was made live), while their rows exist (C10-2). Their open folders stay in
+  /// the open keys across [merge] and a refresh, so making the row live again brings them back; they are not stored while their rows are gone
+  /// ([keysToStore]).
+  final Set<String> _formerLiveKeys = {};
+
+  /// Whether [key] is a live folder (Origin, Bodies, Planes, Surfaces, Curves) of a row that was live before ([_formerLiveKeys]) and still exists.
+  bool _formerLiveFolder(String key) {
+    final i = key.lastIndexOf('#');
+    if (i < 0 || !_liveFolderSuffixes.contains(key.substring(i + 1))) return false;
+    final owner = key.substring(0, i);
+    return _formerLiveKeys.contains(owner) && _ownerExists(owner);
+  }
+
+  static const _liveFolderSuffixes = {'origin', 'bodies', 'planes', 'surfaces', 'curves'};
 
   /// Whether [key] names a row of the live part under the live row [liveKey] (spec section 13's keys): a folder, a feature, a body, surface or
   /// curve, a plane.
@@ -1006,11 +1050,13 @@ class AssemblyTreeModel {
       }
     }
 
-    items('bodies', 'body', l.bodies, TreeMultiSelectKeys.body);
-    refs['$k#planes'] = _LiveRef(k, null);
+    // Origin is always there, first (spec section 13, version 4); Planes holds only the plane features and is there only with some.
+    refs['$k#origin'] = _LiveRef(k, null);
     for (final id in const ['xy', 'xz', 'yz']) {
-      refs['$k#plane:$id'] = _LiveRef('$k#planes', null);
+      refs['$k#plane:$id'] = _LiveRef('$k#origin', null);
     }
+    items('bodies', 'body', l.bodies, TreeMultiSelectKeys.body);
+    if (l.planeFeatures.isNotEmpty) refs['$k#planes'] = _LiveRef(k, null);
     for (final f in l.planeFeatures) {
       refs['$k#plane:feature:${f.id}'] = _LiveRef('$k#planes', TreeMultiSelectKeys.feature(f.id));
     }
@@ -1270,6 +1316,7 @@ class AssemblyTreeModel {
       AssemblyRowKind.group,
       AssemblyRowKind.matesFolder,
       AssemblyRowKind.patternsFolder,
+      AssemblyRowKind.originFolder,
       AssemblyRowKind.bodiesFolder,
       AssemblyRowKind.planesFolder,
       AssemblyRowKind.surfacesFolder,
@@ -1395,7 +1442,8 @@ class AssemblyTreeModel {
   /// exist (spec section 8). A group key changes when its first member is deleted, so that group starts collapsed.
   void merge(AssemblyTreeResponseDto newTree) {
     _load(newTree);
-    _open.removeWhere((k) => !_rowKeyExists(k) && !_clearedLiveFolder(k)); // a cleared live row's folders wait for it
+    _open.removeWhere((k) => !_rowKeyExists(k) && !_clearedLiveFolder(k) && !_formerLiveFolder(k)); // a cleared or switched-away live row's folders wait for it
+    _formerLiveKeys.removeWhere((k) => !_ownerExists(k));
     _autoOpen.retainAll(_open);
     _features.removeWhere((k, _) => !_ownerExists(k));
     // C1-2: the items of a folder that no longer shows (its row is gone, or its level has no mates / patterns now) go too, so a level that
@@ -1465,7 +1513,7 @@ class AssemblyTreeModel {
 
   bool _liveFolderKey(String key) {
     final k = _live!.key;
-    return key == '$k#bodies' || key == '$k#planes' || key == '$k#surfaces' || key == '$k#curves';
+    return key == '$k#origin' || key == '$k#bodies' || key == '$k#planes' || key == '$k#surfaces' || key == '$k#curves';
   }
 
   bool _selectionExists(String key) {
@@ -1670,7 +1718,7 @@ class AssemblyTreeModel {
         key: '',
         kind: AssemblyRowKind.root,
         depth: 0,
-        label: t.partName,
+        label: rootLabel,
         state: _unsaved.contains(t.partId) ? AssemblyRowState.unsaved : AssemblyRowState.none,
         open: true,
         path: const [],
@@ -1678,6 +1726,7 @@ class AssemblyTreeModel {
       ),
       null,
     );
+    if (_liveIn(w) && _live!.key.isEmpty) _emitOrigin('', 1, w);
     _emitLevel(w.grouping ? _topLayout : _top, 1, '', w);
     _emitLevelFolders('', t.mates, t.patterns, t.statusFailed, 1, w);
     _emitTail('', 1, w);
@@ -1730,6 +1779,7 @@ class AssemblyTreeModel {
       fixed: d.fixed,
     );
     if (!shown || !open) return;
+    if (_liveIn(w) && _live!.key == n.key) _emitOrigin(n.key, depth + 1, w);
     _emitLevel(w.grouping ? n.layout : n.children, depth + 1, n.key, w);
     _emitLevelFolders(n.key, d.mates, d.patterns, d.statusFailed, depth + 1, w);
     _emitTail(n.key, depth + 1, w);
@@ -1871,18 +1921,46 @@ class AssemblyTreeModel {
     }
   }
 
+  AssemblyTreeRow _liveItemRow(String key, AssemblyRowKind kind, int d, AssemblyLiveItem it) => AssemblyTreeRow(
+        key: key,
+        kind: kind,
+        live: true,
+        depth: d,
+        label: it.label,
+        state: it.hidden ? AssemblyRowState.hidden : AssemblyRowState.none,
+        hidden: it.hidden,
+        itemId: it.id,
+      );
+
+  /// Spec section 13 (version 4): the Origin folder, the live row's first child, above its child occurrences: the three default planes.
+  void _emitOrigin(String k, int depth, _Walk w) {
+    final l = _live!;
+    final fkey = '$k#origin';
+    final open = w.isOpen(fkey);
+    final shown = w.add(
+      AssemblyTreeRow(
+        key: fkey,
+        kind: AssemblyRowKind.originFolder,
+        live: true,
+        depth: depth,
+        label: 'Origin',
+        state: AssemblyRowState.none,
+        expandable: true,
+        open: open,
+        count: 3,
+      ),
+      k,
+    );
+    if (!shown || !open) return;
+    const planes = [('xy', 'XY plane'), ('xz', 'XZ plane'), ('yz', 'YZ plane')];
+    for (final (id, plabel) in planes) {
+      w.add(_liveItemRow('$k#plane:$id', AssemblyRowKind.defaultPlane, depth + 1, AssemblyLiveItem(id, plabel, hidden: l.hiddenDefaultPlanes.contains(id))), fkey);
+    }
+  }
+
   void _emitLive(String k, int depth, _Walk w) {
     final l = _live!;
-    AssemblyTreeRow item(String key, AssemblyRowKind kind, int d, AssemblyLiveItem it) => AssemblyTreeRow(
-          key: key,
-          kind: kind,
-          live: true,
-          depth: d,
-          label: it.label,
-          state: it.hidden ? AssemblyRowState.hidden : AssemblyRowState.none,
-          hidden: it.hidden,
-          itemId: it.id,
-        );
+    final item = _liveItemRow;
     AssemblyTreeRow feature(String key, int d, AssemblyLiveFeature f) => AssemblyTreeRow(
           key: key,
           kind: AssemblyRowKind.feature,
@@ -1895,10 +1973,10 @@ class AssemblyTreeModel {
           featureId: f.id,
           type: f.type,
         );
-    // The folders in order; Planes always, the others only with something in them.
+    // The folders in order (Origin came first, [_emitOrigin]), each only with something in it; Planes holds only the plane features.
     final folders = [
       ('bodies', 'Bodies', AssemblyRowKind.bodiesFolder, l.bodies.length),
-      ('planes', 'Planes', AssemblyRowKind.planesFolder, 3 + l.planeFeatures.length),
+      ('planes', 'Planes', AssemblyRowKind.planesFolder, l.planeFeatures.length),
       ('surfaces', 'Surfaces', AssemblyRowKind.surfacesFolder, l.surfaces.length),
       ('curves', 'Curves', AssemblyRowKind.curvesFolder, l.curves.length),
     ];
@@ -1923,10 +2001,6 @@ class AssemblyTreeModel {
       if (!shown || !open) continue;
       switch (name) {
         case 'planes':
-          const planes = [('xy', 'XY plane'), ('xz', 'XZ plane'), ('yz', 'YZ plane')];
-          for (final (id, plabel) in planes) {
-            w.add(item('$k#plane:$id', AssemblyRowKind.defaultPlane, depth + 1, AssemblyLiveItem(id, plabel, hidden: l.hiddenDefaultPlanes.contains(id))), fkey);
-          }
           for (final f in l.planeFeatures) {
             w.add(feature('$k#plane:feature:${f.id}', depth + 1, f), fkey);
           }

@@ -267,6 +267,21 @@ DEFAULT_PLANES = [("xy", "XY plane"), ("xz", "XZ plane"), ("yz", "YZ plane")]
 FOLDERS = [("bodies", "Bodies", "body"), ("planes", "Planes", None), ("surfaces", "Surfaces", "surface"), ("curves", "Curves", "curve")]
 
 
+def root_name(tree: dict[str, Any], document_name: str | None = None) -> str:
+    """The root row's label (spec section 3, version 4). `document_name` is the file the document was opened from or saved as,
+    without its extension, and is given only for a tree rooted at the document's root Part (a client passes none for Edit Alone's
+    tree, the focus-rooted fallback, a room's tree or a part opened from inside an assembly). With one: `<document_name>
+    <<part_name>>` (`Rover <Part 1>`); just `document_name` when the two are the same (trimmed, ignoring case) or `part_name`
+    looks generated. Without one (None, empty or only spaces): `part_name`."""
+    part_name = tree["part_name"]
+    doc = (document_name or "").strip()
+    if doc == "":
+        return part_name
+    if looks_generated(part_name) or part_name.strip().lower() == doc.lower():
+        return doc
+    return f"{doc} <{part_name}>"
+
+
 def feature_state(feature: dict[str, Any]) -> str:
     """The one state a live feature row shows, most severe first (`FEATURE_STATES`). `lost_reference` is the reason (a string)
     or null; the other flags are booleans. A missing flag is false. `hidden` is also the row's own `hidden` field."""
@@ -399,6 +414,7 @@ def visible_rows(
     features: dict[str, list[dict[str, Any]]] | None = None,
     live: dict[str, Any] | None = None,
     items: dict[str, list[dict[str, Any]]] | None = None,
+    document_name: str | None = None,
     *,
     listed: set[str] | None = None,
     trace: dict[str, dict[str, Any]] | None = None,
@@ -429,33 +445,40 @@ def visible_rows(
             trace[row["key"]] = {"parent": parent, "fixed": fixed}
         return True
 
-    add(_row("", "root", 0, tree["part_name"], state="unsaved" if tree["part_id"] in unsaved else "none", expandable=False, is_open=True, path=[]), None)
+    add(_row("", "root", 0, root_name(tree, document_name), state="unsaved" if tree["part_id"] in unsaved else "none", expandable=False, is_open=True, path=[]), None)
 
     def emit_features(node_key: str, depth: int) -> None:
         for feature in features.get(node_key, []):
             add(_row(feature_key(node_key, feature["id"]), "feature", depth, feature["label"]), node_key)
 
+    def emit_origin(node_key: str, depth: int) -> None:
+        """Section 13: the Origin folder, the live row's first child (above its child occurrences): the three default planes."""
+        hidden = live.get("default_planes_hidden", {})
+        fkey = folder_key(node_key, "origin")
+        opened = is_open_key(fkey)
+        if not add(_row(fkey, "origin_folder", depth, "Origin", expandable=True, is_open=opened, count=len(DEFAULT_PLANES)), node_key) or not opened:
+            return
+        for plane_id, plane_label in DEFAULT_PLANES:
+            h = bool(hidden.get(plane_id, False))
+            add(_row(f"{node_key}#plane:{plane_id}", "default_plane", depth + 1, plane_label, state="hidden" if h else "none", hidden=h), fkey)
+
     def emit_live(node_key: str, depth: int) -> None:
-        """Section 13: the folders, then the features in build order."""
+        """Section 13: the folders, then the features in build order (the Origin folder came first, `emit_origin`)."""
         feats = live.get("features", [])
         contents = {"bodies": live.get("bodies", []), "surfaces": live.get("surfaces", []), "curves": live.get("curves", [])}
         for name, label, item_kind in FOLDERS:
             if name == "planes":
                 plane_features = [f for f in feats if f.get("type") == "create_plane"]
-                count = len(DEFAULT_PLANES) + len(plane_features)
+                count = len(plane_features)
             else:
                 count = len(contents[name])
-                if count == 0:
-                    continue
+            if count == 0:
+                continue
             fkey = folder_key(node_key, name)
             opened = is_open_key(fkey)
             if not add(_row(fkey, f"{name}_folder", depth, label, expandable=True, is_open=opened, count=count), node_key) or not opened:
                 continue
             if name == "planes":
-                hidden = live.get("default_planes_hidden", {})
-                for plane_id, plane_label in DEFAULT_PLANES:
-                    h = bool(hidden.get(plane_id, False))
-                    add(_row(f"{node_key}#plane:{plane_id}", "default_plane", depth + 1, plane_label, state="hidden" if h else "none", hidden=h), fkey)
                 for f in plane_features:
                     add(_row(plane_feature_key(node_key, f["id"]), "feature", depth + 1, f["label"], state=feature_state(f), hidden=bool(f.get("hidden"))), fkey, type_=f.get("type"))
             else:
@@ -520,6 +543,8 @@ def visible_rows(
             fixed=node["fixed"],
         )
         if shown and is_open:
+            if live is not None and key == live_key:
+                emit_origin(key, depth + 1)
             emit_level(node, key, depth + 1)
             emit_level_folders(node, key, depth + 1)
             emit_tail(key, depth + 1)
@@ -555,6 +580,8 @@ def visible_rows(
                 for i in item["group"]:
                     emit_occurrence(children[i], names[i]["name"], depth + 1, key)
 
+    if live is not None and live_key == "":
+        emit_origin("", 1)
     emit_level(tree, "", 1)
     emit_level_folders(tree, "", 1)
     emit_tail("", 1)
@@ -597,7 +624,7 @@ TOKENS = {
     ":sketches": lambda r, fixed: r.get("type") == "sketch",
     ":mates": lambda r, fixed: r["kind"] == "mate",
 }
-NON_MATCHING_KINDS = frozenset({"root", "group", "mates_folder", "patterns_folder", "bodies_folder", "planes_folder", "surfaces_folder", "curves_folder"})
+NON_MATCHING_KINDS = frozenset({"root", "group", "mates_folder", "patterns_folder", "origin_folder", "bodies_folder", "planes_folder", "surfaces_folder", "curves_folder"})
 
 
 def parse_query(query: str) -> tuple[list[str], list[str], list[str]]:
@@ -622,16 +649,17 @@ def filter_rows(
     features: dict[str, list[dict[str, Any]]] | None = None,
     live: dict[str, Any] | None = None,
     items: dict[str, list[dict[str, Any]]] | None = None,
+    document_name: str | None = None,
 ) -> dict[str, Any]:
     """`{"rows", "unknown"}`: section 7's (or section 13's) rows narrowed to the root, the matches and their ancestors. Every row
     has `match`. An empty query is no filter (the rows for `open_keys`, every `match` false). A query with words but no
     criteria (only unknown tokens) is a filter that matches nothing."""
     terms, tokens, unknown = parse_query(query)
     if not query.split():
-        rows = visible_rows(tree, open_keys, grouping, unsaved_part_ids, features, live, items)
+        rows = visible_rows(tree, open_keys, grouping, unsaved_part_ids, features, live, items, document_name)
         return {"rows": [{**row, "match": False} for row in rows], "unknown": []}
     trace: dict[str, dict[str, Any]] = {}
-    everything = visible_rows(tree, frozenset(), grouping, unsaved_part_ids, features, live, items, open_all=True, trace=trace)
+    everything = visible_rows(tree, frozenset(), grouping, unsaved_part_ids, features, live, items, document_name, open_all=True, trace=trace)
     matches = set()
     if terms or tokens:
         for row in everything:
@@ -645,14 +673,14 @@ def filter_rows(
             listed.add(key)
             key = trace[key]["parent"]
     opened = {trace[key]["parent"] for key in listed if key != ""}  # a listed row is open when something below it is listed
-    rows = visible_rows(tree, opened, grouping, unsaved_part_ids, features, live, items, listed=listed)
+    rows = visible_rows(tree, opened, grouping, unsaved_part_ids, features, live, items, document_name, listed=listed)
     return {"rows": [{**row, "match": row["key"] in matches} for row in rows], "unknown": unknown}
 
 
 # --- Remembered open rows (spec section 12) -------------------------------------------------------------------------------
 
 MAX_STORED_KEYS = 2000
-OPEN_KINDS = frozenset({"assembly", "part", "group", "mates_folder", "patterns_folder", "bodies_folder", "planes_folder", "surfaces_folder", "curves_folder"})
+OPEN_KINDS = frozenset({"assembly", "part", "group", "mates_folder", "patterns_folder", "origin_folder", "bodies_folder", "planes_folder", "surfaces_folder", "curves_folder"})
 
 
 def restore(tree: dict[str, Any], stored: list[str], live: dict[str, Any] | None = None, limit: int = MAX_STORED_KEYS) -> list[str]:

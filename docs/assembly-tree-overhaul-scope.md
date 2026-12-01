@@ -1491,7 +1491,7 @@ test in `tests/tree_c6.gd`.
   opened" fallback) leaves its record; the next tool's `_endRollback` then reselects that edit's feature. Clear the record when a create flow
   starts, and give Create Plane the fallback the other branches have.
 - C10-2 (pre-existing; model; nit): `setLivePart` keeps the old live row's open folders for a return, but `merge` drops them when another
-  row was made live (only a cleared live part is remembered). Remember the switched-away key too, or correct the doc.
+  row was made live (only a cleared live part is remembered). Remember the switched-away key too, or correct the doc. **Done in X6** (the model remembers the switched-away key; `assembly_tree_model_test.dart`, "C10-2: a live row switched away from keeps its open folders...").
 - C10-3 (after the Phase C device check; nit): C4-5's stylus half is not done: a hover with no MouseRegion enter reports nothing. C10 first set
   the "over the viewport" flag on any hover, but a device with no enter has no exit either, so it stuck; taken back. Flutter's MouseTracker
   tracks every hovering device, so the device check says whether a stylus is a case at all.
@@ -1980,7 +1980,7 @@ change.
 | X3 (S5) sketch mouse drag (F3) | not started | | | Not from the overhaul |
 | X4 (S6) Edit Mate, flickers (F7, F4, F14), C4-7, C10-4 | not started | | | F7, F4, F14 not from the overhaul |
 | X5 (S4) C0 + F6, F13, F15, F16 | not started | | | Replaces C0 (12.6) |
-| X6 (S3) contract (F1, F8), C10-2 | not started | | | Manager review |
+| X6 (S3) contract (F1, F8), C10-2 | in review | PR_X6 | Sonnet 5.5 | Vectors v4, spec 3 and 13; Flutter model passes v4; C10-2 done (model test). Manager review owed (13.5) |
 | X7 (S7) X6 in Flutter, F9(a), C10-1, C10-5 | not started | | | |
 | X8 (S5) bodies while sketching (F2) | not started | | | Not from the overhaul |
 | X9 (S2) test document (F10) | not started | | | Lets the owner finish C2's check |
@@ -2012,6 +2012,24 @@ and X2 write the real ones).
 9. *C4-7.* Yes, in the tree overhaul: hover lights a mate's two faces (X4).
 10. *Check 10.* The root stays undimmed as the way to a room.
 11. *Sessions.* Group chunks into sessions to save tokens: 13.1's table.
+
+**X6 (S3) done, in review (2 Dec 2026).** Spec 3 (the root row's name, `document_name`) and spec 13 (an **Origin** folder first) are in, vectors are **version 4**
+(144 cases: 16 changed, 19 new), and the Flutter model passes them with its API kept (`AssemblyTreeModel.documentName` is the optional input,
+null by default; `rootLabel`). `part_screen.dart` still shows `_part?.name`; X7 passes the document name. VR keeps v2 until X11 copies v4.
+The model's `AssemblyRowKind` gained `originFolder`, so the three exhaustive switches in `part_screen.dart` and the icon switch in
+`assembly_tree_view.dart` got one `case AssemblyRowKind.originFolder:` line each (the compiler requires it; nothing else changed in either).
+C10-2 is **done** (`merge` and a same-row refresh now keep the folders of a row that was live; a model test).
+**Changed v3 cases** (all live-part kinds: the Origin folder is listed first, the default planes moved under it, Planes lists only the
+plane features and only when there are some, an old `#planes` key is dropped): `live_part_alone_collapsed`, `live_part_alone_folders_open`,
+`live_part_alone_empty_folders`, `live_part_every_feature_state`, `live_part_plane_feature_named_xy`, `live_part_three_levels_down`,
+`live_part_three_levels_down_folders_open`, `live_part_leaf_four_deep`, `live_part_at_root_of_assembly`, `live_part_assembly_with_mates`,
+`live_filter_default_plane`, `live_filter_plane_feature_twice`, `live_filter_features`, `live_filter_hidden`, `live_filter_empty_query`,
+`live_restore_folder_key_and_feature_key`. No case without a live part changed. New: kind `root_name` (the `rows` inputs plus an optional
+`document_name`), nine `root_name_*` cases (kinds `root_name`, `filter`, `live_part`) and ten `live_origin_*`, `live_filter_*` and
+`live_restore_*` cases (`generate.py --changed <v3 file>` lists the changed ones).
+**For X7:** pass `documentName` only for a tree rooted at the document's root Part (not Edit Alone's, the focus-rooted fallback or a part opened
+from inside an assembly); `_treeRootDisplayName` and the title; the view's Origin folder row (icon, counts) and the Origin / Planes taps. **For X11:**
+copy v4; `origin_folder`, `root_name` and the optional `document_name`.
 
 **Nits carried:** (each chunk adds its own here, with the chunk it is for)
 

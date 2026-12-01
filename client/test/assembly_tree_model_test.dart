@@ -37,6 +37,7 @@ Map<String, dynamic> _filterRowJson(AssemblyTreeRow r, {bool live = false}) => {
 // The inputs every `rows`-shaped case (rows, filter, level folders) gives: unsaved Part ids, open keys, fetched features, fetched items.
 AssemblyTreeModel _modelFor(Map<String, dynamic> c) {
   final model = AssemblyTreeModel(tree: _tree(c['tree'] as String), grouping: c['grouping'] as bool);
+  model.documentName = c['document_name'] as String?; // version 4 (spec section 3): optional
   final live = c['live'] as Map<String, dynamic>?;
   if (live != null) model.setLivePart(AssemblyLivePart.fromJson(live));
   model.setUnsavedPartIds((c['unsaved_part_ids'] as List).cast<String>());
@@ -59,7 +60,7 @@ void main() {
   final cases = (_vectors['cases'] as List).cast<Map<String, dynamic>>();
 
   test('the vectors file is the version this model knows', () {
-    expect(_vectors['version'], 3);
+    expect(_vectors['version'], 4);
     expect([for (final s in AssemblyRowState.occurrenceStates) s.wire], _vectors['states']);
   });
 
@@ -70,6 +71,7 @@ void main() {
         final why = c['why'] as String?;
         switch (kind) {
           case 'rows':
+          case 'root_name':
           case 'live_part':
           case 'level_folders':
             expect(_modelFor(c).visibleRows().map((r) => _rowJson(r, live: c.containsKey('live'))).toList(), c['expected'], reason: why);
@@ -105,6 +107,90 @@ void main() {
         }
       });
     }
+  });
+
+  group('X6 additions (spec sections 3 and 13, version 4)', () {
+    test('the root row is named after the document (spec section 3); the Part\'s name when there is none', () {
+      final model = AssemblyTreeModel(tree: _tree('part_one'));
+      expect(model.visibleRows().first.label, 'Part 1');
+      expect(model.documentName, isNull);
+      model.documentName = 'Rover';
+      expect(model.visibleRows().first.label, 'Rover <Part 1>');
+      expect(model.rootLabel, 'Rover <Part 1>');
+      expect(model.filteredRows('rover').rows.map((r) => r.label), ['Rover <Part 1>'], reason: 'the root is listed and never matches');
+      expect(model.filteredRows('rover').rows.any((r) => r.match), isFalse);
+      model.documentName = '  ';
+      expect(model.visibleRows().first.label, 'Part 1');
+      model.documentName = null;
+      expect(model.visibleRows().first.label, 'Part 1');
+      expect(AssemblyTreeModel.rootRowLabel('Rover', ' rover '), 'rover');
+      expect(AssemblyTreeModel.rootRowLabel('part-0123456789abcdef0123', 'Rover'), 'Rover');
+      expect(AssemblyTreeModel.rootRowLabel('', 'Rover'), 'Rover');
+      expect(AssemblyTreeModel.rootRowLabel('Part 1', null), 'Part 1');
+    });
+
+    test('the Origin folder is the live row\'s first child; Planes holds only the plane features and is listed only with some', () {
+      final model = AssemblyTreeModel(tree: _tree('rover'));
+      model.setLivePart(AssemblyLivePart('mast/arm/head', features: const [
+        AssemblyLiveFeature(id: 's1', label: 'Sketch 1', type: 'sketch'),
+      ], hiddenDefaultPlanes: const {'xz'}));
+      var keys = [for (final r in model.visibleRows()) r.key];
+      expect(keys.contains('mast/arm/head'), isFalse, reason: 'the live row is under collapsed rows');
+      model.openAll(['mast', 'mast/arm', 'mast/arm/head', 'mast/arm/head#origin']);
+      final rows = model.visibleRows();
+      keys = [for (final r in rows) r.key];
+      final head = keys.indexOf('mast/arm/head');
+      expect(keys.sublist(head, head + 6), [
+        'mast/arm/head',
+        'mast/arm/head#origin',
+        'mast/arm/head#plane:xy',
+        'mast/arm/head#plane:xz',
+        'mast/arm/head#plane:yz',
+        'mast/arm/head/lens',
+      ]);
+      final origin = rows[head + 1];
+      expect((origin.kind, origin.count, origin.depth, origin.live, origin.expandable), (AssemblyRowKind.originFolder, 3, rows[head].depth + 1, true, true));
+      expect(rows[head + 3].hidden, isTrue);
+      expect(keys.contains('mast/arm/head#planes'), isFalse, reason: 'no plane features: no Planes folder');
+      expect(model.multiSelectKeyOfRow('mast/arm/head#plane:xy'), isNull);
+      // A stored `#planes` key from before version 4 opens nothing.
+      expect(model.restoreOpenKeys(['mast/arm/head#planes', 'mast/arm/head#origin']), ['mast/arm/head#origin']);
+      // With a plane feature Planes is listed and holds only it; the default planes stay under Origin.
+      model.setLivePart(AssemblyLivePart('mast/arm/head', features: const [
+        AssemblyLiveFeature(id: 'p1', label: 'Plane 1', type: 'create_plane'),
+      ]));
+      model.setOpen('mast/arm/head#planes', true);
+      final byKey = {for (final r in model.visibleRows()) r.key: r};
+      expect(byKey['mast/arm/head#planes']!.kind, AssemblyRowKind.planesFolder);
+      expect(byKey['mast/arm/head#planes']!.count, 1);
+      expect(byKey['mast/arm/head#plane:feature:p1']!.depth, byKey['mast/arm/head#planes']!.depth + 1);
+      expect(model.restoreOpenKeys(['mast/arm/head#planes']), ['mast/arm/head#planes']);
+    });
+
+    test('C10-2: a live row switched away from keeps its open folders across a merge, and gets them back when it is live again', () {
+      final model = AssemblyTreeModel(tree: _tree('rover'));
+      AssemblyLivePart live(String key) => AssemblyLivePart(key, bodies: const [AssemblyLiveItem('b1', 'Body 1')]);
+      model.setLivePart(live('mast/arm/head'));
+      model.setOpen('mast/arm/head#origin', true);
+      model.setOpen('mast/arm/head#bodies', true);
+      model.setLivePart(live('chassis')); // another row is made live
+      expect(model.openKeys, containsAll(['mast/arm/head#origin', 'mast/arm/head#bodies']));
+      model.merge(_tree('rover'));
+      expect(model.openKeys, containsAll(['mast/arm/head#origin', 'mast/arm/head#bodies']), reason: 'merge used to drop them');
+      expect(model.keysToStore(), isNot(contains('mast/arm/head#bodies')), reason: 'not stored while their rows do not exist');
+      model.setLivePart(live('mast/arm/head'));
+      expect(model.openKeys, containsAll(['mast/arm/head#origin', 'mast/arm/head#bodies']));
+      expect(model.keysToStore(), containsAll(['mast/arm/head#origin', 'mast/arm/head#bodies']));
+      // A refresh of the live row prunes the folders it lost, but not those of a row switched away from.
+      model.setLivePart(live('chassis'));
+      model.setLivePart(live('chassis'));
+      expect(model.openKeys, containsAll(['mast/arm/head#origin', 'mast/arm/head#bodies']));
+      // A row that no longer exists takes its folders with it.
+      final json = jsonDecode(jsonEncode((_vectors['trees'] as Map<String, dynamic>)['rover'])) as Map<String, dynamic>;
+      (json['children'] as List).removeWhere((c) => (c as Map)['occurrence_id'] == 'mast');
+      model.merge(AssemblyTreeResponseDto.fromJson(json));
+      expect(model.openKeys.where((k) => k.startsWith('mast/')), isEmpty);
+    });
   });
 
   group('A2 cases', () {
@@ -573,7 +659,9 @@ void main() {
       expect(rows['#bodies']!.kind.wire, 'bodies_folder');
       expect(rows['#bodies']!.kind, AssemblyRowKind.bodiesFolder);
       expect(rows['#bodies']!.live, isTrue);
-      expect(rows['#planes']!.count, 4);
+      expect(rows['#origin']!.count, 3);
+      expect(rows['#origin']!.kind, AssemblyRowKind.originFolder);
+      expect(rows['#planes']!.count, 1);
     });
 
     test('multi-select keys round-trip, and a plane feature in the Planes folder gives its feature\'s key', () {
@@ -597,7 +685,7 @@ void main() {
     test('the sketch picker: eligible sketches pickable, everything else locked with the reason; folders and occurrences untouched', () {
       final model = AssemblyTreeModel(tree: _tree('single_part'));
       model.setLivePart(live(''));
-      model.openAll(['#planes', '#bodies']);
+      model.openAll(['#origin', '#bodies']);
       model.setPicker(AssemblyPicker.sketch(eligibleSketchIds: ['s1']));
       final rows = {for (final r in model.visibleRows()) r.key: r};
       expect(rows['#feature:s1']!.pick, AssemblyPickState.pickable);
@@ -606,7 +694,7 @@ void main() {
       expect(rows['#feature:e1']!.pick, AssemblyPickState.locked);
       expect(rows['#body:e1']!.pick, AssemblyPickState.locked);
       expect(rows['#plane:xy']!.pick, AssemblyPickState.locked);
-      expect(rows['#planes']!.pick, AssemblyPickState.none);
+      expect(rows['#origin']!.pick, AssemblyPickState.none);
       expect(rows['']!.pick, AssemblyPickState.none);
       expect(model.filteredRows('sketch').rows.firstWhere((r) => r.key == '#feature:s1').pick, AssemblyPickState.pickable);
       model.setPicker(null);
@@ -692,7 +780,7 @@ void main() {
       ], bodies: const [
         AssemblyLiveItem('f#1', 'Two'),
       ]));
-      model.openAll(['#planes', '#bodies']);
+      model.openAll(['#origin', '#planes', '#bodies']);
       final keys = [for (final r in model.visibleRows()) r.key];
       expect(keys, containsAll(['#plane:xy', '#plane:feature:xy', '#feature:xy', '#body:f#1']));
       expect(keys.toSet().length, keys.length);
@@ -716,10 +804,11 @@ void main() {
     test('the live kinds are AssemblyRowKind values and the feature states AssemblyRowState values', () {
       final model = AssemblyTreeModel(tree: _tree('single_part'));
       model.setLivePart(live(''));
-      model.openAll(['#bodies', '#planes', '#surfaces', '#curves']);
+      model.openAll(['#origin', '#bodies', '#surfaces', '#curves']);
       final rows = {for (final r in model.visibleRows()) r.key: r};
+      expect(rows['#origin']!.kind, AssemblyRowKind.originFolder);
+      expect(rows.containsKey('#planes'), isFalse, reason: 'no plane features: no Planes folder (version 4)');
       expect(rows['#bodies']!.kind, AssemblyRowKind.bodiesFolder);
-      expect(rows['#planes']!.kind, AssemblyRowKind.planesFolder);
       expect(rows['#surfaces']!.kind, AssemblyRowKind.surfacesFolder);
       expect(rows['#curves']!.kind, AssemblyRowKind.curvesFolder);
       expect(rows['#body:e1']!.kind, AssemblyRowKind.body);
@@ -801,9 +890,10 @@ void main() {
       final model = AssemblyTreeModel(tree: _tree('single_part'));
       model.setLivePart(live(''));
       model.livePartShown = false;
-      expect(model.restoreOpenKeys(['#bodies', '#planes']), ['#bodies', '#planes']);
+      // Origin always shows; this part has no plane features, so a `#planes` key (stored before version 4) opens nothing and is dropped.
+      expect(model.restoreOpenKeys(['#bodies', '#origin', '#planes']), ['#origin', '#bodies']);
       expect(model.visibleRows().any((r) => r.live), isFalse, reason: 'restore lists them, the rows do not');
-      expect(AssemblyTreeModel(tree: _tree('single_part')).restoreOpenKeys(['#bodies', '#planes']), isEmpty);
+      expect(AssemblyTreeModel(tree: _tree('single_part')).restoreOpenKeys(['#bodies', '#origin']), isEmpty);
     });
 
     test('a deleted live feature is not kept selected by what setFeatures once gave that row', () {

@@ -17,6 +17,10 @@ The file is self-contained, so DIDSA-VR copies it as-is (`tests/fixtures/assembl
 - Version 2 adds (spec sections 11 to 13): `kind: "filter"` (the rows inputs plus `query`; `expected`: `{rows, unknown}`, every row
   with `match`), `"restore"` (`stored`, `grouping`, `limit`; `expected`: the kept keys), `"live_part"` (the rows inputs plus
   `live`; every row has `type`), `"live_part_filter"` and `"live_part_restore"`. The 36 version 1 cases come first.
+- Version 4 adds (spec sections 3 and 13): `kind: "root_name"` (the `rows` inputs plus an optional `document_name`; `expected`: the rows) and an optional
+  `document_name` on the other row-listing kinds (the root row's name), and an `origin_folder` row
+  kind: the live row's first child holds the three default planes, and Planes holds only the plane features. `--changed` lists the
+  version 3 cases whose expectation moved.
 - Version 3 adds (spec section 14): `kind: "level_folders"` (the rows inputs plus `items`, folder key -> mate / pattern items),
   `"level_folders_filter"` (plus `query`), `"level_folders_restore"`, `"mate_names"` (`mates`: one level's `/mates` entries;
   `expected`: the labels) and `"pattern_names"` (`patterns`: one level's `/component-patterns` entries). Earlier cases keep their
@@ -37,7 +41,7 @@ OUT = REPO / "docs" / "assembly-tree" / "vectors.json"
 # The backend's copy of a few models as native documents, with the trees the reference builds for them (no status): the
 # endpoint must answer exactly these (backend/tests/test_assembly_tree.py). The CI image holds backend/ only, hence a copy.
 BACKEND_OUT = REPO / "backend" / "tests" / "data" / "assembly_tree_rollup_vectors.json"
-VERSION = 3  # vectors.json: 2 added the filter, restore and live-part cases (spec sections 11-13); 3 adds a folder per assembly level (spec section 14)
+VERSION = 4  # vectors.json: 2 added the filter, restore and live-part cases (spec sections 11-13); 3 adds a folder per assembly level (spec section 14); 4 names the root row after the document and puts the default planes in an Origin folder first (spec sections 3 and 13)
 BACKEND_VERSION = 1  # the backend roll-up file did not change
 
 
@@ -373,6 +377,9 @@ ITEMS_ALL = {
 }
 ITEMS_TOP = {k: v for k, v in ITEMS_ALL.items() if k.startswith("tower/mid/top#")}
 
+PART_ONE = {"parts": {"p1": part("Part 1", [occ("peg", "peg", constraint=FULL)], feature_count=2), "peg": part("Peg")}}
+GENERATED_ROOT = {"parts": {"g": part("part-3f2a9c1d0e5b7a64", feature_count=1)}}
+
 TREES = {
     "rover": ref.build_tree(ROVER, "rover", status=True),
     "rover_no_status": ref.build_tree(ROVER, "rover", status=False),
@@ -390,14 +397,22 @@ TREES = {
     "wheel_three_bolts": ref.build_tree(THREE_BOLTS, "wheel", status=True),
     "levels": ref.build_tree(LEVELS, "crane", status=True),
     "levels_mates_deleted": ref.build_tree(LEVELS_MATES_DELETED, "crane", status=True),
+    # version 4 (the root row's name, spec section 3): a root Part still called Part 1, one with a generated name, and the rover's
+    # mast as a tree root (Edit Alone's tree: rooted at the target's Part)
+    "part_one": ref.build_tree(PART_ONE, "p1", status=True),
+    "generated_root": ref.build_tree(GENERATED_ROOT, "g", status=True),
+    "mast_rooted": ref.build_tree(ROVER, "mast", status=True),
 }
 
 FEATURES_LENS = {"mast/arm/head/lens": [{"id": "f1", "label": "Sketch 1"}, {"id": "f2", "label": "Revolve 1"}, {"id": "f3", "label": "Fillet 1"}]}
 FEATURES_ROOT = {"": [{"id": "f1", "label": "Sketch 1"}, {"id": "f2", "label": "Extrude 1"}, {"id": "f3", "label": "Fillet 1"}]}
 
 
-def rows_case(name, why, tree, open_keys=(), grouping=True, unsaved=(), features=None):
+def rows_case(name, why, tree, open_keys=(), grouping=True, unsaved=(), features=None, document_name=None):
+    """`document_name` (version 4, spec section 3) is an optional input of every case that lists rows; the cases that leave it out
+    (the older ones) have none, as a client that does not know the document's name passes none."""
     return {
+        **({"document_name": document_name} if document_name is not None else {}),
         "kind": "rows",
         "name": name,
         "why": why,
@@ -622,39 +637,39 @@ CASES += [
     restore_case("restore_root_is_not_stored", "The root's key is never an open key.", "rover", ["", "mast"]),
     restore_case("restore_limit", "At most `limit` keys (2,000 in the app): the first ones in visible-row order are kept, the rest dropped.", "rover", ["mast", "wheel_l", "wheel_r", "#mates", "#patterns", "chassis"], limit=3),
     # --- the live part
-    live_case("live_part_alone_collapsed", "A part opened on its own: Planes always shows (3 default planes + 1 plane feature), Bodies and Curves have items, Surfaces is empty and not listed; folders start collapsed; then the features in build order.", "single_part", LIVE_ALONE),
-    live_case("live_part_alone_folders_open", "The folders open: bodies, then the three default planes and the plane feature, then curves; the plane feature also stays in the build order, under its own key.", "single_part", LIVE_ALONE, ["#bodies", "#planes", "#curves"]),
-    live_case("live_part_alone_empty_folders", "Nothing to put in Bodies, Surfaces or Curves: only Planes is listed.", "single_part", LIVE_EMPTY, ["#planes"]),
+    live_case("live_part_alone_collapsed", "A part opened on its own: Origin first (always listed), then Bodies, Planes (the plane feature only) and Curves; Surfaces is empty and not listed; folders start collapsed; then the features in build order.", "single_part", LIVE_ALONE),
+    live_case("live_part_alone_folders_open", "The folders open: Origin with the three default planes, then bodies, then the plane feature in Planes, then curves; the plane feature also stays in the build order, under its own key.", "single_part", LIVE_ALONE, ["#origin", "#bodies", "#planes", "#curves"]),
+    live_case("live_part_alone_empty_folders", "Nothing to put in Bodies, Planes (no plane features), Surfaces or Curves: only Origin is listed (open: the three default planes), then the features.", "single_part", LIVE_EMPTY, ["#origin", "#planes"]),
     live_case("live_part_every_feature_state", "Every feature state, and several states on one feature: the most severe state wins (lost > moved > pending > rolled back > hidden), `hidden` stays true on the row.", "single_part", LIVE_STATES),
-    live_case("live_part_plane_feature_named_xy", "A plane feature whose id is `xy` (only a hand-written file can have one): the default plane keeps `#plane:xy`; every plane feature in the Planes folder is `#plane:feature:<id>` (here `#plane:feature:xy`), its build-order row `#feature:xy`.", "single_part", LIVE_XY, ["#planes"]),
+    live_case("live_part_plane_feature_named_xy", "A plane feature whose id is `xy` (only a hand-written file can have one): the default plane keeps `#plane:xy`; every plane feature in the Planes folder is `#plane:feature:<id>` (here `#plane:feature:xy`), its build-order row `#feature:xy`; the default plane is in Origin.", "single_part", LIVE_XY, ["#origin", "#planes"]),
     live_case("live_part_three_levels_down_collapsed", "The live row is not open: nothing under it is listed, exactly as for any row.", "rover", LIVE_HEAD),
-    live_case("live_part_three_levels_down", "The live part is mast / arm / head, open: its child occurrences first (lens, the missing cable), then its folders, then its features at the same depth; a Part in the same tree stays read-only (the lens's features are section 7's, `type` null).", "rover", LIVE_HEAD, ["mast", "mast/arm", "mast/arm/head", "mast/arm/head/lens"], features=FEATURES_LENS),
-    live_case("live_part_three_levels_down_folders_open", "...with Bodies, Planes and Surfaces open.", "rover", LIVE_HEAD, ["mast", "mast/arm", "mast/arm/head", "mast/arm/head#bodies", "mast/arm/head#planes", "mast/arm/head#surfaces"]),
-    live_case("live_part_leaf_four_deep", "A live part with no child occurrences, four levels down: the folders and features at depth 5.", "rover", LIVE_LENS, ["mast", "mast/arm", "mast/arm/head", "mast/arm/head/lens"]),
-    live_case("live_part_at_root_of_assembly", "The root is live and an assembly: its occurrences, then its Mates and Patterns folders, then the live folders and features.", "rover", {**LIVE_ALONE, "features": LIVE_ALONE["features"][:2]}, ["chassis"]),
+    live_case("live_part_three_levels_down", "The live part is mast / arm / head, open: the Origin folder, its child occurrences (lens, the missing cable), then its other folders, then its features at the same depth; a Part in the same tree stays read-only (the lens's features are section 7's, `type` null).", "rover", LIVE_HEAD, ["mast", "mast/arm", "mast/arm/head", "mast/arm/head/lens"], features=FEATURES_LENS),
+    live_case("live_part_three_levels_down_folders_open", "...with Origin, Bodies and Surfaces open (the head has no plane features: no Planes folder).", "rover", LIVE_HEAD, ["mast", "mast/arm", "mast/arm/head", "mast/arm/head#origin", "mast/arm/head#bodies", "mast/arm/head#surfaces"]),
+    live_case("live_part_leaf_four_deep", "A live part with no child occurrences, four levels down: Origin, the folders and the features at depth 5.", "rover", LIVE_LENS, ["mast", "mast/arm", "mast/arm/head", "mast/arm/head/lens"]),
+    live_case("live_part_at_root_of_assembly", "The root is live and an assembly: Origin first, then its occurrences, its Mates and Patterns folders, then the live folders and features.", "rover", {**LIVE_ALONE, "features": LIVE_ALONE["features"][:2]}, ["chassis"]),
     live_case("live_part_key_names_no_row", "The live key names no row of this tree: the inputs are ignored (a `type` null on every row).", "rover", {**LIVE_ALONE, "key": "gone/part"}, ["wheel_l"]),
     live_case("live_part_on_missing_row", "A missing row cannot be live and cannot open: nothing is added.", "rover", {**LIVE_ALONE, "key": "batt"}, ["batt"]),
     # --- the live part and the filter
     filter_case("live_filter_lost_reference_in_collapsed_live_part", "`:errors` also matches a lost reference: the collapsed live part is listed open as an ancestor, with the one feature under it (the folders hold no match); the broken mast and missing files match as before.", "rover", ":errors", live=LIVE_HEAD),
     filter_case("live_filter_warnings_moved_reference", "`:warnings` also matches a moved reference.", "rover", ":warnings", live=LIVE_HEAD),
     filter_case("live_filter_match_inside_bodies", "A match inside Bodies lists the folder (open) and the body, and the live part above it.", "rover", "head body", live=LIVE_HEAD),
-    filter_case("live_filter_default_plane", "A default plane can match by label; a folder never does.", "single_part", "xz", live=LIVE_ALONE),
-    filter_case("live_filter_plane_feature_twice", "A plane feature is two rows (build order and the Planes folder): both match, each listed under its parent.", "single_part", "plane 1", live=LIVE_ALONE),
+    filter_case("live_filter_default_plane", "A default plane can match by label (listed under Origin, open, which never matches itself).", "single_part", "xz", live=LIVE_ALONE),
+    filter_case("live_filter_plane_feature_twice", "A plane feature is two rows (build order and the Planes folder): both match, each listed under its parent; the default planes (Origin) do not match `plane 1`.", "single_part", "plane 1", live=LIVE_ALONE),
     filter_case("live_filter_folder_label_never_matches", "The word `bodies` is a folder's label: folders never match, so the rows are the root alone.", "single_part", "bodies", live=LIVE_ALONE),
     filter_case("live_filter_sketches", "`:sketches`: feature rows of type sketch.", "single_part", ":sketches", live=LIVE_ALONE),
-    filter_case("live_filter_features", "`:features`: every feature row, the plane feature in both places.", "single_part", ":features", live=LIVE_ALONE),
-    filter_case("live_filter_hidden", "`:hidden`: hidden features, bodies and default planes (the flag, whatever the state).", "single_part", ":hidden", live=LIVE_ALONE),
+    filter_case("live_filter_features", "`:features`: every feature row, the plane feature in both places (Planes holds only it; the default planes are not features).", "single_part", ":features", live=LIVE_ALONE),
+    filter_case("live_filter_hidden", "`:hidden`: hidden features, bodies and default planes (the flag, whatever the state); the hidden default plane is listed under Origin.", "single_part", ":hidden", live=LIVE_ALONE),
     filter_case("live_filter_hidden_beneath_a_worse_state", "A hidden feature whose state is worse still matches `:hidden`, and also `:errors`.", "single_part", ":hidden :errors", live=LIVE_STATES),
     filter_case("live_filter_every_state_errors", "`:errors` finds lost references only (not moved ones).", "single_part", ":errors", live=LIVE_STATES),
     filter_case("live_filter_term_and_token", "A name term and a token on live rows.", "single_part", "sketch :hidden", live=LIVE_ALONE),
     filter_case("live_filter_open_keys_ignored", "The open keys play no part under a filter, for live rows too.", "single_part", "curve", ["#planes", "#bodies"], live=LIVE_ALONE),
-    filter_case("live_filter_empty_query", "An empty query is the live rows for the open keys, every match false.", "single_part", "", ["#planes"], live=LIVE_ALONE),
+    filter_case("live_filter_empty_query", "An empty query is the live rows for the open keys, every match false.", "single_part", "", ["#origin", "#planes"], live=LIVE_ALONE),
     # --- the live part and restore
     restore_case(
         "live_restore_folder_key_and_feature_key",
-        "Folder keys of the live part are open keys (kept when the folder shows); feature, body, plane keys never are; Surfaces has one item, so its key is kept; Curves is empty and not a row, so its key is dropped.",
+        "Folder keys of the live part are open keys (kept when the folder shows); feature, body, plane keys never are; Origin always shows, so its key is kept; Planes has no plane features, so the old `#planes` key is dropped; Surfaces has one item, so its key is kept; Curves is empty and not a row, so its key is dropped.",
         "rover",
-        ["mast/arm/head#feature:h1", "mast/arm/head#planes", "mast/arm/head#bodies", "mast/arm/head#surfaces", "mast/arm/head#body:hb1", "mast/arm/head#plane:xy", "mast/arm/head", "mast/arm/head#curves"],
+        ["mast/arm/head#feature:h1", "mast/arm/head#planes", "mast/arm/head#origin", "mast/arm/head#bodies", "mast/arm/head#surfaces", "mast/arm/head#body:hb1", "mast/arm/head#plane:xy", "mast/arm/head", "mast/arm/head#curves"],
         live=LIVE_HEAD,
     ),
     restore_case("live_restore_without_the_live_part", "The same folder keys without a live part name no rows: dropped.", "rover", ["mast/arm/head#planes", "mast/arm/head"]),
@@ -726,7 +741,7 @@ CASES += [
     # --- the live part on an assembly row with mates
     live_case(
         "live_part_assembly_with_mates",
-        "A live assembly row with mates: its children, then its Mates and Patterns folders, then the live part's folders and features; the row's own bubble is on its Mates folder.",
+        "A live assembly row with mates: Origin first, then its children, its Mates and Patterns folders, then the live part's other folders and features; the row's own bubble is on its Mates folder.",
         "levels",
         LIVE_TOP,
         TOP_OPEN,
@@ -795,6 +810,42 @@ CASES += [
     },
 ]
 
+# ---- version 4: the root row's name (spec section 3) and the Origin folder first (spec section 13) -------------------------------
+def named(case, document_name):
+    """A case with the `document_name` input (spec section 3): the file the document was opened from or saved as, no extension.
+    A plain `rows` case becomes kind `root_name` (the rows inputs plus `document_name`), so a client of version 1 to 3 that runs
+    every `rows` case as before is not handed an input it does not know; the other row-listing kinds take it as an optional input."""
+    return {**case, **({} if document_name is None else {"document_name": document_name}), **({"kind": "root_name"} if case["kind"] == "rows" else {})}
+
+
+LIVE_ORIGIN_ROOT = {"key": "", "features": [lf("o1", "Sketch 1", "sketch"), lf("o2", "Extrude 1", "extrude")], "bodies": [{"id": "ob1", "label": "Body 1", "hidden": False}], "surfaces": [], "curves": [], "default_planes_hidden": {"xy": True, "xz": False, "yz": False}}
+LIVE_ORIGIN_ROOT_PLANES = {**LIVE_ORIGIN_ROOT, "features": LIVE_ORIGIN_ROOT["features"] + [lf("o3", "Plane 1", "create_plane"), lf("o4", "Plane 2", "create_plane", hidden=True)]}
+
+CASES += [
+    # --- the root row's name
+    named(rows_case("root_name_document_and_part", "A document started as Part 1 and saved as Rover: the root row reads `Rover <Part 1>` (the angle brackets are the instance numbers' form, which the root never carries).", "part_one"), "Rover"),
+    named(rows_case("root_name_same_name", "The document name and the Part's name are the same (trimmed, ignoring case): one name, the document's as given (trimmed).", "rover", ["wheel_l"]), "  ROVER "),
+    named(rows_case("root_name_generated_part_name", "The Part's name looks generated (rule 2): the document name alone.", "generated_root"), "Rover"),
+    named(rows_case("root_name_no_document_name", "No document name (a client that has none, `document_name` absent): `part_name`, as before version 4.", "part_one"), None),
+    named(rows_case("root_name_blank_document_name", "A document name of only spaces is no document name.", "part_one"), "   "),
+    named(rows_case("root_name_rooted_elsewhere", "A tree rooted at another Part (Edit Alone's target, here the rover's mast): the client passes no document name, so the root row keeps `part_name`.", "mast_rooted", ["arm"]), None),
+    named(rows_case("root_name_with_open_rows", "The document name changes the root row's label only: the rows below are as without it.", "rover", ["mast", "mast/arm"]), "Field rover"),
+    named(filter_case("root_name_filter_never_matches", "The root row never matches: the document's name finds nothing, though it is in the root row's label.", "part_one", "rover"), "Rover"),
+    named({**live_case("root_name_live_root", "A live root: its label is the document's, and the Origin folder is still its first child.", "part_one", LIVE_ORIGIN_ROOT, ["#origin"])}, "Rover"),
+    # --- the Origin folder first
+    live_case("live_origin_first_with_children_and_mates", "The root is live and an assembly: the Origin folder first (three default planes, keys unchanged), then its occurrences, its Mates and Patterns folders, then Bodies and the features. Planes is not listed (no plane features).", "levels", LIVE_ORIGIN_ROOT, ["#origin", "boom_l"]),
+    live_case("live_origin_no_plane_features", "No plane features: no Planes folder; Origin holds the three default planes (the hidden one reads hidden).", "single_part", LIVE_ORIGIN_ROOT, ["#origin", "#bodies"]),
+    live_case("live_origin_and_planes_open", "Plane features: the Planes folder (Bodies, Planes, in that order) holds only them, under `#plane:feature:<id>`; the default planes are in Origin above.", "single_part", LIVE_ORIGIN_ROOT_PLANES, ["#origin", "#planes", "#bodies"]),
+    live_case("live_origin_collapsed_three_levels_down", "Three levels down, the live row open and its folders collapsed: Origin is the first row under the live row, above its child occurrences (lens, the missing cable).", "rover", LIVE_HEAD, ["mast", "mast/arm", "mast/arm/head"]),
+    filter_case("live_filter_hidden_default_plane", "`:hidden` on a hidden default plane: Origin is listed open above it with the live row, and nothing else of the live part (no Planes folder).", "single_part", ":hidden", live=LIVE_ORIGIN_ROOT),
+    filter_case("live_filter_origin_label_never_matches", "Origin is a folder: `origin` finds no row.", "single_part", "origin", live=LIVE_ORIGIN_ROOT),
+    filter_case("live_filter_plane_feature_in_planes", "A plane feature matches in the Planes folder and in the build order; a default plane (here `xy`) in Origin: `plane` finds the three default planes and both plane features.", "single_part", "plane", live=LIVE_ORIGIN_ROOT_PLANES),
+    restore_case("live_restore_old_planes_key_default_planes_only", "A stored `#planes` key from before version 4, when Planes held only the default planes: the folder is not listed now (no plane features), so the key opens nothing and is dropped; `#origin` is kept.", "single_part", ["#planes", "#origin", "#bodies"], live=LIVE_ORIGIN_ROOT),
+    restore_case("live_restore_planes_key_with_plane_features", "The same stored keys when the part has plane features: Planes shows, so its key is kept (it now opens only the plane features).", "single_part", ["#planes", "#origin", "#bodies"], live=LIVE_ORIGIN_ROOT_PLANES),
+    restore_case("live_restore_origin_key_below_the_root", "Origin's key below the root (`mast/arm/head#origin`) is an open key when the part is live; without a live part it names no row.", "rover", ["mast/arm/head#origin", "mast/arm/head#planes"], live=LIVE_HEAD),
+]
+
+
 def expected(case: dict) -> object:
     if case["kind"] == "mate_names":
         return ref.mate_names(case["mates"])
@@ -807,8 +858,8 @@ def expected(case: dict) -> object:
     if case["kind"] in ("restore", "live_part_restore", "level_folders_restore"):
         return ref.restore(tree, case["stored"], live, case["limit"])
     if case["kind"] in ("filter", "live_part_filter", "level_folders_filter"):
-        return ref.filter_rows(tree, case["query"], set(case["open"]), case["grouping"], set(case["unsaved_part_ids"]), case["features"], live, case.get("items"))
-    return ref.visible_rows(tree, set(case["open"]), case["grouping"], set(case["unsaved_part_ids"]), case["features"], live, case.get("items"))
+        return ref.filter_rows(tree, case["query"], set(case["open"]), case["grouping"], set(case["unsaved_part_ids"]), case["features"], live, case.get("items"), case.get("document_name"))
+    return ref.visible_rows(tree, set(case["open"]), case["grouping"], set(case["unsaved_part_ids"]), case["features"], live, case.get("items"), case.get("document_name"))
 
 
 def native_document(model: dict, root_id: str) -> dict:
