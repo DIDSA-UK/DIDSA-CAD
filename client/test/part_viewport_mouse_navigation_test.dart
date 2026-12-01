@@ -157,6 +157,48 @@ void main() {
     expect(clicks.last, SelectClick.touch);
   });
 
+  // X2 (F11): the screen hands a mouse selection mode whatever its own Orbit / Select state says; a mouse left click over geometry then
+  // commits a selection. Needs the real viewport
+  // (skips without a GPU backend, like the tests around it): not run in the sandbox that wrote it.
+  testWidgets('X2: a mouse left click over geometry commits a selection in selection mode (what the screen hands a mouse)', (tester) async {
+    final toggled = <SelectionEntityRef>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 400,
+            height: 400,
+            child: PartViewport(
+              bodies: [_triangle],
+              selectedPlane: null,
+              onPlaneTap: (_) {},
+              onBackgroundTap: () {},
+              selectionMode: true,
+              onSelectionToggle: toggled.add,
+            ),
+          ),
+        ),
+      ),
+    );
+    if (!await _pumpUntilGpuReady(tester)) {
+      markTestSkipped('PartViewport GPU/Impeller setup did not complete - no real GPU backend in this sandbox');
+      return;
+    }
+    await tester.pump();
+    final origin = tester.getTopLeft(find.byType(PartViewport));
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: origin + const Offset(5, 5));
+    await mouse.moveTo(origin + const Offset(200, 200));
+    await tester.pump();
+    await mouse.down(origin + const Offset(200, 200));
+    await tester.pump();
+    await mouse.up();
+    await tester.pump();
+    expect(toggled, isNotEmpty, reason: 'a left click on the body selects it');
+    expect(toggled.first.kind, SelectionEntityKind.face);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'desktop input D4: a right click without a drag asks for a context menu with what is under it; a drag, a middle click and a touch do not',
     (tester) async {

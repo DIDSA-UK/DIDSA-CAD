@@ -270,6 +270,22 @@ bool pathEquals(List<String> a, List<String> b) {
   return true;
 }
 
+/// F9(b): a pick's occurrence path (root-based: the viewport reads it off the root's assembly-mesh, `asm-1/c1`) as the path a Part
+/// that is focused at [focus] (`AssemblyFocusStack.currentOccurrencePath`, from the root) knows it by: a mate, a measure or a preview posted
+/// to the focused Part names occurrences relative to that Part (`c1`), and the backend answers `422 occurrence_not_found` for a path that
+/// starts at the root. A path under [focus] loses [focus]'s segments; a path equal to [focus] is the focused Part's own geometry (`''`);
+/// `''` already means that and stays `''`; with no focus the path is unchanged. A path that is not under [focus] (a peer or a parent of
+/// the focused occurrence: nothing there can be picked while focused) is `null`: the caller refuses it rather than send it.
+String? occurrencePathRelativeToFocus(String path, List<String> focus) {
+  if (path.isEmpty || focus.isEmpty) return path;
+  final segments = path.split('/');
+  if (segments.length < focus.length) return null;
+  for (var i = 0; i < focus.length; i++) {
+    if (segments[i] != focus[i]) return null;
+  }
+  return segments.sublist(focus.length).join('/');
+}
+
 /// The top-level Occurrence a Mate reference belongs to. A reference into a
 /// sub-assembly is the `/`-joined path the assembly-mesh reports
 /// (`outer/inner`, [SelectionEntityRef.occurrenceId]); the first segment is

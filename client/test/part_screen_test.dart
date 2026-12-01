@@ -158,6 +158,37 @@ class _FakeDocumentBackend {
   /// C2 review: Parts whose `GET .../mates` answers 500, and how many of `part-1`'s next occurrence lists answer 500.
   final Set<String> failMatesFor = {};
 
+  /// F9(b): every `POST .../parts/{id}/mates` and `.../occurrences/{id}/preview-mate-solve`: the Part it went to, its path, query and body.
+  final List<({String part, String path, Map<String, String> query, Map<String, dynamic> body})> mateRequests = [];
+
+  /// F9(b): the real backend's `_check_mate_occurrence_path` for a mate's references against the Part the request is posted to: `""` is the
+  /// Part's own content, otherwise every `/`-joined segment must be an occurrence of the Part the previous one placed (its `resolved_part_id`).
+  /// A path that is not (a root-based `asm-1/c1` posted to `sub`) is `422 {"detail": {"type": "occurrence_not_found", ...}}`.
+  http.Response? _refuseMateReferences(String partId, Map<String, dynamic> body) {
+    bool exists(String path) {
+      if (path.isEmpty) return true;
+      var owner = partId;
+      for (final segment in path.split('/')) {
+        final list = owner == 'part-1' ? occurrences : (subOccurrences[owner] ?? const <Map<String, dynamic>>[]);
+        final found = list.where((o) => o['id'] == segment.split('#').first).firstOrNull;
+        if (found == null) return false;
+        owner = found['resolved_part_id'] as String? ?? '';
+      }
+      return true;
+    }
+
+    for (final reference in (body['references'] as List<dynamic>? ?? const <dynamic>[])) {
+      final map = reference as Map<String, dynamic>;
+      final midplane = map['midplane'] as Map<String, dynamic>?;
+      for (final path in [if (midplane?['b_occurrence_id'] != null) midplane!['b_occurrence_id'] as String, map['occurrence_id'] as String? ?? '']) {
+        if (!exists(path)) {
+          return _json({'detail': {'type': 'occurrence_not_found', 'occurrence_id': path}}, 422);
+        }
+      }
+    }
+    return null;
+  }
+
   /// C10 (C2-4): Parts whose `GET .../component-patterns` answers 500.
   final Set<String> failPatternsFor = {};
   int failOccurrencesGets = 0;
@@ -1085,8 +1116,12 @@ class _FakeDocumentBackend {
       constraintStatusRequests++;
       return _json(constraintStatusMatch.group(1) == 'part-1' ? constraintStatus : <String, dynamic>{}, 200);
     }
-    final previewMatch = RegExp(r'^/document/parts/part-1/occurrences/([^/]+)/preview-mate-solve$').firstMatch(path);
+    final previewMatch = RegExp(r'^/document/parts/([^/]+)/occurrences/([^/]+)/preview-mate-solve$').firstMatch(path);
     if (previewMatch != null && method == 'POST') {
+      final refused = _refuseMateReferences(previewMatch.group(1)!, body);
+      mateRequests.add((part: previewMatch.group(1)!, path: path, query: request.url.queryParameters, body: body));
+      if (refused != null) return refused;
+      if (previewMatch.group(1) != 'part-1') return http.Response('no preview', 404);
       previewMateSolveCount++;
       final answer = previewMateSolveAnswer;
       return answer == null ? http.Response('no preview', 404) : _json(answer, 200);
@@ -1099,6 +1134,10 @@ class _FakeDocumentBackend {
       return _json(listed == 'part-1' ? mates : (subMates[listed] ?? <dynamic>[]), 200);
     }
     if (matesGetMatch != null && method == 'POST') {
+      final postedTo = matesGetMatch.group(1)!;
+      mateRequests.add((part: postedTo, path: path, query: request.url.queryParameters, body: body));
+      final refused = _refuseMateReferences(postedTo, body);
+      if (refused != null) return refused;
       if (failMateCreate) return _json({'detail': 'No placement satisfies these mates together.'}, 422);
       final mate = {
         'id': 'mate-${_nextMateId++}',
@@ -1109,7 +1148,11 @@ class _FakeDocumentBackend {
         'suppressed': false,
         'allow_rotation': body['allow_rotation'] ?? true,
       };
-      mates.add(mate);
+      if (postedTo == 'part-1') {
+        mates.add(mate);
+      } else {
+        (subMates[postedTo] ??= <Map<String, dynamic>>[]).add(mate);
+      }
       if (request.url.queryParameters.containsKey('solve') && previewMateSolveAnswer != null) {
         for (final member in (previewMateSolveAnswer!['members'] as List)) {
           final target = occurrences.firstWhere((o) => o['id'] == member['occurrence_id'], orElse: () => const {});
@@ -15012,6 +15055,352 @@ void main() {
 
       List<SelectionEntityRef> selected(WidgetTester tester) => tester.widget<PartViewport>(find.byType(PartViewport)).selectedEntities.toList();
       List<String> focused(WidgetTester tester) => tester.widget<PartViewport>(find.byType(PartViewport)).focusedOccurrencePath;
+
+      // X1 (`docs/assembly-tree-overhaul-scope.md` 13.6; F9(b), not from the overhaul): under a focus the viewport's picks carry root-based
+      // paths (`asm-1/c1`) but the mate is posted to the focused Part `sub`, which knows `c1`. The fake backend refuses a path its Part does
+      // not have (422 `occurrence_not_found`), as the real one does, so a mate with the root's paths cannot be stored.
+      group('Mates under a focus use the focused level\'s paths (X1, F9(b))', () {
+        SelectionEntityRef face(String occurrence, int id) => SelectionEntityRef(
+            kind: SelectionEntityKind.face,
+            bodyId: 'body-${occurrence.isEmpty ? 'own' : occurrence.split('/').last}',
+            occurrenceId: occurrence,
+            id: id);
+
+        Future<void> pick(WidgetTester tester, List<SelectionEntityRef> faces) async {
+          for (final f in faces) {
+            tester.widget<PartViewport>(find.byType(PartViewport)).onSelectionToggle!(f);
+            await tester.pump();
+          }
+          await tester.pump(const Duration(milliseconds: 400));
+        }
+
+        Future<void> focusOn(WidgetTester tester, String id, {String action = 'Make Focus'}) async {
+          await _TreeProbe(tester).menuAction(id, action);
+          await _pumpUntil(tester, () => focused(tester).join('/') == id);
+          await settle(tester);
+          await settle(tester);
+        }
+
+        /// New Mate with the type [type], the [faces] picked.
+        Future<void> startMate(WidgetTester tester, List<SelectionEntityRef> faces, {String type = 'parallel'}) async {
+          await tapStartCommand(tester, 'Mate');
+          tester.widget<MatePanel>(find.byType(MatePanel)).onMateTypeChanged(type);
+          await tester.pump();
+          await pick(tester, faces);
+        }
+
+        Future<void> confirm(WidgetTester tester, _FakeDocumentBackend backend) async {
+          tester.widget<MatePanel>(find.byType(MatePanel)).onConfirm!();
+          await _pumpUntil(tester, () => backend.mateRequests.where((r) => r.path.endsWith('/mates')).isNotEmpty);
+          await settle(tester);
+        }
+
+        Iterable<({String part, String path, Map<String, String> query, Map<String, dynamic> body})> creates(_FakeDocumentBackend backend) =>
+            backend.mateRequests.where((r) => r.path.endsWith('/mates'));
+
+        List<String?> refIds(Map<String, dynamic> body) => [for (final r in body['references'] as List) (r as Map)['occurrence_id'] as String?];
+
+        void expectStoredOnSub(_FakeDocumentBackend backend) {
+          expect(creates(backend), hasLength(1));
+          expect(creates(backend).single.part, 'sub', reason: 'posted to the focused Part');
+          expect(backend.subMates['sub'], hasLength(3), reason: 'stored (the two the fixture has, and this): the fake refuses a path `sub` does not have');
+        }
+
+        testWidgets('Make Focus on asm-1: two picks post to sub as c1 / c2 and drive c2', (tester) async {
+          final backend = await openWithLevelMates(tester);
+          await focusOn(tester, 'asm-1');
+          await startMate(tester, [face('asm-1/c1', 1), face('asm-1/c2', 2)]);
+          await confirm(tester, backend);
+          expectStoredOnSub(backend);
+          final request = creates(backend).single;
+          expect(refIds(request.body), ['c1', 'c2']);
+          expect(request.query['occurrence_id'], 'c2', reason: 'the second pick is the one that moves: c2, not asm-1');
+          expect(request.query['solve'], 'auto');
+          expect(find.textContaining('occurrence not found'), findsNothing);
+        });
+
+        testWidgets('the ghost preview is asked of the focused Part with the same paths', (tester) async {
+          final backend = await openWithLevelMates(tester);
+          await focusOn(tester, 'asm-1');
+          await startMate(tester, [face('asm-1/c1', 1), face('asm-1/c2', 2)]);
+          final previews = backend.mateRequests.where((r) => r.path.endsWith('/preview-mate-solve')).toList();
+          expect(previews, isNotEmpty);
+          expect(previews.last.part, 'sub');
+          expect(previews.last.path, '/document/parts/sub/occurrences/c2/preview-mate-solve');
+          expect(refIds(previews.last.body), ['c1', 'c2']);
+        });
+
+        testWidgets('Edit Alone on asm-1: the same', (tester) async {
+          final backend = await openWithLevelMates(tester);
+          await focusOn(tester, 'asm-1', action: 'Edit Alone');
+          await startMate(tester, [face('asm-1/c1', 1), face('asm-1/c2', 2)]);
+          await confirm(tester, backend);
+          expectStoredOnSub(backend);
+          expect(refIds(creates(backend).single.body), ['c1', 'c2']);
+          expect(creates(backend).single.query['occurrence_id'], 'c2');
+        });
+
+        testWidgets('after Focus here to edit: the same', (tester) async {
+          final backend = await openWithLevelMates(tester, layout: desktop());
+          await open(tester, ['asm-1', 'asm-1#mates']);
+          await _TreeProbe(tester).tapRow('asm-1#mates#item:m1');
+          await settle(tester);
+          await tester.tap(find.byKey(const ValueKey('tree-focus-to-edit')));
+          await _pumpUntil(tester, () => focused(tester).join('/') == 'asm-1');
+          await settle(tester);
+          await settle(tester);
+          await tester.tap(find.byKey(const ValueKey('ribbon-tab-assembly')));
+          await settle(tester);
+          await tester.tap(find.byKey(const ValueKey('ribbon-Mate')));
+          await settle(tester);
+          tester.widget<MatePanel>(find.byType(MatePanel)).onMateTypeChanged('parallel');
+          await tester.pump();
+          await pick(tester, [face('asm-1/c1', 1), face('asm-1/c2', 2)]);
+          await confirm(tester, backend);
+          expectStoredOnSub(backend);
+          expect(refIds(creates(backend).single.body), ['c1', 'c2']);
+        });
+
+        testWidgets('on the second placement asm-2: its own paths', (tester) async {
+          final backend = await openWithLevelMates(tester);
+          await focusOn(tester, 'asm-2');
+          await startMate(tester, [face('asm-2/c1', 1), face('asm-2/c2', 2)]);
+          await confirm(tester, backend);
+          expectStoredOnSub(backend);
+          expect(refIds(creates(backend).single.body), ['c1', 'c2']);
+        });
+
+        testWidgets('a pick outside the focused occurrence is refused with a message and nothing is posted', (tester) async {
+          final backend = await openWithLevelMates(tester);
+          await focusOn(tester, 'asm-2');
+          await startMate(tester, [face('asm-1/c1', 1), face('asm-2/c2', 2)]);
+          expect(backend.mateRequests, isEmpty, reason: 'not even a preview is asked');
+          tester.widget<MatePanel>(find.byType(MatePanel)).onConfirm!();
+          await settle(tester);
+          expect(backend.mateRequests, isEmpty);
+          expect(find.textContaining('outside the part being edited'), findsOneWidget);
+          expect(find.textContaining('occurrence_not_found'), findsNothing);
+        });
+
+        testWidgets('review: the outside-focus message in the preview goes away once the picks are valid', (tester) async {
+          final backend = await openWithLevelMates(tester);
+          await focusOn(tester, 'asm-2');
+          await startMate(tester, [face('asm-1/c1', 1), face('asm-2/c2', 2)]);
+          expect(find.textContaining('outside the part being edited'), findsOneWidget, reason: 'said at the preview, not only at Confirm');
+          await pick(tester, [face('asm-1/c1', 1)]); // toggled off
+          await pick(tester, [face('asm-2/c1', 1)]);
+          expect(find.textContaining('outside the part being edited'), findsNothing);
+          expect(backend.mateRequests, isNotEmpty, reason: 'the preview ran for the valid pair');
+        });
+
+        testWidgets('a pick on the focused Part\'s own geometry sends "", the other pick its relative path', (tester) async {
+          final backend = await openWithLevelMates(tester);
+          await focusOn(tester, 'asm-1');
+          await startMate(tester, [face('', 1), face('asm-1/c2', 2)]);
+          await confirm(tester, backend);
+          expectStoredOnSub(backend);
+          expect(refIds(creates(backend).single.body), ['', 'c2']);
+          expect(creates(backend).single.query['occurrence_id'], 'c2');
+        });
+
+        testWidgets('a Width mate under a focus: both sides and the gap\'s second part (b_occurrence_id) are the focused level\'s', (tester) async {
+          final backend = await openWithLevelMates(tester, configure: (b) {
+            final c3 = <String, dynamic>{
+              'id': 'c3',
+              'external_ref': 'parts/c3.didsa',
+              'resolved_part_id': 'c3-part',
+              'name_override': null,
+              'transform': {'translation': [0.0, 0.0, 0.0], 'rotation_axis': [0.0, 0.0, 1.0], 'rotation_angle_degrees': 0.0},
+              'suppressed': false,
+              'hidden': false,
+              'fixed': false,
+            };
+            b.subOccurrences['sub'] = [...b.subOccurrences['sub']!, c3];
+            b.extraAssemblyInstances = [
+              ...b.extraAssemblyInstances,
+              for (final a in ['asm-1', 'asm-2']) instance([a, 'c3']),
+            ];
+          });
+          await focusOn(tester, 'asm-1');
+          await startMate(tester, [face('asm-1/c1', 1), face('asm-1/c2', 2), face('asm-1/c3', 3), face('asm-1/c3', 4)], type: 'width');
+          await confirm(tester, backend);
+          expectStoredOnSub(backend);
+          final request = creates(backend).single;
+          final references = (request.body['references'] as List).cast<Map<String, dynamic>>();
+          expect(references[0]['occurrence_id'], 'c1');
+          expect((references[0]['midplane'] as Map)['b_occurrence_id'], 'c2', reason: 'the gap spans two parts: the second is rebased too');
+          expect(references[1]['occurrence_id'], 'c3');
+          expect((references[1]['midplane'] as Map)['b_occurrence_id'], isNull, reason: 'one part: no second occurrence');
+        });
+
+        testWidgets('a focused-level mate row\'s tap highlights its faces on the instances the viewport draws (asm-1/c1, asm-1/c2)', (tester) async {
+          Map<String, dynamic> ref(String occ, int index) => {
+                'occurrence_id': occ,
+                'subshape_ref': {'body_id': 'body-$occ', 'shape_type': 'face', 'index': index},
+                'plane_ref': null,
+                'point_ref': null,
+              };
+          await openWithLevelMates(tester, layout: desktop(), configure: (b) {
+            b.subMates['sub'] = [
+              {...levelMate('m1', ['c1', 'c2']), 'references': [ref('c1', 1), ref('c2', 2)]},
+            ];
+          });
+          await focusOn(tester, 'asm-1');
+          await open(tester, ['asm-1', 'asm-1#mates']);
+          await _TreeProbe(tester).tapRow('asm-1#mates#item:m1');
+          await settle(tester);
+          expect({for (final e in selected(tester)) e.occurrenceId}, {'asm-1/c1', 'asm-1/c2'});
+          expect(selected(tester).every((e) => e.kind == SelectionEntityKind.face), isTrue);
+        });
+      });
+
+      // X2 (13.6; F11, F5, not from the overhaul): with a mouse the viewport selects with the left button whatever the screen's own mode
+      // says (the desktop layout has no Orbit / Select button), and an empty click clears everything that is selected.
+      group('A mouse always selects; an empty click clears everything (X2, F11, F5)', () {
+        bool viewportSelects(WidgetTester tester) => tester.widget<PartViewport>(find.byType(PartViewport)).selectionMode;
+
+        void emptyClick(WidgetTester tester) => tester.widget<PartViewport>(find.byType(PartViewport)).onClearSelection!();
+
+        testWidgets('desktop, mouse: the viewport selects at open, after Move/Rotate from the menu and from the drawer, and after Esc', (tester) async {
+          await openWithLevelMates(tester, layout: desktop());
+          expect(viewportSelects(tester), isTrue, reason: 'at open');
+
+          await _TreeProbe(tester).menuAction('plate', 'Move/Rotate');
+          await settle(tester);
+          expect(tester.widget<PartViewport>(find.byType(PartViewport)).selectedOccurrenceTransform, isNotNull, reason: 'Move/Rotate is on');
+          expect(viewportSelects(tester), isTrue, reason: 'the gizmo is grabbed with the left button; the view moves with the middle and right ones');
+
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await settle(tester);
+          expect(viewportSelects(tester), isTrue, reason: 'after Esc');
+
+          // The drawer's Move.
+          await _TreeProbe(tester).tapRow('asm-1');
+          await settle(tester);
+          tester.widget<AssemblyComponentSelectionDrawer>(find.byType(AssemblyComponentSelectionDrawer)).onMove!();
+          await settle(tester);
+          expect(viewportSelects(tester), isTrue, reason: 'after the drawer\'s Move');
+          expect(tester.widget<PartViewport>(find.byType(PartViewport)).selectedOccurrenceTransform, isNotNull);
+        });
+
+        testWidgets('desktop, mouse: after a tool closes the mode is still selection', (tester) async {
+          await openWithLevelMates(tester, layout: desktop());
+          await tester.tap(find.byKey(const ValueKey('ribbon-tab-assembly')));
+          await settle(tester);
+          await tester.tap(find.byKey(const ValueKey('ribbon-Mate')));
+          await settle(tester);
+          expect(find.byType(MatePanel), findsOneWidget);
+          tester.widget<MatePanel>(find.byType(MatePanel)).onCancel();
+          await settle(tester);
+          expect(find.byType(MatePanel), findsNothing);
+          expect(viewportSelects(tester), isTrue);
+        });
+
+        testWidgets('touch: Orbit / Select keeps its two modes, and Move/Rotate turns orbit on', (tester) async {
+          await openWithLevelMates(tester);
+          expect(viewportSelects(tester), isFalse, reason: 'a touch screen opens in orbit mode');
+          await toggleSelectionMode(tester);
+          expect(viewportSelects(tester), isTrue, reason: 'the button switched to selection');
+          await toggleSelectionMode(tester);
+          expect(viewportSelects(tester), isFalse);
+          await toggleSelectionMode(tester);
+          expect(viewportSelects(tester), isTrue);
+          await _TreeProbe(tester).menuAction('plate', 'Move/Rotate');
+          await settle(tester);
+          expect(viewportSelects(tester), isFalse, reason: 'Move/Rotate with touch needs free orbit');
+        });
+
+        testWidgets('a pointer that turns out to be a touch gives the two modes back', (tester) async {
+          final layout = desktop();
+          await openWithLevelMates(tester, layout: layout);
+          expect(viewportSelects(tester), isTrue);
+          layout.notePointer(PointerDeviceKind.touch);
+          await settle(tester);
+          expect(viewportSelects(tester), isFalse);
+          layout.notePointer(PointerDeviceKind.mouse);
+          await settle(tester);
+          expect(viewportSelects(tester), isTrue);
+        });
+
+        testWidgets('an empty click clears a selected component and closes its drawer, in the Assembly lens and in the Part lens', (tester) async {
+          await openWithLevelMates(tester, layout: desktop());
+          for (final lens in ['Assembly', 'Part']) {
+            if (lens == 'Part') {
+              await tester.tap(find.descendant(of: find.byKey(const ValueKey('ribbon-lens')), matching: find.text('Part')));
+              await settle(tester);
+            }
+            await _TreeProbe(tester).tapRow('plate');
+            await settle(tester);
+            expect(_TreeProbe(tester).model.selectedKey, 'plate', reason: lens);
+            emptyClick(tester);
+            await settle(tester);
+            expect(_TreeProbe(tester).model.selectedKey, isNull, reason: '$lens: the component is deselected');
+            expect(find.byType(AssemblyComponentSelectionDrawer), findsNothing, reason: lens);
+          }
+        });
+
+        testWidgets('an empty click clears a selected mate row and the faces it lit', (tester) async {
+          Map<String, dynamic> ref(String occ, int index) => {
+                'occurrence_id': occ,
+                'subshape_ref': {'body_id': 'body-$occ', 'shape_type': 'face', 'index': index},
+                'plane_ref': null,
+                'point_ref': null,
+              };
+          await openWithLevelMates(tester, layout: desktop(), configure: (b) {
+            b.subMates['sub'] = [
+              {...levelMate('m1', ['c1', 'c2']), 'references': [ref('c1', 1), ref('c2', 2)]},
+            ];
+          });
+          await _TreeProbe(tester).menuAction('asm-1', 'Make Focus');
+          await _pumpUntil(tester, () => focused(tester).join('/') == 'asm-1');
+          await settle(tester);
+          await open(tester, ['asm-1', 'asm-1#mates']);
+          await _TreeProbe(tester).tapRow('asm-1#mates#item:m1');
+          await settle(tester);
+          expect(selected(tester), isNotEmpty);
+          expect(_TreeProbe(tester).model.selectedKey, 'asm-1#mates#item:m1');
+          emptyClick(tester);
+          await settle(tester);
+          expect(selected(tester), isEmpty);
+          expect(_TreeProbe(tester).model.selectedKey, isNull, reason: 'the mate row is deselected too');
+        });
+
+        testWidgets('an empty click clears a selected plane', (tester) async {
+          await openWithLevelMates(tester, layout: desktop());
+          tester.widget<PartViewport>(find.byType(PartViewport)).onPlaneTap(ReferencePlaneKind.xy);
+          await settle(tester);
+          expect(tester.widget<PartViewport>(find.byType(PartViewport)).selectedPlane, ReferencePlaneKind.xy);
+          emptyClick(tester);
+          await settle(tester);
+          expect(tester.widget<PartViewport>(find.byType(PartViewport)).selectedPlane, isNull);
+        });
+
+        testWidgets('review: an empty click while a tool panel is open leaves the tree selection (the live row of the edit) alone', (tester) async {
+          await openWithLevelMates(tester, layout: desktop());
+          await _TreeProbe(tester).tapRow('plate');
+          await settle(tester);
+          await tester.tap(find.byKey(const ValueKey('ribbon-tab-assembly')));
+          await settle(tester);
+          await tester.tap(find.byKey(const ValueKey('ribbon-Pattern')));
+          await settle(tester);
+          expect(find.byType(ComponentPatternPanel), findsOneWidget);
+          final before = _TreeProbe.lastModel!.selectedKey;
+          emptyClick(tester);
+          await settle(tester);
+          expect(_TreeProbe.lastModel!.selectedKey, before, reason: 'a tool session owns the selection');
+        });
+
+        testWidgets('a tool that owns the selection keeps today\'s rule: Move/Rotate keeps its component', (tester) async {
+          await openWithLevelMates(tester, layout: desktop());
+          await _TreeProbe(tester).menuAction('plate', 'Move/Rotate');
+          await settle(tester);
+          expect(_TreeProbe.lastModel!.selectedKey, 'plate');
+          emptyClick(tester);
+          await settle(tester);
+          expect(_TreeProbe.lastModel!.selectedKey, 'plate', reason: 'the gizmo\'s target stays while the tool is on');
+          expect(tester.widget<PartViewport>(find.byType(PartViewport)).selectedOccurrenceTransform, isNotNull);
+        });
+      });
 
       testWidgets("a nested level's folder fetches once and lists its mates, the broken one red", (tester) async {
         final backend = await openWithLevelMates(tester, layout: desktop());

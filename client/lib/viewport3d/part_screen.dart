@@ -2910,6 +2910,14 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     setState(() => _selectionMode = !_selectionMode);
   }
 
+  /// X2 (F11, F5): the mode the viewport runs in. With a mouse (the last pointer was a mouse or trackpad, [LayoutModeScope.mouseActiveOf])
+  /// the left button always selects whatever [_selectionMode] says: the desktop layout has no Orbit / Select button, so the mode could
+  /// neither be seen nor changed, and Move/Rotate left it in orbit mode (no hover, a left click that picked nothing). Middle and right drags
+  /// orbit and pan in selection mode (D1), so nothing is lost. It is decided here, not in the viewport, because the screen already knows
+  /// the layout's pointer state from the first frame (the viewport only learns its pointer kind from an event over it) and every
+  /// tool's own use of [_selectionMode] stays as it was: with touch, the two modes and the button are as before. Read in [build] only.
+  bool get _viewportSelectionMode => _selectionMode || LayoutModeScope.mouseActiveOf(context);
+
   /// Whether the top-left hamburger/feature-tree FAB column should
   /// currently show at all - "something else owns this corner/needs the
   /// whole screen right now" modes. On-device feedback ("I do want
@@ -3962,8 +3970,45 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     });
   }
 
+  /// X2 (F5): an empty click in the viewport ([PartViewport.onClearSelection]). It clears [_clearSelectedEntities]'s entities and, when no tool
+  /// owns the selection (the Move/Rotate gizmo, Mate, pattern source picking keep today's rule: the entities only), everything else that is
+  /// selected: the component (in either lens: the drawer closes with it), a selected mate row, a plane and a created plane (and the
+  /// toolbar of the plane), and a tree row, in any tree (a feature, a folder, a mate or an occurrence).
+  void _onViewportEmptyClick() {
+    if (_selectOtherSheetOpen) {
+      _closeSelectOther();
+      return;
+    }
+    _clearSelectedEntities();
+    // Any tool or panel session (Extrude, Fillet, Create Plane, the orientation step, a tree picker...) keeps its own selection and the live
+    // row it is editing: only the entities went.
+    if (_moveRotateComponentActive ||
+        _mateActive ||
+        _componentPatternPickingSources ||
+        _componentPatternPanelActive ||
+        _anyToolSessionActive ||
+        _treeModel.picker != null) {
+      return;
+    }
+    if (_selectedTreePath == null &&
+        _selectedMateId == null &&
+        _selectedPlane == null &&
+        _selectedCreatePlaneFeatureId == null &&
+        _treeModel.selectedKey == null) {
+      return;
+    }
+    setState(() {
+      _selectedTreePath = null;
+      _selectedMateId = null;
+      _selectedPlane = null;
+      _selectedCreatePlaneFeatureId = null;
+      _treeModel.selectedKey = null;
+      _toolbarOpen = false;
+    });
+  }
+
   /// Item 4: "Empty space tap -> clears entire selection set" - passed to
-  /// [PartViewport.onClearSelection], fired by a tap (Fix 4) when the
+  /// [PartViewport.onClearSelection] (through [_onViewportEmptyClick]), fired by a tap (Fix 4) when the
   /// cursor's hover hit is null. See [_toggleSelectedEntity]'s doc comment
   /// for why this also reschedules the preview during [_extrudeActive]/
   /// [_filletActive]/[_chamferActive].
@@ -4801,23 +4846,48 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// The `type` / `value` / `references` a create or preview sends for the mate being authored.
   String get _mateWireType => _mateType == kWidthMateType ? WidthPick.wireType(_widthOffset) : (_mateType == kSymmetricMateType ? 'coincident' : _mateType);
   double? get _mateWireValue => _mateType == kWidthMateType ? WidthPick.wireValue(_widthOffset) : (_mateType == kSymmetricMateType ? null : _mateValue);
-  List<MateEntityRefDto> _mateWireReferences() =>
-      _mateIsWidth ? _widthPick.references() : [for (final entity in _selectedEntities) _mateEntityRefFor(entity)];
+  ///
+  /// F9(b): the picks carry root-based occurrence paths (`asm-1/c1`, read off the root's assembly-mesh) but the mate is posted to the
+  /// focused Part, which knows its occurrences as `c1`: every path goes through [_focusLevelOccurrenceId] first.
+  List<MateEntityRefDto> _mateWireReferences() => _mateIsWidth
+      ? _widthPick.references()
+      : [for (final entity in _selectedEntities) _mateEntityRefFor(entity, occurrenceId: _focusLevelOccurrenceId(entity.occurrenceId))];
+
+  /// F9(b): a pick's (root-based) occurrence path as the focused Part names it ([occurrencePathRelativeToFocus]); a path that is not under
+  /// the focus comes back unchanged, which [_matePickOutsideFocus] has refused before anything is sent.
+  String _focusLevelOccurrenceId(String occurrenceId) =>
+      occurrencePathRelativeToFocus(occurrenceId, _focusStack?.currentOccurrencePath ?? const <String>[]) ?? occurrenceId;
+
+  /// F9(b): whether a pick of the mate being authored is not at or below the focused occurrence (a peer or parent of it: not selectable
+  /// under a focus, so a stale pick or a path from elsewhere). Such a mate is refused with a message, never sent.
+  bool get _matePickOutsideFocus {
+    final focus = _focusStack?.currentOccurrencePath ?? const <String>[];
+    // Width / Symmetric picks were converted with the focus they were made under: another focus (it moved while the tool stayed open) is
+    // as good as outside.
+    if (_mateIsWidth && !_widthPick.isEmpty && !listEquals(_widthPick.focus, focus)) return true;
+    if (focus.isEmpty) return false;
+    return _selectedEntities.any((e) => occurrencePathRelativeToFocus(e.occurrenceId, focus) == null);
+  }
+
+  static const String _matePickOutsideFocusMessage =
+      'A picked face is outside the part being edited. Pick faces inside it, or exit the focus first.';
 
   /// The occurrences in the order a solve prefers to drive them: the part to centre (the tab, picked last) before the gap's.
   List<String> get _mateDrivePreference {
+    // The focused level's ids (F9(b)): [_drivableOccurrenceId] looks them up in the focused Part's [_occurrences].
+    String id(SelectionEntityRef e) => _focusLevelOccurrenceId(e.occurrenceId);
     if (_mateIsWidth) {
       final picks = _widthPick.picks;
       // Symmetric: the two mirrored parts move, the mirror plane's part is last choice; Width: the part(s) to centre first.
-      if (_widthPick.symmetric) return [picks[0].occurrenceId, picks[1].occurrenceId, picks[2].occurrenceId];
-      return [picks[2].occurrenceId, picks[3].occurrenceId, picks[0].occurrenceId, picks[1].occurrenceId];
+      if (_widthPick.symmetric) return [id(picks[0]), id(picks[1]), id(picks[2])];
+      return [id(picks[2]), id(picks[3]), id(picks[0]), id(picks[1])];
     }
     final entities = _selectedEntities.toList();
-    return [entities[1].occurrenceId, entities[0].occurrenceId];
+    return [id(entities[1]), id(entities[0])];
   }
 
   void _resetWidth() {
-    _widthPick = WidthPick(const [], _mateType == kSymmetricMateType);
+    _widthPick = WidthPick(const [], _mateType == kSymmetricMateType, List<String>.of(_focusStack?.currentOccurrencePath ?? const <String>[]));
     _widthOffset = null;
     _widthError = null;
     _widthPairToken++;
@@ -4825,6 +4895,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
 
   /// Toggles a face into the Width picks (see [WidthPick.toggle]); a refused face says why in the panel.
   void _toggleWidthPick(SelectionEntityRef entity) {
+    // F9(b): picks made under another focus (the tool stayed open while the focus moved) name occurrences of another level: start over.
+    final focus = _focusStack?.currentOccurrencePath ?? const <String>[];
+    if (!listEquals(_widthPick.focus, focus)) _widthPick = WidthPick(const [], _widthPick.symmetric, List<String>.of(focus));
     final (next, why) = _widthPick.toggle(entity);
     setState(() {
       _widthPick = next;
@@ -4860,7 +4933,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (focusPartId == null) return;
     final token = ++_widthPairToken;
     MeasureEntityRefDto ref(SelectionEntityRef e) => MeasureEntityRefDto(
-          occurrenceId: e.occurrenceId,
+          occurrenceId: _focusLevelOccurrenceId(e.occurrenceId),
           subshapeRef: SubShapeRefDto(bodyId: e.bodyId, shapeType: 'face', index: e.id),
         );
     try {
@@ -5736,7 +5809,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// own contribution). Only ever called with a vertex/edge/face entity -
   /// [_mateSelectionFilter] guarantees nothing else can be picked while
   /// [_mateActive].
-  static MateEntityRefDto _mateEntityRefFor(SelectionEntityRef entity) {
+  ///
+  /// [occurrenceId] is the path to send, the focused level's ([_focusLevelOccurrenceId] of the pick's): the pick's own is root-based and
+  /// only right with no focus, so it is required.
+  static MateEntityRefDto _mateEntityRefFor(SelectionEntityRef entity, {required String occurrenceId}) {
     final shapeType = switch (entity.kind) {
       SelectionEntityKind.face => 'face',
       SelectionEntityKind.edge => 'edge',
@@ -5744,7 +5820,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _ => throw ArgumentError('Mate only supports face/edge/vertex entities, got ${entity.kind}'),
     };
     return MateEntityRefDto(
-      occurrenceId: entity.occurrenceId,
+      occurrenceId: occurrenceId,
       subshapeRef: SubShapeRefDto(bodyId: entity.bodyId, shapeType: shapeType, index: entity.id),
     );
   }
@@ -5779,8 +5855,11 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   Future<void> _scheduleMatePreview() async {
     final part = _part;
     final focusPartId = _focusStack?.current ?? part?.id;
-    if (part == null || focusPartId == null || !_matePicksComplete) {
+    // The outside-focus message goes with the picks that caused it.
+    if (_mateError == _matePickOutsideFocusMessage && !_matePickOutsideFocus) _mateError = null;
+    if (part == null || focusPartId == null || !_matePicksComplete || _matePickOutsideFocus) {
       setState(() {
+        if (part != null && _matePicksComplete && _matePickOutsideFocus) _mateError = _matePickOutsideFocusMessage;
         _matePreviewMembers = const [];
         _resetMateBranchChoice();
         _applyMateBranchPreview(null);
@@ -5884,6 +5963,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final part = _part;
     final focusPartId = _focusStack?.current ?? part?.id;
     if (part == null || focusPartId == null || !_matePicksComplete) return;
+    if (_matePickOutsideFocus) {
+      setState(() => _mateError = _matePickOutsideFocusMessage);
+      return;
+    }
     final references = _mateWireReferences();
     setState(() {
       _mateSaving = true;
@@ -21811,7 +21894,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       featureOwner: () async {
         final owners = await _api.faceOwnerFeatures(
           partId,
-          [MeasureEntityRefDto(occurrenceId: entity.occurrenceId, subshapeRef: SubShapeRefDto(bodyId: entity.bodyId, shapeType: 'face', index: entity.id))],
+          [MeasureEntityRefDto(occurrenceId: _focusLevelOccurrenceId(entity.occurrenceId), subshapeRef: SubShapeRefDto(bodyId: entity.bodyId, shapeType: 'face', index: entity.id))],
           rollbackExcludedFeatureIds: rollback,
         );
         return owners.single;
@@ -26864,7 +26947,11 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         _ => null,
       };
       if (kind == null) continue;
-      entities.add(SelectionEntityRef(kind: kind, bodyId: sub.bodyId, id: sub.index, occurrenceId: ref.occurrenceId));
+      // F9(b): a mate of the focused Part names its occurrences as that Part does (`c1`); the viewport's instances are root-based
+      // (`asm-1/c1`): the focused level's path first, then the tree root's ([_fullPath] alone adds only the root's, `[]` under Make Focus).
+      // `''` stays `''`: the focused Part's own geometry, which the viewport also draws as its own.
+      final full = ref.occurrenceId.isEmpty ? '' : _fullPath([..._focusRelPath, ...ref.occurrenceId.split('/')]).join('/');
+      entities.add(SelectionEntityRef(kind: kind, bodyId: sub.bodyId, id: sub.index, occurrenceId: full));
     }
     setState(() {
       _selectedMateId = mate.id;
@@ -30968,7 +31055,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                   // true as a one-time default on open; the FAB (visible
                   // throughout, see floatingActionButton below) can toggle
                   // it either way from there, same as any other time.
-                  selectionMode: _selectionMode,
+                  selectionMode: _viewportSelectionMode,
                   selectedEntities: _selectedEntities,
                   highlightedInstanceKeys: _treeHighlightKeys(),
                   treeHover: _treeHover,
@@ -30980,7 +31067,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                   onSelectClick: (click) => _selectClick = click,
                   // Desktop input D4: a right click without a drag.
                   onContextMenuRequested: (hit, at) => unawaited(_onViewportContextMenu(hit, at)),
-                  onClearSelection: _clearSelectedEntities,
+                  onClearSelection: _onViewportEmptyClick,
                   onBoxSelect: _onBoxSelect,
                   onSelectOtherRequested: _handleSelectOtherRequested,
                   highlightOverride: _selectOtherHighlight ?? _breadcrumbPreviewHighlight,
