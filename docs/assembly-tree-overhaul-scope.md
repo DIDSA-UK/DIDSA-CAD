@@ -1978,7 +1978,7 @@ change.
 | Chunk (session) | Status | PR | Model used | Notes |
 |---|---|---|---|---|
 | X1 + X2 (S1): mates under a focus (F9(b)); desktop selection (F11, F5) | not started | | | Not from the overhaul. One PR. Blocks mating in sub-assemblies and desktop picking |
-| X3 (S5) sketch mouse drag (F3) | PR open | PR_NUM | Sonnet 5.5 | Not from the overhaul. `beginPointDrag` / `beginLineDrag` take the press point; the Orbit View's mouse grab and touch drag mode pass it. Not run on a device |
+| X3 (S5) sketch mouse drag (F3) | PR open | 427 | Sonnet 5.5 | Not from the overhaul. `beginPointDrag` / `beginLineDrag` take the press point; the Orbit View's mouse grab and touch drag mode pass it. Not run on a device |
 | X4 (S6) Edit Mate, flickers (F7, F4, F14), C4-7, C10-4 | not started | | | F7, F4, F14 not from the overhaul |
 | X5 (S4) C0 + F6, F13, F15, F16 | not started | | | Replaces C0 (12.6) |
 | X6 (S3) contract (F1, F8), C10-2 | not started | | | Manager review |
