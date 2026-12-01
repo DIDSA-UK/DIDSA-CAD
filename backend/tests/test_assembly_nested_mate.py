@@ -162,3 +162,60 @@ def test_deleting_the_top_level_occurrence_removes_mates_into_it():
     assert client.post(f"/document/parts/{top_id}/mates", json=_mate_payload(scene, "mover", "outer/inner")).status_code == 201
     assert client.delete(f"/document/parts/{top_id}/occurrences/outer").status_code == 204
     assert client.get(f"/document/parts/{top_id}/mates").json() == []
+
+
+# --- F9(b) (docs/assembly-tree-overhaul-scope.md 13.6 X1): a mate posted to a focused sub-assembly's Part ---------------------------------------
+# The client (focused in a sub-assembly) reads root-based paths (`asm-1/c1`) off the root's assembly-mesh. The mate is posted to the focused
+# Part (`sub`), which knows its occurrences as `c1` / `c2`: the root-based path does not exist there. The client must send the relative one.
+
+
+def _build_focused_scene() -> dict:
+    """top -> asm-1 (part `sub`); sub -> c1, c2 (two boxes)."""
+    box_a = _make_box_part("BoxA")
+    box_b = _make_box_part("BoxB")
+    sub = _make_box_part("Sub")
+    top = _make_box_part("Top")
+    exports = {name: _export_part(p["id"]) for name, p in {"a": box_a, "b": box_b, "sub": sub, "top": top}.items()}
+    parts = {name: e["document"]["parts"][0] for name, e in exports.items()}
+    parts["sub"]["features"] = []
+    parts["sub"]["occurrences"] = [_occurrence("c1", box_a["id"], (0.0, 0.0, 0.0)), _occurrence("c2", box_b["id"], (300.0, 0.0, 0.0))]
+    parts["top"]["features"] = []
+    parts["top"]["occurrences"] = [_occurrence("asm-1", sub["id"], (0.0, 0.0, 0.0))]
+    parts["top"]["mates"] = []
+    payload = {
+        "schema_version": exports["top"]["schema_version"],
+        "document": {"id": "focused-doc", "root_part_id": top["id"], "parts": list(parts.values())},
+        "sketches": [s for e in exports.values() for s in e["sketches"]],
+    }
+    assert client.post("/document/import/native", json=payload).status_code == 200
+    return {"top": top, "sub": sub, "a": box_a, "b": box_b}
+
+
+def _focused_mate(scene: dict, first: str, second: str) -> dict:
+    face_a = _find_planar_face(scene["a"]["id"], scene["a"]["body_id"], (0.0, 0.0, 1.0))
+    face_b = _find_planar_face(scene["b"]["id"], scene["b"]["body_id"], (0.0, 0.0, -1.0))
+    return {
+        "type": "coincident",
+        "references": [
+            {"occurrence_id": first, "subshape_ref": {"body_id": scene["a"]["body_id"], "shape_type": "face", "index": face_a}},
+            {"occurrence_id": second, "subshape_ref": {"body_id": scene["b"]["body_id"], "shape_type": "face", "index": face_b}},
+        ],
+    }
+
+
+def test_a_mate_posted_to_the_focused_sub_assembly_refuses_root_based_paths_and_accepts_relative_ones():
+    scene = _build_focused_scene()
+    sub_id = scene["sub"]["id"]
+
+    # What the client sent before X1: the picks' root-based paths, posted to the focused Part.
+    root_based = client.post(f"/document/parts/{sub_id}/mates", json=_focused_mate(scene, "asm-1/c1", "asm-1/c2"))
+    assert root_based.status_code == 422, root_based.text
+    assert root_based.json()["detail"] == {"type": "occurrence_not_found", "occurrence_id": "asm-1/c1"}
+
+    # The same mate with the focused level's paths.
+    relative = client.post(f"/document/parts/{sub_id}/mates", json=_focused_mate(scene, "c1", "c2"))
+    assert relative.status_code == 201, relative.text
+
+    # The same on the solving call: the driven occurrence is the focused level's `c2`, not `asm-1`.
+    solve = client.post(f"/document/parts/{sub_id}/occurrences/c2/solve", json={})
+    assert solve.status_code == 200, solve.text
