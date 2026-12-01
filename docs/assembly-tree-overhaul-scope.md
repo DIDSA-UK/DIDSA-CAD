@@ -2039,6 +2039,10 @@ copy v4; `origin_folder`, `root_name` and the optional `document_name`.
   "Part 1" in the app until X7 passes it. Deliberate (X6 does not touch `part_screen.dart`).
 - **X6-3** (X7): the phone sheet and the desktop tree list the default planes under **Origin** now (X6 only updated the tests that tapped
   "Planes"); X7 draws the Origin row's own look and counts.
+- **X6-4** (X7; medium review, nit): `seededTreeRestore` counts a stored `#planes` as waiting while the live part is unset, so a pre-v4 key reads
+  as restorable until the live part arrives and then opens nothing (spec 12 says so; no migration to `#origin`). Stop counting it, or prune on arrival.
+- **X6-5** (X7; medium review, nit): `part_screen_test.dart` "the Part lens shows the whole tree..." now checks only that Origin is above the
+  components; assert the whole ordered key list as its sibling does.
 
 **Owner device checks owed:** after **S1**, X1's part (DeX): Make Focus on a sub-assembly made with Create Component, renamed and saved,
 and mate two of its parts (two picks, and Width); the same in Edit Alone and on the second placement. X2's part (DeX): left
