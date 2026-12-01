@@ -15182,6 +15182,17 @@ void main() {
           expect(find.textContaining('occurrence_not_found'), findsNothing);
         });
 
+        testWidgets('review: the outside-focus message in the preview goes away once the picks are valid', (tester) async {
+          final backend = await openWithLevelMates(tester);
+          await focusOn(tester, 'asm-2');
+          await startMate(tester, [face('asm-1/c1', 1), face('asm-2/c2', 2)]);
+          expect(find.textContaining('outside the part being edited'), findsOneWidget, reason: 'said at the preview, not only at Confirm');
+          await pick(tester, [face('asm-1/c1', 1)]); // toggled off
+          await pick(tester, [face('asm-2/c1', 1)]);
+          expect(find.textContaining('outside the part being edited'), findsNothing);
+          expect(backend.mateRequests, isNotEmpty, reason: 'the preview ran for the valid pair');
+        });
+
         testWidgets('a pick on the focused Part\'s own geometry sends "", the other pick its relative path', (tester) async {
           final backend = await openWithLevelMates(tester);
           await focusOn(tester, 'asm-1');

@@ -3987,7 +3987,6 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         _componentPatternPickingSources ||
         _componentPatternPanelActive ||
         _anyToolSessionActive ||
-        _anyToolPanelOpen ||
         _treeModel.picker != null) {
       return;
     }
@@ -5856,6 +5855,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   Future<void> _scheduleMatePreview() async {
     final part = _part;
     final focusPartId = _focusStack?.current ?? part?.id;
+    // The outside-focus message goes with the picks that caused it.
+    if (_mateError == _matePickOutsideFocusMessage && !_matePickOutsideFocus) _mateError = null;
     if (part == null || focusPartId == null || !_matePicksComplete || _matePickOutsideFocus) {
       setState(() {
         if (part != null && _matePicksComplete && _matePickOutsideFocus) _mateError = _matePickOutsideFocusMessage;
