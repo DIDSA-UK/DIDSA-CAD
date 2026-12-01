@@ -2019,7 +2019,7 @@ and X2 write the real ones).
   only), and `backend-verify.yml` runs only on `backend/**`, so the copy-equality test skips in CI and a docs-only change runs
   nothing: the owner's copy can drift from the tested one with CI green. A step on a runner that has `docs/` could compare the
   two folders' bytes (that needs no OCCT); running `--check` still needs the backend's environment. (High review, nit.)
-- *X9:* the mates store faces by `index` (Wrist.didsa: 5, 1, 4, 3), and the face order is not promised across OCCT builds. Whether
+- *X9:* the mates store faces by `index` (Wrist.didsa, in file order: 5, 4, 1, 3), and the face order is not promised across OCCT builds. Whether
   mate resolution falls back to the stored signature when the index no longer matches was not checked; the tests ran in one
   environment only (x86_64), and the backend CI also has an arm64 leg. If a leg fails on the roll-up, regenerate there first.
   (High review, nit.)

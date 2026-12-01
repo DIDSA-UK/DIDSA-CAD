@@ -202,6 +202,7 @@ def compose(files: dict[str, dict]) -> dict:
         part = copy.deepcopy(content["document"]["parts"][0])
         for occurrence in part["occurrences"]:
             occurrence["resolved_part_id"] = by_path[occurrence["external_ref"]]["id"]
+            assert occurrence["ref_part_id"] == occurrence["resolved_part_id"], occurrence["id"]  # the client also looks a file up by this id
         parts.append(part)
         sketches.extend(content["sketches"])
     root = next(content["document"]["root_part_id"] for path, content in files.items() if path == _file_for("Rover"))
