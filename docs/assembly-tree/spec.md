@@ -15,7 +15,7 @@ token. Sections 6, 7, 8, 11, 12 and 13 say so where they are affected. The endpo
 Version 4 (vectors version 4, tree overhaul scope 13.2, X6; both decided by the owner on 1 Dec 2026) changes two rules and adds no
 endpoint field: **section 3**'s last paragraph (the root row's name can carry the document's name: `Rover <Part 1>`) and
 **section 13** (the live row's first child is a new **Origin** folder holding the three default planes; Planes holds only the
-plane features and is listed only when there are some). Sections 7, 8, 9, 11 and 12 say so where they are affected.
+plane features and is listed only when there are some). Sections 7, 8, 9 and 12 say so where they are affected.
 
 Words used below: a **node** is one placed occurrence in the response; a **row** is one line a client draws; **siblings** are
 the occurrences one Part places, in the Part's order. "Unsaved" is client state: the backend never reports it.
@@ -170,7 +170,7 @@ For each node, among its siblings:
 **The root row's name** (version 4). The client may pass one more input, `document_name`: the file the document was opened from or
 saved as, without its extension, as the client's title shows it. It is passed **only for a tree rooted at the document's root
 Part**; a tree rooted elsewhere (Edit Alone's tree, rooted at the target's Part; the focus-rooted fallback; DIDSA-VR's room tree;
-a part opened from inside an assembly) gets none, so the answer needs no new field. Trimmed, with `p` = `part_name`:
+a part opened from inside an assembly) gets none, so the answer needs no new field. Trimmed, with `p` = `part_name` (trimmed too):
 
 1. no `document_name` (absent, empty or only spaces): the root row's name is `p`, as before version 4;
 2. else `p` looks generated (rule 2), or `p` and `document_name` are the same (compared trimmed, ignoring case): `document_name`
@@ -260,7 +260,8 @@ mate and pattern items it has fetched (per folder key, section 14).
 1. **The root row** (key `""`, depth 0, kind `root`): always first and always open; it does not collapse. Its label is section 3's root name.
 2. **The root's children** at depth 1, as section 4 lists them (occurrence rows and group rows).
 3. Under an **open occurrence row**: its children at depth + 1, then (an assembly row) its Mates and Patterns folders at depth + 1
-   (section 14), then its features (when fetched) at depth + 1.
+   (section 14), then its features (when fetched) at depth + 1. The **live** row (section 13) lists its Origin folder first, before its
+   children (version 4).
 4. Under an **open group row**: its members at depth + 1, each followed by its own rows when it is open.
 5. After the root's children: the **Mates** folder (if `mates.count > 0`), then **Patterns** (if `patterns.count > 0`), at
    depth 1; then the root's own features, at depth 1 (a Part opened on its own: the root row and its features). This is section

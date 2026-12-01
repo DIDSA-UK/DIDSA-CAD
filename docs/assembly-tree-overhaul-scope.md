@@ -2014,7 +2014,7 @@ and X2 write the real ones).
 11. *Sessions.* Group chunks into sessions to save tokens: 13.1's table.
 
 **X6 (S3) done, in review (2 Dec 2026).** Spec 3 (the root row's name, `document_name`) and spec 13 (an **Origin** folder first) are in, vectors are **version 4**
-(144 cases: 16 changed, 19 new), and the Flutter model passes them with its API kept (`AssemblyTreeModel.documentName` is the optional input,
+(145 cases: 16 changed, 20 new), and the Flutter model passes them with its API kept (`AssemblyTreeModel.documentName` is the optional input,
 null by default; `rootLabel`). `part_screen.dart` still shows `_part?.name`; X7 passes the document name. VR keeps v2 until X11 copies v4.
 The model's `AssemblyRowKind` gained `originFolder`, so the three exhaustive switches in `part_screen.dart` and the icon switch in
 `assembly_tree_view.dart` got one `case AssemblyRowKind.originFolder:` line each (the compiler requires it; nothing else changed in either).
@@ -2025,16 +2025,15 @@ plane features and only when there are some, an old `#planes` key is dropped): `
 `live_part_three_levels_down_folders_open`, `live_part_leaf_four_deep`, `live_part_at_root_of_assembly`, `live_part_assembly_with_mates`,
 `live_filter_default_plane`, `live_filter_plane_feature_twice`, `live_filter_features`, `live_filter_hidden`, `live_filter_empty_query`,
 `live_restore_folder_key_and_feature_key`. No case without a live part changed. New: kind `root_name` (the `rows` inputs plus an optional
-`document_name`), nine `root_name_*` cases (kinds `root_name`, `filter`, `live_part`) and ten `live_origin_*`, `live_filter_*` and
+`document_name`), ten `root_name_*` cases (kinds `root_name`, `filter`, `live_part`; one has spaces around `part_name`) and ten `live_origin_*`, `live_filter_*` and
 `live_restore_*` cases (`generate.py --changed <v3 file>` lists the changed ones).
 **For X7:** pass `documentName` only for a tree rooted at the document's root Part (not Edit Alone's, the focus-rooted fallback or a part opened
 from inside an assembly); `_treeRootDisplayName` and the title; the view's Origin folder row (icon, counts) and the Origin / Planes taps. **For X11:**
 copy v4; `origin_folder`, `root_name` and the optional `document_name`.
 
 **Nits carried:** (each chunk adds its own here, with the chunk it is for)
-- **X6-1** (X7; high review, nit): a row switched away from keeps its open folder keys across a merge (C10-2), but when it is made live again a
-  folder that emptied in between is not pruned (the same-row refresh prunes it), so it can come back open when it refills. Prune the former row's
-  folder keys on the way back (`setLivePart`, `before.key != live.key` branch).
+- **X6-1** (high review, nit): **done** after the manager review: a row made live again drops the open folder keys its new data no longer has
+  (`setLivePart`); model test "X6-1: a row made live again drops the open folders its new data no longer has; a folder that fills again starts collapsed".
 - **X6-2** (X7): `AssemblyTreeModel.documentName` is not set by any screen yet (`part_screen.dart` shows `_part?.name`): the root row still reads
   "Part 1" in the app until X7 passes it. Deliberate (X6 does not touch `part_screen.dart`).
 - **X6-3** (X7): the phone sheet and the desktop tree list the default planes under **Origin** now (X6 only updated the tests that tapped
@@ -2043,6 +2042,8 @@ copy v4; `origin_folder`, `root_name` and the optional `document_name`.
   as restorable until the live part arrives and then opens nothing (spec 12 says so; no migration to `#origin`). Stop counting it, or prune on arrival.
 - **X6-5** (X7; medium review, nit): `part_screen_test.dart` "the Part lens shows the whole tree..." now checks only that Origin is above the
   components; assert the whole ordered key list as its sibling does.
+- **X6-6** (spec, nit): addressed in the manager-review fix round: section 7 item 3 now points to section 13 for the live row's Origin-first order and the
+  version 4 note no longer lists section 11 (it has no version 4 change).
 
 **Owner device checks owed:** after **S1**, X1's part (DeX): Make Focus on a sub-assembly made with Create Component, renamed and saved,
 and mate two of its parts (two picks, and Width); the same in Edit Alone and on the second placement. X2's part (DeX): left

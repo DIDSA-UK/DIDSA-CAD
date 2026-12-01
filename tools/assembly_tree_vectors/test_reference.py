@@ -642,7 +642,8 @@ class VersionFour(unittest.TestCase):
         self.assertEqual(ref.root_name({"part_name": " Rover"}, "Rover "), "Rover")  # compared trimmed
         self.assertEqual(ref.root_name({"part_name": "part-0123456789abcdef0123"}, "Rover"), "Rover")  # generated: the document's alone
         self.assertEqual(ref.root_name({"part_name": ""}, "Rover"), "Rover")
-        self.assertEqual(ref.root_name({"part_name": "Bolt <2>"}, "Rover"), "Rover <Bolt <2>>")  # the Part's name as it is
+        self.assertEqual(ref.root_name({"part_name": " Mast "}, "Rover"), "Rover <Mast>")  # `p` is trimmed
+        self.assertEqual(ref.root_name({"part_name": "Bolt <2>"}, "Rover"), "Rover <Bolt <2>>")  # otherwise as it is
 
     def test_the_root_name_cases(self):
         def label(name):
@@ -654,6 +655,7 @@ class VersionFour(unittest.TestCase):
         self.assertEqual(label("root_name_no_document_name"), "Part 1")
         self.assertNotIn("document_name", case("root_name_no_document_name"))
         self.assertEqual(label("root_name_blank_document_name"), "Part 1")
+        self.assertEqual(label("root_name_part_name_trimmed"), "Rover <Mast>")
         self.assertEqual(label("root_name_rooted_elsewhere"), "Mast")
         self.assertEqual(label("root_name_with_open_rows"), "Field rover <Rover>")
         self.assertEqual(label("root_name_live_root"), "Rover <Part 1>")

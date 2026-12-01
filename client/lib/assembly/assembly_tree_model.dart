@@ -754,8 +754,9 @@ class AssemblyTreeModel {
   static String rootRowLabel(String partName, String? documentName) {
     final doc = (documentName ?? '').trim();
     if (doc.isEmpty) return partName;
-    if (AssemblyTreeNaming.looksGenerated(partName) || partName.trim().toLowerCase() == doc.toLowerCase()) return doc;
-    return '$doc <$partName>';
+    final part = partName.trim();
+    if (AssemblyTreeNaming.looksGenerated(part) || part.toLowerCase() == doc.toLowerCase()) return doc;
+    return '$doc <$part>';
   }
 
   /// Part ids (the nodes' `resolvedPartId`) the client has unsaved changes to.
@@ -916,6 +917,12 @@ class AssemblyTreeModel {
       if (sel != null && !_selectionExists(sel)) selectedKey = null;
       _autoOpen.retainAll(_open);
     } else if (_tree != null && before != null) {
+      // X6 (C10-2, the return path): a row made live again after another one was live drops the folders of its own that its new data no
+      // longer has, as a refresh of the same live row does; they would otherwise come back open when the folder fills again.
+      if (live != null) {
+        _open.removeWhere((k) => _isLiveRowKeyOf(live.key, k) && !_rowKeyExists(k));
+        _autoOpen.retainAll(_open);
+      }
       // Cleared, or another row made live: a selection that names no row now goes. The old row's open folders stay in the open keys (a clear
       // then a set of the same row brings them back), but they are not stored while their rows do not exist ([keysToStore]). A selection a
       // clear dropped comes back if the same row is made live again (a short clear while its data reloads).

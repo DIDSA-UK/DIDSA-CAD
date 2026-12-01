@@ -271,15 +271,16 @@ def root_name(tree: dict[str, Any], document_name: str | None = None) -> str:
     """The root row's label (spec section 3, version 4). `document_name` is the file the document was opened from or saved as,
     without its extension, and is given only for a tree rooted at the document's root Part (a client passes none for Edit Alone's
     tree, the focus-rooted fallback, a room's tree or a part opened from inside an assembly). With one: `<document_name>
-    <<part_name>>` (`Rover <Part 1>`); just `document_name` when the two are the same (trimmed, ignoring case) or `part_name`
+    <<part_name>>` (`Rover <Part 1>`, `part_name` trimmed); just `document_name` when the two are the same (trimmed, ignoring case) or `part_name`
     looks generated. Without one (None, empty or only spaces): `part_name`."""
     part_name = tree["part_name"]
     doc = (document_name or "").strip()
     if doc == "":
         return part_name
-    if looks_generated(part_name) or part_name.strip().lower() == doc.lower():
+    part = part_name.strip()
+    if looks_generated(part) or part.lower() == doc.lower():
         return doc
-    return f"{doc} <{part_name}>"
+    return f"{doc} <{part}>"
 
 
 def feature_state(feature: dict[str, Any]) -> str:

@@ -22558,6 +22558,33 @@
    "why": "No document name (a client that has none, `document_name` absent): `part_name`, as before version 4."
   },
   {
+   "document_name": "Rover",
+   "expected": [
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 0,
+     "expandable": false,
+     "hidden": false,
+     "key": "",
+     "kind": "root",
+     "label": "Rover <Mast>",
+     "open": true,
+     "path": [],
+     "state": "none",
+     "suppressed": false
+    }
+   ],
+   "features": {},
+   "grouping": true,
+   "kind": "root_name",
+   "name": "root_name_part_name_trimmed",
+   "open": [],
+   "tree": "spaced_root",
+   "unsaved_part_ids": [],
+   "why": "The Part's name has spaces around it: it is trimmed in the label (spec section 3 rule 3), `Rover <Mast>`."
+  },
+  {
    "document_name": "   ",
    "expected": [
     {
@@ -30118,6 +30145,25 @@
    "node_count": 0,
    "part_id": "solo",
    "part_name": "Bracket",
+   "patterns": null,
+   "problems": null,
+   "status_failed": false,
+   "status_included": true,
+   "status_incomplete": false,
+   "truncated": false,
+   "truncated_depth": false,
+   "truncated_nodes": false
+  },
+  "spaced_root": {
+   "children": [],
+   "feature_count": 1,
+   "kind": "part",
+   "mates": null,
+   "max_depth": 32,
+   "max_nodes": 10000,
+   "node_count": 0,
+   "part_id": "m",
+   "part_name": " Mast ",
    "patterns": null,
    "problems": null,
    "status_failed": false,

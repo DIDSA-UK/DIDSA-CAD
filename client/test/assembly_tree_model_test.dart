@@ -167,6 +167,22 @@ void main() {
       expect(model.restoreOpenKeys(['mast/arm/head#planes']), ['mast/arm/head#planes']);
     });
 
+    test('X6-1: a row made live again drops the open folders its new data no longer has; a folder that fills again starts collapsed', () {
+      final model = AssemblyTreeModel(tree: _tree('rover'));
+      const k1 = 'mast/arm/head';
+      AssemblyLivePart live(String key, {bool bodies = true}) =>
+          AssemblyLivePart(key, bodies: bodies ? const [AssemblyLiveItem('b1', 'Body 1')] : const []);
+      model.setLivePart(live(k1));
+      model.setOpen('$k1#bodies', true);
+      model.setLivePart(live('chassis'));
+      model.merge(_tree('rover'));
+      expect(model.openKeys, contains('$k1#bodies'), reason: 'kept for a return (C10-2)');
+      model.setLivePart(live(k1, bodies: false)); // back, and its last body is gone
+      expect(model.openKeys, isNot(contains('$k1#bodies')));
+      model.setLivePart(live(k1)); // a body again
+      expect(model.isOpen('$k1#bodies'), isFalse, reason: 'Bodies starts collapsed');
+    });
+
     test('C10-2: a live row switched away from keeps its open folders across a merge, and gets them back when it is live again', () {
       final model = AssemblyTreeModel(tree: _tree('rover'));
       AssemblyLivePart live(String key) => AssemblyLivePart(key, bodies: const [AssemblyLiveItem('b1', 'Body 1')]);

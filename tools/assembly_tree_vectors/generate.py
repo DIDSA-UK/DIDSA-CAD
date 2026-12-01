@@ -378,6 +378,7 @@ ITEMS_ALL = {
 ITEMS_TOP = {k: v for k, v in ITEMS_ALL.items() if k.startswith("tower/mid/top#")}
 
 PART_ONE = {"parts": {"p1": part("Part 1", [occ("peg", "peg", constraint=FULL)], feature_count=2), "peg": part("Peg")}}
+SPACED_ROOT = {"parts": {"m": part(" Mast ", feature_count=1)}}
 GENERATED_ROOT = {"parts": {"g": part("part-3f2a9c1d0e5b7a64", feature_count=1)}}
 
 TREES = {
@@ -400,6 +401,7 @@ TREES = {
     # version 4 (the root row's name, spec section 3): a root Part still called Part 1, one with a generated name, and the rover's
     # mast as a tree root (Edit Alone's tree: rooted at the target's Part)
     "part_one": ref.build_tree(PART_ONE, "p1", status=True),
+    "spaced_root": ref.build_tree(SPACED_ROOT, "m", status=True),
     "generated_root": ref.build_tree(GENERATED_ROOT, "g", status=True),
     "mast_rooted": ref.build_tree(ROVER, "mast", status=True),
 }
@@ -827,6 +829,7 @@ CASES += [
     named(rows_case("root_name_same_name", "The document name and the Part's name are the same (trimmed, ignoring case): one name, the document's as given (trimmed).", "rover", ["wheel_l"]), "  ROVER "),
     named(rows_case("root_name_generated_part_name", "The Part's name looks generated (rule 2): the document name alone.", "generated_root"), "Rover"),
     named(rows_case("root_name_no_document_name", "No document name (a client that has none, `document_name` absent): `part_name`, as before version 4.", "part_one"), None),
+    named(rows_case("root_name_part_name_trimmed", "The Part's name has spaces around it: it is trimmed in the label (spec section 3 rule 3), `Rover <Mast>`.", "spaced_root"), "Rover"),
     named(rows_case("root_name_blank_document_name", "A document name of only spaces is no document name.", "part_one"), "   "),
     named(rows_case("root_name_rooted_elsewhere", "A tree rooted at another Part (Edit Alone's target, here the rover's mast): the client passes no document name, so the root row keeps `part_name`.", "mast_rooted", ["arm"]), None),
     named(rows_case("root_name_with_open_rows", "The document name changes the root row's label only: the rows below are as without it.", "rover", ["mast", "mast/arm"]), "Field rover"),
