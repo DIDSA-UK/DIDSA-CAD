@@ -7543,8 +7543,12 @@ class SketchController extends ChangeNotifier {
   /// pixel-exact), so issuing any PATCH here - to the touch position rather
   /// than a delta from it - would visibly teleport the Point on tap-down,
   /// before the user has dragged at all. See [updatePointDrag].
-  bool beginPointDrag(String pointId) {
-    final ok = _beginPointDrag(pointId);
+  ///
+  /// [originX]/[originY] (sketch space) are where the pointer was pressed. A caller whose pointer is not the controller's cursor
+  /// (a mouse in the Orbit View never moves it while selecting) passes them, so the first move is the pointer's travel from the
+  /// press, not from wherever the cursor model last was; without them the drag starts from [cursorX]/[cursorY].
+  bool beginPointDrag(String pointId, {double? originX, double? originY}) {
+    final ok = _beginPointDrag(pointId, originX: originX, originY: originY);
     if (_dragLogEnabled) {
       // ignore: avoid_print
       print('[SketchDrag] beginPointDrag($pointId) -> $ok (busy=$_busy locked=${_isPointDragLocked(pointId)} underConstrained=$isUnderConstrained)');
@@ -7552,7 +7556,7 @@ class SketchController extends ChangeNotifier {
     return ok;
   }
 
-  bool _beginPointDrag(String pointId) {
+  bool _beginPointDrag(String pointId, {double? originX, double? originY}) {
     if (_busy || _sketchId == null || !points.containsKey(pointId)) return false;
     if (_draggingLabelId != null || _draggingLineId != null) return false;
     // Defence in depth alongside [_applyClosedFormPositions]'s own origin
@@ -7669,8 +7673,8 @@ class SketchController extends ChangeNotifier {
         ? null
         : {for (final entry in points.entries) entry.key: (entry.value.x, entry.value.y)};
     _draggingPointId = pointId;
-    _dragOriginCursorX = cursorX;
-    _dragOriginCursorY = cursorY;
+    _dragOriginCursorX = originX ?? cursorX;
+    _dragOriginCursorY = originY ?? cursorY;
     _dragOriginPointX = point.x;
     _dragOriginPointY = point.y;
     _lastDragSolveAt = null;
@@ -8412,7 +8416,9 @@ class SketchController extends ChangeNotifier {
   /// Line's length/orientation stay fixed for the duration of the drag
   /// (only [endLineDrag]'s solve may change them again, via whatever other
   /// Constraints apply) - same origin-tracking pattern as [beginPointDrag].
-  bool beginLineDrag(String lineId) {
+  ///
+  /// [originX]/[originY]: the pointer's press point, as in [beginPointDrag].
+  bool beginLineDrag(String lineId, {double? originX, double? originY}) {
     if (_busy || _sketchId == null) return false;
     if (_draggingPointId != null || _draggingLabelId != null) return false;
     final line = lines[lineId];
@@ -8435,14 +8441,14 @@ class SketchController extends ChangeNotifier {
     // [_draggingPointId]/[_draggingLineId] ends up set, so no other call
     // site needs to know this happened.
     if (_polygonForVertex(line.startPointId) != null) {
-      return beginPointDrag(line.startPointId);
+      return beginPointDrag(line.startPointId, originX: originX, originY: originY);
     }
     // Same redirect, same reasoning, for a Slot's own straight side (line1/
     // line2) - each endpoint belongs to a different end-cap Arc's own
     // Tangent/EqualRadius web, so a rigid-body chord translation fights
     // that the same way a Polygon edge's would.
     if (_intactSlotForPoint(line.startPointId) != null) {
-      return beginPointDrag(line.startPointId);
+      return beginPointDrag(line.startPointId, originX: originX, originY: originY);
     }
     // On-device feedback ("converted edges... all the converted lines are
     // completely mobile... should be locked"): mirrors [beginPointDrag]'s
@@ -8464,8 +8470,8 @@ class SketchController extends ChangeNotifier {
       return false;
     }
     _draggingLineId = lineId;
-    _dragOriginCursorX = cursorX;
-    _dragOriginCursorY = cursorY;
+    _dragOriginCursorX = originX ?? cursorX;
+    _dragOriginCursorY = originY ?? cursorY;
     _dragOriginLineStartX = start.x;
     _dragOriginLineStartY = start.y;
     _dragOriginLineEndX = end.x;

@@ -27,7 +27,7 @@ class _DragRecorder extends SketchController {
       mode == SketchMode.select ? const SketchSelection(kind: SelectionKind.point, id: 'p0') : null;
 
   @override
-  bool beginPointDrag(String pointId) {
+  bool beginPointDrag(String pointId, {double? originX, double? originY}) {
     grabs.add(pointId);
     grabbed = true;
     return true;
