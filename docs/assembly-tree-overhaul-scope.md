@@ -1388,17 +1388,18 @@ for Phase B).
 | C4 Flutter #12 + #15 | merged | #417 | Sonnet 5.5 | Hover both ways (desktop): a row lights its part through a separate light-only input (`ViewportTreeHover`: a placement by full path, a group its members, a mate its components, a live feature what it made), the part under the pointer marks its row or the nearest listed ancestor, 60 ms throttle; a Columns menu (Eye, Colour, DOF, and P1's pin moved in; every column off by default, saved); grouping keeps its header icon |
 | C5 Flutter #14 | merged | #418 | Sonnet 5.5 | A Tree tab over the viewport's top left while a docked tool panel holds the left pane; it opens a translucent pick-only flyout (same model, so the same open rows and selection; header with a close only: no filter, columns, menu, eye, hover linking, bar or strips), closed by default, closed by Esc (first) and by the tool closing; it sits right of the docked panel, or below the prompt card, which reports its bottom edge (`PickerPromptCardScope`) |
 | C6 VR one tree component | merged 25 Nov | DIDSA-VR #105 | Opus 5.5 | occurrence_tree_view.gd + occurrence_tree_scope.gd (World, Table PARTS); PARTS bar Table / Bring / Fix / Hide / Isolate / Rename / Room / Delete; 10.8 VR leftovers 1-3 done (tests/tree_c6.gd) |
-| C7 VR room tree | not started | | | |
+| C7 VR room tree | PR open: the owner checks CI, then merges | DIDSA-VR #107 | Sonnet 5.5 | Room scope (`Scope.for_room`) and `room/room_tree_window.gd`, docked at the console's left (Tree button); rooted at the room's Part, rows resolve to the room's nodes; Fix / Rename / Delete write to the room's Part, Hide / Isolate view-only; open rows per room's Part (`room:<id>`); context strip ("in Rover > Mast  +1 more", the console's "Placed N times"); Delete warns on shared Parts; C6-1 done, C6-2 carried |
 | C8 VR BUILD tab on spec 13 | not started | | | |
 | C9 VR parts to features | not started | | | |
-| C10 Flutter end-of-phase follow-up | PR open | #420 | Opus 5.5 | C3-1 (the edited feature's row selected again when its panel closes), C3-2 (a Cancel, or a Confirm that changed nothing, takes back the unsaved mark: what Save writes for the Part is read before the panel opens and after it closes); C2-1 to C2-5, C4-1 to C4-6 done; C5-3 partly (the rest carried, 12.8) |
+| C10 Flutter end-of-phase follow-up | merged | #420 | Opus 5.5 | C3-1 (the edited feature's row selected again when its panel closes), C3-2 (a Cancel, or a Confirm that changed nothing, takes back the unsaved mark: what Save writes for the Part is read before the panel opens and after it closes); C2-1 to C2-5, C4-1 to C4-6 done; C5-3 partly (the rest carried, 12.8) |
 
 ### 12.8 Hand-off
 
-**In flight:** C10 (#420, open, 26 Nov). Merged: C1 #412, C2 #416, C3 #414, C4 #417, C5 #418, C6 VR #105.
+**In flight:** C7 (DIDSA-VR #107, PR open; CI green on its head). Merged: C1 #412, C2 #416, C3 #414, C4 #417, C5 #418,
+C10 #420, C6 VR #105.
 
-**Next:** C7 (VR), and C10's merge. C0 still waits for the owner's Phase B device checks; after C10 the Flutter chain has
-only C0 and the follow-up after the Phase C device checks left (with C4-7, C5-1, C5-2 and the C10-n nits below).
+**Next:** C8 (VR) once C7 merges, then C9. The Flutter chain is done apart from C0, which waits for the owner's Phase B
+device checks, and the follow-up after the Phase C device checks (C4-7, C5-1, C5-2, C10-1, C10-3 and what the checks find).
 
 **For C7, from C6:** the tree is a panel base class (`scripts/tree/occurrence_tree_view.gd`) that each window extends, set up
 with a scope object (`scripts/tree/occurrence_tree_scope.gd`); the Room scope sets `remembers_rows` (per room's Part, 12.6) and
@@ -1444,11 +1445,25 @@ test in `tests/tree_c6.gd`.
   from the looks the viewport already has: a view test and a `part_screen_test`); C5-3 partly (the shortcut sheet's Esc line says the
   flyout closes first; the flyout's place beside the docked panel pinned by a test; the rest carried: its fixed 300 x 440 dp size, no filter
   and no hover linking are for the Phase C device check; the build-time flag reset stays, as `_treeSheetPickPeek`'s).
-- C6-1 (for C7): Table and Bring say "nothing of it is in the arena" in two wrong cases: a closed sub-assembly with a single
+- C6-1 (**done in C7**, `tests/tree_c7.gd` section 8): Table and Bring say "nothing of it is in the arena" in two wrong cases: a closed sub-assembly with a single
   part, read one level at a time; a nested part before the world has been indexed (before C6, the occurrence id alone found
   it). Fix: decide "sub-assembly" from the row's kind, and fall back to the occurrence id for nested rows.
-- C6-2 (for C7): the PARTS list is short when the bar shows two lines of buttons and a long hint. If the headset check says
-  so, the options are a shorter hint or a taller docked tree, but a taller tree moves the pop-up keyboard.
+- C6-2 (C7 carried it; waits for the headset check): the PARTS list is short when the bar shows two lines of buttons and a long
+  hint. If the headset check says so, the options are a shorter hint or a taller docked tree, but a taller tree moves the pop-up
+  keyboard. C7 measured the room tree's list on Mesa: 284 px with no selection, 263 px with one (four rows, with its strip and a
+  one-row bar).
+- C7-1 (for C9; nit): the room's key `room:<Part id>` shares the 64-document store with file paths, so many rooms evict older
+  documents' remembered rows sooner, and two files with the same Part id share open rows; Save As does not move them. Option:
+  `<doc>#room:<id>` or a separate list.
+- C7-2 (for C9; nit): `open()` re-docks the tree on every Tree press (as the table tree does), so a tree carried elsewhere with its
+  handle jumps back; dock only on the first open.
+- C7-3 (for C9; nit): `refresh_context` runs `instance_count(..., fresh=true)` on open and on every tree answer (twice on the first
+  open) and clears `RoomEdit`'s shared cache each time; read fresh only after a document change.
+- C7-4 (for C9; nit): `RoomEdit.first_placement` is nearest-first, and a failed read of one branch skips it, so the "first" can
+  differ from a full read's; treat a failed read as unknown.
+- C7-5 (for C9; nit; partly pre-existing): Delete's placements count (`_on_delete_pressed`) is read without `fresh` and its answer
+  is not checked against the armed row afterwards; `shares_root_part()` is true for a room on the world's own root (the count is
+  then 0, correct) and `count_root` falls back to the room's Part when the world's root is unknown.
 - C4-7 (after Phase C: a feature; nit): hover lights a mate's *components*, not its two referenced faces; the references carry sub-shapes, so a later chunk can light the faces.
 - C5-1 (after the Phase C device check; nit): the flyout closes only when no docked tool panel is open (`_desktopFrame` clears it), so switching straight from one docked tool to another (Measure to Section) keeps it open over the new tool. Clear it when the tool changes, if the device check wants that.
 - C5-2 (after the Phase C device check; nit): a click in the flyout still goes to the host's tap handler, as the docked tree's does, except that a pattern row only marks the row (it would open the pattern editor over the running tool) and a missing file selects without the locate flow. A default-plane row still goes to `_onPlaneTap` and a mate row selects and highlights; that is what a plane-picking or component-picking tool wants, but over Measure it changes the selection. Restrict by tool if the device check finds it wrong.
@@ -1479,8 +1494,9 @@ Part, C10-6; the hover light on a moving focused part, C4-3; the viewport hover 
 hover both ways on a large assembly (how it feels, and whether 60 ms keeps the pointer smooth with the tree open), each column, the Columns menu, the viewport hover on a hidden part and a part in a collapsed branch); C5 (desktop: the flyout with Extrude, Mirror and a mate tool open); C6
 (headset: the World tree as before; on the PARTS tab, the bar for a part and for a sub-assembly (its greyed reason), Table from the
 bar on a nested part, Room and Delete, Find, and whether the list beside the two-line bar is tall enough (Mesa: 242 px with a part selected, 213 px with a
-sub-assembly); leftover 1 with a real room); C7 (headset: a room's tree beside its console, its strip, Fix from
-it); C8 (headset: the BUILD tab's folders and bar); C9 (headset: a part opened to its features, Table from a feature).
+sub-assembly); leftover 1 with a real room); C7 (headset: a room's tree beside its console (Tree button), its height and place against the keyboard when
+renaming a row; the strip with a Part placed once and twice; Fix, Rename and Delete from it, and Delete's warning on a Part placed
+twice; a pick in the room revealing its row; Table / Bring on a sub-assembly with one part; C6-2's list height); C8 (headset: the BUILD tab's folders and bar); C9 (headset: a part opened to its features, Table from a feature).
 
 ## Sources
 
