@@ -15364,6 +15364,21 @@ void main() {
           expect(tester.widget<PartViewport>(find.byType(PartViewport)).selectedPlane, isNull);
         });
 
+        testWidgets('review: an empty click while a tool panel is open leaves the tree selection (the live row of the edit) alone', (tester) async {
+          await openWithLevelMates(tester, layout: desktop());
+          await _TreeProbe(tester).tapRow('plate');
+          await settle(tester);
+          await tester.tap(find.byKey(const ValueKey('ribbon-tab-assembly')));
+          await settle(tester);
+          await tester.tap(find.byKey(const ValueKey('ribbon-Pattern')));
+          await settle(tester);
+          expect(find.byType(ComponentPatternPanel), findsOneWidget);
+          final before = _TreeProbe.lastModel!.selectedKey;
+          emptyClick(tester);
+          await settle(tester);
+          expect(_TreeProbe.lastModel!.selectedKey, before, reason: 'a tool session owns the selection');
+        });
+
         testWidgets('a tool that owns the selection keeps today\'s rule: Move/Rotate keeps its component', (tester) async {
           await openWithLevelMates(tester, layout: desktop());
           await _TreeProbe(tester).menuAction('plate', 'Move/Rotate');

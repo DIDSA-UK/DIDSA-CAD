@@ -3980,7 +3980,17 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       return;
     }
     _clearSelectedEntities();
-    if (_moveRotateComponentActive || _mateActive || _componentPatternPickingSources) return;
+    // Any tool or panel session (Extrude, Fillet, Create Plane, the orientation step, a tree picker...) keeps its own selection and the live
+    // row it is editing: only the entities went.
+    if (_moveRotateComponentActive ||
+        _mateActive ||
+        _componentPatternPickingSources ||
+        _componentPatternPanelActive ||
+        _anyToolSessionActive ||
+        _anyToolPanelOpen ||
+        _treeModel.picker != null) {
+      return;
+    }
     if (_selectedTreePath == null &&
         _selectedMateId == null &&
         _selectedPlane == null &&
@@ -4853,6 +4863,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// under a focus, so a stale pick or a path from elsewhere). Such a mate is refused with a message, never sent.
   bool get _matePickOutsideFocus {
     final focus = _focusStack?.currentOccurrencePath ?? const <String>[];
+    // Width / Symmetric picks were converted with the focus they were made under: another focus (it moved while the tool stayed open) is
+    // as good as outside.
+    if (_mateIsWidth && !_widthPick.isEmpty && !listEquals(_widthPick.focus, focus)) return true;
     if (focus.isEmpty) return false;
     return _selectedEntities.any((e) => occurrencePathRelativeToFocus(e.occurrenceId, focus) == null);
   }
@@ -5798,8 +5811,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// [_mateSelectionFilter] guarantees nothing else can be picked while
   /// [_mateActive].
   ///
-  /// [occurrenceId] is the path to send ([_focusLevelOccurrenceId] of the pick's); `null` sends the pick's own.
-  static MateEntityRefDto _mateEntityRefFor(SelectionEntityRef entity, {String? occurrenceId}) {
+  /// [occurrenceId] is the path to send, the focused level's ([_focusLevelOccurrenceId] of the pick's): the pick's own is root-based and
+  /// only right with no focus, so it is required.
+  static MateEntityRefDto _mateEntityRefFor(SelectionEntityRef entity, {required String occurrenceId}) {
     final shapeType = switch (entity.kind) {
       SelectionEntityKind.face => 'face',
       SelectionEntityKind.edge => 'edge',
@@ -5807,7 +5821,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _ => throw ArgumentError('Mate only supports face/edge/vertex entities, got ${entity.kind}'),
     };
     return MateEntityRefDto(
-      occurrenceId: occurrenceId ?? entity.occurrenceId,
+      occurrenceId: occurrenceId,
       subshapeRef: SubShapeRefDto(bodyId: entity.bodyId, shapeType: shapeType, index: entity.id),
     );
   }
@@ -5844,6 +5858,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final focusPartId = _focusStack?.current ?? part?.id;
     if (part == null || focusPartId == null || !_matePicksComplete || _matePickOutsideFocus) {
       setState(() {
+        if (part != null && _matePicksComplete && _matePickOutsideFocus) _mateError = _matePickOutsideFocusMessage;
         _matePreviewMembers = const [];
         _resetMateBranchChoice();
         _applyMateBranchPreview(null);
