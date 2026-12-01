@@ -1540,8 +1540,8 @@ device checks. Written 1 Dec 2026.
 - **F11 and F5**, left click and hover on geometry come and go: the desktop layout has no Orbit/Select button, the viewport
   starts in orbit mode (`_selectionMode = false`), picker tools switch it to selection mode and Move/Rotate (menu and drawer)
   switches it back. In orbit mode a left click is a background tap, a left drag orbits, there is no hover, and a right click
-  still picks. That is every symptom. An empty click in orbit mode clears nothing (F5); in selection mode it clears the picked
-  entities and the component but not a selected mate, plane or tree row. There since the button was left out of the desktop
+  still picks. That is every symptom. An empty click in orbit mode clears only a selected plane (F5); in selection mode it
+  clears the picked entities, and the component only in the Assembly lens, but not a selected mate, plane or tree row. There since the button was left out of the desktop
   layout (`26dad216`, 30 Oct) on top of Stage 23's two modes.
 
 From the overhaul: F1 (A1's spec 3 names the root row `part_name`; A4 drew it), F6 (B3), F15 (B4's heights) and F16 (B5's
@@ -1564,8 +1564,9 @@ X6 contract: F1 + F8 (spec 3, spec 13, vectors v4; waits for the owner's answers
   they block work. X3 and X9 touch no `part_screen.dart` and run alongside anything. X6 touches the contract, the reference,
   `assembly_tree_model.dart` and its test only (as C1 did), so it runs alongside the chain once the owner has answered 13.8's
   questions 1 and 2. X11 (VR) runs after X6.
-- **Waiting on the owner (13.8):** X5's F13, F15 and F16 parts; X6 (F1, F8); X7's F9(a) part; X8 (F2). A chunk whose question
-  is not answered when it starts leaves that part out and says so.
+- **Waiting on the owner (13.8):** X5's F13, F15 and F16 parts (questions 4-6); X6 (F1, F8: questions 1, 2); X7's F9(a) part
+  (question 3); X8 (F2: question 7); X10's C4-7, C5-1, C5-2 and C10-3 parts (questions 8, 9); X11's part of question 10 (none
+  unless the answer is "dim it"). A chunk whose question is not answered when it starts leaves that part out and says so.
 - **First to start:** X1, X9 and X3 together.
 - **Owner device checks** at the end, not per chunk (as 10.8 settled), except X1 and X2: check those two as soon as they merge,
   since they unblock the C2 check (F10) and the rest of desktop testing.
@@ -1575,9 +1576,12 @@ X6 contract: F1 + F8 (spec 3, spec 13, vectors v4; waits for the owner's answers
 Both come from the device checks and are the owner's to decide (13.8, questions 1 and 2). The endpoint does not change. After X6
 merges, changes go through a manager session, as 9.2 says.
 
-**Spec 3, the root row's name (F1, recommended).** Today: "The root row's name is `part_name`." Proposed: the root row's name is
-the **document name** when the client has one (an input, `document_name`: the file the document was opened from or saved as,
-without its extension, as the client's title shows it), else `part_name`. The flat app's title already shows the file name
+**Spec 3, the root row's name (F1, recommended).** Today: "The root row's name is `part_name`." Proposed: when the tree's root
+is the **document's root Part**, the root row's name is the **document name** if the client has one (an input,
+`document_name`: the file the document was opened from or saved as, without its extension, as the client's title shows it),
+else `part_name`. A tree rooted elsewhere keeps `part_name`: Edit Alone's tree (rooted at the target's Part), the
+focus-rooted fallback (B3), VR's room tree (Room scope) and a part opened from inside an assembly. The client passes
+`document_name` only for a tree rooted at the document's root Part, so the rule needs no new field in the answer. The flat app's title already shows the file name
 (`part_screen.dart` `_displayPartName`); the tree shows `_part?.name` (`_treeRootDisplayName`), which stays "Part 1" for a
 document started as Part 1 and saved as `Rover.didsa`. VR's root label reads `part_name` the same way
 (`occurrence_tree_model.gd`). Alternative (no contract change): Save As also renames the root Part. Not recommended: it changes
@@ -1656,26 +1660,35 @@ As 12.5, with 13.x for 12.x:
 `_drivableOccurrenceId` turns `asm-1/c2` into `asm-1`, the focused occurrence itself. A probe test focused in `asm-1` sent
 `POST /document/parts/sub/mates?solve=auto&occurrence_id=asm-1` with references `asm-1/c1` and `asm-1/c2`; the real backend
 answers `422 {"type": "occurrence_not_found", "occurrence_id": "asm-1/c1"}` (`router.py` `_check_mate_occurrence_path`) and
-accepts the same mate as `c1` / `c2`. The client shows the raw body, since `_detailOf` only unwraps a `detail` string.
+accepts the same mate as `c1` / `c2`. The client shows the raw JSON body: `_detailOf` unwraps a `detail` string and a nested `detail.detail` string (the gear
+errors' shape), and this answer has neither (only `type` and `occurrence_id`).
 
 **Build:**
-- One helper that rebases a pick's path to the focused level: strip the focus path (`_focusStack.currentOccurrencePath`) from a
-  root-based path; `""` (the focused Part's own geometry) stays `""`. Picks outside the focus cannot be made (they are not
-  selectable), but refuse one with a message rather than send it.
+- One helper that rebases a pick's path to the focused level, with the focus path `F` (`_focusStack.currentOccurrencePath`):
+  a path under `F` loses `F`'s segments (`asm-1/c1` -> `c1`); a path equal to `F` becomes `""`; `""` already means the focused Part's own geometry
+  under a focus (the viewport draws the focused Part's bodies as its own; `_scheduleMeasureQuery`'s Edit Alone fix relies on it) and stays
+  `""`. Anything
+  else (a peer or parent of the focus) cannot be picked, since it is not selectable, but is refused with a message rather than
+  sent.
 - Use it everywhere a pick goes to the focused Part: `_mateWireReferences` (the two-pick mates and Width / Symmetric through
-  `WidthPick.references()`), `_mateDrivePreference` / `_drivableOccurrenceId`, the preview (`_scheduleMatePreview` and what
+  `WidthPick.references()`, **including the midplane's `bOccurrenceId`**, which the backend checks on its own, and what
+  `mateDrivingOccurrenceId` reads in `width_pick.dart`), `_mateDrivePreference` / `_drivableOccurrenceId`, the preview (`_scheduleMatePreview` and what
   `_matePreviewMembersFrom` matches), `_checkWidthPairParallel`, and `matePickPointsFor`. Check the component pattern's and the
   limit / coupler paths the same way and say what else needed it.
 - The reverse for display: `_onMateTap` selects a focused-level mate's references with their level-relative ids, which match no
-  instance under a focus. Give them their full path (as C2's other-level mates do, `_fullPath`).
-- `_detailOf` (`document_api_client.dart`): a structured detail without a `detail` string reads as its `type` in words
-  ("occurrence not found: asm-1/c1"), not the raw JSON.
+  instance under a focus. Prefix the focused level's path first, then the tree root's: `_fullPath([..._focusRelPath,
+  ...ref.occurrenceId.split('/')])`, as C2 does for another level's components (`_fullPath([...owner, c])`). `_fullPath`
+  alone adds only `_appliedTreeRootPath`, which is `[]` under Make Focus, so it would change nothing.
+- `_detailOf` (`document_api_client.dart`): extend its existing nested-detail branch so a structured detail with a `type` and
+  no inner `detail` string reads as the type in words ("occurrence not found: asm-1/c1"), not the raw JSON; the gear errors'
+  shape is unchanged.
 - The fake backend in `part_screen_test.dart` checks a mate's references against the Part it is posted to (422
   `occurrence_not_found` as the real one does), so a test can no longer pass with the wrong paths.
 
 **Done when:** `part_screen_test` adds: focused on `asm-1` (Make Focus), a mate from two picks under it posts to `sub` with
 `c1` / `c2` and drives `c2`, and is stored; the same in Edit Alone on `asm-1`, after Focus here to edit, and on the second
-placement `asm-2` (its paths, not `asm-1`'s); a Width mate under a focus; a pick on the focused Part's own geometry sends `""`;
+placement `asm-2` (its paths, not `asm-1`'s); a Width mate under a focus whose gap faces are on two different parts (`b_occurrence_id` rebased too); a pick on the focused
+Part's own geometry sends `""`;
 a focused-level mate row's tap highlights `asm-1/c1`, `asm-1/c2`; unfocused mates unchanged (the M1-M3 tests pass as they are).
 A backend test that pins the two answers (root-based refused, relative accepted). Analyze and the whole suite pass.
 
@@ -1694,7 +1707,7 @@ tool openers set it `true`; Move/Rotate from the component menu (`ComponentConte
 set it `false`, as do Presentation mode and the sketch orientation step. A probe test on the desktop layout read
 `selectionMode=false` at open, after Move/Rotate and after Esc, with no button. In orbit mode (`part_viewport.dart`): a left
 click goes to `_handleTap` (planes or `onBackgroundTap`, which clears only the plane state), a left drag orbits, `_onPointerHover`
-does nothing, and a right click still selects through the context menu. `docs/desktop-input-scope.md` (section 2, "These apply
+does nothing, and a right click still selects through the context menu. So an empty click clears only a selected plane (F5). `docs/desktop-input-scope.md` (section 2, "These apply
 whatever the Orbit/Select FAB is set to") meant the left button to select with a mouse; it was never done.
 
 **Build:**
@@ -1703,15 +1716,16 @@ whatever the Orbit/Select FAB is set to") meant the left button to select with a
   where (the screen passing `_selectionMode || mouse`, or the viewport) and say why. Touch keeps the two modes and the button.
 - Move/Rotate and the orientation step force orbit mode only for touch (with a mouse the gizmo is grabbed with the left button and
   the view moves with the middle / right buttons, so nothing is lost).
-- An empty click with nothing owning the selection clears **everything selected**: the entities, the component, a selected mate
-  (`_selectedMateId`), plane and created plane, a tree-only row selection, and closes the drawer. A tool that owns the
+- An empty click with nothing owning the selection clears **everything selected**, in both lenses: the entities, the component
+  (today `_clearSelectedEntities` clears it only in the Assembly lens), a selected mate (`_selectedMateId`), plane and created
+  plane, a tree-only row selection, and closes the drawer. A tool that owns the
   selection (Mate, pattern sources, Move/Rotate) keeps today's rule.
 - The hover linking (C4) then works whenever the pointer is over the viewport; check that the viewport-to-row mark still clears on
   exit.
 
 **Done when:** `part_screen_test` (desktop, mouse): at open `PartViewport.selectionMode` is true for a mouse; still true after
-Move/Rotate from the menu and from the drawer, and after Esc; a left click on empty space clears a selected component, a selected
-mate row and a selected plane; touch: the button still switches modes and Move/Rotate still turns orbit on. `part_viewport_test`:
+Move/Rotate from the menu and from the drawer, and after Esc; a left click on empty space clears a selected component (Assembly and
+Part lens), a selected mate row and a selected plane; touch: the button still switches modes and Move/Rotate still turns orbit on. `part_viewport_test`:
 a mouse left press-release over geometry commits a selection and a mouse hover recomputes the hover with the screen's mode off
 (using the CPU hit tests the existing tests use). Analyze and the whole suite pass.
 
@@ -1783,12 +1797,16 @@ for the owner's answers (13.8, questions 4-6).
 
 **Build:**
 - **C0 as 12.6 has it:** 10.8's B5 sheet nits 1-8 (8 optional) and B2's two leftovers, each with its test.
-- **F6 (from B3, #406):** `AssemblyEditAloneStrip` (`assembly_context_strip.dart`) puts the name in a `Flexible` and a `Spacer`
-  in the same row, so the two split the free width and the name is cut at half of it while "used 2 ×" stays. The name takes all
+- **F6 (from B3, #406):** `EditAloneStrip` (`assembly_context_strip.dart`), in its strip form (not the pill, which has no
+  `Spacer`), puts the name in a `Flexible` and a `Spacer` in the same row, so the two split the free width and the name is cut
+  at half of it while "used 2 ×" stays. The name takes all
   the width the count and Done leave (drop the `Spacer`; `Expanded` or `MainAxisAlignment.spaceBetween`); the count is cut last.
-- **F15 (from B4, #408), as the owner answers question 5:** half height is `maxH * 0.5` of the space the sheet has, clamped to
-  peek (`assembly_tree_view.dart` `_sheetFrame`); with a row selected peek is about 200 dp, so half is not much more. Recommended:
-  "half" becomes the larger of 60 % of the space and peek plus four rows.
+- **F15 (from B4, #408), as the owner answers question 5:** half height is `maxH * 0.5` of the space the sheet is given
+  (`assembly_tree_view.dart` `_sheetFrame`), clamped between peek and full; with a row selected peek is 20 + 48 + 48 + 56 =
+  172 dp. On paper half is about twice peek, so the cause is **not confirmed**: first measure the three heights on the phone
+  layout at 390 x 844 (what `maxH` really is under the app bar and above the Start button; screenshots at each) and put the
+  numbers in the report. Then apply the answer; recommended: "half" becomes two-thirds of the space (or full minus three rows,
+  whichever is lower), so the swipe up from peek clearly shows most of the tree.
 - **F16 (from B5, #409), as the owner answers question 6:** recommended: thin indent guides (one vertical line per level from a
   parent to its last listed child) in the phone sheet, and the pinned chain drawn on its own tint with a divider under it.
 - **F13, as the owner answers question 4:** the phone's tree button (`feature-tree-fab`, top left) moves into the Start button's
@@ -1808,8 +1826,8 @@ F13: the quick column has the tree button and the old one is gone. Screenshots a
 `part_screen.dart` chain (it touches none of it).
 
 **Build:** spec 3 and spec 13 as 13.2 sets them (as answered); `tools/assembly_tree_vectors/` reference, tests and generator
-writing **version 4**, `vectors.json` regenerated (never by hand), with cases at least: a root named by `document_name`, and by
-`part_name` without it; under option A, the Origin folder first under a live part with child occurrences and mates, a live part
+writing **version 4**, `vectors.json` regenerated (never by hand), with cases at least: a root named by `document_name`, by
+`part_name` without it, and a tree rooted at another Part (Edit Alone's target) keeping `part_name`; under option A, the Origin folder first under a live part with child occurrences and mates, a live part
 with no plane features (no Planes folder), Origin and Planes in a filter (`:hidden` on a hidden default plane) and a restore of an
 old `K#planes` key. The Flutter model (`client/lib/assembly/assembly_tree_model.dart`) passes v4 with its API kept (the
 document name is an optional input; `part_screen.dart` starts passing it in X7). The PR lists every changed case and why.
@@ -1827,7 +1845,8 @@ important findings fixed.
 **Suggested model:** mid-tier. **Size:** S-M. **Depends on:** X6, X4.
 
 **Build:**
-- `part_screen.dart` gives the model the document name (`_displayPartName`'s file name, or nothing); the root row reads it.
+- `part_screen.dart` gives the model the document name (`_displayPartName`'s file name, or nothing) only while the tree is
+  rooted at the document's root Part (not in Edit Alone or the focus-rooted fallback); the root row reads it.
 - The view draws the Origin folder (if option A) with the default planes' bar actions unchanged.
 - **F9(a), as the owner answers question 3.** Today Rename always sets the placement's `name_override`; the Part and its file keep
   "Component 3" (`_onCreateNewComponentPressed` names the Part and auto-assigns `Component 3.didsa`). Recommended: for a Part
@@ -1835,7 +1854,8 @@ important findings fixed.
   file to move yet), and clears the override; otherwise it stays a placement name, and a separate **Rename file...** in More
   renames the Part and its file on the next Save, updating every `external_ref` to it (or leave that for later: say which).
 
-**Done when:** `part_screen_test`: a document saved as `Rover.didsa` shows "Rover" on the root row (desktop and phone); the
+**Done when:** `part_screen_test`: a document saved as `Rover.didsa` shows "Rover" on the root row (desktop and phone), and Edit Alone on
+`Wrist` still shows "Wrist"; the
 default planes in their new place with their bar; F9(a) as answered (Rename on a new component, then Save, writes
 `<new name>.didsa` and the parent refers to it). Analyze and the whole suite pass.
 
@@ -1902,13 +1922,19 @@ written for the DeX desktop and the phone.
 
 #### X11. VR: vectors v4, the root's name, the default planes, the BUILD and feature nits (DIDSA-VR)
 
-**Suggested model:** mid-tier. **Size:** M. **Depends on:** X6.
+**Suggested model:** strongest (the v2 to v4 jump). **Size:** M-L. **Depends on:** X6.
 
 **Build:**
-- Copy vectors v4 to `tests/fixtures/assembly_tree_vectors.json`. `tests/occurrence_tree_model.gd` checks `version == 4` and
-  skips the v3 `level_folders*` kinds (VR's Mates folders are Phase D, answer 8), as it once skipped `live_part`.
+- Copy vectors v4 to `tests/fixtures/assembly_tree_vectors.json`. VR is on **version 2** (`tests/occurrence_tree_model.gd` checks
+  `version == 2`; `SKIPPED_KINDS` is empty), so it jumps over v3 as well, which brought: the `level_folders`,
+  `level_folders_filter` and `level_folders_restore` kinds (VR's Mates folders are Phase D, answer 8: skip them by name), the
+  `mate_names` and `pattern_names` kinds (implement them if cheap, else skip by name and say so), and **13 version 2 cases whose
+  expectations C1 changed** (listed in #412: an open assembly row's bubble moves to its folder, and the item order lost > held >
+  broken > near). Those 13 must pass, which may need model changes of their own; list each in the report. The test's final check
+  requires `skipped == 0`: relax it to the named kinds only, and keep the count checks per kind.
 - `occurrence_tree_model.gd` implements 13.2 as answered: the root's `document_name` (the opened file's name; `main.gd` knows
-  it), and the default planes' new place on the BUILD tab.
+  it) for the World and Table PARTS trees only (a room's tree is rooted at the room's Part and keeps `part_name`), and the
+  default planes' new place on the BUILD tab.
 - 12.8's VR nits: **C8-1** (body ids `ex#10` tie-break numerically), **C8-2** (a body whose feature is not listed), **C8-3**
   (a folder press while a feature is selected), **C9-1** (Table before the features are read waits, `_pending_feature`),
   **C9-2** (a failed feature read retries without closing the row), **C9-3** (`note_part_edited` re-reads only that part's
@@ -1958,7 +1984,8 @@ and X2 write the real ones).
    renames the Part and its file-to-be; otherwise it names the placement, as today, and a separate "Rename file..." (now or
    later?) renames the Part and its file.
 4. *F13.* Move the phone's tree button into the Start button's quick column? Recommended: yes.
-5. *F15.* The sheet's middle height: recommended the larger of 60 % of the space and peek plus four rows. Or a number you prefer.
+5. *F15.* The sheet's middle height: by the code, half is already about twice peek, so X5 measures the real heights first.
+   Recommended: half becomes two-thirds of the sheet's space. Or a number you prefer.
 6. *F16.* The cue in deep trees: recommended indent guides (a line per level from parent to children) and the pinned chain on
    its own tint with a divider. Or alternating shades per level.
 7. *F2.* While sketching in context, show the other assembly bodies: recommended view only (faded, not pickable, a switch to hide
