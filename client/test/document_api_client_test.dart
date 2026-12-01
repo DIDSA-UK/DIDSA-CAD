@@ -2146,8 +2146,9 @@ void main() {
       expect(message, 'Server returned 422: occurrence not found: asm-1/c1');
     });
 
-    test('a type alone reads as the type; the gear shape and a plain string are unchanged', () async {
-      expect(await messageOf({'detail': {'type': 'some_error'}}), 'Server returned 422: some error');
+    test('other structured types, the gear shape and a plain string are unchanged', () async {
+      expect(await messageOf({'detail': {'type': 'occurrence_is_fixed', 'message': 'occ is fixed'}}), contains('occurrence_is_fixed'),
+          reason: 'other structured types keep their raw text: the AI translator matches it');
       expect(
           await messageOf({'detail': {'type': 'invalid_gear_parameters', 'detail': 'Module must be positive'}}),
           'Server returned 422: Module must be positive');
