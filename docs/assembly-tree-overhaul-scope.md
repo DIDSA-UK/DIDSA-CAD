@@ -1435,7 +1435,7 @@ test in `tests/tree_c6.gd`.
     the end of Phase C, not in C3.
 
 **Nits carried:** (each chunk adds its own here, with the chunk it is for)
-- X3: none.
+- X3: (a) the doc comments on `beginPointDrag` and the `_dragOriginCursorX/Y` field still say the origin is the controller's cursor; reword to "the press point when passed". (b) No test asserts that `_grabEmbeddedEntityAt` passes the press point (a `sketch_screen` test or a recording stub). (c) No test for the `beginLineDrag` redirects (Polygon edge, Slot side) or a Circle centre with the cursor far away.
 - **Done in C2** (each with its test): C1-1 (the filter's note, `assembly_tree_view_test` and `part_screen_test` ":mates :errors"); C1-2
   (`merge` prunes the items of folders that are gone, model test); C1-3 and C1-6 (`generate.py` takes only its three forms, else the usage
   and exit 2; `test_reference.py` `Arguments`); C1-4 and C1-5 (items in the spec's form, a held mate reads held; rows coloured by
@@ -2015,7 +2015,7 @@ and X2 write the real ones).
 11. *Sessions.* Group chunks into sessions to save tokens: 13.1's table.
 
 **Nits carried:** (each chunk adds its own here, with the chunk it is for)
-- X3: none.
+- X3: (a) the doc comments on `beginPointDrag` and the `_dragOriginCursorX/Y` field still say the origin is the controller's cursor; reword to "the press point when passed". (b) No test asserts that `_grabEmbeddedEntityAt` passes the press point (a `sketch_screen` test or a recording stub). (c) No test for the `beginLineDrag` redirects (Polygon edge, Slot side) or a Circle centre with the cursor far away.
 
 **Owner device checks owed:** after **S1**, X1's part (DeX): Make Focus on a sub-assembly made with Create Component, renamed and saved,
 and mate two of its parts (two picks, and Width); the same in Edit Alone and on the second placement. X2's part (DeX): left
