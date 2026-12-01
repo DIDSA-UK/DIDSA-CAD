@@ -5,7 +5,7 @@ The prompt was that sub-assemblies and parts don't expand: you cannot see the ch
 leading CAD products do, what ours do today, a ranked list of what's missing and how to add it, and how the tree should treat
 the upstream assembly in Make Focus and Edit Alone, on desktop and on a phone.
 
-**Status:** Phase A built and closed 21 Nov (section 9). Phase B complete 25 Nov (section 10), with the build tree (P1-P3) folded in. Phase C briefs in section 12 (25 Nov; owner's answers in 12.8). How every phase is run: section 11.
+**Status:** Phase A built and closed 21 Nov (section 9). Phase B complete 25 Nov (section 10), with the build tree (P1-P3) folded in. Phase C built and merged 1 Dec (section 12); its device-check findings are in `docs/assembly-tree/device-check-findings-2026-12.md`, investigated next (12.8). How every phase is run: section 11.
 
 **Visual concepts** (desktop, Focus, Edit Alone, phone sheet, deep nesting on a phone, VR room tree) are in the published page
 <https://claude.ai/artifact/9bvc9fbpAnC2uhoq5vxpBW> (private to the owner until shared). This file is the text of record.
@@ -1388,18 +1388,24 @@ for Phase B).
 | C4 Flutter #12 + #15 | merged | #417 | Sonnet 5.5 | Hover both ways (desktop): a row lights its part through a separate light-only input (`ViewportTreeHover`: a placement by full path, a group its members, a mate its components, a live feature what it made), the part under the pointer marks its row or the nearest listed ancestor, 60 ms throttle; a Columns menu (Eye, Colour, DOF, and P1's pin moved in; every column off by default, saved); grouping keeps its header icon |
 | C5 Flutter #14 | merged | #418 | Sonnet 5.5 | A Tree tab over the viewport's top left while a docked tool panel holds the left pane; it opens a translucent pick-only flyout (same model, so the same open rows and selection; header with a close only: no filter, columns, menu, eye, hover linking, bar or strips), closed by default, closed by Esc (first) and by the tool closing; it sits right of the docked panel, or below the prompt card, which reports its bottom edge (`PickerPromptCardScope`) |
 | C6 VR one tree component | merged 25 Nov | DIDSA-VR #105 | Opus 5.5 | occurrence_tree_view.gd + occurrence_tree_scope.gd (World, Table PARTS); PARTS bar Table / Bring / Fix / Hide / Isolate / Rename / Room / Delete; 10.8 VR leftovers 1-3 done (tests/tree_c6.gd) |
-| C7 VR room tree | PR open: the owner checks CI, then merges | DIDSA-VR #107 | Sonnet 5.5 | Room scope (`Scope.for_room`) and `room/room_tree_window.gd`, docked at the console's left (Tree button); rooted at the room's Part, rows resolve to the room's nodes; Fix / Rename / Delete write to the room's Part, Hide / Isolate view-only; open rows per room's Part (`room:<id>`); context strip ("in Rover > Mast  +1 more", the console's "Placed N times"); Delete warns on shared Parts; C6-1 done, C6-2 carried |
-| C8 VR BUILD tab on spec 13 | not started | | | |
-| C9 VR parts to features | not started | | | |
+| C7 VR room tree | merged 1 Dec | DIDSA-VR #107 | Sonnet 5.5 | Room scope (`Scope.for_room`) and `room/room_tree_window.gd`, docked at the console's left (Tree button); rooted at the room's Part, rows resolve to the room's nodes; Fix / Rename / Delete write to the room's Part, Hide / Isolate view-only; open rows per room's Part (`room:<id>`); context strip ("in Rover > Mast  +1 more", the console's "Placed N times"); Delete warns on shared Parts; C6-1 done, C6-2 carried |
+| C8 VR BUILD tab on spec 13 | merged 1 Dec | DIDSA-VR #108 | Sonnet 5.5 | Model implements spec 13 (all `live_part*` vectors pass); BUILD tab on the shared view with its actions in the bottom bar; Sketches Hide/Show on the part row; row eyes kept |
+| C9 VR parts to features | merged 1 Dec | DIDSA-VR #109 | Sonnet 5.5 | Part rows open to read-only features (once per generation, stale answers dropped); feature row bar: Table on the PARTS tab (seat + select in BUILD); the table's edits refresh all trees; C7-1 to C7-5 done |
 | C10 Flutter end-of-phase follow-up | merged | #420 | Opus 5.5 | C3-1 (the edited feature's row selected again when its panel closes), C3-2 (a Cancel, or a Confirm that changed nothing, takes back the unsaved mark: what Save writes for the Part is read before the panel opens and after it closes); C2-1 to C2-5, C4-1 to C4-6 done; C5-3 partly (the rest carried, 12.8) |
 
 ### 12.8 Hand-off
 
-**In flight:** C7 (DIDSA-VR #107, PR open; CI green on its head). Merged: C1 #412, C2 #416, C3 #414, C4 #417, C5 #418,
-C10 #420, C6 VR #105.
+**Phase C complete (1 Dec 2026).** Every chunk is merged except C0. In flight: nothing.
 
-**Next:** C8 (VR) once C7 merges, then C9. The Flutter chain is done apart from C0, which waits for the owner's Phase B
-device checks, and the follow-up after the Phase C device checks (C4-7, C5-1, C5-2, C10-1, C10-3 and what the checks find).
+**Device checks done (owner, by 1 Dec):** the results and 16 findings (F1-F16) are in
+`docs/assembly-tree/device-check-findings-2026-12.md`. Some come from the tree overhaul, some probably do not. Still owed: the
+headset checks for C7, C8 and C9, a methodical pass of the earlier headset checks, and C2's broken-mate check (it needs a
+test document, F10).
+
+**Next: one investigation session** (strongest model). It reproduces and locates each finding, says which come from this
+work (and from which chunk) and which do not, and writes fix briefs as section 13 in the shape of section 12. It folds in
+what is still open: C0 (now that the Phase B checks are done), and the nits left for after the device checks (C4-7, C5-1,
+C5-2, C10-1 to C10-5, C8-1 to C8-4, C9-1 to C9-4). It does not fix anything itself.
 
 **For C7, from C6:** the tree is a panel base class (`scripts/tree/occurrence_tree_view.gd`) that each window extends, set up
 with a scope object (`scripts/tree/occurrence_tree_scope.gd`); the Room scope sets `remembers_rows` (per room's Part, 12.6) and
@@ -1452,6 +1458,7 @@ test in `tests/tree_c6.gd`.
   hint. If the headset check says so, the options are a shorter hint or a taller docked tree, but a taller tree moves the pop-up
   keyboard. C7 measured the room tree's list on Mesa: 284 px with no selection, 263 px with one (four rows, with its strip and a
   one-row bar).
+- **Done in C9:** C7-1 to C7-5 (`tests/tree_c7.gd` 7b).
 - C7-1 (for C9; nit): the room's key `room:<Part id>` shares the 64-document store with file paths, so many rooms evict older
   documents' remembered rows sooner, and two files with the same Part id share open rows; Save As does not move them. Option:
   `<doc>#room:<id>` or a separate list.
@@ -1464,6 +1471,18 @@ test in `tests/tree_c6.gd`.
 - C7-5 (for C9; nit; partly pre-existing): Delete's placements count (`_on_delete_pressed`) is read without `fresh` and its answer
   is not checked against the armed row afterwards; `shares_root_part()` is true for a room on the world's own root (the count is
   then 0, correct) and `count_root` falls back to the room's Part when the world's root is unknown.
+- C8-1 (VR; nit): body ids split into 10 or more (`ex#10`) tie-break as strings.
+- C8-2 (VR; nit): a body whose feature is not listed sorts last.
+- C8-3 (VR; nit): `_build_key` resets on any `changed` while a feature is selected, so a folder pressed while a feature is
+  selected clears it first.
+- C8-4 (VR): the rollback bar is #17 (Phase D).
+- C9-1 (VR; nit): Table on a feature of a part just seated, before its features are read, says "not in the part" instead of
+  waiting (use `_pending_feature` on the same-part branch).
+- C9-2 (VR; nit): a failed feature read retries only on pressing the row's arrow, which also toggles it (two presses on an open row).
+- C9-3 (VR; nit): `note_part_edited` ignores the part id: one edit re-reads every open row's list in every open tree. Track the
+  part id per entry.
+- C9-4 (VR; nit): the bar's `sel` bound to Table is the one from the last bar build; `:sketches` matches no fetched feature
+  (spec 7 gives them no type).
 - C4-7 (after Phase C: a feature; nit): hover lights a mate's *components*, not its two referenced faces; the references carry sub-shapes, so a later chunk can light the faces.
 - C5-1 (after the Phase C device check; nit): the flyout closes only when no docked tool panel is open (`_desktopFrame` clears it), so switching straight from one docked tool to another (Measure to Section) keeps it open over the new tool. Clear it when the tool changes, if the device check wants that.
 - C5-2 (after the Phase C device check; nit): a click in the flyout still goes to the host's tap handler, as the docked tree's does, except that a pattern row only marks the row (it would open the pattern editor over the running tool) and a missing file selects without the locate flow. A default-plane row still goes to `_onPlaneTap` and a mate row selects and highlights; that is what a plane-picking or component-picking tool wants, but over Measure it changes the selection. Restrict by tool if the device check finds it wrong.
@@ -1496,7 +1515,13 @@ hover both ways on a large assembly (how it feels, and whether 60 ms keeps the p
 bar on a nested part, Room and Delete, Find, and whether the list beside the two-line bar is tall enough (Mesa: 242 px with a part selected, 213 px with a
 sub-assembly); leftover 1 with a real room); C7 (headset: a room's tree beside its console (Tree button), its height and place against the keyboard when
 renaming a row; the strip with a Part placed once and twice; Fix, Rename and Delete from it, and Delete's warning on a Part placed
-twice; a pick in the room revealing its row; Table / Bring on a sub-assembly with one part; C6-2's list height); C8 (headset: the BUILD tab's folders and bar); C9 (headset: a part opened to its features, Table from a feature).
+twice; a pick in the room revealing its row; Table / Bring on a sub-assembly with one part; C6-2's list height); C8 (headset: the BUILD tab's folders and bar for a feature, a body, a default plane, a folder and the part row; the eye per row;
+a lost reference red with its reason and Fix; whether the bar fits beside the list on the 0.30 x 0.40 m panel; Find on BUILD);
+C9 (headset: a part opened to its features, a laser press on a feature row, Table from a feature and the wait on a large part,
+the same in a room's tree).
+
+**Results (1 Dec):** `docs/assembly-tree/device-check-findings-2026-12.md`. Still owed from the list above: C7, C8, C9, a
+methodical pass of B6-B8.1 and C6 on the headset, and C2's broken-mate check.
 
 ## Sources
 
