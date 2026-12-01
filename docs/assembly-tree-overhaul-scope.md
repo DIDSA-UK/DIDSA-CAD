@@ -1435,6 +1435,13 @@ test in `tests/tree_c6.gd`.
     the end of Phase C, not in C3.
 
 **Nits carried:** (each chunk adds its own here, with the chunk it is for)
+- *X1+X2:* the selection-mode border and quick-column badge still follow `_selectionMode` only, so a mouse (always selecting) shows no
+  mode cue; left so the desktop viewport has no permanent border (X4 or later may decide). The pattern direction pick
+  (`componentPatternDirectionFromRef`) resolves against the root Part with a root path, unchanged and untested under a focus. A
+  Width/Symmetric mate left open while the focus moves keeps its stale ghost until the next pick or Confirm (the picks are refused, not
+  sent). `_anyToolSessionActive` / `_anyToolPanelOpen` overlap; the empty-click rule uses the first plus the pattern panel and a tree
+  picker. `_pickScopeFace` and the Width parallel check send the unrebased path for a pick outside the focus (a 422 with the new text,
+  not a guard). Pattern direction, drawer-selected mate edit and the viewport mouse test are untested on a GPU.
 - **Done in C2** (each with its test): C1-1 (the filter's note, `assembly_tree_view_test` and `part_screen_test` ":mates :errors"); C1-2
   (`merge` prunes the items of folders that are gone, model test); C1-3 and C1-6 (`generate.py` takes only its three forms, else the usage
   and exit 2; `test_reference.py` `Arguments`); C1-4 and C1-5 (items in the spec's form, a held mate reads held; rows coloured by
@@ -1976,7 +1983,7 @@ change.
 
 | Chunk (session) | Status | PR | Model used | Notes |
 |---|---|---|---|---|
-| X1 + X2 (S1): mates under a focus (F9(b)); desktop selection (F11, F5) | not started | | | Not from the overhaul. One PR. Blocks mating in sub-assemblies and desktop picking |
+| X1 + X2 (S1): mates under a focus (F9(b)); desktop selection (F11, F5) | done, awaiting merge | #424 | strongest | Not from the overhaul. One PR. Owner: try on DeX (13.8) |
 | X3 (S5) sketch mouse drag (F3) | not started | | | Not from the overhaul |
 | X4 (S6) Edit Mate, flickers (F7, F4, F14), C4-7, C10-4 | not started | | | F7, F4, F14 not from the overhaul |
 | X5 (S4) C0 + F6, F13, F15, F16 | not started | | | Replaces C0 (12.6) |
@@ -2014,6 +2021,13 @@ and X2 write the real ones).
 11. *Sessions.* Group chunks into sessions to save tokens: 13.1's table.
 
 **Nits carried:** (each chunk adds its own here, with the chunk it is for)
+- *X1+X2:* the selection-mode border and quick-column badge still follow `_selectionMode` only, so a mouse (always selecting) shows no
+  mode cue; left so the desktop viewport has no permanent border (X4 or later may decide). The pattern direction pick
+  (`componentPatternDirectionFromRef`) resolves against the root Part with a root path, unchanged and untested under a focus. A
+  Width/Symmetric mate left open while the focus moves keeps its stale ghost until the next pick or Confirm (the picks are refused, not
+  sent). `_anyToolSessionActive` / `_anyToolPanelOpen` overlap; the empty-click rule uses the first plus the pattern panel and a tree
+  picker. `_pickScopeFace` and the Width parallel check send the unrebased path for a pick outside the focus (a 422 with the new text,
+  not a guard). Pattern direction, drawer-selected mate edit and the viewport mouse test are untested on a GPU.
 
 - *X9:* the generator's `--check` is not in CI (it needs the backend's environment, and the backend job's image holds `backend/`
   only), and `backend-verify.yml` runs only on `backend/**`, so the copy-equality test skips in CI and a docs-only change runs
