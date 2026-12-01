@@ -1435,6 +1435,11 @@ test in `tests/tree_c6.gd`.
     the end of Phase C, not in C3.
 
 **Nits carried:** (each chunk adds its own here, with the chunk it is for)
+
+- *X9:* the generator's `--check` is not in CI (it needs the backend's environment, and the backend job's image holds `backend/`
+  only). The backend test compares the two copies of the files when `docs/` is in the checkout, and loads the backend copy always;
+  a regeneration is still a manual `python tools/test_documents/broken_mate_deep.py --check` in the backend's environment.
+  A workflow step for it would need pythonocc-core on a plain runner.
 - **Done in C2** (each with its test): C1-1 (the filter's note, `assembly_tree_view_test` and `part_screen_test` ":mates :errors"); C1-2
   (`merge` prunes the items of folders that are gone, model test); C1-3 and C1-6 (`generate.py` takes only its three forms, else the usage
   and exit 2; `test_reference.py` `Arguments`); C1-4 and C1-5 (items in the spec's form, a held mate reads held; rows coloured by
@@ -1983,13 +1988,13 @@ change.
 | X6 (S3) contract (F1, F8), C10-2 | not started | | | Manager review |
 | X7 (S7) X6 in Flutter, F9(a), C10-1, C10-5 | not started | | | |
 | X8 (S5) bodies while sketching (F2) | not started | | | Not from the overhaul |
-| X9 (S2) test document (F10) | not started | | | Lets the owner finish C2's check |
+| X9 (S2) test document (F10) | in review | PR_X9 | not recorded | Lets the owner finish C2's check. `tools/test_documents/broken_mate_deep.py`, `docs/assembly-tree/test-documents/broken-mate-3-deep/`, `backend/tests/test_broken_mate_deep_document.py` |
 | X10 | dissolved | | | Items moved to X4, X6, X7; C5-1, C5-2, C10-3 closed |
 | X11 (S8) VR | not started | | | v4 (from v2), root name, Origin folder, C8-1 to C8-3, C9-1 to C9-4 |
 
 ### 13.8 Hand-off
 
-**Investigation done (1 Dec 2026).** Findings located and placed; results in the findings file's section 4. In flight: nothing.
+**Investigation done (1 Dec 2026).** Findings located and placed; results in the findings file's section 4. In flight: X9 (PR_X9, in review).
 **Next:** S1 (X1 + X2), S2 (X9), S3 (X6) and S5's X3, together (13.1).
 
 **Not verified by the investigation:** nothing was run on DeX, a phone, a GPU or the headset. F9(b) was reproduced (client probe
@@ -2015,10 +2020,15 @@ and X2 write the real ones).
 
 **Nits carried:** (each chunk adds its own here, with the chunk it is for)
 
+- *X9:* the generator's `--check` is not in CI (it needs the backend's environment, and the backend job's image holds `backend/`
+  only). The backend test compares the two copies of the files when `docs/` is in the checkout, and loads the backend copy always;
+  a regeneration is still a manual `python tools/test_documents/broken_mate_deep.py --check` in the backend's environment.
+  A workflow step for it would need pythonocc-core on a plain runner.
+
 **Owner device checks owed:** after **S1**, X1's part (DeX): Make Focus on a sub-assembly made with Create Component, renamed and saved,
 and mate two of its parts (two picks, and Width); the same in Edit Alone and on the second placement. X2's part (DeX): left
 click and hover on faces at open, after Move/Rotate (menu and drawer), after Esc, after closing a tool; an empty click clears a
-component, a mate row and a plane. After **X9**: C2's broken-mate check with the test document (desktop and phone). At the end:
+component, a mate row and a plane. After **X9**: C2's broken-mate check with the test document (desktop and phone): copy `docs/assembly-tree/test-documents/broken-mate-3-deep/` as its README says; the README lists what each level's Mates folder and bubble should show. How the apps draw it was not seen by X9 (no DeX, phone or GPU there). At the end:
 F3 (drag a circle by its centre and a line's end, Orbit View and 2D), F4, F6, F7, F14, F15, F16, F13, F1, F8, F9(a), F2 as built;
 and from 12.8 still owed: the headset checks for C7, C8 and C9, a methodical pass of B6-B8.1 and C6, and X11's BUILD tab.
 

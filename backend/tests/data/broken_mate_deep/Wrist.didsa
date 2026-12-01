@@ -1,0 +1,227 @@
+{
+  "document": {
+    "id": "broken-mate-3-deep:Wrist",
+    "parts": [
+      {
+        "body_material_assignments": {},
+        "component_patterns": [],
+        "default_material": null,
+        "description": null,
+        "features": [],
+        "id": "00000000-0000-4000-8000-00000000003f",
+        "mates": [
+          {
+            "alignment": "anti_aligned",
+            "allow_rotation": true,
+            "branch_source": "auto",
+            "flipped": false,
+            "id": "00000000-0000-4000-8000-000000000042",
+            "references": [
+              {
+                "occurrence_id": "hand",
+                "plane_ref": null,
+                "point_ref": null,
+                "subshape_ref": {
+                  "body_id": "00000000-0000-4000-8000-000000000024",
+                  "index": 5,
+                  "shape_type": "face",
+                  "signature": {
+                    "area": 900.0,
+                    "body_diagonal": 43.588989757,
+                    "direction": [
+                      0.0,
+                      0.0,
+                      1.0
+                    ],
+                    "kind": "face",
+                    "position": [
+                      15.0,
+                      15.0,
+                      10.0
+                    ],
+                    "surface_kind": "plane"
+                  }
+                }
+              },
+              {
+                "occurrence_id": "pin",
+                "plane_ref": null,
+                "point_ref": null,
+                "subshape_ref": {
+                  "body_id": "00000000-0000-4000-8000-00000000003c",
+                  "index": 4,
+                  "shape_type": "face",
+                  "signature": {
+                    "area": 100.0,
+                    "body_diagonal": 24.494897754,
+                    "direction": [
+                      0.0,
+                      0.0,
+                      -1.0
+                    ],
+                    "kind": "face",
+                    "position": [
+                      5.0,
+                      5.0,
+                      0.0
+                    ],
+                    "surface_kind": "plane"
+                  }
+                }
+              }
+            ],
+            "secondary_flip": null,
+            "suppressed": false,
+            "type": "coincident",
+            "value": null
+          },
+          {
+            "alignment": "anti_aligned",
+            "allow_rotation": true,
+            "branch_source": "auto",
+            "flipped": false,
+            "id": "00000000-0000-4000-8000-000000000043",
+            "references": [
+              {
+                "occurrence_id": "hand",
+                "plane_ref": null,
+                "point_ref": null,
+                "subshape_ref": {
+                  "body_id": "00000000-0000-4000-8000-000000000024",
+                  "index": 1,
+                  "shape_type": "face",
+                  "signature": {
+                    "area": 300.0,
+                    "body_diagonal": 43.588989757,
+                    "direction": [
+                      1.0,
+                      0.0,
+                      0.0
+                    ],
+                    "kind": "face",
+                    "position": [
+                      30.0,
+                      15.0,
+                      5.0
+                    ],
+                    "surface_kind": "plane"
+                  }
+                }
+              },
+              {
+                "occurrence_id": "finger",
+                "plane_ref": null,
+                "point_ref": null,
+                "subshape_ref": {
+                  "body_id": "00000000-0000-4000-8000-000000000030",
+                  "index": 3,
+                  "shape_type": "face",
+                  "signature": {
+                    "area": 100.0,
+                    "body_diagonal": 17.320508422,
+                    "direction": [
+                      -1.0,
+                      0.0,
+                      0.0
+                    ],
+                    "kind": "face",
+                    "position": [
+                      0.0,
+                      5.0,
+                      5.0
+                    ],
+                    "surface_kind": "plane"
+                  }
+                }
+              }
+            ],
+            "secondary_flip": null,
+            "suppressed": false,
+            "type": "coincident",
+            "value": null
+          }
+        ],
+        "name": "Wrist",
+        "occurrences": [
+          {
+            "color": null,
+            "external_ref": "Hand.didsa",
+            "fixed": true,
+            "hidden": false,
+            "id": "hand",
+            "name_override": null,
+            "ref_part_id": "00000000-0000-4000-8000-000000000019",
+            "suppressed": false,
+            "transform": {
+              "rotation_angle_degrees": 0.0,
+              "rotation_axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ]
+            }
+          },
+          {
+            "color": null,
+            "external_ref": "Pin.didsa",
+            "fixed": false,
+            "hidden": false,
+            "id": "pin",
+            "name_override": null,
+            "ref_part_id": "00000000-0000-4000-8000-000000000031",
+            "suppressed": false,
+            "transform": {
+              "rotation_angle_degrees": 0.0,
+              "rotation_axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "translation": [
+                10.0,
+                10.0,
+                10.0
+              ]
+            }
+          },
+          {
+            "color": null,
+            "external_ref": "Finger.didsa",
+            "fixed": false,
+            "hidden": false,
+            "id": "finger",
+            "name_override": null,
+            "ref_part_id": "00000000-0000-4000-8000-000000000025",
+            "suppressed": false,
+            "transform": {
+              "rotation_angle_degrees": 0.0,
+              "rotation_axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "translation": [
+                38.0,
+                0.0,
+                0.0
+              ]
+            }
+          }
+        ],
+        "part_number": null,
+        "remarks": null,
+        "revision": null,
+        "supplier": null,
+        "supplier_part_number": null
+      }
+    ],
+    "root_part_id": "00000000-0000-4000-8000-00000000003f"
+  },
+  "schema_version": 1,
+  "sketches": []
+}

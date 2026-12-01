@@ -1,0 +1,139 @@
+{
+  "document": {
+    "id": "broken-mate-3-deep:Arm",
+    "parts": [
+      {
+        "body_material_assignments": {},
+        "component_patterns": [],
+        "default_material": null,
+        "description": null,
+        "features": [],
+        "id": "00000000-0000-4000-8000-00000000003e",
+        "mates": [
+          {
+            "alignment": "anti_aligned",
+            "allow_rotation": true,
+            "branch_source": "auto",
+            "flipped": false,
+            "id": "00000000-0000-4000-8000-000000000041",
+            "references": [
+              {
+                "occurrence_id": "upper",
+                "plane_ref": null,
+                "point_ref": null,
+                "subshape_ref": {
+                  "body_id": "00000000-0000-4000-8000-000000000018",
+                  "index": 5,
+                  "shape_type": "face",
+                  "signature": {
+                    "area": 1600.0,
+                    "body_diagonal": 64.031242718,
+                    "direction": [
+                      0.0,
+                      0.0,
+                      1.0
+                    ],
+                    "kind": "face",
+                    "position": [
+                      20.0,
+                      20.0,
+                      30.0
+                    ],
+                    "surface_kind": "plane"
+                  }
+                }
+              },
+              {
+                "occurrence_id": "wrist/hand",
+                "plane_ref": null,
+                "point_ref": null,
+                "subshape_ref": {
+                  "body_id": "00000000-0000-4000-8000-000000000024",
+                  "index": 4,
+                  "shape_type": "face",
+                  "signature": {
+                    "area": 900.0,
+                    "body_diagonal": 43.588989757,
+                    "direction": [
+                      0.0,
+                      0.0,
+                      -1.0
+                    ],
+                    "kind": "face",
+                    "position": [
+                      15.0,
+                      15.0,
+                      0.0
+                    ],
+                    "surface_kind": "plane"
+                  }
+                }
+              }
+            ],
+            "secondary_flip": null,
+            "suppressed": false,
+            "type": "coincident",
+            "value": null
+          }
+        ],
+        "name": "Arm",
+        "occurrences": [
+          {
+            "color": null,
+            "external_ref": "Upper.didsa",
+            "fixed": true,
+            "hidden": false,
+            "id": "upper",
+            "name_override": null,
+            "ref_part_id": "00000000-0000-4000-8000-00000000000d",
+            "suppressed": false,
+            "transform": {
+              "rotation_angle_degrees": 0.0,
+              "rotation_axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ]
+            }
+          },
+          {
+            "color": null,
+            "external_ref": "Wrist.didsa",
+            "fixed": false,
+            "hidden": false,
+            "id": "wrist",
+            "name_override": null,
+            "ref_part_id": "00000000-0000-4000-8000-00000000003f",
+            "suppressed": false,
+            "transform": {
+              "rotation_angle_degrees": 0.0,
+              "rotation_axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "translation": [
+                5.0,
+                5.0,
+                30.0
+              ]
+            }
+          }
+        ],
+        "part_number": null,
+        "remarks": null,
+        "revision": null,
+        "supplier": null,
+        "supplier_part_number": null
+      }
+    ],
+    "root_part_id": "00000000-0000-4000-8000-00000000003e"
+  },
+  "schema_version": 1,
+  "sketches": []
+}

@@ -1,0 +1,139 @@
+{
+  "document": {
+    "id": "broken-mate-3-deep:Rover",
+    "parts": [
+      {
+        "body_material_assignments": {},
+        "component_patterns": [],
+        "default_material": null,
+        "description": null,
+        "features": [],
+        "id": "00000000-0000-4000-8000-00000000003d",
+        "mates": [
+          {
+            "alignment": "anti_aligned",
+            "allow_rotation": true,
+            "branch_source": "auto",
+            "flipped": false,
+            "id": "00000000-0000-4000-8000-000000000040",
+            "references": [
+              {
+                "occurrence_id": "base",
+                "plane_ref": null,
+                "point_ref": null,
+                "subshape_ref": {
+                  "body_id": "00000000-0000-4000-8000-00000000000c",
+                  "index": 5,
+                  "shape_type": "face",
+                  "signature": {
+                    "area": 3600.0,
+                    "body_diagonal": 85.440037757,
+                    "direction": [
+                      0.0,
+                      0.0,
+                      1.0
+                    ],
+                    "kind": "face",
+                    "position": [
+                      30.0,
+                      30.0,
+                      10.0
+                    ],
+                    "surface_kind": "plane"
+                  }
+                }
+              },
+              {
+                "occurrence_id": "arm/upper",
+                "plane_ref": null,
+                "point_ref": null,
+                "subshape_ref": {
+                  "body_id": "00000000-0000-4000-8000-000000000018",
+                  "index": 4,
+                  "shape_type": "face",
+                  "signature": {
+                    "area": 1600.0,
+                    "body_diagonal": 64.031242718,
+                    "direction": [
+                      0.0,
+                      0.0,
+                      -1.0
+                    ],
+                    "kind": "face",
+                    "position": [
+                      20.0,
+                      20.0,
+                      0.0
+                    ],
+                    "surface_kind": "plane"
+                  }
+                }
+              }
+            ],
+            "secondary_flip": null,
+            "suppressed": false,
+            "type": "coincident",
+            "value": null
+          }
+        ],
+        "name": "Rover",
+        "occurrences": [
+          {
+            "color": null,
+            "external_ref": "Base.didsa",
+            "fixed": true,
+            "hidden": false,
+            "id": "base",
+            "name_override": null,
+            "ref_part_id": "00000000-0000-4000-8000-000000000001",
+            "suppressed": false,
+            "transform": {
+              "rotation_angle_degrees": 0.0,
+              "rotation_axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "translation": [
+                0.0,
+                0.0,
+                0.0
+              ]
+            }
+          },
+          {
+            "color": null,
+            "external_ref": "Arm.didsa",
+            "fixed": false,
+            "hidden": false,
+            "id": "arm",
+            "name_override": null,
+            "ref_part_id": "00000000-0000-4000-8000-00000000003e",
+            "suppressed": false,
+            "transform": {
+              "rotation_angle_degrees": 0.0,
+              "rotation_axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "translation": [
+                10.0,
+                10.0,
+                10.0
+              ]
+            }
+          }
+        ],
+        "part_number": null,
+        "remarks": null,
+        "revision": null,
+        "supplier": null,
+        "supplier_part_number": null
+      }
+    ],
+    "root_part_id": "00000000-0000-4000-8000-00000000003d"
+  },
+  "schema_version": 1,
+  "sketches": []
+}
