@@ -397,4 +397,35 @@ void main() {
     });
   });
 
+  // X1 (F9(b)): a pick's root-based path as the focused Part names it.
+  group('occurrencePathRelativeToFocus', () {
+    test('a path under the focus loses the focus\'s segments', () {
+      expect(occurrencePathRelativeToFocus('asm-1/c1', const ['asm-1']), 'c1');
+      expect(occurrencePathRelativeToFocus('asm-1/c1/d2', const ['asm-1']), 'c1/d2');
+      expect(occurrencePathRelativeToFocus('asm-1/c1/d2', const ['asm-1', 'c1']), 'd2');
+    });
+
+    test('the second placement\'s paths are its own, not the first\'s', () {
+      expect(occurrencePathRelativeToFocus('asm-2/c1', const ['asm-2']), 'c1');
+      expect(occurrencePathRelativeToFocus('asm-1/c1', const ['asm-2']), isNull);
+    });
+
+    test('the focused occurrence itself is the focused Part\'s own geometry', () {
+      expect(occurrencePathRelativeToFocus('asm-1', const ['asm-1']), '');
+      expect(occurrencePathRelativeToFocus('asm-1/c1', const ['asm-1', 'c1']), '');
+    });
+
+    test('"" stays "", and with no focus the path is unchanged', () {
+      expect(occurrencePathRelativeToFocus('', const ['asm-1']), '');
+      expect(occurrencePathRelativeToFocus('', const []), '');
+      expect(occurrencePathRelativeToFocus('asm-1/c1', const []), 'asm-1/c1');
+    });
+
+    test('a peer or a parent of the focus is null (refused, not sent), and a longer name is not a prefix match', () {
+      expect(occurrencePathRelativeToFocus('plate', const ['asm-1']), isNull);
+      expect(occurrencePathRelativeToFocus('asm-1', const ['asm-1', 'c1']), isNull);
+      expect(occurrencePathRelativeToFocus('asm-10/c1', const ['asm-1']), isNull);
+    });
+  });
+
 }

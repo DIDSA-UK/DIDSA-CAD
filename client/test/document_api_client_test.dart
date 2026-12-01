@@ -2125,6 +2125,37 @@ void main() {
     });
   });
 
+  // X1 (F9(b)): a structured detail with a `type` and no inner `detail` string reads as the type in words, not the raw JSON.
+  group('error detail text', () {
+    Future<String> messageOf(Object body) async {
+      final client = DocumentApiClient(
+        httpClient: MockClient((request) async => http.Response(jsonEncode(body), 422, headers: {'content-type': 'application/json'})),
+      );
+      try {
+        await client.createMate('p', type: 'coincident', references: const []);
+      } on ApiException catch (e) {
+        return e.message;
+      }
+      fail('no error');
+    }
+
+    test('occurrence_not_found names the type and the path', () async {
+      final message = await messageOf({
+        'detail': {'type': 'occurrence_not_found', 'occurrence_id': 'asm-1/c1'}
+      });
+      expect(message, 'Server returned 422: occurrence not found: asm-1/c1');
+    });
+
+    test('other structured types, the gear shape and a plain string are unchanged', () async {
+      expect(await messageOf({'detail': {'type': 'occurrence_is_fixed', 'message': 'occ is fixed'}}), contains('occurrence_is_fixed'),
+          reason: 'other structured types keep their raw text: the AI translator matches it');
+      expect(
+          await messageOf({'detail': {'type': 'invalid_gear_parameters', 'detail': 'Module must be positive'}}),
+          'Server returned 422: Module must be positive');
+      expect(await messageOf({'detail': 'No placement satisfies these mates together.'}), 'Server returned 422: No placement satisfies these mates together.');
+    });
+  });
+
   group('Gear Design Workstream 8: DocumentApiClient previewGear', () {
     http.Response jsonResponse(Object body, {int status = 200}) =>
         http.Response(jsonEncode(body), status, headers: {'content-type': 'application/json'});

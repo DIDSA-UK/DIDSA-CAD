@@ -32,7 +32,7 @@ Update this table with every milestone.
 - **3D viewport** (`part_viewport.dart`): a middle or right mouse press is taken first in `_onPointerDown`, ahead of gizmos, marquee,
   select and draw cursor (`_mouseNavPointer`); its moves and release never reach those handlers, so a right click no longer commits a
   selection (or fires a background tap in orbit mode) and a middle drag orbits in selection and draw-cursor modes. On release the hover
-  is recomputed at the pointer. Left drag in orbit mode still orbits (the Orbit/Select button stays until D6 hides it for a mouse).
+  is recomputed at the pointer. Left drag in orbit mode still orbits for touch; with a mouse the screen hands the viewport selection mode whatever its own Orbit / Select state is (X2, 1 Dec 2026, see below).
   The painted crosshairs are skipped while the last pointer was a mouse (`_lastPointerKind`); a `MouseRegion` shows the system cursor:
   crosshair (`precise`) for the draw cursor, a hand while a gizmo is held, `allScroll`/`grabbing`/`zoomIn` while orbiting/panning/
   zooming, else the arrow. Test: `test/part_viewport_mouse_navigation_test.dart` (skips without a GPU backend, as the other viewport
@@ -381,6 +381,17 @@ drag kept as pan so there's a pan with no keyboard attached:
 These apply **whatever the Orbit/Select FAB is set to**. With a mouse, selection mode effectively stays on for the left button and the
 view moves with the middle and right buttons. The FAB is still there for touch and does what it does now.
 
+**Done in X2 (`docs/assembly-tree-overhaul-scope.md` 13.6, F11 and F5).** This was meant from D1 on but never built: the desktop layout has
+no Orbit / Select button and the screen started in orbit mode, so a left click or hover on geometry did nothing until a picker tool
+turned selection on, and Move/Rotate (menu and drawer) turned it off again, with no button to turn it back. Now `PartScreen` passes
+`selectionMode: _selectionMode || mouse` (`_viewportSelectionMode`; mouse is `LayoutModeScope.mouseActiveOf`, the last pointer kind) to
+the viewport: with a mouse the left button always selects, from the first frame, whatever `_selectionMode` says; middle and right drags
+still orbit and pan. Touch keeps the two modes and the button, and Move/Rotate and the sketch orientation step still turn orbit on for
+touch (their `_selectionMode = false` has no effect on a mouse, and a touch after a mouse sees the mode as it was set). An empty left
+click (`_onViewportEmptyClick`) clears the picked entities, the component (either lens; its drawer closes), a selected mate row, a plane
+and a created plane, and a tree row; a tool that owns the selection (Move/Rotate, Mate, pattern source picking) keeps the old rule, the
+entities only.
+
 - **R1a, the routing fix itself:** in `_onPointerMove`'s `selectionMode` and `drawCursorMode` branches, a mouse event with the middle
   or right button down goes to orbit or pan instead of `_handleSelectionPointerHover` and `return`. A mouse event with only the left
   button keeps the hover path. That's a few lines in each branch and is what removes the "can't orbit while selecting" problem.
@@ -463,7 +474,8 @@ Don't decide by platform (DeX reports Android). Decide by **window size** and **
   - tool panels and pickers as anchored popovers or dialogs instead of bottom sheets;
   - `VisualDensity.compact` and the smaller button sizes Material uses on desktop (only while the modality is `mouse`, so a touch
     monitor gets back the bigger targets when you touch it);
-  - the Orbit/Select FAB hidden while the modality is `mouse` (R1 makes it pointless), shown again on touch.
+  - the Orbit/Select FAB hidden while the modality is `mouse` (R1 makes it pointless), shown again on touch. (The button was left out
+    of the desktop layout in D6; the mouse's selection mode itself came with X2.)
 - Below 1000 dp, or with touch, the current layout unchanged. This is the biggest piece of work and benefits most from the owner's
   view on how far to go, so it comes last and on its own.
 

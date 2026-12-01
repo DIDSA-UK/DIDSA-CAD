@@ -3886,6 +3886,14 @@ class DocumentApiClient {
         if (detail is Map<String, dynamic> && detail['detail'] is String) {
           return detail['detail'] as String;
         }
+        // F9(b): `{"type": "occurrence_not_found", "occurrence_id": "asm-1/c1"}` reads "occurrence not found: asm-1/c1", not the raw JSON.
+        // Only `occurrence_not_found`: other structured types (`occurrence_is_fixed`, ...) are matched by their raw text elsewhere
+        // (`ai_plan_translator.dart`), so their message stays the JSON.
+        if (detail is Map<String, dynamic> && detail['type'] == 'occurrence_not_found') {
+          final words = (detail['type'] as String).replaceAll('_', ' ');
+          final extra = detail.entries.where((e) => e.key != 'type' && e.value is String && (e.value as String).isNotEmpty).firstOrNull;
+          return extra == null ? words : '$words: ${extra.value}';
+        }
       }
     } catch (_) {
       // Not JSON (or no `detail` field) - fall through to the raw body.

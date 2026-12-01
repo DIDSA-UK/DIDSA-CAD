@@ -100,6 +100,57 @@ void main() {
     });
   });
 
+  // X1 (F9(b)): the picks keep the viewport's root-based paths; "which part" and what is sent are the focused level's.
+  group('WidthPick under a focus', () {
+    WidthPick under(List<SelectionEntityRef> faces, {List<String> focus = const ['asm-1']}) {
+      var pick = WidthPick(const [], false, focus);
+      for (final f in faces) {
+        final (next, why) = pick.toggle(f);
+        expect(why, isNull, reason: f.occurrenceId);
+        pick = next;
+      }
+      return pick;
+    }
+
+    test('two parts of one placement are two parts (their top-level ids are asm-1 both, rooted)', () {
+      final pick = under([face('asm-1/c1', 1), face('asm-1/c2', 2), face('asm-1/c3', 3), face('asm-1/c3', 4)]);
+      expect(pick.isComplete, isTrue);
+      final (_, why) = under([face('asm-1/c1', 1), face('asm-1/c2', 2)]).toggle(face('asm-1/c2', 5));
+      expect(why, 'The part to centre must be a different part from the gap');
+    });
+
+    test('the references (and the midplane\'s second occurrence) are the focused level\'s', () {
+      final refs = under([face('asm-1/c1', 1), face('asm-1/c2', 2), face('asm-1/c3', 3), face('asm-1/c3', 4)]).references();
+      expect(refs[0].occurrenceId, 'c1');
+      expect(refs[0].midplane!.bOccurrenceId, 'c2');
+      expect(refs[1].occurrenceId, 'c3');
+      expect(refs[1].midplane!.bOccurrenceId, isNull);
+    });
+
+    test('a pick on the focused Part\'s own geometry is "" and compares equal to another own pick', () {
+      final refs = under([face('', 1), face('', 2), face('asm-1/c3', 3), face('asm-1/c3', 4)]).references();
+      expect(refs[0].occurrenceId, '');
+      expect(refs[0].midplane!.bOccurrenceId, isNull, reason: 'both faces on the focused Part itself');
+    });
+
+    test('Symmetric: the mirror plane\'s reference is the focused level\'s too', () {
+      var pick = WidthPick(const [], true, const ['asm-1']);
+      for (final f in [face('asm-1/c1', 1), face('asm-1/c2', 2), face('asm-1/c3', 3)]) {
+        final (next, why) = pick.toggle(f);
+        expect(why, isNull);
+        pick = next;
+      }
+      final refs = pick.references();
+      expect([refs[0].occurrenceId, refs[0].midplane!.bOccurrenceId, refs[1].occurrenceId], ['c1', 'c2', 'c3']);
+    });
+
+    test('unfocused: unchanged', () {
+      final refs = under([face('frame/barA', 7), face('frame/barB', 7), face('plate', 0), face('plate', 2)], focus: const []).references();
+      expect(refs[0].occurrenceId, 'frame/barA');
+      expect(refs[0].midplane!.bOccurrenceId, 'frame/barB');
+    });
+  });
+
   group('Symmetric (3 picks)', () {
     WidthPick symPicked(List<SelectionEntityRef> faces) {
       var pick = const WidthPick([], true);
