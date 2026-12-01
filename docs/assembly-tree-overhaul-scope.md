@@ -1435,6 +1435,7 @@ test in `tests/tree_c6.gd`.
     the end of Phase C, not in C3.
 
 **Nits carried:** (each chunk adds its own here, with the chunk it is for)
+- X3: none.
 - **Done in C2** (each with its test): C1-1 (the filter's note, `assembly_tree_view_test` and `part_screen_test` ":mates :errors"); C1-2
   (`merge` prunes the items of folders that are gone, model test); C1-3 and C1-6 (`generate.py` takes only its three forms, else the usage
   and exit 2; `test_reference.py` `Arguments`); C1-4 and C1-5 (items in the spec's form, a held mate reads held; rows coloured by
@@ -1977,7 +1978,7 @@ change.
 | Chunk (session) | Status | PR | Model used | Notes |
 |---|---|---|---|---|
 | X1 + X2 (S1): mates under a focus (F9(b)); desktop selection (F11, F5) | not started | | | Not from the overhaul. One PR. Blocks mating in sub-assemblies and desktop picking |
-| X3 (S5) sketch mouse drag (F3) | not started | | | Not from the overhaul |
+| X3 (S5) sketch mouse drag (F3) | PR open | PR_NUM | Sonnet 5.5 | Not from the overhaul. `beginPointDrag` / `beginLineDrag` take the press point; the Orbit View's mouse grab and touch drag mode pass it. Not run on a device |
 | X4 (S6) Edit Mate, flickers (F7, F4, F14), C4-7, C10-4 | not started | | | F7, F4, F14 not from the overhaul |
 | X5 (S4) C0 + F6, F13, F15, F16 | not started | | | Replaces C0 (12.6) |
 | X6 (S3) contract (F1, F8), C10-2 | not started | | | Manager review |
@@ -2014,6 +2015,7 @@ and X2 write the real ones).
 11. *Sessions.* Group chunks into sessions to save tokens: 13.1's table.
 
 **Nits carried:** (each chunk adds its own here, with the chunk it is for)
+- X3: none.
 
 **Owner device checks owed:** after **S1**, X1's part (DeX): Make Focus on a sub-assembly made with Create Component, renamed and saved,
 and mate two of its parts (two picks, and Width); the same in Edit Alone and on the second placement. X2's part (DeX): left

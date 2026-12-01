@@ -3130,6 +3130,51 @@ void main() {
     await controller.ensureSketch();
   });
 
+  group('a drag starts where the pointer was pressed (F3)', () {
+    // A mouse in the Orbit View never moves the controller's cursor while selecting, so the cursor model can be anywhere.
+    Future<(String, String, String)> drawLine() async {
+      controller.selectDrawTool(SketchTool.line);
+      await controller.handleCanvasTap(10, 10);
+      await controller.handleCanvasTap(30, 10);
+      controller.exitToSelectMode();
+      final line = controller.lines.values.first;
+      return (line.id, line.startPointId, line.endPointId);
+    }
+
+    test('a point grabbed with the cursor far away moves by the pointer travel only', () async {
+      final (_, startId, _) = await drawLine();
+      controller.moveCursorToSketchPoint(-500, 700);
+      final before = controller.points[startId]!;
+      expect(controller.beginPointDrag(startId, originX: before.x, originY: before.y), isTrue);
+      await controller.updatePointDrag(before.x + 1, before.y);
+      final after = controller.points[startId]!;
+      expect(after.x - before.x, closeTo(1, 1e-9));
+      expect(after.y - before.y, closeTo(0, 1e-9));
+    });
+
+    test('a line grabbed with the cursor far away moves both ends by the pointer travel only', () async {
+      final (lineId, startId, endId) = await drawLine();
+      controller.moveCursorToSketchPoint(-500, 700);
+      final s0 = controller.points[startId]!;
+      final e0 = controller.points[endId]!;
+      final px = (s0.x + e0.x) / 2, py = (s0.y + e0.y) / 2;
+      expect(controller.beginLineDrag(lineId, originX: px, originY: py), isTrue);
+      await controller.updateLineDrag(px + 1, py);
+      expect(controller.points[startId]!.x - s0.x, closeTo(1, 1e-9));
+      expect(controller.points[endId]!.x - e0.x, closeTo(1, 1e-9));
+      expect(controller.points[startId]!.y - s0.y, closeTo(0, 1e-9));
+    });
+
+    test('without a press point the drag still starts from the cursor (touch, 2D canvas)', () async {
+      final (_, startId, _) = await drawLine();
+      final before = controller.points[startId]!;
+      controller.moveCursorToSketchPoint(before.x, before.y);
+      expect(controller.beginPointDrag(startId), isTrue);
+      await controller.updatePointDrag(before.x + 1, before.y);
+      expect(controller.points[startId]!.x - before.x, closeTo(1, 1e-9));
+    });
+  });
+
   test('first tap in Line mode starts a chain with a single point and no line', () async {
     controller.selectDrawTool(SketchTool.line);
     await controller.handleCanvasTap(1, 2);

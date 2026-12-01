@@ -2436,9 +2436,9 @@ Stack(
     if (target == null) return false;
     switch (target.kind) {
       case SelectionKind.point:
-        return _controller.beginPointDrag(target.id);
+        return _controller.beginPointDrag(target.id, originX: x, originY: y);
       case SelectionKind.line:
-        return _controller.beginLineDrag(target.id);
+        return _controller.beginLineDrag(target.id, originX: x, originY: y);
       default:
         return false;
     }
