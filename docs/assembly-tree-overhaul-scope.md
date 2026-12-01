@@ -1980,7 +1980,7 @@ change.
 | X3 (S5) sketch mouse drag (F3) | not started | | | Not from the overhaul |
 | X4 (S6) Edit Mate, flickers (F7, F4, F14), C4-7, C10-4 | not started | | | F7, F4, F14 not from the overhaul |
 | X5 (S4) C0 + F6, F13, F15, F16 | not started | | | Replaces C0 (12.6) |
-| X6 (S3) contract (F1, F8), C10-2 | in review | PR_X6 | Sonnet 5.5 | Vectors v4, spec 3 and 13; Flutter model passes v4; C10-2 done (model test). Manager review owed (13.5) |
+| X6 (S3) contract (F1, F8), C10-2 | in review | 426 | Sonnet 5.5 | Vectors v4, spec 3 and 13; Flutter model passes v4; C10-2 done (model test). Manager review owed (13.5) |
 | X7 (S7) X6 in Flutter, F9(a), C10-1, C10-5 | not started | | | |
 | X8 (S5) bodies while sketching (F2) | not started | | | Not from the overhaul |
 | X9 (S2) test document (F10) | not started | | | Lets the owner finish C2's check |
