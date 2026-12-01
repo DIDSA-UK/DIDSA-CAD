@@ -2042,6 +2042,8 @@ copy v4; `origin_folder`, `root_name` and the optional `document_name`.
   as restorable until the live part arrives and then opens nothing (spec 12 says so; no migration to `#origin`). Stop counting it, or prune on arrival.
 - **X6-5** (X7; medium review, nit): `part_screen_test.dart` "the Part lens shows the whole tree..." now checks only that Origin is above the
   components; assert the whole ordered key list as its sibling does.
+- **X6-7** (X7; medium review of the fix round, nit): the X6-1 prune runs when another row was live before; a clear then a set of the same row (`before` null)
+  does not prune, so a folder that emptied during the clear can come back open when it refills. Prune there too if it shows.
 - **X6-6** (spec, nit): addressed in the manager-review fix round: section 7 item 3 now points to section 13 for the live row's Origin-first order and the
   version 4 note no longer lists section 11 (it has no version 4 change).
 

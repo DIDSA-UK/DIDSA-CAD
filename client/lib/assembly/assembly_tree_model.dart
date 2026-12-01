@@ -919,7 +919,8 @@ class AssemblyTreeModel {
     } else if (_tree != null && before != null) {
       // X6 (C10-2, the return path): a row made live again after another one was live drops the folders of its own that its new data no
       // longer has, as a refresh of the same live row does; they would otherwise come back open when the folder fills again.
-      if (live != null) {
+      // Only while its row exists: before a merge that brings the row in, nothing of it is a row yet and its remembered folders must wait.
+      if (live != null && _liveDataValid) {
         _open.removeWhere((k) => _isLiveRowKeyOf(live.key, k) && !_rowKeyExists(k));
         _autoOpen.retainAll(_open);
       }
