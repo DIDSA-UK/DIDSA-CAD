@@ -195,7 +195,7 @@ def serialise(content: dict) -> str:
 
 
 def compose(files: dict[str, dict]) -> dict:
-    """The one native payload the client composes from the files (resolved ids put back from `ref_part_id`), for `verify` and the test."""
+    """The one native payload the client composes from the files (each occurrence's resolved id put back from the file its `external_ref` names), for `verify` and the test."""
     by_path = {path: content["document"]["parts"][0] for path, content in files.items()}
     parts, sketches = [], []
     for content in files.values():
