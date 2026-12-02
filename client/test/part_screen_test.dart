@@ -1597,7 +1597,7 @@ Map<String, dynamic>? _lastCreate(_FakeDocumentBackend backend, String kind) {
 }
 
 Future<void> _openFromLongPress(WidgetTester tester, String row, String entry) async {
-  await tester.tap(find.byTooltip('Feature tree'));
+  await tapQuickButton(tester, 'quick-tree-fab');
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 250));
   await tester.longPress(find.text(row));
@@ -2231,7 +2231,7 @@ void main() {
     // the main "Add" one by tooltip rather than by type.
     expect(find.byTooltip('Start'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('Feature tree'));
+    await tapQuickButton(tester, 'quick-tree-fab');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
 
@@ -2356,8 +2356,24 @@ void main() {
       );
       expect(find.byTooltip('Switch to selection mode'), findsNothing);
       expect(find.byTooltip('Open toolbar'), findsNothing);
-      expect(find.byTooltip('Feature tree'), findsOneWidget, reason: 'the tree button stays top left');
+      expect(find.byTooltip('Feature tree'), findsNothing, reason: 'X5 / F13: the tree button is in the quick column, not top left');
       expect(find.byKey(const ValueKey('quick-column')), findsNothing);
+    });
+
+    testWidgets('X5 (F13): the tree button is in the quick column, nearest Start first after Menu; the corner button is gone', (tester) async {
+      await pumpScreen(tester);
+      expect(find.byKey(const ValueKey('feature-tree-fab')), findsNothing);
+      expect(find.byType(FloatingActionButton).evaluate().where((e) => (e.widget as FloatingActionButton).heroTag == 'feature-tree-fab'), isEmpty);
+      await openQuickColumn(tester);
+      final tree = find.byKey(const ValueKey('quick-tree-fab'));
+      expect(tree, findsOneWidget);
+      final menu = tester.getTopLeft(find.byKey(const ValueKey('quick-menu-fab'))).dy;
+      expect(tester.getTopLeft(tree).dy, lessThan(menu));
+      // Tapping it opens the tree and closes the column; the top-left corner has nothing else (no Undo yet).
+      await tester.tap(tree);
+      await _settleSheet(tester);
+      expect(find.byKey(const ValueKey('quick-column')), findsNothing);
+      expect(find.byType(AssemblyTreeView), findsOneWidget);
     });
 
     testWidgets('a long press opens the quick column: Menu, Fit and Orbit / Select, nearest Start first', (tester) async {
@@ -2459,7 +2475,7 @@ void main() {
       await openQuickColumn(tester);
       expect(find.byKey(const ValueKey('quick-column')), findsOneWidget);
 
-      await tester.tap(find.byTooltip('Feature tree'));
+      await tapQuickButton(tester, 'quick-tree-fab');
       await _settleSheet(tester);
       await tester.longPress(find.text('Sketch 1'));
       await _settleSheet(tester);
@@ -2816,7 +2832,7 @@ void main() {
 
     testWidgets('a tree hide goes through the same call, and shows the chip half-filled', (tester) async {
       final backend = await pumpScreen(tester, _FakeDocumentBackend(seedFeatures: twoSketches));
-      await tester.tap(find.byTooltip('Feature tree'));
+      await tapQuickButton(tester, 'quick-tree-fab');
       await _settleSheet(tester);
       await tester.longPress(find.text('Sketch 1'));
       await _settleSheet(tester);
@@ -2859,7 +2875,7 @@ void main() {
       tester,
     ) async {
       final backend = await pumpScreen(tester, _FakeDocumentBackend(seedFeatures: twoSketches));
-      await tester.tap(find.byTooltip('Feature tree'));
+      await tapQuickButton(tester, 'quick-tree-fab');
       await _settleSheet(tester);
       await tester.tap(find.text('Origin'));
       await _settleSheet(tester);
@@ -2892,7 +2908,7 @@ void main() {
       final backend = _FakeDocumentBackend(seedFeatures: twoSketches)..referencePlanesHiddenByPart['part-1'] = true;
       await pumpScreen(tester, backend, initialPartId: 'part-1');
       expect(hiddenPlanes(tester), kAllReferencePlanes);
-      await tester.tap(find.byTooltip('Feature tree'));
+      await tapQuickButton(tester, 'quick-tree-fab');
       await _settleSheet(tester);
       await tester.tap(find.text('Origin'));
       await _settleSheet(tester);
@@ -3119,7 +3135,7 @@ void main() {
     // followed by an explicit zero-duration frame - to apply the tap's
     // setState and let the AnimatedSlide pick up its new target offset -
     // then a frame past its 200ms duration to let it finish sliding in.
-    await tester.tap(find.byTooltip('Feature tree'));
+    await tapQuickButton(tester, 'quick-tree-fab');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
 
@@ -3173,7 +3189,7 @@ void main() {
     );
     await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
 
-    await tester.tap(find.byTooltip('Feature tree'));
+    await tapQuickButton(tester, 'quick-tree-fab');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
 
@@ -3237,7 +3253,7 @@ void main() {
         ),
       );
       await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
-      await tester.tap(find.byTooltip('Feature tree'));
+      await tapQuickButton(tester, 'quick-tree-fab');
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
 
@@ -3326,7 +3342,7 @@ void main() {
       ),
     );
     await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
-    await tester.tap(find.byTooltip('Feature tree'));
+    await tapQuickButton(tester, 'quick-tree-fab');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
 
@@ -3362,7 +3378,7 @@ void main() {
       ),
     );
     await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
-    await tester.tap(find.byTooltip('Feature tree'));
+    await tapQuickButton(tester, 'quick-tree-fab');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
     await _editFromTree(tester, 'Sketch 2'); // P2: a tap selects; Edit is the bar's
@@ -3471,7 +3487,7 @@ void main() {
     );
     await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
 
-    await tester.tap(find.byTooltip('Feature tree'));
+    await tapQuickButton(tester, 'quick-tree-fab');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
 
@@ -3549,7 +3565,7 @@ void main() {
     );
     await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
 
-    await tester.tap(find.byTooltip('Feature tree'));
+    await tapQuickButton(tester, 'quick-tree-fab');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
 
@@ -3595,7 +3611,7 @@ void main() {
     );
     await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
 
-    await tester.tap(find.byTooltip('Feature tree'));
+    await tapQuickButton(tester, 'quick-tree-fab');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
 
@@ -3642,7 +3658,7 @@ void main() {
     );
     await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
 
-    await tester.tap(find.byTooltip('Feature tree'));
+    await tapQuickButton(tester, 'quick-tree-fab');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
 
@@ -3686,7 +3702,7 @@ void main() {
     );
     await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
 
-    await tester.tap(find.byTooltip('Feature tree'));
+    await tapQuickButton(tester, 'quick-tree-fab');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
 
@@ -3722,7 +3738,7 @@ void main() {
       );
       await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
 
-      await tester.tap(find.byTooltip('Feature tree'));
+      await tapQuickButton(tester, 'quick-tree-fab');
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
 
@@ -3771,7 +3787,7 @@ void main() {
     );
     await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
 
-    await tester.tap(find.byTooltip('Feature tree'));
+    await tapQuickButton(tester, 'quick-tree-fab');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
 
@@ -3833,7 +3849,7 @@ void main() {
     );
     await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
 
-    await tester.tap(find.byTooltip('Feature tree'));
+    await tapQuickButton(tester, 'quick-tree-fab');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
 
@@ -3874,7 +3890,7 @@ void main() {
        'direction_2': null, 'count_2': 1, 'spacing_2': 0.0, 'reverse_2': false, 'axis': null, 'count_angular': 1, 'angle_total': 360.0,
        'reverse_angular': false, 'skip_indices': [], 'merge': 'fuse_into_one', 'locked': false},
     ]);
-    await tester.tap(find.byTooltip('Feature tree'));
+    await tapQuickButton(tester, 'quick-tree-fab');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
     await _editFromTree(tester, 'Pattern 1'); // P2: a tap selects; Edit is the bar's
@@ -3905,7 +3921,7 @@ void main() {
        'direction_2': null, 'count_2': 1, 'spacing_2': 0.0, 'reverse_2': false, 'axis': null, 'count_angular': 1, 'angle_total': 360.0,
        'reverse_angular': false, 'skip_indices': [], 'locked': false},
     ]);
-    await tester.tap(find.byTooltip('Feature tree'));
+    await tapQuickButton(tester, 'quick-tree-fab');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
     await _editFromTree(tester, 'Pattern 1'); // P2: a tap selects; Edit is the bar's
@@ -3959,7 +3975,7 @@ void main() {
     );
     await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
 
-    await tester.tap(find.byTooltip('Feature tree'));
+    await tapQuickButton(tester, 'quick-tree-fab');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
     await _editFromTree(tester, 'Pattern 1'); // P2: a tap selects; Edit is the bar's
@@ -3982,7 +3998,7 @@ void main() {
     // The tree still shows the Pattern, proving _features itself was
     // actually updated with the fresh fetch's own result, not merely that
     // a network call happened.
-    await tester.tap(find.byTooltip('Feature tree'));
+    await tapQuickButton(tester, 'quick-tree-fab');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('Pattern 1'), findsOneWidget);
@@ -4017,7 +4033,7 @@ void main() {
     expect(created['plane_ref'], {'fixed_plane': 'XY'});
     await tester.pump(const Duration(milliseconds: 500));
 
-    await tester.tap(find.byTooltip('Feature tree'));
+    await tapQuickButton(tester, 'quick-tree-fab');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
     await _editFromTree(tester, 'Spring 1'); // P2: a tap selects; Edit is the bar's
@@ -4065,7 +4081,7 @@ void main() {
     );
     await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
 
-    await tester.tap(find.byTooltip('Feature tree'));
+    await tapQuickButton(tester, 'quick-tree-fab');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('Imported'), findsNothing); // shown as editable
@@ -4170,7 +4186,7 @@ void main() {
       ],
     );
     await pumpPart(tester, backend);
-    await tester.tap(find.byTooltip('Feature tree'));
+    await tapQuickButton(tester, 'quick-tree-fab');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
     await _editFromTree(tester, 'Intersection Curve 1'); // P2: a tap selects; Edit is the bar's
@@ -4229,7 +4245,7 @@ void main() {
     );
     await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
 
-    await tester.tap(find.byTooltip('Feature tree'));
+    await tapQuickButton(tester, 'quick-tree-fab');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
     await _editFromTree(tester, 'Fillet 1'); // P2: a tap selects; Edit is the bar's
@@ -4253,7 +4269,7 @@ void main() {
     // The tree still shows the Fillet, proving _features itself was
     // actually updated with the fresh fetch's own result, not merely that
     // a network call happened.
-    await tester.tap(find.byTooltip('Feature tree'));
+    await tapQuickButton(tester, 'quick-tree-fab');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('Fillet 1'), findsOneWidget);
@@ -4291,7 +4307,7 @@ void main() {
     );
     await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
 
-    await tester.tap(find.byTooltip('Feature tree'));
+    await tapQuickButton(tester, 'quick-tree-fab');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
     await _editFromTree(tester, 'Chamfer 1'); // P2: a tap selects; Edit is the bar's
@@ -4315,7 +4331,7 @@ void main() {
     // The tree still shows the Chamfer, proving _features itself was
     // actually updated with the fresh fetch's own result, not merely that
     // a network call happened.
-    await tester.tap(find.byTooltip('Feature tree'));
+    await tapQuickButton(tester, 'quick-tree-fab');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('Chamfer 1'), findsOneWidget);
@@ -4351,7 +4367,7 @@ void main() {
     );
     await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
 
-    await tester.tap(find.byTooltip('Feature tree'));
+    await tapQuickButton(tester, 'quick-tree-fab');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
 
@@ -4406,7 +4422,7 @@ void main() {
     );
     await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
 
-    await tester.tap(find.byTooltip('Feature tree'));
+    await tapQuickButton(tester, 'quick-tree-fab');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
 
@@ -4446,7 +4462,7 @@ void main() {
     await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
 
     // Mirror started from the boss (a body-making feature): its bodies are the scope.
-    await tester.tap(find.byTooltip('Feature tree'));
+    await tapQuickButton(tester, 'quick-tree-fab');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
     await tester.longPress(find.text('Extrude 1'));
@@ -4756,7 +4772,7 @@ void main() {
     );
     await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
 
-    await tester.tap(find.byTooltip('Feature tree'));
+    await tapQuickButton(tester, 'quick-tree-fab');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
 
@@ -4824,7 +4840,7 @@ void main() {
     );
     await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
 
-    await tester.tap(find.byTooltip('Feature tree'));
+    await tapQuickButton(tester, 'quick-tree-fab');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
     await _editFromTree(tester, 'Pattern 1'); // P2: a tap selects; Edit is the bar's
@@ -4891,7 +4907,7 @@ void main() {
     );
     await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
 
-    await tester.tap(find.byTooltip('Feature tree'));
+    await tapQuickButton(tester, 'quick-tree-fab');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
 
@@ -4970,7 +4986,7 @@ void main() {
     );
     await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
 
-    await tester.tap(find.byTooltip('Feature tree'));
+    await tapQuickButton(tester, 'quick-tree-fab');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
 
@@ -5096,7 +5112,7 @@ void main() {
     );
     await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
 
-    await tester.tap(find.byTooltip('Feature tree'));
+    await tapQuickButton(tester, 'quick-tree-fab');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
 
@@ -5129,7 +5145,7 @@ void main() {
     );
     await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
 
-    await tester.tap(find.byTooltip('Feature tree'));
+    await tapQuickButton(tester, 'quick-tree-fab');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
 
@@ -5210,7 +5226,7 @@ void main() {
     expect(coarseRequestsAfterLoad, 1, reason: 'initial load must fire exactly one coarse-tier fetch');
     final totalMeshRequestsAfterLoad = backend.meshRequests.length;
 
-    await tester.tap(find.byTooltip('Feature tree'));
+    await tapQuickButton(tester, 'quick-tree-fab');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
 
@@ -5349,7 +5365,7 @@ void main() {
 
       // Tool 2: ExtrudePanel, via the same long-press "Extrude" flow the
       // sibling test below exercises in full.
-      await tester.tap(find.byTooltip('Feature tree'));
+      await tapQuickButton(tester, 'quick-tree-fab');
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
       await tester.longPress(find.text('Sketch 1'));
@@ -5397,7 +5413,7 @@ void main() {
       );
       await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
 
-      await tester.tap(find.byTooltip('Feature tree'));
+      await tapQuickButton(tester, 'quick-tree-fab');
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
 
@@ -5462,7 +5478,7 @@ void main() {
       );
       await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
 
-      await tester.tap(find.byTooltip('Feature tree'));
+      await tapQuickButton(tester, 'quick-tree-fab');
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
       await tester.longPress(find.text('Sketch 1'));
@@ -5513,7 +5529,7 @@ void main() {
       );
       await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
 
-      await tester.tap(find.byTooltip('Feature tree'));
+      await tapQuickButton(tester, 'quick-tree-fab');
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
       await tester.longPress(find.text('Sketch 1'));
@@ -5567,7 +5583,7 @@ void main() {
       );
       await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
 
-      await tester.tap(find.byTooltip('Feature tree'));
+      await tapQuickButton(tester, 'quick-tree-fab');
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
 
@@ -5609,7 +5625,7 @@ void main() {
       ),
     );
     await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
-    await tester.tap(find.byTooltip('Feature tree'));
+    await tapQuickButton(tester, 'quick-tree-fab');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
     await tester.longPress(find.text('Sketch 1'));
@@ -5651,7 +5667,7 @@ void main() {
       );
       await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
 
-      await tester.tap(find.byTooltip('Feature tree'));
+      await tapQuickButton(tester, 'quick-tree-fab');
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
 
@@ -5852,7 +5868,7 @@ void main() {
       );
       await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
 
-      await tester.tap(find.byTooltip('Feature tree'));
+      await tapQuickButton(tester, 'quick-tree-fab');
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
 
@@ -5907,7 +5923,7 @@ void main() {
 
         // Picking a Sketch closes the Feature tree along with the picker -
         // reopen it to reach the new ExtrudeFeature's row.
-        await tester.tap(find.byTooltip('Feature tree'));
+        await tapQuickButton(tester, 'quick-tree-fab');
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
 
@@ -5986,7 +6002,7 @@ void main() {
 
         // Confirming the Extrude auto-hides the Sketch it consumed (Stage
         // 19b) - reopen the tree to see it.
-        await tester.tap(find.byTooltip('Feature tree'));
+        await tapQuickButton(tester, 'quick-tree-fab');
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
         expect(find.byKey(const ValueKey('tree-eye-off:#feature:feature-1')), findsOneWidget);
@@ -6050,7 +6066,7 @@ void main() {
     );
     await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
 
-    await tester.tap(find.byTooltip('Feature tree'));
+    await tapQuickButton(tester, 'quick-tree-fab');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
 
@@ -9758,7 +9774,7 @@ void main() {
       await answerNamePrompt(tester, 'Plate');
       expect(toolbar().hasUnsavedChanges, isFalse);
 
-      await tester.tap(find.byTooltip('Feature tree'));
+      await tapQuickButton(tester, 'quick-tree-fab');
       await settle(tester);
       final probe = _TreeProbe(tester);
       probe.view.onRowEdit!(probe.model.visibleRows().firstWhere((r) => r.key == '#feature:r-extrude'));
@@ -11506,7 +11522,7 @@ void main() {
       final topPill = tester.widget<EditAloneStrip>(pill);
       expect(topPill.pill, isTrue);
 
-      await tester.tap(find.byTooltip('Feature tree'));
+      await tapQuickButton(tester, 'quick-tree-fab');
       await settle(tester);
       // Tree open (Part lens: the Build Tree): exactly one row, inside the tree, directly under the header row, not floating.
       expect(pill, findsOneWidget);
@@ -11764,7 +11780,7 @@ void main() {
         final backend = _FakeDocumentBackend(seedFeatures: [earlierSketch]);
         await tester.pumpWidget(const SizedBox());
         await pump(tester, backend, _FakeSketchBackend());
-        await tester.tap(find.byTooltip('Feature tree'));
+        await tapQuickButton(tester, 'quick-tree-fab');
         await settle(tester);
         await tester.longPress(find.text('Sketch 1'));
         await settle(tester);
@@ -11856,7 +11872,7 @@ void main() {
         );
         final sketchBackend = _FakeSketchBackend();
         await pump(tester, backend, sketchBackend);
-        await tester.tap(find.byTooltip('Feature tree'));
+        await tapQuickButton(tester, 'quick-tree-fab');
         await settle(tester);
         await tester.longPress(find.text('Sketch 2'));
         await settle(tester);
@@ -11892,7 +11908,7 @@ void main() {
       );
       final sketchBackend = _FakeSketchBackend();
       await pump(tester, backend, sketchBackend);
-      await tester.tap(find.byTooltip('Feature tree'));
+      await tapQuickButton(tester, 'quick-tree-fab');
       await settle(tester);
       await tester.longPress(find.text('Sketch 1'));
       await settle(tester);
@@ -12420,7 +12436,7 @@ void main() {
     // levels; Edit Alone re-roots the tree on its target under one strip.
     group('Focus and Edit Alone context (B3)', () {
       Future<void> openTree(WidgetTester tester) async {
-        await tester.tap(find.byTooltip('Feature tree'));
+        await tapQuickButton(tester, 'quick-tree-fab');
         await settle(tester);
       }
 
@@ -13512,6 +13528,26 @@ void main() {
         expect(await raw(keyA), '["asm-1"]', reason: 'and the original keeps its own');
       });
 
+      testWidgets('C0 (B2): rows opened before the first answer on a document nothing was stored for are stored', (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        gate = Completer<void>();
+        final held = gate!;
+        await openNested(tester, filePath: '/docs/fresh.didsa', around: holdStructure, waitForTree: false);
+        await tester.pump(const Duration(milliseconds: 200));
+        final model = _TreeProbe(tester).model;
+        expect(model.tree?.children ?? const [], isEmpty, reason: 'the first answer is held');
+        // The person opens a row before it arrives (the tree they see is the last one; the key is a row the answer will have).
+        model.openAll(const ['asm-1']);
+        await tester.pump();
+        expect(model.openKeysTouched, isTrue);
+        gate = null;
+        held.complete();
+        await settle(tester);
+        await settle(tester);
+        expect(_TreeProbe(tester).model.isOpen('asm-1'), isTrue, reason: 'their row is open in the answer');
+        expect(await stored(tester, '/docs/fresh.didsa'), ['asm-1'], reason: 'and stored, though nothing was stored for this document before');
+      });
+
       testWidgets('a tree built from the lists (the endpoint failed) neither restores nor stores', (tester) async {
         SharedPreferences.setMockInitialValues({'assembly_tree_open:file:/docs/a.didsa': jsonEncode(['asm-1'])});
         await openNested(tester, filePath: '/docs/a.didsa', configure: (b) => b.assemblyTreeMissing = true);
@@ -13536,6 +13572,32 @@ void main() {
       void pick(WidgetTester tester, String path) => tester.widget<PartViewport>(find.byType(PartViewport)).onSelectionToggle!(
             SelectionEntityRef(kind: SelectionEntityKind.component, occurrenceId: path),
           );
+
+      testWidgets('X5 (F15): the sheet\'s three heights on a 390 x 844 phone, measured under the app bar', (tester) async {
+        portrait(tester);
+        await openNested(tester);
+        double sheet() => tester.getSize(find.byKey(const ValueKey('tree-sheet'))).height;
+        await tapQuickButton(tester, 'quick-tree-fab');
+        await settle(tester);
+        // The space the sheet is given is the body under the 56 dp app bar: 788 dp. Half was 394 (a half of it), peek with a row selected 164.
+        final appBar = tester.getSize(find.byType(AppBar)).height;
+        expect(appBar, 56);
+        final space = 844 - appBar;
+        expect(sheet(), closeTo(space * 2 / 3, 0.5), reason: 'half: two thirds of the space');
+        pick(tester, 'plate');
+        await settle(tester);
+        final half = sheet();
+        expect(half, closeTo(space * 2 / 3, 0.5));
+        await tester.tap(find.byKey(const ValueKey('tree-sheet-handle')));
+        await settle(tester);
+        // Peek: the handle (20), the header and the selected row (48) and its bar, as laid out.
+        final peek = sheet();
+        expect(peek, inInclusiveRange(150, 175));
+        expect(half - peek, greaterThan(300), reason: 'the swipe up from peek clearly shows most of the tree');
+        _TreeProbe(tester).view.onSheetHeightChanged!(AssemblyTreeSheetHeight.full);
+        await settle(tester);
+        expect(sheet(), space - kAssemblyTreeSheetTopGap);
+      });
 
       testWidgets('a viewport pick shows the peek with the bar, not the component drawer', (tester) async {
         portrait(tester);
@@ -13582,7 +13644,7 @@ void main() {
       testWidgets('a tool panel drops the sheet to peek, and it comes back to its height when the panel closes', (tester) async {
         portrait(tester);
         await openNested(tester);
-        await tester.tap(find.byTooltip('Feature tree'));
+        await tapQuickButton(tester, 'quick-tree-fab');
         await settle(tester);
         expect(_TreeProbe(tester).view.sheetHeight, AssemblyTreeSheetHeight.half);
         expect(_TreeProbe(tester).view.visible, isTrue);
@@ -13628,7 +13690,7 @@ void main() {
       testWidgets('phone landscape keeps the side panel: the drawer opens (with Zoom) and the tree shows no bar', (tester) async {
         portrait(tester, landscape: true);
         await openNested(tester);
-        await tester.tap(find.byTooltip('Feature tree'));
+        await tapQuickButton(tester, 'quick-tree-fab');
         await settle(tester);
         await _TreeProbe(tester).tapRow('plate');
         await settle(tester);
@@ -13658,7 +13720,7 @@ void main() {
         expect(_TreeProbe(tester).view.sheetHeight, AssemblyTreeSheetHeight.peek);
         await tester.tap(find.byKey(const ValueKey('tree-close')));
         await settle(tester);
-        await tester.tap(find.byTooltip('Feature tree'));
+        await tapQuickButton(tester, 'quick-tree-fab');
         await settle(tester);
         expect(_TreeProbe(tester).view.visible, isTrue);
         expect(_TreeProbe(tester).view.sheetHeight, AssemblyTreeSheetHeight.half);
@@ -13677,7 +13739,7 @@ void main() {
         expect(_TreeProbe(tester).model.selectedKey, isNull);
         expect(_TreeProbe(tester).view.visible, isFalse);
 
-        await tester.tap(find.byTooltip('Feature tree'));
+        await tapQuickButton(tester, 'quick-tree-fab');
         await settle(tester);
         pick(tester, 'plate');
         await settle(tester);
@@ -13690,7 +13752,7 @@ void main() {
       testWidgets("Pattern Component's source pick raises a sheet at peek to half", (tester) async {
         portrait(tester);
         await openNested(tester);
-        await tester.tap(find.byTooltip('Feature tree'));
+        await tapQuickButton(tester, 'quick-tree-fab');
         await settle(tester);
         await _TreeProbe(tester).tapRow('plate');
         await settle(tester);
@@ -13751,7 +13813,7 @@ void main() {
       testWidgets('a sheet held at peek by a tool panel offers no filter and no drag', (tester) async {
         portrait(tester);
         await openNested(tester);
-        await tester.tap(find.byTooltip('Feature tree'));
+        await tapQuickButton(tester, 'quick-tree-fab');
         await settle(tester);
         expect(_TreeProbe(tester).view.onSheetHeightChanged, isNotNull);
         expect(find.byKey(const ValueKey('tree-filter-toggle')), findsOneWidget);
@@ -13816,7 +13878,7 @@ void main() {
         await tester.pumpWidget(MaterialApp(home: screen));
         await _pumpUntil(tester, () => _TreeProbe(tester).model.liveKey != null);
         if (openTree) {
-          await tester.tap(find.byTooltip('Feature tree'));
+          await tapQuickButton(tester, 'quick-tree-fab');
           await settle(tester);
         }
         return backend;
@@ -14267,7 +14329,7 @@ void main() {
           {Future<void> Function(http.Request request)? around, void Function(_FakeDocumentBackend backend)? configure}) async {
         final backend = await openNested(tester, around: around, configure: configure);
         await switchLens(tester, 'Part');
-        await tester.tap(find.byTooltip('Feature tree'));
+        await tapQuickButton(tester, 'quick-tree-fab');
         await settle(tester);
         return backend;
       }

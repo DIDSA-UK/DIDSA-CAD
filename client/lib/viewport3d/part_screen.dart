@@ -13722,7 +13722,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       final oldSelected = _selectedTreePath;
       _focusRootedFor = needsFocusRoot ? focusFull : null;
       _appliedTreeRootPath = _treeRootPath;
-      _appliedFocusPath = List<String>.of(_focusStack?.currentOccurrencePath ?? const <String>[]);
+      // C0 (10.8 item 4): the focus path this answer was loaded for ([focusFull], read before the awaits), not the one the focus has by now:
+      // two placements of one Part focused in turn during a load share a Part id, which the stale check above compares.
+      _appliedFocusPath = focusFull;
       if (oldSelected != null && oldSelected.isNotEmpty) _selectedTreePath = _relativeTreePath([...oldRoot, ...oldSelected]);
       _occurrences = occurrences;
       _mates = _mateFollowedNotes.merge(mates);
@@ -13825,10 +13827,12 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final isFirstAnswer = _treeModel.tree == null || (_treeSeeded && (!_treeSeedRestored || tree.children.isNotEmpty));
     _treeSeeded = seeded;
     _treeModel.merge(tree);
-    if (isFirstAnswer && restore != null && tree.partId == _part?.id) {
-      if (!_treeModel.openKeysTouched) {
+    if (isFirstAnswer && tree.partId == _part?.id) {
+      if (restore != null && !_treeModel.openKeysTouched) {
         _restoreTreeRows(restore);
-      } else {
+      } else if (_treeModel.openKeysTouched) {
+        // C0 (B2's leftover): also for a document nothing was stored for yet ([restore] null): rows the person opened before this first answer
+        // are theirs to keep, and nothing else would store them (the store is written on a change, and theirs came before there was a tree).
         // The person's own rows stand; they replace what was stored (their change could not be stored while there was no tree to check it against).
         _rememberTreeOpenKeys(_treeModel);
       }
@@ -15925,6 +15929,16 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
             tooltip: 'Menu',
             child: const Icon(Icons.menu),
             onPressed: _openHamburgerPanel,
+          ),
+        // X5 (F13): the phone's Feature tree button, moved here from the top-left corner. It opens the tree (the sheet) in either lens, as the
+        // corner button did (`_toggleFeatureTree`), and is drawn filled while the tree is open.
+        if (_viewportFabColumnsVisible)
+          QuickColumnButton(
+            key: const ValueKey('quick-tree-fab'),
+            tooltip: 'Feature tree',
+            selected: _featureTreeVisible,
+            child: const SvgIcon('assets/icons/feature/feature_tree.svg'),
+            onPressed: _toggleFeatureTree,
           ),
         QuickColumnButton(
           key: const ValueKey('quick-fit-fab'),
@@ -26824,7 +26838,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   Future<void> _onOccurrenceLongPress(OccurrenceDto occurrence, {Offset? at, List<String>? path}) async {
     // A4: [path] is the row's path from the tree's root; a component directly in the focused Part is `[id]`.
     final rowPath = path ?? _focusChildPath(occurrence.id);
-    final target = _treeTargetOfPath(rowPath) ?? _TreeTarget(rowPath, occurrence, _focusStack?.current ?? _part?.id ?? '', topLevel: _isFocusChild(rowPath));
+    final target = _treeTargetOfPath(rowPath) ??
+        _TreeTarget(rowPath, occurrence, _ownerPartIdOf(rowPath) ?? _treeModel.tree?.partId ?? _focusStack?.current ?? _part?.id ?? '', topLevel: _isFocusChild(rowPath));
     final nested = !target.topLevel;
     // Bug fix ("selecting a component doesn't highlight it in 3D"): same selection as a tap, so a long-press-selected component highlights
     // too.
@@ -27685,7 +27700,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final rowPath = path ?? _focusChildPath(occurrence.id);
     // B5 (B4's review, item 4): the Part the row is a component of in the tree in the model; the focused Part is the same one except while the
     // tree's root is changing, when the row is the old tree's and the focus is already the next one's.
-    final focusPartId = _ownerPartIdOf(rowPath) ?? _focusStack?.current ?? _part?.id;
+    final focusPartId = _ownerPartIdOf(rowPath) ?? _treeModel.tree?.partId ?? _focusStack?.current ?? _part?.id;
     if (focusPartId == null) return;
     if (_sceneMode) {
       // Scenes (S3): Hide / Show while a scene shows is the scene's.
@@ -27900,7 +27915,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// A nested component the backend itself says is hidden stays hidden: that flag is shared by every placement and is not touched here.
   Future<void> _isolateOccurrence(OccurrenceDto occurrence, {List<String>? path}) async {
     final rowPath = path ?? _focusChildPath(occurrence.id);
-    final focusPartId = _focusStack?.current ?? _part?.id;
+    // C0 (10.8 item 7): the Part whose occurrences the flat list holds ([_listsPartId]) owns the top-level siblings this PATCHes; the focus
+    // may already be the next one's while a root change is loading.
+    final focusPartId = _listsPartId ?? _focusStack?.current ?? _part?.id;
     if (focusPartId == null || rowPath.isEmpty) return;
     final targetKey = _fullPath(rowPath).join('/');
     final snapshot = _isolateSnapshot;
@@ -32287,39 +32304,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          // The hamburger button that led this column is gone: Menu, Fit and Orbit / Select are in the
-                          // Start button's quick column now (`docs/touch-viewport-ux-plan.md`).
-                          // Stage 19b Item 1: dedicated secondary FAB,
-                          // replacing the hamburger drawer's old "Show
-                          // Feature Tree" entry.
-                          //
-                          // Stage 22 item 3: hidden while the toolbar is
-                          // open, since it otherwise paints on top of the
-                          // toolbar panel (this FAB sits later in this
-                          // Stack than [PartToolbar], so it would always
-                          // win paint order) - it isn't usable while the
-                          // toolbar is open anyway.
-                          if (!_toolbarOpen)
-                            FloatingActionButton.small(
-                              heroTag: 'feature-tree-fab',
-                              tooltip: 'Feature tree',
-                              onPressed: _toggleFeatureTree,
-                              // Bug report (assembly testing): "add the tree
-                              // button to those that change colour" - this
-                              // FAB opens [AssemblyTreePanel] in Assembly
-                              // lens (same [_featureTreeVisible] flag,
-                              // the build tree in Part lens), but never
-                              // picked up the lens tint the toggle FAB right
-                              // below it already has. Same pair/gating as
-                              // that FAB now.
-                              backgroundColor: _lens == AssemblyLens.assembly
-                                  ? assemblyLensButtonColors(Theme.of(context).colorScheme).$1
-                                  : null,
-                              foregroundColor: _lens == AssemblyLens.assembly
-                                  ? assemblyLensButtonColors(Theme.of(context).colorScheme).$2
-                                  : null,
-                              child: const SvgIcon('assets/icons/feature/feature_tree.svg'),
-                            ),
+                          // The hamburger button that led this column is gone: Menu, Fit, Orbit / Select and the Feature tree
+                          // are in the Start button's quick column now (`docs/touch-viewport-ux-plan.md`; X5 / F13 moved the
+                          // tree button there, so this corner keeps only what is left: Undo).
                           // Assembly support Phase 5, widened by assembly-audit
                           // gap `[27]` (`docs/assembly-scope.md`): "local
                           // component-transform undo built in this phase, not
@@ -32332,10 +32319,6 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                           // something to undo - same "hidden while the toolbar
                           // is open" rule the other small FABs in this Column
                           // already follow.
-                          if (!_toolbarOpen &&
-                              _lens == AssemblyLens.assembly &&
-                              _componentTransformUndoStack.isNotEmpty)
-                            const SizedBox(height: 8),
                           if (!_toolbarOpen &&
                               _lens == AssemblyLens.assembly &&
                               _componentTransformUndoStack.isNotEmpty)

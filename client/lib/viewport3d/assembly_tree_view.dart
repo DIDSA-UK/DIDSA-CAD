@@ -1,7 +1,7 @@
 import 'dart:async' show scheduleMicrotask, unawaited;
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart' show ValueListenable, setEquals;
 import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
@@ -32,6 +32,10 @@ const double kAssemblyTreeSheetHandleHeight = 20;
 
 /// What of the viewport full height leaves showing above the sheet.
 const double kAssemblyTreeSheetTopGap = 24;
+
+/// C0: what the sheet assumes for its header and its selection bar (and the banners) until they have been laid out and measured.
+const double kAssemblyTreeSheetHeaderHeight = 48;
+const double kAssemblyTreeSheetBarHeight = 56;
 
 /// B5 (section 5, "Phone, deep trees"): in the sheet a level of indent is 12 dp and the indent stops growing after 4 levels (below the title):
 /// deeper rows stand where the fourth level does, and the pinned chain above them says where they are.
@@ -375,11 +379,35 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
   double _fullPixels = 0;
   final GlobalKey _sheetKey = GlobalKey(debugLabel: 'assembly-tree-sheet');
 
+  /// C0 (10.8 items 1 and 2): the sheet's header, selection bar, picker banner and the two "Focus here" bars as they were laid out last (px). They
+  /// stand in for the 48 dp / 100 dp the sheet used to assume: the phone filter header, the multi-select header and a wrapped banner differ. Until a
+  /// part is on screen its default is used; [_remeasure] rebuilds once when one changes.
+  final GlobalKey _headerKey = GlobalKey(debugLabel: 'assembly-tree-sheet-header');
+  final GlobalKey _barKey = GlobalKey(debugLabel: 'assembly-tree-sheet-bar');
+  final GlobalKey _bannerKey = GlobalKey(debugLabel: 'assembly-tree-sheet-banner');
+  final GlobalKey _focusHereKey = GlobalKey(debugLabel: 'assembly-tree-sheet-focus-here');
+  final GlobalKey _focusToEditKey = GlobalKey(debugLabel: 'assembly-tree-sheet-focus-to-edit');
+  double _headerH = kAssemblyTreeSheetHeaderHeight;
+  double _barH = kAssemblyTreeSheetBarHeight;
+  double _bannerH = kAssemblyTreeSheetBarHeight;
+  double _focusHereH = kAssemblyTreeSheetBarHeight;
+  double _focusToEditH = kAssemblyTreeSheetBarHeight;
+  bool _remeasurePending = false;
+
+  /// What peek holds under the header, as the last build laid it out (the banner, the "Focus here" bars, the selected row, the selection bar):
+  /// the drag's snap height for peek. Set by [build] before [_sheetFrame].
+  double _peekBelowHeader = 0;
+
   /// B5: the pin arithmetic for the rows the last build listed (see [AssemblyTreePinIndex]); null outside the sheet.
   final ValueNotifier<int> _pinTick = ValueNotifier<int>(0);
+
+  /// C0 (10.8 item 5): the keys of the rows the pinned chain repeats. The list's own copy of such a row is left out of the semantics tree, so a
+  /// screen reader announces one row, not two. Updated after the frame, when the chain changes.
+  final ValueNotifier<Set<String>> _pinnedKeys = ValueNotifier<Set<String>>(const <String>{});
   bool _pinCheckPending = false;
   List<AssemblyTreeRow>? _pinRows;
   AssemblyTreePinIndex? _pinIndex;
+  (bool, bool, bool)? _pinMode;
 
   bool get _sheet => widget.sheetHeight != null && !LayoutModeScope.isDesktop(context);
 
@@ -509,6 +537,7 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
     _flash.dispose();
     _scroll.dispose();
     _pinTick.dispose();
+    _pinnedKeys.dispose();
     _filterText.dispose();
     _filterFocus.dispose();
     super.dispose();
@@ -825,10 +854,31 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
 
   /// The pin arithmetic for [rows], kept while the same list is drawn.
   AssemblyTreePinIndex _pinIndexFor(List<AssemblyTreeRow> rows) {
+    // C0 (10.8 item 6): the cache is keyed on the list's identity, and the rows outside the focus come and go with the filter: whenever the
+    // listing mode flips (a filter on or off, a strip taking the root out) the index is worked out again, whatever the list's identity.
+    final mode = (_filtering, _dropOutside, _rootInStrip);
+    if (mode != _pinMode) {
+      _pinMode = mode;
+      _pinIndex = null;
+      _pinRows = null;
+    }
     final known = _pinIndex;
     if (known != null && identical(_pinRows, rows)) return known;
     _pinRows = rows;
     return _pinIndex = AssemblyTreePinIndex([for (final r in rows) r.depth]);
+  }
+
+  /// F16: the indent guides of listed row [index]: each as the indent level of the row whose line it is (the line stands under that row's
+  /// chevron) and how it crosses this row. Levels past the sheet's cap share one position, so two guides never draw on top of each other.
+  List<({int levels, AssemblyTreeGuideKind kind})> _guidesOf(AssemblyTreePinIndex pin, List<AssemblyTreeRow> rows, int index) {
+    final seen = <int, AssemblyTreeGuideKind>{};
+    for (final g in pin.guidesFor(index)) {
+      final levels = math.min(math.max(0, rows[g.ancestor].depth - 1), kAssemblyTreeSheetMaxIndentLevels);
+      // The longer line wins where two ancestors stand at the same capped position.
+      final known = seen[levels];
+      if (known == null || (known != AssemblyTreeGuideKind.through && g.kind == AssemblyTreeGuideKind.through)) seen[levels] = g.kind;
+    }
+    return [for (final e in seen.entries) (levels: e.key, kind: e.value)];
   }
 
   /// How many rows the pinned chain may take of a list [viewport] px high: half of it, so the rows under the chain keep room.
@@ -857,7 +907,7 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
 
   /// The chain of pinned ancestors over the top of the list (an unbroken stack of rows, outermost first), or nothing.
   Widget _pinnedOverlay(BuildContext context, AssemblyTreePinIndex pin, List<AssemblyTreeRow> rows, double h,
-      Widget Function(AssemblyTreeRow r, {bool pinned}) treeRow) {
+      Widget Function(AssemblyTreeRow r, {bool pinned, int? index}) treeRow) {
     return LayoutBuilder(builder: (context, constraints) {
       final maxPinned = _maxPinned(constraints.maxHeight);
       return ListenableBuilder(
@@ -873,6 +923,12 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
             });
           }
           final chain = pin.pinnedAt(offset, h, maxPinned: maxPinned);
+          final chainKeys = {for (final i in chain) rows[i].key};
+          if (!setEquals(chainKeys, _pinnedKeys.value)) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted && !setEquals(chainKeys, _pinnedKeys.value)) _pinnedKeys.value = chainKeys;
+            });
+          }
           if (chain.isEmpty) return const SizedBox.shrink();
           final scheme = Theme.of(context).colorScheme;
           // A finger on the chain scrolls the list under it (the chain is above the list, so the list would never see it).
@@ -895,7 +951,7 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
                   SizedBox(
                     key: ValueKey('tree-pinned:${rows[i].key}'),
                     height: h,
-                    child: treeRow(rows[i], pinned: true),
+                    child: treeRow(rows[i], pinned: true, index: i),
                   ),
               ],
             ),
@@ -987,7 +1043,7 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
               ),
             ),
           ),
-          header,
+          KeyedSubtree(key: _headerKey, child: header),
         ],
       ),
     );
@@ -1089,7 +1145,7 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
     // B5: the pinned chain is worked out from the rows this build lists (the sheet's list only).
     final pin = _sheet && !(widget.sheetHeight == AssemblyTreeSheetHeight.peek && _dragHeight == null) ? _pinIndexFor(rows) : null;
 
-    Widget treeRow(AssemblyTreeRow r, {bool pinned = false}) {
+    Widget treeRow(AssemblyTreeRow r, {bool pinned = false, int? index}) {
       final flashing = r.kind == AssemblyRowKind.mate &&
           r.itemId != null &&
           widget.flashItemIds.contains(r.itemId) &&
@@ -1100,6 +1156,7 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
             indentShift: _sheet ? 1 : 0,
             indentStep: _sheet ? kAssemblyTreeSheetIndentStep : (desktop ? 14.0 : 16.0),
             maxIndentLevels: _sheet ? kAssemblyTreeSheetMaxIndentLevels : null,
+            guides: pin != null && index != null && index < pin.length ? _guidesOf(pin, rows, index) : const [],
             row: r,
             height: h,
             desktop: desktop,
@@ -1147,6 +1204,13 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
     }
 
     final sheet = _sheet;
+    // C0 (10.8 item 2): what peek holds under the header: the picker's banner, the "Focus here" bars (a viewport pick outside the focus), the
+    // selected row and its bar. The drag's snap height for peek counts all of it.
+    _peekBelowHeader = (picker != null && !widget.isMultiSelectMode ? _bannerH : 0) +
+        (_focusHereRow(selectedRow) != null ? _focusHereH : 0) +
+        (_otherLevelOf(selectedRow) != null ? _focusToEditH : 0) +
+        (selectedRow != null && !widget.isMultiSelectMode ? h : 0) +
+        (showBar ? _barH : 0);
     final header = widget.multiSelectHeader ?? (widget.flyout ? _flyoutHeader(context) : _header(context, desktop));
     // B4: peek is the header and the selected row with its bar (or the picker's banner) and nothing else.
     final peek = sheet && widget.sheetHeight == AssemblyTreeSheetHeight.peek && _dragHeight == null;
@@ -1159,12 +1223,12 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _sheetDragArea(context, header),
-            if (picker != null && !widget.isMultiSelectMode) _pickerBanner(context, picker),
+            if (picker != null && !widget.isMultiSelectMode) KeyedSubtree(key: _bannerKey, child: _pickerBanner(context, picker)),
             // B5: under Focus a selected row outside it (a viewport pick) offers to move the focus there at peek too.
-            if (_focusHereRow(selectedRow) case final outside?) _focusHereBar(context, outside),
-            if (_otherLevelOf(selectedRow) case final level?) _focusToEditBar(context, selectedRow!, level),
+            if (_focusHereRow(selectedRow) case final outside?) KeyedSubtree(key: _focusHereKey, child: _focusHereBar(context, outside)),
+            if (_otherLevelOf(selectedRow) case final level?) KeyedSubtree(key: _focusToEditKey, child: _focusToEditBar(context, selectedRow!, level)),
             if (selectedRow != null && !widget.isMultiSelectMode) SizedBox(height: h, child: treeRow(selectedRow)),
-            if (showBar) _selectionBar(context, selectedRow!, bar),
+            if (showBar) KeyedSubtree(key: _barKey, child: _selectionBar(context, selectedRow!, bar)),
           ],
         ),
       );
@@ -1183,9 +1247,9 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
             usedCount: widget.editAlone!.usedCount,
           ),
         if (_focusStrip) FocusBreadcrumbStrip(labels: widget.focusCrumbs, onCrumb: (i) => widget.onFocusCrumb?.call(i)),
-        if (_focusHereRow(selectedRow) case final outside?) _focusHereBar(context, outside),
-        if (_otherLevelOf(selectedRow) case final level?) _focusToEditBar(context, selectedRow!, level),
-        if (picker != null && !widget.isMultiSelectMode) _pickerBanner(context, picker),
+        if (_focusHereRow(selectedRow) case final outside?) KeyedSubtree(key: _focusHereKey, child: _focusHereBar(context, outside)),
+        if (_otherLevelOf(selectedRow) case final level?) KeyedSubtree(key: _focusToEditKey, child: _focusToEditBar(context, selectedRow!, level)),
+        if (picker != null && !widget.isMultiSelectMode) KeyedSubtree(key: _bannerKey, child: _pickerBanner(context, picker)),
         if (widget.statusLine != null && widget.statusLine!.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 12, 4),
@@ -1220,7 +1284,12 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
             // B5 (B4's review): the strips and banners are the part of the column that can be taller than the sheet is while a drag from peek
             // has hardly begun. In the sheet they get what is left over (a bar's worth kept back), clipped, so nothing overflows.
             ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: math.max(0.0, bodyConstraints.maxHeight - kAssemblyTreeSheetHandleHeight - 48 - 100)),
+              key: const ValueKey('tree-sheet-chrome'),
+              // C0 (10.8 item 1): the header and the bar as laid out, and one row kept for the list (not 48 and 100 dp, which a taller filter or
+              // multi-select header, or a bar that wraps, overran).
+              constraints: BoxConstraints(
+                maxHeight: math.max(0.0, bodyConstraints.maxHeight - kAssemblyTreeSheetHandleHeight - _headerH - (showBar ? _barH : 0) - h),
+              ),
               child: ClipRect(
                 child: SingleChildScrollView(
                   physics: const NeverScrollableScrollPhysics(),
@@ -1244,13 +1313,19 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
                             controller: _scroll,
                             itemExtent: h,
                             itemCount: rows.length,
-                            itemBuilder: (context, i) => treeRow(rows[i]),
+                            itemBuilder: (context, i) => pin == null
+                                ? treeRow(rows[i], index: i)
+                                : ValueListenableBuilder<Set<String>>(
+                                    valueListenable: _pinnedKeys,
+                                    builder: (context, pinned, child) => ExcludeSemantics(excluding: pinned.contains(rows[i].key), child: child),
+                                    child: treeRow(rows[i], index: i),
+                                  ),
                           ),
                           if (pin != null) Positioned.fill(child: _pinnedOverlay(context, pin, rows, h, treeRow)),
                         ],
                       ),
           ),
-          if (showBar) _selectionBar(context, selectedRow!, bar),
+          if (showBar) KeyedSubtree(key: _barKey, child: _selectionBar(context, selectedRow!, bar)),
         ],
       )),
     );
@@ -1269,6 +1344,36 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
     );
   }
 
+  /// Reads the laid-out heights of the header, bar, banner and "Focus here" bars after the frame and rebuilds once when one moved (a part that is
+  /// not on screen keeps its last value, or its default).
+  void _scheduleRemeasure() {
+    if (_remeasurePending) return;
+    _remeasurePending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _remeasurePending = false;
+      if (!mounted) return;
+      double? heightOf(GlobalKey k) {
+        final box = k.currentContext?.findRenderObject();
+        return box is RenderBox && box.hasSize ? box.size.height : null;
+      }
+
+      var changed = false;
+      double take(GlobalKey k, double old) {
+        final v = heightOf(k);
+        if (v == null || (v - old).abs() < 0.5) return old;
+        changed = true;
+        return v;
+      }
+
+      _headerH = take(_headerKey, _headerH);
+      _barH = take(_barKey, _barH);
+      _bannerH = take(_bannerKey, _bannerH);
+      _focusHereH = take(_focusHereKey, _focusHereH);
+      _focusToEditH = take(_focusToEditKey, _focusToEditH);
+      if (changed) setState(() {});
+    });
+  }
+
   /// B4: the sheet across the bottom of the space it is given: [content] at peek (its own height), else at half or full height (or the height a
   /// drag holds it at). Slid down out of sight while not [AssemblyTreeView.visible]. Records the heights the drag snaps to.
   Widget _sheetFrame(BuildContext context, Widget content) {
@@ -1277,11 +1382,13 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
       final maxH = constraints.maxHeight.isFinite ? constraints.maxHeight : MediaQuery.sizeOf(context).height;
       final desktop = LayoutModeScope.isDesktop(context);
       final rowH = desktop ? kAssemblyTreeRowHeightDesktop : kAssemblyTreeRowHeightPhone;
-      // Peek's height for the drag's snap: the handle, the header and, with a selection, its row and the bar (about 56 dp).
-      final selected = widget.model.selectedKey != null && widget.model.selectedKey!.isNotEmpty;
-      _peekPixels = math.min(maxH, kAssemblyTreeSheetHandleHeight + 48 + (selected ? rowH + 56 : 0));
+      // Peek's height for the drag's snap: the handle, the header and what peek holds under it ([_peekBelowHeader]), as laid out.
+      _peekPixels = math.min(maxH, kAssemblyTreeSheetHandleHeight + _headerH + _peekBelowHeader);
       _fullPixels = math.max(_peekPixels, maxH - kAssemblyTreeSheetTopGap);
-      _halfPixels = (maxH * 0.5).clamp(_peekPixels, _fullPixels);
+      // F15 (X5): "half" is two thirds of the space the sheet is given, or full less three rows, whichever is lower: the swipe up from peek
+      // shows most of the tree. (It was half of the space: 394 of 788 dp on a 390 x 844 phone, 230 dp above peek.)
+      _halfPixels = math.min(maxH * 2 / 3, _fullPixels - 3 * rowH).clamp(_peekPixels, _fullPixels);
+      _scheduleRemeasure();
       final height = _dragHeight ??
           switch (widget.sheetHeight) {
             AssemblyTreeSheetHeight.half => _halfPixels,
@@ -1810,6 +1917,43 @@ class _BarButton {
 }
 
 /// One line. Stateful only for the desktop hover.
+/// F16: the thin vertical indent guides behind a phone sheet row. [AssemblyTreeGuideKind.start] begins below the row's chevron.
+class _GuidePainter extends CustomPainter {
+  _GuidePainter(this.lines, this.colour, this.iconSize);
+  final List<({double x, AssemblyTreeGuideKind kind})> lines;
+  final Color colour;
+  final double iconSize;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = colour
+      ..strokeWidth = 1;
+    final mid = size.height / 2;
+    for (final l in lines) {
+      switch (l.kind) {
+        case AssemblyTreeGuideKind.through:
+          canvas.drawLine(Offset(l.x, 0), Offset(l.x, size.height), paint);
+        case AssemblyTreeGuideKind.end:
+          canvas.drawLine(Offset(l.x, 0), Offset(l.x, mid), paint);
+        case AssemblyTreeGuideKind.start:
+          canvas.drawLine(Offset(l.x, mid + iconSize / 2), Offset(l.x, size.height), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_GuidePainter old) => old.colour != colour || old.iconSize != iconSize || !_same(old.lines);
+
+  bool _same(List<({double x, AssemblyTreeGuideKind kind})> other) {
+    if (other.length != lines.length) return false;
+    for (var i = 0; i < lines.length; i++) {
+      if (lines[i] != other[i]) return false;
+    }
+    return true;
+  }
+}
+
 class _TreeRow extends StatefulWidget {
   const _TreeRow({
     super.key,
@@ -1844,7 +1988,12 @@ class _TreeRow extends StatefulWidget {
     this.indentShift = 0,
     this.indentStep,
     this.maxIndentLevels,
+    this.guides = const [],
   });
+
+  /// F16 (X5): the thin indent guides this row draws (the phone sheet only): the indent level whose chevron the line stands under, and how it
+  /// crosses the row (the whole height, down to the middle, or from below the chevron).
+  final List<({int levels, AssemblyTreeGuideKind kind})> guides;
 
   /// dp per level of indent (null: 14 on desktop, 16 on a phone), and how many levels it grows to (null: no cap). B5: the sheet's are 12 and 4.
   final double? indentStep;
@@ -2180,6 +2329,26 @@ class _TreeRowState extends State<_TreeRow> {
       ],
     );
 
+    if (widget.guides.isNotEmpty) {
+      final step = widget.indentStep ?? (desktop ? 14.0 : 16.0);
+      content = Stack(
+        children: [
+          Positioned.fill(
+            child: IgnorePointer(
+              child: CustomPaint(
+                key: ValueKey('tree-guides:${r.key}'),
+                painter: _GuidePainter(
+                  [for (final g in widget.guides) (x: 6 + g.levels * step + chevronWidth / 2, kind: g.kind)],
+                  scheme.outlineVariant,
+                  iconSize,
+                ),
+              ),
+            ),
+          ),
+          Positioned.fill(child: content),
+        ],
+      );
+    }
     if (widget.focusRole == AssemblyFocusRole.outside) {
       content = Opacity(key: ValueKey('tree-dimmed:${r.key}'), opacity: 0.5, child: content);
     }
