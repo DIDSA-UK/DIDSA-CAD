@@ -49,6 +49,7 @@ import '../assembly/occurrence_visibility.dart';
 import '../assembly/reference_report.dart';
 import '../assembly/references_sheet.dart';
 import '../assembly/relative_path.dart';
+import '../assembly/rename_file.dart';
 import '../assembly/remint_identity.dart';
 import '../assembly/save_all.dart' show ChangedOnDiskChoice, stampExternalRefs;
 import 'assembly_component_selection_drawer.dart';
@@ -2516,6 +2517,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// one - `mergeComponentIntoDocument`'s own `externalRef` is a separate,
   /// unrelated bare-filename concept (see that function's doc comment).
   Map<String, String> _relativePathByPartId = {};
+
+  /// D7 (#20): files renamed by Rename file... that the next Save has not moved yet, by Part id. The session already uses the new path
+  /// ([_relativePathByPartId]); the file on disk is at [PendingFileRename.fromPath] until [_applyPendingFileRenames] moves it.
+  Map<String, PendingFileRename> _pendingFileRenames = {};
 
   /// B4 true-rollback's own "pretend these Features (and hence everything
   /// depending on them) don't exist yet" state (see [_beginRollback]/
@@ -12642,6 +12647,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final focusPartId = _focusedPartId;
     final root = _projectRoot;
     if (focusPartId == null || root == null) return;
+    // D7: files Rename file... left waiting move first, so the Parts below are written at their new paths.
+    if (!await _applyPendingFileRenames(root) || !mounted) return;
 
     // Taken before the guarded action below marks the focused Part dirty
     // itself: what was really changed or never written.
@@ -12850,6 +12857,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       await _saveNeverSavedComponentAs(root, focusPartId, partName, currentPath, newPath);
       return;
     }
+    // D7: files Rename file... left waiting move first (see [_saveFocusedPart]).
+    if (!await _applyPendingFileRenames(root) || !mounted) return;
     final dirtyBefore = Set.of(_dirtyPartIds);
     final neverWrittenBefore = Set.of(_neverWrittenPartIds);
     var saved = false;
@@ -13481,6 +13490,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _treeKeyStoredUnder = _treeDocumentKey;
       _focusStack = AssemblyFocusStack(part.id);
       _editAlone = null;
+      _pendingFileRenames = {};
       // A4: a new document starts with a new tree (its open rows, its session-hidden rows).
       _treeLoadToken++;
       _treeModel = _newTreeModel();
@@ -16718,6 +16728,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     setState(() => _toolbarOpen = false);
     final root = await _ensureProjectRoot();
     if (root == null || !mounted) return;
+    // D7: files Rename file... left waiting move first (see [_saveFocusedPart]).
+    if (!await _applyPendingFileRenames(root) || !mounted) return;
 
     Map<String, dynamic>? fullSessionExport;
     await _runGuarded(() async {
@@ -26758,6 +26770,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         // C3: a feature of a part that is not live: its menu offers Edit in context.
         unawaited(_readOnlyFeatureMenu(row));
       case AssemblyRowKind.root:
+        unawaited(_onRootRowMenu(null));
       case AssemblyRowKind.group:
       case AssemblyRowKind.folder: // D1: user folders' actions are D4's
       case AssemblyRowKind.rollbackBar: // D1: the rollback bar's actions are D6's
@@ -26790,6 +26803,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       case AssemblyRowKind.feature:
         unawaited(_readOnlyFeatureMenu(row, at: at));
       case AssemblyRowKind.root:
+        unawaited(_onRootRowMenu(at));
       case AssemblyRowKind.group:
       case AssemblyRowKind.folder: // D1: user folders' actions are D4's
       case AssemblyRowKind.rollbackBar: // D1: the rollback bar's actions are D6's
@@ -26980,6 +26994,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       nested: nested,
       showExpandToSelection: _treeCanBeShown,
       mateCount: _selectedComponentMates(rowPath)?.length,
+      canRenameFile: _canRenameFileOf(_treeModel.nodeAtPath(rowPath)?.kind == 'missing' ? null : occurrence.resolvedPartId),
     );
     if (mounted) setState(() => _componentContextMenuOpen = false);
     if (!mounted || action == null) return;
@@ -27045,6 +27060,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         _openComponentPattern();
       case ComponentContextMenuAction.rename:
         await _renameOccurrence(occurrence, path: rowPath);
+      case ComponentContextMenuAction.renameFile:
+        final partId = occurrence.resolvedPartId;
+        if (partId != null) await _renameFile(partId);
       case ComponentContextMenuAction.appearance:
         await _onOccurrenceColorTap(occurrence, path: rowPath);
       case ComponentContextMenuAction.delete:
@@ -28039,6 +28057,38 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
               setState(() => _errorMessage = 'Renamed the component, but could not choose a file name for it: ${e.message}');
             }
           }
+        } else if (oldPath != null && root != null && _pendingFileRenames.containsKey(partId)) {
+          // D7: a Rename file... is waiting for Save, so the file on disk is not at [oldPath] yet: this rename changes where that one goes.
+          final waiting = _pendingFileRenames[partId]!;
+          final newFileName = fileNameFor(newName, oldPath);
+          var onDisk = const <String>[];
+          try {
+            onDisk = await _storageService.listNativeFiles(root);
+          } on StorageException {
+            // Nothing to compare with: the other renames waiting and the session's paths are still checked.
+          }
+          final problem = fileNameProblem(
+            newFileName,
+            partId: partId,
+            currentPath: oldPath,
+            filesOnDisk: onDisk,
+            pending: _pendingFileRenames.values,
+            sessionPaths: _relativePathByPartId,
+          );
+          if (problem != null && problem.isNotEmpty) {
+            setState(() => _errorMessage = 'Renamed the component, but not its file: $problem');
+          } else {
+            final newPath = siblingRelativePath(oldPath, newFileName);
+            setState(() {
+              if (nativeBaseNameKey(newPath) == nativeBaseNameKey(waiting.fromPath)) {
+                _pendingFileRenames = {..._pendingFileRenames}..remove(partId);
+                _relativePathByPartId = {..._relativePathByPartId, partId: waiting.fromPath};
+              } else {
+                _pendingFileRenames = {..._pendingFileRenames, partId: waiting.movedTo(newPath)};
+                _relativePathByPartId = {..._relativePathByPartId, partId: newPath};
+              }
+            });
+          }
         } else if (oldPath != null && root != null) {
           // Keep the file's own extension (a legacy `.DIDSAprt` stays one):
           // silently converting on rename would be surprising, and nothing
@@ -28055,6 +28105,227 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       }
       await _refreshAssemblyTree();
     });
+  }
+
+  // ------------------------------------------------------------------------ Rename file... (D7, #20)
+
+  /// Whether the Part [partId] has a file Rename file... can rename: a project session, a path for it, and not a component that was never
+  /// written (its Rename already renames the path its first Save writes).
+  bool _canRenameFileOf(String? partId) =>
+      partId != null && _projectRoot != null && _relativePathByPartId.containsKey(partId) && !_neverWrittenPartIds.contains(partId);
+
+  /// The root row's own menu (long press, right click): Rename file..., for the tree's root Part when it has a file. No menu otherwise.
+  Future<void> _onRootRowMenu(Offset? at) async {
+    final partId = _treeModel.tree?.partId ?? _part?.id;
+    if (!_canRenameFileOf(partId)) return;
+    final action = await showContextMenu<ComponentContextMenuAction>(
+      context,
+      at: at,
+      const [
+        ActionSheetEntry(action: ComponentContextMenuAction.renameFile, label: kRenameFileLabel, icon: Icons.drive_file_move_outline),
+      ],
+    );
+    if (action == ComponentContextMenuAction.renameFile && mounted) await _renameFile(partId!);
+  }
+
+  /// Rename file... (D7, #20): the Part's file under a new name, for every placement. The dialog names the file, says how often the Part is
+  /// placed and which other files in the project folder place it (they are updated in the same Save). On confirm: the Part's name
+  /// (`updatePart`: every placement without a name of its own shows it), the new path in [_relativePathByPartId], and the Part and every Part
+  /// that places it marked unsaved. The file itself moves on the next Save / Save All ([_applyPendingFileRenames]).
+  Future<void> _renameFile(String partId) async {
+    final root = _projectRoot;
+    final path = _relativePathByPartId[partId];
+    if (root == null || path == null || !_canRenameFileOf(partId)) return;
+    final waiting = _pendingFileRenames[partId];
+    final onDisk = waiting?.fromPath ?? path;
+
+    // The Parts that place it, and how often (the whole session, not just the focused level).
+    var used = 0;
+    var partName = 'Part';
+    final parents = <String>{};
+    try {
+      final session = await _api.exportNative();
+      for (final raw in ((session['document'] as Map?)?['parts'] as List?) ?? const []) {
+        if (raw is! Map) continue;
+        if (raw['id'] == partId) partName = (raw['name'] as String?) ?? partName;
+        for (final occurrence in (raw['occurrences'] as List?) ?? const []) {
+          if (occurrence is Map && occurrence['resolved_part_id'] == partId) {
+            used++;
+            if (raw['id'] is String) parents.add(raw['id'] as String);
+          }
+        }
+      }
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _errorMessage = e.message);
+      return;
+    }
+    if (!mounted) return;
+    List<String> filesOnDisk = const [];
+    List<String> alsoUpdated = const [];
+    try {
+      if (await _storageService.resolve(root, onDisk) == null) {
+        setState(() => _errorMessage = '"$partName" has no file in the project folder yet. Save it first, then rename the file.');
+        return;
+      }
+      filesOnDisk = await _storageService.listNativeFiles(root);
+      alsoUpdated = await filesPlacing(
+        _storageService,
+        root,
+        [PendingFileRename(partId: partId, fromPath: onDisk, toPath: '')], // what would be rewritten, whatever the new name
+        sessionPaths: {..._relativePathByPartId.values},
+      );
+    } on StorageException catch (e) {
+      setState(() => _errorMessage = 'Could not read the project folder: ${e.message}');
+      return;
+    }
+    if (!mounted) return;
+
+    final typed = await _promptRenameFile(
+      currentPath: path,
+      used: used,
+      alsoUpdated: alsoUpdated,
+      problemFor: (text) => fileNameProblem(
+        text,
+        partId: partId,
+        currentPath: path,
+        filesOnDisk: filesOnDisk,
+        pending: _pendingFileRenames.values,
+        sessionPaths: _relativePathByPartId,
+      ),
+    );
+    if (typed == null || !mounted) return;
+    var newPath = siblingRelativePath(path, fileNameFor(typed, path));
+    final pending = {..._pendingFileRenames};
+    if (waiting != null && nativeBaseNameKey(newPath) == nativeBaseNameKey(waiting.fromPath)) {
+      // Back to the name it has on disk: nothing is waiting any more.
+      newPath = waiting.fromPath;
+      pending.remove(partId);
+    } else {
+      pending[partId] = (waiting ?? PendingFileRename(partId: partId, fromPath: path, toPath: path)).movedTo(newPath);
+    }
+    try {
+      await _api.updatePart(partId, name: stripNativeExtension(newPath.split('/').last));
+      if (partId == _part?.id) {
+        final refreshed = await _api.getPart(partId);
+        if (mounted) setState(() => _part = refreshed);
+      }
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _errorMessage = e.message);
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _pendingFileRenames = pending;
+      _relativePathByPartId = {..._relativePathByPartId, partId: newPath};
+      _markPartDirty(partId);
+      for (final parent in parents) {
+        _markPartDirty(parent);
+      }
+    });
+    await _refreshAssemblyTree();
+  }
+
+  /// The Rename file... dialog: the file name (its extension is kept), how often the Part is placed, and the other files that will be
+  /// updated. [problemFor] says why a name is refused (null: fine, empty: nothing typed yet). Resolves to the typed name, or null.
+  Future<String?> _promptRenameFile({
+    required String currentPath,
+    required int used,
+    required List<String> alsoUpdated,
+    required String? Function(String text) problemFor,
+  }) {
+    final extension = nativeExtensionOf(currentPath);
+    var value = stripNativeExtension(currentPath.split('/').last);
+    return showDialog<String>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final problem = problemFor(value);
+          return AlertDialog(
+            title: const Text('Rename file'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextFormField(
+                    key: const ValueKey('rename-file-field'),
+                    initialValue: value,
+                    autofocus: true,
+                    decoration: InputDecoration(
+                      labelText: 'File name',
+                      suffixText: hasNativeExtension(value.trim()) ? null : extension,
+                      errorText: problem == null || problem.isEmpty ? null : problem,
+                    ),
+                    onChanged: (text) => setDialogState(() => value = text),
+                  ),
+                  if (used > 1)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        'Used $used×. Every placement without a name of its own shows the new name.',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  if (alsoUpdated.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        'Also updated when you save: ${alsoUpdated.join(', ')}',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.of(context).pop(null), child: const Text('Cancel')),
+              FilledButton(
+                onPressed: value.trim().isEmpty || problem != null ? null : () => Navigator.of(context).pop(value.trim()),
+                child: const Text('Rename file'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  /// Moves the files Rename file... left waiting ([_pendingFileRenames]) and rewrites the other files in the project folder that place
+  /// them, for the Save that follows. False (nothing was renamed, the Save must stop and say so) when a move failed. Run before a Save writes
+  /// anything, so the Parts are then written at their new paths and the old files are gone.
+  Future<bool> _applyPendingFileRenames(ProjectRoot root) async {
+    if (_pendingFileRenames.isEmpty) return true;
+    final pending = _pendingFileRenames.values.toList();
+    final outcome = await applyFileRenames(
+      _storageService,
+      root,
+      pending,
+      sessionPaths: {..._relativePathByPartId.values},
+    );
+    if (!mounted) return false;
+    if (!outcome.ok) {
+      setState(() => _errorMessage = 'Could not rename the file${pending.length == 1 ? '' : 's'}: ${outcome.error} Nothing was renamed; Save again to retry.');
+      return false;
+    }
+    for (final p in pending) {
+      _assemblyDocumentClient.fileIndex.forget(root, p.fromPath);
+      _assemblyDocumentClient.fileIndex.forget(root, p.toPath);
+    }
+    setState(() => _pendingFileRenames = {});
+    if (outcome.rewriteErrors.isNotEmpty) {
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Some files were not updated'),
+          content: Text(
+            'The file was renamed, but ${outcome.rewriteErrors.join(', ')} could not be rewritten. '
+            'Each still finds the renamed file by its id the next time it is opened; save it then.',
+          ),
+          actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('OK'))],
+        ),
+      );
+    }
+    return true;
   }
 
   /// The rename dialog behind [_renameOccurrence] - same `AlertDialog` +
@@ -28087,7 +28358,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                   padding: EdgeInsets.only(top: 8),
                   child: Text(
                     'This component is used more than once - renaming it only changes this '
-                    "instance's label, not its underlying file.",
+                    "instance's label, not its underlying file. Use Rename file... to rename the file.",
                     style: TextStyle(fontSize: 12),
                   ),
                 ),
