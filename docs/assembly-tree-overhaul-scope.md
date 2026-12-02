@@ -2621,7 +2621,7 @@ screenshots of a folder and the BUILD tab's bar. `tests/ci.sh` clean; tests regi
 |---|---|---|---|---|
 | D1 (S1) contract: user folders, rollback bar row, v5 | merged (2 Dec) | #435 | strongest | Spec 15 (new) and 13's bar; vectors v5 (173 cases; changed: the 15 cases listing an open live row with a feature, and `live_filter_empty_query`); backend `Part.tree_folders`, the three calls, the delete cascade, the answer's `folders`; Flutter model passes v5 (the view and `part_screen.dart`: `case` lines only). Adds a fourth kind, `user_folders_reveal`. D2 not merged: join items (a), (b) left to D2. Review: high 5 important + 2 nits, medium 1 important + 2 more; fixed, the rest D1-1 to D1-4 (14.8). Manager review: 2 important fixed (undo keeps the folder: `folder_id`, the app's side D1-8; a node-capped level keeps its folders), wording 3-5 done, nits D1-5 to D1-7; medium on the fix: D1-8, D1-9 |
 | D2 + D3 (S2) backend: move occurrences; insert a feature | merged (2 Dec) | #436 | strongest | Spec 16 (new: `POST /parts/{root}/occurrence-moves?dry_run=` and `.../undo`) and spec 13's `insert_before` (one decorator, `feature_insert.py`: 46 create and coarse-preview routes, the single delete and `ai-plan/validate`; the two job routes refuse it). The move plans on copies of every Part's assembly state and commits only when every step passed; mates carried by the `from` placement, moved to their lowest common level (new id) or dropped; appearance and scene overrides by the same rule (not in the brief); exact undo, digest-checked. Join items (a), (b) done (D1 merged first). Leftovers D1-5, D1-6, D1-9 done. Review: high 4 important + 3 nits, all fixed with tests; medium on the fix: 0 important, 5 nits (D2-1 to D2-5). Manager review: findings 1, 2 and items 3-9 fixed with tests (D2-1 to D2-3 resolved); medium on that fix: 3 important (2 fixed with tests, 1 kept as the manager's rule: D2-6), 2 nits fixed. `api_features` gains `feature.insert_before`, `occurrence_moves` |
-| D2.1 (S6) backend: the undo's re-validated signatures, D2-4, D2-7 to D2-9 | can start | | | Follow-up from the manager's check of D2+D3's fix round |
+| D2.1 (S6) backend: the undo's re-validated signatures, D2-4, D2-7 to D2-9 | in review | #438 | mid-tier | The undo re-validates `after`'s mate references against the geometry now and accepts a Part equal to the result (`_still_as_left`); a re-pick still 409. D2-4, D2-7 (the stand-in owns copies of every list, dict and set), D2-8, D2-9 done, a test each. Review: high 1 important (the re-validation pass compared overrides and scenes with themselves: fixed, test), 5 nits; medium on the fix: 0 important, 2 nits (D2.1-1 to D2.1-7, 14.8) |
 | D4 + D5 (S3) Flutter folders, drag and Move to... | waiting for D1, D2+D3, D7 | | | One PR |
 | D6 (S3) Flutter rollback bar, X7 (a)-(g) | waiting for D4+D5 | | | |
 | D7 (S4) Flutter Rename file... | can start | | | First in the `part_screen.dart` chain |
@@ -2630,8 +2630,8 @@ screenshots of a folder and the BUILD tab's bar. `tests/ci.sh` clean; tests regi
 
 ### 14.8 Hand-off
 
-**State (2 Dec 2026):** briefs written and the owner's answers in. **D1** merged (#435). In flight: **D2+D3** (#436, its own high and
-medium reviews done; the manager's review next, answer 6). Phase D runs beside the owner's device checks of
+**State (2 Dec 2026):** briefs written and the owner's answers in. **D1** merged (#435), **D2+D3** merged (#436). In flight: **D2.1** (its
+own high and medium reviews done). Phase D runs beside the owner's device checks of
 section 13 (13.8); their follow-up is a chunk of its own, outside Phase D.
 
 **Leftovers placed:** X7 (a)-(g) -> **D6** (the edit record and create flows it touches). X4 (a)-(e) and X8 (a)-(d) stay
@@ -2663,6 +2663,7 @@ needs something to grab; the phone draws it thin); a user folder matches the fil
 vignette, rather than bringing the part to you; a mate on another level gets **Room** in VR, not Delete.
 
 **Owner device checks owed:** (each chunk adds its own here)
+- D2.1: none (backend only; nothing calls the move or its undo until D5).
 - D2+D3: none (14.1: backend only). Nothing in either app calls the move or `insert_before` until D5 / D6 (and D9 in VR).
 - D1: none (14.1). Between D1 and D4 / D6 merging, the Flutter tree draws a user folder (only a hand-edited file or a direct call makes
   one) as a plain row that does nothing, and **every live part with a feature shows a full-height "Rollback" row** after its features
@@ -2742,16 +2743,39 @@ vignette, rather than bringing the part to you; a mate on another level gets **R
 - **D2-3** (resolved by the stand-in, finding 1: a job thread reads the real, whole Part; pre-existing): a bevel pair / planetary job's resolve runs in its own thread and could
   read a Part's features while a request at the bar has them cut (its feature is then built on the shorter history, though stored at the
   end). Snapshot what the resolve needs at submit time.
-- **D2-4** (nit; **for D2.1**): the undo route does not apply `not_root` (its `part_id` is only checked to exist).
+- **D2-4** (nit; **done in D2.1**): the undo route now applies `not_root` as the move does (`test_the_undo_names_the_documents_root_as_the_move_does`).
 - **Manager's check of the fix round (2 Dec, after #436 merged):** `/code-review medium` on `ebb6be5..91fc967`. Finding 1 (the stand-in),
   items 3 and 5-9 are fixed. **Finding 2 is only partly fixed** (important): a mates listing that stores a new signature at the same index
   (geometry drift, same topology) still makes the undo stale. Placed in **D2.1** with D2-4 and these nits:
-- **D2-7** (nit; for D2.1): the insert stand-in is a shallow copy, so in-place changes to shared containers reach the real Part during
-  the route and stay if it fails.
-- **D2-8** (nit; for D2.1): `valence` in an undo snapshot is read with `int()`, so `3.5` is cut rather than refused.
-- **D2-9** (nit; for D2.1): `jobs.py`'s comment on `append_feature` still describes the removed hold-back.
+- **D2-7** (nit; **done in D2.1**, by copying): the stand-in owns a copy of every list, dict and set of the Part, and a container the route changed
+  (in place too) is copied back (`test_a_route_that_fails_at_the_bar_leaves_the_real_parts_appearance_alone`: a STEP import at the bar that fails).
+- **D2-8** (nit; **done in D2.1**): `valence` is read with `_whole_int`, so `3.5` is `invalid_undo` (`test_a_valence_that_is_not_whole_is_refused_not_cut`). It was the only `int(` read assembly-state parsing reaches; the others (`_external_curve_from_dict`, chamfer option keys) are features' and left.
+- **D2-9** (nit; **done in D2.1**): `jobs.py`'s comment on `append_feature` now says what the splice lock does.
 - **D2-5** (nit, for D6): the delete refused at the bar answers 400 with a plain string, like the locked refusal; a typed detail (say
   `has_dependents`) would let a client offer the cascade.
+- **D2.1 (2 Dec):** the manager's finding 2 is fixed: the undo's staleness check (`_still_as_left`) first compares `after` with the Part as
+  before; if that differs and the Part has mates, it re-validates `after`'s mate references against the geometry now
+  (`refresh_mate_references` on a copy) and accepts a Part equal to the result. That covers a new signature at the same index (an extrude's
+  depth edited in a child Part) as well as the index and adopted-signature cases; a re-pick names another face and still gives 409
+  (`test_the_undo_survives_a_signature_a_listing_stored_at_the_same_index`, `test_a_re_pick_after_a_drifted_listing_still_makes_the_undo_stale`).
+  Spec 16 says so. `/code-review high`: 1 important, fixed with a test: the pass built its copy from `after`'s occurrences, mates and folders
+  only, so it compared the Part's overrides and scenes with themselves and a change to them was accepted (`test_a_change_to_another_field_of_a_mated_part_still_makes_the_undo_stale`).
+  Nits below. `/code-review medium` on the fix: 0 important, 2 nits.
+- **D2.1-1** (nit): `_still_as_left` runs `refresh_mate_references`, which catches only `HTTPException` and `KeyError`; another error from
+  the geometry kernel (a part whose history no longer builds) would make the undo a 500. Catch `Exception` there and answer 409.
+- **D2.1-2** (nit): the stand-in's copies are of the containers, not their items: a route that edits an `Appearance` or `FaceAppearance`
+  in place and then fails still changes the real Part. No route does today; the spec's "a call that fails changes nothing" holds for the
+  lists, maps and sets. Deep-copy them or narrow the wording.
+- **D2.1-3** (nit): a container a route changed is put back whole at the splice, so a change another request made to the same container
+  meanwhile (a hide, say) is lost. Merge the route's delta instead, or serialise the call.
+- **D2.1-4** (nit): the undo's `not_root` is a new 422 for a client that undid through a non-root id. The move refused such an id already,
+  and no client calls either yet (D5, D9); check they send the root id.
+- **D2.1-5** (nit): `test_a_change_to_another_field...` guards the fix only through `appearance_overrides` and `scenes`; `occurrences` and
+  `tree_folders` passed before it too. Say so, or assert the branch reached.
+- **D2.1-6** (nit): `_still_as_left` lists the assembly fields by hand (three places with `AssemblyState` and `assembly_state_to_dict`); build
+  it from `dataclasses.fields(AssemblyState)`.
+- **D2.1-7** (nit): if the geometry drifts again after a read has stored a signature, the undo is refused (spec 16 says so): the user redoes
+  the move. Nothing to do unless a device check finds it common.
 - **For D5 (Flutter):** the move answer's `changed_part_ids` are the Parts to mark unsaved; `old_parent_placements` / `target_placements`
   above 1 call for the confirm; a dropped mate comes in full (as `GET .../mates`, without status). A dry run's `mates_moved` ids are not the
   real call's. **For D6:** a preview made at the bar is deleted with the same `insert_before` (spec 13), and the two gear job routes refuse

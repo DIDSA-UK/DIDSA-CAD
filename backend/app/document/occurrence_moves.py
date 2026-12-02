@@ -41,6 +41,7 @@ from app.document.schemas import (
     OccurrenceMoveUndoResponse,
 )
 from app.document.store import get_document, get_part_or_404
+from app.document.subshape_identity import refresh_mate_references
 from app.document.tree_folders_routes import ordered_members
 
 occurrence_moves_router = APIRouter()
@@ -186,6 +187,34 @@ def _unchanged(after, now) -> bool:
     if isinstance(after, list) and isinstance(now, list):
         return len(after) == len(now) and all(_unchanged(a, b) for a, b in zip(after, now))
     return after == now
+
+
+def _still_as_left(document: Document, entry: OccurrenceMoveUndoPart, known: set[str]) -> bool:
+    """The Part is as the move left it (`entry.after`), or as an ordinary read of it since has stored it.
+
+    A read (`GET .../mates`, an export, a save: `refresh_mate_references`) stores a re-found index, an adopted signature, **or a new
+    signature at the same index** (the face moved and the topology did not: an extrude's depth edited in a child Part). The first two
+    `_unchanged` accepts by shape. The third it cannot tell from a re-pick (a pick stores a signature measured at its index too), so
+    the references of `after` are re-validated here against the geometry **now**, as that read would, and the Part must equal that.
+    A re-pick cannot pass: it names another face, so its index and signature differ from the ones `after`'s reference is re-found at.
+    (If the geometry drifted again after the read, the stored signature is the earlier one and the undo is refused: it was a change
+    to a face the move's mates name, which the user can see and redo the move over.)"""
+    now = assembly_state_to_dict(document.parts[entry.part_id])
+    if _unchanged(entry.after, now):
+        return True
+    part = document.parts[entry.part_id]
+    if not part.mates:
+        return False
+    try:
+        left = assembly_state_from_dict(entry.after, part, known)
+    except NativeFormatError:
+        return False
+    # Every assembly field of `after`, not only the mates: the comparison below must still see a change to the others.
+    scratch = dataclasses.replace(
+        part, occurrences=left.occurrences, mates=left.mates, tree_folders=left.tree_folders, appearance_overrides=left.appearance_overrides, scenes=left.scenes
+    )
+    refresh_mate_references(document, scratch, persist=True)  # never raises; `scratch.mates` now hold what a read would store
+    return _unchanged(assembly_state_to_dict(scratch), now)
 
 
 def _placements(document: Document, root: Part, part: Part) -> int:
@@ -441,6 +470,13 @@ def _with_paths(mate: Mate, paths: list[str]) -> Mate:
     return dataclasses.replace(mate, references=references)
 
 
+def _require_root(document: Document, part_id: str) -> None:
+    """422 `not_root` unless `part_id` is the document's root Part: every path is read from the root, so the mates above a focus are seen
+    (a focused sub-assembly's id would drop them). The undo asks it too (D2-4): it is the same call's other half."""
+    if document.root_part_id is not None and part_id != document.root_part_id:
+        raise HTTPException(status_code=422, detail={"type": "not_root", "message": "name the document's root Part", "root_part_id": document.root_part_id})
+
+
 def _refused(error: MoveRefused) -> HTTPException:
     return HTTPException(status_code=422, detail=error.detail)
 
@@ -453,9 +489,7 @@ def move_occurrence(part_id: str, payload: OccurrenceMoveRequest, dry_run: bool 
 
     document = get_document()
     root = get_part_or_404(part_id)
-    if document.root_part_id is not None and part_id != document.root_part_id:
-        # Every path is read from the document's root, so the mates above a focus are seen (a focused sub-assembly's id would drop them).
-        raise HTTPException(status_code=422, detail={"type": "not_root", "message": "name the document's root Part", "root_part_id": document.root_part_id})
+    _require_root(document, part_id)
     try:
         shadow, plan = plan_move(document, root, list(payload.from_), list(payload.to_parent), payload.before, payload.folder_id)
     except MoveRefused as error:
@@ -504,16 +538,13 @@ def undo_occurrence_move(part_id: str, payload: OccurrenceMoveUndo) -> Occurrenc
     the move (or is gone); 422 `invalid_undo` for a snapshot that does not read. All or nothing."""
     document = get_document()
     get_part_or_404(part_id)
-    stale = [
-        entry.part_id
-        for entry in payload.parts
-        if entry.part_id not in document.parts or not _unchanged(entry.after, assembly_state_to_dict(document.parts[entry.part_id]))
-    ]
+    _require_root(document, part_id)
+    known = set(document.parts)
+    stale = [entry.part_id for entry in payload.parts if entry.part_id not in known or not _still_as_left(document, entry, known)]
     if stale:
         raise HTTPException(
             status_code=409, detail={"type": "stale_undo", "message": "a Part changed since the move", "part_ids": stale}
         )
-    known = set(document.parts)
     try:
         states = [(document.parts[e.part_id], assembly_state_from_dict(e.before, document.parts[e.part_id], known)) for e in payload.parts]
     except NativeFormatError as error:

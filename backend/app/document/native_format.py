@@ -656,7 +656,7 @@ def _signature_to_dict(signature: VertexSignature) -> dict:
 def _signature_from_dict(data: dict) -> VertexSignature:
     return VertexSignature(
         position=tuple(data["position"]),
-        valence=int(data["valence"]),
+        valence=_whole_int(data["valence"], "valence"),
         face_normals=tuple(tuple(v) for v in data.get("face_normals", [])),
         face_kinds=tuple(data.get("face_kinds", [])),
         edge_directions=tuple(tuple(v) for v in data.get("edge_directions", [])),

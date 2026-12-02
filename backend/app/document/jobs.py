@@ -233,7 +233,7 @@ def _run_job(job_id: str, resolve_fn: _ResolveFn) -> None:
         if cancellation.is_cancelled():
             _finish_job_locked(job_id, JobStatus.CANCELLED)
             return
-        append_feature(part, feature)  # after any features a request at the rollback bar holds back (feature_insert.py)
+        append_feature(part, feature)  # under the splice lock, so a request inserting at the rollback bar does not overwrite this feature (feature_insert.py)
         _finish_job_locked(job_id, JobStatus.SUCCEEDED, warnings=warnings)
     if record.session_id:
         revision.bump(record.session_id)
