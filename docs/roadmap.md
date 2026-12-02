@@ -909,3 +909,28 @@ Background: `docs/occt-8-upgrade-evaluation.md` section 4. Not started.
 ## Candidate: Thread feature (added 2026-10-26)
 
 A modelled thread (external on a cylinder face, internal in a hole) built by sweeping a thread profile along a helix, now that OCCT 8's `HelixBRep` builds tapered helices (pipe threads) and sweeps along a helix about 8x faster than our old recipe (`docs/occt-8-upgrade-evaluation.md`). Needs scoping first: standards and sizes (ISO metric coarse/fine first, then UNC/UNF, BSP/NPT tapered), picking the target face and its start edge, run-out at the end, left/right hand, a cosmetic (texture-only) option for the many-threads case, and how it shows on the VR table. Depends on the helix adoption in `docs/loft-gordon-and-helix-plan.md` (tapered, variable-pitch helices). Not started.
+
+## Assembly tree: left for later (added 2026-12-02)
+
+Features the assembly tree overhaul (`docs/assembly-tree-overhaul-scope.md`) chose not to build, so they are not lost when its
+phases close. Each names where it was left out. None is scoped; each needs a short scope before it is built.
+
+**From Phase D (section 14; the owner's answers of 2 Dec, 14.8):**
+- **Form a new sub-assembly from rows, and dissolve one** (answer 7). Each makes or removes a file; builds on D2's move, which
+  already carries mates between levels.
+- **Carry component patterns in a move.** D2 refuses to move a pattern's seed or copy (`pattern_member`); carrying the pattern
+  with it, or rebuilding it in the target level, is the follow-up.
+- **Move several rows at once; drag a user folder or a group** (D5 drags one occurrence row).
+- **Reorder features by drag.** The backend's feature graph (`graph.py` dependants) would refuse a move above something a feature
+  depends on; D3's insert at a point is the first step.
+- **Feature folders and nested folders** (answer 3). Phase D's folders hold placed components, one level. Feature folders must
+  keep build order and the rollback bar's place, which makes them harder.
+- **The rollback point saved in the file** (answer 2's other option). Phase D keeps it as view state on the device; saving it
+  would need a Part field, and every placement of the Part would show it rolled back.
+- **VR: drag and Move to...** (#16 is Flutter's in Phase D) and **Rename file...** (#20, "VR to follow").
+
+**From earlier phases (still open):**
+- A **Transparency** column in the desktop tree, once per-placement transparency exists (Phase C, 12.8 answer 7).
+- Crumbs that act in the VR room tree's "in Rover > Mast" line (Phase C, 12.8 answer 9: read-only for now), and a room tree
+  for nested rooms beyond what the Room scope gives (C7).
+- Referencing other placed parts' geometry from a sketch made in context (X8 draws them, view only: 13.8 answer 7).

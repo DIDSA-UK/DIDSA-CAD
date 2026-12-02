@@ -5,7 +5,7 @@ The prompt was that sub-assemblies and parts don't expand: you cannot see the ch
 leading CAD products do, what ours do today, a ranked list of what's missing and how to add it, and how the tree should treat
 the upstream assembly in Make Focus and Edit Alone, on desktop and on a phone.
 
-**Status:** Phase A built and closed 21 Nov (section 9). Phase B complete 25 Nov (section 10), with the build tree (P1-P3) folded in. Phase C built and merged 1 Dec (section 12); its device-check findings are in `docs/assembly-tree/device-check-findings-2026-12.md`, investigated 1 Dec; the fixes are section 13, merged 2 Dec. Phase D's briefs are section 14 (2 Dec), waiting for the owner's answers (14.8). How every phase is run: section 11.
+**Status:** Phase A built and closed 21 Nov (section 9). Phase B complete 25 Nov (section 10), with the build tree (P1-P3) folded in. Phase C built and merged 1 Dec (section 12); its device-check findings are in `docs/assembly-tree/device-check-findings-2026-12.md`, investigated 1 Dec; the fixes are section 13, merged 2 Dec. Phase D's briefs are section 14 (2 Dec; the owner's answers in 14.8). How every phase is run: section 11.
 
 **Visual concepts** (desktop, Focus, Edit Alone, phone sheet, deep nesting on a phone, VR room tree) are in the published page
 <https://claude.ai/artifact/9bvc9fbpAnC2uhoq5vxpBW> (private to the owner until shared). This file is the text of record.
@@ -2183,10 +2183,8 @@ S5 D8 VR T3 (now) ────────────────────�
 - **Continuing a session (S3, S5):** once the gate is met, the owner sends the same session the worker prompt with the next
   chunk; the worker restarts its branch from the latest `main` (its earlier PR merged) and opens a new PR. If the context has
   grown long (section 11), start a fresh session instead.
-- **The owner's answers** (14.8, questions 1-7) are needed before: D1 (questions 2 and 3), D2+D3 (1, 4, 6, 7), D7 (5). The
-  briefs are written for the recommended answers; a different answer changes the brief before the chunk starts (a small docs
-  PR, or a line in the worker prompt). D8 waits on nothing.
-- **First to start:** D8 at once; D1, D2+D3 and D7 once the answers are in.
+- **The owner's answers are in** (14.8, 2 Dec: every recommendation); nothing waits on a question.
+- **First to start:** S1 (D1), S2 (D2+D3), S4 (D7) and S5's D8 together.
 - **Owner device checks** at the end of the phase, not per chunk (as 10.8 settled): each worker adds its chunk's check to 14.8.
   D1 and D2+D3 have none.
 
@@ -2369,7 +2367,7 @@ from the generator; `flutter test test/assembly_tree_model_test.dart` passes eve
 **Don't touch:** `part_screen.dart` and the view beyond the `case` lines, the move (D2) beyond the join items, DIDSA-VR (D9
 copies v5).
 
-**Left for later:** folders of features, nested folders (question 3).
+**Left for later:** folders of features, nested folders (answer 3; roadmap).
 
 #### D2. Backend: move occurrences, reorder and restructure, carrying mates (#16) (DIDSA-CAD `backend/`)
 
@@ -2591,43 +2589,44 @@ screenshots of a folder and the BUILD tab's bar. `tests/ci.sh` clean; tests regi
 
 | Chunk (session) | Status | PR | Model used | Notes |
 |---|---|---|---|---|
-| D1 (S1) contract: user folders, rollback bar row, v5 | waiting for answers 2, 3 | | | Manager review |
-| D2 + D3 (S2) backend: move occurrences; insert a feature | waiting for answers 1, 4, 6, 7 | | | One PR |
+| D1 (S1) contract: user folders, rollback bar row, v5 | can start | | | Manager review |
+| D2 + D3 (S2) backend: move occurrences; insert a feature | can start | | | One PR; manager review (answer 6) |
 | D4 + D5 (S3) Flutter folders, drag and Move to... | waiting for D1, D2+D3, D7 | | | One PR |
 | D6 (S3) Flutter rollback bar, X7 (a)-(g) | waiting for D4+D5 | | | |
-| D7 (S4) Flutter Rename file... | waiting for answer 5 | | | First in the `part_screen.dart` chain |
+| D7 (S4) Flutter Rename file... | can start | | | First in the `part_screen.dart` chain |
 | D8 (S5) VR T3 | can start | | | |
 | D9 (S5) VR v5, folders, rollback bar row | waiting for D1, D3, D8 | | | |
 
 ### 14.8 Hand-off
 
-**State (2 Dec 2026):** briefs written; nothing built. In flight: nothing. Phase D runs beside the owner's device checks of
+**State (2 Dec 2026):** briefs written and the owner's answers in; nothing built. In flight: nothing. Phase D runs beside the owner's device checks of
 section 13 (13.8); their follow-up is a chunk of its own, outside Phase D.
 
 **Leftovers placed:** X7 (a)-(g) -> **D6** (the edit record and create flows it touches). X4 (a)-(e) and X8 (a)-(d) stay
 carried for the device-check follow-up (they are the viewport's and the sketcher's, and mostly need a GPU to see). X9's three
 stay carried. C6-2 stays with the headset check. C8-4 (the rollback bar in VR) -> **D9**.
 
-**Questions for the owner** (each with the recommendation; the briefs assume it):
-1. *#17, a feature made while rolled back.* **Recommended: it goes in at the bar** (D3's `insert_before`), as in SOLIDWORKS and
+**Owner's answers (2 Dec 2026): every recommendation accepted.** The questions as asked, each answered with its
+recommendation (the briefs are written for these; the other options are in `docs/roadmap.md`, "Assembly tree: left for later"):
+1. *#17, a feature made while rolled back.* **Answer (recommended): it goes in at the bar** (D3's `insert_before`), as in SOLIDWORKS and
    Fusion; later features rebuild and may show lost references. Other: the bar is for looking only, and making a feature rolls
    forward first (D3 dropped, D6 smaller).
-2. *#17, where the bar's place lives.* **Recommended: view state on the device**, remembered per document with the open rows,
+2. *#17, where the bar's place lives.* **Answer (recommended): view state on the device**, remembered per document with the open rows,
    not saved in the file (the backend and VR's table already treat rollback this way). Other: saved in the Part's file, so it
    opens rolled back everywhere (a backend field, and every placement of the Part would show it rolled back).
-3. *#18, what a folder holds.* **Recommended: placed components only, one level** (no nested folders, no feature folders).
+3. *#18, what a folder holds.* **Answer (recommended): placed components only, one level** (no nested folders, no feature folders).
    Other: feature folders under a part (they must keep build order, which makes them harder) or folders in folders.
-4. *#16, moving into or out of a sub-assembly placed more than once.* **Recommended: allowed after a confirm** that says it
+4. *#16, moving into or out of a sub-assembly placed more than once.* **Answer (recommended): allowed after a confirm** that says it
    changes every placement and lists the mates carried and dropped. Other: refused while the Part is placed more than once.
-5. *#20, the other files.* **Recommended: Rename file... also rewrites the other files in the project folder that place the
+5. *#20, the other files.* **Answer (recommended): Rename file... also rewrites the other files in the project folder that place the
    Part, listed in the dialog, in the same Save.** Other: only the open document's files; the others find the file by id next
    time they open (moved-files rule, step 2) and fix it on their own Save.
-6. *Process.* **Recommended: a manager review on D2+D3 as on D1**, since a wrong mate rewrite spoils documents quietly. Other:
+6. *Process.* **Answer (recommended): a manager review on D2+D3 as on D1**, since a wrong mate rewrite spoils documents quietly. Other:
    the worker's own reviews only (one manager session saved).
-7. *Scope.* **Recommended: forming a new sub-assembly from rows and dissolving one stay out of Phase D** (each makes or removes a
+7. *Scope.* **Answer (recommended): forming a new sub-assembly from rows and dissolving one stay out of Phase D** (each makes or removes a
    file). Other: add them to D2 and D5 (about M more).
 
-**Decided here, say if not wanted:** the rollback bar row is listed whenever the live part has a feature (14.2: a desktop pointer
+**Decided here (the owner did not object, 2 Dec):** the rollback bar row is listed whenever the live part has a feature (14.2: a desktop pointer
 needs something to grab; the phone draws it thin); a user folder matches the filter by its name; Frame moves you, with the comfort
 vignette, rather than bringing the part to you; a mate on another level gets **Room** in VR, not Delete.
 
