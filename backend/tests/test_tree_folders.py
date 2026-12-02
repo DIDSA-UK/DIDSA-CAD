@@ -153,18 +153,22 @@ def test_native_round_trip():
 
 def test_a_hand_edited_file_is_read_forgivingly():
     """An id that is not an occurrence of the Part, or is already in an earlier folder, is dropped on load; an entry without an id is
-    skipped. The rest loads."""
+    skipped, as is a second folder with an id already used; a member list that is not a list, or members that are not strings, read as
+    nothing. The rest loads (no 500)."""
     parts = [
         {**_part("shelf", "Shelf", [_occ("a", "pa"), _occ("b", "pa")]), "tree_folders": [
             {"id": "f1", "name": "One", "occurrence_ids": ["b", "zzz", "a"]},
             {"id": "f2", "name": "Two", "occurrence_ids": ["a"]},
             {"name": "No id", "occurrence_ids": ["b"]},
+            {"id": "f1", "name": "Same id", "occurrence_ids": []},
+            {"id": "f3", "name": "Not a list", "occurrence_ids": 5},
+            {"id": "f4", "name": "Odd members", "occurrence_ids": [["a"], {"b": 1}, 7]},
         ]},
         _part("pa", "Bolt"),
     ]  # fmt: skip
     _import("shelf", parts)
-    assert _stored("shelf") == [("One", ["b", "a"]), ("Two", [])]
-    assert [f["occurrence_ids"] for f in _tree("shelf")["folders"]] == [["a", "b"], []]
+    assert _stored("shelf") == [("One", ["b", "a"]), ("Two", []), ("Not a list", []), ("Odd members", [])]
+    assert [f["occurrence_ids"] for f in _tree("shelf")["folders"]] == [["a", "b"], [], [], []]
 
 
 def test_a_file_from_before_d1_loads_unchanged():

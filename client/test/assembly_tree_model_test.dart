@@ -131,11 +131,26 @@ void main() {
       expect(model.listedRowKeyOfPath(['b5']), 'b5');
       model.selectedKey = 'drawer_r#folder:f_hw';
       expect(model.selectionRevealKeys(), ['drawer_r']);
+      // A group inside a folder keeps its level's key: expanding to it opens the folder too (high review).
+      model.closeAll();
+      model.selectedKey = '#group:b1';
+      expect(model.selectionRevealKeys(), ['#folder:f_fast']);
+      model.setOpen('#folder:f_fast', true);
       // Refresh keeps a folder's open key while the folder exists (spec section 8), and drops it when it is gone.
       model.merge(_tree('folders'));
       expect(model.openKeys, contains('#folder:f_fast'));
       model.merge(_tree('rover'));
       expect(model.openKeys, isNot(contains('#folder:f_fast')));
+    });
+
+    test('an empty folder drops its open key on refresh, so it starts collapsed when it fills (spec section 12; high review)', () {
+      final model = AssemblyTreeModel(tree: _tree('folders'));
+      model.setOpen('#folder:f_panels', true);
+      final json = jsonDecode(jsonEncode((_vectors['trees'] as Map<String, dynamic>)['folders'])) as Map<String, dynamic>;
+      ((json['folders'] as List)[1] as Map<String, dynamic>)['occurrence_ids'] = <String>[];
+      model.merge(AssemblyTreeResponseDto.fromJson(json));
+      expect(model.openKeys, isNot(contains('#folder:f_panels')));
+      expect(model.keysToStore(), isNot(contains('#folder:f_panels')));
     });
 
     test('a folder holding the focus is its ancestor; one under the focused row is inside', () {
@@ -158,7 +173,11 @@ void main() {
       ]));
       expect(keys().sublist(keys().length - 3), ['#feature:a', '#feature:b', '#rollback']);
       final bar = model.visibleRows().last;
-      expect((bar.kind, bar.label, bar.depth, bar.expandable, bar.state, bar.live), (AssemblyRowKind.rollbackBar, 'Rollback', 1, false, AssemblyRowState.none, true));
+      // Not `live`: no eye in the view, never a pick (high review).
+      expect((bar.kind, bar.label, bar.depth, bar.expandable, bar.state, bar.live), (AssemblyRowKind.rollbackBar, 'Rollback', 1, false, AssemblyRowState.none, false));
+      model.setPicker(const AssemblyPicker(otherReason: 'not this'));
+      expect(model.visibleRows().last.pick, AssemblyPickState.none);
+      model.setPicker(null);
       model.setLivePart(AssemblyLivePart('', features: const [
         AssemblyLiveFeature(id: 'a', label: 'Sketch 1', type: 'sketch'),
         AssemblyLiveFeature(id: 'b', label: 'Extrude 1', type: 'extrude', rolledBack: true),

@@ -2567,16 +2567,20 @@ def _appearance_override_from_dict(data: dict) -> AppearanceOverride:
 def _tree_folders_from_dict(entries: list, part: Part) -> list[TreeFolder]:
     """`tree_folders` (spec section 15) as written. Kept forgiving, like the rest of a hand-editable file: an entry without an id is
     skipped, and a member id that is not one of the Part's occurrences, or is already in an earlier folder, is dropped, so the
-    stored rule (an occurrence of this Part, in at most one folder) holds after a load."""
+    stored rule (an occurrence of this Part, in at most one folder) holds after a load. A folder whose id an earlier one has is skipped;
+    a member list that is not a list, or a member that is not a string, is read as nothing."""
     placed = {o.id for o in part.occurrences}
     taken: set[str] = set()
     folders: list[TreeFolder] = []
-    for entry in entries:
-        if not isinstance(entry, dict) or not isinstance(entry.get("id"), str):
-            continue
+    ids: set[str] = set()
+    for entry in entries if isinstance(entries, list) else []:
+        if not isinstance(entry, dict) or not isinstance(entry.get("id"), str) or entry["id"] in ids:
+            continue  # no id, or one an earlier folder has (two rows would share a key): skipped
+        ids.add(entry["id"])
         members = []
-        for occurrence_id in entry.get("occurrence_ids") or []:
-            if occurrence_id in placed and occurrence_id not in taken:
+        listed = entry.get("occurrence_ids")
+        for occurrence_id in listed if isinstance(listed, list) else []:
+            if isinstance(occurrence_id, str) and occurrence_id in placed and occurrence_id not in taken:
                 taken.add(occurrence_id)
                 members.append(occurrence_id)
         folders.append(TreeFolder(id=entry["id"], name=str(entry.get("name") or ""), occurrence_ids=members))

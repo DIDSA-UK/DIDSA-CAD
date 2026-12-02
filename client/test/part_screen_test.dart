@@ -14098,7 +14098,7 @@ void main() {
         final probe = _TreeProbe(tester);
         expect(probe.view.title, 'Build Tree');
         expect(probe.model.liveKey, '');
-        expect(rowKeys(tester), ['', '#origin', '#bodies', '#planes', '#feature:feature-1', '#feature:feature-2', '#feature:feature-3']);
+        expect(rowKeys(tester), ['', '#origin', '#bodies', '#planes', '#feature:feature-1', '#feature:feature-2', '#feature:feature-3', '#rollback']); // D1: the bar
         final rows = {for (final r in probe.model.visibleRows()) r.key: r};
         expect(rows['#bodies']!.kind, AssemblyRowKind.bodiesFolder);
         expect(rows['#bodies']!.open, isFalse, reason: 'folders start collapsed');
@@ -14109,7 +14109,7 @@ void main() {
         await _tapTreeRow(tester, 'Planes');
         expect(rowKeys(tester), [
           '', '#origin', '#plane:xy', '#plane:xz', '#plane:yz', '#bodies', '#body:feature-2', '#planes', '#plane:feature:feature-3',
-          '#feature:feature-1', '#feature:feature-2', '#feature:feature-3',
+          '#feature:feature-1', '#feature:feature-2', '#feature:feature-3', '#rollback',
         ]);
         expect(find.descendant(of: find.byType(AssemblyTreeView), matching: find.text('Body 1')), findsOneWidget);
       });

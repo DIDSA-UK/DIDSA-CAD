@@ -1337,9 +1337,12 @@ class AssemblyTreeModel {
     final folder = item >= 0 ? key.substring(0, item) : key;
     final level = _levelFolderOwner(folder);
     if (level != null) return [...ownerKeys(level), if (item >= 0) folder];
-    if (_groupsByKey.containsKey(key)) {
+    final group = _groupsByKey[key];
+    if (group != null) {
       final slash = key.lastIndexOf('/');
-      return ownerKeys(slash < 0 ? '' : key.substring(0, slash));
+      // A group inside a user folder keeps its level's key (spec section 4): its folder is opened too.
+      final folder = group.members.first.folder;
+      return [...ownerKeys(slash < 0 ? '' : key.substring(0, slash)), if (folder != null) folder.key];
     }
     if (_foldersByKey.containsKey(key)) return ownerKeys(key.substring(0, key.lastIndexOf('#folder:')));
     return const [];
@@ -1533,7 +1536,8 @@ class AssemblyTreeModel {
   bool _rowKeyExists(String key) {
     if (_byKey.containsKey(key)) return true;
     if (_groupsByKey.containsKey(key)) return true; // whatever the grouping switch says: it may be turned back on
-    if (_foldersByKey.containsKey(key)) return true; // a user folder (spec section 15)
+    // A user folder (spec section 15) while it can open: an empty one drops its open key (section 12), so it starts collapsed when it fills.
+    if (_foldersByKey[key]?.members.isNotEmpty ?? false) return true;
     final t = _tree;
     if (t == null) return false;
     if (_levelFolderOwner(key) != null) return true;
@@ -2183,7 +2187,8 @@ class AssemblyTreeModel {
     }
     // The rollback bar (spec section 13, version 5): whenever the part has a feature, directly before the first rolled-back feature, else
     // after the last; never while a filter is on.
-    final bar = AssemblyTreeRow(key: '$k#rollback', kind: AssemblyRowKind.rollbackBar, live: true, depth: depth, label: 'Rollback', state: AssemblyRowState.none);
+    // Not `live`: the bar is no feature, body or plane, so it has no eye and is never a pick (the view and [_withPick] key on `live`).
+    final bar = AssemblyTreeRow(key: '$k#rollback', kind: AssemblyRowKind.rollbackBar, depth: depth, label: 'Rollback', state: AssemblyRowState.none);
     final showBar = w.listed == null && l.features.isNotEmpty;
     var barAdded = false;
     for (final f in l.features) {
