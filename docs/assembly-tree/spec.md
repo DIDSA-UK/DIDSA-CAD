@@ -5,7 +5,8 @@ a change is made by the manager, in this file, the vectors and both clients at o
 
 Contents: 1. the endpoint; 2. cost and `status`; 3. display names; 4. grouping repeats; 5. the state slot; 6. problem counts;
 7. visible rows; 8. row keys and reveal; 9. the vectors; 10. where the clients differed and what was chosen; 11. the filter;
-12. remembered open rows; 13. the live part (the build tree); 14. a folder per assembly level; 15. user folders. Sections 11 to 13 came with Phase
+12. remembered open rows; 13. the live part (the build tree); 14. a folder per assembly level; 15. user folders; 16. moving an occurrence
+(calls only, no rows or vectors). Sections 11 to 13 came with Phase
 B's first chunk (B1) and only added: sections 1 to 10 stayed as they were, except the new row kinds in section 7, the new keys in
 section 8 and the version in section 9. Section 14 came with Phase C's first chunk (C1, vectors version 3) and **changes** what
 was there: every open assembly row lists its own Mates and Patterns folders (not only the root), an open assembly row's mates
@@ -553,10 +554,23 @@ first one. A client marks each of them `rolled_back` (the state above).
 (section 12), not saved in the file and not sent to the backend except as `rollback_excluded_feature_ids`. Saving, exporting and mass
 properties use the whole part; a client says so while rolled back.
 
-**A feature made while rolled back** goes in at the bar: the client sends `insert_before=<the first rolled-back feature's id>` with the
-create call and its previews. **`insert_before` comes with D3** (tree overhaul scope 14.2): until D3 merges the backend ignores the
-parameter and appends the new feature at the end, so a client must not offer creating while rolled back before then; the new feature is listed just above the bar, and the bar stays where it
-was relative to the features after it (they stay rolled back).
+**A feature made while rolled back** goes in at the bar: the client sends `insert_before=<the first rolled-back feature's id>` (a
+query parameter) with the create call and its previews; the new feature is listed just above the bar, and the bar stays where it was
+relative to the features after it (they stay rolled back). The backend (tree overhaul D3) checks and builds the new feature with that
+feature and every later one left out (as `rollback_excluded_feature_ids` does: a face, edge, body or sketch the user picked on the
+rolled-back part is what it names), stores it just before that feature, and the later features rebuild after it: a later feature
+that loses a reference shows `lost_reference`, as after any edit upstream of it, not an error. An id that is not a feature of the
+Part is a 422 (`detail.type` `insert_before_not_found`); without the parameter nothing changes. The create call's answer is the new
+feature as built at that point (its `locked` reads false; it is not the last feature once the later ones are back).
+- **Which calls take it:** every `POST /parts/{id}/<kind>-features` (and `.../features/sketch`) that makes a feature in the request,
+  every `.../coarse-preview` of those, `POST .../ai-plan/validate` (a plan's steps checked at the bar), and the single
+  `DELETE /parts/{id}/features/{feature_id}`: a client that previews a create by making the feature and deleting it again sends it
+  there too, so the feature just above the bar counts as the last one (the delete refuses any other).
+- **Which do not:** `POST .../bevel-pair-features/jobs` and `.../planetary-gear-features/jobs` make their feature later, in a
+  background job, so they refuse the parameter (422 `insert_before_unsupported`) rather than append; a client rolls forward first.
+  Calls that make no feature (sketch edits, mates, occurrences, imports of whole files) do not take it.
+- A backend from before D3 ignores the parameter and appends: a client checks that `GET /health`'s `api_features` lists
+  `feature.insert_before` before offering to create while rolled back (and `occurrence_moves` before offering section 16's moves).
 
 **The filter (section 11) on these rows.** Feature, body, surface, curve and plane rows (the default planes under Origin too) match by `label` and the tokens above;
 `:errors` also matches `lost_reference`, `:warnings` `moved_reference`, `:hidden` the `hidden` flag of any of them. A folder never
@@ -692,6 +706,13 @@ edits the Part's, and so both.
 - **Its undo** (`POST /parts/{owner}/occurrences`, which restores the occurrence with its id) takes an optional `folder_id`: the
   restored occurrence goes back into that folder of `owner`. A folder `owner` no longer has (deleted since), or `""`, is ignored and the
   occurrence comes back in no folder: folders are display only, and refusing would lose the occurrence. Without `folder_id`, no folder.
+  It also takes an optional `before` (D2, item D1-9): the restored occurrence goes just before that occurrence of `owner` (send the one
+  that followed it), so the level's order, and with it a folder's place, comes back; an id `owner` no longer has, or none, puts it at
+  the end.
+- A folder can be made only on a Part that places components (else 422, `detail.type` `not_assembly`): the tree answers no folders
+  for a part, so one made there would never show.
+- A file may hold what the calls refuse (it is hand-editable): on load a folder id holding `#` or `/` gets a new id (row keys are
+  built from it, section 8), and a name is trimmed, cut to 80 code points, and read as "Folder" when blank.
 - There is no listing call: the folders come with the tree answer (section 1, `folders`).
 
 **Rows** (section 7). Each user folder of an open level (the root, an open assembly row, a live row's children) is a row:
@@ -730,5 +751,81 @@ as any occurrence row does.
 A folder that is gone, or empty now, drops its key. In the restored order a folder comes where its row is with everything open.
 
 **Not in version 5:** folders of features, folders inside folders (owner, 2 Dec 2026, answer 3; `docs/roadmap.md`). Moving a component to
-another level is section 16's (tree overhaul scope 14.2, D2): when it lands, a moved component leaves its old Part's folders, and the
-move can name a folder of the target level (`folder_id`; join items (a) and (b), scope 14.1).
+another level is section 16's: a moved component leaves its old Part's folders, and the move can name a folder of the target level
+(`folder_id`).
+
+## 16. Moving an occurrence
+
+Tree overhaul scope 14.2, D2 (#16; owner, 2 Dec 2026). One call reorders a component in its level or moves it into another assembly
+level, carrying the mates that reach it. Backend rules only: no new rows and no vectors (the tree after a move is an ordinary tree
+answer). Usual auth and session headers.
+
+**Paths** are lists of occurrence ids from the **document's root Part**, the segments of a mate path (`["arm", "link"]` is the mate path
+`arm/link`; a pattern copy's segment is `<source>#pattern:<pattern id>:<index>`). The root is always the document's, also inside Make
+Focus or Edit Alone, so the mates above the shown tree are seen: a client puts the focus path in front of the shown tree's paths.
+
+| Call | Body | Answer |
+|---|---|---|
+| `POST /parts/{root}/occurrence-moves?dry_run=false` | `{from, to_parent, before, folder_id}` | 200, the move (below) |
+| `POST /parts/{root}/occurrence-moves/undo` | the move answer's `undo`, unchanged | 200 `{restored_part_ids}` |
+
+- `from`: the moved occurrence's path (not empty). `to_parent`: the target assembly occurrence's path, `[]` for the root's own level.
+  `before`: an occurrence of the target level to land just before, or null for the end. `folder_id`: a user folder of the target level
+  to put it in (section 15), or null (`""` is null).
+- **Same Part: a reorder.** When the target level's Part is the moved occurrence's own parent Part, only the order changes (and, with
+  `folder_id`, its folder); its transform, id, folder (without `folder_id`) and every mate stay. Two placements of one Part are one
+  Part: moving between them is a reorder. `before` equal to the moved occurrence's own id is a no-op (200, `kind` `none`).
+- **Another Part: a restructure.** The occurrence leaves its old parent Part (and its folders there) and joins the target Part,
+  **keeping its place in the world**: its new transform is the target level's world transform inverted, times its old world transform
+  (both composed from the root along the two paths). Its id is kept unless the target Part already has an occurrence with that id;
+  then it gets a new one (`occurrence_id` in the answer, and every carried record uses it). `fixed`, `hidden`, `color`, `name_override`,
+  `suppressed` and `external_ref` go with it (`external_ref` is relative to the project folder, not to the parent's file, so it does not
+  change).
+- **Mates are carried.** A mate, on any level along the two paths, with a reference that reaches the moved occurrence **through the
+  `from` placement** (its path from the mate's Part continues `from`'s path from that Part) is rewritten to the new path. Its references
+  are then read from the lowest level that holds them all (their common path, never into the moved occurrence or through a pattern copy):
+  a mate whose level is still that level keeps its id (`mates_rewritten`); one that has to move (up, out of the old parent's branch, or
+  down, when both ends now sit under one sub-assembly) gets a new id in its new level (`mates_moved`). A reference that reaches the moved
+  occurrence through **another placement** of its old parent Part (which loses the occurrence too) cannot be carried: that mate is
+  **dropped** (`mates_dropped`, in full). Mates inside the moved occurrence's own Part are untouched. The mates are not re-solved:
+  every pose is kept.
+- **Appearance overrides and scenes** follow the same rule: an override held on a level the two paths share is rewritten in place (a
+  scene override's transform on the moved occurrence itself is re-expressed in its new parent's frame); an appearance override held
+  in the old parent's branch moves to the target level (replacing one there with the same target); a scene override held there, or
+  one through another placement, is dropped (counted in `appearance_overrides_dropped` / `scene_overrides_dropped`).
+- **Refused** (422, `detail.type`; nothing changes):
+
+| `type` | When |
+|---|---|
+| `occurrence_not_found` | a segment of `from` or `to_parent` names no occurrence (a pattern copy that is not live), or a path passes through a missing file |
+| `target_not_assembly` | the target is a part (places nothing), a missing file or a pattern copy |
+| `cycle` | the moved occurrence's Part **is** the target level's Part or places it at any depth: a target inside the moved occurrence, or one placement of a Part dropped onto another placement of the same Part |
+| `before_not_in_target` | `before` is not an occurrence of the target level's Part once the moved one is taken out |
+| `pattern_member` | the moved occurrence seeds a component pattern, or `from` ends on a pattern copy (a later phase may carry patterns) |
+| `folder_not_found` | `folder_id` is not a folder of the target level's Part |
+
+  The client checks the cycle first and never sends one (the server must not be the only check). Where the tree it holds cannot show
+  it (a truncated or `cycle` node in the moved row's subtree or above the target), it asks the dry run before offering the drop.
+- **`dry_run=true`** changes nothing and answers what the real call would do (`undo` null; a mate that would move gets an id that the
+  real call does not keep).
+
+**The answer:** `dry_run`; `kind` (`reorder`, `restructure` or `none`); `changed`; `occurrence_id` and `path` (the moved occurrence's id
+and new path); `old_parent_part_id`, `target_part_id`, and `old_parent_placements` / `target_placements`, how many times the tree below
+the root places each of those Parts (1 for the root; pattern copies count): above 1, the move changes that Part **everywhere it is
+placed**, and the client's confirm says so; `mates_rewritten` (`{part_id, mate_id}`), `mates_moved` (`{old_part_id, old_id,
+new_part_id, new_id}`), `mates_dropped` (`{part_id, mate}`, the mate as `GET .../mates` lists it, without status);
+`appearance_overrides_dropped`, `scene_overrides_dropped`; `changed_part_ids` (every Part whose file the move changes: the client
+marks them unsaved); `undo`.
+
+**The undo.** `undo` is `{parts: [{part_id, before, after_digest}]}`: each changed Part's occurrences (ids, order, transforms), mates
+(with ids), folders, appearance overrides and scenes as they were, in the native file's shapes, and a digest of them as the move left
+them. Sending it back puts every one of those Parts back exactly (ids included: a mate that moved level, or an occurrence renamed by a
+clash, gets its old id back), all or none. It is refused with 409 (`stale_undo`, `part_ids`) when one of them has changed since the
+move, and 422 (`invalid_undo`) when it does not read. The undo is not re-solved either.
+
+**Not seen:** Parts outside the tree (other files that place the old parent or the target Part, not loaded in this document) are not
+changed: their mates into the moved occurrence break when they next open. The client's confirm says that the Part changes for every
+file that places it.
+
+**Not in D2:** carrying component patterns (refused), forming a new sub-assembly from rows or dissolving one, moving several rows at
+once (owner, 2 Dec 2026, answer 7; `docs/roadmap.md`).

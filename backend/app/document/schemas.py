@@ -3743,6 +3743,10 @@ class OccurrenceCreate(BaseModel):
     # User folders (assembly tree spec section 15, D1): the restored occurrence goes back into this folder of `part_id` (the undo of a
     # delete, which took it out). A folder the Part no longer has, or "", is ignored: the occurrence is restored in no folder.
     folder_id: str | None = None
+    # D1-9 (tree overhaul 14.8): the restored occurrence goes back just before this occurrence of `part_id` (the undo of a delete
+    # sends the occurrence that followed it), so a level's order, and a folder's place in it, come back. Absent, or an id the Part no
+    # longer has: at the end, as before.
+    before: str | None = None
 
 
 class MidplaneRefSchema(BaseModel):
@@ -4431,3 +4435,81 @@ class SceneResponse(BaseModel):
     section_planes: list[dict] = []
     viewpoint: SceneViewpointSchema | None = None
     unresolved: list[SceneUnresolved] = []
+
+
+class OccurrenceMoveRequest(BaseModel):
+    """POST /parts/{root}/occurrence-moves (`docs/assembly-tree/spec.md` section 16, tree overhaul D2): one call for a reorder and a
+    restructure. `from`: the moved occurrence's path from the document's root Part, as a list of occurrence ids (the mate path's
+    segments); `to_parent`: the target assembly occurrence's path (`[]`: the root's own level); `before`: an occurrence of the target
+    level to land just before (null: at the end); `folder_id`: a user folder of the target level to put it in (null: none)."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    from_: list[str] = Field(alias="from")
+    to_parent: list[str] = []
+    before: str | None = None
+    folder_id: str | None = None
+
+
+class OccurrenceMoveMateRewritten(BaseModel):
+    part_id: str
+    mate_id: str
+
+
+class OccurrenceMoveMateMoved(BaseModel):
+    """A mate carried to another level: it gets a new id there (`new_id`, in `new_part_id`)."""
+
+    old_part_id: str
+    old_id: str
+    new_part_id: str
+    new_id: str
+
+
+class OccurrenceMoveMateDropped(BaseModel):
+    """A mate the move cannot carry (it reached the moved occurrence through another placement of its old parent Part), in full."""
+
+    part_id: str
+    mate: MateResponse
+
+
+class OccurrenceMoveUndoPart(BaseModel):
+    """One Part as it was before the move (`before`, the native file's shapes) and a digest of it just after (`after_digest`)."""
+
+    part_id: str
+    before: dict
+    after_digest: str
+
+
+class OccurrenceMoveUndo(BaseModel):
+    """The move's undo: sent back unchanged to POST /parts/{root}/occurrence-moves/undo."""
+
+    parts: list[OccurrenceMoveUndoPart]
+
+
+class OccurrenceMoveResponse(BaseModel):
+    """What the move did (or, with `dry_run=true`, would do). `kind`: `reorder` (same Part: the order only), `restructure` (another
+    Part) or `none` (a no-op). `occurrence_id` / `path`: the moved occurrence's id (a new one when the target already had its id) and
+    its new path from the root. `changed_part_ids`: every Part whose file the move changes (a client marks them unsaved).
+    `old_parent_placements` / `target_placements`: how many times the tree places each of the two Parts (1 for the root): above 1,
+    the move changes every placement. `undo`: null on a dry run or a no-op."""
+
+    dry_run: bool
+    kind: str
+    changed: bool
+    occurrence_id: str
+    path: list[str]
+    old_parent_part_id: str
+    target_part_id: str
+    old_parent_placements: int
+    target_placements: int
+    mates_rewritten: list[OccurrenceMoveMateRewritten] = []
+    mates_moved: list[OccurrenceMoveMateMoved] = []
+    mates_dropped: list[OccurrenceMoveMateDropped] = []
+    appearance_overrides_dropped: int = 0
+    scene_overrides_dropped: int = 0
+    changed_part_ids: list[str] = []
+    undo: OccurrenceMoveUndo | None = None
+
+
+class OccurrenceMoveUndoResponse(BaseModel):
+    restored_part_ids: list[str]

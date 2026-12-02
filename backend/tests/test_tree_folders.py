@@ -169,7 +169,7 @@ def test_a_hand_edited_file_is_read_forgivingly():
         _part("pa", "Bolt"),
     ]  # fmt: skip
     _import("shelf", parts)
-    assert _stored("shelf") == [("One", ["b", "a"]), ("Two", []), ("Not a list", []), ("Odd members", []), ("", [])]
+    assert _stored("shelf") == [("One", ["b", "a"]), ("Two", []), ("Not a list", []), ("Odd members", []), ("Folder", [])]  # D1-5
     assert [f["occurrence_ids"] for f in _tree("shelf")["folders"]] == [["a", "b"], [], [], [], []]
 
 
@@ -204,3 +204,46 @@ def test_the_undo_of_a_delete_puts_the_occurrence_back_in_its_folder():
         assert client.post("/document/parts/shelf/occurrences", json={**_occ("c", "pa"), "folder_id": gone}).status_code == 201
         assert "c" in [o.id for o in get_part_or_404("shelf").occurrences]
         assert _stored("shelf") == [("Fasteners", ["b", "a"])]
+
+
+def test_a_load_mends_folder_ids_and_names_the_calls_would_refuse():
+    """D1-5 (14.8): a row key is built from a folder's id (spec 8), so an id holding `#` or `/` gets a new one on load; a name is
+    trimmed and cut to 80 code points, and a blank one reads "Folder"."""
+    parts = [
+        {**_part("shelf", "Shelf", [_occ("a", "pa"), _occ("b", "pa")]), "tree_folders": [
+            {"id": "f#1", "name": "  Hash  ", "occurrence_ids": ["a"]},
+            {"id": "f/2", "name": "x" * 90, "occurrence_ids": ["b"]},
+            {"id": "f3", "name": "   ", "occurrence_ids": []},
+        ]},
+        _part("pa", "Bolt"),
+    ]  # fmt: skip
+    _import("shelf", parts)
+    folders = get_part_or_404("shelf").tree_folders
+    assert [(f.name, f.occurrence_ids) for f in folders] == [("Hash", ["a"]), ("x" * 80, ["b"]), ("Folder", [])]
+    assert all("#" not in f.id and "/" not in f.id for f in folders) and folders[2].id == "f3"
+    assert len({f.id for f in folders}) == 3
+
+
+def test_a_folder_on_a_part_with_no_occurrences_is_refused():
+    """D1-6 (14.8): the tree answers no folders for a Part that places nothing, so one made there would never show."""
+    _shelf()
+    response = client.post("/document/parts/pa/tree-folders", json={"name": "Never shown"})
+    assert response.status_code == 422 and response.json()["detail"]["type"] == "not_assembly"
+    assert get_part_or_404("pa").tree_folders == []
+
+
+def test_the_undo_of_a_delete_puts_the_occurrence_back_in_its_place():
+    """D1-9 (14.8): `before` on POST occurrences restores the order (and so a folder's place in the level); an id the Part no longer
+    has puts it at the end, as before."""
+    _shelf()
+    _create("shelf", "Pair", ["a", "b"])
+    assert client.delete("/document/parts/shelf/occurrences/a").status_code == 204
+    body = {"id": "a", "external_ref": "parts/pa.didsa", "resolved_part_id": "pa", "folder_id": None, "before": "b"}
+    body["folder_id"] = get_part_or_404("shelf").tree_folders[0].id
+    assert client.post("/document/parts/shelf/occurrences", json=body).status_code == 201
+    assert [o.id for o in get_part_or_404("shelf").occurrences] == ["a", "b", "c", "dr"]
+    assert _stored("shelf") == [("Pair", ["a", "b"])]
+    assert client.delete("/document/parts/shelf/occurrences/c").status_code == 204
+    restored = {"id": "c", "external_ref": "parts/pa.didsa", "resolved_part_id": "pa", "before": "gone"}
+    assert client.post("/document/parts/shelf/occurrences", json=restored).status_code == 201
+    assert [o.id for o in get_part_or_404("shelf").occurrences] == ["a", "b", "dr", "c"]

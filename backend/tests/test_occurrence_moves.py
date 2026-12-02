@@ -1,0 +1,378 @@
+"""Assembly tree overhaul D2 (`docs/assembly-tree/spec.md` section 16, tree overhaul scope 14.2, #16): moving an occurrence.
+
+`POST /parts/{root}/occurrence-moves` (reorder and restructure, carrying mates, `dry_run`, the refusals) and `.../undo`, each on a
+small hand-made assembly. Featureless documents (mates name fixed planes): no OCCT work."""
+
+import math
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.document import occurrence_moves
+from app.document.assembly import compose, compose_chain
+from app.document.models import RigidTransform
+from app.document.store import get_document, get_part_or_404
+from app.main import app
+from tests.conftest import TEST_API_KEY
+from tests.test_assembly_tree import _import, _occ, _part
+
+client = TestClient(app)
+client.headers.update({"X-API-Key": TEST_API_KEY})
+
+
+def _ref(path, plane="XY"):
+    return {"occurrence_id": path, "subshape_ref": None, "plane_ref": {"face_ref": None, "fixed_plane": plane, "plane_feature_id": None}, "point_ref": None}
+
+
+def _mate(id_, a, b, type_="coincident"):
+    return {"id": id_, "type": type_, "references": [_ref(a), _ref(b, "XZ")], "value": None, "flipped": False, "suppressed": False}
+
+
+def _with(part, mates=(), **fields):
+    return {**part, "mates": list(mates), **fields}
+
+
+def _tf(t=(0.0, 0.0, 0.0), axis=(0.0, 0.0, 1.0), angle=0.0):
+    return {"translation": list(t), "rotation_axis": list(axis), "rotation_angle_degrees": angle}
+
+
+def _move(root, from_, to_parent, before=None, expect=200, dry_run=False, **extra):
+    body = {"from": from_, "to_parent": to_parent, "before": before, **extra}
+    response = client.post(f"/document/parts/{root}/occurrence-moves", params={"dry_run": str(dry_run).lower()}, json=body)
+    assert response.status_code == expect, response.text
+    return response.json()
+
+
+def _undo(root, undo, expect=200):
+    response = client.post(f"/document/parts/{root}/occurrence-moves/undo", json=undo)
+    assert response.status_code == expect, response.text
+    return response.json()
+
+
+def _ids(part_id):
+    return [o.id for o in get_part_or_404(part_id).occurrences]
+
+
+def _mates(part_id):
+    return {m.id: [r.occurrence_id for r in m.references] for m in get_part_or_404(part_id).mates}
+
+
+def _export():
+    response = client.get("/document/export/native")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _world(path):
+    """The world transform of the node at `path` from the document root (as `assembly-mesh` composes it)."""
+    document = get_document()
+    part = document.parts[document.root_part_id]
+    chain = []
+    for segment in path:
+        occurrence = next(o for o in part.occurrences if o.id == segment)
+        chain.append(occurrence.transform)
+        part = document.parts[occurrence.part_id]
+    return compose_chain(chain)
+
+
+def _point(transform: RigidTransform, p):
+    from app.document.assembly import apply_transform_to_point
+
+    return apply_transform_to_point(transform, p)
+
+
+# The robot: root "robot" places base (a part), arm and arm2 (sub-assemblies of Part "arm"), and a tool sub-assembly. Part "arm" places
+# link and pin; "tool" places grip. Mates: root m1 base~arm/link, root m2 base~arm2/link; arm's own m3 link~pin.
+def _robot(root_mates=None, arm_mates=None, arm2=True):
+    root_occ = [_occ("base", "plate", fixed=True), _occ("arm", "arm", transform=_tf((100.0, 0.0, 0.0), (0.0, 0.0, 1.0), 90.0))]
+    if arm2:
+        root_occ.append(_occ("arm2", "arm", transform=_tf((0.0, 200.0, 0.0))))
+    root_occ.append(_occ("tool", "tool", transform=_tf((0.0, 0.0, 50.0), (1.0, 0.0, 0.0), 30.0)))
+    return _import(
+        "robot",
+        [
+            _with(_part("robot", "Robot", root_occ), root_mates if root_mates is not None else [_mate("m1", "base", "arm/link")]),
+            _with(
+                _part("arm", "Arm", [_occ("link", "plate", transform=_tf((10.0, 5.0, 0.0))), _occ("pin", "plate", transform=_tf((0.0, 0.0, 7.0)))]),
+                arm_mates if arm_mates is not None else [_mate("m3", "link", "pin")],
+            ),
+            _part("tool", "Tool", [_occ("grip", "plate")]),
+            _part("plate", "Plate"),
+        ],
+    )
+
+
+def test_reorder_changes_the_order_only():
+    _robot()
+    before = _export()
+    answer = _move("robot", ["tool"], [], before="arm")
+    assert answer["kind"] == "reorder" and answer["changed"] and answer["path"] == ["tool"]
+    assert _ids("robot") == ["base", "tool", "arm", "arm2"]
+    assert answer["mates_rewritten"] == answer["mates_moved"] == answer["mates_dropped"] == []
+    assert answer["changed_part_ids"] == ["robot"]
+    after = _export()
+    robot_before = next(p for p in before["document"]["parts"] if p["id"] == "robot")
+    robot_after = next(p for p in after["document"]["parts"] if p["id"] == "robot")
+    assert robot_after["mates"] == robot_before["mates"]  # mates untouched
+    assert sorted(robot_after["occurrences"], key=lambda o: o["id"]) == sorted(robot_before["occurrences"], key=lambda o: o["id"])
+    _move("robot", ["tool"], [])  # before null: to the end
+    assert _ids("robot") == ["base", "arm", "arm2", "tool"]
+
+
+def test_before_equal_to_the_moved_id_is_a_no_op():
+    _robot()
+    before = _export()
+    answer = _move("robot", ["arm", "pin"], ["arm"], before="pin")
+    assert answer["kind"] == "none" and not answer["changed"] and answer["undo"] is None
+    assert _export() == before
+
+
+def test_into_a_sibling_sub_assembly_with_a_mate_to_a_part_that_stays():
+    # Root mate m9 base~tool; tool moves into arm. The mate stays on the root, its path rewritten.
+    _robot(root_mates=[_mate("m9", "base", "tool")], arm2=False)
+    answer = _move("robot", ["tool"], ["arm"])
+    assert answer["kind"] == "restructure" and answer["path"] == ["arm", "tool"]
+    assert _mates("robot") == {"m9": ["base", "arm/tool"]}
+    assert answer["mates_rewritten"] == [{"part_id": "robot", "mate_id": "m9"}]
+    assert answer["mates_moved"] == [] and answer["mates_dropped"] == []
+    assert _ids("arm") == ["link", "pin", "tool"]
+    assert set(answer["changed_part_ids"]) == {"robot", "arm"}
+
+
+def test_out_of_a_sub_assembly_with_a_mate_to_a_part_that_stays_inside():
+    # arm's own mate m3 link~pin; pin moves out to the root: the mate moves up to the root with a new id, both references re-expressed.
+    _robot(root_mates=[], arm2=False)
+    answer = _move("robot", ["arm", "pin"], [])
+    assert answer["path"] == ["pin"]
+    assert _mates("arm") == {}
+    (moved,) = answer["mates_moved"]
+    assert moved["old_part_id"] == "arm" and moved["old_id"] == "m3" and moved["new_part_id"] == "robot" and moved["new_id"] != "m3"
+    assert _mates("robot") == {moved["new_id"]: ["arm/link", "pin"]}
+
+
+def test_out_of_a_sub_assembly_placed_twice_a_root_mate_through_the_second_placement_is_dropped():
+    # m1 reaches arm/link, m2 reaches the same occurrence through arm2: moving arm/link out carries m1 and drops m2.
+    _robot(root_mates=[_mate("m1", "base", "arm/link"), _mate("m2", "base", "arm2/link")], arm_mates=[])
+    dry = _move("robot", ["arm", "link"], [], dry_run=True)
+    assert dry["old_parent_placements"] == 2 and dry["target_placements"] == 1
+    assert [d["mate"]["id"] for d in dry["mates_dropped"]] == ["m2"]
+    assert dry["mates_dropped"][0]["part_id"] == "robot"
+    assert dry["mates_dropped"][0]["mate"]["references"][1]["occurrence_id"] == "arm2/link"  # in full
+    answer = _move("robot", ["arm", "link"], [])
+    assert [d["mate"]["id"] for d in answer["mates_dropped"]] == ["m2"]
+    assert _mates("robot") == {"m1": ["base", "link"]}
+
+
+def test_a_move_under_a_sub_assembly_whose_part_is_mated_at_the_root_rewrites_the_root_mate():
+    # The arm sub-assembly (mated at the root through arm/link) moves into tool: m1 follows it.
+    _robot(arm2=False)
+    answer = _move("robot", ["arm"], ["tool"])
+    assert answer["path"] == ["tool", "arm"]
+    assert _mates("robot") == {"m1": ["base", "tool/arm/link"]}
+    assert _mates("arm") == {"m3": ["link", "pin"]}  # inside the moved Part: untouched
+
+
+def test_a_root_mate_whose_references_both_end_up_in_the_target_moves_down():
+    # m5 tool~arm/link at the root; tool moves into arm, so both references sit under arm: the mate moves to arm, a new id.
+    _robot(root_mates=[_mate("m5", "tool", "arm/link")], arm_mates=[], arm2=False)
+    answer = _move("robot", ["tool"], ["arm"])
+    (moved,) = answer["mates_moved"]
+    assert moved["new_part_id"] == "arm" and moved["old_part_id"] == "robot"
+    assert _mates("robot") == {}
+    assert _mates("arm") == {moved["new_id"]: ["tool", "link"]}
+
+
+def test_the_world_pose_is_kept_under_a_rotated_and_translated_parent_and_target():
+    _robot(root_mates=[], arm_mates=[], arm2=False)
+    probe = (3.0, -4.0, 12.5)
+    before = _point(_world(["arm", "link"]), probe)
+    _move("robot", ["arm", "link"], ["tool"])
+    after = _point(_world(["tool", "link"]), probe)
+    assert all(abs(a - b) < 1e-9 for a, b in zip(before, after))
+    # And back out to the root, through two rotated frames.
+    origin = _point(_world(["tool", "link"]), (0.0, 0.0, 0.0))
+    _move("robot", ["tool", "link"], [])
+    assert all(abs(a - b) < 1e-9 for a, b in zip(origin, _point(_world(["link"]), (0.0, 0.0, 0.0))))
+
+
+def test_an_id_clash_in_the_target_gives_a_new_id_and_the_mates_follow_it():
+    # The root has its own "pin"... no: the target arm already has "link"; the root's base moves into arm under a clashing name.
+    _import(
+        "robot",
+        [
+            _with(_part("robot", "Robot", [_occ("link", "plate"), _occ("arm", "arm")]), [_mate("m1", "link", "arm/pin")]),
+            _with(_part("arm", "Arm", [_occ("link", "plate"), _occ("pin", "plate")]), []),
+            _part("plate", "Plate"),
+        ],
+    )
+    answer = _move("robot", ["link"], ["arm"])
+    new_id = answer["occurrence_id"]
+    assert new_id != "link" and answer["path"] == ["arm", new_id]
+    assert _ids("arm") == ["link", "pin", new_id]
+    (moved,) = answer["mates_moved"]  # both ends now under arm
+    assert _mates("arm") == {moved["new_id"]: [new_id, "pin"]}
+
+
+@pytest.mark.parametrize(
+    "from_, to_parent, kind",
+    [
+        (["nope"], [], "occurrence_not_found"),
+        (["arm", "nope"], [], "occurrence_not_found"),
+        (["base"], ["nope"], "occurrence_not_found"),
+        (["base"], ["tool", "grip"], "target_not_assembly"),  # a part
+        (["base"], ["gone"], "target_not_assembly"),  # a missing file
+        (["arm"], ["arm"], "cycle"),  # into itself
+        (["arm"], ["arm2"], "cycle"),  # one placement of a Part onto its other placement
+        (["tool"], ["arm", "link"], "target_not_assembly"),
+    ],
+)
+def test_refusals_change_nothing(from_, to_parent, kind):
+    _robot()
+    get_part_or_404("robot").occurrences.append(get_part_or_404("robot").occurrences[0].__class__(id="gone", external_ref="parts/gone.didsa"))
+    before = _export()
+    answer = _move("robot", from_, to_parent, expect=422)
+    assert answer["detail"]["type"] == kind
+    assert _export() == before
+
+
+def test_a_part_placing_the_target_three_levels_down_is_a_cycle():
+    # outer places mid, mid places inner, inner places leaf-holder "deep" (an assembly). Moving outer into deep is a cycle.
+    _import(
+        "root",
+        [
+            _part("root", "Root", [_occ("outer", "outer"), _occ("x", "plate")]),
+            _part("outer", "Outer", [_occ("mid", "mid")]),
+            _part("mid", "Mid", [_occ("inner", "inner")]),
+            _part("inner", "Inner", [_occ("deep", "deep")]),
+            _part("deep", "Deep", [_occ("p", "plate")]),
+            _part("plate", "Plate"),
+        ],
+    )
+    assert _move("root", ["outer"], ["outer", "mid", "inner", "deep"], expect=422)["detail"]["type"] == "cycle"
+    # The same target Part reached another way (a second, separate placement of Deep at the root) is still a cycle.
+    root = get_part_or_404("root")
+    root.occurrences.append(root.occurrences[1].__class__(id="deep2", part_id="deep", external_ref="parts/deep.didsa"))
+    assert _move("root", ["outer"], ["deep2"], expect=422)["detail"]["type"] == "cycle"
+    assert _move("root", ["x"], ["deep2"])["path"] == ["deep2", "x"]  # a plain part goes in
+
+
+def test_before_from_the_old_level_is_refused():
+    _robot()
+    assert _move("robot", ["arm", "pin"], [], before="link", expect=422)["detail"]["type"] == "before_not_in_target"
+    assert _move("robot", ["tool"], ["arm"], before="tool", expect=422)["detail"]["type"] == "before_not_in_target"
+    assert _move("robot", ["arm", "pin"], [], before="tool")["path"] == ["pin"]
+    assert _ids("robot") == ["base", "arm", "arm2", "pin", "tool"]
+
+
+def test_pattern_members_are_refused():
+    _robot()
+    robot = get_part_or_404("robot")
+    from app.document.models import ComponentPattern, ComponentPatternType
+
+    robot.component_patterns.append(
+        ComponentPattern(id="pat", pattern_type=ComponentPatternType.LINEAR, source_occurrence_ids=["base"], count=3, spacing=10.0, direction=(1.0, 0.0, 0.0))
+    )
+    assert _move("robot", ["base"], ["tool"], expect=422)["detail"]["type"] == "pattern_member"
+    assert _move("robot", ["base#pattern:pat:1"], ["tool"], expect=422)["detail"]["type"] == "pattern_member"
+
+
+def test_dry_run_changes_nothing_and_answers_what_the_real_call_does():
+    _robot(root_mates=[_mate("m1", "base", "arm/link"), _mate("m2", "base", "arm2/link")])
+    before = _export()
+    dry = _move("robot", ["arm", "link"], [], dry_run=True)
+    assert _export() == before
+    assert dry["dry_run"] and dry["undo"] is None
+    real = _move("robot", ["arm", "link"], [])
+    assert not real["dry_run"] and real["undo"] is not None
+    strip = lambda a: {k: v for k, v in a.items() if k not in ("dry_run", "undo", "mates_moved")}  # noqa: E731
+    assert strip(dry) == strip(real)
+    assert [(m["old_part_id"], m["old_id"], m["new_part_id"]) for m in dry["mates_moved"]] == [
+        (m["old_part_id"], m["old_id"], m["new_part_id"]) for m in real["mates_moved"]
+    ]
+
+
+def test_undo_gives_back_the_document_exactly_and_refuses_a_stale_snapshot():
+    # A moved mate (m3 goes up), a dropped mate (m2), a rewritten one (m1), a clash-renamed occurrence and folder members.
+    _robot(root_mates=[_mate("m1", "base", "arm/link"), _mate("m2", "base", "arm2/pin")])
+    robot = get_part_or_404("robot")
+    robot.occurrences.append(robot.occurrences[0].__class__(id="pin", part_id="plate", external_ref="parts/plate.didsa"))
+    folder = client.post("/document/parts/arm/tree-folders", json={"name": "Pins", "occurrence_ids": ["pin"]}).json()
+    before = _export()
+    answer = _move("robot", ["arm", "pin"], [])
+    assert answer["occurrence_id"] != "pin"  # the root already had a "pin"
+    assert [d["mate"]["id"] for d in answer["mates_dropped"]] == ["m2"]
+    assert answer["mates_moved"] and get_part_or_404("arm").tree_folders[0].occurrence_ids == []  # join item (a)
+    assert folder["id"]
+    restored = _undo("robot", answer["undo"])
+    assert set(restored["restored_part_ids"]) == set(answer["changed_part_ids"])
+    assert _export() == before
+    # Stale: move again, change the target, then undo.
+    again = _move("robot", ["tool"], ["arm"])
+    _move("robot", ["base"], [])  # the root's order changes
+    assert _undo("robot", again["undo"], expect=409)["detail"]["type"] == "stale_undo"
+    # A snapshot that does not read is a 422, and changes nothing.
+    snapshot = _move("robot", ["arm", "link"], ["arm", "tool"])["undo"]
+    snapshot["parts"][0]["before"]["occurrences"] = [{"no_id": True}]
+    current = _export()
+    assert _undo("robot", snapshot, expect=422)["detail"]["type"] == "invalid_undo"
+    assert _export() == current
+
+
+def test_a_failure_part_way_leaves_nothing_changed(monkeypatch):
+    _robot()
+    before = _export()
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("part-way")
+
+    monkeypatch.setattr(occurrence_moves._Carry, "carry_scene_overrides", boom)
+    with pytest.raises(RuntimeError):
+        _move("robot", ["arm", "link"], [])
+    assert _export() == before
+
+
+def test_join_items_a_moved_occurrence_leaves_its_old_folders_and_can_land_in_a_target_folder():
+    _robot(arm2=False)
+    old = client.post("/document/parts/arm/tree-folders", json={"name": "Old", "occurrence_ids": ["link", "pin"]}).json()
+    new = client.post("/document/parts/tool/tree-folders", json={"name": "New", "occurrence_ids": ["grip"]}).json()
+    answer = _move("robot", ["arm", "pin"], ["tool"], folder_id=new["id"])
+    assert [f.occurrence_ids for f in get_part_or_404("arm").tree_folders] == [["link"]]  # (a)
+    assert [f.occurrence_ids for f in get_part_or_404("tool").tree_folders] == [["grip", answer["occurrence_id"]]]  # (b)
+    assert old["id"]
+    # A folder the target does not have is refused (nothing changes); a reorder into a folder of its own level works.
+    before = _export()
+    assert _move("robot", ["arm", "link"], ["tool"], folder_id=old["id"], expect=422)["detail"]["type"] == "folder_not_found"
+    assert _export() == before
+    _move("robot", ["tool", "grip"], ["tool"], folder_id=new["id"])
+    assert get_part_or_404("tool").tree_folders[0].occurrence_ids == ["pin", "grip"]
+
+
+def test_appearance_and_scene_overrides_follow_or_are_dropped():
+    _robot(root_mates=[], arm_mates=[])
+    robot = get_part_or_404("robot")
+    from app.document.appearance import Appearance
+    from app.document.models import AppearanceOverride, Scene, SceneOverride
+
+    robot.appearance_overrides = [
+        AppearanceOverride(appearance=Appearance(colour="#FF0000"), path="arm/link"),
+        AppearanceOverride(appearance=Appearance(colour="#00FF00"), path="arm2/link"),
+    ]
+    shift = RigidTransform(translation=(1.0, 2.0, 3.0))
+    robot.scenes = [Scene(id="s", name="S", overrides=[SceneOverride(path="arm/link", transform=shift), SceneOverride(path="arm2/link", hidden=True)])]
+    world_before = compose(_world(["arm"]), shift)
+    answer = _move("robot", ["arm", "link"], ["tool"])
+    assert [o.path for o in robot.appearance_overrides] == ["tool/link"]
+    assert answer["appearance_overrides_dropped"] == 1 and answer["scene_overrides_dropped"] == 1
+    (carried,) = robot.scenes[0].overrides
+    assert carried.path == "tool/link"
+    world_after = compose(_world(["tool"]), carried.transform)  # the scene pose kept in the new parent's frame
+    for a, b in zip(_point(world_before, (1.0, 1.0, 1.0)), _point(world_after, (1.0, 1.0, 1.0))):
+        assert math.isclose(a, b, abs_tol=1e-9)
+
+
+def test_a_native_file_written_before_d2_loads_unchanged():
+    # The move adds nothing to the file format: a document round-trips through import and export as before.
+    _robot()
+    first = _export()
+    assert client.post("/document/import/native", json=first).status_code == 200
+    assert _export() == first

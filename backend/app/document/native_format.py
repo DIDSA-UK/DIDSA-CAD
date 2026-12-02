@@ -19,6 +19,7 @@ dict; the client is the one that writes/reads the actual file to/from disk.
 
 import base64
 import dataclasses
+import uuid
 
 from app.document.appearance import SCOPES as APPEARANCE_SCOPES, Appearance, appearance_errors
 from app.document.models import (
@@ -2564,11 +2565,17 @@ def _appearance_override_from_dict(data: dict) -> AppearanceOverride:
     )
 
 
+# User folder names (spec section 15): trimmed, 1 to 80 code points; the calls refuse others, a load mends them (D1-5).
+TREE_FOLDER_NAME_MAX = 80
+TREE_FOLDER_DEFAULT_NAME = "Folder"
+
+
 def _tree_folders_from_dict(entries: list, part: Part) -> list[TreeFolder]:
     """`tree_folders` (spec section 15) as written. Kept forgiving, like the rest of a hand-editable file: an entry without an id is
     skipped, and a member id that is not one of the Part's occurrences, or is already in an earlier folder, is dropped, so the
     stored rule (an occurrence of this Part, in at most one folder) holds after a load. A folder whose id an earlier one has is skipped;
-    a member list that is not a list, or a member that is not a string, is read as nothing."""
+    a member list that is not a list, or a member that is not a string, is read as nothing. An id holding `#` or `/` (a row key is
+    built from it, spec 8) gets a new one; a name is trimmed and cut to 80 code points, and a blank one reads "Folder" (D1-5)."""
     placed = {o.id for o in part.occurrences}
     taken: set[str] = set()
     folders: list[TreeFolder] = []
@@ -2577,14 +2584,65 @@ def _tree_folders_from_dict(entries: list, part: Part) -> list[TreeFolder]:
         if not isinstance(entry, dict) or not isinstance(entry.get("id"), str) or entry["id"] == "" or entry["id"] in ids:
             continue  # no id, or one an earlier folder has (two rows would share a key): skipped
         ids.add(entry["id"])
+        folder_id = entry["id"] if "#" not in entry["id"] and "/" not in entry["id"] else str(uuid.uuid4())
         members = []
         listed = entry.get("occurrence_ids")
         for occurrence_id in listed if isinstance(listed, list) else []:
             if isinstance(occurrence_id, str) and occurrence_id in placed and occurrence_id not in taken:
                 taken.add(occurrence_id)
                 members.append(occurrence_id)
-        folders.append(TreeFolder(id=entry["id"], name=entry["name"] if isinstance(entry.get("name"), str) else "", occurrence_ids=members))
+        name = entry["name"].strip()[:TREE_FOLDER_NAME_MAX].strip() if isinstance(entry.get("name"), str) else ""
+        folders.append(TreeFolder(id=folder_id, name=name or TREE_FOLDER_DEFAULT_NAME, occurrence_ids=members))
     return folders
+
+
+# --- One Part's assembly state, for the occurrence move's undo (`docs/assembly-tree/spec.md` section 16) ---------------------
+
+def assembly_state_to_dict(part: Part) -> dict:
+    """What an occurrence move can change in one Part, in this file's own shapes: its occurrences (ids, order, transforms), its mates,
+    its user folders, its appearance overrides and its scenes. JSON-serialisable; the move's undo snapshot carries it back."""
+    return {
+        "occurrences": [_occurrence_to_dict(o) for o in part.occurrences],
+        "mates": [_mate_to_dict(m) for m in part.mates],
+        "tree_folders": [{"id": f.id, "name": f.name, "occurrence_ids": list(f.occurrence_ids)} for f in part.tree_folders],
+        "appearance_overrides": [_appearance_override_to_dict(o) for o in part.appearance_overrides],
+        "scenes": [_scene_to_dict(scene) for scene in part.scenes],
+    }
+
+
+@dataclasses.dataclass
+class AssemblyState:
+    occurrences: list[Occurrence]
+    mates: list[Mate]
+    tree_folders: list[TreeFolder]
+    appearance_overrides: list[AppearanceOverride]
+    scenes: list[Scene]
+
+
+def assembly_state_from_dict(data: dict, part: Part, known_part_ids: set[str]) -> AssemblyState:
+    """`assembly_state_to_dict`'s inverse, read for `part` (nothing is assigned: the caller commits every Part at once). An
+    occurrence's `resolved_part_id` is kept only when it names a Part of `known_part_ids` (the import's rule). Raises
+    `NativeFormatError` for a shape this file format would refuse."""
+    if not isinstance(data, dict):
+        raise NativeFormatError("an assembly state must be an object")
+    try:
+        occurrences = [_occurrence_from_dict(o) for o in data.get("occurrences") or []]
+        for occurrence in occurrences:
+            if occurrence.part_id is not None and occurrence.part_id not in known_part_ids:
+                occurrence.part_id = None
+        mates = [_mate_from_dict(m) for m in data.get("mates") or []]
+        scratch = dataclasses.replace(part, occurrences=occurrences)
+        entries = data.get("tree_folders") or []
+        folders = _tree_folders_from_dict(entries, scratch)
+        if len(folders) != len(entries) or [f.id for f in folders] != [e.get("id") for e in entries]:
+            raise NativeFormatError("tree_folders do not read back as written")
+        overrides = [_appearance_override_from_dict(o) for o in data.get("appearance_overrides") or []]
+        scenes = [_scene_from_dict(sc) for sc in data.get("scenes") or []]
+    except NativeFormatError:
+        raise
+    except (KeyError, TypeError, AttributeError, ValueError) as error:
+        raise NativeFormatError(f"assembly state: {error!r}") from None
+    return AssemblyState(occurrences, mates, folders, overrides, scenes)
 
 
 def _part_from_dict(data: dict) -> Part:

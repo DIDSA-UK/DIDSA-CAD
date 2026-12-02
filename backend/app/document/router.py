@@ -16,9 +16,11 @@ from OCC.Core.BRepAdaptor import BRepAdaptor_Curve
 from OCC.Core.GeomAbs import GeomAbs_Circle, GeomAbs_Line
 from OCC.Core.TopoDS import TopoDS_Shape, topods
 
+from app.document.feature_insert import takes_insert_before
 from app.document.ai_plan import validate_ai_plan as validate_ai_plan_steps
 from app.document.appearance import resolve_appearance, resolve_faces, split_path
 from app.document.scenes_routes import drop_scene_overrides_of_pattern, drop_scene_overrides_through_occurrence, scenes_router
+from app.document.occurrence_moves import occurrence_moves_router
 from app.document.tree_folders_routes import ordered_members, tree_folders_router
 from app.document.appearance_routes import (
     apply_part_appearance_update,
@@ -4142,7 +4144,9 @@ def create_occurrence(part_id: str, payload: OccurrenceCreate) -> OccurrenceResp
         color=payload.color,
         ref_part_id=payload.ref_part_id or payload.resolved_part_id,
     )
-    part.occurrences.append(occurrence)
+    # D1-9: back in its place (just before the occurrence that followed it) when the Part still has that one; else at the end.
+    index = next((i for i, o in enumerate(part.occurrences) if o.id == payload.before), None) if payload.before else None
+    part.occurrences.insert(len(part.occurrences) if index is None else index, occurrence)
     if folder is not None:
         # Spec section 15: back in its folder (it is new to the Part, so in no other folder); stored in the Part's occurrence order.
         folder.occurrence_ids = ordered_members(part, dataclasses.replace(folder, occurrence_ids=[*folder.occurrence_ids, occurrence.id]))
@@ -5686,6 +5690,7 @@ def _preview_members(part: Part, driven_id: str, result: GroupSolveResult) -> li
 @router.post(
     "/parts/{part_id}/features/sketch", response_model=SketchFeatureResponse, status_code=201
 )
+@takes_insert_before
 def create_sketch_feature(part_id: str, payload: SketchFeatureCreate) -> SketchFeatureResponse:
     part = get_part_or_404(part_id)
     _validate_sketch_feature_payload(part, payload.plane, payload.plane_feature_id)
@@ -6743,6 +6748,7 @@ def convert_sketch_entities(part_id: str, feature_id: str, payload: ConvertSketc
 @router.post(
     "/parts/{part_id}/extrude-features", response_model=ExtrudeFeatureResponse, status_code=201
 )
+@takes_insert_before
 def create_extrude_feature(part_id: str, payload: ExtrudeFeatureCreate) -> ExtrudeFeatureResponse:
     part = get_part_or_404(part_id)
     sketch_feature = _require_closed_sketch_feature(part, payload.sketch_feature_id)
@@ -6837,6 +6843,7 @@ def update_extrude_feature(
 
 
 @router.post("/parts/{part_id}/surface-features", response_model=SurfaceFeatureResponse, status_code=201)
+@takes_insert_before
 def create_surface_feature(part_id: str, payload: SurfaceFeatureCreate) -> SurfaceFeatureResponse:
     """Mirrors `create_extrude_feature`'s shape closely - "Extrude but a
     shell instead of a solid" (see `SurfaceFeature`'s own docstring): fails
@@ -6923,6 +6930,7 @@ def _validate_planar_surface_payload(part: Part, sketch_feature_id: str) -> None
 @router.post(
     "/parts/{part_id}/planar-surface-features", response_model=PlanarSurfaceFeatureResponse, status_code=201
 )
+@takes_insert_before
 def create_planar_surface_feature(part_id: str, payload: PlanarSurfaceFeatureCreate) -> PlanarSurfaceFeatureResponse:
     """Phase 1 surfacing package: creates a `PlanarSurfaceFeature` - unlike
     `SurfaceFeature`, eagerly resolves (`app.document.planar_surface.
@@ -6982,6 +6990,7 @@ def update_planar_surface_feature(
 @router.post(
     "/parts/{part_id}/revolve-surface-features", response_model=RevolveSurfaceFeatureResponse, status_code=201
 )
+@takes_insert_before
 def create_revolve_surface_feature(
     part_id: str, payload: RevolveSurfaceFeatureCreate
 ) -> RevolveSurfaceFeatureResponse:
@@ -7058,6 +7067,7 @@ def update_revolve_surface_feature(
 @router.post(
     "/parts/{part_id}/swept-surface-features", response_model=SweptSurfaceFeatureResponse, status_code=201
 )
+@takes_insert_before
 def create_swept_surface_feature(part_id: str, payload: SweptSurfaceFeatureCreate) -> SweptSurfaceFeatureResponse:
     """Mirrors `create_sweep_feature`'s shape, minus `mode`/`target_body_
     ids`. On-device feedback ("swept surface should support an open
@@ -7132,6 +7142,7 @@ def update_swept_surface_feature(
 @router.post(
     "/parts/{part_id}/loft-surface-features", response_model=LoftSurfaceFeatureResponse, status_code=201
 )
+@takes_insert_before
 def create_loft_surface_feature(part_id: str, payload: LoftSurfaceFeatureCreate) -> LoftSurfaceFeatureResponse:
     """Mirrors `create_loft_feature`'s shape, minus `mode`/`target_body_
     ids`/`thickness` - see `app.document.models.LoftSurfaceFeature`'s own
@@ -7195,6 +7206,7 @@ def update_loft_surface_feature(
 @router.post(
     "/parts/{part_id}/ruled-surface-features", response_model=RuledSurfaceFeatureResponse, status_code=201
 )
+@takes_insert_before
 def create_ruled_surface_feature(part_id: str, payload: RuledSurfaceFeatureCreate) -> RuledSurfaceFeatureResponse:
     """A thin, UX-only wrapper around Loft Surface's own construction (see
     `app.document.models.RuledSurfaceFeature`'s own docstring) - exactly 2
@@ -7338,6 +7350,7 @@ def _validate_offset_surface_source(part: Part, source: OffsetSourceRef) -> None
 @router.post(
     "/parts/{part_id}/thicken-features", response_model=ThickenFeatureResponse, status_code=201
 )
+@takes_insert_before
 def create_thicken_feature(part_id: str, payload: ThickenFeatureCreate) -> ThickenFeatureResponse:
     """Phase 2 surfacing package: creates a `ThickenFeature` - unlocked from
     the start, fails closed (via `_validate_thicken_payload`/`_validate_
@@ -7395,6 +7408,7 @@ def update_thicken_feature(
 @router.post(
     "/parts/{part_id}/knit-surface-features", response_model=KnitSurfaceFeatureResponse, status_code=201
 )
+@takes_insert_before
 def create_knit_surface_feature(
     part_id: str, payload: KnitSurfaceFeatureCreate
 ) -> KnitSurfaceFeatureResponse:
@@ -7446,6 +7460,7 @@ def update_knit_surface_feature(
     response_model=SolidFromSurfacesFeatureResponse,
     status_code=201,
 )
+@takes_insert_before
 def create_solid_from_surfaces_feature(
     part_id: str, payload: SolidFromSurfacesFeatureCreate
 ) -> SolidFromSurfacesFeatureResponse:
@@ -7500,6 +7515,7 @@ def update_solid_from_surfaces_feature(
 @router.post(
     "/parts/{part_id}/offset-surface-features", response_model=OffsetSurfaceFeatureResponse, status_code=201
 )
+@takes_insert_before
 def create_offset_surface_feature(
     part_id: str, payload: OffsetSurfaceFeatureCreate
 ) -> OffsetSurfaceFeatureResponse:
@@ -7557,6 +7573,7 @@ def update_offset_surface_feature(
     response_model=CreatePlaneFeatureResponse,
     status_code=201,
 )
+@takes_insert_before
 def create_create_plane_feature(
     part_id: str, payload: CreatePlaneFeatureCreate
 ) -> CreatePlaneFeatureResponse:
@@ -7714,6 +7731,7 @@ def update_create_plane_feature(
 
 
 @router.post("/parts/{part_id}/curve-features", response_model=CurveFeatureResponse, status_code=201)
+@takes_insert_before
 def create_curve_feature(part_id: str, payload: CurveFeatureCreate) -> CurveFeatureResponse:
     """Creates a `CurveFeature` (Helix/Intersection curve) - same "validate
     payload shape, then resolvability, before ever persisting" discipline
@@ -7850,6 +7868,7 @@ def update_curve_feature(part_id: str, feature_id: str, payload: CurveFeatureUpd
 @router.post(
     "/parts/{part_id}/fill-surface-features", response_model=FillSurfaceFeatureResponse, status_code=201
 )
+@takes_insert_before
 def create_fill_surface_feature(part_id: str, payload: FillSurfaceFeatureCreate) -> FillSurfaceFeatureResponse:
     part = get_part_or_404(part_id)
     boundary_refs = [_sketch_or_edge_ref_to_domain(ref) for ref in payload.boundary_refs]
@@ -8013,6 +8032,7 @@ def component_pattern_direction_from_ref(
 @router.post(
     "/parts/{part_id}/fillet-features", response_model=FilletFeatureResponse, status_code=201
 )
+@takes_insert_before
 def create_fillet_feature(part_id: str, payload: FilletFeatureCreate) -> FilletFeatureResponse:
     """Prompt D: never locked-editable-only-if-last from the start, same
     instruction as C2/C5 - B4 already established "any Feature can be
@@ -8076,6 +8096,7 @@ def update_fillet_feature(
 @router.post(
     "/parts/{part_id}/chamfer-features", response_model=ChamferFeatureResponse, status_code=201
 )
+@takes_insert_before
 def create_chamfer_feature(part_id: str, payload: ChamferFeatureCreate) -> ChamferFeatureResponse:
     """Prompt E: mirrors `create_fillet_feature` exactly - see that
     function's own doc comment for the full reasoning (unlocked from the
@@ -8139,6 +8160,7 @@ def update_chamfer_feature(
 @router.post(
     "/parts/{part_id}/shell-features", response_model=ShellFeatureResponse, status_code=201
 )
+@takes_insert_before
 def create_shell_feature(part_id: str, payload: ShellFeatureCreate) -> ShellFeatureResponse:
     """Mirrors `create_chamfer_feature` exactly - unlocked from the start,
     fails closed (payload shape, then `resolve_shell`'s referential/
@@ -8209,6 +8231,7 @@ def update_shell_feature(
 @router.post(
     "/parts/{part_id}/revolve-features", response_model=RevolveFeatureResponse, status_code=201
 )
+@takes_insert_before
 def create_revolve_feature(part_id: str, payload: RevolveFeatureCreate) -> RevolveFeatureResponse:
     """Prompt F: never locked-editable-only-if-last from the start, same
     instruction as C2/C5/D/E - B4 already established "any Feature can be
@@ -8318,6 +8341,7 @@ def update_revolve_feature(
 
 
 @router.post("/parts/{part_id}/sweep-features", response_model=SweepFeatureResponse, status_code=201)
+@takes_insert_before
 def create_sweep_feature(part_id: str, payload: SweepFeatureCreate) -> SweepFeatureResponse:
     """Mirrors `create_revolve_feature` exactly, substituting `path_refs`
     for `axis_ref`/`angle`: validates the payload shape (`_require_closed_
@@ -8405,6 +8429,7 @@ def update_sweep_feature(part_id: str, feature_id: str, payload: SweepFeatureUpd
 
 
 @router.post("/parts/{part_id}/loft-features", response_model=LoftFeatureResponse, status_code=201)
+@takes_insert_before
 def create_loft_feature(part_id: str, payload: LoftFeatureCreate) -> LoftFeatureResponse:
     """`docs/gear-design/04-helical-herringbone-loft.md` (4b): mirrors
     `create_sweep_feature`'s exact shape - validates the payload shape
@@ -8439,6 +8464,7 @@ def create_loft_feature(part_id: str, payload: LoftFeatureCreate) -> LoftFeature
 
 
 @router.post("/parts/{part_id}/loft-features/coarse-preview", response_model=list[BodyMeshResponse])
+@takes_insert_before
 def preview_loft_feature_coarse(
     part_id: str, payload: LoftFeatureCreate, quality: float | None = Query(default=None, ge=0.0, le=1.0)
 ) -> list[BodyMeshResponse]:
@@ -8546,6 +8572,7 @@ def update_loft_feature(part_id: str, feature_id: str, payload: LoftFeatureUpdat
 
 
 @router.post("/parts/{part_id}/mirror-features", response_model=MirrorFeatureResponse, status_code=201)
+@takes_insert_before
 def create_mirror_feature(part_id: str, payload: MirrorFeatureCreate) -> MirrorFeatureResponse:
     """Pattern/Mirror scoping's Phase 1 (`docs/pattern-mirror-scope.md`
     §2.1/§4): mirrors `create_chamfer_feature`'s exact shape - unlocked
@@ -8644,6 +8671,7 @@ def update_mirror_feature(
 
 
 @router.post("/parts/{part_id}/merge-features", response_model=MergeFeatureResponse, status_code=201)
+@takes_insert_before
 def create_merge_feature(part_id: str, payload: MergeFeatureCreate) -> MergeFeatureResponse:
     """The first of the Boolean family (Subtract/Common/Split follow in
     later work): mirrors `create_surface_feature`'s shape (fails closed on
@@ -8683,6 +8711,7 @@ def update_merge_feature(
 
 
 @router.post("/parts/{part_id}/boolean-features", response_model=BooleanFeatureResponse, status_code=201)
+@takes_insert_before
 def create_boolean_feature(part_id: str, payload: BooleanFeatureCreate) -> BooleanFeatureResponse:
     """Boolean family, Subtract/Common: mirrors `create_merge_feature`'s
     shape (fails closed on payload-shape validation alone, no eager OCCT
@@ -8742,6 +8771,7 @@ def update_boolean_feature(
 @router.post(
     "/parts/{part_id}/delete-body-features", response_model=DeleteBodyFeatureResponse, status_code=201
 )
+@takes_insert_before
 def create_delete_body_feature(
     part_id: str, payload: DeleteBodyFeatureCreate
 ) -> DeleteBodyFeatureResponse:
@@ -8786,6 +8816,7 @@ def update_delete_body_feature(
 @router.post(
     "/parts/{part_id}/scale-body-features", response_model=ScaleBodyFeatureResponse, status_code=201
 )
+@takes_insert_before
 def create_scale_body_feature(part_id: str, payload: ScaleBodyFeatureCreate) -> ScaleBodyFeatureResponse:
     """Direct Editing family (second entry): mirrors `create_fillet_
     feature`'s shape (fails closed on payload-shape validation, then
@@ -8837,6 +8868,7 @@ def update_scale_body_feature(
 @router.post(
     "/parts/{part_id}/move-body-features", response_model=MoveBodyFeatureResponse, status_code=201
 )
+@takes_insert_before
 def create_move_body_feature(part_id: str, payload: MoveBodyFeatureCreate) -> MoveBodyFeatureResponse:
     """Direct Editing family (third entry, "Move/Copy Body"): mirrors
     `create_scale_body_feature`'s shape (fails closed on payload-shape
@@ -8920,6 +8952,7 @@ def update_move_body_feature(
 @router.post(
     "/parts/{part_id}/delete-face-features", response_model=DeleteFaceFeatureResponse, status_code=201
 )
+@takes_insert_before
 def create_delete_face_feature(
     part_id: str, payload: DeleteFaceFeatureCreate
 ) -> DeleteFaceFeatureResponse:
@@ -8976,6 +9009,7 @@ def update_delete_face_feature(
 @router.post(
     "/parts/{part_id}/move-face-features", response_model=MoveFaceFeatureResponse, status_code=201
 )
+@takes_insert_before
 def create_move_face_feature(part_id: str, payload: MoveFaceFeatureCreate) -> MoveFaceFeatureResponse:
     """Direct Editing family (fifth/last entry): mirrors `create_fillet_
     feature`'s shape (fails closed on payload-shape validation, then
@@ -9088,6 +9122,7 @@ def update_move_face_feature(
 
 
 @router.post("/parts/{part_id}/split-features", response_model=SplitFeatureResponse, status_code=201)
+@takes_insert_before
 def create_split_feature(part_id: str, payload: SplitFeatureCreate) -> SplitFeatureResponse:
     """Boolean family, fourth/last entry: mirrors `create_mirror_feature`'s
     shape - unlocked from the start, fails closed (via `_validate_split_
@@ -9182,6 +9217,7 @@ def cancel_job_endpoint(part_id: str, job_id: str) -> JobCancelResponse:
 
 
 @router.post("/parts/{part_id}/pattern-features", response_model=PatternFeatureResponse, status_code=201)
+@takes_insert_before
 def create_pattern_feature(part_id: str, payload: PatternFeatureCreate) -> PatternFeatureResponse:
     """Pattern/Mirror scoping's Phase 2/4 (`docs/pattern-mirror-scope.md`
     §2.2/§2.3/§4): mirrors `create_mirror_feature`'s exact shape - unlocked
@@ -9244,6 +9280,7 @@ def create_pattern_feature(part_id: str, payload: PatternFeatureCreate) -> Patte
 
 
 @router.post("/parts/{part_id}/pattern-features/coarse-preview", response_model=list[BodyMeshResponse])
+@takes_insert_before
 def preview_pattern_feature_coarse(
     part_id: str, payload: PatternFeatureCreate, quality: float | None = Query(default=None, ge=0.0, le=1.0)
 ) -> list[BodyMeshResponse]:
@@ -9441,6 +9478,7 @@ def update_pattern_feature(
 
 
 @router.post("/parts/{part_id}/import-features", response_model=ImportFeatureResponse, status_code=201)
+@takes_insert_before
 def create_import_feature(part_id: str, payload: ImportFeatureCreate) -> ImportFeatureResponse:
     """Brings an external file's geometry in as a fixed, non-parametric
     Body (locked-in scope - see `app.document.models.ImportFeature`'s own
@@ -9493,6 +9531,7 @@ def create_import_feature(part_id: str, payload: ImportFeatureCreate) -> ImportF
 
 
 @router.delete("/parts/{part_id}/features/{feature_id}", status_code=204)
+@takes_insert_before
 def delete_feature(part_id: str, feature_id: str) -> None:
     part = get_part_or_404(part_id)
     _get_feature_or_404(part, feature_id)
@@ -9572,6 +9611,7 @@ def preview_cascade_delete(part_id: str, feature_id: str) -> CascadeDeletePrevie
 
 
 @router.post("/parts/{part_id}/ai-plan/validate", response_model=PlanValidateResponse)
+@takes_insert_before
 def validate_ai_plan(part_id: str, payload: PlanValidateRequest) -> PlanValidateResponse:
     """AI Modelling workstream 5 (docs/ai-modelling/05-backend-plan-
     validation.md): given a real, currently-stored Part and a hypothetical
@@ -10831,4 +10871,5 @@ router.include_router(spring_router)
 router.include_router(appearance_router)
 router.include_router(scenes_router)
 router.include_router(tree_folders_router)
+router.include_router(occurrence_moves_router)
 router.include_router(view_router)

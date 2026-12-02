@@ -11,6 +11,7 @@ of its own helpers exist). The shared per-type touchpoints (`_feature_response` 
 payload validators, domain<->schema converters) intentionally stay in `router.py`.
 """
 
+from app.document.feature_insert import refuses_insert_before, takes_insert_before
 from app.document.bevel import _spiral_hand_from_feature, resolve_bevel_gear, resolve_bevel_gear_coarse
 from app.document.bevel_math import BevelGearGeometry, bevel_gear_geometry, bevel_pair_mesh_preview, max_recommended_face_width, pitch_cone_half_angles, spiral_hand_mismatch_warning
 from app.document.bevel_pair import resolve_bevel_pair, resolve_bevel_pair_coarse, resolve_member_profile_shifts
@@ -54,6 +55,7 @@ gear_router = APIRouter()
 
 
 @gear_router.post("/parts/{part_id}/gear-features", response_model=GearFeatureResponse, status_code=201)
+@takes_insert_before
 def create_gear_feature(part_id: str, payload: GearFeatureCreate) -> GearFeatureResponse:
     """`docs/gear-design/02-gear-feature.md`: mirrors `create_mirror_
     feature`'s exact shape - unlocked from the start, fails closed (via
@@ -92,6 +94,7 @@ def create_gear_feature(part_id: str, payload: GearFeatureCreate) -> GearFeature
 
 
 @gear_router.post("/parts/{part_id}/gear-features/coarse-preview", response_model=list[BodyMeshResponse])
+@takes_insert_before
 def preview_gear_feature_coarse(
     part_id: str, payload: GearFeatureCreate, quality: float | None = Query(default=None, ge=0.0, le=1.0)
 ) -> list[BodyMeshResponse]:
@@ -227,6 +230,7 @@ def update_gear_feature(part_id: str, feature_id: str, payload: GearFeatureUpdat
 
 
 @gear_router.post("/parts/{part_id}/rack-features", response_model=RackFeatureResponse, status_code=201)
+@takes_insert_before
 def create_rack_feature(part_id: str, payload: RackFeatureCreate) -> RackFeatureResponse:
     """`docs/gear-design/03-rack.md`: mirrors `create_gear_feature`'s exact
     shape - unlike a Gear there is no internal/external discriminator to
@@ -320,6 +324,7 @@ def update_rack_feature(part_id: str, feature_id: str, payload: RackFeatureUpdat
 
 
 @gear_router.post("/parts/{part_id}/bevel-gear-features", response_model=BevelGearFeatureResponse, status_code=201)
+@takes_insert_before
 def create_bevel_gear_feature(part_id: str, payload: BevelGearFeatureCreate) -> BevelGearFeatureResponse:
     """`docs/gear-design/10-bevel-gear.md`: mirrors `create_rack_feature`'s
     exact shape - no internal/external discriminator to check (unlike
@@ -356,6 +361,7 @@ def create_bevel_gear_feature(part_id: str, payload: BevelGearFeatureCreate) -> 
 
 
 @gear_router.post("/parts/{part_id}/bevel-gear-features/coarse-preview", response_model=list[BodyMeshResponse])
+@takes_insert_before
 def preview_bevel_gear_feature_coarse(
     part_id: str, payload: BevelGearFeatureCreate, quality: float | None = Query(default=None, ge=0.0, le=1.0)
 ) -> list[BodyMeshResponse]:
@@ -473,6 +479,7 @@ def update_bevel_gear_feature(part_id: str, feature_id: str, payload: BevelGearF
 
 
 @gear_router.post("/parts/{part_id}/gear-chain-features", response_model=GearChainFeatureResponse, status_code=201)
+@takes_insert_before
 def create_gear_chain_feature(part_id: str, payload: GearChainFeatureCreate) -> GearChainFeatureResponse:
     """`docs/gear-design/05-gear-chain-and-planetary.md`: mirrors
     `create_loft_feature`'s exact shape - validates payload shape
@@ -503,6 +510,7 @@ def create_gear_chain_feature(part_id: str, payload: GearChainFeatureCreate) -> 
 
 
 @gear_router.post("/parts/{part_id}/gear-chain-features/coarse-preview", response_model=list[BodyMeshResponse])
+@takes_insert_before
 def preview_gear_chain_feature_coarse(
     part_id: str, payload: GearChainFeatureCreate, quality: float | None = Query(default=None, ge=0.0, le=1.0)
 ) -> list[BodyMeshResponse]:
@@ -590,6 +598,7 @@ def update_gear_chain_feature(
 @gear_router.post(
     "/parts/{part_id}/planetary-gear-features", response_model=PlanetaryGearFeatureResponse, status_code=201
 )
+@takes_insert_before
 def create_planetary_gear_feature(part_id: str, payload: PlanetaryGearFeatureCreate) -> PlanetaryGearFeatureResponse:
     """`docs/gear-design/05-gear-chain-and-planetary.md`: mirrors
     `create_gear_feature`'s exact shape - unlike a chain there is no
@@ -620,6 +629,7 @@ def create_planetary_gear_feature(part_id: str, payload: PlanetaryGearFeatureCre
 
 
 @gear_router.post("/parts/{part_id}/planetary-gear-features/coarse-preview", response_model=list[BodyMeshResponse])
+@takes_insert_before
 def preview_planetary_gear_feature_coarse(
     part_id: str, payload: PlanetaryGearFeatureCreate, quality: float | None = Query(default=None, ge=0.0, le=1.0)
 ) -> list[BodyMeshResponse]:
@@ -709,6 +719,7 @@ def update_planetary_gear_feature(
 
 
 @gear_router.post("/parts/{part_id}/bevel-pair-features", response_model=BevelPairFeatureResponse, status_code=201)
+@takes_insert_before
 def create_bevel_pair_feature(part_id: str, payload: BevelPairFeatureCreate) -> BevelPairFeatureResponse:
     """`docs/gear-design/11-bevel-pair.md`: mirrors `create_planetary_gear_
     feature`'s exact shape - no payload-shape validation beyond `_validate_
@@ -740,6 +751,7 @@ def create_bevel_pair_feature(part_id: str, payload: BevelPairFeatureCreate) -> 
 
 
 @gear_router.post("/parts/{part_id}/bevel-pair-features/coarse-preview", response_model=list[BodyMeshResponse])
+@takes_insert_before
 def preview_bevel_pair_feature_coarse(
     part_id: str, payload: BevelPairFeatureCreate, quality: float | None = Query(default=None, ge=0.0, le=1.0)
 ) -> list[BodyMeshResponse]:
@@ -772,6 +784,7 @@ def preview_bevel_pair_feature_coarse(
 
 
 @gear_router.post("/parts/{part_id}/bevel-pair-features/jobs", response_model=JobCreateResponse, status_code=202)
+@refuses_insert_before
 def create_bevel_pair_feature_job(part_id: str, payload: BevelPairFeatureCreate) -> JobCreateResponse:
     """`docs/lod-strategy/02-phase2-design.md` SS4: job-mode counterpart to
     `create_bevel_pair_feature` - a separate route, not a query flag,
@@ -811,6 +824,7 @@ def create_bevel_pair_feature_job(part_id: str, payload: BevelPairFeatureCreate)
 
 
 @gear_router.post("/parts/{part_id}/planetary-gear-features/jobs", response_model=JobCreateResponse, status_code=202)
+@refuses_insert_before
 def create_planetary_gear_feature_job(part_id: str, payload: PlanetaryGearFeatureCreate) -> JobCreateResponse:
     """LOD Phase 2 chunk 3 - job-mode counterpart to `create_planetary_gear_
     feature`, mirroring `create_bevel_pair_feature_job` above exactly (same
