@@ -2178,7 +2178,8 @@ S5 D8 VR T3 (now) ────────────────────�
   alongside. The VR chain runs alongside everything.
 - **D1 and D2+D3 run side by side** and share two join items; **whichever merges second** adds them, each with a backend test:
   (a) a moved occurrence leaves its old Part's folders; (b) the move takes an optional `folder_id` in the target level (14.2).
-  The second also resolves the spec's appended sections (D1 writes section 15, D2 section 16).
+  The section numbers are fixed whichever merges first: D1 writes section 15, D2 section 16 (if D2 merges first, its section 16
+  follows section 14 and D1 puts 15 before it).
 - **Continuing a session (S3, S5):** once the gate is met, the owner sends the same session the worker prompt with the next
   chunk; the worker restarts its branch from the latest `main` (its earlier PR merged) and opens a new PR. If the context has
   grown long (section 11), start a fresh session instead.
@@ -2230,7 +2231,8 @@ bill of materials.
   feature. Not in the Planes folder (build order only), no state, no bubble, cannot open, never an open key, never matches, and
   **not listed while a filter is on**. Clients draw it as a thin bar, not a full row (rule 1). Listed always, not only while
   rolled back, so a desktop pointer has something to grab; the phone uses **Roll back to here** on a feature's bar and **Roll
-  forward** on the bar row. Every existing `live_part*` case with a feature changes (the bar is listed): D1 lists them.
+  forward** on the bar row. The existing `live_part` cases with a feature change (the bar is listed), and a `live_part_filter`
+  case only where its query is empty (no filter); restore cases cannot (the bar is never an open key). D1 lists them.
 - **What "rolled back" means** (both clients already agree): every feature after the bar in build order is left out of the
   build (`rollback_excluded_feature_ids`), not only its dependants.
 - **The bar's place is view state** (question 2): per live Part, remembered per document on the device beside its open rows
@@ -2243,7 +2245,8 @@ bill of materials.
 **Moving occurrences (#16; spec section 16, new, D2: the backend's rules for a client author; no vectors).**
 
 - **One call** for reorder and restructure: `POST /parts/{part_id}/occurrence-moves?dry_run=` with `{from: [path], to_parent:
-  [path], before: <occurrence id> | null}`. `part_id` is the tree's root Part; `from` the moved occurrence's path from it;
+  [path], before: <occurrence id> | null}`. `part_id` is **the document's root Part, always** (inside Make Focus or Edit Alone too, so mates above the shown tree are
+  seen); `from` the moved occurrence's path from it;
   `to_parent` the path of the target assembly occurrence (`[]`: the root's own level); `before` a sibling in the target level
   (`null`: at the end). Join item (b) adds `folder_id`. `dry_run=true` changes nothing and answers what a real call would do.
 - **Same parent: a reorder.** Only the order changes.
@@ -2258,13 +2261,21 @@ bill of materials.
   from there. A reference that reaches the moved occurrence through **another placement** of its old parent Part (which loses
   it too) cannot be carried: that mate is **dropped**, and listed. Mates inside the moved occurrence's own Part are untouched.
 - **Refused** (422 with a `type`, nothing changed): `occurrence_not_found`; `target_not_assembly` (a part, a missing file, a
-  pattern copy); `cycle` (the target is the moved occurrence or inside it, or its Part already places the target's Part); 
+  pattern copy); `cycle` (the moved occurrence's Part **is** the target level's Part or places it **at any depth**: this
+  covers a target inside the moved occurrence and one placement of a Part dropped onto another placement of the same Part);
+  `before_not_in_target` (`before` is not an occurrence of the target level's Part once the moved one is taken out);
   `pattern_member` (the occurrence seeds a component pattern or is one of its copies; a later phase may carry patterns).
-  The client checks the cycle first and never sends one (the repo rule: the server must not be the only check).
+  The client checks the cycle first and never sends one (the repo rule: the server must not be the only check). Where the
+  tree it holds cannot show it (a truncated or `cycle` node in the moved row's subtree or above the target), the client asks
+  the dry run before offering the drop. `before` equal to the moved occurrence's own id, in its own level, is a no-op (200,
+  nothing changed).
 - **The answer:** the new path and id; the mates rewritten, moved (old and new id and level) and dropped (in full); how many
   placements the tree has of the old parent Part and of the target Part (a Part placed twice changes in both places: question
-  4); and `undo`, what an exact inverse needs (the inverse move and the dropped mates in full, which `POST .../mates` restores,
-  as a delete's undo does). Atomic: on any failure nothing changes. No re-solve (poses are kept).
+  4); and `undo`, a snapshot of everything the move changed in each Part it touched (their occurrences with ids, order and
+  transforms, their mates with ids, their folders' members). `POST /parts/{part_id}/occurrence-moves/undo` with that snapshot
+  puts those Parts back exactly (ids included: a mate that moved level, or an occurrence renamed by a clash, gets its old id
+  back), and refuses (409 `stale_undo`) when one of them has changed since the move. Atomic: on any failure nothing changes.
+  No re-solve (poses are kept).
 - Parts outside the tree that place the old or target Part (other files) are not seen; the client's confirm says the Part
   changes for every file that places it.
 
@@ -2343,7 +2354,7 @@ As 13.5, with 14.x for 13.x:
   reveal of a member inside a folder inside a group; restore of a folder key and of a gone folder; the root's folder under
   the live part (Origin still first); the rollback bar at the end, before the first rolled-back feature, before every feature
   (all rolled back), absent with no features and while a filter is on. `generate.py --changed <v4 file>` lists every changed
-  case (the `live_part*` ones), and the PR says why.
+  case (14.2 says which kinds can change), and the PR says why.
 - **Flutter model** (`client/lib/assembly/assembly_tree_model.dart`) passes v5 with its API kept (folders come with the tree
   answer; the `folder` and `rollback_bar` kinds are new `AssemblyRowKind`s, so the exhaustive switches in `part_screen.dart`
   and `assembly_tree_view.dart` get a `case` line each and nothing else, as X6 did); `client/test/assembly_tree_model_test.dart`
@@ -2355,7 +2366,8 @@ native round trip and an older file with no `tree_folders`; `test_reference.py` 
 from the generator; `flutter test test/assembly_tree_model_test.dart` passes every v5 case; `flutter analyze` clean, whole
 `flutter test` passes; the vectors workflow is green; the manager's review is on the PR and its important findings fixed.
 
-**Don't touch:** `part_screen.dart` and the view beyond the `case` lines, the move (D2), DIDSA-VR (D9 copies v5).
+**Don't touch:** `part_screen.dart` and the view beyond the `case` lines, the move (D2) beyond the join items, DIDSA-VR (D9
+copies v5).
 
 **Left for later:** folders of features, nested folders (question 3).
 
@@ -2364,8 +2376,8 @@ from the generator; `flutter test test/assembly_tree_model_test.dart` passes eve
 **Suggested model:** strongest. **Size:** M-L. **Depends on:** the owner's answers 4, 6 and 7. Session S2, one PR with D3.
 
 **Build:**
-- `POST /parts/{part_id}/occurrence-moves` with 14.2's request, `dry_run`, refusals, mates rule, answer and `undo`, atomic (work
-  on copies; commit only when every step passed). The world-pose rule from the existing transform composition (the one
+- `POST /parts/{part_id}/occurrence-moves` with 14.2's request, `dry_run`, refusals, mates rule, answer and `undo` snapshot,
+  and `.../occurrence-moves/undo`; both atomic (work on copies; commit only when every step passed). The world-pose rule from the existing transform composition (the one
   `assembly-mesh` walks with); `_check_mate_occurrence_path` and `base_segment` for paths.
 - Spec section 16 (14.2's text, worded for a client author: the request, every refusal `type`, the answer's fields, what
   "dropped" means, the "other files" caveat).
@@ -2374,10 +2386,14 @@ from the generator; `flutter test test/assembly_tree_model_test.dart` passes eve
 **Done when:** backend tests, each on a small hand-made assembly: a reorder (order only; mates untouched); into a sibling
 sub-assembly with a mate to a part that stays (the mate stays on the root, its path rewritten); out of a sub-assembly with a
 mate to a part that stays inside (the mate moves up a level, new id, both references re-expressed); out of a sub-assembly
-placed twice where a root mate reaches the moved part through the **second** placement (dropped, listed); the world pose kept
+placed twice where a root mate reaches the moved part through the **second** placement (dropped, listed); a move under a
+sub-assembly whose part is mated at the root (the root mate rewritten); the world pose kept
 under a rotated and translated parent and target (to 1e-9); an id clash in the target (a new id, mates follow it); each
-refusal; `dry_run` changes nothing and answers what the real call does; the `undo` applied gives back the document (native
-export equal, dropped mates restored); a failure part-way leaves nothing changed. The whole backend suite passes.
+refusal, among them one placement of a Part dropped onto its other placement (`cycle`), a Part placing the target three
+levels down (`cycle`), and a `before` from the old level (`before_not_in_target`); `before` equal to the moved id is a no-op;
+`dry_run` changes nothing and answers what the real call does; the undo gives back the document exactly (native export equal:
+the ids of moved and dropped mates, a clash-renamed occurrence's id and folder members included) and refuses a stale snapshot;
+a failure part-way leaves nothing changed. The whole backend suite passes.
 
 **Don't touch:** the client, the solver, the tree endpoint, D1's folders (beyond the join items).
 
@@ -2386,7 +2402,7 @@ moving several rows at once.
 
 #### D3. Backend: insert a feature at a point (#17's backend) (DIDSA-CAD `backend/`)
 
-**Suggested model:** strongest. **Size:** M. **Depends on:** the owner's answer 1 (with B, D3 is dropped). Session S2, one PR with D2.
+**Suggested model:** strongest. **Size:** M. **Depends on:** the owner's answer 1 (with its other answer, D3 is dropped). Session S2, one PR with D2.
 
 **Build:** 14.2's `insert_before` on every route that adds a Feature to `part.features` and on the `coarse-preview` routes.
 Do it in one place if the routes allow (a shared dependency and an index on `Part.add_feature`), not thirty copies; list in the
@@ -2433,20 +2449,23 @@ inside a collapsed folder. Desktop and 390 x 844 screenshots. Analyze and the wh
 - **Desktop drag** of an occurrence row (not the root, a group, a folder, a missing row or a pattern copy). Drop between two
   rows of one level: reorder (`before`). Drop on an assembly row or the root row: into that level, at the end. Drop on a user
   folder row: into that folder (with join item (b) when across levels). A closed row opens after a 600 ms hover; the list
-  scrolls near its edges; an invalid drop shows its reason under the pointer (a cycle, checked from the tree before any call; a
-  pattern member; a part row; a missing file) and sends nothing.
+  scrolls near its edges; an invalid drop shows its reason under the pointer (a cycle, checked from the tree before any call,
+  and by the dry run where the tree is truncated: 14.2; a pattern member; a part row; a missing file) and sends nothing.
 - **Phone** (and the desktop menu): **Move up**, **Move down** (reorder within the level) and **Move to...** (a sheet listing
   the tree's assembly levels, indented, the invalid ones greyed with their reason; then the level's folders when it has any).
 - **Across levels**, a `dry_run` first: when it moves or drops a mate, or the old or target Part is placed more than once in the
   tree, a confirm lists that ("Changes Arm everywhere it is placed (used 3 x); 1 mate is dropped: Coincident 2") and says that
   other files placing those Parts change too; else the move goes at once. A reorder needs no confirm.
 - After the move: the moved row selected and revealed at its new path, the Parts marked unsaved, one undo step (the answer's
-  `undo`). Inside Make Focus and Edit Alone the paths are the shown tree's root Part's.
+  `undo`, sent to `.../occurrence-moves/undo`). Inside Make Focus and Edit Alone the call still names the **document's root
+  Part** and full paths (the focus path put in front of the shown tree's paths), so mates above the focus are carried.
 
 **Done when:** `part_screen_test` "Assembly tree": a desktop drag reordering two rows (the call's `before`, the new order); a
 drag into a sub-assembly that carries a mate (no confirm when nothing is dropped or shared); a drag out of a sub-assembly
 placed twice (the confirm lists "used 2 x" and the dropped mate; Cancel sends nothing); a drop onto its own descendant refused
-with no call; a drop onto a folder row; the phone's Move up and Move to... (390 x 844); undo restoring the order, the level
+with no call, and one placement of a sub-assembly onto its other placement refused the same way; a drop whose cycle lies below
+a truncated node asks the dry run and shows its reason; under Make Focus, a move sends the document root and full paths; a drop
+onto a folder row; the phone's Move up and Move to... (390 x 844); undo restoring the order, the level
 and a dropped mate; a late tree answer from before the move dropped. Desktop and 390 x 844 screenshots. Analyze and the whole
 suite pass.
 
@@ -2498,14 +2517,17 @@ Session S4.
   marked unsaved. On the next **Save / Save All**: the file is moved (`StorageService.renameFile`, local, SAF, iOS and server
   projects through the routing service), the parents written with the new `external_ref` (`stampExternalRefs`), and the other
   files in the project folder that place it (by `ref_part_id` or the old path, from `project_file_index.dart`) rewritten in the
-  same Save. A name already taken in that folder is refused in the dialog (no suffix: the user chose it).
+  same Save. A name already taken in that folder, on disk **or by another Rename file... waiting for the same Save**, is refused in
+  the dialog (no suffix: the user chose it). Save moves the waiting files in two steps (each to a temporary name, then to its
+  new name), so two files can swap names.
 - The existing Rename keeps its behaviour (a once-placed saved Part's file moves at once); its dialog points to Rename file...
   when the Part is placed more than once.
 - If a Save stops part-way, the moved-files rule (step 2, by id) still finds the file; the report says what a test showed.
 
 **Done when:** `part_screen_test`: Rename file... on a Part placed twice, then Save writes `<new>.didsa`, removes the old file
 and both placements' parent refers to it; on the root row (the title follows); a name already taken refused; another file in
-the project folder that places the Part rewritten in the same Save; a server project through the fake remote storage; cancel
+the project folder that places the Part rewritten in the same Save; a second rename to a name waiting for the same Save
+refused; two files swapping names in one Save; a server project through the fake remote storage; cancel
 changes nothing. Analyze and the whole suite pass.
 
 **Don't touch:** the backend, the contract, VR.
