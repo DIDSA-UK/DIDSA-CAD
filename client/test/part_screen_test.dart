@@ -1558,8 +1558,14 @@ class _FakeStorageService with FileByFileCommit implements StorageService {
   @override
   Future<List<String>> listFiles(ProjectRoot root, {String? extensionFilter}) async => files.keys.toList();
 
+  /// D7: relative paths a [renameFile] to which fails (a revoked grant part-way through a Save), and every rename that went through.
+  final Set<String> failRenameTo = {};
+  final List<String> renames = [];
+
   @override
   Future<FileHandle> renameFile(ProjectRoot root, String relativePath, String newFileName) async {
+    if (failRenameTo.contains(siblingRelativePath(relativePath, newFileName))) throw StorageException('Permission denied');
+    renames.add('$relativePath -> ${siblingRelativePath(relativePath, newFileName)}');
     if (!files.containsKey(relativePath)) {
       throw StorageException('Cannot rename $relativePath: no such file');
     }
@@ -1771,6 +1777,9 @@ class _TreeProbe {
   }
 
   AssemblyTreeRow _row(String key) => model.visibleRows().firstWhere((r) => r.key == key);
+
+  /// The listed row with [key] (D7's tests open its menu themselves).
+  AssemblyTreeRow rowOf(String key) => _row(key);
 
   /// C3: a read-only feature row's menu, as a right click opens it, and its Edit in context.
   Future<void> menuFeature(WidgetTester tester, String key) async {
@@ -8536,6 +8545,34 @@ void main() {
       expect(await _syncIcon(tester), Icons.cloud_done_outlined);
     });
 
+    // D7: Rename file... on a server project goes through the same routing service: the move is the store's own (one commit), and the Save
+    // All after it writes the parent with the new path.
+    testWidgets('Rename file... on a server project: Save All moves the file on the store and writes the parent with it', (tester) async {
+      final backend = await pumpServerScreen(tester);
+      await tapFileMenu(tester, 'Save All');
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(store.livePaths('Gearbox'), containsAll(['Part 1.didsa', 'Component 1.didsa']));
+      final commitsBefore = store.count('POST /projects/Gearbox/commit');
+
+      await _TreeProbe(tester).menuAction(backend.occurrences.single['id'] as String, 'Rename file...');
+      await tester.enterText(find.byKey(const ValueKey('rename-file-field')), 'Left Bracket');
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Rename file'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(store.livePaths('Gearbox'), contains('Component 1.didsa'), reason: 'nothing moves until Save');
+
+      await tapFileMenu(tester, 'Save All');
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(store.livePaths('Gearbox').toSet(), {'Part 1.didsa', 'Left Bracket.didsa'});
+      expect(store.count('POST /projects/Gearbox/commit'), greaterThan(commitsBefore + 1), reason: 'the move, then the Save All commit');
+      final parent = jsonDecode(utf8.decode(store.bytesOf('Gearbox', 'Part 1.didsa')!)) as Map<String, dynamic>;
+      expect([
+        for (final part in (parent['document'] as Map)['parts'] as List)
+          for (final o in (part as Map)['occurrences'] as List) (o as Map)['external_ref'],
+      ], ['Left Bracket.didsa']);
+    });
+
     Future<void> openCloudFromMenu(WidgetTester tester) async {
       await tapFileMenu(tester, 'Open…');
       await tester.tap(find.byKey(const ValueKey('open-source-cloud')));
@@ -9628,6 +9665,361 @@ void main() {
         expect(storage.files.keys, contains('Right Bracket.didsa'));
         expect(storage.files.keys, isNot(contains('Component 1.didsa')));
       });
+    });
+  });
+
+  // D7 (`docs/assembly-tree-overhaul-scope.md` 14.6, #20): Rename file... on a placed Part's row and on the root row. The rename is
+  // waiting until Save / Save All: the session uses the new path at once, Save moves the file, writes the parents with it and rewrites
+  // the other files in the folder that place the Part.
+  group('D7: Rename file...', () {
+    Map<String, dynamic> placement(String id, String partId) => {
+          'id': id,
+          'external_ref': null,
+          'resolved_part_id': partId,
+          'name_override': null,
+          'transform': {
+            'translation': [0.0, 0.0, 0.0],
+            'rotation_axis': [0.0, 0.0, 1.0],
+            'rotation_angle_degrees': 0.0,
+          },
+          'suppressed': false,
+          'hidden': false,
+          'fixed': false,
+        };
+
+    Future<void> fileMenu(WidgetTester tester, String entry) async {
+      await openToolbar(tester);
+      await tester.tap(find.text('File'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.ensureVisible(find.text(entry));
+      await tester.pump();
+      await tester.tap(find.text(entry));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+
+    Future<void> answerPathPrompt(WidgetTester tester, String title, String path) async {
+      expect(find.text(title), findsOneWidget);
+      await tester.enterText(find.byType(TextFormField), path);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+
+    /// A saved project: Part 1 (`top.didsa`) places Bracket (`part-2`, `bracket.didsa`) twice and, when [gasket], Gasket (`part-3`,
+    /// `gasket.didsa`) once. The Assembly lens is open.
+    Future<({_FakeDocumentBackend backend, _FakeStorageService storage})> openSaved(WidgetTester tester,
+        {bool gasket = false, void Function(_FakeStorageService storage)? configure}) async {
+      final backend = _FakeDocumentBackend(seedOccurrences: [
+        placement('occ-1', 'part-2'),
+        placement('occ-2', 'part-2'),
+        if (gasket) placement('occ-3', 'part-3'),
+      ])
+        ..extraParts['part-2'] = {'id': 'part-2', 'name': 'Bracket', 'occurrences': <Map<String, dynamic>>[]}
+        ..extraParts.addAll({if (gasket) 'part-3': {'id': 'part-3', 'name': 'Gasket', 'occurrences': <Map<String, dynamic>>[]}});
+      final storage = _FakeStorageService();
+      configure?.call(storage);
+      final sketchBackend = _FakeSketchBackend();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PartScreen(
+            documentApi: DocumentApiClient(httpClient: MockClient((request) async => backend.handle(request))),
+            sketchApiFactory: () => SketchApiClient(httpClient: MockClient((r) async => sketchBackend.handle(r))),
+            storageService: storage,
+          ),
+        ),
+      );
+      await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
+      await fileMenu(tester, 'Save All');
+      await answerPathPrompt(tester, 'Save "Part 1" as…', 'top.didsa');
+      await answerPathPrompt(tester, 'Save "Bracket" as…', 'bracket.didsa');
+      if (gasket) await answerPathPrompt(tester, 'Save "Gasket" as…', 'gasket.didsa');
+      expect(find.text('Saved ${gasket ? 3 : 2} file(s)'), findsOneWidget);
+      await switchLens(tester, 'Assembly');
+      return (backend: backend, storage: storage);
+    }
+
+    FilledButton renameButton(WidgetTester tester) => tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Rename file'));
+
+    /// Opens Rename file... from the row [key]'s menu (the root's key is empty) and types [name]; returns with the dialog still open.
+    Future<void> typeName(WidgetTester tester, String key, String name) async {
+      await _TreeProbe(tester).menuAction(key, 'Rename file...');
+      expect(find.byKey(const ValueKey('rename-file-field')), findsOneWidget);
+      await tester.enterText(find.byKey(const ValueKey('rename-file-field')), name);
+      await tester.pump();
+    }
+
+    Future<void> confirm(WidgetTester tester) async {
+      await tester.tap(find.widgetWithText(FilledButton, 'Rename file'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+
+    Future<void> renameFileOf(WidgetTester tester, String key, String name) async {
+      await typeName(tester, key, name);
+      await confirm(tester);
+    }
+
+    /// The `external_ref` of every occurrence in the file, in order (a saved file holds no session ids, so the order says which is which).
+    List<Object?> refsOf(_FakeStorageService storage, String path) {
+      final doc = jsonDecode(utf8.decode(storage.files[path]!)) as Map<String, dynamic>;
+      return [
+        for (final part in (doc['document'] as Map)['parts'] as List)
+          for (final o in (part as Map)['occurrences'] as List) (o as Map)['external_ref'],
+      ];
+    }
+
+    String? partIdIn(_FakeStorageService storage, String path) {
+      final doc = jsonDecode(utf8.decode(storage.files[path]!)) as Map<String, dynamic>;
+      return ((doc['document'] as Map)['parts'] as List).whereType<Map>().map((p) => p['id'] as String?).firstOrNull;
+    }
+
+    testWidgets('on a Part placed twice: the dialog says so, nothing moves until Save All, then both placements refer to the new file',
+        (tester) async {
+      final (:backend, :storage) = await openSaved(tester);
+      await typeName(tester, 'occ-1', 'Left Bracket');
+      expect(find.textContaining('Used 2×'), findsOneWidget);
+      expect(find.text('.didsa'), findsOneWidget, reason: 'the extension is kept, shown after the name');
+      await confirm(tester);
+
+      expect(backend.extraParts['part-2']!['name'], 'Left Bracket');
+      expect(backend.occurrences.map((o) => o['name_override']), [null, null], reason: 'a placement without its own name shows the Part\'s');
+      expect(storage.renames, isEmpty);
+      expect(storage.files.keys, contains('bracket.didsa'), reason: 'the file moves on Save');
+      final probe = _TreeProbe(tester);
+      expect(probe.unsavedRowKeys, containsAll(['', 'occ-1', 'occ-2']), reason: 'the Part, its placements and the Part that places it');
+      expect([for (final r in probe.model.visibleRows()) if (r.key == 'occ-1' || r.key == 'occ-2') r.label], ['Left Bracket <1>', 'Left Bracket <2>']);
+
+      await fileMenu(tester, 'Save All');
+      expect(find.text('Saved 2 file(s)'), findsOneWidget);
+      expect(storage.files.keys.toSet(), {'top.didsa', 'Left Bracket.didsa'});
+      expect(storage.renames, ['bracket.didsa -> Left Bracket.didsa']);
+      expect(refsOf(storage, 'top.didsa'), ['Left Bracket.didsa', 'Left Bracket.didsa']);
+      expect(partIdIn(storage, 'Left Bracket.didsa'), 'part-2');
+    });
+
+    testWidgets('on the root row: the document\'s own file, and the title follows', (tester) async {
+      final (:backend, :storage) = await openSaved(tester);
+      await renameFileOf(tester, '', 'Gearbox');
+      expect(backend.partOneName, 'Gearbox');
+      expect(_TreeProbe(tester).model.visibleRows().first.label, contains('Gearbox'));
+      expect(storage.files.keys, contains('top.didsa'));
+
+      await fileMenu(tester, 'Save All');
+      expect(storage.files.keys.toSet(), {'Gearbox.didsa', 'bracket.didsa'});
+      expect(partIdIn(storage, 'Gearbox.didsa'), 'part-1');
+      expect(storage.renames, ['top.didsa -> Gearbox.didsa']);
+    });
+
+    testWidgets('plain Save moves the waiting file too', (tester) async {
+      final (:backend, :storage) = await openSaved(tester);
+      await renameFileOf(tester, 'occ-1', 'Left');
+      await fileMenu(tester, 'Save');
+      expect(storage.files.keys, contains('Left.didsa'));
+      expect(storage.files.keys, isNot(contains('bracket.didsa')));
+      expect(refsOf(storage, 'top.didsa').first, 'Left.didsa');
+      expect(backend.extraParts['part-2']!['name'], 'Left');
+    });
+
+    testWidgets('a name another file in the folder has is refused in the dialog', (tester) async {
+      final (:backend, :storage) = await openSaved(tester, configure: (s) => s.files['taken.didsa'] = Uint8List.fromList(utf8.encode('{}')));
+      await typeName(tester, 'occ-1', 'taken');
+      expect(find.textContaining('taken.didsa is already in that folder'), findsOneWidget);
+      expect(renameButton(tester).onPressed, isNull);
+      await tester.enterText(find.byKey(const ValueKey('rename-file-field')), 'bracket');
+      await tester.pump();
+      expect(find.text('That is already its name'), findsOneWidget);
+      expect(renameButton(tester).onPressed, isNull);
+      await tester.enterText(find.byKey(const ValueKey('rename-file-field')), 'free');
+      await tester.pump();
+      expect(renameButton(tester).onPressed, isNotNull);
+      expect(backend.extraParts['part-2']!['name'], 'Bracket');
+    });
+
+    testWidgets('another file in the project folder that places the Part is listed, and rewritten in the same Save', (tester) async {
+      final other = {
+        'document': {
+          'id': 'other-doc',
+          'root_part_id': 'other',
+          'parts': [
+            {
+              'id': 'other',
+              'name': 'Other',
+              'occurrences': [
+                {'id': 'o1', 'resolved_part_id': null, 'ref_part_id': 'part-2', 'external_ref': 'bracket.didsa'},
+                {'id': 'o2', 'ref_part_id': 'unrelated', 'external_ref': 'unrelated.didsa'},
+              ],
+            },
+          ],
+        },
+      };
+      final (:backend, :storage) = await openSaved(tester, configure: (s) {
+        s.files['other.didsa'] = Uint8List.fromList(utf8.encode(jsonEncode(other)));
+        s.files['unrelated.didsa'] = Uint8List.fromList(utf8.encode('{}'));
+      });
+      await typeName(tester, 'occ-1', 'Left');
+      expect(find.textContaining('Also updated when you save: other.didsa'), findsOneWidget);
+      await confirm(tester);
+      expect(refsOf(storage, 'other.didsa').first, 'bracket.didsa', reason: 'not before Save');
+
+      await fileMenu(tester, 'Save All');
+      expect(refsOf(storage, 'other.didsa'), ['Left.didsa', 'unrelated.didsa']);
+      expect(utf8.decode(storage.files['unrelated.didsa']!), '{}');
+      expect(backend.extraParts['part-2']!['name'], 'Left');
+    });
+
+    testWidgets('a second rename to a name waiting for the same Save is refused', (tester) async {
+      final (:backend, :storage) = await openSaved(tester, gasket: true);
+      await renameFileOf(tester, 'occ-1', 'shared');
+      await typeName(tester, 'occ-3', 'Shared');
+      expect(find.textContaining('Another rename waiting for Save already uses that name'), findsOneWidget);
+      expect(renameButton(tester).onPressed, isNull);
+      await tester.tap(find.text('Cancel'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(backend.extraParts['part-3']!['name'], 'Gasket');
+    });
+
+    testWidgets('two files swap names in one Save', (tester) async {
+      final (:backend, :storage) = await openSaved(tester, gasket: true);
+      // The way a user swaps: the first to a spare name, the second to the first's old name, the first to the second's.
+      await renameFileOf(tester, 'occ-1', 'spare');
+      await renameFileOf(tester, 'occ-3', 'bracket');
+      await renameFileOf(tester, 'occ-1', 'gasket');
+      expect(storage.renames, isEmpty);
+
+      await fileMenu(tester, 'Save All');
+      expect(storage.files.keys.toSet(), {'top.didsa', 'bracket.didsa', 'gasket.didsa'});
+      expect(partIdIn(storage, 'bracket.didsa'), 'part-3');
+      expect(partIdIn(storage, 'gasket.didsa'), 'part-2');
+      expect(refsOf(storage, 'top.didsa'), ['gasket.didsa', 'gasket.didsa', 'bracket.didsa']);
+      expect(storage.files.keys.where((k) => k.startsWith('renaming-')), isEmpty, reason: 'no temporary name is left behind');
+    });
+
+    testWidgets('a rename back to the name on disk cancels the waiting one', (tester) async {
+      final (:backend, :storage) = await openSaved(tester);
+      await renameFileOf(tester, 'occ-1', 'other');
+      await renameFileOf(tester, 'occ-1', 'bracket');
+      await fileMenu(tester, 'Save All');
+      expect(storage.renames, isEmpty);
+      expect(storage.files.keys.toSet(), {'top.didsa', 'bracket.didsa'});
+    });
+
+    testWidgets('cancel changes nothing', (tester) async {
+      final (:backend, :storage) = await openSaved(tester);
+      final writesBefore = backend.writes.length;
+      final unsavedBefore = _TreeProbe(tester).unsavedRowKeys;
+      await typeName(tester, 'occ-1', 'Changed');
+      await tester.tap(find.text('Cancel'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(backend.writes.length, writesBefore);
+      expect(backend.extraParts['part-2']!['name'], 'Bracket');
+      expect(_TreeProbe(tester).unsavedRowKeys, unsavedBefore);
+      expect(storage.renames, isEmpty);
+      await fileMenu(tester, 'Save All');
+      expect(storage.files.keys.toSet(), {'top.didsa', 'bracket.didsa'});
+    });
+
+    testWidgets('a Save that cannot move the file stops: nothing is renamed, the files stay, and the next Save finishes', (tester) async {
+      final (:backend, :storage) = await openSaved(tester, gasket: true);
+      await renameFileOf(tester, 'occ-1', 'Left');
+      await renameFileOf(tester, 'occ-3', 'Gasket B');
+      final writesBefore = storage.writeCounts['top.didsa'];
+      storage.failRenameTo.add('Gasket B.didsa');
+      await fileMenu(tester, 'Save All');
+      expect(find.textContaining('Could not rename the files: Permission denied'), findsOneWidget);
+      expect(storage.files.keys.toSet(), {'top.didsa', 'bracket.didsa', 'gasket.didsa'}, reason: 'the first file went back to its name');
+      expect(storage.writeCounts['top.didsa'], writesBefore, reason: 'nothing was written at the new paths');
+
+      storage.failRenameTo.clear();
+      await fileMenu(tester, 'Save All');
+      expect(storage.files.keys.toSet(), {'top.didsa', 'Left.didsa', 'Gasket B.didsa'});
+      expect(refsOf(storage, 'top.didsa'), ['Left.didsa', 'Left.didsa', 'Gasket B.didsa']);
+    });
+
+    testWidgets('Save As on a focused Part with a waiting rename moves the file first: it is a copy of a saved Part, not a first save', (tester) async {
+      final (:backend, :storage) = await openSaved(tester);
+      await renameFileOf(tester, 'occ-1', 'Left');
+      await _TreeProbe(tester).menuAction('occ-1', 'Make Focus');
+      final toolbar = tester.widget<PartToolbar>(find.byType(PartToolbar));
+      toolbar.onSaveAsNative!();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('Save "Left" as…'), findsOneWidget);
+      await tester.enterText(find.byType(TextFormField), 'copy.didsa');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.tap(find.widgetWithText(FilledButton, 'Save As'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(storage.renames, ['bracket.didsa -> Left.didsa']);
+      expect(_TreeProbe(tester).unsavedRowKeys, contains(''), reason: 'the Part that places it is still unsaved: its file names the old path until the next Save');
+      expect(storage.files.keys, containsAll(['Left.didsa', 'copy.didsa']));
+      expect(storage.files.keys, isNot(contains('bracket.didsa')));
+      await fileMenu(tester, 'Save All');
+      expect(storage.renames, hasLength(1), reason: 'nothing is left waiting: the next Save moves nothing');
+      expect(refsOf(storage, 'top.didsa'), ['Left.didsa', 'Left.didsa']);
+    });
+
+    testWidgets('the plain Rename of another Part cannot take a name a waiting Rename file... has', (tester) async {
+      final (:backend, :storage) = await openSaved(tester, gasket: true);
+      await renameFileOf(tester, 'occ-1', 'Foo');
+      await _TreeProbe(tester).menuAction('occ-3', 'Rename');
+      await tester.enterText(find.byType(TextFormField), 'Foo');
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Rename'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.textContaining('Renamed the component, but not its file: Another rename waiting for Save already uses that name'), findsOneWidget);
+      expect(storage.files.keys, contains('gasket.didsa'), reason: 'the Gasket\'s file did not move');
+      expect(storage.renames, isEmpty);
+      await fileMenu(tester, 'Save All');
+      expect(storage.files.keys.toSet(), {'top.didsa', 'Foo.didsa', 'gasket.didsa'});
+    });
+
+    testWidgets('the plain Rename of a Part to a name its file already has does not say "already its name" (it is renameFile\'s, as before)',
+        (tester) async {
+      final (:backend, :storage) = await openSaved(tester, gasket: true);
+      await _TreeProbe(tester).menuAction('occ-3', 'Rename');
+      await tester.enterText(find.byType(TextFormField), 'gasket');
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Rename'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.textContaining('That is already its name'), findsNothing);
+      expect(storage.files.keys, contains('gasket.didsa'));
+    });
+
+    testWidgets('the row menu has no Rename file... on a component that was never written', (tester) async {
+      final backend = _FakeDocumentBackend();
+      final sketchBackend = _FakeSketchBackend();
+      final storage = _FakeStorageService();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PartScreen(
+            documentApi: DocumentApiClient(httpClient: MockClient((request) async => backend.handle(request))),
+            sketchApiFactory: () => SketchApiClient(httpClient: MockClient((r) async => sketchBackend.handle(r))),
+            storageService: storage,
+          ),
+        ),
+      );
+      await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
+      await switchLens(tester, 'Assembly');
+      await tapStartCommand(tester, 'Create Component');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      final key = backend.occurrences.single['id'] as String;
+      final probe = _TreeProbe(tester);
+      probe.view.onRowContextMenu!(probe.rowOf(key), const Offset(300, 200));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Rename'), findsOneWidget);
+      expect(find.text('Rename file...'), findsNothing);
     });
   });
 

@@ -15,6 +15,9 @@ import 'action_sheet.dart';
 /// The one label for Edit Alone (menu entry, selection drawer button, pill, ribbon).
 const String kEditAloneLabel = 'Edit Alone';
 
+/// The one label for Rename file... (the row menu and the root row's menu).
+const String kRenameFileLabel = 'Rename file...';
+
 /// Why Move/Rotate and Pattern are off for a nested row (A4).
 const String kNestedComponentReason = 'Focus the sub-assembly first';
 
@@ -39,6 +42,9 @@ enum ComponentContextMenuAction {
   fix,
   float,
   rename,
+
+  /// D7 (#20): renames the Part's file (and the document's own, on the root row); see `part_screen.dart` `_renameFile`.
+  renameFile,
   appearance,
   delete,
 }
@@ -89,6 +95,8 @@ Future<ComponentContextMenuAction?> showComponentContextMenu(
   bool showExpandToSelection = true,
   // C2: the component's mates on its parent level: 0 leaves the entry out, null shows it while they are being read.
   int? mateCount = 0,
+  // D7: Rename file... on a placed Part that has a file in the project (not a missing one, not one never written).
+  bool canRenameFile = false,
 }) {
   return showContextMenu<ComponentContextMenuAction>(context, at: at, [
     if (showEditAlone)
@@ -178,6 +186,13 @@ Future<ComponentContextMenuAction?> showComponentContextMenu(
       label: 'Rename',
       icon: Icons.drive_file_rename_outline,
     ),
+    // D7 (#20): the file's own name, apart from the label above.
+    if (canRenameFile)
+      const ActionSheetEntry(
+        action: ComponentContextMenuAction.renameFile,
+        label: kRenameFileLabel,
+        icon: Icons.drive_file_move_outline,
+      ),
     // The Appearance tool (`docs/appearance-tool-scope.md` V3): opens the Appearance panel on this component.
     const ActionSheetEntry(
       action: ComponentContextMenuAction.appearance,
