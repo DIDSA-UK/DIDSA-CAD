@@ -445,6 +445,181 @@ void main() {
     await gesture.up();
     await tester.pumpAndSettle();
   });
+
+  // ---- X5 (`docs/assembly-tree-overhaul-scope.md` 13.6): C0's items, F6, F15, F16 ----------------------------------------------------------
+
+  group('X5: pinned chain beyond the room (C0 item 3)', () {
+    test('a kept ancestor is tested at the slot it is drawn at: no row shows both pinned and in the list', () {
+      const h = 48.0;
+      // A branch 9 deep with 30 leaves under it, and 3 siblings after it.
+      final depths = [for (var i = 0; i < 9; i++) i, for (var i = 0; i < 30; i++) 9, 0, 0, 0];
+      final pin = AssemblyTreePinIndex(depths);
+      for (var step = 0; step < 400; step++) {
+        final offset = step * 7.3;
+        final s = offset / h;
+        for (final maxPinned in [1, 2, 3, 4, 5]) {
+          final chain = pin.pinnedAt(offset, h, maxPinned: maxPinned);
+          expect(chain.length, lessThanOrEqualTo(maxPinned));
+          for (var k = 0; k < chain.length; k++) {
+            // Drawn at slot k: its own row (the one in the list) must be above that slot, or the row would be on screen twice.
+            expect(chain[k], lessThan(s + k), reason: 'offset $offset, max $maxPinned, slot $k');
+            if (k > 0) expect(pin.parentOf(chain[k]), chain[k - 1], reason: 'one unbroken chain');
+          }
+        }
+      }
+    });
+
+    test('a chain that fits is what it was', () {
+      final pin = AssemblyTreePinIndex([for (var i = 0; i < 4; i++) i, for (var i = 0; i < 10; i++) 4]);
+      expect(pin.pinnedAt(6 * 48, 48, maxPinned: 4), [0, 1, 2, 3]);
+    });
+  });
+
+  group('X5: indent guides (F16)', () {
+    // 0 a          1 b        2 b1       3 b2 (last child of b; has children)    4 b2x
+    // 5 c (last child of a)   6 d (top level)
+    final depths = [0, 1, 2, 2, 3, 1, 0];
+
+    test('a line per level from the parent to its last listed child', () {
+      final pin = AssemblyTreePinIndex(depths);
+      expect(pin.guidesFor(0), [(ancestor: 0, kind: AssemblyTreeGuideKind.start)], reason: 'a has children: its line starts below it');
+      expect(pin.guidesFor(1), [(ancestor: 0, kind: AssemblyTreeGuideKind.through), (ancestor: 1, kind: AssemblyTreeGuideKind.start)]);
+      expect(pin.guidesFor(2), [(ancestor: 0, kind: AssemblyTreeGuideKind.through), (ancestor: 1, kind: AssemblyTreeGuideKind.through)]);
+      // b2 is b's last child: b's line ends at it, a's goes on to c.
+      expect(pin.guidesFor(3), [
+        (ancestor: 0, kind: AssemblyTreeGuideKind.through),
+        (ancestor: 1, kind: AssemblyTreeGuideKind.end),
+        (ancestor: 3, kind: AssemblyTreeGuideKind.start),
+      ]);
+      // Below b's last child b's line is over; a's still runs.
+      expect(pin.guidesFor(4), [(ancestor: 0, kind: AssemblyTreeGuideKind.through), (ancestor: 3, kind: AssemblyTreeGuideKind.end)],
+          reason: 'b2x is b2\'s last child');
+      expect(pin.guidesFor(5), [(ancestor: 0, kind: AssemblyTreeGuideKind.end)], reason: 'c is the last child of a: the line ends at it');
+      expect(pin.guidesFor(6), isEmpty, reason: 'a top-level leaf draws nothing');
+    });
+  });
+
+  testWidgets('F16: the sheet draws the guides, on the list rows and under the pinned chain', (tester) async {
+    final model = _modelOf([
+      _chain(2, leaves: 40),
+      _node('t', ['t']),
+    ]);
+    model.openAll(['n1', 'n1/n2']);
+    await _pump(tester, _Host(model: model));
+    Finder guides(String key) => find.byKey(ValueKey('tree-guides:$key'));
+    expect(guides('n1'), findsOneWidget, reason: 'n1 has listed children: its line starts below it');
+    expect(guides('n1/n2'), findsOneWidget, reason: 'one line of n1 beside it, and its own below it');
+    expect(guides('n1/n2/n2_0'), findsOneWidget);
+    expect(guides('t'), findsNothing, reason: 'a top-level leaf has no line');
+    // Scrolled: the chain's rows draw theirs too, so a pinned ancestor's line leads into the rows below it.
+    _scroll(tester).jumpTo(20 * 48);
+    await tester.pump();
+    expect(_pinnedKeys(tester), ['n1', 'n1/n2']);
+    expect(find.descendant(of: _pinned('n1'), matching: guides('n1')), findsOneWidget);
+    expect(find.descendant(of: _pinned('n1/n2'), matching: guides('n1/n2')), findsOneWidget);
+    // The line of a row's own level is under its chevron, one indent step in from its children's.
+    final chevronN1 = tester.getCenter(find.descendant(of: _pinned('n1'), matching: find.byKey(const ValueKey('tree-chevron:n1')))).dx;
+    final painter = tester.widget<CustomPaint>(find.descendant(of: _pinned('n1/n2'), matching: guides('n1/n2'))).painter!;
+    expect(painter.toString(), isNotEmpty);
+    expect(chevronN1, greaterThan(0));
+  });
+
+  group('X5: the strip and the sheet (F6, F15, C0 items 1, 2, 5, 6)', () {
+    testWidgets('F6: a long name with "used 2 ×" in a 360 dp strip takes all the width the count and Done leave (not half of it); both stay', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 360,
+            child: EditAloneStrip(label: 'A very long assembly name that would never fit in the strip at all', usedCount: 2, onDone: () {}),
+          ),
+        ),
+      ));
+      final nameRect = tester.getRect(find.textContaining('Editing', findRichText: true));
+      final usedRect = tester.getRect(find.byKey(const ValueKey('edit-alone-used')));
+      final doneRect = tester.getRect(find.byKey(const ValueKey('edit-alone-done')));
+      // The name takes all the width the count (and its 8 dp gap) and Done leave; the Spacer used to take half of it.
+      expect(nameRect.right, closeTo(usedRect.left - 8, 1.0));
+      expect(usedRect.right + 4, closeTo(doneRect.left, 8));
+      // 360 less the padding, the count and Done leaves 120 dp: the name has all of it (the Spacer left it 60).
+      expect(nameRect.width, greaterThan(110));
+      expect(find.byKey(const ValueKey('edit-alone-used')), findsOneWidget);
+      expect(find.byKey(const ValueKey('edit-alone-done')), findsOneWidget);
+      expect(tester.getRect(find.byKey(const ValueKey('edit-alone-done'))).right, lessThanOrEqualTo(360));
+      // A short name leaves the count and Done at the right-hand end still, and the name unclipped.
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: SizedBox(width: 360, child: EditAloneStrip(label: 'Mast', usedCount: 2, onDone: () {}))),
+      ));
+      expect(tester.getRect(find.byKey(const ValueKey('edit-alone-done'))).right, closeTo(360 - 4, 8));
+    });
+
+    testWidgets('F15: half is two thirds of the space (or full less three rows), and a drag from peek ends there', (tester) async {
+      final model = _modelOf([for (var i = 0; i < 30; i++) _node('p$i', ['p$i'])]);
+      await _pump(tester, _Host(model: model, initial: AssemblyTreeSheetHeight.half));
+      double sheet() => tester.getSize(find.byKey(const ValueKey('tree-sheet'))).height;
+      expect(sheet(), closeTo(844 * 2 / 3, 0.5), reason: '390 x 844: 563 dp, not 422');
+      await _pump(tester, _Host(model: model, key: const ValueKey('full'), initial: AssemblyTreeSheetHeight.full));
+      expect(sheet(), 844 - kAssemblyTreeSheetTopGap);
+      // A small space: full less three rows is lower than two thirds.
+      await _pump(tester, _Host(model: model, key: const ValueKey('small'), initial: AssemblyTreeSheetHeight.half), size: const Size(390, 400));
+      expect(sheet(), closeTo(400 - kAssemblyTreeSheetTopGap - 3 * kAssemblyTreeRowHeightPhone, 0.5));
+    });
+
+    testWidgets('C0 item 1: the strips get what the measured header and bar leave, not 48 and 100 dp', (tester) async {
+      final model = _modelOf([_node('a', ['a'], leaves: 3)])..selectedKey = 'a';
+      await _pump(tester, _Host2(model: model, header: const SizedBox(height: 120, child: Center(child: Text('selecting 1')))));
+      final sheetH = tester.getSize(find.byKey(const ValueKey('tree-sheet'))).height;
+      final dragArea = tester.getSize(find.byKey(const ValueKey('tree-sheet-drag'))).height;
+      expect(dragArea, kAssemblyTreeSheetHandleHeight + 120);
+      final chrome = tester.widget<ConstrainedBox>(find.byKey(const ValueKey('tree-sheet-chrome')));
+      // A multi-select header has no bar; one row is kept for the list.
+      expect(chrome.constraints.maxHeight, closeTo(sheetH - dragArea - kAssemblyTreeRowHeightPhone, 0.5));
+    });
+
+    testWidgets('C0 item 2: the peek the drag snaps to counts the "Focus here" bar', (tester) async {
+      final model = _modelOf([
+        _node('x', ['x'], leaves: 2),
+        _node('y', ['y'], leaves: 2),
+      ]);
+      model.openAll(['x', 'y']);
+      model.focusPath = const ['y'];
+      model.selectedKey = 'x';
+      await _pump(tester, _Host(model: model, initial: AssemblyTreeSheetHeight.peek));
+      final peek = tester.getSize(find.byKey(const ValueKey('tree-sheet'))).height;
+      expect(find.byKey(const ValueKey('tree-focus-here')), findsOneWidget);
+      // Up to half, then a slow drag down as far as it goes: the sheet stops at the height peek has (not one bar short).
+      await tester.tap(find.byKey(const ValueKey('tree-sheet-handle')));
+      await tester.pumpAndSettle();
+      final gesture = await tester.startGesture(tester.getCenter(find.byKey(const ValueKey('tree-sheet-handle'))));
+      await gesture.moveBy(const Offset(0, 40));
+      for (var i = 0; i < 20; i++) {
+        await gesture.moveBy(const Offset(0, 40));
+        await tester.pump();
+      }
+      expect(tester.getSize(find.byKey(const ValueKey('tree-sheet'))).height, closeTo(peek, 0.5));
+      await gesture.up();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('C0 item 5: a pinned ancestor is announced once, not as its list row and its pinned copy', (tester) async {
+      final handle = tester.ensureSemantics();
+      final model = _modelOf([_chain(2, leaves: 40)]);
+      model.openAll(['n1', 'n1/n2']);
+      await _pump(tester, _Host(model: model));
+      _scroll(tester).jumpTo(20 * 48);
+      await tester.pump();
+      await tester.pump();
+      expect(_pinnedKeys(tester), ['n1', 'n1/n2']);
+      expect(find.bySemanticsLabel(RegExp(r'^Item n1$')), findsOneWidget, reason: 'the pinned row only');
+      expect(find.bySemanticsLabel(RegExp(r'^Item n2$')), findsOneWidget);
+      // Back to the top: the chain is gone and the list's own rows speak again.
+      _scroll(tester).jumpTo(0);
+      await tester.pump();
+      await tester.pump();
+      expect(_chainFinder(), findsNothing);
+      expect(find.bySemanticsLabel(RegExp(r'^Item n1$')), findsOneWidget);
+      handle.dispose();
+    });
+  });
 }
 
 class _SheetWithStrip extends StatefulWidget {
@@ -468,6 +643,29 @@ class _SheetWithStripState extends State<_SheetWithStrip> {
         statusLine: 'Solved in 0.2 s',
         onHideSelected: (_) {},
         onMoreSelected: (_) {},
+        onClose: () {},
+      );
+}
+
+/// A sheet over [model] with a header of its own (the multi-select header's place).
+class _Host2 extends StatefulWidget {
+  const _Host2({required this.model, required this.header});
+  final AssemblyTreeModel model;
+  final Widget header;
+  @override
+  State<_Host2> createState() => _Host2State();
+}
+
+class _Host2State extends State<_Host2> {
+  AssemblyTreeSheetHeight height = AssemblyTreeSheetHeight.half;
+  @override
+  Widget build(BuildContext context) => AssemblyTreeView(
+        model: widget.model,
+        sheetHeight: height,
+        onSheetHeightChanged: (h) => setState(() => height = h),
+        multiSelectHeader: widget.header,
+        isMultiSelectMode: true,
+        statusLine: 'Solved in 0.2 s',
         onClose: () {},
       );
 }

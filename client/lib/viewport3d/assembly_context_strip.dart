@@ -120,7 +120,10 @@ class EditAloneStrip extends StatelessWidget {
       child: Row(
         mainAxisSize: pill ? MainAxisSize.min : MainAxisSize.max,
         children: [
+          // The strip form: the name takes all the width the count and Done leave (F6; the count and Done are laid out first, so the name is cut
+          // first and the count last). A `Spacer` here split the free width with the name and cut it at half. The pill sizes to its content.
           Flexible(
+            fit: pill ? FlexFit.loose : FlexFit.tight,
             child: Text.rich(
               TextSpan(children: [
                 const TextSpan(text: 'Editing '),
@@ -137,7 +140,6 @@ class EditAloneStrip extends StatelessWidget {
               child: Text(used, key: const ValueKey('edit-alone-used'), maxLines: 1, style: muted.copyWith(fontWeight: FontWeight.w600)),
             ),
           const SizedBox(width: 4),
-          if (!pill) const Spacer(),
           TextButton.icon(
             key: const ValueKey('edit-alone-done'),
             onPressed: onDone,

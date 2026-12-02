@@ -116,7 +116,8 @@ void main() {
   testWidgets('three heights: half, full, peek; a drag on the handle moves between them and a slow release snaps to the nearest',
       (tester) async {
     await _pump(tester, _SheetHost(model: _model()));
-    expect(_sheetHeight(tester), closeTo(844 * 0.5, 1));
+    // F15 (X5): half is two thirds of the space (it was a half: 422 dp).
+    expect(_sheetHeight(tester), closeTo(844 * 2 / 3, 1));
 
     // Up most of the way: full.
     await tester.drag(find.byKey(const ValueKey('tree-sheet-handle')), const Offset(0, -330));
