@@ -12,6 +12,11 @@ was there: every open assembly row lists its own Mates and Patterns folders (not
 bubble moves to its Mates folder, mate and pattern items are rows (a held mate reads amber), the filter lists a folder holding a match, and `:mates` is a
 token. Sections 6, 7, 8, 11, 12 and 13 say so where they are affected. The endpoint (section 1) did not change.
 
+Version 4 (vectors version 4, tree overhaul scope 13.2, X6; both decided by the owner on 1 Dec 2026) changes two rules and adds no
+endpoint field: **section 3**'s last paragraph (the root row's name can carry the document's name: `Rover <Part 1>`) and
+**section 13** (the live row's first child is a new **Origin** folder holding the three default planes; Planes holds only the
+plane features and is listed only when there are some). Sections 7, 8, 9 and 12 say so where they are affected.
+
 Words used below: a **node** is one placed occurrence in the response; a **row** is one line a client draws; **siblings** are
 the occurrences one Part places, in the Part's order. "Unsaved" is client state: the backend never reports it.
 
@@ -162,7 +167,19 @@ For each node, among its siblings:
    counted. One placement keeps the plain base name. Two different Parts with the same name are not numbered.
 4. Numbers are display-time only: they renumber after a delete.
 
-The root row's name is `part_name`. Group rows and folders: sections 4 and 7.
+**The root row's name** (version 4). The client may pass one more input, `document_name`: the file the document was opened from or
+saved as, without its extension, as the client's title shows it. It is passed **only for a tree rooted at the document's root
+Part**; a tree rooted elsewhere (Edit Alone's tree, rooted at the target's Part; the focus-rooted fallback; DIDSA-VR's room tree;
+a part opened from inside an assembly) gets none, so the answer needs no new field. Trimmed, with `p` = `part_name` (trimmed too):
+
+1. no `document_name` (absent, empty or only spaces): the root row's name is `p`, as before version 4;
+2. else `p` looks generated (rule 2), or `p` and `document_name` are the same (compared trimmed, ignoring case): `document_name`
+   alone (trimmed);
+3. else `<document_name> <p>`, e.g. `Rover <Part 1>`.
+
+The angle brackets are the instance numbers' form (`Bolt <2>`); the root row never carries an instance number, so the two cannot be
+confused. Only the label changes: the root row's key (`""`), state and every other field are as before, and the root never matches a
+filter, so the document's name finds nothing. (Not chosen: Save As renaming the root Part.) Group rows and folders: sections 4 and 7.
 
 ## 4. Grouping repeats
 
@@ -240,10 +257,11 @@ The flat list a client draws, top to bottom, for a set of **open keys** (section
 Part ids, the features the client has fetched (per row key, `[{id, label}]`, labels named by the client's feature naming) and the
 mate and pattern items it has fetched (per folder key, section 14).
 
-1. **The root row** (key `""`, depth 0, kind `root`): always first and always open; it does not collapse.
+1. **The root row** (key `""`, depth 0, kind `root`): always first and always open; it does not collapse. Its label is section 3's root name.
 2. **The root's children** at depth 1, as section 4 lists them (occurrence rows and group rows).
 3. Under an **open occurrence row**: its children at depth + 1, then (an assembly row) its Mates and Patterns folders at depth + 1
-   (section 14), then its features (when fetched) at depth + 1.
+   (section 14), then its features (when fetched) at depth + 1. The **live** row (section 13) lists its Origin folder first, before its
+   children (version 4).
 4. Under an **open group row**: its members at depth + 1, each followed by its own rows when it is open.
 5. After the root's children: the **Mates** folder (if `mates.count > 0`), then **Patterns** (if `patterns.count > 0`), at
    depth 1; then the root's own features, at depth 1 (a Part opened on its own: the root row and its features). This is section
@@ -257,8 +275,8 @@ mate and pattern items it has fetched (per folder key, section 14).
    not rows of this model, and only the root had folders.)
 
 Each row: `key`, `kind` (`root` / `assembly` / `part` / `missing` / `group` / `feature` / `mates_folder` / `patterns_folder` /
-`mate` / `pattern` (section 14); and, only with a live part (section 13), `bodies_folder` / `planes_folder` / `surfaces_folder` /
-`curves_folder` / `body` / `surface` / `curve` / `default_plane`),
+`mate` / `pattern` (section 14); and, only with a live part (section 13), `origin_folder` / `bodies_folder` / `planes_folder` /
+`surfaces_folder` / `curves_folder` / `body` / `surface` / `curve` / `default_plane`),
 `depth`, `label`, `state` (an item row's is section 14's item state), `bubble` (`{level, count}` or `null`), `expandable`, `open`,
 `count` (members of a group, a Mates folder's `mates.count`, a Patterns folder's `patterns.count`, a live folder's items, else
 `null`), `path` (the node's `path` for occurrence rows, `[]` for the root, else `null`), `hidden`, `suppressed` (an item's own
@@ -278,7 +296,7 @@ document is Phase B.
 | Feature | the owning row's key, `#feature:` and the feature id | `mast/arm/head/lens#feature:f2`, `#feature:f1` |
 | Folder | the owning row's key and `#mates` / `#patterns` (the root's, or an open assembly occurrence's: section 14) | `#mates`, `mast/arm#mates`, `wheel_l#patterns` |
 | Mate or pattern item (section 14) | the folder's key, `#item:` and the mate's or pattern's id | `mast/arm#mates#item:m3`, `#patterns#item:p1` |
-| Live part's folders and items (section 13) | the live row's key `K` and `#bodies` / `#planes` / `#surfaces` / `#curves`; `K#body:<id>`, `K#surface:<id>`, `K#curve:<id>`; `K#plane:xy` / `xz` / `yz`; `K#plane:feature:<feature id>` | `mast/arm/head#bodies`, `#plane:xy`, `#plane:feature:f3`, `#body:b1` |
+| Live part's folders and items (section 13) | the live row's key `K` and `#origin` / `#bodies` / `#planes` / `#surfaces` / `#curves`; `K#body:<id>`, `K#surface:<id>`, `K#curve:<id>`; `K#plane:xy` / `xz` / `yz` (in Origin; unchanged by version 4); `K#plane:feature:<feature id>` (in Planes) | `mast/arm/head#origin`, `mast/arm/head#bodies`, `#plane:xy`, `#plane:feature:f3`, `#body:b1` |
 
 The ids the backend and both clients make never contain `#` or `/` (the backend's uuid4, VR's `occ_<hex>`; the contract is only that property, not the format), and pattern copies use `#pattern:`, so keys do not collide.
 The backend does not check an id it is given (`POST /parts/{id}/occurrences`, `POST /parts/{id}/add-component`, whose
@@ -303,8 +321,10 @@ A group key changes when its first member is deleted; the group then starts coll
 what the generator writes; CI: `.github/workflows/assembly-tree-vectors.yml`). Flutter reads it from
 `../docs/assembly-tree/vectors.json`; DIDSA-VR copies it unchanged to `tests/fixtures/assembly_tree_vectors.json`.
 
-- `version`: 3 (version 1 had the `rows` and `reveal` cases only, the first 36 cases; version 2 added sections 11 to 13; version 3
-  adds section 14 and changes the expected rows of the earlier cases whose open rows include an assembly with mates or patterns).
+- `version`: 4 (version 1 had the `rows` and `reveal` cases only, the first 36 cases; version 2 added sections 11 to 13; version 3
+  adds section 14 and changes the expected rows of the earlier cases whose open rows include an assembly with mates or patterns;
+  version 4 adds the root row's name and the Origin folder, and changes the expected rows of the live-part cases: those that list the
+  live row's folders, its default planes or a stored `#planes` key).
   `states`: the state slot order (section 5).
 - `trees`: name -> a full response (section 1), every field present. Ids are made up and mean nothing outside the file.
 - `cases`, each with `name`, `why`, `tree`:
@@ -321,9 +341,12 @@ what the generator writes; CI: `.github/workflows/assembly-tree-vectors.yml`). F
     `expected`: `{rows, unknown}`); `"level_folders_restore"` (as `restore`); `"mate_names"` (`mates`: one level's `/mates` entries;
     `expected`: their labels, in order); `"pattern_names"` (`patterns`: one level's `/component-patterns` entries; `expected`: their
     labels). The earlier kinds keep their inputs (no `items`: their folders list nothing when open).
+  - Version 4 (sections 3 and 13): `kind: "root_name"` (the `rows` inputs plus an optional `document_name`; `expected`: the rows). Every
+    other kind that lists rows (`filter`, `live_part`, `level_folders` and their relatives) takes `document_name` as an optional input
+    too; a case that does not carry it passes none, so the root row is `part_name`. The live kinds' rows gain `origin_folder` rows.
   DIDSA-VR's `tests/occurrence_tree_model.gd` checks `version == 1` and runs every case that is not `rows` as a reveal, so B7 changes
-  it when it copies version 2 (`filter` and `restore` implemented; the three `live_part` kinds skipped by name). VR keeps version 2
-  until the chunk that brings section 14 to VR copies version 3.
+  it when it copies version 2 (`filter` and `restore` implemented; the three `live_part` kinds skipped by name). VR keeps its earlier
+  copy until the chunk that brings the later sections to VR copies the new version (X11 copies version 4).
 
 A client passes when, for every case, its rows (or keys) equal `expected` exactly.
 
@@ -410,8 +433,10 @@ the status is still loading.
   that can open, **under either grouping setting** (a group key is checked as if grouping were on, so switching grouping off and
   on loses nothing); drop the rest. Never kept: the root's `""`, feature, body, surface, curve, plane and item keys. Folder keys are:
   the Mates and Patterns folders of any level (`#mates`, `mast/arm#mates`...; section 14) when the folder shows, that is when its
-  row exists and its level has mates / patterns (whether or not that row is open now), and the live part's folders (section 13)
-  when the folder shows and a live part is given. The result is in **the order of the tree's visible rows with every row open and grouping on**, whatever the current
+  row exists and its level has mates / patterns (whether or not that row is open now), and the live part's folders (section 13: Origin, always, and Bodies, Planes, Surfaces, Curves)
+  when the folder shows and a live part is given. A key stored before version 4 for the Planes folder (`K#planes`), when Planes held the three
+  default planes, **opens nothing** now: the folder is listed only when the part has plane features, so that key is kept only then and
+  is dropped otherwise (no key is mapped to `K#origin`). The result is in **the order of the tree's visible rows with every row open and grouping on**, whatever the current
   grouping, so it is deterministic. In the vectors, `grouping` is the client's current setting and does not change the result.
 - **Collapse all** empties the open keys (the root stays open). **Expand to selection** adds section 8's reveal keys for the
   selected path. Both are stored.
@@ -428,24 +453,28 @@ lens inside an assembly. Only its rows are built from the inputs below; feature 
 moved_reference, pending_detail, rolled_back, hidden}` (`lost_reference` is the reason as a string, or null when not lost; the
 rest are booleans, false when absent); `bodies`, `surfaces`, `curves` (`{id, label, hidden}`); `default_planes_hidden`
 (`{xy, xz, yz}`). If `key` names no row of the tree, or a missing row, `live` is ignored: nothing is added (rows still carry a
-null `type`). The live row is always `expandable` (its Planes folder is always there), unless it is missing.
+null `type`). The live row is always `expandable` (its Origin folder is always there), unless it is missing.
 
-**Rows.** With `live` given every row has `type`: the feature's `type` on a feature row, else null. Under the live row, **after
-anything sections 7 and 14 list under it** (its child occurrences, then, when it is an assembly or the root, its own Mates and
-Patterns folders), in this order:
+**Rows.** With `live` given every row has `type`: the feature's `type` on a feature row, else null. Under the live row, in this order:
 
-1. The folders `bodies_folder` ("Bodies"), `planes_folder` ("Planes"), `surfaces_folder` ("Surfaces"), `curves_folder` ("Curves"),
-   at the live row's depth + 1. Each is shown only when it has something in it; **Planes always**. `count` is its items (Planes:
-   the three default planes plus the plane features). They start collapsed (section 7's open keys decide).
+0. **First of all (version 4): the Origin folder**, `origin_folder` ("Origin"), at the live row's depth + 1, **above its child
+   occurrences** (section 7 item 3). It is always listed, collapsed unless open, with `count` 3. It holds the three default planes
+   (below). Fusion's Origin folder and SOLIDWORKS' planes at the top both read this way. A created plane stays below, in Planes:
+   it may depend on earlier features.
+1. **After anything sections 7 and 14 list under it** (its child occurrences, then, when it is an assembly or the root, its own Mates and
+   Patterns folders): the folders `bodies_folder` ("Bodies"), `planes_folder` ("Planes"), `surfaces_folder` ("Surfaces"),
+   `curves_folder` ("Curves"), at the live row's depth + 1. Each is shown only when it has something in it. `count` is its items
+   (Planes: **the plane features only**, since version 4; before it Planes always showed and also held the three default planes).
+   They start collapsed (section 7's open keys decide).
 2. Its **features in build order**, at the same depth as the folders (`kind` `feature`), **replacing** section 7's feature rows of
    that row.
 
-Inside an open folder (depth + 2): `body` / `surface` / `curve` rows; in Planes the three `default_plane` rows ("XY plane", "XZ
-plane", "YZ plane", in that order), then the plane features (`type` `create_plane`, `kind` `feature`) in build order, which also
+Inside an open folder (depth + 2): `body` / `surface` / `curve` rows; in **Origin** the three `default_plane` rows ("XY plane", "XZ
+plane", "YZ plane", in that order); in Planes the plane features (`type` `create_plane`, `kind` `feature`) in build order, which also
 stay in the build order below. When a row becomes live a client adds its key to the open keys (it shows open); the user can close it.
 
-**Keys** (section 8 has the table): folders `K#bodies`, `K#planes`, `K#surfaces`, `K#curves`; `K#body:<id>`, `K#surface:<id>`,
-`K#curve:<id>`; default planes `K#plane:xy` / `xz` / `yz`; every plane feature in the Planes folder `K#plane:feature:<feature id>`
+**Keys** (section 8 has the table): folders `K#origin`, `K#bodies`, `K#planes`, `K#surfaces`, `K#curves`; `K#body:<id>`, `K#surface:<id>`,
+`K#curve:<id>`; default planes `K#plane:xy` / `xz` / `yz` (unchanged by version 4: their parent is now `K#origin`); every plane feature in the Planes folder `K#plane:feature:<feature id>`
 (always, so the two kinds of plane row can never share a key), its build-order row `K#feature:<id>`. Ids are the backend's: a feature id the backend makes is a UUID (a hand-written file can carry any id); a body id can contain `#` (`<feature id>#<n>`, when a feature makes several bodies). A client appends the whole id after the prefix and never splits a key, so that is harmless.
 
 **A feature id can never be `xy`, `xz` or `yz`.** Every route that
@@ -467,14 +496,16 @@ the default planes keep `K#plane:xy` / `xz` / `yz`, so the two can never share a
 | `none` | none of the above | nothing |
 
 `hidden` is also the row's `hidden` field, whichever state wins. Body, surface, curve and default-plane rows: `hidden` or `none`
-by the same rule. Folders never have a state (`none`) or a bubble; feature rows have no bubble. The `hidden` and `suppressed` of
+by the same rule. Folders (Origin too) never have a state (`none`) or a bubble; feature rows have no bubble. The `hidden` and `suppressed` of
 a folder are false.
 
-**The filter (section 11) on these rows.** Feature, body, surface, curve and plane rows match by `label` and the tokens above;
+**The filter (section 11) on these rows.** Feature, body, surface, curve and plane rows (the default planes under Origin too) match by `label` and the tokens above;
 `:errors` also matches `lost_reference`, `:warnings` `moved_reference`, `:hidden` the `hidden` flag of any of them. A folder never
 matches, but a match inside one lists the folder, open, as a group is listed. A plane feature matches in both places it is listed.
 
-**Remembered rows (section 12):** folder keys can be open keys; feature, body, surface, curve and plane keys never are.
+**Remembered rows (section 12):** folder keys (Origin's included) can be open keys; feature, body, surface, curve and plane keys never are.
+A stored `K#planes` from before version 4 that held only the default planes opens nothing: Planes is not listed without plane features,
+so the key is dropped (section 12).
 
 ## 14. A folder per assembly level
 

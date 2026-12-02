@@ -2855,13 +2855,13 @@ void main() {
     Set<ReferencePlaneKind> hiddenPlanes(WidgetTester tester) =>
         tester.widget<PartViewport>(find.byType(PartViewport)).hiddenReferencePlanes;
 
-    testWidgets('the tree lists the three default planes under Planes; an eye hides one, the chip then reads partial', (
+    testWidgets('the tree lists the three default planes under Origin; an eye hides one, the chip then reads partial', (
       tester,
     ) async {
       final backend = await pumpScreen(tester, _FakeDocumentBackend(seedFeatures: twoSketches));
       await tester.tap(find.byTooltip('Feature tree'));
       await _settleSheet(tester);
-      await tester.tap(find.text('Planes'));
+      await tester.tap(find.text('Origin'));
       await _settleSheet(tester);
       for (final label in ['XY plane', 'XZ plane', 'YZ plane']) {
         expect(find.text(label), findsOneWidget);
@@ -2894,7 +2894,7 @@ void main() {
       expect(hiddenPlanes(tester), kAllReferencePlanes);
       await tester.tap(find.byTooltip('Feature tree'));
       await _settleSheet(tester);
-      await tester.tap(find.text('Planes'));
+      await tester.tap(find.text('Origin'));
       await _settleSheet(tester);
       await tester.longPress(find.text('YZ plane'));
       await _settleSheet(tester);
@@ -8692,8 +8692,8 @@ void main() {
       Future<Set<String>> storedKeys() async =>
           (await tester.runAsync(() async => (await SharedPreferences.getInstance()).getKeys().where((k) => k.startsWith('assembly_tree_open:'))))!.toSet();
 
-      // A real row (P2 review: keys of rows that do not exist are not stored): the part's own Planes folder.
-      _TreeProbe(tester).model.setOpen('#planes', true);
+      // A real row (P2 review: keys of rows that do not exist are not stored): the part's own Origin folder.
+      _TreeProbe(tester).model.setOpen('#origin', true);
       await tester.pump();
       expect(await storedKeys(), isEmpty, reason: 'no file yet: no key');
 
@@ -8711,8 +8711,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
       Future<String?> text() async => tester.runAsync<String?>(() async => (await SharedPreferences.getInstance()).getString(key));
-      expect(await text(), contains('#planes'));
-      _TreeProbe(tester).model.setOpen('#planes', false);
+      expect(await text(), contains('#origin'));
+      _TreeProbe(tester).model.setOpen('#origin', false);
       await tester.pump();
       expect(await text(), '[]', reason: 'and a change after Keep mine is stored under it');
     });
@@ -11515,7 +11515,7 @@ void main() {
       expect(tester.getTopLeft(pill).dy, greaterThan(tester.getTopLeft(find.text('Build Tree')).dy));
       // B3: the strip stands for the root row (rule 5: nothing twice), so it is above the first row listed, the live part's folders.
       expect(find.byKey(const ValueKey('tree-row:')), findsNothing);
-      expect(tester.getTopLeft(pill).dy, lessThan(tester.getTopLeft(find.byKey(const ValueKey('tree-row:#planes'))).dy));
+      expect(tester.getTopLeft(pill).dy, lessThan(tester.getTopLeft(find.byKey(const ValueKey('tree-row:#origin'))).dy));
       expect(find.descendant(of: pill, matching: find.textContaining('Editing', findRichText: true)), findsOneWidget);
 
       await tester.tap(done);
@@ -12823,7 +12823,7 @@ void main() {
         expect(_TreeProbe(tester).model.liveKey, '', reason: 'the target is the root of the re-rooted tree, and live');
         expect(find.descendant(of: find.byType(AssemblyTreeView), matching: find.byKey(const ValueKey('edit-alone-pill'))), findsOneWidget);
         expect(find.byKey(const ValueKey('tree-row:')), findsNothing, reason: 'the strip stands for the root row');
-        expect(find.byKey(const ValueKey('tree-row:#planes')), findsOneWidget);
+        expect(find.byKey(const ValueKey('tree-row:#origin')), findsOneWidget);
       });
     });
 
@@ -13829,16 +13829,17 @@ void main() {
         final probe = _TreeProbe(tester);
         expect(probe.view.title, 'Build Tree');
         expect(probe.model.liveKey, '');
-        expect(rowKeys(tester), ['', '#bodies', '#planes', '#feature:feature-1', '#feature:feature-2', '#feature:feature-3']);
+        expect(rowKeys(tester), ['', '#origin', '#bodies', '#planes', '#feature:feature-1', '#feature:feature-2', '#feature:feature-3']);
         final rows = {for (final r in probe.model.visibleRows()) r.key: r};
         expect(rows['#bodies']!.kind, AssemblyRowKind.bodiesFolder);
         expect(rows['#bodies']!.open, isFalse, reason: 'folders start collapsed');
         expect(rows['#feature:feature-2']!.label, 'Extrude 1');
         expect(rows['#feature:feature-2']!.type, 'extrude');
         await _tapTreeRow(tester, 'Bodies');
+        await _tapTreeRow(tester, 'Origin');
         await _tapTreeRow(tester, 'Planes');
         expect(rowKeys(tester), [
-          '', '#bodies', '#body:feature-2', '#planes', '#plane:xy', '#plane:xz', '#plane:yz', '#plane:feature:feature-3',
+          '', '#origin', '#plane:xy', '#plane:xz', '#plane:yz', '#bodies', '#body:feature-2', '#planes', '#plane:feature:feature-3',
           '#feature:feature-1', '#feature:feature-2', '#feature:feature-3',
         ]);
         expect(find.descendant(of: find.byType(AssemblyTreeView), matching: find.text('Body 1')), findsOneWidget);
@@ -13950,7 +13951,7 @@ void main() {
 
       testWidgets('a default plane: its long-press offers Hide / Show only; its tap opens the plane sheet', (tester) async {
         final backend = await openPart(tester);
-        await _tapTreeRow(tester, 'Planes');
+        await _tapTreeRow(tester, 'Origin');
         await tester.longPress(find.descendant(of: find.byType(AssemblyTreeView), matching: find.text('XZ plane')));
         await _settleSheet(tester);
         expect(find.text('Delete'), findsNothing, reason: 'a default plane is not a feature');
@@ -14062,16 +14063,17 @@ void main() {
       testWidgets('open live folders come back when the document is opened again, in either lens', (tester) async {
         SharedPreferences.setMockInitialValues({});
         await openPart(tester, filePath: '/docs/p.didsa');
+        await _tapTreeRow(tester, 'Origin');
         await _tapTreeRow(tester, 'Bodies');
         await _tapTreeRow(tester, 'Planes');
-        expect(await tester.runAsync(() => AssemblyTreeOpenStore.read('file:/docs/p.didsa')), ['#bodies', '#planes']);
+        expect(await tester.runAsync(() => AssemblyTreeOpenStore.read('file:/docs/p.didsa')), ['#origin', '#bodies', '#planes']);
         await tester.pumpWidget(const SizedBox());
         await tester.pump();
 
         // Again in the Part lens: restored once the stored rows are read back.
         await openPart(tester, filePath: '/docs/p.didsa', openTree: false);
         await _pumpUntil(tester, () => _TreeProbe(tester).model.isOpen('#planes'));
-        expect(_TreeProbe(tester).model.openKeys, {'#bodies', '#planes'});
+        expect(_TreeProbe(tester).model.openKeys, {'#origin', '#bodies', '#planes'});
         expect(_TreeProbe(tester).model.openKeysTouched, isFalse);
         await tester.pumpWidget(const SizedBox());
         await tester.pump();
@@ -14092,7 +14094,7 @@ void main() {
         ));
         await _pumpUntil(tester, () => _TreeProbe(tester).model.isOpen('#planes'));
         expect(_TreeProbe(tester).model.liveKey, isNull, reason: 'the Assembly lens');
-        expect(_TreeProbe(tester).model.openKeys, {'#bodies', '#planes'});
+        expect(_TreeProbe(tester).model.openKeys, {'#origin', '#bodies', '#planes'});
         await switchLens(tester, 'Part');
         await settle(tester);
         expect(rowKeys(tester), containsAll(['#body:feature-2', '#plane:xy']));
@@ -14341,17 +14343,17 @@ void main() {
         final model = _TreeProbe(tester).model;
         expect(_TreeProbe(tester).view.title, 'Build Tree');
         expect(model.liveKey, '', reason: 'nothing focused: the document root is the focused Part');
-        expect(rowKeys(tester), ['', 'asm-1', 'asm-2', 'plate', '#mates', '#planes'].where(rowKeys(tester).contains).toList());
-        expect(rowKeys(tester), containsAll(['asm-1', 'asm-2', 'plate', '#planes']));
-        expect(rowKeys(tester).indexOf('#planes'), greaterThan(rowKeys(tester).indexOf('plate')),
-            reason: "the live root's folders follow its components");
+        expect(rowKeys(tester), ['', '#origin', 'asm-1', 'asm-2', 'plate', '#mates', '#planes'].where(rowKeys(tester).contains).toList());
+        expect(rowKeys(tester), containsAll(['#origin', 'asm-1', 'asm-2', 'plate']));
+        expect(rowKeys(tester).indexOf('#origin'), lessThan(rowKeys(tester).indexOf('asm-1')),
+            reason: "the live root's Origin folder is its first child, above its components (version 4)");
 
         // Make Focus on a part: the focused Part's row is the live row, and the tree is still the whole document's (B3).
         await focusPlate(tester);
         expect(_TreeProbe(tester).model.tree?.partId, 'part-1');
         expect(_TreeProbe(tester).model.liveKey, 'plate');
-        expect(rowKeys(tester), containsAll(['asm-1', 'asm-2', 'plate', 'plate#planes']));
-        expect(rowKeys(tester), isNot(contains('#planes')), reason: "the root's own folders are not the plate's");
+        expect(rowKeys(tester), containsAll(['asm-1', 'asm-2', 'plate', 'plate#origin']));
+        expect(rowKeys(tester), isNot(contains('#origin')), reason: "the root's own folders are not the plate's");
       });
 
       testWidgets('a late features answer for the Part focused before is dropped; the focused Part keeps its own', (tester) async {
@@ -14427,7 +14429,7 @@ void main() {
           if (hold != null && request.url.path == '/document/parts/part-1/assembly-tree') await hold.future;
         });
         final model = _TreeProbe(tester).model;
-        await _tapTreeRow(tester, 'Planes');
+        await _tapTreeRow(tester, 'Origin');
         await _tapTreeRow(tester, 'XY plane');
         await _settleSheet(tester);
         await tester.tapAt(const Offset(400, 20)); // the plane sheet the tap opened
@@ -14444,7 +14446,7 @@ void main() {
         final after = _TreeProbe(tester).model;
         expect(identical(after, model), isTrue);
         expect(after.liveKey, '');
-        expect(after.openKeys, contains('#planes'));
+        expect(after.openKeys, contains('#origin'));
         expect(after.selectedKey, '#plane:xy');
         expect(after.openKeysTouched, touched);
       });

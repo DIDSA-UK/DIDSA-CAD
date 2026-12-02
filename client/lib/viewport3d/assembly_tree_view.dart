@@ -1922,6 +1922,7 @@ class _TreeRowState extends State<_TreeRow> {
         AssemblyRowKind.part => Icons.view_in_ar_outlined,
         AssemblyRowKind.missing => Icons.insert_drive_file_outlined,
         AssemblyRowKind.group => Icons.layers_outlined,
+        AssemblyRowKind.originFolder ||
         AssemblyRowKind.bodiesFolder ||
         AssemblyRowKind.planesFolder ||
         AssemblyRowKind.surfacesFolder ||
@@ -1946,6 +1947,7 @@ class _TreeRowState extends State<_TreeRow> {
   /// The icon of a row of the live part: the existing feature glyphs, a folder, a body, a plane.
   Widget _liveIcon(AssemblyTreeRow r, double size, Color colour) {
     switch (r.kind) {
+      case AssemblyRowKind.originFolder:
       case AssemblyRowKind.bodiesFolder:
       case AssemblyRowKind.planesFolder:
       case AssemblyRowKind.surfacesFolder:

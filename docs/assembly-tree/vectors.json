@@ -10369,6 +10369,21 @@
     },
     {
      "bubble": null,
+     "count": 3,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "#origin",
+     "kind": "origin_folder",
+     "label": "Origin",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
      "count": 2,
      "depth": 1,
      "expandable": true,
@@ -10384,7 +10399,7 @@
     },
     {
      "bubble": null,
-     "count": 4,
+     "count": 1,
      "depth": 1,
      "expandable": true,
      "hidden": false,
@@ -10551,7 +10566,7 @@
    "open": [],
    "tree": "single_part",
    "unsaved_part_ids": [],
-   "why": "A part opened on its own: Planes always shows (3 default planes + 1 plane feature), Bodies and Curves have items, Surfaces is empty and not listed; folders start collapsed; then the features in build order."
+   "why": "A part opened on its own: Origin first (always listed), then Bodies, Planes (the plane feature only) and Curves; Surfaces is empty and not listed; folders start collapsed; then the features in build order."
   },
   {
    "expected": [
@@ -10566,6 +10581,66 @@
      "label": "Bracket",
      "open": true,
      "path": [],
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": 3,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "#origin",
+     "kind": "origin_folder",
+     "label": "Origin",
+     "open": true,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#plane:xy",
+     "kind": "default_plane",
+     "label": "XY plane",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": true,
+     "key": "#plane:xz",
+     "kind": "default_plane",
+     "label": "XZ plane",
+     "open": false,
+     "path": null,
+     "state": "hidden",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#plane:yz",
+     "kind": "default_plane",
+     "label": "YZ plane",
+     "open": false,
+     "path": null,
      "state": "none",
      "suppressed": false,
      "type": null
@@ -10617,7 +10692,7 @@
     },
     {
      "bubble": null,
-     "count": 4,
+     "count": 1,
      "depth": 1,
      "expandable": true,
      "hidden": false,
@@ -10625,51 +10700,6 @@
      "kind": "planes_folder",
      "label": "Planes",
      "open": true,
-     "path": null,
-     "state": "none",
-     "suppressed": false,
-     "type": null
-    },
-    {
-     "bubble": null,
-     "count": null,
-     "depth": 2,
-     "expandable": false,
-     "hidden": false,
-     "key": "#plane:xy",
-     "kind": "default_plane",
-     "label": "XY plane",
-     "open": false,
-     "path": null,
-     "state": "none",
-     "suppressed": false,
-     "type": null
-    },
-    {
-     "bubble": null,
-     "count": null,
-     "depth": 2,
-     "expandable": false,
-     "hidden": true,
-     "key": "#plane:xz",
-     "kind": "default_plane",
-     "label": "XZ plane",
-     "open": false,
-     "path": null,
-     "state": "hidden",
-     "suppressed": false,
-     "type": null
-    },
-    {
-     "bubble": null,
-     "count": null,
-     "depth": 2,
-     "expandable": false,
-     "hidden": false,
-     "key": "#plane:yz",
-     "kind": "default_plane",
-     "label": "YZ plane",
-     "open": false,
      "path": null,
      "state": "none",
      "suppressed": false,
@@ -10857,13 +10887,14 @@
    },
    "name": "live_part_alone_folders_open",
    "open": [
+    "#origin",
     "#bodies",
     "#planes",
     "#curves"
    ],
    "tree": "single_part",
    "unsaved_part_ids": [],
-   "why": "The folders open: bodies, then the three default planes and the plane feature, then curves; the plane feature also stays in the build order, under its own key."
+   "why": "The folders open: Origin with the three default planes, then bodies, then the plane feature in Planes, then curves; the plane feature also stays in the build order, under its own key."
   },
   {
    "expected": [
@@ -10888,9 +10919,9 @@
      "depth": 1,
      "expandable": true,
      "hidden": false,
-     "key": "#planes",
-     "kind": "planes_folder",
-     "label": "Planes",
+     "key": "#origin",
+     "kind": "origin_folder",
+     "label": "Origin",
      "open": true,
      "path": null,
      "state": "none",
@@ -11001,11 +11032,12 @@
    },
    "name": "live_part_alone_empty_folders",
    "open": [
+    "#origin",
     "#planes"
    ],
    "tree": "single_part",
    "unsaved_part_ids": [],
-   "why": "Nothing to put in Bodies, Surfaces or Curves: only Planes is listed."
+   "why": "Nothing to put in Bodies, Planes (no plane features), Surfaces or Curves: only Origin is listed (open: the three default planes), then the features."
   },
   {
    "expected": [
@@ -11030,9 +11062,9 @@
      "depth": 1,
      "expandable": true,
      "hidden": false,
-     "key": "#planes",
-     "kind": "planes_folder",
-     "label": "Planes",
+     "key": "#origin",
+     "kind": "origin_folder",
+     "label": "Origin",
      "open": false,
      "path": null,
      "state": "none",
@@ -11295,13 +11327,13 @@
     },
     {
      "bubble": null,
-     "count": 4,
+     "count": 3,
      "depth": 1,
      "expandable": true,
      "hidden": false,
-     "key": "#planes",
-     "kind": "planes_folder",
-     "label": "Planes",
+     "key": "#origin",
+     "kind": "origin_folder",
+     "label": "Origin",
      "open": true,
      "path": null,
      "state": "none",
@@ -11348,6 +11380,21 @@
      "kind": "default_plane",
      "label": "YZ plane",
      "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": 1,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "#planes",
+     "kind": "planes_folder",
+     "label": "Planes",
+     "open": true,
      "path": null,
      "state": "none",
      "suppressed": false,
@@ -11427,11 +11474,12 @@
    },
    "name": "live_part_plane_feature_named_xy",
    "open": [
+    "#origin",
     "#planes"
    ],
    "tree": "single_part",
    "unsaved_part_ids": [],
-   "why": "A plane feature whose id is `xy` (only a hand-written file can have one): the default plane keeps `#plane:xy`; every plane feature in the Planes folder is `#plane:feature:<id>` (here `#plane:feature:xy`), its build-order row `#feature:xy`."
+   "why": "A plane feature whose id is `xy` (only a hand-written file can have one): the default plane keeps `#plane:xy`; every plane feature in the Planes folder is `#plane:feature:<id>` (here `#plane:feature:xy`), its build-order row `#feature:xy`; the default plane is in Origin."
   },
   {
    "expected": [
@@ -11845,6 +11893,21 @@
     },
     {
      "bubble": null,
+     "count": 3,
+     "depth": 4,
+     "expandable": true,
+     "hidden": false,
+     "key": "mast/arm/head#origin",
+     "kind": "origin_folder",
+     "label": "Origin",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
      "count": null,
      "depth": 4,
      "expandable": true,
@@ -11952,21 +12015,6 @@
      "key": "mast/arm/head#bodies",
      "kind": "bodies_folder",
      "label": "Bodies",
-     "open": false,
-     "path": null,
-     "state": "none",
-     "suppressed": false,
-     "type": null
-    },
-    {
-     "bubble": null,
-     "count": 3,
-     "depth": 4,
-     "expandable": true,
-     "hidden": false,
-     "key": "mast/arm/head#planes",
-     "kind": "planes_folder",
-     "label": "Planes",
      "open": false,
      "path": null,
      "state": "none",
@@ -12232,7 +12280,7 @@
    ],
    "tree": "rover",
    "unsaved_part_ids": [],
-   "why": "The live part is mast / arm / head, open: its child occurrences first (lens, the missing cable), then its folders, then its features at the same depth; a Part in the same tree stays read-only (the lens's features are section 7's, `type` null)."
+   "why": "The live part is mast / arm / head, open: the Origin folder, its child occurrences (lens, the missing cable), then its other folders, then its features at the same depth; a Part in the same tree stays read-only (the lens's features are section 7's, `type` null)."
   },
   {
    "expected": [
@@ -12401,6 +12449,66 @@
     },
     {
      "bubble": null,
+     "count": 3,
+     "depth": 4,
+     "expandable": true,
+     "hidden": false,
+     "key": "mast/arm/head#origin",
+     "kind": "origin_folder",
+     "label": "Origin",
+     "open": true,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 5,
+     "expandable": false,
+     "hidden": false,
+     "key": "mast/arm/head#plane:xy",
+     "kind": "default_plane",
+     "label": "XY plane",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 5,
+     "expandable": false,
+     "hidden": false,
+     "key": "mast/arm/head#plane:xz",
+     "kind": "default_plane",
+     "label": "XZ plane",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 5,
+     "expandable": false,
+     "hidden": false,
+     "key": "mast/arm/head#plane:yz",
+     "kind": "default_plane",
+     "label": "YZ plane",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
      "count": null,
      "depth": 4,
      "expandable": true,
@@ -12478,66 +12586,6 @@
      "key": "mast/arm/head#body:hb1",
      "kind": "body",
      "label": "Head body",
-     "open": false,
-     "path": null,
-     "state": "none",
-     "suppressed": false,
-     "type": null
-    },
-    {
-     "bubble": null,
-     "count": 3,
-     "depth": 4,
-     "expandable": true,
-     "hidden": false,
-     "key": "mast/arm/head#planes",
-     "kind": "planes_folder",
-     "label": "Planes",
-     "open": true,
-     "path": null,
-     "state": "none",
-     "suppressed": false,
-     "type": null
-    },
-    {
-     "bubble": null,
-     "count": null,
-     "depth": 5,
-     "expandable": false,
-     "hidden": false,
-     "key": "mast/arm/head#plane:xy",
-     "kind": "default_plane",
-     "label": "XY plane",
-     "open": false,
-     "path": null,
-     "state": "none",
-     "suppressed": false,
-     "type": null
-    },
-    {
-     "bubble": null,
-     "count": null,
-     "depth": 5,
-     "expandable": false,
-     "hidden": false,
-     "key": "mast/arm/head#plane:xz",
-     "kind": "default_plane",
-     "label": "XZ plane",
-     "open": false,
-     "path": null,
-     "state": "none",
-     "suppressed": false,
-     "type": null
-    },
-    {
-     "bubble": null,
-     "count": null,
-     "depth": 5,
-     "expandable": false,
-     "hidden": false,
-     "key": "mast/arm/head#plane:yz",
-     "kind": "default_plane",
-     "label": "YZ plane",
      "open": false,
      "path": null,
      "state": "none",
@@ -12799,13 +12847,13 @@
     "mast",
     "mast/arm",
     "mast/arm/head",
+    "mast/arm/head#origin",
     "mast/arm/head#bodies",
-    "mast/arm/head#planes",
     "mast/arm/head#surfaces"
    ],
    "tree": "rover",
    "unsaved_part_ids": [],
-   "why": "...with Bodies, Planes and Surfaces open."
+   "why": "...with Origin, Bodies and Surfaces open (the head has no plane features: no Planes folder)."
   },
   {
    "expected": [
@@ -12994,13 +13042,13 @@
     },
     {
      "bubble": null,
-     "count": 1,
+     "count": 3,
      "depth": 5,
      "expandable": true,
      "hidden": false,
-     "key": "mast/arm/head/lens#bodies",
-     "kind": "bodies_folder",
-     "label": "Bodies",
+     "key": "mast/arm/head/lens#origin",
+     "kind": "origin_folder",
+     "label": "Origin",
      "open": false,
      "path": null,
      "state": "none",
@@ -13009,13 +13057,13 @@
     },
     {
      "bubble": null,
-     "count": 3,
+     "count": 1,
      "depth": 5,
      "expandable": true,
      "hidden": false,
-     "key": "mast/arm/head/lens#planes",
-     "kind": "planes_folder",
-     "label": "Planes",
+     "key": "mast/arm/head/lens#bodies",
+     "kind": "bodies_folder",
+     "label": "Bodies",
      "open": false,
      "path": null,
      "state": "none",
@@ -13258,7 +13306,7 @@
    ],
    "tree": "rover",
    "unsaved_part_ids": [],
-   "why": "A live part with no child occurrences, four levels down: the folders and features at depth 5."
+   "why": "A live part with no child occurrences, four levels down: Origin, the folders and the features at depth 5."
   },
   {
    "expected": [
@@ -13273,6 +13321,21 @@
      "label": "Rover",
      "open": true,
      "path": [],
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": 3,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "#origin",
+     "kind": "origin_folder",
+     "label": "Origin",
+     "open": false,
+     "path": null,
      "state": "none",
      "suppressed": false,
      "type": null
@@ -13470,21 +13533,6 @@
     },
     {
      "bubble": null,
-     "count": 3,
-     "depth": 1,
-     "expandable": true,
-     "hidden": false,
-     "key": "#planes",
-     "kind": "planes_folder",
-     "label": "Planes",
-     "open": false,
-     "path": null,
-     "state": "none",
-     "suppressed": false,
-     "type": null
-    },
-    {
-     "bubble": null,
      "count": 1,
      "depth": 1,
      "expandable": true,
@@ -13578,7 +13626,7 @@
    ],
    "tree": "rover",
    "unsaved_part_ids": [],
-   "why": "The root is live and an assembly: its occurrences, then its Mates and Patterns folders, then the live folders and features."
+   "why": "The root is live and an assembly: Origin first, then its occurrences, its Mates and Patterns folders, then the live folders and features."
   },
   {
    "expected": [
@@ -14703,13 +14751,13 @@
      },
      {
       "bubble": null,
-      "count": 4,
+      "count": 3,
       "depth": 1,
       "expandable": true,
       "hidden": false,
-      "key": "#planes",
-      "kind": "planes_folder",
-      "label": "Planes",
+      "key": "#origin",
+      "kind": "origin_folder",
+      "label": "Origin",
       "match": false,
       "open": true,
       "path": null,
@@ -14800,7 +14848,7 @@
    "query": "xz",
    "tree": "single_part",
    "unsaved_part_ids": [],
-   "why": "A default plane can match by label; a folder never does."
+   "why": "A default plane can match by label (listed under Origin, open, which never matches itself)."
   },
   {
    "expected": {
@@ -14823,7 +14871,7 @@
      },
      {
       "bubble": null,
-      "count": 4,
+      "count": 1,
       "depth": 1,
       "expandable": true,
       "hidden": false,
@@ -14936,7 +14984,7 @@
    "query": "plane 1",
    "tree": "single_part",
    "unsaved_part_ids": [],
-   "why": "A plane feature is two rows (build order and the Planes folder): both match, each listed under its parent."
+   "why": "A plane feature is two rows (build order and the Planes folder): both match, each listed under its parent; the default planes (Origin) do not match `plane 1`."
   },
   {
    "expected": {
@@ -15167,7 +15215,7 @@
      },
      {
       "bubble": null,
-      "count": 4,
+      "count": 1,
       "depth": 1,
       "expandable": true,
       "hidden": false,
@@ -15344,7 +15392,7 @@
    "query": ":features",
    "tree": "single_part",
    "unsaved_part_ids": [],
-   "why": "`:features`: every feature row, the plane feature in both places."
+   "why": "`:features`: every feature row, the plane feature in both places (Planes holds only it; the default planes are not features)."
   },
   {
    "expected": {
@@ -15362,6 +15410,38 @@
       "open": true,
       "path": [],
       "state": "none",
+      "suppressed": false,
+      "type": null
+     },
+     {
+      "bubble": null,
+      "count": 3,
+      "depth": 1,
+      "expandable": true,
+      "hidden": false,
+      "key": "#origin",
+      "kind": "origin_folder",
+      "label": "Origin",
+      "match": false,
+      "open": true,
+      "path": null,
+      "state": "none",
+      "suppressed": false,
+      "type": null
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 2,
+      "expandable": false,
+      "hidden": true,
+      "key": "#plane:xz",
+      "kind": "default_plane",
+      "label": "XZ plane",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "hidden",
       "suppressed": false,
       "type": null
      },
@@ -15390,38 +15470,6 @@
       "key": "#body:b2",
       "kind": "body",
       "label": "Bracket tab",
-      "match": true,
-      "open": false,
-      "path": null,
-      "state": "hidden",
-      "suppressed": false,
-      "type": null
-     },
-     {
-      "bubble": null,
-      "count": 4,
-      "depth": 1,
-      "expandable": true,
-      "hidden": false,
-      "key": "#planes",
-      "kind": "planes_folder",
-      "label": "Planes",
-      "match": false,
-      "open": true,
-      "path": null,
-      "state": "none",
-      "suppressed": false,
-      "type": null
-     },
-     {
-      "bubble": null,
-      "count": null,
-      "depth": 2,
-      "expandable": false,
-      "hidden": true,
-      "key": "#plane:xz",
-      "kind": "default_plane",
-      "label": "XZ plane",
       "match": true,
       "open": false,
       "path": null,
@@ -15512,7 +15560,7 @@
    "query": ":hidden",
    "tree": "single_part",
    "unsaved_part_ids": [],
-   "why": "`:hidden`: hidden features, bodies and default planes (the flag, whatever the state)."
+   "why": "`:hidden`: hidden features, bodies and default planes (the flag, whatever the state); the hidden default plane is listed under Origin."
   },
   {
    "expected": {
@@ -16028,29 +16076,13 @@
      },
      {
       "bubble": null,
-      "count": 2,
+      "count": 3,
       "depth": 1,
       "expandable": true,
       "hidden": false,
-      "key": "#bodies",
-      "kind": "bodies_folder",
-      "label": "Bodies",
-      "match": false,
-      "open": false,
-      "path": null,
-      "state": "none",
-      "suppressed": false,
-      "type": null
-     },
-     {
-      "bubble": null,
-      "count": 4,
-      "depth": 1,
-      "expandable": true,
-      "hidden": false,
-      "key": "#planes",
-      "kind": "planes_folder",
-      "label": "Planes",
+      "key": "#origin",
+      "kind": "origin_folder",
+      "label": "Origin",
       "match": false,
       "open": true,
       "path": null,
@@ -16101,6 +16133,38 @@
       "label": "YZ plane",
       "match": false,
       "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false,
+      "type": null
+     },
+     {
+      "bubble": null,
+      "count": 2,
+      "depth": 1,
+      "expandable": true,
+      "hidden": false,
+      "key": "#bodies",
+      "kind": "bodies_folder",
+      "label": "Bodies",
+      "match": false,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false,
+      "type": null
+     },
+     {
+      "bubble": null,
+      "count": 1,
+      "depth": 1,
+      "expandable": true,
+      "hidden": false,
+      "key": "#planes",
+      "kind": "planes_folder",
+      "label": "Planes",
+      "match": false,
+      "open": true,
       "path": null,
       "state": "none",
       "suppressed": false,
@@ -16282,6 +16346,7 @@
    },
    "name": "live_filter_empty_query",
    "open": [
+    "#origin",
     "#planes"
    ],
    "query": "",
@@ -16292,8 +16357,8 @@
   {
    "expected": [
     "mast/arm/head",
+    "mast/arm/head#origin",
     "mast/arm/head#bodies",
-    "mast/arm/head#planes",
     "mast/arm/head#surfaces"
    ],
    "grouping": true,
@@ -16345,6 +16410,7 @@
    "stored": [
     "mast/arm/head#feature:h1",
     "mast/arm/head#planes",
+    "mast/arm/head#origin",
     "mast/arm/head#bodies",
     "mast/arm/head#surfaces",
     "mast/arm/head#body:hb1",
@@ -16353,7 +16419,7 @@
     "mast/arm/head#curves"
    ],
    "tree": "rover",
-   "why": "Folder keys of the live part are open keys (kept when the folder shows); feature, body, plane keys never are; Surfaces has one item, so its key is kept; Curves is empty and not a row, so its key is dropped."
+   "why": "Folder keys of the live part are open keys (kept when the folder shows); feature, body, plane keys never are; Origin always shows, so its key is kept; Planes has no plane features, so the old `#planes` key is dropped; Surfaces has one item, so its key is kept; Curves is empty and not a row, so its key is dropped."
   },
   {
    "expected": [
@@ -18549,6 +18615,21 @@
     },
     {
      "bubble": null,
+     "count": 3,
+     "depth": 4,
+     "expandable": true,
+     "hidden": false,
+     "key": "tower/mid/top#origin",
+     "kind": "origin_folder",
+     "label": "Origin",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
      "count": null,
      "depth": 4,
      "expandable": true,
@@ -18629,21 +18710,6 @@
      "key": "tower/mid/top#bodies",
      "kind": "bodies_folder",
      "label": "Bodies",
-     "open": false,
-     "path": null,
-     "state": "none",
-     "suppressed": false,
-     "type": null
-    },
-    {
-     "bubble": null,
-     "count": 3,
-     "depth": 4,
-     "expandable": true,
-     "hidden": false,
-     "key": "tower/mid/top#planes",
-     "kind": "planes_folder",
-     "label": "Planes",
      "open": false,
      "path": null,
      "state": "none",
@@ -18799,7 +18865,7 @@
    ],
    "tree": "levels",
    "unsaved_part_ids": [],
-   "why": "A live assembly row with mates: its children, then its Mates and Patterns folders, then the live part's folders and features; the row's own bubble is on its Mates folder."
+   "why": "A live assembly row with mates: Origin first, then its children, its Mates and Patterns folders, then the live part's other folders and features; the row's own bubble is on its Mates folder."
   },
   {
    "expected": {
@@ -22121,6 +22187,2870 @@
     }
    ],
    "why": "Linear N, Circular N, counted per type in listing order; an unknown type as it is."
+  },
+  {
+   "document_name": "Rover",
+   "expected": [
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 0,
+     "expandable": false,
+     "hidden": false,
+     "key": "",
+     "kind": "root",
+     "label": "Rover <Part 1>",
+     "open": true,
+     "path": [],
+     "state": "none",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "peg",
+     "kind": "part",
+     "label": "Peg",
+     "open": false,
+     "path": [
+      "peg"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false
+    }
+   ],
+   "features": {},
+   "grouping": true,
+   "kind": "root_name",
+   "name": "root_name_document_and_part",
+   "open": [],
+   "tree": "part_one",
+   "unsaved_part_ids": [],
+   "why": "A document started as Part 1 and saved as Rover: the root row reads `Rover <Part 1>` (the angle brackets are the instance numbers' form, which the root never carries)."
+  },
+  {
+   "document_name": "  ROVER ",
+   "expected": [
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 0,
+     "expandable": false,
+     "hidden": false,
+     "key": "",
+     "kind": "root",
+     "label": "ROVER",
+     "open": true,
+     "path": [],
+     "state": "none",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "chassis",
+     "kind": "part",
+     "label": "Chassis",
+     "open": false,
+     "path": [
+      "chassis"
+     ],
+     "state": "fixed",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "wheel_l",
+     "kind": "assembly",
+     "label": "Wheel <1>",
+     "open": true,
+     "path": [
+      "wheel_l"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": true,
+     "hidden": false,
+     "key": "wheel_l/hub",
+     "kind": "part",
+     "label": "Hub",
+     "open": false,
+     "path": [
+      "wheel_l",
+      "hub"
+     ],
+     "state": "fixed",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": true,
+     "hidden": false,
+     "key": "wheel_l/tyre",
+     "kind": "part",
+     "label": "Tyre",
+     "open": false,
+     "path": [
+      "wheel_l",
+      "tyre"
+     ],
+     "state": "under_constrained",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": 4,
+     "depth": 2,
+     "expandable": true,
+     "hidden": false,
+     "key": "wheel_l/#group:b1",
+     "kind": "group",
+     "label": "Bolt M4 x4",
+     "open": false,
+     "path": null,
+     "state": "under_constrained",
+     "suppressed": false
+    },
+    {
+     "bubble": {
+      "count": 1,
+      "level": "warning"
+     },
+     "count": 6,
+     "depth": 2,
+     "expandable": true,
+     "hidden": false,
+     "key": "wheel_l#mates",
+     "kind": "mates_folder",
+     "label": "Mates",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false
+    },
+    {
+     "bubble": {
+      "count": 1,
+      "level": "warning"
+     },
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "wheel_r",
+     "kind": "assembly",
+     "label": "Wheel <2>",
+     "open": false,
+     "path": [
+      "wheel_r"
+     ],
+     "state": "under_constrained",
+     "suppressed": false
+    },
+    {
+     "bubble": {
+      "count": 1,
+      "level": "error"
+     },
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "mast",
+     "kind": "assembly",
+     "label": "Mast",
+     "open": false,
+     "path": [
+      "mast"
+     ],
+     "state": "broken",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "cam",
+     "kind": "part",
+     "label": "camera_v2",
+     "open": false,
+     "path": [
+      "cam"
+     ],
+     "state": "near",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": false,
+     "hidden": false,
+     "key": "batt",
+     "kind": "missing",
+     "label": "battery",
+     "open": false,
+     "path": [
+      "batt"
+     ],
+     "state": "missing",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": 5,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "#group:s1",
+     "kind": "group",
+     "label": "Screw M3 x5",
+     "open": false,
+     "path": null,
+     "state": "under_constrained",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "lid",
+     "kind": "part",
+     "label": "Lid screw",
+     "open": false,
+     "path": [
+      "lid"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false
+    },
+    {
+     "bubble": {
+      "count": 1,
+      "level": "error"
+     },
+     "count": 9,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "#mates",
+     "kind": "mates_folder",
+     "label": "Mates",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": 1,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "#patterns",
+     "kind": "patterns_folder",
+     "label": "Patterns",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false
+    }
+   ],
+   "features": {},
+   "grouping": true,
+   "kind": "root_name",
+   "name": "root_name_same_name",
+   "open": [
+    "wheel_l"
+   ],
+   "tree": "rover",
+   "unsaved_part_ids": [],
+   "why": "The document name and the Part's name are the same (trimmed, ignoring case): one name, the document's as given (trimmed)."
+  },
+  {
+   "document_name": "Rover",
+   "expected": [
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 0,
+     "expandable": false,
+     "hidden": false,
+     "key": "",
+     "kind": "root",
+     "label": "Rover",
+     "open": true,
+     "path": [],
+     "state": "none",
+     "suppressed": false
+    }
+   ],
+   "features": {},
+   "grouping": true,
+   "kind": "root_name",
+   "name": "root_name_generated_part_name",
+   "open": [],
+   "tree": "generated_root",
+   "unsaved_part_ids": [],
+   "why": "The Part's name looks generated (rule 2): the document name alone."
+  },
+  {
+   "expected": [
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 0,
+     "expandable": false,
+     "hidden": false,
+     "key": "",
+     "kind": "root",
+     "label": "Part 1",
+     "open": true,
+     "path": [],
+     "state": "none",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "peg",
+     "kind": "part",
+     "label": "Peg",
+     "open": false,
+     "path": [
+      "peg"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false
+    }
+   ],
+   "features": {},
+   "grouping": true,
+   "kind": "root_name",
+   "name": "root_name_no_document_name",
+   "open": [],
+   "tree": "part_one",
+   "unsaved_part_ids": [],
+   "why": "No document name (a client that has none, `document_name` absent): `part_name`, as before version 4."
+  },
+  {
+   "document_name": "Rover",
+   "expected": [
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 0,
+     "expandable": false,
+     "hidden": false,
+     "key": "",
+     "kind": "root",
+     "label": "Rover <Mast>",
+     "open": true,
+     "path": [],
+     "state": "none",
+     "suppressed": false
+    }
+   ],
+   "features": {},
+   "grouping": true,
+   "kind": "root_name",
+   "name": "root_name_part_name_trimmed",
+   "open": [],
+   "tree": "spaced_root",
+   "unsaved_part_ids": [],
+   "why": "The Part's name has spaces around it: it is trimmed in the label (spec section 3 rule 3), `Rover <Mast>`."
+  },
+  {
+   "document_name": "   ",
+   "expected": [
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 0,
+     "expandable": false,
+     "hidden": false,
+     "key": "",
+     "kind": "root",
+     "label": "Part 1",
+     "open": true,
+     "path": [],
+     "state": "none",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "peg",
+     "kind": "part",
+     "label": "Peg",
+     "open": false,
+     "path": [
+      "peg"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false
+    }
+   ],
+   "features": {},
+   "grouping": true,
+   "kind": "root_name",
+   "name": "root_name_blank_document_name",
+   "open": [],
+   "tree": "part_one",
+   "unsaved_part_ids": [],
+   "why": "A document name of only spaces is no document name."
+  },
+  {
+   "expected": [
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 0,
+     "expandable": false,
+     "hidden": false,
+     "key": "",
+     "kind": "root",
+     "label": "Mast",
+     "open": true,
+     "path": [],
+     "state": "none",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "base",
+     "kind": "part",
+     "label": "Mast base",
+     "open": false,
+     "path": [
+      "base"
+     ],
+     "state": "fixed",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "arm",
+     "kind": "assembly",
+     "label": "Arm",
+     "open": true,
+     "path": [
+      "arm"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": true,
+     "hidden": false,
+     "key": "arm/seg",
+     "kind": "part",
+     "label": "Segment",
+     "open": false,
+     "path": [
+      "arm",
+      "seg"
+     ],
+     "state": "fixed",
+     "suppressed": false
+    },
+    {
+     "bubble": {
+      "count": 1,
+      "level": "error"
+     },
+     "count": null,
+     "depth": 2,
+     "expandable": true,
+     "hidden": false,
+     "key": "arm/head",
+     "kind": "assembly",
+     "label": "Head",
+     "open": false,
+     "path": [
+      "arm",
+      "head"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": 1,
+     "depth": 2,
+     "expandable": true,
+     "hidden": false,
+     "key": "arm#mates",
+     "kind": "mates_folder",
+     "label": "Mates",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": 1,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "#mates",
+     "kind": "mates_folder",
+     "label": "Mates",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false
+    }
+   ],
+   "features": {},
+   "grouping": true,
+   "kind": "root_name",
+   "name": "root_name_rooted_elsewhere",
+   "open": [
+    "arm"
+   ],
+   "tree": "mast_rooted",
+   "unsaved_part_ids": [],
+   "why": "A tree rooted at another Part (Edit Alone's target, here the rover's mast): the client passes no document name, so the root row keeps `part_name`."
+  },
+  {
+   "document_name": "Field rover",
+   "expected": [
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 0,
+     "expandable": false,
+     "hidden": false,
+     "key": "",
+     "kind": "root",
+     "label": "Field rover <Rover>",
+     "open": true,
+     "path": [],
+     "state": "none",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "chassis",
+     "kind": "part",
+     "label": "Chassis",
+     "open": false,
+     "path": [
+      "chassis"
+     ],
+     "state": "fixed",
+     "suppressed": false
+    },
+    {
+     "bubble": {
+      "count": 1,
+      "level": "warning"
+     },
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "wheel_l",
+     "kind": "assembly",
+     "label": "Wheel <1>",
+     "open": false,
+     "path": [
+      "wheel_l"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false
+    },
+    {
+     "bubble": {
+      "count": 1,
+      "level": "warning"
+     },
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "wheel_r",
+     "kind": "assembly",
+     "label": "Wheel <2>",
+     "open": false,
+     "path": [
+      "wheel_r"
+     ],
+     "state": "under_constrained",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "mast",
+     "kind": "assembly",
+     "label": "Mast",
+     "open": true,
+     "path": [
+      "mast"
+     ],
+     "state": "broken",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": true,
+     "hidden": false,
+     "key": "mast/base",
+     "kind": "part",
+     "label": "Mast base",
+     "open": false,
+     "path": [
+      "mast",
+      "base"
+     ],
+     "state": "fixed",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": true,
+     "hidden": false,
+     "key": "mast/arm",
+     "kind": "assembly",
+     "label": "Arm",
+     "open": true,
+     "path": [
+      "mast",
+      "arm"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 3,
+     "expandable": true,
+     "hidden": false,
+     "key": "mast/arm/seg",
+     "kind": "part",
+     "label": "Segment",
+     "open": false,
+     "path": [
+      "mast",
+      "arm",
+      "seg"
+     ],
+     "state": "fixed",
+     "suppressed": false
+    },
+    {
+     "bubble": {
+      "count": 1,
+      "level": "error"
+     },
+     "count": null,
+     "depth": 3,
+     "expandable": true,
+     "hidden": false,
+     "key": "mast/arm/head",
+     "kind": "assembly",
+     "label": "Head",
+     "open": false,
+     "path": [
+      "mast",
+      "arm",
+      "head"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": 1,
+     "depth": 3,
+     "expandable": true,
+     "hidden": false,
+     "key": "mast/arm#mates",
+     "kind": "mates_folder",
+     "label": "Mates",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": 1,
+     "depth": 2,
+     "expandable": true,
+     "hidden": false,
+     "key": "mast#mates",
+     "kind": "mates_folder",
+     "label": "Mates",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "cam",
+     "kind": "part",
+     "label": "camera_v2",
+     "open": false,
+     "path": [
+      "cam"
+     ],
+     "state": "near",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": false,
+     "hidden": false,
+     "key": "batt",
+     "kind": "missing",
+     "label": "battery",
+     "open": false,
+     "path": [
+      "batt"
+     ],
+     "state": "missing",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": 5,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "#group:s1",
+     "kind": "group",
+     "label": "Screw M3 x5",
+     "open": false,
+     "path": null,
+     "state": "under_constrained",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "lid",
+     "kind": "part",
+     "label": "Lid screw",
+     "open": false,
+     "path": [
+      "lid"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false
+    },
+    {
+     "bubble": {
+      "count": 1,
+      "level": "error"
+     },
+     "count": 9,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "#mates",
+     "kind": "mates_folder",
+     "label": "Mates",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": 1,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "#patterns",
+     "kind": "patterns_folder",
+     "label": "Patterns",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false
+    }
+   ],
+   "features": {},
+   "grouping": true,
+   "kind": "root_name",
+   "name": "root_name_with_open_rows",
+   "open": [
+    "mast",
+    "mast/arm"
+   ],
+   "tree": "rover",
+   "unsaved_part_ids": [],
+   "why": "The document name changes the root row's label only: the rows below are as without it."
+  },
+  {
+   "document_name": "Rover",
+   "expected": {
+    "rows": [
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 0,
+      "expandable": false,
+      "hidden": false,
+      "key": "",
+      "kind": "root",
+      "label": "Rover <Part 1>",
+      "match": false,
+      "open": true,
+      "path": [],
+      "state": "none",
+      "suppressed": false
+     }
+    ],
+    "unknown": []
+   },
+   "features": {},
+   "grouping": true,
+   "kind": "filter",
+   "name": "root_name_filter_never_matches",
+   "open": [],
+   "query": "rover",
+   "tree": "part_one",
+   "unsaved_part_ids": [],
+   "why": "The root row never matches: the document's name finds nothing, though it is in the root row's label."
+  },
+  {
+   "document_name": "Rover",
+   "expected": [
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 0,
+     "expandable": false,
+     "hidden": false,
+     "key": "",
+     "kind": "root",
+     "label": "Rover <Part 1>",
+     "open": true,
+     "path": [],
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": 3,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "#origin",
+     "kind": "origin_folder",
+     "label": "Origin",
+     "open": true,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": true,
+     "key": "#plane:xy",
+     "kind": "default_plane",
+     "label": "XY plane",
+     "open": false,
+     "path": null,
+     "state": "hidden",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#plane:xz",
+     "kind": "default_plane",
+     "label": "XZ plane",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#plane:yz",
+     "kind": "default_plane",
+     "label": "YZ plane",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "peg",
+     "kind": "part",
+     "label": "Peg",
+     "open": false,
+     "path": [
+      "peg"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": 1,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "#bodies",
+     "kind": "bodies_folder",
+     "label": "Bodies",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": false,
+     "hidden": false,
+     "key": "#feature:o1",
+     "kind": "feature",
+     "label": "Sketch 1",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": "sketch"
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": false,
+     "hidden": false,
+     "key": "#feature:o2",
+     "kind": "feature",
+     "label": "Extrude 1",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": "extrude"
+    }
+   ],
+   "features": {},
+   "grouping": true,
+   "kind": "live_part",
+   "live": {
+    "bodies": [
+     {
+      "hidden": false,
+      "id": "ob1",
+      "label": "Body 1"
+     }
+    ],
+    "curves": [],
+    "default_planes_hidden": {
+     "xy": true,
+     "xz": false,
+     "yz": false
+    },
+    "features": [
+     {
+      "id": "o1",
+      "label": "Sketch 1",
+      "type": "sketch"
+     },
+     {
+      "id": "o2",
+      "label": "Extrude 1",
+      "type": "extrude"
+     }
+    ],
+    "key": "",
+    "surfaces": []
+   },
+   "name": "root_name_live_root",
+   "open": [
+    "#origin"
+   ],
+   "tree": "part_one",
+   "unsaved_part_ids": [],
+   "why": "A live root: its label is the document's, and the Origin folder is still its first child."
+  },
+  {
+   "expected": [
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 0,
+     "expandable": false,
+     "hidden": false,
+     "key": "",
+     "kind": "root",
+     "label": "Crane",
+     "open": true,
+     "path": [],
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": 3,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "#origin",
+     "kind": "origin_folder",
+     "label": "Origin",
+     "open": true,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": true,
+     "key": "#plane:xy",
+     "kind": "default_plane",
+     "label": "XY plane",
+     "open": false,
+     "path": null,
+     "state": "hidden",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#plane:xz",
+     "kind": "default_plane",
+     "label": "XZ plane",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#plane:yz",
+     "kind": "default_plane",
+     "label": "YZ plane",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "base",
+     "kind": "part",
+     "label": "Base",
+     "open": false,
+     "path": [
+      "base"
+     ],
+     "state": "fixed",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "boom_l",
+     "kind": "assembly",
+     "label": "Boom <1>",
+     "open": true,
+     "path": [
+      "boom_l"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": true,
+     "hidden": false,
+     "key": "boom_l/arm",
+     "kind": "part",
+     "label": "Boom arm",
+     "open": false,
+     "path": [
+      "boom_l",
+      "arm"
+     ],
+     "state": "fixed",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": true,
+     "hidden": false,
+     "key": "boom_l/pin",
+     "kind": "part",
+     "label": "Pin",
+     "open": false,
+     "path": [
+      "boom_l",
+      "pin"
+     ],
+     "state": "near",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": {
+      "count": 2,
+      "level": "warning"
+     },
+     "count": 2,
+     "depth": 2,
+     "expandable": true,
+     "hidden": false,
+     "key": "boom_l#mates",
+     "kind": "mates_folder",
+     "label": "Mates",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": {
+      "count": 2,
+      "level": "warning"
+     },
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "boom_r",
+     "kind": "assembly",
+     "label": "Boom <2>",
+     "open": false,
+     "path": [
+      "boom_r"
+     ],
+     "state": "under_constrained",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": {
+      "count": 3,
+      "level": "error"
+     },
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "tower",
+     "kind": "assembly",
+     "label": "Tower",
+     "open": false,
+     "path": [
+      "tower"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": 3,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "#mates",
+     "kind": "mates_folder",
+     "label": "Mates",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": 1,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "#patterns",
+     "kind": "patterns_folder",
+     "label": "Patterns",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": 1,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "#bodies",
+     "kind": "bodies_folder",
+     "label": "Bodies",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": false,
+     "hidden": false,
+     "key": "#feature:o1",
+     "kind": "feature",
+     "label": "Sketch 1",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": "sketch"
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": false,
+     "hidden": false,
+     "key": "#feature:o2",
+     "kind": "feature",
+     "label": "Extrude 1",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": "extrude"
+    }
+   ],
+   "features": {},
+   "grouping": true,
+   "kind": "live_part",
+   "live": {
+    "bodies": [
+     {
+      "hidden": false,
+      "id": "ob1",
+      "label": "Body 1"
+     }
+    ],
+    "curves": [],
+    "default_planes_hidden": {
+     "xy": true,
+     "xz": false,
+     "yz": false
+    },
+    "features": [
+     {
+      "id": "o1",
+      "label": "Sketch 1",
+      "type": "sketch"
+     },
+     {
+      "id": "o2",
+      "label": "Extrude 1",
+      "type": "extrude"
+     }
+    ],
+    "key": "",
+    "surfaces": []
+   },
+   "name": "live_origin_first_with_children_and_mates",
+   "open": [
+    "#origin",
+    "boom_l"
+   ],
+   "tree": "levels",
+   "unsaved_part_ids": [],
+   "why": "The root is live and an assembly: the Origin folder first (three default planes, keys unchanged), then its occurrences, its Mates and Patterns folders, then Bodies and the features. Planes is not listed (no plane features)."
+  },
+  {
+   "expected": [
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 0,
+     "expandable": false,
+     "hidden": false,
+     "key": "",
+     "kind": "root",
+     "label": "Bracket",
+     "open": true,
+     "path": [],
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": 3,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "#origin",
+     "kind": "origin_folder",
+     "label": "Origin",
+     "open": true,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": true,
+     "key": "#plane:xy",
+     "kind": "default_plane",
+     "label": "XY plane",
+     "open": false,
+     "path": null,
+     "state": "hidden",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#plane:xz",
+     "kind": "default_plane",
+     "label": "XZ plane",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#plane:yz",
+     "kind": "default_plane",
+     "label": "YZ plane",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": 1,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "#bodies",
+     "kind": "bodies_folder",
+     "label": "Bodies",
+     "open": true,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#body:ob1",
+     "kind": "body",
+     "label": "Body 1",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": false,
+     "hidden": false,
+     "key": "#feature:o1",
+     "kind": "feature",
+     "label": "Sketch 1",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": "sketch"
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": false,
+     "hidden": false,
+     "key": "#feature:o2",
+     "kind": "feature",
+     "label": "Extrude 1",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": "extrude"
+    }
+   ],
+   "features": {},
+   "grouping": true,
+   "kind": "live_part",
+   "live": {
+    "bodies": [
+     {
+      "hidden": false,
+      "id": "ob1",
+      "label": "Body 1"
+     }
+    ],
+    "curves": [],
+    "default_planes_hidden": {
+     "xy": true,
+     "xz": false,
+     "yz": false
+    },
+    "features": [
+     {
+      "id": "o1",
+      "label": "Sketch 1",
+      "type": "sketch"
+     },
+     {
+      "id": "o2",
+      "label": "Extrude 1",
+      "type": "extrude"
+     }
+    ],
+    "key": "",
+    "surfaces": []
+   },
+   "name": "live_origin_no_plane_features",
+   "open": [
+    "#origin",
+    "#bodies"
+   ],
+   "tree": "single_part",
+   "unsaved_part_ids": [],
+   "why": "No plane features: no Planes folder; Origin holds the three default planes (the hidden one reads hidden)."
+  },
+  {
+   "expected": [
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 0,
+     "expandable": false,
+     "hidden": false,
+     "key": "",
+     "kind": "root",
+     "label": "Bracket",
+     "open": true,
+     "path": [],
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": 3,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "#origin",
+     "kind": "origin_folder",
+     "label": "Origin",
+     "open": true,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": true,
+     "key": "#plane:xy",
+     "kind": "default_plane",
+     "label": "XY plane",
+     "open": false,
+     "path": null,
+     "state": "hidden",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#plane:xz",
+     "kind": "default_plane",
+     "label": "XZ plane",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#plane:yz",
+     "kind": "default_plane",
+     "label": "YZ plane",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": 1,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "#bodies",
+     "kind": "bodies_folder",
+     "label": "Bodies",
+     "open": true,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#body:ob1",
+     "kind": "body",
+     "label": "Body 1",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": 2,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "#planes",
+     "kind": "planes_folder",
+     "label": "Planes",
+     "open": true,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#plane:feature:o3",
+     "kind": "feature",
+     "label": "Plane 1",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": "create_plane"
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": true,
+     "key": "#plane:feature:o4",
+     "kind": "feature",
+     "label": "Plane 2",
+     "open": false,
+     "path": null,
+     "state": "hidden",
+     "suppressed": false,
+     "type": "create_plane"
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": false,
+     "hidden": false,
+     "key": "#feature:o1",
+     "kind": "feature",
+     "label": "Sketch 1",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": "sketch"
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": false,
+     "hidden": false,
+     "key": "#feature:o2",
+     "kind": "feature",
+     "label": "Extrude 1",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": "extrude"
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": false,
+     "hidden": false,
+     "key": "#feature:o3",
+     "kind": "feature",
+     "label": "Plane 1",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": "create_plane"
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": false,
+     "hidden": true,
+     "key": "#feature:o4",
+     "kind": "feature",
+     "label": "Plane 2",
+     "open": false,
+     "path": null,
+     "state": "hidden",
+     "suppressed": false,
+     "type": "create_plane"
+    }
+   ],
+   "features": {},
+   "grouping": true,
+   "kind": "live_part",
+   "live": {
+    "bodies": [
+     {
+      "hidden": false,
+      "id": "ob1",
+      "label": "Body 1"
+     }
+    ],
+    "curves": [],
+    "default_planes_hidden": {
+     "xy": true,
+     "xz": false,
+     "yz": false
+    },
+    "features": [
+     {
+      "id": "o1",
+      "label": "Sketch 1",
+      "type": "sketch"
+     },
+     {
+      "id": "o2",
+      "label": "Extrude 1",
+      "type": "extrude"
+     },
+     {
+      "id": "o3",
+      "label": "Plane 1",
+      "type": "create_plane"
+     },
+     {
+      "hidden": true,
+      "id": "o4",
+      "label": "Plane 2",
+      "type": "create_plane"
+     }
+    ],
+    "key": "",
+    "surfaces": []
+   },
+   "name": "live_origin_and_planes_open",
+   "open": [
+    "#origin",
+    "#planes",
+    "#bodies"
+   ],
+   "tree": "single_part",
+   "unsaved_part_ids": [],
+   "why": "Plane features: the Planes folder (Bodies, Planes, in that order) holds only them, under `#plane:feature:<id>`; the default planes are in Origin above."
+  },
+  {
+   "expected": [
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 0,
+     "expandable": false,
+     "hidden": false,
+     "key": "",
+     "kind": "root",
+     "label": "Rover",
+     "open": true,
+     "path": [],
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "chassis",
+     "kind": "part",
+     "label": "Chassis",
+     "open": false,
+     "path": [
+      "chassis"
+     ],
+     "state": "fixed",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": {
+      "count": 1,
+      "level": "warning"
+     },
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "wheel_l",
+     "kind": "assembly",
+     "label": "Wheel <1>",
+     "open": false,
+     "path": [
+      "wheel_l"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": {
+      "count": 1,
+      "level": "warning"
+     },
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "wheel_r",
+     "kind": "assembly",
+     "label": "Wheel <2>",
+     "open": false,
+     "path": [
+      "wheel_r"
+     ],
+     "state": "under_constrained",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "mast",
+     "kind": "assembly",
+     "label": "Mast",
+     "open": true,
+     "path": [
+      "mast"
+     ],
+     "state": "broken",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": true,
+     "hidden": false,
+     "key": "mast/base",
+     "kind": "part",
+     "label": "Mast base",
+     "open": false,
+     "path": [
+      "mast",
+      "base"
+     ],
+     "state": "fixed",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": true,
+     "hidden": false,
+     "key": "mast/arm",
+     "kind": "assembly",
+     "label": "Arm",
+     "open": true,
+     "path": [
+      "mast",
+      "arm"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 3,
+     "expandable": true,
+     "hidden": false,
+     "key": "mast/arm/seg",
+     "kind": "part",
+     "label": "Segment",
+     "open": false,
+     "path": [
+      "mast",
+      "arm",
+      "seg"
+     ],
+     "state": "fixed",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 3,
+     "expandable": true,
+     "hidden": false,
+     "key": "mast/arm/head",
+     "kind": "assembly",
+     "label": "Head",
+     "open": true,
+     "path": [
+      "mast",
+      "arm",
+      "head"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": 3,
+     "depth": 4,
+     "expandable": true,
+     "hidden": false,
+     "key": "mast/arm/head#origin",
+     "kind": "origin_folder",
+     "label": "Origin",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 4,
+     "expandable": true,
+     "hidden": false,
+     "key": "mast/arm/head/lens",
+     "kind": "part",
+     "label": "Lens",
+     "open": false,
+     "path": [
+      "mast",
+      "arm",
+      "head",
+      "lens"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 4,
+     "expandable": false,
+     "hidden": false,
+     "key": "mast/arm/head/cable",
+     "kind": "missing",
+     "label": "Component 2",
+     "open": false,
+     "path": [
+      "mast",
+      "arm",
+      "head",
+      "cable"
+     ],
+     "state": "missing",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": 1,
+     "depth": 4,
+     "expandable": true,
+     "hidden": false,
+     "key": "mast/arm/head#mates",
+     "kind": "mates_folder",
+     "label": "Mates",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": 1,
+     "depth": 4,
+     "expandable": true,
+     "hidden": false,
+     "key": "mast/arm/head#bodies",
+     "kind": "bodies_folder",
+     "label": "Bodies",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": 1,
+     "depth": 4,
+     "expandable": true,
+     "hidden": false,
+     "key": "mast/arm/head#surfaces",
+     "kind": "surfaces_folder",
+     "label": "Surfaces",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 4,
+     "expandable": false,
+     "hidden": false,
+     "key": "mast/arm/head#feature:h1",
+     "kind": "feature",
+     "label": "Sketch 1",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": "sketch"
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 4,
+     "expandable": false,
+     "hidden": false,
+     "key": "mast/arm/head#feature:h2",
+     "kind": "feature",
+     "label": "Extrude 1",
+     "open": false,
+     "path": null,
+     "state": "lost_reference",
+     "suppressed": false,
+     "type": "extrude"
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 4,
+     "expandable": false,
+     "hidden": false,
+     "key": "mast/arm/head#feature:h3",
+     "kind": "feature",
+     "label": "Fillet 1",
+     "open": false,
+     "path": null,
+     "state": "moved_reference",
+     "suppressed": false,
+     "type": "fillet"
+    },
+    {
+     "bubble": null,
+     "count": 1,
+     "depth": 3,
+     "expandable": true,
+     "hidden": false,
+     "key": "mast/arm#mates",
+     "kind": "mates_folder",
+     "label": "Mates",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": 1,
+     "depth": 2,
+     "expandable": true,
+     "hidden": false,
+     "key": "mast#mates",
+     "kind": "mates_folder",
+     "label": "Mates",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "cam",
+     "kind": "part",
+     "label": "camera_v2",
+     "open": false,
+     "path": [
+      "cam"
+     ],
+     "state": "near",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": false,
+     "hidden": false,
+     "key": "batt",
+     "kind": "missing",
+     "label": "battery",
+     "open": false,
+     "path": [
+      "batt"
+     ],
+     "state": "missing",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": 5,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "#group:s1",
+     "kind": "group",
+     "label": "Screw M3 x5",
+     "open": false,
+     "path": null,
+     "state": "under_constrained",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "lid",
+     "kind": "part",
+     "label": "Lid screw",
+     "open": false,
+     "path": [
+      "lid"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": {
+      "count": 1,
+      "level": "error"
+     },
+     "count": 9,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "#mates",
+     "kind": "mates_folder",
+     "label": "Mates",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": 1,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "#patterns",
+     "kind": "patterns_folder",
+     "label": "Patterns",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    }
+   ],
+   "features": {},
+   "grouping": true,
+   "kind": "live_part",
+   "live": {
+    "bodies": [
+     {
+      "hidden": false,
+      "id": "hb1",
+      "label": "Head body"
+     }
+    ],
+    "curves": [],
+    "default_planes_hidden": {
+     "xy": false,
+     "xz": false,
+     "yz": false
+    },
+    "features": [
+     {
+      "id": "h1",
+      "label": "Sketch 1",
+      "type": "sketch"
+     },
+     {
+      "id": "h2",
+      "label": "Extrude 1",
+      "lost_reference": "The sketch was deleted",
+      "type": "extrude"
+     },
+     {
+      "id": "h3",
+      "label": "Fillet 1",
+      "moved_reference": true,
+      "type": "fillet"
+     }
+    ],
+    "key": "mast/arm/head",
+    "surfaces": [
+     {
+      "hidden": true,
+      "id": "hs1",
+      "label": "Skin"
+     }
+    ]
+   },
+   "name": "live_origin_collapsed_three_levels_down",
+   "open": [
+    "mast",
+    "mast/arm",
+    "mast/arm/head"
+   ],
+   "tree": "rover",
+   "unsaved_part_ids": [],
+   "why": "Three levels down, the live row open and its folders collapsed: Origin is the first row under the live row, above its child occurrences (lens, the missing cable)."
+  },
+  {
+   "expected": {
+    "rows": [
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 0,
+      "expandable": false,
+      "hidden": false,
+      "key": "",
+      "kind": "root",
+      "label": "Bracket",
+      "match": false,
+      "open": true,
+      "path": [],
+      "state": "none",
+      "suppressed": false,
+      "type": null
+     },
+     {
+      "bubble": null,
+      "count": 3,
+      "depth": 1,
+      "expandable": true,
+      "hidden": false,
+      "key": "#origin",
+      "kind": "origin_folder",
+      "label": "Origin",
+      "match": false,
+      "open": true,
+      "path": null,
+      "state": "none",
+      "suppressed": false,
+      "type": null
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 2,
+      "expandable": false,
+      "hidden": true,
+      "key": "#plane:xy",
+      "kind": "default_plane",
+      "label": "XY plane",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "hidden",
+      "suppressed": false,
+      "type": null
+     }
+    ],
+    "unknown": []
+   },
+   "features": {},
+   "grouping": true,
+   "kind": "live_part_filter",
+   "live": {
+    "bodies": [
+     {
+      "hidden": false,
+      "id": "ob1",
+      "label": "Body 1"
+     }
+    ],
+    "curves": [],
+    "default_planes_hidden": {
+     "xy": true,
+     "xz": false,
+     "yz": false
+    },
+    "features": [
+     {
+      "id": "o1",
+      "label": "Sketch 1",
+      "type": "sketch"
+     },
+     {
+      "id": "o2",
+      "label": "Extrude 1",
+      "type": "extrude"
+     }
+    ],
+    "key": "",
+    "surfaces": []
+   },
+   "name": "live_filter_hidden_default_plane",
+   "open": [],
+   "query": ":hidden",
+   "tree": "single_part",
+   "unsaved_part_ids": [],
+   "why": "`:hidden` on a hidden default plane: Origin is listed open above it with the live row, and nothing else of the live part (no Planes folder)."
+  },
+  {
+   "expected": {
+    "rows": [
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 0,
+      "expandable": false,
+      "hidden": false,
+      "key": "",
+      "kind": "root",
+      "label": "Bracket",
+      "match": false,
+      "open": true,
+      "path": [],
+      "state": "none",
+      "suppressed": false,
+      "type": null
+     }
+    ],
+    "unknown": []
+   },
+   "features": {},
+   "grouping": true,
+   "kind": "live_part_filter",
+   "live": {
+    "bodies": [
+     {
+      "hidden": false,
+      "id": "ob1",
+      "label": "Body 1"
+     }
+    ],
+    "curves": [],
+    "default_planes_hidden": {
+     "xy": true,
+     "xz": false,
+     "yz": false
+    },
+    "features": [
+     {
+      "id": "o1",
+      "label": "Sketch 1",
+      "type": "sketch"
+     },
+     {
+      "id": "o2",
+      "label": "Extrude 1",
+      "type": "extrude"
+     }
+    ],
+    "key": "",
+    "surfaces": []
+   },
+   "name": "live_filter_origin_label_never_matches",
+   "open": [],
+   "query": "origin",
+   "tree": "single_part",
+   "unsaved_part_ids": [],
+   "why": "Origin is a folder: `origin` finds no row."
+  },
+  {
+   "expected": {
+    "rows": [
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 0,
+      "expandable": false,
+      "hidden": false,
+      "key": "",
+      "kind": "root",
+      "label": "Bracket",
+      "match": false,
+      "open": true,
+      "path": [],
+      "state": "none",
+      "suppressed": false,
+      "type": null
+     },
+     {
+      "bubble": null,
+      "count": 3,
+      "depth": 1,
+      "expandable": true,
+      "hidden": false,
+      "key": "#origin",
+      "kind": "origin_folder",
+      "label": "Origin",
+      "match": false,
+      "open": true,
+      "path": null,
+      "state": "none",
+      "suppressed": false,
+      "type": null
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 2,
+      "expandable": false,
+      "hidden": true,
+      "key": "#plane:xy",
+      "kind": "default_plane",
+      "label": "XY plane",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "hidden",
+      "suppressed": false,
+      "type": null
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 2,
+      "expandable": false,
+      "hidden": false,
+      "key": "#plane:xz",
+      "kind": "default_plane",
+      "label": "XZ plane",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false,
+      "type": null
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 2,
+      "expandable": false,
+      "hidden": false,
+      "key": "#plane:yz",
+      "kind": "default_plane",
+      "label": "YZ plane",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false,
+      "type": null
+     },
+     {
+      "bubble": null,
+      "count": 2,
+      "depth": 1,
+      "expandable": true,
+      "hidden": false,
+      "key": "#planes",
+      "kind": "planes_folder",
+      "label": "Planes",
+      "match": false,
+      "open": true,
+      "path": null,
+      "state": "none",
+      "suppressed": false,
+      "type": null
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 2,
+      "expandable": false,
+      "hidden": false,
+      "key": "#plane:feature:o3",
+      "kind": "feature",
+      "label": "Plane 1",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false,
+      "type": "create_plane"
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 2,
+      "expandable": false,
+      "hidden": true,
+      "key": "#plane:feature:o4",
+      "kind": "feature",
+      "label": "Plane 2",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "hidden",
+      "suppressed": false,
+      "type": "create_plane"
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 1,
+      "expandable": false,
+      "hidden": false,
+      "key": "#feature:o3",
+      "kind": "feature",
+      "label": "Plane 1",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false,
+      "type": "create_plane"
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 1,
+      "expandable": false,
+      "hidden": true,
+      "key": "#feature:o4",
+      "kind": "feature",
+      "label": "Plane 2",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "hidden",
+      "suppressed": false,
+      "type": "create_plane"
+     }
+    ],
+    "unknown": []
+   },
+   "features": {},
+   "grouping": true,
+   "kind": "live_part_filter",
+   "live": {
+    "bodies": [
+     {
+      "hidden": false,
+      "id": "ob1",
+      "label": "Body 1"
+     }
+    ],
+    "curves": [],
+    "default_planes_hidden": {
+     "xy": true,
+     "xz": false,
+     "yz": false
+    },
+    "features": [
+     {
+      "id": "o1",
+      "label": "Sketch 1",
+      "type": "sketch"
+     },
+     {
+      "id": "o2",
+      "label": "Extrude 1",
+      "type": "extrude"
+     },
+     {
+      "id": "o3",
+      "label": "Plane 1",
+      "type": "create_plane"
+     },
+     {
+      "hidden": true,
+      "id": "o4",
+      "label": "Plane 2",
+      "type": "create_plane"
+     }
+    ],
+    "key": "",
+    "surfaces": []
+   },
+   "name": "live_filter_plane_feature_in_planes",
+   "open": [],
+   "query": "plane",
+   "tree": "single_part",
+   "unsaved_part_ids": [],
+   "why": "A plane feature matches in the Planes folder and in the build order; a default plane (here `xy`) in Origin: `plane` finds the three default planes and both plane features."
+  },
+  {
+   "expected": [
+    "#origin",
+    "#bodies"
+   ],
+   "grouping": true,
+   "kind": "live_part_restore",
+   "limit": 2000,
+   "live": {
+    "bodies": [
+     {
+      "hidden": false,
+      "id": "ob1",
+      "label": "Body 1"
+     }
+    ],
+    "curves": [],
+    "default_planes_hidden": {
+     "xy": true,
+     "xz": false,
+     "yz": false
+    },
+    "features": [
+     {
+      "id": "o1",
+      "label": "Sketch 1",
+      "type": "sketch"
+     },
+     {
+      "id": "o2",
+      "label": "Extrude 1",
+      "type": "extrude"
+     }
+    ],
+    "key": "",
+    "surfaces": []
+   },
+   "name": "live_restore_old_planes_key_default_planes_only",
+   "stored": [
+    "#planes",
+    "#origin",
+    "#bodies"
+   ],
+   "tree": "single_part",
+   "why": "A stored `#planes` key from before version 4, when Planes held only the default planes: the folder is not listed now (no plane features), so the key opens nothing and is dropped; `#origin` is kept."
+  },
+  {
+   "expected": [
+    "#origin",
+    "#bodies",
+    "#planes"
+   ],
+   "grouping": true,
+   "kind": "live_part_restore",
+   "limit": 2000,
+   "live": {
+    "bodies": [
+     {
+      "hidden": false,
+      "id": "ob1",
+      "label": "Body 1"
+     }
+    ],
+    "curves": [],
+    "default_planes_hidden": {
+     "xy": true,
+     "xz": false,
+     "yz": false
+    },
+    "features": [
+     {
+      "id": "o1",
+      "label": "Sketch 1",
+      "type": "sketch"
+     },
+     {
+      "id": "o2",
+      "label": "Extrude 1",
+      "type": "extrude"
+     },
+     {
+      "id": "o3",
+      "label": "Plane 1",
+      "type": "create_plane"
+     },
+     {
+      "hidden": true,
+      "id": "o4",
+      "label": "Plane 2",
+      "type": "create_plane"
+     }
+    ],
+    "key": "",
+    "surfaces": []
+   },
+   "name": "live_restore_planes_key_with_plane_features",
+   "stored": [
+    "#planes",
+    "#origin",
+    "#bodies"
+   ],
+   "tree": "single_part",
+   "why": "The same stored keys when the part has plane features: Planes shows, so its key is kept (it now opens only the plane features)."
+  },
+  {
+   "expected": [
+    "mast/arm/head#origin"
+   ],
+   "grouping": true,
+   "kind": "live_part_restore",
+   "limit": 2000,
+   "live": {
+    "bodies": [
+     {
+      "hidden": false,
+      "id": "hb1",
+      "label": "Head body"
+     }
+    ],
+    "curves": [],
+    "default_planes_hidden": {
+     "xy": false,
+     "xz": false,
+     "yz": false
+    },
+    "features": [
+     {
+      "id": "h1",
+      "label": "Sketch 1",
+      "type": "sketch"
+     },
+     {
+      "id": "h2",
+      "label": "Extrude 1",
+      "lost_reference": "The sketch was deleted",
+      "type": "extrude"
+     },
+     {
+      "id": "h3",
+      "label": "Fillet 1",
+      "moved_reference": true,
+      "type": "fillet"
+     }
+    ],
+    "key": "mast/arm/head",
+    "surfaces": [
+     {
+      "hidden": true,
+      "id": "hs1",
+      "label": "Skin"
+     }
+    ]
+   },
+   "name": "live_restore_origin_key_below_the_root",
+   "stored": [
+    "mast/arm/head#origin",
+    "mast/arm/head#planes"
+   ],
+   "tree": "rover",
+   "why": "Origin's key below the root (`mast/arm/head#origin`) is an open key when the part is live; without a live part it names no row."
   }
  ],
  "states": [
@@ -22490,6 +25420,25 @@
    "status_incomplete": false,
    "truncated": false,
    "truncated_depth": true,
+   "truncated_nodes": false
+  },
+  "generated_root": {
+   "children": [],
+   "feature_count": 1,
+   "kind": "part",
+   "mates": null,
+   "max_depth": 32,
+   "max_nodes": 10000,
+   "node_count": 0,
+   "part_id": "g",
+   "part_name": "part-3f2a9c1d0e5b7a64",
+   "patterns": null,
+   "problems": null,
+   "status_failed": false,
+   "status_included": true,
+   "status_incomplete": false,
+   "truncated": false,
+   "truncated_depth": false,
    "truncated_nodes": false
   },
   "levels": {
@@ -23594,6 +26543,268 @@
    "truncated_depth": false,
    "truncated_nodes": false
   },
+  "mast_rooted": {
+   "children": [
+    {
+     "children": [],
+     "color": null,
+     "constraint": {
+      "broken_mates": 0,
+      "dof": 0,
+      "near_mates": 0,
+      "rigid_set": null,
+      "status": "fixed"
+     },
+     "cycle": false,
+     "external_ref": "parts/mast_base.didsa",
+     "feature_count": 1,
+     "fixed": true,
+     "hidden": false,
+     "kind": "part",
+     "mates": null,
+     "name_override": null,
+     "occurrence_id": "base",
+     "part_name": "Mast base",
+     "path": [
+      "base"
+     ],
+     "patterns": null,
+     "placements": 1,
+     "problems": null,
+     "ref_part_id": "mast_base",
+     "resolved_part_id": "mast_base",
+     "status_failed": false,
+     "suppressed": false,
+     "truncated": false
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "color": null,
+       "constraint": {
+        "broken_mates": 0,
+        "dof": 0,
+        "near_mates": 0,
+        "rigid_set": null,
+        "status": "fixed"
+       },
+       "cycle": false,
+       "external_ref": "parts/segment.didsa",
+       "feature_count": 1,
+       "fixed": true,
+       "hidden": false,
+       "kind": "part",
+       "mates": null,
+       "name_override": null,
+       "occurrence_id": "seg",
+       "part_name": "Segment",
+       "path": [
+        "arm",
+        "seg"
+       ],
+       "patterns": null,
+       "placements": 1,
+       "problems": null,
+       "ref_part_id": "segment",
+       "resolved_part_id": "segment",
+       "status_failed": false,
+       "suppressed": false,
+       "truncated": false
+      },
+      {
+       "children": [
+        {
+         "children": [],
+         "color": null,
+         "constraint": {
+          "broken_mates": 0,
+          "dof": 0,
+          "near_mates": 0,
+          "rigid_set": null,
+          "status": "fully_constrained"
+         },
+         "cycle": false,
+         "external_ref": "parts/lens.didsa",
+         "feature_count": 3,
+         "fixed": false,
+         "hidden": false,
+         "kind": "part",
+         "mates": null,
+         "name_override": null,
+         "occurrence_id": "lens",
+         "part_name": "Lens",
+         "path": [
+          "arm",
+          "head",
+          "lens"
+         ],
+         "patterns": null,
+         "placements": 1,
+         "problems": null,
+         "ref_part_id": "lens",
+         "resolved_part_id": "lens",
+         "status_failed": false,
+         "suppressed": false,
+         "truncated": false
+        },
+        {
+         "children": [],
+         "color": null,
+         "constraint": null,
+         "cycle": false,
+         "external_ref": "parts/0f8e2a1c-9b7d-4e3f-8a6b-5c4d3e2f1a0b.didsa",
+         "feature_count": null,
+         "fixed": false,
+         "hidden": false,
+         "kind": "missing",
+         "mates": null,
+         "name_override": null,
+         "occurrence_id": "cable",
+         "part_name": null,
+         "path": [
+          "arm",
+          "head",
+          "cable"
+         ],
+         "patterns": null,
+         "placements": null,
+         "problems": null,
+         "ref_part_id": null,
+         "resolved_part_id": null,
+         "status_failed": false,
+         "suppressed": false,
+         "truncated": false
+        }
+       ],
+       "color": null,
+       "constraint": {
+        "broken_mates": 0,
+        "dof": 0,
+        "near_mates": 0,
+        "rigid_set": null,
+        "status": "fully_constrained"
+       },
+       "cycle": false,
+       "external_ref": "parts/head.didsa",
+       "feature_count": 1,
+       "fixed": false,
+       "hidden": false,
+       "kind": "assembly",
+       "mates": {
+        "broken": 0,
+        "count": 1,
+        "held": 0,
+        "lost": 0,
+        "near": 0,
+        "suppressed": 0
+       },
+       "name_override": null,
+       "occurrence_id": "head",
+       "part_name": "Head",
+       "path": [
+        "arm",
+        "head"
+       ],
+       "patterns": {
+        "count": 0,
+        "suppressed": 0
+       },
+       "placements": 1,
+       "problems": {
+        "broken": 0,
+        "cycles": 0,
+        "missing": 1,
+        "near": 0,
+        "over_constrained": 0
+       },
+       "ref_part_id": "head",
+       "resolved_part_id": "head",
+       "status_failed": false,
+       "suppressed": false,
+       "truncated": false
+      }
+     ],
+     "color": null,
+     "constraint": {
+      "broken_mates": 0,
+      "dof": 0,
+      "near_mates": 0,
+      "rigid_set": null,
+      "status": "fully_constrained"
+     },
+     "cycle": false,
+     "external_ref": "parts/arm.didsa",
+     "feature_count": 0,
+     "fixed": false,
+     "hidden": false,
+     "kind": "assembly",
+     "mates": {
+      "broken": 0,
+      "count": 1,
+      "held": 0,
+      "lost": 0,
+      "near": 0,
+      "suppressed": 0
+     },
+     "name_override": null,
+     "occurrence_id": "arm",
+     "part_name": "Arm",
+     "path": [
+      "arm"
+     ],
+     "patterns": {
+      "count": 0,
+      "suppressed": 0
+     },
+     "placements": 1,
+     "problems": {
+      "broken": 0,
+      "cycles": 0,
+      "missing": 1,
+      "near": 0,
+      "over_constrained": 0
+     },
+     "ref_part_id": "arm",
+     "resolved_part_id": "arm",
+     "status_failed": false,
+     "suppressed": false,
+     "truncated": false
+    }
+   ],
+   "feature_count": 0,
+   "kind": "assembly",
+   "mates": {
+    "broken": 0,
+    "count": 1,
+    "held": 0,
+    "lost": 0,
+    "near": 0,
+    "suppressed": 0
+   },
+   "max_depth": 32,
+   "max_nodes": 10000,
+   "node_count": 6,
+   "part_id": "mast",
+   "part_name": "Mast",
+   "patterns": {
+    "count": 0,
+    "suppressed": 0
+   },
+   "problems": {
+    "broken": 0,
+    "cycles": 0,
+    "missing": 1,
+    "near": 0,
+    "over_constrained": 0
+   },
+   "status_failed": false,
+   "status_included": true,
+   "status_incomplete": false,
+   "truncated": false,
+   "truncated_depth": false,
+   "truncated_nodes": false
+  },
   "names": {
    "children": [
     {
@@ -23958,6 +27169,74 @@
     "broken": 0,
     "cycles": 0,
     "missing": 3,
+    "near": 0,
+    "over_constrained": 0
+   },
+   "status_failed": false,
+   "status_included": true,
+   "status_incomplete": false,
+   "truncated": false,
+   "truncated_depth": false,
+   "truncated_nodes": false
+  },
+  "part_one": {
+   "children": [
+    {
+     "children": [],
+     "color": null,
+     "constraint": {
+      "broken_mates": 0,
+      "dof": 0,
+      "near_mates": 0,
+      "rigid_set": null,
+      "status": "fully_constrained"
+     },
+     "cycle": false,
+     "external_ref": "parts/peg.didsa",
+     "feature_count": 1,
+     "fixed": false,
+     "hidden": false,
+     "kind": "part",
+     "mates": null,
+     "name_override": null,
+     "occurrence_id": "peg",
+     "part_name": "Peg",
+     "path": [
+      "peg"
+     ],
+     "patterns": null,
+     "placements": 1,
+     "problems": null,
+     "ref_part_id": "peg",
+     "resolved_part_id": "peg",
+     "status_failed": false,
+     "suppressed": false,
+     "truncated": false
+    }
+   ],
+   "feature_count": 2,
+   "kind": "assembly",
+   "mates": {
+    "broken": 0,
+    "count": 0,
+    "held": 0,
+    "lost": 0,
+    "near": 0,
+    "suppressed": 0
+   },
+   "max_depth": 32,
+   "max_nodes": 10000,
+   "node_count": 1,
+   "part_id": "p1",
+   "part_name": "Part 1",
+   "patterns": {
+    "count": 0,
+    "suppressed": 0
+   },
+   "problems": {
+    "broken": 0,
+    "cycles": 0,
+    "missing": 0,
     "near": 0,
     "over_constrained": 0
    },
@@ -26875,6 +30154,25 @@
    "truncated_depth": false,
    "truncated_nodes": false
   },
+  "spaced_root": {
+   "children": [],
+   "feature_count": 1,
+   "kind": "part",
+   "mates": null,
+   "max_depth": 32,
+   "max_nodes": 10000,
+   "node_count": 0,
+   "part_id": "m",
+   "part_name": " Mast ",
+   "patterns": null,
+   "problems": null,
+   "status_failed": false,
+   "status_included": true,
+   "status_incomplete": false,
+   "truncated": false,
+   "truncated_depth": false,
+   "truncated_nodes": false
+  },
   "states": {
    "children": [
     {
@@ -28369,5 +31667,5 @@
    "truncated_nodes": true
   }
  },
- "version": 3
+ "version": 4
 }

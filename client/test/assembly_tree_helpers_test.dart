@@ -421,13 +421,17 @@ void main() {
       final plan = seededTreeRestore(seeded(), const ['#bodies', '#planes']);
       expect(plan.restore, isTrue);
       expect(plan.complete, isTrue);
+      // Origin too (the one folder that is always shown): a list of only it must be restored once the live part is set.
+      expect(seededTreeRestore(seeded(), const ['#origin']), (restore: true, complete: true));
+      expect(seededTreeRestore(seeded(), const ['#origin', '#bodies']), (restore: true, complete: true));
     });
 
     test('with the live part set, a folder it does not have is dropped; a component the root alone lacks leaves it provisional', () {
       final model = seeded()..setLivePart(AssemblyLivePart('', features: const [AssemblyLiveFeature(id: 's1', label: 'Sketch 1', type: 'sketch')]));
       expect(seededTreeRestore(model, const ['#bodies']), (restore: false, complete: false), reason: 'no bodies: no Bodies folder');
-      expect(seededTreeRestore(model, const ['#planes']), (restore: true, complete: true));
-      expect(seededTreeRestore(model, const ['#planes', 'asm-1']), (restore: true, complete: false));
+      expect(seededTreeRestore(model, const ['#planes']), (restore: false, complete: false), reason: 'no plane features: no Planes folder (version 4)');
+      expect(seededTreeRestore(model, const ['#origin']), (restore: true, complete: true), reason: 'Origin is always there');
+      expect(seededTreeRestore(model, const ['#origin', 'asm-1']), (restore: true, complete: false));
       expect(seededTreeRestore(model, null), (restore: false, complete: true));
       expect(seededTreeRestore(model, const []), (restore: false, complete: true));
     });

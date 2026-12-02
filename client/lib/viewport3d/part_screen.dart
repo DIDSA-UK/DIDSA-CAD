@@ -26585,6 +26585,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       case AssemblyRowKind.matesFolder:
       case AssemblyRowKind.patternsFolder:
       // The live part's rows go to [_onLiveTreeRowTap]; a read-only feature row under another part lands here.
+      case AssemblyRowKind.originFolder:
       case AssemblyRowKind.bodiesFolder:
       case AssemblyRowKind.planesFolder:
       case AssemblyRowKind.surfacesFolder:
@@ -26643,6 +26644,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       case AssemblyRowKind.matesFolder:
       case AssemblyRowKind.patternsFolder:
       // The live part's rows have their own handlers (P2).
+      case AssemblyRowKind.originFolder:
       case AssemblyRowKind.bodiesFolder:
       case AssemblyRowKind.planesFolder:
       case AssemblyRowKind.surfacesFolder:
@@ -26672,6 +26674,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       case AssemblyRowKind.matesFolder:
       case AssemblyRowKind.patternsFolder:
       // The live part's rows have their own handlers (P2).
+      case AssemblyRowKind.originFolder:
       case AssemblyRowKind.bodiesFolder:
       case AssemblyRowKind.planesFolder:
       case AssemblyRowKind.surfacesFolder:
