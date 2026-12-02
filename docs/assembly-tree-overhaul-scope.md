@@ -2049,6 +2049,7 @@ from inside an assembly); `_treeRootDisplayName` and the title; the view's Origi
 copy v4; `origin_folder`, `root_name` and the optional `document_name`.
 
 **Nits carried:** (each chunk adds its own here, with the chunk it is for)
+- X8: (a) hiding the reference body also hides the context (the viewport's `bodiesHidden`), while the "Other components" switch still reads on. (b) The context's edges are not faded (as under a focus). (c) A document root's own sketch gets no context (the root has no focus path); showing it would need the instances at an identity frame. (d) `_sketchContextInstances` recomputes on every ping before the equality check reuses the list; cache on the mesh and focus identities if a large assembly shows it.
 - *X1+X2:* the selection-mode border and quick-column badge still follow `_selectionMode` only, so a mouse (always selecting) shows no
   mode cue; left so the desktop viewport has no permanent border (X4 or later may decide). The pattern direction pick
   (`componentPatternDirectionFromRef`) resolves against the root Part with a root path, unchanged and untested under a focus. A

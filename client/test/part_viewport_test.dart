@@ -651,6 +651,18 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    // Review (X8): the context must not pull the camera to the assembly's centre. GPU-backed (the framing runs with the scene).
+    testWidgets('assemblyContextOnly: the context does not frame the camera', (tester) async {
+      final far = [AssemblyOccurrenceInstanceDto(occurrencePath: const ['occ-2'], partId: 'child', worldTransform: at(5000))];
+      final plain = GlobalKey<PartViewportState>();
+      if (!await pumpViewport(tester, plain, instances: far)) return;
+      expect(plain.currentState!.debugCameraTarget.x, greaterThan(1000), reason: 'without the flag the camera frames the instances');
+      final context = GlobalKey<PartViewportState>();
+      await pumpViewport(tester, context, instances: far, contextOnly: true);
+      expect(context.currentState!.debugCameraTarget.x.abs(), lessThan(1.0), reason: 'left at the origin');
+      expect(tester.takeException(), isNull);
+    });
+
     // GPU-backed (skipped without one): the context is drawn.
     testWidgets('assemblyContextOnly: the instances are drawn, the focused one is left to the bodies', (tester) async {
       final key = GlobalKey<PartViewportState>();

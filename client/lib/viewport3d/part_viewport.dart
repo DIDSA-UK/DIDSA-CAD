@@ -3345,6 +3345,8 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// geometry (re)load, never from a per-frame/per-drag hot path the way
   /// gizmo sizing is.
   MeshBounds? _assemblyInstanceBounds() {
+    // The sketcher's context is only there to look at: it must not decide what the camera frames or how far it zooms.
+    if (widget.assemblyContextOnly) return null;
     vm.Vector3? min;
     vm.Vector3? max;
     for (final instance in widget.assemblyInstances) {
@@ -5887,10 +5889,6 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// entirely, not merely deprioritized - see [hitTestComponentInstances]'s
   /// own doc comment), factored out once a second caller needed the
   /// identical set (Phase 6a) rather than duplicated a second time.
-  /// The occurrence paths a pick or hover can land on right now - public for tests.
-  @visibleForTesting
-  Set<String> get debugSelectableOccurrencePaths => _selectableOccurrencePaths();
-
   Set<String> _selectableOccurrencePaths() {
     if (widget.assemblyContextOnly) return const {};
     final focusedPath = widget.focusedOccurrencePath;
@@ -5914,6 +5912,10 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
           instance.occurrencePath.join('/'),
     };
   }
+
+  /// The occurrence paths a pick or hover can land on right now - public for tests.
+  @visibleForTesting
+  Set<String> get debugSelectableOccurrencePaths => _selectableOccurrencePaths();
 
   /// Assembly support Phase 4 (`docs/assembly-scope.md` §3): [hitTestComponentInstances]
   /// wrapped as [_recomputeHover]'s own third hit-test candidate, mirroring
