@@ -1988,7 +1988,7 @@ change.
 |---|---|---|---|---|
 | X1 + X2 (S1): mates under a focus (F9(b)); desktop selection (F11, F5) | merged 2 Dec | #424 | strongest | Not from the overhaul. One PR. Owner: try on DeX (13.8) |
 | X3 (S5) sketch mouse drag (F3) | merged 2 Dec | #427 | Sonnet 5.5 | Not from the overhaul. `beginPointDrag` / `beginLineDrag` take the press point; the Orbit View's mouse grab and touch drag mode pass it. Not run on a device |
-| X4 (S6) Edit Mate, flickers (F7, F4, F14), C4-7, C10-4 | PR open | #NNN | Sonnet 5.5 | Not from the overhaul. Edit Mate docks in the desktop pane (the phone keeps its dialog); no pointer hover on a selected entity (the selected look wins); Select Other's undo and list in one update; a mate row lights its two faces; a re-entered pointer drops a stale hover hit; takes X1+X2's nits (13.8). No GPU or device: the three looks (F4, F14, C4-7) and C10-4 are not seen |
+| X4 (S6) Edit Mate, flickers (F7, F4, F14), C4-7, C10-4 | PR open | #NNN | Sonnet 5.5 | Not from the overhaul. Edit Mate docks in the desktop pane (the phone keeps its dialog); no pointer hover on a selected entity (the selected look wins); Select Other's undo and list in one update; a mate row lights its two faces; a re-entered pointer drops a stale hover hit; takes X1+X2's nits (13.8). `/code-review high`: 3 important (fixed), 3 nits; medium on the fix commit: 2 important (fixed), 2 nits (fixed); the rest in 13.8. No GPU or device: the three looks (F4, F14, C4-7) and C10-4 are not seen |
 | X5 (S4) C0 + F6, F13, F15, F16 | merged 2 Dec | #429 | Sonnet 5.5 | Replaces C0 (12.6). `/code-review high`: 0 important, 5 nits (13.8); no fix commits, so no medium round. Not run on a device |
 | X6 (S3) contract (F1, F8), C10-2 | merged 2 Dec | #426 | Sonnet 5.5 | Vectors v4, spec 3 and 13; Flutter model passes v4; C10-2 done (model test). Manager review done (2 Dec): 2 important fixed, nits X6-6, X6-7 |
 | X8 (S5) bodies while sketching (F2) | merged 2 Dec | #430 | Sonnet 5.5 | Not from the overhaul. The sketcher draws the other placed instances faded and not pickable, in the focused part's frame; View menu switch "Other components"; takes X3's nits (a)-(c). No GPU: the render and the real fade are not seen |
@@ -2050,6 +2050,16 @@ copy v4; `origin_folder`, `root_name` and the optional `document_name`.
 
 **Nits carried:** (each chunk adds its own here, with the chunk it is for)
 - X8: (a) hiding the reference body also hides the context (the viewport's `bodiesHidden`), while the "Other components" switch still reads on. (b) The context's edges are not faded (as under a focus). (c) A document root's own sketch gets no context (the root has no focus path); showing it would need the instances at an identity frame. (d) `_sketchContextInstances` recomputes on every ping before the equality check reuses the list; cache on the mesh and focus identities if a large assembly shows it.
+- *X4* (high and medium review): (a) a body hidden inside a placed instance, with the instance itself shown, may be lit by a mate row's hover (the tree
+  hover checks the instance's `hidden` and, for the live part's own entities, the body's; not a placed instance's body-level hidden state; C4-7). (b) Other
+  tool openers do not refuse over an open Edit Mate panel (as none does over New Mate); the panel ends as a Cancel instead (`_syncMateEdit`: another tool
+  opens, the focus moves, or the mate is gone for this focus's list). The focus and mate-gone clauses have no test, and nor has the medium review's
+  fix that an Edit ended while New Mate is open leaves New Mate's preview token and ghost alone (a frame's order stops a widget test reaching it).
+  (c) "a New Mate left open while the focus moves out gets its preview back" passes with and without the post-refresh call (another path previews
+  again once the tree has loaded); the call is kept for the ordering the review described. (d) C10-4's drop is decided by a pure rule
+  (`hoverHitSurvivesEnter`, 3 px of slack against the exit event's own position); the viewport's enter / exit wiring has no test without a GPU, as
+  C4-5's. (e) F4's skip is tested as a rule and, GPU-gated, in `part_viewport_test` (skipped here); a hovered face of a selected *component* still
+  draws its own overlay over the component's tint (not the finding: the selected entity is the component).
 - *X1+X2* (placed on X4; each marked, 2 Dec): **(a) mode cue, done for the phone layout with a mouse:** the selection border, the Start button's badge and
   the Orbit / Select button follow what the viewport does (`_selectionModeCue`; test "the phone layout with a mouse shows selection mode"). The
   **desktop layout is left as it was** (it follows `_selectionMode`: no button changes the mode there, and the border still comes and goes with the
