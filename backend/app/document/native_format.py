@@ -19,6 +19,7 @@ dict; the client is the one that writes/reads the actual file to/from disk.
 
 import base64
 import dataclasses
+import types
 import uuid
 
 from app.document.appearance import SCOPES as APPEARANCE_SCOPES, Appearance, appearance_errors
@@ -2638,11 +2639,48 @@ def assembly_state_from_dict(data: dict, part: Part, known_part_ids: set[str]) -
             raise NativeFormatError("tree_folders do not read back as written")
         overrides = [_appearance_override_from_dict(o) for o in data.get("appearance_overrides") or []]
         scenes = [_scene_from_dict(sc) for sc in data.get("scenes") or []]
+        for item in (*occurrences, *mates, *folders, *overrides, *scenes):
+            _coerce_ints(item)
     except NativeFormatError:
         raise
     except (KeyError, TypeError, AttributeError, ValueError) as error:
         raise NativeFormatError(f"assembly state: {error!r}") from None
     return AssemblyState(occurrences, mates, folders, overrides, scenes)
+
+
+_INT_FIELDS: dict[type, tuple[str, ...]] = {}
+
+
+def _int_fields(cls: type) -> tuple[str, ...]:
+    """The fields of a dataclass typed `int` or `int | None`."""
+    if cls not in _INT_FIELDS:
+        import typing
+
+        hints = typing.get_type_hints(cls)
+        _INT_FIELDS[cls] = tuple(
+            name for name, hint in hints.items() if hint is int or (typing.get_origin(hint) in (typing.Union, types.UnionType) and set(typing.get_args(hint)) == {int, type(None)})
+        )
+    return _INT_FIELDS[cls]
+
+
+def _coerce_ints(value) -> None:
+    """A snapshot that went through a client which reads every JSON number as a float (GDScript) comes back with `3.0` where the file
+    has `3` (a face index): put an integral float back in an `int` field, refuse any other (manager review of D2+D3, item 3)."""
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        for name in _int_fields(type(value)):
+            field_value = getattr(value, name)
+            if isinstance(field_value, float):
+                if not field_value.is_integer():
+                    raise NativeFormatError(f"{type(value).__name__}.{name} must be a whole number, not {field_value!r}")
+                object.__setattr__(value, name, int(field_value))  # (some of these dataclasses are frozen)
+        for f in dataclasses.fields(value):
+            _coerce_ints(getattr(value, f.name))
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            _coerce_ints(item)
+    elif isinstance(value, dict):
+        for item in value.values():
+            _coerce_ints(item)
 
 
 def _part_from_dict(data: dict) -> Part:

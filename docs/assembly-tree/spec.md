@@ -560,7 +560,9 @@ relative to the features after it (they stay rolled back). The backend (tree ove
 feature and every later one left out (as `rollback_excluded_feature_ids` does: a face, edge, body or sketch the user picked on the
 rolled-back part is what it names), stores it just before that feature, and the later features rebuild after it: a later feature
 that loses a reference shows `lost_reference`, as after any edit upstream of it, not an error. An id that is not a feature of the
-Part is a 422 (`detail.type` `insert_before_not_found`); without the parameter nothing changes. The create call's answer is the new
+Part is a 422 (`detail.type` `insert_before_not_found`); without the parameter, or with it empty (`?insert_before=`), nothing
+changes. Only the call's own checks and builds see the history cut at the bar: another request made meanwhile (a GET, a save) and a
+background job see the whole history, and see the new feature once the call has stored it. The create call's answer is the new
 feature as built at that point (its `locked` reads false; it is not the last feature once the later ones are back).
 - **Which calls take it:** every `POST /parts/{id}/<kind>-features` (and `.../features/sketch`) that makes a feature in the request,
   every `.../coarse-preview` of those, `POST .../ai-plan/validate` (a plan's steps checked at the bar), and the single
@@ -798,7 +800,8 @@ Focus or Edit Alone, so the mates above the shown tree are seen: a client puts t
 | `type` | When |
 |---|---|
 | `occurrence_not_found` | a segment of `from` or `to_parent` names no occurrence (a pattern copy that is not live), or a path passes through a missing file |
-| `target_not_assembly` | the target is a part (places nothing), a missing file or a pattern copy |
+| `not_root` | `{root}` is not the document's root Part (`detail.root_part_id` names it) |
+| `target_not_assembly` | the target is a part (has features and places nothing), a missing file or a pattern copy. A Part with neither features nor occurrences (a sub-assembly a move emptied) is an empty assembly and takes a move |
 | `cycle` | the moved occurrence's Part **is** the target level's Part or places it at any depth: a target inside the moved occurrence, or one placement of a Part dropped onto another placement of the same Part |
 | `before_not_in_target` | `before` is not an occurrence of the target level's Part once the moved one is taken out |
 | `pattern_member` | the moved occurrence seeds a component pattern, or `from` ends on a pattern copy (a later phase may carry patterns) |
@@ -806,11 +809,12 @@ Focus or Edit Alone, so the mates above the shown tree are seen: a client puts t
 
   The client checks the cycle first and never sends one (the server must not be the only check). Where the tree it holds cannot show
   it (a truncated or `cycle` node in the moved row's subtree or above the target), it asks the dry run before offering the drop.
-- **`dry_run=true`** changes nothing and answers what the real call would do (`undo` null; a mate that would move gets an id that the
+- **`dry_run=true`** (FastAPI's true values: `true`, `1`, `yes`, `on`, any case) changes nothing and answers what the real call would do (`undo` null; a mate that would move gets an id that the
   real call does not keep).
 
 **The answer:** `dry_run`; `kind` (`reorder`, `restructure` or `none`); `changed`; `occurrence_id` and `path` (the moved occurrence's id
-and new path); `old_parent_part_id`, `target_part_id`, and `old_parent_placements` / `target_placements`, how many times the tree below
+and new path; for a reorder or `none`, the path through `to_parent` as sent, so a reorder between two placements of one Part answers
+the target placement's path); `old_parent_part_id`, `target_part_id`, and `old_parent_placements` / `target_placements`, how many times the tree below
 the root places each of those Parts (1 for the root; pattern copies count): above 1, the move changes that Part **everywhere it is
 placed**, and the client's confirm says so; `mates_rewritten` (`{part_id, mate_id}`), `mates_moved` (`{old_part_id, old_id,
 new_part_id, new_id}`), `mates_dropped` (`{part_id, mate}`, the mate as `GET .../mates` lists it, without status);
@@ -821,7 +825,15 @@ marks them unsaved); `undo`.
 (with ids), folders, appearance overrides and scenes as they were, in the native file's shapes, and a digest of them as the move left
 them. Sending it back puts every one of those Parts back exactly (ids included: a mate that moved level, or an occurrence renamed by a
 clash, gets its old id back), all or none. It is refused with 409 (`stale_undo`, `part_ids`) when one of them has changed since the
-move, and 422 (`invalid_undo`) when it does not read. The undo is not re-solved either.
+move, also with 409 `stale_undo` when putting it back would place a Part inside itself (a Part the move did not change has since
+been made to place the old parent), and with 422 (`invalid_undo`) when it does not read. The undo is not re-solved either.
+- **Send `undo` back as the raw JSON received** (keep the response body's text, or the parsed value untouched); do not rebuild it from
+  typed fields. A client whose JSON reader makes every number a float (GDScript) is read leniently: a whole-number float in an integer
+  field (`index: 3.0`) is read as the integer; any other value that does not fit is 422 `invalid_undo`.
+- **What counts as a change** for `stale_undo`: anything the user changed. A reference's re-validation fields (`index`, `signature`,
+  `lineage`, which `GET .../mates`, an export or a save re-find and store, N1b) are left out of the digest, so listing the mates after
+  a move does not make its undo stale; the undo puts them back as they were, and the next listing re-finds them.
+- The whole answer, `undo` included, is built before anything is stored: a move whose answer fails changes nothing.
 
 **Not seen:** Parts outside the tree (other files that place the old parent or the target Part, not loaded in this document) are not
 changed: their mates into the moved occurrence break when they next open. The client's confirm says that the Part changes for every

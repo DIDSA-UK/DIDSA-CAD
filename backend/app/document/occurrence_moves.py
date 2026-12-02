@@ -120,7 +120,8 @@ def _walk(document: Document, root: Part, segments: list[str], *, target: bool) 
             raise MoveRefused("occurrence_not_found", "this path passes through a missing file", path=path)
         chain.parts.append(child)
         chain.world.append(compose(chain.world[-1], local))
-    if target and not chain.parts[-1].occurrences:
+    if target and not chain.parts[-1].occurrences and chain.parts[-1].features:
+        # A Part with neither occurrences nor features is an empty assembly (a sub-assembly a move emptied): it can take one back.
         raise MoveRefused("target_not_assembly", "the target is a part, not an assembly", path=segments)
     return chain
 
@@ -156,8 +157,25 @@ def _shadow(document: Document) -> Document:
     return Document(id=document.id, parts=parts, root_part_id=document.root_part_id)
 
 
+# A face / edge / vertex reference's re-validation fields: an ordinary read (`GET .../mates`, N1b's `refresh_mate_references`)
+# persists a re-found index or an adopted signature, which is not a change by the user and must not make the undo stale.
+_REVALIDATED = ("index", "signature", "lineage")
+
+
+def _without_revalidation(value):
+    if isinstance(value, dict):
+        drop = _REVALIDATED if "shape_type" in value and "body_id" in value else ()
+        return {k: _without_revalidation(v) for k, v in value.items() if k not in drop}
+    if isinstance(value, list):
+        return [_without_revalidation(v) for v in value]
+    return value
+
+
 def _digest(state: dict) -> str:
-    return hashlib.sha256(json.dumps(state, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    """A digest of a Part's assembly state as the user sees it: every field but a reference's re-validation fields (manager review of
+    D2+D3, finding 2)."""
+    canonical = json.dumps(_without_revalidation(state), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode()).hexdigest()
 
 
 def _placements(document: Document, root: Part, part: Part) -> int:
@@ -197,9 +215,9 @@ def plan_move(
         if reorder and before == moved.id:
             # The moved occurrence's own id, in its own level: it stays where it is (into `folder_id` when one is named).
             if folder is None or moved.id in folder.occurrence_ids:
-                return shadow, MovePlan(KIND_NONE, moved.id, [*from_path], old_parent, target)
+                return shadow, MovePlan(KIND_NONE, moved.id, [*to_parent, moved.id], old_parent, target)
             _put_in_folder(target, folder, moved.id)
-            return shadow, MovePlan(KIND_REORDER, moved.id, [*from_path], old_parent, target)
+            return shadow, MovePlan(KIND_REORDER, moved.id, [*to_parent, moved.id], old_parent, target)
         # In another Part, the target's own occurrence may share the moved one's id (the clash case): it is a fine `before`.
         if not any(o.id == before for o in target.occurrences if o is not moved):
             raise MoveRefused("before_not_in_target", "`before` is not an occurrence of the target level", before=before)
@@ -209,7 +227,8 @@ def plan_move(
         _insert(target, moved, before)
         if folder is not None:
             _put_in_folder(target, folder, moved.id)
-        return shadow, MovePlan(KIND_REORDER, moved.id, [*from_path[:-1], moved.id], old_parent, target)
+        # The new path is read through `to_parent` (another placement of the same Part is still a reorder).
+        return shadow, MovePlan(KIND_REORDER, moved.id, [*to_parent, moved.id], old_parent, target)
 
     common = 0
     while common < min(len(from_path) - 1, len(to_parent)) and from_path[common] == to_parent[common]:
@@ -439,11 +458,9 @@ def move_occurrence(part_id: str, payload: OccurrenceMoveRequest, dry_run: bool 
         undo = OccurrenceMoveUndo(
             parts=[OccurrenceMoveUndoPart(part_id=pid, before=before_states[pid], after_digest=_digest(after_states[pid])) for pid in changed]
         )
-        for pid in changed:  # the commit: plain assignments, nothing here can fail part-way
-            real, done = document.parts[pid], shadow.parts[pid]
-            real.occurrences, real.mates, real.tree_folders = done.occurrences, done.mates, done.tree_folders
-            real.appearance_overrides, real.scenes = done.appearance_overrides, done.scenes
-    return OccurrenceMoveResponse(
+    # The whole answer is built before the commit (manager review, item 5): nothing after the commit can fail, so a move is never made
+    # without its undo.
+    answer = OccurrenceMoveResponse(
         dry_run=dry_run,
         kind=plan.kind if changed or plan.kind == KIND_NONE else KIND_NONE,
         changed=bool(changed),
@@ -463,6 +480,12 @@ def move_occurrence(part_id: str, payload: OccurrenceMoveRequest, dry_run: bool 
         changed_part_ids=changed,
         undo=undo,
     )
+    if undo is not None:
+        for pid in changed:  # the commit: plain assignments, nothing here can fail part-way
+            real, done = document.parts[pid], shadow.parts[pid]
+            real.occurrences, real.mates, real.tree_folders = done.occurrences, done.mates, done.tree_folders
+            real.appearance_overrides, real.scenes = done.appearance_overrides, done.scenes
+    return answer
 
 
 @occurrence_moves_router.post("/parts/{part_id}/occurrence-moves/undo", response_model=OccurrenceMoveUndoResponse)

@@ -1,5 +1,7 @@
 import threading
 from collections import OrderedDict
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 from fastapi import HTTPException
 
@@ -92,7 +94,24 @@ def _evict_oldest_locked() -> None:
         _documents.popitem(last=False)
 
 
+# A request-scoped stand-in for one Part (`app.document.feature_insert`, a feature made at the rollback bar): the route that sets it
+# reads the stand-in through `get_part_or_404`; every other request and thread still reads the real Part.
+_stand_ins: ContextVar[dict | None] = ContextVar("part_stand_ins", default=None)
+
+
+@contextmanager
+def part_stand_in(part_id: str, stand_in: Part):
+    token = _stand_ins.set({**(_stand_ins.get() or {}), part_id: stand_in})
+    try:
+        yield
+    finally:
+        _stand_ins.reset(token)
+
+
 def get_part_or_404(part_id: str) -> Part:
+    stand_ins = _stand_ins.get()
+    if stand_ins and part_id in stand_ins:
+        return stand_ins[part_id]
     part = get_document().parts.get(part_id)
     if part is None:
         raise HTTPException(status_code=404, detail="Part not found")

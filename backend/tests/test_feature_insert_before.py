@@ -181,16 +181,69 @@ def test_the_delete_at_the_bar_refuses_a_feature_a_later_one_depends_on():
     assert _order(part_id) == order
 
 
-def test_a_background_job_finishing_while_the_list_is_cut_still_lands_at_the_end():
-    """High review: a job adds its feature from its own thread; while a request holds the history cut at the bar, it goes after the
-    held-back features, not into the cut list."""
+def test_a_background_job_finishing_during_an_insert_lands_at_the_end():
+    """High review, then the manager's finding 1: a job adds its feature from its own thread. While a request inserts at the bar, the
+    job sees (and appends to) the whole history, and the splice keeps its feature at the end."""
     from app.document.feature_insert import append_feature, feature_insert_point
     from app.document.models import SketchFeature
 
     part_id, sketch_id, box_id = _box()
     part = get_part_or_404(part_id)
-    job_feature = SketchFeature(id="from-a-job", sketch_id="none")
-    with feature_insert_point(part, box_id):
-        append_feature(part, job_feature)
-        assert [f.id for f in part.features] == [sketch_id]
-    assert _order(part_id) == [sketch_id, box_id, "from-a-job"]
+    with feature_insert_point(part, box_id) as stand_in:
+        assert [f.id for f in stand_in.features] == [sketch_id]
+        append_feature(part, SketchFeature(id="from-a-job", sketch_id="none"))
+        stand_in.add_feature(SketchFeature(id="made-at-the-bar", sketch_id="none"))
+        assert [f.id for f in part.features] == [sketch_id, box_id, "from-a-job"]  # the real Part is never cut
+    assert _order(part_id) == [sketch_id, "made-at-the-bar", box_id, "from-a-job"]
+
+
+def test_a_read_made_while_an_inserting_create_runs_sees_the_whole_history(monkeypatch):
+    """Manager review, finding 1: the presenter's own GETs are not serialised with its edits. A save (`GET /export/native`) and a
+    features listing made while a create at the bar is running read the whole history, not a history cut at the bar."""
+    import threading
+
+    from app.document import router as router_module
+
+    part_id, sketch_id, box_id = _box()
+    seen: dict = {}
+    real_check = router_module._validate_sketch_feature_payload
+
+    def read_meanwhile(*args, **kwargs):
+        def read():
+            reader = TestClient(app)
+            reader.headers.update({"X-API-Key": TEST_API_KEY})
+            exported = reader.get("/document/export/native").json()
+            seen["export"] = [f["id"] for p in exported["document"]["parts"] if p["id"] == part_id for f in p["features"]]
+            seen["listing"] = [f["id"] for f in reader.get(f"/document/parts/{part_id}/features").json()]
+
+        thread = threading.Thread(target=read)  # another request, as a client's GET would be
+        thread.start()
+        thread.join(30)
+        return real_check(*args, **kwargs)
+
+    monkeypatch.setattr(router_module, "_validate_sketch_feature_payload", read_meanwhile)
+    made = _post(part_id, "features/sketch", {"plane": "XZ"}, box_id)
+    assert seen["export"] == [sketch_id, box_id] and seen["listing"] == [sketch_id, box_id]
+    assert _order(part_id) == [sketch_id, made["id"], box_id]
+
+
+def test_an_empty_insert_before_means_absent():
+    """Manager review, item 6: `?insert_before=` is no parameter (as `""` is for a move's `folder_id`), not a 422."""
+    part_id, sketch_id, box_id = _box()
+    made = _json(client.post(f"/document/parts/{part_id}/features/sketch", json={"plane": "XZ"}, params={"insert_before": ""}))
+    assert _order(part_id) == [sketch_id, box_id, made["id"]]
+
+
+def test_a_failed_create_at_the_bar_leaves_the_real_list_untouched_even_if_it_appended(monkeypatch):
+    """A route that appends and then fails changes no feature list (the stand-in is dropped)."""
+    from app.document import router as router_module
+
+    part_id, sketch_id, box_id = _box()
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("after the append")
+
+    monkeypatch.setattr(router_module, "_feature_response", fail)
+    with pytest.raises(RuntimeError):
+        client.post(f"/document/parts/{part_id}/features/sketch", json={"plane": "XZ"}, params={"insert_before": box_id})
+    assert _order(part_id) == [sketch_id, box_id]

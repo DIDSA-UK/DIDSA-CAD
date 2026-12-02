@@ -2590,7 +2590,7 @@ screenshots of a folder and the BUILD tab's bar. `tests/ci.sh` clean; tests regi
 | Chunk (session) | Status | PR | Model used | Notes |
 |---|---|---|---|---|
 | D1 (S1) contract: user folders, rollback bar row, v5 | merged (2 Dec) | #435 | strongest | Spec 15 (new) and 13's bar; vectors v5 (173 cases; changed: the 15 cases listing an open live row with a feature, and `live_filter_empty_query`); backend `Part.tree_folders`, the three calls, the delete cascade, the answer's `folders`; Flutter model passes v5 (the view and `part_screen.dart`: `case` lines only). Adds a fourth kind, `user_folders_reveal`. D2 not merged: join items (a), (b) left to D2. Review: high 5 important + 2 nits, medium 1 important + 2 more; fixed, the rest D1-1 to D1-4 (14.8). Manager review: 2 important fixed (undo keeps the folder: `folder_id`, the app's side D1-8; a node-capped level keeps its folders), wording 3-5 done, nits D1-5 to D1-7; medium on the fix: D1-8, D1-9 |
-| D2 + D3 (S2) backend: move occurrences; insert a feature | PR open (2 Dec), waiting for the manager's review (answer 6) | #436 | strongest | Spec 16 (new: `POST /parts/{root}/occurrence-moves?dry_run=` and `.../undo`) and spec 13's `insert_before` (one decorator, `feature_insert.py`: 46 create and coarse-preview routes, the single delete and `ai-plan/validate`; the two job routes refuse it). The move plans on copies of every Part's assembly state and commits only when every step passed; mates carried by the `from` placement, moved to their lowest common level (new id) or dropped; appearance and scene overrides by the same rule (not in the brief); exact undo, digest-checked. Join items (a), (b) done (D1 merged first). Leftovers D1-5, D1-6, D1-9 done. Review: high 4 important + 3 nits, all fixed with tests; medium on the fix: 0 important, 5 nits (D2-1 to D2-5). `api_features` gains `feature.insert_before`, `occurrence_moves` |
+| D2 + D3 (S2) backend: move occurrences; insert a feature | PR open (2 Dec); manager's review (2 Dec) fixed, waiting for the owner's merge | #436 | strongest | Spec 16 (new: `POST /parts/{root}/occurrence-moves?dry_run=` and `.../undo`) and spec 13's `insert_before` (one decorator, `feature_insert.py`: 46 create and coarse-preview routes, the single delete and `ai-plan/validate`; the two job routes refuse it). The move plans on copies of every Part's assembly state and commits only when every step passed; mates carried by the `from` placement, moved to their lowest common level (new id) or dropped; appearance and scene overrides by the same rule (not in the brief); exact undo, digest-checked. Join items (a), (b) done (D1 merged first). Leftovers D1-5, D1-6, D1-9 done. Review: high 4 important + 3 nits, all fixed with tests; medium on the fix: 0 important, 5 nits (D2-1 to D2-5). Manager review: findings 1, 2 and items 3-9 fixed with tests (D2-1 to D2-3 resolved); medium on that fix: see 14.8. `api_features` gains `feature.insert_before`, `occurrence_moves` |
 | D4 + D5 (S3) Flutter folders, drag and Move to... | waiting for D1, D2+D3, D7 | | | One PR |
 | D6 (S3) Flutter rollback bar, X7 (a)-(g) | waiting for D4+D5 | | | |
 | D7 (S4) Flutter Rename file... | can start | | | First in the `part_screen.dart` chain |
@@ -2684,12 +2684,21 @@ vignette, rather than bringing the part to you; a mate on another level gets **R
   close a cycle through a Part the move did not change (now 409 `stale_undo`). Nits fixed: a no-op position with `folder_id` now puts it
   in the folder; the move refuses a `part_id` that is not the document root (`not_root`); a dry run bumps no document revision.
   `/code-review medium` on the fix commit: 0 important, the nits below.
-- **D2-1** (nit, medium review): `session_hooks._is_dry_run` reads `dry_run=true` from the raw query; `?dry_run=true&dry_run=false` (FastAPI
+- **D2+D3 manager review (2 Dec), fixed:** (1) the insert no longer cuts the shared Part: the route reads a request-scoped stand-in
+  (`store.part_stand_in`) and its features are spliced in on return, so a GET, save or job thread reads the whole history (test: a read
+  made from another thread during an inserting create); (2) re-validation fields (`index`, `signature`, `lineage`) are left out of the
+  undo's digest, so `GET .../mates` after a move does not make the undo stale (test: a drifted signed reference re-found by the listing,
+  then undo); (3) the undo reads a whole-number float as an integer, else 422 `invalid_undo`; spec 16 says to send `undo` back raw;
+  (4) spec 16 lists `not_root` and the undo's 409 `stale_undo` for a cycle; (5) the answer, undo included, is built before the commit;
+  (6) `?insert_before=` empty is absent; (7) `_is_dry_run` parses the query (last value, FastAPI's true values); (8) a reorder answers
+  the path through `to_parent`; (9) a Part with no occurrences and no features is an empty assembly and takes a move (fixed, not
+  recorded as D2-6). Each with a test.
+- **D2-1** (resolved by the manager review's item 7; nit, medium review): `session_hooks._is_dry_run` reads `dry_run=true` from the raw query; `?dry_run=true&dry_run=false` (FastAPI
   takes the last) is a real move with no revision bump, `?dry_run=1` a dry run that bumps. Parse the query as FastAPI does, or let the route
   say.
-- **D2-2** (nit): two cuts of one Part at once (`feature_insert_point`) would clash in `_held_back` (requests are serialised per session, so
+- **D2-2** (resolved by the stand-in, finding 1: each request's insertion is its own context; nit): two cuts of one Part at once (`feature_insert_point`) would clash in `_held_back` (requests are serialised per session, so
   none today); refuse a second cut or keep a stack.
-- **D2-3** (pre-existing, for whoever next touches the gear jobs): a bevel pair / planetary job's resolve runs in its own thread and could
+- **D2-3** (resolved by the stand-in, finding 1: a job thread reads the real, whole Part; pre-existing): a bevel pair / planetary job's resolve runs in its own thread and could
   read a Part's features while a request at the bar has them cut (its feature is then built on the shorter history, though stored at the
   end). Snapshot what the resolve needs at submit time.
 - **D2-4** (nit): the undo route does not apply `not_root` (its `part_id` is only checked to exist).

@@ -3,30 +3,32 @@ D3, #17): the optional query parameter `insert_before=<feature id>` on every rou
 `DELETE /parts/{id}/features/{feature_id}` (a client's preview of a create is a real feature it deletes again) and on the AI plan's
 validate call.
 
-One decorator does it for every route (`takes_insert_before`). While the route runs, the Part's feature list is cut just before
-`insert_before`: every check and build the route makes sees the Part as it was at that point (the anchor and every later feature
-left out, as `rollback_excluded_feature_ids` leaves them out of a mesh), and whatever the route appends lands there. When the route
-returns (or fails), the later features are put back after it, so the new feature is stored just before the anchor and the later
-features rebuild on the next build (a later feature that loses a reference shows `lost_reference`, as for any edit upstream of it).
-Without the parameter nothing changes.
+One decorator does it for every route (`takes_insert_before`). While the route runs it reads a request-scoped stand-in for the Part
+(`get_part_or_404`, `app.document.store.part_stand_in`) whose features stop just before `insert_before`: every check and build the
+route makes sees the Part as it was at that point (the anchor and every later feature left out, as `rollback_excluded_feature_ids`
+leaves them out of a mesh), and whatever the route appends lands there. When the route returns, its features go into the real list in
+one step, just before the anchor; the later features rebuild on the next build (a later feature that loses a reference shows
+`lost_reference`, as for any edit upstream of it). A failed route changes no feature list. Without the parameter nothing changes.
 
-The route runs under the session's request lock (`app.session_hooks`: every non-GET of a session is serialised), so no other edit
-sees the shortened list; a plain GET of the same session that arrives while the route runs could, as it can see any edit half made.
+The real Part is never cut (manager review of D2+D3, finding 1): another request (the presenter's own GETs, a save) and a background
+job's thread read the whole history while the route runs, and see the new feature once it is spliced in.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 import inspect
 import threading
 import typing
 from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Iterator
 
 from fastapi import HTTPException, Query
 
 from app.document.models import Part
-from app.document.store import get_part_or_404
+from app.document.store import get_part_or_404, part_stand_in
 
 _DESCRIPTION = (
     "Rolled back (spec 13): make the feature as if the history stopped just before this feature, and store it there; the later "
@@ -34,10 +36,11 @@ _DESCRIPTION = (
 )
 
 
-# The features held back while a Part's list is cut, by Part object. A background job (`app.document.jobs`) adds its feature from
-# its own thread, outside the request lock: `append_feature` puts it after them, at the end, where it belongs.
-_cut_lock = threading.Lock()
-_held_back: dict[int, list] = {}
+# Splicing the new features into the real list and a background job's append (`app.document.jobs`, from its own thread, outside
+# the request lock) take this lock, so neither loses the other's change.
+_splice_lock = threading.Lock()
+# The insertion the current request is making: (the stand-in, the real Part, the anchor's index in the real list).
+_insertion: ContextVar[tuple | None] = ContextVar("feature_insertion", default=None)
 
 
 def _anchor_index(part: Part, insert_before: str) -> int:
@@ -51,35 +54,42 @@ def _anchor_index(part: Part, insert_before: str) -> int:
 
 
 @contextmanager
-def feature_insert_point(part: Part, insert_before: str) -> Iterator[None]:
-    """The Part's features cut just before `insert_before` for the duration; whatever the route appends meanwhile lands before it."""
-    with _cut_lock:
+def feature_insert_point(part: Part, insert_before: str) -> Iterator[Part]:
+    """While the block runs, the request reads a stand-in for `part` (`get_part_or_404`) whose features stop just before
+    `insert_before`; the real Part is never cut, so a save, a mesh or a job reading it meanwhile sees the whole history. When the block
+    ends without an error, the stand-in's features (the prefix, plus whatever the route made or removed) are put in the real list in one
+    step, before the anchor and everything after it, and any other field the route set on the stand-in is copied over. After an error
+    the real Part's features are as they were."""
+    with _splice_lock:
         index = _anchor_index(part, insert_before)
-        later = part.features[index:]
-        part.features = part.features[:index]
-        _held_back[id(part)] = later
+        stand_in = dataclasses.replace(part, features=part.features[:index])
+    token = _insertion.set((stand_in, part, index))
     try:
-        yield
+        with part_stand_in(part.id, stand_in):
+            yield stand_in
     finally:
-        with _cut_lock:
-            del _held_back[id(part)]
-            part.features = [*part.features, *later]
+        _insertion.reset(token)
+    with _splice_lock:
+        part.features = [*stand_in.features, *part.features[index:]]
+        for f in dataclasses.fields(Part):
+            if f.name != "features" and getattr(stand_in, f.name) is not getattr(part, f.name):
+                setattr(part, f.name, getattr(stand_in, f.name))
 
 
 def append_feature(part: Part, feature) -> None:
-    """`part.add_feature` for a caller outside the request (a background job): at the very end, after any features held back."""
-    with _cut_lock:
-        held = _held_back.get(id(part))
-        if held is not None:
-            held.append(feature)
-        else:
-            part.add_feature(feature)
+    """`part.add_feature` for a caller outside the request (a background job), never lost to a splice made at the same moment."""
+    with _splice_lock:
+        part.add_feature(feature)
 
 
 def held_back_features(part: Part) -> list:
-    """The features after the cut while `part`'s list is cut (empty otherwise): what the whole history still has after it."""
-    with _cut_lock:
-        return list(_held_back.get(id(part), []))
+    """When `part` is the current request's stand-in: the real Part's features from the anchor on (what the whole history still has
+    after the bar). Else empty."""
+    insertion = _insertion.get()
+    if insertion is None or insertion[0] is not part:
+        return []
+    _, real, index = insertion
+    return list(real.features[index:])
 
 
 def _with_parameter(endpoint, wrapper):
@@ -104,7 +114,7 @@ def takes_insert_before(endpoint):
 
     @functools.wraps(endpoint)
     def wrapper(*args, insert_before: str | None = None, **kwargs):
-        if insert_before is None:
+        if not insert_before:  # absent, or `?insert_before=` (empty: absent, as `""` is for a move's `folder_id`)
             return endpoint(*args, **kwargs)
         part = get_part_or_404(kwargs["part_id"])
         with feature_insert_point(part, insert_before):
@@ -119,7 +129,7 @@ def refuses_insert_before(endpoint):
 
     @functools.wraps(endpoint)
     def wrapper(*args, insert_before: str | None = None, **kwargs):
-        if insert_before is not None:
+        if insert_before:
             raise HTTPException(
                 status_code=422,
                 detail={"type": "insert_before_unsupported", "message": "this feature is made by a background job and is always appended"},

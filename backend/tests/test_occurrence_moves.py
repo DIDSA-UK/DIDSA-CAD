@@ -83,6 +83,14 @@ def _point(transform: RigidTransform, p):
 
 # The robot: root "robot" places base (a part), arm and arm2 (sub-assemblies of Part "arm"), and a tool sub-assembly. Part "arm" places
 # link and pin; "tool" places grip. Mates: root m1 base~arm/link, root m2 base~arm2/link; arm's own m3 link~pin.
+def _make_real_part(part_id):
+    """Give a featureless test Part one (sketch) feature, so it is a part rather than an empty assembly (spec 16)."""
+    from app.document.models import Plane, SketchFeature
+    from app.sketch.store import create_sketch
+
+    get_part_or_404(part_id).features.append(SketchFeature(id=f"{part_id}-sketch", sketch_id=create_sketch(Plane.XY).id))
+
+
 def _robot(root_mates=None, arm_mates=None, arm2=True):
     root_occ = [_occ("base", "plate", fixed=True), _occ("arm", "arm", transform=_tf((100.0, 0.0, 0.0), (0.0, 0.0, 1.0), 90.0))]
     if arm2:
@@ -228,6 +236,7 @@ def test_an_id_clash_in_the_target_gives_a_new_id_and_the_mates_follow_it():
 )
 def test_refusals_change_nothing(from_, to_parent, kind):
     _robot()
+    _make_real_part("plate")  # a part with features (a featureless Part with no occurrences is an empty assembly: item 9)
     get_part_or_404("robot").occurrences.append(get_part_or_404("robot").occurrences[0].__class__(id="gone", external_ref="parts/gone.didsa"))
     before = _export()
     answer = _move("robot", from_, to_parent, expect=422)
@@ -439,3 +448,126 @@ def test_a_dry_run_does_not_bump_the_document_revision():
     assert client.get("/document/parts/robot/occurrences").headers["x-document-revision"] == revision
     _move("robot", ["tool"], ["arm"])
     assert client.get("/document/parts/robot/occurrences").headers["x-document-revision"] != revision
+
+
+# --- manager review fixes ------------------------------------------------------------------------------------------------------------
+
+
+def _face_ref(path, body_id, index):
+    return {"occurrence_id": path, "subshape_ref": {"body_id": body_id, "shape_type": "face", "index": index}, "plane_ref": None, "point_ref": None}
+
+
+def test_listing_the_mates_after_a_move_does_not_make_the_undo_stale():
+    """Finding 2: `GET .../mates` re-validates references and persists what it finds (an adopted signature). That is not a change
+    by the user: the undo still works."""
+    from tests.test_feature_insert_before import _box
+
+    plate_id, _, body_id = _box()
+    exported = _export()
+    asm = _with(
+        _part("asm", "Asm", [_occ("a", plate_id, fixed=True), _occ("sub", "sub", transform=_tf((50.0, 0.0, 0.0)))]),
+        [{"id": "m", "type": "coincident", "references": [_face_ref("a", body_id, 0), _face_ref("sub/c", body_id, 1)], "value": None, "flipped": False, "suppressed": False}],
+    )
+    sub = _part("sub", "Sub", [_occ("c", plate_id)])
+    payload = {**exported, "document": {**exported["document"], "root_part_id": "asm", "parts": [*exported["document"]["parts"], asm, sub]}}
+    assert client.post("/document/import/native", json=payload).status_code == 200
+    before = _export()  # the export re-validates too (and persists): taken before the drift
+    # A drifted reference: face 0's signature stored with index 1 (as after an upstream edit renumbered the faces).
+    import dataclasses
+
+    from app.document.models import SubShapeRef, SubShapeType
+    from app.document.router import compute_part_bodies
+    from app.document.subshape_identity import measure_signature
+
+    body = compute_part_bodies(get_part_or_404(plate_id))[body_id]
+    face0 = SubShapeRef(body_id=body_id, shape_type=SubShapeType.FACE, index=0)
+    mate = get_part_or_404("asm").mates[0]
+    drifted = dataclasses.replace(face0, index=1, signature=measure_signature(body, face0, 0))
+    mate.references = [dataclasses.replace(mate.references[0], subshape_ref=drifted), mate.references[1]]
+    before_ref = get_part_or_404("asm").mates[0].references[0].subshape_ref
+    answer = _move("asm", ["a"], ["sub"])
+    (moved,) = answer["mates_moved"]
+    assert client.get("/document/parts/sub/mates").status_code == 200
+    stored = next(m for m in get_part_or_404("sub").mates if m.id == moved["new_id"])
+    assert stored.references[0].subshape_ref.index == 0 != before_ref.index  # the listing did persist a re-found index
+    _undo("asm", answer["undo"])
+    restored = _export()
+    from app.document.occurrence_moves import _without_revalidation
+
+    strip = lambda doc: _without_revalidation([p for p in doc["document"]["parts"] if p["id"] in ("asm", "sub")])  # noqa: E731
+    assert strip(restored) == strip(before)  # the drift's signature is the only difference (the test put it there)
+    assert get_part_or_404("asm").mates[0].references[0].subshape_ref.signature == drifted.signature
+
+
+def _floats(value):
+    """Every JSON number as a float, as GDScript reads them."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        return float(value)
+    if isinstance(value, dict):
+        return {k: _floats(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_floats(v) for v in value]
+    return value
+
+
+def test_an_undo_that_went_through_a_float_only_client_still_reads():
+    """Item 3: a face index sent back as `3.0` is read as 3; a non-whole one is refused (422 `invalid_undo`)."""
+    _robot(root_mates=[{**_mate("mf", "base", "arm/link"), "references": [_face_ref("base", "b1", 3), _face_ref("arm/link", "b2", 4)]}], arm_mates=[])
+    before = _export()
+    answer = _move("robot", ["arm", "link"], [])
+    bad = _floats(answer["undo"])
+    _undo("robot", _floats(answer["undo"]))
+    assert _export() == before
+    index = get_part_or_404("robot").mates[0].references[0].subshape_ref.index
+    assert index == 3 and type(index) is int
+    again = _move("robot", ["arm", "link"], [])
+    mate_entry = next(p for p in again["undo"]["parts"] if p["part_id"] == "robot")
+    mate_entry["before"]["mates"][0]["references"][0]["subshape_ref"]["index"] = 3.5
+    assert _undo("robot", again["undo"], expect=422)["detail"]["type"] == "invalid_undo"
+    assert bad
+
+
+def test_the_answer_is_built_before_the_commit(monkeypatch):
+    """Item 5: a failure while building the answer leaves the move unmade, never made without its undo."""
+    _robot()
+    before = _export()
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("while answering")
+
+    monkeypatch.setattr(occurrence_moves, "_placements", boom)
+    with pytest.raises(RuntimeError):
+        _move("robot", ["arm", "link"], [])
+    assert _export() == before
+
+
+@pytest.mark.parametrize("query, bumps", [("dry_run=1", False), ("dry_run=yes", False), ("dry_run=true&dry_run=false", True), ("dry_run=false", True)])
+def test_the_dry_run_is_read_as_fastapi_reads_it(query, bumps):
+    """Item 7: the revision rule reads `dry_run` as the route does (the last value; FastAPI's true spellings)."""
+    _robot()
+    revision = client.get("/document/parts/robot/occurrences").headers["x-document-revision"]
+    response = client.post(f"/document/parts/robot/occurrence-moves?{query}", json={"from": ["tool"], "to_parent": ["arm"]})
+    assert response.status_code == 200 and response.json()["dry_run"] is not bumps
+    assert (client.get("/document/parts/robot/occurrences").headers["x-document-revision"] != revision) is bumps
+
+
+def test_a_reorder_between_two_placements_answers_the_path_through_to_parent():
+    """Item 8: the new path is read through `to_parent`."""
+    _robot()
+    answer = _move("robot", ["arm", "pin"], ["arm2"], before="link")
+    assert answer["kind"] == "reorder" and answer["path"] == ["arm2", "pin"]
+    assert _ids("arm") == ["pin", "link"]
+
+
+def test_a_sub_assembly_a_move_emptied_can_take_a_component_back():
+    """Item 9: a Part with neither occurrences nor features is an empty assembly, not a part."""
+    _robot(arm2=False)
+    _move("robot", ["tool", "grip"], [])
+    assert _ids("tool") == []
+    assert _move("robot", ["grip"], ["tool"])["path"] == ["tool", "grip"]
+    # A real part (it has features) is still refused.
+    get_part_or_404("tool").occurrences.clear()
+    _make_real_part("tool")
+    assert _move("robot", ["base"], ["tool"], expect=422)["detail"]["type"] == "target_not_assembly"
