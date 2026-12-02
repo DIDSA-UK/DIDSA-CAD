@@ -9958,6 +9958,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 250));
 
       expect(storage.renames, ['bracket.didsa -> Left.didsa']);
+      expect(_TreeProbe(tester).unsavedRowKeys, contains(''), reason: 'the Part that places it is still unsaved: its file names the old path until the next Save');
       expect(storage.files.keys, containsAll(['Left.didsa', 'copy.didsa']));
       expect(storage.files.keys, isNot(contains('bracket.didsa')));
       await fileMenu(tester, 'Save All');
@@ -9979,6 +9980,19 @@ void main() {
       expect(storage.renames, isEmpty);
       await fileMenu(tester, 'Save All');
       expect(storage.files.keys.toSet(), {'top.didsa', 'Foo.didsa', 'gasket.didsa'});
+    });
+
+    testWidgets('the plain Rename of a Part to a name its file already has does not say "already its name" (it is renameFile\'s, as before)',
+        (tester) async {
+      final (:backend, :storage) = await openSaved(tester, gasket: true);
+      await _TreeProbe(tester).menuAction('occ-3', 'Rename');
+      await tester.enterText(find.byType(TextFormField), 'gasket');
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Rename'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.textContaining('That is already its name'), findsNothing);
+      expect(storage.files.keys, contains('gasket.didsa'));
     });
 
     testWidgets('the row menu has no Rename file... on a component that was never written', (tester) async {

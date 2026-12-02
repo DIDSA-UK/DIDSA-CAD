@@ -132,6 +132,8 @@ void main() {
       ];
       const session = {'a': 'tmp.didsa', 'b': 'a.didsa'};
       expect(problem('a', current: 'tmp.didsa', pending: pending, session: session), contains('waiting'));
+      // A component with no file yet that was given that path counts too.
+      expect(problem('a', current: 'tmp.didsa', pending: [pending.first], session: const {'a': 'tmp.didsa', 'n': 'a.didsa'}), contains('waiting'));
       // ... and once b has moved on, it can.
       final moved = [pending.first, const PendingFileRename(partId: 'b', fromPath: 'b.didsa', toPath: 'c.didsa')];
       expect(problem('a', current: 'tmp.didsa', pending: moved, session: const {'a': 'tmp.didsa', 'b': 'c.didsa'}), isNull);

@@ -35,6 +35,9 @@ String fileNameFor(String typed, String currentPath) {
   return hasNativeExtension(name) ? name : '$name${nativeExtensionOf(currentPath)}';
 }
 
+/// What [fileNameProblem] says for a name the file already has.
+const String kAlreadyItsName = 'That is already its name';
+
 /// Characters a file name may not hold on one of the platforms the app runs on.
 final RegExp _badFileNameCharacters = RegExp(r'[\\/:*?"<>|\x00-\x1f]');
 
@@ -64,10 +67,15 @@ String? fileNameProblem(
   // Back to the name it has on disk: it cancels the waiting rename, unless another waiting rename has taken that name meanwhile (it was
   // free while this file was leaving it).
   if (own != null && nativeBaseNameKey(target) == nativeBaseNameKey(own.fromPath)) {
-    final claimed = pending.where((p) => p.partId != partId && nativeBaseNameKey(p.toPath) == nativeBaseNameKey(target));
-    return claimed.isEmpty ? null : 'Another rename waiting for Save already uses that name';
+    final claimed = [
+      for (final p in pending)
+        if (p.partId != partId) p.toPath,
+      for (final entry in sessionPaths.entries)
+        if (entry.key != partId) entry.value,
+    ];
+    return findNativeNameCollision(target, claimed) == null ? null : 'Another rename waiting for Save already uses that name';
   }
-  if (nativeBaseNameKey(target) == nativeBaseNameKey(currentPath)) return 'That is already its name';
+  if (nativeBaseNameKey(target) == nativeBaseNameKey(currentPath)) return kAlreadyItsName;
   final leaving = {for (final p in pending) p.fromPath};
   final ownPaths = {currentPath, if (own != null) own.fromPath};
   final taken = <String>[

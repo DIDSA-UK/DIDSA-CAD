@@ -12824,6 +12824,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     );
     if (newPath == null || !mounted) return;
 
+    // D7: files Rename file... left waiting move first (see [_saveFocusedPart]), in the folder they were made in ([initialRoot]: the dialog's
+    // Change Folder may have picked another), and before the checks below: a Part with a waiting rename has its file at the old path still.
+    if (!await _applyPendingFileRenames(initialRoot) || !mounted) return;
+
     // Save As to the very file it already lives in is just a Save: no new
     // identity, no reopen (a re-minted copy over the original would orphan
     // every other file's `external_ref` to it).
@@ -12848,9 +12852,6 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     //    pointing at the original; repointing the Occurrence at the copy
     //    (SolidWorks "replace component") is a possible follow-up.
     final isRootPart = focusPartId == _part?.id;
-    // D7: files Rename file... left waiting move first (see [_saveFocusedPart]), in the folder they were made in ([initialRoot]: the dialog's
-    // Change Folder may have picked another), and before the next check: a Part with a waiting rename has its file at the old path still.
-    if (!await _applyPendingFileRenames(initialRoot) || !mounted) return;
     // A component made in place (Create Component) has an auto-assigned path
     // but no file behind it yet. Saving it under a chosen name is the first
     // save of that component - it takes the name, not "a copy next to a
@@ -28096,7 +28097,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
           // else should change a file's extension implicitly.
           final newFileName = hasNativeExtension(newName) ? newName : '$newName${nativeExtensionOf(oldPath)}';
           // D7: a name another Part's waiting rename (or a path the session will write) has is not free, though no file is there yet. The
-          // folder itself is [StorageService.renameFile]'s to check, as before.
+          // folder itself, and a name the file already has, are [StorageService.renameFile]'s to check, as before.
           final clash = fileNameProblem(
             newFileName,
             partId: partId,
@@ -28105,7 +28106,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
             pending: _pendingFileRenames.values,
             sessionPaths: _relativePathByPartId,
           );
-          if (clash != null && clash.isNotEmpty) {
+          if (clash != null && clash.isNotEmpty && clash != kAlreadyItsName) {
             setState(() => _errorMessage = 'Renamed the component, but not its file: $clash');
           } else {
             try {
