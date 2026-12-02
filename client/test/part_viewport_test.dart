@@ -775,6 +775,51 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    // X4 (F4): the pointer hover is not drawn on an entity that is already selected (two coplanar overlays flickered). GPU-backed (skipped without one).
+    testWidgets('F4: no hover overlay on a selected face; one on an unselected face; the overlay comes back when the face is deselected', (tester) async {
+      final key = GlobalKey<PartViewportState>();
+      const face = SelectionEntityRef(kind: SelectionEntityKind.face, bodyId: 'body-1', id: 1);
+      Future<bool> pump(Set<SelectionEntityRef> selected) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 400,
+                height: 400,
+                child: PartViewport(
+                  key: key,
+                  bodies: [_boxBody],
+                  selectedPlane: null,
+                  onPlaneTap: (_) {},
+                  onBackgroundTap: () {},
+                  selectionMode: true,
+                  selectedEntities: selected,
+                ),
+              ),
+            ),
+          ),
+        );
+        final ready = await _pumpUntil(tester, () => gpuSpinnerGone(), maxPumps: 300);
+        await tester.pump();
+        return ready;
+      }
+
+      if (!await pump({face})) {
+        markTestSkipped('PartViewport GPU/Impeller setup did not complete - no real GPU backend in this sandbox');
+        return;
+      }
+      key.currentState!.debugSetHoverHit(const HoverHit(entity: face, rayT: 1));
+      await tester.pump();
+      expect(key.currentState!.debugHoverNode, isNull, reason: 'the selected face carries the selected look alone');
+      await pump(const {});
+      key.currentState!.debugSetHoverHit(const HoverHit(entity: face, rayT: 1));
+      await tester.pump();
+      expect(key.currentState!.debugHoverNode, isNotNull, reason: 'an unselected face is lit by the hover');
+      await pump({face});
+      expect(key.currentState!.debugHoverNode, isNull, reason: 'selecting the hovered face takes the hover overlay off it');
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('C4-4: a tree hover set before the scene exists lights once the scene is made', (tester) async {
       final key = GlobalKey<PartViewportState>();
       final hover = ValueNotifier<ViewportTreeHover?>(const ViewportTreeHover(instanceKeys: {'occ-1'}));

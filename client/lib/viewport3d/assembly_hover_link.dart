@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:ui' show Offset;
 
-import '../api/document_api_client.dart' show AssemblyOccurrenceInstanceDto, BodyMeshDto;
-import 'selection_hit_test.dart' show SelectionEntityRef;
+import '../api/document_api_client.dart' show AssemblyOccurrenceInstanceDto, BodyMeshDto, MateDto;
+import '../assembly/occurrence_visibility.dart' show mateDrivingOccurrenceId;
+import 'selection_hit_test.dart' show SelectionEntityKind, SelectionEntityRef;
 
 /// C4 (#12): what hovering a tree row lights in the viewport, separate from the Select Other override ([PartViewport.highlightOverride] dims
 /// everything else; this only lights). [instanceKeys] are placed instances (joined full `occurrencePath`s), each lit whole; [entities] are
@@ -108,3 +110,56 @@ class HoverThrottle<T> {
     _hasPending = false;
   }
 }
+
+/// X4 (C4-7): what hovering a mate row lights. Each reference that names a face, edge or vertex lights exactly that (by its full path: the
+/// mate's owner level, then the reference's own occurrence path), through the entities the selection draws. A reference with no sub-shape
+/// (a plane, a point, a Width mid-plane) or one the backend says is lost lights its component, as the row did before.
+///
+/// [owner] is the path of the Part that holds the mate, from the tree's root; [fullPath] adds the tree root's own path (the viewport's
+/// instances are root-based); [instanceKeysUnder] turns component paths (from the tree's root) into the placed instances they cover. A
+/// reference with an empty occurrence is the owner's own geometry: `''` at the focused level (the viewport draws it as its own), the
+/// owner's placement below it.
+ViewportTreeHover mateHoverLight(
+  MateDto mate, {
+  required List<String> owner,
+  required List<String> Function(List<String> path) fullPath,
+  required Set<String> Function(Iterable<List<String>> paths) instanceKeysUnder,
+}) {
+  final entities = <SelectionEntityRef>{};
+  final components = <List<String>>[];
+  for (var i = 0; i < mate.references.length; i++) {
+    final ref = mate.references[i];
+    final sub = ref.subshapeRef;
+    final kind = switch (sub?.shapeType) {
+      'face' => SelectionEntityKind.face,
+      'edge' => SelectionEntityKind.edge,
+      'vertex' => SelectionEntityKind.vertex,
+      _ => null,
+    };
+    final lost = mate.lostReferences.any((path) => path.startsWith('references[$i].'));
+    if (sub != null && kind != null && !lost) {
+      final occurrence = ref.occurrenceId.isNotEmpty
+          ? fullPath([...owner, ...ref.occurrenceId.split('/')]).join('/')
+          : owner.isEmpty
+              ? ''
+              : fullPath(owner).join('/');
+      entities.add(SelectionEntityRef(kind: kind, bodyId: sub.bodyId, id: sub.index, occurrenceId: occurrence));
+      continue;
+    }
+    for (final id in [ref.occurrenceId, if (ref.midplane?.bOccurrenceId != null) ref.midplane!.bOccurrenceId!]) {
+      final top = mateDrivingOccurrenceId(id);
+      if (top.isNotEmpty) components.add([...owner, top]);
+    }
+  }
+  return ViewportTreeHover(instanceKeys: components.isEmpty ? const {} : instanceKeysUnder(components), entities: entities);
+}
+
+/// X4 (F4): whether the pointer hover draws its overlay on [hovered]. Not on an entity that is already selected: the two overlays sit on the
+/// same triangles, and two coplanar translucent meshes flicker as the hover node is rebuilt on every move. The selected look wins.
+bool hoverOverlayWanted(SelectionEntityRef hovered, Set<SelectionEntityRef> selected) => !selected.contains(hovered);
+
+/// X4 (C10-4): whether the hover hit kept from before the pointer left the viewport still holds when it comes back at [enteredAt]. The hit
+/// was computed for the pointer's last position ([exitedAt]); a pointer that re-enters somewhere else (a menu closed and it was moved
+/// meanwhile, a window switch) is not over that entity, so the hit is dropped until the first move recomputes it. Unknown positions keep the hit.
+bool hoverHitSurvivesEnter({required Offset? exitedAt, required Offset enteredAt}) =>
+    exitedAt == null || (enteredAt - exitedAt).distance <= 1.0;

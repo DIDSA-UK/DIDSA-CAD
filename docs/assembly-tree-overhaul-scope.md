@@ -1437,7 +1437,7 @@ test in `tests/tree_c6.gd`.
 **Nits carried:** (each chunk adds its own here, with the chunk it is for)
 - *X5:* C0 item 8 (the chain's push-out and fling) left undone (optional). B2's second leftover (a rename during the first load) was not reproduced; no change. Items 4 (`_appliedFocusPath`) and 7 (Isolate's owner) are code changes with no failing test. Half is `min(2/3 space, full - 3 rows)`; measured on 390 x 844: space 788, peek 164, half 525, full 764.
   High-review nits: (a) `_guidesOf` keeps one guide per capped x, so a last child's own `start` line can be lost under a parent's `end` at the 4-level cap, and the title's line (depth 0) shares x with depth-1 chevrons; (b) `quick-tree-fab`'s `selected` is never true (the button is hidden while the tree is open) and the Assembly-lens tint of the old corner button was dropped; (c) `_treeModel.tree?.partId` in the owner fallbacks of `_setOccurrenceHidden` / `_onOccurrenceLongPress` can name the root Part for a stale nested row; (d) `_pinnedKeys` updates a frame late (a row can be announced twice for one frame) and is not cleared at peek; (e) the measured heights apply a frame late and `_scheduleRemeasure` queues a callback every build.
-- *X1+X2:* the selection-mode border and quick-column badge still follow `_selectionMode` only, so a mouse (always selecting) shows no
+- *X1+X2* (placed on X4 and handled there: see 13.8's entry): the selection-mode border and quick-column badge still follow `_selectionMode` only, so a mouse (always selecting) shows no
   mode cue; left so the desktop viewport has no permanent border (X4 or later may decide). The pattern direction pick
   (`componentPatternDirectionFromRef`) resolves against the root Part with a root path, unchanged and untested under a focus. A
   Width/Symmetric mate left open while the focus moves keeps its stale ghost until the next pick or Confirm (the picks are refused, not
@@ -1988,25 +1988,25 @@ change.
 |---|---|---|---|---|
 | X1 + X2 (S1): mates under a focus (F9(b)); desktop selection (F11, F5) | merged 2 Dec | #424 | strongest | Not from the overhaul. One PR. Owner: try on DeX (13.8) |
 | X3 (S5) sketch mouse drag (F3) | merged 2 Dec | #427 | Sonnet 5.5 | Not from the overhaul. `beginPointDrag` / `beginLineDrag` take the press point; the Orbit View's mouse grab and touch drag mode pass it. Not run on a device |
-| X4 (S6) Edit Mate, flickers (F7, F4, F14), C4-7, C10-4 | not started | | | F7, F4, F14 not from the overhaul |
+| X4 (S6) Edit Mate, flickers (F7, F4, F14), C4-7, C10-4 | PR open | #NNN | Sonnet 5.5 | Not from the overhaul. Edit Mate docks in the desktop pane (the phone keeps its dialog); no pointer hover on a selected entity (the selected look wins); Select Other's undo and list in one update; a mate row lights its two faces; a re-entered pointer drops a stale hover hit; takes X1+X2's nits (13.8). No GPU or device: the three looks (F4, F14, C4-7) and C10-4 are not seen |
 | X5 (S4) C0 + F6, F13, F15, F16 | merged 2 Dec | #429 | Sonnet 5.5 | Replaces C0 (12.6). `/code-review high`: 0 important, 5 nits (13.8); no fix commits, so no medium round. Not run on a device |
 | X6 (S3) contract (F1, F8), C10-2 | merged 2 Dec | #426 | Sonnet 5.5 | Vectors v4, spec 3 and 13; Flutter model passes v4; C10-2 done (model test). Manager review done (2 Dec): 2 important fixed, nits X6-6, X6-7 |
-| X8 (S5) bodies while sketching (F2) | PR open | 430 | Sonnet 5.5 | Not from the overhaul. The sketcher draws the other placed instances faded and not pickable, in the focused part's frame; View menu switch "Other components"; takes X3's nits (a)-(c). No GPU: the render and the real fade are not seen |
+| X8 (S5) bodies while sketching (F2) | merged 2 Dec | #430 | Sonnet 5.5 | Not from the overhaul. The sketcher draws the other placed instances faded and not pickable, in the focused part's frame; View menu switch "Other components"; takes X3's nits (a)-(c). No GPU: the render and the real fade are not seen |
 | X9 (S2) test document (F10) | merged 2 Dec | #425 | not recorded | Lets the owner finish C2's check. `tools/test_documents/broken_mate_deep.py`, `docs/assembly-tree/test-documents/broken-mate-3-deep/`, `backend/tests/test_broken_mate_deep_document.py` |
 | X10 | dissolved | | | Items moved to X4, X6, X7; C5-1, C5-2, C10-3 closed |
-| X11 (S8) VR | not started | | | v4 (from v2), root name, Origin folder, C8-1 to C8-3, C9-1 to C9-4 |
+| X11 (S8) VR | merged 2 Dec | DIDSA-VR #110 | not recorded | Vectors v4 (145 cases, from v2), the root's name (`Rover <Part 1>`; World and Table PARTS trees only), the Origin folder first on the live part; level folders (Mates / Patterns) drawn as labelled rows that do not open (their items stay Phase D); C8-1 to C8-3 and C9-1 to C9-4 done. Its report has no Review line (13.4). Headset and live backend not checked |
 
 ### 13.8 Hand-off
 
 **Investigation done (1 Dec 2026).** Findings located and placed; results in the findings file's section 4.
 
-**State (2 Dec 2026):** S1 (X1 + X2, #424), S2 (X9, #425), S3 (X6, #426, manager review done) and S5's X3 (#427) and S4's X5 are merged. In
-flight: X8 (430). **Next:** S8 (X11, VR); then S6 (X4), then S7 (X7).
+**State (2 Dec 2026):** S1 (X1 + X2, #424), S2 (X9, #425), S3 (X6, #426, manager review done), S5's X3 (#427) and X8 (#430), S4's X5 (#429) and
+S8's X11 (DIDSA-VR #110) are merged. In flight: X4 (#NNN). **Next:** S7 (X7).
 
-**Carried nits placed (2 Dec):** X3's (a)-(c) went to **X8** (done there). X1+X2's go to **X4** (the
+**Carried nits placed (2 Dec):** X3's (a)-(c) went to **X8** (done there). X1+X2's went to **X4** (the
 viewport and pick code): the mode cue for a mouse, the pattern direction pick under a focus, the stale Width ghost when the focus
 moves, `_pickScopeFace` and the Width parallel check sending an unrebased path; the `_anyToolSessionActive` / `_anyToolPanelOpen`
-overlap is X4's to tidy or leave. X6-2 to X6-5 and X6-7 are **X7**'s, as marked. X9's three stay carried (a CI step for the
+overlap was X4's to tidy or leave (the X1+X2 entry below says what X4 did with each). X6-2 to X6-5 and X6-7 are **X7**'s, as marked. X9's three stay carried (a CI step for the
 document copies; the OCCT face order on arm64; the two `compose` copies): none blocks the owner's C2 check.
 
 **Not verified by the investigation:** nothing was run on DeX, a phone, a GPU or the headset. F9(b) was reproduced (client probe
@@ -2050,15 +2050,25 @@ copy v4; `origin_folder`, `root_name` and the optional `document_name`.
 
 **Nits carried:** (each chunk adds its own here, with the chunk it is for)
 - X8: (a) hiding the reference body also hides the context (the viewport's `bodiesHidden`), while the "Other components" switch still reads on. (b) The context's edges are not faded (as under a focus). (c) A document root's own sketch gets no context (the root has no focus path); showing it would need the instances at an identity frame. (d) `_sketchContextInstances` recomputes on every ping before the equality check reuses the list; cache on the mesh and focus identities if a large assembly shows it.
-- *X1+X2:* the selection-mode border and quick-column badge still follow `_selectionMode` only, so a mouse (always selecting) shows no
-  mode cue; left so the desktop viewport has no permanent border (X4 or later may decide). The pattern direction pick
-  (`componentPatternDirectionFromRef`) resolves against the root Part with a root path, unchanged and untested under a focus. A
-  Width/Symmetric mate left open while the focus moves keeps its stale ghost until the next pick or Confirm (the picks are refused, not
-  sent). `_anyToolSessionActive` / `_anyToolPanelOpen` overlap; the empty-click rule uses the first plus the pattern panel and a tree
-  picker. `_pickScopeFace` and the Width parallel check send the unrebased path for a pick outside the focus (a 422 with the new text,
-  not a guard). Pattern direction, drawer-selected mate edit and the viewport mouse test are untested on a GPU.
+- *X1+X2* (placed on X4; each marked, 2 Dec): **(a) mode cue, done for the phone layout with a mouse:** the selection border, the Start button's badge and
+  the Orbit / Select button follow what the viewport does (`_selectionModeCue`; test "the phone layout with a mouse shows selection mode"). The
+  **desktop layout is left as it was** (it follows `_selectionMode`: no button changes the mode there, and the border still comes and goes with the
+  picker tools), so a permanent desktop border, or none at all, is still the owner's call. **(b) pattern direction under a focus, done:** the direction is
+  read from the focused Part with the focused level's path, and a pick outside the focus is refused with a message (tests "Pattern Component's direction
+  pick under a focus ..." and "a direction pick outside the focus is refused"). **(c) stale Width ghost, done:** `_refreshFocusTargetContent` re-runs the
+  mate preview when a New Mate is open, so the old picks' ghost goes and the outside-focus message shows at the focus change (test "a Width mate left open
+  while the focus moves"). **(d) the Width parallel check, done** (a face outside the focus is said so and nothing is sent; test "a Width pair with a face
+  outside the focus"); **`_pickScopeFace`, done in code, no test** (a face outside the focus fails its owner lookup with "it is outside the part being
+  edited"; no harness for the Pattern / Mirror scope was built for it). **(e) the `_anyToolSessionActive` / `_anyToolPanelOpen` overlap, left:** the
+  empty-click rule uses the first, the pattern panel, a tree picker and now `_mateEditActive`; merging them would touch about 30 call sites for no change in
+  behaviour. **Still carried:** the viewport mouse test, the drawer-selected mate edit and the pattern direction pick are untested on a real GPU.
 - X3: (a)-(c) **done in X8** (430): (a) the two doc comments reworded; (b) `sketch_screen_assembly_context_test` "a mouse grab hands a point or a line the press point"; (c) `sketch_controller_test` "a Polygon edge grabbed with the cursor far away" and "a Circle centre grabbed with the cursor far away".
 
+- *X11* (DIDSA-VR #110, merged 2 Dec; from its description and `docs/status.md`): the level folders are drawn as labelled rows (count and health) but their
+  **items are not read or drawn in VR**, so a folder cannot be opened there (Phase D, owner answer 8); C8-4 stays with #17. C8-1 to C8-3 and C9-1 to C9-4
+  are done in it (its status entry lists each). Its report carried no Review line (13.4), so no review result is recorded for it. **Not verified there:**
+  the headset (how the Origin folder, the longer root name `Rover <Part 1>` and the level-folder rows read at arm's length), a live backend
+  (`e2e_assembly_tree.gd` was not run against vectors v4's answers, which did not change), a real laser press, and the Planes / Origin eyes by hand.
 - *X9:* the generator's `--check` is not in CI (it needs the backend's environment, and the backend job's image holds `backend/`
   only), and `backend-verify.yml` runs only on `backend/**`, so the copy-equality test skips in CI and a docs-only change runs
   nothing: the owner's copy can drift from the tested one with CI green. A step on a runner that has `docs/` could compare the
@@ -2089,7 +2099,10 @@ copy v4; `origin_folder`, `root_name` and the optional `document_name`.
 and mate two of its parts (two picks, and Width); the same in Edit Alone and on the second placement. X2's part (DeX): left
 click and hover on faces at open, after Move/Rotate (menu and drawer), after Esc, after closing a tool; an empty click clears a
 component, a mate row and a plane. After **X9**: C2's broken-mate check with the test document (desktop and phone): copy `docs/assembly-tree/test-documents/broken-mate-3-deep/` as its README says; the README lists what each level's Mates folder and bubble should show. How the apps draw it was not seen by X9 (no DeX, phone or GPU there). At the end:
-F3 (drag a circle by its centre and a line's end, Orbit View and 2D), F4, F6, F7, F14, F15, F16, F13, F1, F8, F9(a), F2 as built;
+F3 (drag a circle by its centre and a line's end, Orbit View and 2D), F4 (move the mouse over a selected face: one look, no flicker), F6, F7 (Edit a mate
+from its row on DeX: the panel is at the left, the view still pans and orbits while it is open, the ghost follows the fields; on the phone it is still a
+dialog), F14 (double-tap and hold on a selected face on a touch screen, no flash of the selection), C4-7 (hover a mate row: its two faces light, on the
+second placement too) and C10-4 (leave the viewport with a menu over it, come back elsewhere: no stale light), F15, F16, F13, F1, F8, F9(a), F2 as built;
 and from 12.8 still owed: the headset checks for C7, C8 and C9, a methodical pass of B6-B8.1 and C6, and X11's BUILD tab.
 
 ## Sources
