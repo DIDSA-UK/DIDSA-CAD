@@ -3360,6 +3360,34 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('X8 (F2): a sketch on a part opened alone gives the sketcher no surroundings', (tester) async {
+    final backend = _FakeDocumentBackend(
+      seedFeatures: [
+        {'type': 'sketch', 'id': 'feature-1', 'sketch_id': 'sketch-1', 'locked': false},
+      ],
+    );
+    final documentApi = DocumentApiClient(httpClient: MockClient((request) async => backend.handle(request)));
+    final sketchBackend = _FakeSketchBackend();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PartScreen(
+          documentApi: documentApi,
+          sketchApiFactory: () => SketchApiClient(httpClient: MockClient((r) async => sketchBackend.handle(r))),
+        ),
+      ),
+    );
+    await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
+    await tapQuickButton(tester, 'quick-tree-fab');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    await _editFromTree(tester, 'Sketch 1');
+    await _pumpUntil(tester, () => find.byType(SketchScreen).evaluate().isNotEmpty);
+    final source = tester.widget<SketchScreen>(find.byType(SketchScreen)).referenceSource!;
+    expect(source.contextInstances, isEmpty);
+    expect(source.contextFocusedPath, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('bug report 2026-11-18 B: a sketch opened from the Part has the feature tree, read-mostly', (tester) async {
     final backend = _FakeDocumentBackend(
       seedFeatures: [
@@ -14624,6 +14652,43 @@ void main() {
           expect(_TreeProbe(tester).view.title, 'Build Tree');
           expect(_TreeProbe(tester).model.liveKey, 'asm-1/c1/d1', reason: 'the part is the live row');
           expect(_TreeProbe(tester).model.selectedKey, 'asm-1/c1/d1#feature:d1-extrude');
+          expect(tester.takeException(), isNull);
+        });
+
+        testWidgets('X8 (F2): a sketch opened by Edit in context hands the sketcher the rest of the assembly, in the focused part\'s frame', (tester) async {
+          Map<String, dynamic> placed(List<String> path, double x) => {
+                ...instance(path),
+                'world_transform': {
+                  'translation': [x, 0.0, 0.0],
+                  'rotation_axis': [0.0, 0.0, 1.0],
+                  'rotation_angle_degrees': 0.0,
+                },
+              };
+          final backend = await openNested(tester, layout: desktop(), configure: (b) {
+            b.subOccurrences = {
+              'sub': [occ('c1', part: 'deep', ref: 'parts/deep.didsa'), occ('c2')],
+              'deep': [occ('d1')],
+            };
+            b.extraAssemblyInstances = [
+              placed(['asm-1', 'c1', 'd1'], 100),
+              placed(['asm-1', 'c2'], 140),
+            ];
+            b.extraPartFeatures['d1-part'] = [for (final f in deepFeatures) {...f}];
+            b.treeFeatureCounts['d1-part'] = deepFeatures.length;
+          });
+          expect(backend, isNotNull);
+          await openDownTo(tester, ['asm-1', 'c1', 'd1']);
+          await doubleClick(tester, featureRow('asm-1/c1/d1#feature:d1-sketch'));
+          await _pumpUntil(tester, () => find.byType(SketchScreen).evaluate().isNotEmpty);
+
+          final source = tester.widget<SketchScreen>(find.byType(SketchScreen)).referenceSource!;
+          expect(source.contextFocusedPath, ['asm-1', 'c1', 'd1']);
+          final byPath = {for (final i in source.contextInstances) i.occurrencePath.join('/'): i};
+          expect(byPath.containsKey('asm-1/c1/d1'), isFalse, reason: 'the focused instance is the sketcher\'s own bodies');
+          expect(byPath.containsKey('asm-1/c2'), isTrue);
+          expect(byPath['asm-1/c2']!.worldTransform.translation, [40.0, 0.0, 0.0],
+              reason: "c2 (x 140) seen from d1 (x 100): in the focused part's frame, which is the frame of the sketch");
+          expect(byPath.containsKey('plate'), isTrue, reason: 'a top-level part is part of the surroundings too');
           expect(tester.takeException(), isNull);
         });
 

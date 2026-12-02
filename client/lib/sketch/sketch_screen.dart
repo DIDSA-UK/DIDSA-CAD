@@ -9,7 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
-import '../api/document_api_client.dart' show BodyMeshDto;
+import '../api/document_api_client.dart' show AssemblyBodyGeometryDto, AssemblyOccurrenceInstanceDto, BodyMeshDto;
 import '../api/sketch_api_client.dart'
     show
         ApiException,
@@ -329,12 +329,23 @@ class SketchReferenceSource extends ChangeNotifier {
   SketchReferenceSource({
     this.bodies = const [],
     this.otherSketchGeometries = const {},
+    this.contextInstances = const [],
+    this.contextGeometry = const [],
+    this.contextFocusedPath = const [],
     this.earlierSketchFeatureIds,
     this.laterSketchFeatureIds = const {},
   });
 
   List<BodyMeshDto> bodies;
   Map<String, SketchGeometry3D> otherSketchGeometries;
+
+  /// X8 (F2): the other placed instances of the assembly around the focused Part, in the focused Part's own frame (as [bodies]
+  /// are), with the geometry they place. Drawn faded and not pickable. Empty outside an in-context sketch.
+  List<AssemblyOccurrenceInstanceDto> contextInstances;
+  List<AssemblyBodyGeometryDto> contextGeometry;
+
+  /// The focused occurrence's path, which [PartViewport] needs to tell the instance [bodies] stands for from the rest.
+  List<String> contextFocusedPath;
 
   /// Bug report 2026-11-18 part C3: the sketch Features EARLIER than the one being edited in the Part's feature list (what Convert Entities may
   /// take from: its tree rows become pickable and its viewport picks are accepted) and the LATER ones (which the backend refuses, 422
@@ -349,9 +360,15 @@ class SketchReferenceSource extends ChangeNotifier {
     required Map<String, SketchGeometry3D> otherSketchGeometries,
     Set<String>? earlierSketchFeatureIds,
     Set<String>? laterSketchFeatureIds,
+    List<AssemblyOccurrenceInstanceDto>? contextInstances,
+    List<AssemblyBodyGeometryDto>? contextGeometry,
+    List<String>? contextFocusedPath,
   }) {
     this.bodies = bodies;
     this.otherSketchGeometries = otherSketchGeometries;
+    this.contextInstances = contextInstances ?? this.contextInstances;
+    this.contextGeometry = contextGeometry ?? this.contextGeometry;
+    this.contextFocusedPath = contextFocusedPath ?? this.contextFocusedPath;
     this.earlierSketchFeatureIds = earlierSketchFeatureIds ?? this.earlierSketchFeatureIds;
     this.laterSketchFeatureIds = laterSketchFeatureIds ?? this.laterSketchFeatureIds;
     notifyListeners();
@@ -451,6 +468,12 @@ class SketchScreen extends StatefulWidget {
   /// as [bodies].
   final Map<String, SketchGeometry3D> otherSketchGeometries;
 
+  /// X8 (F2): what [SketchReferenceSource.contextInstances] / [contextGeometry] / [contextFocusedPath] are, for a sketch opened
+  /// without a source (tests). Empty: nothing around the focused Part to show.
+  final List<AssemblyOccurrenceInstanceDto> contextInstances;
+  final List<AssemblyBodyGeometryDto> contextGeometry;
+  final List<String> contextFocusedPath;
+
   /// Bug report 2026-11-18, part B: builds the Part's feature tree for use inside the sketcher, so the sketcher does not need
   /// the tree's many parameters. `onClose` closes the tree (the sketcher's own button toggles it too). When given, a top-left
   /// button (`sketch-tree-fab`) opens it: on the phone it slides over the viewport, on the desktop it is a left pane beside
@@ -474,6 +497,9 @@ class SketchScreen extends StatefulWidget {
     this.sketchFeatureId,
     this.planeBasis,
     this.otherSketchGeometries = const {},
+    this.contextInstances = const [],
+    this.contextGeometry = const [],
+    this.contextFocusedPath = const [],
     this.featureTreeBuilder,
     this.referenceSource,
     this.standalone = false,
@@ -494,6 +520,10 @@ class _SketchScreenState extends State<SketchScreen> {
   /// toggle, "give me a clear view of just the sketch" either way.
   bool _referenceBodyHidden = false;
 
+  /// X8: the View menu's "Other components" switch. Hides the faded assembly context only (not the focused Part's own bodies);
+  /// session-only, shown again each time a sketch opens.
+  bool _contextHidden = false;
+
   /// Whether the hamburger menu panel (see [_buildMenuPanel]) is open -
   /// plain state instead of Flutter's built-in [Scaffold.drawer]/[Drawer],
   /// which is always full-screen height by construction with no way to
@@ -509,6 +539,10 @@ class _SketchScreenState extends State<SketchScreen> {
   double _treePaneWidth = DesktopLeftPane.defaultWidth;
 
   List<BodyMeshDto> get _bodies => widget.referenceSource?.bodies ?? widget.bodies;
+  List<AssemblyOccurrenceInstanceDto> get _contextInstances =>
+      widget.referenceSource?.contextInstances ?? widget.contextInstances;
+  List<AssemblyBodyGeometryDto> get _contextGeometry => widget.referenceSource?.contextGeometry ?? widget.contextGeometry;
+  List<String> get _contextFocusedPath => widget.referenceSource?.contextFocusedPath ?? widget.contextFocusedPath;
   Map<String, SketchGeometry3D> get _otherSketchGeometries =>
       widget.referenceSource?.otherSketchGeometries ?? widget.otherSketchGeometries;
 
@@ -1683,6 +1717,11 @@ Stack(
       return PartViewport(
         key: _orbitViewportKey,
         bodies: _bodies,
+        // X8 (F2): the rest of the assembly, view only (faded, not pickable).
+        assemblyGeometry: _contextHidden ? const [] : _contextGeometry,
+        assemblyInstances: _contextHidden ? const [] : _contextInstances,
+        focusedOccurrencePath: _contextFocusedPath,
+        assemblyContextOnly: true,
         // On-device feedback ("Show reference body button in the sketcher
         // should now toggle visibility of all bodies on/off"): the same
         // toggle that used to only gate the 2D canvas's own projected
@@ -3376,6 +3415,15 @@ Stack(
       title: Text('3D View', style: titleStyle),
       initiallyExpanded: true,
       children: [
+        if (_contextInstances.isNotEmpty)
+          SwitchListTile(
+            key: const ValueKey('sketch-context-components-switch'),
+            dense: true,
+            visualDensity: density,
+            title: Text('Other components', style: titleStyle),
+            value: !_contextHidden,
+            onChanged: (value) => setState(() => _contextHidden = !value),
+          ),
         for (final mode in ViewportRenderMode.values)
           ListTile(
             dense: true,

@@ -28063,6 +28063,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final source = SketchReferenceSource(
       bodies: _visibleBodies,
       otherSketchGeometries: _otherSketchGeometriesFor(feature),
+      contextInstances: _sketchContextInstances(),
+      contextGeometry: _sketchContextGeometry(),
+      contextFocusedPath: _focusStack?.currentOccurrencePath ?? const [],
       earlierSketchFeatureIds: _sketchFeatureIdsRelativeTo(feature, earlier: true),
       laterSketchFeatureIds: _sketchFeatureIdsRelativeTo(feature, earlier: false),
     );
@@ -28138,10 +28141,54 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       source.update(
         bodies: _visibleBodies,
         otherSketchGeometries: _otherSketchGeometriesFor(feature),
+        contextInstances: _sketchContextInstances(),
+        contextGeometry: _sketchContextGeometry(),
+        contextFocusedPath: _focusStack?.currentOccurrencePath ?? const [],
         earlierSketchFeatureIds: _sketchFeatureIdsRelativeTo(feature, earlier: true),
         laterSketchFeatureIds: _sketchFeatureIdsRelativeTo(feature, earlier: false),
       );
     });
+  }
+
+  List<AssemblyOccurrenceInstanceDto> _sketchContextCache = const [];
+
+  /// X8 (F2): the assembly around the focused Part, for the sketcher to draw faded. Each placed instance is moved into the
+  /// focused Part's own frame (the frame the sketch and [_visibleBodies] are in): `localRigidTransformRelativeTo` the focused
+  /// instance's world transform. Empty when nothing is focused (a Part opened alone has no surroundings), and under Edit Alone
+  /// only what is nested in the target stays, as in the viewport. The focused instance itself is left to the sketcher's
+  /// bodies. The same list comes back while nothing changed, so the sketcher's viewport does not rebuild its nodes on every ping.
+  List<AssemblyOccurrenceInstanceDto> _sketchContextInstances() {
+    final focusedPath = _focusStack?.currentOccurrencePath ?? const <String>[];
+    final parent = _gizmoParentInstance;
+    if (focusedPath.isEmpty || parent == null) return _sketchContextCache = const [];
+    final next = <AssemblyOccurrenceInstanceDto>[
+      for (final instance in _displayAssemblyInstances)
+        if (!pathEquals(instance.occurrencePath, focusedPath) &&
+            (_editAlone == null || soloFocusShowsInstance(instance.occurrencePath, focusedPath)))
+          instance.copyWith(worldTransform: localRigidTransformRelativeTo(parent.worldTransform, instance.worldTransform)),
+    ];
+    if (_sameContextInstances(_sketchContextCache, next)) return _sketchContextCache;
+    return _sketchContextCache = next;
+  }
+
+  List<AssemblyBodyGeometryDto> _sketchContextGeometry() =>
+      (_focusStack?.currentOccurrencePath.isEmpty ?? true) ? const [] : _displayAssemblyGeometry;
+
+  static bool _sameContextInstances(List<AssemblyOccurrenceInstanceDto> a, List<AssemblyOccurrenceInstanceDto> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      final x = a[i], y = b[i];
+      if (!pathEquals(x.occurrencePath, y.occurrencePath) ||
+          x.partId != y.partId ||
+          x.hidden != y.hidden ||
+          x.color != y.color ||
+          x.worldTransform.rotationAngleDegrees != y.worldTransform.rotationAngleDegrees ||
+          !listEquals(x.worldTransform.translation, y.worldTransform.translation) ||
+          !listEquals(x.worldTransform.rotationAxis, y.worldTransform.rotationAxis)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /// The feature tree as the sketcher shows it (P3): the one tree, read-mostly ([SketchFeatureTree]). It is this screen's tree and live part,

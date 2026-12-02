@@ -5924,8 +5924,8 @@ class SketchController extends ChangeNotifier {
 
   String? _draggingPointId;
 
-  /// [cursorX]/[cursorY] and the dragged Point's own position, both as of
-  /// the moment [beginPointDrag] started the drag - the fixed reference
+  /// The pointer's position (the press point [beginPointDrag] / [beginLineDrag] was given, else [cursorX]/[cursorY]) and the
+  /// dragged Point's own position, both as of the moment the drag started - the fixed reference
   /// [updatePointDrag] computes every subsequent position from (see its doc
   /// comment for why this, rather than the touch's raw position, is what
   /// gets PATCHed).
@@ -7535,8 +7535,8 @@ class SketchController extends ChangeNotifier {
   /// already ran by the time the canvas calls this.
   ///
   /// Only ever records where the drag started - [_dragOriginCursorX]/
-  /// [_dragOriginCursorY] (the controller's own cursor, not this event's raw
-  /// touch position) and [_dragOriginPointX]/[_dragOriginPointY] (the
+  /// [_dragOriginCursorY] (the press point when the caller passes one, else
+  /// the controller's own cursor; never this event's raw touch position) and [_dragOriginPointX]/[_dragOriginPointY] (the
   /// Point's position right now). It must never itself move the Point: a
   /// double-tap's second pointer-down typically lands a few pixels off the
   /// Point's actual (snapped) position (within the touch hit-radius, not

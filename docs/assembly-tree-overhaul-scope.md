@@ -1444,7 +1444,7 @@ test in `tests/tree_c6.gd`.
   sent). `_anyToolSessionActive` / `_anyToolPanelOpen` overlap; the empty-click rule uses the first plus the pattern panel and a tree
   picker. `_pickScopeFace` and the Width parallel check send the unrebased path for a pick outside the focus (a 422 with the new text,
   not a guard). Pattern direction, drawer-selected mate edit and the viewport mouse test are untested on a GPU.
-- X3: (a) the doc comments on `beginPointDrag` and the `_dragOriginCursorX/Y` field still say the origin is the controller's cursor; reword to "the press point when passed". (b) No test asserts that `_grabEmbeddedEntityAt` passes the press point (a `sketch_screen` test or a recording stub). (c) No test for the `beginLineDrag` redirects (Polygon edge, Slot side) or a Circle centre with the cursor far away.
+- X3: (a)-(c) **done in X8** (X8PR): (a) the two doc comments reworded; (b) `sketch_screen_assembly_context_test` "a mouse grab hands a point or a line the press point"; (c) `sketch_controller_test` "a Polygon edge grabbed with the cursor far away" and "a Circle centre grabbed with the cursor far away".
 - **Done in C2** (each with its test): C1-1 (the filter's note, `assembly_tree_view_test` and `part_screen_test` ":mates :errors"); C1-2
   (`merge` prunes the items of folders that are gone, model test); C1-3 and C1-6 (`generate.py` takes only its three forms, else the usage
   and exit 2; `test_reference.py` `Arguments`); C1-4 and C1-5 (items in the spec's form, a held mate reads held; rows coloured by
@@ -1991,7 +1991,7 @@ change.
 | X4 (S6) Edit Mate, flickers (F7, F4, F14), C4-7, C10-4 | not started | | | F7, F4, F14 not from the overhaul |
 | X5 (S4) C0 + F6, F13, F15, F16 | merged 2 Dec | #429 | Sonnet 5.5 | Replaces C0 (12.6). `/code-review high`: 0 important, 5 nits (13.8); no fix commits, so no medium round. Not run on a device |
 | X6 (S3) contract (F1, F8), C10-2 | merged 2 Dec | #426 | Sonnet 5.5 | Vectors v4, spec 3 and 13; Flutter model passes v4; C10-2 done (model test). Manager review done (2 Dec): 2 important fixed, nits X6-6, X6-7 |
-| X8 (S5) bodies while sketching (F2) | not started | | | Not from the overhaul |
+| X8 (S5) bodies while sketching (F2) | PR open | X8PR | Sonnet 5.5 | Not from the overhaul. The sketcher draws the other placed instances faded and not pickable, in the focused part's frame; View menu switch "Other components"; takes X3's nits (a)-(c). No GPU: the render and the real fade are not seen |
 | X9 (S2) test document (F10) | merged 2 Dec | #425 | not recorded | Lets the owner finish C2's check. `tools/test_documents/broken_mate_deep.py`, `docs/assembly-tree/test-documents/broken-mate-3-deep/`, `backend/tests/test_broken_mate_deep_document.py` |
 | X10 | dissolved | | | Items moved to X4, X6, X7; C5-1, C5-2, C10-3 closed |
 | X11 (S8) VR | not started | | | v4 (from v2), root name, Origin folder, C8-1 to C8-3, C9-1 to C9-4 |
@@ -2000,11 +2000,10 @@ change.
 
 **Investigation done (1 Dec 2026).** Findings located and placed; results in the findings file's section 4.
 
-**State (2 Dec 2026):** S1 (X1 + X2, #424), S2 (X9, #425), S3 (X6, #426, manager review done) and S5's X3 (#427) are merged. In
-flight: nothing. **Next:** S4 (X5) and S8 (X11, VR) together; then S5 goes on to X8 once X5 is merged (its X3 is), then S6 (X4),
-then S7 (X7).
+**State (2 Dec 2026):** S1 (X1 + X2, #424), S2 (X9, #425), S3 (X6, #426, manager review done) and S5's X3 (#427) and S4's X5 are merged. In
+flight: X8 (X8PR). **Next:** S8 (X11, VR); then S6 (X4), then S7 (X7).
 
-**Carried nits placed (2 Dec):** X3's (a)-(c) go to **X8** (the same session, the same sketcher files). X1+X2's go to **X4** (the
+**Carried nits placed (2 Dec):** X3's (a)-(c) went to **X8** (done there). X1+X2's go to **X4** (the
 viewport and pick code): the mode cue for a mouse, the pattern direction pick under a focus, the stale Width ghost when the focus
 moves, `_pickScopeFace` and the Width parallel check sending an unrebased path; the `_anyToolSessionActive` / `_anyToolPanelOpen`
 overlap is X4's to tidy or leave. X6-2 to X6-5 and X6-7 are **X7**'s, as marked. X9's three stay carried (a CI step for the
@@ -2057,7 +2056,7 @@ copy v4; `origin_folder`, `root_name` and the optional `document_name`.
   sent). `_anyToolSessionActive` / `_anyToolPanelOpen` overlap; the empty-click rule uses the first plus the pattern panel and a tree
   picker. `_pickScopeFace` and the Width parallel check send the unrebased path for a pick outside the focus (a 422 with the new text,
   not a guard). Pattern direction, drawer-selected mate edit and the viewport mouse test are untested on a GPU.
-- X3: (a) the doc comments on `beginPointDrag` and the `_dragOriginCursorX/Y` field still say the origin is the controller's cursor; reword to "the press point when passed". (b) No test asserts that `_grabEmbeddedEntityAt` passes the press point (a `sketch_screen` test or a recording stub). (c) No test for the `beginLineDrag` redirects (Polygon edge, Slot side) or a Circle centre with the cursor far away.
+- X3: (a)-(c) **done in X8** (X8PR): (a) the two doc comments reworded; (b) `sketch_screen_assembly_context_test` "a mouse grab hands a point or a line the press point"; (c) `sketch_controller_test` "a Polygon edge grabbed with the cursor far away" and "a Circle centre grabbed with the cursor far away".
 
 - *X9:* the generator's `--check` is not in CI (it needs the backend's environment, and the backend job's image holds `backend/`
   only), and `backend-verify.yml` runs only on `backend/**`, so the copy-equality test skips in CI and a docs-only change runs

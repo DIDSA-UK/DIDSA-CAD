@@ -597,6 +597,8 @@ void main() {
       List<AssemblyBodyGeometryDto>? geometry,
       List<String> focusedPath = const [],
       Set<SelectionEntityRef> selected = const {},
+      bool contextOnly = false,
+      bool skipWithoutGpu = true,
     }) async {
       await tester.pumpWidget(
         MaterialApp(
@@ -606,6 +608,7 @@ void main() {
               height: 400,
               child: PartViewport(
                 key: key,
+                assemblyContextOnly: contextOnly,
                 bodies: const [],
                 selectedPlane: null,
                 onPlaneTap: (_) {},
@@ -627,9 +630,45 @@ void main() {
         maxPumps: 300,
       );
       await tester.pump();
-      if (!gpuReady) markTestSkipped('PartViewport GPU/Impeller setup did not complete - no real GPU backend in this sandbox');
+      if (!gpuReady && skipWithoutGpu) markTestSkipped('PartViewport GPU/Impeller setup did not complete - no real GPU backend in this sandbox');
       return gpuReady;
     }
+
+    // X8 (F2): the sketcher's context. Selectability does not need the GPU, so this runs everywhere.
+    testWidgets('assemblyContextOnly: nothing can be picked or hovered, with or without a focus', (tester) async {
+      final key = GlobalKey<PartViewportState>();
+      final instances = [
+        AssemblyOccurrenceInstanceDto(occurrencePath: const [], partId: 'root', worldTransform: at(0)),
+        AssemblyOccurrenceInstanceDto(occurrencePath: const ['occ-2'], partId: 'child', worldTransform: at(20)),
+        AssemblyOccurrenceInstanceDto(occurrencePath: const ['occ-1', 'inner'], partId: 'child', worldTransform: at(30)),
+      ];
+      await pumpViewport(tester, key, instances: instances, focusedPath: const ['occ-1'], skipWithoutGpu: false);
+      expect(key.currentState!.debugSelectableOccurrencePaths, {'occ-1/inner'},
+          reason: 'without the flag, what is nested in the focus stays pickable (the part screen)');
+
+      await pumpViewport(tester, key, instances: instances, focusedPath: const ['occ-1'], contextOnly: true, skipWithoutGpu: false);
+      expect(key.currentState!.debugSelectableOccurrencePaths, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
+    // GPU-backed (skipped without one): the context is drawn.
+    testWidgets('assemblyContextOnly: the instances are drawn, the focused one is left to the bodies', (tester) async {
+      final key = GlobalKey<PartViewportState>();
+      if (!await pumpViewport(
+        tester,
+        key,
+        contextOnly: true,
+        focusedPath: const ['occ-1'],
+        instances: [
+          AssemblyOccurrenceInstanceDto(occurrencePath: const ['occ-1'], partId: 'child', worldTransform: at(0)),
+          AssemblyOccurrenceInstanceDto(occurrencePath: const ['occ-2'], partId: 'child', worldTransform: at(20)),
+        ],
+      )) {
+        return;
+      }
+      expect(key.currentState!.debugAssemblyInstanceNodeKeys, {'occ-2/child-body'});
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('wireframe: occurrence bodies get edges but no filled faces; shaded restores faces', (tester) async {
       final key = GlobalKey<PartViewportState>();

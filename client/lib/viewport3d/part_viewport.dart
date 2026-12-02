@@ -811,6 +811,11 @@ class PartViewport extends StatefulWidget {
   /// only; nothing is written to the model.
   final bool soloFocus;
 
+  /// The sketcher's context (X8, F2): every placed instance in [assemblyInstances] is drawn faded ([kNonPrimaryAssemblyOpacity])
+  /// and none can be picked or hovered (the instances are in the focused Part's own frame, as the sketch is). Unlike a focus,
+  /// nothing nested in the focused path stays opaque. [focusedOccurrencePath] still says which instance [bodies] stands for.
+  final bool assemblyContextOnly;
+
   /// The `PhysicallyBasedMaterial`/lighting upgrade's own controls (see
   /// `ScenePreferences`) - same controlled-widget/next-rebuild-only
   /// convention as [bodyColourHex]/[bodyOpacity] just above for
@@ -1152,6 +1157,7 @@ class PartViewport extends StatefulWidget {
     this.bodyOpacity = ViewPreferences.defaultBodyOpacity,
     this.appearanceOverride,
     this.soloFocus = false,
+    this.assemblyContextOnly = false,
     this.roughness = ScenePreferences.defaultRoughness,
     this.lightIntensity = ScenePreferences.defaultLightIntensity,
     this.emissiveIntensity = ScenePreferences.defaultEmissiveIntensity,
@@ -2197,6 +2203,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         widget.bodiesHidden != oldWidget.bodiesHidden ||
         widget.appearanceOverride != oldWidget.appearanceOverride ||
         widget.soloFocus != oldWidget.soloFocus ||
+        widget.assemblyContextOnly != oldWidget.assemblyContextOnly ||
         widget.roughness != oldWidget.roughness ||
         widget.assemblyInstanceLooks != oldWidget.assemblyInstanceLooks) {
       setState(_syncAssemblyInstanceNodes);
@@ -2959,10 +2966,12 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       // (an exact target-Part match) - see [isOccurrencePathWithinFocus]'s
       // own doc comment for why that read a genuinely nested instance the
       // same as a peer/parent.
-      final fade = assemblyInstanceOpacity(
-        focusActive: focusedPath.isNotEmpty,
-        isFocusedInstance: isOccurrencePathWithinFocus(instance.occurrencePath, focusedPath),
-      );
+      final fade = widget.assemblyContextOnly
+          ? kNonPrimaryAssemblyOpacity
+          : assemblyInstanceOpacity(
+              focusActive: focusedPath.isNotEmpty,
+              isFocusedInstance: isOccurrencePathWithinFocus(instance.occurrencePath, focusedPath),
+            );
       final transform = matrix4FromRigidTransform(instance.worldTransform);
       final occurrenceKey = instance.occurrencePath.join('/');
       // Bug report (assembly testing): "a colour disc that when tapped
@@ -5878,7 +5887,12 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// entirely, not merely deprioritized - see [hitTestComponentInstances]'s
   /// own doc comment), factored out once a second caller needed the
   /// identical set (Phase 6a) rather than duplicated a second time.
+  /// The occurrence paths a pick or hover can land on right now - public for tests.
+  @visibleForTesting
+  Set<String> get debugSelectableOccurrencePaths => _selectableOccurrencePaths();
+
   Set<String> _selectableOccurrencePaths() {
+    if (widget.assemblyContextOnly) return const {};
     final focusedPath = widget.focusedOccurrencePath;
     return {
       for (final instance in widget.assemblyInstances)
