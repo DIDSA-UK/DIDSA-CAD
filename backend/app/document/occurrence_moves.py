@@ -209,7 +209,10 @@ def _still_as_left(document: Document, entry: OccurrenceMoveUndoPart, known: set
         left = assembly_state_from_dict(entry.after, part, known)
     except NativeFormatError:
         return False
-    scratch = dataclasses.replace(part, occurrences=left.occurrences, mates=left.mates, tree_folders=left.tree_folders)
+    # Every assembly field of `after`, not only the mates: the comparison below must still see a change to the others.
+    scratch = dataclasses.replace(
+        part, occurrences=left.occurrences, mates=left.mates, tree_folders=left.tree_folders, appearance_overrides=left.appearance_overrides, scenes=left.scenes
+    )
     refresh_mate_references(document, scratch, persist=True)  # never raises; `scratch.mates` now hold what a read would store
     return _unchanged(assembly_state_to_dict(scratch), now)
 

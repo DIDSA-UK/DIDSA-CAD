@@ -724,3 +724,27 @@ def test_a_valence_that_is_not_whole_is_refused_not_cut():
         else:
             state = assembly_state_from_dict(entry["before"], get_part_or_404("robot"), set(get_document().parts))
             assert state.mates[0].references[0].subshape_ref.signature.valence == 3
+
+
+@pytest.mark.parametrize("field", ["appearance_overrides", "scenes", "occurrences", "tree_folders"])
+def test_a_change_to_another_field_of_a_mated_part_still_makes_the_undo_stale(field):
+    """High review of D2.1: the re-validation pass must not hide a change to the Part's overrides, scenes, occurrences or folders (the
+    first comparison fails on the mate-free fields, the second used to compare them with themselves)."""
+    from app.document.appearance import Appearance
+    from app.document.models import AppearanceOverride, Scene, TreeFolder
+
+    _robot()  # root mate m1 base~arm/link: the root Part has mates
+    answer = _move("robot", ["tool"], ["arm"])
+    robot = get_part_or_404("robot")
+    assert robot.mates
+    if field == "appearance_overrides":
+        robot.appearance_overrides = [AppearanceOverride(appearance=Appearance(colour="#FF0000"), path="base")]
+    elif field == "scenes":
+        robot.scenes = [Scene(id="s", name="S", overrides=[])]
+    elif field == "occurrences":
+        robot.occurrences[0].transform = RigidTransform(translation=(9.0, 0.0, 0.0))
+    else:
+        robot.tree_folders = [TreeFolder(id="f", name="F", occurrence_ids=["base"])]
+    response = client.post("/document/parts/robot/occurrence-moves/undo", json=answer["undo"])
+    assert response.status_code == 409 and response.json()["detail"]["type"] == "stale_undo", response.text
+    assert _ids("arm") == ["link", "pin", "tool"]
