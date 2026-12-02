@@ -59,6 +59,7 @@ from enum import Enum
 from fastapi import HTTPException
 from OCC.Core.TopoDS import TopoDS_Shape
 
+from app.document.feature_insert import append_feature
 from app.document import revision
 from app.document.bevel_pair import resolve_bevel_pair
 from app.document.job_cancellation import CancellationToken, JobCancelled
@@ -232,7 +233,7 @@ def _run_job(job_id: str, resolve_fn: _ResolveFn) -> None:
         if cancellation.is_cancelled():
             _finish_job_locked(job_id, JobStatus.CANCELLED)
             return
-        part.add_feature(feature)
+        append_feature(part, feature)  # after any features a request at the rollback bar holds back (feature_insert.py)
         _finish_job_locked(job_id, JobStatus.SUCCEEDED, warnings=warnings)
     if record.session_id:
         revision.bump(record.session_id)

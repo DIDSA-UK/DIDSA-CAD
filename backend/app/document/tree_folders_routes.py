@@ -72,6 +72,9 @@ def _folder_or_404(part: Part, folder_id: str) -> TreeFolder:
 def create_tree_folder(part_id: str, payload: TreeFolderCreate) -> TreeFolderResponse:
     """A new folder, last in the folder order, holding `occurrence_ids` (taken out of any other folder of the Part)."""
     part = get_part_or_404(part_id)
+    if not part.occurrences:
+        # D1-6: a Part with no occurrences is not an assembly level: the tree answers no folders for it, so one made here never shows.
+        raise HTTPException(status_code=422, detail={"type": "not_assembly", "message": "this Part places no components"})
     name = _name_or_422(payload.name)
     members = _members_or_422(part, payload.occurrence_ids)
     folder = TreeFolder(id=str(uuid.uuid4()), name=name, occurrence_ids=members)

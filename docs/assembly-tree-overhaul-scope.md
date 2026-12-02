@@ -2589,8 +2589,8 @@ screenshots of a folder and the BUILD tab's bar. `tests/ci.sh` clean; tests regi
 
 | Chunk (session) | Status | PR | Model used | Notes |
 |---|---|---|---|---|
-| D1 (S1) contract: user folders, rollback bar row, v5 | manager review done (2 Dec), fix round pushed | #435 | strongest | Spec 15 (new) and 13's bar; vectors v5 (173 cases; changed: the 15 cases listing an open live row with a feature, and `live_filter_empty_query`); backend `Part.tree_folders`, the three calls, the delete cascade, the answer's `folders`; Flutter model passes v5 (the view and `part_screen.dart`: `case` lines only). Adds a fourth kind, `user_folders_reveal`. D2 not merged: join items (a), (b) left to D2. Review: high 5 important + 2 nits, medium 1 important + 2 more; fixed, the rest D1-1 to D1-4 (14.8). Manager review: 2 important fixed (undo keeps the folder: `folder_id`, the app's side D1-8; a node-capped level keeps its folders), wording 3-5 done, nits D1-5 to D1-7; medium on the fix: D1-8, D1-9 |
-| D2 + D3 (S2) backend: move occurrences; insert a feature | can start | | | One PR; manager review (answer 6) |
+| D1 (S1) contract: user folders, rollback bar row, v5 | merged (2 Dec) | #435 | strongest | Spec 15 (new) and 13's bar; vectors v5 (173 cases; changed: the 15 cases listing an open live row with a feature, and `live_filter_empty_query`); backend `Part.tree_folders`, the three calls, the delete cascade, the answer's `folders`; Flutter model passes v5 (the view and `part_screen.dart`: `case` lines only). Adds a fourth kind, `user_folders_reveal`. D2 not merged: join items (a), (b) left to D2. Review: high 5 important + 2 nits, medium 1 important + 2 more; fixed, the rest D1-1 to D1-4 (14.8). Manager review: 2 important fixed (undo keeps the folder: `folder_id`, the app's side D1-8; a node-capped level keeps its folders), wording 3-5 done, nits D1-5 to D1-7; medium on the fix: D1-8, D1-9 |
+| D2 + D3 (S2) backend: move occurrences; insert a feature | PR open (2 Dec); manager's review (2 Dec) fixed, waiting for the owner's merge | #436 | strongest | Spec 16 (new: `POST /parts/{root}/occurrence-moves?dry_run=` and `.../undo`) and spec 13's `insert_before` (one decorator, `feature_insert.py`: 46 create and coarse-preview routes, the single delete and `ai-plan/validate`; the two job routes refuse it). The move plans on copies of every Part's assembly state and commits only when every step passed; mates carried by the `from` placement, moved to their lowest common level (new id) or dropped; appearance and scene overrides by the same rule (not in the brief); exact undo, digest-checked. Join items (a), (b) done (D1 merged first). Leftovers D1-5, D1-6, D1-9 done. Review: high 4 important + 3 nits, all fixed with tests; medium on the fix: 0 important, 5 nits (D2-1 to D2-5). Manager review: findings 1, 2 and items 3-9 fixed with tests (D2-1 to D2-3 resolved); medium on that fix: 3 important (2 fixed with tests, 1 kept as the manager's rule: D2-6), 2 nits fixed. `api_features` gains `feature.insert_before`, `occurrence_moves` |
 | D4 + D5 (S3) Flutter folders, drag and Move to... | waiting for D1, D2+D3, D7 | | | One PR |
 | D6 (S3) Flutter rollback bar, X7 (a)-(g) | waiting for D4+D5 | | | |
 | D7 (S4) Flutter Rename file... | can start | | | First in the `part_screen.dart` chain |
@@ -2599,7 +2599,8 @@ screenshots of a folder and the BUILD tab's bar. `tests/ci.sh` clean; tests regi
 
 ### 14.8 Hand-off
 
-**State (2 Dec 2026):** briefs written and the owner's answers in. In flight: **D1** (#435: the manager's review is in, its fix round pushed; the manager's medium review of the fix commits, then merge). Phase D runs beside the owner's device checks of
+**State (2 Dec 2026):** briefs written and the owner's answers in. **D1** merged (#435). In flight: **D2+D3** (#436, its own high and
+medium reviews done; the manager's review next, answer 6). Phase D runs beside the owner's device checks of
 section 13 (13.8); their follow-up is a chunk of its own, outside Phase D.
 
 **Leftovers placed:** X7 (a)-(g) -> **D6** (the edit record and create flows it touches). X4 (a)-(e) and X8 (a)-(d) stay
@@ -2631,6 +2632,7 @@ needs something to grab; the phone draws it thin); a user folder matches the fil
 vignette, rather than bringing the part to you; a mate on another level gets **Room** in VR, not Delete.
 
 **Owner device checks owed:** (each chunk adds its own here)
+- D2+D3: none (14.1: backend only). Nothing in either app calls the move or `insert_before` until D5 / D6 (and D9 in VR).
 - D1: none (14.1). Between D1 and D4 / D6 merging, the Flutter tree draws a user folder (only a hand-edited file or a direct call makes
   one) as a plain row that does nothing, and **every live part with a feature shows a full-height "Rollback" row** after its features
   (or before the first rolled-back one), which does nothing on tap until D6 draws it as a thin bar. Nothing to check; expect it.
@@ -2670,6 +2672,52 @@ vignette, rather than bringing the part to you; a mate on another level gets **R
   time and send `folder_id` with `createOccurrence` (`toRestoreJson` has no such field yet).
 - **D1-9** (for **D4** or the next backend chunk; medium review, pre-existing): the undo appends the restored occurrence at the end of
   the Part, so a folder whose first member it was moves down the level. Carry the old index (or a `before`) in `OccurrenceCreate`.
+- **D2+D3 leftovers taken:** **D1-5 done** (a load gives a folder id holding `#` or `/` a new id, trims and cuts a name to 80 code points,
+  reads a blank one as "Folder"; `test_tree_folders.py` "a load mends folder ids and names"). **D1-6 done** (a folder on a Part that places
+  nothing: 422 `not_assembly`, spec 15; test). **D1-9 done** (`POST .../occurrences` takes `before`: the restore goes back in its place,
+  spec 15; test); the app's side is D4's, with **D1-8** (the undo must send `folder_id` and `before`). Join items (a) and (b) done in D2
+  (D1 merged first), a test each.
+- **D2+D3 review results.** `/code-review high` on the whole PR: 4 important, 3 nits, all fixed with a test each: the single delete with
+  `insert_before` could remove a feature a later one depends on (now 400 unless nothing in the whole history depends on it); a background
+  job finishing while a request had the history cut stored its feature mid-history (now after the held-back features,
+  `append_feature`); a restructure's `before` naming the target's own occurrence that shares the moved id was refused; the undo could
+  close a cycle through a Part the move did not change (now 409 `stale_undo`). Nits fixed: a no-op position with `folder_id` now puts it
+  in the folder; the move refuses a `part_id` that is not the document root (`not_root`); a dry run bumps no document revision.
+  `/code-review medium` on the fix commit: 0 important, the nits below.
+- **D2+D3 manager review (2 Dec), fixed:** (1) the insert no longer cuts the shared Part: the route reads a request-scoped stand-in
+  (`store.part_stand_in`) and its features are spliced in on return, so a GET, save or job thread reads the whole history (test: a read
+  made from another thread during an inserting create); (2) re-validation fields (`index`, `signature`, `lineage`) are left out of the
+  undo's digest, so `GET .../mates` after a move does not make the undo stale (test: a drifted signed reference re-found by the listing,
+  then undo); (3) the undo reads a whole-number float as an integer, else 422 `invalid_undo`; spec 16 says to send `undo` back raw;
+  (4) spec 16 lists `not_root` and the undo's 409 `stale_undo` for a cycle; (5) the answer, undo included, is built before the commit;
+  (6) `?insert_before=` empty is absent; (7) `_is_dry_run` parses the query (last value, FastAPI's true values); (8) a reorder answers
+  the path through `to_parent`; (9) a Part with no occurrences and no features is an empty assembly and takes a move (fixed, not
+  recorded as D2-6). Each with a test.
+- **`/code-review medium` on the manager-review fix:** (important, fixed) dropping re-validation fields from a digest also hid a
+  re-pick of a reference: the undo now carries `after` (the state the move left) instead of `after_digest` and allows only what a
+  re-validation stores (a signed reference's index, an unsigned one's adopted signature, lineage); test: a re-pick gives 409
+  `stale_undo`. (important, fixed) the splice copied back every field that differed from the live Part, putting back a field another
+  request had replaced meanwhile: it now copies only the fields the route replaced; test. (important, kept: D2-6) the empty-assembly
+  rule. (nits, fixed) a lineage `index` of 3.5 was cut to 3, now refused; `_is_dry_run` no longer strips spaces (pydantic refuses
+  `" true"`).
+- **D2-6** (for D5): by the manager's item 9, a Part with no features and no occurrences takes a move, so a blank part just made (not
+  yet modelled) is a target too and becomes an assembly. The client confirms a drop onto a row that places nothing; a stored "is an
+  assembly" flag would tell them apart (a format change, not done).
+- **D2-1** (resolved by the manager review's item 7; nit, medium review): `session_hooks._is_dry_run` reads `dry_run=true` from the raw query; `?dry_run=true&dry_run=false` (FastAPI
+  takes the last) is a real move with no revision bump, `?dry_run=1` a dry run that bumps. Parse the query as FastAPI does, or let the route
+  say.
+- **D2-2** (resolved by the stand-in, finding 1: each request's insertion is its own context; nit): two cuts of one Part at once (`feature_insert_point`) would clash in `_held_back` (requests are serialised per session, so
+  none today); refuse a second cut or keep a stack.
+- **D2-3** (resolved by the stand-in, finding 1: a job thread reads the real, whole Part; pre-existing): a bevel pair / planetary job's resolve runs in its own thread and could
+  read a Part's features while a request at the bar has them cut (its feature is then built on the shorter history, though stored at the
+  end). Snapshot what the resolve needs at submit time.
+- **D2-4** (nit): the undo route does not apply `not_root` (its `part_id` is only checked to exist).
+- **D2-5** (nit, for D6): the delete refused at the bar answers 400 with a plain string, like the locked refusal; a typed detail (say
+  `has_dependents`) would let a client offer the cascade.
+- **For D5 (Flutter):** the move answer's `changed_part_ids` are the Parts to mark unsaved; `old_parent_placements` / `target_placements`
+  above 1 call for the confirm; a dropped mate comes in full (as `GET .../mates`, without status). A dry run's `mates_moved` ids are not the
+  real call's. **For D6:** a preview made at the bar is deleted with the same `insert_before` (spec 13), and the two gear job routes refuse
+  it (roll forward first). Check `api_features` (`feature.insert_before`, `occurrence_moves`) before offering either.
 - **For D9 (VR):** vectors v5 adds a fourth kind the brief did not name, `user_folders_reveal` (reveal over a tree with folders), so a
   client without folders fails on it by name rather than giving wrong keys.
 

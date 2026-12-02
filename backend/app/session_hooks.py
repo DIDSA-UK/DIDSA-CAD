@@ -14,6 +14,7 @@ Pure ASGI rather than `BaseHTTPMiddleware`, so the response is not buffered and 
 
 import asyncio
 import re
+from urllib.parse import parse_qs
 
 from app import auth, view_tokens
 from app.document import revision
@@ -44,6 +45,19 @@ def _lock_for(session_id: str) -> asyncio.Lock:
     return lock
 
 
+# The strings FastAPI (pydantic) reads as a true bool query parameter.
+_TRUE = {"1", "on", "t", "true", "y", "yes"}
+
+
+def _is_dry_run(path: str, scope) -> bool:
+    """An occurrence move's dry run (spec 16) changes nothing: no revision bump. Read as FastAPI reads `dry_run`: the last value given,
+    any of its true spellings."""
+    if not path.endswith("/occurrence-moves"):
+        return False
+    values = parse_qs(scope.get("query_string", b"").decode("latin-1"), keep_blank_values=True).get("dry_run")
+    return bool(values) and values[-1].lower() in _TRUE
+
+
 def _header(scope, name: bytes) -> str | None:
     for key, value in scope.get("headers", []):
         if key == name:
@@ -69,7 +83,7 @@ class SessionHooks:
             if record is not None:
                 session_id = record.session_id
                 token_request = True
-        mutating = method not in ("GET", "HEAD", "OPTIONS") and not _NON_MUTATING.search(path)
+        mutating = method not in ("GET", "HEAD", "OPTIONS") and not _NON_MUTATING.search(path) and not _is_dry_run(path, scope)
 
         async def send_with_revision(message):
             if message["type"] == "http.response.start":

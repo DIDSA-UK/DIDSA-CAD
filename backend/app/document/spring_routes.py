@@ -6,6 +6,7 @@ import uuid
 
 from fastapi import APIRouter, HTTPException
 
+from app.document.feature_insert import takes_insert_before
 from app.document.models import Part, SpringFeature
 from app.document.router import _default_plane_ref, _feature_response, _plane_ref_to_domain, _validate_plane_ref
 from app.document.schemas import SpringFeatureCreate, SpringFeatureResponse, SpringFeatureUpdate
@@ -16,6 +17,7 @@ spring_router = APIRouter()
 
 
 @spring_router.post("/parts/{part_id}/spring-features", response_model=SpringFeatureResponse, status_code=201)
+@takes_insert_before
 def create_spring_feature(part_id: str, payload: SpringFeatureCreate) -> SpringFeatureResponse:
     """Creates a Spring - checked (`spring_layout`'s structured 422 for numbers that make no
     spring) and built before it is kept, as `create_rack_feature`."""

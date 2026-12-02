@@ -73,6 +73,8 @@ API_FEATURES = [
     "view_tokens",  # live sessions: POST/DELETE /document/view-tokens, GET /document/view-state, X-View-Token on the glb
     "document_revision",  # every /document and /sketch response carries X-Document-Revision
     "glb.node_names",  # assembly-mesh.glb node extras carry `name` (the occurrence's display name)
+    "feature.insert_before",  # create calls take `insert_before`: a feature made while rolled back goes in at the bar (spec 13)
+    "occurrence_moves",  # POST /parts/{root}/occurrence-moves and its undo (spec 16)
 ]
 
 
