@@ -143,7 +143,7 @@ import 'pattern_mirror_seed.dart';
 import 'seed_scope.dart';
 import 'pending_job_store.dart';
 import 'picker_ribbon.dart';
-import 'resizable_tool_panel.dart' show kDesktopToolPanelWidth;
+import 'resizable_tool_panel.dart' show ResizableToolPanel, kDesktopToolPanelWidth;
 import 'planar_surface_panel.dart';
 import 'plane_context_sheet.dart';
 import 'solid_from_surfaces_panel.dart';
@@ -2918,6 +2918,11 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// tool's own use of [_selectionMode] stays as it was: with touch, the two modes and the button are as before. Read in [build] only.
   bool get _viewportSelectionMode => _selectionMode || LayoutModeScope.mouseActiveOf(context);
 
+  /// X4 (X1+X2 nit): the mode the cue shows (the selection border, and the Orbit / Select button's look). In the phone layout with a mouse the
+  /// viewport always selects ([_viewportSelectionMode]), so the cue says so rather than showing Orbit; the desktop layout keeps following
+  /// [_selectionMode] (no button there, and no permanent border). Read in [build] only.
+  bool get _selectionModeCue => _desktopLayout ? _selectionMode : _viewportSelectionMode;
+
   /// Whether the top-left hamburger/feature-tree FAB column should
   /// currently show at all - "something else owns this corner/needs the
   /// whole screen right now" modes. On-device feedback ("I do want
@@ -3096,6 +3101,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       // added here - same omission as the Measure/Section
       // and Move/Rotate fixes right above.
       !_mateActive &&
+      !_mateEditActive &&
       !_sectionPanelOpen;
 
   /// On-device feedback ("I do want select/orbit-mode switching available
@@ -3122,7 +3128,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// like during any other tool's own active picking/preview session.
   bool get _selectionModeFabVisible =>
       (!_featureTreePanelVisible || _anyFeatureOrSourcePickerSessionActive) &&
-      !_confirmingSketchOrientation;
+      !_confirmingSketchOrientation &&
+      // X4 (review): with a mouse the viewport always selects ([_viewportSelectionMode]), so the button would switch nothing: it is not offered
+      // (the border and the Start button's badge say the mode). Touch gives it back.
+      (_desktopLayout || !LayoutModeScope.mouseActiveOf(context));
 
   /// Every "pick a sketch/source Feature from the tree" session this file
   /// runs - each sets [_featureTreeVisible] true (so the tree can present
@@ -3273,7 +3282,17 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// every tool-specific special-case in there (Fillet face->edges, Sweep
   /// path picking, etc.) still applies exactly as if the entity had been
   /// picked directly.
-  void _handleSelectOtherRequested(List<HoverHit> candidates, Offset anchor) {
+  ///
+  /// X4 (F14): [undoToggle] is what the gesture's first tap toggled, which the hold takes back. It is undone here, in the same update that
+  /// opens the list, so no frame shows the selection cleared and the list not yet there (the viewport used to undo through
+  /// [_toggleSelectedEntity] and open the list in a second call). Skipped when a list is already open: that tap only closed it, nothing was
+  /// toggled.
+  void _handleSelectOtherRequested(List<HoverHit> candidates, Offset anchor, {SelectionEntityRef? undoToggle}) {
+    if (undoToggle != null && !_selectOtherSheetOpen) {
+      // Desktop input D2: undone as a toggle whatever the first click was.
+      _selectClick = SelectClick.toggle;
+      _toggleSelectedEntity(undoToggle);
+    }
     setState(() {
       _selectOtherCandidates = candidates;
       _selectOtherAnchor = anchor;
@@ -3984,6 +4003,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     // row it is editing: only the entities went.
     if (_moveRotateComponentActive ||
         _mateActive ||
+        _mateEditActive ||
         _componentPatternPickingSources ||
         _componentPatternPanelActive ||
         _anyToolSessionActive ||
@@ -4872,6 +4892,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   static const String _matePickOutsideFocusMessage =
       'A picked face is outside the part being edited. Pick faces inside it, or exit the focus first.';
 
+  /// The same for a pick that is not a face (an edge for a direction): the message names no face.
+  static const String _pickOutsideFocusMessage =
+      'That pick is outside the part being edited. Pick inside it, or exit the focus first.';
+
   /// The occurrences in the order a solve prefers to drive them: the part to centre (the tab, picked last) before the gap's.
   List<String> get _mateDrivePreference {
     // The focused level's ids (F9(b)): [_drivableOccurrenceId] looks them up in the focused Part's [_occurrences].
@@ -4932,6 +4956,12 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final focusPartId = _focusStack?.current ?? part?.id;
     if (focusPartId == null) return;
     final token = ++_widthPairToken;
+    // X4 (X1+X2 nit): a face outside the focused occurrence is said so, not sent (the backend would answer a 422 for its path).
+    final focus = _focusStack?.currentOccurrencePath ?? const <String>[];
+    if (occurrencePathRelativeToFocus(first.occurrenceId, focus) == null || occurrencePathRelativeToFocus(second.occurrenceId, focus) == null) {
+      setState(() => _widthError = _matePickOutsideFocusMessage);
+      return;
+    }
     MeasureEntityRefDto ref(SelectionEntityRef e) => MeasureEntityRefDto(
           occurrenceId: _focusLevelOccurrenceId(e.occurrenceId),
           subshapeRef: SubShapeRefDto(bodyId: e.bodyId, shapeType: 'face', index: e.id),
@@ -5728,6 +5758,11 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       );
 
   void _openMate() {
+    // X4 (F7): not over an open Edit Mate panel (both dock at the left).
+    if (_mateEditActive) {
+      _showSnack('Close the open tool first');
+      return;
+    }
     _clearTransientError();
     setState(() {
       _mateActive = true;
@@ -6386,15 +6421,22 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final part = _part;
     final slot = _componentPatternPickingDirectionSlot;
     if (part == null || slot == 0) return;
+    // X4 (X1+X2 nit): the pattern lives in the focused Part, so the direction is read in that Part's frame, from its own level's paths
+    // (a root-based `asm-1/c1` posted to `sub` is a 422 `occurrence_not_found`), as the mate is (F9(b)). A pick outside the focus is refused.
+    final focus = _focusStack?.currentOccurrencePath ?? const <String>[];
+    if (occurrencePathRelativeToFocus(entity.occurrenceId, focus) == null) {
+      setState(() => _componentPatternError = _pickOutsideFocusMessage);
+      return;
+    }
     setState(() {
       _componentPatternPickingDirectionSlot = 0;
       _applyComponentPatternFilter();
     });
     try {
       final direction = await _api.componentPatternDirectionFromRef(
-        part.id,
+        _focusPartId,
         MeasureEntityRefDto(
-          occurrenceId: entity.occurrenceId,
+          occurrenceId: _focusLevelOccurrenceId(entity.occurrenceId),
           subshapeRef: SubShapeRefDto(bodyId: entity.bodyId, shapeType: 'edge', index: entity.id),
         ),
       );
@@ -13380,6 +13422,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
 
   @override
   void dispose() {
+    // X4 (F7): an Edit Mate panel left open ends as a Cancel (the awaiting handler checks `mounted` and stops).
+    final editDone = _mateEditDone;
+    if (editDone != null && !editDone.isCompleted) editDone.complete(false);
     _viewportHoverThrottle.dispose();
     _treeHover.dispose();
     _viewportHoverPath.dispose();
@@ -15949,12 +15994,12 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         if (_selectionModeFabVisible)
           QuickColumnButton(
             key: const ValueKey('quick-selection-mode-fab'),
-            tooltip: _selectionMode ? 'Switch to orbit mode' : 'Switch to selection mode',
-            selected: _selectionMode,
+            tooltip: _selectionModeCue ? 'Switch to orbit mode' : 'Switch to selection mode',
+            selected: _selectionModeCue,
             // The icon shows the mode a tap will switch *into*: a cursor while in (default) Orbit mode, an orbit glyph
             // while in Selection mode.
             child: SvgIcon(
-              _selectionMode
+              _selectionModeCue
                   ? 'assets/icons/viewport/viewport_orbit_mode.svg'
                   : 'assets/icons/viewport/viewport_selection_mode.svg',
             ),
@@ -21906,6 +21951,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     unawaited(scope.pickFace(
       bodyId: entity.bodyId,
       featureOwner: () async {
+        // X4 (X1+X2 nit): a face outside the focused occurrence is said so, not sent.
+        if (occurrencePathRelativeToFocus(entity.occurrenceId, _focusStack?.currentOccurrencePath ?? const <String>[]) == null) {
+          throw 'it is outside the part being edited';
+        }
         final owners = await _api.faceOwnerFeatures(
           partId,
           [MeasureEntityRefDto(occurrenceId: _focusLevelOccurrenceId(entity.occurrenceId), subshapeRef: SubShapeRefDto(bodyId: entity.bodyId, shapeType: 'face', index: entity.id))],
@@ -26529,9 +26578,13 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         if (owner == null || id == null) return null;
         final partId = owner.isEmpty ? _treeModel.tree?.partId : _treeModel.nodeAtPath(owner)?.resolvedPartId;
         final lists = partId == null ? null : _listsFor(partId);
-        final Iterable<String> components = row.kind == AssemblyRowKind.mate
-            ? (lists?.mates.where((m) => m.id == id).map(mateTopLevelOccurrences).firstOrNull ?? const <String>{})
-            : (lists?.patterns.where((p) => p.id == id).map((p) => p.sourceOccurrenceIds).firstOrNull ?? const <String>[]);
+        if (row.kind == AssemblyRowKind.mate) {
+          // X4 (C4-7): the mate's own faces, edges and vertices (a lost reference, or one with no sub-shape, lights its component).
+          final mate = lists?.mates.where((m) => m.id == id).firstOrNull;
+          if (mate == null) return null;
+          return mateHoverLight(mate, owner: owner, fullPath: _fullPath, instanceKeysUnder: _instanceKeysUnderPaths);
+        }
+        final Iterable<String> components = lists?.patterns.where((p) => p.id == id).map((p) => p.sourceOccurrenceIds).firstOrNull ?? const <String>[];
         return ViewportTreeHover(instanceKeys: _instanceKeysUnderPaths([for (final c in components) [...owner, c]]));
       default:
         return null;
@@ -26999,7 +27052,39 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     }
   }
 
-  /// `MateContextMenuAction.edit`'s own handler - a small dialog revising
+  /// X4 (F7): the desktop's Edit Mate panel, docked at the left like New Mate's ([_desktopToolPanelOpen]); null while none is open. Built from
+  /// [_openMateEdit]'s own state, so it repaints through [setState]. The phone keeps the dialog.
+  Widget Function()? _mateEditPanel;
+  Completer<bool>? _mateEditDone;
+  bool get _mateEditActive => _mateEditPanel != null;
+
+  /// What the open Edit was opened on: the focus (its occurrence path, joined) and the mate (null when it was not in [_mates]). The modal dialog
+  /// kept the screen still under it; the panel does not, so [_syncMateEdit] ends it (as a Cancel) when either is gone or another tool opens.
+  String? _mateEditFocusKey;
+  String? _mateEditMateId;
+  bool _mateEditSyncPending = false;
+
+  /// Called from [build]: cancels an open Edit Mate panel whose focus moved, whose mate is gone, or over which another tool has opened. Put
+  /// right after the frame; cheap when nothing is out of date.
+  void _syncMateEdit() {
+    if (_mateEditPanel == null || _mateEditSyncPending) return;
+    final stale = _anyToolSessionActive ||
+        _mateActive ||
+        _componentPatternPanelActive ||
+        _moveRotateComponentActive ||
+        (_focusStack?.currentOccurrencePath ?? const <String>[]).join('/') != _mateEditFocusKey ||
+        // The mate is gone only by a list read for this focus's Part (a list of another level is not an answer about it).
+        (_mateEditMateId != null && _listsPartId == _focusPartIdOrNull && !_mates.any((m) => m.id == _mateEditMateId));
+    if (!stale) return;
+    _mateEditSyncPending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _mateEditSyncPending = false;
+      final done = _mateEditDone;
+      if (mounted && done != null && !done.isCompleted) done.complete(false);
+    });
+  }
+
+  /// `MateContextMenuAction.edit`'s own handler - a small dialog (on the phone; on the desktop a panel docked at the left, X4) revising
   /// `value`/`flipped`/`allowRotation` in place via [DocumentApiClient.
   /// updateMate] (never the Mate's own type/references - see that
   /// endpoint's own narrow mutation surface, `MateUpdate`'s docstring), then
@@ -27016,6 +27101,11 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final part = _part;
     final focusPartId = _focusStack?.current ?? part?.id;
     if (part == null || focusPartId == null) return;
+    // X4 (F7): one Edit at a time (its panel is the desktop's own, and the edit's preview state is the screen's), and not over New Mate.
+    if (_mateEditPanel != null || _mateActive) {
+      _showSnack('Close the open tool first');
+      return;
+    }
     double? value = mate.value;
     double? limitMin = mate.limitMin;
     double? limitMax = mate.limitMax;
@@ -27079,131 +27169,180 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       }
     }
 
-    unawaited(refreshPreview());
-    final save = await showDialog<bool>(
-      context: context,
-      // Light barrier: the ghost behind the dialog is the point of the live preview.
-      barrierColor: Colors.black12,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          dialogRefresh = () => setDialogState(() {});
-          return AlertDialog(
-          title: Text('Edit ${mateLabel(mate)} Mate'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (isLimit)
-                LimitFields(
-                  type: mate.type,
-                  initialMin: limitMin,
-                  initialMax: limitMax,
-                  current: mate.limitValue,
-                  onChanged: (min, max) => setDialogState(() {
-                    limitMin = min;
-                    limitMax = max;
-                  }),
-                ),
-              if (mateTypeHasValueField(mate.type))
-                TextFormField(
-                  initialValue: value?.toString() ?? '',
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: InputDecoration(
-                    labelText: isWidthMate(mate) ? 'Offset from centre (mm)' : mateValueLabel(mate.type),
-                  ),
-                  autovalidateMode: AutovalidateMode.always,
-                  validator: (text) => mateValueError(mate.type, text ?? ''),
-                  onChanged: (text) {
-                    value = parseMateValue(mate.type, text);
-                    setDialogState(() {});
-                    unawaited(refreshPreview());
-                  },
-                ),
-              MateBranchControls(
-                mateType: mate.type,
-                controls: controls,
-                alignment: alignment,
-                resolvedAlignment: resolved?.alignment,
-                secondaryFlip: secondaryFlip,
-                resolvedSecondaryFlip: resolved?.secondaryFlip,
-                senseBase: isCouplerMateType(mate.type) ? mate.secondaryFlip : null,
-                alternativeCount: alternatives.length,
-                alternativeIndex: mateAlternativeIndex(
-                  alternatives,
-                  controls.contains('alignment') ? (alignment ?? resolved?.alignment) : null,
-                  controls.contains('secondary_flip') ? (secondaryFlip ?? resolved?.secondaryFlip) : null,
-                ),
-                onAlignmentChanged: (picked) {
-                  setDialogState(() {
-                    alignment = picked;
-                    alignmentTouched = true;
-                  });
-                  unawaited(refreshPreview());
-                },
-                onSecondaryFlipChanged: (flip) {
-                  setDialogState(() {
-                    secondaryFlip = flip;
-                    flipTouched = true;
-                  });
-                  unawaited(refreshPreview());
-                },
-                onNextSolution: () {
-                  final next = mateNextAlternative(
-                    alternatives,
-                    controls.contains('alignment') ? (alignment ?? resolved?.alignment) : null,
-                    controls.contains('secondary_flip') ? (secondaryFlip ?? resolved?.secondaryFlip) : null,
-                  );
-                  if (next == null) return;
-                  setDialogState(() {
-                    if (controls.contains('alignment')) {
-                      alignment = next.alignment;
-                      alignmentTouched = true;
-                    }
-                    if (controls.contains('secondary_flip')) {
-                      secondaryFlip = next.secondaryFlip;
-                      flipTouched = true;
-                    }
-                  });
-                  unawaited(refreshPreview());
-                },
-              ),
-              if (mateTypeHasAllowRotation(mate.type))
-                CheckboxListTile(
-                  value: allowRotation,
-                  onChanged: (checked) {
-                    setDialogState(() => allowRotation = checked ?? true);
-                    unawaited(refreshPreview());
-                  },
-                  title: const Text('Allow rotation'),
-                  controlAffinity: ListTileControlAffinity.leading,
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                ),
-              if (branchNotice != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(branchNotice!, key: const ValueKey('mate-branch-notice'), style: const TextStyle(fontSize: 13)),
-                ),
-            ],
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
-            FilledButton(
-              onPressed: (mateTypeNeedsValue(mate.type) && value == null) || (isLimit && !mateLimitValid(mate.type, limitMin, limitMax))
-                  ? null
-                  : () => Navigator.of(context).pop(true),
-              child: const Text('Save'),
+    Widget editBody(void Function(VoidCallback) update) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (isLimit)
+            LimitFields(
+              type: mate.type,
+              initialMin: limitMin,
+              initialMax: limitMax,
+              current: mate.limitValue,
+              onChanged: (min, max) => update(() {
+                limitMin = min;
+                limitMax = max;
+              }),
             ),
-          ],
-        );
-        },
-      ),
-    );
+          if (mateTypeHasValueField(mate.type))
+            TextFormField(
+              initialValue: value?.toString() ?? '',
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                labelText: isWidthMate(mate) ? 'Offset from centre (mm)' : mateValueLabel(mate.type),
+              ),
+              autovalidateMode: AutovalidateMode.always,
+              validator: (text) => mateValueError(mate.type, text ?? ''),
+              onChanged: (text) {
+                value = parseMateValue(mate.type, text);
+                update(() {});
+                unawaited(refreshPreview());
+              },
+            ),
+          MateBranchControls(
+            mateType: mate.type,
+            controls: controls,
+            alignment: alignment,
+            resolvedAlignment: resolved?.alignment,
+            secondaryFlip: secondaryFlip,
+            resolvedSecondaryFlip: resolved?.secondaryFlip,
+            senseBase: isCouplerMateType(mate.type) ? mate.secondaryFlip : null,
+            alternativeCount: alternatives.length,
+            alternativeIndex: mateAlternativeIndex(
+              alternatives,
+              controls.contains('alignment') ? (alignment ?? resolved?.alignment) : null,
+              controls.contains('secondary_flip') ? (secondaryFlip ?? resolved?.secondaryFlip) : null,
+            ),
+            onAlignmentChanged: (picked) {
+              update(() {
+                alignment = picked;
+                alignmentTouched = true;
+              });
+              unawaited(refreshPreview());
+            },
+            onSecondaryFlipChanged: (flip) {
+              update(() {
+                secondaryFlip = flip;
+                flipTouched = true;
+              });
+              unawaited(refreshPreview());
+            },
+            onNextSolution: () {
+              final next = mateNextAlternative(
+                alternatives,
+                controls.contains('alignment') ? (alignment ?? resolved?.alignment) : null,
+                controls.contains('secondary_flip') ? (secondaryFlip ?? resolved?.secondaryFlip) : null,
+              );
+              if (next == null) return;
+              update(() {
+                if (controls.contains('alignment')) {
+                  alignment = next.alignment;
+                  alignmentTouched = true;
+                }
+                if (controls.contains('secondary_flip')) {
+                  secondaryFlip = next.secondaryFlip;
+                  flipTouched = true;
+                }
+              });
+              unawaited(refreshPreview());
+            },
+          ),
+          if (mateTypeHasAllowRotation(mate.type))
+            CheckboxListTile(
+              value: allowRotation,
+              onChanged: (checked) {
+                update(() => allowRotation = checked ?? true);
+                unawaited(refreshPreview());
+              },
+              title: const Text('Allow rotation'),
+              controlAffinity: ListTileControlAffinity.leading,
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+            ),
+          if (branchNotice != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(branchNotice!, key: const ValueKey('mate-branch-notice'), style: const TextStyle(fontSize: 13)),
+            ),
+        ],
+      );
+    }
+
+    // Save is off while a value the type needs is missing or a limit's range is not valid.
+    bool canSave() =>
+        !((mateTypeNeedsValue(mate.type) && value == null) || (isLimit && !mateLimitValid(mate.type, limitMin, limitMax)));
+
+    unawaited(refreshPreview());
+    final bool? save;
+    if (_desktopLayout) {
+      // X4 (F7): on the desktop Edit docks in the left pane like New Mate, so the viewport stays live while it is open (the ghost preview
+      // follows the fields, pan / orbit work, nothing covers the view). The phone keeps the dialog: its bottom sheet and a modal fit a
+      // small screen, and a docked column does not exist there.
+      final done = Completer<bool>();
+      _mateEditDone = done;
+      _mateEditFocusKey = (_focusStack?.currentOccurrencePath ?? const <String>[]).join('/');
+      _mateEditMateId = _mates.any((m) => m.id == mate.id) ? mate.id : null;
+      void close(bool saved) {
+        if (!done.isCompleted) done.complete(saved);
+      }
+
+      dialogRefresh = () {
+        if (mounted) setState(() {});
+      };
+      setState(() {
+        _mateEditPanel = () => ResizableToolPanel(
+              key: const ValueKey('mate-edit-panel'),
+              title: 'Edit ${mateLabel(mate)} Mate',
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  editBody((fn) => setState(fn)),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      ToolPanelKeys(onConfirm: canSave() ? () => close(true) : null, onCancel: () => close(false)),
+                      TextButton(key: const ValueKey('mate-edit-cancel'), onPressed: () => close(false), child: const Text('Cancel')),
+                      const SizedBox(width: 8),
+                      FilledButton(key: const ValueKey('mate-edit-save'), onPressed: canSave() ? () => close(true) : null, child: const Text('Save')),
+                    ],
+                  ),
+                ],
+              ),
+            );
+      });
+      save = await done.future;
+      _mateEditDone = null;
+      if (mounted) setState(() => _mateEditPanel = null);
+    } else {
+      save = await showDialog<bool>(
+        context: context,
+        // Light barrier: the ghost behind the dialog is the point of the live preview.
+        barrierColor: Colors.black12,
+        builder: (context) => StatefulBuilder(
+          builder: (context, setDialogState) {
+            dialogRefresh = () => setDialogState(() {});
+            return AlertDialog(
+              title: Text('Edit ${mateLabel(mate)} Mate'),
+              content: editBody(setDialogState),
+              actions: [
+                TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
+                FilledButton(onPressed: canSave() ? () => Navigator.of(context).pop(true) : null, child: const Text('Save')),
+              ],
+            );
+          },
+        ),
+      );
+    }
     dialogRefresh = null;
-    // Cancel, Save and a dismissed dialog all end the live preview.
-    _matePreviewRequestToken++;
+    // Cancel, Save and a dismissed dialog all end the live preview. Not while New Mate is open over an Edit that [_syncMateEdit] ended: the
+    // token and the ghost are New Mate's then (review).
+    final newMateOwnsPreview = _mateActive;
+    if (!newMateOwnsPreview) _matePreviewRequestToken++;
     if (save == true) _commitMatePreviewGlide(); // M3: Save keeps the part where the preview put it; Cancel (or a dismissed dialog) glides it back
-    if (mounted) setState(() => _matePreviewMembers = const []);
+    if (mounted && !newMateOwnsPreview) setState(() => _matePreviewMembers = const []);
     if (save != true || !mounted) return;
     try {
       // Atomic: the edit and the re-solve are one call (see above).
@@ -27595,6 +27734,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// disappears after exiting focus" until an unrelated hide/unhide toggle
   /// happened to re-run both fetches together.
   Future<void> _refreshFocusTargetContent() async {
+    // X4 (X1+X2 nit): a New Mate left open while the focus moved has picks made under the old focus: the preview says so (and drops its ghost)
+    // now, not at the next pick.
+    if (_mateActive) unawaited(_scheduleMatePreview());
     // A sub-component focused for the first time: its Hide / Show state is on the backend, not in the cache yet.
     final focusId = _focusPartIdOrNull;
     if (focusId != null && !_visibilitySeededParts.contains(focusId)) {
@@ -27606,6 +27748,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     }
     await _refreshAssemblyTree();
     await _refreshAssemblyMesh();
+    // ... and again now that the new focus's occurrences are known: picks still valid under it get their ghost back (review).
+    if (mounted && _mateActive) unawaited(_scheduleMatePreview());
     // P2: a focused Part whose shape cannot be built (a broken feature) still gets its features, so the tree lists them where they can be
     // fixed; the failure is reported in the banner instead of stopping here. Any error of the mesh (not only the backend's), and the banner
     // only while the focus is still on that Part (a later focus has its own content). This runs outside [_runGuarded]: a features failure (its
@@ -28301,6 +28445,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (!_startButtonVisible) _quickColumnOpen = false;
     _pingSketchSource();
     _syncHoverInputs();
+    _syncMateEdit();
     // What a flow forces visible changes the sketch outlines and planes drawn: refresh them when it does.
     final forcedSignature = _forcedVisibleCategories.toList()..sort();
     if (forcedSignature.join(',') != _lastForcedSignature) {
@@ -28653,6 +28798,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   bool get _desktopToolPanelOpen =>
       (_anyToolPanelOpen && !_planeSelectionMode && !_profilePickerActive && !_pathPickerActive && !_treePickerActive) ||
       _mateActive ||
+      _mateEditActive ||
       _componentPatternPanelActive;
 
   /// The Build tree is being used to pick from (a sketch, or features: Pattern / Mirror "Select Feature", loft sections,
@@ -29315,6 +29461,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                     !_anyToolPanelOpen &&
                     !_anyFeatureOrSourcePickerSessionActive &&
                     !_mateActive &&
+                    !_mateEditActive &&
                     !_componentPatternPickingSources &&
                     !_selectOtherSheetOpen &&
                     !_componentContextMenuOpen;
@@ -30356,6 +30503,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   bool get _editInContextBlocked =>
       _anyToolSessionActive ||
       _mateActive ||
+      _mateEditActive ||
       _componentPatternPanelActive ||
       _moveRotateComponentActive ||
       _featureTapOpening ||
@@ -31205,15 +31353,15 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                       bottom: false,
                       child: FloatingActionButton.small(
                         heroTag: 'selection-mode-fab',
-                        tooltip: _selectionMode ? 'Switch to orbit mode' : 'Switch to selection mode',
+                        tooltip: _selectionModeCue ? 'Switch to orbit mode' : 'Switch to selection mode',
                         backgroundColor:
-                            _selectionMode ? Theme.of(context).colorScheme.primaryContainer : null,
+                            _selectionModeCue ? Theme.of(context).colorScheme.primaryContainer : null,
                         onPressed: _busy ? null : _toggleSelectionMode,
                         // The icon shows the mode a tap will switch *into*:
                         // a cursor/pointer while in (default) Orbit mode,
                         // an orbit/rotate glyph while in Selection mode.
                         child: SvgIcon(
-                          _selectionMode
+                          _selectionModeCue
                               ? 'assets/icons/viewport/viewport_orbit_mode.svg'
                               : 'assets/icons/viewport/viewport_selection_mode.svg',
                         ),
@@ -31225,7 +31373,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                 // a decoration on PartViewport itself, so its own layout
                 // (and the orbit gesture handling underneath) stays
                 // untouched.
-                if (_selectionMode)
+                if (_selectionModeCue)
                   Positioned.fill(
                     child: IgnorePointer(
                       child: DecoratedBox(
@@ -31607,6 +31755,11 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                               unawaited(_scheduleMatePreview());
                             },
                     ),
+                  ),
+                if (_mateEditPanel != null)
+                  Positioned.fill(
+                    key: const ValueKey('mate-edit-panel-slot'),
+                    child: _mateEditPanel!(),
                   ),
                 if (_componentPatternPanelActive)
                   Positioned.fill(
@@ -32832,7 +32985,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                       foregroundColor: _lens == AssemblyLens.assembly
                           ? assemblyLensButtonColors(Theme.of(context).colorScheme).$2
                           : null,
-                      modeBadge: _selectionMode ? const SvgIcon('assets/icons/viewport/viewport_selection_mode.svg') : null,
+                      modeBadge: _selectionModeCue ? const SvgIcon('assets/icons/viewport/viewport_selection_mode.svg') : null,
                     ),
                   // On-device feedback ("the tooltip at the top of the
                   // screen blocks the FABs"): the profile/path/Mirror-

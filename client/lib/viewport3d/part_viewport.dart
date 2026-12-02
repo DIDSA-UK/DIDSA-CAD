@@ -933,7 +933,11 @@ class PartViewport extends StatefulWidget {
   /// disambiguation list and feeding a chosen entity back through
   /// [onSelectionToggle], the same callback every other pick already uses.
   /// Fired with the candidates and the viewport-local point of the gesture (where a popup is anchored).
-  final void Function(List<HoverHit> candidates, Offset anchor)? onSelectOtherRequested;
+  ///
+  /// X4 (F14): [undoToggle] is the entity the gesture's first tap toggled, which the hold takes back (null for the right-click menu's entry, or
+  /// when the tap toggled nothing). The host undoes it and opens the list in one update, so the selection paint goes from the tap's pick
+  /// straight to the list (the viewport used to undo through [onSelectionToggle] and open the list in a second call).
+  final void Function(List<HoverHit> candidates, Offset anchor, {SelectionEntityRef? undoToggle})? onSelectOtherRequested;
 
   /// Bug report follow-up: lets [PartScreen]'s Select Other list force a
   /// live 3D highlight on whichever candidate the user is currently
@@ -1300,6 +1304,16 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
 
   /// C4: how many nodes light [PartViewport.treeHover] now.
   int get debugTreeHoverNodeCount => _treeHoverNodes.length;
+
+  /// X4 (F4): whether the pointer hover's overlay is on screen, and a way to set the hover hit it draws without a pointer (a test has no ray that
+  /// lands on a known face without a GPU's real camera).
+  @visibleForTesting
+  Object? get debugHoverNode => _hoverNode;
+  @visibleForTesting
+  void debugSetHoverHit(HoverHit? hit) => setState(() {
+        _hoverHit = hit;
+        _syncHoverNodeCore();
+      });
   @visibleForTesting
   Set<String> get debugTransientMeshNodeBodyIds => _transientMeshNodes.keys.toSet();
 
@@ -1936,6 +1950,10 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// C4: whether a mouse is over the viewport. A hover hit outlives the pointer (it is only cleared by moving over empty space), so the
   /// tree's row marking follows this too: leaving the viewport reports no hover.
   bool _pointerOverViewport = false;
+
+  /// X4 (C10-4): where the pointer was when it last left the viewport (null when it never moved over it), to tell on re-entry whether the
+  /// kept hover hit is still under it.
+  Offset? _pointerExitedAt;
   Node? _selectedFacesNode;
   Node? _selectedEdgesNode;
   Node? _selectedVerticesNode;
@@ -2442,6 +2460,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       setState(() {
         _syncSelectedEntityNodes();
         _syncHoverNode();
+        if (widget.selectedEntities != oldWidget.selectedEntities) _syncTreeHoverNodes(); // X4 (F4): a lit entity that became selected
       });
     }
     if (widget.treeHover != oldWidget.treeHover) {
@@ -6425,12 +6444,10 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     if (candidates.isEmpty) return;
     final toUndo = _lastTapToggledEntity;
     _lastTapToggledEntity = null;
-    if (toUndo != null) {
-      // Desktop input D2: undone as a toggle whatever the first click was.
-      widget.onSelectClick?.call(SelectClick.toggle);
-      widget.onSelectionToggle?.call(toUndo);
-    }
-    widget.onSelectOtherRequested?.call(candidates, cursor);
+    final onRequested = widget.onSelectOtherRequested;
+    if (onRequested == null) return;
+    // The host undoes the first tap's toggle and opens the list in one update (F14).
+    onRequested(candidates, cursor, undoToggle: toUndo);
   }
 
   /// Every selectable candidate under [screenPosition], nearest first - the
@@ -6920,8 +6937,14 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       }
     }
     for (final entity in hover.entities) {
-      // What a live feature made, unless it is not drawn (a hidden feature's body, or every body hidden).
-      if (widget.bodiesHidden || (entity.bodyId.isNotEmpty && _bodyFor(entity.bodyId)?.hidden == true)) continue;
+      if (entity.occurrenceId.isEmpty) {
+        // What a live feature made, unless it is not drawn (a hidden feature's body, or every body hidden).
+        if (widget.bodiesHidden || (entity.bodyId.isNotEmpty && _bodyFor(entity.bodyId)?.hidden == true)) continue;
+      } else if (shownInstanceKeys({entity.occurrenceId}, widget.assemblyInstances).isEmpty) {
+        continue; // X4 (C4-7): a face of a hidden placement is not drawn, so it is not lit
+      }
+      // X4 (F4): the selected look is already on it (a selected mate's faces, hovered on its row): no second overlay on the same triangles.
+      if (!hoverOverlayWanted(entity, widget.selectedEntities)) continue;
       final node = _buildEntityHighlightNode(entity, _hoverColor);
       if (node == null) continue;
       scene.add(node);
@@ -6958,6 +6981,8 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     if (widget.suppressHoverFallback) return;
     final hit = _hoverHit;
     if (hit == null) return;
+    // X4 (F4): not on an entity that is already selected (two coplanar overlays flicker as the hover node is rebuilt on every move).
+    if (!hoverOverlayWanted(hit.entity, widget.selectedEntities)) return;
     final node = _buildEntityHighlightNode(hit.entity, _hoverColor);
     if (node == null) return;
     scene.add(node);
@@ -7752,14 +7777,25 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
               ),
             MouseRegion(
               cursor: _viewportMouseCursor,
-              onEnter: (_) {
+              onEnter: (event) {
                 _pointerOverViewport = true;
+                // X4 (C10-4): the hit kept from before the pointer left is the one at the exit position; re-entering anywhere else drops it
+                // until the first move computes a new one (it was reported, and drawn, as if the pointer were still there).
+                final exitedAt = _pointerExitedAt;
+                _pointerExitedAt = null;
+                if (!hoverHitSurvivesEnter(exitedAt: exitedAt, enteredAt: event.localPosition) && _hoverHit != null) {
+                  setState(() {
+                    _hoverHit = null;
+                    _syncHoverNodeCore();
+                  });
+                }
                 // C10 (C4-5): back over the viewport (a menu that covered it closed, the pointer came back on the same pixel): the part under
                 // it is reported again, as the exit reported none; the next move recomputes the hit as usual.
                 _reportHoverOccurrence();
               },
-              onExit: (_) {
+              onExit: (event) {
                 _pointerOverViewport = false;
+                _pointerExitedAt = event.localPosition;
                 // Also fired as the region is torn down with the viewport: nothing to tell then.
                 if (mounted) _reportHoverOccurrence();
               },

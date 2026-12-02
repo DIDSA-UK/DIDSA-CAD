@@ -52,6 +52,7 @@ import 'package:didsa_cad_client/viewport3d/assembly_component_selection_drawer.
 import 'package:didsa_cad_client/viewport3d/component_context_menu.dart';
 import 'package:didsa_cad_client/viewport3d/component_gizmo.dart';
 import 'package:didsa_cad_client/viewport3d/component_pattern_panel.dart';
+import 'package:didsa_cad_client/viewport3d/start_button.dart';
 import 'package:didsa_cad_client/layout/layout_mode.dart';
 import 'package:didsa_cad_client/viewport3d/part_screen.dart';
 import 'package:didsa_cad_client/viewport3d/part_toolbar.dart';
@@ -160,6 +161,13 @@ class _FakeDocumentBackend {
 
   /// F9(b): every `POST .../parts/{id}/mates` and `.../occurrences/{id}/preview-mate-solve`: the Part it went to, its path, query and body.
   final List<({String part, String path, Map<String, String> query, Map<String, dynamic> body})> mateRequests = [];
+
+  /// X4: every `PATCH .../parts/{id}/mates/{mate}` (a mate's Edit): the Part, the mate, the query and the body.
+  final List<({String part, String id, Map<String, String> query, Map<String, dynamic> body})> mateUpdates = [];
+
+  /// X4: every `POST .../parts/{id}/component-pattern-direction`: the Part it went to and its `ref` (refused, as the mate's paths are, when the
+  /// Part has no such occurrence).
+  final List<({String part, Map<String, dynamic> ref})> patternDirectionRequests = [];
 
   /// F9(b): the real backend's `_check_mate_occurrence_path` for a mate's references against the Part the request is posted to: `""` is the
   /// Part's own content, otherwise every `/`-joined segment must be an occurrence of the Part the previous one placed (its `resolved_part_id`).
@@ -1160,6 +1168,25 @@ class _FakeDocumentBackend {
         }
       }
       return _json(mate, 201);
+    }
+    final mateUpdateMatch = RegExp(r'^/document/parts/([^/]+)/mates/([^/]+)$').firstMatch(path);
+    if (mateUpdateMatch != null && method == 'PATCH') {
+      final part = mateUpdateMatch.group(1)!;
+      final list = part == 'part-1' ? mates : (subMates[part] ?? <Map<String, dynamic>>[]);
+      final index = list.indexWhere((m) => m['id'] == mateUpdateMatch.group(2));
+      if (index == -1) return http.Response('not found: mate', 404);
+      mateUpdates.add((part: part, id: mateUpdateMatch.group(2)!, query: request.url.queryParameters, body: body));
+      list[index] = {...list[index], if (body.containsKey('value')) 'value': body['value']};
+      return _json(list[index], 200);
+    }
+    final patternDirectionMatch = RegExp(r'^/document/parts/([^/]+)/component-pattern-direction$').firstMatch(path);
+    if (patternDirectionMatch != null && method == 'POST') {
+      final part = patternDirectionMatch.group(1)!;
+      final ref = body['ref'] as Map<String, dynamic>;
+      patternDirectionRequests.add((part: part, ref: ref));
+      final refused = _refuseMateReferences(part, {'references': [ref]});
+      if (refused != null) return refused;
+      return _json({'direction': [0.0, 0.0, 1.0]}, 200);
     }
     final mateDeleteMatch = RegExp(r'^/document/parts/part-1/mates/([^/]+)$').firstMatch(path);
     if (mateDeleteMatch != null && method == 'DELETE') {
@@ -12054,7 +12081,7 @@ void main() {
       if (layout != null) screen = LayoutModeScope(controller: layout, child: screen);
       await tester.pumpWidget(MaterialApp(home: screen));
       await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
-      if (layout != null) {
+      if (layout != null && layout.isDesktop) {
         await tester.tap(find.descendant(of: find.byKey(const ValueKey('ribbon-lens')), matching: find.text('Assembly')));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
@@ -15380,6 +15407,318 @@ void main() {
           await settle(tester);
           expect({for (final e in selected(tester)) e.occurrenceId}, {'asm-1/c1', 'asm-1/c2'});
           expect(selected(tester).every((e) => e.kind == SelectionEntityKind.face), isTrue);
+        });
+      });
+
+      // X4 (13.6; F7, F4, F14, C4-7, C10-4, not from the overhaul; and the nits X1+X2 left for it): Edit Mate docks in the desktop pane, a mate
+      // row lights its own faces, Select Other's undo and its list come in one update, and the mode cue and the focus guards.
+      group('Edit Mate panel, mate hover, Select Other and the X1+X2 nits (X4)', () {
+        Map<String, dynamic> faceRef(String occ, int index) => {
+              'occurrence_id': occ,
+              'subshape_ref': {'body_id': 'body-$occ', 'shape_type': 'face', 'index': index},
+              'plane_ref': null,
+              'point_ref': null,
+            };
+        Map<String, dynamic> faceMate(String id, {List<String> lost = const []}) => {
+              ...levelMate(id, ['c1', 'c2']),
+              'references': [faceRef('c1', 1), faceRef('c2', 2)],
+              if (lost.isNotEmpty) 'lost_references': lost,
+            };
+        SelectionEntityRef face(String occurrence, int index) =>
+            SelectionEntityRef(kind: SelectionEntityKind.face, bodyId: 'body-${occurrence.split('/').last}', id: index, occurrenceId: occurrence);
+        PartViewport viewport(WidgetTester tester) => tester.widget<PartViewport>(find.byType(PartViewport));
+        AssemblyTreeRow rowOf(WidgetTester tester, String key) => _TreeProbe(tester).model.visibleRows().firstWhere((r) => r.key == key);
+
+        /// Whether a pointer pressed at [at] lands on a widget of type [T] (or inside one).
+        bool hits<T extends Widget>(WidgetTester tester, Offset at) {
+          for (final entry in tester.hitTestOnBinding(at).path) {
+            final target = entry.target;
+            if (target is RenderObject) {
+              final creator = target.debugCreator;
+              if (creator is DebugCreator && (creator.element.widget is T || creator.element.findAncestorWidgetOfExactType<T>() != null)) return true;
+            }
+          }
+          return false;
+        }
+
+        group('C4-7: a mate row lights its own faces', () {
+          testWidgets('by full path, on the second placement too; a lost reference lights its component', (tester) async {
+            await openWithLevelMates(tester, layout: desktop(), configure: (b) {
+              b.subMates['sub'] = [
+                faceMate('m1'),
+                faceMate('m3', lost: ['references[0].subshape_ref']),
+              ];
+            });
+            await open(tester, ['asm-1', 'asm-2', 'asm-1#mates', 'asm-2#mates']);
+            final probe = _TreeProbe(tester);
+            probe.view.onRowHover!(rowOf(tester, 'asm-1#mates#item:m1'));
+            var hover = viewport(tester).treeHover!.value!;
+            expect(hover.entities, {face('asm-1/c1', 1), face('asm-1/c2', 2)}, reason: 'the two faces, not the two components');
+            expect(hover.instanceKeys, isEmpty);
+            probe.view.onRowHover!(rowOf(tester, 'asm-2#mates#item:m1'));
+            hover = viewport(tester).treeHover!.value!;
+            expect(hover.entities, {face('asm-2/c1', 1), face('asm-2/c2', 2)}, reason: 'the second placement: its own paths');
+            probe.view.onRowHover!(rowOf(tester, 'asm-1#mates#item:m3'));
+            hover = viewport(tester).treeHover!.value!;
+            expect(hover.entities, {face('asm-1/c2', 2)}, reason: 'the reference that is not lost');
+            expect(hover.instanceKeys, {'asm-1/c1'}, reason: 'the lost one lights its component, as before');
+            probe.view.onRowHover!(null);
+            expect(viewport(tester).treeHover?.value, isNull);
+          });
+        });
+
+        group('F7: Edit Mate docks in the desktop pane', () {
+          Future<_FakeDocumentBackend> openRootMate(WidgetTester tester, {LayoutModeController? layout}) => openWithLevelMates(tester, layout: layout, configure: (b) {
+                b.mates.add({
+                  ...levelMate('rm2', ['plate', 'asm-1']),
+                  'type': 'distance',
+                  'value': 5.0,
+                  'references': [faceRef('plate', 1), faceRef('asm-1', 2)],
+                });
+              });
+
+          Future<void> chooseEdit(WidgetTester tester) async {
+            await open(tester, ['#mates']);
+            _TreeProbe(tester).view.onRowContextMenu!(rowOf(tester, '#mates#item:rm2'), const Offset(300, 200));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 400));
+            await tester.tap(find.text('Edit'));
+            await settle(tester);
+            await tester.pump(const Duration(seconds: 1)); // the menu's own route is gone, barrier and all
+          }
+
+          testWidgets('Edit opens in the pane, not a dialog: no barrier, the viewport is reachable, and the tree comes back on close', (tester) async {
+            await openRootMate(tester, layout: desktop());
+            await open(tester, ['#mates']);
+            final barriersBefore = find.byType(ModalBarrier).evaluate().length;
+            expect(find.byType(AssemblyTreeView), findsOneWidget);
+            await chooseEdit(tester);
+            expect(find.byKey(const ValueKey('mate-edit-panel')), findsOneWidget);
+            expect(find.byType(AlertDialog), findsNothing);
+            expect(find.byType(ModalBarrier).evaluate().length, barriersBefore, reason: 'nothing covers the viewport');
+            expect(find.byKey(const ValueKey('docked-tool-panel')), findsOneWidget, reason: 'docked at the left like New Mate');
+            expect(find.byType(AssemblyTreeView), findsNothing, reason: 'in place of the tree');
+            // A press over the viewport lands on neither a barrier nor the panel: it goes to the viewport (pan / orbit keep working). (The
+            // viewport's own listener needs a GPU to exist, so this checks what could stop the press, not where it arrives.)
+            expect(hits<ModalBarrier>(tester, const Offset(900, 400)), isFalse);
+            expect(hits<ResizableToolPanel>(tester, const Offset(900, 400)), isFalse);
+            expect(hits<ResizableToolPanel>(tester, const Offset(100, 400)), isTrue, reason: 'the panel is at the left');
+            await tester.tap(find.byKey(const ValueKey('mate-edit-cancel')));
+            await settle(tester);
+            expect(find.byKey(const ValueKey('mate-edit-panel')), findsNothing);
+            expect(find.byType(AssemblyTreeView), findsOneWidget);
+          });
+
+          testWidgets('Save sends the edit once, with the new value; Cancel sends nothing', (tester) async {
+            final backend = await openRootMate(tester, layout: desktop());
+            await chooseEdit(tester);
+            await tester.tap(find.byKey(const ValueKey('mate-edit-cancel')));
+            await settle(tester);
+            expect(backend.mateUpdates, isEmpty);
+
+            await chooseEdit(tester);
+            await tester.enterText(find.descendant(of: find.byKey(const ValueKey('mate-edit-panel')), matching: find.byType(TextFormField)), '7');
+            await tester.pump(const Duration(milliseconds: 400));
+            await tester.tap(find.byKey(const ValueKey('mate-edit-save')));
+            await settle(tester);
+            await settle(tester);
+            expect(backend.mateUpdates, hasLength(1));
+            expect(backend.mateUpdates.single.part, 'part-1');
+            expect(backend.mateUpdates.single.id, 'rm2');
+            expect(backend.mateUpdates.single.body['value'], 7.0);
+            expect(find.byKey(const ValueKey('mate-edit-panel')), findsNothing);
+          });
+
+          testWidgets('on the phone Edit is still a dialog (a docked column does not exist there); Save sends the edit', (tester) async {
+            tester.view.physicalSize = const Size(390, 844);
+            tester.view.devicePixelRatio = 1;
+            addTearDown(tester.view.reset);
+            final backend = await openRootMate(tester);
+            await tapQuickButton(tester, 'quick-tree-fab');
+            await settle(tester);
+            _TreeProbe(tester).model.setOpen('#mates', true);
+            _TreeProbe(tester).view.controller!.refresh();
+            await settle(tester);
+            _TreeProbe(tester).view.onRowContextMenu!(rowOf(tester, '#mates#item:rm2'), const Offset(200, 300));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 400));
+            await tester.tap(find.text('Edit'));
+            await settle(tester);
+            await tester.pump(const Duration(seconds: 1));
+            expect(find.byType(AlertDialog), findsOneWidget);
+            expect(find.byKey(const ValueKey('mate-edit-panel')), findsNothing);
+            await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Save')));
+            await settle(tester);
+            await settle(tester);
+            expect(backend.mateUpdates, hasLength(1));
+            expect(find.byType(AlertDialog), findsNothing);
+          });
+
+          testWidgets('an open Edit ends as a Cancel when another tool opens over it', (tester) async {
+            final backend = await openRootMate(tester, layout: desktop());
+            await chooseEdit(tester);
+            expect(find.byKey(const ValueKey('mate-edit-panel')), findsOneWidget);
+            (tester.widget(find.byKey(const ValueKey('ribbon-tab-evaluate'))) as dynamic).onTap();
+            await settle(tester);
+            tester.widget<InkWell>(find.byKey(const ValueKey('ribbon-Measure'))).onTap!();
+            await settle(tester);
+            await settle(tester);
+            expect(find.byKey(const ValueKey('mate-edit-panel')), findsNothing, reason: 'Measure took the pane');
+            expect(backend.mateUpdates, isEmpty, reason: 'an end like this is a Cancel');
+          });
+
+          testWidgets('Esc cancels an open Edit, as it does a tool panel', (tester) async {
+            await openRootMate(tester, layout: desktop());
+            await chooseEdit(tester);
+            expect(find.byKey(const ValueKey('mate-edit-panel')), findsOneWidget);
+            await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+            await settle(tester);
+            expect(find.byKey(const ValueKey('mate-edit-panel')), findsNothing, reason: 'Esc cancelled it');
+          });
+        });
+
+        group('F14: Select Other takes back the first tap and opens its list in one frame', () {
+          testWidgets('the selection is cleared in the frame that shows the list', (tester) async {
+            await openWithLevelMates(tester, layout: desktop());
+            final component = face('asm-1/c1', 1); // (any entity the generic toggle handles; a component pick replaces rather than toggles)
+            viewport(tester).onSelectionToggle!(component);
+            await tester.pump();
+            expect(selected(tester), [component], reason: 'the first tap selected it');
+
+            final frames = <({int selected, bool list})>[];
+            tester.binding.addPersistentFrameCallback((_) {
+              if (find.byType(PartViewport).evaluate().isEmpty) return;
+              frames.add((selected: selected(tester).length, list: find.byKey(const ValueKey('select-other-slot')).evaluate().isNotEmpty));
+            });
+            viewport(tester).onSelectOtherRequested!(
+              [HoverHit(entity: component, rayT: 1), HoverHit(entity: face('asm-1/c1', 1), rayT: 2)],
+              const Offset(300, 300),
+              undoToggle: component,
+            );
+            await tester.pump();
+            expect(frames, [(selected: 0, list: true)], reason: 'one frame, and in it the selection is gone and the list is there');
+          });
+
+          testWidgets('without an undo (the menu\'s entry) the selection is left alone', (tester) async {
+            await openWithLevelMates(tester, layout: desktop());
+            final component = face('asm-1/c1', 1);
+            viewport(tester).onSelectionToggle!(component);
+            await tester.pump();
+            viewport(tester).onSelectOtherRequested!([HoverHit(entity: component, rayT: 1), HoverHit(entity: face('asm-1/c1', 1), rayT: 2)], const Offset(300, 300));
+            await tester.pump();
+            expect(selected(tester), [component]);
+            expect(find.byKey(const ValueKey('select-other-slot')), findsOneWidget);
+          });
+        });
+
+        group('the X1+X2 nits', () {
+          testWidgets('Pattern Component\'s direction pick under a focus asks the focused Part, with its own level\'s path', (tester) async {
+            final backend = await openWithLevelMates(tester);
+            await _TreeProbe(tester).menuAction('asm-1', 'Make Focus');
+            await _pumpUntil(tester, () => focused(tester).join('/') == 'asm-1');
+            await settle(tester);
+            await tapStartCommand(tester, 'Pattern');
+            expect(tester.widget<ComponentPatternPanel>(find.byType(ComponentPatternPanel)).pickingDirectionSlot, 1);
+            viewport(tester).onSelectionToggle!(SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: 'body-c1', id: 3, occurrenceId: 'asm-1/c1'));
+            await _pumpUntil(tester, () => backend.patternDirectionRequests.isNotEmpty);
+            await settle(tester);
+            expect(backend.patternDirectionRequests, hasLength(1));
+            expect(backend.patternDirectionRequests.single.part, 'sub', reason: 'the focused Part, the one the pattern is made in');
+            expect(backend.patternDirectionRequests.single.ref['occurrence_id'], 'c1');
+            expect(find.textContaining('occurrence_not_found'), findsNothing);
+            expect(tester.widget<ComponentPatternPanel>(find.byType(ComponentPatternPanel)).pickingMoreSources, isTrue, reason: 'the direction was taken');
+          });
+
+          testWidgets('a direction pick outside the focus is refused with a message and nothing is sent', (tester) async {
+            final backend = await openWithLevelMates(tester);
+            await _TreeProbe(tester).menuAction('asm-2', 'Make Focus');
+            await _pumpUntil(tester, () => focused(tester).join('/') == 'asm-2');
+            await settle(tester);
+            await tapStartCommand(tester, 'Pattern');
+            viewport(tester).onSelectionToggle!(SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: 'body-c1', id: 3, occurrenceId: 'asm-1/c1'));
+            await settle(tester);
+            expect(backend.patternDirectionRequests, isEmpty);
+            expect(find.textContaining('outside the part being edited'), findsOneWidget);
+          });
+
+          Future<void> startWidth(WidgetTester tester, List<SelectionEntityRef> faces) async {
+            await tapStartCommand(tester, 'Mate');
+            tester.widget<MatePanel>(find.byType(MatePanel)).onMateTypeChanged('width');
+            await tester.pump();
+            for (final f in faces) {
+              viewport(tester).onSelectionToggle!(f);
+              await tester.pump();
+            }
+            await tester.pump(const Duration(milliseconds: 400));
+          }
+
+          testWidgets('a Width pair with a face outside the focus says so and sends no measure', (tester) async {
+            final backend = await openWithLevelMates(tester);
+            await _TreeProbe(tester).menuAction('asm-2', 'Make Focus');
+            await _pumpUntil(tester, () => focused(tester).join('/') == 'asm-2');
+            await settle(tester);
+            await startWidth(tester, [face('asm-1/c1', 1), face('asm-2/c2', 2)]);
+            await settle(tester);
+            expect(find.textContaining('outside the part being edited'), findsOneWidget);
+            expect(backend.mateRequests, isEmpty);
+          });
+
+          testWidgets('a Width mate left open while the focus moves drops its stale ghost and says why', (tester) async {
+            await openWithLevelMates(tester, configure: (b) {
+              b.subOccurrences['sub'] = [
+                ...b.subOccurrences['sub']!,
+                {...b.subOccurrences['sub']!.first, 'id': 'c3', 'external_ref': 'parts/c3.didsa', 'resolved_part_id': 'c3-part'},
+              ];
+              b.extraAssemblyInstances = [...b.extraAssemblyInstances, for (final a in ['asm-1', 'asm-2']) instance([a, 'c3'])];
+            });
+            await _TreeProbe(tester).menuAction('asm-1', 'Make Focus');
+            await _pumpUntil(tester, () => focused(tester).join('/') == 'asm-1');
+            await settle(tester);
+            await startWidth(tester, [face('asm-1/c1', 1), face('asm-1/c2', 2), face('asm-1/c3', 3), face('asm-1/c3', 4)]);
+            await settle(tester);
+            expect(find.textContaining('outside the part being edited'), findsNothing);
+            await _TreeProbe(tester).exitFocus();
+            await settle(tester);
+            await settle(tester);
+            expect(find.textContaining('outside the part being edited'), findsOneWidget, reason: 'the preview ran at the focus change, not at the next pick');
+            expect(tester.widget<PartViewport>(find.byType(PartViewport)).matePreviewMembers, isEmpty);
+          });
+
+          testWidgets('the phone layout with a mouse shows selection mode and offers no Orbit / Select button (nothing to switch); touch gives it back', (tester) async {
+            final layout = LayoutModeController(preference: LayoutPreference.phone, windowSize: const Size(1280, 800), mouseActive: true);
+            await openWithLevelMates(tester, layout: layout);
+            expect(viewport(tester).selectionMode, isTrue);
+            final start = tester.widget<StartButton>(find.byType(StartButton));
+            expect(start.modeBadge, isNotNull, reason: 'the badge on the Start button says it');
+            expect(start.quickButtons.where((b) => b.key == const ValueKey('quick-selection-mode-fab')), isEmpty);
+            expect(find.byType(FloatingActionButton).evaluate().where((e) => (e.widget as FloatingActionButton).heroTag == 'selection-mode-fab'), isEmpty);
+            layout.notePointer(PointerDeviceKind.touch);
+            await settle(tester);
+            final touched = tester.widget<StartButton>(find.byType(StartButton));
+            expect(touched.quickButtons.where((b) => b.key == const ValueKey('quick-selection-mode-fab')), hasLength(1));
+            expect(touched.modeBadge, isNull, reason: 'back in orbit mode');
+          });
+
+          testWidgets('a New Mate left open while the focus moves out gets its preview back for the picks that are valid there (after the refresh)', (tester) async {
+            final backend = await openWithLevelMates(tester);
+            await _TreeProbe(tester).menuAction('asm-1', 'Make Focus');
+            await _pumpUntil(tester, () => focused(tester).join('/') == 'asm-1');
+            await settle(tester);
+            await tapStartCommand(tester, 'Mate');
+            tester.widget<MatePanel>(find.byType(MatePanel)).onMateTypeChanged('parallel');
+            await tester.pump();
+            for (final f in [face('asm-1/c1', 1), face('asm-1/c2', 2)]) {
+              viewport(tester).onSelectionToggle!(f);
+              await tester.pump();
+            }
+            await tester.pump(const Duration(milliseconds: 400));
+            expect(backend.mateRequests.last.path, '/document/parts/sub/occurrences/c2/preview-mate-solve');
+            await _TreeProbe(tester).exitFocus();
+            await settle(tester);
+            await settle(tester);
+            expect(backend.mateRequests.last.part, 'part-1', reason: 'the picks are root paths again: previewed against the root, once its occurrences are known');
+            expect(backend.mateRequests.last.path, '/document/parts/part-1/occurrences/asm-1/preview-mate-solve');
+          });
         });
       });
 
