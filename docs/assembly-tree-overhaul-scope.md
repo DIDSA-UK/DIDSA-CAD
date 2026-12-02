@@ -2621,17 +2621,17 @@ screenshots of a folder and the BUILD tab's bar. `tests/ci.sh` clean; tests regi
 |---|---|---|---|---|
 | D1 (S1) contract: user folders, rollback bar row, v5 | merged (2 Dec) | #435 | strongest | Spec 15 (new) and 13's bar; vectors v5 (173 cases; changed: the 15 cases listing an open live row with a feature, and `live_filter_empty_query`); backend `Part.tree_folders`, the three calls, the delete cascade, the answer's `folders`; Flutter model passes v5 (the view and `part_screen.dart`: `case` lines only). Adds a fourth kind, `user_folders_reveal`. D2 not merged: join items (a), (b) left to D2. Review: high 5 important + 2 nits, medium 1 important + 2 more; fixed, the rest D1-1 to D1-4 (14.8). Manager review: 2 important fixed (undo keeps the folder: `folder_id`, the app's side D1-8; a node-capped level keeps its folders), wording 3-5 done, nits D1-5 to D1-7; medium on the fix: D1-8, D1-9 |
 | D2 + D3 (S2) backend: move occurrences; insert a feature | merged (2 Dec) | #436 | strongest | Spec 16 (new: `POST /parts/{root}/occurrence-moves?dry_run=` and `.../undo`) and spec 13's `insert_before` (one decorator, `feature_insert.py`: 46 create and coarse-preview routes, the single delete and `ai-plan/validate`; the two job routes refuse it). The move plans on copies of every Part's assembly state and commits only when every step passed; mates carried by the `from` placement, moved to their lowest common level (new id) or dropped; appearance and scene overrides by the same rule (not in the brief); exact undo, digest-checked. Join items (a), (b) done (D1 merged first). Leftovers D1-5, D1-6, D1-9 done. Review: high 4 important + 3 nits, all fixed with tests; medium on the fix: 0 important, 5 nits (D2-1 to D2-5). Manager review: findings 1, 2 and items 3-9 fixed with tests (D2-1 to D2-3 resolved); medium on that fix: 3 important (2 fixed with tests, 1 kept as the manager's rule: D2-6), 2 nits fixed. `api_features` gains `feature.insert_before`, `occurrence_moves` |
-| D2.1 (S6) backend: the undo's re-validated signatures, D2-4, D2-7 to D2-9 | in review | #438 | mid-tier | The undo re-validates `after`'s mate references against the geometry now and accepts a Part equal to the result (`_still_as_left`); a re-pick still 409. D2-4, D2-7 (the stand-in owns copies of every list, dict and set), D2-8, D2-9 done, a test each. Review: high 1 important (the re-validation pass compared overrides and scenes with themselves: fixed, test), 5 nits; medium on the fix: 0 important, 2 nits (D2.1-1 to D2.1-7, 14.8) |
+| D2.1 (S6) backend: the undo's re-validated signatures, D2-4, D2-7 to D2-9 | merged (2 Dec) | #438 | mid-tier | The undo re-validates `after`'s mate references against the geometry now and accepts a Part equal to the result (`_still_as_left`); a re-pick still 409. D2-4, D2-7 (the stand-in owns copies of every list, dict and set), D2-8, D2-9 done, a test each. Review: high 1 important (the re-validation pass compared overrides and scenes with themselves: fixed, test), 5 nits; medium on the fix: 0 important, 2 nits (D2.1-1 to D2.1-7, 14.8) |
 | D4 + D5 (S3) Flutter folders, drag and Move to... | waiting for D1, D2+D3, D7 | | | One PR |
 | D6 (S3) Flutter rollback bar, X7 (a)-(g) | waiting for D4+D5 | | | |
-| D7 (S4) Flutter Rename file... | can start | | | First in the `part_screen.dart` chain |
-| D8 (S5) VR T3 | can start | | | |
-| D9 (S5) VR v5, folders, rollback bar row | waiting for D1, D3, D8 | | | |
+| D7 (S4) Flutter Rename file... | in review | | mid-tier | First in the `part_screen.dart` chain. Row menu (phone More and desktop menu) and the root row's own menu (long press, right click); the rename waits for Save (`_pendingFileRenames`): Save, Save All and Save As move the file first, in two steps through temporary names when one file takes another's name, then write the Parts at their new paths and rewrite the other files in the folder that place it (`rename_file.dart`). No backend or contract change. Review: high 4 important (all fixed, a test each but the Change Folder one) + 5 nits; medium on the fix: 2 important (1 fixed with a test, 1 not a bug: the referrer stays unsaved, now asserted), 2 nits fixed (D7-1 to D7-4, 14.8) |
+| D8 (S5) VR T3 | merged (2 Dec) | DIDSA-VR #111 | Opus 5.5 | Headless and Mesa only; Frame added to every occurrence bar; mate Delete not undoable (as the tablet's) |
+| D9 (S5) VR v5, folders, rollback bar row | can start (D1, D3, D8 merged) | | | |
 
 ### 14.8 Hand-off
 
-**State (2 Dec 2026):** briefs written and the owner's answers in. **D1** merged (#435), **D2+D3** merged (#436). In flight: **D2.1** (its
-own high and medium reviews done). Phase D runs beside the owner's device checks of
+**State (2 Dec 2026):** briefs written and the owner's answers in. **D1** merged (#435), **D2+D3** merged (#436), **D2.1** merged (#438),
+**D8** merged (DIDSA-VR #111). In flight: **D7** (its own high and medium reviews done). Phase D runs beside the owner's device checks of
 section 13 (13.8); their follow-up is a chunk of its own, outside Phase D.
 
 **Leftovers placed:** X7 (a)-(g) -> **D6** (the edit record and create flows it touches). X4 (a)-(e) and X8 (a)-(d) stay
@@ -2664,6 +2664,16 @@ vignette, rather than bringing the part to you; a mate on another level gets **R
 
 **Owner device checks owed:** (each chunk adds its own here)
 - D2.1: none (backend only; nothing calls the move or its undo until D5).
+- D7 (headless tests only; no device, no real folder): on a phone and a desktop, **Rename file...** on a placed Part (More, right click) and on
+  the root row (long press, right click): is the dialog clear (the name, "Used N×", the other files it will update), do the rows and the title
+  show the new name at once, does the unsaved dot show on the Part and the Parts that place it, and after Save All is the file renamed and the
+  parent reopened from disk finding it? Also on a real Android (SAF) and an iOS folder (their `renameFile` is not run by any test), on a cloud
+  project (the move is one commit; with the store unreachable Save says it could not rename), and two files swapping names in one Save.
+- D8 (DIDSA-VR #111, from its report; headless and Mesa only): open a sub-assembly's Mates folder in the World tree and a room's tree, and press a
+  mate under the second placement: its faces light there, not under the first. Run the laser over rows: do parts light, does the light go out on
+  leaving the panel, does the band mark a closed row when you point at a part? Select a part 5 m away or behind you: is the leader line visible and
+  long enough to follow? Frame: is the distance comfortable, is the pulse acceptable, does the window come along well? Inside a room: does Frame
+  keep you inside it?
 - D2+D3: none (14.1: backend only). Nothing in either app calls the move or `insert_before` until D5 / D6 (and D9 in VR).
 - D1: none (14.1). Between D1 and D4 / D6 merging, the Flutter tree draws a user folder (only a hand-edited file or a direct call makes
   one) as a plain row that does nothing, and **every live part with a feature shows a full-height "Rollback" row** after its features
@@ -2704,6 +2714,42 @@ vignette, rather than bringing the part to you; a mate on another level gets **R
   time and send `folder_id` with `createOccurrence` (`toRestoreJson` has no such field yet).
 - **D1-9** (for **D4** or the next backend chunk; medium review, pre-existing): the undo appends the restored occurrence at the end of
   the Part, so a folder whose first member it was moves down the level. Carry the old index (or a `before`) in `OccurrenceCreate`.
+- **D7 review results (2 Dec).** `/code-review high` on the whole PR: 4 important, 5 nits. Fixed, a test each (the first three; the unit tests in
+  `rename_file_test.dart`, the widget ones in `part_screen_test.dart` "D7: Rename file..."): (1) Save As on a Part with a waiting rename took the Part for
+  never saved (its new path has no file yet), wrote the copy and left the rename waiting: Save As now moves the waiting files first; (2) renaming
+  back to the name on disk was accepted after another waiting rename took that name (Save then failed): refused; (3) the plain Rename of a
+  once-placed Part moved its file onto a name a waiting Rename file... has: it checks the waiting renames and the session's paths first;
+  (4) Save As used the folder the dialog's Change Folder picked for the waiting moves: they run in the folder they were made in, before the
+  same-path shortcut (no test: the fake folder picker has one root). `/code-review medium` on the fix commit: 2 important: (a) the plain Rename
+  now said "already its name" where `renameFile` ran before: left to `renameFile` again (test); (b) "Save As on a sub-component moves the file but
+  leaves the parent on disk naming the old path": no change: the parent stays marked unsaved (a test asserts it) and the next Save writes it,
+  as a Save that stops part-way does. 2 nits fixed: the Change Folder shortcut (4 above), a no-file component's path counts as taken when
+  renaming back. The rest below.
+- **D7-1** (nit): a Part removed from the session (its component deleted, or a delete undone away) keeps its entry in `_pendingFileRenames`: the next
+  Save moves its old file to the new name and rewrites the files that place it. Drop the entries whose Part is not in the session export at Save.
+- **D7-2** (nit): `filesPlacing` reads and decodes every native file in the folder when the dialog opens and again at Save; on a server project each
+  read is a download. Take the candidates from `project_file_index.dart` (the store's index), or read only files it shows can place the Part.
+- **D7-3** (nit): a case-only rename (`Bracket` to `bracket`) is refused as "already its name" (the name key is lower case). Compare the exact name
+  there, and check the two-step move on a case-insensitive file system.
+- **D7-4** (nit): `_renameFile` sets the Part's name (`updatePart`) before it stores the waiting rename; if the `getPart` after it fails (the root
+  only), the name changed and the path did not. It also replaces a custom Part name with the file's name (the brief's rule). Store first, or undo
+  the name on failure.
+- **D7 not verified (headless):** no real SAF, iOS or desktop folder ran `renameFile` (a fake folder and the fake store did); Save As with Change
+  Folder is not tested; a rewrite of another file that fails shows a dialog (not tested).
+- **D8 (DIDSA-VR #111, copied from its report; merged 2 Dec).** `/code-review high`: 6 important, fixed (Frame broke 3 bar tests; the hover light
+  stuck on when the laser slid off the panel and when a pooled line was re-bound under it; the light was not clipped by the section plane or rooms;
+  closing one tree put out another tree's mate light; one hand's hover cleared the other hand's mark; each with a check in `tree_d8`, the clip fix
+  by its shader only). `/code-review medium` on the fix commits: 3 important, fixed with checks (a return onto the same row did not light it again;
+  lines kept stale hover ids after a close; item rows stayed pressed after a close). Two nits fixed in place. Differs from the brief: the scope's own
+  level is lit through the placement-resolving call, not `mates_tool.highlight_mate`; a mate's Delete is the mates tool's own (not undoable, as the
+  tablet's); Frame is also in the bar of occurrence rows (so five existing bar tests were updated); a folder row opens, with an arrow. Not verified:
+  anything on a headset; whether `mouse_entered` on a row drives the hover (the tests call it as the signal would); a live backend; Frame with Reduce
+  motion (it always jumps); the clipped light under a section cut or a room wall.
+- **D8-1** (nit; for D9 or the device-check follow-up): hovering a Mates or Patterns folder resolves every mate against every scene node (roughly
+  mates × nodes); index the nodes by path once per hover. `_folder_note` rebuilds `Model.index_rows` per folder bind.
+- **D8-2** (nit): `_clear_mate_light` compares item keys that are relative to each tree's root, so two trees at the same level (two rooms, or a room
+  and the table) can clear each other's light. Record the owning tree.
+- **D8-3** (nit): the light shader grows by the X scale only; a part scaled unevenly stands off unevenly.
 - **D2+D3 leftovers taken:** **D1-5 done** (a load gives a folder id holding `#` or `/` a new id, trims and cuts a name to 80 code points,
   reads a blank one as "Folder"; `test_tree_folders.py` "a load mends folder ids and names"). **D1-6 done** (a folder on a Part that places
   nothing: 422 `not_assembly`, spec 15; test). **D1-9 done** (`POST .../occurrences` takes `before`: the restore goes back in its place,
