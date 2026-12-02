@@ -2589,7 +2589,7 @@ screenshots of a folder and the BUILD tab's bar. `tests/ci.sh` clean; tests regi
 
 | Chunk (session) | Status | PR | Model used | Notes |
 |---|---|---|---|---|
-| D1 (S1) contract: user folders, rollback bar row, v5 | can start | | | Manager review |
+| D1 (S1) contract: user folders, rollback bar row, v5 | PR open, waiting for the manager review | (PR) | strongest | Spec 15 (new) and 13's bar; vectors v5 (172 cases; changed: the 15 cases listing an open live row with a feature, and `live_filter_empty_query`); backend `Part.tree_folders`, the three calls, the delete cascade, the answer's `folders`; Flutter model passes v5 (the view and `part_screen.dart`: `case` lines only). Adds a fourth kind, `user_folders_reveal`. D2 not merged: join items (a), (b) left to D2. Review results: below in 14.8 |
 | D2 + D3 (S2) backend: move occurrences; insert a feature | can start | | | One PR; manager review (answer 6) |
 | D4 + D5 (S3) Flutter folders, drag and Move to... | waiting for D1, D2+D3, D7 | | | One PR |
 | D6 (S3) Flutter rollback bar, X7 (a)-(g) | waiting for D4+D5 | | | |
@@ -2599,7 +2599,7 @@ screenshots of a folder and the BUILD tab's bar. `tests/ci.sh` clean; tests regi
 
 ### 14.8 Hand-off
 
-**State (2 Dec 2026):** briefs written and the owner's answers in; nothing built. In flight: nothing. Phase D runs beside the owner's device checks of
+**State (2 Dec 2026):** briefs written and the owner's answers in. In flight: **D1** (PR open, waiting for the manager review, 14.5 step 3). Phase D runs beside the owner's device checks of
 section 13 (13.8); their follow-up is a chunk of its own, outside Phase D.
 
 **Leftovers placed:** X7 (a)-(g) -> **D6** (the edit record and create flows it touches). X4 (a)-(e) and X8 (a)-(d) stay
@@ -2631,6 +2631,9 @@ needs something to grab; the phone draws it thin); a user folder matches the fil
 vignette, rather than bringing the part to you; a mate on another level gets **Room** in VR, not Delete.
 
 **Owner device checks owed:** (each chunk adds its own here)
+- D1: none (14.1). Between D1 and D4 / D6 merging, the Flutter tree draws a user folder (only a hand-edited file or a direct call makes
+  one) as a plain row that does nothing, and **every live part with a feature shows a full-height "Rollback" row** after its features
+  (or before the first rolled-back one), which does nothing on tap until D6 draws it as a thin bar. Nothing to check; expect it.
 
 **Nits carried:** (each chunk adds its own here, with the chunk it is for)
 

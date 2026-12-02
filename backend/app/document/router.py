@@ -19,6 +19,7 @@ from OCC.Core.TopoDS import TopoDS_Shape, topods
 from app.document.ai_plan import validate_ai_plan as validate_ai_plan_steps
 from app.document.appearance import resolve_appearance, resolve_faces, split_path
 from app.document.scenes_routes import drop_scene_overrides_of_pattern, drop_scene_overrides_through_occurrence, scenes_router
+from app.document.tree_folders_routes import tree_folders_router
 from app.document.appearance_routes import (
     apply_part_appearance_update,
     resolution_model as appearance_resolution_model,
@@ -4174,6 +4175,7 @@ def delete_occurrence(part_id: str, occurrence_id: str) -> Response:
     # The Appearance tool: overrides whose path goes through the occurrence go with it (the Mate cascade's rule).
     drop_overrides_through_occurrence(get_document(), part, occurrence_id)
     drop_scene_overrides_through_occurrence(get_document(), part, occurrence_id)  # scenes D8: the same rule for scene overrides
+    part.remove_from_tree_folders(occurrence_id)  # user folders (assembly tree spec section 15): it leaves its folder
     part.occurrences.remove(occurrence)
     return Response(status_code=204)
 
@@ -10822,4 +10824,5 @@ router.include_router(gear_router)
 router.include_router(spring_router)
 router.include_router(appearance_router)
 router.include_router(scenes_router)
+router.include_router(tree_folders_router)
 router.include_router(view_router)

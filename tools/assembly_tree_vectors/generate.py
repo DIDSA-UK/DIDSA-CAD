@@ -21,6 +21,10 @@ The file is self-contained, so DIDSA-VR copies it as-is (`tests/fixtures/assembl
   `document_name` on the other row-listing kinds (the root row's name), and an `origin_folder` row
   kind: the live row's first child holds the three default planes, and Planes holds only the plane features. `--changed` lists the
   version 3 cases whose expectation moved.
+- Version 5 adds (spec section 15 and section 13's rollback bar): every tree node carries `folders`; `kind: "user_folders"` (the
+  rows inputs plus optional `live`, `items` and `document_name`; every row has `type` when `live` is given), `"user_folders_filter"`
+  (plus `query`), `"user_folders_restore"` (`stored`, `grouping`, `limit`, optional `live`) and `"user_folders_reveal"` (`path`,
+  `grouping`); a `rollback_bar` row under the live part. `--changed` lists the version 4 cases whose expectation moved (the bar).
 - Version 3 adds (spec section 14): `kind: "level_folders"` (the rows inputs plus `items`, folder key -> mate / pattern items),
   `"level_folders_filter"` (plus `query`), `"level_folders_restore"`, `"mate_names"` (`mates`: one level's `/mates` entries;
   `expected`: the labels) and `"pattern_names"` (`patterns`: one level's `/component-patterns` entries). Earlier cases keep their
@@ -41,8 +45,8 @@ OUT = REPO / "docs" / "assembly-tree" / "vectors.json"
 # The backend's copy of a few models as native documents, with the trees the reference builds for them (no status): the
 # endpoint must answer exactly these (backend/tests/test_assembly_tree.py). The CI image holds backend/ only, hence a copy.
 BACKEND_OUT = REPO / "backend" / "tests" / "data" / "assembly_tree_rollup_vectors.json"
-VERSION = 4  # vectors.json: 2 added the filter, restore and live-part cases (spec sections 11-13); 3 adds a folder per assembly level (spec section 14); 4 names the root row after the document and puts the default planes in an Origin folder first (spec sections 3 and 13)
-BACKEND_VERSION = 1  # the backend roll-up file did not change
+VERSION = 5  # vectors.json: 2 added the filter, restore and live-part cases (spec sections 11-13); 3 adds a folder per assembly level (spec section 14); 4 names the root row after the document and puts the default planes in an Origin folder first (spec sections 3 and 13); 5 adds user folders (spec section 15) and the rollback bar row (section 13)
+BACKEND_VERSION = 2  # 2: every node carries `folders`, and one model has user folders (`tree_folders` in the native document)
 
 
 def occ(id_, part, **fields):
@@ -381,6 +385,58 @@ PART_ONE = {"parts": {"p1": part("Part 1", [occ("peg", "peg", constraint=FULL)],
 SPACED_ROOT = {"parts": {"m": part(" Mast ", feature_count=1)}}
 GENERATED_ROOT = {"parts": {"g": part("part-3f2a9c1d0e5b7a64", feature_count=1)}}
 
+# ---- version 5: user folders (spec section 15) ----------------------------------------------------------------------------
+# A shelf: a frame, eight bolts (four of them in Fasteners, four loose: two groups), two hidden panels (in Panels, listed out of
+# order), a Drawer sub-assembly placed twice, a missing lamp and a suppressed fan (in Electrics), and an empty Spares folder that
+# also names an id the Part does not place (left out of the answer). Drawer keeps its handle and a Slide sub-assembly in Hardware;
+# Slide keeps its two rails in Rails, one with a broken mate: three levels down.
+FOLDER_PARTS = {
+    "shelf": part(
+        "Shelf",
+        [
+            occ("frame", "frame", fixed=True, constraint=FIXED),
+            occ("b1", "bolt", constraint=FULL),
+            occ("b2", "bolt", constraint=FULL),
+            occ("panel_l", "panel", hidden=True, constraint=FULL),
+            occ("b3", "bolt", constraint=FULL),
+            occ("b4", "bolt", constraint=FULL),
+            occ("drawer_l", "drawer", constraint=FULL),
+            occ("b5", "bolt", constraint=FULL),
+            occ("drawer_r", "drawer", constraint=UNDER),
+            occ("b6", "bolt", constraint=FULL),
+            occ("b7", "bolt", constraint=FULL),
+            occ("b8", "bolt", constraint=FULL),
+            occ("lamp", None, external_ref="parts/lamp.didsa", ref_part_id="lamp"),
+            occ("fan", "fan", suppressed=True),
+            occ("panel_r", "panel", hidden=True, constraint=FULL),
+        ],
+        feature_count=1,
+        mates={"count": 2},
+        folders=[
+            {"id": "f_fast", "name": "Fasteners", "occurrence_ids": ["b1", "b2", "b5", "b7"]},
+            {"id": "f_panels", "name": "Panels", "occurrence_ids": ["panel_r", "panel_l"]},
+            {"id": "f_elec", "name": "Electrics", "occurrence_ids": ["lamp", "fan"]},
+            {"id": "f_spare", "name": "Spares", "occurrence_ids": ["gone_occ"]},
+        ],
+    ),
+    "drawer": part(
+        "Drawer",
+        [occ("box", "box", fixed=True, constraint=FIXED), occ("handle", "handle", constraint=FULL), occ("slide", "slide", constraint=FULL)],
+        feature_count=0,
+        mates={"count": 1},
+        folders=[{"id": "f_hw", "name": "Hardware", "occurrence_ids": ["handle", "slide"]}],
+    ),
+    "slide": part(
+        "Slide",
+        [occ("carriage", "carriage", constraint=FULL), occ("rail_a", "rail", constraint=FULL), occ("rail_b", "rail", constraint={"status": "under_constrained", "dof": 1, "broken_mates": 1})],
+        feature_count=0,
+        mates={"count": 1, "broken": 1},
+        folders=[{"id": "f_rails", "name": "Rails", "occurrence_ids": ["rail_a", "rail_b"]}],
+    ),
+    **{pid: part(name) for pid, name in (("frame", "Frame"), ("bolt", "Bolt M4"), ("panel", "Panel"), ("fan", "Fan"), ("box", "Box"), ("handle", "Handle"), ("carriage", "Carriage"), ("rail", "Rail"))},
+}
+FOLDERS = {"parts": FOLDER_PARTS}
+
 TREES = {
     "rover": ref.build_tree(ROVER, "rover", status=True),
     "rover_no_status": ref.build_tree(ROVER, "rover", status=False),
@@ -404,6 +460,8 @@ TREES = {
     "spaced_root": ref.build_tree(SPACED_ROOT, "m", status=True),
     "generated_root": ref.build_tree(GENERATED_ROOT, "g", status=True),
     "mast_rooted": ref.build_tree(ROVER, "mast", status=True),
+    # version 5 (user folders, spec section 15)
+    "folders": ref.build_tree(FOLDERS, "shelf", status=True),
 }
 
 FEATURES_LENS = {"mast/arm/head/lens": [{"id": "f1", "label": "Sketch 1"}, {"id": "f2", "label": "Revolve 1"}, {"id": "f3", "label": "Fillet 1"}]}
@@ -849,6 +907,103 @@ CASES += [
 ]
 
 
+# ---- version 5: user folders (spec section 15) and the rollback bar row (spec section 13) -----------------------------------
+def folder_case(name, why, tree, open_keys=(), grouping=True, unsaved=(), features=None, live=None, items=None, query=None):
+    base = {**rows_case(name, why, tree, open_keys, grouping, unsaved, features), "kind": "user_folders", **({"live": live} if live is not None else {}), **({"items": items} if items is not None else {})}
+    return base if query is None else {**base, "kind": "user_folders_filter", "query": query}
+
+
+def folder_restore_case(name, why, tree, stored, grouping=True, limit=ref.MAX_STORED_KEYS, live=None):
+    return {**restore_case(name, why, tree, stored, grouping, limit, live), "kind": "user_folders_restore"}
+
+
+def folder_reveal_case(name, why, tree, path, grouping=True):
+    return {**reveal_case(name, why, tree, path, grouping), "kind": "user_folders_reveal"}
+
+
+LIVE_SHELF = {"key": "", "features": [lf("s1", "Sketch 1", "sketch"), lf("s2", "Extrude 1", "extrude")], "bodies": [{"id": "sb1", "label": "Body 1", "hidden": False}], "surfaces": [], "curves": [], "default_planes_hidden": PLANES_SHOWN}
+# The rollback bar: build order sketch, extrude, plane, sketch, fillet.
+BAR_FEATURES = [lf("r1", "Sketch 1", "sketch"), lf("r2", "Extrude 1", "extrude"), lf("r3", "Plane 1", "create_plane"), lf("r4", "Sketch 2", "sketch"), lf("r5", "Fillet 1", "fillet")]
+LIVE_BAR_NONE = {"key": "", "features": BAR_FEATURES, "bodies": [], "surfaces": [], "curves": [], "default_planes_hidden": PLANES_SHOWN}
+LIVE_BAR_MIDDLE = {**LIVE_BAR_NONE, "features": BAR_FEATURES[:2] + [{**f, "rolled_back": True} for f in BAR_FEATURES[2:]]}
+LIVE_BAR_ALL = {**LIVE_BAR_NONE, "features": [{**f, "rolled_back": True} for f in BAR_FEATURES]}
+LIVE_NO_FEATURES = {**LIVE_BAR_NONE, "features": []}
+LIVE_BAR_HEAD = {**LIVE_HEAD, "features": LIVE_HEAD["features"][:1] + [{**f, "rolled_back": True} for f in LIVE_HEAD["features"][1:]]}
+
+CASES += [
+    # --- rows
+    folder_case(
+        "folders_collapsed",
+        "A level's user folders: each placed where its first member is in sibling order (Fasteners at b1, Panels at panel_l, Electrics at "
+        "the lamp), the loose bolts grouped among themselves (Bolt M4 x4 at b3); the empty Spares after the children, before Mates. "
+        "Names count every sibling (Bolt M4 <1>...<8>). Panels: both members hidden, so hidden. Electrics: its unsuppressed member is "
+        "missing, so its state; its collapsed bubble counts the missing lamp. Spares names an id the Part does not place: left out.",
+        "folders",
+    ),
+    folder_case(
+        "folders_open_two_groups",
+        "Fasteners open: its four bolts form a group of their own (`#group:b1`, inside the folder at depth 2), and the four loose bolts "
+        "another (`#group:b3`): a group never spans a folder's edge. Both groups open; members keep their level-wide numbers.",
+        "folders",
+        ["#folder:f_fast", "#group:b1", "#group:b3"],
+    ),
+    folder_case("folders_grouping_off", "Grouping off: no group rows, the folders stay; Fasteners lists its four bolts one by one.", "folders", ["#folder:f_fast"], grouping=False),
+    folder_case(
+        "folders_sub_assembly_placed_twice",
+        "Drawer placed twice: its Hardware folder shows under both placements, two keys (`drawer_l#folder:f_hw`, `drawer_r#folder:f_hw`) "
+        "over one Part's folder. Collapsed, Hardware's bubble is its members' (the Slide's broken mate below); open (under drawer_l), the "
+        "Slide's own Rails folder, then the Drawer's Mates folder after its children.",
+        "folders",
+        ["drawer_l", "drawer_r", "drawer_l#folder:f_hw", "drawer_l/slide"],
+    ),
+    folder_case("folders_three_levels_open", "Down to the rails: drawer_l, Hardware, the Slide, Rails; a member's key stays its full path (`drawer_l/slide/rail_b`).", "folders", ["drawer_l", "drawer_l#folder:f_hw", "drawer_l/slide", "drawer_l/slide#folder:f_rails"]),
+    folder_case("folders_empty_cannot_open", "An empty folder cannot open: its open key is ignored (`open` false, `count` 0, no bubble); Electrics open lists the missing lamp and the suppressed fan.", "folders", ["#folder:f_spare", "#folder:f_elec"]),
+    folder_case("folders_unsaved_members", "Unsaved is a member state like any: Panels reads unsaved (its worst member), and its collapsed bubble counts the two unsaved panels.", "folders", unsaved=["panel"]),
+    folder_case(
+        "folders_root_under_live_part",
+        "The root is live: Origin is still its first child, then the children with the root's folders among them, the empty Spares, "
+        "Mates, then the live part's Bodies, its features and the rollback bar. A folder row has a null `type`.",
+        "folders",
+        ["#origin", "#folder:f_panels"],
+        live=LIVE_SHELF,
+    ),
+    # --- filter
+    folder_case("folders_filter_by_name", "A user folder matches by its name: `hardware` lists both placements' Hardware folders (collapsed: nothing below them matches) under their drawers.", "folders", query="hardware"),
+    folder_case(
+        "folders_filter_member_three_levels_down",
+        "`rail` three levels down: each drawer, its Hardware folder, the Slide, its Rails folder (all listed open) and the two rails, under both placements.",
+        "folders",
+        query="rail",
+    ),
+    folder_case("folders_filter_member_in_group_in_folder", "`<5>`: the bolt sits in a group inside Fasteners: the folder and the group are listed, open, with only that bolt.", "folders", query="<5>"),
+    folder_case("folders_filter_name_and_token", "A query with a known token never matches a folder (tokens test a row's own fields): `panels :hidden` finds no folder and no panel (their label is Panel).", "folders", query="panels :hidden"),
+    folder_case("folders_filter_token_inside", "`:missing`: the missing lamp is listed under Electrics (open); the folder itself does not match.", "folders", query=":missing"),
+    folder_case("folders_filter_folder_and_member", "`fast` is in the Fasteners folder's name and in no member's label: the folder alone matches, listed collapsed (nothing below it is listed).", "folders", query="fast"),
+    # --- restore
+    folder_restore_case(
+        "folders_restore",
+        "Folder keys are open keys: kept when the folder shows and can open (a placement's too); dropped for a folder that is gone and for an "
+        "empty folder (it cannot open). A group inside a folder keeps its level's key. Visible-row order.",
+        "folders",
+        ["drawer_l/slide#folder:f_rails", "#folder:gone", "#folder:f_spare", "#group:b3", "drawer_r#folder:f_hw", "#group:b1", "#folder:f_fast", "drawer_l/slide", "drawer_l", "drawer_l#folder:f_hw"],
+    ),
+    # --- reveal
+    folder_reveal_case("folders_reveal_in_group_in_folder", "A bolt in a group inside a folder: the folder, then the group.", "folders", ["b5"]),
+    folder_reveal_case("folders_reveal_three_levels_down", "Per level: the folder (if any), the group (if any), then the ancestor: drawer_l, its Hardware, the Slide, its Rails.", "folders", ["drawer_l", "slide", "rail_b"]),
+    folder_reveal_case("folders_reveal_grouping_off", "Grouping off: the folder only.", "folders", ["b5"], grouping=False),
+    folder_reveal_case("folders_reveal_loose", "A loose child (not in a folder, not in a group) at the root: nothing to open.", "folders", ["frame"]),
+    # --- the rollback bar (section 13)
+    live_case("rollback_bar_at_the_end", "Nothing rolled back: the bar (`#rollback`, kind `rollback_bar`, no state, cannot open) after the last feature.", "single_part", LIVE_BAR_NONE),
+    live_case("rollback_bar_before_first_rolled_back", "The bar sits directly before the first rolled-back feature; the rolled-back plane is still in Planes, where the bar is never listed.", "single_part", LIVE_BAR_MIDDLE, ["#planes"]),
+    live_case("rollback_bar_all_rolled_back", "Every feature rolled back: the bar before the first.", "single_part", LIVE_BAR_ALL),
+    live_case("rollback_bar_no_features", "No features: no bar (only Origin).", "single_part", LIVE_NO_FEATURES),
+    live_case("rollback_bar_three_levels_down", "Under a live part three levels down: the bar at the live part's feature depth, before its first rolled-back feature.", "rover", LIVE_BAR_HEAD, ["mast", "mast/arm", "mast/arm/head"]),
+    filter_case("rollback_bar_filter_on", "While a filter is on the bar is not listed (it never matches, and is not a match's ancestor).", "single_part", "sketch", live=LIVE_BAR_MIDDLE),
+    filter_case("rollback_bar_filter_empty_query", "An empty query is no filter: the bar is listed.", "single_part", "", live=LIVE_BAR_MIDDLE),
+    restore_case("rollback_bar_never_an_open_key", "The bar's key is never an open key.", "single_part", ["#rollback", "#origin"], live=LIVE_BAR_MIDDLE),
+]
+
+
 def expected(case: dict) -> object:
     if case["kind"] == "mate_names":
         return ref.mate_names(case["mates"])
@@ -856,11 +1011,11 @@ def expected(case: dict) -> object:
         return ref.pattern_names(case["patterns"])
     tree = TREES[case["tree"]]
     live = case.get("live")
-    if case["kind"] == "reveal":
+    if case["kind"] in ("reveal", "user_folders_reveal"):
         return ref.reveal(tree, case["path"], case["grouping"])
-    if case["kind"] in ("restore", "live_part_restore", "level_folders_restore"):
+    if case["kind"] in ("restore", "live_part_restore", "level_folders_restore", "user_folders_restore"):
         return ref.restore(tree, case["stored"], live, case["limit"])
-    if case["kind"] in ("filter", "live_part_filter", "level_folders_filter"):
+    if case["kind"] in ("filter", "live_part_filter", "level_folders_filter", "user_folders_filter"):
         return ref.filter_rows(tree, case["query"], set(case["open"]), case["grouping"], set(case["unsaved_part_ids"]), case["features"], live, case.get("items"), case.get("document_name"))
     return ref.visible_rows(tree, set(case["open"]), case["grouping"], set(case["unsaved_part_ids"]), case["features"], live, case.get("items"), case.get("document_name"))
 
@@ -884,12 +1039,20 @@ def native_document(model: dict, root_id: str) -> dict:
             }
             for o in p["occurrences"]
         ]
-        parts.append({"id": part_id, "name": p["name"], "features": [], "occurrences": occurrences, "mates": [], "component_patterns": []})
+        entry = {"id": part_id, "name": p["name"], "features": [], "occurrences": occurrences, "mates": [], "component_patterns": []}
+        if p.get("folders"):
+            entry["tree_folders"] = [dict(f) for f in p["folders"]]  # spec section 15, stored as given (the answer filters)
+        parts.append(entry)
     return {"schema_version": 1, "document": {"id": "rollup", "root_part_id": root_id, "parts": parts}, "sketches": []}
 
 
 def featureless(model: dict) -> dict:
     return {"parts": {pid: {**p, "feature_count": 0} for pid, p in model["parts"].items()}}
+
+
+def mateless(model: dict) -> dict:
+    """`model` without mates or patterns, so a native document (which writes none) reproduces it."""
+    return {"parts": {pid: {k: v for k, v in p.items() if k not in ("mates", "patterns")} for pid, p in model["parts"].items()}}
 
 
 # (name, model, root, caps): models with no mates or patterns, so a native document reproduces them exactly.
@@ -900,6 +1063,7 @@ BACKEND_MODELS = [
     ("cycle", CYCLE, "top", {}),
     ("deep_capped", DEEP, "d0", {"max_depth": 3}),
     ("wide_capped", WIDE, "w", {"max_nodes": 3}),
+    ("folders", mateless(FOLDERS), "shelf", {}),  # version 2: user folders (spec section 15)
 ]
 
 

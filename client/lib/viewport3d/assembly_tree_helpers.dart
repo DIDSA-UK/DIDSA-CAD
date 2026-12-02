@@ -283,6 +283,7 @@ AssemblyTreeNodeDto copyAssemblyTreeNode(
       mates: n.mates,
       patterns: n.patterns,
       problems: n.problems,
+      folders: n.folders,
       children: children ?? n.children,
     );
 
@@ -322,6 +323,7 @@ AssemblyTreeResponseDto assemblyTreeWithNode(
     mates: tree.mates,
     patterns: tree.patterns,
     problems: tree.problems,
+    folders: tree.folders,
     children: children,
     truncated: tree.truncated,
     nodeCount: tree.nodeCount,

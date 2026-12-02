@@ -4036,6 +4036,15 @@ class AssemblyTreeProblems(BaseModel):
     near: int | None = None
 
 
+class AssemblyTreeFolder(BaseModel):
+    """One user folder of an assembly level (`docs/assembly-tree/spec.md` section 15): `occurrence_ids` in the Part's occurrence
+    order, only ids that are among the Part's occurrences."""
+
+    id: str
+    name: str
+    occurrence_ids: list[str]
+
+
 class AssemblyTreeNode(BaseModel):
     """One placed occurrence in `GET /parts/{id}/assembly-tree` (`docs/assembly-tree/spec.md`, "Node")."""
 
@@ -4062,6 +4071,9 @@ class AssemblyTreeNode(BaseModel):
     mates: AssemblyTreeMates | None = None
     patterns: AssemblyTreePatterns | None = None
     problems: AssemblyTreeProblems | None = None
+    # User folders of the placed Part's level (section 15) on a walked assembly node; `[]` on parts, missing, cycle and
+    # depth-truncated nodes.
+    folders: list[AssemblyTreeFolder] = []
     children: list["AssemblyTreeNode"] = []
 
 
@@ -4078,6 +4090,7 @@ class AssemblyTreeResponse(BaseModel):
     mates: AssemblyTreeMates | None = None
     patterns: AssemblyTreePatterns | None = None
     problems: AssemblyTreeProblems | None = None
+    folders: list[AssemblyTreeFolder] = []  # the root's own level (section 15); `[]` when `kind` is `part`
     children: list[AssemblyTreeNode] = []
     node_count: int
     max_depth: int
@@ -4356,6 +4369,28 @@ class SceneViewpointSchema(BaseModel):
     eye: tuple[float, float, float]
     target: tuple[float, float, float]
     up: tuple[float, float, float] = (0.0, 1.0, 0.0)
+
+
+class TreeFolderCreate(BaseModel):
+    """POST /parts/{id}/tree-folders (spec section 15): the server mints the id. `name` is trimmed, 1..80 characters."""
+
+    name: str
+    occurrence_ids: list[str] = []
+
+
+class TreeFolderUpdate(BaseModel):
+    """PATCH /parts/{id}/tree-folders/{folder_id}: omitted = unchanged; `occurrence_ids` replaces the whole member list."""
+
+    name: str | None = None
+    occurrence_ids: list[str] | None = None
+
+
+class TreeFolderResponse(BaseModel):
+    """A stored user folder: `occurrence_ids` in the Part's occurrence order."""
+
+    id: str
+    name: str
+    occurrence_ids: list[str]
 
 
 class SceneCreate(BaseModel):

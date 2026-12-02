@@ -28,11 +28,11 @@ client.headers.update({"X-API-Key": TEST_API_KEY})
 NODE_FIELDS = {
     "occurrence_id", "path", "external_ref", "ref_part_id", "resolved_part_id", "part_name", "name_override", "kind", "fixed",
     "hidden", "suppressed", "color", "constraint", "feature_count", "placements", "cycle", "truncated", "status_failed", "mates",
-    "patterns", "problems", "children",
+    "patterns", "problems", "folders", "children",
 }  # fmt: skip
 RESPONSE_FIELDS = {
     "part_id", "part_name", "kind", "feature_count", "status_included", "truncated", "status_failed", "mates", "patterns", "problems",
-    "children", "node_count", "max_depth", "max_nodes", "truncated_depth", "truncated_nodes", "status_incomplete",
+    "folders", "children", "node_count", "max_depth", "max_nodes", "truncated_depth", "truncated_nodes", "status_incomplete",
 }  # fmt: skip
 
 

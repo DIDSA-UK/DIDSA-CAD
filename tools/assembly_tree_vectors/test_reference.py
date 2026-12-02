@@ -266,7 +266,7 @@ class VersionTwo(unittest.TestCase):
     """Spec sections 11 to 13 (B1). Hand-written from the spec, like the rest."""
 
     def test_version_and_the_36_version_1_cases_come_first(self):
-        self.assertEqual(VECTORS["version"], 4)
+        self.assertEqual(VECTORS["version"], 5)
         first = VECTORS["cases"][:36]
         self.assertTrue(all(c["kind"] in ("rows", "reveal") for c in first))
         self.assertEqual(sum(c["kind"] == "reveal" for c in first), 6)
@@ -275,11 +275,11 @@ class VersionTwo(unittest.TestCase):
         self.assertFalse(any(c["kind"] in ("rows", "reveal") for c in VECTORS["cases"][36:]))
         self.assertEqual(
             {c["kind"] for c in VECTORS["cases"]},
-            {"rows", "reveal", "filter", "restore", "live_part", "live_part_filter", "live_part_restore", "level_folders", "level_folders_filter", "level_folders_restore", "mate_names", "pattern_names", "root_name"},
+            {"rows", "reveal", "filter", "restore", "live_part", "live_part_filter", "live_part_restore", "level_folders", "level_folders_filter", "level_folders_restore", "mate_names", "pattern_names", "root_name", "user_folders", "user_folders_filter", "user_folders_restore", "user_folders_reveal"},
         )
 
-    def test_the_backend_file_is_untouched_by_version_2(self):
-        self.assertEqual(json.loads(generate.BACKEND_OUT.read_text())["version"], 1)
+    def test_the_backend_file_moved_only_with_version_5(self):
+        self.assertEqual(json.loads(generate.BACKEND_OUT.read_text())["version"], 2)  # 2 (D1): `folders` on every node, one model with folders
 
     # --- section 11
     def test_parse_query(self):
@@ -426,7 +426,7 @@ class VersionTwo(unittest.TestCase):
         )
         self.assertNotIn("#surfaces", [r["key"] for r in rows])  # empty: not listed
         self.assertTrue(all(r["open"] is False for r in rows if r["kind"].endswith("_folder")))
-        self.assertEqual([r["key"] for r in rows][5:], ["#feature:f1", "#feature:f2", "#feature:f3", "#feature:f4", "#feature:f5"])
+        self.assertEqual([r["key"] for r in rows][5:], ["#feature:f1", "#feature:f2", "#feature:f3", "#feature:f4", "#feature:f5", "#rollback"])  # the bar: version 5
         empty = [r["key"] for r in case("live_part_alone_empty_folders")["expected"]]
         self.assertEqual(empty[:5], ["", "#origin", "#plane:xy", "#plane:xz", "#plane:yz"])  # Origin always; no plane features: no Planes folder
         self.assertNotIn("#planes", empty)
@@ -500,7 +500,7 @@ class VersionTwo(unittest.TestCase):
 
     def test_every_row_kind_and_token_is_in_the_vectors(self):
         kinds = {r["kind"] for c in VECTORS["cases"] if c["kind"] in ("live_part", "live_part_filter") for r in rows_of(c)}
-        self.assertEqual(kinds, {"root", "assembly", "part", "missing", "group", "feature", "mates_folder", "patterns_folder", "origin_folder", "bodies_folder", "planes_folder", "surfaces_folder", "curves_folder", "body", "surface", "curve", "default_plane"})
+        self.assertEqual(kinds, {"root", "assembly", "part", "missing", "group", "feature", "mates_folder", "patterns_folder", "origin_folder", "bodies_folder", "planes_folder", "surfaces_folder", "curves_folder", "body", "surface", "curve", "default_plane", "rollback_bar"})
         tokens = {w for c in cases_of("filter", "live_part_filter", "level_folders_filter") for w in c["query"].lower().split() if w.startswith(":")}
         self.assertTrue(set(ref.TOKENS) <= tokens, set(ref.TOKENS) - tokens)
 
@@ -705,6 +705,124 @@ class VersionFour(unittest.TestCase):
         self.assertEqual(case("live_restore_old_planes_key_default_planes_only")["expected"], ["#origin", "#bodies"])
         self.assertEqual(case("live_restore_planes_key_with_plane_features")["expected"], ["#origin", "#bodies", "#planes"])
         self.assertEqual(case("live_restore_origin_key_below_the_root")["expected"], ["mast/arm/head#origin"])
+
+
+class VersionFive(unittest.TestCase):
+    """Spec section 15 (user folders) and section 13's rollback bar (D1). Hand-written from the spec."""
+
+    @staticmethod
+    def level(folders, children):
+        return {"children": children, "folders": folders}
+
+    def test_folder_members_skip_unknown_ids_and_take_an_id_once(self):
+        children = [node("a"), node("b"), node("c")]
+        tree = self.level([{"id": "f1", "name": "F", "occurrence_ids": ["c", "x", "a"]}, {"id": "f2", "name": "G", "occurrence_ids": ["a", "b"]}], children)
+        self.assertEqual([(f["id"], m) for f, m in ref.folder_members(tree)], [("f1", [0, 2]), ("f2", [1])])  # sibling order; `a` in the first only
+
+    def test_a_folder_sits_where_its_first_member_is_and_empty_ones_last(self):
+        children = [node("a", "p1"), node("b", "p2"), node("c", "p3"), node("d", "p4")]
+        tree = self.level([{"id": "e", "name": "Empty", "occurrence_ids": []}, {"id": "f", "name": "F", "occurrence_ids": ["d", "b"]}], children)
+        items = ref.level_items(tree, True)
+        self.assertEqual([i["folder"]["id"] if "folder" in i else i["node"]["occurrence_id"] for i in items], ["a", "f", "c", "e"])
+
+    def test_a_group_never_spans_a_folders_edge(self):
+        children = [node(f"b{i}") for i in range(1, 8)]  # seven bolts of one Part
+        tree = self.level([{"id": "f", "name": "F", "occurrence_ids": ["b2", "b4", "b6", "b7"]}], children)
+        items = ref.level_items(tree, True)
+        self.assertEqual(len(items), 4)  # b1, the folder (at b2), b3, b5: three loose bolts are too few to group
+        self.assertEqual([i["group"] for i in items[1]["items"]], [[1, 3, 5, 6]])  # the four inside group among themselves
+        self.assertEqual([i["name"] for i in items if "node" in i], ["Bolt <1>", "Bolt <3>", "Bolt <5>"])  # numbers count the whole level
+
+    def test_folder_rows(self):
+        rows = {r["key"]: r for r in case("folders_collapsed")["expected"]}
+        keys = [r["key"] for r in case("folders_collapsed")["expected"]]
+        self.assertEqual(keys, ["", "frame", "#folder:f_fast", "#folder:f_panels", "#group:b3", "drawer_l", "drawer_r", "#folder:f_elec", "#folder:f_spare", "#mates"])
+        fast = rows["#folder:f_fast"]
+        self.assertEqual((fast["kind"], fast["label"], fast["depth"], fast["count"], fast["path"], fast["expandable"], fast["open"]), ("folder", "Fasteners", 1, 4, None, True, False))
+        self.assertEqual((rows["#folder:f_panels"]["hidden"], rows["#folder:f_panels"]["count"]), (True, 2))
+        self.assertEqual((rows["#folder:f_elec"]["state"], rows["#folder:f_elec"]["bubble"], rows["#folder:f_elec"]["suppressed"]), ("missing", {"level": "error", "count": 1}, False))
+        spare = rows["#folder:f_spare"]
+        self.assertEqual((spare["count"], spare["expandable"], spare["state"], spare["bubble"], spare["hidden"]), (0, False, "none", None, False))
+        self.assertEqual(VECTORS["trees"]["folders"]["folders"][3], {"id": "f_spare", "name": "Spares", "occurrence_ids": []})  # an id the Part does not place: left out
+        self.assertEqual(VECTORS["trees"]["folders"]["folders"][1]["occurrence_ids"], ["panel_l", "panel_r"])  # the Part's occurrence order
+
+    def test_every_node_carries_folders(self):
+        def walk(n):
+            self.assertIn("folders", n)
+            for child in n["children"]:
+                walk(child)
+
+        for tree in VECTORS["trees"].values():
+            walk(tree)
+
+    def test_two_groups_and_a_placement_twice(self):
+        keys = keys_of("folders_open_two_groups")
+        self.assertEqual(keys[2:9], ["#folder:f_fast", "#group:b1", "b1", "b2", "b5", "b7", "#folder:f_panels"])
+        self.assertEqual(keys[9], "#group:b3")
+        rows = {r["key"]: r for r in case("folders_open_two_groups")["expected"]}
+        self.assertEqual((rows["#group:b1"]["depth"], rows["b5"]["depth"], rows["b5"]["label"]), (2, 3, "Bolt M4 <5>"))
+        twice = {r["key"]: r for r in case("folders_sub_assembly_placed_twice")["expected"]}
+        self.assertIn("drawer_l#folder:f_hw", twice)
+        self.assertIn("drawer_r#folder:f_hw", twice)
+        self.assertEqual(twice["drawer_r#folder:f_hw"]["bubble"], {"level": "error", "count": 1})  # the Slide's broken mate below
+        self.assertIsNone(twice["drawer_l#folder:f_hw"]["bubble"])  # open: none
+        k = keys_of("folders_sub_assembly_placed_twice")
+        self.assertLess(k.index("drawer_l#folder:f_hw"), k.index("drawer_l#mates"))  # Mates after the children (and their folders)
+
+    def test_the_filter(self):
+        self.assertEqual([r["key"] for r in rows_of(case("folders_filter_by_name")) if r["match"]], ["drawer_l#folder:f_hw", "drawer_r#folder:f_hw"])
+        self.assertEqual(keys_of("folders_filter_member_in_group_in_folder"), ["", "#folder:f_fast", "#group:b1", "b5"])
+        self.assertEqual(keys_of("folders_filter_name_and_token"), [""])
+        deep = keys_of("folders_filter_member_three_levels_down")
+        self.assertEqual(deep[:7], ["", "drawer_l", "drawer_l#folder:f_hw", "drawer_l/slide", "drawer_l/slide#folder:f_rails", "drawer_l/slide/rail_a", "drawer_l/slide/rail_b"])
+        self.assertEqual([r["open"] for r in rows_of(case("folders_filter_folder_and_member"))], [True, False])
+
+    def test_restore_and_reveal(self):
+        self.assertEqual(case("folders_restore")["expected"], ["#folder:f_fast", "#group:b1", "#group:b3", "drawer_l", "drawer_l#folder:f_hw", "drawer_l/slide", "drawer_l/slide#folder:f_rails", "drawer_r#folder:f_hw"])
+        self.assertEqual(case("folders_reveal_in_group_in_folder")["expected"], ["#folder:f_fast", "#group:b1"])
+        self.assertEqual(case("folders_reveal_three_levels_down")["expected"], ["drawer_l", "drawer_l#folder:f_hw", "drawer_l/slide", "drawer_l/slide#folder:f_rails"])
+        self.assertEqual(case("folders_reveal_grouping_off")["expected"], ["#folder:f_fast"])
+        self.assertEqual(case("folders_reveal_loose")["expected"], [])
+
+    def test_folders_under_the_live_root(self):
+        keys = keys_of("folders_root_under_live_part")
+        self.assertEqual(keys[:6], ["", "#origin", "#plane:xy", "#plane:xz", "#plane:yz", "frame"])
+        self.assertEqual(keys[-1], "#rollback")
+
+    def test_the_rollback_bar(self):
+        def bar(name):
+            rows = rows_of(case(name))
+            keys = [r["key"] for r in rows]
+            return keys.index("#rollback") if "#rollback" in keys else None, keys, rows
+
+        at, keys, rows = bar("rollback_bar_at_the_end")
+        self.assertEqual(keys[at - 1 :], ["#feature:r5", "#rollback"])
+        r = rows[at]
+        self.assertEqual(
+            (r["kind"], r["label"], r["depth"], r["state"], r["bubble"], r["expandable"], r["open"], r["count"], r["path"], r["hidden"], r["suppressed"], r["type"]),
+            ("rollback_bar", "Rollback", 1, "none", None, False, False, None, None, False, False, None),
+        )
+        at, keys, _ = bar("rollback_bar_before_first_rolled_back")
+        self.assertEqual(keys[at - 1 : at + 2], ["#feature:r2", "#rollback", "#feature:r3"])
+        self.assertEqual(keys.count("#rollback"), 1)  # never in Planes
+        at, keys, _ = bar("rollback_bar_all_rolled_back")
+        self.assertEqual(keys[at + 1], "#feature:r1")
+        self.assertIsNone(bar("rollback_bar_no_features")[0])
+        self.assertIsNone(bar("rollback_bar_filter_on")[0])
+        self.assertIsNotNone(bar("rollback_bar_filter_empty_query")[0])
+        deep = keys_of("rollback_bar_three_levels_down")
+        i = deep.index("mast/arm/head#rollback")
+        self.assertEqual(deep[i - 1 : i + 2], ["mast/arm/head#feature:h1", "mast/arm/head#rollback", "mast/arm/head#feature:h2"])
+        self.assertEqual(case("rollback_bar_never_an_open_key")["expected"], ["#origin"])
+
+    def test_only_live_kinds_changed_from_version_4(self):
+        """14.2: the bar moves `live_part` cases with features, a `live_part_filter` case only with an empty query, never a restore."""
+        for c in VECTORS["cases"]:
+            has_bar = any(r["kind"] == "rollback_bar" for r in rows_of(c)) if isinstance(c.get("expected"), (list, dict)) and c["kind"] not in ("restore", "live_part_restore", "level_folders_restore", "user_folders_restore", "reveal", "user_folders_reveal", "mate_names", "pattern_names") else False
+            if has_bar:
+                self.assertIn("live", c, c["name"])
+                if "query" in c:
+                    self.assertEqual(c["query"].split(), [], c["name"])
 
 
 if __name__ == "__main__":

@@ -60,7 +60,7 @@ void main() {
   final cases = (_vectors['cases'] as List).cast<Map<String, dynamic>>();
 
   test('the vectors file is the version this model knows', () {
-    expect(_vectors['version'], 4);
+    expect(_vectors['version'], 5);
     expect([for (final s in AssemblyRowState.occurrenceStates) s.wire], _vectors['states']);
   });
 
@@ -74,13 +74,16 @@ void main() {
           case 'root_name':
           case 'live_part':
           case 'level_folders':
+          case 'user_folders':
             expect(_modelFor(c).visibleRows().map((r) => _rowJson(r, live: c.containsKey('live'))).toList(), c['expected'], reason: why);
           case 'reveal':
+          case 'user_folders_reveal':
             final model = AssemblyTreeModel(tree: _tree(c['tree'] as String), grouping: c['grouping'] as bool);
             expect(model.reveal((c['path'] as List).cast<String>()), c['expected'], reason: why);
           case 'filter':
           case 'live_part_filter':
           case 'level_folders_filter':
+          case 'user_folders_filter':
             final model = _modelFor(c);
             final openBefore = model.openKeys;
             final result = model.filteredRows(c['query'] as String);
@@ -91,6 +94,7 @@ void main() {
           case 'restore':
           case 'live_part_restore':
           case 'level_folders_restore':
+          case 'user_folders_restore':
             final model = AssemblyTreeModel(tree: _tree(c['tree'] as String), grouping: c['grouping'] as bool);
             final live = c['live'] as Map<String, dynamic>?;
             if (live != null) model.setLivePart(AssemblyLivePart.fromJson(live));
@@ -107,6 +111,65 @@ void main() {
         }
       });
     }
+  });
+
+  group('D1 additions (spec sections 13 and 15, version 5)', () {
+    test('user folders: rows, the node\'s folder, reveal, the listed row of a path and expand to selection', () {
+      final model = AssemblyTreeModel(tree: _tree('folders'));
+      final rows = {for (final r in model.visibleRows()) r.key: r};
+      expect(rows['#folder:f_fast']!.kind, AssemblyRowKind.folder);
+      expect(AssemblyRowKind.folder.wire, 'folder');
+      expect(rows['#folder:f_spare']!.expandable, isFalse);
+      model.setOpen('#folder:f_spare', true);
+      expect(model.visibleRows().firstWhere((r) => r.key == '#folder:f_spare').open, isFalse, reason: 'an empty folder cannot open');
+      expect(model.reveal(['b5']), ['#folder:f_fast', '#group:b1']);
+      // A collapsed folder stands for its members (C4's hover marks it); open, the group inside it; then the member itself.
+      expect(model.listedRowKeyOfPath(['b5']), '#folder:f_fast');
+      model.setOpen('#folder:f_fast', true);
+      expect(model.listedRowKeyOfPath(['b5']), '#group:b1');
+      model.setOpen('#group:b1', true);
+      expect(model.listedRowKeyOfPath(['b5']), 'b5');
+      model.selectedKey = 'drawer_r#folder:f_hw';
+      expect(model.selectionRevealKeys(), ['drawer_r']);
+      // Refresh keeps a folder's open key while the folder exists (spec section 8), and drops it when it is gone.
+      model.merge(_tree('folders'));
+      expect(model.openKeys, contains('#folder:f_fast'));
+      model.merge(_tree('rover'));
+      expect(model.openKeys, isNot(contains('#folder:f_fast')));
+    });
+
+    test('a folder holding the focus is its ancestor; one under the focused row is inside', () {
+      final model = AssemblyTreeModel(tree: _tree('folders'));
+      model.openAll(['drawer_l', 'drawer_l#folder:f_hw', 'drawer_l/slide']);
+      model.focusPath = ['drawer_l', 'slide'];
+      final rows = {for (final r in model.visibleRows()) r.key: r};
+      expect(model.focusRoleOf(rows['drawer_l#folder:f_hw']!), AssemblyFocusRole.ancestor);
+      expect(model.focusRoleOf(rows['#folder:f_fast']!), AssemblyFocusRole.outside);
+      model.focusPath = ['drawer_l'];
+      expect(model.focusRoleOf(rows['drawer_l#folder:f_hw']!), AssemblyFocusRole.inside);
+    });
+
+    test('the rollback bar: before the first rolled-back feature, else after the last; not with no features or a filter', () {
+      final model = AssemblyTreeModel(tree: _tree('single_part'));
+      List<String> keys() => [for (final r in model.visibleRows()) r.key];
+      model.setLivePart(AssemblyLivePart('', features: const [
+        AssemblyLiveFeature(id: 'a', label: 'Sketch 1', type: 'sketch'),
+        AssemblyLiveFeature(id: 'b', label: 'Extrude 1', type: 'extrude'),
+      ]));
+      expect(keys().sublist(keys().length - 3), ['#feature:a', '#feature:b', '#rollback']);
+      final bar = model.visibleRows().last;
+      expect((bar.kind, bar.label, bar.depth, bar.expandable, bar.state, bar.live), (AssemblyRowKind.rollbackBar, 'Rollback', 1, false, AssemblyRowState.none, true));
+      model.setLivePart(AssemblyLivePart('', features: const [
+        AssemblyLiveFeature(id: 'a', label: 'Sketch 1', type: 'sketch'),
+        AssemblyLiveFeature(id: 'b', label: 'Extrude 1', type: 'extrude', rolledBack: true),
+      ]));
+      expect(keys().sublist(keys().length - 3), ['#feature:a', '#rollback', '#feature:b']);
+      expect(model.filteredRows('sketch').rows.map((r) => r.key), isNot(contains('#rollback')));
+      expect(model.filteredRows('rollback').rows.map((r) => r.key), [''], reason: 'the bar never matches');
+      expect(model.restoreOpenKeys(['#rollback']), isEmpty);
+      model.setLivePart(AssemblyLivePart('', features: const []));
+      expect(keys(), isNot(contains('#rollback')));
+    });
   });
 
   group('X6 additions (spec sections 3 and 13, version 4)', () {

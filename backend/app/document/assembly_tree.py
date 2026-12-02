@@ -127,6 +127,7 @@ class _Walk:
     def assembly_fields(self, part: Part, node: dict[str, Any], ancestors: tuple[str, ...], path: list[str]) -> None:
         """Fill `children`, `mates`, `patterns` and `problems` of the node (or root) standing for assembly Part `part`."""
         level = self.level(part)
+        node["folders"] = tree_folders_answer(part)
         node["mates"] = dict(level.mates)
         node["status_failed"] = level.failed
         node["patterns"] = {"count": len(part.component_patterns), "suppressed": sum(1 for p in part.component_patterns if p.suppressed)}
@@ -200,6 +201,7 @@ class _Walk:
             "mates": None,
             "patterns": None,
             "problems": None,
+            "folders": [],
             "children": [],
         }
         if part is not None:
@@ -217,6 +219,19 @@ class _Walk:
         return node
 
 
+def tree_folders_answer(part: Part) -> list[dict[str, Any]]:
+    """Section 15: the level's user folders, in the folder order; each folder's ids in the Part's occurrence order, ids no longer
+    among the Part's occurrences left out, and an id listed once (in the first folder that has it)."""
+    taken: set[str] = set()
+    out = []
+    for folder in part.tree_folders:
+        wanted = set(folder.occurrence_ids) - taken
+        ids = [o.id for o in part.occurrences if o.id in wanted and o.id not in taken]
+        taken.update(ids)
+        out.append({"id": folder.id, "name": folder.name, "occurrence_ids": ids})
+    return out
+
+
 def build_assembly_tree(document: Document, root: Part, *, status: bool, max_depth: int = MAX_DEPTH, max_nodes: int = MAX_NODES) -> dict[str, Any]:
     """The `AssemblyTreeResponse` for `root` as plain data (see the module docstring and the spec)."""
     walk = _Walk(document, status, max_depth, max_nodes)
@@ -231,6 +246,7 @@ def build_assembly_tree(document: Document, root: Part, *, status: bool, max_dep
         "mates": None,
         "patterns": None,
         "problems": None,
+        "folders": [],
         "children": [],
     }
     if root.occurrences:

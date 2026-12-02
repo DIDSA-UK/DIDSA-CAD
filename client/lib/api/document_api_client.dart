@@ -2060,6 +2060,25 @@ class AssemblyTreeProblemsDto {
       );
 }
 
+/// One user folder of an assembly level (`docs/assembly-tree/spec.md` section 15): [occurrenceIds] are ids of that level's own occurrences,
+/// in the Part's occurrence order. Display only.
+class AssemblyTreeFolderDto {
+  final String id;
+  final String name;
+  final List<String> occurrenceIds;
+
+  const AssemblyTreeFolderDto({required this.id, required this.name, this.occurrenceIds = const []});
+
+  factory AssemblyTreeFolderDto.fromJson(Map<String, dynamic> json) => AssemblyTreeFolderDto(
+        id: json['id'] as String,
+        name: json['name'] as String? ?? '',
+        occurrenceIds: [for (final o in json['occurrence_ids'] as List? ?? const []) o as String],
+      );
+
+  static List<AssemblyTreeFolderDto> listFromJson(Object? json) =>
+      [for (final f in json as List? ?? const []) AssemblyTreeFolderDto.fromJson(f as Map<String, dynamic>)];
+}
+
 /// One placed occurrence in `GET /parts/{part_id}/assembly-tree` (`docs/assembly-tree/spec.md` section 1). [path] is unique in the response.
 class AssemblyTreeNodeDto {
   final String occurrenceId;
@@ -2093,6 +2112,9 @@ class AssemblyTreeNodeDto {
   final AssemblyTreeMatesDto? mates;
   final AssemblyTreePatternsDto? patterns;
   final AssemblyTreeProblemsDto? problems;
+
+  /// The placed Part's user folders (spec section 15) on a walked assembly node; empty elsewhere (and from a backend before version 5).
+  final List<AssemblyTreeFolderDto> folders;
   final List<AssemblyTreeNodeDto> children;
 
   const AssemblyTreeNodeDto({
@@ -2117,6 +2139,7 @@ class AssemblyTreeNodeDto {
     this.mates,
     this.patterns,
     this.problems,
+    this.folders = const [],
     this.children = const [],
   });
 
@@ -2148,6 +2171,7 @@ class AssemblyTreeNodeDto {
       mates: mates == null ? null : AssemblyTreeMatesDto.fromJson(mates),
       patterns: patterns == null ? null : AssemblyTreePatternsDto.fromJson(patterns),
       problems: problems == null ? null : AssemblyTreeProblemsDto.fromJson(problems),
+      folders: AssemblyTreeFolderDto.listFromJson(json['folders']),
       children: children.isEmpty
           ? const []
           : [for (final c in children) AssemblyTreeNodeDto.fromJson(c as Map<String, dynamic>)],
@@ -2171,6 +2195,9 @@ class AssemblyTreeResponseDto {
   final AssemblyTreeMatesDto? mates;
   final AssemblyTreePatternsDto? patterns;
   final AssemblyTreeProblemsDto? problems;
+
+  /// The root's own level's user folders (spec section 15); empty when [kind] is `part`.
+  final List<AssemblyTreeFolderDto> folders;
   final List<AssemblyTreeNodeDto> children;
   final bool truncated;
   final int nodeCount;
@@ -2190,6 +2217,7 @@ class AssemblyTreeResponseDto {
     this.mates,
     this.patterns,
     this.problems,
+    this.folders = const [],
     this.children = const [],
     this.truncated = false,
     this.nodeCount = 0,
@@ -2214,6 +2242,7 @@ class AssemblyTreeResponseDto {
       mates: mates == null ? null : AssemblyTreeMatesDto.fromJson(mates),
       patterns: patterns == null ? null : AssemblyTreePatternsDto.fromJson(patterns),
       problems: problems == null ? null : AssemblyTreeProblemsDto.fromJson(problems),
+      folders: AssemblyTreeFolderDto.listFromJson(json['folders']),
       children: [for (final c in json['children'] as List? ?? const []) AssemblyTreeNodeDto.fromJson(c as Map<String, dynamic>)],
       truncated: json['truncated'] as bool? ?? false,
       nodeCount: (json['node_count'] as num?)?.toInt() ?? 0,

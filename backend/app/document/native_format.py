@@ -27,6 +27,7 @@ from app.document.models import (
     Scene,
     SceneOverride,
     SceneViewpoint,
+    TreeFolder,
     FaceAppearance,
     BevelGearFeature,
     BevelGearType,
@@ -2467,6 +2468,12 @@ def _part_to_dict(part: Part) -> dict:
     # Hide / Show (`docs/touch-viewport-ux-plan.md` section 6.1): likewise only when there is something hidden.
     if part.hidden_feature_ids:
         data["hidden_feature_ids"] = sorted(part.hidden_feature_ids)
+    # User folders (`docs/assembly-tree/spec.md` section 15): likewise only when there is one, so an older file and an older
+    # client see nothing new.
+    if part.tree_folders:
+        data["tree_folders"] = [
+            {"id": f.id, "name": f.name, "occurrence_ids": list(f.occurrence_ids)} for f in part.tree_folders
+        ]
     if part.hidden_reference_planes:
         data["hidden_reference_planes"] = sorted(part.hidden_reference_planes)
     if part.reference_planes_hidden:
@@ -2557,6 +2564,25 @@ def _appearance_override_from_dict(data: dict) -> AppearanceOverride:
     )
 
 
+def _tree_folders_from_dict(entries: list, part: Part) -> list[TreeFolder]:
+    """`tree_folders` (spec section 15) as written. Kept forgiving, like the rest of a hand-editable file: an entry without an id is
+    skipped, and a member id that is not one of the Part's occurrences, or is already in an earlier folder, is dropped, so the
+    stored rule (an occurrence of this Part, in at most one folder) holds after a load."""
+    placed = {o.id for o in part.occurrences}
+    taken: set[str] = set()
+    folders: list[TreeFolder] = []
+    for entry in entries:
+        if not isinstance(entry, dict) or not isinstance(entry.get("id"), str):
+            continue
+        members = []
+        for occurrence_id in entry.get("occurrence_ids") or []:
+            if occurrence_id in placed and occurrence_id not in taken:
+                taken.add(occurrence_id)
+                members.append(occurrence_id)
+        folders.append(TreeFolder(id=entry["id"], name=str(entry.get("name") or ""), occurrence_ids=members))
+    return folders
+
+
 def _part_from_dict(data: dict) -> Part:
     part = Part(id=_require(data, "id"), name=_require(data, "name"))
     part.features = [_feature_from_dict(f) for f in data.get("features", [])]
@@ -2585,6 +2611,7 @@ def _part_from_dict(data: dict) -> Part:
     ]
     part.appearance_overrides = [_appearance_override_from_dict(o) for o in data.get("appearance_overrides") or []]
     part.scenes = [_scene_from_dict(sc) for sc in data.get("scenes") or []]
+    part.tree_folders = _tree_folders_from_dict(data.get("tree_folders") or [], part)
     part.hidden_feature_ids = {fid for fid in data.get("hidden_feature_ids") or [] if isinstance(fid, str)}
     if "hidden_reference_planes" in data:
         part.hidden_reference_planes = {

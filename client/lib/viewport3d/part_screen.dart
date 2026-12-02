@@ -26697,6 +26697,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
           _selectedMateId = null;
         });
       case AssemblyRowKind.group:
+      case AssemblyRowKind.folder: // D1: user folders' actions are D4's
+      case AssemblyRowKind.rollbackBar: // D1: the rollback bar's actions are D6's
       case AssemblyRowKind.feature:
       case AssemblyRowKind.matesFolder:
       case AssemblyRowKind.patternsFolder:
@@ -26757,6 +26759,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         unawaited(_readOnlyFeatureMenu(row));
       case AssemblyRowKind.root:
       case AssemblyRowKind.group:
+      case AssemblyRowKind.folder: // D1: user folders' actions are D4's
+      case AssemblyRowKind.rollbackBar: // D1: the rollback bar's actions are D6's
       case AssemblyRowKind.matesFolder:
       case AssemblyRowKind.patternsFolder:
       // The live part's rows have their own handlers (P2).
@@ -26787,6 +26791,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         unawaited(_readOnlyFeatureMenu(row, at: at));
       case AssemblyRowKind.root:
       case AssemblyRowKind.group:
+      case AssemblyRowKind.folder: // D1: user folders' actions are D4's
+      case AssemblyRowKind.rollbackBar: // D1: the rollback bar's actions are D6's
       case AssemblyRowKind.matesFolder:
       case AssemblyRowKind.patternsFolder:
       // The live part's rows have their own handlers (P2).
