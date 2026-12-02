@@ -1435,21 +1435,6 @@ test in `tests/tree_c6.gd`.
     the end of Phase C, not in C3.
 
 **Nits carried:** (each chunk adds its own here, with the chunk it is for)
-- **D1 review results.** `/code-review high` on the whole PR: 5 important, 2 nits. Fixed with a test each: the rollback bar was a `live`
-  row (an eye that did nothing, a locked pick under a picker); Expand to selection on a group inside a closed folder did not open the
-  folder; an empty folder kept its open key on refresh and in the stored keys; a hand-edited file with a repeated folder id loaded two
-  rows with one key; a member list that is not a list made the import a 500 (nit, fixed). Carried (view only: D1 may add `case` lines
-  and nothing else there), below. `/code-review medium` on the fix commit: 1 important (an empty folder's selection was dropped on
-  refresh: fixed, test), 2 more: an empty folder id or a name that is not a string on load (fixed, test); the bar's selection, below.
-- **D1-1** (for **D4**; high review, important): a tap on a user folder's row selects it but does not open it; groups and the other
-  folders open on tap. Add `AssemblyRowKind.folder` to `groupLike` in `assembly_tree_view.dart` `_tap`.
-- **D1-2** (for **D4**; high review, nit): a folder whose members are all hidden shows the always-shown eye-off icon, which does nothing;
-  leave `folder` out there as `group` is (`assembly_tree_view.dart`, the eye-off condition).
-- **D1-3** (for **D6**; medium review): the rollback bar's key is not a known row for the selection: a selected bar is dropped on the
-  live part's next refresh, and Expand to selection does nothing for it. D6 decides whether the bar is selectable at all.
-- **D1-4** (for **D4**): `groupMemberPaths` (C4's hover) answers only group keys; a folder row's hover lights nothing until D4 adds it.
-- **For D9 (VR):** vectors v5 adds a fourth kind the brief did not name, `user_folders_reveal` (reveal over a tree with folders), so a
-  client without folders fails on it by name rather than giving wrong keys.
 - *X5:* C0 item 8 (the chain's push-out and fling) left undone (optional). B2's second leftover (a rename during the first load) was not reproduced; no change. Items 4 (`_appliedFocusPath`) and 7 (Isolate's owner) are code changes with no failing test. Half is `min(2/3 space, full - 3 rows)`; measured on 390 x 844: space 788, peek 164, half 525, full 764.
   High-review nits: (a) `_guidesOf` keeps one guide per capped x, so a last child's own `start` line can be lost under a parent's `end` at the 4-level cap, and the title's line (depth 0) shares x with depth-1 chevrons; (b) `quick-tree-fab`'s `selected` is never true (the button is hidden while the tree is open) and the Assembly-lens tint of the old corner button was dropped; (c) `_treeModel.tree?.partId` in the owner fallbacks of `_setOccurrenceHidden` / `_onOccurrenceLongPress` can name the root Part for a stale nested row; (d) `_pinnedKeys` updates a frame late (a row can be announced twice for one frame) and is not cleared at peek; (e) the measured heights apply a frame late and `_scheduleRemeasure` queues a callback every build.
 - *X1+X2* (placed on X4 and handled there: see 13.8's entry): the selection-mode border and quick-column badge still follow `_selectionMode` only, so a mouse (always selecting) shows no
@@ -2074,21 +2059,6 @@ from inside an assembly); `_treeRootDisplayName` and the title; the view's Origi
 copy v4; `origin_folder`, `root_name` and the optional `document_name`.
 
 **Nits carried:** (each chunk adds its own here, with the chunk it is for)
-- **D1 review results.** `/code-review high` on the whole PR: 5 important, 2 nits. Fixed with a test each: the rollback bar was a `live`
-  row (an eye that did nothing, a locked pick under a picker); Expand to selection on a group inside a closed folder did not open the
-  folder; an empty folder kept its open key on refresh and in the stored keys; a hand-edited file with a repeated folder id loaded two
-  rows with one key; a member list that is not a list made the import a 500 (nit, fixed). Carried (view only: D1 may add `case` lines
-  and nothing else there), below. `/code-review medium` on the fix commit: 1 important (an empty folder's selection was dropped on
-  refresh: fixed, test), 2 more: an empty folder id or a name that is not a string on load (fixed, test); the bar's selection, below.
-- **D1-1** (for **D4**; high review, important): a tap on a user folder's row selects it but does not open it; groups and the other
-  folders open on tap. Add `AssemblyRowKind.folder` to `groupLike` in `assembly_tree_view.dart` `_tap`.
-- **D1-2** (for **D4**; high review, nit): a folder whose members are all hidden shows the always-shown eye-off icon, which does nothing;
-  leave `folder` out there as `group` is (`assembly_tree_view.dart`, the eye-off condition).
-- **D1-3** (for **D6**; medium review): the rollback bar's key is not a known row for the selection: a selected bar is dropped on the
-  live part's next refresh, and Expand to selection does nothing for it. D6 decides whether the bar is selectable at all.
-- **D1-4** (for **D4**): `groupMemberPaths` (C4's hover) answers only group keys; a folder row's hover lights nothing until D4 adds it.
-- **For D9 (VR):** vectors v5 adds a fourth kind the brief did not name, `user_folders_reveal` (reveal over a tree with folders), so a
-  client without folders fails on it by name rather than giving wrong keys.
 - X8: (a) hiding the reference body also hides the context (the viewport's `bodiesHidden`), while the "Other components" switch still reads on. (b) The context's edges are not faded (as under a focus). (c) A document root's own sketch gets no context (the root has no focus path); showing it would need the instances at an identity frame. (d) `_sketchContextInstances` recomputes on every ping before the equality check reuses the list; cache on the mesh and focus identities if a large assembly shows it.
 - *X7* (high and medium review; each a nit unless marked): (a) **carried, marked important by the medium review:** `_runFeatureAction` clears a stale edit record only when no tool session is active (`_anyToolSessionActive`), so a ribbon create flow started under an open edit panel keeps the edit's record and its end may consume it, and a stuck tool flag would keep a stale one. No known path leaves a stale record now (Create Plane's fallback was the one); a dedicated "edit panel open" flag would settle both. The test cannot tell the guard from none (the panel's state after the ribbon tap is not asserted). (b) C10-5's reuse needs the settling edit to be the one just before (`settle.gen == gen - 1`): a begin that aborted in between bumps the gen and the new edit then starts without a before (the mark stays, never lost). (c) The Rename branch for a never-written Part: `setState` after the path scan has no `mounted` check, and only `StorageException` is caught; its storage-error message has no test. (d) X6-7's prune runs when the live part is set with a folder's data not yet loaded, as the same-row refresh already does; if a reload sets it empty first, an open folder closes. (e) A path in a folder: a never-written Part with a folder in its path keeps the folder, but the collision check lists the root only. (f) The strips' root name is the root row's label (`Rover <Part 1>`); in Edit Alone the label comes from `_part?.name`, the document root Part's, as before (pre-existing). (g) C10-1's clear is not tested directly (no known stale record to make).
 - *X4* (high and medium review): (a) a body hidden inside a placed instance, with the instance itself shown, may be lit by a mate row's hover (the tree
@@ -2619,7 +2589,7 @@ screenshots of a folder and the BUILD tab's bar. `tests/ci.sh` clean; tests regi
 
 | Chunk (session) | Status | PR | Model used | Notes |
 |---|---|---|---|---|
-| D1 (S1) contract: user folders, rollback bar row, v5 | PR open, waiting for the manager review | #435 | strongest | Spec 15 (new) and 13's bar; vectors v5 (172 cases; changed: the 15 cases listing an open live row with a feature, and `live_filter_empty_query`); backend `Part.tree_folders`, the three calls, the delete cascade, the answer's `folders`; Flutter model passes v5 (the view and `part_screen.dart`: `case` lines only). Adds a fourth kind, `user_folders_reveal`. D2 not merged: join items (a), (b) left to D2. Review: high 5 important + 2 nits, medium 1 important + 2 more; fixed, the rest D1-1 to D1-4 (14.8) |
+| D1 (S1) contract: user folders, rollback bar row, v5 | manager review done (2 Dec), fix round pushed | #435 | strongest | Spec 15 (new) and 13's bar; vectors v5 (173 cases; changed: the 15 cases listing an open live row with a feature, and `live_filter_empty_query`); backend `Part.tree_folders`, the three calls, the delete cascade, the answer's `folders`; Flutter model passes v5 (the view and `part_screen.dart`: `case` lines only). Adds a fourth kind, `user_folders_reveal`. D2 not merged: join items (a), (b) left to D2. Review: high 5 important + 2 nits, medium 1 important + 2 more; fixed, the rest D1-1 to D1-4 (14.8). Manager review: 2 important fixed (undo keeps the folder: `folder_id`; a node-capped level keeps its folders), wording 3-5 done, nits D1-5 to D1-7 |
 | D2 + D3 (S2) backend: move occurrences; insert a feature | can start | | | One PR; manager review (answer 6) |
 | D4 + D5 (S3) Flutter folders, drag and Move to... | waiting for D1, D2+D3, D7 | | | One PR |
 | D6 (S3) Flutter rollback bar, X7 (a)-(g) | waiting for D4+D5 | | | |
@@ -2629,7 +2599,7 @@ screenshots of a folder and the BUILD tab's bar. `tests/ci.sh` clean; tests regi
 
 ### 14.8 Hand-off
 
-**State (2 Dec 2026):** briefs written and the owner's answers in. In flight: **D1** (#435, PR open, waiting for the manager review, 14.5 step 3). Phase D runs beside the owner's device checks of
+**State (2 Dec 2026):** briefs written and the owner's answers in. In flight: **D1** (#435: the manager's review is in, its fix round pushed; the manager's medium review of the fix commits, then merge). Phase D runs beside the owner's device checks of
 section 13 (13.8); their follow-up is a chunk of its own, outside Phase D.
 
 **Leftovers placed:** X7 (a)-(g) -> **D6** (the edit record and create flows it touches). X4 (a)-(e) and X8 (a)-(d) stay
@@ -2679,6 +2649,17 @@ vignette, rather than bringing the part to you; a mate on another level gets **R
 - **D1-3** (for **D6**; medium review): the rollback bar's key is not a known row for the selection: a selected bar is dropped on the
   live part's next refresh, and Expand to selection does nothing for it. D6 decides whether the bar is selectable at all.
 - **D1-4** (for **D4**): `groupMemberPaths` (C4's hover) answers only group keys; a folder row's hover lights nothing until D4 adds it.
+- **D1 manager review** (2 Dec, on #435): 2 important, fixed with a test each: (1) the undo of an occurrence delete lost its folder:
+  `POST /parts/{id}/occurrences` takes an optional `folder_id` (spec 15; 422 `folder_not_found`), `test_tree_folders.py` "the undo of a
+  delete puts the occurrence back in its folder"; **D4's undo sends it**. (2) The Flutter model dropped the folders of a level that lists
+  no children (a node cap): vector case `folders_node_capped_level` (fails before the fix). Wording: (3) this block was in 12.8 and 13.8
+  too (removed there); (4) spec 9 counts fifteen `live_part` cases, and the changed cases' `why` mention the bar; (5) spec 13 says
+  `insert_before` comes with D3 (until then the backend appends).
+- **D1-5** (for **D2+D3** or the next backend chunk; manager review, nit): a native load accepts folder ids containing `#` or `/`, and
+  blank or over-80 names (`_tree_folders_from_dict`); spec 8's keys rely on neither character. Skip or re-mint such ids; trim and clip names.
+- **D1-6** (same; nit): `POST .../tree-folders` on a Part with no occurrences answers 201, but the folder never shows (`folders: []` on a
+  part). Refuse it (422 `not_assembly`), or say so in spec 15.
+- **D1-7** (nit): **done in the fix round**: spec 15 says the 80-character limit counts code points (Python `len`; Dart `name.runes.length`).
 - **For D9 (VR):** vectors v5 adds a fourth kind the brief did not name, `user_folders_reveal` (reveal over a tree with folders), so a
   client without folders fails on it by name rather than giving wrong keys.
 

@@ -4114,6 +4114,11 @@ def create_occurrence(part_id: str, payload: OccurrenceCreate) -> OccurrenceResp
     part = get_part_or_404(part_id)
     if any(occurrence.id == payload.id for occurrence in part.occurrences):
         raise HTTPException(status_code=409, detail=f"Occurrence '{payload.id}' already exists")
+    folder = None
+    if payload.folder_id is not None:
+        folder = next((f for f in part.tree_folders if f.id == payload.folder_id), None)
+        if folder is None:  # checked before anything changes
+            raise HTTPException(status_code=422, detail={"type": "folder_not_found", "folder_id": payload.folder_id})
     transform = (
         RigidTransform(
             translation=payload.transform.translation,
@@ -4140,6 +4145,10 @@ def create_occurrence(part_id: str, payload: OccurrenceCreate) -> OccurrenceResp
         ref_part_id=payload.ref_part_id or payload.resolved_part_id,
     )
     part.occurrences.append(occurrence)
+    if folder is not None:
+        # Spec section 15: back in its folder (it is new to the Part, so in no other folder); stored in the Part's occurrence order.
+        members = set(folder.occurrence_ids) | {occurrence.id}
+        folder.occurrence_ids = [o.id for o in part.occurrences if o.id in members]
     return _occurrence_response(occurrence)
 
 

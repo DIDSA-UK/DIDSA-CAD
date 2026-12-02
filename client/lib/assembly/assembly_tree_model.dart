@@ -1620,7 +1620,8 @@ class AssemblyTreeModel {
       nodes.add(n);
       _byKey[n.key] = n;
       pre.add(n);
-      if (d.children.isNotEmpty) n.children.addAll(_loadLevel(d.children, n, pre));
+      // A level with folders is laid out even when it lists no child (the node cap cut them): its folders are rows, empty (spec section 15).
+      if (d.children.isNotEmpty || d.folders.isNotEmpty) n.children.addAll(_loadLevel(d.children, n, pre));
     }
     final ownerKey = parent?.key ?? '';
     _nameLevel(nodes);

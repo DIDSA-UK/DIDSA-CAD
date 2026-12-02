@@ -3740,6 +3740,9 @@ class OccurrenceCreate(BaseModel):
     # Finding moved files (`docs/moved-files-scope.md`): the deleted Occurrence's `ref_part_id`, restored as it was
     # (stored whether or not `resolved_part_id` resolves).
     ref_part_id: str | None = None
+    # User folders (assembly tree spec section 15, D1): the restored occurrence goes back into this folder of `part_id` (the undo of a
+    # delete, which took it out). A folder the Part does not have is a 422 and nothing is created.
+    folder_id: str | None = None
 
 
 class MidplaneRefSchema(BaseModel):

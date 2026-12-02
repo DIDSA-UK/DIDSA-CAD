@@ -374,8 +374,8 @@ what the generator writes; CI: `.github/workflows/assembly-tree-vectors.yml`). F
     `live`, `items` and `document_name`; every row has `type` when `live` is given), `"user_folders_filter"` (plus `query`; `expected`:
     `{rows, unknown}`), `"user_folders_restore"` (`stored`, `grouping`, `limit`, optional `live`) and `"user_folders_reveal"` (`path`,
     `grouping`; `expected`: the keys). The rollback bar is pinned by `live_part`, `live_part_filter` and `live_part_restore` cases.
-    Changed from version 4 (`generate.py --changed`): the fifteen cases whose live row is open with a feature (fourteen `live_part`
-    cases and `root_name_live_root`: the bar is listed) and the one `live_part_filter` case whose query is empty
+    Changed from version 4 (`generate.py --changed`): the fifteen `live_part` cases whose live row is open with a feature
+    (`root_name_live_root` among them: the bar is listed; their `why` says so) and the one `live_part_filter` case whose query is empty
     (`live_filter_empty_query`); no restore case can change (the bar is never an open key), and no case changes from folders (none
     had any).
   DIDSA-VR's `tests/occurrence_tree_model.gd` checks `version == 1` and runs every case that is not `rows` as a reveal, so B7 changes
@@ -553,7 +553,8 @@ first one. A client marks each of them `rolled_back` (the state above).
 properties use the whole part; a client says so while rolled back.
 
 **A feature made while rolled back** goes in at the bar: the client sends `insert_before=<the first rolled-back feature's id>` with the
-create call and its previews (tree overhaul scope 14.2, D3); the new feature is listed just above the bar, and the bar stays where it
+create call and its previews. **`insert_before` comes with D3** (tree overhaul scope 14.2): until D3 merges the backend ignores the
+parameter and appends the new feature at the end, so a client must not offer creating while rolled back before then; the new feature is listed just above the bar, and the bar stays where it
 was relative to the features after it (they stay rolled back).
 
 **The filter (section 11) on these rows.** Feature, body, surface, curve and plane rows (the default planes under Origin too) match by `label` and the tokens above;
@@ -679,7 +680,7 @@ edits the Part's, and so both.
 | `PATCH /parts/{owner}/tree-folders/{folder_id}` | `{name?, occurrence_ids?}`: an omitted field is unchanged; `occurrence_ids` is the whole member list | 200 the folder |
 | `DELETE /parts/{owner}/tree-folders/{folder_id}` | | 204; the members stay where they are in the level |
 
-- `name` is trimmed and must then be 1 to 80 characters (else 422, `detail.type` `blank_name` / `name_too_long`). Two folders may share
+- `name` is trimmed and must then be 1 to 80 characters, counted as Unicode code points (Python `len`; Dart `name.runes.length`) (else 422, `detail.type` `blank_name` / `name_too_long`). Two folders may share
   a name.
 - Every id in `occurrence_ids` must be one of `owner`'s own occurrences (an `occurrence_id` of the level's children: not a path, not a
   pattern copy, not another Part's), else 422 with `detail.type` `occurrence_not_found` and the ids. An id given twice is taken once.
@@ -687,6 +688,9 @@ edits the Part's, and so both.
 - **Adding a member takes it out of any other folder** of that Part (create and PATCH alike).
 - A 422 changes nothing (a PATCH whose name is good and whose members are not leaves the name too). An unknown Part or folder is a 404.
 - **Deleting an occurrence** (`DELETE /parts/{owner}/occurrences/{id}`) takes it out of its folder; the folder stays, perhaps empty.
+- **Its undo** (`POST /parts/{owner}/occurrences`, which restores the occurrence with its id) takes an optional `folder_id`: the
+  restored occurrence goes back into that folder of `owner`. A folder `owner` does not have is a 422 (`detail.type`
+  `folder_not_found`) and nothing is created; without `folder_id` the occurrence comes back in no folder.
 - There is no listing call: the folders come with the tree answer (section 1, `folders`).
 
 **Rows** (section 7). Each user folder of an open level (the root, an open assembly row, a live row's children) is a row:

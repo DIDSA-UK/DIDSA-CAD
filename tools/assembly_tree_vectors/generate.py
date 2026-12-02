@@ -436,6 +436,10 @@ FOLDER_PARTS = {
     **{pid: part(name) for pid, name in (("frame", "Frame"), ("bolt", "Bolt M4"), ("panel", "Panel"), ("fan", "Fan"), ("box", "Box"), ("handle", "Handle"), ("carriage", "Carriage"), ("rail", "Rail"))},
 }
 FOLDERS = {"parts": FOLDER_PARTS}
+# The same shelf with a Drawer that has a feature (so a placement whose children the node cap cut can still open), walked with a node
+# cap of 15: drawer_r lists no children but keeps its Hardware folder (empty now); at the root the walk stops after drawer_r, so b7,
+# the lamp, the fan and panel_r are not listed and their folders show only the members that are.
+FOLDERS_CAPPED = {"parts": {**FOLDER_PARTS, "drawer": {**FOLDER_PARTS["drawer"], "feature_count": 1}}}
 
 TREES = {
     "rover": ref.build_tree(ROVER, "rover", status=True),
@@ -462,6 +466,7 @@ TREES = {
     "mast_rooted": ref.build_tree(ROVER, "mast", status=True),
     # version 5 (user folders, spec section 15)
     "folders": ref.build_tree(FOLDERS, "shelf", status=True),
+    "folders_capped": ref.build_tree(FOLDERS_CAPPED, "shelf", status=True, max_nodes=15),
 }
 
 FEATURES_LENS = {"mast/arm/head/lens": [{"id": "f1", "label": "Sketch 1"}, {"id": "f2", "label": "Revolve 1"}, {"id": "f3", "label": "Fillet 1"}]}
@@ -958,6 +963,14 @@ CASES += [
     ),
     folder_case("folders_three_levels_open", "Down to the rails: drawer_l, Hardware, the Slide, Rails; a member's key stays its full path (`drawer_l/slide/rail_b`).", "folders", ["drawer_l", "drawer_l#folder:f_hw", "drawer_l/slide", "drawer_l/slide#folder:f_rails"]),
     folder_case("folders_empty_cannot_open", "An empty folder cannot open: its open key is ignored (`open` false, `count` 0, no bubble); Electrics open lists the missing lamp and the suppressed fan.", "folders", ["#folder:f_spare", "#folder:f_elec"]),
+    folder_case(
+        "folders_node_capped_level",
+        "A level the node cap cut (drawer_r: `truncated`, no children listed, its features let it open) still lists its folders, each "
+        "empty (no member listed), after its children and before its Mates folder. At the root, a folder shows only its listed members "
+        "(Fasteners 3, Panels 1); Electrics has none listed, so it is empty and comes last with Spares.",
+        "folders_capped",
+        ["drawer_r"],
+    ),
     folder_case("folders_unsaved_members", "Unsaved is a member state like any: Panels reads unsaved (its worst member), and its collapsed bubble counts the two unsaved panels.", "folders", unsaved=["panel"]),
     folder_case(
         "folders_root_under_live_part",
@@ -1085,6 +1098,17 @@ def build_backend() -> dict:
     }
 
 
+V5_FIRST = next(i for i, c in enumerate(CASES) if c["name"] == "folders_collapsed")  # the version 5 cases start here
+BAR_NOTE = " Version 5: the rollback bar row (`rollback_bar`) is listed among the live part's features (spec section 13)."
+
+
+def _noted(case: dict, index: int, exp: object) -> dict:
+    """An earlier case whose rows now list the rollback bar says so in its `why` (manager review of D1, item 4)."""
+    rows = exp["rows"] if isinstance(exp, dict) else exp
+    has_bar = isinstance(rows, list) and any(isinstance(r, dict) and r.get("kind") == "rollback_bar" for r in rows)
+    return {**case, "why": case["why"] + BAR_NOTE} if index < V5_FIRST and has_bar else case
+
+
 def build() -> dict:
     return {
         "version": VERSION,
@@ -1095,7 +1119,7 @@ def build() -> dict:
         ),
         "states": ref.STATES,
         "trees": TREES,
-        "cases": [{**case, "expected": expected(case)} for case in CASES],
+        "cases": [{**_noted(case, i, exp), "expected": exp} for i, case in enumerate(CASES) for exp in (expected(case),)],
     }
 
 

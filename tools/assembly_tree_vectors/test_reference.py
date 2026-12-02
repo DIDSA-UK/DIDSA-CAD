@@ -815,6 +815,21 @@ class VersionFive(unittest.TestCase):
         self.assertEqual(deep[i - 1 : i + 2], ["mast/arm/head#feature:h1", "mast/arm/head#rollback", "mast/arm/head#feature:h2"])
         self.assertEqual(case("rollback_bar_never_an_open_key")["expected"], ["#origin"])
 
+    def test_a_level_the_node_cap_cut_keeps_its_folders(self):
+        """Manager review of D1, item 2: drawer_r lists no children (the cap) but its Hardware folder is a row, empty, before Mates."""
+        keys = keys_of("folders_node_capped_level")
+        i = keys.index("drawer_r")
+        self.assertEqual(keys[i : i + 3], ["drawer_r", "drawer_r#folder:f_hw", "drawer_r#mates"])
+        rows = {r["key"]: r for r in case("folders_node_capped_level")["expected"]}
+        self.assertEqual((rows["drawer_r#folder:f_hw"]["count"], rows["drawer_r#folder:f_hw"]["expandable"]), (0, False))
+        self.assertEqual((rows["#folder:f_fast"]["count"], rows["#folder:f_panels"]["count"], rows["#folder:f_elec"]["count"]), (3, 1, 0))
+
+    def test_the_cases_the_bar_changed_say_so(self):
+        noted = {c["name"] for c in VECTORS["cases"] if c["why"].endswith(generate.BAR_NOTE)}
+        self.assertEqual(len(noted), 16)  # the cases `--changed` lists against version 4
+        self.assertIn("live_part_alone_collapsed", noted)
+        self.assertIn("live_filter_empty_query", noted)
+
     def test_only_live_kinds_changed_from_version_4(self):
         """14.2: the bar moves `live_part` cases with features, a `live_part_filter` case only with an empty query, never a restore."""
         for c in VECTORS["cases"]:

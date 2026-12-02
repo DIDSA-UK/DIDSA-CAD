@@ -10581,7 +10581,7 @@
    "open": [],
    "tree": "single_part",
    "unsaved_part_ids": [],
-   "why": "A part opened on its own: Origin first (always listed), then Bodies, Planes (the plane feature only) and Curves; Surfaces is empty and not listed; folders start collapsed; then the features in build order."
+   "why": "A part opened on its own: Origin first (always listed), then Bodies, Planes (the plane feature only) and Curves; Surfaces is empty and not listed; folders start collapsed; then the features in build order. Version 5: the rollback bar row (`rollback_bar`) is listed among the live part's features (spec section 13)."
   },
   {
    "expected": [
@@ -10924,7 +10924,7 @@
    ],
    "tree": "single_part",
    "unsaved_part_ids": [],
-   "why": "The folders open: Origin with the three default planes, then bodies, then the plane feature in Planes, then curves; the plane feature also stays in the build order, under its own key."
+   "why": "The folders open: Origin with the three default planes, then bodies, then the plane feature in Planes, then curves; the plane feature also stays in the build order, under its own key. Version 5: the rollback bar row (`rollback_bar`) is listed among the live part's features (spec section 13)."
   },
   {
    "expected": [
@@ -11082,7 +11082,7 @@
    ],
    "tree": "single_part",
    "unsaved_part_ids": [],
-   "why": "Nothing to put in Bodies, Planes (no plane features), Surfaces or Curves: only Origin is listed (open: the three default planes), then the features."
+   "why": "Nothing to put in Bodies, Planes (no plane features), Surfaces or Curves: only Origin is listed (open: the three default planes), then the features. Version 5: the rollback bar row (`rollback_bar`) is listed among the live part's features (spec section 13)."
   },
   {
    "expected": [
@@ -11366,7 +11366,7 @@
    "open": [],
    "tree": "single_part",
    "unsaved_part_ids": [],
-   "why": "Every feature state, and several states on one feature: the most severe state wins (lost > moved > pending > rolled back > hidden), `hidden` stays true on the row."
+   "why": "Every feature state, and several states on one feature: the most severe state wins (lost > moved > pending > rolled back > hidden), `hidden` stays true on the row. Version 5: the rollback bar row (`rollback_bar`) is listed among the live part's features (spec section 13)."
   },
   {
    "expected": [
@@ -11554,7 +11554,7 @@
    ],
    "tree": "single_part",
    "unsaved_part_ids": [],
-   "why": "A plane feature whose id is `xy` (only a hand-written file can have one): the default plane keeps `#plane:xy`; every plane feature in the Planes folder is `#plane:feature:<id>` (here `#plane:feature:xy`), its build-order row `#feature:xy`; the default plane is in Origin."
+   "why": "A plane feature whose id is `xy` (only a hand-written file can have one): the default plane keeps `#plane:xy`; every plane feature in the Planes folder is `#plane:feature:<id>` (here `#plane:feature:xy`), its build-order row `#feature:xy`; the default plane is in Origin. Version 5: the rollback bar row (`rollback_bar`) is listed among the live part's features (spec section 13)."
   },
   {
    "expected": [
@@ -12370,7 +12370,7 @@
    ],
    "tree": "rover",
    "unsaved_part_ids": [],
-   "why": "The live part is mast / arm / head, open: the Origin folder, its child occurrences (lens, the missing cable), then its other folders, then its features at the same depth; a Part in the same tree stays read-only (the lens's features are section 7's, `type` null)."
+   "why": "The live part is mast / arm / head, open: the Origin folder, its child occurrences (lens, the missing cable), then its other folders, then its features at the same depth; a Part in the same tree stays read-only (the lens's features are section 7's, `type` null). Version 5: the rollback bar row (`rollback_bar`) is listed among the live part's features (spec section 13)."
   },
   {
    "expected": [
@@ -12958,7 +12958,7 @@
    ],
    "tree": "rover",
    "unsaved_part_ids": [],
-   "why": "...with Origin, Bodies and Surfaces open (the head has no plane features: no Planes folder)."
+   "why": "...with Origin, Bodies and Surfaces open (the head has no plane features: no Planes folder). Version 5: the rollback bar row (`rollback_bar`) is listed among the live part's features (spec section 13)."
   },
   {
    "expected": [
@@ -13426,7 +13426,7 @@
    ],
    "tree": "rover",
    "unsaved_part_ids": [],
-   "why": "A live part with no child occurrences, four levels down: Origin, the folders and the features at depth 5."
+   "why": "A live part with no child occurrences, four levels down: Origin, the folders and the features at depth 5. Version 5: the rollback bar row (`rollback_bar`) is listed among the live part's features (spec section 13)."
   },
   {
    "expected": [
@@ -13761,7 +13761,7 @@
    ],
    "tree": "rover",
    "unsaved_part_ids": [],
-   "why": "The root is live and an assembly: Origin first, then its occurrences, its Mates and Patterns folders, then the live folders and features."
+   "why": "The root is live and an assembly: Origin first, then its occurrences, its Mates and Patterns folders, then the live folders and features. Version 5: the rollback bar row (`rollback_bar`) is listed among the live part's features (spec section 13)."
   },
   {
    "expected": [
@@ -16503,7 +16503,7 @@
    "query": "",
    "tree": "single_part",
    "unsaved_part_ids": [],
-   "why": "An empty query is the live rows for the open keys, every match false."
+   "why": "An empty query is the live rows for the open keys, every match false. Version 5: the rollback bar row (`rollback_bar`) is listed among the live part's features (spec section 13)."
   },
   {
    "expected": [
@@ -19031,7 +19031,7 @@
    ],
    "tree": "levels",
    "unsaved_part_ids": [],
-   "why": "A live assembly row with mates: Origin first, then its children, its Mates and Patterns folders, then the live part's other folders and features; the row's own bubble is on its Mates folder."
+   "why": "A live assembly row with mates: Origin first, then its children, its Mates and Patterns folders, then the live part's other folders and features; the row's own bubble is on its Mates folder. Version 5: the rollback bar row (`rollback_bar`) is listed among the live part's features (spec section 13)."
   },
   {
    "expected": {
@@ -23438,7 +23438,7 @@
    ],
    "tree": "part_one",
    "unsaved_part_ids": [],
-   "why": "A live root: its label is the document's, and the Origin folder is still its first child."
+   "why": "A live root: its label is the document's, and the Origin folder is still its first child. Version 5: the rollback bar row (`rollback_bar`) is listed among the live part's features (spec section 13)."
   },
   {
    "expected": [
@@ -23775,7 +23775,7 @@
    ],
    "tree": "levels",
    "unsaved_part_ids": [],
-   "why": "The root is live and an assembly: the Origin folder first (three default planes, keys unchanged), then its occurrences, its Mates and Patterns folders, then Bodies and the features. Planes is not listed (no plane features)."
+   "why": "The root is live and an assembly: the Origin folder first (three default planes, keys unchanged), then its occurrences, its Mates and Patterns folders, then Bodies and the features. Planes is not listed (no plane features). Version 5: the rollback bar row (`rollback_bar`) is listed among the live part's features (spec section 13)."
   },
   {
    "expected": [
@@ -23969,7 +23969,7 @@
    ],
    "tree": "single_part",
    "unsaved_part_ids": [],
-   "why": "No plane features: no Planes folder; Origin holds the three default planes (the hidden one reads hidden)."
+   "why": "No plane features: no Planes folder; Origin holds the three default planes (the hidden one reads hidden). Version 5: the rollback bar row (`rollback_bar`) is listed among the live part's features (spec section 13)."
   },
   {
    "expected": [
@@ -24250,7 +24250,7 @@
    ],
    "tree": "single_part",
    "unsaved_part_ids": [],
-   "why": "Plane features: the Planes folder (Bodies, Planes, in that order) holds only them, under `#plane:feature:<id>`; the default planes are in Origin above."
+   "why": "Plane features: the Planes folder (Bodies, Planes, in that order) holds only them, under `#plane:feature:<id>`; the default planes are in Origin above. Version 5: the rollback bar row (`rollback_bar`) is listed among the live part's features (spec section 13)."
   },
   {
    "expected": [
@@ -24760,7 +24760,7 @@
    ],
    "tree": "rover",
    "unsaved_part_ids": [],
-   "why": "Three levels down, the live row open and its folders collapsed: Origin is the first row under the live row, above its child occurrences (lens, the missing cable)."
+   "why": "Three levels down, the live row open and its folders collapsed: Origin is the first row under the live row, above its child occurrences (lens, the missing cable). Version 5: the rollback bar row (`rollback_bar`) is listed among the live part's features (spec section 13)."
   },
   {
    "expected": {
@@ -26929,6 +26929,215 @@
    "tree": "folders",
    "unsaved_part_ids": [],
    "why": "An empty folder cannot open: its open key is ignored (`open` false, `count` 0, no bubble); Electrics open lists the missing lamp and the suppressed fan."
+  },
+  {
+   "expected": [
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 0,
+     "expandable": false,
+     "hidden": false,
+     "key": "",
+     "kind": "root",
+     "label": "Shelf",
+     "open": true,
+     "path": [],
+     "state": "none",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "frame",
+     "kind": "part",
+     "label": "Frame",
+     "open": false,
+     "path": [
+      "frame"
+     ],
+     "state": "fixed",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": 3,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "#folder:f_fast",
+     "kind": "folder",
+     "label": "Fasteners",
+     "open": false,
+     "path": null,
+     "state": "fully_constrained",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": 1,
+     "depth": 1,
+     "expandable": true,
+     "hidden": true,
+     "key": "#folder:f_panels",
+     "kind": "folder",
+     "label": "Panels",
+     "open": false,
+     "path": null,
+     "state": "fully_constrained",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "b3",
+     "kind": "part",
+     "label": "Bolt M4 <3>",
+     "open": false,
+     "path": [
+      "b3"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "b4",
+     "kind": "part",
+     "label": "Bolt M4 <4>",
+     "open": false,
+     "path": [
+      "b4"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false
+    },
+    {
+     "bubble": {
+      "count": 1,
+      "level": "error"
+     },
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "drawer_l",
+     "kind": "assembly",
+     "label": "Drawer <1>",
+     "open": false,
+     "path": [
+      "drawer_l"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "drawer_r",
+     "kind": "assembly",
+     "label": "Drawer <2>",
+     "open": true,
+     "path": [
+      "drawer_r"
+     ],
+     "state": "under_constrained",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": 0,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "drawer_r#folder:f_hw",
+     "kind": "folder",
+     "label": "Hardware",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": 1,
+     "depth": 2,
+     "expandable": true,
+     "hidden": false,
+     "key": "drawer_r#mates",
+     "kind": "mates_folder",
+     "label": "Mates",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": 0,
+     "depth": 1,
+     "expandable": false,
+     "hidden": false,
+     "key": "#folder:f_elec",
+     "kind": "folder",
+     "label": "Electrics",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": 0,
+     "depth": 1,
+     "expandable": false,
+     "hidden": false,
+     "key": "#folder:f_spare",
+     "kind": "folder",
+     "label": "Spares",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": 2,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "#mates",
+     "kind": "mates_folder",
+     "label": "Mates",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false
+    }
+   ],
+   "features": {},
+   "grouping": true,
+   "kind": "user_folders",
+   "name": "folders_node_capped_level",
+   "open": [
+    "drawer_r"
+   ],
+   "tree": "folders_capped",
+   "unsaved_part_ids": [],
+   "why": "A level the node cap cut (drawer_r: `truncated`, no children listed, its features let it open) still lists its folders, each empty (no member listed), after its children and before its Mates folder. At the root, a folder shows only its listed members (Fasteners 3, Panels 1); Electrics has none listed, so it is empty and comes last with Spares."
   },
   {
    "expected": [
@@ -31070,6 +31279,656 @@
    "truncated": false,
    "truncated_depth": false,
    "truncated_nodes": false
+  },
+  "folders_capped": {
+   "children": [
+    {
+     "children": [],
+     "color": null,
+     "constraint": {
+      "broken_mates": 0,
+      "dof": 0,
+      "near_mates": 0,
+      "rigid_set": null,
+      "status": "fixed"
+     },
+     "cycle": false,
+     "external_ref": "parts/frame.didsa",
+     "feature_count": 1,
+     "fixed": true,
+     "folders": [],
+     "hidden": false,
+     "kind": "part",
+     "mates": null,
+     "name_override": null,
+     "occurrence_id": "frame",
+     "part_name": "Frame",
+     "path": [
+      "frame"
+     ],
+     "patterns": null,
+     "placements": 1,
+     "problems": null,
+     "ref_part_id": "frame",
+     "resolved_part_id": "frame",
+     "status_failed": false,
+     "suppressed": false,
+     "truncated": false
+    },
+    {
+     "children": [],
+     "color": null,
+     "constraint": {
+      "broken_mates": 0,
+      "dof": 0,
+      "near_mates": 0,
+      "rigid_set": null,
+      "status": "fully_constrained"
+     },
+     "cycle": false,
+     "external_ref": "parts/bolt.didsa",
+     "feature_count": 1,
+     "fixed": false,
+     "folders": [],
+     "hidden": false,
+     "kind": "part",
+     "mates": null,
+     "name_override": null,
+     "occurrence_id": "b1",
+     "part_name": "Bolt M4",
+     "path": [
+      "b1"
+     ],
+     "patterns": null,
+     "placements": 5,
+     "problems": null,
+     "ref_part_id": "bolt",
+     "resolved_part_id": "bolt",
+     "status_failed": false,
+     "suppressed": false,
+     "truncated": false
+    },
+    {
+     "children": [],
+     "color": null,
+     "constraint": {
+      "broken_mates": 0,
+      "dof": 0,
+      "near_mates": 0,
+      "rigid_set": null,
+      "status": "fully_constrained"
+     },
+     "cycle": false,
+     "external_ref": "parts/bolt.didsa",
+     "feature_count": 1,
+     "fixed": false,
+     "folders": [],
+     "hidden": false,
+     "kind": "part",
+     "mates": null,
+     "name_override": null,
+     "occurrence_id": "b2",
+     "part_name": "Bolt M4",
+     "path": [
+      "b2"
+     ],
+     "patterns": null,
+     "placements": 5,
+     "problems": null,
+     "ref_part_id": "bolt",
+     "resolved_part_id": "bolt",
+     "status_failed": false,
+     "suppressed": false,
+     "truncated": false
+    },
+    {
+     "children": [],
+     "color": null,
+     "constraint": {
+      "broken_mates": 0,
+      "dof": 0,
+      "near_mates": 0,
+      "rigid_set": null,
+      "status": "fully_constrained"
+     },
+     "cycle": false,
+     "external_ref": "parts/panel.didsa",
+     "feature_count": 1,
+     "fixed": false,
+     "folders": [],
+     "hidden": true,
+     "kind": "part",
+     "mates": null,
+     "name_override": null,
+     "occurrence_id": "panel_l",
+     "part_name": "Panel",
+     "path": [
+      "panel_l"
+     ],
+     "patterns": null,
+     "placements": 1,
+     "problems": null,
+     "ref_part_id": "panel",
+     "resolved_part_id": "panel",
+     "status_failed": false,
+     "suppressed": false,
+     "truncated": false
+    },
+    {
+     "children": [],
+     "color": null,
+     "constraint": {
+      "broken_mates": 0,
+      "dof": 0,
+      "near_mates": 0,
+      "rigid_set": null,
+      "status": "fully_constrained"
+     },
+     "cycle": false,
+     "external_ref": "parts/bolt.didsa",
+     "feature_count": 1,
+     "fixed": false,
+     "folders": [],
+     "hidden": false,
+     "kind": "part",
+     "mates": null,
+     "name_override": null,
+     "occurrence_id": "b3",
+     "part_name": "Bolt M4",
+     "path": [
+      "b3"
+     ],
+     "patterns": null,
+     "placements": 5,
+     "problems": null,
+     "ref_part_id": "bolt",
+     "resolved_part_id": "bolt",
+     "status_failed": false,
+     "suppressed": false,
+     "truncated": false
+    },
+    {
+     "children": [],
+     "color": null,
+     "constraint": {
+      "broken_mates": 0,
+      "dof": 0,
+      "near_mates": 0,
+      "rigid_set": null,
+      "status": "fully_constrained"
+     },
+     "cycle": false,
+     "external_ref": "parts/bolt.didsa",
+     "feature_count": 1,
+     "fixed": false,
+     "folders": [],
+     "hidden": false,
+     "kind": "part",
+     "mates": null,
+     "name_override": null,
+     "occurrence_id": "b4",
+     "part_name": "Bolt M4",
+     "path": [
+      "b4"
+     ],
+     "patterns": null,
+     "placements": 5,
+     "problems": null,
+     "ref_part_id": "bolt",
+     "resolved_part_id": "bolt",
+     "status_failed": false,
+     "suppressed": false,
+     "truncated": false
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "color": null,
+       "constraint": {
+        "broken_mates": 0,
+        "dof": 0,
+        "near_mates": 0,
+        "rigid_set": null,
+        "status": "fixed"
+       },
+       "cycle": false,
+       "external_ref": "parts/box.didsa",
+       "feature_count": 1,
+       "fixed": true,
+       "folders": [],
+       "hidden": false,
+       "kind": "part",
+       "mates": null,
+       "name_override": null,
+       "occurrence_id": "box",
+       "part_name": "Box",
+       "path": [
+        "drawer_l",
+        "box"
+       ],
+       "patterns": null,
+       "placements": 1,
+       "problems": null,
+       "ref_part_id": "box",
+       "resolved_part_id": "box",
+       "status_failed": false,
+       "suppressed": false,
+       "truncated": false
+      },
+      {
+       "children": [],
+       "color": null,
+       "constraint": {
+        "broken_mates": 0,
+        "dof": 0,
+        "near_mates": 0,
+        "rigid_set": null,
+        "status": "fully_constrained"
+       },
+       "cycle": false,
+       "external_ref": "parts/handle.didsa",
+       "feature_count": 1,
+       "fixed": false,
+       "folders": [],
+       "hidden": false,
+       "kind": "part",
+       "mates": null,
+       "name_override": null,
+       "occurrence_id": "handle",
+       "part_name": "Handle",
+       "path": [
+        "drawer_l",
+        "handle"
+       ],
+       "patterns": null,
+       "placements": 1,
+       "problems": null,
+       "ref_part_id": "handle",
+       "resolved_part_id": "handle",
+       "status_failed": false,
+       "suppressed": false,
+       "truncated": false
+      },
+      {
+       "children": [
+        {
+         "children": [],
+         "color": null,
+         "constraint": {
+          "broken_mates": 0,
+          "dof": 0,
+          "near_mates": 0,
+          "rigid_set": null,
+          "status": "fully_constrained"
+         },
+         "cycle": false,
+         "external_ref": "parts/carriage.didsa",
+         "feature_count": 1,
+         "fixed": false,
+         "folders": [],
+         "hidden": false,
+         "kind": "part",
+         "mates": null,
+         "name_override": null,
+         "occurrence_id": "carriage",
+         "part_name": "Carriage",
+         "path": [
+          "drawer_l",
+          "slide",
+          "carriage"
+         ],
+         "patterns": null,
+         "placements": 1,
+         "problems": null,
+         "ref_part_id": "carriage",
+         "resolved_part_id": "carriage",
+         "status_failed": false,
+         "suppressed": false,
+         "truncated": false
+        },
+        {
+         "children": [],
+         "color": null,
+         "constraint": {
+          "broken_mates": 0,
+          "dof": 0,
+          "near_mates": 0,
+          "rigid_set": null,
+          "status": "fully_constrained"
+         },
+         "cycle": false,
+         "external_ref": "parts/rail.didsa",
+         "feature_count": 1,
+         "fixed": false,
+         "folders": [],
+         "hidden": false,
+         "kind": "part",
+         "mates": null,
+         "name_override": null,
+         "occurrence_id": "rail_a",
+         "part_name": "Rail",
+         "path": [
+          "drawer_l",
+          "slide",
+          "rail_a"
+         ],
+         "patterns": null,
+         "placements": 2,
+         "problems": null,
+         "ref_part_id": "rail",
+         "resolved_part_id": "rail",
+         "status_failed": false,
+         "suppressed": false,
+         "truncated": false
+        },
+        {
+         "children": [],
+         "color": null,
+         "constraint": {
+          "broken_mates": 1,
+          "dof": 1,
+          "near_mates": 0,
+          "rigid_set": null,
+          "status": "under_constrained"
+         },
+         "cycle": false,
+         "external_ref": "parts/rail.didsa",
+         "feature_count": 1,
+         "fixed": false,
+         "folders": [],
+         "hidden": false,
+         "kind": "part",
+         "mates": null,
+         "name_override": null,
+         "occurrence_id": "rail_b",
+         "part_name": "Rail",
+         "path": [
+          "drawer_l",
+          "slide",
+          "rail_b"
+         ],
+         "patterns": null,
+         "placements": 2,
+         "problems": null,
+         "ref_part_id": "rail",
+         "resolved_part_id": "rail",
+         "status_failed": false,
+         "suppressed": false,
+         "truncated": false
+        }
+       ],
+       "color": null,
+       "constraint": {
+        "broken_mates": 0,
+        "dof": 0,
+        "near_mates": 0,
+        "rigid_set": null,
+        "status": "fully_constrained"
+       },
+       "cycle": false,
+       "external_ref": "parts/slide.didsa",
+       "feature_count": 0,
+       "fixed": false,
+       "folders": [
+        {
+         "id": "f_rails",
+         "name": "Rails",
+         "occurrence_ids": [
+          "rail_a",
+          "rail_b"
+         ]
+        }
+       ],
+       "hidden": false,
+       "kind": "assembly",
+       "mates": {
+        "broken": 1,
+        "count": 1,
+        "held": 0,
+        "lost": 0,
+        "near": 0,
+        "suppressed": 0
+       },
+       "name_override": null,
+       "occurrence_id": "slide",
+       "part_name": "Slide",
+       "path": [
+        "drawer_l",
+        "slide"
+       ],
+       "patterns": {
+        "count": 0,
+        "suppressed": 0
+       },
+       "placements": 1,
+       "problems": {
+        "broken": 1,
+        "cycles": 0,
+        "missing": 0,
+        "near": 0,
+        "over_constrained": 0
+       },
+       "ref_part_id": "slide",
+       "resolved_part_id": "slide",
+       "status_failed": false,
+       "suppressed": false,
+       "truncated": false
+      }
+     ],
+     "color": null,
+     "constraint": {
+      "broken_mates": 0,
+      "dof": 0,
+      "near_mates": 0,
+      "rigid_set": null,
+      "status": "fully_constrained"
+     },
+     "cycle": false,
+     "external_ref": "parts/drawer.didsa",
+     "feature_count": 1,
+     "fixed": false,
+     "folders": [
+      {
+       "id": "f_hw",
+       "name": "Hardware",
+       "occurrence_ids": [
+        "handle",
+        "slide"
+       ]
+      }
+     ],
+     "hidden": false,
+     "kind": "assembly",
+     "mates": {
+      "broken": 0,
+      "count": 1,
+      "held": 0,
+      "lost": 0,
+      "near": 0,
+      "suppressed": 0
+     },
+     "name_override": null,
+     "occurrence_id": "drawer_l",
+     "part_name": "Drawer",
+     "path": [
+      "drawer_l"
+     ],
+     "patterns": {
+      "count": 0,
+      "suppressed": 0
+     },
+     "placements": 2,
+     "problems": {
+      "broken": 1,
+      "cycles": 0,
+      "missing": 0,
+      "near": 0,
+      "over_constrained": 0
+     },
+     "ref_part_id": "drawer",
+     "resolved_part_id": "drawer",
+     "status_failed": false,
+     "suppressed": false,
+     "truncated": false
+    },
+    {
+     "children": [],
+     "color": null,
+     "constraint": {
+      "broken_mates": 0,
+      "dof": 0,
+      "near_mates": 0,
+      "rigid_set": null,
+      "status": "fully_constrained"
+     },
+     "cycle": false,
+     "external_ref": "parts/bolt.didsa",
+     "feature_count": 1,
+     "fixed": false,
+     "folders": [],
+     "hidden": false,
+     "kind": "part",
+     "mates": null,
+     "name_override": null,
+     "occurrence_id": "b5",
+     "part_name": "Bolt M4",
+     "path": [
+      "b5"
+     ],
+     "patterns": null,
+     "placements": 5,
+     "problems": null,
+     "ref_part_id": "bolt",
+     "resolved_part_id": "bolt",
+     "status_failed": false,
+     "suppressed": false,
+     "truncated": false
+    },
+    {
+     "children": [],
+     "color": null,
+     "constraint": {
+      "broken_mates": 0,
+      "dof": 2,
+      "near_mates": 0,
+      "rigid_set": null,
+      "status": "under_constrained"
+     },
+     "cycle": false,
+     "external_ref": "parts/drawer.didsa",
+     "feature_count": 1,
+     "fixed": false,
+     "folders": [
+      {
+       "id": "f_hw",
+       "name": "Hardware",
+       "occurrence_ids": [
+        "handle",
+        "slide"
+       ]
+      }
+     ],
+     "hidden": false,
+     "kind": "assembly",
+     "mates": {
+      "broken": 0,
+      "count": 1,
+      "held": 0,
+      "lost": 0,
+      "near": 0,
+      "suppressed": 0
+     },
+     "name_override": null,
+     "occurrence_id": "drawer_r",
+     "part_name": "Drawer",
+     "path": [
+      "drawer_r"
+     ],
+     "patterns": {
+      "count": 0,
+      "suppressed": 0
+     },
+     "placements": 2,
+     "problems": {
+      "broken": 0,
+      "cycles": 0,
+      "missing": 0,
+      "near": 0,
+      "over_constrained": 0
+     },
+     "ref_part_id": "drawer",
+     "resolved_part_id": "drawer",
+     "status_failed": false,
+     "suppressed": false,
+     "truncated": true
+    }
+   ],
+   "feature_count": 1,
+   "folders": [
+    {
+     "id": "f_fast",
+     "name": "Fasteners",
+     "occurrence_ids": [
+      "b1",
+      "b2",
+      "b5",
+      "b7"
+     ]
+    },
+    {
+     "id": "f_panels",
+     "name": "Panels",
+     "occurrence_ids": [
+      "panel_l",
+      "panel_r"
+     ]
+    },
+    {
+     "id": "f_elec",
+     "name": "Electrics",
+     "occurrence_ids": [
+      "lamp",
+      "fan"
+     ]
+    },
+    {
+     "id": "f_spare",
+     "name": "Spares",
+     "occurrence_ids": []
+    }
+   ],
+   "kind": "assembly",
+   "mates": {
+    "broken": 0,
+    "count": 2,
+    "held": 0,
+    "lost": 0,
+    "near": 0,
+    "suppressed": 0
+   },
+   "max_depth": 32,
+   "max_nodes": 15,
+   "node_count": 15,
+   "part_id": "shelf",
+   "part_name": "Shelf",
+   "patterns": {
+    "count": 0,
+    "suppressed": 0
+   },
+   "problems": {
+    "broken": 1,
+    "cycles": 0,
+    "missing": 0,
+    "near": 0,
+    "over_constrained": 0
+   },
+   "status_failed": false,
+   "status_included": true,
+   "status_incomplete": false,
+   "truncated": true,
+   "truncated_depth": false,
+   "truncated_nodes": true
   },
   "generated_root": {
    "children": [],
