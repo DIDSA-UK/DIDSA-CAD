@@ -17144,8 +17144,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   Future<void> _runFeatureAction(FeaturePickerAction action) async {
     if (_busy) return;
     // C10-1: a create flow is not an edit: whatever record an edit that never ended its rollback left must not be taken for this flow's own
-    // (its end would reselect that edit's feature, [_finishFeatureEdit]).
-    _featureEdit = null;
+    // (its end would reselect that edit's feature, [_finishFeatureEdit]). Not while an edit's panel is still open (a ribbon button is live
+    // under it): that edit ends by itself and needs its record.
+    if (!_anyToolSessionActive) _featureEdit = null;
     switch (action) {
       case FeaturePickerAction.extrude:
         await _extrudeSelectedFeature();
@@ -18157,6 +18158,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final settling = _settlingEdit;
     if (settling != null &&
         partWasUnsaved &&
+        settling.gen == gen - 1 &&
         settling.partId == partId &&
         identical(settling.stack, stack) &&
         settling.savedFormBefore != null &&
@@ -28022,9 +28024,14 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         if (neverWritten) {
           if (root != null) {
             final others = {..._relativePathByPartId}..remove(partId);
-            var newPath = await _autoAssignPath(root, stripNativeExtension(newName), others);
-            if (oldPath != null) newPath = siblingRelativePath(oldPath, newPath);
-            setState(() => _relativePathByPartId = {..._relativePathByPartId, partId: newPath});
+            try {
+              var newPath = await _autoAssignPath(root, stripNativeExtension(newName), others);
+              if (oldPath != null) newPath = siblingRelativePath(oldPath, newPath);
+              setState(() => _relativePathByPartId = {..._relativePathByPartId, partId: newPath});
+            } on StorageException catch (e) {
+              // The Part and the placement are renamed; the first Save writes the old path until this is retried.
+              setState(() => _errorMessage = 'Renamed the component, but could not choose a file name for it: ${e.message}');
+            }
           }
         } else if (oldPath != null && root != null) {
           // Keep the file's own extension (a legacy `.DIDSAprt` stays one):

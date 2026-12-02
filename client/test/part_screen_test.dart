@@ -15373,6 +15373,23 @@ void main() {
             expect(tester.takeException(), isNull);
           });
 
+          // C10-1 review: the create flow's start clears a stale record, but a ribbon button is live under an open edit panel: that edit's own
+          // record must stay for its close.
+          testWidgets('C10-1: a ribbon Feature button pressed under an open edit panel leaves that edit\'s selection and settle alone', (tester) async {
+            await editInContext(tester, desktopLayout: true);
+            expect(find.byType(ExtrudePanel), findsOneWidget);
+            final plane = find.byKey(const ValueKey('ribbon-Plane'));
+            expect(plane, findsOneWidget);
+            await tester.tap(plane);
+            await settle(tester);
+            // Whatever the flow did to the panel, the edit's own end is still its own: its feature is the selection and nothing stays marked.
+            if (find.byType(ExtrudePanel).evaluate().isNotEmpty) await closePanel(tester, 'Cancel');
+            await settle(tester);
+            await settle(tester);
+            expect(_TreeProbe(tester).model.selectedKey, 'asm-1/c1/d1#feature:d1-extrude');
+            expect(unsaved(tester), isEmpty);
+          });
+
           testWidgets('C10-5: and when the first edit did change the Part, the mark stays after the second one\'s Cancel', (tester) async {
             Completer<void>? hold;
             await openDeep(tester, layout: desktop(), before: (request) async {
