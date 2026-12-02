@@ -12848,6 +12848,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     //    pointing at the original; repointing the Occurrence at the copy
     //    (SolidWorks "replace component") is a possible follow-up.
     final isRootPart = focusPartId == _part?.id;
+    // D7: files Rename file... left waiting move first (see [_saveFocusedPart]), in the folder they were made in ([initialRoot]: the dialog's
+    // Change Folder may have picked another), and before the next check: a Part with a waiting rename has its file at the old path still.
+    if (!await _applyPendingFileRenames(initialRoot) || !mounted) return;
     // A component made in place (Create Component) has an auto-assigned path
     // but no file behind it yet. Saving it under a chosen name is the first
     // save of that component - it takes the name, not "a copy next to a
@@ -12857,8 +12860,6 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       await _saveNeverSavedComponentAs(root, focusPartId, partName, currentPath, newPath);
       return;
     }
-    // D7: files Rename file... left waiting move first (see [_saveFocusedPart]).
-    if (!await _applyPendingFileRenames(root) || !mounted) return;
     final dirtyBefore = Set.of(_dirtyPartIds);
     final neverWrittenBefore = Set.of(_neverWrittenPartIds);
     var saved = false;
@@ -28094,12 +28095,26 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
           // silently converting on rename would be surprising, and nothing
           // else should change a file's extension implicitly.
           final newFileName = hasNativeExtension(newName) ? newName : '$newName${nativeExtensionOf(oldPath)}';
-          try {
-            await _storageService.renameFile(root, oldPath, newFileName);
-            final newPath = siblingRelativePath(oldPath, newFileName);
-            setState(() => _relativePathByPartId = {..._relativePathByPartId, partId: newPath});
-          } on StorageException catch (e) {
-            setState(() => _errorMessage = 'Renamed the component, but could not rename its file: ${e.message}');
+          // D7: a name another Part's waiting rename (or a path the session will write) has is not free, though no file is there yet. The
+          // folder itself is [StorageService.renameFile]'s to check, as before.
+          final clash = fileNameProblem(
+            newFileName,
+            partId: partId,
+            currentPath: oldPath,
+            filesOnDisk: const [],
+            pending: _pendingFileRenames.values,
+            sessionPaths: _relativePathByPartId,
+          );
+          if (clash != null && clash.isNotEmpty) {
+            setState(() => _errorMessage = 'Renamed the component, but not its file: $clash');
+          } else {
+            try {
+              await _storageService.renameFile(root, oldPath, newFileName);
+              final newPath = siblingRelativePath(oldPath, newFileName);
+              setState(() => _relativePathByPartId = {..._relativePathByPartId, partId: newPath});
+            } on StorageException catch (e) {
+              setState(() => _errorMessage = 'Renamed the component, but could not rename its file: ${e.message}');
+            }
           }
         }
       }
@@ -28172,7 +28187,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         _storageService,
         root,
         [PendingFileRename(partId: partId, fromPath: onDisk, toPath: '')], // what would be rewritten, whatever the new name
-        sessionPaths: {..._relativePathByPartId.values},
+        sessionPaths: {for (final e in _relativePathByPartId.entries) _pendingFileRenames[e.key]?.fromPath ?? e.value},
       );
     } on StorageException catch (e) {
       setState(() => _errorMessage = 'Could not read the project folder: ${e.message}');

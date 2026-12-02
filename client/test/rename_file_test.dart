@@ -124,6 +124,18 @@ void main() {
       expect(problem('a', current: 'x.didsa', pending: pending, session: session), isNull);
       expect(problem('x', current: 'x.didsa', pending: pending, session: session), 'That is already its name');
     });
+    test('back to the name on disk is refused when another waiting rename has taken that name meanwhile', () {
+      // a -> tmp freed a.didsa, b -> a took it: a cannot go back to a.didsa.
+      final pending = [
+        const PendingFileRename(partId: 'a', fromPath: 'a.didsa', toPath: 'tmp.didsa'),
+        const PendingFileRename(partId: 'b', fromPath: 'b.didsa', toPath: 'a.didsa'),
+      ];
+      const session = {'a': 'tmp.didsa', 'b': 'a.didsa'};
+      expect(problem('a', current: 'tmp.didsa', pending: pending, session: session), contains('waiting'));
+      // ... and once b has moved on, it can.
+      final moved = [pending.first, const PendingFileRename(partId: 'b', fromPath: 'b.didsa', toPath: 'c.didsa')];
+      expect(problem('a', current: 'tmp.didsa', pending: moved, session: const {'a': 'tmp.didsa', 'b': 'c.didsa'}), isNull);
+    });
     test('a path another Part of the session will write (no file yet) is taken', () {
       expect(problem('n', session: {'a': 'a.didsa', 'n': 'n.didsa'}, onDisk: ['a.didsa']), isNotNull);
     });

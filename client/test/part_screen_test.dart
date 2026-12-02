@@ -9941,6 +9941,46 @@ void main() {
       expect(refsOf(storage, 'top.didsa'), ['Left.didsa', 'Left.didsa', 'Gasket B.didsa']);
     });
 
+    testWidgets('Save As on a focused Part with a waiting rename moves the file first: it is a copy of a saved Part, not a first save', (tester) async {
+      final (:backend, :storage) = await openSaved(tester);
+      await renameFileOf(tester, 'occ-1', 'Left');
+      await _TreeProbe(tester).menuAction('occ-1', 'Make Focus');
+      final toolbar = tester.widget<PartToolbar>(find.byType(PartToolbar));
+      toolbar.onSaveAsNative!();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('Save "Left" as…'), findsOneWidget);
+      await tester.enterText(find.byType(TextFormField), 'copy.didsa');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.tap(find.widgetWithText(FilledButton, 'Save As'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(storage.renames, ['bracket.didsa -> Left.didsa']);
+      expect(storage.files.keys, containsAll(['Left.didsa', 'copy.didsa']));
+      expect(storage.files.keys, isNot(contains('bracket.didsa')));
+      await fileMenu(tester, 'Save All');
+      expect(storage.renames, hasLength(1), reason: 'nothing is left waiting: the next Save moves nothing');
+      expect(refsOf(storage, 'top.didsa'), ['Left.didsa', 'Left.didsa']);
+    });
+
+    testWidgets('the plain Rename of another Part cannot take a name a waiting Rename file... has', (tester) async {
+      final (:backend, :storage) = await openSaved(tester, gasket: true);
+      await renameFileOf(tester, 'occ-1', 'Foo');
+      await _TreeProbe(tester).menuAction('occ-3', 'Rename');
+      await tester.enterText(find.byType(TextFormField), 'Foo');
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Rename'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.textContaining('Renamed the component, but not its file: Another rename waiting for Save already uses that name'), findsOneWidget);
+      expect(storage.files.keys, contains('gasket.didsa'), reason: 'the Gasket\'s file did not move');
+      expect(storage.renames, isEmpty);
+      await fileMenu(tester, 'Save All');
+      expect(storage.files.keys.toSet(), {'top.didsa', 'Foo.didsa', 'gasket.didsa'});
+    });
+
     testWidgets('the row menu has no Rename file... on a component that was never written', (tester) async {
       final backend = _FakeDocumentBackend();
       final sketchBackend = _FakeSketchBackend();

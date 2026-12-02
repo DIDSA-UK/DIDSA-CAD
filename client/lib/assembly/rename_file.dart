@@ -61,8 +61,12 @@ String? fileNameProblem(
   if (stripNativeExtension(full).trim().isEmpty) return 'Give the file a name';
   final target = siblingRelativePath(currentPath, full);
   final own = pending.where((p) => p.partId == partId).firstOrNull;
-  // Back to the name it has on disk: it cancels the waiting rename.
-  if (own != null && nativeBaseNameKey(target) == nativeBaseNameKey(own.fromPath)) return null;
+  // Back to the name it has on disk: it cancels the waiting rename, unless another waiting rename has taken that name meanwhile (it was
+  // free while this file was leaving it).
+  if (own != null && nativeBaseNameKey(target) == nativeBaseNameKey(own.fromPath)) {
+    final claimed = pending.where((p) => p.partId != partId && nativeBaseNameKey(p.toPath) == nativeBaseNameKey(target));
+    return claimed.isEmpty ? null : 'Another rename waiting for Save already uses that name';
+  }
   if (nativeBaseNameKey(target) == nativeBaseNameKey(currentPath)) return 'That is already its name';
   final leaving = {for (final p in pending) p.fromPath};
   final ownPaths = {currentPath, if (own != null) own.fromPath};
