@@ -1988,7 +1988,7 @@ change.
 |---|---|---|---|---|
 | X1 + X2 (S1): mates under a focus (F9(b)); desktop selection (F11, F5) | merged 2 Dec | #424 | strongest | Not from the overhaul. One PR. Owner: try on DeX (13.8) |
 | X3 (S5) sketch mouse drag (F3) | merged 2 Dec | #427 | Sonnet 5.5 | Not from the overhaul. `beginPointDrag` / `beginLineDrag` take the press point; the Orbit View's mouse grab and touch drag mode pass it. Not run on a device |
-| X4 (S6) Edit Mate, flickers (F7, F4, F14), C4-7, C10-4 | PR open | #NNN | Sonnet 5.5 | Not from the overhaul. Edit Mate docks in the desktop pane (the phone keeps its dialog); no pointer hover on a selected entity (the selected look wins); Select Other's undo and list in one update; a mate row lights its two faces; a re-entered pointer drops a stale hover hit; takes X1+X2's nits (13.8). `/code-review high`: 3 important (fixed), 3 nits; medium on the fix commit: 2 important (fixed), 2 nits (fixed); the rest in 13.8. No GPU or device: the three looks (F4, F14, C4-7) and C10-4 are not seen |
+| X4 (S6) Edit Mate, flickers (F7, F4, F14), C4-7, C10-4 | PR open | #431 | Sonnet 5.5 | Not from the overhaul. Edit Mate docks in the desktop pane (the phone keeps its dialog); no pointer hover on a selected entity (the selected look wins); Select Other's undo and list in one update; a mate row lights its two faces; a re-entered pointer drops a stale hover hit; takes X1+X2's nits (13.8). `/code-review high`: 3 important (fixed), 3 nits; medium on the fix commit: 2 important (fixed), 2 nits (fixed); the rest in 13.8. No GPU or device: the three looks (F4, F14, C4-7) and C10-4 are not seen |
 | X5 (S4) C0 + F6, F13, F15, F16 | merged 2 Dec | #429 | Sonnet 5.5 | Replaces C0 (12.6). `/code-review high`: 0 important, 5 nits (13.8); no fix commits, so no medium round. Not run on a device |
 | X6 (S3) contract (F1, F8), C10-2 | merged 2 Dec | #426 | Sonnet 5.5 | Vectors v4, spec 3 and 13; Flutter model passes v4; C10-2 done (model test). Manager review done (2 Dec): 2 important fixed, nits X6-6, X6-7 |
 | X8 (S5) bodies while sketching (F2) | merged 2 Dec | #430 | Sonnet 5.5 | Not from the overhaul. The sketcher draws the other placed instances faded and not pickable, in the focused part's frame; View menu switch "Other components"; takes X3's nits (a)-(c). No GPU: the render and the real fade are not seen |
@@ -2001,7 +2001,7 @@ change.
 **Investigation done (1 Dec 2026).** Findings located and placed; results in the findings file's section 4.
 
 **State (2 Dec 2026):** S1 (X1 + X2, #424), S2 (X9, #425), S3 (X6, #426, manager review done), S5's X3 (#427) and X8 (#430), S4's X5 (#429) and
-S8's X11 (DIDSA-VR #110) are merged. In flight: X4 (#NNN). **Next:** S7 (X7).
+S8's X11 (DIDSA-VR #110) are merged. In flight: X4 (#431). **Next:** S7 (X7).
 
 **Carried nits placed (2 Dec):** X3's (a)-(c) went to **X8** (done there). X1+X2's went to **X4** (the
 viewport and pick code): the mode cue for a mouse, the pattern direction pick under a focus, the stale Width ghost when the focus
