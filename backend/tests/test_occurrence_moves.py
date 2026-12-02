@@ -591,3 +591,136 @@ def test_a_sub_assembly_a_move_emptied_can_take_a_component_back():
     get_part_or_404("tool").occurrences.clear()
     _make_real_part("tool")
     assert _move("robot", ["base"], ["tool"], expect=422)["detail"]["type"] == "target_not_assembly"
+
+
+# --- D2.1 ---------------------------------------------------------------------------------------------------------------------------
+
+
+def _drift_setup():
+    """Root `asm` places the box twice-levelled (`a`, and `sub/c`), with a mate between their top faces; the box's extrude is then edited
+    (depth 10 -> 15: same topology, the top face moved). Returns (box id, extrude id, body id, the top face's index)."""
+    from tests.test_feature_insert_before import _box, _top_face_index
+
+    plate_id, _, extrude_id = _box()
+    body_id = extrude_id  # a boss extrude's body takes the feature's id (see `_box`'s use in the test above)
+    top = _top_face_index(plate_id, body_id, 10.0)
+    exported = _export()
+    mate = {
+        "id": "m",
+        "type": "coincident",
+        "references": [_face_ref("a", body_id, top), _face_ref("sub/c", body_id, top)],
+        "value": None,
+        "flipped": False,
+        "suppressed": False,
+    }
+    asm = _with(_part("asm", "Asm", [_occ("a", plate_id, fixed=True), _occ("sub", "sub", transform=_tf((50.0, 0.0, 0.0)))]), [mate])
+    sub = _part("sub", "Sub", [_occ("c", plate_id)])
+    payload = {**exported, "document": {**exported["document"], "root_part_id": "asm", "parts": [*exported["document"]["parts"], asm, sub]}}
+    assert client.post("/document/import/native", json=payload).status_code == 200
+    assert client.get("/document/parts/asm/mates").status_code == 200  # adopts the signatures
+    signed = get_part_or_404("asm").mates[0].references[0].subshape_ref
+    assert signed.signature is not None and signed.index == top
+    response = client.patch(f"/document/parts/{plate_id}/extrude-features/{extrude_id}", json={"end_distance": 15.0})
+    assert response.status_code == 200, response.text
+    return plate_id, extrude_id, body_id, top
+
+
+def test_the_undo_survives_a_signature_a_listing_stored_at_the_same_index():
+    """D2.1: a child Part's extrude depth is edited (same topology), the move is made, then `GET .../mates` re-validates and stores the
+    face's new signature at the same index. The undo still works (it answered 409 `stale_undo` before)."""
+    _, _, body_id, top = _drift_setup()
+    answer = _move("asm", ["a"], ["sub"])
+    (moved,) = answer["mates_moved"]
+    left = get_part_or_404("sub").mates[0].references[0].subshape_ref
+    assert client.get("/document/parts/sub/mates").status_code == 200
+    stored = next(m for m in get_part_or_404("sub").mates if m.id == moved["new_id"]).references[0].subshape_ref
+    assert stored.index == top == left.index and stored.signature != left.signature  # the listing stored a new signature, same index
+    _undo("asm", answer["undo"])
+    assert _ids("asm") == ["a", "sub"] and _ids("sub") == ["c"]
+    assert [m.id for m in get_part_or_404("asm").mates] == ["m"]
+
+
+def test_a_re_pick_after_a_drifted_listing_still_makes_the_undo_stale():
+    """D2.1: the undo accepts what a re-validation stores, not a pick: another face of the same body is a change."""
+    from app.document.models import SubShapeRef, SubShapeType
+    from app.document.router import compute_part_bodies
+    from app.document.subshape_identity import measure_signature
+
+    plate_id, _, body_id, top = _drift_setup()
+    answer = _move("asm", ["a"], ["sub"])
+    assert client.get("/document/parts/sub/mates").status_code == 200
+    stored = get_part_or_404("sub").mates[0]
+    body = compute_part_bodies(get_part_or_404(plate_id))[body_id]
+    other = SubShapeRef(body_id=body_id, shape_type=SubShapeType.FACE, index=(top + 1) % 6)
+    other = dataclasses.replace(other, signature=measure_signature(body, other, other.index))  # a pick stores a signature measured at its index
+    stored.references = [dataclasses.replace(stored.references[0], subshape_ref=other), stored.references[1]]
+    response = client.post("/document/parts/asm/occurrence-moves/undo", json=answer["undo"])
+    assert response.status_code == 409 and response.json()["detail"]["type"] == "stale_undo", response.text
+    assert _ids("sub") == ["c", "a"]  # nothing was put back
+
+
+def test_the_undo_names_the_documents_root_as_the_move_does():
+    """D2-4: the undo's `part_id` must be the root Part, not any Part that exists."""
+    _robot()
+    answer = _move("robot", ["tool"], ["arm"])
+    refused = _undo("arm", answer["undo"], expect=422)
+    assert refused["detail"]["type"] == "not_root" and refused["detail"]["root_part_id"] == "robot"
+    assert _ids("arm") == ["link", "pin", "tool"]  # not put back
+    _undo("robot", answer["undo"])
+    assert _ids("arm") == ["link", "pin"]
+
+
+def test_a_route_that_fails_at_the_bar_leaves_the_real_parts_appearance_alone(monkeypatch):
+    """D2-7: a real route (a STEP import that colours its body, then fails building its answer) at the bar. The stand-in owns its
+    containers, so the `body_appearances.setdefault` it made is not on the real Part afterwards; when the route
+    succeeds they are kept."""
+    import base64
+    from types import SimpleNamespace
+
+    from app.document import router as router_module
+    from tests.test_feature_insert_before import _box
+
+    plate_id, _, extrude_id = _box()
+    part = get_part_or_404(plate_id)
+    monkeypatch.setattr(router_module, "resolve_import", lambda feature: object())
+    monkeypatch.setattr(router_module, "extract_step_metadata", lambda data: None)
+    monkeypatch.setattr(router_module, "shape_has_solid", lambda shape: True)
+    from app.document import import_colours
+
+    monkeypatch.setattr(import_colours, "colour_index", lambda fmt, data: SimpleNamespace(dominant_colour=lambda shape: (1.0, 0.0, 0.0)))
+    real_response = router_module._feature_response
+    monkeypatch.setattr(router_module, "_feature_response", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("fails at the bar")))
+    body = {"source_format": "step", "data_base64": base64.b64encode(b"x").decode()}
+    before_features = [f.id for f in part.features]
+    with pytest.raises(RuntimeError):
+        client.post(f"/document/parts/{plate_id}/import-features", params={"insert_before": extrude_id}, json=body)
+    assert part.body_appearances == {} and [f.id for f in part.features] == before_features
+    monkeypatch.setattr(router_module, "_feature_response", real_response)
+    response = client.post(f"/document/parts/{plate_id}/import-features", params={"insert_before": extrude_id}, json=body)
+    assert response.status_code in (200, 201), response.text
+    assert len(part.body_appearances) == 1 and [f.id for f in part.features][-1] == extrude_id  # kept, and stored before the bar
+
+
+def test_a_valence_that_is_not_whole_is_refused_not_cut():
+    """D2-8: `valence: 3.5` in an undo's vertex signature is 422 `invalid_undo`, not valence 3; `3.0` still reads."""
+    _robot(root_mates=[], arm_mates=[])
+    vertex = {
+        "body_id": "b",
+        "shape_type": "vertex",
+        "index": 0,
+        "signature": {"kind": "vertex", "position": [0.0, 0.0, 0.0], "valence": 3, "face_normals": [], "face_kinds": [], "edge_directions": [], "body_diagonal": 1.0},
+    }
+    root_mate = {**_mate("mv", "base", "arm/link"), "references": [{**_ref("base"), "subshape_ref": vertex, "plane_ref": None}, _face_ref("arm/link", "b2", 4)]}
+    get_part_or_404("robot").mates = []
+    from app.document.native_format import assembly_state_from_dict
+
+    answer = _move("robot", ["tool"], ["arm"])
+    entry = next(p for p in answer["undo"]["parts"] if p["part_id"] == "robot")
+    entry["before"]["mates"] = [root_mate]
+    for valence, expect in ((3.5, 422), (3.0, None)):
+        root_mate["references"][0]["subshape_ref"]["signature"]["valence"] = valence
+        if expect:
+            assert _undo("robot", answer["undo"], expect=expect)["detail"]["type"] == "invalid_undo"
+        else:
+            state = assembly_state_from_dict(entry["before"], get_part_or_404("robot"), set(get_document().parts))
+            assert state.mates[0].references[0].subshape_ref.signature.valence == 3

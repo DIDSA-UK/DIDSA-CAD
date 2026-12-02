@@ -562,7 +562,8 @@ rolled-back part is what it names), stores it just before that feature, and the 
 that loses a reference shows `lost_reference`, as after any edit upstream of it, not an error. An id that is not a feature of the
 Part is a 422 (`detail.type` `insert_before_not_found`); without the parameter, or with it empty (`?insert_before=`), nothing
 changes. Only the call's own checks and builds see the history cut at the bar: another request made meanwhile (a GET, a save) and a
-background job see the whole history, and see the new feature once the call has stored it. The create call's answer is the new
+background job see the whole history, and see the new feature once the call has stored it. A call that fails changes nothing of the Part: the lists, maps and sets it
+changes along the way (appearances, hidden features) are the call's own copies until it succeeds. The create call's answer is the new
 feature as built at that point (its `locked` reads false; it is not the last feature once the later ones are back).
 - **Which calls take it:** every `POST /parts/{id}/<kind>-features` (and `.../features/sketch`) that makes a feature in the request,
   every `.../coarse-preview` of those, `POST .../ai-plan/validate` (a plan's steps checked at the bar), and the single
@@ -832,9 +833,13 @@ been made to place the old parent), and with 422 (`invalid_undo`) when it does n
   field (`index: 3.0`) is read as the integer; any other value that does not fit is 422 `invalid_undo`.
 - **What counts as a change** for `stale_undo`: anything that differs from `after`, except what a re-validation stores
   (`GET .../mates`, an export or a save re-find references and store them, N1b): a signed reference whose index was re-found (same
-  signature), an unsigned one that adopted a signature (same index), a changed `lineage`. So listing the mates after a move does not
-  make its undo stale, but re-picking a reference (another face) does. The undo puts the references back as they were, and the next
-  listing re-finds them.
+  signature), an unsigned one that adopted a signature (same index), a changed `lineage`, and **a new signature at the same index**
+  (the face moved and the topology did not: an extrude's depth edited in a child Part). The backend re-validates the references of
+  `after` against the geometry as it is now and accepts a Part that equals the result, so listing the mates after a move does not
+  make its undo stale, but re-picking a reference (another face) does: a pick names another face, which `after`'s reference is not
+  re-found at. (A face that moved again after the read left the earlier signature stored: that undo is refused.) The undo puts the
+  references back as they were, and the next listing re-finds them.
+- The undo names the document's root Part in its path, as the move does: another Part is 422 `not_root` (table above).
 - A Part with neither features nor occurrences reads as an empty assembly, so a blank part just made is a target too: a client
   confirms a drop onto a row that places nothing (D2-6).
 - The whole answer, `undo` included, is built before anything is stored: a move whose answer fails changes nothing.

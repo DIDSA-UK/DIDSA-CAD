@@ -16,6 +16,7 @@ job's thread read the whole history while the route runs, and see the new featur
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import functools
 import inspect
@@ -58,14 +59,17 @@ def feature_insert_point(part: Part, insert_before: str) -> Iterator[Part]:
     """While the block runs, the request reads a stand-in for `part` (`get_part_or_404`) whose features stop just before
     `insert_before`; the real Part is never cut, so a save, a mesh or a job reading it meanwhile sees the whole history. When the block
     ends without an error, the stand-in's features (the prefix, plus whatever the route made or removed) are put in the real list in one
-    step, before the anchor and everything after it, and any other field the route replaced on the stand-in is copied over. After an error
-    the real Part's features are as they were."""
+    step, before the anchor and everything after it, and any other field the route changed on the stand-in (replaced, or its list, dict or set changed in place) is copied over. After an
+    error nothing of the real Part has changed: the stand-in owns its own copy of every container."""
     with _splice_lock:
         index = _anchor_index(part, insert_before)
-        stand_in = dataclasses.replace(part, features=part.features[:index])
-    # Each other field as the stand-in started: only a field the route itself replaced is copied back, so a change another request or a
-    # job made to the real Part meanwhile is kept (medium review of the fix).
-    started = {f.name: getattr(stand_in, f.name) for f in dataclasses.fields(Part) if f.name != "features"}
+        # The stand-in owns a copy of every list, dict and set the Part holds (the items are shared): a route's in-place change
+        # (`body_appearances.setdefault`, `hidden_feature_ids.add`, `face_appearances.append`) reaches the stand-in only, so a route that
+        # fails leaves the real Part's containers as they were (D2-7).
+        stand_in = dataclasses.replace(part, features=part.features[:index], **_copied_containers(part))
+    # Each other field as the stand-in started (a second copy, to compare with): only a field the route itself changed, replaced or
+    # changed in place, is copied back, so a change another request or a job made to the real Part meanwhile is kept.
+    started = {f.name: _copy_of(getattr(stand_in, f.name)) for f in dataclasses.fields(Part) if f.name != "features"}
     token = _insertion.set((stand_in, part, index))
     try:
         with part_stand_in(part.id, stand_in):
@@ -75,8 +79,20 @@ def feature_insert_point(part: Part, insert_before: str) -> Iterator[Part]:
     with _splice_lock:
         part.features = [*stand_in.features, *part.features[index:]]
         for name, value in started.items():
-            if getattr(stand_in, name) is not value:
-                setattr(part, name, getattr(stand_in, name))
+            now = getattr(stand_in, name)
+            if (now != value) if isinstance(value, _CONTAINERS) else (now is not value):
+                setattr(part, name, now)
+
+
+_CONTAINERS = (list, dict, set)
+
+
+def _copy_of(value):
+    return copy.copy(value) if isinstance(value, _CONTAINERS) else value
+
+
+def _copied_containers(part: Part) -> dict:
+    return {f.name: copy.copy(getattr(part, f.name)) for f in dataclasses.fields(Part) if f.name != "features" and isinstance(getattr(part, f.name), _CONTAINERS)}
 
 
 def append_feature(part: Part, feature) -> None:
