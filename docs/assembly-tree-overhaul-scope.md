@@ -5,7 +5,7 @@ The prompt was that sub-assemblies and parts don't expand: you cannot see the ch
 leading CAD products do, what ours do today, a ranked list of what's missing and how to add it, and how the tree should treat
 the upstream assembly in Make Focus and Edit Alone, on desktop and on a phone.
 
-**Status:** Phase A built and closed 21 Nov (section 9). Phase B complete 25 Nov (section 10), with the build tree (P1-P3) folded in. Phase C built and merged 1 Dec (section 12); its device-check findings are in `docs/assembly-tree/device-check-findings-2026-12.md`, investigated 1 Dec; the fixes are section 13. How every phase is run: section 11.
+**Status:** Phase A built and closed 21 Nov (section 9). Phase B complete 25 Nov (section 10), with the build tree (P1-P3) folded in. Phase C built and merged 1 Dec (section 12); its device-check findings are in `docs/assembly-tree/device-check-findings-2026-12.md`, investigated 1 Dec; the fixes are section 13, merged 2 Dec. Phase D's briefs are section 14 (2 Dec), waiting for the owner's answers (14.8). How every phase is run: section 11.
 
 **Visual concepts** (desktop, Focus, Edit Alone, phone sheet, deep nesting on a phone, VR room tree) are in the published page
 <https://claude.ai/artifact/9bvc9fbpAnC2uhoq5vxpBW> (private to the owner until shared). This file is the text of record.
@@ -144,7 +144,7 @@ Edit Alone; two trees side by side on a phone.
 | A, foundation | #2, #1, #3, #4, #6, the shared spec and vectors (#11) | The headline fix. VR can adopt the endpoint and bubbles at the same time |
 | B, context | #5, #9, #10, #8; the build tree (P1-P3) | Q2 and Q3 answered (section 8). Briefs: section 10 |
 | C, depth | #7, #13, #12, #14, #15; VR T2 | Run as section 11 says. Briefs: section 12. The VR parts of #7 and #12 move to Phase D with T3 (12.8, answer 8) |
-| D, power | #16, #17, #18, #20; VR T3 | Backend work. Run as section 11 says. #20 added 1 Dec (13.8 answer 3) |
+| D, power | #16, #17, #18, #20; VR T3 | Backend work. Run as section 11 says. #20 added 1 Dec (13.8 answer 3). Briefs: section 14 |
 
 **Tests:** pure model tests against the shared vectors in both clients (paths, merge on refresh, bubbles, names, actions per
 row kind); a widget test that a viewport pick under the second placement of a sub-assembly opens the second branch; a scroll
@@ -2006,8 +2006,8 @@ X7 (#432), X8 (#430), X9 (#425), X11 (DIDSA-VR #110); X10 was dissolved. Every f
 still needs the owner's device check (below), since no chunk could run DeX, a phone, a GPU or the headset. In flight: nothing.
 
 **Next:** (1) the owner's device checks below; what they find goes to one follow-up (as C0 was for Phase B), with the carried items
-it touches. (2) Phase D (section 7: #16, #17, #18, #20, VR T3 with VR's Mates folder items and laser hover) needs its briefs
-written by a session of its own (section 11). The two can run side by side: Phase D is mostly backend work.
+it touches. (2) Phase D (section 7: #16, #17, #18, #20, VR T3 with VR's Mates folder items and laser hover): its briefs are
+section 14 (written 2 Dec). The two can run side by side: Phase D is mostly backend work.
 
 **For the next `part_screen.dart` chunk:** X7 (a), which X7's medium review marked important and carried (no known path leaves a
 stale edit record today; a dedicated "edit panel open" flag in place of `_anyToolSessionActive` in `_runFeatureAction` settles it,
@@ -2125,6 +2125,493 @@ from its row on DeX: the panel is at the left, the view still pans and orbits wh
 dialog), F14 (double-tap and hold on a selected face on a touch screen, no flash of the selection), C4-7 (hover a mate row: its two faces light, on the
 second placement too) and C10-4 (leave the viewport with a menu over it, come back elsewhere: no stale light), F15, F16, F13, F1, F8, F9(a), F2 as built;
 and from 12.8 still owed: the headset checks for C7, C8 and C9, a methodical pass of B6-B8.1 and C6, and X11's BUILD tab.
+
+## 14. Phase D: implementation briefs
+
+Phase D is section 7's last row: **#16** (drag to reorder and restructure), **#17** (the rollback bar), **#18** (user folders),
+**#20** (Rename file...) and **VR T3** (DIDSA-VR `docs/feature-tree-review-2026-11-11.md` R3 and R7: the Mates and Patterns
+folders' items in VR, laser hover both ways, the leader line and Frame; 12.8 answer 8). T3's search is already built (B7's
+Find). Written 2 Dec 2026, from `main` at `5b518c4` (DIDSA-CAD) and `6400ce8` (DIDSA-VR).
+
+It runs **owner-run** (section 11): no standing manager. A manager session is opened for the contract chunk (D1), for D2 if
+the owner says so (14.8, question 6), or when a chunk's rounds stop converging. Where this section says "as 13.x", that
+subsection applies with `X` read as `D`.
+
+**What exists already (read 2 Dec).** The backend stores a Part's occurrences in order (`Part.occurrences`; the tree answer
+lists them in that order, spec 1) but has no call that reorders them or moves one to another Part, and nothing for folders.
+Rollback is client state only: the backend takes `rollback_excluded_feature_ids` on the mesh and face-owner calls
+(`router.py` `get_part_mesh`), and a new Feature is always appended (`Part.add_feature`). Flutter engages a rollback only
+inside an edit (B4, `_beginRollback` / `_endRollback`); its tree bar's **Roll back to here** button is wired to `null` until
+#17 (`part_screen.dart`, "No persistent rollback point exists yet"). VR's design table already has a session-only rollback
+point (`table_build.gd` `rollback_to`, every feature after it excluded, as Flutter's), and spec 13 already has the
+`rolled_back` feature state. Rename on a **once-placed, saved** Part already renames the Part and moves its file at once
+(`StorageService.renameFile`, save-project scope 3.2); placed more than once it sets only the placement's name; a
+never-written Part is X7's. VR's model passes vectors v4 with the level folders, but its view draws a Mates / Patterns folder
+as a label that does not open (X11).
+
+Chunks are **D1-D9**: **D1-D7 are DIDSA-CAD** (D1 the contract, D2 and D3 the backend, D4-D7 Flutter), **D8-D9 are VR**.
+
+### 14.1 Order, gates and sessions
+
+**Sessions** (as 13.1: grouped to save tokens). Nine chunks run as **five sessions** with **seven PRs**.
+
+| Session | Chunks | PRs | Model | Starts | Why grouped |
+|---|---|---|---|---|---|
+| S1 | D1 | one, `Tree D1` | strongest | now | The contract (spec 13 and 15, vectors v5, the folders' storage and calls). Manager review (14.5) |
+| S2 | D2 + D3 | one, `Tree D2+D3` | strongest | now | Both backend only, both in `router.py` and `models.py`, neither touches the tree rows; one review round |
+| S3 | D4 + D5, then D6 | two | strongest | D4+D5 after S1, S2 and S4 merge; D6 when D4+D5 merges | The tree's own actions in `part_screen.dart` and `assembly_tree_view.dart`: folders and the move share the drop targets, and the rollback bar reuses the row drag |
+| S4 | D7 | one | mid-tier | now | Needs no backend change, so it goes first in the `part_screen.dart` chain; mostly storage and Save |
+| S5 | D8, then D9 | two | mid-tier | D8 now; D9 after D1, S2 and D8 merge | Both VR's tree view; the session reads the VR tree once |
+
+Not grouped, and why: D1 with D2+D3 (the contract needs a manager review and should not wait on the move's mate rules, or
+the other way round); D7 with S3 (D7 can start now, S3 cannot); D8 with anything in DIDSA-CAD (another repo).
+
+```
+S1 D1 contract: user folders, the rollback bar row (v5) ────┬──────────────> S3 D4+D5 Flutter folders and move ──> S3 D6 Flutter rollback bar
+S2 D2+D3 backend: move occurrences; insert a feature ───────┤                   ^
+S4 D7 Flutter Rename file... (now) ─────────────────────────┼───────────────────┘
+S5 D8 VR T3 (now) ──────────────────────────────────────────┴──> S5 D9 VR folders, the rollback bar row, v5
+```
+
+- A chunk starts only after the chunks it depends on are **merged to `main`**, and starts from `main`.
+- **`part_screen.dart` chunks run one at a time,** in this order: D7, D4+D5, D6. D1, D2+D3 touch none of it and run
+  alongside. The VR chain runs alongside everything.
+- **D1 and D2+D3 run side by side** and share two join items; **whichever merges second** adds them, each with a backend test:
+  (a) a moved occurrence leaves its old Part's folders; (b) the move takes an optional `folder_id` in the target level (14.2).
+  The second also resolves the spec's appended sections (D1 writes section 15, D2 section 16).
+- **Continuing a session (S3, S5):** once the gate is met, the owner sends the same session the worker prompt with the next
+  chunk; the worker restarts its branch from the latest `main` (its earlier PR merged) and opens a new PR. If the context has
+  grown long (section 11), start a fresh session instead.
+- **The owner's answers** (14.8, questions 1-7) are needed before: D1 (questions 2 and 3), D2+D3 (1, 4, 6, 7), D7 (5). The
+  briefs are written for the recommended answers; a different answer changes the brief before the chunk starts (a small docs
+  PR, or a line in the worker prompt). D8 waits on nothing.
+- **First to start:** D8 at once; D1, D2+D3 and D7 once the answers are in.
+- **Owner device checks** at the end of the phase, not per chunk (as 10.8 settled): each worker adds its chunk's check to 14.8.
+  D1 and D2+D3 have none.
+
+### 14.2 Contract changes (D1, D2; decided by the owner's answers, 14.8)
+
+After D1 merges, changes go through a manager session, as 9.2 says. **The tree endpoint gains one field** (`folders`); the
+rest is new calls. Spec sections are worded for a client author who never reads the backend.
+
+**User folders (#18; spec section 15, new).** Display only: a folder changes nothing in geometry, mates, solving, export or a
+bill of materials.
+
+- **Stored** on the Part: `Part.tree_folders`, an ordered list of `{id, name, occurrence_ids}` (ids of that Part's own
+  occurrences). Saved in the Part's `.didsa` under `tree_folders`, left out when empty, so an older file and an older client
+  see nothing new. An occurrence is in at most one folder of its Part; folders hold **placed components only** (no features,
+  mates or other folders: question 3). A Part placed twice shows the same folders under both placements.
+- **Calls** (on the Part whose level it is: the root, or an assembly node's `resolved_part_id`): `POST /parts/{part_id}/tree-folders`
+  `{name, occurrence_ids}` -> 201 the folder (server id); `PATCH /parts/{part_id}/tree-folders/{folder_id}` `{name?,
+  occurrence_ids?}` (the whole member list when given); `DELETE` -> 204 (the members go back to the level). Adding a member
+  takes it out of any other folder of that Part. An id that is not one of the Part's occurrences is a 422; a blank name is a
+  422 (names are trimmed, at most 80 characters; two folders may share a name). **Deleting an occurrence** takes it out of its
+  folder (D1). A moved occurrence: join item (a), 14.1.
+- **The tree answer:** the root and every assembly node gain `folders` (`[{id, name, occurrence_ids}]`, the folder order, ids
+  in the Part's occurrence order, ids no longer among the Part's occurrences left out); `[]` on part and missing nodes (every
+  field is always present, spec 1).
+- **Rows** (spec 7, 8, 11, 12 gain lines): kind `folder` (not to be confused with the Mates / Patterns / live folders), key
+  `<owner key>#folder:<id>` (the root's `#folder:<id>`), label the name, `count` its members, at the depth of the level's
+  children, **placed where its first member is** in sibling order (as a group row is); an **empty** folder is listed after the
+  level's children and before its Mates folder. Open, it lists its members at depth + 1 in sibling order. **Grouping** (spec 4)
+  runs inside each folder and among the loose children separately: a group never spans a folder's edge. A member's key stays
+  its full occurrence path, so selection, reveal and remembered rows keep working; **reveal** (spec 8) adds the folder's key
+  (and a group's inside it) for a path whose node is in a folder. State slot, `hidden`, `suppressed` and the collapsed bubble:
+  as a group row (spec 4, 6). `expandable` when it has members. **Filter:** a folder matches by its name (users name folders to
+  find them), and is listed, with its ancestors, when it or a member matches. **Restore:** folder keys are open keys; a
+  folder that is gone drops its key. Under the live part (spec 13) the Origin folder stays first.
+- **Vectors version 5:** new kinds `user_folders`, `user_folders_filter`, `user_folders_restore` (spec 7's inputs, the tree
+  carrying `folders`). No existing case changes from folders (none has any).
+
+**The rollback bar (#17; spec 13 gains it).**
+
+- **A row,** kind `rollback_bar`, key `K#rollback`, label "Rollback", at the live part's feature depth, listed **whenever the
+  live part has at least one feature**: directly before the first feature whose `rolled_back` is true, else after the last
+  feature. Not in the Planes folder (build order only), no state, no bubble, cannot open, never an open key, never matches, and
+  **not listed while a filter is on**. Clients draw it as a thin bar, not a full row (rule 1). Listed always, not only while
+  rolled back, so a desktop pointer has something to grab; the phone uses **Roll back to here** on a feature's bar and **Roll
+  forward** on the bar row. Every existing `live_part*` case with a feature changes (the bar is listed): D1 lists them.
+- **What "rolled back" means** (both clients already agree): every feature after the bar in build order is left out of the
+  build (`rollback_excluded_feature_ids`), not only its dependants.
+- **The bar's place is view state** (question 2): per live Part, remembered per document on the device beside its open rows
+  (spec 12), not saved in the file and not sent to the backend except as `rollback_excluded_feature_ids`. Saving, exporting
+  and mass properties use the whole part; a client says so while rolled back.
+- **A feature made while rolled back** goes in at the bar (question 1): the client sends D3's `insert_before` (the first
+  rolled-back feature) with the create call and its previews; the new feature is listed just above the bar, and the bar stays
+  where it was relative to the features after it.
+
+**Moving occurrences (#16; spec section 16, new, D2: the backend's rules for a client author; no vectors).**
+
+- **One call** for reorder and restructure: `POST /parts/{part_id}/occurrence-moves?dry_run=` with `{from: [path], to_parent:
+  [path], before: <occurrence id> | null}`. `part_id` is the tree's root Part; `from` the moved occurrence's path from it;
+  `to_parent` the path of the target assembly occurrence (`[]`: the root's own level); `before` a sibling in the target level
+  (`null`: at the end). Join item (b) adds `folder_id`. `dry_run=true` changes nothing and answers what a real call would do.
+- **Same parent: a reorder.** Only the order changes.
+- **Another parent: a restructure.** The occurrence leaves its parent Part and joins the target level's Part, **keeping its
+  place in the world**: its new transform is the target level's world transform inverted, times its old world transform
+  (composed along the two paths from `part_id`). Its id is kept unless the target Part already has it (then a new one, in
+  the answer). `fixed`, `hidden`, `color` and `name_override` go with it; `external_ref` is project-relative
+  (`moved-files-scope.md` 1) and so unchanged (D2 checks `relative_path.dart` and says).
+- **Mates are carried** (owner, section 6: "backend moves that carry mates"): every mate, on any level along the two paths,
+  with a reference that goes through the moved occurrence by the `from` placement, is rewritten to the new path; a mate whose
+  two references then sit under different levels moves to their lowest common level (a new id), its references re-expressed
+  from there. A reference that reaches the moved occurrence through **another placement** of its old parent Part (which loses
+  it too) cannot be carried: that mate is **dropped**, and listed. Mates inside the moved occurrence's own Part are untouched.
+- **Refused** (422 with a `type`, nothing changed): `occurrence_not_found`; `target_not_assembly` (a part, a missing file, a
+  pattern copy); `cycle` (the target is the moved occurrence or inside it, or its Part already places the target's Part); 
+  `pattern_member` (the occurrence seeds a component pattern or is one of its copies; a later phase may carry patterns).
+  The client checks the cycle first and never sends one (the repo rule: the server must not be the only check).
+- **The answer:** the new path and id; the mates rewritten, moved (old and new id and level) and dropped (in full); how many
+  placements the tree has of the old parent Part and of the target Part (a Part placed twice changes in both places: question
+  4); and `undo`, what an exact inverse needs (the inverse move and the dropped mates in full, which `POST .../mates` restores,
+  as a delete's undo does). Atomic: on any failure nothing changes. No re-solve (poses are kept).
+- Parts outside the tree that place the old or target Part (other files) are not seen; the client's confirm says the Part
+  changes for every file that places it.
+
+**Insert at a point (D3; backend, no spec change beyond spec 13's line above).** Every route that creates a Feature, and the
+`coarse-preview` routes, take an optional query parameter `insert_before=<feature id>`: the new feature is checked and built
+with that feature and every later one left out (as `rollback_excluded_feature_ids` does), stored just before it, and the later
+features rebuilt; a later feature that loses a reference shows `lost_reference` as today, not an error. An id that is not a
+feature of the Part is a 422. Without it, nothing changes.
+
+### 14.3 Every worker
+
+As 13.3 (and 12.3, 10.3, 9.3: stale answers dropped with a test, the contract's behaviour kept, screenshots where a render is
+possible, the repo's rules), plus:
+
+- **PR title** `Tree D<n>: <summary>`; body as 14.4.
+- **Owner-run:** the steps in 14.5 are part of the chunk.
+- **Records:** DIDSA-CAD chunks update their 14.7 row and the 14.8 lists in the same PR. VR chunks put that text in their
+  report; the next DIDSA-CAD chunk to open a PR copies it in (or the owner does, in a small docs PR).
+- **Leftovers:** a chunk that takes items from 13.8 or 14.8 marks each one done (with its test) or carried, by number.
+- **Backend chunks** run `python -m pytest tests/ -m "not gears" -n auto` in `backend/` (or the files touched plus the assembly
+  and native-format files if the whole suite is too slow here; say which), and keep a native file written before the chunk
+  loading unchanged (a test).
+- **Edits that change a Part** (a move, a folder, an insert) mark that Part unsaved in the client and are one undo step.
+
+**The worker prompt** (the owner fills in `<repo>` and `<chunk>`):
+
+```
+Start from main in <repo>. Follow section 14.6 <chunk> of docs/assembly-tree-overhaul-scope.md (on main in DIDSA-UK/DIDSA-CAD);
+reply with the report (14.4) and open the PR. You may commit and push to your session's branch and open the PR. Process
+(section 11, owner-run): when written, run /code-review high on the whole PR (origin/main...HEAD, naming the repo and its
+worktree path) and fix the important findings; then /code-review medium on your fix commits and fix those; nits go to 14.8.
+Update your 14.7 row and the 14.8 lists in the same PR (VR chunks put that text in their report instead). Say what you could
+not verify.
+```
+
+`<repo>` is `DIDSA-UK/DIDSA-CAD` for D1-D7 and `DIDSA-UK/DIDSA-VR` for D8-D9. `<chunk>` is what 14.1's session table names:
+`D2 and D3 (one PR)` for S2, `D4 and D5 (one PR)` then `D6` for S3, and so on. A VR session also reads DIDSA-VR's `CLAUDE.md`
+before any code.
+
+### 14.4 Report format
+
+As 12.4 with `Chunk: D<n>`, including its `Review:` and `Records:` lines (X11's report left out `Review:`; keep it).
+
+### 14.5 The owner-run steps (section 11)
+
+As 13.5, with 14.x for 13.x:
+
+1. **Worker:** builds the chunk; `/code-review high` on the whole PR (naming the repo and its worktree path); fixes every
+   important finding with a test where it is a bug; `/code-review medium` on its fix commits and fixes those; nits to 14.8;
+   updates 14.7 and 14.8 (VR: in the report); replies with 14.4.
+2. **Owner:** checks that CI **ran and passed on the PR's head commit**, then merges. For D1 (and D2+D3 if question 6 says
+   so), also wait for the manager's review (step 3).
+3. **Manager session** (the strongest model): opened for **D1** (spec wording, the reference, the regenerated vectors and the
+   list of changed cases) and, by question 6, **D2+D3** (the move's mate rules against a few hand-made assemblies, the refusals,
+   atomicity, the undo), or when a chunk's rounds stop converging. It posts its findings on the PR, puts nits in 14.8, says
+   "merge", and closes.
+
+### 14.6 The briefs
+
+#### D1. Contract: user folders, the rollback bar row (#18, #17) (DIDSA-CAD)
+
+**Suggested model:** strongest. **Size:** M. **Depends on:** the owner's answers 2 and 3. Session S1.
+
+**Build:**
+- **Backend (#18):** `Part.tree_folders` (model, `native_format.py` read and write, left out when empty), the three
+  `tree-folders` calls with 14.2's rules, `DELETE .../occurrences/{id}` taking the occurrence out of its folder, the tree
+  answer's `folders` (`schemas.py` `AssemblyTreeResponse` / `AssemblyTreeNode`). If D2 is merged first: join items (a) and (b)
+  (14.1).
+- **Spec:** section 15 (user folders), section 1's `folders` field, and the lines 14.2 lists in sections 4, 6, 7, 8, 11 and 12;
+  section 13's rollback bar row and "a feature made while rolled back" (14.2). Worded for a client author.
+- **Reference and vectors:** `tools/assembly_tree_vectors/` `reference.py`, `test_reference.py`, `generate.py` writing
+  **version 5**, `vectors.json` regenerated (never by hand). Cases at least: a folder with members placed between loose
+  children (where it sits); an empty folder (after the children, before Mates); a group of four inside a folder and four more
+  outside it (two groups); a folder under a sub-assembly placed twice (two keys); a collapsed folder's bubble from a broken
+  member; a folder whose state is a member's `missing`; filter by a folder's name and by a member's name three levels down;
+  reveal of a member inside a folder inside a group; restore of a folder key and of a gone folder; the root's folder under
+  the live part (Origin still first); the rollback bar at the end, before the first rolled-back feature, before every feature
+  (all rolled back), absent with no features and while a filter is on. `generate.py --changed <v4 file>` lists every changed
+  case (the `live_part*` ones), and the PR says why.
+- **Flutter model** (`client/lib/assembly/assembly_tree_model.dart`) passes v5 with its API kept (folders come with the tree
+  answer; the `folder` and `rollback_bar` kinds are new `AssemblyRowKind`s, so the exhaustive switches in `part_screen.dart`
+  and `assembly_tree_view.dart` get a `case` line each and nothing else, as X6 did); `client/test/assembly_tree_model_test.dart`
+  runs the new kinds.
+
+**Done when:** backend tests: the three calls (create, rename, members, delete, a foreign id, a blank name, one folder per
+occurrence), a delete taking its occurrence out, the tree answer's `folders` on the root, a nested level and a part (`[]`), a
+native round trip and an older file with no `tree_folders`; `test_reference.py` passes and fails when `vectors.json` differs
+from the generator; `flutter test test/assembly_tree_model_test.dart` passes every v5 case; `flutter analyze` clean, whole
+`flutter test` passes; the vectors workflow is green; the manager's review is on the PR and its important findings fixed.
+
+**Don't touch:** `part_screen.dart` and the view beyond the `case` lines, the move (D2), DIDSA-VR (D9 copies v5).
+
+**Left for later:** folders of features, nested folders (question 3).
+
+#### D2. Backend: move occurrences, reorder and restructure, carrying mates (#16) (DIDSA-CAD `backend/`)
+
+**Suggested model:** strongest. **Size:** M-L. **Depends on:** the owner's answers 4, 6 and 7. Session S2, one PR with D3.
+
+**Build:**
+- `POST /parts/{part_id}/occurrence-moves` with 14.2's request, `dry_run`, refusals, mates rule, answer and `undo`, atomic (work
+  on copies; commit only when every step passed). The world-pose rule from the existing transform composition (the one
+  `assembly-mesh` walks with); `_check_mate_occurrence_path` and `base_segment` for paths.
+- Spec section 16 (14.2's text, worded for a client author: the request, every refusal `type`, the answer's fields, what
+  "dropped" means, the "other files" caveat).
+- If D1 is merged first: join items (a) and (b) (14.1).
+
+**Done when:** backend tests, each on a small hand-made assembly: a reorder (order only; mates untouched); into a sibling
+sub-assembly with a mate to a part that stays (the mate stays on the root, its path rewritten); out of a sub-assembly with a
+mate to a part that stays inside (the mate moves up a level, new id, both references re-expressed); out of a sub-assembly
+placed twice where a root mate reaches the moved part through the **second** placement (dropped, listed); the world pose kept
+under a rotated and translated parent and target (to 1e-9); an id clash in the target (a new id, mates follow it); each
+refusal; `dry_run` changes nothing and answers what the real call does; the `undo` applied gives back the document (native
+export equal, dropped mates restored); a failure part-way leaves nothing changed. The whole backend suite passes.
+
+**Don't touch:** the client, the solver, the tree endpoint, D1's folders (beyond the join items).
+
+**Left for later:** carrying component patterns (refused now); form a new sub-assembly from rows, dissolve one (question 7);
+moving several rows at once.
+
+#### D3. Backend: insert a feature at a point (#17's backend) (DIDSA-CAD `backend/`)
+
+**Suggested model:** strongest. **Size:** M. **Depends on:** the owner's answer 1 (with B, D3 is dropped). Session S2, one PR with D2.
+
+**Build:** 14.2's `insert_before` on every route that adds a Feature to `part.features` and on the `coarse-preview` routes.
+Do it in one place if the routes allow (a shared dependency and an index on `Part.add_feature`), not thirty copies; list in the
+PR every route that takes it and every one that does not, and why (an import, an AI plan step). The build-and-check runs with
+`insert_before` and every later feature excluded, as `get_part_mesh` excludes `rollback_excluded_feature_ids` and as an edit of
+a middle feature (B4) builds; then the later features rebuild. Recompute order (`graph.py`: the list order breaks ties) puts
+the new feature at its place.
+
+**Done when:** backend tests: an extrude on a face of a body that a later fillet rounds, inserted before the fillet (built
+against the unrounded face, stored before it; the fillet rebuilds or shows its lost reference, not an error); a sketch on a
+face inserted before the feature that made a later face; a coarse preview with `insert_before`; an unknown id (422); without
+the parameter every existing create test unchanged. The whole backend suite passes.
+
+**Don't touch:** the client, D2's code, the feature schemas beyond the parameter.
+
+**Left for later:** reordering existing features by drag (a later phase; `graph.py`'s dependants would check it).
+
+#### D4. Flutter: user folders in the tree (#18) (DIDSA-CAD `client/`)
+
+**Suggested model:** strongest (`part_screen.dart`). **Size:** M. **Depends on:** D1, D7 (one `part_screen.dart` chunk at a
+time). Session S3, one PR with D5.
+
+**Build:**
+- The view draws `folder` rows (a folder icon, name, count, the bubble collapsed), open and closed like any row and remembered.
+- Actions, on the phone bar's More and in the desktop menu: on an occurrence row, **Move to folder...** (its level's folders,
+  **New folder...**, **No folder**); on a folder row, **Rename** and **Delete** (says the components stay); on an assembly or
+  the root row, **New folder**. They call D1's calls on the level's Part (`resolved_part_id`, or the root); a Part placed more
+  than once says its folders show under every placement ("used N x").
+- One undo step each; the undo of an occurrence delete puts it back in its folder.
+- The owner Part is marked unsaved; stale tree answers after a folder edit are dropped.
+
+**Done when:** `part_screen_test` "Assembly tree": New folder from an occurrence row (desktop and 390 x 844), then the row
+under it; Move to folder and No folder; Rename and Delete (members back in their places); a folder under a sub-assembly
+placed twice listed under both; undo of each; a deleted occurrence's undo back in its folder; `:errors` finding a broken part
+inside a collapsed folder. Desktop and 390 x 844 screenshots. Analyze and the whole suite pass.
+
+**Don't touch:** the contract, the model's rules, the backend, VR.
+
+#### D5. Flutter: drag to reorder and restructure; Move to... on the phone (#16) (DIDSA-CAD `client/`)
+
+**Suggested model:** strongest. **Size:** M-L. **Depends on:** D2, D4 (same PR). Session S3.
+
+**Build:**
+- **Desktop drag** of an occurrence row (not the root, a group, a folder, a missing row or a pattern copy). Drop between two
+  rows of one level: reorder (`before`). Drop on an assembly row or the root row: into that level, at the end. Drop on a user
+  folder row: into that folder (with join item (b) when across levels). A closed row opens after a 600 ms hover; the list
+  scrolls near its edges; an invalid drop shows its reason under the pointer (a cycle, checked from the tree before any call; a
+  pattern member; a part row; a missing file) and sends nothing.
+- **Phone** (and the desktop menu): **Move up**, **Move down** (reorder within the level) and **Move to...** (a sheet listing
+  the tree's assembly levels, indented, the invalid ones greyed with their reason; then the level's folders when it has any).
+- **Across levels**, a `dry_run` first: when it moves or drops a mate, or the old or target Part is placed more than once in the
+  tree, a confirm lists that ("Changes Arm everywhere it is placed (used 3 x); 1 mate is dropped: Coincident 2") and says that
+  other files placing those Parts change too; else the move goes at once. A reorder needs no confirm.
+- After the move: the moved row selected and revealed at its new path, the Parts marked unsaved, one undo step (the answer's
+  `undo`). Inside Make Focus and Edit Alone the paths are the shown tree's root Part's.
+
+**Done when:** `part_screen_test` "Assembly tree": a desktop drag reordering two rows (the call's `before`, the new order); a
+drag into a sub-assembly that carries a mate (no confirm when nothing is dropped or shared); a drag out of a sub-assembly
+placed twice (the confirm lists "used 2 x" and the dropped mate; Cancel sends nothing); a drop onto its own descendant refused
+with no call; a drop onto a folder row; the phone's Move up and Move to... (390 x 844); undo restoring the order, the level
+and a dropped mate; a late tree answer from before the move dropped. Desktop and 390 x 844 screenshots. Analyze and the whole
+suite pass.
+
+**Don't touch:** the contract, the backend, VR.
+
+**Left for later:** dragging several rows, a folder or a group; forming or dissolving a sub-assembly (question 7).
+
+#### D6. Flutter: the rollback bar (#17), with X7's carried nits (DIDSA-CAD `client/`)
+
+**Suggested model:** strongest (`part_screen.dart`'s edit and create flows). **Size:** M. **Depends on:** D1, D3, D4+D5.
+Session S3, after D4+D5.
+
+**Build:**
+- The `rollback_bar` row drawn as a thin bar. **Desktop:** drag it between feature rows (D5's row drag) to set the rollback
+  point; double-click it to roll forward. **Phone and menus:** the feature bar's **Roll back to here** (today's `null` button)
+  and **Roll forward** on the bar row.
+- The point per live Part, remembered per document with the open rows (14.2); the rolled-back features dimmed (spec 13's
+  `rolled_back`, already drawn) and left out of the build through the existing `_rollbackExcludedFeatureIds`. An edit of a
+  feature above the bar works as today (B4) and leaves the bar where it was; an edit of a rolled-back feature opens with the
+  build up to it, and the bar comes back after.
+- **Creating while rolled back:** every create call and its previews send `insert_before` (D3); the new feature's row lands just
+  above the bar; picks are made on the rolled-back geometry (as an edit's are).
+- While rolled back the screen says so (a strip under the tree header: "Rolled back: 3 features skipped [Roll forward]"); Save
+  saves the whole part; exports and mass properties use the whole part and say so.
+- **X7 (a)-(g)** (13.8), first **(a)**: a dedicated "edit panel open" flag in place of `_anyToolSessionActive` in
+  `_runFeatureAction`, with a test that asserts the panel's state after a ribbon tap; (b)-(g) done or carried, by letter.
+
+**Done when:** `part_screen_test` "Build tree": Roll back to here on the phone (390 x 844) and a desktop drag of the bar
+(the excluded ids sent with the mesh call, the rows dimmed, the strip shown); Roll forward; the point restored on reopening the
+document; an extrude made while rolled back sends `insert_before` and lands above the bar; an edit of a rolled-back feature
+and the bar back after; a late mesh answer from before a bar move dropped; X7 (a)'s test and one per nit taken. Desktop and
+390 x 844 screenshots. Analyze and the whole suite pass.
+
+**Don't touch:** the contract, the backend, VR.
+
+**Left for later:** reordering features by drag; the rollback point saved in the file (question 2's other option).
+
+#### D7. Flutter: Rename file... (#20) (DIDSA-CAD `client/`)
+
+**Suggested model:** mid-tier. **Size:** M. **Depends on:** the owner's answer 5. First in the `part_screen.dart` chain.
+Session S4.
+
+**Build:**
+- **Rename file...** in a row's More (phone) and the desktop menu, on a placed Part that has a file (`_relativePathByPartId`
+  has it; not missing, not a pattern copy, not never written: X7's Rename covers that) and on the root row (the document's own
+  file). A dialog with the file name (its extension kept), "used N x" when the Part is placed more than once (every placement
+  without its own name shows the new name), and the files it will also update (question 5).
+- On confirm: the Part's name (`updatePart`), the new path in `_relativePathByPartId`, the Part and every Part that places it
+  marked unsaved. On the next **Save / Save All**: the file is moved (`StorageService.renameFile`, local, SAF, iOS and server
+  projects through the routing service), the parents written with the new `external_ref` (`stampExternalRefs`), and the other
+  files in the project folder that place it (by `ref_part_id` or the old path, from `project_file_index.dart`) rewritten in the
+  same Save. A name already taken in that folder is refused in the dialog (no suffix: the user chose it).
+- The existing Rename keeps its behaviour (a once-placed saved Part's file moves at once); its dialog points to Rename file...
+  when the Part is placed more than once.
+- If a Save stops part-way, the moved-files rule (step 2, by id) still finds the file; the report says what a test showed.
+
+**Done when:** `part_screen_test`: Rename file... on a Part placed twice, then Save writes `<new>.didsa`, removes the old file
+and both placements' parent refers to it; on the root row (the title follows); a name already taken refused; another file in
+the project folder that places the Part rewritten in the same Save; a server project through the fake remote storage; cancel
+changes nothing. Analyze and the whole suite pass.
+
+**Don't touch:** the backend, the contract, VR.
+
+**Left for later:** VR's Rename file... (section 6: "VR to follow"; not in Phase D).
+
+#### D8. VR T3: the level folders' items, laser hover, the leader line and Frame (#7, #12 in VR; R3, R7) (DIDSA-VR)
+
+**Suggested model:** mid-tier. **Size:** M. **Depends on:** nothing (VR passes v4, whose level folders it already lists).
+Session S5.
+
+**Build:**
+- **Mates and Patterns folders open** in the World, Table PARTS and Room trees: on first open, `GET /parts/{owner}/mates` and
+  `/component-patterns` for the level's `resolved_part_id`, once per Part per tree answer, stale answers dropped; the items go to
+  the model as spec 14 says (VR's model already lists them); item rows with spec 14's label and state. `:mates` finds fetched
+  mates and the status line says when some levels are not fetched yet.
+- **A mate row** selects and lights the mate (`mates_tool.highlight_mate` on the scope's own level; another level's by full path
+  under that placement, `highlight_for` with the placement's nodes). Its bar: on the scope's own level (World: the root Part;
+  Room: the room's Part) **Delete** (two presses, as the tool's); on another level **Room** (open that level's room to edit),
+  VR's form of Flutter's "Focus here to edit" (12.8 answer 4). **A pattern row** selects and lights its copies; no edits.
+- **Laser hover (#12):** the laser on a row lights its part(s) with a light-only overlay (not the selection; a group or folder its
+  members, a mate row its two parts); the laser on a part in the world marks its row, or the nearest listed ancestor, and never
+  opens, scrolls or selects. Throttled; off while a grip is held or a tool owns the laser.
+- **Leader line (R3):** on a tree selection whose part is outside the view or more than 3 m away, a thin line from the row's edge
+  to the part for 2 s, fading. **Frame** in the bar (any row with nodes): moves you so the selection fills the view at a comfortable
+  distance, with the comfort vignette (as `session_navigation.gd`'s jump); inside a room, within the room.
+
+**Done when:** headless tests: a nested level's Mates folder fetches once (a sub-assembly placed twice shares it) and lists a
+broken mate red; a late answer for another document dropped; a mate row lights the second placement's parts only; Delete on the
+scope's level and Room on another level; a row hover lights and clears without selecting, a part hover marks a collapsed
+row's ancestor; the leader line made for a far selection and not for a near one, and gone after 2 s; Frame moves the rig (the
+target in front, within the distance). Render-check screenshots: an open Mates folder, a leader line. `tests/ci.sh` clean;
+tests registered (`tests/run_all.sh`, `tests/README.md`).
+
+**Don't touch:** the contract, the vectors, DIDSA-CAD.
+
+**Left for later:** editing a mate from its row (as Flutter: no edits in place).
+
+#### D9. VR: vectors v5, user folders, the rollback bar row (#18, #17 in VR) (DIDSA-VR)
+
+**Suggested model:** mid-tier. **Size:** M. **Depends on:** D1, D3, D8. Session S5, after D8.
+
+**Build:**
+- Copy vectors v5 to `tests/fixtures/assembly_tree_vectors.json`; `occurrence_tree_model.gd` implements spec 15 and spec 13's
+  rollback bar; the per-kind counts in `tests/occurrence_tree_model.gd` updated, nothing skipped.
+- **User folders** drawn in the World, Table PARTS and Room trees; bar actions as D4's (Move to folder, New folder, Rename with
+  the popup keyboard, Delete), on D1's calls, one undo step each.
+- **The BUILD tab's rollback bar row** (C8-4) at the table's `rollback_to`; Roll back to here and Roll forward stay in the bar (no
+  drag in VR). A feature made on the table while rolled back is inserted at the bar (`insert_before`, D3); say what VR did before
+  (it appended).
+
+**Done when:** every v5 case passes; headless tests: a folder listed and opened in each scope, Move to folder and Delete (members
+back), the rollback bar row placed by `rollback_to`, a feature made while rolled back sent with `insert_before`. Render-check
+screenshots of a folder and the BUILD tab's bar. `tests/ci.sh` clean; tests registered.
+
+**Don't touch:** the contract, DIDSA-CAD.
+
+**Left for later:** drag and Move to... in VR (#16 is Flutter's in Phase D); Rename file... in VR.
+
+### 14.7 Progress
+
+| Chunk (session) | Status | PR | Model used | Notes |
+|---|---|---|---|---|
+| D1 (S1) contract: user folders, rollback bar row, v5 | waiting for answers 2, 3 | | | Manager review |
+| D2 + D3 (S2) backend: move occurrences; insert a feature | waiting for answers 1, 4, 6, 7 | | | One PR |
+| D4 + D5 (S3) Flutter folders, drag and Move to... | waiting for D1, D2+D3, D7 | | | One PR |
+| D6 (S3) Flutter rollback bar, X7 (a)-(g) | waiting for D4+D5 | | | |
+| D7 (S4) Flutter Rename file... | waiting for answer 5 | | | First in the `part_screen.dart` chain |
+| D8 (S5) VR T3 | can start | | | |
+| D9 (S5) VR v5, folders, rollback bar row | waiting for D1, D3, D8 | | | |
+
+### 14.8 Hand-off
+
+**State (2 Dec 2026):** briefs written; nothing built. In flight: nothing. Phase D runs beside the owner's device checks of
+section 13 (13.8); their follow-up is a chunk of its own, outside Phase D.
+
+**Leftovers placed:** X7 (a)-(g) -> **D6** (the edit record and create flows it touches). X4 (a)-(e) and X8 (a)-(d) stay
+carried for the device-check follow-up (they are the viewport's and the sketcher's, and mostly need a GPU to see). X9's three
+stay carried. C6-2 stays with the headset check. C8-4 (the rollback bar in VR) -> **D9**.
+
+**Questions for the owner** (each with the recommendation; the briefs assume it):
+1. *#17, a feature made while rolled back.* **Recommended: it goes in at the bar** (D3's `insert_before`), as in SOLIDWORKS and
+   Fusion; later features rebuild and may show lost references. Other: the bar is for looking only, and making a feature rolls
+   forward first (D3 dropped, D6 smaller).
+2. *#17, where the bar's place lives.* **Recommended: view state on the device**, remembered per document with the open rows,
+   not saved in the file (the backend and VR's table already treat rollback this way). Other: saved in the Part's file, so it
+   opens rolled back everywhere (a backend field, and every placement of the Part would show it rolled back).
+3. *#18, what a folder holds.* **Recommended: placed components only, one level** (no nested folders, no feature folders).
+   Other: feature folders under a part (they must keep build order, which makes them harder) or folders in folders.
+4. *#16, moving into or out of a sub-assembly placed more than once.* **Recommended: allowed after a confirm** that says it
+   changes every placement and lists the mates carried and dropped. Other: refused while the Part is placed more than once.
+5. *#20, the other files.* **Recommended: Rename file... also rewrites the other files in the project folder that place the
+   Part, listed in the dialog, in the same Save.** Other: only the open document's files; the others find the file by id next
+   time they open (moved-files rule, step 2) and fix it on their own Save.
+6. *Process.* **Recommended: a manager review on D2+D3 as on D1**, since a wrong mate rewrite spoils documents quietly. Other:
+   the worker's own reviews only (one manager session saved).
+7. *Scope.* **Recommended: forming a new sub-assembly from rows and dissolving one stay out of Phase D** (each makes or removes a
+   file). Other: add them to D2 and D5 (about M more).
+
+**Decided here, say if not wanted:** the rollback bar row is listed whenever the live part has a feature (14.2: a desktop pointer
+needs something to grab; the phone draws it thin); a user folder matches the filter by its name; Frame moves you, with the comfort
+vignette, rather than bringing the part to you; a mate on another level gets **Room** in VR, not Delete.
+
+**Owner device checks owed:** (each chunk adds its own here)
+
+**Nits carried:** (each chunk adds its own here, with the chunk it is for)
 
 ## Sources
 
