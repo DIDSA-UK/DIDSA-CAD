@@ -169,3 +169,28 @@ def test_the_background_job_routes_refuse_insert_before(route):
     response = client.post(f"/document/parts/{part_id}/{route}", json={}, params={"insert_before": box_id})
     assert response.status_code == 422
     assert _order(part_id) == [sketch_id, box_id]
+
+
+def test_the_delete_at_the_bar_refuses_a_feature_a_later_one_depends_on():
+    """High review: with `insert_before`, only a feature nothing in the whole history depends on may go (the sketch under a later
+    extrude may not)."""
+    part_id, sketch_id, box_id = _box()
+    order = _order(part_id)
+    response = client.delete(f"/document/parts/{part_id}/features/{sketch_id}", params={"insert_before": box_id})
+    assert response.status_code == 400, response.text
+    assert _order(part_id) == order
+
+
+def test_a_background_job_finishing_while_the_list_is_cut_still_lands_at_the_end():
+    """High review: a job adds its feature from its own thread; while a request holds the history cut at the bar, it goes after the
+    held-back features, not into the cut list."""
+    from app.document.feature_insert import append_feature, feature_insert_point
+    from app.document.models import SketchFeature
+
+    part_id, sketch_id, box_id = _box()
+    part = get_part_or_404(part_id)
+    job_feature = SketchFeature(id="from-a-job", sketch_id="none")
+    with feature_insert_point(part, box_id):
+        append_feature(part, job_feature)
+        assert [f.id for f in part.features] == [sketch_id]
+    assert _order(part_id) == [sketch_id, box_id, "from-a-job"]

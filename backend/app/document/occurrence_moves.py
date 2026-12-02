@@ -195,9 +195,13 @@ def plan_move(
     reorder = target.id == old_parent.id
     if before is not None:
         if reorder and before == moved.id:
-            # The moved occurrence's own id, in its own level: nothing to do.
-            return shadow, MovePlan(KIND_NONE, moved.id, [*from_path], old_parent, target)
-        if before == moved.id and not reorder or not any(o.id == before for o in target.occurrences if o is not moved):
+            # The moved occurrence's own id, in its own level: it stays where it is (into `folder_id` when one is named).
+            if folder is None or moved.id in folder.occurrence_ids:
+                return shadow, MovePlan(KIND_NONE, moved.id, [*from_path], old_parent, target)
+            _put_in_folder(target, folder, moved.id)
+            return shadow, MovePlan(KIND_REORDER, moved.id, [*from_path], old_parent, target)
+        # In another Part, the target's own occurrence may share the moved one's id (the clash case): it is a fine `before`.
+        if not any(o.id == before for o in target.occurrences if o is not moved):
             raise MoveRefused("before_not_in_target", "`before` is not an occurrence of the target level", before=before)
 
     if reorder:
@@ -420,6 +424,9 @@ def move_occurrence(part_id: str, payload: OccurrenceMoveRequest, dry_run: bool 
 
     document = get_document()
     root = get_part_or_404(part_id)
+    if document.root_part_id is not None and part_id != document.root_part_id:
+        # Every path is read from the document's root, so the mates above a focus are seen (a focused sub-assembly's id would drop them).
+        raise HTTPException(status_code=422, detail={"type": "not_root", "message": "name the document's root Part", "root_part_id": document.root_part_id})
     try:
         shadow, plan = plan_move(document, root, list(payload.from_), list(payload.to_parent), payload.before, payload.folder_id)
     except MoveRefused as error:
@@ -478,6 +485,19 @@ def undo_occurrence_move(part_id: str, payload: OccurrenceMoveUndo) -> Occurrenc
         states = [(document.parts[e.part_id], assembly_state_from_dict(e.before, document.parts[e.part_id], known)) for e in payload.parts]
     except NativeFormatError as error:
         raise HTTPException(status_code=422, detail={"type": "invalid_undo", "message": str(error)}) from None
+    # A Part the move did not change (the moved component's own, say) may since have been made to place the old parent: putting the
+    # occurrence back would then close a cycle, which nothing else would stop. Checked on the document as the undo would leave it.
+    after = Document(
+        id=document.id,
+        parts={**document.parts, **{part.id: dataclasses.replace(part, occurrences=state.occurrences) for part, state in states}},
+        root_part_id=document.root_part_id,
+    )
+    cyclic = [part.id for part, _ in states if _places(after, after.parts[part.id], part.id)]
+    if cyclic:
+        raise HTTPException(
+            status_code=409,
+            detail={"type": "stale_undo", "message": "putting it back would place a Part inside itself", "part_ids": cyclic},
+        )
     for part, state in states:
         part.occurrences, part.mates, part.tree_folders = state.occurrences, state.mates, state.tree_folders
         part.appearance_overrides, part.scenes = state.appearance_overrides, state.scenes

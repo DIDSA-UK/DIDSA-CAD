@@ -44,6 +44,11 @@ def _lock_for(session_id: str) -> asyncio.Lock:
     return lock
 
 
+def _is_dry_run(path: str, scope) -> bool:
+    """An occurrence move's dry run (spec 16) changes nothing: no revision bump."""
+    return path.endswith("/occurrence-moves") and b"dry_run=true" in scope.get("query_string", b"").lower()
+
+
 def _header(scope, name: bytes) -> str | None:
     for key, value in scope.get("headers", []):
         if key == name:
@@ -69,7 +74,7 @@ class SessionHooks:
             if record is not None:
                 session_id = record.session_id
                 token_request = True
-        mutating = method not in ("GET", "HEAD", "OPTIONS") and not _NON_MUTATING.search(path)
+        mutating = method not in ("GET", "HEAD", "OPTIONS") and not _NON_MUTATING.search(path) and not _is_dry_run(path, scope)
 
         async def send_with_revision(message):
             if message["type"] == "http.response.start":

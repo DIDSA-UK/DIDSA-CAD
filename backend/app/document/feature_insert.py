@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import functools
 import inspect
+import threading
 import typing
 from contextlib import contextmanager
 from typing import Iterator
@@ -33,21 +34,52 @@ _DESCRIPTION = (
 )
 
 
-@contextmanager
-def feature_insert_point(part: Part, insert_before: str) -> Iterator[None]:
-    """The Part's features cut just before `insert_before` for the duration; whatever is appended meanwhile lands before it."""
+# The features held back while a Part's list is cut, by Part object. A background job (`app.document.jobs`) adds its feature from
+# its own thread, outside the request lock: `append_feature` puts it after them, at the end, where it belongs.
+_cut_lock = threading.Lock()
+_held_back: dict[int, list] = {}
+
+
+def _anchor_index(part: Part, insert_before: str) -> int:
     index = next((i for i, feature in enumerate(part.features) if feature.id == insert_before), None)
     if index is None:
         raise HTTPException(
             status_code=422,
             detail={"type": "insert_before_not_found", "message": "insert_before is not a feature of this Part", "feature_id": insert_before},
         )
-    later = part.features[index:]
-    part.features = part.features[:index]
+    return index
+
+
+@contextmanager
+def feature_insert_point(part: Part, insert_before: str) -> Iterator[None]:
+    """The Part's features cut just before `insert_before` for the duration; whatever the route appends meanwhile lands before it."""
+    with _cut_lock:
+        index = _anchor_index(part, insert_before)
+        later = part.features[index:]
+        part.features = part.features[:index]
+        _held_back[id(part)] = later
     try:
         yield
     finally:
-        part.features = [*part.features, *later]
+        with _cut_lock:
+            del _held_back[id(part)]
+            part.features = [*part.features, *later]
+
+
+def append_feature(part: Part, feature) -> None:
+    """`part.add_feature` for a caller outside the request (a background job): at the very end, after any features held back."""
+    with _cut_lock:
+        held = _held_back.get(id(part))
+        if held is not None:
+            held.append(feature)
+        else:
+            part.add_feature(feature)
+
+
+def held_back_features(part: Part) -> list:
+    """The features after the cut while `part`'s list is cut (empty otherwise): what the whole history still has after it."""
+    with _cut_lock:
+        return list(_held_back.get(id(part), []))
 
 
 def _with_parameter(endpoint, wrapper):

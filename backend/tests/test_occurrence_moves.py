@@ -376,3 +376,66 @@ def test_a_native_file_written_before_d2_loads_unchanged():
     first = _export()
     assert client.post("/document/import/native", json=first).status_code == 200
     assert _export() == first
+
+
+# --- high-review fixes ---------------------------------------------------------------------------------------------------------------
+
+
+def test_a_before_in_the_target_that_shares_the_moved_id_is_accepted():
+    # The target arm has its own "link"; the root's "link" moves in just before it, under a new id (the clash case).
+    _import(
+        "robot",
+        [
+            _part("robot", "Robot", [_occ("link", "plate"), _occ("arm", "arm")]),
+            _part("arm", "Arm", [_occ("pin", "plate"), _occ("link", "plate")]),
+            _part("plate", "Plate"),
+        ],
+    )
+    answer = _move("robot", ["link"], ["arm"], before="link")
+    assert _ids("arm") == ["pin", answer["occurrence_id"], "link"]
+
+
+def test_the_undo_refuses_to_close_a_cycle():
+    # pin (Part "pin") leaves arm; then Part "pin" is made to place arm (fine now). Putting pin back into arm would close a cycle.
+    _import(
+        "robot",
+        [
+            _part("robot", "Robot", [_occ("arm", "arm")]),
+            _part("arm", "Arm", [_occ("pin", "pin"), _occ("link", "plate")]),
+            _part("pin", "Pin", [_occ("bolt", "plate")]),
+            _part("plate", "Plate"),
+        ],
+    )
+    answer = _move("robot", ["arm", "pin"], [])
+    assert "pin" not in answer["changed_part_ids"]
+    pin = get_part_or_404("pin")
+    pin.occurrences.append(pin.occurrences[0].__class__(id="inner_arm", part_id="arm", external_ref="parts/arm.didsa"))
+    before = _export()
+    refused = _undo("robot", answer["undo"], expect=409)["detail"]
+    assert refused["type"] == "stale_undo" and refused["part_ids"] == ["arm"]
+    assert _export() == before
+
+
+def test_a_no_op_position_with_a_folder_puts_it_in_the_folder():
+    _robot(arm2=False)
+    folder = client.post("/document/parts/robot/tree-folders", json={"name": "F", "occurrence_ids": []}).json()
+    answer = _move("robot", ["tool"], [], before="tool", folder_id=folder["id"])
+    assert answer["kind"] == "reorder" and answer["changed"]
+    assert get_part_or_404("robot").tree_folders[0].occurrence_ids == ["tool"]
+    assert _ids("robot") == ["base", "arm", "tool"]
+    again = _move("robot", ["tool"], [], before="tool", folder_id=folder["id"])
+    assert again["kind"] == "none" and not again["changed"]
+
+
+def test_the_call_must_name_the_document_root():
+    _robot()
+    assert _move("arm", ["pin"], [], expect=422)["detail"]["type"] == "not_root"
+
+
+def test_a_dry_run_does_not_bump_the_document_revision():
+    _robot()
+    revision = client.get("/document/parts/robot/occurrences").headers["x-document-revision"]
+    _move("robot", ["tool"], ["arm"], dry_run=True)
+    assert client.get("/document/parts/robot/occurrences").headers["x-document-revision"] == revision
+    _move("robot", ["tool"], ["arm"])
+    assert client.get("/document/parts/robot/occurrences").headers["x-document-revision"] != revision

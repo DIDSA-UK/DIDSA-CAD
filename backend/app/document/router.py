@@ -16,7 +16,7 @@ from OCC.Core.BRepAdaptor import BRepAdaptor_Curve
 from OCC.Core.GeomAbs import GeomAbs_Circle, GeomAbs_Line
 from OCC.Core.TopoDS import TopoDS_Shape, topods
 
-from app.document.feature_insert import takes_insert_before
+from app.document.feature_insert import held_back_features, takes_insert_before
 from app.document.ai_plan import validate_ai_plan as validate_ai_plan_steps
 from app.document.appearance import resolve_appearance, resolve_faces, split_path
 from app.document.scenes_routes import drop_scene_overrides_of_pattern, drop_scene_overrides_through_occurrence, scenes_router
@@ -9535,6 +9535,16 @@ def create_import_feature(part_id: str, payload: ImportFeatureCreate) -> ImportF
 def delete_feature(part_id: str, feature_id: str) -> None:
     part = get_part_or_404(part_id)
     _get_feature_or_404(part, feature_id)
+    held_back = held_back_features(part)
+    if held_back and not part.is_locked(feature_id):
+        # At the rollback bar (`insert_before`, spec 13): the feature just above the bar may go only when nothing in the whole history
+        # depends on it, as the plain delete of the last feature guarantees (the cascade delete is the way to remove more).
+        whole = dataclasses.replace(part, features=[*part.features, *held_back])
+        if transitive_dependents(build_feature_graph(whole), feature_id) - {feature_id}:
+            raise HTTPException(
+                status_code=400,
+                detail="A later Feature depends on this one - delete it with its dependants (cascade) instead.",
+            )
     if part.is_locked(feature_id):
         raise HTTPException(
             status_code=400,
