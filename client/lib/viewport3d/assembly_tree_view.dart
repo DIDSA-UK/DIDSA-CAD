@@ -2074,6 +2074,8 @@ class _TreeRowState extends State<_TreeRow> {
         AssemblyRowKind.part => Icons.view_in_ar_outlined,
         AssemblyRowKind.missing => Icons.insert_drive_file_outlined,
         AssemblyRowKind.group => Icons.layers_outlined,
+        AssemblyRowKind.folder => Icons.folder_outlined, // D1: a user folder (spec section 15); D4 draws it
+        AssemblyRowKind.rollbackBar => Icons.horizontal_rule, // D1: the rollback bar (spec section 13); D6 draws it as a thin bar
         // X7: Origin has its own look (the axes' glyph, as Fusion's and SOLIDWORKS' origin), the other folders the plain folder.
         AssemblyRowKind.originFolder => _originFolderIcon,
         AssemblyRowKind.bodiesFolder ||

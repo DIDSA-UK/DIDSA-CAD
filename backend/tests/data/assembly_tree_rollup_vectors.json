@@ -399,6 +399,7 @@
       "external_ref": "parts/bracket.didsa",
       "feature_count": 0,
       "fixed": false,
+      "folders": [],
       "hidden": false,
       "kind": "part",
       "mates": null,
@@ -425,6 +426,7 @@
       "external_ref": "parts/bracket.didsa",
       "feature_count": 0,
       "fixed": false,
+      "folders": [],
       "hidden": false,
       "kind": "part",
       "mates": null,
@@ -451,6 +453,7 @@
       "external_ref": "parts/bracket.didsa",
       "feature_count": 0,
       "fixed": false,
+      "folders": [],
       "hidden": false,
       "kind": "part",
       "mates": null,
@@ -477,6 +480,7 @@
       "external_ref": "parts/spacer.didsa",
       "feature_count": 0,
       "fixed": false,
+      "folders": [],
       "hidden": false,
       "kind": "part",
       "mates": null,
@@ -503,6 +507,7 @@
       "external_ref": "parts/spacer.didsa",
       "feature_count": 0,
       "fixed": false,
+      "folders": [],
       "hidden": false,
       "kind": "part",
       "mates": null,
@@ -529,6 +534,7 @@
       "external_ref": "parts/9c1f6d2e8b7a4f3e9d2c1b0a9f8e7d6c.didsa",
       "feature_count": 0,
       "fixed": false,
+      "folders": [],
       "hidden": false,
       "kind": "part",
       "mates": null,
@@ -555,6 +561,7 @@
       "external_ref": "lib/v1.2/clip.step.didsa",
       "feature_count": null,
       "fixed": false,
+      "folders": [],
       "hidden": false,
       "kind": "missing",
       "mates": null,
@@ -581,6 +588,7 @@
       "external_ref": "lib/v1.2/clip.step.didsa",
       "feature_count": null,
       "fixed": false,
+      "folders": [],
       "hidden": false,
       "kind": "missing",
       "mates": null,
@@ -607,6 +615,7 @@
       "external_ref": null,
       "feature_count": null,
       "fixed": false,
+      "folders": [],
       "hidden": false,
       "kind": "missing",
       "mates": null,
@@ -633,6 +642,7 @@
       "external_ref": "parts/plate_a.didsa",
       "feature_count": 0,
       "fixed": false,
+      "folders": [],
       "hidden": false,
       "kind": "part",
       "mates": null,
@@ -659,6 +669,7 @@
       "external_ref": "parts/plate_b.didsa",
       "feature_count": 0,
       "fixed": false,
+      "folders": [],
       "hidden": false,
       "kind": "part",
       "mates": null,
@@ -685,6 +696,7 @@
       "external_ref": "parts/pin.didsa",
       "feature_count": 0,
       "fixed": false,
+      "folders": [],
       "hidden": false,
       "kind": "part",
       "mates": null,
@@ -711,6 +723,7 @@
       "external_ref": "parts/.washer",
       "feature_count": 0,
       "fixed": false,
+      "folders": [],
       "hidden": false,
       "kind": "part",
       "mates": null,
@@ -731,6 +744,7 @@
      }
     ],
     "feature_count": 0,
+    "folders": [],
     "kind": "assembly",
     "mates": {
      "broken": null,
@@ -925,6 +939,7 @@
       "external_ref": "parts/left_arm.didsa",
       "feature_count": 0,
       "fixed": false,
+      "folders": [],
       "hidden": false,
       "kind": "part",
       "mates": null,
@@ -951,6 +966,7 @@
       "external_ref": "parts/arm_copy.didsa",
       "feature_count": 0,
       "fixed": false,
+      "folders": [],
       "hidden": false,
       "kind": "part",
       "mates": null,
@@ -977,6 +993,7 @@
       "external_ref": "parts/left_arm.didsa",
       "feature_count": 0,
       "fixed": false,
+      "folders": [],
       "hidden": false,
       "kind": "part",
       "mates": null,
@@ -1003,6 +1020,7 @@
       "external_ref": "parts/0f8e2a1c-9b7d-4e3f-8a6b-5c4d3e2f1a0b.didsa",
       "feature_count": 0,
       "fixed": false,
+      "folders": [],
       "hidden": false,
       "kind": "part",
       "mates": null,
@@ -1029,6 +1047,7 @@
       "external_ref": "parts/spare_arm.didsa",
       "feature_count": 0,
       "fixed": false,
+      "folders": [],
       "hidden": false,
       "kind": "part",
       "mates": null,
@@ -1049,6 +1068,7 @@
      }
     ],
     "feature_count": 0,
+    "folders": [],
     "kind": "assembly",
     "mates": {
      "broken": null,
@@ -1476,6 +1496,7 @@
       "external_ref": "parts/nut.didsa",
       "feature_count": null,
       "fixed": false,
+      "folders": [],
       "hidden": false,
       "kind": "missing",
       "mates": null,
@@ -1502,6 +1523,7 @@
       "external_ref": "parts/washer.didsa",
       "feature_count": 0,
       "fixed": false,
+      "folders": [],
       "hidden": false,
       "kind": "part",
       "mates": null,
@@ -1528,6 +1550,7 @@
       "external_ref": "parts/nut.didsa",
       "feature_count": null,
       "fixed": false,
+      "folders": [],
       "hidden": false,
       "kind": "missing",
       "mates": null,
@@ -1554,6 +1577,7 @@
       "external_ref": "parts/nut.didsa",
       "feature_count": null,
       "fixed": false,
+      "folders": [],
       "hidden": false,
       "kind": "missing",
       "mates": null,
@@ -1580,6 +1604,7 @@
       "external_ref": "parts/washer.didsa",
       "feature_count": 0,
       "fixed": false,
+      "folders": [],
       "hidden": false,
       "kind": "part",
       "mates": null,
@@ -1606,6 +1631,7 @@
       "external_ref": "parts/nut.didsa",
       "feature_count": null,
       "fixed": false,
+      "folders": [],
       "hidden": false,
       "kind": "missing",
       "mates": null,
@@ -1632,6 +1658,7 @@
       "external_ref": "parts/washer.didsa",
       "feature_count": 0,
       "fixed": false,
+      "folders": [],
       "hidden": false,
       "kind": "part",
       "mates": null,
@@ -1658,6 +1685,7 @@
       "external_ref": "parts/washer.didsa",
       "feature_count": 0,
       "fixed": false,
+      "folders": [],
       "hidden": false,
       "kind": "part",
       "mates": null,
@@ -1686,6 +1714,7 @@
         "external_ref": "parts/pin.didsa",
         "feature_count": 0,
         "fixed": false,
+        "folders": [],
         "hidden": false,
         "kind": "part",
         "mates": null,
@@ -1713,6 +1742,7 @@
         "external_ref": "parts/tag.didsa",
         "feature_count": null,
         "fixed": false,
+        "folders": [],
         "hidden": false,
         "kind": "missing",
         "mates": null,
@@ -1739,6 +1769,7 @@
       "external_ref": "parts/kit.didsa",
       "feature_count": 0,
       "fixed": false,
+      "folders": [],
       "hidden": false,
       "kind": "assembly",
       "mates": {
@@ -1783,6 +1814,7 @@
         "external_ref": "parts/pin.didsa",
         "feature_count": 0,
         "fixed": false,
+        "folders": [],
         "hidden": false,
         "kind": "part",
         "mates": null,
@@ -1810,6 +1842,7 @@
         "external_ref": "parts/tag.didsa",
         "feature_count": null,
         "fixed": false,
+        "folders": [],
         "hidden": false,
         "kind": "missing",
         "mates": null,
@@ -1836,6 +1869,7 @@
       "external_ref": "parts/kit.didsa",
       "feature_count": 0,
       "fixed": false,
+      "folders": [],
       "hidden": false,
       "kind": "assembly",
       "mates": {
@@ -1880,6 +1914,7 @@
         "external_ref": "parts/pin.didsa",
         "feature_count": 0,
         "fixed": false,
+        "folders": [],
         "hidden": false,
         "kind": "part",
         "mates": null,
@@ -1907,6 +1942,7 @@
         "external_ref": "parts/tag.didsa",
         "feature_count": null,
         "fixed": false,
+        "folders": [],
         "hidden": false,
         "kind": "missing",
         "mates": null,
@@ -1933,6 +1969,7 @@
       "external_ref": "parts/kit.didsa",
       "feature_count": 0,
       "fixed": false,
+      "folders": [],
       "hidden": false,
       "kind": "assembly",
       "mates": {
@@ -1977,6 +2014,7 @@
         "external_ref": "parts/pin.didsa",
         "feature_count": 0,
         "fixed": false,
+        "folders": [],
         "hidden": false,
         "kind": "part",
         "mates": null,
@@ -2004,6 +2042,7 @@
         "external_ref": "parts/tag.didsa",
         "feature_count": null,
         "fixed": false,
+        "folders": [],
         "hidden": false,
         "kind": "missing",
         "mates": null,
@@ -2030,6 +2069,7 @@
       "external_ref": "parts/kit.didsa",
       "feature_count": 0,
       "fixed": false,
+      "folders": [],
       "hidden": false,
       "kind": "assembly",
       "mates": {
@@ -2066,6 +2106,7 @@
      }
     ],
     "feature_count": 0,
+    "folders": [],
     "kind": "assembly",
     "mates": {
      "broken": null,
@@ -2282,6 +2323,7 @@
           "external_ref": "parts/loop_a.didsa",
           "feature_count": 0,
           "fixed": false,
+          "folders": [],
           "hidden": false,
           "kind": "assembly",
           "mates": null,
@@ -2310,6 +2352,7 @@
           "external_ref": "parts/leaf.didsa",
           "feature_count": 0,
           "fixed": false,
+          "folders": [],
           "hidden": false,
           "kind": "part",
           "mates": null,
@@ -2337,6 +2380,7 @@
         "external_ref": "parts/loop_b.didsa",
         "feature_count": 0,
         "fixed": false,
+        "folders": [],
         "hidden": false,
         "kind": "assembly",
         "mates": {
@@ -2379,6 +2423,7 @@
       "external_ref": "parts/loop_a.didsa",
       "feature_count": 0,
       "fixed": false,
+      "folders": [],
       "hidden": false,
       "kind": "assembly",
       "mates": {
@@ -2421,6 +2466,7 @@
       "external_ref": "parts/top.didsa",
       "feature_count": 0,
       "fixed": false,
+      "folders": [],
       "hidden": false,
       "kind": "assembly",
       "mates": null,
@@ -2441,6 +2487,7 @@
      }
     ],
     "feature_count": 0,
+    "folders": [],
     "kind": "assembly",
     "mates": {
      "broken": null,
@@ -2666,6 +2713,7 @@
           "external_ref": "parts/d3.didsa",
           "feature_count": 0,
           "fixed": false,
+          "folders": [],
           "hidden": false,
           "kind": "assembly",
           "mates": null,
@@ -2693,6 +2741,7 @@
         "external_ref": "parts/d2.didsa",
         "feature_count": 0,
         "fixed": false,
+        "folders": [],
         "hidden": false,
         "kind": "assembly",
         "mates": {
@@ -2735,6 +2784,7 @@
       "external_ref": "parts/d1.didsa",
       "feature_count": 0,
       "fixed": false,
+      "folders": [],
       "hidden": false,
       "kind": "assembly",
       "mates": {
@@ -2771,6 +2821,7 @@
      }
     ],
     "feature_count": 0,
+    "folders": [],
     "kind": "assembly",
     "mates": {
      "broken": null,
@@ -2991,6 +3042,7 @@
       "external_ref": "parts/cube.didsa",
       "feature_count": 0,
       "fixed": false,
+      "folders": [],
       "hidden": false,
       "kind": "part",
       "mates": null,
@@ -3017,6 +3069,7 @@
       "external_ref": "parts/cube.didsa",
       "feature_count": 0,
       "fixed": false,
+      "folders": [],
       "hidden": false,
       "kind": "part",
       "mates": null,
@@ -3043,6 +3096,7 @@
       "external_ref": "parts/cube.didsa",
       "feature_count": 0,
       "fixed": false,
+      "folders": [],
       "hidden": false,
       "kind": "part",
       "mates": null,
@@ -3063,6 +3117,7 @@
      }
     ],
     "feature_count": 0,
+    "folders": [],
     "kind": "assembly",
     "mates": {
      "broken": null,
@@ -3100,7 +3155,1592 @@
     "max_nodes": 3
    },
    "root": "w"
+  },
+  {
+   "document": {
+    "document": {
+     "id": "rollup",
+     "parts": [
+      {
+       "component_patterns": [],
+       "features": [],
+       "id": "shelf",
+       "mates": [],
+       "name": "Shelf",
+       "occurrences": [
+        {
+         "color": null,
+         "external_ref": "parts/frame.didsa",
+         "fixed": true,
+         "hidden": false,
+         "id": "frame",
+         "name_override": null,
+         "ref_part_id": "frame",
+         "resolved_part_id": "frame",
+         "suppressed": false,
+         "transform": {
+          "rotation_angle_degrees": 0.0,
+          "rotation_axis": [
+           0.0,
+           0.0,
+           1.0
+          ],
+          "translation": [
+           0.0,
+           0.0,
+           0.0
+          ]
+         }
+        },
+        {
+         "color": null,
+         "external_ref": "parts/bolt.didsa",
+         "fixed": false,
+         "hidden": false,
+         "id": "b1",
+         "name_override": null,
+         "ref_part_id": "bolt",
+         "resolved_part_id": "bolt",
+         "suppressed": false,
+         "transform": {
+          "rotation_angle_degrees": 0.0,
+          "rotation_axis": [
+           0.0,
+           0.0,
+           1.0
+          ],
+          "translation": [
+           0.0,
+           0.0,
+           0.0
+          ]
+         }
+        },
+        {
+         "color": null,
+         "external_ref": "parts/bolt.didsa",
+         "fixed": false,
+         "hidden": false,
+         "id": "b2",
+         "name_override": null,
+         "ref_part_id": "bolt",
+         "resolved_part_id": "bolt",
+         "suppressed": false,
+         "transform": {
+          "rotation_angle_degrees": 0.0,
+          "rotation_axis": [
+           0.0,
+           0.0,
+           1.0
+          ],
+          "translation": [
+           0.0,
+           0.0,
+           0.0
+          ]
+         }
+        },
+        {
+         "color": null,
+         "external_ref": "parts/panel.didsa",
+         "fixed": false,
+         "hidden": true,
+         "id": "panel_l",
+         "name_override": null,
+         "ref_part_id": "panel",
+         "resolved_part_id": "panel",
+         "suppressed": false,
+         "transform": {
+          "rotation_angle_degrees": 0.0,
+          "rotation_axis": [
+           0.0,
+           0.0,
+           1.0
+          ],
+          "translation": [
+           0.0,
+           0.0,
+           0.0
+          ]
+         }
+        },
+        {
+         "color": null,
+         "external_ref": "parts/bolt.didsa",
+         "fixed": false,
+         "hidden": false,
+         "id": "b3",
+         "name_override": null,
+         "ref_part_id": "bolt",
+         "resolved_part_id": "bolt",
+         "suppressed": false,
+         "transform": {
+          "rotation_angle_degrees": 0.0,
+          "rotation_axis": [
+           0.0,
+           0.0,
+           1.0
+          ],
+          "translation": [
+           0.0,
+           0.0,
+           0.0
+          ]
+         }
+        },
+        {
+         "color": null,
+         "external_ref": "parts/bolt.didsa",
+         "fixed": false,
+         "hidden": false,
+         "id": "b4",
+         "name_override": null,
+         "ref_part_id": "bolt",
+         "resolved_part_id": "bolt",
+         "suppressed": false,
+         "transform": {
+          "rotation_angle_degrees": 0.0,
+          "rotation_axis": [
+           0.0,
+           0.0,
+           1.0
+          ],
+          "translation": [
+           0.0,
+           0.0,
+           0.0
+          ]
+         }
+        },
+        {
+         "color": null,
+         "external_ref": "parts/drawer.didsa",
+         "fixed": false,
+         "hidden": false,
+         "id": "drawer_l",
+         "name_override": null,
+         "ref_part_id": "drawer",
+         "resolved_part_id": "drawer",
+         "suppressed": false,
+         "transform": {
+          "rotation_angle_degrees": 0.0,
+          "rotation_axis": [
+           0.0,
+           0.0,
+           1.0
+          ],
+          "translation": [
+           0.0,
+           0.0,
+           0.0
+          ]
+         }
+        },
+        {
+         "color": null,
+         "external_ref": "parts/bolt.didsa",
+         "fixed": false,
+         "hidden": false,
+         "id": "b5",
+         "name_override": null,
+         "ref_part_id": "bolt",
+         "resolved_part_id": "bolt",
+         "suppressed": false,
+         "transform": {
+          "rotation_angle_degrees": 0.0,
+          "rotation_axis": [
+           0.0,
+           0.0,
+           1.0
+          ],
+          "translation": [
+           0.0,
+           0.0,
+           0.0
+          ]
+         }
+        },
+        {
+         "color": null,
+         "external_ref": "parts/drawer.didsa",
+         "fixed": false,
+         "hidden": false,
+         "id": "drawer_r",
+         "name_override": null,
+         "ref_part_id": "drawer",
+         "resolved_part_id": "drawer",
+         "suppressed": false,
+         "transform": {
+          "rotation_angle_degrees": 0.0,
+          "rotation_axis": [
+           0.0,
+           0.0,
+           1.0
+          ],
+          "translation": [
+           0.0,
+           0.0,
+           0.0
+          ]
+         }
+        },
+        {
+         "color": null,
+         "external_ref": "parts/bolt.didsa",
+         "fixed": false,
+         "hidden": false,
+         "id": "b6",
+         "name_override": null,
+         "ref_part_id": "bolt",
+         "resolved_part_id": "bolt",
+         "suppressed": false,
+         "transform": {
+          "rotation_angle_degrees": 0.0,
+          "rotation_axis": [
+           0.0,
+           0.0,
+           1.0
+          ],
+          "translation": [
+           0.0,
+           0.0,
+           0.0
+          ]
+         }
+        },
+        {
+         "color": null,
+         "external_ref": "parts/bolt.didsa",
+         "fixed": false,
+         "hidden": false,
+         "id": "b7",
+         "name_override": null,
+         "ref_part_id": "bolt",
+         "resolved_part_id": "bolt",
+         "suppressed": false,
+         "transform": {
+          "rotation_angle_degrees": 0.0,
+          "rotation_axis": [
+           0.0,
+           0.0,
+           1.0
+          ],
+          "translation": [
+           0.0,
+           0.0,
+           0.0
+          ]
+         }
+        },
+        {
+         "color": null,
+         "external_ref": "parts/bolt.didsa",
+         "fixed": false,
+         "hidden": false,
+         "id": "b8",
+         "name_override": null,
+         "ref_part_id": "bolt",
+         "resolved_part_id": "bolt",
+         "suppressed": false,
+         "transform": {
+          "rotation_angle_degrees": 0.0,
+          "rotation_axis": [
+           0.0,
+           0.0,
+           1.0
+          ],
+          "translation": [
+           0.0,
+           0.0,
+           0.0
+          ]
+         }
+        },
+        {
+         "color": null,
+         "external_ref": "parts/lamp.didsa",
+         "fixed": false,
+         "hidden": false,
+         "id": "lamp",
+         "name_override": null,
+         "ref_part_id": "lamp",
+         "resolved_part_id": null,
+         "suppressed": false,
+         "transform": {
+          "rotation_angle_degrees": 0.0,
+          "rotation_axis": [
+           0.0,
+           0.0,
+           1.0
+          ],
+          "translation": [
+           0.0,
+           0.0,
+           0.0
+          ]
+         }
+        },
+        {
+         "color": null,
+         "external_ref": "parts/fan.didsa",
+         "fixed": false,
+         "hidden": false,
+         "id": "fan",
+         "name_override": null,
+         "ref_part_id": "fan",
+         "resolved_part_id": "fan",
+         "suppressed": true,
+         "transform": {
+          "rotation_angle_degrees": 0.0,
+          "rotation_axis": [
+           0.0,
+           0.0,
+           1.0
+          ],
+          "translation": [
+           0.0,
+           0.0,
+           0.0
+          ]
+         }
+        },
+        {
+         "color": null,
+         "external_ref": "parts/panel.didsa",
+         "fixed": false,
+         "hidden": true,
+         "id": "panel_r",
+         "name_override": null,
+         "ref_part_id": "panel",
+         "resolved_part_id": "panel",
+         "suppressed": false,
+         "transform": {
+          "rotation_angle_degrees": 0.0,
+          "rotation_axis": [
+           0.0,
+           0.0,
+           1.0
+          ],
+          "translation": [
+           0.0,
+           0.0,
+           0.0
+          ]
+         }
+        }
+       ],
+       "tree_folders": [
+        {
+         "id": "f_fast",
+         "name": "Fasteners",
+         "occurrence_ids": [
+          "b1",
+          "b2",
+          "b5",
+          "b7"
+         ]
+        },
+        {
+         "id": "f_panels",
+         "name": "Panels",
+         "occurrence_ids": [
+          "panel_r",
+          "panel_l"
+         ]
+        },
+        {
+         "id": "f_elec",
+         "name": "Electrics",
+         "occurrence_ids": [
+          "lamp",
+          "fan"
+         ]
+        },
+        {
+         "id": "f_spare",
+         "name": "Spares",
+         "occurrence_ids": [
+          "gone_occ"
+         ]
+        }
+       ]
+      },
+      {
+       "component_patterns": [],
+       "features": [],
+       "id": "drawer",
+       "mates": [],
+       "name": "Drawer",
+       "occurrences": [
+        {
+         "color": null,
+         "external_ref": "parts/box.didsa",
+         "fixed": true,
+         "hidden": false,
+         "id": "box",
+         "name_override": null,
+         "ref_part_id": "box",
+         "resolved_part_id": "box",
+         "suppressed": false,
+         "transform": {
+          "rotation_angle_degrees": 0.0,
+          "rotation_axis": [
+           0.0,
+           0.0,
+           1.0
+          ],
+          "translation": [
+           0.0,
+           0.0,
+           0.0
+          ]
+         }
+        },
+        {
+         "color": null,
+         "external_ref": "parts/handle.didsa",
+         "fixed": false,
+         "hidden": false,
+         "id": "handle",
+         "name_override": null,
+         "ref_part_id": "handle",
+         "resolved_part_id": "handle",
+         "suppressed": false,
+         "transform": {
+          "rotation_angle_degrees": 0.0,
+          "rotation_axis": [
+           0.0,
+           0.0,
+           1.0
+          ],
+          "translation": [
+           0.0,
+           0.0,
+           0.0
+          ]
+         }
+        },
+        {
+         "color": null,
+         "external_ref": "parts/slide.didsa",
+         "fixed": false,
+         "hidden": false,
+         "id": "slide",
+         "name_override": null,
+         "ref_part_id": "slide",
+         "resolved_part_id": "slide",
+         "suppressed": false,
+         "transform": {
+          "rotation_angle_degrees": 0.0,
+          "rotation_axis": [
+           0.0,
+           0.0,
+           1.0
+          ],
+          "translation": [
+           0.0,
+           0.0,
+           0.0
+          ]
+         }
+        }
+       ],
+       "tree_folders": [
+        {
+         "id": "f_hw",
+         "name": "Hardware",
+         "occurrence_ids": [
+          "handle",
+          "slide"
+         ]
+        }
+       ]
+      },
+      {
+       "component_patterns": [],
+       "features": [],
+       "id": "slide",
+       "mates": [],
+       "name": "Slide",
+       "occurrences": [
+        {
+         "color": null,
+         "external_ref": "parts/carriage.didsa",
+         "fixed": false,
+         "hidden": false,
+         "id": "carriage",
+         "name_override": null,
+         "ref_part_id": "carriage",
+         "resolved_part_id": "carriage",
+         "suppressed": false,
+         "transform": {
+          "rotation_angle_degrees": 0.0,
+          "rotation_axis": [
+           0.0,
+           0.0,
+           1.0
+          ],
+          "translation": [
+           0.0,
+           0.0,
+           0.0
+          ]
+         }
+        },
+        {
+         "color": null,
+         "external_ref": "parts/rail.didsa",
+         "fixed": false,
+         "hidden": false,
+         "id": "rail_a",
+         "name_override": null,
+         "ref_part_id": "rail",
+         "resolved_part_id": "rail",
+         "suppressed": false,
+         "transform": {
+          "rotation_angle_degrees": 0.0,
+          "rotation_axis": [
+           0.0,
+           0.0,
+           1.0
+          ],
+          "translation": [
+           0.0,
+           0.0,
+           0.0
+          ]
+         }
+        },
+        {
+         "color": null,
+         "external_ref": "parts/rail.didsa",
+         "fixed": false,
+         "hidden": false,
+         "id": "rail_b",
+         "name_override": null,
+         "ref_part_id": "rail",
+         "resolved_part_id": "rail",
+         "suppressed": false,
+         "transform": {
+          "rotation_angle_degrees": 0.0,
+          "rotation_axis": [
+           0.0,
+           0.0,
+           1.0
+          ],
+          "translation": [
+           0.0,
+           0.0,
+           0.0
+          ]
+         }
+        }
+       ],
+       "tree_folders": [
+        {
+         "id": "f_rails",
+         "name": "Rails",
+         "occurrence_ids": [
+          "rail_a",
+          "rail_b"
+         ]
+        }
+       ]
+      },
+      {
+       "component_patterns": [],
+       "features": [],
+       "id": "frame",
+       "mates": [],
+       "name": "Frame",
+       "occurrences": []
+      },
+      {
+       "component_patterns": [],
+       "features": [],
+       "id": "bolt",
+       "mates": [],
+       "name": "Bolt M4",
+       "occurrences": []
+      },
+      {
+       "component_patterns": [],
+       "features": [],
+       "id": "panel",
+       "mates": [],
+       "name": "Panel",
+       "occurrences": []
+      },
+      {
+       "component_patterns": [],
+       "features": [],
+       "id": "fan",
+       "mates": [],
+       "name": "Fan",
+       "occurrences": []
+      },
+      {
+       "component_patterns": [],
+       "features": [],
+       "id": "box",
+       "mates": [],
+       "name": "Box",
+       "occurrences": []
+      },
+      {
+       "component_patterns": [],
+       "features": [],
+       "id": "handle",
+       "mates": [],
+       "name": "Handle",
+       "occurrences": []
+      },
+      {
+       "component_patterns": [],
+       "features": [],
+       "id": "carriage",
+       "mates": [],
+       "name": "Carriage",
+       "occurrences": []
+      },
+      {
+       "component_patterns": [],
+       "features": [],
+       "id": "rail",
+       "mates": [],
+       "name": "Rail",
+       "occurrences": []
+      }
+     ],
+     "root_part_id": "shelf"
+    },
+    "schema_version": 1,
+    "sketches": []
+   },
+   "expected": {
+    "children": [
+     {
+      "children": [],
+      "color": null,
+      "constraint": null,
+      "cycle": false,
+      "external_ref": "parts/frame.didsa",
+      "feature_count": 0,
+      "fixed": true,
+      "folders": [],
+      "hidden": false,
+      "kind": "part",
+      "mates": null,
+      "name_override": null,
+      "occurrence_id": "frame",
+      "part_name": "Frame",
+      "path": [
+       "frame"
+      ],
+      "patterns": null,
+      "placements": 1,
+      "problems": null,
+      "ref_part_id": "frame",
+      "resolved_part_id": "frame",
+      "status_failed": false,
+      "suppressed": false,
+      "truncated": false
+     },
+     {
+      "children": [],
+      "color": null,
+      "constraint": null,
+      "cycle": false,
+      "external_ref": "parts/bolt.didsa",
+      "feature_count": 0,
+      "fixed": false,
+      "folders": [],
+      "hidden": false,
+      "kind": "part",
+      "mates": null,
+      "name_override": null,
+      "occurrence_id": "b1",
+      "part_name": "Bolt M4",
+      "path": [
+       "b1"
+      ],
+      "patterns": null,
+      "placements": 8,
+      "problems": null,
+      "ref_part_id": "bolt",
+      "resolved_part_id": "bolt",
+      "status_failed": false,
+      "suppressed": false,
+      "truncated": false
+     },
+     {
+      "children": [],
+      "color": null,
+      "constraint": null,
+      "cycle": false,
+      "external_ref": "parts/bolt.didsa",
+      "feature_count": 0,
+      "fixed": false,
+      "folders": [],
+      "hidden": false,
+      "kind": "part",
+      "mates": null,
+      "name_override": null,
+      "occurrence_id": "b2",
+      "part_name": "Bolt M4",
+      "path": [
+       "b2"
+      ],
+      "patterns": null,
+      "placements": 8,
+      "problems": null,
+      "ref_part_id": "bolt",
+      "resolved_part_id": "bolt",
+      "status_failed": false,
+      "suppressed": false,
+      "truncated": false
+     },
+     {
+      "children": [],
+      "color": null,
+      "constraint": null,
+      "cycle": false,
+      "external_ref": "parts/panel.didsa",
+      "feature_count": 0,
+      "fixed": false,
+      "folders": [],
+      "hidden": true,
+      "kind": "part",
+      "mates": null,
+      "name_override": null,
+      "occurrence_id": "panel_l",
+      "part_name": "Panel",
+      "path": [
+       "panel_l"
+      ],
+      "patterns": null,
+      "placements": 2,
+      "problems": null,
+      "ref_part_id": "panel",
+      "resolved_part_id": "panel",
+      "status_failed": false,
+      "suppressed": false,
+      "truncated": false
+     },
+     {
+      "children": [],
+      "color": null,
+      "constraint": null,
+      "cycle": false,
+      "external_ref": "parts/bolt.didsa",
+      "feature_count": 0,
+      "fixed": false,
+      "folders": [],
+      "hidden": false,
+      "kind": "part",
+      "mates": null,
+      "name_override": null,
+      "occurrence_id": "b3",
+      "part_name": "Bolt M4",
+      "path": [
+       "b3"
+      ],
+      "patterns": null,
+      "placements": 8,
+      "problems": null,
+      "ref_part_id": "bolt",
+      "resolved_part_id": "bolt",
+      "status_failed": false,
+      "suppressed": false,
+      "truncated": false
+     },
+     {
+      "children": [],
+      "color": null,
+      "constraint": null,
+      "cycle": false,
+      "external_ref": "parts/bolt.didsa",
+      "feature_count": 0,
+      "fixed": false,
+      "folders": [],
+      "hidden": false,
+      "kind": "part",
+      "mates": null,
+      "name_override": null,
+      "occurrence_id": "b4",
+      "part_name": "Bolt M4",
+      "path": [
+       "b4"
+      ],
+      "patterns": null,
+      "placements": 8,
+      "problems": null,
+      "ref_part_id": "bolt",
+      "resolved_part_id": "bolt",
+      "status_failed": false,
+      "suppressed": false,
+      "truncated": false
+     },
+     {
+      "children": [
+       {
+        "children": [],
+        "color": null,
+        "constraint": null,
+        "cycle": false,
+        "external_ref": "parts/box.didsa",
+        "feature_count": 0,
+        "fixed": true,
+        "folders": [],
+        "hidden": false,
+        "kind": "part",
+        "mates": null,
+        "name_override": null,
+        "occurrence_id": "box",
+        "part_name": "Box",
+        "path": [
+         "drawer_l",
+         "box"
+        ],
+        "patterns": null,
+        "placements": 2,
+        "problems": null,
+        "ref_part_id": "box",
+        "resolved_part_id": "box",
+        "status_failed": false,
+        "suppressed": false,
+        "truncated": false
+       },
+       {
+        "children": [],
+        "color": null,
+        "constraint": null,
+        "cycle": false,
+        "external_ref": "parts/handle.didsa",
+        "feature_count": 0,
+        "fixed": false,
+        "folders": [],
+        "hidden": false,
+        "kind": "part",
+        "mates": null,
+        "name_override": null,
+        "occurrence_id": "handle",
+        "part_name": "Handle",
+        "path": [
+         "drawer_l",
+         "handle"
+        ],
+        "patterns": null,
+        "placements": 2,
+        "problems": null,
+        "ref_part_id": "handle",
+        "resolved_part_id": "handle",
+        "status_failed": false,
+        "suppressed": false,
+        "truncated": false
+       },
+       {
+        "children": [
+         {
+          "children": [],
+          "color": null,
+          "constraint": null,
+          "cycle": false,
+          "external_ref": "parts/carriage.didsa",
+          "feature_count": 0,
+          "fixed": false,
+          "folders": [],
+          "hidden": false,
+          "kind": "part",
+          "mates": null,
+          "name_override": null,
+          "occurrence_id": "carriage",
+          "part_name": "Carriage",
+          "path": [
+           "drawer_l",
+           "slide",
+           "carriage"
+          ],
+          "patterns": null,
+          "placements": 2,
+          "problems": null,
+          "ref_part_id": "carriage",
+          "resolved_part_id": "carriage",
+          "status_failed": false,
+          "suppressed": false,
+          "truncated": false
+         },
+         {
+          "children": [],
+          "color": null,
+          "constraint": null,
+          "cycle": false,
+          "external_ref": "parts/rail.didsa",
+          "feature_count": 0,
+          "fixed": false,
+          "folders": [],
+          "hidden": false,
+          "kind": "part",
+          "mates": null,
+          "name_override": null,
+          "occurrence_id": "rail_a",
+          "part_name": "Rail",
+          "path": [
+           "drawer_l",
+           "slide",
+           "rail_a"
+          ],
+          "patterns": null,
+          "placements": 4,
+          "problems": null,
+          "ref_part_id": "rail",
+          "resolved_part_id": "rail",
+          "status_failed": false,
+          "suppressed": false,
+          "truncated": false
+         },
+         {
+          "children": [],
+          "color": null,
+          "constraint": null,
+          "cycle": false,
+          "external_ref": "parts/rail.didsa",
+          "feature_count": 0,
+          "fixed": false,
+          "folders": [],
+          "hidden": false,
+          "kind": "part",
+          "mates": null,
+          "name_override": null,
+          "occurrence_id": "rail_b",
+          "part_name": "Rail",
+          "path": [
+           "drawer_l",
+           "slide",
+           "rail_b"
+          ],
+          "patterns": null,
+          "placements": 4,
+          "problems": null,
+          "ref_part_id": "rail",
+          "resolved_part_id": "rail",
+          "status_failed": false,
+          "suppressed": false,
+          "truncated": false
+         }
+        ],
+        "color": null,
+        "constraint": null,
+        "cycle": false,
+        "external_ref": "parts/slide.didsa",
+        "feature_count": 0,
+        "fixed": false,
+        "folders": [
+         {
+          "id": "f_rails",
+          "name": "Rails",
+          "occurrence_ids": [
+           "rail_a",
+           "rail_b"
+          ]
+         }
+        ],
+        "hidden": false,
+        "kind": "assembly",
+        "mates": {
+         "broken": null,
+         "count": 0,
+         "held": null,
+         "lost": null,
+         "near": null,
+         "suppressed": 0
+        },
+        "name_override": null,
+        "occurrence_id": "slide",
+        "part_name": "Slide",
+        "path": [
+         "drawer_l",
+         "slide"
+        ],
+        "patterns": {
+         "count": 0,
+         "suppressed": 0
+        },
+        "placements": 2,
+        "problems": {
+         "broken": null,
+         "cycles": 0,
+         "missing": 0,
+         "near": null,
+         "over_constrained": null
+        },
+        "ref_part_id": "slide",
+        "resolved_part_id": "slide",
+        "status_failed": false,
+        "suppressed": false,
+        "truncated": false
+       }
+      ],
+      "color": null,
+      "constraint": null,
+      "cycle": false,
+      "external_ref": "parts/drawer.didsa",
+      "feature_count": 0,
+      "fixed": false,
+      "folders": [
+       {
+        "id": "f_hw",
+        "name": "Hardware",
+        "occurrence_ids": [
+         "handle",
+         "slide"
+        ]
+       }
+      ],
+      "hidden": false,
+      "kind": "assembly",
+      "mates": {
+       "broken": null,
+       "count": 0,
+       "held": null,
+       "lost": null,
+       "near": null,
+       "suppressed": 0
+      },
+      "name_override": null,
+      "occurrence_id": "drawer_l",
+      "part_name": "Drawer",
+      "path": [
+       "drawer_l"
+      ],
+      "patterns": {
+       "count": 0,
+       "suppressed": 0
+      },
+      "placements": 2,
+      "problems": {
+       "broken": null,
+       "cycles": 0,
+       "missing": 0,
+       "near": null,
+       "over_constrained": null
+      },
+      "ref_part_id": "drawer",
+      "resolved_part_id": "drawer",
+      "status_failed": false,
+      "suppressed": false,
+      "truncated": false
+     },
+     {
+      "children": [],
+      "color": null,
+      "constraint": null,
+      "cycle": false,
+      "external_ref": "parts/bolt.didsa",
+      "feature_count": 0,
+      "fixed": false,
+      "folders": [],
+      "hidden": false,
+      "kind": "part",
+      "mates": null,
+      "name_override": null,
+      "occurrence_id": "b5",
+      "part_name": "Bolt M4",
+      "path": [
+       "b5"
+      ],
+      "patterns": null,
+      "placements": 8,
+      "problems": null,
+      "ref_part_id": "bolt",
+      "resolved_part_id": "bolt",
+      "status_failed": false,
+      "suppressed": false,
+      "truncated": false
+     },
+     {
+      "children": [
+       {
+        "children": [],
+        "color": null,
+        "constraint": null,
+        "cycle": false,
+        "external_ref": "parts/box.didsa",
+        "feature_count": 0,
+        "fixed": true,
+        "folders": [],
+        "hidden": false,
+        "kind": "part",
+        "mates": null,
+        "name_override": null,
+        "occurrence_id": "box",
+        "part_name": "Box",
+        "path": [
+         "drawer_r",
+         "box"
+        ],
+        "patterns": null,
+        "placements": 2,
+        "problems": null,
+        "ref_part_id": "box",
+        "resolved_part_id": "box",
+        "status_failed": false,
+        "suppressed": false,
+        "truncated": false
+       },
+       {
+        "children": [],
+        "color": null,
+        "constraint": null,
+        "cycle": false,
+        "external_ref": "parts/handle.didsa",
+        "feature_count": 0,
+        "fixed": false,
+        "folders": [],
+        "hidden": false,
+        "kind": "part",
+        "mates": null,
+        "name_override": null,
+        "occurrence_id": "handle",
+        "part_name": "Handle",
+        "path": [
+         "drawer_r",
+         "handle"
+        ],
+        "patterns": null,
+        "placements": 2,
+        "problems": null,
+        "ref_part_id": "handle",
+        "resolved_part_id": "handle",
+        "status_failed": false,
+        "suppressed": false,
+        "truncated": false
+       },
+       {
+        "children": [
+         {
+          "children": [],
+          "color": null,
+          "constraint": null,
+          "cycle": false,
+          "external_ref": "parts/carriage.didsa",
+          "feature_count": 0,
+          "fixed": false,
+          "folders": [],
+          "hidden": false,
+          "kind": "part",
+          "mates": null,
+          "name_override": null,
+          "occurrence_id": "carriage",
+          "part_name": "Carriage",
+          "path": [
+           "drawer_r",
+           "slide",
+           "carriage"
+          ],
+          "patterns": null,
+          "placements": 2,
+          "problems": null,
+          "ref_part_id": "carriage",
+          "resolved_part_id": "carriage",
+          "status_failed": false,
+          "suppressed": false,
+          "truncated": false
+         },
+         {
+          "children": [],
+          "color": null,
+          "constraint": null,
+          "cycle": false,
+          "external_ref": "parts/rail.didsa",
+          "feature_count": 0,
+          "fixed": false,
+          "folders": [],
+          "hidden": false,
+          "kind": "part",
+          "mates": null,
+          "name_override": null,
+          "occurrence_id": "rail_a",
+          "part_name": "Rail",
+          "path": [
+           "drawer_r",
+           "slide",
+           "rail_a"
+          ],
+          "patterns": null,
+          "placements": 4,
+          "problems": null,
+          "ref_part_id": "rail",
+          "resolved_part_id": "rail",
+          "status_failed": false,
+          "suppressed": false,
+          "truncated": false
+         },
+         {
+          "children": [],
+          "color": null,
+          "constraint": null,
+          "cycle": false,
+          "external_ref": "parts/rail.didsa",
+          "feature_count": 0,
+          "fixed": false,
+          "folders": [],
+          "hidden": false,
+          "kind": "part",
+          "mates": null,
+          "name_override": null,
+          "occurrence_id": "rail_b",
+          "part_name": "Rail",
+          "path": [
+           "drawer_r",
+           "slide",
+           "rail_b"
+          ],
+          "patterns": null,
+          "placements": 4,
+          "problems": null,
+          "ref_part_id": "rail",
+          "resolved_part_id": "rail",
+          "status_failed": false,
+          "suppressed": false,
+          "truncated": false
+         }
+        ],
+        "color": null,
+        "constraint": null,
+        "cycle": false,
+        "external_ref": "parts/slide.didsa",
+        "feature_count": 0,
+        "fixed": false,
+        "folders": [
+         {
+          "id": "f_rails",
+          "name": "Rails",
+          "occurrence_ids": [
+           "rail_a",
+           "rail_b"
+          ]
+         }
+        ],
+        "hidden": false,
+        "kind": "assembly",
+        "mates": {
+         "broken": null,
+         "count": 0,
+         "held": null,
+         "lost": null,
+         "near": null,
+         "suppressed": 0
+        },
+        "name_override": null,
+        "occurrence_id": "slide",
+        "part_name": "Slide",
+        "path": [
+         "drawer_r",
+         "slide"
+        ],
+        "patterns": {
+         "count": 0,
+         "suppressed": 0
+        },
+        "placements": 2,
+        "problems": {
+         "broken": null,
+         "cycles": 0,
+         "missing": 0,
+         "near": null,
+         "over_constrained": null
+        },
+        "ref_part_id": "slide",
+        "resolved_part_id": "slide",
+        "status_failed": false,
+        "suppressed": false,
+        "truncated": false
+       }
+      ],
+      "color": null,
+      "constraint": null,
+      "cycle": false,
+      "external_ref": "parts/drawer.didsa",
+      "feature_count": 0,
+      "fixed": false,
+      "folders": [
+       {
+        "id": "f_hw",
+        "name": "Hardware",
+        "occurrence_ids": [
+         "handle",
+         "slide"
+        ]
+       }
+      ],
+      "hidden": false,
+      "kind": "assembly",
+      "mates": {
+       "broken": null,
+       "count": 0,
+       "held": null,
+       "lost": null,
+       "near": null,
+       "suppressed": 0
+      },
+      "name_override": null,
+      "occurrence_id": "drawer_r",
+      "part_name": "Drawer",
+      "path": [
+       "drawer_r"
+      ],
+      "patterns": {
+       "count": 0,
+       "suppressed": 0
+      },
+      "placements": 2,
+      "problems": {
+       "broken": null,
+       "cycles": 0,
+       "missing": 0,
+       "near": null,
+       "over_constrained": null
+      },
+      "ref_part_id": "drawer",
+      "resolved_part_id": "drawer",
+      "status_failed": false,
+      "suppressed": false,
+      "truncated": false
+     },
+     {
+      "children": [],
+      "color": null,
+      "constraint": null,
+      "cycle": false,
+      "external_ref": "parts/bolt.didsa",
+      "feature_count": 0,
+      "fixed": false,
+      "folders": [],
+      "hidden": false,
+      "kind": "part",
+      "mates": null,
+      "name_override": null,
+      "occurrence_id": "b6",
+      "part_name": "Bolt M4",
+      "path": [
+       "b6"
+      ],
+      "patterns": null,
+      "placements": 8,
+      "problems": null,
+      "ref_part_id": "bolt",
+      "resolved_part_id": "bolt",
+      "status_failed": false,
+      "suppressed": false,
+      "truncated": false
+     },
+     {
+      "children": [],
+      "color": null,
+      "constraint": null,
+      "cycle": false,
+      "external_ref": "parts/bolt.didsa",
+      "feature_count": 0,
+      "fixed": false,
+      "folders": [],
+      "hidden": false,
+      "kind": "part",
+      "mates": null,
+      "name_override": null,
+      "occurrence_id": "b7",
+      "part_name": "Bolt M4",
+      "path": [
+       "b7"
+      ],
+      "patterns": null,
+      "placements": 8,
+      "problems": null,
+      "ref_part_id": "bolt",
+      "resolved_part_id": "bolt",
+      "status_failed": false,
+      "suppressed": false,
+      "truncated": false
+     },
+     {
+      "children": [],
+      "color": null,
+      "constraint": null,
+      "cycle": false,
+      "external_ref": "parts/bolt.didsa",
+      "feature_count": 0,
+      "fixed": false,
+      "folders": [],
+      "hidden": false,
+      "kind": "part",
+      "mates": null,
+      "name_override": null,
+      "occurrence_id": "b8",
+      "part_name": "Bolt M4",
+      "path": [
+       "b8"
+      ],
+      "patterns": null,
+      "placements": 8,
+      "problems": null,
+      "ref_part_id": "bolt",
+      "resolved_part_id": "bolt",
+      "status_failed": false,
+      "suppressed": false,
+      "truncated": false
+     },
+     {
+      "children": [],
+      "color": null,
+      "constraint": null,
+      "cycle": false,
+      "external_ref": "parts/lamp.didsa",
+      "feature_count": null,
+      "fixed": false,
+      "folders": [],
+      "hidden": false,
+      "kind": "missing",
+      "mates": null,
+      "name_override": null,
+      "occurrence_id": "lamp",
+      "part_name": null,
+      "path": [
+       "lamp"
+      ],
+      "patterns": null,
+      "placements": null,
+      "problems": null,
+      "ref_part_id": "lamp",
+      "resolved_part_id": null,
+      "status_failed": false,
+      "suppressed": false,
+      "truncated": false
+     },
+     {
+      "children": [],
+      "color": null,
+      "constraint": null,
+      "cycle": false,
+      "external_ref": "parts/fan.didsa",
+      "feature_count": 0,
+      "fixed": false,
+      "folders": [],
+      "hidden": false,
+      "kind": "part",
+      "mates": null,
+      "name_override": null,
+      "occurrence_id": "fan",
+      "part_name": "Fan",
+      "path": [
+       "fan"
+      ],
+      "patterns": null,
+      "placements": 1,
+      "problems": null,
+      "ref_part_id": "fan",
+      "resolved_part_id": "fan",
+      "status_failed": false,
+      "suppressed": true,
+      "truncated": false
+     },
+     {
+      "children": [],
+      "color": null,
+      "constraint": null,
+      "cycle": false,
+      "external_ref": "parts/panel.didsa",
+      "feature_count": 0,
+      "fixed": false,
+      "folders": [],
+      "hidden": true,
+      "kind": "part",
+      "mates": null,
+      "name_override": null,
+      "occurrence_id": "panel_r",
+      "part_name": "Panel",
+      "path": [
+       "panel_r"
+      ],
+      "patterns": null,
+      "placements": 2,
+      "problems": null,
+      "ref_part_id": "panel",
+      "resolved_part_id": "panel",
+      "status_failed": false,
+      "suppressed": false,
+      "truncated": false
+     }
+    ],
+    "feature_count": 0,
+    "folders": [
+     {
+      "id": "f_fast",
+      "name": "Fasteners",
+      "occurrence_ids": [
+       "b1",
+       "b2",
+       "b5",
+       "b7"
+      ]
+     },
+     {
+      "id": "f_panels",
+      "name": "Panels",
+      "occurrence_ids": [
+       "panel_l",
+       "panel_r"
+      ]
+     },
+     {
+      "id": "f_elec",
+      "name": "Electrics",
+      "occurrence_ids": [
+       "lamp",
+       "fan"
+      ]
+     },
+     {
+      "id": "f_spare",
+      "name": "Spares",
+      "occurrence_ids": []
+     }
+    ],
+    "kind": "assembly",
+    "mates": {
+     "broken": null,
+     "count": 0,
+     "held": null,
+     "lost": null,
+     "near": null,
+     "suppressed": 0
+    },
+    "max_depth": 32,
+    "max_nodes": 10000,
+    "node_count": 27,
+    "part_id": "shelf",
+    "part_name": "Shelf",
+    "patterns": {
+     "count": 0,
+     "suppressed": 0
+    },
+    "problems": {
+     "broken": null,
+     "cycles": 0,
+     "missing": 1,
+     "near": null,
+     "over_constrained": null
+    },
+    "status_failed": false,
+    "status_included": false,
+    "status_incomplete": false,
+    "truncated": false,
+    "truncated_depth": false,
+    "truncated_nodes": false
+   },
+   "name": "folders",
+   "params": {},
+   "root": "shelf"
   }
  ],
- "version": 1
+ "version": 2
 }

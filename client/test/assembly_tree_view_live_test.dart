@@ -57,7 +57,7 @@ void main() {
     final model = _model();
     await tester.pumpWidget(_host(AssemblyTreeView(model: model)));
     final keys = [for (final e in _rows().evaluate()) ((e.widget.key as ValueKey).value as String).substring('tree-row:'.length)];
-    expect(keys, ['', '#origin', '#bodies', '#planes', '#curves', '#feature:s1', '#feature:e1', '#feature:p1', '#feature:g1', '#feature:s2']);
+    expect(keys, ['', '#origin', '#bodies', '#planes', '#curves', '#feature:s1', '#feature:e1', '#feature:p1', '#rollback', '#feature:g1', '#feature:s2']); // the rollback bar before the first rolled-back feature (D1, spec 13)
     expect(find.text('Bodies'), findsOneWidget);
     expect(find.text('Surfaces'), findsNothing); // empty folders are not shown
     expect(find.byKey(const ValueKey('tree-state:#feature:e1:lost_reference')), findsOneWidget);
@@ -189,7 +189,9 @@ void main() {
     }
     expect(calls, ['edit:#feature:e1', 'rollback:#feature:e1', 'hide:#feature:e1', 'more:#feature:e1']);
 
-    // A hidden feature offers Show.
+    // A hidden feature offers Show (D1's rollback bar row pushed it down: scroll it in first).
+    await tester.scrollUntilVisible(_row('#feature:s2'), 40, scrollable: find.byType(Scrollable).first);
+    await tester.pump();
     await tester.tap(_row('#feature:s2'));
     await tester.pump();
     expect(find.text('Show'), findsOneWidget);

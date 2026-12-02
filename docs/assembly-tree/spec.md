@@ -5,7 +5,7 @@ a change is made by the manager, in this file, the vectors and both clients at o
 
 Contents: 1. the endpoint; 2. cost and `status`; 3. display names; 4. grouping repeats; 5. the state slot; 6. problem counts;
 7. visible rows; 8. row keys and reveal; 9. the vectors; 10. where the clients differed and what was chosen; 11. the filter;
-12. remembered open rows; 13. the live part (the build tree); 14. a folder per assembly level. Sections 11 to 13 came with Phase
+12. remembered open rows; 13. the live part (the build tree); 14. a folder per assembly level; 15. user folders. Sections 11 to 13 came with Phase
 B's first chunk (B1) and only added: sections 1 to 10 stayed as they were, except the new row kinds in section 7, the new keys in
 section 8 and the version in section 9. Section 14 came with Phase C's first chunk (C1, vectors version 3) and **changes** what
 was there: every open assembly row lists its own Mates and Patterns folders (not only the root), an open assembly row's mates
@@ -16,6 +16,11 @@ Version 4 (vectors version 4, tree overhaul scope 13.2, X6; both decided by the 
 endpoint field: **section 3**'s last paragraph (the root row's name can carry the document's name: `Rover <Part 1>`) and
 **section 13** (the live row's first child is a new **Origin** folder holding the three default planes; Planes holds only the
 plane features and is listed only when there are some). Sections 7, 8, 9 and 12 say so where they are affected.
+
+Version 5 (vectors version 5, tree overhaul scope 14.2, D1; decided by the owner on 2 Dec 2026) adds **one endpoint field** and two row
+kinds: **user folders** (section 15, new; the tree answer's `folders` on the root and every assembly node, section 1; a `folder` row)
+and the live part's **rollback bar** (section 13; a `rollback_bar` row). Sections 4, 6, 7, 8, 11 and 12 say so where they are affected.
+No earlier rule changes; the only expected rows that move are the live part's, which now list the bar (section 9).
 
 Words used below: a **node** is one placed occurrence in the response; a **row** is one line a client draws; **siblings** are
 the occurrences one Part places, in the Part's order. "Unsaved" is client state: the backend never reports it.
@@ -44,6 +49,7 @@ A part id that does not exist is a 404; a value out of range is a 422.
 | `feature_count` | int | How many Features the root Part has |
 | `status_included` | bool | Whether the call was made with `status=true` |
 | `mates`, `patterns`, `problems` | object / null | As on an assembly node (below); `null` when `kind` is `part` |
+| `folders` | folder[] | The root's own level's user folders (section 15); `[]` when `kind` is `part` (version 5) |
 | `children` | node[] | The root's occurrences, in order |
 | `truncated` | bool | The node cap stopped the walk among the root's own children |
 | `node_count` | int | Occurrence nodes listed (the root is not one) |
@@ -73,6 +79,7 @@ A part id that does not exist is a 404; a value out of range is a 422.
 | `truncated` | bool | The walk did not list (all of) this node's children because of a cap |
 | `status_failed` | bool | With `status`: this assembly level's status could not be computed (section 2). Always false without `status` and on non-assembly nodes |
 | `mates`, `patterns`, `problems` | object / null | On assembly nodes that were walked; `null` on parts, missing, cycle and depth-truncated nodes |
+| `folders` | folder[] | The placed Part's user folders (section 15) on assembly nodes that were walked; `[]` on parts, missing, cycle and depth-truncated nodes (version 5) |
 | `children` | node[] | The placed Part's occurrences, in order (empty for parts, missing, cycle, depth-truncated) |
 
 `constraint` (`AssemblyTreeConstraint`): what `GET /parts/{parent}/constraint-status` says about this occurrence within its
@@ -94,6 +101,11 @@ without `status`, and leave out every mate touching a suppressed occurrence of t
 every mate).
 
 `patterns` (`AssemblyTreePatterns`): `count`, `suppressed`. Pattern copies are not nodes.
+
+`folders` (`AssemblyTreeFolder[]`, version 5): one level's user folders, in the folder order, each `{id, name, occurrence_ids}`:
+`occurrence_ids` are ids of that level's own occurrences (its children's `occurrence_id`s), in the Part's occurrence order, each id in
+one folder at most; an id that is no longer among the Part's occurrences is left out (so a folder can be empty: `[]`). A Part placed
+twice answers the same folders under both nodes. Section 15 says what a client draws.
 
 `problems` (`AssemblyTreeProblems`, rolled up over this assembly's subtree, section 6): `missing`, `cycles`, and with
 `status` also `broken`, `over_constrained`, `near` (`null` without it).
@@ -196,6 +208,11 @@ client's). With grouping on, at each level:
 
 With grouping off there are no group rows; the names are the same.
 
+**User folders** (section 15, version 5): grouping runs inside each user folder and among the level's loose children (those in no
+folder) separately, so a group never spans a folder's edge; the 4-or-more count is taken within each. Names and numbers (section 3) stay
+the whole level's: a bolt keeps `Bolt M4 <5>` whatever folder it is in. A group inside a folder keeps the key above (its level's key,
+`#group:` and its first member's id).
+
 ## 5. The state slot
 
 One state per row, the most severe that applies, in this order:
@@ -213,7 +230,8 @@ One state per row, the most severe that applies, in this order:
 | `fully_constrained` | `constraint.status` is `fully_constrained` | lock |
 | `none` | nothing of the above | nothing |
 
-- The root row: `unsaved` when the root Part is unsaved, else `none`. Feature and folder rows: `none`.
+- The root row: `unsaved` when the root Part is unsaved, else `none`. Feature and folder rows: `none` (a **user** folder's state is
+  its members', as a group row's: section 15). The rollback bar (section 13): `none`.
 - Without `status`, only `missing`, `cycle`, `unsaved`, `fixed` (the flag) and `none` can occur.
 - `hidden` and `suppressed` are not states: a hidden row shows the eye-off icon, a suppressed row is drawn dimmed.
 
@@ -246,8 +264,9 @@ numbers a row uses:
 | An open occurrence row whose Mates folder is not listed (it has no mates, or a filter leaves the folder out) | its own level's mates only: `error` = `mates.broken`, `warning` = `mates.near` (its children show their own; so a broken mate never vanishes under a filter) |
 | A collapsed group | each unsuppressed member: its own row (1 error if its state is `missing`, `cycle` or `over_constrained`; 1 unsaved if unsaved) plus its `problems` and unsaved rows below it |
 | An open group | none |
+| A user folder (section 15), collapsed / open | as a collapsed / open group, over its members (an empty folder: none) |
 | A Mates folder, of any level (section 14) | that level's mates: `error` = `mates.broken`, `warning` = `mates.near` |
-| The root, rows that cannot open, features, Patterns folders, mate and pattern items | none |
+| The root, rows that cannot open, features, Patterns folders, mate and pattern items, the rollback bar | none |
 
 Until version 3 (C1) every open occurrence row showed its own level's mates, and only the root had a Mates folder.
 
@@ -258,7 +277,8 @@ Part ids, the features the client has fetched (per row key, `[{id, label}]`, lab
 mate and pattern items it has fetched (per folder key, section 14).
 
 1. **The root row** (key `""`, depth 0, kind `root`): always first and always open; it does not collapse. Its label is section 3's root name.
-2. **The root's children** at depth 1, as section 4 lists them (occurrence rows and group rows).
+2. **The root's children** at depth 1, as section 4 lists them (occurrence rows and group rows), with the root's user folders among
+   them (section 15, version 5).
 3. Under an **open occurrence row**: its children at depth + 1, then (an assembly row) its Mates and Patterns folders at depth + 1
    (section 14), then its features (when fetched) at depth + 1. The **live** row (section 13) lists its Origin folder first, before its
    children (version 4).
@@ -267,7 +287,8 @@ mate and pattern items it has fetched (per folder key, section 14).
    depth 1; then the root's own features, at depth 1 (a Part opened on its own: the root row and its features). This is section
    14's rule at the root.
 6. A row **can open** (`expandable`) when: an occurrence row is not missing and has children or `feature_count > 0`; a group or
-   folder always. The root, missing rows, features, mate and pattern items, and cycle / truncated nodes with no children and no
+   folder always, except a user folder with no members (section 15). Version 5: an occurrence row whose node has `folders` can open too
+   (a level the node cap cut, with no children listed and no features, still opens onto its folders). The root, missing rows, features, mate and pattern items, and cycle / truncated nodes with no children and no
    features cannot. An open key on a row that cannot open is ignored (`open` is false).
 7. An open part row whose features are not fetched yet lists nothing under it (a client may show progress on the row).
 8. An open Mates or Patterns folder lists its level's items (kind `mate` / `pattern`) at depth + 1, from what the client fetched
@@ -275,10 +296,11 @@ mate and pattern items it has fetched (per folder key, section 14).
    not rows of this model, and only the root had folders.)
 
 Each row: `key`, `kind` (`root` / `assembly` / `part` / `missing` / `group` / `feature` / `mates_folder` / `patterns_folder` /
-`mate` / `pattern` (section 14); and, only with a live part (section 13), `origin_folder` / `bodies_folder` / `planes_folder` /
-`surfaces_folder` / `curves_folder` / `body` / `surface` / `curve` / `default_plane`),
+`mate` / `pattern` (section 14) / `folder` (a user folder, section 15; version 5); and, only with a live part (section 13),
+`origin_folder` / `bodies_folder` / `planes_folder` / `surfaces_folder` / `curves_folder` / `body` / `surface` / `curve` /
+`default_plane` / `rollback_bar` (version 5)),
 `depth`, `label`, `state` (an item row's is section 14's item state), `bubble` (`{level, count}` or `null`), `expandable`, `open`,
-`count` (members of a group, a Mates folder's `mates.count`, a Patterns folder's `patterns.count`, a live folder's items, else
+`count` (members of a group or of a user folder, a Mates folder's `mates.count`, a Patterns folder's `patterns.count`, a live folder's items, else
 `null`), `path` (the node's `path` for occurrence rows, `[]` for the root, else `null`), `hidden`, `suppressed` (an item's own
 `suppressed`). A client maps an occurrence row back to its node by `path` for everything else (`dof`, `rigid_set`, `color`,
 `placements`...).
@@ -296,6 +318,8 @@ document is Phase B.
 | Feature | the owning row's key, `#feature:` and the feature id | `mast/arm/head/lens#feature:f2`, `#feature:f1` |
 | Folder | the owning row's key and `#mates` / `#patterns` (the root's, or an open assembly occurrence's: section 14) | `#mates`, `mast/arm#mates`, `wheel_l#patterns` |
 | Mate or pattern item (section 14) | the folder's key, `#item:` and the mate's or pattern's id | `mast/arm#mates#item:m3`, `#patterns#item:p1` |
+| User folder (section 15, version 5) | the level's row key, `#folder:` and the folder's id (the root's `#folder:<id>`) | `#folder:f1`, `wheel_l#folder:f2` |
+| Rollback bar (section 13, version 5) | the live row's key `K` and `#rollback` | `#rollback`, `mast/arm/head#rollback` |
 | Live part's folders and items (section 13) | the live row's key `K` and `#origin` / `#bodies` / `#planes` / `#surfaces` / `#curves`; `K#body:<id>`, `K#surface:<id>`, `K#curve:<id>`; `K#plane:xy` / `xz` / `yz` (in Origin; unchanged by version 4); `K#plane:feature:<feature id>` (in Planes) | `mast/arm/head#origin`, `mast/arm/head#bodies`, `#plane:xy`, `#plane:feature:f3`, `#body:b1` |
 
 The ids the backend and both clients make never contain `#` or `/` (the backend's uuid4, VR's `occ_<hex>`; the contract is only that property, not the format), and pattern copies use `#pattern:`, so keys do not collide.
@@ -310,6 +334,8 @@ session-local and is never part of a key.
 **Reveal** (a viewport pick, "expand to selection"): to list the row at `path`, open each ancestor occurrence (`path[:1]`,
 `path[:2]`, ... `path[:-1]`) and, with grouping on, the group row any of the path's nodes sits in (before that node). Order:
 for each level, the group (if any), then the ancestor. Nothing is needed for a top-level row that is not in a group.
+**Version 5:** the user folder a path's node sits in (section 15) is opened too, before its group: for each level, the folder (if any),
+the group inside it or among the loose children (if any), then the ancestor.
 
 **Refresh:** keep the open keys and the selection (a key or path) across a new response; drop keys whose rows no longer exist.
 A group key changes when its first member is deleted; the group then starts collapsed.
@@ -321,10 +347,11 @@ A group key changes when its first member is deleted; the group then starts coll
 what the generator writes; CI: `.github/workflows/assembly-tree-vectors.yml`). Flutter reads it from
 `../docs/assembly-tree/vectors.json`; DIDSA-VR copies it unchanged to `tests/fixtures/assembly_tree_vectors.json`.
 
-- `version`: 4 (version 1 had the `rows` and `reveal` cases only, the first 36 cases; version 2 added sections 11 to 13; version 3
+- `version`: 5 (version 1 had the `rows` and `reveal` cases only, the first 36 cases; version 2 added sections 11 to 13; version 3
   adds section 14 and changes the expected rows of the earlier cases whose open rows include an assembly with mates or patterns;
   version 4 adds the root row's name and the Origin folder, and changes the expected rows of the live-part cases: those that list the
-  live row's folders, its default planes or a stored `#planes` key).
+  live row's folders, its default planes or a stored `#planes` key; version 5 adds user folders (section 15) and the rollback bar
+  (section 13), and changes the expected rows of the live-part cases whose live row is open and has a feature: they list the bar).
   `states`: the state slot order (section 5).
 - `trees`: name -> a full response (section 1), every field present. Ids are made up and mean nothing outside the file.
 - `cases`, each with `name`, `why`, `tree`:
@@ -344,6 +371,14 @@ what the generator writes; CI: `.github/workflows/assembly-tree-vectors.yml`). F
   - Version 4 (sections 3 and 13): `kind: "root_name"` (the `rows` inputs plus an optional `document_name`; `expected`: the rows). Every
     other kind that lists rows (`filter`, `live_part`, `level_folders` and their relatives) takes `document_name` as an optional input
     too; a case that does not carry it passes none, so the root row is `part_name`. The live kinds' rows gain `origin_folder` rows.
+  - Version 5 (sections 13 and 15): every tree node carries `folders`. `kind: "user_folders"` (the `rows` inputs plus the optional
+    `live`, `items` and `document_name`; every row has `type` when `live` is given), `"user_folders_filter"` (plus `query`; `expected`:
+    `{rows, unknown}`), `"user_folders_restore"` (`stored`, `grouping`, `limit`, optional `live`) and `"user_folders_reveal"` (`path`,
+    `grouping`; `expected`: the keys). The rollback bar is pinned by `live_part`, `live_part_filter` and `live_part_restore` cases.
+    Changed from version 4 (`generate.py --changed`): the fifteen `live_part` cases whose live row is open with a feature
+    (`root_name_live_root` among them: the bar is listed; their `why` says so) and the one `live_part_filter` case whose query is empty
+    (`live_filter_empty_query`); no restore case can change (the bar is never an open key), and no case changes from folders (none
+    had any).
   DIDSA-VR's `tests/occurrence_tree_model.gd` checks `version == 1` and runs every case that is not `rows` as a reveal, so B7 changes
   it when it copies version 2 (`filter` and `restore` implemented; the three `live_part` kinds skipped by name). VR keeps its earlier
   copy until the chunk that brings the later sections to VR copies the new version (X11 copies version 4).
@@ -404,7 +439,8 @@ is left out of the matching and listed in `unknown` (lower case, once each, in q
 **Which rows can match.** Every occurrence row at any depth, whatever the open keys; feature rows only where features were
 fetched (a client cannot find features it has not read, and says so in the filter's hint); under a live part, its feature, body,
 surface, curve and plane rows; mate and pattern items only where they were fetched (section 14; the same hint). The root, group
-rows and folder rows never match themselves.
+rows and folder rows never match themselves, except a **user folder**, which matches by its name (section 15). The rollback bar
+(section 13) never matches and is **not listed while a filter is on**.
 
 **A row matches** when its `label` contains every name term (a substring; so `<2>` finds instance 2) and it meets every known
 token (AND). With no name term and no known token (the query holds only unknown tokens) nothing matches: the output is the root
@@ -434,7 +470,9 @@ the status is still loading.
   on loses nothing); drop the rest. Never kept: the root's `""`, feature, body, surface, curve, plane and item keys. Folder keys are:
   the Mates and Patterns folders of any level (`#mates`, `mast/arm#mates`...; section 14) when the folder shows, that is when its
   row exists and its level has mates / patterns (whether or not that row is open now), and the live part's folders (section 13: Origin, always, and Bodies, Planes, Surfaces, Curves)
-  when the folder shows and a live part is given. A key stored before version 4 for the Planes folder (`K#planes`), when Planes held the three
+  when the folder shows and a live part is given; and (version 5) a **user folder**'s key (section 15) when that folder is a row of
+  the new tree that can open (it has members); a folder that is gone, or is now empty, drops its key. The rollback bar's key never is.
+  A key stored before version 4 for the Planes folder (`K#planes`), when Planes held the three
   default planes, **opens nothing** now: the folder is listed only when the part has plane features, so that key is kept only then and
   is dropped otherwise (no key is mapped to `K#origin`). The result is in **the order of the tree's visible rows with every row open and grouping on**, whatever the current
   grouping, so it is deterministic. In the vectors, `grouping` is the client's current setting and does not change the result.
@@ -468,6 +506,14 @@ null `type`). The live row is always `expandable` (its Origin folder is always t
    They start collapsed (section 7's open keys decide).
 2. Its **features in build order**, at the same depth as the folders (`kind` `feature`), **replacing** section 7's feature rows of
    that row.
+3. **The rollback bar** (version 5), among the features: one row, kind `rollback_bar`, key `K#rollback`, label `Rollback`, at the
+   features' depth, listed **whenever the live part has at least one feature**: directly before the first feature whose `rolled_back`
+   is true, else after the last feature. It is never in the Planes folder (build order only). No state (`none`), no bubble, cannot
+   open (`expandable` and `open` false), `count` and `path` null, `hidden` and `suppressed` false, `type` null. It is never an open
+   key, never matches a filter, and **is not listed while a filter is on** (a query that is not empty). A client draws it as a thin
+   bar, not a full row (scope rule 1). It is listed always, not only while rolled back, so a desktop pointer has something to grab
+   (drag it between feature rows to set the rollback point; double-click to roll forward); the phone uses **Roll back to here** on a
+   feature and **Roll forward** on the bar.
 
 Inside an open folder (depth + 2): `body` / `surface` / `curve` rows; in **Origin** the three `default_plane` rows ("XY plane", "XZ
 plane", "YZ plane", in that order); in Planes the plane features (`type` `create_plane`, `kind` `feature`) in build order, which also
@@ -499,11 +545,25 @@ the default planes keep `K#plane:xy` / `xz` / `yz`, so the two can never share a
 by the same rule. Folders (Origin too) never have a state (`none`) or a bubble; feature rows have no bubble. The `hidden` and `suppressed` of
 a folder are false.
 
+**What "rolled back" means** (both clients already agree): every feature after the bar in build order is left out of the build (the
+client sends their ids as `rollback_excluded_feature_ids` on the mesh and face-owner calls), not only the features that depend on the
+first one. A client marks each of them `rolled_back` (the state above).
+
+**The bar's place is view state** (owner, 2 Dec 2026): per live Part, remembered per document on the device beside its open rows
+(section 12), not saved in the file and not sent to the backend except as `rollback_excluded_feature_ids`. Saving, exporting and mass
+properties use the whole part; a client says so while rolled back.
+
+**A feature made while rolled back** goes in at the bar: the client sends `insert_before=<the first rolled-back feature's id>` with the
+create call and its previews. **`insert_before` comes with D3** (tree overhaul scope 14.2): until D3 merges the backend ignores the
+parameter and appends the new feature at the end, so a client must not offer creating while rolled back before then; the new feature is listed just above the bar, and the bar stays where it
+was relative to the features after it (they stay rolled back).
+
 **The filter (section 11) on these rows.** Feature, body, surface, curve and plane rows (the default planes under Origin too) match by `label` and the tokens above;
 `:errors` also matches `lost_reference`, `:warnings` `moved_reference`, `:hidden` the `hidden` flag of any of them. A folder never
 matches, but a match inside one lists the folder, open, as a group is listed. A plane feature matches in both places it is listed.
 
-**Remembered rows (section 12):** folder keys (Origin's included) can be open keys; feature, body, surface, curve and plane keys never are.
+**Remembered rows (section 12):** folder keys (Origin's included) can be open keys; feature, body, surface, curve and plane keys never are,
+and neither is the rollback bar's.
 A stored `K#planes` from before version 4 that held only the default planes opens nothing: Planes is not listed without plane features,
 so the key is dropped (section 12).
 
@@ -601,3 +661,74 @@ tree (its row exists and its level still has mates, or patterns), and drops it w
 
 **Reveal and expand to selection (sections 8 and 12).** Selecting an item and asking to expand to it opens the reveal keys of its
 level's row, that row, and its folder; selecting a folder, the reveal keys of its row and the row.
+
+## 15. User folders
+
+Version 5 (tree overhaul scope 14.2, #18; owner, 2 Dec 2026). A user names a folder in one assembly level and puts some of that level's
+placed components in it, to tidy a long level. **Display only:** a folder changes nothing in geometry, mates, solving, export or a bill
+of materials. Folders hold **placed components only** (no features, mates or other folders; one level deep), and a component is in at
+most one folder of its level.
+
+**Stored** on the Part whose level it is (`Part.tree_folders`, saved in its `.didsa` under `tree_folders`, left out when there is none,
+so an older file and an older client see nothing new). A Part placed twice shows the same folders under both placements: editing one
+edits the Part's, and so both.
+
+**Calls,** on the level's Part (`owner`: the root's `part_id`, or an assembly node's `resolved_part_id`). Usual auth and session headers.
+
+| Call | Body | Answer |
+|---|---|---|
+| `POST /parts/{owner}/tree-folders` | `{name, occurrence_ids}` (`occurrence_ids` optional, default `[]`) | 201 `{id, name, occurrence_ids}`: the server mints `id`; the folder goes last in the folder order |
+| `PATCH /parts/{owner}/tree-folders/{folder_id}` | `{name?, occurrence_ids?}`: an omitted field is unchanged; `occurrence_ids` is the whole member list | 200 the folder |
+| `DELETE /parts/{owner}/tree-folders/{folder_id}` | | 204; the members stay where they are in the level |
+
+- `name` is trimmed and must then be 1 to 80 characters, counted as Unicode code points (Python `len`; Dart `name.runes.length`) (else 422, `detail.type` `blank_name` / `name_too_long`). Two folders may share
+  a name.
+- Every id in `occurrence_ids` must be one of `owner`'s own occurrences (an `occurrence_id` of the level's children: not a path, not a
+  pattern copy, not another Part's), else 422 with `detail.type` `occurrence_not_found` and the ids. An id given twice is taken once.
+  Members are stored, and answered, in the Part's occurrence order.
+- **Adding a member takes it out of any other folder** of that Part (create and PATCH alike).
+- A 422 changes nothing (a PATCH whose name is good and whose members are not leaves the name too). An unknown Part or folder is a 404.
+- **Deleting an occurrence** (`DELETE /parts/{owner}/occurrences/{id}`) takes it out of its folder; the folder stays, perhaps empty.
+- **Its undo** (`POST /parts/{owner}/occurrences`, which restores the occurrence with its id) takes an optional `folder_id`: the
+  restored occurrence goes back into that folder of `owner`. A folder `owner` no longer has (deleted since), or `""`, is ignored and the
+  occurrence comes back in no folder: folders are display only, and refusing would lose the occurrence. Without `folder_id`, no folder.
+- There is no listing call: the folders come with the tree answer (section 1, `folders`).
+
+**Rows** (section 7). Each user folder of an open level (the root, an open assembly row, a live row's children) is a row:
+
+| Field | Value |
+|---|---|
+| `kind` | `folder` (not the Mates / Patterns / live part's folders: those have their own kinds) |
+| `key` | the level's row key, `#folder:` and the folder's id: `#folder:f1` at the root, `wheel_l#folder:f1` under `wheel_l` (section 8) |
+| `label` | the folder's `name` |
+| `depth` | the depth of the level's children |
+| `state`, `hidden`, `suppressed`, `bubble` | as a group row's (sections 4 to 6), over its members: the worst state of its unsuppressed members (all suppressed: of all); `hidden` / `suppressed` when every member is; collapsed, the bubble counts its unsuppressed members' own rows and everything below them; open, none. An empty folder: `none`, false, false, no bubble |
+| `expandable` | when it has members (an open key on an empty folder is ignored) |
+| `count` | its members |
+| `path` | null |
+
+- **Where:** a folder is listed **where its first member is** in sibling order, as a group row is; an **empty** folder (no member among
+  the level's listed children) is listed after the level's children, in the folder order, and before the level's Mates folder. Under
+  the live part (section 13), the Origin folder stays first, above the children and their folders.
+- **Members:** an open folder lists its members at depth + 1, in sibling order. A member row is its occurrence row as everywhere: its
+  key stays its full occurrence path, so selection, reveal and remembered rows keep working, and its name is section 3's (numbers count
+  the whole level).
+- **Grouping** (section 4) runs inside each folder and among the loose children separately: a group never spans a folder's edge. A
+  group inside a folder is listed under it (depth + 1) with its members at depth + 2.
+- A client reads a folder's members from the answer's `occurrence_ids`, skipping an id that names none of the level's listed children
+  (a node cap can leave some out: such a folder then reads empty, or short, though the Part still has members in it; a client should not
+  call it empty while the answer says the tree is truncated), and takes an id listed in two folders (the backend never answers one) in the first only.
+
+**Filter** (section 11). A user folder **matches by its name**: when the query has at least one name term, every name term is in its
+label, and the query has **no known token** (tokens test a component's, feature's or item's own fields; users name folders to find
+them). A folder is also listed, open, when a row below it is listed (a member, or a group inside it), as a group is. Its members match
+as any occurrence row does.
+
+**Reveal** (section 8): for a path whose node is in a folder, the folder's key is opened (before the group inside it, if any).
+
+**Remembered rows** (section 12): folder keys are open keys; restore keeps one when that folder is a row of the new tree that can open.
+A folder that is gone, or empty now, drops its key. In the restored order a folder comes where its row is with everything open.
+
+**Not in version 5:** folders of features, folders inside folders (owner, 2 Dec 2026, answer 3; `docs/roadmap.md`). Moving a component to
+another level is section 16's (tree overhaul scope 14.2, D2): when it lands, a moved component leaves its old Part's folders, and the
+move can name a folder of the target level (`folder_id`; join items (a) and (b), scope 14.1).

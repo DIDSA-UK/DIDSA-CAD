@@ -2589,7 +2589,7 @@ screenshots of a folder and the BUILD tab's bar. `tests/ci.sh` clean; tests regi
 
 | Chunk (session) | Status | PR | Model used | Notes |
 |---|---|---|---|---|
-| D1 (S1) contract: user folders, rollback bar row, v5 | can start | | | Manager review |
+| D1 (S1) contract: user folders, rollback bar row, v5 | manager review done (2 Dec), fix round pushed | #435 | strongest | Spec 15 (new) and 13's bar; vectors v5 (173 cases; changed: the 15 cases listing an open live row with a feature, and `live_filter_empty_query`); backend `Part.tree_folders`, the three calls, the delete cascade, the answer's `folders`; Flutter model passes v5 (the view and `part_screen.dart`: `case` lines only). Adds a fourth kind, `user_folders_reveal`. D2 not merged: join items (a), (b) left to D2. Review: high 5 important + 2 nits, medium 1 important + 2 more; fixed, the rest D1-1 to D1-4 (14.8). Manager review: 2 important fixed (undo keeps the folder: `folder_id`, the app's side D1-8; a node-capped level keeps its folders), wording 3-5 done, nits D1-5 to D1-7; medium on the fix: D1-8, D1-9 |
 | D2 + D3 (S2) backend: move occurrences; insert a feature | can start | | | One PR; manager review (answer 6) |
 | D4 + D5 (S3) Flutter folders, drag and Move to... | waiting for D1, D2+D3, D7 | | | One PR |
 | D6 (S3) Flutter rollback bar, X7 (a)-(g) | waiting for D4+D5 | | | |
@@ -2599,7 +2599,7 @@ screenshots of a folder and the BUILD tab's bar. `tests/ci.sh` clean; tests regi
 
 ### 14.8 Hand-off
 
-**State (2 Dec 2026):** briefs written and the owner's answers in; nothing built. In flight: nothing. Phase D runs beside the owner's device checks of
+**State (2 Dec 2026):** briefs written and the owner's answers in. In flight: **D1** (#435: the manager's review is in, its fix round pushed; the manager's medium review of the fix commits, then merge). Phase D runs beside the owner's device checks of
 section 13 (13.8); their follow-up is a chunk of its own, outside Phase D.
 
 **Leftovers placed:** X7 (a)-(g) -> **D6** (the edit record and create flows it touches). X4 (a)-(e) and X8 (a)-(d) stay
@@ -2631,8 +2631,47 @@ needs something to grab; the phone draws it thin); a user folder matches the fil
 vignette, rather than bringing the part to you; a mate on another level gets **Room** in VR, not Delete.
 
 **Owner device checks owed:** (each chunk adds its own here)
+- D1: none (14.1). Between D1 and D4 / D6 merging, the Flutter tree draws a user folder (only a hand-edited file or a direct call makes
+  one) as a plain row that does nothing, and **every live part with a feature shows a full-height "Rollback" row** after its features
+  (or before the first rolled-back one), which does nothing on tap until D6 draws it as a thin bar. Nothing to check; expect it.
 
 **Nits carried:** (each chunk adds its own here, with the chunk it is for)
+- **D1 review results.** `/code-review high` on the whole PR: 5 important, 2 nits. Fixed with a test each: the rollback bar was a `live`
+  row (an eye that did nothing, a locked pick under a picker); Expand to selection on a group inside a closed folder did not open the
+  folder; an empty folder kept its open key on refresh and in the stored keys; a hand-edited file with a repeated folder id loaded two
+  rows with one key; a member list that is not a list made the import a 500 (nit, fixed). Carried (view only: D1 may add `case` lines
+  and nothing else there), below. `/code-review medium` on the fix commit: 1 important (an empty folder's selection was dropped on
+  refresh: fixed, test), 2 more: an empty folder id or a name that is not a string on load (fixed, test); the bar's selection, below.
+- **D1-1** (for **D4**; high review, important): a tap on a user folder's row selects it but does not open it; groups and the other
+  folders open on tap. Add `AssemblyRowKind.folder` to `groupLike` in `assembly_tree_view.dart` `_tap`.
+- **D1-2** (for **D4**; high review, nit): a folder whose members are all hidden shows the always-shown eye-off icon, which does nothing;
+  leave `folder` out there as `group` is (`assembly_tree_view.dart`, the eye-off condition).
+- **D1-3** (for **D6**; medium review): the rollback bar's key is not a known row for the selection: a selected bar is dropped on the
+  live part's next refresh, and Expand to selection does nothing for it. D6 decides whether the bar is selectable at all.
+- **D1-4** (for **D4**): `groupMemberPaths` (C4's hover) answers only group keys; a folder row's hover lights nothing until D4 adds it.
+- **D1 manager review** (2 Dec, on #435): 2 important, fixed with a test each: (1) the undo of an occurrence delete lost its folder:
+  `POST /parts/{id}/occurrences` takes an optional `folder_id` (spec 15; a folder deleted since is ignored and the occurrence comes back
+  loose, rather than the manager's suggested 422, which would lose the occurrence: medium review), `test_tree_folders.py` "the undo of a
+  delete puts the occurrence back in its folder". Backend only: **the app's undo sends it in D4** (D1-8). (2) The Flutter model dropped the folders of a level that lists
+  no children (a node cap): vector case `folders_node_capped_level` (fails before the fix); after the medium review such a level can
+  open even with no features (spec 7 rule 6: it has folders). Wording: (3) this block was in 12.8 and 13.8
+  too (removed there); (4) spec 9 counts fifteen `live_part` cases, and the changed cases' `why` mention the bar; (5) spec 13 says
+  `insert_before` comes with D3 (until then the backend appends).
+- **D1-5** (for **D2+D3** or the next backend chunk; manager review, nit): a native load accepts folder ids containing `#` or `/`, and
+  blank or over-80 names (`_tree_folders_from_dict`); spec 8's keys rely on neither character. Skip or re-mint such ids; trim and clip names.
+- **D1-6** (same; nit): `POST .../tree-folders` on a Part with no occurrences answers 201, but the folder never shows (`folders: []` on a
+  part). Refuse it (422 `not_assembly`), or say so in spec 15.
+- **D1-7** (nit): **done in the fix round**: spec 15 says the 80-character limit counts code points (Python `len`; Dart `name.runes.length`).
+- **D1 fix round, medium review** (on the manager-review fix commit): 3 important: the app's undo does not send `folder_id` yet
+  (D1-8); a deleted folder made the undo fail (now restored loose, test); a capped level with no features still could not open (spec 7
+  rule 6, the vector case without features). Nits: `""` as `folder_id` (now no folder, test); the restore reused `ordered_members`;
+  a capped folder reads empty (spec 15 says so); the restore position (D1-9).
+- **D1-8** (for **D4**; medium review, important): the app's undo of an occurrence delete must record the occurrence's folder at delete
+  time and send `folder_id` with `createOccurrence` (`toRestoreJson` has no such field yet).
+- **D1-9** (for **D4** or the next backend chunk; medium review, pre-existing): the undo appends the restored occurrence at the end of
+  the Part, so a folder whose first member it was moves down the level. Carry the old index (or a `before`) in `OccurrenceCreate`.
+- **For D9 (VR):** vectors v5 adds a fourth kind the brief did not name, `user_folders_reveal` (reveal over a tree with folders), so a
+  client without folders fails on it by name rather than giving wrong keys.
 
 ## Sources
 

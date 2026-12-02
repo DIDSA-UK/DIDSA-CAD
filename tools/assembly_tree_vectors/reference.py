@@ -8,7 +8,7 @@ Two halves:
 - `build_tree` turns a small hand-written model into a `GET /parts/{id}/assembly-tree` response, following the
   backend's walk (spec "Response", "Problem counts"), so the vectors' input trees are consistent without typing them out.
 - `visible_rows` and the helpers above it are what a client does with a response (spec "Display names" to "Row keys", and
-  sections 11 to 14).
+  sections 11 to 15).
 """
 
 from __future__ import annotations
@@ -114,24 +114,77 @@ def sibling_names(children: list[dict[str, Any]]) -> list[dict[str, Any]]:
 GROUP_MIN = 4  # "more than 3 identical siblings"
 
 
-def sibling_items(children: list[dict[str, Any]], grouping: bool) -> list[dict[str, Any]]:
-    """The rows one level lists, in order: `{"node", "name"}` for an occurrence, `{"group": [indices], "base", "key"}` for a
-    group. With grouping on, siblings sharing an instance key, when there are 4 or more of them, become one group row at the
-    place of the first; the members are listed under it, in order, with their instance names."""
-    names = sibling_names(children)
+def _items_of(children: list[dict[str, Any]], names: list[dict[str, Any]], indices: list[int], grouping: bool) -> list[dict[str, Any]]:
+    """Section 4 over some of a level's children (`indices`, in sibling order): `{"node", "name", "index"}` for an occurrence,
+    `{"group": [indices], "base", "key"}` for a group of 4 or more of them sharing an instance key, at the place of the first.
+    `names` are the whole level's (section 3: numbers count every sibling, whatever folder it is in)."""
     members: dict[str, list[int]] = {}
-    for i, entry in enumerate(names):
-        if entry["key"] is not None:
-            members.setdefault(entry["key"], []).append(i)
+    for i in indices:
+        if names[i]["key"] is not None:
+            members.setdefault(names[i]["key"], []).append(i)
     items: list[dict[str, Any]] = []
-    for i, (child, entry) in enumerate(zip(children, names)):
+    for i in indices:
+        entry = names[i]
         group = members.get(entry["key"]) if entry["key"] is not None else None
         if grouping and group is not None and len(group) >= GROUP_MIN:
             if group[0] == i:
                 items.append({"group": group, "base": entry["base"], "key": entry["key"]})
             continue
-        items.append({"node": child, "name": entry["name"]})
+        items.append({"node": children[i], "name": entry["name"], "index": i})
     return items
+
+
+def sibling_items(children: list[dict[str, Any]], grouping: bool) -> list[dict[str, Any]]:
+    """The rows one level lists, in order, without user folders: `{"node", "name", "index"}` for an occurrence, `{"group":
+    [indices], "base", "key"}` for a group. With grouping on, siblings sharing an instance key, when there are 4 or more of them,
+    become one group row at the place of the first; the members are listed under it, in order, with their instance names."""
+    return _items_of(children, sibling_names(children), list(range(len(children))), grouping)
+
+
+# --- User folders (spec section 15) -------------------------------------------------------------------------------------
+
+def folder_members(node: dict[str, Any]) -> list[tuple[dict[str, Any], list[int]]]:
+    """(folder, member indices in sibling order) per user folder of one level (`node["folders"]`, in the folder order). An id that
+    names none of the listed children is skipped (a node cap can leave members out); an occurrence the answer lists in two folders
+    (the backend never does) is in the first only."""
+    children = node.get("children", [])
+    index_by_id: dict[str, int] = {}
+    for i, child in enumerate(children):
+        index_by_id.setdefault(child["occurrence_id"], i)
+    taken: set[int] = set()
+    out = []
+    for folder in node.get("folders") or []:
+        members = []
+        for occurrence_id in folder["occurrence_ids"]:
+            i = index_by_id.get(occurrence_id)
+            if i is not None and i not in taken:
+                taken.add(i)
+                members.append(i)
+        out.append((folder, sorted(members)))
+    return out
+
+
+def level_items(node: dict[str, Any], grouping: bool) -> list[dict[str, Any]]:
+    """The rows one level lists, in order (sections 4 and 15): the loose children (not in a user folder) as `sibling_items` gives
+    them, grouped among themselves, and one `{"folder", "members": [indices], "items"}` per user folder, placed where its first
+    member is in sibling order (as a group is); `items` are its members, grouped among themselves (a group never spans a folder's
+    edge). Folders with no member come last, in the folder order."""
+    children = node.get("children", [])
+    names = sibling_names(children)
+    folders = folder_members(node)
+    in_folder = {i for _, members in folders for i in members}
+    anchored: list[tuple[int, dict[str, Any]]] = []
+    for item in _items_of(children, names, [i for i in range(len(children)) if i not in in_folder], grouping):
+        anchored.append((item["group"][0] if "group" in item else item["index"], item))
+    empty = []
+    for folder, members in folders:
+        item = {"folder": folder, "members": members, "items": _items_of(children, names, members, grouping)}
+        if members:
+            anchored.append((members[0], item))
+        else:
+            empty.append(item)
+    anchored.sort(key=lambda pair: pair[0])
+    return [item for _, item in anchored] + empty
 
 
 # --- State slot -------------------------------------------------------------------------------------------------------
@@ -258,6 +311,16 @@ def feature_key(node_key: str, feature_id: str) -> str:
 
 def folder_key(node_key: str, folder: str) -> str:
     return node_key + "#" + folder
+
+
+def user_folder_key(node_key: str, folder_id: str) -> str:
+    """A user folder (section 15): the level's key and `#folder:<id>` (the root's `#folder:<id>`)."""
+    return node_key + "#folder:" + folder_id
+
+
+def rollback_key(node_key: str) -> str:
+    """The live part's rollback bar (section 13): `K#rollback`."""
+    return node_key + "#rollback"
 
 
 # --- The live part (spec section 13) -------------------------------------------------------------------------------------
@@ -404,7 +467,9 @@ def _row(key, kind, depth, label, state="none", bubble_=None, expandable=False, 
 
 
 def _expandable(node: dict[str, Any]) -> bool:
-    return node["kind"] != "missing" and (bool(node.get("children")) or (node.get("feature_count") or 0) > 0)
+    """Section 7 rule 6: not missing, and children, features or (version 5) user folders: a level the node cap cut still opens onto
+    its folders."""
+    return node["kind"] != "missing" and (bool(node.get("children")) or (node.get("feature_count") or 0) > 0 or bool(node.get("folders")))
 
 
 def visible_rows(
@@ -486,8 +551,14 @@ def visible_rows(
                 for item in contents[name]:
                     h = bool(item.get("hidden"))
                     add(_row(f"{node_key}#{item_kind}:{item['id']}", item_kind, depth + 1, item["label"], state="hidden" if h else "none", hidden=h), fkey)
-        for f in feats:
-            add(_row(feature_key(node_key, f["id"]), "feature", depth, f["label"], state=feature_state(f), hidden=bool(f.get("hidden"))), node_key, type_=f.get("type"))
+        # The rollback bar (section 13, version 5): whenever the part has a feature, directly before the first rolled-back feature,
+        # else after the last; never while a filter is on (`listed`).
+        bar_at = next((i for i, f in enumerate(feats) if f.get("rolled_back")), len(feats))
+        for i, f in enumerate(feats + [None]):
+            if i == bar_at and feats and listed is None:
+                add(_row(rollback_key(node_key), "rollback_bar", depth, "Rollback"), node_key)
+            if f is not None:
+                add(_row(feature_key(node_key, f["id"]), "feature", depth, f["label"], state=feature_state(f), hidden=bool(f.get("hidden"))), node_key, type_=f.get("type"))
 
     def emit_tail(node_key: str, depth: int) -> None:
         if live is not None and node_key == live_key:
@@ -550,15 +621,18 @@ def visible_rows(
             emit_level_folders(node, key, depth + 1)
             emit_tail(key, depth + 1)
 
-    def emit_level(node: dict[str, Any], node_key: str, depth: int) -> None:
-        children = node.get("children", [])
-        names = sibling_names(children)
-        for item in sibling_items(children, grouping):
+    def emit_items(level: list[dict[str, Any]], children: list[dict[str, Any]], names: list[dict[str, Any]], node_key: str, depth: int, parent: str) -> None:
+        """One level's items (`level_items`, or a user folder's own `items`); `parent` is the row they are listed under (the level's
+        row, or the folder's)."""
+        for item in level:
             if "node" in item:
-                emit_occurrence(item["node"], item["name"], depth, node_key)
+                emit_occurrence(item["node"], item["name"], depth, parent)
+                continue
+            if "folder" in item:
+                emit_user_folder(item, children, names, node_key, depth)
                 continue
             members = [children[i] for i in item["group"]]
-            live_members = [m for m in members if not m["suppressed"]]  # the group's state: its worst unsuppressed member (all suppressed: its worst)
+            # A group's key is its level's (`node_key`), also inside a user folder: its first member is in one folder only.
             key = group_key(node_key, members[0]["occurrence_id"])
             is_open = is_open_key(key)
             shown = add(
@@ -567,7 +641,7 @@ def visible_rows(
                     "group",
                     depth,
                     f"{item['base']} x{len(members)}",
-                    state=worst_state([state_slot(m, unsaved) for m in (live_members or members)]),
+                    state=_members_state(members),
                     bubble_=None if is_open else bubble(group_counts(members, unsaved)),
                     expandable=True,
                     is_open=is_open,
@@ -575,11 +649,46 @@ def visible_rows(
                     hidden=all(m["hidden"] for m in members),
                     suppressed=all(m["suppressed"] for m in members),
                 ),
-                node_key,
+                parent,
             )
             if shown and is_open:
                 for i in item["group"]:
                     emit_occurrence(children[i], names[i]["name"], depth + 1, key)
+
+    def _members_state(members: list[dict[str, Any]]) -> str:
+        """A group's or user folder's state: its worst unsuppressed member (all suppressed: its worst; none: `none`)."""
+        live_members = [m for m in members if not m["suppressed"]]
+        return worst_state([state_slot(m, unsaved) for m in (live_members or members)])
+
+    def emit_user_folder(item: dict[str, Any], children: list[dict[str, Any]], names: list[dict[str, Any]], node_key: str, depth: int) -> None:
+        """Section 15: a user folder at the depth of its level's children; open, its members (grouped among themselves) at depth + 1.
+        State, `hidden`, `suppressed` and the collapsed bubble as a group row's; it can open when it has members."""
+        members = [children[i] for i in item["members"]]
+        key = user_folder_key(node_key, item["folder"]["id"])
+        expandable = bool(members)
+        is_open = expandable and is_open_key(key)
+        shown = add(
+            _row(
+                key,
+                "folder",
+                depth,
+                item["folder"]["name"],
+                state=_members_state(members),
+                bubble_=None if is_open else bubble(group_counts(members, unsaved)),
+                expandable=expandable,
+                is_open=is_open,
+                count=len(members),
+                hidden=bool(members) and all(m["hidden"] for m in members),
+                suppressed=bool(members) and all(m["suppressed"] for m in members),
+            ),
+            node_key,
+        )
+        if shown and is_open:
+            emit_items(item["items"], children, names, node_key, depth + 1, key)
+
+    def emit_level(node: dict[str, Any], node_key: str, depth: int) -> None:
+        children = node.get("children", [])
+        emit_items(level_items(node, grouping), children, sibling_names(children), node_key, depth, node_key)
 
     if live is not None and live_key == "":
         emit_origin("", 1)
@@ -590,16 +699,29 @@ def visible_rows(
 
 
 def reveal(tree: dict[str, Any], path: list[str], grouping: bool = True) -> list[str]:
-    """The keys to open so the row at `path` is listed: each ancestor occurrence, and the group row an ancestor-or-self sits
-    in when grouping is on. The root is always open and is not listed."""
+    """The keys to open so the row at `path` is listed: each ancestor occurrence, the user folder an ancestor-or-self sits in
+    (section 15), and the group row it sits in when grouping is on; per level: the folder, the group, then the ancestor. The root
+    is always open and is not listed."""
     keys: list[str] = []
     node = tree
     for depth, occurrence_id in enumerate(path):
         children = node.get("children", [])
         parent_key = occurrence_key(path[:depth])
-        for item in sibling_items(children, grouping):
-            if "group" in item and any(children[i]["occurrence_id"] == occurrence_id for i in item["group"]):
-                keys.append(group_key(parent_key, children[item["group"][0]]["occurrence_id"]))
+
+        def holds(indices: list[int]) -> bool:
+            return any(children[i]["occurrence_id"] == occurrence_id for i in indices)
+
+        for item in level_items(node, grouping):
+            # Section 15: the user folder the node sits in, then the group inside it (if any).
+            inner = [item]
+            if "folder" in item:
+                if not holds(item["members"]):
+                    continue
+                keys.append(user_folder_key(parent_key, item["folder"]["id"]))
+                inner = item["items"]
+            for sub in inner:
+                if "group" in sub and holds(sub["group"]):
+                    keys.append(group_key(parent_key, children[sub["group"][0]]["occurrence_id"]))
         node = next(c for c in children if c["occurrence_id"] == occurrence_id)
         if depth < len(path) - 1:
             keys.append(occurrence_key(path[: depth + 1]))
@@ -625,7 +747,7 @@ TOKENS = {
     ":sketches": lambda r, fixed: r.get("type") == "sketch",
     ":mates": lambda r, fixed: r["kind"] == "mate",
 }
-NON_MATCHING_KINDS = frozenset({"root", "group", "mates_folder", "patterns_folder", "origin_folder", "bodies_folder", "planes_folder", "surfaces_folder", "curves_folder"})
+NON_MATCHING_KINDS = frozenset({"root", "group", "rollback_bar", "mates_folder", "patterns_folder", "origin_folder", "bodies_folder", "planes_folder", "surfaces_folder", "curves_folder"})
 
 
 def parse_query(query: str) -> tuple[list[str], list[str], list[str]]:
@@ -666,6 +788,12 @@ def filter_rows(
         for row in everything:
             if row["kind"] in NON_MATCHING_KINDS:
                 continue
+            if row["kind"] == "folder":
+                # Section 15: a user folder matches by its name only (users name folders to find them): every name term in its
+                # label, and no known token (tokens test a component's, feature's or item's own fields).
+                if terms and not tokens and all(term in row["label"].lower() for term in terms):
+                    matches.add(row["key"])
+                continue
             if all(term in row["label"].lower() for term in terms) and all(TOKENS[t](row, trace[row["key"]]["fixed"]) for t in tokens):
                 matches.add(row["key"])
     listed = {""}
@@ -681,7 +809,7 @@ def filter_rows(
 # --- Remembered open rows (spec section 12) -------------------------------------------------------------------------------
 
 MAX_STORED_KEYS = 2000
-OPEN_KINDS = frozenset({"assembly", "part", "group", "mates_folder", "patterns_folder", "origin_folder", "bodies_folder", "planes_folder", "surfaces_folder", "curves_folder"})
+OPEN_KINDS = frozenset({"assembly", "part", "group", "folder", "mates_folder", "patterns_folder", "origin_folder", "bodies_folder", "planes_folder", "surfaces_folder", "curves_folder"})
 
 
 def restore(tree: dict[str, Any], stored: list[str], live: dict[str, Any] | None = None, limit: int = MAX_STORED_KEYS) -> list[str]:
@@ -706,6 +834,8 @@ def build_tree(model: dict[str, Any], root_id: str, status: bool, max_depth: int
                              "patterns": {count, suppressed}}}}
         occ: {"id", "part" (a part id, or None for a missing file), "external_ref", "name_override", "fixed", "hidden",
               "suppressed", "color", "constraint": {status, dof, rigid_set, broken_mates, near_mates} | None}
+    A part may also carry `"folders": [{id, name, occurrence_ids}]` (section 15, `Part.tree_folders`), stored as given; the answer
+    lists each member id once, in the Part's occurrence order, leaving out ids that are not among the Part's occurrences.
     `status=False` drops `constraint` and the status-only counts, as the endpoint does without `?status=true`."""
     parts = model["parts"]
     counter = {"nodes": 0, "depth": False, "cap": False}
@@ -717,7 +847,19 @@ def build_tree(model: dict[str, Any], root_id: str, status: bool, max_depth: int
             mates.update(broken=None, near=None, held=None, lost=None)
         return mates
 
+    def folders_of(part: dict[str, Any]) -> list[dict[str, Any]]:
+        order = [o["id"] for o in part["occurrences"]]
+        taken: set[str] = set()
+        out = []
+        for folder in part.get("folders", []):
+            wanted = set(folder["occurrence_ids"]) - taken
+            ids = [oid for oid in dict.fromkeys(order) if oid in wanted]
+            taken.update(ids)
+            out.append({"id": folder["id"], "name": folder["name"], "occurrence_ids": ids})
+        return out
+
     def fill(part: dict[str, Any], node: dict[str, Any], ancestors: tuple[str, ...], path: list[str]) -> None:
+        node["folders"] = folders_of(part)
         node["mates"] = mates_of(part)
         node["patterns"] = {"count": 0, "suppressed": 0, **part.get("patterns", {})}
         problems = {"missing": 0, "cycles": 0, "broken": node["mates"]["broken"], "over_constrained": 0 if status else None, "near": node["mates"]["near"]}
@@ -773,6 +915,7 @@ def build_tree(model: dict[str, Any], root_id: str, status: bool, max_depth: int
             "mates": None,
             "patterns": None,
             "problems": None,
+            "folders": [],
             "children": [],
         }
         if part is not None:
@@ -801,6 +944,7 @@ def build_tree(model: dict[str, Any], root_id: str, status: bool, max_depth: int
         "mates": None,
         "patterns": None,
         "problems": None,
+        "folders": [],
         "children": [],
     }
     if root["occurrences"]:

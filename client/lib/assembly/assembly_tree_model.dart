@@ -62,6 +62,10 @@ enum AssemblyRowKind {
   matesFolder('mates_folder'),
   patternsFolder('patterns_folder'),
 
+  /// A user folder of an assembly level (spec section 15, version 5): some of the level's placed components, named by the person. Its key is
+  /// `<level key>#folder:<id>`; open, it lists its members (grouped among themselves). Not the Mates / Patterns / live part's folders.
+  folder('folder'),
+
   /// A mate or a pattern listed under its level's folder (spec section 14): supplied by the host with [AssemblyTreeModel.setFolderItems]
   /// once it has read that level's `/mates` or `/component-patterns`. Its state is [AssemblyTreeRow.itemState].
   mate('mate'),
@@ -79,7 +83,11 @@ enum AssemblyRowKind {
   body('body'),
   surface('surface'),
   curve('curve'),
-  defaultPlane('default_plane');
+  defaultPlane('default_plane'),
+
+  /// The live part's rollback bar (spec section 13, version 5), key `K#rollback`: among the live part's features, directly before the first
+  /// rolled-back one, else after the last; listed whenever the live part has a feature and no filter is on. Drawn as a thin bar.
+  rollbackBar('rollback_bar');
 
   final String wire;
   const AssemblyRowKind(this.wire);
@@ -558,9 +566,20 @@ class _N {
   final List<_N> children = [];
   String label = '';
 
-  /// Rows at this node's child level with grouping on: [_N] or [_G], in order. Filled in after the names.
+  /// Rows at this node's child level with grouping on: [_N], [_G] or [_F] (a user folder, spec section 15), in order. Filled in after the
+  /// names. [flat] is the same with grouping off (no [_G]).
   List<Object> layout = const [];
+  List<Object> flat = const [];
   _G? group;
+
+  /// The user folder this node sits in at its level (spec section 15), or null.
+  _F? folder;
+
+  /// This node's place among its siblings (sibling order).
+  int index = 0;
+
+  /// Its instance group's base name among the whole level (spec section 3), or null when it has none (renamed, or no usable name).
+  String? base;
 
   /// Rows below (not suppressed, not under a suppressed row, not missing) whose Part is unsaved. Depends on the unsaved set.
   int unsavedBelow = 0;
@@ -575,6 +594,16 @@ class _G {
   final String base;
   final List<_N> members = [];
   _G(this.key, this.base);
+}
+
+/// A user folder of one level (spec section 15): its members in sibling order, and their rows with grouping on ([layout]: [_N] or [_G]).
+class _F {
+  final String key;
+  final String id;
+  final String name;
+  final List<_N> members = [];
+  List<Object> layout = const [];
+  _F(this.key, this.id, this.name);
 }
 
 /// The result of [AssemblyTreeModel.filteredRows] (spec section 11): the rows to draw, and the tokens the query used that no filter knows.
@@ -624,10 +653,11 @@ final Map<String, _TokenTest> _filterTokens = {
 };
 
 /// Rows that never match themselves (spec sections 11, 13 and 14). Mate and pattern item rows match (by label and tokens); a folder is
-/// listed only as the parent of a match.
+/// listed only as the parent of a match. A user folder (section 15) is not here: it matches by its name alone (see [AssemblyTreeModel._filter]).
 const _nonMatchingKinds = {
   AssemblyRowKind.root,
   AssemblyRowKind.group,
+  AssemblyRowKind.rollbackBar,
   AssemblyRowKind.matesFolder,
   AssemblyRowKind.patternsFolder,
   AssemblyRowKind.originFolder,
@@ -707,10 +737,11 @@ class AssemblyTreeModel {
   Map<String, String>? _liveMs;
 
   // Load products.
-  List<_N> _top = const [];
   List<Object> _topLayout = const [];
+  List<Object> _topFlat = const [];
   final Map<String, _N> _byKey = {};
   final Map<String, _G> _groupsByKey = {};
+  final Map<String, _F> _foldersByKey = {};
   List<_N> _preorder = const [];
 
   List<AssemblyTreeRow>? _rows;
@@ -1190,7 +1221,7 @@ class AssemblyTreeModel {
   }
 
   /// Where [row] stands against the focus: the focused row, a row inside it, an ancestor (the root, the rows on the way down, and the group
-  /// a row on the way sits in) or outside. Rows of the live part (folders, features) are inside when the live row is the focused one.
+  /// or user folder a row on the way sits in) or outside. Rows of the live part (folders, features) are inside when the live row is the focused one.
   AssemblyFocusRole focusRoleOf(AssemblyTreeRow row) {
     if (_focus.isEmpty) return AssemblyFocusRole.none;
     final focus = _focusKey;
@@ -1198,9 +1229,13 @@ class AssemblyTreeModel {
     if (key == focus) return AssemblyFocusRole.focused;
     if (key.startsWith('$focus/') || key.startsWith('$focus#')) return AssemblyFocusRole.inside;
     if (key.isEmpty || focus.startsWith('$key/')) return AssemblyFocusRole.ancestor;
-    final group = row.kind == AssemblyRowKind.group ? _groupsByKey[key] : null;
-    if (group != null) {
-      for (final member in group.members) {
+    final members = switch (row.kind) {
+      AssemblyRowKind.group => _groupsByKey[key]?.members,
+      AssemblyRowKind.folder => _foldersByKey[key]?.members,
+      _ => null,
+    };
+    if (members != null) {
+      for (final member in members) {
         final mk = member.key;
         if (mk == focus || focus.startsWith('$mk/')) return AssemblyFocusRole.ancestor;
       }
@@ -1223,7 +1258,7 @@ class AssemblyTreeModel {
   }
 
   /// C4 (#12): the key of the row that stands for the occurrence at [path] in the list now: its own row, else (grouping on) the group row it
-  /// sits in, else the nearest ancestor that is listed (the occurrence is in a collapsed branch). Null when nothing but the root is listed
+  /// sits in, else the user folder it sits in, else the nearest ancestor that is listed (the occurrence is in a collapsed branch). Null when nothing but the root is listed
   /// or the path names no node. Never opens a row: the hover marks the row, it does not reveal.
   String? listedRowKeyOfPath(List<String> path) {
     for (var n = path.length; n >= 1; n--) {
@@ -1232,6 +1267,8 @@ class AssemblyTreeModel {
       if (indexOf(node.key) >= 0) return node.key;
       final g = node.group;
       if (_grouping && g != null && indexOf(g.key) >= 0) return g.key;
+      final f = node.folder; // spec section 15: else the user folder it sits in
+      if (f != null && indexOf(f.key) >= 0) return f.key;
     }
     return null;
   }
@@ -1253,13 +1290,15 @@ class AssemblyTreeModel {
     return index[key] ?? -1;
   }
 
-  /// The keys to open (in order) so the row at [path] is listed: each ancestor, and with grouping on the group row any node of the path
-  /// sits in (spec section 8). Empty when nothing is needed or the path is unknown. Does not change the open set: see [revealAndOpen].
+  /// The keys to open (in order) so the row at [path] is listed: each ancestor, the user folder any node of the path sits in (section 15),
+  /// and with grouping on the group row it sits in (spec section 8). Empty when nothing is needed or the path is unknown. Does not change the open set: see [revealAndOpen].
   List<String> reveal(List<String> path) {
     final keys = <String>[];
     for (var i = 0; i < path.length; i++) {
       final n = _byKey[_keyOf(path.sublist(0, i + 1))];
       if (n == null) return const [];
+      final f = n.folder; // spec section 15 (version 5): the folder first, then the group inside it
+      if (f != null) keys.add(f.key);
       final g = n.group;
       if (_grouping && g != null) keys.add(g.key);
       if (i < path.length - 1) keys.add(n.key);
@@ -1298,10 +1337,14 @@ class AssemblyTreeModel {
     final folder = item >= 0 ? key.substring(0, item) : key;
     final level = _levelFolderOwner(folder);
     if (level != null) return [...ownerKeys(level), if (item >= 0) folder];
-    if (_groupsByKey.containsKey(key)) {
+    final group = _groupsByKey[key];
+    if (group != null) {
       final slash = key.lastIndexOf('/');
-      return ownerKeys(slash < 0 ? '' : key.substring(0, slash));
+      // A group inside a user folder keeps its level's key (spec section 4): its folder is opened too.
+      final folder = group.members.first.folder;
+      return [...ownerKeys(slash < 0 ? '' : key.substring(0, slash)), if (folder != null) folder.key];
     }
+    if (_foldersByKey.containsKey(key)) return ownerKeys(key.substring(0, key.lastIndexOf('#folder:')));
     return const [];
   }
 
@@ -1328,6 +1371,7 @@ class AssemblyTreeModel {
       AssemblyRowKind.assembly,
       AssemblyRowKind.part,
       AssemblyRowKind.group,
+      AssemblyRowKind.folder,
       AssemblyRowKind.matesFolder,
       AssemblyRowKind.patternsFolder,
       AssemblyRowKind.originFolder,
@@ -1397,6 +1441,11 @@ class AssemblyTreeModel {
       for (final r in everything.rows) {
         if (_nonMatchingKinds.contains(r.kind)) continue;
         final label = r.label.toLowerCase();
+        if (r.kind == AssemblyRowKind.folder) {
+          // Spec section 15: a user folder matches by its name only: every name term in its label, and no known token.
+          if (terms.isNotEmpty && tokens.isEmpty && terms.every(label.contains)) matches.add(r.key);
+          continue;
+        }
         if (terms.every(label.contains) && tokens.every((t) => _filterTokens[t]!(r, trace[r.key]!.fixed))) matches.add(r.key);
       }
     }
@@ -1487,6 +1536,8 @@ class AssemblyTreeModel {
   bool _rowKeyExists(String key) {
     if (_byKey.containsKey(key)) return true;
     if (_groupsByKey.containsKey(key)) return true; // whatever the grouping switch says: it may be turned back on
+    // A user folder (spec section 15) while it can open: an empty one drops its open key (section 12), so it starts collapsed when it fills.
+    if (_foldersByKey[key]?.members.isNotEmpty ?? false) return true;
     final t = _tree;
     if (t == null) return false;
     if (_levelFolderOwner(key) != null) return true;
@@ -1531,7 +1582,8 @@ class AssemblyTreeModel {
   }
 
   bool _selectionExists(String key) {
-    if (key.isEmpty || _rowKeyExists(key) || _liveRefMap.containsKey(key)) return true;
+    // A user folder stays selectable while it is a row, empty or not (only its open key goes when it empties).
+    if (key.isEmpty || _rowKeyExists(key) || _foldersByKey.containsKey(key) || _liveRefMap.containsKey(key)) return true;
     final item = key.indexOf('#item:');
     if (item >= 0) {
       // A mate or pattern item: its folder still shows and still lists it (spec section 14).
@@ -1553,13 +1605,10 @@ class AssemblyTreeModel {
     _tree = tree;
     _byKey.clear();
     _groupsByKey.clear();
+    _foldersByKey.clear();
     final pre = <_N>[];
-    _top = _loadLevel(tree.children, null, pre);
+    _loadLevel(tree.children, null, pre);
     _preorder = pre;
-    _topLayout = _layoutOf(_top);
-    for (final n in pre) {
-      n.layout = _layoutOf(n.children);
-    }
     _countUnsaved();
     _liveRefs = null;
   }
@@ -1571,14 +1620,24 @@ class AssemblyTreeModel {
       nodes.add(n);
       _byKey[n.key] = n;
       pre.add(n);
-      if (d.children.isNotEmpty) n.children.addAll(_loadLevel(d.children, n, pre));
+      // A level with folders is laid out even when it lists no child (the node cap cut them): its folders are rows, empty (spec section 15).
+      if (d.children.isNotEmpty || d.folders.isNotEmpty) n.children.addAll(_loadLevel(d.children, n, pre));
     }
+    final ownerKey = parent?.key ?? '';
     _nameLevel(nodes);
+    final (layout, flat) = _layoutLevel(nodes, parent == null ? _tree!.folders : parent.dto.folders, ownerKey);
+    if (parent == null) {
+      _topLayout = layout;
+      _topFlat = flat;
+    } else {
+      parent.layout = layout;
+      parent.flat = flat;
+    }
     return nodes;
   }
 
-  /// Spec section 3: base names, instance groups and `<n>` numbers among one set of siblings. Sets each node's label and, for groups of
-  /// 4 or more (whether or not grouping is on), the node's group.
+  /// Spec section 3: base names, instance groups and `<n>` numbers among one set of siblings (the whole level, whatever folder a node is in).
+  /// Sets each node's label and place; the groups are [_layoutLevel]'s.
   void _nameLevel(List<_N> siblings) {
     // Instance groups: non-renamed siblings that place the same Part (missing: the same file).
     final byInstance = <String, List<_N>>{};
@@ -1594,6 +1653,7 @@ class AssemblyTreeModel {
     final numbered = <String, int>{};
     for (var i = 0; i < siblings.length; i++) {
       final n = siblings[i];
+      n.index = i;
       final d = n.dto;
       if (AssemblyTreeNaming.hasOverride(d.nameOverride)) {
         n.label = d.nameOverride!;
@@ -1601,6 +1661,7 @@ class AssemblyTreeModel {
       }
       final k = _instanceKey(d);
       final base = k == null ? null : baseOf[k];
+      n.base = base;
       if (base == null) {
         n.label = 'Component ${i + 1}';
         continue;
@@ -1614,20 +1675,78 @@ class AssemblyTreeModel {
         n.label = base;
       }
     }
-    // Group rows: 4 or more members with a name. Keyed by the first member.
-    for (final e in byInstance.entries) {
-      final base = baseOf[e.key];
-      final members = e.value;
-      if (base == null || members.length < 4) continue;
-      final first = members.first;
-      final parentKey = first.dto.path.length > 1 ? _keyOf(first.dto.path.sublist(0, first.dto.path.length - 1)) : '';
-      final gk = parentKey.isEmpty ? '#group:${first.dto.occurrenceId}' : '$parentKey/#group:${first.dto.occurrenceId}';
-      final g = _G(gk, base)..members.addAll(members);
-      _groupsByKey[gk] = g;
-      for (final m in members) {
-        m.group = g;
+  }
+
+  /// Spec sections 4 and 15 for one level: its user [folders] (the answer's, members in sibling order; an id that names none of [siblings] is
+  /// skipped, an id in two folders goes in the first), the groups (4 or more members with a name, formed inside each folder and among the
+  /// loose nodes separately, whether or not grouping is on; keyed by the level and the first member), and the level's rows with grouping on
+  /// and off: the loose nodes (or their groups) and each folder where its first member is; empty folders last, in the folder order.
+  (List<Object>, List<Object>) _layoutLevel(List<_N> siblings, List<AssemblyTreeFolderDto> folders, String ownerKey) {
+    final byId = <String, _N>{};
+    for (final n in siblings) {
+      byId.putIfAbsent(n.dto.occurrenceId, () => n);
+    }
+    final fs = <_F>[];
+    for (final f in folders) {
+      final folder = _F('$ownerKey#folder:${f.id}', f.id, f.name);
+      for (final id in f.occurrenceIds) {
+        final n = byId[id];
+        if (n == null || n.folder != null) continue;
+        n.folder = folder;
+        folder.members.add(n);
+      }
+      folder.members.sort((a, b) => a.index.compareTo(b.index));
+      fs.add(folder);
+      _foldersByKey.putIfAbsent(folder.key, () => folder);
+    }
+    void groupAmong(List<_N> nodes) {
+      final byInstance = <String, List<_N>>{};
+      for (final n in nodes) {
+        if (AssemblyTreeNaming.hasOverride(n.dto.nameOverride)) continue;
+        final k = _instanceKey(n.dto);
+        if (k != null) (byInstance[k] ??= []).add(n);
+      }
+      for (final members in byInstance.values) {
+        final base = members.first.base; // the level's name for them (section 3), not one worked out inside the folder
+        if (base == null || members.length < 4) continue;
+        final first = members.first;
+        final gk = ownerKey.isEmpty ? '#group:${first.dto.occurrenceId}' : '$ownerKey/#group:${first.dto.occurrenceId}';
+        final g = _G(gk, base)..members.addAll(members);
+        _groupsByKey[gk] = g;
+        for (final m in members) {
+          m.group = g;
+        }
       }
     }
+
+    final loose = [
+      for (final n in siblings)
+        if (n.folder == null) n
+    ];
+    groupAmong(loose);
+    for (final f in fs) {
+      groupAmong(f.members);
+      f.layout = _layoutOf(f.members);
+    }
+    List<Object> arrange(List<Object> looseItems) {
+      int anchor(Object item) => switch (item) {
+            _G g => g.members.first.index,
+            _F f => f.members.first.index,
+            _ => (item as _N).index,
+          };
+      final anchored = [
+        ...looseItems,
+        for (final f in fs)
+          if (f.members.isNotEmpty) f
+      ]..sort((a, b) => anchor(a).compareTo(anchor(b)));
+      return [
+        ...anchored,
+        for (final f in fs)
+          if (f.members.isEmpty) f
+      ];
+    }
+
+    return (arrange(_layoutOf(loose)), arrange(loose));
   }
 
   static String? _instanceKey(AssemblyTreeNodeDto d) {
@@ -1707,7 +1826,8 @@ class AssemblyTreeModel {
     return AssemblyRowState.none;
   }
 
-  bool _canOpen(_N n) => !n.missing && (n.children.isNotEmpty || (n.dto.featureCount ?? 0) > 0);
+  /// Spec section 7 rule 6: children, features, or (version 5) user folders: a level the node cap cut still opens onto its folders.
+  bool _canOpen(_N n) => !n.missing && (n.children.isNotEmpty || (n.dto.featureCount ?? 0) > 0 || n.dto.folders.isNotEmpty);
 
   AssemblyBubble? _bubbleFrom(int error, int warning, int unsaved) {
     if (error > 0) return AssemblyBubble(AssemblyBubbleLevel.error, error);
@@ -1741,7 +1861,7 @@ class AssemblyTreeModel {
       null,
     );
     if (_liveIn(w) && _live!.key.isEmpty) _emitOrigin('', 1, w);
-    _emitLevel(w.grouping ? _topLayout : _top, 1, '', w);
+    _emitLevel(w.grouping ? _topLayout : _topFlat, 1, '', w);
     _emitLevelFolders('', t.mates, t.patterns, t.statusFailed, 1, w);
     _emitTail('', 1, w);
     return w.rows;
@@ -1751,6 +1871,8 @@ class AssemblyTreeModel {
     for (final item in items) {
       if (item is _G) {
         _emitGroup(item, depth, parentKey, w);
+      } else if (item is _F) {
+        _emitUserFolder(item, depth, parentKey, w);
       } else {
         _emitNode(item as _N, depth, parentKey, w);
       }
@@ -1794,7 +1916,7 @@ class AssemblyTreeModel {
     );
     if (!shown || !open) return;
     if (_liveIn(w) && _live!.key == n.key) _emitOrigin(n.key, depth + 1, w);
-    _emitLevel(w.grouping ? n.layout : n.children, depth + 1, n.key, w);
+    _emitLevel(w.grouping ? n.layout : n.flat, depth + 1, n.key, w);
     _emitLevelFolders(n.key, d.mates, d.patterns, d.statusFailed, depth + 1, w);
     _emitTail(n.key, depth + 1, w);
   }
@@ -1846,23 +1968,25 @@ class AssemblyTreeModel {
     }
   }
 
-  void _emitGroup(_G g, int depth, String parentKey, _Walk w) {
-    final open = w.isOpen(g.key);
+  /// A group's or user folder's state, `hidden`, `suppressed` and bubble over its [members] (spec sections 4 to 6 and 15): the worst state
+  /// of its unsuppressed members (all suppressed: of all; none: `none`); hidden / suppressed when every member is (none: false); collapsed,
+  /// the bubble counts its unsuppressed members' own rows and everything below them; open, none.
+  (AssemblyRowState, bool, bool, AssemblyBubble?) _membersSummary(List<_N> members, bool open) {
     final live = [
-      for (final m in g.members)
+      for (final m in members)
         if (!m.dto.suppressed) m
     ];
-    final stateMembers = live.isEmpty ? g.members : live;
+    final stateMembers = live.isEmpty ? members : live;
     var state = AssemblyRowState.none;
-    var hidden = true;
-    var suppressed = true;
+    var hidden = members.isNotEmpty;
+    var suppressed = members.isNotEmpty;
     var first = true;
     for (final m in stateMembers) {
       final s = _stateOf(m);
       if (first || s.index < state.index) state = s;
       first = false;
     }
-    for (final m in g.members) {
+    for (final m in members) {
       hidden = hidden && (m.dto.hidden || _sessionHidden.contains(m.key));
       suppressed = suppressed && m.dto.suppressed;
     }
@@ -1879,6 +2003,38 @@ class AssemblyTreeModel {
       }
       bubble = _bubbleFrom(error, warning, unsaved);
     }
+    return (state, hidden, suppressed, bubble);
+  }
+
+  /// Spec section 15: a user folder at the depth of its level's children; open, its members (grouped among themselves) at depth + 1. It can
+  /// open when it has members.
+  void _emitUserFolder(_F f, int depth, String parentKey, _Walk w) {
+    final expandable = f.members.isNotEmpty;
+    final open = expandable && w.isOpen(f.key);
+    final (state, hidden, suppressed, bubble) = _membersSummary(f.members, open);
+    final shown = w.add(
+      AssemblyTreeRow(
+        key: f.key,
+        kind: AssemblyRowKind.folder,
+        depth: depth,
+        label: f.name,
+        state: state,
+        bubble: bubble,
+        expandable: expandable,
+        open: open,
+        count: f.members.length,
+        hidden: hidden,
+        suppressed: suppressed,
+      ),
+      parentKey,
+    );
+    if (!shown || !open) return;
+    _emitLevel(w.grouping ? f.layout : f.members, depth + 1, f.key, w);
+  }
+
+  void _emitGroup(_G g, int depth, String parentKey, _Walk w) {
+    final open = w.isOpen(g.key);
+    final (state, hidden, suppressed, bubble) = _membersSummary(g.members, open);
     final shown = w.add(
       AssemblyTreeRow(
         key: g.key,
@@ -2032,9 +2188,20 @@ class AssemblyTreeModel {
           }
       }
     }
+    // The rollback bar (spec section 13, version 5): whenever the part has a feature, directly before the first rolled-back feature, else
+    // after the last; never while a filter is on.
+    // Not `live`: the bar is no feature, body or plane, so it has no eye and is never a pick (the view and [_withPick] key on `live`).
+    final bar = AssemblyTreeRow(key: '$k#rollback', kind: AssemblyRowKind.rollbackBar, depth: depth, label: 'Rollback', state: AssemblyRowState.none);
+    final showBar = w.listed == null && l.features.isNotEmpty;
+    var barAdded = false;
     for (final f in l.features) {
+      if (showBar && !barAdded && f.rolledBack) {
+        w.add(bar, k);
+        barAdded = true;
+      }
       w.add(feature('$k#feature:${f.id}', depth, f), k);
     }
+    if (showBar && !barAdded) w.add(bar, k);
   }
 
   void _emitFeatures(String ownerKey, int depth, _Walk w) {

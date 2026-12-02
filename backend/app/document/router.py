@@ -19,6 +19,7 @@ from OCC.Core.TopoDS import TopoDS_Shape, topods
 from app.document.ai_plan import validate_ai_plan as validate_ai_plan_steps
 from app.document.appearance import resolve_appearance, resolve_faces, split_path
 from app.document.scenes_routes import drop_scene_overrides_of_pattern, drop_scene_overrides_through_occurrence, scenes_router
+from app.document.tree_folders_routes import ordered_members, tree_folders_router
 from app.document.appearance_routes import (
     apply_part_appearance_update,
     resolution_model as appearance_resolution_model,
@@ -4113,6 +4114,9 @@ def create_occurrence(part_id: str, payload: OccurrenceCreate) -> OccurrenceResp
     part = get_part_or_404(part_id)
     if any(occurrence.id == payload.id for occurrence in part.occurrences):
         raise HTTPException(status_code=409, detail=f"Occurrence '{payload.id}' already exists")
+    # User folders (spec section 15): back into its folder when the Part still has it. A folder deleted since (or "") is ignored and the
+    # occurrence comes back loose: folders are display only, and refusing would lose the occurrence (and the mates its undo re-creates).
+    folder = next((f for f in part.tree_folders if f.id == payload.folder_id), None) if payload.folder_id else None
     transform = (
         RigidTransform(
             translation=payload.transform.translation,
@@ -4139,6 +4143,9 @@ def create_occurrence(part_id: str, payload: OccurrenceCreate) -> OccurrenceResp
         ref_part_id=payload.ref_part_id or payload.resolved_part_id,
     )
     part.occurrences.append(occurrence)
+    if folder is not None:
+        # Spec section 15: back in its folder (it is new to the Part, so in no other folder); stored in the Part's occurrence order.
+        folder.occurrence_ids = ordered_members(part, dataclasses.replace(folder, occurrence_ids=[*folder.occurrence_ids, occurrence.id]))
     return _occurrence_response(occurrence)
 
 
@@ -4174,6 +4181,7 @@ def delete_occurrence(part_id: str, occurrence_id: str) -> Response:
     # The Appearance tool: overrides whose path goes through the occurrence go with it (the Mate cascade's rule).
     drop_overrides_through_occurrence(get_document(), part, occurrence_id)
     drop_scene_overrides_through_occurrence(get_document(), part, occurrence_id)  # scenes D8: the same rule for scene overrides
+    part.remove_from_tree_folders(occurrence_id)  # user folders (assembly tree spec section 15): it leaves its folder
     part.occurrences.remove(occurrence)
     return Response(status_code=204)
 
@@ -10822,4 +10830,5 @@ router.include_router(gear_router)
 router.include_router(spring_router)
 router.include_router(appearance_router)
 router.include_router(scenes_router)
+router.include_router(tree_folders_router)
 router.include_router(view_router)

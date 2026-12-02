@@ -3333,6 +3333,18 @@ class Scene:
     viewpoint: SceneViewpoint | None = None
 
 
+@dataclass
+class TreeFolder:
+    """A user folder of an assembly level's tree (`docs/assembly-tree/spec.md` section 15; tree overhaul scope 14.2, #18). Display
+    only: it changes nothing in geometry, mates, solving, export or a bill of materials. `occurrence_ids` are ids of the owning
+    Part's own occurrences; an occurrence is in at most one folder of its Part. Placed components only: no features, mates or
+    other folders."""
+
+    id: str
+    name: str
+    occurrence_ids: list[str] = field(default_factory=list)
+
+
 # The three default reference planes, by the `apiValue` the clients use.
 REFERENCE_PLANE_IDS = ("XY", "XZ", "YZ")
 
@@ -3420,6 +3432,15 @@ class Part:
     # Which of the three default planes are hidden, each one of `REFERENCE_PLANE_IDS`. Per plane since the build tree
     # lists them as rows (`docs/flutter-testing-feedback-2026-11-05-plan.md` item 4).
     hidden_reference_planes: set[str] = field(default_factory=set)
+    # User folders of this Part's own level in the assembly tree (spec section 15): display only, in the folder order. Saved in the
+    # file under `tree_folders`, left out when empty (`native_format._part_to_dict`).
+    tree_folders: list[TreeFolder] = field(default_factory=list)
+
+    def remove_from_tree_folders(self, occurrence_id: str) -> None:
+        """An occurrence leaving this Part (a delete) leaves its folder too; the folder stays, perhaps empty."""
+        for folder in self.tree_folders:
+            if occurrence_id in folder.occurrence_ids:
+                folder.occurrence_ids = [oid for oid in folder.occurrence_ids if oid != occurrence_id]
 
     @property
     def reference_planes_hidden(self) -> bool:
