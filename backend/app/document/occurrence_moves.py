@@ -20,8 +20,6 @@ from __future__ import annotations
 
 import copy
 import dataclasses
-import hashlib
-import json
 import uuid
 from dataclasses import dataclass, field
 
@@ -157,25 +155,37 @@ def _shadow(document: Document) -> Document:
     return Document(id=document.id, parts=parts, root_part_id=document.root_part_id)
 
 
-# A face / edge / vertex reference's re-validation fields: an ordinary read (`GET .../mates`, N1b's `refresh_mate_references`)
-# persists a re-found index or an adopted signature, which is not a change by the user and must not make the undo stale.
+# A face / edge / vertex reference's re-validation fields: an ordinary read (`GET .../mates`, an export or a save: N1b's
+# `refresh_mate_references`) persists a re-found index or an adopted signature, which is not a change by the user and must not make the
+# undo stale (manager review of D2+D3, finding 2). A re-pick of the reference by the user must (medium review of the fix).
 _REVALIDATED = ("index", "signature", "lineage")
 
 
-def _without_revalidation(value):
-    if isinstance(value, dict):
-        drop = _REVALIDATED if "shape_type" in value and "body_id" in value else ()
-        return {k: _without_revalidation(v) for k, v in value.items() if k not in drop}
-    if isinstance(value, list):
-        return [_without_revalidation(v) for v in value]
-    return value
+def _is_reference(value: dict) -> bool:
+    return "shape_type" in value and "body_id" in value
 
 
-def _digest(state: dict) -> str:
-    """A digest of a Part's assembly state as the user sees it: every field but a reference's re-validation fields (manager review of
-    D2+D3, finding 2)."""
-    canonical = json.dumps(_without_revalidation(state), sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(canonical.encode()).hexdigest()
+def _same_reference(after: dict, now: dict) -> bool:
+    """`now` is `after` or what a re-validation of it stores: a signed reference keeps its signature (its index may be re-found); an
+    unsigned one keeps its index (a signature may be adopted). Anything else is a re-pick."""
+    kept = {k for k in after if k not in _REVALIDATED}
+    if kept != {k for k in now if k not in _REVALIDATED} or not all(_unchanged(after[k], now[k]) for k in kept):
+        return False
+    if after.get("signature") is not None:
+        return _unchanged(after["signature"], now.get("signature"))
+    return _unchanged(after.get("index"), now.get("index"))
+
+
+def _unchanged(after, now) -> bool:
+    """`now` (a Part's assembly state, native shapes) is the state the move left (`after`), up to re-validation. Numbers compare by
+    value, so an `after` that went through a float-only client (`3.0`) still matches."""
+    if isinstance(after, dict) and isinstance(now, dict):
+        if _is_reference(after) and _is_reference(now):
+            return _same_reference(after, now)
+        return after.keys() == now.keys() and all(_unchanged(after[k], now[k]) for k in after)
+    if isinstance(after, list) and isinstance(now, list):
+        return len(after) == len(now) and all(_unchanged(a, b) for a, b in zip(after, now))
+    return after == now
 
 
 def _placements(document: Document, root: Part, part: Part) -> int:
@@ -456,7 +466,7 @@ def move_occurrence(part_id: str, payload: OccurrenceMoveRequest, dry_run: bool 
     undo = None
     if changed and not dry_run:
         undo = OccurrenceMoveUndo(
-            parts=[OccurrenceMoveUndoPart(part_id=pid, before=before_states[pid], after_digest=_digest(after_states[pid])) for pid in changed]
+            parts=[OccurrenceMoveUndoPart(part_id=pid, before=before_states[pid], after=after_states[pid]) for pid in changed]
         )
     # The whole answer is built before the commit (manager review, item 5): nothing after the commit can fail, so a move is never made
     # without its undo.
@@ -497,7 +507,7 @@ def undo_occurrence_move(part_id: str, payload: OccurrenceMoveUndo) -> Occurrenc
     stale = [
         entry.part_id
         for entry in payload.parts
-        if entry.part_id not in document.parts or _digest(assembly_state_to_dict(document.parts[entry.part_id])) != entry.after_digest
+        if entry.part_id not in document.parts or not _unchanged(entry.after, assembly_state_to_dict(document.parts[entry.part_id]))
     ]
     if stale:
         raise HTTPException(

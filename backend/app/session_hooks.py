@@ -55,7 +55,7 @@ def _is_dry_run(path: str, scope) -> bool:
     if not path.endswith("/occurrence-moves"):
         return False
     values = parse_qs(scope.get("query_string", b"").decode("latin-1"), keep_blank_values=True).get("dry_run")
-    return bool(values) and values[-1].strip().lower() in _TRUE
+    return bool(values) and values[-1].lower() in _TRUE
 
 
 def _header(scope, name: bytes) -> str | None:

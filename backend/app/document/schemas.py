@@ -4473,11 +4473,11 @@ class OccurrenceMoveMateDropped(BaseModel):
 
 
 class OccurrenceMoveUndoPart(BaseModel):
-    """One Part as it was before the move (`before`, the native file's shapes) and a digest of it just after (`after_digest`)."""
+    """One Part as it was before the move (`before`) and just after it (`after`, to tell a later change), the native file's shapes."""
 
     part_id: str
     before: dict
-    after_digest: str
+    after: dict
 
 
 class OccurrenceMoveUndo(BaseModel):

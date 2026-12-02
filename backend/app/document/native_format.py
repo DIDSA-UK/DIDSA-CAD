@@ -754,7 +754,7 @@ def _external_reference_from_dict(data: dict) -> ExternalVertexReference:
         lineage = LineageOrigin(
             feature_id=raw["feature_id"],
             body_id=raw["body_id"],
-            index=int(raw["index"]),
+            index=_whole_int(raw["index"], "index"),
             signature=_signature_from_dict(raw["signature"]) if lineage_kind == "vertex" else _shape_signature_from_dict(raw["signature"]),
             kind=lineage_kind,
         )
@@ -778,7 +778,7 @@ def _lineage_from_dict(raw: dict) -> LineageOrigin:
     return LineageOrigin(
         feature_id=raw["feature_id"],
         body_id=raw["body_id"],
-        index=int(raw["index"]),
+        index=_whole_int(raw["index"], "index"),
         signature=_signature_from_dict(raw["signature"]) if lineage_kind == "vertex" else _shape_signature_from_dict(raw["signature"]),
         kind=lineage_kind,
     )
@@ -995,7 +995,7 @@ def _subshape_ref_from_dict(data: dict) -> SubShapeRef:
         lineage = LineageOrigin(
             feature_id=raw["feature_id"],
             body_id=raw["body_id"],
-            index=int(raw["index"]),
+            index=_whole_int(raw["index"], "index"),
             signature=_shape_signature_from_dict(raw["signature"]),
             kind=raw.get("kind", "vertex"),
         )
@@ -2649,6 +2649,13 @@ def assembly_state_from_dict(data: dict, part: Part, known_part_ids: set[str]) -
 
 
 _INT_FIELDS: dict[type, tuple[str, ...]] = {}
+
+
+def _whole_int(value, name: str) -> int:
+    """`int(value)` that refuses a non-whole number rather than cutting it (`3.5` is not face 3; `3.0` is, from a float-only client)."""
+    if isinstance(value, float) and not value.is_integer():
+        raise NativeFormatError(f"{name} must be a whole number, not {value!r}")
+    return int(value)
 
 
 def _int_fields(cls: type) -> tuple[str, ...]:

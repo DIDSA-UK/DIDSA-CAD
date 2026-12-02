@@ -227,6 +227,27 @@ def test_a_read_made_while_an_inserting_create_runs_sees_the_whole_history(monke
     assert _order(part_id) == [sketch_id, made["id"], box_id]
 
 
+def test_a_field_another_request_replaces_during_an_insert_is_kept(monkeypatch):
+    """Medium review of the fix: the splice copies back only the fields the route itself replaced on the stand-in, not every field
+    that differs from the real Part (which would put back what another request had just replaced)."""
+    from app.document import router as router_module
+    from app.document.store import get_part_or_404 as real_part
+
+    part_id, sketch_id, box_id = _box()
+    real = real_part(part_id)
+    kept: list = []  # a new list (the check is by identity); a valid value, as the document outlives the test
+    real_check = router_module._validate_sketch_feature_payload
+
+    def replace_meanwhile(*args, **kwargs):
+        real.appearance_overrides = kept  # as `appearance_routes` replaces the list, from another request
+        return real_check(*args, **kwargs)
+
+    monkeypatch.setattr(router_module, "_validate_sketch_feature_payload", replace_meanwhile)
+    made = _post(part_id, "features/sketch", {"plane": "XZ"}, box_id)
+    assert real.appearance_overrides is kept
+    assert _order(part_id) == [sketch_id, made["id"], box_id]
+
+
 def test_an_empty_insert_before_means_absent():
     """Manager review, item 6: `?insert_before=` is no parameter (as `""` is for a move's `folder_id`), not a 422."""
     part_id, sketch_id, box_id = _box()

@@ -3,6 +3,7 @@
 `POST /parts/{root}/occurrence-moves` (reorder and restructure, carrying mates, `dry_run`, the refusals) and `.../undo`, each on a
 small hand-made assembly. Featureless documents (mates name fixed planes): no OCCT work."""
 
+import dataclasses
 import math
 
 import pytest
@@ -457,9 +458,11 @@ def _face_ref(path, body_id, index):
     return {"occurrence_id": path, "subshape_ref": {"body_id": body_id, "shape_type": "face", "index": index}, "plane_ref": None, "point_ref": None}
 
 
-def test_listing_the_mates_after_a_move_does_not_make_the_undo_stale():
-    """Finding 2: `GET .../mates` re-validates references and persists what it finds (an adopted signature). That is not a change
-    by the user: the undo still works."""
+@pytest.mark.parametrize("repick", [False, True])
+def test_listing_the_mates_after_a_move_does_not_make_the_undo_stale(repick):
+    """Finding 2: `GET .../mates` re-validates references and persists what it finds (a re-found index). That is not a change by the
+    user: the undo still works. A re-pick of the reference (another face of the same body) is one: the undo is stale (medium review
+    of the fix)."""
     from tests.test_feature_insert_before import _box
 
     plate_id, _, body_id = _box()
@@ -473,7 +476,6 @@ def test_listing_the_mates_after_a_move_does_not_make_the_undo_stale():
     assert client.post("/document/import/native", json=payload).status_code == 200
     before = _export()  # the export re-validates too (and persists): taken before the drift
     # A drifted reference: face 0's signature stored with index 1 (as after an upstream edit renumbered the faces).
-    import dataclasses
 
     from app.document.models import SubShapeRef, SubShapeType
     from app.document.router import compute_part_bodies
@@ -490,12 +492,23 @@ def test_listing_the_mates_after_a_move_does_not_make_the_undo_stale():
     assert client.get("/document/parts/sub/mates").status_code == 200
     stored = next(m for m in get_part_or_404("sub").mates if m.id == moved["new_id"])
     assert stored.references[0].subshape_ref.index == 0 != before_ref.index  # the listing did persist a re-found index
+    if repick:
+        face2 = SubShapeRef(body_id=body_id, shape_type=SubShapeType.FACE, index=2)
+        face2 = dataclasses.replace(face2, signature=measure_signature(body, face2, 2))
+        stored.references = [dataclasses.replace(stored.references[0], subshape_ref=face2), stored.references[1]]
+        response = client.post("/document/parts/asm/occurrence-moves/undo", json=answer["undo"])
+        assert response.status_code == 409 and response.json()["detail"]["type"] == "stale_undo", response.text
+        return
     _undo("asm", answer["undo"])
     restored = _export()
-    from app.document.occurrence_moves import _without_revalidation
 
-    strip = lambda doc: _without_revalidation([p for p in doc["document"]["parts"] if p["id"] in ("asm", "sub")])  # noqa: E731
-    assert strip(restored) == strip(before)  # the drift's signature is the only difference (the test put it there)
+    def unsigned(value):  # the drift's signature is the only difference (the test put it there)
+        if isinstance(value, dict):
+            return {k: unsigned(v) for k, v in value.items() if k != "signature"}
+        return [unsigned(v) for v in value] if isinstance(value, list) else value
+
+    strip = lambda doc: unsigned([p for p in doc["document"]["parts"] if p["id"] in ("asm", "sub")])  # noqa: E731
+    assert strip(restored) == strip(before)
     assert get_part_or_404("asm").mates[0].references[0].subshape_ref.signature == drifted.signature
 
 
@@ -517,7 +530,6 @@ def test_an_undo_that_went_through_a_float_only_client_still_reads():
     _robot(root_mates=[{**_mate("mf", "base", "arm/link"), "references": [_face_ref("base", "b1", 3), _face_ref("arm/link", "b2", 4)]}], arm_mates=[])
     before = _export()
     answer = _move("robot", ["arm", "link"], [])
-    bad = _floats(answer["undo"])
     _undo("robot", _floats(answer["undo"]))
     assert _export() == before
     index = get_part_or_404("robot").mates[0].references[0].subshape_ref.index
@@ -526,7 +538,15 @@ def test_an_undo_that_went_through_a_float_only_client_still_reads():
     mate_entry = next(p for p in again["undo"]["parts"] if p["part_id"] == "robot")
     mate_entry["before"]["mates"][0]["references"][0]["subshape_ref"]["index"] = 3.5
     assert _undo("robot", again["undo"], expect=422)["detail"]["type"] == "invalid_undo"
-    assert bad
+
+
+def test_a_lineage_index_that_is_not_whole_is_refused_not_cut():
+    """Medium review of the fix: the parsers' `int()` cut `3.5` to 3 before the whole-number check could see it."""
+    from app.document.native_format import NativeFormatError, _lineage_from_dict
+
+    lineage = {"feature_id": "f", "body_id": "b", "index": 3.5, "signature": {}, "kind": "face"}
+    with pytest.raises(NativeFormatError):
+        _lineage_from_dict(lineage)
 
 
 def test_the_answer_is_built_before_the_commit(monkeypatch):

@@ -58,11 +58,14 @@ def feature_insert_point(part: Part, insert_before: str) -> Iterator[Part]:
     """While the block runs, the request reads a stand-in for `part` (`get_part_or_404`) whose features stop just before
     `insert_before`; the real Part is never cut, so a save, a mesh or a job reading it meanwhile sees the whole history. When the block
     ends without an error, the stand-in's features (the prefix, plus whatever the route made or removed) are put in the real list in one
-    step, before the anchor and everything after it, and any other field the route set on the stand-in is copied over. After an error
+    step, before the anchor and everything after it, and any other field the route replaced on the stand-in is copied over. After an error
     the real Part's features are as they were."""
     with _splice_lock:
         index = _anchor_index(part, insert_before)
         stand_in = dataclasses.replace(part, features=part.features[:index])
+    # Each other field as the stand-in started: only a field the route itself replaced is copied back, so a change another request or a
+    # job made to the real Part meanwhile is kept (medium review of the fix).
+    started = {f.name: getattr(stand_in, f.name) for f in dataclasses.fields(Part) if f.name != "features"}
     token = _insertion.set((stand_in, part, index))
     try:
         with part_stand_in(part.id, stand_in):
@@ -71,9 +74,9 @@ def feature_insert_point(part: Part, insert_before: str) -> Iterator[Part]:
         _insertion.reset(token)
     with _splice_lock:
         part.features = [*stand_in.features, *part.features[index:]]
-        for f in dataclasses.fields(Part):
-            if f.name != "features" and getattr(stand_in, f.name) is not getattr(part, f.name):
-                setattr(part, f.name, getattr(stand_in, f.name))
+        for name, value in started.items():
+            if getattr(stand_in, name) is not value:
+                setattr(part, name, getattr(stand_in, name))
 
 
 def append_feature(part: Part, feature) -> None:

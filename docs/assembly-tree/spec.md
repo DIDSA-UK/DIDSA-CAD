@@ -821,18 +821,22 @@ new_part_id, new_id}`), `mates_dropped` (`{part_id, mate}`, the mate as `GET ...
 `appearance_overrides_dropped`, `scene_overrides_dropped`; `changed_part_ids` (every Part whose file the move changes: the client
 marks them unsaved); `undo`.
 
-**The undo.** `undo` is `{parts: [{part_id, before, after_digest}]}`: each changed Part's occurrences (ids, order, transforms), mates
-(with ids), folders, appearance overrides and scenes as they were, in the native file's shapes, and a digest of them as the move left
-them. Sending it back puts every one of those Parts back exactly (ids included: a mate that moved level, or an occurrence renamed by a
+**The undo.** `undo` is `{parts: [{part_id, before, after}]}`: each changed Part's occurrences (ids, order, transforms), mates
+(with ids), folders, appearance overrides and scenes as they were (`before`) and as the move left them (`after`), in the native file's
+shapes. Sending it back puts every one of those Parts back exactly (ids included: a mate that moved level, or an occurrence renamed by a
 clash, gets its old id back), all or none. It is refused with 409 (`stale_undo`, `part_ids`) when one of them has changed since the
 move, also with 409 `stale_undo` when putting it back would place a Part inside itself (a Part the move did not change has since
 been made to place the old parent), and with 422 (`invalid_undo`) when it does not read. The undo is not re-solved either.
 - **Send `undo` back as the raw JSON received** (keep the response body's text, or the parsed value untouched); do not rebuild it from
   typed fields. A client whose JSON reader makes every number a float (GDScript) is read leniently: a whole-number float in an integer
   field (`index: 3.0`) is read as the integer; any other value that does not fit is 422 `invalid_undo`.
-- **What counts as a change** for `stale_undo`: anything the user changed. A reference's re-validation fields (`index`, `signature`,
-  `lineage`, which `GET .../mates`, an export or a save re-find and store, N1b) are left out of the digest, so listing the mates after
-  a move does not make its undo stale; the undo puts them back as they were, and the next listing re-finds them.
+- **What counts as a change** for `stale_undo`: anything that differs from `after`, except what a re-validation stores
+  (`GET .../mates`, an export or a save re-find references and store them, N1b): a signed reference whose index was re-found (same
+  signature), an unsigned one that adopted a signature (same index), a changed `lineage`. So listing the mates after a move does not
+  make its undo stale, but re-picking a reference (another face) does. The undo puts the references back as they were, and the next
+  listing re-finds them.
+- A Part with neither features nor occurrences reads as an empty assembly, so a blank part just made is a target too: a client
+  confirms a drop onto a row that places nothing (D2-6).
 - The whole answer, `undo` included, is built before anything is stored: a move whose answer fails changes nothing.
 
 **Not seen:** Parts outside the tree (other files that place the old parent or the target Part, not loaded in this document) are not
