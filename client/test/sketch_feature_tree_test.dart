@@ -151,7 +151,7 @@ void main() {
     testWidgets('${desktop ? 'desktop' : 'phone'}: every live row has an eye that hides or shows it, except the sketch being edited',
         (tester) async {
       final toggled = <String>[];
-      await tester.pumpWidget(_host(_tree(toggled: toggled, openKeys: ['#bodies', '#planes']), desktop: desktop));
+      await tester.pumpWidget(_host(_tree(toggled: toggled, openKeys: ['#origin', '#bodies', '#planes']), desktop: desktop));
       await tester.pump();
       // No hover needed, on either platform: a lock has no bar.
       for (final key in ['#feature:early', '#feature:later', '#feature:ext', '#body:ext', '#plane:xy']) {
