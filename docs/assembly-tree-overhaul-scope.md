@@ -1435,6 +1435,7 @@ test in `tests/tree_c6.gd`.
     the end of Phase C, not in C3.
 
 **Nits carried:** (each chunk adds its own here, with the chunk it is for)
+- *X5:* C0 item 8 (the chain's push-out and fling) left undone (optional). B2's second leftover (a rename during the first load) was not reproduced; no change. Items 4 (`_appliedFocusPath`) and 7 (Isolate's owner) are code changes with no failing test. The reviews of #429 are owed (high on the PR, medium on its fixes). Half is `min(2/3 space, full - 3 rows)`; measured on 390 x 844: space 788, peek 164, half 525, full 764.
 - *X1+X2:* the selection-mode border and quick-column badge still follow `_selectionMode` only, so a mouse (always selecting) shows no
   mode cue; left so the desktop viewport has no permanent border (X4 or later may decide). The pattern direction pick
   (`componentPatternDirectionFromRef`) resolves against the root Part with a root path, unchanged and untested under a focus. A
@@ -1987,7 +1988,7 @@ change.
 | X1 + X2 (S1): mates under a focus (F9(b)); desktop selection (F11, F5) | done, awaiting merge | #424 | strongest | Not from the overhaul. One PR. Owner: try on DeX (13.8) |
 | X3 (S5) sketch mouse drag (F3) | PR open | 427 | Sonnet 5.5 | Not from the overhaul. `beginPointDrag` / `beginLineDrag` take the press point; the Orbit View's mouse grab and touch drag mode pass it. Not run on a device |
 | X4 (S6) Edit Mate, flickers (F7, F4, F14), C4-7, C10-4 | not started | | | F7, F4, F14 not from the overhaul |
-| X5 (S4) C0 + F6, F13, F15, F16 | not started | | | Replaces C0 (12.6) |
+| X5 (S4) C0 + F6, F13, F15, F16 | PR open; reviews owed | #429 | Sonnet 5.5 | Replaces C0 (12.6). `/code-review high` and `medium` NOT run (usage limit); owed. Not run on a device |
 | X6 (S3) contract (F1, F8), C10-2 | in review | 426 | Sonnet 5.5 | Vectors v4, spec 3 and 13; Flutter model passes v4; C10-2 done (model test). Manager review done (2 Dec): 2 important fixed, nits X6-6, X6-7 |
 | X7 (S7) X6 in Flutter, F9(a), C10-1, C10-5 | not started | | | |
 | X8 (S5) bodies while sketching (F2) | not started | | | Not from the overhaul |
