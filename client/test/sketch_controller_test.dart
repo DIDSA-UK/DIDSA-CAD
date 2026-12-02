@@ -3165,6 +3165,39 @@ void main() {
       expect(controller.points[startId]!.y - s0.y, closeTo(0, 1e-9));
     });
 
+    test('a Polygon edge grabbed with the cursor far away (the redirect to its vertex) does not move on a zero-travel update', () async {
+      controller.selectDrawTool(SketchTool.polygon);
+      controller.setPolygonSides(6);
+      await controller.handleCanvasTap(20, 20);
+      await controller.handleCanvasTap(30, 20);
+      controller.exitToSelectMode();
+      final polygon = controller.polygons.values.single;
+      final edge = controller.lines[polygon.lineIds.first]!;
+      final vertex = controller.points[edge.startPointId]!;
+      controller.moveCursorToSketchPoint(-500, 700);
+      expect(controller.beginLineDrag(edge.id, originX: vertex.x, originY: vertex.y), isTrue);
+      expect(controller.draggingPointId, edge.startPointId);
+      await controller.updatePointDrag(vertex.x, vertex.y);
+      final after = controller.points[edge.startPointId]!;
+      expect(after.x, closeTo(vertex.x, 1e-6));
+      expect(after.y, closeTo(vertex.y, 1e-6));
+    });
+
+    test('a Circle centre grabbed with the cursor far away moves by the pointer travel only', () async {
+      controller.selectDrawTool(SketchTool.circle);
+      await controller.handleCanvasTap(20, 20);
+      await controller.handleCanvasTap(25, 20);
+      controller.exitToSelectMode();
+      final circle = controller.circles.values.single;
+      final centre = controller.points[circle.centerPointId]!;
+      controller.moveCursorToSketchPoint(-500, 700);
+      expect(controller.beginPointDrag(circle.centerPointId, originX: centre.x, originY: centre.y), isTrue);
+      await controller.updatePointDrag(centre.x + 1, centre.y);
+      final after = controller.points[circle.centerPointId]!;
+      expect(after.x - centre.x, closeTo(1, 1e-9));
+      expect(after.y - centre.y, closeTo(0, 1e-9));
+    });
+
     test('without a press point the drag still starts from the cursor (touch, 2D canvas)', () async {
       final (_, startId, _) = await drawLine();
       final before = controller.points[startId]!;

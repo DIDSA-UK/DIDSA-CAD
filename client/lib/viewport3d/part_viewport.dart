@@ -811,6 +811,11 @@ class PartViewport extends StatefulWidget {
   /// only; nothing is written to the model.
   final bool soloFocus;
 
+  /// The sketcher's context (X8, F2): every placed instance in [assemblyInstances] is drawn faded ([kNonPrimaryAssemblyOpacity])
+  /// and none can be picked or hovered (the instances are in the focused Part's own frame, as the sketch is). Unlike a focus,
+  /// nothing nested in the focused path stays opaque. [focusedOccurrencePath] still says which instance [bodies] stands for.
+  final bool assemblyContextOnly;
+
   /// The `PhysicallyBasedMaterial`/lighting upgrade's own controls (see
   /// `ScenePreferences`) - same controlled-widget/next-rebuild-only
   /// convention as [bodyColourHex]/[bodyOpacity] just above for
@@ -1152,6 +1157,7 @@ class PartViewport extends StatefulWidget {
     this.bodyOpacity = ViewPreferences.defaultBodyOpacity,
     this.appearanceOverride,
     this.soloFocus = false,
+    this.assemblyContextOnly = false,
     this.roughness = ScenePreferences.defaultRoughness,
     this.lightIntensity = ScenePreferences.defaultLightIntensity,
     this.emissiveIntensity = ScenePreferences.defaultEmissiveIntensity,
@@ -2197,6 +2203,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         widget.bodiesHidden != oldWidget.bodiesHidden ||
         widget.appearanceOverride != oldWidget.appearanceOverride ||
         widget.soloFocus != oldWidget.soloFocus ||
+        widget.assemblyContextOnly != oldWidget.assemblyContextOnly ||
         widget.roughness != oldWidget.roughness ||
         widget.assemblyInstanceLooks != oldWidget.assemblyInstanceLooks) {
       setState(_syncAssemblyInstanceNodes);
@@ -2906,7 +2913,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     // own, it never will) - see [_syncZoomBounds]'s own doc comment.
     _syncZoomBounds(boundsOfBodies(widget.bodies));
     if (!_hasFramedCamera && widget.bodies.isEmpty) {
-      final assemblyBounds = _assemblyInstanceBounds();
+      final assemblyBounds = _assemblyInstanceBounds(forFraming: true);
       if (assemblyBounds != null) {
         _camera.setTarget(assemblyBounds.center);
         _hasFramedCamera = true;
@@ -2959,10 +2966,12 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       // (an exact target-Part match) - see [isOccurrencePathWithinFocus]'s
       // own doc comment for why that read a genuinely nested instance the
       // same as a peer/parent.
-      final fade = assemblyInstanceOpacity(
-        focusActive: focusedPath.isNotEmpty,
-        isFocusedInstance: isOccurrencePathWithinFocus(instance.occurrencePath, focusedPath),
-      );
+      final fade = widget.assemblyContextOnly
+          ? kNonPrimaryAssemblyOpacity
+          : assemblyInstanceOpacity(
+              focusActive: focusedPath.isNotEmpty,
+              isFocusedInstance: isOccurrencePathWithinFocus(instance.occurrencePath, focusedPath),
+            );
       final transform = matrix4FromRigidTransform(instance.worldTransform);
       final occurrenceKey = instance.occurrencePath.join('/');
       // Bug report (assembly testing): "a colour disc that when tapped
@@ -3335,7 +3344,12 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// this is only ever called from an explicit "Reset view" press or a
   /// geometry (re)load, never from a per-frame/per-drag hot path the way
   /// gizmo sizing is.
-  MeshBounds? _assemblyInstanceBounds() {
+  ///
+  /// [forFraming]: the bounds the camera is aimed at (the first frame, Fit / Reset, following a moved geometry). The sketcher's
+  /// context is only there to look at, so it is left out of those (the camera stays on the sketch and its bodies); zoom range and
+  /// clipping still count it, so it can be zoomed out to and is never cut off.
+  MeshBounds? _assemblyInstanceBounds({bool forFraming = false}) {
+    if (forFraming && widget.assemblyContextOnly) return null;
     vm.Vector3? min;
     vm.Vector3? max;
     for (final instance in widget.assemblyInstances) {
@@ -5879,6 +5893,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// own doc comment), factored out once a second caller needed the
   /// identical set (Phase 6a) rather than duplicated a second time.
   Set<String> _selectableOccurrencePaths() {
+    if (widget.assemblyContextOnly) return const {};
     final focusedPath = widget.focusedOccurrencePath;
     return {
       for (final instance in widget.assemblyInstances)
@@ -5900,6 +5915,14 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
           instance.occurrencePath.join('/'),
     };
   }
+
+  /// The bounds of the placed instances, as the camera framing ([forFraming]) or the zoom range reads them - public for tests.
+  @visibleForTesting
+  MeshBounds? debugAssemblyInstanceBounds({bool forFraming = false}) => _assemblyInstanceBounds(forFraming: forFraming);
+
+  /// The occurrence paths a pick or hover can land on right now - public for tests.
+  @visibleForTesting
+  Set<String> get debugSelectableOccurrencePaths => _selectableOccurrencePaths();
 
   /// Assembly support Phase 4 (`docs/assembly-scope.md` §3): [hitTestComponentInstances]
   /// wrapped as [_recomputeHover]'s own third hit-test candidate, mirroring
@@ -6754,12 +6777,12 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// [PartViewport.focusWorldTransformMatrix]), so its bounds are moved to where it is drawn before being combined.
   MeshBounds? _framingBounds() {
     final bodies = boundsOfBodies(widget.bodies);
-    if (!widget.soloFocus) return _enclosingBounds(bodies, _assemblyInstanceBounds());
+    if (!widget.soloFocus) return _enclosingBounds(bodies, _assemblyInstanceBounds(forFraming: true));
     final focus = widget.focusWorldTransformMatrix;
     final placed = bodies == null || focus == null
         ? bodies
         : MeshBounds(center: focus.transformed3(bodies.center), boundingSphereRadius: bodies.boundingSphereRadius);
-    return _enclosingBounds(placed, _assemblyInstanceBounds());
+    return _enclosingBounds(placed, _assemblyInstanceBounds(forFraming: true));
   }
 
   /// The smallest sphere enclosing both bounds - [_doRecentre] used to take whichever of the body/assembly spheres
@@ -6809,7 +6832,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     final lastAutoFramed = _lastAutoFramedTarget;
     if (lastAutoFramed == null) return;
     final bodyBounds = boundsOfBodies(widget.bodies);
-    final assemblyBounds = _assemblyInstanceBounds();
+    final assemblyBounds = _assemblyInstanceBounds(forFraming: true);
     final bodyRadius = bodyBounds?.boundingSphereRadius ?? 0;
     final assemblyRadius = assemblyBounds?.boundingSphereRadius ?? 0;
     final radius = math.max(bodyRadius, assemblyRadius);
