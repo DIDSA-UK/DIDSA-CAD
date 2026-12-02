@@ -13890,6 +13890,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// this session (as keys relative to the tree's root).
   void _syncTreeSideData() {
     _syncLevelFolderItems();
+    _treeModel.documentName = _treeDocumentName;
     _treeModel.setUnsavedPartIds(_unsavedPartIds);
     final rootPath = _treeRootPath;
     final prefix = rootPath.isEmpty ? '' : '${rootPath.join('/')}/';
@@ -17142,6 +17143,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// Starts the feature [action] - from the Feature picker sheet, or from a ribbon button on the desktop layout.
   Future<void> _runFeatureAction(FeaturePickerAction action) async {
     if (_busy) return;
+    // C10-1: a create flow is not an edit: whatever record an edit that never ended its rollback left must not be taken for this flow's own
+    // (its end would reselect that edit's feature, [_finishFeatureEdit]). Not while an edit's panel is still open (a ribbon button is live
+    // under it): that edit ends by itself and needs its record.
+    if (!_anyToolSessionActive) _featureEdit = null;
     switch (action) {
       case FeaturePickerAction.extrude:
         await _extrudeSelectedFeature();
@@ -18123,6 +18128,11 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// Counts the edits begun ([_beginFeatureEdit]): a late settle of an older one changes nothing once a newer one has begun.
   int _featureEditGen = 0;
 
+  /// The closed edit whose settle ([_settleFeatureEditMark]) is reading the Part's saved form now, and the unsaved-mark count when it began
+  /// (C10-5): null when no settle is out.
+  _FeatureEdit? _settlingEdit;
+  int _settlingMarks = 0;
+
   /// Feature types edited on a screen or a sheet of their own (a sketch's entities, a gear's design): their own flows, left as they were (the
   /// unsaved mark stays after them).
   bool _editWritesElsewhere(FeatureDto f) =>
@@ -18142,7 +18152,21 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (partId == null) return true;
     final partWasUnsaved = _unsavedPartIds.contains(partId);
     String? before;
-    if (!partWasUnsaved && !_editWritesElsewhere(feature)) {
+    // C10-5: the last edit of this Part closed and its settle has not answered yet, so the Part is marked only by that edit: this edit starts
+    // from what that one started from (when the Part has not been written since, and nothing but that edit marked it). A Cancel then takes the
+    // mark back; if the first edit changed something, the form read after this one differs from it and the mark stays.
+    final settling = _settlingEdit;
+    if (settling != null &&
+        partWasUnsaved &&
+        settling.gen == gen - 1 &&
+        settling.partId == partId &&
+        identical(settling.stack, stack) &&
+        settling.savedFormBefore != null &&
+        settling.writesBefore == _partWriteCount &&
+        _settlingMarks == _dirtyMarkCount &&
+        !_editWritesElsewhere(feature)) {
+      before = settling.savedFormBefore;
+    } else if (!partWasUnsaved && !_editWritesElsewhere(feature)) {
       final marks = _dirtyMarkCount;
       final toolBefore = _anyToolSessionActive || _mateActive || _componentPatternPanelActive || _moveRotateComponentActive;
       before = await _readSavedForm(partId);
@@ -18207,7 +18231,15 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final before = edit.savedFormBefore;
     if (before == null || edit.writesBefore != _partWriteCount) return;
     final marks = _dirtyMarkCount;
-    final now = await _readSavedForm(edit.partId);
+    // C10-5: a settle that is out is known to the next edit of the Part ([_beginFeatureEdit]).
+    _settlingEdit = edit;
+    _settlingMarks = marks;
+    final String? now;
+    try {
+      now = await _readSavedForm(edit.partId);
+    } finally {
+      if (identical(_settlingEdit, edit)) _settlingEdit = null;
+    }
     if (!mounted || now == null || now != before) return;
     if (marks != _dirtyMarkCount || edit.writesBefore != _partWriteCount || edit.gen != _featureEditGen || !identical(edit.stack, _focusStack)) {
       return;
@@ -18238,7 +18270,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       // C2: rollback is ended by _confirmCreatePlane/_cancelCreatePlane
       // instead, same "stays engaged for the panel's whole lifetime"
       // reasoning as the extrude branch above.
-      _openCreatePlanePanelForEdit(feature);
+      // C10-1: the "not opened" fallback the other branches have (a plane type that has no edit panel).
+      final opened = _openCreatePlanePanelForEdit(feature);
+      if (!opened) await _endRollback();
     } else if (feature.type == 'fillet') {
       // Prompt D: rollback is ended by _confirmFillet/_cancelFillet
       // instead, same "stays engaged for the panel's whole lifetime"
@@ -21158,7 +21192,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// CreatePlaneFeature - mirrors [_openExtrudePanelForEdit] exactly,
   /// including the "no zero-argument reconstruction" snapshot stash for
   /// [_cancelCreatePlane] to PATCH back verbatim.
-  void _openCreatePlanePanelForEdit(FeatureDto feature) {
+  bool _openCreatePlanePanelForEdit(FeatureDto feature) {
     // Gap (c): [FeatureDto] has no [curveFeatureId]/[curveParameter]
     // response fields yet (see `document_api_client.dart`'s own
     // `createCreatePlaneFeature`/`updateCreatePlaneFeature` doc comments),
@@ -21168,7 +21202,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     // `lineRef`/`pointRef`. Refuse rather than open a broken panel.
     if (feature.planeType == 'normal_to_curve_feature_at_parameter') {
       _showSnack('Editing this type of plane is not supported yet');
-      return;
+      return false;
     }
     final mode = switch (feature.planeType) {
       'offset_face' => CreatePlaneMode.offsetFace,
@@ -21196,6 +21230,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _entitiesBeforeCreatePlane = _selectedEntities;
       _selectedEntities = {};
     });
+    return true;
   }
 
   /// Debounces the panel's offset-field edits into a PATCH + Feature refresh,
@@ -26341,7 +26376,21 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _focusRootedPath != null ? (_focusStack?.levels ?? const <(String, String, String)>[]) : (_editAlone?.levels ?? const <(String, String, String)>[]);
 
   /// The root's name for the strips ("in Rover > Mast", the first crumb).
-  String get _treeRootDisplayName => _part?.name ?? _treeModel.tree?.partName ?? 'Assembly';
+  ///
+  /// X7: while the tree is rooted at the document's root Part it is the root row's name (`Rover <Part 1>`, spec section 3), else the Part's.
+  String get _treeRootDisplayName =>
+      AssemblyTreeModel.rootRowLabel(_part?.name ?? _treeModel.tree?.partName ?? 'Assembly', _treeDocumentName);
+
+  /// The `document_name` the tree's root row takes (X7; spec section 3): the document's file name, and only for a tree rooted at the
+  /// document's root Part: the tree in [_treeModel] is the root Part's own. Not Edit Alone's tree (rooted at the target's Part), nor the
+  /// focus-rooted fallback (rooted at the focused Part): their root is another Part, so this reads the tree itself, not the mode, and cannot
+  /// disagree with the rows while a load for a new root is out.
+  String? get _treeDocumentName {
+    final rootId = _part?.id;
+    if (rootId == null) return null;
+    final treeRoot = _treeModel.tree?.partId;
+    return treeRoot == null || treeRoot == rootId ? _documentFileName : null;
+  }
 
   /// Whether [tree] has a row for the focus ([_focusRelPath] below the nominal root) that is the focused Part.
   bool _treeHasFocusRow(AssemblyTreeResponseDto tree, List<String> rel, String focusPartId) {
@@ -27962,14 +28011,29 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final newName = await _promptRenameComponent(currentName, singlyInstanced: singlyInstanced);
     if (newName == null || !mounted || newName == currentName) return;
 
+    // F9(a) (X7): a Part that was never written (a new component) has no file to move yet: Rename renames the Part and the path its first Save
+    // will write, and the placement keeps no name of its own (it reads the Part's).
+    final neverWritten = singlyInstanced && _neverWrittenPartIds.contains(resolvedPartId);
     await _runGuarded(() async {
-      await _api.updateOccurrenceName(focusPartId, occurrence.id, newName);
+      await _api.updateOccurrenceName(focusPartId, occurrence.id, neverWritten ? '' : newName);
       if (singlyInstanced) {
         final partId = resolvedPartId;
         await _api.updatePart(partId, name: newName);
         final oldPath = _relativePathByPartId[partId];
         final root = _projectRoot;
-        if (oldPath != null && root != null) {
+        if (neverWritten) {
+          if (root != null) {
+            final others = {..._relativePathByPartId}..remove(partId);
+            try {
+              var newPath = await _autoAssignPath(root, stripNativeExtension(newName), others);
+              if (oldPath != null) newPath = siblingRelativePath(oldPath, newPath);
+              setState(() => _relativePathByPartId = {..._relativePathByPartId, partId: newPath});
+            } on StorageException catch (e) {
+              // The Part and the placement are renamed; the first Save writes the old path until this is retried.
+              setState(() => _errorMessage = 'Renamed the component, but could not choose a file name for it: ${e.message}');
+            }
+          }
+        } else if (oldPath != null && root != null) {
           // Keep the file's own extension (a legacy `.DIDSAprt` stays one):
           // silently converting on rename would be surprising, and nothing
           // else should change a file's extension implicitly.
@@ -28446,6 +28510,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     _pingSketchSource();
     _syncHoverInputs();
     _syncMateEdit();
+    // A Save As changes the document's name with no tree load (a plain field set: it only drops the model's cached rows when it changes).
+    _treeModel.documentName = _treeDocumentName;
     // What a flow forces visible changes the sketch outlines and planes drawn: refresh them when it does.
     final forcedSignature = _forcedVisibleCategories.toList()..sort();
     if (forcedSignature.join(',') != _lastForcedSignature) {
@@ -28692,15 +28758,18 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   ///     follows Save As, which rewrites that map.
   ///  2. Otherwise [_lastSavedFileName] (a legacy whole-session bundle).
   ///  3. Otherwise `_part?.name` - nothing saved/opened yet.
-  String get _displayPartName {
+  String get _displayPartName => _documentFileName ?? _part?.name ?? 'Part';
+
+  /// The file the document was opened from or saved as, without its extension ([_displayPartName]'s rules 1 and 2); null when it has none
+  /// yet (a document nothing was saved or opened from). The tree's root row takes it as its `document_name` (X7; spec section 3).
+  String? get _documentFileName {
     final rootId = _part?.id;
     if (_projectRoot != null && rootId != null) {
       final rootPath = _relativePathByPartId[rootId];
       if (rootPath != null) return stripNativeExtension(p.basename(rootPath));
     }
     final savedName = _lastSavedFileName;
-    if (savedName == null) return _part?.name ?? 'Part';
-    return stripNativeExtension(savedName);
+    return savedName == null ? null : stripNativeExtension(savedName);
   }
 
   // ---- Desktop layout (D6, `docs/desktop-layout-scope.md` section 2) --------------------------------------------

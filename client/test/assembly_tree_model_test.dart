@@ -183,6 +183,26 @@ void main() {
       expect(model.isOpen('$k1#bodies'), isFalse, reason: 'Bodies starts collapsed');
     });
 
+    test('X6-7: a clear then a set of the same row drops the open folders its new data no longer has', () {
+      final model = AssemblyTreeModel(tree: _tree('rover'));
+      const k1 = 'mast/arm/head';
+      AssemblyLivePart live({bool bodies = true}) =>
+          AssemblyLivePart(k1, bodies: bodies ? const [AssemblyLiveItem('b1', 'Body 1')] : const []);
+      model.setLivePart(live());
+      model.setOpen('$k1#bodies', true);
+      model.clearLivePart();
+      expect(model.openKeys, contains('$k1#bodies'), reason: 'kept while cleared (a short clear while the data reloads)');
+      model.setLivePart(live(bodies: false)); // back, and its last body went during the clear
+      expect(model.openKeys, isNot(contains('$k1#bodies')));
+      model.setLivePart(live()); // a body again
+      expect(model.isOpen('$k1#bodies'), isFalse, reason: 'Bodies starts collapsed');
+      // A clear then a set with the same data keeps what was open.
+      model.setOpen('$k1#bodies', true);
+      model.clearLivePart();
+      model.setLivePart(live());
+      expect(model.isOpen('$k1#bodies'), isTrue);
+    });
+
     test('C10-2: a live row switched away from keeps its open folders across a merge, and gets them back when it is live again', () {
       final model = AssemblyTreeModel(tree: _tree('rover'));
       AssemblyLivePart live(String key) => AssemblyLivePart(key, bodies: const [AssemblyLiveItem('b1', 'Body 1')]);

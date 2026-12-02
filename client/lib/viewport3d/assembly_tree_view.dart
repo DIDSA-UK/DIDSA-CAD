@@ -2065,13 +2065,17 @@ class _TreeRow extends StatefulWidget {
 class _TreeRowState extends State<_TreeRow> {
   bool _hover = false;
 
+  /// The Origin folder's icon (the live part's default planes, spec section 13).
+  static const IconData _originFolderIcon = Icons.open_with;
+
   static IconData _kindIcon(AssemblyRowKind k) => switch (k) {
         AssemblyRowKind.root => Icons.account_tree,
         AssemblyRowKind.assembly => Icons.account_tree_outlined,
         AssemblyRowKind.part => Icons.view_in_ar_outlined,
         AssemblyRowKind.missing => Icons.insert_drive_file_outlined,
         AssemblyRowKind.group => Icons.layers_outlined,
-        AssemblyRowKind.originFolder ||
+        // X7: Origin has its own look (the axes' glyph, as Fusion's and SOLIDWORKS' origin), the other folders the plain folder.
+        AssemblyRowKind.originFolder => _originFolderIcon,
         AssemblyRowKind.bodiesFolder ||
         AssemblyRowKind.planesFolder ||
         AssemblyRowKind.surfacesFolder ||
@@ -2097,6 +2101,7 @@ class _TreeRowState extends State<_TreeRow> {
   Widget _liveIcon(AssemblyTreeRow r, double size, Color colour) {
     switch (r.kind) {
       case AssemblyRowKind.originFolder:
+        return Icon(_originFolderIcon, size: size, color: colour);
       case AssemblyRowKind.bodiesFolder:
       case AssemblyRowKind.planesFolder:
       case AssemblyRowKind.surfacesFolder:

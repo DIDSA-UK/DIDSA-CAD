@@ -896,6 +896,7 @@ class AssemblyTreeModel {
   /// keeps them too, C10-2) but not stored while their rows are gone.
   void setLivePart(AssemblyLivePart? live) {
     final before = _live;
+    final clearedKey = _clearedLiveKey;
     _live = live;
     if (live == null) _liveOpenedFor = null;
     // C10-2: the row that was live (cleared, or another row made live) keeps its open folders for a return, across [merge] too.
@@ -915,6 +916,11 @@ class AssemblyTreeModel {
       _open.removeWhere((k) => !_rowKeyExists(k) && !_formerLiveFolder(k));
       final sel = selectedKey;
       if (sel != null && !_selectionExists(sel)) selectedKey = null;
+      _autoOpen.retainAll(_open);
+    } else if (_tree != null && before == null && live != null && clearedKey == live.key && _liveDataValid) {
+      // X6-7: a clear then a set of the same row prunes as a refresh of it does: a folder that emptied during the clear does not come back
+      // open when it fills again.
+      _open.removeWhere((k) => _isLiveRowKeyOf(live.key, k) && !_rowKeyExists(k));
       _autoOpen.retainAll(_open);
     } else if (_tree != null && before != null) {
       // X6 (C10-2, the return path): a row made live again after another one was live drops the folders of its own that its new data no

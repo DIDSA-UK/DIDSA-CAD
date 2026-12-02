@@ -9477,6 +9477,158 @@ void main() {
         expect(backend.extraParts['part-2']!['name'], 'Bracket');
       },
     );
+
+    testWidgets('X7: the root row follows the document\'s file name when a first Save names it (no tree load in between)', (tester) async {
+      final backend = _FakeDocumentBackend(seedOccurrences: [occurrence('occ-1')])
+        ..extraParts['part-2'] = {'id': 'part-2', 'name': 'Bracket', 'occurrences': <Map<String, dynamic>>[]};
+      final storage = _FakeStorageService();
+      final documentApi = DocumentApiClient(httpClient: MockClient((request) async => backend.handle(request)));
+      final sketchBackend = _FakeSketchBackend();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PartScreen(
+            documentApi: documentApi,
+            sketchApiFactory: () => SketchApiClient(httpClient: MockClient((r) async => sketchBackend.handle(r))),
+            storageService: storage,
+          ),
+        ),
+      );
+      await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
+      await switchLens(tester, 'Assembly');
+      expect(_TreeProbe(tester).model.visibleRows().first.label, 'Part 1', reason: 'nothing saved yet: no document name');
+      await openToolbar(tester);
+      await tester.tap(find.text('File'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.ensureVisible(find.text('Save All'));
+      await tester.pump();
+      await tester.tap(find.text('Save All'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.enterText(find.byType(TextFormField), 'Rover.didsa');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.enterText(find.byType(TextFormField), 'bracket.didsa');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(storage.files.keys, contains('Rover.didsa'));
+      expect(_TreeProbe(tester).model.visibleRows().first.label, 'Rover <Part 1>');
+    });
+
+    // F9(a) (X7): a component that was never written has no file to move: Rename renames the Part and the path its first Save writes.
+    group('on a new component (X7, F9(a))', () {
+      /// A document with a component made by Create Component (never written), opened for Rename on it.
+      Future<({_FakeDocumentBackend backend, _FakeStorageService storage})> createComponent(WidgetTester tester,
+          {void Function(_FakeStorageService storage)? configure}) async {
+        final backend = _FakeDocumentBackend();
+        final storage = _FakeStorageService();
+        configure?.call(storage);
+        final documentApi = DocumentApiClient(httpClient: MockClient((request) async => backend.handle(request)));
+        final sketchBackend = _FakeSketchBackend();
+        await tester.pumpWidget(
+          MaterialApp(
+            home: PartScreen(
+              documentApi: documentApi,
+              sketchApiFactory: () => SketchApiClient(httpClient: MockClient((r) async => sketchBackend.handle(r))),
+              storageService: storage,
+            ),
+          ),
+        );
+        await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
+        await switchLens(tester, 'Assembly');
+        await tapStartCommand(tester, 'Create Component');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        return (backend: backend, storage: storage);
+      }
+
+      Future<void> rename(WidgetTester tester, String to) async {
+        final panel = _TreeProbe(tester);
+        await panel.onOccurrenceLongPress(panel.occurrences.single);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.tap(find.byTooltip('More actions'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.ensureVisible(find.text('Rename'));
+        await tester.pump();
+        await tester.tap(find.text('Rename'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.enterText(find.byType(TextFormField), to);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.tap(find.widgetWithText(FilledButton, 'Rename'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+      }
+
+      Future<void> saveAll(WidgetTester tester) async {
+        await openToolbar(tester);
+        await tester.tap(find.text('File'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.ensureVisible(find.text('Save All'));
+        await tester.pump();
+        await tester.tap(find.text('Save All'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+      }
+
+      testWidgets('Rename, then Save All: the Part has the new name, the placement keeps none, and the file is written under it', (tester) async {
+        final (:backend, :storage) = await createComponent(tester);
+        final newPartId = backend.extraParts.keys.single;
+        expect(backend.occurrences.single['name_override'], 'Component 1');
+        await rename(tester, 'Left Bracket');
+        expect(backend.extraParts[newPartId]!['name'], 'Left Bracket');
+        expect(backend.occurrences.single['name_override'], isNull, reason: 'the placement reads the Part\'s name: no name of its own');
+        expect(_TreeProbe(tester).model.visibleRows().firstWhere((r) => r.key == backend.occurrences.single['id']).label, 'Left Bracket');
+        expect(storage.files, isEmpty, reason: 'nothing was written yet, so nothing was moved');
+        expect(find.textContaining('could not rename its file'), findsNothing);
+
+        await saveAll(tester);
+        expect(find.text('Saved 2 file(s)'), findsOneWidget);
+        expect(storage.files.keys, containsAll(['Part 1.didsa', 'Left Bracket.didsa']));
+        expect(storage.files.keys, isNot(contains('Component 1.didsa')));
+        // The parent refers to the new file.
+        final parent = jsonDecode(utf8.decode(storage.files['Part 1.didsa']!)) as Map<String, dynamic>;
+        final refs = [
+          for (final part in (parent['document'] as Map)['parts'] as List)
+            for (final o in (part as Map)['occurrences'] as List) (o as Map)['external_ref'],
+        ];
+        expect(refs, contains('Left Bracket.didsa'));
+        expect(refs, isNot(contains('Component 1.didsa')));
+      });
+
+      testWidgets('a name another file in the folder has takes a suffix, as an auto-assigned path does', (tester) async {
+        final (:backend, :storage) = await createComponent(tester, configure: (s) {
+          s.files['Left Bracket.didsa'] = Uint8List.fromList(utf8.encode('{}'));
+        });
+        await rename(tester, 'Left Bracket');
+        expect(backend.extraParts[backend.extraParts.keys.single]!['name'], 'Left Bracket');
+        await saveAll(tester);
+        expect(storage.files.keys, contains('Left Bracket (2).didsa'));
+        expect(utf8.decode(storage.files['Left Bracket.didsa']!), '{}', reason: 'the other file is not touched');
+      });
+
+      testWidgets('Rename on a Part that was already written still sets the placement name (and moves its file)', (tester) async {
+        final (:backend, :storage) = await createComponent(tester);
+        await saveAll(tester);
+        expect(storage.files.keys, contains('Component 1.didsa'));
+        await rename(tester, 'Right Bracket');
+        expect(backend.occurrences.single['name_override'], 'Right Bracket');
+        expect(backend.extraParts[backend.extraParts.keys.single]!['name'], 'Right Bracket');
+        expect(storage.files.keys, contains('Right Bracket.didsa'));
+        expect(storage.files.keys, isNot(contains('Component 1.didsa')));
+      });
+    });
   });
 
   // Save/project overhaul Phase 3 (`docs/save-project-overhaul-scope.md`
@@ -13962,6 +14114,49 @@ void main() {
         expect(find.descendant(of: find.byType(AssemblyTreeView), matching: find.text('Body 1')), findsOneWidget);
       });
 
+      testWidgets('X7: Origin has its own look and count, the default planes under it keep their hide-only bar', (tester) async {
+        await openPart(tester);
+        await _tapTreeRow(tester, 'Origin');
+        final origin = _TreeProbe(tester).model.visibleRows().firstWhere((r) => r.key == '#origin');
+        expect((origin.kind, origin.count, origin.open), (AssemblyRowKind.originFolder, 3, true));
+        expect(find.descendant(of: find.byKey(const ValueKey('tree-row:#origin')), matching: find.byIcon(Icons.open_with)), findsOneWidget);
+        expect(find.descendant(of: find.byKey(const ValueKey('tree-row:#planes')), matching: find.byIcon(Icons.folder_outlined)), findsOneWidget,
+            reason: 'the other folders keep the folder glyph');
+        expect(find.descendant(of: find.byKey(const ValueKey('tree-row:#origin')), matching: find.text('3')), findsOneWidget);
+        await _tapTreeRow(tester, 'XY plane');
+        await settle(tester);
+        expect(_TreeProbe(tester).model.selectedKey, '#plane:xy');
+        expect(find.byKey(const ValueKey('tree-bar-hide')), findsOneWidget);
+        expect(find.byKey(const ValueKey('tree-bar-edit')), findsNothing);
+        expect(find.byKey(const ValueKey('tree-bar-more')), findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+
+      // C10-1 (12.8): Create Plane's edit had no "not opened" fallback: with a plane type that has no edit panel the rollback stayed engaged
+      // and the edit's record was left for the next tool to find.
+      testWidgets('C10-1: Edit on a plane type with no edit panel rolls forward again and opens nothing', (tester) async {
+        final backend = await openPart(tester, features: [
+          partFeatures[0],
+          {
+            'type': 'create_plane', 'id': 'feature-3', 'locked': false, 'produces': 'plane', 'origin': [0.0, 0.0, 5.0],
+            'normal': [0.0, 0.0, 1.0], 'x_axis': [1.0, 0.0, 0.0], 'y_axis': [0.0, 1.0, 0.0],
+            'plane_type': 'normal_to_curve_feature_at_parameter',
+          },
+          partFeatures[1],
+        ]);
+        await _tapTreeRow(tester, 'Plane 1');
+        await tester.tap(find.byKey(const ValueKey('tree-bar-edit')));
+        await settle(tester);
+        await settle(tester);
+        expect(find.byType(CreatePlanePanel), findsNothing);
+        expect(find.text('Editing this type of plane is not supported yet'), findsOneWidget);
+        final rollbacks = backend.meshRequests.map((q) => q['rollback_excluded_feature_ids'] ?? '').toList();
+        expect(rollbacks.any((r) => r.contains('feature-2')), isTrue, reason: 'rolled back to the plane for the attempt');
+        expect(rollbacks.last, isEmpty, reason: 'and forward again: nothing is left rolled back');
+        expect(_TreeProbe(tester).model.selectedKey, '#feature:feature-3', reason: 'the edit ended: its feature is the selection');
+        expect(tester.takeException(), isNull);
+      });
+
       // Review of B4's fix round: in phone landscape a body picked in the viewport showed the tree's bar and the selection drawer at once.
       testWidgets('phone landscape: a viewport pick has the selection drawer and no bar; a feature row tapped in the tree has the bar and no drawer',
           (tester) async {
@@ -14460,10 +14655,8 @@ void main() {
         final model = _TreeProbe(tester).model;
         expect(_TreeProbe(tester).view.title, 'Build Tree');
         expect(model.liveKey, '', reason: 'nothing focused: the document root is the focused Part');
-        expect(rowKeys(tester), ['', '#origin', 'asm-1', 'asm-2', 'plate', '#mates', '#planes'].where(rowKeys(tester).contains).toList());
-        expect(rowKeys(tester), containsAll(['#origin', 'asm-1', 'asm-2', 'plate']));
-        expect(rowKeys(tester).indexOf('#origin'), lessThan(rowKeys(tester).indexOf('asm-1')),
-            reason: "the live root's Origin folder is its first child, above its components (version 4)");
+        // X6-5: the whole ordered list: Origin is the live root's first child, above its components (version 4).
+        expect(rowKeys(tester), ['', '#origin', 'asm-1', 'asm-2', 'plate']);
 
         // Make Focus on a part: the focused Part's row is the live row, and the tree is still the whole document's (B3).
         await focusPlate(tester);
@@ -15141,6 +15334,94 @@ void main() {
             await settle(tester);
             await closePanel(tester, 'Cancel');
             expect(unsaved(tester), contains('d1-part'), reason: "the Hide is a change of the Part's own, not the edit's");
+          });
+
+          // C10-5 (12.8): a second edit of the Part opened while the first one's settle was still reading left the Part marked after its Cancel.
+          testWidgets('C10-5: a second edit opened while the first one\'s settle is out still takes the mark back after its Cancel', (tester) async {
+            Completer<void>? hold;
+            await openDeep(tester, layout: desktop(), before: (request) async {
+              final h = hold;
+              if (h != null && request.url.path == '/document/export/native') {
+                hold = null;
+                await h.future;
+              }
+            });
+            await openDownTo(tester, ['asm-1', 'c1', 'd1']);
+            await doubleClick(tester, featureRow('asm-1/c1/d1#feature:d1-extrude'));
+            await _pumpUntil(tester, () => find.byType(ExtrudePanel).evaluate().isNotEmpty);
+            await settle(tester);
+            // The first edit's Cancel: its settle reads the Part's form, and that read is held.
+            final held = hold = Completer<void>();
+            final panel = tester.widget<ExtrudePanel>(find.byType(ExtrudePanel));
+            panel.onCancel();
+            await _pumpUntil(tester, () => hold == null);
+            await settle(tester);
+            expect(find.byType(ExtrudePanel), findsNothing);
+            expect(unsaved(tester), contains('d1-part'), reason: 'marked until the settle answers');
+            // The second edit, of the same Part, opens meanwhile (the part is live now: its feature row's own Edit).
+            final probe = _TreeProbe(tester);
+            final row = probe.model.visibleRows().firstWhere((r) => r.key == 'asm-1/c1/d1#feature:d1-extrude');
+            expect(row.live, isTrue);
+            probe.view.onRowEdit!(row);
+            await _pumpUntil(tester, () => find.byType(ExtrudePanel).evaluate().isNotEmpty);
+            await settle(tester);
+            held.complete();
+            await settle(tester);
+            await settle(tester);
+            await closePanel(tester, 'Cancel');
+            expect(unsaved(tester), isEmpty, reason: 'the Part is as the file has it: the second edit\'s Cancel takes the mark back');
+            expect(tester.takeException(), isNull);
+          });
+
+          // C10-1 review: the create flow's start clears a stale record, but a ribbon button is live under an open edit panel: that edit's own
+          // record must stay for its close.
+          testWidgets('C10-1: a ribbon Feature button pressed under an open edit panel leaves that edit\'s selection and settle alone', (tester) async {
+            await editInContext(tester, desktopLayout: true);
+            expect(find.byType(ExtrudePanel), findsOneWidget);
+            final plane = find.byKey(const ValueKey('ribbon-Plane'));
+            expect(plane, findsOneWidget);
+            await tester.tap(plane);
+            await settle(tester);
+            // Whatever the flow did to the panel, the edit's own end is still its own: its feature is the selection and nothing stays marked.
+            if (find.byType(ExtrudePanel).evaluate().isNotEmpty) await closePanel(tester, 'Cancel');
+            await settle(tester);
+            await settle(tester);
+            expect(_TreeProbe(tester).model.selectedKey, 'asm-1/c1/d1#feature:d1-extrude');
+            expect(unsaved(tester), isEmpty);
+          });
+
+          testWidgets('C10-5: and when the first edit did change the Part, the mark stays after the second one\'s Cancel', (tester) async {
+            Completer<void>? hold;
+            await openDeep(tester, layout: desktop(), before: (request) async {
+              final h = hold;
+              if (h != null && request.url.path == '/document/export/native') {
+                hold = null;
+                await h.future;
+              }
+            });
+            await openDownTo(tester, ['asm-1', 'c1', 'd1']);
+            await doubleClick(tester, featureRow('asm-1/c1/d1#feature:d1-extrude'));
+            await _pumpUntil(tester, () => find.byType(ExtrudePanel).evaluate().isNotEmpty);
+            await settle(tester);
+            // A real change, confirmed: the Part now differs from its file.
+            tester
+                .widget<ExtrudePanel>(find.byType(ExtrudePanel))
+                .onChanged(ExtrudeType.boss, 0.0, 25.0, null, ThicknessDirection.outward, null, true);
+            await tester.pump(const Duration(milliseconds: 600));
+            await settle(tester);
+            final held = hold = Completer<void>();
+            tester.widget<ExtrudePanel>(find.byType(ExtrudePanel)).onConfirm();
+            await _pumpUntil(tester, () => hold == null);
+            await settle(tester);
+            final probe = _TreeProbe(tester);
+            final row = probe.model.visibleRows().firstWhere((r) => r.key == 'asm-1/c1/d1#feature:d1-extrude');
+            probe.view.onRowEdit!(row);
+            await _pumpUntil(tester, () => find.byType(ExtrudePanel).evaluate().isNotEmpty);
+            await settle(tester);
+            held.complete();
+            await settle(tester);
+            await closePanel(tester, 'Cancel');
+            expect(unsaved(tester), contains('d1-part'), reason: 'the first edit\'s change is still unsaved');
           });
 
           testWidgets('a real edit, then Cancel: nothing is marked unsaved (the feature is back as it was)', (tester) async {
@@ -16207,6 +16488,56 @@ void main() {
         await settle(tester);
         expect(_TreeProbe(tester).model.selectedKey, 'asm-1#mates#item:m1');
         expect(_TreeProbe(tester).model.isOpen('asm-1#mates'), isTrue);
+      });
+    });
+
+    // X7 (13.6; spec 3): the root row reads `<document name> <<part name>>` while the tree is rooted at the document's root Part.
+    group('The root row\'s name (X7, F1)', () {
+      LayoutModeController desktop() =>
+          LayoutModeController(preference: LayoutPreference.desktop, windowSize: const Size(1280, 800), mouseActive: true);
+
+      Future<_FakeDocumentBackend> openSaved(WidgetTester tester, String path, {LayoutModeController? layout}) {
+        final storage = _FakeStorageService();
+        return openNested(tester, projectRoot: storage.root, relativePaths: {'part-1': path}, storage: storage, layout: layout);
+      }
+
+      String rootLabel(WidgetTester tester) => _TreeProbe(tester).model.visibleRows().first.label;
+
+      testWidgets('a document saved as Rover.didsa: the root row reads "Rover <Part 1>" (desktop)', (tester) async {
+        await openSaved(tester, 'Rover.didsa', layout: desktop());
+        expect(rootLabel(tester), 'Rover <Part 1>');
+        expect(find.descendant(of: find.byType(AssemblyTreeView), matching: find.text('Rover <Part 1>')), findsOneWidget);
+      });
+
+      testWidgets('a document saved as Rover.didsa: the root row reads "Rover <Part 1>" (phone)', (tester) async {
+        await openSaved(tester, 'Rover.didsa');
+        expect(rootLabel(tester), 'Rover <Part 1>');
+        expect(find.descendant(of: find.byType(AssemblyTreeView), matching: find.text('Rover <Part 1>')), findsOneWidget);
+      });
+
+      testWidgets('the same name twice, or no file name, leaves the Part\'s name', (tester) async {
+        await openSaved(tester, 'parts/part 1.didsa');
+        expect(rootLabel(tester), 'part 1', reason: 'the same (ignoring case): the document name alone');
+      });
+
+      testWidgets('Edit Alone\'s tree keeps its own root\'s name', (tester) async {
+        await openSaved(tester, 'Rover.didsa', layout: desktop());
+        await _TreeProbe(tester).menuAction('asm-1', 'Edit Alone');
+        await settle(tester);
+        await settle(tester);
+        expect(find.byKey(const ValueKey('edit-alone-pill')), findsOneWidget);
+        final model = _TreeProbe(tester).model;
+        expect(model.tree?.partId, 'sub');
+        expect(model.visibleRows().first.label, model.tree!.partName, reason: 'the target\'s name, with no document name');
+        expect(model.visibleRows().first.label, isNot(contains('Rover')));
+      });
+
+      testWidgets('the strips name the root as its row does', (tester) async {
+        await openSaved(tester, 'Rover.didsa', layout: desktop());
+        await _TreeProbe(tester).menuAction('asm-1', 'Make Focus');
+        await _pumpUntil(tester, () => tester.widget<PartViewport>(find.byType(PartViewport)).focusedOccurrencePath.join('/') == 'asm-1');
+        await settle(tester);
+        expect(_TreeProbe(tester).view.focusCrumbs.first, 'Rover <Part 1>');
       });
     });
 
