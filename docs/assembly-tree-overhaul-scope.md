@@ -1984,21 +1984,30 @@ change.
 
 | Chunk (session) | Status | PR | Model used | Notes |
 |---|---|---|---|---|
-| X1 + X2 (S1): mates under a focus (F9(b)); desktop selection (F11, F5) | done, awaiting merge | #424 | strongest | Not from the overhaul. One PR. Owner: try on DeX (13.8) |
-| X3 (S5) sketch mouse drag (F3) | PR open | 427 | Sonnet 5.5 | Not from the overhaul. `beginPointDrag` / `beginLineDrag` take the press point; the Orbit View's mouse grab and touch drag mode pass it. Not run on a device |
+| X1 + X2 (S1): mates under a focus (F9(b)); desktop selection (F11, F5) | merged 2 Dec | #424 | strongest | Not from the overhaul. One PR. Owner: try on DeX (13.8) |
+| X3 (S5) sketch mouse drag (F3) | merged 2 Dec | #427 | Sonnet 5.5 | Not from the overhaul. `beginPointDrag` / `beginLineDrag` take the press point; the Orbit View's mouse grab and touch drag mode pass it. Not run on a device |
 | X4 (S6) Edit Mate, flickers (F7, F4, F14), C4-7, C10-4 | not started | | | F7, F4, F14 not from the overhaul |
 | X5 (S4) C0 + F6, F13, F15, F16 | not started | | | Replaces C0 (12.6) |
-| X6 (S3) contract (F1, F8), C10-2 | in review | 426 | Sonnet 5.5 | Vectors v4, spec 3 and 13; Flutter model passes v4; C10-2 done (model test). Manager review done (2 Dec): 2 important fixed, nits X6-6, X6-7 |
+| X6 (S3) contract (F1, F8), C10-2 | merged 2 Dec | #426 | Sonnet 5.5 | Vectors v4, spec 3 and 13; Flutter model passes v4; C10-2 done (model test). Manager review done (2 Dec): 2 important fixed, nits X6-6, X6-7 |
 | X7 (S7) X6 in Flutter, F9(a), C10-1, C10-5 | not started | | | |
 | X8 (S5) bodies while sketching (F2) | not started | | | Not from the overhaul |
-| X9 (S2) test document (F10) | in review | #425 | not recorded | Lets the owner finish C2's check. `tools/test_documents/broken_mate_deep.py`, `docs/assembly-tree/test-documents/broken-mate-3-deep/`, `backend/tests/test_broken_mate_deep_document.py` |
+| X9 (S2) test document (F10) | merged 2 Dec | #425 | not recorded | Lets the owner finish C2's check. `tools/test_documents/broken_mate_deep.py`, `docs/assembly-tree/test-documents/broken-mate-3-deep/`, `backend/tests/test_broken_mate_deep_document.py` |
 | X10 | dissolved | | | Items moved to X4, X6, X7; C5-1, C5-2, C10-3 closed |
 | X11 (S8) VR | not started | | | v4 (from v2), root name, Origin folder, C8-1 to C8-3, C9-1 to C9-4 |
 
 ### 13.8 Hand-off
 
-**Investigation done (1 Dec 2026).** Findings located and placed; results in the findings file's section 4. In flight: X9 (#425, in review).
-**Next:** S1 (X1 + X2), S2 (X9), S3 (X6) and S5's X3, together (13.1).
+**Investigation done (1 Dec 2026).** Findings located and placed; results in the findings file's section 4.
+
+**State (2 Dec 2026):** S1 (X1 + X2, #424), S2 (X9, #425), S3 (X6, #426, manager review done) and S5's X3 (#427) are merged. In
+flight: nothing. **Next:** S4 (X5) and S8 (X11, VR) together; then S5 goes on to X8 once X5 is merged (its X3 is), then S6 (X4),
+then S7 (X7).
+
+**Carried nits placed (2 Dec):** X3's (a)-(c) go to **X8** (the same session, the same sketcher files). X1+X2's go to **X4** (the
+viewport and pick code): the mode cue for a mouse, the pattern direction pick under a focus, the stale Width ghost when the focus
+moves, `_pickScopeFace` and the Width parallel check sending an unrebased path; the `_anyToolSessionActive` / `_anyToolPanelOpen`
+overlap is X4's to tidy or leave. X6-2 to X6-5 and X6-7 are **X7**'s, as marked. X9's three stay carried (a CI step for the
+document copies; the OCCT face order on arm64; the two `compose` copies): none blocks the owner's C2 check.
 
 **Not verified by the investigation:** nothing was run on DeX, a phone, a GPU or the headset. F9(b) was reproduced (client probe
 and backend test). F11 was reproduced at the state level (the desktop opens in orbit mode and Move/Rotate leaves it there, with
