@@ -3131,7 +3131,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       !_confirmingSketchOrientation &&
       // X4 (review): with a mouse the viewport always selects ([_viewportSelectionMode]), so the button would switch nothing: it is not offered
       // (the border and the Start button's badge say the mode). Touch gives it back.
-      !LayoutModeScope.mouseActiveOf(context);
+      (_desktopLayout || !LayoutModeScope.mouseActiveOf(context));
 
   /// Every "pick a sketch/source Feature from the tree" session this file
   /// runs - each sets [_featureTreeVisible] true (so the tree can present
@@ -27073,7 +27073,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         _componentPatternPanelActive ||
         _moveRotateComponentActive ||
         (_focusStack?.currentOccurrencePath ?? const <String>[]).join('/') != _mateEditFocusKey ||
-        (_mateEditMateId != null && !_mates.any((m) => m.id == _mateEditMateId));
+        // The mate is gone only by a list read for this focus's Part (a list of another level is not an answer about it).
+        (_mateEditMateId != null && _listsPartId == _focusPartIdOrNull && !_mates.any((m) => m.id == _mateEditMateId));
     if (!stale) return;
     _mateEditSyncPending = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -27336,10 +27337,12 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       );
     }
     dialogRefresh = null;
-    // Cancel, Save and a dismissed dialog all end the live preview.
-    _matePreviewRequestToken++;
+    // Cancel, Save and a dismissed dialog all end the live preview. Not while New Mate is open over an Edit that [_syncMateEdit] ended: the
+    // token and the ghost are New Mate's then (review).
+    final newMateOwnsPreview = _mateActive;
+    if (!newMateOwnsPreview) _matePreviewRequestToken++;
     if (save == true) _commitMatePreviewGlide(); // M3: Save keeps the part where the preview put it; Cancel (or a dismissed dialog) glides it back
-    if (mounted) setState(() => _matePreviewMembers = const []);
+    if (mounted && !newMateOwnsPreview) setState(() => _matePreviewMembers = const []);
     if (save != true || !mounted) return;
     try {
       // Atomic: the edit and the re-solve are one call (see above).

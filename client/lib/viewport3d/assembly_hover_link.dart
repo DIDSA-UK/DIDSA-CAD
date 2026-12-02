@@ -162,4 +162,4 @@ bool hoverOverlayWanted(SelectionEntityRef hovered, Set<SelectionEntityRef> sele
 /// was computed for the pointer's last position ([exitedAt], the exit event's own, a few pixels of slack either side); a pointer that re-enters somewhere else (a menu closed and it was moved
 /// meanwhile, a window switch) is not over that entity, so the hit is dropped until the first move recomputes it. Unknown positions keep the hit.
 bool hoverHitSurvivesEnter({required Offset? exitedAt, required Offset enteredAt}) =>
-    exitedAt == null || (enteredAt - exitedAt).distance <= 6.0;
+    exitedAt == null || (enteredAt - exitedAt).distance <= 3.0;

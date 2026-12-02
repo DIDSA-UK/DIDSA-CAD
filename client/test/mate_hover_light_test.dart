@@ -90,7 +90,7 @@ void main() {
   group('hoverHitSurvivesEnter (C10-4)', () {
     test('the hit holds only when the pointer comes back where it left', () {
       expect(hoverHitSurvivesEnter(exitedAt: const Offset(100, 100), enteredAt: const Offset(100, 100)), isTrue);
-      expect(hoverHitSurvivesEnter(exitedAt: const Offset(100, 100), enteredAt: const Offset(104, 100)), isTrue);
+      expect(hoverHitSurvivesEnter(exitedAt: const Offset(100, 100), enteredAt: const Offset(102, 100)), isTrue);
       expect(hoverHitSurvivesEnter(exitedAt: const Offset(100, 100), enteredAt: const Offset(160, 100)), isFalse, reason: 'moved while a menu covered it');
       expect(hoverHitSurvivesEnter(exitedAt: null, enteredAt: const Offset(5, 5)), isTrue, reason: 'no position to compare: keep');
     });
