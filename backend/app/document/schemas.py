@@ -3741,7 +3741,7 @@ class OccurrenceCreate(BaseModel):
     # (stored whether or not `resolved_part_id` resolves).
     ref_part_id: str | None = None
     # User folders (assembly tree spec section 15, D1): the restored occurrence goes back into this folder of `part_id` (the undo of a
-    # delete, which took it out). A folder the Part does not have is a 422 and nothing is created.
+    # delete, which took it out). A folder the Part no longer has, or "", is ignored: the occurrence is restored in no folder.
     folder_id: str | None = None
 
 

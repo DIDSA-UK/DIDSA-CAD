@@ -27137,7 +27137,7 @@
    ],
    "tree": "folders_capped",
    "unsaved_part_ids": [],
-   "why": "A level the node cap cut (drawer_r: `truncated`, no children listed, its features let it open) still lists its folders, each empty (no member listed), after its children and before its Mates folder. At the root, a folder shows only its listed members (Fasteners 3, Panels 1); Electrics has none listed, so it is empty and comes last with Spares."
+   "why": "A level the node cap cut (drawer_r: `truncated`, no children listed, no features) can open because it has folders (section 7 rule 6), and lists them, each empty (no member listed), after its children and before its Mates folder. At the root, a folder shows only its listed members (Fasteners 3, Panels 1); Electrics has none listed, so it is empty and comes last with Spares."
   },
   {
    "expected": [
@@ -31726,7 +31726,7 @@
      },
      "cycle": false,
      "external_ref": "parts/drawer.didsa",
-     "feature_count": 1,
+     "feature_count": 0,
      "fixed": false,
      "folders": [
       {
@@ -31817,7 +31817,7 @@
      },
      "cycle": false,
      "external_ref": "parts/drawer.didsa",
-     "feature_count": 1,
+     "feature_count": 0,
      "fixed": false,
      "folders": [
       {

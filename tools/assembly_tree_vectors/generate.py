@@ -436,10 +436,10 @@ FOLDER_PARTS = {
     **{pid: part(name) for pid, name in (("frame", "Frame"), ("bolt", "Bolt M4"), ("panel", "Panel"), ("fan", "Fan"), ("box", "Box"), ("handle", "Handle"), ("carriage", "Carriage"), ("rail", "Rail"))},
 }
 FOLDERS = {"parts": FOLDER_PARTS}
-# The same shelf with a Drawer that has a feature (so a placement whose children the node cap cut can still open), walked with a node
-# cap of 15: drawer_r lists no children but keeps its Hardware folder (empty now); at the root the walk stops after drawer_r, so b7,
+# The same shelf walked with a node cap of 15: drawer_r (a featureless Drawer) lists no children but keeps its Hardware folder (empty
+# now), so it can still open; at the root the walk stops after drawer_r, so b7,
 # the lamp, the fan and panel_r are not listed and their folders show only the members that are.
-FOLDERS_CAPPED = {"parts": {**FOLDER_PARTS, "drawer": {**FOLDER_PARTS["drawer"], "feature_count": 1}}}
+FOLDERS_CAPPED = FOLDERS
 
 TREES = {
     "rover": ref.build_tree(ROVER, "rover", status=True),
@@ -965,8 +965,8 @@ CASES += [
     folder_case("folders_empty_cannot_open", "An empty folder cannot open: its open key is ignored (`open` false, `count` 0, no bubble); Electrics open lists the missing lamp and the suppressed fan.", "folders", ["#folder:f_spare", "#folder:f_elec"]),
     folder_case(
         "folders_node_capped_level",
-        "A level the node cap cut (drawer_r: `truncated`, no children listed, its features let it open) still lists its folders, each "
-        "empty (no member listed), after its children and before its Mates folder. At the root, a folder shows only its listed members "
+        "A level the node cap cut (drawer_r: `truncated`, no children listed, no features) can open because it has folders (section 7 "
+        "rule 6), and lists them, each empty (no member listed), after its children and before its Mates folder. At the root, a folder shows only its listed members "
         "(Fasteners 3, Panels 1); Electrics has none listed, so it is empty and comes last with Spares.",
         "folders_capped",
         ["drawer_r"],

@@ -1826,7 +1826,8 @@ class AssemblyTreeModel {
     return AssemblyRowState.none;
   }
 
-  bool _canOpen(_N n) => !n.missing && (n.children.isNotEmpty || (n.dto.featureCount ?? 0) > 0);
+  /// Spec section 7 rule 6: children, features, or (version 5) user folders: a level the node cap cut still opens onto its folders.
+  bool _canOpen(_N n) => !n.missing && (n.children.isNotEmpty || (n.dto.featureCount ?? 0) > 0 || n.dto.folders.isNotEmpty);
 
   AssemblyBubble? _bubbleFrom(int error, int warning, int unsaved) {
     if (error > 0) return AssemblyBubble(AssemblyBubbleLevel.error, error);

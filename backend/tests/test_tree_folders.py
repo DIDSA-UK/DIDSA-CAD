@@ -186,19 +186,21 @@ def test_a_file_from_before_d1_loads_unchanged():
 
 
 def test_the_undo_of_a_delete_puts_the_occurrence_back_in_its_folder():
-    """Manager review 1: `POST /parts/{id}/occurrences` (a delete's undo, keeping the id) takes `folder_id`; an unknown folder is a 422
-    and creates nothing; without it the occurrence comes back loose, as before."""
+    """Manager review 1: `POST /parts/{id}/occurrences` (a delete's undo, keeping the id) takes `folder_id`; without it the occurrence
+    comes back loose, as before. A folder deleted since (or "") is ignored: the occurrence is still restored, loose (medium review)."""
     _shelf()
     folder = _create("shelf", "Fasteners", ["a", "b"])
     restore = {**_occ("a", "pa"), "folder_id": folder["id"]}
     assert client.delete("/document/parts/shelf/occurrences/a").status_code == 204
     assert _stored("shelf") == [("Fasteners", ["b"])]
-    bad = client.post("/document/parts/shelf/occurrences", json={**restore, "folder_id": "nope"})
-    assert bad.status_code == 422 and bad.json()["detail"]["type"] == "folder_not_found"
-    assert [o.id for o in get_part_or_404("shelf").occurrences] == ["b", "c", "dr"]  # nothing created
     assert client.post("/document/parts/shelf/occurrences", json=restore).status_code == 201
     assert _stored("shelf") == [("Fasteners", ["b", "a"])]  # the Part's occurrence order: a is appended last
     assert _tree("shelf")["folders"][0]["occurrence_ids"] == ["b", "a"]
     assert client.delete("/document/parts/shelf/occurrences/c").status_code == 204
     assert client.post("/document/parts/shelf/occurrences", json=_occ("c", "pa")).status_code == 201
     assert _stored("shelf") == [("Fasteners", ["b", "a"])]  # no folder_id: loose
+    for gone in ("nope", ""):
+        assert client.delete("/document/parts/shelf/occurrences/c").status_code == 204
+        assert client.post("/document/parts/shelf/occurrences", json={**_occ("c", "pa"), "folder_id": gone}).status_code == 201
+        assert "c" in [o.id for o in get_part_or_404("shelf").occurrences]
+        assert _stored("shelf") == [("Fasteners", ["b", "a"])]

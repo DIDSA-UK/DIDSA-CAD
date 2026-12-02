@@ -467,7 +467,9 @@ def _row(key, kind, depth, label, state="none", bubble_=None, expandable=False, 
 
 
 def _expandable(node: dict[str, Any]) -> bool:
-    return node["kind"] != "missing" and (bool(node.get("children")) or (node.get("feature_count") or 0) > 0)
+    """Section 7 rule 6: not missing, and children, features or (version 5) user folders: a level the node cap cut still opens onto
+    its folders."""
+    return node["kind"] != "missing" and (bool(node.get("children")) or (node.get("feature_count") or 0) > 0 or bool(node.get("folders")))
 
 
 def visible_rows(

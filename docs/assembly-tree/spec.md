@@ -287,7 +287,8 @@ mate and pattern items it has fetched (per folder key, section 14).
    depth 1; then the root's own features, at depth 1 (a Part opened on its own: the root row and its features). This is section
    14's rule at the root.
 6. A row **can open** (`expandable`) when: an occurrence row is not missing and has children or `feature_count > 0`; a group or
-   folder always, except a user folder with no members (section 15). The root, missing rows, features, mate and pattern items, and cycle / truncated nodes with no children and no
+   folder always, except a user folder with no members (section 15). Version 5: an occurrence row whose node has `folders` can open too
+   (a level the node cap cut, with no children listed and no features, still opens onto its folders). The root, missing rows, features, mate and pattern items, and cycle / truncated nodes with no children and no
    features cannot. An open key on a row that cannot open is ignored (`open` is false).
 7. An open part row whose features are not fetched yet lists nothing under it (a client may show progress on the row).
 8. An open Mates or Patterns folder lists its level's items (kind `mate` / `pattern`) at depth + 1, from what the client fetched
@@ -689,8 +690,8 @@ edits the Part's, and so both.
 - A 422 changes nothing (a PATCH whose name is good and whose members are not leaves the name too). An unknown Part or folder is a 404.
 - **Deleting an occurrence** (`DELETE /parts/{owner}/occurrences/{id}`) takes it out of its folder; the folder stays, perhaps empty.
 - **Its undo** (`POST /parts/{owner}/occurrences`, which restores the occurrence with its id) takes an optional `folder_id`: the
-  restored occurrence goes back into that folder of `owner`. A folder `owner` does not have is a 422 (`detail.type`
-  `folder_not_found`) and nothing is created; without `folder_id` the occurrence comes back in no folder.
+  restored occurrence goes back into that folder of `owner`. A folder `owner` no longer has (deleted since), or `""`, is ignored and the
+  occurrence comes back in no folder: folders are display only, and refusing would lose the occurrence. Without `folder_id`, no folder.
 - There is no listing call: the folders come with the tree answer (section 1, `folders`).
 
 **Rows** (section 7). Each user folder of an open level (the root, an open assembly row, a live row's children) is a row:
@@ -715,7 +716,8 @@ edits the Part's, and so both.
 - **Grouping** (section 4) runs inside each folder and among the loose children separately: a group never spans a folder's edge. A
   group inside a folder is listed under it (depth + 1) with its members at depth + 2.
 - A client reads a folder's members from the answer's `occurrence_ids`, skipping an id that names none of the level's listed children
-  (a node cap can leave some out), and takes an id listed in two folders (the backend never answers one) in the first only.
+  (a node cap can leave some out: such a folder then reads empty, or short, though the Part still has members in it; a client should not
+  call it empty while the answer says the tree is truncated), and takes an id listed in two folders (the backend never answers one) in the first only.
 
 **Filter** (section 11). A user folder **matches by its name**: when the query has at least one name term, every name term is in its
 label, and the query has **no known token** (tokens test a component's, feature's or item's own fields; users name folders to find
