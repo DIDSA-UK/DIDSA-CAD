@@ -2913,7 +2913,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     // own, it never will) - see [_syncZoomBounds]'s own doc comment.
     _syncZoomBounds(boundsOfBodies(widget.bodies));
     if (!_hasFramedCamera && widget.bodies.isEmpty) {
-      final assemblyBounds = _assemblyInstanceBounds();
+      final assemblyBounds = _assemblyInstanceBounds(forFraming: true);
       if (assemblyBounds != null) {
         _camera.setTarget(assemblyBounds.center);
         _hasFramedCamera = true;
@@ -3344,9 +3344,12 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// this is only ever called from an explicit "Reset view" press or a
   /// geometry (re)load, never from a per-frame/per-drag hot path the way
   /// gizmo sizing is.
-  MeshBounds? _assemblyInstanceBounds() {
-    // The sketcher's context is only there to look at: it must not decide what the camera frames or how far it zooms.
-    if (widget.assemblyContextOnly) return null;
+  ///
+  /// [forFraming]: the bounds the camera is aimed at (the first frame, Fit / Reset, following a moved geometry). The sketcher's
+  /// context is only there to look at, so it is left out of those (the camera stays on the sketch and its bodies); zoom range and
+  /// clipping still count it, so it can be zoomed out to and is never cut off.
+  MeshBounds? _assemblyInstanceBounds({bool forFraming = false}) {
+    if (forFraming && widget.assemblyContextOnly) return null;
     vm.Vector3? min;
     vm.Vector3? max;
     for (final instance in widget.assemblyInstances) {
@@ -5913,6 +5916,10 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     };
   }
 
+  /// The bounds of the placed instances, as the camera framing ([forFraming]) or the zoom range reads them - public for tests.
+  @visibleForTesting
+  MeshBounds? debugAssemblyInstanceBounds({bool forFraming = false}) => _assemblyInstanceBounds(forFraming: forFraming);
+
   /// The occurrence paths a pick or hover can land on right now - public for tests.
   @visibleForTesting
   Set<String> get debugSelectableOccurrencePaths => _selectableOccurrencePaths();
@@ -6770,12 +6777,12 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// [PartViewport.focusWorldTransformMatrix]), so its bounds are moved to where it is drawn before being combined.
   MeshBounds? _framingBounds() {
     final bodies = boundsOfBodies(widget.bodies);
-    if (!widget.soloFocus) return _enclosingBounds(bodies, _assemblyInstanceBounds());
+    if (!widget.soloFocus) return _enclosingBounds(bodies, _assemblyInstanceBounds(forFraming: true));
     final focus = widget.focusWorldTransformMatrix;
     final placed = bodies == null || focus == null
         ? bodies
         : MeshBounds(center: focus.transformed3(bodies.center), boundingSphereRadius: bodies.boundingSphereRadius);
-    return _enclosingBounds(placed, _assemblyInstanceBounds());
+    return _enclosingBounds(placed, _assemblyInstanceBounds(forFraming: true));
   }
 
   /// The smallest sphere enclosing both bounds - [_doRecentre] used to take whichever of the body/assembly spheres
@@ -6825,7 +6832,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     final lastAutoFramed = _lastAutoFramedTarget;
     if (lastAutoFramed == null) return;
     final bodyBounds = boundsOfBodies(widget.bodies);
-    final assemblyBounds = _assemblyInstanceBounds();
+    final assemblyBounds = _assemblyInstanceBounds(forFraming: true);
     final bodyRadius = bodyBounds?.boundingSphereRadius ?? 0;
     final assemblyRadius = assemblyBounds?.boundingSphereRadius ?? 0;
     final radius = math.max(bodyRadius, assemblyRadius);
