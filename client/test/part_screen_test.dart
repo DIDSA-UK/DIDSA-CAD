@@ -15554,6 +15554,19 @@ void main() {
             expect(find.byType(AlertDialog), findsNothing);
           });
 
+          testWidgets('an open Edit ends as a Cancel when another tool opens over it', (tester) async {
+            final backend = await openRootMate(tester, layout: desktop());
+            await chooseEdit(tester);
+            expect(find.byKey(const ValueKey('mate-edit-panel')), findsOneWidget);
+            (tester.widget(find.byKey(const ValueKey('ribbon-tab-evaluate'))) as dynamic).onTap();
+            await settle(tester);
+            tester.widget<InkWell>(find.byKey(const ValueKey('ribbon-Measure'))).onTap!();
+            await settle(tester);
+            await settle(tester);
+            expect(find.byKey(const ValueKey('mate-edit-panel')), findsNothing, reason: 'Measure took the pane');
+            expect(backend.mateUpdates, isEmpty, reason: 'an end like this is a Cancel');
+          });
+
           testWidgets('Esc cancels an open Edit, as it does a tool panel', (tester) async {
             await openRootMate(tester, layout: desktop());
             await chooseEdit(tester);
@@ -15671,14 +15684,40 @@ void main() {
             expect(tester.widget<PartViewport>(find.byType(PartViewport)).matePreviewMembers, isEmpty);
           });
 
-          testWidgets('the phone layout with a mouse shows selection mode (the cue follows what the viewport does)', (tester) async {
-            await openWithLevelMates(tester, layout: LayoutModeController(preference: LayoutPreference.phone, windowSize: const Size(1280, 800), mouseActive: true));
+          testWidgets('the phone layout with a mouse shows selection mode and offers no Orbit / Select button (nothing to switch); touch gives it back', (tester) async {
+            final layout = LayoutModeController(preference: LayoutPreference.phone, windowSize: const Size(1280, 800), mouseActive: true);
+            await openWithLevelMates(tester, layout: layout);
             expect(viewport(tester).selectionMode, isTrue);
             final start = tester.widget<StartButton>(find.byType(StartButton));
-            expect(start.modeBadge, isNotNull, reason: 'the badge on the Start button');
-            final button = start.quickButtons.firstWhere((b) => b.key == const ValueKey('quick-selection-mode-fab'));
-            expect(button.selected, isTrue);
-            expect(button.tooltip, 'Switch to orbit mode');
+            expect(start.modeBadge, isNotNull, reason: 'the badge on the Start button says it');
+            expect(start.quickButtons.where((b) => b.key == const ValueKey('quick-selection-mode-fab')), isEmpty);
+            expect(find.byType(FloatingActionButton).evaluate().where((e) => (e.widget as FloatingActionButton).heroTag == 'selection-mode-fab'), isEmpty);
+            layout.notePointer(PointerDeviceKind.touch);
+            await settle(tester);
+            final touched = tester.widget<StartButton>(find.byType(StartButton));
+            expect(touched.quickButtons.where((b) => b.key == const ValueKey('quick-selection-mode-fab')), hasLength(1));
+            expect(touched.modeBadge, isNull, reason: 'back in orbit mode');
+          });
+
+          testWidgets('a New Mate left open while the focus moves out gets its preview back for the picks that are valid there (after the refresh)', (tester) async {
+            final backend = await openWithLevelMates(tester);
+            await _TreeProbe(tester).menuAction('asm-1', 'Make Focus');
+            await _pumpUntil(tester, () => focused(tester).join('/') == 'asm-1');
+            await settle(tester);
+            await tapStartCommand(tester, 'Mate');
+            tester.widget<MatePanel>(find.byType(MatePanel)).onMateTypeChanged('parallel');
+            await tester.pump();
+            for (final f in [face('asm-1/c1', 1), face('asm-1/c2', 2)]) {
+              viewport(tester).onSelectionToggle!(f);
+              await tester.pump();
+            }
+            await tester.pump(const Duration(milliseconds: 400));
+            expect(backend.mateRequests.last.path, '/document/parts/sub/occurrences/c2/preview-mate-solve');
+            await _TreeProbe(tester).exitFocus();
+            await settle(tester);
+            await settle(tester);
+            expect(backend.mateRequests.last.part, 'part-1', reason: 'the picks are root paths again: previewed against the root, once its occurrences are known');
+            expect(backend.mateRequests.last.path, '/document/parts/part-1/occurrences/asm-1/preview-mate-solve');
           });
         });
       });

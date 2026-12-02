@@ -3128,7 +3128,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// like during any other tool's own active picking/preview session.
   bool get _selectionModeFabVisible =>
       (!_featureTreePanelVisible || _anyFeatureOrSourcePickerSessionActive) &&
-      !_confirmingSketchOrientation;
+      !_confirmingSketchOrientation &&
+      // X4 (review): with a mouse the viewport always selects ([_viewportSelectionMode]), so the button would switch nothing: it is not offered
+      // (the border and the Start button's badge say the mode). Touch gives it back.
+      !LayoutModeScope.mouseActiveOf(context);
 
   /// Every "pick a sketch/source Feature from the tree" session this file
   /// runs - each sets [_featureTreeVisible] true (so the tree can present
@@ -27055,6 +27058,31 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   Completer<bool>? _mateEditDone;
   bool get _mateEditActive => _mateEditPanel != null;
 
+  /// What the open Edit was opened on: the focus (its occurrence path, joined) and the mate (null when it was not in [_mates]). The modal dialog
+  /// kept the screen still under it; the panel does not, so [_syncMateEdit] ends it (as a Cancel) when either is gone or another tool opens.
+  String? _mateEditFocusKey;
+  String? _mateEditMateId;
+  bool _mateEditSyncPending = false;
+
+  /// Called from [build]: cancels an open Edit Mate panel whose focus moved, whose mate is gone, or over which another tool has opened. Put
+  /// right after the frame; cheap when nothing is out of date.
+  void _syncMateEdit() {
+    if (_mateEditPanel == null || _mateEditSyncPending) return;
+    final stale = _anyToolSessionActive ||
+        _mateActive ||
+        _componentPatternPanelActive ||
+        _moveRotateComponentActive ||
+        (_focusStack?.currentOccurrencePath ?? const <String>[]).join('/') != _mateEditFocusKey ||
+        (_mateEditMateId != null && !_mates.any((m) => m.id == _mateEditMateId));
+    if (!stale) return;
+    _mateEditSyncPending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _mateEditSyncPending = false;
+      final done = _mateEditDone;
+      if (mounted && done != null && !done.isCompleted) done.complete(false);
+    });
+  }
+
   /// `MateContextMenuAction.edit`'s own handler - a small dialog (on the phone; on the desktop a panel docked at the left, X4) revising
   /// `value`/`flipped`/`allowRotation` in place via [DocumentApiClient.
   /// updateMate] (never the Mate's own type/references - see that
@@ -27072,8 +27100,11 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final part = _part;
     final focusPartId = _focusStack?.current ?? part?.id;
     if (part == null || focusPartId == null) return;
-    // X4 (F7): one Edit at a time (its panel is the desktop's own, and the edit's preview state is the screen's).
-    if (_mateEditPanel != null || _mateActive) return;
+    // X4 (F7): one Edit at a time (its panel is the desktop's own, and the edit's preview state is the screen's), and not over New Mate.
+    if (_mateEditPanel != null || _mateActive) {
+      _showSnack('Close the open tool first');
+      return;
+    }
     double? value = mate.value;
     double? limitMin = mate.limitMin;
     double? limitMax = mate.limitMax;
@@ -27249,6 +27280,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       // small screen, and a docked column does not exist there.
       final done = Completer<bool>();
       _mateEditDone = done;
+      _mateEditFocusKey = (_focusStack?.currentOccurrencePath ?? const <String>[]).join('/');
+      _mateEditMateId = _mates.any((m) => m.id == mate.id) ? mate.id : null;
       void close(bool saved) {
         if (!done.isCompleted) done.complete(saved);
       }
@@ -27712,6 +27745,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     }
     await _refreshAssemblyTree();
     await _refreshAssemblyMesh();
+    // ... and again now that the new focus's occurrences are known: picks still valid under it get their ghost back (review).
+    if (mounted && _mateActive) unawaited(_scheduleMatePreview());
     // P2: a focused Part whose shape cannot be built (a broken feature) still gets its features, so the tree lists them where they can be
     // fixed; the failure is reported in the banner instead of stopping here. Any error of the mesh (not only the backend's), and the banner
     // only while the focus is still on that Part (a later focus has its own content). This runs outside [_runGuarded]: a features failure (its
@@ -28407,6 +28442,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (!_startButtonVisible) _quickColumnOpen = false;
     _pingSketchSource();
     _syncHoverInputs();
+    _syncMateEdit();
     // What a flow forces visible changes the sketch outlines and planes drawn: refresh them when it does.
     final forcedSignature = _forcedVisibleCategories.toList()..sort();
     if (forcedSignature.join(',') != _lastForcedSignature) {

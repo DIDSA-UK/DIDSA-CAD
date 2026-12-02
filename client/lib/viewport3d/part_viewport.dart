@@ -7793,9 +7793,9 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
                 // it is reported again, as the exit reported none; the next move recomputes the hit as usual.
                 _reportHoverOccurrence();
               },
-              onExit: (_) {
+              onExit: (event) {
                 _pointerOverViewport = false;
-                _pointerExitedAt = _lastPointerLocal;
+                _pointerExitedAt = event.localPosition;
                 // Also fired as the region is torn down with the viewport: nothing to tell then.
                 if (mounted) _reportHoverOccurrence();
               },

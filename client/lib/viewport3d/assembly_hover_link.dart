@@ -159,7 +159,7 @@ ViewportTreeHover mateHoverLight(
 bool hoverOverlayWanted(SelectionEntityRef hovered, Set<SelectionEntityRef> selected) => !selected.contains(hovered);
 
 /// X4 (C10-4): whether the hover hit kept from before the pointer left the viewport still holds when it comes back at [enteredAt]. The hit
-/// was computed for the pointer's last position ([exitedAt]); a pointer that re-enters somewhere else (a menu closed and it was moved
+/// was computed for the pointer's last position ([exitedAt], the exit event's own, a few pixels of slack either side); a pointer that re-enters somewhere else (a menu closed and it was moved
 /// meanwhile, a window switch) is not over that entity, so the hit is dropped until the first move recomputes it. Unknown positions keep the hit.
 bool hoverHitSurvivesEnter({required Offset? exitedAt, required Offset enteredAt}) =>
-    exitedAt == null || (enteredAt - exitedAt).distance <= 1.0;
+    exitedAt == null || (enteredAt - exitedAt).distance <= 6.0;
