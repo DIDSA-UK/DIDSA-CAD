@@ -418,9 +418,13 @@ void main() {
         );
 
     test('a stored list of only the root\'s folders is restored while the live part is not set yet, and nothing is left provisional', () {
-      final plan = seededTreeRestore(seeded(), const ['#bodies', '#planes']);
+      final plan = seededTreeRestore(seeded(), const ['#bodies', '#surfaces']);
       expect(plan.restore, isTrue);
       expect(plan.complete, isTrue);
+      // X6-4: a stored `#planes` (a version 3 key for the default planes, now a folder that only plane features fill) is not waited for: the
+      // real answer decides, so it neither restores by itself nor counts as done.
+      expect(seededTreeRestore(seeded(), const ['#planes']), (restore: false, complete: false));
+      expect(seededTreeRestore(seeded(), const ['#bodies', '#planes']), (restore: true, complete: false));
       // Origin too (the one folder that is always shown): a list of only it must be restored once the live part is set.
       expect(seededTreeRestore(seeded(), const ['#origin']), (restore: true, complete: true));
       expect(seededTreeRestore(seeded(), const ['#origin', '#bodies']), (restore: true, complete: true));

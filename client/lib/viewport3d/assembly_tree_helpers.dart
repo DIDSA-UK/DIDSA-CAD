@@ -440,11 +440,12 @@ List<AssemblyFolderItem> patternFolderItems(List<ComponentPatternDto> patterns) 
 /// restore, and whether that is all of [stored] (otherwise the seed is provisional until a real tree answer). The root's folders are not rows
 /// until the model's live part is set (the part's features or mesh still on their way): while it is not, they count as restorable, since the
 /// host opens them when it is set (P2 review: a stored list of only those must still be restored). Origin is one of them (it is always shown
-/// once the live part is set); a stored `#planes` is another, kept waiting although it shows only for a part with plane features (X6).
+/// once the live part is set). A stored `#planes` is not (X6-4): it shows only for a part with plane features and a key stored before
+/// version 4 meant the default planes, so it is left to the real answer like any other row (not restorable, so the seed stays provisional).
 ({bool restore, bool complete}) seededTreeRestore(AssemblyTreeModel model, List<String>? stored) {
   if (stored == null || stored.isEmpty) return (restore: false, complete: true);
   final keys = model.restoreOpenKeys(stored);
   final waitingFolders =
-      model.livePart == null ? stored.where(const {'#origin', '#bodies', '#planes', '#surfaces', '#curves'}.contains).length : 0;
+      model.livePart == null ? stored.where(const {'#origin', '#bodies', '#surfaces', '#curves'}.contains).length : 0;
   return (restore: keys.isNotEmpty || waitingFolders > 0, complete: keys.length + waitingFolders == stored.length);
 }
