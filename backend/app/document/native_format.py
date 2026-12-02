@@ -2574,7 +2574,7 @@ def _tree_folders_from_dict(entries: list, part: Part) -> list[TreeFolder]:
     folders: list[TreeFolder] = []
     ids: set[str] = set()
     for entry in entries if isinstance(entries, list) else []:
-        if not isinstance(entry, dict) or not isinstance(entry.get("id"), str) or entry["id"] in ids:
+        if not isinstance(entry, dict) or not isinstance(entry.get("id"), str) or entry["id"] == "" or entry["id"] in ids:
             continue  # no id, or one an earlier folder has (two rows would share a key): skipped
         ids.add(entry["id"])
         members = []
@@ -2583,7 +2583,7 @@ def _tree_folders_from_dict(entries: list, part: Part) -> list[TreeFolder]:
             if isinstance(occurrence_id, str) and occurrence_id in placed and occurrence_id not in taken:
                 taken.add(occurrence_id)
                 members.append(occurrence_id)
-        folders.append(TreeFolder(id=entry["id"], name=str(entry.get("name") or ""), occurrence_ids=members))
+        folders.append(TreeFolder(id=entry["id"], name=entry["name"] if isinstance(entry.get("name"), str) else "", occurrence_ids=members))
     return folders
 
 

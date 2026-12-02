@@ -1582,7 +1582,8 @@ class AssemblyTreeModel {
   }
 
   bool _selectionExists(String key) {
-    if (key.isEmpty || _rowKeyExists(key) || _liveRefMap.containsKey(key)) return true;
+    // A user folder stays selectable while it is a row, empty or not (only its open key goes when it empties).
+    if (key.isEmpty || _rowKeyExists(key) || _foldersByKey.containsKey(key) || _liveRefMap.containsKey(key)) return true;
     final item = key.indexOf('#item:');
     if (item >= 0) {
       // A mate or pattern item: its folder still shows and still lists it (spec section 14).

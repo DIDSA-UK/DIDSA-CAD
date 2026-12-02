@@ -151,6 +151,10 @@ void main() {
       model.merge(AssemblyTreeResponseDto.fromJson(json));
       expect(model.openKeys, isNot(contains('#folder:f_panels')));
       expect(model.keysToStore(), isNot(contains('#folder:f_panels')));
+      // ...but an empty folder is still a row: selected, it stays selected across a refresh (medium review).
+      model.selectedKey = '#folder:f_panels';
+      model.merge(AssemblyTreeResponseDto.fromJson(json));
+      expect(model.selectedKey, '#folder:f_panels');
     });
 
     test('a folder holding the focus is its ancestor; one under the focused row is inside', () {

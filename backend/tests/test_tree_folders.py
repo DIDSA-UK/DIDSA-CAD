@@ -163,12 +163,14 @@ def test_a_hand_edited_file_is_read_forgivingly():
             {"id": "f1", "name": "Same id", "occurrence_ids": []},
             {"id": "f3", "name": "Not a list", "occurrence_ids": 5},
             {"id": "f4", "name": "Odd members", "occurrence_ids": [["a"], {"b": 1}, 7]},
+            {"id": "", "name": "Empty id", "occurrence_ids": []},
+            {"id": "f5", "name": ["A"], "occurrence_ids": []},
         ]},
         _part("pa", "Bolt"),
     ]  # fmt: skip
     _import("shelf", parts)
-    assert _stored("shelf") == [("One", ["b", "a"]), ("Two", []), ("Not a list", []), ("Odd members", [])]
-    assert [f["occurrence_ids"] for f in _tree("shelf")["folders"]] == [["a", "b"], [], [], []]
+    assert _stored("shelf") == [("One", ["b", "a"]), ("Two", []), ("Not a list", []), ("Odd members", []), ("", [])]
+    assert [f["occurrence_ids"] for f in _tree("shelf")["folders"]] == [["a", "b"], [], [], [], []]
 
 
 def test_a_file_from_before_d1_loads_unchanged():
