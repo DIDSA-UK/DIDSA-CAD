@@ -1626,6 +1626,9 @@ class AssemblyTreeModel {
   bool _selectionExists(String key) {
     // A user folder stays selectable while it is a row, empty or not (only its open key goes when it empties).
     if (key.isEmpty || _rowKeyExists(key) || _foldersByKey.containsKey(key) || _liveRefMap.containsKey(key)) return true;
+    // D6 (D1-3): the live part's rollback bar is selectable (its bar says Roll forward) while the part has a feature, as it is listed then.
+    final live = _live;
+    if (live != null && _liveDataValid && key == '${live.key}#rollback') return live.features.isNotEmpty;
     final item = key.indexOf('#item:');
     if (item >= 0) {
       // A mate or pattern item: its folder still shows and still lists it (spec section 14).

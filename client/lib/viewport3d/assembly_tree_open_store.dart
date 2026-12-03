@@ -15,6 +15,9 @@ class AssemblyTreeOpenStore {
   static const String _entryPrefix = 'assembly_tree_open:';
   static const String _indexKey = 'assembly_tree_open_documents';
 
+  /// D6 (#17): the rollback bar's place per live Part of one document (view state, spec section 13), beside the open rows.
+  static const String _rollbackPrefix = 'assembly_tree_rollback:';
+
   /// Documents remembered at once (a test lowers it); the one used (read or stored) longest ago goes first.
   static int maxDocuments = 40;
 
@@ -52,9 +55,46 @@ class AssemblyTreeOpenStore {
     }
   }
 
+  /// D6: the rollback bar's place for each live Part of [documentKey]: the id of the first feature left out of the build (the bar sits just
+  /// above it). Empty when nothing is stored. Never throws.
+  static Future<Map<String, String>> readRollback(String documentKey) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final text = prefs.getString('$_rollbackPrefix$documentKey');
+      if (text == null) return {};
+      final decoded = jsonDecode(text);
+      if (decoded is! Map) return {};
+      return {
+        for (final e in decoded.entries)
+          if (e.key is String && e.value is String && (e.value as String).isNotEmpty) e.key as String: e.value as String
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// D6: stores the rollback bars of [documentKey] (the whole map; empty removes the entry). Never throws.
+  static Future<void> writeRollback(String documentKey, Map<String, String> points) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (points.isEmpty) {
+        await prefs.remove('$_rollbackPrefix$documentKey');
+        return;
+      }
+      // An entry lives with its document's rows: a document the rows' index does not know yet is made the newest.
+      final entry = prefs.setString('$_rollbackPrefix$documentKey', jsonEncode(points));
+      final index = _touch(prefs, documentKey);
+      await Future.wait([entry, index]);
+    } catch (_) {
+      // A convenience, as the rows are.
+    }
+  }
+
   /// Copies what is stored for [from] to [to] (the document got another key while its own tree was not the one in the model). False when nothing
   /// is stored for [from].
   static Future<bool> copy(String from, String to) async {
+    final points = await readRollback(from);
+    if (points.isNotEmpty) await writeRollback(to, points);
     final keys = await read(from);
     if (keys == null) return false;
     await write(to, keys);
@@ -75,7 +115,9 @@ class AssemblyTreeOpenStore {
         ..add(documentKey);
       final pending = <Future<bool>>[];
       while (index.length > maxDocuments) {
-        pending.add(prefs.remove('$_entryPrefix${index.removeAt(0)}'));
+        final dropped = index.removeAt(0);
+        pending.add(prefs.remove('$_entryPrefix$dropped'));
+        pending.add(prefs.remove('$_rollbackPrefix$dropped'));
       }
       pending.add(prefs.setStringList(_indexKey, index));
       return Future.wait(pending).then<void>((_) {}).catchError((Object _) {});

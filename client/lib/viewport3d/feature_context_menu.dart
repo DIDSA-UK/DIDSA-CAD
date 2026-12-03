@@ -43,6 +43,9 @@ enum FeatureContextMenuAction {
   /// Tree P2: opens the feature's edit panel (rolled back to it). The tree's tap now selects; Edit is here, in the selection bar and on a
   /// double-tap / double-click.
   edit,
+
+  /// D6 (#17): puts the rollback bar just below this feature (the part is built up to it). Offered when the bar can move ([showRollBack]).
+  rollBackToHere,
   extrude,
   revolve,
   sweep,
@@ -152,6 +155,7 @@ Future<FeatureContextMenuAction?> showFeatureContextMenu(
   bool showCommon = false,
   bool showSplit = false,
   bool showEdit = false,
+  bool showRollBack = false,
   bool? coarsePinned,
   Offset? at,
 }) {
@@ -166,6 +170,12 @@ Future<FeatureContextMenuAction?> showFeatureContextMenu(
         action: FeatureContextMenuAction.edit,
         label: 'Edit',
         icon: Icons.edit_outlined,
+      ),
+    if (showRollBack)
+      const ActionSheetEntry(
+        action: FeatureContextMenuAction.rollBackToHere,
+        label: 'Roll back to here',
+        icon: Icons.history,
       ),
     if (showExtrude)
       ActionSheetEntry(
