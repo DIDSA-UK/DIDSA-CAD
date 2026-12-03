@@ -1251,11 +1251,17 @@ class AssemblyTreeModel {
   /// The display name of the node at [path] (spec section 3), or null.
   String? labelAtPath(List<String> path) => _byKey[_keyOf(path)]?.label;
 
-  /// C4 (#12): the paths of the members of the group row [groupKey] (hovering a group lights every member); empty for any other key.
+  /// C4 (#12): the paths of the members of the group row [groupKey] (hovering a group lights every member); D4 (D1-4): also of a user
+  /// folder row's key (spec section 15). Empty for any other key.
   List<List<String>> groupMemberPaths(String groupKey) {
     final g = _groupsByKey[groupKey];
-    return g == null ? const [] : [for (final m in g.members) m.dto.path];
+    if (g != null) return [for (final m in g.members) m.dto.path];
+    final f = _foldersByKey[groupKey];
+    return f == null ? const [] : [for (final m in f.members) m.dto.path];
   }
+
+  /// D4/D5: the id of the user folder the occurrence at [path] sits in at its level (spec section 15), or null.
+  String? folderIdOfPath(List<String> path) => _byKey[_keyOf(path)]?.folder?.id;
 
   /// C4 (#12): the key of the row that stands for the occurrence at [path] in the list now: its own row, else (grouping on) the group row it
   /// sits in, else the user folder it sits in, else the nearest ancestor that is listed (the occurrence is in a collapsed branch). Null when nothing but the root is listed

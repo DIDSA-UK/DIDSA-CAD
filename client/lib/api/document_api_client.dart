@@ -6395,14 +6395,107 @@ class DocumentApiClient {
   /// correctly re-point at the exact same Occurrence id once restored.
   /// Throws [ApiException] (409) if [occurrence]'s own `id` already names a
   /// live Occurrence on [partId].
-  Future<OccurrenceDto> createOccurrence(String partId, OccurrenceDto occurrence) => _send(
+  ///
+  /// D4 (spec section 15, items D1-8 and D1-9): [folderId] puts the restored occurrence back in that user folder of [partId] (a folder deleted
+  /// since is ignored by the backend) and [before] back just before that occurrence (the one that followed it), so the level's order and a
+  /// folder's place come back. Each is sent only when given.
+  Future<OccurrenceDto> createOccurrence(String partId, OccurrenceDto occurrence, {String? folderId, String? before}) => _send(
         () => _httpClient.post(
               _uri('/document/parts/$partId/occurrences'),
               headers: _headers,
-              body: jsonEncode(occurrence.toRestoreJson()),
+              body: jsonEncode({
+                ...occurrence.toRestoreJson(),
+                if (folderId != null) 'folder_id': folderId,
+                if (before != null) 'before': before,
+              }),
             ),
         (body) => OccurrenceDto.fromJson(body as Map<String, dynamic>),
       );
+
+  /// D4 (#18, spec section 15): `POST /parts/{owner}/tree-folders` - a user folder in the level of [ownerPartId] (the root's Part, or an
+  /// assembly node's `resolved_part_id`) holding [occurrenceIds] (taken out of any other folder of that Part). Answers the folder, with the
+  /// id the server minted.
+  Future<AssemblyTreeFolderDto> createTreeFolder(String ownerPartId, {required String name, List<String> occurrenceIds = const []}) => _send(
+        () => _httpClient.post(
+              _uri('/document/parts/$ownerPartId/tree-folders'),
+              headers: _headers,
+              body: jsonEncode({'name': name, 'occurrence_ids': occurrenceIds}),
+            ),
+        (body) => AssemblyTreeFolderDto.fromJson(body as Map<String, dynamic>),
+      );
+
+  /// D4: `PATCH /parts/{owner}/tree-folders/{id}` - a new [name] and / or the whole member list [occurrenceIds] (an omitted one is unchanged).
+  Future<AssemblyTreeFolderDto> updateTreeFolder(String ownerPartId, String folderId, {String? name, List<String>? occurrenceIds}) => _send(
+        () => _httpClient.patch(
+              _uri('/document/parts/$ownerPartId/tree-folders/$folderId'),
+              headers: _headers,
+              body: jsonEncode({
+                if (name != null) 'name': name,
+                if (occurrenceIds != null) 'occurrence_ids': occurrenceIds,
+              }),
+            ),
+        (body) => AssemblyTreeFolderDto.fromJson(body as Map<String, dynamic>),
+      );
+
+  /// D4: `DELETE /parts/{owner}/tree-folders/{id}` - the folder goes; its members stay where they are in the level.
+  Future<void> deleteTreeFolder(String ownerPartId, String folderId) => _send(
+        () => _httpClient.delete(_uri('/document/parts/$ownerPartId/tree-folders/$folderId'), headers: _headers),
+        (_) {},
+      );
+
+  /// D5 (#16, spec section 16): `POST /parts/{root}/occurrence-moves?dry_run=` - a reorder in the level, or a move into another assembly
+  /// level keeping the component's place in the world and carrying its mates. [rootPartId] is always the document's root Part (also under
+  /// Make Focus and Edit Alone); [from] and [toParent] are paths from it. A refusal (422 with a `detail.type`) throws
+  /// [OccurrenceMoveRefused]; any other failure an [ApiException].
+  Future<OccurrenceMoveAnswer> moveOccurrence(
+    String rootPartId, {
+    required List<String> from,
+    required List<String> toParent,
+    String? before,
+    String? folderId,
+    bool dryRun = false,
+  }) =>
+      _sendMove(
+        () => _httpClient.post(
+              _uri('/document/parts/$rootPartId/occurrence-moves').replace(queryParameters: {'dry_run': dryRun ? 'true' : 'false'}),
+              headers: _headers,
+              body: jsonEncode({'from': from, 'to_parent': toParent, 'before': before, 'folder_id': folderId}),
+            ),
+        (body) => OccurrenceMoveAnswer.fromJson(body as Map<String, dynamic>),
+      );
+
+  /// D5: `POST /parts/{root}/occurrence-moves/undo` with a move answer's `undo`, exactly as it was received (spec 16: never rebuilt).
+  /// A 409 (`stale_undo`: a Part changed since) or a refusal throws [OccurrenceMoveRefused].
+  Future<void> undoOccurrenceMove(String rootPartId, Object undo) => _sendMove(
+        () => _httpClient.post(
+              _uri('/document/parts/$rootPartId/occurrence-moves/undo'),
+              headers: _headers,
+              body: jsonEncode(undo),
+            ),
+        (_) {},
+      );
+
+  /// [_send] for the move calls: a 409 or 422 whose `detail` has a `type` becomes an [OccurrenceMoveRefused] naming it.
+  Future<T> _sendMove<T>(Future<http.Response> Function() request, T Function(dynamic decodedBody) onSuccess) async {
+    http.Response response;
+    try {
+      response = await request().timeout(ApiConfig.documentRequestTimeout);
+    } on Exception catch (e) {
+      throw ApiException('Could not reach the server: $e');
+    }
+    if (response.statusCode == 409 || response.statusCode == 422) {
+      String? type;
+      try {
+        final detail = (jsonDecode(response.body) as Map<String, dynamic>)['detail'];
+        if (detail is Map<String, dynamic>) type = detail['type'] as String?;
+      } catch (_) {}
+      if (type != null) throw OccurrenceMoveRefused(type, statusCode: response.statusCode);
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException('Server returned ${response.statusCode}: ${_detailOf(response)}', statusCode: response.statusCode);
+    }
+    return decodeOrUnreadable(response.body, onSuccess, name: 'DocumentApiClient', statusCode: response.statusCode);
+  }
 
   /// Assembly support: `GET /document/parts/{part_id}/mates` - the
   /// Assembly tree's own Mates list for [partId], full detail (unlike
@@ -7915,3 +8008,109 @@ class DocumentApiClient {
 }
 
 List<double>? _doubleList(Object? value) => value is List ? [for (final v in value) (v as num).toDouble()] : null;
+
+
+/// D5 (spec section 16): a move the backend refused (`detail.type`: `cycle`, `pattern_member`, `target_not_assembly`, `stale_undo`, ...).
+/// [message] is what the screen says.
+class OccurrenceMoveRefused extends ApiException {
+  final String type;
+  OccurrenceMoveRefused(this.type, {super.statusCode}) : super(occurrenceMoveRefusalText(type));
+}
+
+/// What the screen says for a move refusal of [type] (spec section 16's table).
+String occurrenceMoveRefusalText(String type) => switch (type) {
+      'cycle' => 'Cannot move a component into itself or into a copy of its own sub-assembly',
+      'pattern_member' => 'A component in a pattern cannot be moved',
+      'target_not_assembly' => 'Only an assembly can hold components',
+      'occurrence_not_found' => 'The component or the target is no longer there',
+      'before_not_in_target' => 'The place to drop at is no longer in that level',
+      'folder_not_found' => 'That folder is no longer there',
+      'not_root' => "The move must name the document's root",
+      'stale_undo' => 'Cannot undo the move: the assembly has changed since',
+      'invalid_undo' => 'Cannot undo the move: its record could not be read',
+      _ => 'The move was refused ($type)',
+    };
+
+/// A moved mate's old and new place (spec section 16, `mates_moved`).
+class MovedMateDto {
+  final String oldPartId;
+  final String oldId;
+  final String newPartId;
+  final String newId;
+  const MovedMateDto({required this.oldPartId, required this.oldId, required this.newPartId, required this.newId});
+  factory MovedMateDto.fromJson(Map<String, dynamic> j) => MovedMateDto(
+        oldPartId: j['old_part_id'] as String,
+        oldId: j['old_id'] as String,
+        newPartId: j['new_part_id'] as String,
+        newId: j['new_id'] as String,
+      );
+}
+
+/// The answer of `POST /parts/{root}/occurrence-moves` (spec section 16). [undo] is kept as the decoded JSON, untouched, to send back.
+class OccurrenceMoveAnswer {
+  final bool dryRun;
+
+  /// `reorder`, `restructure` or `none`.
+  final String kind;
+  final bool changed;
+  final String occurrenceId;
+
+  /// The moved occurrence's new path from the document's root.
+  final List<String> path;
+  final String? oldParentPartId;
+  final String? targetPartId;
+  final int oldParentPlacements;
+  final int targetPlacements;
+  final int matesRewritten;
+  final List<MovedMateDto> matesMoved;
+
+  /// The dropped mates in full (as `GET .../mates` lists them) and the Part each was on.
+  final List<({String partId, MateDto mate})> matesDropped;
+  final int appearanceOverridesDropped;
+  final int sceneOverridesDropped;
+  final List<String> changedPartIds;
+  final Object? undo;
+
+  const OccurrenceMoveAnswer({
+    required this.dryRun,
+    required this.kind,
+    required this.changed,
+    required this.occurrenceId,
+    required this.path,
+    this.oldParentPartId,
+    this.targetPartId,
+    this.oldParentPlacements = 1,
+    this.targetPlacements = 1,
+    this.matesRewritten = 0,
+    this.matesMoved = const [],
+    this.matesDropped = const [],
+    this.appearanceOverridesDropped = 0,
+    this.sceneOverridesDropped = 0,
+    this.changedPartIds = const [],
+    this.undo,
+  });
+
+  static int _count(Object? v) => v is List ? v.length : (v is num ? v.toInt() : 0);
+
+  factory OccurrenceMoveAnswer.fromJson(Map<String, dynamic> j) => OccurrenceMoveAnswer(
+        dryRun: j['dry_run'] as bool? ?? false,
+        kind: j['kind'] as String? ?? 'none',
+        changed: j['changed'] as bool? ?? false,
+        occurrenceId: j['occurrence_id'] as String,
+        path: [for (final p in j['path'] as List? ?? const []) p as String],
+        oldParentPartId: j['old_parent_part_id'] as String?,
+        targetPartId: j['target_part_id'] as String?,
+        oldParentPlacements: (j['old_parent_placements'] as num?)?.toInt() ?? 1,
+        targetPlacements: (j['target_placements'] as num?)?.toInt() ?? 1,
+        matesRewritten: _count(j['mates_rewritten']),
+        matesMoved: [for (final m in j['mates_moved'] as List? ?? const []) MovedMateDto.fromJson(m as Map<String, dynamic>)],
+        matesDropped: [
+          for (final m in j['mates_dropped'] as List? ?? const [])
+            (partId: (m as Map<String, dynamic>)['part_id'] as String, mate: MateDto.fromJson(m['mate'] as Map<String, dynamic>)),
+        ],
+        appearanceOverridesDropped: _count(j['appearance_overrides_dropped']),
+        sceneOverridesDropped: _count(j['scene_overrides_dropped']),
+        changedPartIds: [for (final p in j['changed_part_ids'] as List? ?? const []) p as String],
+        undo: j['undo'],
+      );
+}

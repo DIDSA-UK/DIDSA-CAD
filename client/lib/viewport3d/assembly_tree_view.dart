@@ -1,4 +1,4 @@
-import 'dart:async' show scheduleMicrotask, unawaited;
+import 'dart:async' show Timer, scheduleMicrotask, unawaited;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable, setEquals;
@@ -26,6 +26,20 @@ const double kAssemblyTreeRowHeightPhone = 48;
 /// B4 (`docs/assembly-tree-overhaul-scope.md` 10.6, sections 5 and 8.2): the heights of the phone portrait sheet. **Peek** is the header and the
 /// selected row with its bar; **half** half the space; **full** all of it but a strip of the viewport.
 enum AssemblyTreeSheetHeight { peek, half, full }
+
+/// D5 (#16): where a dragged row would land on the row under the pointer: just above it, into it (an assembly, the root, a user folder), or
+/// just below it.
+enum AssemblyTreeDropPlace { before, into, after }
+
+/// D5: a drop the pointer points at: the row it is over and the place on it.
+class AssemblyTreeDrop {
+  final AssemblyTreeRow target;
+  final AssemblyTreeDropPlace place;
+  const AssemblyTreeDrop(this.target, this.place);
+}
+
+/// D5: how long the pointer rests on a closed row during a drag before it opens.
+const Duration kAssemblyTreeDragOpenDelay = Duration(milliseconds: 600);
 
 /// The sheet's drag handle strip above the header.
 const double kAssemblyTreeSheetHandleHeight = 20;
@@ -158,7 +172,19 @@ class AssemblyTreeView extends StatefulWidget {
     this.onSheetHeightChanged,
     this.selectionBar = true,
     this.flyout = false,
+    this.canDragRow,
+    this.dropReason,
+    this.onRowDrop,
   });
+
+  /// D5 (#16): whether a desktop drag may start on [row] (an occurrence row that can move). Null, or the three drag callbacks missing: no drag.
+  final bool Function(AssemblyTreeRow row)? canDragRow;
+
+  /// D5: why [dragged] cannot land at [drop] (shown under the pointer), or null when it can. Asked as the pointer moves.
+  final String? Function(AssemblyTreeRow dragged, AssemblyTreeDrop drop)? dropReason;
+
+  /// D5: [dragged] was let go at [drop], which [dropReason] allowed.
+  final void Function(AssemblyTreeRow dragged, AssemblyTreeDrop drop)? onRowDrop;
 
   /// C5: the flyout (desktop, while a docked tool panel holds the left pane): a translucent, pick-only tree. Its header is a title and a close;
   /// no filter (the docked tree has it), no columns, no bar or strips; the host also leaves out the menu, the eye and the hover linking by not
@@ -335,6 +361,20 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
 
   /// C2: Mates / Patterns folders whose items were asked for ([AssemblyTreeView.onFolderItemsRequested]) and are not in the model yet.
   final Set<String> _folderRequested = {};
+
+  /// D5: the drop the pointer points at during a desktop drag (its row key, place and refusal reason), drawn over the list; null otherwise.
+  final ValueNotifier<({String key, AssemblyTreeDropPlace place, String? reason})?> _drop = ValueNotifier(null);
+
+  /// D5: the list's box, to turn a drag's pointer into a row and a place.
+  final GlobalKey _listKey = GlobalKey();
+
+  /// D5: the row the pointer has rested on since [_dragOpenTimer] started (opened after [kAssemblyTreeDragOpenDelay]).
+  String? _dragOpenKey;
+  Timer? _dragOpenTimer;
+
+  /// D5: scrolls the list while a drag is near its top or bottom edge ([_dragScrollStep] each tick).
+  Timer? _dragScrollTimer;
+  double _dragScrollStep = 0;
 
   /// A [reveal] made before the model had a tree, kept until it has one.
   List<String>? _pendingReveal;
@@ -535,6 +575,9 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
     final onHover = widget.onRowHover;
     if (_pointerRowKey != null && onHover != null) WidgetsBinding.instance.addPostFrameCallback((_) => onHover(null));
     _flash.dispose();
+    _dragOpenTimer?.cancel();
+    _dragScrollTimer?.cancel();
+    _drop.dispose();
     _scroll.dispose();
     _pinTick.dispose();
     _pinnedKeys.dispose();
@@ -644,8 +687,10 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
     // While a picker is open a row it does not take only opens or closes (a folder, a group); the selection is the picker's business.
     final picking = widget.model.picker != null;
     if (!picking) widget.model.selectedKey = row.key;
+    // D4 (D1-1): a user folder opens on a tap, as a group does.
     final groupLike =
         row.kind == AssemblyRowKind.group ||
+            row.kind == AssemblyRowKind.folder ||
             row.kind == AssemblyRowKind.matesFolder ||
             row.kind == AssemblyRowKind.patternsFolder ||
             row.kind.isLiveFolder;
@@ -1198,9 +1243,22 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
             onEye: () => widget.onVisibilityToggle?.call(r),
           );
       // Only a row that is flashing listens to the animation; every other row is built once.
-      return flashing
+      final built = flashing
           ? AnimatedBuilder(animation: _flash, builder: (context, _) => rowWidget(_flashPulse))
           : rowWidget(0);
+      // D5 (#16): a desktop drag of an occurrence row (the host says which rows can move).
+      if (!pinned && _dragOn(desktop) && (widget.canDragRow?.call(r) ?? false)) {
+        return Draggable<AssemblyTreeRow>(
+          key: ValueKey('tree-drag:${r.key}'),
+          data: r,
+          dragAnchorStrategy: pointerDragAnchorStrategy,
+          feedback: _dragFeedback(context, r),
+          onDragEnd: (_) => _endDrag(),
+          onDraggableCanceled: (_, __) => _endDrag(),
+          child: built,
+        );
+      }
+      return built;
     }
 
     final sheet = _sheet;
@@ -1306,7 +1364,8 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
                         key: const ValueKey('tree-filter-empty'), style: TextStyle(color: scheme.onSurfaceVariant)))
                 : rows.isEmpty
                 ? const Center(child: Text('Nothing to show yet'))
-                : Stack(
+                : _dropTarget(desktop, rows, h, Stack(
+                        key: _listKey,
                         children: [
                           ListView.builder(
                             key: const ValueKey('assembly-tree-list'),
@@ -1322,8 +1381,9 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
                                   ),
                           ),
                           if (pin != null) Positioned.fill(child: _pinnedOverlay(context, pin, rows, h, treeRow)),
+                          if (_dragOn(desktop)) Positioned.fill(child: IgnorePointer(child: _dropIndicator(context, rows, h))),
                         ],
-                      ),
+                      )),
           ),
           if (showBar) KeyedSubtree(key: _barKey, child: _selectionBar(context, selectedRow!, bar)),
         ],
@@ -1773,6 +1833,168 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
     );
   }
 
+  // ----- D5 (#16): the desktop drag -----
+
+  /// Whether rows can be dragged now: desktop, the host takes drops, and no filter, multi-select or picker is on (a list that shows only
+  /// some rows, or a mode of its own).
+  bool _dragOn(bool desktop) =>
+      desktop &&
+      !widget.flyout &&
+      widget.onRowDrop != null &&
+      widget.canDragRow != null &&
+      !widget.isMultiSelectMode &&
+      widget.model.picker == null &&
+      !_filtering;
+
+  /// What follows the pointer: the row's name, and under it why it cannot land where it is (a cycle, a part row, a missing file...).
+  Widget _dragFeedback(BuildContext context, AssemblyTreeRow r) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: Colors.transparent,
+      child: Padding(
+        padding: const EdgeInsets.only(left: 14, top: 10),
+        child: ValueListenableBuilder(
+          valueListenable: _drop,
+          builder: (context, drop, _) => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(color: scheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(6)),
+                child: Text(r.label, style: const TextStyle(fontSize: 13)),
+              ),
+              if (drop?.reason case final reason? when reason.isNotEmpty)
+                Container(
+                  key: const ValueKey('tree-drop-reason'),
+                  margin: const EdgeInsets.only(top: 4),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(color: scheme.errorContainer, borderRadius: BorderRadius.circular(6)),
+                  child: Text(reason, style: TextStyle(fontSize: 12, color: scheme.onErrorContainer)),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The list as a drop target: the pointer's row and place, asked of the host as it moves, and the drop handed to it on release.
+  Widget _dropTarget(bool desktop, List<AssemblyTreeRow> rows, double h, Widget list) {
+    if (!_dragOn(desktop)) return list;
+    return DragTarget<AssemblyTreeRow>(
+      onWillAcceptWithDetails: (_) => true,
+      onMove: (d) => _dragMove(d.data, d.offset, rows, h),
+      onLeave: (_) => _clearDrop(),
+      onAcceptWithDetails: (d) {
+        final drop = _drop.value;
+        final target = drop == null ? null : rows.where((r) => r.key == drop.key).firstOrNull;
+        _endDrag();
+        if (drop != null && target != null && drop.reason == null) widget.onRowDrop?.call(d.data, AssemblyTreeDrop(target, drop.place));
+      },
+      builder: (context, _, __) => list,
+    );
+  }
+
+  /// The pointer at [global] during a drag of [dragged]: which row and place it points at, the host's reason, the 600 ms open and the edge scroll.
+  void _dragMove(AssemblyTreeRow dragged, Offset global, List<AssemblyTreeRow> rows, double h) {
+    final box = _listKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize || !_scroll.hasClients) return;
+    final local = box.globalToLocal(global);
+    // Near the top or bottom edge the list scrolls (faster nearer the edge).
+    const edge = 36.0;
+    final step = local.dy < edge ? -(edge - local.dy).clamp(4.0, edge) / 3 : (local.dy > box.size.height - edge ? (local.dy - box.size.height + edge).clamp(4.0, edge) / 3 : 0.0);
+    _dragScrollStep = step;
+    if (step != 0 && _dragScrollTimer == null) {
+      _dragScrollTimer = Timer.periodic(const Duration(milliseconds: 30), (_) {
+        if (!mounted || !_scroll.hasClients || _dragScrollStep == 0) return;
+        final p = _scroll.position;
+        _scroll.jumpTo((p.pixels + _dragScrollStep * 3).clamp(p.minScrollExtent, p.maxScrollExtent));
+      });
+    } else if (step == 0) {
+      _dragScrollTimer?.cancel();
+      _dragScrollTimer = null;
+    }
+    final y = local.dy + _scroll.offset;
+    final index = (y / h).floor();
+    if (index < 0 || index >= rows.length) {
+      _clearDrop();
+      return;
+    }
+    final target = rows[index];
+    final within = y - index * h;
+    final place = within < h * 0.3
+        ? AssemblyTreeDropPlace.before
+        : within > h * 0.7
+            ? AssemblyTreeDropPlace.after
+            : AssemblyTreeDropPlace.into;
+    final reason = target.key == dragged.key ? '' : widget.dropReason?.call(dragged, AssemblyTreeDrop(target, place));
+    final now = (key: target.key, place: place, reason: reason);
+    if (_drop.value != now) _drop.value = now;
+    // A closed row that can open opens once the pointer has rested on it.
+    if (_dragOpenKey != target.key) {
+      _dragOpenKey = target.key;
+      _dragOpenTimer?.cancel();
+      _dragOpenTimer = target.expandable && !target.open && target.kind != AssemblyRowKind.root
+          ? Timer(kAssemblyTreeDragOpenDelay, () {
+              if (!mounted || _dragOpenKey != target.key) return;
+              final listed = widget.model.visibleRows().where((r) => r.key == target.key).firstOrNull;
+              if (listed != null && listed.expandable && !listed.open) _toggle(listed);
+            })
+          : null;
+    }
+  }
+
+  void _clearDrop() {
+    _drop.value = null;
+    _dragOpenTimer?.cancel();
+    _dragOpenTimer = null;
+    _dragOpenKey = null;
+    _dragScrollTimer?.cancel();
+    _dragScrollTimer = null;
+    _dragScrollStep = 0;
+  }
+
+  void _endDrag() {
+    if (mounted) _clearDrop();
+  }
+
+  /// Where the drop would go: a line above or below the row, or the row outlined for into; red when refused (nothing for the row itself).
+  Widget _dropIndicator(BuildContext context, List<AssemblyTreeRow> rows, double h) {
+    final scheme = Theme.of(context).colorScheme;
+    return ListenableBuilder(
+      listenable: Listenable.merge([_drop, _scroll]),
+      builder: (context, _) {
+        final drop = _drop.value;
+        if (drop == null || drop.reason == '' || !_scroll.hasClients) return const SizedBox.shrink();
+        final index = rows.indexWhere((r) => r.key == drop.key);
+        if (index < 0) return const SizedBox.shrink();
+        final top = index * h - _scroll.offset;
+        final colour = drop.reason == null ? scheme.primary : scheme.error;
+        return Stack(children: [
+          if (drop.place == AssemblyTreeDropPlace.into)
+            Positioned(
+              key: const ValueKey('tree-drop-into'),
+              left: 2,
+              right: 2,
+              top: top + 1,
+              height: h - 2,
+              child: DecoratedBox(decoration: BoxDecoration(border: Border.all(color: colour, width: 2), borderRadius: BorderRadius.circular(4))),
+            )
+          else
+            Positioned(
+              key: const ValueKey('tree-drop-line'),
+              left: 8,
+              right: 4,
+              top: (drop.place == AssemblyTreeDropPlace.before ? top : top + h) - 1,
+              height: 2,
+              child: ColoredBox(color: colour),
+            ),
+        ]);
+      },
+    );
+  }
+
   /// The buttons of the phone bar for [row]: an occurrence row's (Hide, Isolate, Zoom, Focus, Alone, More), or for the live part's rows a
   /// feature's (Edit, Roll back to here, Hide / Show, More), a body, surface or curve's (Hide / Show, Zoom, More) and a default plane's
   /// (Show / Hide). A button whose callback is null is left out; null means the row has no bar.
@@ -1795,6 +2017,8 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
         more,
       ]);
     }
+    // D4 (#18): a user folder's bar is its menu (Rename, Delete), behind More.
+    if (row.kind == AssemblyRowKind.folder) return live([more]);
     // C3: a read-only feature row (a part that is not live) has one action, Edit in context.
     if (_editsInContext(row)) {
       return [_BarButton('tree-bar-edit-in-context', Icons.edit_outlined, 'Edit in context', widget.onRowEditInContext)];
@@ -2140,7 +2364,8 @@ class _TreeRowState extends State<_TreeRow> {
             child: Icon(r.hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined,
                 key: ValueKey(r.hidden ? 'tree-eye-off:${r.key}' : 'tree-eye:${r.key}'), size: iconSize, color: scheme.onSurfaceVariant),
           )
-        : r.hidden && r.kind != AssemblyRowKind.group && !r.kind.isLiveFolder
+        // D4 (D1-2): nor does a user folder whose members are all hidden (its members show their own).
+        : r.hidden && r.kind != AssemblyRowKind.group && r.kind != AssemblyRowKind.folder && !r.kind.isLiveFolder
         ? Icon(Icons.visibility_off_outlined, key: ValueKey('tree-eye-off:${r.key}'), size: iconSize, color: scheme.onSurfaceVariant)
         : (desktop && _hover && canEye && !widget.multiSelect)
             ? Icon(Icons.visibility_outlined, key: ValueKey('tree-eye:${r.key}'), size: iconSize, color: scheme.onSurfaceVariant)
@@ -2148,7 +2373,7 @@ class _TreeRowState extends State<_TreeRow> {
     // C4 (#15): with the Eye column on the eye is always there (a cell of its own, blank on a row with nothing to hide, so the column lines up).
     final eyeColumn = widget.eyeColumn && lockedEye == null;
     if (eyeColumn) {
-      final eyeable = canEye && r.kind != AssemblyRowKind.group && !r.kind.isLiveFolder;
+      final eyeable = canEye && r.kind != AssemblyRowKind.group && r.kind != AssemblyRowKind.folder && !r.kind.isLiveFolder;
       eyeSlot = eyeable
           ? Icon(r.hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined,
               key: ValueKey(r.hidden ? 'tree-eye-off:${r.key}' : 'tree-eye:${r.key}'), size: iconSize, color: scheme.onSurfaceVariant)
@@ -2258,7 +2483,9 @@ class _TreeRowState extends State<_TreeRow> {
                   ),
           ),
         ),
-        if (r.count != null && (r.kind == AssemblyRowKind.matesFolder || r.kind == AssemblyRowKind.patternsFolder || r.kind.isLiveFolder))
+        // D4: a user folder shows its member count too.
+        if (r.count != null &&
+            (r.kind == AssemblyRowKind.matesFolder || r.kind == AssemblyRowKind.patternsFolder || r.kind == AssemblyRowKind.folder || r.kind.isLiveFolder))
           Padding(
             padding: const EdgeInsets.only(left: 4),
             child: Text('${r.count}', style: TextStyle(fontSize: desktop ? 12 : 13, color: scheme.onSurfaceVariant)),
