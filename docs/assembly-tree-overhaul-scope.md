@@ -2622,16 +2622,17 @@ screenshots of a folder and the BUILD tab's bar. `tests/ci.sh` clean; tests regi
 | D1 (S1) contract: user folders, rollback bar row, v5 | merged (2 Dec) | #435 | strongest | Spec 15 (new) and 13's bar; vectors v5 (173 cases; changed: the 15 cases listing an open live row with a feature, and `live_filter_empty_query`); backend `Part.tree_folders`, the three calls, the delete cascade, the answer's `folders`; Flutter model passes v5 (the view and `part_screen.dart`: `case` lines only). Adds a fourth kind, `user_folders_reveal`. D2 not merged: join items (a), (b) left to D2. Review: high 5 important + 2 nits, medium 1 important + 2 more; fixed, the rest D1-1 to D1-4 (14.8). Manager review: 2 important fixed (undo keeps the folder: `folder_id`, the app's side D1-8; a node-capped level keeps its folders), wording 3-5 done, nits D1-5 to D1-7; medium on the fix: D1-8, D1-9 |
 | D2 + D3 (S2) backend: move occurrences; insert a feature | merged (2 Dec) | #436 | strongest | Spec 16 (new: `POST /parts/{root}/occurrence-moves?dry_run=` and `.../undo`) and spec 13's `insert_before` (one decorator, `feature_insert.py`: 46 create and coarse-preview routes, the single delete and `ai-plan/validate`; the two job routes refuse it). The move plans on copies of every Part's assembly state and commits only when every step passed; mates carried by the `from` placement, moved to their lowest common level (new id) or dropped; appearance and scene overrides by the same rule (not in the brief); exact undo, digest-checked. Join items (a), (b) done (D1 merged first). Leftovers D1-5, D1-6, D1-9 done. Review: high 4 important + 3 nits, all fixed with tests; medium on the fix: 0 important, 5 nits (D2-1 to D2-5). Manager review: findings 1, 2 and items 3-9 fixed with tests (D2-1 to D2-3 resolved); medium on that fix: 3 important (2 fixed with tests, 1 kept as the manager's rule: D2-6), 2 nits fixed. `api_features` gains `feature.insert_before`, `occurrence_moves` |
 | D2.1 (S6) backend: the undo's re-validated signatures, D2-4, D2-7 to D2-9 | merged (2 Dec) | #438 | mid-tier | The undo re-validates `after`'s mate references against the geometry now and accepts a Part equal to the result (`_still_as_left`); a re-pick still 409. D2-4, D2-7 (the stand-in owns copies of every list, dict and set), D2-8, D2-9 done, a test each. Review: high 1 important (the re-validation pass compared overrides and scenes with themselves: fixed, test), 5 nits; medium on the fix: 0 important, 2 nits (D2.1-1 to D2.1-7, 14.8) |
-| D4 + D5 (S3) Flutter folders, drag and Move to... | waiting for D1, D2+D3, D7 | | | One PR |
+| D4 + D5 (S3) Flutter folders, drag and Move to... | in review | REVIEW_PR | strongest | One PR. Folder rows (icon, name, count, open on tap, remembered, hover lights the members); "Move in tree..." on an occurrence's menu (phone More, desktop menu) holds Move up, Move down, Move to... and Move to folder... (New folder..., No folder), so the menu does not grow past the screen; a folder row's menu Rename and Delete; New folder on an assembly or the root row; "used N×" in the folder dialog. Desktop drag (before / into / folder), 600 ms hover opens, edge scroll, the refusal under the pointer (cycle and placements from the tree; a truncated tree asks the dry run). A dry run and a confirm across levels (used N×, mates moved and dropped, a blank target, other files); each edit one undo step (folders by their before and after, moves by `.../undo`); the owner and `changed_part_ids` unsaved; stale tree answers dropped; `occurrence_moves` checked. Make Focus and Edit Alone send the root and full paths. D1-1, D1-2, D1-4, D1-8, D1-9 and D2-6 done. REVIEW_NOTE |
 | D6 (S3) Flutter rollback bar, X7 (a)-(g) | waiting for D4+D5 | | | |
-| D7 (S4) Flutter Rename file... | in review | #439 | mid-tier | First in the `part_screen.dart` chain. Row menu (phone More and desktop menu) and the root row's own menu (long press, right click); the rename waits for Save (`_pendingFileRenames`): Save, Save All and Save As move the file first, in two steps through temporary names when one file takes another's name, then write the Parts at their new paths and rewrite the other files in the folder that place it (`rename_file.dart`). No backend or contract change. Review: high 4 important (all fixed, a test each but the Change Folder one) + 5 nits; medium on the fix: 2 important (1 fixed with a test, 1 not a bug: the referrer stays unsaved, now asserted), 2 nits fixed (D7-1 to D7-4, 14.8) |
+| D7 (S4) Flutter Rename file... | merged (2 Dec) | #439 | mid-tier | First in the `part_screen.dart` chain. Row menu (phone More and desktop menu) and the root row's own menu (long press, right click); the rename waits for Save (`_pendingFileRenames`): Save, Save All and Save As move the file first, in two steps through temporary names when one file takes another's name, then write the Parts at their new paths and rewrite the other files in the folder that place it (`rename_file.dart`). No backend or contract change. Review: high 4 important (all fixed, a test each but the Change Folder one) + 5 nits; medium on the fix: 2 important (1 fixed with a test, 1 not a bug: the referrer stays unsaved, now asserted), 2 nits fixed (D7-1 to D7-4, 14.8) |
 | D8 (S5) VR T3 | merged (2 Dec) | DIDSA-VR #111 | Opus 5.5 | Headless and Mesa only; Frame added to every occurrence bar; mate Delete not undoable (as the tablet's) |
-| D9 (S5) VR v5, folders, rollback bar row | can start (D1, D3, D8 merged) | | | |
+| D9 (S5) VR v5, folders, rollback bar row | merged (3 Dec) | DIDSA-VR #112 | Sonnet 5.5 | VR vectors v5, user folders in 3 trees, rollback bar row, `insert_before`. Headless 7046 and render 134 green. Nothing run on a headset or live backend. Review: high 4 important, all fixed with tests; medium 1, fixed (D9-1 to D9-6, 14.8) |
 
 ### 14.8 Hand-off
 
-**State (2 Dec 2026):** briefs written and the owner's answers in. **D1** merged (#435), **D2+D3** merged (#436), **D2.1** merged (#438),
-**D8** merged (DIDSA-VR #111). In flight: **D7** (its own high and medium reviews done). Phase D runs beside the owner's device checks of
+**State (3 Dec 2026):** briefs written and the owner's answers in. **D1** merged (#435), **D2+D3** merged (#436), **D2.1** merged (#438),
+**D7** merged (#439), **D8** merged (DIDSA-VR #111), **D9** merged (DIDSA-VR #112). In flight: **D4+D5** (its own high and medium reviews
+done). Next: **D6**. Phase D runs beside the owner's device checks of
 section 13 (13.8); their follow-up is a chunk of its own, outside Phase D.
 
 **Leftovers placed:** X7 (a)-(g) -> **D6** (the edit record and create flows it touches). X4 (a)-(e) and X8 (a)-(d) stay
@@ -2663,6 +2664,17 @@ needs something to grab; the phone draws it thin); a user folder matches the fil
 vignette, rather than bringing the part to you; a mate on another level gets **Room** in VR, not Delete.
 
 **Owner device checks owed:** (each chunk adds its own here)
+- D4+D5 (headless widget tests against a fake backend only; screenshots in `docs/assembly-tree/d4-d5-screenshots/` are `flutter test`
+  renders with Roboto, not the app build): on a desktop, **drag** rows: does the line or the box under the pointer read clearly, does a
+  closed row open after a short rest, does the list scroll at its edges at a usable speed, is the refusal under the pointer readable? On a
+  phone, **Move in tree...** from the bar's More: Move up, Move down, Move to... (the sheet of levels, greyed with a reason) then a
+  folder. Against a real backend: a move across levels with a mate (the confirm's text, the mate after the move and after Undo), a move
+  out of a sub-assembly placed twice ("used 2×"), and Save All afterwards writing every changed Part. **Folders:** New folder, Move to
+  folder, No folder, Rename, Delete, each undone; delete a component that sits in a folder and undo it (back in its folder and place).
+  Against a backend older than D2+D3 (no `occurrence_moves`): no drag and no Move entries, folders refused as the backend refuses them.
+- D9 (DIDSA-VR #112, from its report): on the headset, make a folder, move parts in and out, and rename it with the keyboard. Delete a
+  part that sits in a folder and undo it, then delete the folder and undo that. Roll the BUILD tab back and create a feature: it should
+  land before the first skipped one, and the bar should move below it. Run `e2e_assembly_tree.gd` against a backend with D1 and D3.
 - D2.1: none (backend only; nothing calls the move or its undo until D5).
 - D7 (headless tests only; no device, no real folder): on a phone and a desktop, **Rename file...** on a placed Part (More, right click) and on
   the root row (long press, right click): is the dialog clear (the name, "Used N×", the other files it will update), do the rows and the title
@@ -2686,13 +2698,16 @@ vignette, rather than bringing the part to you; a mate on another level gets **R
   rows with one key; a member list that is not a list made the import a 500 (nit, fixed). Carried (view only: D1 may add `case` lines
   and nothing else there), below. `/code-review medium` on the fix commit: 1 important (an empty folder's selection was dropped on
   refresh: fixed, test), 2 more: an empty folder id or a name that is not a string on load (fixed, test); the bar's selection, below.
-- **D1-1** (for **D4**; high review, important): a tap on a user folder's row selects it but does not open it; groups and the other
-  folders open on tap. Add `AssemblyRowKind.folder` to `groupLike` in `assembly_tree_view.dart` `_tap`.
+- **D1-1** (**done in D4**; high review, important): a tap on a user folder's row selects it but does not open it; groups and the other
+  folders open on tap. Add `AssemblyRowKind.folder` to `groupLike` in `assembly_tree_view.dart` `_tap`. Test: "a folder row opens on a tap
+  (D1-1) and its hover lights its members (D1-4)".
 - **D1-2** (for **D4**; high review, nit): a folder whose members are all hidden shows the always-shown eye-off icon, which does nothing;
-  leave `folder` out there as `group` is (`assembly_tree_view.dart`, the eye-off condition).
+  leave `folder` out there as `group` is (`assembly_tree_view.dart`, the eye-off condition). **Done in D4** (the folder row has no eye
+  eye-off when every member is hidden; asserted in the D1-1 test).
 - **D1-3** (for **D6**; medium review): the rollback bar's key is not a known row for the selection: a selected bar is dropped on the
   live part's next refresh, and Expand to selection does nothing for it. D6 decides whether the bar is selectable at all.
-- **D1-4** (for **D4**): `groupMemberPaths` (C4's hover) answers only group keys; a folder row's hover lights nothing until D4 adds it.
+- **D1-4** (**done in D4**): `groupMemberPaths` (C4's hover) answers only group keys; a folder row's hover lights nothing until D4 adds it.
+  It answers folder keys now, so the row hover lights the members (the D1-1 test checks the answer).
 - **D1 manager review** (2 Dec, on #435): 2 important, fixed with a test each: (1) the undo of an occurrence delete lost its folder:
   `POST /parts/{id}/occurrences` takes an optional `folder_id` (spec 15; a folder deleted since is ignored and the occurrence comes back
   loose, rather than the manager's suggested 422, which would lose the occurrence: medium review), `test_tree_folders.py` "the undo of a
@@ -2710,10 +2725,13 @@ vignette, rather than bringing the part to you; a mate on another level gets **R
   (D1-8); a deleted folder made the undo fail (now restored loose, test); a capped level with no features still could not open (spec 7
   rule 6, the vector case without features). Nits: `""` as `folder_id` (now no folder, test); the restore reused `ordered_members`;
   a capped folder reads empty (spec 15 says so); the restore position (D1-9).
-- **D1-8** (for **D4**; medium review, important): the app's undo of an occurrence delete must record the occurrence's folder at delete
-  time and send `folder_id` with `createOccurrence` (`toRestoreJson` has no such field yet).
-- **D1-9** (for **D4** or the next backend chunk; medium review, pre-existing): the undo appends the restored occurrence at the end of
-  the Part, so a folder whose first member it was moves down the level. Carry the old index (or a `before`) in `OccurrenceCreate`.
+- **D1-8** (**done in D4**; medium review, important): the app's undo of an occurrence delete must record the occurrence's folder at delete
+  time and send `folder_id` with `createOccurrence` (`toRestoreJson` has no such field yet). The undo entry records the folder (remapped if
+  the folder was deleted and its delete undone) and the next occurrence; test "a deleted component's undo puts it back in its folder and its
+  place (D1-8, D1-9)".
+- **D1-9** (backend done in D2+D3; **app side done in D4**; medium review, pre-existing): the undo appends the restored occurrence at the end of
+  the Part, so a folder whose first member it was moves down the level. Carry the old index (or a `before`) in `OccurrenceCreate`. The
+  app's undo sends `before` (the D1-8 test).
 - **D7 review results (2 Dec).** `/code-review high` on the whole PR: 4 important, 5 nits. Fixed, a test each (the first three; the unit tests in
   `rename_file_test.dart`, the widget ones in `part_screen_test.dart` "D7: Rename file..."): (1) Save As on a Part with a waiting rename took the Part for
   never saved (its new path has no file yet), wrote the copy and left the rename waiting: Save As now moves the waiting files first; (2) renaming
@@ -2778,9 +2796,10 @@ vignette, rather than bringing the part to you; a mate on another level gets **R
   request had replaced meanwhile: it now copies only the fields the route replaced; test. (important, kept: D2-6) the empty-assembly
   rule. (nits, fixed) a lineage `index` of 3.5 was cut to 3, now refused; `_is_dry_run` no longer strips spaces (pydantic refuses
   `" true"`).
-- **D2-6** (for D5): by the manager's item 9, a Part with no features and no occurrences takes a move, so a blank part just made (not
+- **D2-6** (**done in D5** with the confirm; the flag is not done): by the manager's item 9, a Part with no features and no occurrences takes a move, so a blank part just made (not
   yet modelled) is a target too and becomes an assembly. The client confirms a drop onto a row that places nothing; a stored "is an
-  assembly" flag would tell them apart (a format change, not done).
+  assembly" flag would tell them apart (a format change, not done). D5's confirm says "it is a blank part: it becomes an assembly"
+  (test: "a drop into a blank part ... confirms that it becomes an assembly (D2-6)").
 - **D2-1** (resolved by the manager review's item 7; nit, medium review): `session_hooks._is_dry_run` reads `dry_run=true` from the raw query; `?dry_run=true&dry_run=false` (FastAPI
   takes the last) is a real move with no revision bump, `?dry_run=1` a dry run that bumps. Parse the query as FastAPI does, or let the route
   say.
@@ -2828,6 +2847,26 @@ vignette, rather than bringing the part to you; a mate on another level gets **R
   it (roll forward first). Check `api_features` (`feature.insert_before`, `occurrence_moves`) before offering either.
 - **For D9 (VR):** vectors v5 adds a fourth kind the brief did not name, `user_folders_reveal` (reveal over a tree with folders), so a
   client without folders fails on it by name rather than giving wrong keys.
+- **D4+D5 review results.** REVIEW_RESULTS
+- **D4+D5 known limits** (not bugs; decided here): a reorder onto loose rows keeps a foldered component in its folder (spec 15: a move
+  without `folder_id` keeps it), so taking it out is **No folder**, a second step. A drop "after" the last row of a level is a move to that
+  level's end. The phone has no drag (the brief's Move up, Move down and Move to... instead). The move entries sit in a "Move in tree..."
+  submenu, so the component menu stays one screen tall on a phone.
+- **D4+D5 not verified (headless):** no device, no real mouse drag (a test gesture with a mouse pointer), no real backend (a fake that
+  moves, folders and snapshots its own state for the undo), no app-build screenshots (the GUI harness needs a GTK build and the OCCT
+  backend; the pictures are `flutter test` renders), other project files that place a changed Part (the confirm only says they change),
+  a backend older than D1 (folders) beyond `api_features`.
+- **D9 (DIDSA-VR #112, copied from its report; merged 3 Dec).** VR vectors v5, user folders in three trees (World, Table PARTS, Room),
+  the rollback bar row, `insert_before`. Headless 7046 and render 134 green. `/code-review high`: 4 important, all fixed with tests;
+  `/code-review medium` on the fix commits: 1, fixed. Not verified: the headset, a live backend, Room scope in a running room, an older
+  backend, and the `folder_remap` hook (no direct test). Nits:
+- **D9-1** (nit): `room_manager.folder_remap` is set by whichever view deleted last and is never scoped or cleared.
+- **D9-2** (nit): `restore_occurrence` retries without folder and place on any failure, so a lost reply could place the part twice.
+- **D9-3** (nit): `configure()` resets the `/health` answer, but a reply already in flight for the old backend can still write it.
+- **D9-4** (nit): the `insert_before` provider is not tied to the request's part id.
+- **D9-5** (nit): laser hover and `listed_ancestor` don't know user folders, so a part in a collapsed folder marks the parent assembly row.
+- **D9-6** (nit): undo and redo of folder edits don't respect `_folder_busy`, and an undone folder delete returns at the end of the folder
+  order.
 
 ## Sources
 
