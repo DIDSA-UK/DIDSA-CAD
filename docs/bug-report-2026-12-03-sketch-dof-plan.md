@@ -31,8 +31,8 @@ not always updated together.
 
 `_follow_circle_centre` (`backend/app/document/create_plane.py`) now resizes only the converted copy of the edge. A circle-centre reference
 names its copy: the new `ExternalVertexReference.copy_circle_id` is set by `convert_body_edge`, kept through confirm and re-attach, and
-saved in the native file (written only when set). Any other Circle on the centre is the user's own, Fixed or not: it moves with the centre
-and keeps its size. Convert's "already converted" answer also looks up the named copy, no longer just any Circle on the centre.
+saved in the native file (written only when set). The copy follows only while its rim is still locked: a user who removes its Fix has
+made its size theirs. Any other Circle on the centre is the user's own, Fixed or not: it moves with the centre and keeps its size. Convert's "already converted" answer also looks up the named copy, no longer just any Circle on the centre.
 
 A first version guessed the copy from "rim locked and radius still the captured one". `/code-review` showed that this broke re-attaching to a
 different-size edge and the potentially-moved state, so the marker replaced it. Tests in `tests/test_circle_centre_reference.py` (each
@@ -44,7 +44,11 @@ failed before its fix):
 - convert again after a user circle was drawn on the centre returns the copy;
 - **the attached part itself**: one solve gives Ø30, and the features listing leaves it at Ø30.
 
-No `.didsa` file in either repo has a circle-centre reference, so none needed regenerating.
+- an unfixed copy keeps its size (second review, of the fix commit: an id-only match forced it back to 7.0).
+
+No `.didsa` file in either repo has a circle-centre reference, so none needed regenerating. A file saved with a converted circle before
+`copy_circle_id` existed loads with no copy named: that circle no longer follows its edge, and converting the rim again stacks a second
+one. Accepted under the no-compatibility decision; re-convert in such a test file.
 
 Not covered by the fix: the attached file was saved with the wrong radius already in its points. It shows r 32.9 until the sketch is
 solved once (Resolve, or any edit). See part 5 for making a reference refresh re-solve.
@@ -290,6 +294,11 @@ Each item: after it, the sketch the tool makes solves with `result_code == 0`. A
   It also leaves a **user Arc** drawn on a converted centre with its start and end behind when the centre moves, which distorts it.
   The re-solve below is the cure for both: move only the centre and the converted copy, then let the solve carry everything tied to them.
   Add tests for a user arc on a converted centre and a line ending on a user circle's rim.
+- Also from the reviews (pre-existing): trimming the converted copy into an Arc leaves `copy_circle_id` naming a deleted Circle, so the arc
+  stops following and converting the rim again draws a full circle over it. Either the trim (`trim_circle`) hands the marker on to the
+  arc (and `_follow_circle_centre` learns to resize an Arc copy's ends), or the product decides a trimmed copy is the user's; ask the
+  owner. And re-attaching one centre Point to an edge another centre Point already tracks leaves two Points on one edge (stacked
+  copies): refuse that re-attach (`422`, "already referenced by point N") or merge the two.
 - `refresh_external_references` moves reference points (and converted copies) but never solves. Geometry tied to them by constraints
   stays where it was until the next edit, and the profile is built from those stale points. Re-solve a scratch copy after a refresh that
   moved anything, and write it back only if it converged (external references stay pinned). (With no compatibility owed, the attached test file is simply re-saved once.)

@@ -800,7 +800,8 @@ def _follow_circle_centre(
     and scaled about it to the circle's new radius, so a hole that moved or changed diameter upstream moves and resizes here too. An Arc only has its centre
     to move (its start / end Points are vertex references of their own). Returns whether anything moved or resized (the centre Point itself is the caller's).
 
-    Only the converted copy of the edge takes the edge's radius: the Circle the reference names (`copy_circle_id`, set by `convert_body_edge`). Any other
+    Only the converted copy of the edge takes the edge's radius: the Circle the reference names (`copy_circle_id`, set by `convert_body_edge`), and only
+    while its rim is still locked (a user who removes the copy's Fix has made its size theirs). Any other
     Circle on the centre is the user's own, drawn on it (e.g. a Ø30 hole on a slot's end), Fixed or not: it moves with the centre and keeps its size, which is
     its constraints' to decide. Rescaling it too set every rebuild's profile back to the edge's radius, whatever the sketch's dimensions said (bug report
     2026-12-03: "Sketch circle lost diameter")."""
@@ -809,7 +810,7 @@ def _follow_circle_centre(
         if isinstance(entity, Circle) and entity.center_point_id == centre_point_id:
             radius_point = sketch.points[entity.radius_point_id]
             old_radius = math.dist(old_xy, (radius_point.x, radius_point.y))
-            follows_edge = entity.id == copy_circle_id
+            follows_edge = entity.id == copy_circle_id and sketch.is_point_locked(entity.radius_point_id)
             scale = new_radius / old_radius if follows_edge and old_radius > 1e-12 else 1.0
             if abs(scale - 1.0) > 1e-12:
                 changed = True

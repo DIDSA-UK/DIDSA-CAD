@@ -310,6 +310,19 @@ def test_a_potentially_moved_converted_circle_keeps_following_its_rim():
         assert _radius_of(_points(sketch), circle) == pytest.approx(radius)
 
 
+def test_a_converted_circle_the_user_has_unfixed_keeps_its_size():
+    """Code review of 222dd78: removing the copy's Fix hands its size to the user, so an upstream resize no longer rescales it."""
+    part_id, base, extrude, centre_id, radius_id = _cylinder()
+    sketch = _new_sketch(part_id)
+    sid = sketch["sketch_id"]
+    circle = _convert_edge(part_id, sketch, extrude["id"], _circle_edge_index(part_id, extrude["id"], 0.0))["circle"]
+    fixed_id = next(cid for cid, c in all_sketches()[sid].constraints.items() if circle["radius_point_id"] in getattr(c, "fixed_point_ids", ()))
+    assert client.delete(f"/sketch/sketches/{sid}/constraints/{fixed_id}").status_code in (200, 204)
+    _move_base_circle(base, centre_id, radius_id, 0.0, 0.0, 7.0)
+    _feature(part_id, sketch["id"])
+    assert _radius_of(_points(sketch), circle) == pytest.approx(5.0)
+
+
 def test_converting_a_rim_whose_centre_already_has_a_users_circle_makes_its_own_copy():
     """The convert's "already converted" answer looks for the copy the reference names, not for any Circle on the centre."""
     part_id, base, extrude, *_ = _cylinder()
