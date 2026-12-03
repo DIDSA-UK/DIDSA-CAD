@@ -557,6 +557,9 @@ enum _PendingOrientationMode { newSketch, redefine }
 /// rather than widening the old `(occurrenceId, previousTransform)` record
 /// in place, since the two kinds need genuinely different reversal actions,
 /// not just different data.
+/// D5: a drop's plan (see `_planDrop`).
+typedef _DropPlan = ({List<String> toParent, String? before, String? folderId, bool leaveFolder, bool dryRunForCycle, String? reason});
+
 sealed class _AssemblyUndoEntry {
   const _AssemblyUndoEntry();
 }
@@ -14364,8 +14367,27 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       case _MoveUndoEntry(:final rootPartId, :final undo, :final changedPartIds, :final folderEdit):
         await _runGuarded(() async {
           _treeLoadToken++;
-          if (folderEdit != null) await _undoFolderEdit(folderEdit);
-          await _api.undoOccurrenceMove(rootPartId, undo);
+          // The folder first (the move's undo checks the Part is as the move left it). A step that fails puts back what was undone and the
+          // entry, so the undo can be tried again.
+          var folderUndone = false;
+          try {
+            if (folderEdit != null) {
+              await _undoFolderEdit(folderEdit);
+              folderUndone = true;
+            }
+            await _api.undoOccurrenceMove(rootPartId, undo);
+          } on ApiException {
+            if (folderUndone) {
+              try {
+                await _undoFolderEdit(_FolderUndoEntry(partId: folderEdit!.partId, before: folderEdit.after, after: folderEdit.before));
+              } on ApiException {
+                // Left as it is; the error below says the undo failed.
+              }
+            }
+            _componentTransformUndoStack.add(entry);
+            await _refreshAssemblyTree();
+            rethrow;
+          }
           for (final p in changedPartIds) {
             _markPartDirty(p);
           }
@@ -28571,14 +28593,15 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     return null;
   }
 
-  /// D5: where a drop of [dragged] at [drop] goes: the target level, the occurrence to land before (null: the end) and the folder; or the
-  /// reason it cannot.
-  ({List<String> toParent, String? before, String? folderId, bool dryRunForCycle, String? reason}) _planDrop(AssemblyTreeRow dragged, AssemblyTreeDrop drop) {
-    ({List<String> toParent, String? before, String? folderId, bool dryRunForCycle, String? reason}) no(String reason) =>
-        (toParent: const <String>[], before: null, folderId: null, dryRunForCycle: false, reason: reason);
+  /// D5: where a drop of [dragged] at [drop] goes: the target level, the occurrence to land before (null: the end), the folder, and whether
+  /// it leaves its folder (a drop on a line among loose rows of its own level; the move alone keeps it in its folder); or why it cannot.
+  _DropPlan _planDrop(AssemblyTreeRow dragged, AssemblyTreeDrop drop) {
+    _DropPlan no(String reason) => (toParent: const <String>[], before: null, folderId: null, leaveFolder: false, dryRunForCycle: false, reason: reason);
     final from = dragged.path;
     if (from == null || from.isEmpty) return no('');
     final t = drop.target;
+    final skip = from.last;
+    final line = drop.place != AssemblyTreeDropPlace.into;
     List<String> toParent;
     String? before;
     String? folderId;
@@ -28586,50 +28609,45 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (t.live) return no('Cannot drop here');
     if (folderRef != null) {
       toParent = folderRef.level;
+      final entries = _treeModel.listedLevelEntries(toParent);
+      final k = entries.indexWhere((e) => e.folderId == folderRef.id);
       if (drop.place == AssemblyTreeDropPlace.into) {
         folderId = folderRef.id;
+      } else if (drop.place == AssemblyTreeDropPlace.after && t.open) {
+        // The line under an open folder's row is above its first member: in the folder, first.
+        folderId = folderRef.id;
+        before = k < 0 ? null : _anchorFrom([entries[k]], skip: skip);
       } else {
-        // On the line above or below a folder: loose, beside it as the tree lists the level (spec 15: a folder is where its first member is).
-        final entries = _displayedLevel(toParent);
-        final k = entries.indexWhere((e) => e.folderId == folderRef.id);
+        // On the line above or below a (closed) folder: loose, beside it as the tree lists the level (spec 15: a folder is where its first
+        // member is).
         if (k < 0) return no('Drop on a component');
-        before = drop.place == AssemblyTreeDropPlace.before
-            ? _anchorFrom(entries.skip(k), skip: from.last)
-            : _anchorFrom(entries.skip(k + 1), skip: from.last);
+        before = _anchorFrom(entries.skip(drop.place == AssemblyTreeDropPlace.before ? k : k + 1), skip: skip);
       }
     } else if (t.kind == AssemblyRowKind.root) {
       toParent = const [];
+      if (drop.place == AssemblyTreeDropPlace.after) before = _anchorFrom(_treeModel.listedLevelEntries(const []), skip: skip);
     } else if (t.kind == AssemblyRowKind.group) {
       if (drop.place == AssemblyTreeDropPlace.into) return no('Drop on a component, an assembly or a folder');
       final members = _treeModel.groupMemberPaths(t.key);
       if (members.isEmpty) return no('Cannot drop here');
       toParent = members.first.sublist(0, members.first.length - 1);
       folderId = _treeModel.folderIdOfPath(members.first);
-      before = drop.place == AssemblyTreeDropPlace.before ? members.first.last : _siblingAfter(members.last, skip: from.last);
+      before = drop.place == AssemblyTreeDropPlace.before || t.open ? members.first.last : _beforeAfterListed(members.last, skip: skip);
     } else if (t.kind == AssemblyRowKind.assembly || t.kind == AssemblyRowKind.part || t.kind == AssemblyRowKind.missing) {
       final path = t.path;
       if (path == null || path.isEmpty) return no('Cannot drop here');
       if (drop.place == AssemblyTreeDropPlace.into) {
         if (t.kind == AssemblyRowKind.missing) return no('The file is missing');
         toParent = path;
+      } else if (drop.place == AssemblyTreeDropPlace.after && t.open && t.kind == AssemblyRowKind.assembly) {
+        // The line under an open assembly's row is above its first child: into it, first.
+        toParent = path;
+        before = _anchorFrom(_treeModel.listedLevelEntries(path), skip: skip);
       } else {
         if (path.last.contains('#pattern:')) return no('Cannot drop among pattern copies');
         toParent = path.sublist(0, path.length - 1);
         folderId = _treeModel.folderIdOfPath(path);
-        if (drop.place == AssemblyTreeDropPlace.before) {
-          before = path.last;
-        } else if (folderId != null) {
-          // After a folder's member: before the next member (members list in the Part's order), else anywhere later (it stays in the folder).
-          final members = _displayedLevel(toParent).firstWhere((e) => e.folderId == folderId, orElse: () => (folderId: null, ids: const <String>[])).ids;
-          final i = members.indexOf(path.last);
-          before = i >= 0 ? _anchorFrom([(folderId: null, ids: members.sublist(i + 1))], skip: from.last) : null;
-          before ??= _siblingAfter(path, skip: from.last);
-        } else {
-          // After a loose row: before the next entry the tree lists (a loose row, or a folder's first member).
-          final entries = _displayedLevel(toParent);
-          final k = entries.indexWhere((e) => e.folderId == null && e.ids.single == path.last);
-          before = k < 0 ? _siblingAfter(path, skip: from.last) : _anchorFrom(entries.skip(k + 1), skip: from.last);
-        }
+        before = drop.place == AssemblyTreeDropPlace.before ? path.last : _beforeAfterListed(path, skip: skip);
       }
     } else {
       return no('Cannot drop here');
@@ -28637,7 +28655,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     var dryRun = false;
     final reason = _moveTargetRefusal(from, toParent, needsDryRun: () => dryRun = true);
     if (reason != null) return no(reason);
-    return (toParent: toParent, before: before, folderId: folderId, dryRunForCycle: dryRun, reason: null);
+    return (toParent: toParent, before: before, folderId: folderId, leaveFolder: line && folderId == null, dryRunForCycle: dryRun, reason: null);
   }
 
   /// The occurrence id after [path]'s in its level (the Part's order), skipping [skip] (the moved one); null at the end.
@@ -28651,31 +28669,19 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     return null;
   }
 
-  /// The level's entries in the order the tree lists them without grouping (spec 15): each loose component, and each folder with members
-  /// where its first member is (its members in the Part's order). Empty folders (listed last) are left out: they hold no place.
-  List<({String? folderId, List<String> ids})> _displayedLevel(List<String> levelPath) {
-    final children = [for (final n in _levelChildren(levelPath)) n.occurrenceId];
-    final folderOf = <String, String>{};
-    for (final f in _levelFolders(levelPath)) {
-      for (final o in f.occurrenceIds) {
-        folderOf.putIfAbsent(o, () => f.id);
-      }
-    }
-    final out = <({String? folderId, List<String> ids})>[];
-    final seen = <String>{};
-    for (final id in children) {
-      final f = folderOf[id];
-      if (f == null) {
-        out.add((folderId: null, ids: [id]));
-      } else if (seen.add(f)) {
-        out.add((folderId: f, ids: [for (final c in children) if (folderOf[c] == f) c]));
-      }
-    }
-    return out;
+  /// The occurrence to land before so the moved one ([skip]) lists just after the row at [path]: before the next entry listed beside it (a
+  /// row, a group or a folder: [AssemblyTreeModel.entriesListedWith]); at the end of a group or folder, the next occurrence in the Part's
+  /// order; null at the level's end.
+  String? _beforeAfterListed(List<String> path, {required String skip}) {
+    final listed = _treeModel.entriesListedWith(path);
+    if (listed == null) return _siblingAfter(path, skip: skip);
+    final k = listed.entries.indexWhere((e) => e.ids.contains(path.last));
+    if (k < 0) return _siblingAfter(path, skip: skip);
+    return _anchorFrom(listed.entries.skip(k + 1), skip: skip) ?? (listed.container == 'level' ? null : _siblingAfter(path, skip: skip));
   }
 
   /// The occurrence to land before so the moved one ([skip]) lists just ahead of the first of [entries]: that entry's first id other than
-  /// [skip] (a folder whose first member is the moved one lists at its next member); null when none is left (the level's end).
+  /// [skip] (a folder or group whose first member is the moved one lists at its next member); null when none is left.
   static String? _anchorFrom(Iterable<({String? folderId, List<String> ids})> entries, {required String skip}) {
     for (final e in entries) {
       for (final id in e.ids) {
@@ -28685,26 +28691,27 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     return null;
   }
 
-  /// Move up / Move down as the tree lists the level: within the component's folder among its members, else past the loose row or the whole
-  /// folder next to it. The occurrence to land before (null: the end) and the folder; null when it is already first (last).
-  ({String? before, String? folderId})? _moveStep(List<String> path, {required bool up}) {
-    final levelPath = path.sublist(0, path.length - 1);
+  /// Move up / Move down as the tree lists the rows (grouping as set): within the component's instance group or folder among its rows, else
+  /// past the loose row, group or whole folder next to it. The occurrence to land before (null: the end) and the folder, or why it cannot
+  /// (first or last there).
+  ({String? before, String? folderId, String? refusal}) _moveStep(List<String> path, {required bool up}) {
     final id = path.last;
-    final entries = _displayedLevel(levelPath);
+    final listed = _treeModel.entriesListedWith(path);
+    if (listed == null) return (before: null, folderId: null, refusal: 'Not in the tree');
+    final where = listed.container == 'level' ? 'its level' : 'its ${listed.container}';
+    final entries = listed.entries;
+    final k = entries.indexWhere((e) => e.ids.contains(id));
     final folderId = _treeModel.folderIdOfPath(path);
-    if (folderId != null) {
-      final members = entries.firstWhere((e) => e.folderId == folderId, orElse: () => (folderId: null, ids: const <String>[])).ids;
-      final i = members.indexOf(id);
-      if (i < 0) return null;
-      if (up) return i == 0 ? null : (before: members[i - 1], folderId: folderId);
-      if (i >= members.length - 1) return null;
-      return (before: i + 2 < members.length ? members[i + 2] : _siblingAfter([...levelPath, members[i + 1]], skip: id), folderId: folderId);
+    if (k < 0) return (before: null, folderId: null, refusal: 'Not in the tree');
+    if (up) {
+      if (k == 0) return (before: null, folderId: null, refusal: 'First in $where');
+      return (before: _anchorFrom(entries.skip(k - 1), skip: id), folderId: folderId, refusal: null);
     }
-    final k = entries.indexWhere((e) => e.folderId == null && e.ids.single == id);
-    if (k < 0) return null;
-    if (up) return k == 0 ? null : (before: _anchorFrom(entries.skip(k - 1), skip: id), folderId: null);
-    if (k >= entries.length - 1) return null;
-    return (before: _anchorFrom(entries.skip(k + 2), skip: id), folderId: null);
+    if (k >= entries.length - 1) return (before: null, folderId: null, refusal: 'Last in $where');
+    final next = entries[k + 1].ids;
+    final before = _anchorFrom(entries.skip(k + 2), skip: id) ??
+        (listed.container == 'level' ? null : _siblingAfter([...path.sublist(0, path.length - 1), next.last], skip: id));
+    return (before: before, folderId: folderId, refusal: null);
   }
 
   /// The tree view's drop reason (null: it can land there).
@@ -28714,7 +28721,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final plan = _planDrop(dragged, drop);
     final from = dragged.path;
     if (plan.reason != null || from == null) return;
-    unawaited(_moveOccurrence(from, plan.toParent, before: plan.before, folderId: plan.folderId, dryRunForCycle: plan.dryRunForCycle));
+    unawaited(_moveOccurrence(from, plan.toParent,
+        before: plan.before, folderId: plan.folderId, leaveFolder: plan.leaveFolder, dryRunForCycle: plan.dryRunForCycle));
   }
 
   /// Move in tree... (the component menu): Move up, Move down, Move to... and Move to folder....
@@ -28724,8 +28732,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       at: at,
       showMoveToFolder: !rowPath.last.contains('#pattern:') && _treeModel.nodeAtPath(rowPath) != null,
       showMoves: _movesOffered && _treeModel.nodeAtPath(rowPath) != null,
-      canMoveUp: _moveStep(rowPath, up: true) != null,
-      canMoveDown: _moveStep(rowPath, up: false) != null,
+      upRefusal: _moveStep(rowPath, up: true).refusal,
+      downRefusal: _moveStep(rowPath, up: false).refusal,
       moveRefusal: _moveRefusalOf(rowPath),
     );
     if (!mounted || action == null) return;
@@ -28746,8 +28754,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// Move up / Move down: the component one place earlier or later as the tree lists its level (a reorder: no confirm; it keeps its folder).
   Future<void> _moveByOne(List<String> path, {required bool up}) async {
     final step = _moveStep(path, up: up);
-    if (step == null) return;
-    await _moveOccurrence(path, path.sublist(0, path.length - 1), before: step.before, folderId: step.folderId, keepFolder: true);
+    if (step.refusal != null) return;
+    await _moveOccurrence(path, path.sublist(0, path.length - 1), before: step.before, folderId: step.folderId);
   }
 
   /// Move to... (the phone, and the desktop menu): a sheet of the tree's assembly levels, indented, the ones it cannot go to greyed with
@@ -28835,10 +28843,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// at the end), in [folderId]. The call names the document's root Part and full paths (the tree's root path put in front), so mates above a
   /// focus are carried. Across levels (or where the tree cannot show a cycle) a dry run first: a refusal is said and nothing is sent; a mate
   /// moved or dropped, or a Part placed more than once, asks first. After: the row selected and revealed at its new path, the changed Parts
-  /// unsaved, one undo step. Within its own level with no [folderId] (a drop among the loose rows) the component also leaves its folder, in
-  /// the same undo step (spec 16 keeps it in its folder otherwise), unless [keepFolder] (Move up, Move down).
+  /// unsaved, one undo step. With [leaveFolder] (a drop on a line among the loose rows) a reorder within its own level also takes the
+  /// component out of its folder, in the same undo step (spec 16 keeps it in its folder otherwise).
   Future<void> _moveOccurrence(List<String> fromRel, List<String> toParentRel,
-      {String? before, String? folderId, bool dryRunForCycle = false, bool keepFolder = false}) async {
+      {String? before, String? folderId, bool dryRunForCycle = false, bool leaveFolder = false}) async {
     final root = _part?.id;
     if (root == null || fromRel.isEmpty) return;
     final from = _fullPath(fromRel);
@@ -28848,7 +28856,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final reorder = oldParentPart != null && oldParentPart == targetPart;
     final blankTarget = toParentRel.isNotEmpty && _treeModel.nodeAtPath(toParentRel)?.kind == 'part';
     final oldFolderId = _treeModel.folderIdOfPath(fromRel);
-    final leaveFolder = reorder && !keepFolder && folderId == null && oldFolderId != null;
+    final takeOut = leaveFolder && reorder && folderId == null && oldFolderId != null;
     final levelFoldersBefore = List<AssemblyTreeFolderDto>.of(_levelFolders(toParentRel));
     _clearTransientError();
     if (!reorder || dryRunForCycle) {
@@ -28874,19 +28882,32 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _treeLoadToken++; // a tree answer asked for before the move is stale (D5: dropped)
       answer = await _api.moveOccurrence(root, from: from, toParent: toParent, before: before, folderId: folderId);
       final a = answer!;
-      _FolderUndoEntry? folderEdit;
+      // The move's undo is recorded before anything else can fail.
+      final moveEntry = a.changed && a.undo != null ? _MoveUndoEntry(rootPartId: root, undo: a.undo!, changedPartIds: a.changedPartIds) : null;
+      if (moveEntry != null) _componentTransformUndoStack.add(moveEntry);
+      setState(() {
+        for (final p in a.changedPartIds) {
+          _markPartDirty(p);
+        }
+      });
       final folder = levelFoldersBefore.where((f) => f.id == oldFolderId).firstOrNull;
-      if (leaveFolder && folder != null && targetPart != null) {
-        // Taken out of its folder (the move kept it there): the folder as the move left it, without the component.
-        final changed = await _api.updateTreeFolder(targetPart, folder.id, occurrenceIds: [for (final o in folder.occurrenceIds) if (o != fromRel.last) o]);
-        folderEdit = _FolderUndoEntry(partId: targetPart, before: levelFoldersBefore, after: _foldersAfter(levelFoldersBefore, changed: changed));
+      if (takeOut && folder != null && targetPart != null) {
+        try {
+          // Taken out of its folder (the move kept it there): the folder as the move left it, without the component; the same undo step.
+          final changed = await _api.updateTreeFolder(targetPart, folder.id, occurrenceIds: [for (final o in folder.occurrenceIds) if (o != fromRel.last) o]);
+          final folderEdit = _FolderUndoEntry(partId: targetPart, before: levelFoldersBefore, after: _foldersAfter(levelFoldersBefore, changed: changed));
+          if (moveEntry != null && identical(_componentTransformUndoStack.lastOrNull, moveEntry)) {
+            _componentTransformUndoStack[_componentTransformUndoStack.length - 1] =
+                _MoveUndoEntry(rootPartId: root, undo: moveEntry.undo, changedPartIds: moveEntry.changedPartIds, folderEdit: folderEdit);
+          } else {
+            _componentTransformUndoStack.add(folderEdit); // the place did not change: only the folder did
+          }
+          setState(() => _markPartDirty(targetPart));
+        } on ApiException {
+          await _refreshAssemblyTree(); // moved, still in its folder; the move's undo stands
+          rethrow;
+        }
       }
-      if (a.changed && a.undo != null) {
-        _componentTransformUndoStack.add(_MoveUndoEntry(rootPartId: root, undo: a.undo!, changedPartIds: a.changedPartIds, folderEdit: folderEdit));
-      } else if (folderEdit != null) {
-        _componentTransformUndoStack.add(folderEdit); // the place did not change: only the folder did
-      }
-      if (folderEdit != null) _markPartDirty(targetPart);
       setState(() {
         for (final p in a.changedPartIds) {
           _markPartDirty(p);

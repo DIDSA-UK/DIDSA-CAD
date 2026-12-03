@@ -1882,13 +1882,14 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
   /// The list as a drop target: the pointer's row and place, asked of the host as it moves, and the drop handed to it on release.
   Widget _dropTarget(bool desktop, List<AssemblyTreeRow> rows, double h, Widget list) {
     if (!_dragOn(desktop)) return list;
+    _dragRows = rows;
     return DragTarget<AssemblyTreeRow>(
       onWillAcceptWithDetails: (_) => true,
       onMove: (d) => _dragMove(d.data, d.offset, rows, h),
       onLeave: (_) => _clearDrop(),
       onAcceptWithDetails: (d) {
         final drop = _drop.value;
-        final target = drop == null ? null : rows.where((r) => r.key == drop.key).firstOrNull;
+        final target = drop == null ? null : (_dragRows ?? rows).where((r) => r.key == drop.key).firstOrNull;
         _endDrag();
         if (drop != null && target != null && drop.reason == null) widget.onRowDrop?.call(d.data, AssemblyTreeDrop(target, drop.place));
       },
@@ -1914,8 +1915,10 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
         if (to == p.pixels) return;
         _scroll.jumpTo(to);
         // The rows moved under a pointer that did not: the target is the row under it now (a drop lands where the pointer is).
+        // The rows and the list's box as they are now (a row the rest opened grew the list).
         final last = _dragLast;
-        if (last != null) _dragHit(last.dragged, box.globalToLocal(last.global), last.rows, last.h);
+        final now = _listKey.currentContext?.findRenderObject() as RenderBox?;
+        if (last != null && now != null && now.hasSize) _dragHit(last.dragged, now.globalToLocal(last.global), _dragRows ?? last.rows, last.h);
       });
     } else if (step == 0) {
       _dragScrollTimer?.cancel();
@@ -1923,6 +1926,9 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
     }
     _dragHit(dragged, local, rows, h);
   }
+
+  /// The rows of the last build (D5): the edge scroll's hit test reads these, not the ones of the pointer's last move.
+  List<AssemblyTreeRow>? _dragRows;
 
   /// The last pointer of a drag (D5), so the edge scroll can find the row under it again.
   ({AssemblyTreeRow dragged, Offset global, List<AssemblyTreeRow> rows, double h})? _dragLast;

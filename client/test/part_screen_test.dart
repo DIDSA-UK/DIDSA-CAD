@@ -347,6 +347,9 @@ class _FakeDocumentBackend {
   /// node's `folders`) and changed by the `tree-folders` calls ([folderRequests]: method, Part, folder id, body).
   final Map<String, List<Map<String, dynamic>>> treeFolders = {};
   final List<({String method, String part, String? id, Map<String, dynamic> body})> folderRequests = [];
+
+  /// D5 review: folder PATCHes answer 500 while set (a folder edit that fails after a move).
+  bool failFolderPatches = false;
   int _nextFolderId = 1;
 
   /// D4: every `POST .../occurrences` (the undo of a delete): its Part and body (with `folder_id` and `before`).
@@ -482,6 +485,7 @@ class _FakeDocumentBackend {
     final part = m.group(1)!;
     final id = m.group(2);
     folderRequests.add((method: method, part: part, id: id, body: body));
+    if (failFolderPatches && method == 'PATCH') return _json({'detail': 'folder store unavailable'}, 500);
     final folders = treeFolders[part] ??= [];
     final placed = {for (final o in occurrencesOf(part)) o['id'] as String};
     String? bad(Object? ids) => ids == null ? null : (ids as List).cast<String>().where((o) => !placed.contains(o)).firstOrNull;
@@ -13340,6 +13344,79 @@ void main() {
           backend.occurrences.removeWhere((o) => o['id'] == 'plate');
           await undo(tester, 'Undo folder change');
           expect(req(backend.folderRequests.last), 'PATCH part-1 f1 {"name":"Bin","occurrence_ids":["asm-2"]}');
+        });
+
+        testWidgets('a folder edit that fails after the move keeps the move undoable', (tester) async {
+          final backend = await openNested(tester, layout: desktop(), configure: (b) {
+            b.treeFolders['part-1'] = [
+              {'id': 'f1', 'name': 'Bin', 'occurrence_ids': ['asm-1']},
+            ];
+          });
+          await openRows(tester, ['#folder:f1']);
+          backend.failFolderPatches = true;
+          await drag(tester, 'asm-1', 'plate', AssemblyTreeDropPlace.after);
+          expect(ids(backend.occurrences), ['asm-2', 'plate', 'asm-1'], reason: 'the move went through');
+          expect(backend.treeFolders['part-1']!.single['occurrence_ids'], ['asm-1'], reason: 'the folder edit failed');
+          backend.failFolderPatches = false;
+          await undo(tester, 'Undo component move');
+          expect(ids(backend.occurrences), ['asm-1', 'asm-2', 'plate'], reason: 'the move is undone all the same');
+        });
+
+        testWidgets("a move's undo that is refused puts the folder back as the move left it, and stays on the stack", (tester) async {
+          final backend = await openNested(tester, layout: desktop(), configure: (b) {
+            b.treeFolders['part-1'] = [
+              {'id': 'f1', 'name': 'Bin', 'occurrence_ids': ['asm-1']},
+            ];
+          });
+          await openRows(tester, ['#folder:f1']);
+          await drag(tester, 'asm-1', 'plate', AssemblyTreeDropPlace.after);
+          final snapshots = Map.of(backend._moveSnapshots);
+          backend._moveSnapshots.clear(); // the Part changed since: the backend answers stale_undo
+          await undo(tester, 'Undo component move');
+          expect(backend.treeFolders['part-1']!.single['occurrence_ids'], isEmpty, reason: 'the folder as the move left it');
+          expect(ids(backend.occurrences), ['asm-2', 'plate', 'asm-1']);
+          backend._moveSnapshots.addAll(snapshots);
+          await undo(tester, 'Undo component move');
+          expect(ids(backend.occurrences), ['asm-1', 'asm-2', 'plate'], reason: 'tried again: undone');
+          expect(backend.treeFolders['part-1']!.single['occurrence_ids'], ['asm-1']);
+        });
+
+        testWidgets("a drop onto its own parent's row (into) keeps it in its folder; the line under an open folder's row puts it first in it",
+            (tester) async {
+          final backend = await openNested(tester, layout: desktop(), configure: (b) {
+            b.treeFolders['part-1'] = [
+              {'id': 'f1', 'name': 'Bin', 'occurrence_ids': ['asm-1', 'asm-2']},
+            ];
+          });
+          await openRows(tester, ['#folder:f1']);
+          await drag(tester, 'asm-1', '', AssemblyTreeDropPlace.into);
+          expect(backend.folderRequests, isEmpty, reason: 'into the level: the move alone, its folder kept');
+          expect(backend.treeFolders['part-1']!.single['occurrence_ids'], ['asm-1', 'asm-2']);
+          expect(ids(backend.occurrences), ['asm-2', 'plate', 'asm-1']);
+          await drag(tester, 'plate', '#folder:f1', AssemblyTreeDropPlace.after);
+          expect(backend.moveRequests.last.body, {'from': ['plate'], 'to_parent': <String>[], 'before': 'asm-2', 'folder_id': 'f1'});
+          expect(ids(backend.occurrences), ['plate', 'asm-2', 'asm-1']);
+        });
+
+        testWidgets('with grouping on, Move up steps past a whole instance group (listed where its first member is)', (tester) async {
+          final backend = await openNested(tester, layout: desktop(), configure: (b) {
+            b.occurrences.insert(1, occ('mid'));
+            b.occurrences.insertAll(3, [occ('asm-3', part: 'sub', ref: 'parts/sub.didsa'), occ('asm-4', part: 'sub', ref: 'parts/sub.didsa')]);
+          });
+          // Part order asm-1, mid, asm-2, asm-3, asm-4, plate: the four placements of sub list as one group (where asm-1 is), then mid, plate.
+          expect(_TreeProbe(tester).model.listedLevelEntries(const []).map((e) => e.ids), [
+            ['asm-1', 'asm-2', 'asm-3', 'asm-4'],
+            ['mid'],
+            ['plate'],
+          ]);
+          await _TreeProbe(tester).menuAction('mid', kMoveInTreeLabel);
+          await tapEntry(tester, 'Move up');
+          expect(backend.moveRequests.last.body['before'], 'asm-1', reason: 'before the group, not before asm-2 (no visible change)');
+          expect(ids(backend.occurrences), ['mid', 'asm-1', 'asm-2', 'asm-3', 'asm-4', 'plate']);
+          await _TreeProbe(tester).menuAction('plate', kMoveInTreeLabel);
+          await tapEntry(tester, 'Move up');
+          expect(backend.moveRequests.last.body['before'], 'asm-1', reason: 'past the whole group');
+          expect(ids(backend.occurrences), ['mid', 'plate', 'asm-1', 'asm-2', 'asm-3', 'asm-4']);
         });
 
         testWidgets('a drop into a blank part (places nothing, no features) confirms that it becomes an assembly (D2-6)', (tester) async {

@@ -29,14 +29,14 @@ const String kMoveInTreeLabel = 'Move in tree...';
 
 /// D4 / D5: the second menu of [ComponentContextMenuAction.moveInTree]: Move up and Move down (a reorder in the level), Move to... (another
 /// assembly level) and Move to folder.... [showMoves] false leaves the three moves out (a backend that cannot move); [moveRefusal] greys them
-/// with its reason; Move up / Move down are greyed at the level's ends.
+/// with its reason; Move up / Move down are greyed with [upRefusal] / [downRefusal] (first or last in its level, folder or group).
 Future<ComponentContextMenuAction?> showMoveMenu(
   BuildContext context, {
   Offset? at,
   required bool showMoveToFolder,
   required bool showMoves,
-  bool canMoveUp = false,
-  bool canMoveDown = false,
+  String? upRefusal,
+  String? downRefusal,
   String? moveRefusal,
 }) =>
     showContextMenu<ComponentContextMenuAction>(context, at: at, [
@@ -45,15 +45,15 @@ Future<ComponentContextMenuAction?> showMoveMenu(
           action: ComponentContextMenuAction.moveUp,
           label: 'Move up',
           icon: Icons.arrow_upward,
-          enabled: moveRefusal == null && canMoveUp,
-          disabledReason: moveRefusal ?? (canMoveUp ? null : 'First in its level'),
+          enabled: moveRefusal == null && upRefusal == null,
+          disabledReason: moveRefusal ?? upRefusal,
         ),
         ActionSheetEntry(
           action: ComponentContextMenuAction.moveDown,
           label: 'Move down',
           icon: Icons.arrow_downward,
-          enabled: moveRefusal == null && canMoveDown,
-          disabledReason: moveRefusal ?? (canMoveDown ? null : 'Last in its level'),
+          enabled: moveRefusal == null && downRefusal == null,
+          disabledReason: moveRefusal ?? downRefusal,
         ),
         ActionSheetEntry(
           action: ComponentContextMenuAction.moveTo,
