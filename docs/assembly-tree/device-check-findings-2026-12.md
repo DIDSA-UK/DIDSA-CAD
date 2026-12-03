@@ -1,5 +1,8 @@
 # Assembly tree overhaul: device-check findings (Dec 2026)
 
+**Next round (3 Dec):** F1-F16 are fixed in code (scope section 13) but not yet seen on a device. Those checks, and every other one
+still owed (Phases C and D), are in the checklist "Assembly tree: outstanding device checks", <https://claude.ai/artifact/JepXogLcPdki8RQ6qJNKkQ> (scope 14.8).
+
 The owner ran the Phase B and Phase C device checks (scope sections 10.8 and 12.8) and recorded the results in a spreadsheet,
 `Assembly_Tree_Device_Checks.xlsx` (not in the repo). This file is that spreadsheet's text, so a session can work from it. The
 owner's words are kept (spelling tidied). The "First guess" column was added by the session that transcribed it, from the scope
