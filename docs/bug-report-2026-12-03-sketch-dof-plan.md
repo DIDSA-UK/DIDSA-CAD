@@ -16,6 +16,17 @@ per-entity colouring in both clients. A second, smaller backend error came out o
 is really fully constrained (probe DOF 0) but the backend reports `dof 1`, because any `provisional` radius forces `dof >= 1` even when an
 Equal Radius already fixes it (`solver._solve_sketch_once`, the provisional floor).
 
+## Owner decision: no saved-file compatibility (2026-12-03)
+
+The app is pre-release and only test files exist, so **no old `.didsa` file has to keep loading**. Every part of this plan may change the
+native format and the model outright: replace, do not add alongside, and add no migration or fallback code for old files. Bump
+`SCHEMA_VERSION` (`native_format.py` already refuses any other version) when the format changes. The cost moves to the files in the
+repos, which must be regenerated in the same change and still load: DIDSA-CAD `backend/tests/data/`, `client/test/data/`,
+`docs/assembly-tree/test-documents/`, `tools/ai_eval/fixtures/`, and DIDSA-VR `demo/` (shipped in the APK), `assembly.didsa`,
+`tests/data/` and `tests/fixtures/`. Write the conversion as a throwaway script, run it once, commit the outputs, and do not keep it
+as a loader path. The backend-to-client API should still change additively within one part, since the Pi server and the clients are
+not always updated together.
+
 ## Already fixed on branch `ccr-f9d7fc9b-klg9m7` (item 4)
 
 `backend/app/document/create_plane.py`, `_follow_circle_centre`: only a Circle whose radius Point is locked takes the edge's new radius.
@@ -85,7 +96,7 @@ inferred relations all add redundant equations. Each repair then patched one sym
    `system.Dof`. Both clients colour from it. The client counts are deleted.
 2. **Keep the constraint system independent.** Detect redundancy when a constraint is made, make the shape tools emit independent
    sets, and turn an over-defining dimension into a reference dimension (the backend already has `reference_dimensions.py`). Then
-   `result_code` 0 is the normal case, `system.Dof` is exact again, solves are fast, and the repair stack only matters for old files.
+   `result_code` 0 is the normal case, `system.Dof` is exact again, solves are fast, and the repair stack can be deleted (no old files to serve, see the owner decision above).
 3. **Stop paying for diagnostics nobody reads** (`reportFailed`).
 
 How to get per-point freedom from py-slvs without writing our own Jacobian: use the solver as its own oracle. The backend has residuals
@@ -162,8 +173,8 @@ in well under 100 ms; every existing solver test passes unchanged.
 **1c. API.** `SolveResult` / `SolveResultResponse` gain `free_point_ids: list[str]` and `dof_is_lower_bound: bool`; `dof` becomes the
 exact count. Compute it on every solve the client acts on (`solveAndRefresh`, create/patch/delete constraint, Resolve), but **not** on
 the drag-move hot path (solves with anchors). The client keeps the last answer during a drag and gets a fresh one on drag end. Remove
-`_has_free_motion` and the provisional floor once 1b replaces them. Keep the convergence overrides (residual check, Slot, Ellipse): they
-decide `converged`, not freedom, and old files still need them.
+`_has_free_motion` and the provisional floor once 1b replaces them. Keep the convergence overrides (residual check, Slot, Ellipse) for now:
+they decide `converged`, not freedom, and sketches still carry redundancy until part 4. Part 4 deletes them.
 
 **Tests** (`backend/tests/test_sketch_freedom.py`, new): the three attached files (both sketches of the lost-diameter part), the
 rectangle sequence (2, 1 with or without the companion Parallel, 0), a fresh slot (3), a slot with length + angle + confirmed radius
@@ -214,16 +225,19 @@ Each item: after it, the sketch the tool makes solves with `result_code == 0`. A
   lines are not already parallel by constraint (a refused Parallel via 4a). This fixes report 1's cause.
 - **4d. Shape tools emit independent sets.** Audit each with the probe and `result_code`: slot (3 redundant today; it needs 7
   independent equations for 12 parameters and DOF 5), polygon (documented redundant chain), circle cardinal points (independent today,
-  keep), ellipse and ellipse arc (the fixed-ellipse redundancy), rectangle variants, pattern and mirror instances. Old files keep their
-  constraints. Optional, owner's call: a one-off "Clean up redundant constraints" action.
-- After 4, run the whole backend suite and report how often the repair overrides in `_solve_sketch_once` still fire. If none fire for new
-  sketches, note it in their docstrings (they stay for old files).
+  keep), ellipse and ellipse arc (the fixed-ellipse redundancy), rectangle variants, pattern and mirror instances. No old files to keep:
+  regenerate the repo's `.didsa` files (owner decision above) so they hold the new, independent sets.
+- After 4, **delete** the repair stack in `_solve_sketch_once` (`_residual_verified_convergence`, the Slot and Ellipse overrides, the
+  provisional floor if part 1 has not already, `_has_free_motion`) and `_REDUNDANCY_SAFE_CONSTRAINT_TYPES` /
+  `_RESIDUAL_CHECKABLE_CONSTRAINT_TYPES`. Rule from then on: a converged solve is `result_code == 0`; a redundant result is a bug in
+  whatever made the constraint. Before deleting, run the whole backend suite with an assertion that no override fires, to find any tool
+  that still makes redundancy.
 
 ### 5. Lost-diameter follow-ups (backend)
 
 - `refresh_external_references` moves reference points (and converted copies) but never solves. Geometry tied to them by constraints
   stays where it was until the next edit, and the profile is built from those stale points. Re-solve a scratch copy after a refresh that
-  moved anything, and write it back only if it converged (external references stay pinned). Then the attached file heals on load.
+  moved anything, and write it back only if it converged (external references stay pinned). (With no compatibility owed, the attached test file is simply re-saved once.)
 - Consider whether a GET (`_sketch_reference_state` in the features listing) should mutate sketches at all, or whether refreshing belongs
   in rebuild. Out of scope for the bug, but it is why exiting the sketch changed the model.
 
@@ -269,14 +283,19 @@ small changes in many places rather than a deep change in one.
   `PointRef.origin: bool` (or `fixed_point: "origin"`); an axis reference usable everywhere (`AxisRef`: `fixed_axis` | `edge_ref` |
   `sketch_line_ref`, generalising `PatternAxisRef`) and accept it in Revolve, Revolve surface, Circular Pattern, Helix and create-plane
   "angle about axis"; `MateEntityRef` takes the origin point and the axes. Resolution in `create_plane.resolve_point_ref_position` and
-  friends. Native format additive (old files unchanged). Graph: no dependency (nothing upstream). Tests per consumer.
+  friends. **One reference type replaces the scattered ones** (owner decision above): `PlaneRef.fixed_plane`,
+  `FixedAxis` / `PatternDirectionRef.fixed_axis` and the Sketch-Line-only `axis_ref` of Revolve / Revolve surface all become the origin
+  references, not extra options beside them. Native format changes; bump `SCHEMA_VERSION` and regenerate the repo files. Graph: no
+  dependency (nothing upstream). Tests per consumer.
 - **O2. Sketch projection.** Every sketch carries the part origin and, when they lie in its plane, the world axes as locked reference
   geometry: a point and construction lines with a new external-reference kind (`part_origin`, `world_axis`) that follows the sketch's
-  basis (flip / rotation / placement origin). On a fixed plane the projected origin is the existing origin point; do not make a second
-  one. Usable in Coincident, Point on Line, Collinear, Symmetric, Mirror about. Inference snaps to them. Decide with the owner:
+  basis (flip / rotation / placement origin). Recommended, now that no file compatibility is owed: the sketch's one pinned origin point
+  **becomes** the projected part origin in every sketch, as in SolidWorks and Onshape, so "start on the origin" always means the part
+  origin. The face-corner placement origin (`SketchFeature.origin`) stays the sketch's frame, and when it is a body vertex the user can
+  still snap to it as an ordinary reference point. Do not keep two pinned origin points. Usable in Coincident, Point on Line, Collinear, Symmetric, Mirror about. Inference snaps to them. Decide with the owner:
   infinite axis lines or clipped to the view.
 - **O3. Flutter 3D.** An "Origin" row at the top of the feature tree (point, 3 axes, 3 planes; per-item eye; replaces the planes-only
-  visibility, migrating `hidden_reference_planes`); draw the origin and axes at world zero at a screen-constant size; hit-testing and
+  visibility: `Part.hidden_reference_planes` becomes `hidden_origin_items`, no migration); draw the origin and axes at world zero at a screen-constant size; hit-testing and
   every picker (sketch plane, revolve axis, pattern axis, mirror plane, plane creation, measure, mates) accept them.
 - **O4. Assemblies.** The root part's Origin is the assembly origin. "Mate to origin" (coincident origin-origin plus the three planes,
   or one "fix at origin" action) for the first component; each occurrence's own origin is pickable for mates.
