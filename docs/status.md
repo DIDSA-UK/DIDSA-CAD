@@ -4212,6 +4212,16 @@ The contract the rest of Phase A builds on (scope 9.2): one call for the whole t
 - **Screenshots:** none (C10's brief asks for none; the changes are selection, marks and hover state, asserted in widget tests).
 - **Not verified:** nothing on a device or desktop build, or against a real backend: that the first read before an edit opens is quick enough on a large Part (C10-6), the hover light following a moving focused part (C4-3) and the viewport's report on re-entry (C4-5) need a GPU, which the tests here and CI lack (their tests skip or are absent); C4-4's GPU test skips; the section-plane part of C3-2's compare and the bulk new-project marks have no test.
 
+## 2026-12-03 — Assembly tree D6: the rollback bar in Flutter (`docs/assembly-tree-overhaul-scope.md` 14.6 D6, #17, X7 (a) (c) (g); branch `ccr-3e4e08af-u32xu9`)
+
+The tree's rollback bar is a real control. Drag it (desktop), Roll back to here on a feature row's menu, double-click it to roll forward, or use the
+strip's Roll forward (phone and desktop). The Part is drawn with the skipped features left out (`rollback_excluded_feature_ids` on the mesh call). The
+bar is view state, per live Part, remembered per document with the open rows (`AssemblyTreeOpenStore`); it is never saved or marked unsaved. A feature made
+while rolled back goes in at the bar (`insert_before`, through `InsertBeforeClient`); an older backend, and the gear, bevel, chain screens, roll forward first.
+Edits suspend the bar and put it back. X7 (a) (edit panel flag), (c) (`mounted` checks) and (g) done; D1-3 (bar selectable) done.
+Verified: headless widget tests against a fake backend (32 D6 tests plus unit tests), `flutter analyze`. Not verified: a device or real mouse, a real backend,
+the app build (screenshots in `docs/assembly-tree/d6-screenshots/` are test renders). Owed device checks are in 14.8.
+
 ## 2026-12-02 — Assembly tree D2+D3: move occurrences; insert a feature at a point (`docs/assembly-tree-overhaul-scope.md` 14.6 D2, D3, #16 and #17's backend; branch `ccr-30d59be0-kfc0kz`)
 
 - **Move (D2, spec section 16, new):** `POST /parts/{root}/occurrence-moves?dry_run=` with `{from, to_parent, before, folder_id}` (paths as lists of occurrence ids from the document's root) reorders a component in its level or moves it into another assembly level, keeping its world pose (`occurrence_moves.py`). Planned on copies of every Part's assembly state (occurrences, mates, folders, appearance overrides, scenes; never features) and committed only when every step passed. Mates reaching the moved occurrence through the `from` placement are rewritten, or moved to their lowest common level with a new id; through another placement of the old parent Part they are dropped and listed in full. Appearance and scene overrides follow the same rule (not in the brief: left alone they would dangle). Refusals `occurrence_not_found`, `target_not_assembly`, `cycle`, `before_not_in_target`, `pattern_member`, `folder_not_found`, `not_root`. The answer's `undo` (each changed Part as it was and as the move left it) goes back to `.../occurrence-moves/undo`, which restores ids exactly and refuses a stale snapshot or one that would close a cycle (409 `stale_undo`). Join items (a), (b) with D1's folders.

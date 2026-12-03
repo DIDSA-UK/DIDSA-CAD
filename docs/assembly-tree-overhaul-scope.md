@@ -2699,6 +2699,15 @@ vignette, rather than bringing the part to you; a mate on another level gets **R
   (or before the first rolled-back one), which does nothing on tap until D6 draws it as a thin bar. Nothing to check; expect it.
 
 **Nits carried:** (each chunk adds its own here, with the chunk it is for)
+- **D6-1** (nit): `_openGearScreenForEdit` rolls forward without telling the person (and does nothing when a tool blocks the move). The add-feature
+  path shows a snackbar; add one here.
+- **D6-2** (nit): the export note appears only when `FilePicker.saveFile` returns a location; on web (it writes the bytes and returns null) no note is shown.
+- **D6-3** (nit): "Continue with AI" passes the shared client (`insert_before` on), but the AI screen's own tree does not re-sync the bar on return;
+  the next features refresh restores it from the stored point.
+- **D6-4** (nit): `InsertBeforeClient._partPath` is unanchored (a base-URL path prefix is allowed); a prefix that itself contains `/document/parts/` would pick the first match.
+- **D6-5** (nit): `_refreshMeshForBar` catches every error for its message and logs with `debugPrint` only; narrow to the API's exception types.
+- **X7 (b), (d), (e), (f)** (carried from D6): not taken; (c)'s storage-error message has no test.
+- **D6 tests not written:** the gear screens' roll-forward (no test opens them), the prune-after-edit mesh refresh (reviewer-found, fixed without a test).
 - **D1 review results.** `/code-review high` on the whole PR: 5 important, 2 nits. Fixed with a test each: the rollback bar was a `live`
   row (an eye that did nothing, a locked pick under a picker); Expand to selection on a group inside a closed folder did not open the
   folder; an empty folder kept its open key on refresh and in the stored keys; a hand-edited file with a repeated folder id loaded two
