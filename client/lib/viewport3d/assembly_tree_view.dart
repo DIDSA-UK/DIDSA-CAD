@@ -173,9 +173,19 @@ class AssemblyTreeView extends StatefulWidget {
     this.selectionBar = true,
     this.flyout = false,
     this.canDragRow,
+    this.rolledBackCount = 0,
+    this.onRollForward,
     this.dropReason,
     this.onRowDrop,
   });
+
+  /// D6 (#17): how many features of the live part are rolled back (left out of the build); the strip under the header says so and the bar row
+  /// is drawn as active while it is above zero.
+  final int rolledBackCount;
+
+  /// D6: rolls the live part forward (the strip's button, the bar row's Roll forward and its double-click); null when it cannot now (nothing
+  /// is rolled back, an edit or a tool is open).
+  final VoidCallback? onRollForward;
 
   /// D5 (#16): whether a desktop drag may start on [row] (an occurrence row that can move). Null, or the three drag callbacks missing: no drag.
   final bool Function(AssemblyTreeRow row)? canDragRow;
@@ -1222,11 +1232,18 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
             viewportHover: r.key == _viewportHoverKey,
             onHover: widget.onRowHover == null || !desktop ? null : (inside) => _rowHover(r, inside),
             pickMulti: picker?.multi ?? false,
-            onDoubleTap: picker == null &&
-                    !widget.isMultiSelectMode &&
-                    ((widget.onRowEdit != null && r.isLiveFeature && featureTypeHasEditPanel(r.type ?? '')) || _editsInContext(r))
-                ? () => _edit(r)
-                : null,
+            rolledBack: widget.rolledBackCount > 0,
+            onDoubleTap: picker == null && !widget.isMultiSelectMode && r.kind == AssemblyRowKind.rollbackBar
+                // D6 (#17): a double-click on the bar rolls forward.
+                ? (widget.onRollForward == null ? null : () {
+                    _tap(r);
+                    widget.onRollForward?.call();
+                  })
+                : picker == null &&
+                        !widget.isMultiSelectMode &&
+                        ((widget.onRowEdit != null && r.isLiveFeature && featureTypeHasEditPanel(r.type ?? '')) || _editsInContext(r))
+                    ? () => _edit(r)
+                    : null,
             bracket: _bracketFor(r, colours),
             focusRole: model.focusRoleOf(r),
             canToggle: _canToggle(r),
@@ -1304,6 +1321,7 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
             onCrumb: widget.onEditAloneCrumb,
             usedCount: widget.editAlone!.usedCount,
           ),
+        if (widget.rolledBackCount > 0 && !widget.flyout) _rollbackStrip(context),
         if (_focusStrip) FocusBreadcrumbStrip(labels: widget.focusCrumbs, onCrumb: (i) => widget.onFocusCrumb?.call(i)),
         if (_focusHereRow(selectedRow) case final outside?) KeyedSubtree(key: _focusHereKey, child: _focusHereBar(context, outside)),
         if (_otherLevelOf(selectedRow) case final level?) KeyedSubtree(key: _focusToEditKey, child: _focusToEditBar(context, selectedRow!, level)),
@@ -2016,6 +2034,41 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
     );
   }
 
+  /// D6 (#17): the strip under the header while the live part is rolled back: how many features are skipped, and the way forward. Save and
+  /// export use the whole part (spec section 13).
+  Widget _rollbackStrip(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final n = widget.rolledBackCount;
+    return Container(
+      key: const ValueKey('tree-rollback-strip'),
+      color: scheme.secondaryContainer,
+      padding: const EdgeInsets.fromLTRB(16, 2, 4, 2),
+      child: Row(
+        children: [
+          Icon(Icons.history, size: 16, color: scheme.onSecondaryContainer),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Tooltip(
+              message: 'Save, export and mass properties use the whole part',
+              triggerMode: TooltipTriggerMode.longPress,
+              child: Text(
+                'Rolled back: $n ${n == 1 ? 'feature' : 'features'} skipped',
+                key: const ValueKey('tree-rollback-strip-text'),
+                style: TextStyle(fontSize: 12, color: scheme.onSecondaryContainer),
+              ),
+            ),
+          ),
+          TextButton(
+            key: const ValueKey('tree-rollback-strip-forward'),
+            onPressed: widget.onRollForward,
+            style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8)),
+            child: const Text('Roll forward'),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// The buttons of the phone bar for [row]: an occurrence row's (Hide, Isolate, Zoom, Focus, Alone, More), or for the live part's rows a
   /// feature's (Edit, Roll back to here, Hide / Show, More), a body, surface or curve's (Hide / Show, Zoom, More) and a default plane's
   /// (Show / Hide). A button whose callback is null is left out; null means the row has no bar.
@@ -2037,6 +2090,11 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
         _BarButton('tree-bar-alone', Icons.edit_outlined, 'Alone', widget.onAloneSelected),
         more,
       ]);
+    }
+    // D6 (#17): the rollback bar's one action. Nothing to offer (so no bar) while nothing is rolled back.
+    if (row.kind == AssemblyRowKind.rollbackBar) {
+      final buttons = live([_BarButton('tree-bar-roll-forward', Icons.fast_forward, 'Roll forward', widget.onRollForward == null ? null : (_) => widget.onRollForward!())]);
+      return buttons.isEmpty ? null : buttons;
     }
     // D4 (#18): a user folder's bar is its menu (Rename, Delete), behind More.
     if (row.kind == AssemblyRowKind.folder) return live([more]);
@@ -2230,6 +2288,7 @@ class _TreeRow extends StatefulWidget {
     required this.onContextMenu,
     required this.onEye,
     this.pulse = 0,
+    this.rolledBack = false,
     this.indentShift = 0,
     this.indentStep,
     this.maxIndentLevels,
@@ -2249,6 +2308,9 @@ class _TreeRow extends StatefulWidget {
 
   /// 0..1, the flash of a mate row (see [AssemblyTreeView.flashItemIds]).
   final double pulse;
+
+  /// D6: the live part is rolled back: the rollback bar row is drawn in the accent colour.
+  final bool rolledBack;
   final AssemblyTreeRow row;
   final double height;
   final bool desktop;
@@ -2583,6 +2645,29 @@ class _TreeRowState extends State<_TreeRow> {
         ),
       ],
     );
+
+    // D6 (#17): the rollback bar is a thin bar, not a full row: its line (heavier while the part is rolled back) across the row, the word
+    // "Rollback" at its start. The row keeps the list's height, which is the target a pointer grabs and a finger taps.
+    if (r.kind == AssemblyRowKind.rollbackBar) {
+      final accent = widget.rolledBack ? scheme.primary : scheme.outline;
+      content = Row(
+        children: [
+          SizedBox(width: 6 + _indentLevels(r) * (widget.indentStep ?? (desktop ? 14.0 : 16.0)) + chevronWidth),
+          Text(r.label, key: ValueKey('tree-rollback-label:${r.key}'), style: TextStyle(fontSize: desktop ? 11 : 12, color: accent)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Center(
+              child: Container(
+                key: ValueKey('tree-rollback-line:${r.key}'),
+                height: widget.rolledBack ? 4 : 3,
+                decoration: BoxDecoration(color: accent, borderRadius: BorderRadius.circular(2)),
+              ),
+            ),
+          ),
+          const SizedBox(width: 14),
+        ],
+      );
+    }
 
     if (widget.guides.isNotEmpty) {
       final step = widget.indentStep ?? (desktop ? 14.0 : 16.0);

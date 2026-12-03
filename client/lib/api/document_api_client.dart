@@ -3832,7 +3832,18 @@ class GearGroupInputDto {
 class DocumentApiClient {
   final http.Client _httpClient;
 
-  DocumentApiClient({http.Client? httpClient}) : _httpClient = httpClient ?? http.Client();
+  /// D6 (#17, spec section 13): where a feature made now goes - see [InsertBeforeClient]. Set by the screen while a Part is rolled back.
+  final InsertBeforeClient _insertAtBar;
+
+  DocumentApiClient({http.Client? httpClient}) : this._(InsertBeforeClient(httpClient ?? http.Client()));
+
+  DocumentApiClient._(InsertBeforeClient inner)
+      : _insertAtBar = inner,
+        _httpClient = inner;
+
+  /// D6: which feature of a Part a new feature goes before (the first rolled-back one), asked for each request that makes a feature: null
+  /// (or a null answer) appends, as before. Cleared with null.
+  set insertBeforeProvider(String? Function(String partId)? provider) => _insertAtBar.provider = provider;
 
   Map<String, String> get _headers => {
         'Content-Type': 'application/json',
@@ -8113,4 +8124,60 @@ class OccurrenceMoveAnswer {
         changedPartIds: [for (final p in j['changed_part_ids'] as List? ?? const []) p as String],
         undo: j['undo'],
       );
+}
+
+
+/// D6 (#17; spec section 13, "A feature made while rolled back"): adds `insert_before=<feature id>` to the requests that make a feature in a
+/// Part's history (`POST /document/parts/{id}/...-features`, `.../features/sketch`, their `coarse-preview` and `ai-plan/validate`) and to the
+/// single `DELETE .../features/{id}` (a preview made and deleted again), so a feature made while the Part is rolled back goes in at the bar.
+/// Everything else passes as it is: other POSTs ignore the parameter, the two gear job routes refuse it (the screen rolls forward first), and
+/// the cascade delete reads the whole history.
+class InsertBeforeClient extends http.BaseClient {
+  InsertBeforeClient(this._inner);
+
+  final http.Client _inner;
+
+  /// The id of the feature to insert before in a Part, or null (append).
+  String? Function(String partId)? provider;
+
+  static final RegExp _partPath = RegExp(r'^/document/parts/([^/]+)/(.+)$');
+
+  /// Whether a request to [path] with [method] may carry the parameter (the provider is asked only for these).
+  static bool takesInsertBefore(String method, String path) {
+    final m = _partPath.firstMatch(path);
+    if (m == null) return false;
+    final rest = m.group(2)!;
+    if (method == 'DELETE') return RegExp(r'^features/[^/]+$').hasMatch(rest);
+    if (method != 'POST') return false;
+    if (rest.endsWith('/jobs')) return false;
+    // Only the routes that make a feature: `<kind>-features`, `features/sketch`, a coarse preview, the AI plan's validate call.
+    return RegExp(r'^[a-z0-9-]+-features$').hasMatch(rest) ||
+        rest == 'features/sketch' ||
+        rest.endsWith('coarse-preview') ||
+        rest == 'ai-plan/validate';
+  }
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    final provider = this.provider;
+    if (provider != null && request is http.Request && !request.url.queryParameters.containsKey('insert_before')) {
+      final m = _partPath.firstMatch(request.url.path);
+      if (m != null && takesInsertBefore(request.method, request.url.path)) {
+        final id = provider(m.group(1)!);
+        if (id != null && id.isNotEmpty) {
+          final copy = http.Request(request.method, request.url.replace(queryParameters: {...request.url.queryParameters, 'insert_before': id}))
+            ..headers.addAll(request.headers)
+            ..bodyBytes = request.bodyBytes
+            ..followRedirects = request.followRedirects
+            ..maxRedirects = request.maxRedirects
+            ..persistentConnection = request.persistentConnection;
+          return _inner.send(copy);
+        }
+      }
+    }
+    return _inner.send(request);
+  }
+
+  @override
+  void close() => _inner.close();
 }

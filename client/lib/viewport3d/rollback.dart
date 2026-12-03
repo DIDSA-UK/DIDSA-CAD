@@ -18,3 +18,21 @@ Set<String> featureIdsAfter(List<FeatureDto> features, String featureId) {
   if (index == -1) return {};
   return features.skip(index + 1).map((f) => f.id).toSet();
 }
+
+/// D6 (#17): every Feature id positioned at or after [featureId] in [features] - what the rollback bar leaves out when it sits just above
+/// [featureId]. Empty when [featureId] is not found.
+Set<String> featureIdsFrom(List<FeatureDto> features, String featureId) {
+  final index = features.indexWhere((f) => f.id == featureId);
+  if (index == -1) return {};
+  return features.skip(index).map((f) => f.id).toSet();
+}
+
+/// D6: the first of [features] (in build order) that [rolledBack] holds - where a feature made while rolled back is inserted before
+/// (`insert_before`, spec section 13) - or null when none is rolled back.
+String? firstRolledBackFeatureId(List<FeatureDto> features, Set<String> rolledBack) {
+  if (rolledBack.isEmpty) return null;
+  for (final f in features) {
+    if (rolledBack.contains(f.id)) return f.id;
+  }
+  return null;
+}

@@ -62,4 +62,45 @@ void main() {
     expect(await AssemblyTreeOpenStore.read('to'), ['a', 'a/b']);
     expect(await AssemblyTreeOpenStore.read('from'), ['a', 'a/b'], reason: 'the old key keeps its rows');
   });
+
+  group('D6 (#17): the rollback bars', () {
+    test('stored per document, read back; nothing stored reads empty; writing an empty map removes the entry', () async {
+      expect(await AssemblyTreeOpenStore.readRollback('a'), isEmpty);
+      await AssemblyTreeOpenStore.writeRollback('a', {'part-1': 'f3', 'sub': 'g1'});
+      expect(await AssemblyTreeOpenStore.readRollback('a'), {'part-1': 'f3', 'sub': 'g1'});
+      expect(await AssemblyTreeOpenStore.readRollback('b'), isEmpty);
+      await AssemblyTreeOpenStore.writeRollback('a', {});
+      expect(await AssemblyTreeOpenStore.readRollback('a'), isEmpty);
+    });
+
+    test('a damaged entry reads as nothing', () async {
+      SharedPreferences.setMockInitialValues({
+        'assembly_tree_rollback:a': 'not json',
+        'assembly_tree_rollback:b': '["x"]',
+        'assembly_tree_rollback:c': '{"p": 3, "q": "", "r": "ok"}',
+      });
+      expect(await AssemblyTreeOpenStore.readRollback('a'), isEmpty);
+      expect(await AssemblyTreeOpenStore.readRollback('b'), isEmpty);
+      expect(await AssemblyTreeOpenStore.readRollback('c'), {'r': 'ok'});
+    });
+
+    test('copy carries the bars with the rows (and the bars alone when no rows are stored)', () async {
+      await AssemblyTreeOpenStore.writeRollback('a', {'part-1': 'f3'});
+      expect(await AssemblyTreeOpenStore.copy('a', 'b'), isFalse, reason: 'no rows were stored');
+      expect(await AssemblyTreeOpenStore.readRollback('b'), {'part-1': 'f3'});
+      await AssemblyTreeOpenStore.write('c', ['x']);
+      await AssemblyTreeOpenStore.writeRollback('c', {'part-1': 'f1'});
+      expect(await AssemblyTreeOpenStore.copy('c', 'd'), isTrue);
+      expect(await AssemblyTreeOpenStore.readRollback('d'), {'part-1': 'f1'});
+      expect(await AssemblyTreeOpenStore.read('d'), ['x']);
+    });
+
+    test('a document pushed out of the index takes its bars with it', () async {
+      await AssemblyTreeOpenStore.writeRollback('old', {'part-1': 'f1'});
+      for (var i = 0; i < AssemblyTreeOpenStore.maxDocuments; i++) {
+        await AssemblyTreeOpenStore.write('doc$i', ['k']);
+      }
+      expect(await AssemblyTreeOpenStore.readRollback('old'), isEmpty);
+    });
+  });
 }

@@ -41,7 +41,7 @@ import 'package:didsa_cad_client/viewport3d/create_plane_panel.dart';
 import 'package:didsa_cad_client/viewport3d/extrude_panel.dart';
 import 'package:didsa_cad_client/viewport3d/keyboard_shortcuts.dart';
 import 'package:didsa_cad_client/viewport3d/sketch_feature_tree.dart';
-import 'package:didsa_cad_client/viewport3d/feature_picker_sheet.dart' show kFeatureGroups;
+import 'package:didsa_cad_client/viewport3d/feature_picker_sheet.dart' show FeaturePickerAction, kFeatureGroups;
 import 'package:didsa_cad_client/viewport3d/controls_preferences.dart';
 import 'package:didsa_cad_client/viewport3d/mate_panel.dart';
 import 'package:didsa_cad_client/viewport3d/measurement_panel.dart';
@@ -268,6 +268,9 @@ class _FakeDocumentBackend {
   /// response.
   final List<Map<String, String>> meshRequests = [];
 
+  /// D6: every `rollback_excluded_feature_ids` value of each mesh call (the query repeats the key; [meshRequests] keeps the last one only).
+  final List<List<String>> meshExcludedIds = [];
+
   /// Assembly support Phase 20 (`docs/assembly-scope.md` §6 `[24]`):
   /// [meshRequests]'/[featuresGetCount]'s own sibling for a non-`part-1`
   /// Part id - proves Feature-authoring/mesh-refresh really targets the
@@ -360,6 +363,9 @@ class _FakeDocumentBackend {
   /// with that `detail.type` (only dry runs with [refuseDryRunsOnly]). The undo puts back everything as it was ([_moveSnapshots]).
   final List<({Map<String, String> query, Map<String, dynamic> body})> moveRequests = [];
   final List<Object?> moveUndoRequests = [];
+
+  /// D6: the feature-making calls the fake saw: the path and the `insert_before` they carried (null: appended).
+  final List<({String path, String? insertBefore})> createRequests = [];
   Map<String, dynamic> moveExtras = {};
   String? moveRefusal;
   bool refuseDryRunsOnly = false;
@@ -934,6 +940,7 @@ class _FakeDocumentBackend {
 
     if (path == '/document/parts/part-1/mesh' && method == 'GET' && meshBodies != null) {
       meshRequests.add(request.url.queryParameters);
+      meshExcludedIds.add(request.url.queryParametersAll['rollback_excluded_feature_ids'] ?? const []);
       final hiddenNow = {
         ...(hiddenByPart['part-1'] ?? <String>{}),
         ...request.url.queryParametersAll['hidden_feature_ids'] ?? const <String>[],
@@ -945,6 +952,7 @@ class _FakeDocumentBackend {
     }
     if (path == '/document/parts/part-1/mesh' && method == 'GET') {
       meshRequests.add(request.url.queryParameters);
+      meshExcludedIds.add(request.url.queryParametersAll['rollback_excluded_feature_ids'] ?? const []);
       // Prompt A3: the backend (Prompt A1) now returns an array of Bodies -
       // this fake always returns the single-entry placeholder-box shape,
       // since none of these tests actually exercise real Extrude geometry.
@@ -1151,7 +1159,15 @@ class _FakeDocumentBackend {
         'end_distance': body['end_distance'],
         'locked': false,
       };
-      features.add(feature);
+      // D6: a feature made while rolled back goes in at the bar (`insert_before`, spec section 13).
+      final insertBefore = request.url.queryParameters['insert_before'];
+      createRequests.add((path: path, insertBefore: insertBefore));
+      final at = insertBefore == null ? -1 : features.indexWhere((f) => f['id'] == insertBefore);
+      if (at >= 0) {
+        features.insert(at, feature);
+      } else {
+        features.add(feature);
+      }
       return _json(feature, 201);
     }
 
@@ -15514,7 +15530,7 @@ void main() {
         expect(find.byKey(const ValueKey('tree-bar-edit')), findsOneWidget);
         expect(find.byKey(const ValueKey('tree-bar-hide')), findsOneWidget);
         expect(find.byKey(const ValueKey('tree-bar-more')), findsOneWidget);
-        expect(find.byKey(const ValueKey('tree-bar-rollback')), findsNothing, reason: 'no rollback point exists to set yet (#17)');
+        expect(find.byKey(const ValueKey('tree-bar-rollback')), findsOneWidget, reason: 'D6 (#17): Roll back to here sets the rollback point');
 
         // A plane feature highlights its plane; a body row its body.
         await _tapTreeRow(tester, 'Plane 1');
@@ -15526,6 +15542,391 @@ void main() {
         expect(viewport(tester).selectedEntities, {const SelectionEntityRef(kind: SelectionEntityKind.body, bodyId: 'feature-2')});
         expect(find.byKey(const ValueKey('tree-bar-zoom')), findsOneWidget);
         expect(find.byKey(const ValueKey('tree-bar-edit')), findsNothing);
+      });
+
+      // ----- D6 (#17): the rollback bar
+
+      List<String> excludedOf(_FakeDocumentBackend b) => b.meshExcludedIds.last;
+
+      List<String> buildKeys(WidgetTester tester) => [
+            for (final r in _TreeProbe(tester).model.visibleRows())
+              if (r.key.contains('#feature:') || r.key.endsWith('#rollback')) r.key
+          ];
+
+      /// Edit on a live feature row, as a double-click or the bar's Edit does (both layouts).
+      Future<void> editRow(WidgetTester tester, String key) async {
+        final probe = _TreeProbe(tester);
+        probe.view.onRowEdit!(probe.model.visibleRows().firstWhere((r) => r.key == key));
+        await _pumpUntil(tester, () => find.byType(ExtrudePanel).evaluate().isNotEmpty);
+        await settle(tester);
+      }
+
+      void phoneUpright(WidgetTester tester) {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+      }
+
+      /// Drags the rollback bar with the mouse to row [to]'s top quarter, middle or bottom quarter.
+      Future<TestGesture> dragBar(WidgetTester tester, String to, AssemblyTreeDropPlace place, {bool release = true}) async {
+        final start = tester.getCenter(find.byKey(const ValueKey('tree-row:#rollback')));
+        final box = tester.getRect(find.byKey(ValueKey('tree-row:$to')));
+        final end = switch (place) {
+          AssemblyTreeDropPlace.before => Offset(box.center.dx, box.top + 4),
+          AssemblyTreeDropPlace.into => box.center,
+          AssemblyTreeDropPlace.after => Offset(box.center.dx, box.bottom - 4),
+        };
+        final g = await tester.startGesture(start, kind: PointerDeviceKind.mouse);
+        await g.moveBy(const Offset(0, 6));
+        await tester.pump();
+        await g.moveTo(end);
+        await tester.pump();
+        await g.moveBy(const Offset(1, 0));
+        await tester.pump();
+        if (release) {
+          await g.up();
+          await settle(tester);
+          await settle(tester);
+        } else {
+          addTearDown(() async => g.cancel());
+        }
+        return g;
+      }
+
+      testWidgets('D6: Roll back to here (phone, 390 x 844): the later features are left out of the build, dimmed, the strip says so; Roll forward on the bar row undoes it',
+          (tester) async {
+        phoneUpright(tester);
+        final backend = await openPart(tester);
+        expect(find.byKey(const ValueKey('tree-rollback-strip')), findsNothing);
+        await _tapTreeRow(tester, 'Extrude 1');
+        await settle(tester);
+        await tester.tap(find.byKey(const ValueKey('tree-bar-rollback')));
+        await settle(tester);
+        expect(excludedOf(backend), ['feature-3'], reason: 'the mesh call leaves out what is after the bar');
+        expect(buildKeys(tester), ['#feature:feature-1', '#feature:feature-2', '#rollback', '#feature:feature-3']);
+        final rows = {for (final r in _TreeProbe(tester).model.visibleRows()) r.key: r};
+        expect(rows['#feature:feature-3']!.state, AssemblyRowState.rolledBack, reason: 'dimmed');
+        expect(rows['#feature:feature-2']!.state, isNot(AssemblyRowState.rolledBack));
+        expect(find.byKey(const ValueKey('tree-rollback-strip')), findsOneWidget);
+        expect(tester.widget<Text>(find.byKey(const ValueKey('tree-rollback-strip-text'))).data, 'Rolled back: 1 feature skipped');
+
+        // The bar row: tap it, and its bar says Roll forward.
+        await _tapTreeRow(tester, 'Rollback');
+        await settle(tester);
+        expect(_TreeProbe(tester).model.selectedKey, '#rollback');
+        await tester.tap(find.byKey(const ValueKey('tree-bar-roll-forward')));
+        await settle(tester);
+        expect(excludedOf(backend), isEmpty);
+        expect(find.byKey(const ValueKey('tree-rollback-strip')), findsNothing);
+        expect(buildKeys(tester), ['#feature:feature-1', '#feature:feature-2', '#feature:feature-3', '#rollback']);
+        expect(_TreeProbe(tester).model.visibleRows().firstWhere((r) => r.key == '#feature:feature-3').state, isNot(AssemblyRowState.rolledBack));
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('D6: the bar is selectable and stays selected across a refresh of the live part (D1-3); with nothing rolled back it has no Roll forward',
+          (tester) async {
+        phoneUpright(tester);
+        await openPart(tester);
+        await _tapTreeRow(tester, 'Rollback');
+        await settle(tester);
+        expect(_TreeProbe(tester).model.selectedKey, '#rollback');
+        expect(find.byKey(const ValueKey('tree-bar-roll-forward')), findsNothing, reason: 'nothing to roll forward');
+        await _tapTreeRow(tester, 'Extrude 1');
+        await settle(tester);
+        await tester.tap(find.byKey(const ValueKey('tree-bar-rollback')));
+        await settle(tester);
+        await _tapTreeRow(tester, 'Rollback');
+        await settle(tester);
+        expect(_TreeProbe(tester).model.selectedKey, '#rollback');
+        expect(find.byKey(const ValueKey('tree-bar-roll-forward')), findsOneWidget);
+      });
+
+      testWidgets('D6 (desktop): dragging the bar between feature rows sets the point; a double-click on it rolls forward; a drop off the features is refused',
+          (tester) async {
+        final backend = await openPart(tester, desktop: true, openTree: false);
+        expect(find.byKey(const ValueKey('tree-rollback-line:#rollback')), findsOneWidget, reason: 'drawn as a bar');
+        // Above Extrude 1: it and the plane after it are left out.
+        await dragBar(tester, '#feature:feature-2', AssemblyTreeDropPlace.before);
+        expect(excludedOf(backend), ['feature-2', 'feature-3']);
+        expect(buildKeys(tester), ['#feature:feature-1', '#rollback', '#feature:feature-2', '#feature:feature-3']);
+        expect(find.byKey(const ValueKey('tree-rollback-strip')), findsOneWidget);
+        expect(tester.widget<Text>(find.byKey(const ValueKey('tree-rollback-strip-text'))).data, 'Rolled back: 2 features skipped');
+        // Below Extrude 1 (the bottom quarter of its row).
+        await dragBar(tester, '#feature:feature-2', AssemblyTreeDropPlace.after);
+        expect(excludedOf(backend), ['feature-3']);
+        // Off the features: the reason under the pointer, and nothing happens on release.
+        final meshCalls = backend.meshRequests.length;
+        await dragBar(tester, '#origin', AssemblyTreeDropPlace.into, release: false);
+        expect(find.byKey(const ValueKey('tree-drop-reason')), findsOneWidget);
+        expect(find.text('Drop it between feature rows'), findsOneWidget);
+        final g = await tester.startGesture(tester.getCenter(find.byKey(const ValueKey('tree-row:#origin'))), kind: PointerDeviceKind.mouse);
+        await g.cancel();
+        await tester.pump();
+        expect(backend.meshRequests.length, meshCalls);
+        // A double-click on the bar rolls forward.
+        final bar = find.byKey(const ValueKey('tree-row:#rollback'));
+        await tester.tap(bar);
+        await tester.pump(const Duration(milliseconds: 60));
+        await tester.tap(bar);
+        await settle(tester);
+        await settle(tester);
+        expect(excludedOf(backend), isEmpty);
+        expect(find.byKey(const ValueKey('tree-rollback-strip')), findsNothing);
+        expect(buildKeys(tester).last, '#rollback');
+      });
+
+      testWidgets('D6 (desktop): Roll back to here is in a feature\'s right-click menu; the strip\'s Roll forward works', (tester) async {
+        final backend = await openPart(tester, desktop: true, openTree: false);
+        final probe = _TreeProbe(tester);
+        probe.view.onRowContextMenu!(probe.model.visibleRows().firstWhere((r) => r.key == '#feature:feature-2'), const Offset(300, 200));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('Roll back to here'), findsOneWidget);
+        await tester.tap(find.text('Roll back to here'));
+        await settle(tester);
+        await settle(tester);
+        expect(excludedOf(backend), ['feature-3']);
+        await tester.tap(find.byKey(const ValueKey('tree-rollback-strip-forward')));
+        await settle(tester);
+        expect(excludedOf(backend), isEmpty);
+      });
+
+      testWidgets('D6: the point is remembered per document: stored with the open rows, and back (mesh and rows) when the document is opened again',
+          (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        phoneUpright(tester);
+        var backend = await openPart(tester, filePath: '/docs/a.didsa');
+        await _tapTreeRow(tester, 'Extrude 1');
+        await settle(tester);
+        await tester.tap(find.byKey(const ValueKey('tree-bar-rollback')));
+        await settle(tester);
+        expect(await tester.runAsync(() => AssemblyTreeOpenStore.readRollback('file:/docs/a.didsa')), {'part-1': 'feature-3'});
+        // Another document has none.
+        expect(await tester.runAsync(() => AssemblyTreeOpenStore.readRollback('file:/docs/b.didsa')), isEmpty);
+
+        // The document is closed and opened again: the bar is where it was.
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump();
+        backend = await openPart(tester, filePath: '/docs/a.didsa');
+        await settle(tester);
+        await settle(tester);
+        expect(excludedOf(backend), ['feature-3'], reason: 'the first features answer brought the bar back, and the mesh followed');
+        expect(buildKeys(tester), ['#feature:feature-1', '#feature:feature-2', '#rollback', '#feature:feature-3']);
+        expect(find.byKey(const ValueKey('tree-rollback-strip')), findsOneWidget);
+        // Rolling forward forgets it.
+        await tester.tap(find.byKey(const ValueKey('tree-rollback-strip-forward')));
+        await settle(tester);
+        expect(await tester.runAsync(() => AssemblyTreeOpenStore.readRollback('file:/docs/a.didsa')), isEmpty);
+        // Another file, or a feature the part no longer has, restores nothing.
+        SharedPreferences.setMockInitialValues({'assembly_tree_rollback:file:/docs/c.didsa': jsonEncode({'part-1': 'gone'})});
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump();
+        backend = await openPart(tester, filePath: '/docs/c.didsa');
+        await settle(tester);
+        expect(excludedOf(backend), isEmpty);
+        expect(find.byKey(const ValueKey('tree-rollback-strip')), findsNothing);
+      });
+
+      testWidgets('D6: a bar move does not mark the part unsaved', (tester) async {
+        phoneUpright(tester);
+        final backend = await openPart(tester, filePath: '/docs/a.didsa');
+        bool dirty() => tester.widget<PartToolbar>(find.byType(PartToolbar)).hasUnsavedChanges;
+        final before = dirty();
+        await _tapTreeRow(tester, 'Extrude 1');
+        await settle(tester);
+        await tester.tap(find.byKey(const ValueKey('tree-bar-rollback')));
+        await settle(tester);
+        expect(excludedOf(backend), ['feature-3']);
+        expect(dirty(), before, reason: 'the bar is view state (spec section 13)');
+      });
+
+      testWidgets('D6: an extrude made while rolled back sends insert_before and its row lands above the bar, which keeps the features after it left out',
+          (tester) async {
+        final backend = await openPart(tester);
+        await _tapTreeRow(tester, 'Sketch 1');
+        await settle(tester);
+        await tester.tap(find.byKey(const ValueKey('tree-bar-rollback')));
+        await settle(tester);
+        expect(excludedOf(backend), ['feature-2', 'feature-3']);
+        await tester.tap(find.byKey(const ValueKey('tree-bar-more')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.tap(find.text('Extrude'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.ensureVisible(find.text('Confirm'));
+        await tester.tap(find.text('Confirm'));
+        await tester.pump();
+        await _pumpUntil(tester, () => backend.createRequests.isNotEmpty);
+        await settle(tester);
+        await settle(tester);
+        expect(backend.createRequests.single.insertBefore, 'feature-2', reason: 'the first rolled-back feature');
+        final keys = buildKeys(tester);
+        final bar = keys.indexOf('#rollback');
+        expect(keys.sublist(bar + 1), ['#feature:feature-2', '#feature:feature-3'], reason: 'the bar stays where it was relative to the later features');
+        expect(keys.sublist(0, bar), hasLength(2));
+        expect(keys[bar - 1], isNot('#feature:feature-1'), reason: 'the new feature sits just above the bar');
+        expect(excludedOf(backend), ['feature-2', 'feature-3']);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('D6: nothing rolled back, nothing is sent as insert_before', (tester) async {
+        final backend = await openPart(tester);
+        await _tapTreeRow(tester, 'Sketch 1');
+        await settle(tester);
+        await tester.tap(find.byKey(const ValueKey('tree-bar-more')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.tap(find.text('Extrude'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.ensureVisible(find.text('Confirm'));
+        await tester.tap(find.text('Confirm'));
+        await tester.pump();
+        await _pumpUntil(tester, () => backend.createRequests.isNotEmpty);
+        expect(backend.createRequests.single.insertBefore, isNull);
+      });
+
+      testWidgets('D6: an edit above the bar leaves the bar where it was; an edit of a rolled-back feature builds up to it and the bar is back after',
+          (tester) async {
+        final backend = await openPart(tester);
+        // The bar below Extrude 1 (only the plane is rolled back).
+        await _tapTreeRow(tester, 'Extrude 1');
+        await settle(tester);
+        await tester.tap(find.byKey(const ValueKey('tree-bar-rollback')));
+        await settle(tester);
+        expect(excludedOf(backend), ['feature-3']);
+        // Edit above the bar (Extrude 1 itself): as today (B4), and the bar is where it was after.
+        await tester.tap(find.byKey(const ValueKey('tree-bar-edit')));
+        await settle(tester);
+        expect(find.byType(ExtrudePanel), findsOneWidget);
+        expect(excludedOf(backend), ['feature-3']);
+        tester.widget<ExtrudePanel>(find.byType(ExtrudePanel)).onCancel();
+        for (var i = 0; i < 4; i++) {
+          await settle(tester);
+        }
+        expect(find.byType(ExtrudePanel), findsNothing);
+        expect(excludedOf(backend), ['feature-3'], reason: 'the bar came back to where it was');
+        expect(buildKeys(tester), ['#feature:feature-1', '#feature:feature-2', '#rollback', '#feature:feature-3']);
+
+        // The bar above Extrude 1: Extrude 1 is rolled back. Editing it builds the part up to it (and no further), the bar returns after.
+        final bar = find.byKey(const ValueKey('tree-bar-roll-forward'));
+        await tapQuickButton(tester, 'quick-tree-fab');
+        await settle(tester);
+        await _tapTreeRow(tester, 'Rollback');
+        await settle(tester);
+        await tester.tap(bar);
+        await settle(tester);
+        await _tapTreeRow(tester, 'Sketch 1');
+        await settle(tester);
+        await tester.tap(find.byKey(const ValueKey('tree-bar-rollback')));
+        await settle(tester);
+        expect(excludedOf(backend), ['feature-2', 'feature-3']);
+        await _tapTreeRow(tester, 'Extrude 1');
+        await settle(tester);
+        await tester.tap(find.byKey(const ValueKey('tree-bar-edit')));
+        await settle(tester);
+        expect(find.byType(ExtrudePanel), findsOneWidget);
+        expect(excludedOf(backend), ['feature-3'], reason: 'built up to the edited feature: it is in, what follows it is out');
+        expect(find.byKey(const ValueKey('tree-rollback-strip')), findsNothing, reason: 'the bar waits while the panel is open');
+        tester.widget<ExtrudePanel>(find.byType(ExtrudePanel)).onCancel();
+        for (var i = 0; i < 4; i++) {
+          await settle(tester);
+        }
+        expect(excludedOf(backend), ['feature-2', 'feature-3'], reason: 'the bar came back');
+        expect(buildKeys(tester), ['#feature:feature-1', '#rollback', '#feature:feature-2', '#feature:feature-3']);
+        expect(find.byKey(const ValueKey('tree-rollback-strip')), findsOneWidget);
+      });
+
+      testWidgets('D6: the bar does not move while an edit panel is open; it can again when the panel is closed', (tester) async {
+        final backend = await openPart(tester, desktop: true, openTree: false);
+        final screen = tester.state<State>(find.byType(PartScreen)) as dynamic;
+        await editRow(tester, '#feature:feature-2');
+        expect(find.byType(ExtrudePanel), findsOneWidget);
+        expect(excludedOf(backend), ['feature-3'], reason: 'the edit builds up to Extrude 1');
+        await screen.debugSetRollbackBar('feature-2');
+        await settle(tester);
+        expect(excludedOf(backend), ['feature-3'], reason: 'the bar did not move under the open panel (it would leave out Extrude 1 too)');
+        tester.widget<ExtrudePanel>(find.byType(ExtrudePanel)).onCancel();
+        for (var i = 0; i < 4; i++) {
+          await settle(tester);
+        }
+        expect(backend.meshExcludedIds.last, isEmpty);
+        await screen.debugSetRollbackBar('feature-3');
+        await settle(tester);
+        expect(excludedOf(backend), ['feature-3']);
+      });
+
+      testWidgets('D6: a mesh answer that was on its way before a bar move is dropped', (tester) async {
+        phoneUpright(tester);
+        Completer<void>? gate;
+        var holdNext = false;
+        final backend = await openPart(tester, around: (request) async {
+          if (holdNext && request.url.path == '/document/parts/part-1/mesh') {
+            holdNext = false;
+            await gate!.future;
+          }
+        });
+        final probe = _TreeProbe(tester);
+        // The answer to the first move is held; the part is rolled forward meanwhile, and its answer is the one that counts.
+        backend.meshBodies = [
+          {'body_id': 'held-body', 'source': 'computed', 'mesh': _FakeDocumentBackend._placeholderMesh},
+        ];
+        gate = Completer<void>();
+        holdNext = true;
+        await _tapTreeRow(tester, 'Extrude 1');
+        await settle(tester);
+        await tester.tap(find.byKey(const ValueKey('tree-bar-rollback')));
+        await tester.pump();
+        backend.meshBodies = [
+          {'body_id': 'fresh-body', 'source': 'computed', 'mesh': _FakeDocumentBackend._placeholderMesh},
+        ];
+        expect(find.byKey(const ValueKey('tree-rollback-strip-forward')), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('tree-rollback-strip-forward')));
+        await tester.pump();
+        await settle(tester);
+        expect([for (final b in viewport(tester).bodies) b.bodyId], ['fresh-body']);
+        gate.complete();
+        await settle(tester);
+        await settle(tester);
+        expect([for (final b in viewport(tester).bodies) b.bodyId], ['fresh-body'], reason: 'the late answer did not replace the newer one');
+        expect(probe.model.liveKey, isNotNull);
+      });
+
+      // X7 (a): "its edit panel is open" is its own flag, not any tool session.
+      testWidgets('X7 (a): a ribbon create flow under an open edit panel leaves the edit its record and its panel', (tester) async {
+        await openPart(tester, desktop: true, openTree: false);
+        final screen = tester.state<State>(find.byType(PartScreen)) as dynamic;
+        await editRow(tester, '#feature:feature-2');
+        expect(find.byType(ExtrudePanel), findsOneWidget);
+        expect(screen.debugFeatureEditState, (panelOpen: true, record: true), reason: 'the panel is open and holds its record');
+        await screen.debugRunFeatureAction(FeaturePickerAction.plane);
+        await tester.pump();
+        expect(screen.debugFeatureEditState, (panelOpen: true, record: true), reason: 'the open edit needs its record');
+        expect(find.byType(ExtrudePanel), findsOneWidget, reason: 'the panel is still open');
+        tester.widget<ExtrudePanel>(find.byType(ExtrudePanel)).onCancel();
+        for (var i = 0; i < 4; i++) {
+          await settle(tester);
+        }
+        expect(find.byType(ExtrudePanel), findsNothing);
+        expect(screen.debugFeatureEditState, (panelOpen: false, record: false), reason: 'the end of the edit took the record');
+      });
+
+      testWidgets('X7 (a): with no edit panel open a create flow drops a stale edit record, tool flag stuck or not', (tester) async {
+        await openPart(tester, desktop: true, openTree: false);
+        final screen = tester.state<State>(find.byType(PartScreen)) as dynamic;
+        expect(screen.debugFeatureEditState, (panelOpen: false, record: false));
+        screen.debugLeaveStaleFeatureEdit('feature-2');
+        expect(screen.debugFeatureEditState, (panelOpen: false, record: true));
+        await screen.debugRunFeatureAction(FeaturePickerAction.plane);
+        await tester.pump();
+        expect(screen.debugFeatureEditState.record, isFalse, reason: 'the create flow dropped the stale record');
+        // The same with a tool flag that stayed on: the old test (any tool session) kept the record.
+        screen.debugLeaveStaleFeatureEdit('feature-2', toolFlagStuck: true);
+        expect(screen.debugFeatureEditState, (panelOpen: false, record: true));
+        await screen.debugRunFeatureAction(FeaturePickerAction.plane);
+        await tester.pump();
+        expect(screen.debugFeatureEditState.record, isFalse, reason: 'a stuck tool flag does not keep a stale record');
       });
 
       testWidgets('Edit from the bar opens the panel at the rollback point; a double-tap edits too', (tester) async {
