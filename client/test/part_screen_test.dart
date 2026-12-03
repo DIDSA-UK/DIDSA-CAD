@@ -13209,6 +13209,7 @@ void main() {
           backend.moveRefusal = 'cycle';
           await drag(tester, 'rig', 'asm-1', AssemblyTreeDropPlace.into);
           expect(backend.moveRequests.map((r) => r.query['dry_run']), ['true'], reason: 'the tree cannot show it: the dry run is asked, nothing more');
+          expect(_TreeProbe(tester).unsavedRowKeys, isEmpty, reason: 'a refused dry run changed nothing: nothing unsaved');
           expect(find.text(occurrenceMoveRefusalText('cycle')), findsOneWidget);
         });
 
@@ -13232,6 +13233,113 @@ void main() {
           await drag(tester, 'plate', '#folder:f1', AssemblyTreeDropPlace.into);
           expect(backend.moveRequests.single.body, {'from': ['plate'], 'to_parent': <String>[], 'before': null, 'folder_id': 'f1'});
           expect(backend.treeFolders['part-1']!.single['occurrence_ids'], ['asm-1', 'plate']);
+        });
+
+        testWidgets('a drop among the loose rows of its own level takes a component out of its folder; one undo puts both back', (tester) async {
+          final backend = await openNested(tester, layout: desktop(), configure: (b) {
+            b.treeFolders['part-1'] = [
+              {'id': 'f1', 'name': 'Bin', 'occurrence_ids': ['asm-1']},
+            ];
+          });
+          await openRows(tester, ['#folder:f1']);
+          await drag(tester, 'asm-1', 'plate', AssemblyTreeDropPlace.after);
+          expect(backend.moveRequests.single.body, {'from': ['asm-1'], 'to_parent': <String>[], 'before': null, 'folder_id': null});
+          expect(backend.folderRequests.map(req), ['PATCH part-1 f1 {"occurrence_ids":[]}'], reason: 'the move keeps its folder: taken out');
+          expect(ids(backend.occurrences), ['asm-2', 'plate', 'asm-1']);
+          expect(_TreeProbe(tester).model.folderIdOfPath(const ['asm-1']), isNull, reason: 'listed loose, where the line was');
+          await undo(tester, 'Undo component move');
+          expect(ids(backend.occurrences), ['asm-1', 'asm-2', 'plate']);
+          expect(backend.treeFolders['part-1']!.single['occurrence_ids'], ['asm-1'], reason: 'one step: the folder and the place back');
+          expect(backend.moveUndoRequests, hasLength(1));
+        });
+
+        testWidgets('Move to... its own level only changes the folder (no move, its place kept); the folder it is in is greyed', (tester) async {
+          phone(tester);
+          final backend = await openNested(tester, configure: (b) {
+            b.treeFolders['part-1'] = [
+              {'id': 'f1', 'name': 'Bin', 'occurrence_ids': ['asm-1']},
+              {'id': 'f2', 'name': 'Box', 'occurrence_ids': <String>[]},
+            ];
+          });
+          pick(tester, 'asm-1');
+          await settle(tester);
+          await tester.tap(find.byKey(const ValueKey('tree-bar-more')));
+          await tapEntry(tester, kMoveInTreeLabel);
+          await tapEntry(tester, kMoveToLabel);
+          await tester.tap(find.byKey(const ValueKey('move-to-level:')));
+          await settle(tester);
+          await settle(tester);
+          expect(find.text('It is in this folder'), findsOneWidget);
+          await tapEntry(tester, 'Box');
+          expect(backend.moveRequests, isEmpty, reason: 'its level already: no move, so no jump to the end');
+          expect(backend.folderRequests.map(req), ['PATCH part-1 f2 {"occurrence_ids":["asm-1"]}']);
+          expect(ids(backend.occurrences), ['asm-1', 'asm-2', 'plate']);
+        });
+
+        testWidgets('a drop on the line above or below a folder row lands loose beside the folder, not in it', (tester) async {
+          final backend = await openNested(tester, layout: desktop(), configure: (b) {
+            b.treeFolders['part-1'] = [
+              {'id': 'f1', 'name': 'Bin', 'occurrence_ids': ['asm-2']},
+            ];
+          });
+          await drag(tester, 'plate', '#folder:f1', AssemblyTreeDropPlace.before);
+          expect(backend.moveRequests.single.body, {'from': ['plate'], 'to_parent': <String>[], 'before': 'asm-2', 'folder_id': null});
+          expect(ids(backend.occurrences), ['asm-1', 'plate', 'asm-2']);
+          expect(backend.treeFolders['part-1']!.single['occurrence_ids'], ['asm-2']);
+          await drag(tester, 'asm-1', '#folder:f1', AssemblyTreeDropPlace.after);
+          expect(backend.moveRequests.last.body, {'from': ['asm-1'], 'to_parent': <String>[], 'before': null, 'folder_id': null},
+              reason: 'nothing lists after the folder: the end');
+          expect(ids(backend.occurrences), ['plate', 'asm-2', 'asm-1']);
+        });
+
+        testWidgets('Move up and Move down follow the rows as listed: within a folder among its members, past a whole folder outside one',
+            (tester) async {
+          final backend = await openNested(tester, layout: desktop(), configure: (b) {
+            b.treeFolders['part-1'] = [
+              {'id': 'f1', 'name': 'Bin', 'occurrence_ids': ['asm-1', 'plate']},
+            ];
+          });
+          await openRows(tester, ['#folder:f1']);
+          expect(rowKeys(tester), ['', '#folder:f1', 'asm-1', 'plate', 'asm-2'], reason: 'the setup: the folder where its first member is');
+          await _TreeProbe(tester).menuAction('plate', kMoveInTreeLabel);
+          await tapEntry(tester, 'Move up');
+          expect(backend.moveRequests.last.body, {'from': ['plate'], 'to_parent': <String>[], 'before': 'asm-1', 'folder_id': 'f1'});
+          expect(ids(backend.occurrences), ['plate', 'asm-1', 'asm-2']);
+          await _TreeProbe(tester).menuAction('asm-2', kMoveInTreeLabel);
+          await tapEntry(tester, 'Move up');
+          expect(backend.moveRequests.last.body, {'from': ['asm-2'], 'to_parent': <String>[], 'before': 'plate', 'folder_id': null},
+              reason: 'past the whole folder, not one member');
+          expect(ids(backend.occurrences), ['asm-2', 'plate', 'asm-1']);
+          expect(rowKeys(tester), ['', 'asm-2', '#folder:f1', 'plate', 'asm-1']);
+        });
+
+        testWidgets('a move that drops appearance or scene overrides asks first', (tester) async {
+          final backend = await openWithRig(tester, layout: desktop());
+          backend.moveExtras = {'appearance_overrides_dropped': 2, 'scene_overrides_dropped': 1};
+          await drag(tester, 'plate', 'rig', AssemblyTreeDropPlace.into);
+          final text = tester.widget<Text>(find.byKey(const ValueKey('move-confirm-text'))).data!;
+          expect(text, contains('2 appearance overrides are dropped'));
+          expect(text, contains('1 scene override is dropped'));
+          await tester.tap(find.text('Cancel'));
+          await settle(tester);
+          expect(backend.moveRequests.map((r) => r.query['dry_run']), ['true']);
+        });
+
+        testWidgets("a folder edit's undo leaves out a member deleted since, read from the backend rather than the tree", (tester) async {
+          final backend = await openNested(tester, layout: desktop(), configure: (b) {
+            b.treeFolders['part-1'] = [
+              {'id': 'f1', 'name': 'Bin', 'occurrence_ids': ['plate', 'asm-2']},
+            ];
+          });
+          await openRows(tester, ['#folder:f1']);
+          await _TreeProbe(tester).menuAction('plate', kMoveInTreeLabel);
+          await tapEntry(tester, kMoveToFolderLabel);
+          await tapEntry(tester, 'No folder');
+          expect(req(backend.folderRequests.last), 'PATCH part-1 f1 {"occurrence_ids":["asm-2"]}');
+          // Deleted elsewhere since (another file or window), and the tree not read again.
+          backend.occurrences.removeWhere((o) => o['id'] == 'plate');
+          await undo(tester, 'Undo folder change');
+          expect(req(backend.folderRequests.last), 'PATCH part-1 f1 {"name":"Bin","occurrence_ids":["asm-2"]}');
         });
 
         testWidgets('a drop into a blank part (places nothing, no features) confirms that it becomes an assembly (D2-6)', (tester) async {
@@ -13259,6 +13367,14 @@ void main() {
           expect(backend.moveRequests, isEmpty, reason: 'nothing is sent before the drop');
         });
 
+        testWidgets('a closed row held on itself (just picked up) does not open', (tester) async {
+          await openNested(tester, layout: desktop());
+          await drag(tester, 'asm-1', 'asm-1', AssemblyTreeDropPlace.into, release: false);
+          await tester.pump(kAssemblyTreeDragOpenDelay + const Duration(milliseconds: 200));
+          await tester.pump();
+          expect(rowKeys(tester), isNot(contains('asm-1/c1')));
+        });
+
         testWidgets('a drag held at the bottom edge of a list longer than its panel scrolls it', (tester) async {
           await openNested(tester, layout: desktop());
           await openRows(tester, ['asm-1', 'asm-2']);
@@ -13279,6 +13395,12 @@ void main() {
             await tester.pump(const Duration(milliseconds: 30));
           }
           expect(position.pixels, greaterThan(0), reason: 'the list follows the pointer down');
+          final mark = find.byKey(const ValueKey('tree-drop-into')).evaluate().isNotEmpty
+              ? find.byKey(const ValueKey('tree-drop-into'))
+              : find.byKey(const ValueKey('tree-drop-line'));
+          final rect = tester.getRect(mark);
+          expect(list.bottom - 4, inInclusiveRange(rect.top - 32, rect.bottom + 32),
+              reason: 'the drop mark stays on the row under the pointer as the rows scroll past');
         });
 
         testWidgets("the phone's Move up and Move to... (390 x 844); undo puts back the order, the level and a dropped mate", (tester) async {

@@ -1905,16 +1905,30 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
     const edge = 36.0;
     final step = local.dy < edge ? -(edge - local.dy).clamp(4.0, edge) / 3 : (local.dy > box.size.height - edge ? (local.dy - box.size.height + edge).clamp(4.0, edge) / 3 : 0.0);
     _dragScrollStep = step;
+    _dragLast = (dragged: dragged, global: global, rows: rows, h: h);
     if (step != 0 && _dragScrollTimer == null) {
       _dragScrollTimer = Timer.periodic(const Duration(milliseconds: 30), (_) {
         if (!mounted || !_scroll.hasClients || _dragScrollStep == 0) return;
         final p = _scroll.position;
-        _scroll.jumpTo((p.pixels + _dragScrollStep * 3).clamp(p.minScrollExtent, p.maxScrollExtent));
+        final to = (p.pixels + _dragScrollStep * 3).clamp(p.minScrollExtent, p.maxScrollExtent);
+        if (to == p.pixels) return;
+        _scroll.jumpTo(to);
+        // The rows moved under a pointer that did not: the target is the row under it now (a drop lands where the pointer is).
+        final last = _dragLast;
+        if (last != null) _dragHit(last.dragged, box.globalToLocal(last.global), last.rows, last.h);
       });
     } else if (step == 0) {
       _dragScrollTimer?.cancel();
       _dragScrollTimer = null;
     }
+    _dragHit(dragged, local, rows, h);
+  }
+
+  /// The last pointer of a drag (D5), so the edge scroll can find the row under it again.
+  ({AssemblyTreeRow dragged, Offset global, List<AssemblyTreeRow> rows, double h})? _dragLast;
+
+  /// The drop target and place under [local] (the list's coordinates), and the timer that opens a closed row the pointer rests on.
+  void _dragHit(AssemblyTreeRow dragged, Offset local, List<AssemblyTreeRow> rows, double h) {
     final y = local.dy + _scroll.offset;
     final index = (y / h).floor();
     if (index < 0 || index >= rows.length) {
@@ -1935,7 +1949,7 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
     if (_dragOpenKey != target.key) {
       _dragOpenKey = target.key;
       _dragOpenTimer?.cancel();
-      _dragOpenTimer = target.expandable && !target.open && target.kind != AssemblyRowKind.root
+      _dragOpenTimer = target.expandable && !target.open && target.kind != AssemblyRowKind.root && target.key != dragged.key
           ? Timer(kAssemblyTreeDragOpenDelay, () {
               if (!mounted || _dragOpenKey != target.key) return;
               final listed = widget.model.visibleRows().where((r) => r.key == target.key).firstOrNull;
@@ -1953,6 +1967,7 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
     _dragScrollTimer?.cancel();
     _dragScrollTimer = null;
     _dragScrollStep = 0;
+    _dragLast = null;
   }
 
   void _endDrag() {
