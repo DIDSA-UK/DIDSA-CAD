@@ -15927,6 +15927,7 @@ void main() {
         await screen.debugRunFeatureAction(FeaturePickerAction.plane);
         await tester.pump();
         expect(screen.debugFeatureEditState.record, isFalse, reason: 'a stuck tool flag does not keep a stale record');
+        await tester.pump(const Duration(seconds: 1));
       });
 
       testWidgets('Edit from the bar opens the panel at the rollback point; a double-tap edits too', (tester) async {

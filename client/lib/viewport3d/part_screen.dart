@@ -18745,7 +18745,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       await _refreshMesh();
     } on ApiException catch (e) {
       if (mounted) setState(() => _errorMessage = e.message);
-    } catch (_) {
+    } catch (e, st) {
+      debugPrint('rollback bar mesh refresh failed: $e\n$st');
       // An unreadable answer: the view says so; the bar stays where the person put it. (Never an unhandled error from an unawaited call.)
       if (mounted) setState(() => _errorMessage = 'The part could not be shown at the rollback point.');
     }
@@ -18908,7 +18909,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final bar = _barExcluded;
     if (setEquals(_rollbackExcludedFeatureIds, bar)) {
       await _finishFeatureEdit();
-      _pruneBarAfterEdit();
+      await _pruneBarAfterEdit();
       return;
     }
     setState(() {
@@ -18923,14 +18924,18 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     });
     await _runGuarded(_refreshMesh);
     await _finishFeatureEdit();
-    _pruneBarAfterEdit();
+    await _pruneBarAfterEdit();
   }
 
   /// D6: an edit may have removed a feature the bar left out: [_pruneBar] could not run while its panel was open ([_refreshFeatures]).
-  void _pruneBarAfterEdit() {
+  Future<void> _pruneBarAfterEdit() async {
     final key = _focusPartIdOrNull;
     if (!mounted || key == null) return;
+    final before = Set<String>.of(_barExcludedByPart[key] ?? const <String>{});
+    if (before.isEmpty) return;
     setState(() => _pruneBar(key));
+    // The bar shrank: the mesh still leaves out what the bar no longer names, so it is asked for again (the stored point was updated by _pruneBar).
+    if (mounted && !setEquals(before, _barExcludedByPart[key] ?? const <String>{})) await _refreshMeshForBar();
   }
 
 

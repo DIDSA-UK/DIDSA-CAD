@@ -2623,7 +2623,7 @@ screenshots of a folder and the BUILD tab's bar. `tests/ci.sh` clean; tests regi
 | D2 + D3 (S2) backend: move occurrences; insert a feature | merged (2 Dec) | #436 | strongest | Spec 16 (new: `POST /parts/{root}/occurrence-moves?dry_run=` and `.../undo`) and spec 13's `insert_before` (one decorator, `feature_insert.py`: 46 create and coarse-preview routes, the single delete and `ai-plan/validate`; the two job routes refuse it). The move plans on copies of every Part's assembly state and commits only when every step passed; mates carried by the `from` placement, moved to their lowest common level (new id) or dropped; appearance and scene overrides by the same rule (not in the brief); exact undo, digest-checked. Join items (a), (b) done (D1 merged first). Leftovers D1-5, D1-6, D1-9 done. Review: high 4 important + 3 nits, all fixed with tests; medium on the fix: 0 important, 5 nits (D2-1 to D2-5). Manager review: findings 1, 2 and items 3-9 fixed with tests (D2-1 to D2-3 resolved); medium on that fix: 3 important (2 fixed with tests, 1 kept as the manager's rule: D2-6), 2 nits fixed. `api_features` gains `feature.insert_before`, `occurrence_moves` |
 | D2.1 (S6) backend: the undo's re-validated signatures, D2-4, D2-7 to D2-9 | merged (2 Dec) | #438 | mid-tier | The undo re-validates `after`'s mate references against the geometry now and accepts a Part equal to the result (`_still_as_left`); a re-pick still 409. D2-4, D2-7 (the stand-in owns copies of every list, dict and set), D2-8, D2-9 done, a test each. Review: high 1 important (the re-validation pass compared overrides and scenes with themselves: fixed, test), 5 nits; medium on the fix: 0 important, 2 nits (D2.1-1 to D2.1-7, 14.8) |
 | D4 + D5 (S3) Flutter folders, drag and Move to... | in review | #440 | strongest | One PR. Folder rows (icon, name, count, open on tap, remembered, hover lights the members); "Move in tree..." on an occurrence's menu (phone More, desktop menu) holds Move up, Move down, Move to... and Move to folder... (New folder..., No folder), so the menu does not grow past the screen; a folder row's menu Rename and Delete; New folder on an assembly or the root row; "used N×" in the folder dialog. Desktop drag (before / into / folder), 600 ms hover opens, edge scroll, the refusal under the pointer (cycle and placements from the tree; a truncated tree asks the dry run). A dry run and a confirm across levels (used N×, mates moved and dropped, a blank target, other files); each edit one undo step (folders by their before and after, moves by `.../undo`); the owner and `changed_part_ids` unsaved; stale tree answers dropped; `occurrence_moves` checked. Make Focus and Edit Alone send the root and full paths. D1-1, D1-2, D1-4, D1-8, D1-9 and D2-6 done. Review: high 7 important + 2 nits, all fixed with tests; medium on the fix: 6 important, fixed with tests, 2 nits (1 fixed; D4+D5-1 to D4+D5-4, 14.8) |
-| D6 (S3) Flutter rollback bar, X7 (a)-(g) | waiting for D4+D5 | | | |
+| D6 (S3) Flutter rollback bar, X7 (a)-(g) | in review | #PRNUM | Sonnet 5.5 | The bar row is a thin line (phone) or a grab line with the label (desktop): drag it (desktop), Roll back to here / Roll forward on a row's menu, double-click the bar to roll forward, a "Rolled back: N features skipped" strip with Roll forward. View state per live Part, remembered per document with the open rows (`AssemblyTreeOpenStore`, 40-document LRU), never saved or marked unsaved. A create (every `<kind>-features` route, sketch, coarse-preview, AI validate, single delete) carries `insert_before` through `InsertBeforeClient`; a backend without `feature.insert_before` rolls forward first; the gear, bevel and chain screens roll forward first (they build their own client). An edit suspends the bar and puts it back after. Stale mesh answers are dropped. X7 (a), (c), (g) done; D1-3 done (the bar is selectable). Screenshots: `docs/assembly-tree/d6-screenshots/`. |
 | D7 (S4) Flutter Rename file... | merged (2 Dec) | #439 | mid-tier | First in the `part_screen.dart` chain. Row menu (phone More and desktop menu) and the root row's own menu (long press, right click); the rename waits for Save (`_pendingFileRenames`): Save, Save All and Save As move the file first, in two steps through temporary names when one file takes another's name, then write the Parts at their new paths and rewrite the other files in the folder that place it (`rename_file.dart`). No backend or contract change. Review: high 4 important (all fixed, a test each but the Change Folder one) + 5 nits; medium on the fix: 2 important (1 fixed with a test, 1 not a bug: the referrer stays unsaved, now asserted), 2 nits fixed (D7-1 to D7-4, 14.8) |
 | D8 (S5) VR T3 | merged (2 Dec) | DIDSA-VR #111 | Opus 5.5 | Headless and Mesa only; Frame added to every occurrence bar; mate Delete not undoable (as the tablet's) |
 | D9 (S5) VR v5, folders, rollback bar row | merged (3 Dec) | DIDSA-VR #112 | Sonnet 5.5 | VR vectors v5, user folders in 3 trees, rollback bar row, `insert_before`. Headless 7046 and render 134 green. Nothing run on a headset or live backend. Review: high 4 important, all fixed with tests; medium 1, fixed (D9-1 to D9-6, 14.8) |
@@ -2632,10 +2632,10 @@ screenshots of a folder and the BUILD tab's bar. `tests/ci.sh` clean; tests regi
 
 **State (3 Dec 2026):** briefs written and the owner's answers in. **D1** merged (#435), **D2+D3** merged (#436), **D2.1** merged (#438),
 **D7** merged (#439), **D8** merged (DIDSA-VR #111), **D9** merged (DIDSA-VR #112). In flight: **D4+D5** (its own high and medium reviews
-done). Next: **D6**. Phase D runs beside the owner's device checks of
+done). **D6** in review (#PRNUM). Next: **D10** or the owner's device checks, whichever the manager names. Phase D runs beside the owner's device checks of
 section 13 (13.8); their follow-up is a chunk of its own, outside Phase D.
 
-**Leftovers placed:** X7 (a)-(g) -> **D6** (the edit record and create flows it touches). X4 (a)-(e) and X8 (a)-(d) stay
+**Leftovers placed:** X7 (a)-(g) -> **D6** (the edit record and create flows it touches): **(a), (c), (g) done in D6**; (b), (d), (e), (f) carried (below). X4 (a)-(e) and X8 (a)-(d) stay
 carried for the device-check follow-up (they are the viewport's and the sketcher's, and mostly need a GPU to see). X9's three
 stay carried. C6-2 stays with the headset check. C8-4 (the rollback bar in VR) -> **D9**.
 
@@ -2664,6 +2664,13 @@ needs something to grab; the phone draws it thin); a user folder matches the fil
 vignette, rather than bringing the part to you; a mate on another level gets **Room** in VR, not Delete.
 
 **Owner device checks owed:** (each chunk adds its own here)
+- D6 (headless widget tests against a fake backend only; screenshots in `docs/assembly-tree/d6-screenshots/` are `flutter test` renders with
+  Roboto, not the app build): on a desktop, **drag the bar** up and down the build order: does the grab line read as grabbable, is the
+  refusal (a bar inside an open panel, a tool open) readable, does the part redraw at each stop without lag? Double-click the bar rolls
+  forward. On a phone: **Roll back to here** from a feature row's menu, the strip's Roll forward, the thin bar at full row height (is it
+  tappable and not too faint?). Against a real backend: make an extrude while rolled back (it lands before the bar and later features
+  rebuild), delete one, Edit a feature above and below the bar (the bar comes back after the panel), the Quest/other older backend roll-forward
+  message, and Export while rolled back (the snackbar says the whole part is exported).
 - D4+D5 (headless widget tests against a fake backend only; screenshots in `docs/assembly-tree/d4-d5-screenshots/` are `flutter test`
   renders with Roboto, not the app build): on a desktop, **drag** rows: does the line or the box under the pointer read clearly, does a
   closed row open after a short rest, does the list scroll at its edges at a usable speed, is the refusal under the pointer readable? On a
@@ -2704,8 +2711,8 @@ vignette, rather than bringing the part to you; a mate on another level gets **R
 - **D1-2** (for **D4**; high review, nit): a folder whose members are all hidden shows the always-shown eye-off icon, which does nothing;
   leave `folder` out there as `group` is (`assembly_tree_view.dart`, the eye-off condition). **Done in D4** (the folder row has no eye
   eye-off when every member is hidden; asserted in the D1-1 test).
-- **D1-3** (for **D6**; medium review): the rollback bar's key is not a known row for the selection: a selected bar is dropped on the
-  live part's next refresh, and Expand to selection does nothing for it. D6 decides whether the bar is selectable at all.
+- **D1-3** (**done in D6**; medium review): the bar's key is a known row for the selection when the live part has a feature, so a selected bar
+  survives a refresh (test: "the bar is selectable and stays selected across a refresh of the live part").
 - **D1-4** (**done in D4**): `groupMemberPaths` (C4's hover) answers only group keys; a folder row's hover lights nothing until D4 adds it.
   It answers folder keys now, so the row hover lights the members (the D1-1 test checks the answer).
 - **D1 manager review** (2 Dec, on #435): 2 important, fixed with a test each: (1) the undo of an occurrence delete lost its folder:
