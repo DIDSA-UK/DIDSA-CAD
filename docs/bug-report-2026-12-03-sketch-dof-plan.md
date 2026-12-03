@@ -95,7 +95,7 @@ inferred relations all add redundant equations. Each repair then patched one sym
 1. **One source of truth, in the backend: exact DOF and per-point freedom** from a numerical analysis that does not depend on
    `system.Dof`. Both clients colour from it. The client counts are deleted.
 2. **Keep the constraint system independent.** Detect redundancy when a constraint is made, make the shape tools emit independent
-   sets, and turn an over-defining dimension into a reference dimension (the backend already has `reference_dimensions.py`). Then
+   sets, and refuse a dimension or relation that would repeat what the sketch already says (owner decision, 4a). Then
    `result_code` 0 is the normal case, `system.Dof` is exact again, solves are fast, and the repair stack can be deleted (no old files to serve, see the owner decision above).
 3. **Stop paying for diagnostics nobody reads** (`reportFailed`).
 
@@ -151,7 +151,7 @@ bugs in each client. Part 4 is the UX work that makes it fast and clean. Part O 
 | 1 Backend freedom | DIDSA-CAD | - | **Ready** |
 | 2 Flutter colours | DIDSA-CAD | 1 merged | **Ready** |
 | 3 VR colours | DIDSA-VR (+ a small doc PR in DIDSA-CAD) | 1 merged | **Ready** |
-| 4 No redundancy | DIDSA-CAD + DIDSA-VR | 1, 2, 3 merged | **Needs the owner's answer to 4a** (refuse redundant relations?), then ready |
+| 4 No redundancy | DIDSA-CAD + DIDSA-VR | 1, 2, 3 merged | **Ready** (owner answered 4a: refuse both) |
 | 5 Refresh re-solves | DIDSA-CAD | - (any time) | **Ready** (small) |
 | O Origin | both | - | **Strategy only.** Needs O0 (a design session with the owner's decisions) before O1-O5 can be handed out |
 
@@ -247,15 +247,14 @@ for random small sketches, `analyse_freedom.dof` equals `system.Dof` whenever `r
 Each item: after it, the sketch the tool makes solves with `result_code == 0`. Assert that in the tests.
 
 - **4a. Redundancy check on create.** In the backend's constraint-create path: solve before and after; if both converge and the DOF did
-  not drop, the new constraint is redundant. A **dimension** is then made a reference (driven) dimension, and the response says so
-  (`made_reference: true`; client toast "Already defined: added as a reference dimension"). A **relation** (Horizontal, Parallel, ...)
-  is not added (`422 {"type": "redundant_constraint"}`; client toast "Already implied"). A conflicting one keeps today's take-back flow.
-  **Owner decision (recommend yes): refuse redundant relations rather than keep them quietly.**
-  Reference dimensions exist for 11 kinds (`REFERENCE_DIMENSION_KINDS`: distance, horizontal, vertical, radius, diameter, angle,
-  arc_length, horizontal_angle, point_angle, min_distance, max_distance). Map each dimension constraint type to one (LineDistance and
-  PointLineDistance to distance, the circle distances to min / max distance, and so on); a dimension type with no kind is refused like a
-  relation, with the toast "Already defined". Both clients handle the 422 and `made_reference` wherever the user makes a constraint
-  (VR: `sketch_session.gd`'s constraint and dimension paths, and its take-back must not treat the 422 as a conflict).
+  not drop, the new constraint is redundant and is **refused, not added**: `422 {"type": "redundant_constraint", "kind": "dimension" |
+  "relation"}`. **Owner decision (2026-12-03): refuse redundant dimensions as well as redundant relations** (no automatic conversion to a
+  reference dimension). Client messages: a dimension, "Already defined by other dimensions or relations" (the user can still measure it
+  with the existing reference-dimension tool, which never touches the solver); a relation (Horizontal, Parallel, ...), "Already
+  implied". A conflicting constraint (the solve does not converge) keeps today's take-back flow. Editing an existing dimension's value is
+  not a create and is not checked here. Both clients handle the 422 wherever the user makes a constraint or dimension (Flutter
+  `SketchController`'s create paths and the ghost-dimension confirm; VR `sketch_session.gd`'s constraint and dimension paths), and VR's
+  take-back must not treat the 422 as a conflict. Nothing is left behind on refusal: a ghost dimension is cancelled, the selection kept.
 - **4b. Line tool inference** (client `SketchController`, VR `sketch_session.gd`): inferred relations go through 4a and a refused one is
   dropped silently (no toast for inference). This fixes report 2's cause.
 - **4c. Line-to-line distance** (`confirmGhostValue`'s `lineDistance` branch, VR equivalent): create the companion Parallel only when the
