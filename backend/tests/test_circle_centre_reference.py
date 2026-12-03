@@ -151,6 +151,46 @@ def test_a_converted_arc_follows_its_centre_and_both_ends_when_the_part_moves():
     assert (points[converted["start_point_id"]]["x"], points[converted["start_point_id"]]["y"]) == pytest.approx((7.0, 1.0))
 
 
+def test_a_users_circle_drawn_on_a_converted_centre_keeps_its_own_dimensioned_radius():
+    """Bug report "Sketch circle lost diameter": a Ø30 circle drawn on the centre of a converted (construction) slot end took the edge's radius back on every
+    rebuild - the features listing refreshes references, and the refresh rescaled every Circle on the centre, not only the converted copy."""
+    part_id, base, extrude, centre_id, radius_id = _cylinder()
+    sketch = _new_sketch(part_id)
+    sid = sketch["sketch_id"]
+    converted = _convert_edge(part_id, sketch, extrude["id"], _circle_edge_index(part_id, extrude["id"], 0.0), construction=True)["circle"]
+    mine = _json(client.post(f"/sketch/sketches/{sid}/circles", json={"center_point_id": converted["center_point_id"], "radius": 2.0, "angle": 0.0}))
+    _json(client.patch(f"/sketch/sketches/{sid}/constraints/{mine['radius_constraint_id']}", json={"value": 1.5}))
+    _json(client.post(f"/sketch/sketches/{sid}/solve"))
+    assert _radius_of(_points(sketch), mine) == pytest.approx(1.5)
+
+    _feature(part_id, sketch["id"])  # what exiting the sketch does: the features listing refreshes the references
+    assert _radius_of(_points(sketch), mine) == pytest.approx(1.5)
+    assert _radius_of(_points(sketch), converted) == pytest.approx(5.0)
+
+    _move_base_circle(base, centre_id, radius_id, 4.0, 3.0, 7.0)  # the hole moves and grows upstream
+    _feature(part_id, sketch["id"])
+    points = _points(sketch)
+    assert _radius_of(points, converted) == pytest.approx(7.0)  # the copy still follows the edge
+    assert _radius_of(points, mine) == pytest.approx(1.5)  # the user's circle moves with the centre, keeps its size
+    assert (points[mine["center_point_id"]]["x"], points[mine["center_point_id"]]["y"]) == pytest.approx((4.0, 3.0))
+
+
+def test_a_users_fixed_circle_on_a_converted_centre_keeps_its_size_too():
+    """Fixing a Circle locks its rim like a converted copy's, but it is not the edge's copy: its radius is not the one the edge was captured with."""
+    part_id, base, extrude, centre_id, radius_id = _cylinder()
+    sketch = _new_sketch(part_id)
+    sid = sketch["sketch_id"]
+    converted = _convert_edge(part_id, sketch, extrude["id"], _circle_edge_index(part_id, extrude["id"], 0.0), construction=True)["circle"]
+    mine = _json(client.post(f"/sketch/sketches/{sid}/circles", json={"center_point_id": converted["center_point_id"], "radius": 2.0, "angle": 0.0}))
+    _json(client.post(f"/sketch/sketches/{sid}/constraints", json={"type": "fixed", "entity_id": mine["id"]}))
+
+    _move_base_circle(base, centre_id, radius_id, 0.0, 0.0, 7.0)  # the hole grows upstream
+    _feature(part_id, sketch["id"])
+    points = _points(sketch)
+    assert _radius_of(points, converted) == pytest.approx(7.0)
+    assert _radius_of(points, mine) == pytest.approx(2.0)
+
+
 def test_the_circle_follows_a_rim_that_moves_with_an_extrude_start_change():
     part_id, base, extrude, *_ = _cylinder()
     sketch = _new_sketch(part_id)
