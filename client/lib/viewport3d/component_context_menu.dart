@@ -21,6 +21,64 @@ const String kRenameFileLabel = 'Rename file...';
 /// Why Move/Rotate and Pattern are off for a nested row (A4).
 const String kNestedComponentReason = 'Focus the sub-assembly first';
 
+/// D4 / D5 labels (#18, #16).
+const String kMoveToFolderLabel = 'Move to folder...';
+const String kNewFolderLabel = 'New folder';
+const String kMoveToLabel = 'Move to...';
+const String kMoveInTreeLabel = 'Move in tree...';
+
+/// D4 / D5: the second menu of [ComponentContextMenuAction.moveInTree]: Move up and Move down (a reorder in the level), Move to... (another
+/// assembly level) and Move to folder.... [showMoves] false leaves the three moves out (a backend that cannot move); [moveRefusal] greys them
+/// with its reason; Move up / Move down are greyed with [upRefusal] / [downRefusal] (first or last in its level, folder or group).
+Future<ComponentContextMenuAction?> showMoveMenu(
+  BuildContext context, {
+  Offset? at,
+  required bool showMoveToFolder,
+  required bool showMoves,
+  String? upRefusal,
+  String? downRefusal,
+  String? moveRefusal,
+}) =>
+    showContextMenu<ComponentContextMenuAction>(context, at: at, [
+      if (showMoves) ...[
+        ActionSheetEntry(
+          action: ComponentContextMenuAction.moveUp,
+          label: 'Move up',
+          icon: Icons.arrow_upward,
+          enabled: moveRefusal == null && upRefusal == null,
+          disabledReason: moveRefusal ?? upRefusal,
+        ),
+        ActionSheetEntry(
+          action: ComponentContextMenuAction.moveDown,
+          label: 'Move down',
+          icon: Icons.arrow_downward,
+          enabled: moveRefusal == null && downRefusal == null,
+          disabledReason: moveRefusal ?? downRefusal,
+        ),
+        ActionSheetEntry(
+          action: ComponentContextMenuAction.moveTo,
+          label: kMoveToLabel,
+          icon: Icons.low_priority,
+          enabled: moveRefusal == null,
+          disabledReason: moveRefusal,
+        ),
+      ],
+      if (showMoveToFolder)
+        ActionSheetEntry(
+          action: ComponentContextMenuAction.moveToFolder,
+          label: kMoveToFolderLabel,
+          icon: Icons.drive_file_move_rtl_outlined,
+          dividerBefore: showMoves,
+        ),
+    ]);
+
+/// D4: a user folder row's menu (long press, right click, the phone bar's More): Rename and Delete.
+Future<ComponentContextMenuAction?> showFolderRowMenu(BuildContext context, {Offset? at}) =>
+    showContextMenu<ComponentContextMenuAction>(context, at: at, const [
+      ActionSheetEntry(action: ComponentContextMenuAction.renameFolder, label: 'Rename', icon: Icons.drive_file_rename_outline),
+      ActionSheetEntry(action: ComponentContextMenuAction.deleteFolder, label: 'Delete', icon: Icons.folder_delete_outlined),
+    ]);
+
 enum ComponentContextMenuAction {
   /// Edit Alone: edit this component or sub-assembly on its own, inside the same screen (`kEditAloneLabel`).
   editAlone,
@@ -47,6 +105,24 @@ enum ComponentContextMenuAction {
   renameFile,
   appearance,
   delete,
+
+  /// D4 / D5: opens [showMoveMenu] (the entries below it).
+  moveInTree,
+
+  /// D4 (#18): put the component in a user folder of its level, a new one, or none.
+  moveToFolder,
+
+  /// D4: a new, empty user folder in this assembly's level (an assembly row, the root row).
+  newFolder,
+
+  /// D4: a user folder row's own actions.
+  renameFolder,
+  deleteFolder,
+
+  /// D5 (#16): reorder within the level, or move into another assembly level (the phone's way; the desktop drags too).
+  moveUp,
+  moveDown,
+  moveTo,
 }
 
 /// Desktop input D4: [at] (a mouse right click's global position) shows
@@ -97,6 +173,11 @@ Future<ComponentContextMenuAction?> showComponentContextMenu(
   int? mateCount = 0,
   // D7: Rename file... on a placed Part that has a file in the project (not a missing one, not one never written).
   bool canRenameFile = false,
+  // D4 / D5: Move in tree... (its second menu, [showMoveMenu], holds Move to folder... and the moves) when either applies; New folder on an
+  // assembly row.
+  bool showMoveToFolder = false,
+  bool showNewFolder = false,
+  bool showMoves = false,
 }) {
   return showContextMenu<ComponentContextMenuAction>(context, at: at, [
     if (showEditAlone)
@@ -192,6 +273,19 @@ Future<ComponentContextMenuAction?> showComponentContextMenu(
         action: ComponentContextMenuAction.renameFile,
         label: kRenameFileLabel,
         icon: Icons.drive_file_move_outline,
+      ),
+    // D4 / D5: Move to folder..., Move up, Move down and Move to... behind one entry (the menu is long already; [showMoveMenu] lists them).
+    if (showMoveToFolder || showMoves)
+      const ActionSheetEntry(
+        action: ComponentContextMenuAction.moveInTree,
+        label: kMoveInTreeLabel,
+        icon: Icons.low_priority,
+      ),
+    if (showNewFolder)
+      const ActionSheetEntry(
+        action: ComponentContextMenuAction.newFolder,
+        label: kNewFolderLabel,
+        icon: Icons.create_new_folder_outlined,
       ),
     // The Appearance tool (`docs/appearance-tool-scope.md` V3): opens the Appearance panel on this component.
     const ActionSheetEntry(

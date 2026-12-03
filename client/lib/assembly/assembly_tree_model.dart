@@ -1251,10 +1251,52 @@ class AssemblyTreeModel {
   /// The display name of the node at [path] (spec section 3), or null.
   String? labelAtPath(List<String> path) => _byKey[_keyOf(path)]?.label;
 
-  /// C4 (#12): the paths of the members of the group row [groupKey] (hovering a group lights every member); empty for any other key.
+  /// C4 (#12): the paths of the members of the group row [groupKey] (hovering a group lights every member); D4 (D1-4): also of a user
+  /// folder row's key (spec section 15). Empty for any other key.
   List<List<String>> groupMemberPaths(String groupKey) {
     final g = _groupsByKey[groupKey];
-    return g == null ? const [] : [for (final m in g.members) m.dto.path];
+    if (g != null) return [for (final m in g.members) m.dto.path];
+    final f = _foldersByKey[groupKey];
+    return f == null ? const [] : [for (final m in f.members) m.dto.path];
+  }
+
+  /// D4/D5: the id of the user folder the occurrence at [path] sits in at its level (spec section 15), or null.
+  String? folderIdOfPath(List<String> path) => _byKey[_keyOf(path)]?.folder?.id;
+
+  /// D5 (Move up, Move down, the drop lines): the entries of the level [levelPath] (`[]`: the root) in the order the tree lists them now
+  /// (grouping as set): a loose component, an instance group or a user folder, each with the occurrence ids it holds in sibling order and,
+  /// for a folder, its id. Pattern copies and folders with no member are left out (they hold no place in the Part's order).
+  List<({String? folderId, List<String> ids})> listedLevelEntries(List<String> levelPath) {
+    if (levelPath.isEmpty) return _entriesOf(_grouping ? _topLayout : _topFlat);
+    final n = _byKey[_keyOf(levelPath)];
+    return n == null ? const [] : _entriesOf(_grouping ? n.layout : n.flat);
+  }
+
+  /// D5: the entries listed beside the occurrence at [path] (as [listedLevelEntries]): its instance group's members (grouping on), else its
+  /// user folder's rows, else its level's; [container] says which ('group', 'folder', 'level'). Null when the path names no node.
+  ({String container, List<({String? folderId, List<String> ids})> entries})? entriesListedWith(List<String> path) {
+    final n = _byKey[_keyOf(path)];
+    if (n == null) return null;
+    final g = n.group;
+    if (_grouping && g != null) return (container: 'group', entries: _entriesOf(g.members));
+    final f = n.folder;
+    if (f != null) return (container: 'folder', entries: _entriesOf(_grouping ? f.layout : f.members));
+    return (container: 'level', entries: listedLevelEntries(path.sublist(0, path.length - 1)));
+  }
+
+  static List<({String? folderId, List<String> ids})> _entriesOf(List<Object> items) {
+    List<String> idsOf(Iterable<_N> nodes) => [for (final m in nodes) if (!m.dto.occurrenceId.contains('#pattern:')) m.dto.occurrenceId];
+    final out = <({String? folderId, List<String> ids})>[];
+    for (final item in items) {
+      final (folderId, ids) = switch (item) {
+        _N n => (null, idsOf([n])),
+        _G g => (null, idsOf(g.members)),
+        _F f => (f.id, idsOf(f.members)),
+        _ => (null, const <String>[]),
+      };
+      if (ids.isNotEmpty) out.add((folderId: folderId, ids: ids));
+    }
+    return out;
   }
 
   /// C4 (#12): the key of the row that stands for the occurrence at [path] in the list now: its own row, else (grouping on) the group row it
