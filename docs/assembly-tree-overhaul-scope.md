@@ -5,7 +5,7 @@ The prompt was that sub-assemblies and parts don't expand: you cannot see the ch
 leading CAD products do, what ours do today, a ranked list of what's missing and how to add it, and how the tree should treat
 the upstream assembly in Make Focus and Edit Alone, on desktop and on a phone.
 
-**Status:** Phase A built and closed 21 Nov (section 9). Phase B complete 25 Nov (section 10), with the build tree (P1-P3) folded in. Phase C built and merged 1 Dec (section 12); its device-check findings are in `docs/assembly-tree/device-check-findings-2026-12.md`, investigated 1 Dec; the fixes are section 13, merged 2 Dec. Phase D's briefs are section 14 (2 Dec; the owner's answers in 14.8). How every phase is run: section 11.
+**Status:** Phase A built and closed 21 Nov (section 9). Phase B complete 25 Nov (section 10), with the build tree (P1-P3) folded in. Phase C built and merged 1 Dec (section 12); its device-check findings are in `docs/assembly-tree/device-check-findings-2026-12.md`, investigated 1 Dec; the fixes are section 13, merged 2 Dec. Phase D complete 3 Dec (section 14; every chunk merged, the owner's answers in 14.8). Every device check still owed, from all four phases, is one checklist, "Assembly tree: outstanding device checks", <https://claude.ai/artifact/JepXogLcPdki8RQ6qJNKkQ> (private to the owner; ids D-, P-, H-, R-), whose results a new session turns into one follow-up chunk (14.8). How every phase is run: section 11.
 
 **Visual concepts** (desktop, Focus, Edit Alone, phone sheet, deep nesting on a phone, VR room tree) are in the published page
 <https://claude.ai/artifact/9bvc9fbpAnC2uhoq5vxpBW> (private to the owner until shared). This file is the text of record.
@@ -144,7 +144,7 @@ Edit Alone; two trees side by side on a phone.
 | A, foundation | #2, #1, #3, #4, #6, the shared spec and vectors (#11) | The headline fix. VR can adopt the endpoint and bubbles at the same time |
 | B, context | #5, #9, #10, #8; the build tree (P1-P3) | Q2 and Q3 answered (section 8). Briefs: section 10 |
 | C, depth | #7, #13, #12, #14, #15; VR T2 | Run as section 11 says. Briefs: section 12. The VR parts of #7 and #12 move to Phase D with T3 (12.8, answer 8) |
-| D, power | #16, #17, #18, #20; VR T3 | Backend work. Run as section 11 says. #20 added 1 Dec (13.8 answer 3). Briefs: section 14 |
+| D, power | #16, #17, #18, #20; VR T3 | Backend work. Run as section 11 says. #20 added 1 Dec (13.8 answer 3). Briefs: section 14. Complete 3 Dec; device checks owed (14.8) |
 
 **Tests:** pure model tests against the shared vectors in both clients (paths, merge on refresh, bubbles, names, actions per
 row kind); a widget test that a viewport pick under the second placement of a sub-assembly opens the second branch; a scroll
@@ -894,6 +894,8 @@ device checks below; what they find, B2's leftovers and the nits below go to Pha
 **Owner decisions:** row-hint order as proposed (21 Nov); "Roll back to here" waits for the rollback bar (#17, Phase D;
 24 Nov); a mate-drag commit whose 200 answer cannot be read is not retried (option A, 24 Nov).
 
+**Now in the checklist (3 Dec):** what is still owed here is gathered, with ids, in <https://claude.ai/artifact/JepXogLcPdki8RQ6qJNKkQ> (14.8). The list is kept as the record.
+
 **Owner device checks:** all once Phase B is complete, not after each chunk. Owed so far:
 B2 (phone and desktop: remembered rows, Save As, Expand to selection, filter tokens, phone header); P2 (a part opened
 alone; a part focused in an assembly in the Part lens; lens switching with folders open and a row selected); P3 (desktop
@@ -1514,6 +1516,8 @@ test in `tests/tree_c6.gd`.
   for it) before the panel opens, with nothing shown meanwhile; how long it feels on a large Part. A Part already unsaved opens as before.
 
 
+**Now in the checklist (3 Dec):** what is still owed here is gathered, with ids, in <https://claude.ai/artifact/JepXogLcPdki8RQ6qJNKkQ> (14.8). The list is kept as the record.
+
 **Owner device checks owed:** Phase B's list in 10.8 (still owed as of 25 Nov), then Phase C's, added by each chunk:
 C0 (whatever it fixed from the Phase B checks); C2 (desktop and phone: a sub-assembly's Mates folder, a broken mate in it,
 two placements highlighting their own parts, Focus here to edit, the drawer's mates (desktop) and More > Mates (phone), how long a large
@@ -2116,6 +2120,8 @@ copy v4; `origin_folder`, `root_name` and the optional `document_name`.
 - **X6-6** (spec, nit): addressed in the manager-review fix round: section 7 item 3 now points to section 13 for the live row's Origin-first order and the
   version 4 note no longer lists section 11 (it has no version 4 change).
 
+**Now in the checklist (3 Dec):** what is still owed here is gathered, with ids, in <https://claude.ai/artifact/JepXogLcPdki8RQ6qJNKkQ> (14.8). The list is kept as the record.
+
 **Owner device checks owed:** after **S1**, X1's part (DeX): Make Focus on a sub-assembly made with Create Component, renamed and saved,
 and mate two of its parts (two picks, and Width); the same in Edit Alone and on the second placement. X2's part (DeX): left
 click and hover on faces at open, after Move/Rotate (menu and drawer), after Esc, after closing a tool; an empty click clears a
@@ -2622,18 +2628,24 @@ screenshots of a folder and the BUILD tab's bar. `tests/ci.sh` clean; tests regi
 | D1 (S1) contract: user folders, rollback bar row, v5 | merged (2 Dec) | #435 | strongest | Spec 15 (new) and 13's bar; vectors v5 (173 cases; changed: the 15 cases listing an open live row with a feature, and `live_filter_empty_query`); backend `Part.tree_folders`, the three calls, the delete cascade, the answer's `folders`; Flutter model passes v5 (the view and `part_screen.dart`: `case` lines only). Adds a fourth kind, `user_folders_reveal`. D2 not merged: join items (a), (b) left to D2. Review: high 5 important + 2 nits, medium 1 important + 2 more; fixed, the rest D1-1 to D1-4 (14.8). Manager review: 2 important fixed (undo keeps the folder: `folder_id`, the app's side D1-8; a node-capped level keeps its folders), wording 3-5 done, nits D1-5 to D1-7; medium on the fix: D1-8, D1-9 |
 | D2 + D3 (S2) backend: move occurrences; insert a feature | merged (2 Dec) | #436 | strongest | Spec 16 (new: `POST /parts/{root}/occurrence-moves?dry_run=` and `.../undo`) and spec 13's `insert_before` (one decorator, `feature_insert.py`: 46 create and coarse-preview routes, the single delete and `ai-plan/validate`; the two job routes refuse it). The move plans on copies of every Part's assembly state and commits only when every step passed; mates carried by the `from` placement, moved to their lowest common level (new id) or dropped; appearance and scene overrides by the same rule (not in the brief); exact undo, digest-checked. Join items (a), (b) done (D1 merged first). Leftovers D1-5, D1-6, D1-9 done. Review: high 4 important + 3 nits, all fixed with tests; medium on the fix: 0 important, 5 nits (D2-1 to D2-5). Manager review: findings 1, 2 and items 3-9 fixed with tests (D2-1 to D2-3 resolved); medium on that fix: 3 important (2 fixed with tests, 1 kept as the manager's rule: D2-6), 2 nits fixed. `api_features` gains `feature.insert_before`, `occurrence_moves` |
 | D2.1 (S6) backend: the undo's re-validated signatures, D2-4, D2-7 to D2-9 | merged (2 Dec) | #438 | mid-tier | The undo re-validates `after`'s mate references against the geometry now and accepts a Part equal to the result (`_still_as_left`); a re-pick still 409. D2-4, D2-7 (the stand-in owns copies of every list, dict and set), D2-8, D2-9 done, a test each. Review: high 1 important (the re-validation pass compared overrides and scenes with themselves: fixed, test), 5 nits; medium on the fix: 0 important, 2 nits (D2.1-1 to D2.1-7, 14.8) |
-| D4 + D5 (S3) Flutter folders, drag and Move to... | in review | #440 | strongest | One PR. Folder rows (icon, name, count, open on tap, remembered, hover lights the members); "Move in tree..." on an occurrence's menu (phone More, desktop menu) holds Move up, Move down, Move to... and Move to folder... (New folder..., No folder), so the menu does not grow past the screen; a folder row's menu Rename and Delete; New folder on an assembly or the root row; "used N×" in the folder dialog. Desktop drag (before / into / folder), 600 ms hover opens, edge scroll, the refusal under the pointer (cycle and placements from the tree; a truncated tree asks the dry run). A dry run and a confirm across levels (used N×, mates moved and dropped, a blank target, other files); each edit one undo step (folders by their before and after, moves by `.../undo`); the owner and `changed_part_ids` unsaved; stale tree answers dropped; `occurrence_moves` checked. Make Focus and Edit Alone send the root and full paths. D1-1, D1-2, D1-4, D1-8, D1-9 and D2-6 done. Review: high 7 important + 2 nits, all fixed with tests; medium on the fix: 6 important, fixed with tests, 2 nits (1 fixed; D4+D5-1 to D4+D5-4, 14.8) |
-| D6 (S3) Flutter rollback bar, X7 (a)-(g) | in review | #441 | Sonnet 5.5 | The bar row is a thin line (phone) or a grab line with the label (desktop): drag it (desktop), Roll back to here / Roll forward on a row's menu, double-click the bar to roll forward, a "Rolled back: N features skipped" strip with Roll forward. View state per live Part, remembered per document with the open rows (`AssemblyTreeOpenStore`, 40-document LRU), never saved or marked unsaved. A create (every `<kind>-features` route, sketch, coarse-preview, AI validate, single delete) carries `insert_before` through `InsertBeforeClient`; a backend without `feature.insert_before` rolls forward first; the gear, bevel and chain screens roll forward first (they build their own client). An edit suspends the bar and puts it back after. Stale mesh answers are dropped. X7 (a), (c), (g) done; D1-3 done (the bar is selectable). Screenshots: `docs/assembly-tree/d6-screenshots/`. |
+| D4 + D5 (S3) Flutter folders, drag and Move to... | merged (3 Dec) | #440 | strongest | One PR. Folder rows (icon, name, count, open on tap, remembered, hover lights the members); "Move in tree..." on an occurrence's menu (phone More, desktop menu) holds Move up, Move down, Move to... and Move to folder... (New folder..., No folder), so the menu does not grow past the screen; a folder row's menu Rename and Delete; New folder on an assembly or the root row; "used N×" in the folder dialog. Desktop drag (before / into / folder), 600 ms hover opens, edge scroll, the refusal under the pointer (cycle and placements from the tree; a truncated tree asks the dry run). A dry run and a confirm across levels (used N×, mates moved and dropped, a blank target, other files); each edit one undo step (folders by their before and after, moves by `.../undo`); the owner and `changed_part_ids` unsaved; stale tree answers dropped; `occurrence_moves` checked. Make Focus and Edit Alone send the root and full paths. D1-1, D1-2, D1-4, D1-8, D1-9 and D2-6 done. Review: high 7 important + 2 nits, all fixed with tests; medium on the fix: 6 important, fixed with tests, 2 nits (1 fixed; D4+D5-1 to D4+D5-4, 14.8) |
+| D6 (S3) Flutter rollback bar, X7 (a)-(g) | merged (3 Dec) | #441 | Sonnet 5.5 | The bar row is a thin line (phone) or a grab line with the label (desktop): drag it (desktop), Roll back to here / Roll forward on a row's menu, double-click the bar to roll forward, a "Rolled back: N features skipped" strip with Roll forward. View state per live Part, remembered per document with the open rows (`AssemblyTreeOpenStore`, 40-document LRU), never saved or marked unsaved. A create (every `<kind>-features` route, sketch, coarse-preview, AI validate, single delete) carries `insert_before` through `InsertBeforeClient`; a backend without `feature.insert_before` rolls forward first; the gear, bevel and chain screens roll forward first (they build their own client). An edit suspends the bar and puts it back after. Stale mesh answers are dropped. X7 (a), (c), (g) done; D1-3 done (the bar is selectable). Screenshots: `docs/assembly-tree/d6-screenshots/`. |
 | D7 (S4) Flutter Rename file... | merged (2 Dec) | #439 | mid-tier | First in the `part_screen.dart` chain. Row menu (phone More and desktop menu) and the root row's own menu (long press, right click); the rename waits for Save (`_pendingFileRenames`): Save, Save All and Save As move the file first, in two steps through temporary names when one file takes another's name, then write the Parts at their new paths and rewrite the other files in the folder that place it (`rename_file.dart`). No backend or contract change. Review: high 4 important (all fixed, a test each but the Change Folder one) + 5 nits; medium on the fix: 2 important (1 fixed with a test, 1 not a bug: the referrer stays unsaved, now asserted), 2 nits fixed (D7-1 to D7-4, 14.8) |
 | D8 (S5) VR T3 | merged (2 Dec) | DIDSA-VR #111 | Opus 5.5 | Headless and Mesa only; Frame added to every occurrence bar; mate Delete not undoable (as the tablet's) |
 | D9 (S5) VR v5, folders, rollback bar row | merged (3 Dec) | DIDSA-VR #112 | Sonnet 5.5 | VR vectors v5, user folders in 3 trees, rollback bar row, `insert_before`. Headless 7046 and render 134 green. Nothing run on a headset or live backend. Review: high 4 important, all fixed with tests; medium 1, fixed (D9-1 to D9-6, 14.8) |
 
 ### 14.8 Hand-off
 
-**State (3 Dec 2026):** briefs written and the owner's answers in. **D1** merged (#435), **D2+D3** merged (#436), **D2.1** merged (#438),
-**D7** merged (#439), **D8** merged (DIDSA-VR #111), **D9** merged (DIDSA-VR #112). In flight: **D4+D5** (its own high and medium reviews
-done). **D6** in review (#441). Next: **D10** or the owner's device checks, whichever the manager names. Phase D runs beside the owner's device checks of
-section 13 (13.8); their follow-up is a chunk of its own, outside Phase D.
+**State (3 Dec 2026): Phase D complete.** Every chunk merged: **D1** (#435), **D2+D3** (#436), **D2.1** (#438), **D7** (#439),
+**D4+D5** (#440), **D6** (#441), **D8** (DIDSA-VR #111), **D9** (DIDSA-VR #112). No chunk is left in the phase.
+
+**Next: the owner's device checks.** Every check still owed, from Phases B, C and D and section 13, is gathered with ids in one
+checklist, "Assembly tree: outstanding device checks", <https://claude.ai/artifact/JepXogLcPdki8RQ6qJNKkQ> (private to the owner): **D-1 to D-16** desktop (DeX),
+**P-1 to P-12** phone, **H-1 to H-12** headset, **R-1 to R-6** against a real backend or real storage, each with a Result and a
+Comments cell. The "owed" lists in 10.8, 12.8, 13.8 and below are kept as the record of what each chunk asked for; the checklist is the one to
+work from. The owner takes the filled checklist to a new session, which records the results (as
+`docs/assembly-tree/device-check-findings-2026-12.md` did for the first round) and writes **one follow-up chunk** for what fails, with the
+carried leftovers below (X4, X7 (b), (d)-(f), X8, X9, C6-2) where the results touch them. That chunk sits outside Phase D.
 
 **Leftovers placed:** X7 (a)-(g) -> **D6** (the edit record and create flows it touches): **(a), (c), (g) done in D6**; (b), (d), (e), (f) carried (below). X4 (a)-(e) and X8 (a)-(d) stay
 carried for the device-check follow-up (they are the viewport's and the sketcher's, and mostly need a GPU to see). X9's three
@@ -2662,6 +2674,8 @@ recommendation (the briefs are written for these; the other options are in `docs
 **Decided here (the owner did not object, 2 Dec):** the rollback bar row is listed whenever the live part has a feature (14.2: a desktop pointer
 needs something to grab; the phone draws it thin); a user folder matches the filter by its name; Frame moves you, with the comfort
 vignette, rather than bringing the part to you; a mate on another level gets **Room** in VR, not Delete.
+
+**Now in the checklist (3 Dec):** what is still owed here is gathered, with ids, in <https://claude.ai/artifact/JepXogLcPdki8RQ6qJNKkQ> (14.8). The list is kept as the record.
 
 **Owner device checks owed:** (each chunk adds its own here)
 - D6 (headless widget tests against a fake backend only; screenshots in `docs/assembly-tree/d6-screenshots/` are `flutter test` renders with
