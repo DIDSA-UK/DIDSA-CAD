@@ -13465,6 +13465,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (part == null) return;
     final format = await showExportFormatDialog(context);
     if (format == null || !mounted) return;
+    Object? savedTo;
     await _runGuarded(() async {
       final rootOccurrences = await _api.listOccurrences(part.id);
       final bytes = rootOccurrences.isEmpty
@@ -13472,15 +13473,16 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
           : await _api.exportAssemblyPart(part.id, format);
       // file_picker 13 writes `bytes` itself on every platform; null means the user cancelled.
       final extension = exportFormatOptions.firstWhere((o) => o.value == format).extension;
-      await FilePicker.saveFile(
+      savedTo = await FilePicker.saveFile(
         dialogTitle: 'Export Part',
         fileName: '${part.name}.$extension',
         bytes: bytes,
       );
     });
-    // D6 (#17): an export is of the whole part, rolled back or not (spec section 13).
-    if (mounted && _barExcluded.isNotEmpty) {
-      final n = _barExcluded.length;
+    // D6 (#17): an export is of the whole part, rolled back or not (spec section 13): said once it was written, for the exported part's bar.
+    final rolledBack = _barExcludedByPart[part.id]?.length ?? 0;
+    if (mounted && savedTo != null && rolledBack > 0) {
+      final n = rolledBack;
       ScaffoldMessenger.of(context)
         ..clearSnackBars()
         ..showSnackBar(SnackBar(content: Text('The export holds the whole part, with the $n rolled-back ${n == 1 ? 'feature' : 'features'}.')));
@@ -13492,6 +13494,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     // X4 (F7): an Edit Mate panel left open ends as a Cancel (the awaiting handler checks `mounted` and stops).
     final editDone = _mateEditDone;
     if (editDone != null && !editDone.isCompleted) editDone.complete(false);
+    _api.insertBeforeProvider = null;
     _viewportHoverThrottle.dispose();
     _treeHover.dispose();
     _viewportHoverPath.dispose();
@@ -17266,11 +17269,16 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     // D6 (#17): a backend that cannot insert at the bar would append: roll forward first, and say so.
     if (_barExcluded.isNotEmpty && !_insertAtBarOffered && !_featureEditPanelOpen) {
       await _setRollbackBar(null);
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-          ..clearSnackBars()
-          ..showSnackBar(const SnackBar(content: Text('Rolled forward first: this backend cannot add a feature at the rollback point.')));
-      }
+      if (!mounted) return;
+      final stillRolledBack = _barExcluded.isNotEmpty;
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(SnackBar(
+            content: Text(stillRolledBack
+                ? 'This backend cannot add a feature at the rollback point: roll forward first.'
+                : 'Rolled forward first: this backend cannot add a feature at the rollback point.')));
+      // The bar could not move (a tool is open): the flow does not start, a feature made now would be appended past the rolled-back ones.
+      if (stillRolledBack) return;
     }
     switch (action) {
       case FeaturePickerAction.extrude:
@@ -18653,6 +18661,12 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   Future<void> _openGearScreenForEdit(FeatureDto feature) async {
     final partId = _part?.id;
     if (partId == null) return;
+    // D6 (#17): these screens build their own client (no insert_before), so what they make would be appended past the rolled-back features.
+    // Roll forward first, as an edit of a later feature does; the bar does not come back on its own.
+    if (_barExcluded.isNotEmpty) {
+      await _setRollbackBar(null);
+      if (!mounted || _barExcluded.isNotEmpty) return;
+    }
     switch (feature.type) {
       case 'gear':
       case 'rack':
@@ -18731,6 +18745,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       await _refreshMesh();
     } on ApiException catch (e) {
       if (mounted) setState(() => _errorMessage = e.message);
+    } catch (_) {
+      // An unreadable answer: the view says so; the bar stays where the person put it. (Never an unhandled error from an unawaited call.)
+      if (mounted) setState(() => _errorMessage = 'The part could not be shown at the rollback point.');
     }
   }
 
@@ -18740,8 +18757,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// The feature of a row of the build order itself (the plane features listed under Planes are not between the features).
   String? _barBuildOrderFeatureIdOf(AssemblyTreeRow row) => row.key.contains('#feature:') ? _barFeatureIdOf(row) : null;
 
-  /// Whether the bar can be moved now: not while an edit's panel or a tool is open, nor during a call.
-  bool get _rollbackBarMovable => !_featureEditPanelOpen && !_anyToolSessionActive;
+  /// Whether the bar can be moved now: not while an edit's panel or a tool is open, nor during a guarded call (a create, a delete). A move's own
+  /// mesh refresh is not a guarded call, so a second move may follow the first at once.
+  bool get _rollbackBarMovable => !_busy && !_featureEditPanelOpen && !_anyToolSessionActive;
 
   /// Why the dragged bar cannot land at [drop] (shown under the pointer), the empty string for the place it is at (nothing to draw), else
   /// null: the bar goes between the live part's feature rows only.
@@ -18819,7 +18837,13 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       return;
     }
     final first = stored[partId];
-    if (first == null || _featureEditPanelOpen || (_barExcludedByPart[partId]?.isNotEmpty ?? false)) return;
+    // Not now (an edit is open, or the person set a bar already): the token is given back, so a later features answer may restore.
+    if (first == null) return;
+    if (_featureEditPanelOpen) {
+      _barRestored.remove(token);
+      return;
+    }
+    if (_barExcludedByPart[partId]?.isNotEmpty ?? false) return;
     final ids = featureIdsFrom(_features, first);
     if (ids.isEmpty) return;
     setState(() {
@@ -18884,6 +18908,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final bar = _barExcluded;
     if (setEquals(_rollbackExcludedFeatureIds, bar)) {
       await _finishFeatureEdit();
+      _pruneBarAfterEdit();
       return;
     }
     setState(() {
@@ -18898,6 +18923,14 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     });
     await _runGuarded(_refreshMesh);
     await _finishFeatureEdit();
+    _pruneBarAfterEdit();
+  }
+
+  /// D6: an edit may have removed a feature the bar left out: [_pruneBar] could not run while its panel was open ([_refreshFeatures]).
+  void _pruneBarAfterEdit() {
+    final key = _focusPartIdOrNull;
+    if (!mounted || key == null) return;
+    setState(() => _pruneBar(key));
   }
 
 
@@ -32554,7 +32587,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                       MaterialPageRoute(
                         builder: (_) => AiModellingScreen(
                           existingPartId: _part!.id,
-                          documentApi: widget.documentApi,
+                          // D6 (#17): the plan's features go in at the rollback bar like any other (the screen's own client would append).
+                          documentApi: widget.documentApi ?? _api,
                           storageService: _storageService,
                           projectRoot: root,
                         ),

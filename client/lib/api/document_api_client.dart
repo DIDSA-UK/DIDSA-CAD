@@ -8140,7 +8140,8 @@ class InsertBeforeClient extends http.BaseClient {
   /// The id of the feature to insert before in a Part, or null (append).
   String? Function(String partId)? provider;
 
-  static final RegExp _partPath = RegExp(r'^/document/parts/([^/]+)/(.+)$');
+  // Not anchored at the start: the server URL the user configured may have a path of its own (`https://host/cad` puts `/cad` before it).
+  static final RegExp _partPath = RegExp(r'/document/parts/([^/]+)/(.+)$');
 
   /// Whether a request to [path] with [method] may carry the parameter (the provider is asked only for these).
   static bool takesInsertBefore(String method, String path) {

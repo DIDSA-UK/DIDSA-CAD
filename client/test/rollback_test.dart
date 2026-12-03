@@ -105,6 +105,13 @@ void main() {
       expect(t.seen.last.url.queryParameters, {'insert_before': 'feature-9'});
     });
 
+    test('finds the part path behind a base-URL path prefix', () async {
+      final t = make((_) => 'f7');
+      await t.client.post(Uri.parse('https://host/cad/document/parts/p1/extrude-features'), body: '{}');
+      expect(t.seen.single.url.queryParameters, {'insert_before': 'f7'});
+      expect(InsertBeforeClient.takesInsertBefore('POST', '/cad/document/parts/p1/extrude-features'), isTrue);
+    });
+
     test('adds nothing when the provider has no answer, for a read, or when the call already has one', () async {
       final none = make((_) => null);
       await none.client.post(Uri.parse('http://x/document/parts/p1/extrude-features'), body: '{}');
