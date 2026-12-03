@@ -144,14 +144,39 @@ def probe_freedom(sketch, max_probes=64):
 Order: **1 → 2 and 3 (in parallel) → 4 → 5**. Part 1 is the foundation and changes the API (additive). Parts 2 and 3 fix the reported
 bugs in each client. Part 4 is the UX work that makes it fast and clean. Part O (origin) is independent and can be scheduled separately.
 
+### Readiness
+
+| Part | Repos | Depends on | Ready? |
+|---|---|---|---|
+| 1 Backend freedom | DIDSA-CAD | - | **Ready** |
+| 2 Flutter colours | DIDSA-CAD | 1 merged | **Ready** |
+| 3 VR colours | DIDSA-VR (+ a small doc PR in DIDSA-CAD) | 1 merged | **Ready** |
+| 4 No redundancy | DIDSA-CAD + DIDSA-VR | 1, 2, 3 merged | **Needs the owner's answer to 4a** (refuse redundant relations?), then ready |
+| 5 Refresh re-solves | DIDSA-CAD | - (any time) | **Ready** (small) |
+| O Origin | both | - | **Strategy only.** Needs O0 (a design session with the owner's decisions) before O1-O5 can be handed out |
+
+### How to run each session
+
+- One session per part (part 4 may split into 4a-c and 4d). Start from the repo's `main` after the parts it depends on have merged.
+  Read the repo's `CLAUDE.md` first (DIDSA-VR: tests go in `tests/run_all.sh` and a row in `tests/README.md`; live-backend ones also in
+  `tests/e2e_ci_list.txt`; `docs/status.md` updated).
+- Tests to run before the PR: backend `pytest -n 8 backend/tests` (the conda env from DIDSA-VR `tools/setup_test_env.sh backend`);
+  Flutter `flutter analyze` and `flutter test`; VR `tests/ci.sh`, plus `tests/ci_e2e.sh` against a local backend from the matching
+  DIDSA-CAD branch when the part changes the API. Report what could not be run, and never claim device or headset behaviour.
+- Open a PR per repo. Review: **`/code-review high` on the PR, apply the fixes in one commit, then `/code-review medium` on that fix
+  commit.**
+- Record the outcome in a **Progress** table at the end of this file (what landed, tests added, what ran, what did not), as earlier
+  plans in `docs/` do. Answer any decision marked "owner" by asking, or build the recommendation and say so in the PR.
+
 ### 1. Backend: exact DOF and per-point freedom (DIDSA-CAD)
 
 **1a. Cheap solve first, diagnostics only when needed.** In `_solve_sketch_once`, solve with `reportFailed=False`. Only when the final
 `converged` (after every override) is `False`, rebuild the system from `start_positions` and solve again with `reportFailed=True`, and
 take `system.Failed` from that one. This preserves behaviour: `solver_reported_failed_constraint_ids` is only ever read when not
 converged. Check that the written-back positions on the non-converged path are the same as today (same Newton, same start).
-Test: the 25-rectangle sketch (`tools/` script in the prototype: 25 rectangles, H/V, one LineDistance + companion Parallel each) solves
-in well under 100 ms; every existing solver test passes unchanged.
+Test: a sketch of 25 separate rectangles (5 x 5 grid, 40 x 25 each, Horizontal / Vertical on the four sides, one LineDistance between
+the two horizontal sides plus its companion Parallel) solves in well under 100 ms (2.1 s today); every existing solver test passes
+unchanged.
 
 **1b. `analyse_freedom(sketch) -> FreedomResult(dof: int, dof_is_lower_bound: bool, free_point_ids: frozenset[str])`** in a new
 `app/sketch/freedom.py`, as above. Rules:
@@ -160,7 +185,8 @@ in well under 100 ms; every existing solver test passes unchanged.
 - Provisional constraints are excluded (same as the solve: `_solver_constraints`). A provisional radius that nothing else fixes is
   therefore free, and one that an Equal Radius fixes is not. This replaces the provisional floor.
 - Count: `system.Dof` when the main solve's `result_code == 0`; otherwise the adaptive probe, capped (64 probes). At the cap, report the
-  rank found with `dof_is_lower_bound = True`.
+  rank found with `dof_is_lower_bound = True`. Checked here: with no redundancy `system.Dof` is right, a floating fully dimensioned
+  rectangle included (2, its translation). The comment in `dof_analysis.dart` saying py-slvs reports 0 for that case is stale.
 - Free points: two probes always (or the adaptive probes' rows when they ran).
 - A probe that does not converge (result not 0/4/5) makes the result unknown: fall back to today's values and report every point free.
   Never report green on doubt.
@@ -171,8 +197,11 @@ in well under 100 ms; every existing solver test passes unchanged.
   product decision recorded in `dof_analysis.dart` (green needs grounding) without any special case.
 
 **1c. API.** `SolveResult` / `SolveResultResponse` gain `free_point_ids: list[str]` and `dof_is_lower_bound: bool`; `dof` becomes the
-exact count. Compute it on every solve the client acts on (`solveAndRefresh`, create/patch/delete constraint, Resolve), but **not** on
-the drag-move hot path (solves with anchors). The client keeps the last answer during a drag and gets a fresh one on drag end. Remove
+exact count. Compute it on every solve by default, with an opt-out: `SolveRequest.freedom: bool = True`.
+The only caller that passes `false` is the throttled mid-drag solve (Flutter `SketchController._solveDuringDrag`, `POST .../solve`; the
+VR drag's equivalent in `point_drag.gd` / `sketch_session.gd`). Do **not** key it on anchors: drag ends also send anchors (to
+`solve-and-refresh`) and must refresh the colours. Freedom is always analysed with the structural pins only, whatever the anchors were.
+The client keeps the last answer during a drag. A response without the field (older backend) leaves the last answer unchanged. Remove
 `_has_free_motion` and the provisional floor once 1b replaces them. Keep the convergence overrides (residual check, Slot, Ellipse) for now:
 they decide `converged`, not freedom, and sketches still carry redundancy until part 4. Part 4 deletes them.
 
@@ -205,8 +234,11 @@ for random small sketches, `analyse_freedom.dof` equals `system.Dof` whenever `r
 - `scripts/design_table/sketch_session.gd`: store `free_point_ids` from each solve; `sketch_rigidity.gd`'s `entity_state` reads the set
   instead of counting; `point_drag.gd`'s gating likewise. `tests/fake_cad.gd` returns the field (computed simply in the fake, e.g. all
   points free unless the test says otherwise).
-- Retire `docs/sketch-rigidity-spec.md` and `docs/sketch-rigidity-vectors.json` in DIDSA-CAD (mark superseded, point to `freedom.py`)
-  and VR's `tests/sketch_rigidity_vectors.gd` with them. Update VR `docs/backend-api-notes.md` and `docs/status.md`.
+- Delete VR's `tests/sketch_rigidity_vectors.gd`, its copy of the vectors `tests/fixtures/sketch_rigidity_vectors.json`, and their
+  entries in `tests/run_all.sh`, `tests/README.md` and `tests/fixtures/README.md`. In a small DIDSA-CAD PR from the same session,
+  delete `docs/sketch-rigidity-spec.md` and `docs/sketch-rigidity-vectors.json` and fix the docs that link to them (`docs/status.md`,
+  `docs/motion/sketch-projector-spec.md`). Update VR `docs/backend-api-notes.md`, `docs/status.md` and
+  `docs/parity-followups-investigation.md`'s pointer.
 - E2E: one live-backend test drawing the rectangle with one distance and checking only the left edge is "fully" (add to
   `tests/e2e_ci_list.txt`).
 
@@ -218,7 +250,12 @@ Each item: after it, the sketch the tool makes solves with `result_code == 0`. A
   not drop, the new constraint is redundant. A **dimension** is then made a reference (driven) dimension, and the response says so
   (`made_reference: true`; client toast "Already defined: added as a reference dimension"). A **relation** (Horizontal, Parallel, ...)
   is not added (`422 {"type": "redundant_constraint"}`; client toast "Already implied"). A conflicting one keeps today's take-back flow.
-  Owner decision (recommend yes): refuse redundant relations rather than keep them quietly.
+  **Owner decision (recommend yes): refuse redundant relations rather than keep them quietly.**
+  Reference dimensions exist for 11 kinds (`REFERENCE_DIMENSION_KINDS`: distance, horizontal, vertical, radius, diameter, angle,
+  arc_length, horizontal_angle, point_angle, min_distance, max_distance). Map each dimension constraint type to one (LineDistance and
+  PointLineDistance to distance, the circle distances to min / max distance, and so on); a dimension type with no kind is refused like a
+  relation, with the toast "Already defined". Both clients handle the 422 and `made_reference` wherever the user makes a constraint
+  (VR: `sketch_session.gd`'s constraint and dimension paths, and its take-back must not treat the 422 as a conflict).
 - **4b. Line tool inference** (client `SketchController`, VR `sketch_session.gd`): inferred relations go through 4a and a refused one is
   dropped silently (no toast for inference). This fixes report 2's cause.
 - **4c. Line-to-line distance** (`confirmGhostValue`'s `lineDistance` branch, VR equivalent): create the companion Parallel only when the
@@ -227,6 +264,11 @@ Each item: after it, the sketch the tool makes solves with `result_code == 0`. A
   independent equations for 12 parameters and DOF 5), polygon (documented redundant chain), circle cardinal points (independent today,
   keep), ellipse and ellipse arc (the fixed-ellipse redundancy), rectangle variants, pattern and mirror instances. No old files to keep:
   regenerate the repo's `.didsa` files (owner decision above) so they hold the new, independent sets.
+- **4e. Constraints between pinned points.** A constraint whose every point is pinned (origin, external references, Fixed points,
+  drag anchors) has an all-zero Jacobian row, which libslvs reports as redundant (result 4/5) every time. That is why the Ellipse
+  override exists, and why `convert_body_edge` calls `_drop_constraints_between_pinned_points`. Generalise that in the solver: have
+  `_solver_constraints` leave such constraints out of the system, check each against the pinned positions with a residual instead, and
+  count a violated one as a conflict (not converged, named in the failed list). Needed before the deletion below.
 - After 4, **delete** the repair stack in `_solve_sketch_once` (`_residual_verified_convergence`, the Slot and Ellipse overrides, the
   provisional floor if part 1 has not already, `_has_free_motion`) and `_REDUNDANCY_SAFE_CONSTRAINT_TYPES` /
   `_RESIDUAL_CHECKABLE_CONSTRAINT_TYPES`. Rule from then on: a converged solve is `result_code == 0`; a redundant result is a bug in
@@ -238,8 +280,8 @@ Each item: after it, the sketch the tool makes solves with `result_code == 0`. A
 - `refresh_external_references` moves reference points (and converted copies) but never solves. Geometry tied to them by constraints
   stays where it was until the next edit, and the profile is built from those stale points. Re-solve a scratch copy after a refresh that
   moved anything, and write it back only if it converged (external references stay pinned). (With no compatibility owed, the attached test file is simply re-saved once.)
-- Consider whether a GET (`_sketch_reference_state` in the features listing) should mutate sketches at all, or whether refreshing belongs
-  in rebuild. Out of scope for the bug, but it is why exiting the sketch changed the model.
+- Not in scope, a note only: a GET (`_sketch_reference_state` in the features listing) mutates sketches. That is why exiting the sketch
+  changed the model. Moving the refresh into rebuild is a separate, larger change; raise it with the owner rather than doing it here.
 
 ## Part O. The origin: strategy
 
@@ -279,8 +321,13 @@ small changes in many places rather than a deep change in one.
 
 ### Plan (each part its own session; backend first)
 
+- **O0. Design (one session with the owner, output: `docs/origin-scope.md`).** Settle the owner decisions below; list every consumer to
+  change (today 23 files in DIDSA-CAD's backend and client and 7 in DIDSA-VR's `scripts/` name `fixed_plane`, `hidden_reference_planes`
+  or `fixed_axis`, plus `ai_plan.py` and the AI eval fixtures); write the exact schema; and work out O2's frame change. Today a sketch's
+  pinned origin point is its local (0, 0), and DIDSA-VR builds sketch frames itself (`SketchMath.with_origin`), so making that point the
+  projected part origin changes what both clients assume. O1-O5 are handed out from that document, not from this outline.
 - **O1. Backend model.** Stable ids for the origin set: point `origin`, axes `x`/`y`/`z`, planes `XY`/`XZ`/`YZ` (the existing ids). Add
-  `PointRef.origin: bool` (or `fixed_point: "origin"`); an axis reference usable everywhere (`AxisRef`: `fixed_axis` | `edge_ref` |
+  `PointRef.fixed_point: "origin"` (named like `PlaneRef.fixed_plane` and `fixed_axis`); an axis reference usable everywhere (`AxisRef`: `fixed_axis` | `edge_ref` |
   `sketch_line_ref`, generalising `PatternAxisRef`) and accept it in Revolve, Revolve surface, Circular Pattern, Helix and create-plane
   "angle about axis"; `MateEntityRef` takes the origin point and the axes. Resolution in `create_plane.resolve_point_ref_position` and
   friends. **One reference type replaces the scattered ones** (owner decision above): `PlaneRef.fixed_plane`,
@@ -301,8 +348,9 @@ small changes in many places rather than a deep change in one.
   or one "fix at origin" action) for the first component; each occurrence's own origin is pickable for mates.
 - **O5. VR parity.** Draw and pick the origin set in VR (design table and assembly tools); a VR plan from O1's API.
 
-Owner decisions for part O: whether a newly placed first component is mated to the origin automatically; axis line extent in sketches;
-whether the existing corner triad stays.
+Owner decisions for part O (settled in O0): whether a newly placed first component is mated to the origin automatically; axis line
+extent in sketches; whether the existing corner triad stays; and O2's recommendation that the sketch's pinned origin becomes the
+projected part origin.
 
 ## Verification notes
 
