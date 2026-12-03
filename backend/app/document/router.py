@@ -5868,6 +5868,8 @@ def reattach_external_reference(
         reference = make_circle_centre_reference(
             bodies, payload.body_id, payload.edge_index, history_for_part(part, excluded).lineage_for(payload.body_id, payload.edge_index, "edge")
         )
+        # The converted Circle stays the copy, so it takes the new edge's radius in the refresh below.
+        reference = dataclasses.replace(reference, copy_circle_id=existing.copy_circle_id)
         sketch.external_references[point_id] = reference
         # `refresh_external_references` moves the Point to the new centre, and the Circle / Arc built on it with it (position and radius); the new edge must lie in
         # this Sketch's plane, otherwise it is refused and the old binding restored.
@@ -6508,7 +6510,9 @@ def _convert_body_edge(part_id: str, feature_id: str, payload: ConvertEdgeCreate
         center_point = sketch.add_or_reuse_external_vertex_reference(
             center_x, center_y, _new_circle_centre_reference(part, sketch, bodies, excluded, payload.body_id, payload.edge_index)
         )
-        existing_circle = next((c for c in sketch.circles() if c.center_point_id == center_point.id), None)
+        # The reference names its converted copy: a Circle the user drew on the same centre is not it (bug report 2026-12-03).
+        copy_circle_id = sketch.external_references[center_point.id].copy_circle_id
+        existing_circle = next((c for c in sketch.circles() if c.id == copy_circle_id), None)
         if existing_circle is not None:
             # Idempotent per edge, as `convert_body_vertex` is: the same rim converted again answers with the Circle already made (R-E).
             centre_existing = PointResponse(id=center_point.id, number=sketch.number_of(center_point.id), x=center_point.x, y=center_point.y, is_locked=True)
@@ -6527,6 +6531,9 @@ def _convert_body_edge(part_id: str, feature_id: str, payload: ConvertEdgeCreate
                 center_point=centre_existing,
             )
         circle = sketch.add_circle(center_point.id, radius=radius, construction=payload.construction)
+        sketch.external_references[center_point.id] = dataclasses.replace(
+            sketch.external_references[center_point.id], copy_circle_id=circle.id
+        )
         # On-device feedback ("converted edges... the converted entities
         # should be projected onto the sketch plane and locked at that
         # projection point"): a full circular Body edge has no vertex of

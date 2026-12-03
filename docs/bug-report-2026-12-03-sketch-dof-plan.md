@@ -29,13 +29,22 @@ not always updated together.
 
 ## Already fixed on branch `ccr-f9d7fc9b-klg9m7` (item 4)
 
-`backend/app/document/create_plane.py`, `_follow_circle_centre`: only a Circle whose radius Point is locked takes the edge's new radius.
-`convert_body_edge` pins the converted copy's whole rim with a `FixedConstraint`. A lock alone is not enough (a user can Fix their own
-circle), so the circle's radius must also still equal the radius stored in the reference's signature when it was captured. Any other
-Circle on the same centre is the user's own: it moves with the centre and keeps its size. Tests in
-`tests/test_circle_centre_reference.py`: `test_a_users_circle_drawn_on_a_converted_centre_keeps_its_own_dimensioned_radius` (before
-the fix one features listing turned r 1.5 into 5.0; the converted copy still follows a resized hole) and
-`test_a_users_fixed_circle_on_a_converted_centre_keeps_its_size_too` (before: 2.0 became 7.0).
+`_follow_circle_centre` (`backend/app/document/create_plane.py`) now resizes only the converted copy of the edge. A circle-centre reference
+names its copy: the new `ExternalVertexReference.copy_circle_id` is set by `convert_body_edge`, kept through confirm and re-attach, and
+saved in the native file (written only when set). Any other Circle on the centre is the user's own, Fixed or not: it moves with the centre
+and keeps its size. Convert's "already converted" answer also looks up the named copy, no longer just any Circle on the centre.
+
+A first version guessed the copy from "rim locked and radius still the captured one". `/code-review` showed that this broke re-attaching to a
+different-size edge and the potentially-moved state, so the marker replaced it. Tests in `tests/test_circle_centre_reference.py` (each
+failed before its fix):
+- user circle keeps its dimensioned radius (one features listing used to turn r 1.5 into 5.0);
+- a Fixed user circle keeps its size (2.0 used to become 7.0);
+- re-attach to an r 4 rim resizes the copy and not the user's circle (the radius-match version left the copy at 5.0);
+- a potentially-moved copy keeps following (the radius-match version stuck at 7.0 instead of 9.0);
+- convert again after a user circle was drawn on the centre returns the copy;
+- **the attached part itself**: one solve gives Ø30, and the features listing leaves it at Ø30.
+
+No `.didsa` file in either repo has a circle-centre reference, so none needed regenerating.
 
 Not covered by the fix: the attached file was saved with the wrong radius already in its points. It shows r 32.9 until the sketch is
 solved once (Resolve, or any edit). See part 5 for making a reference refresh re-solve.
@@ -276,6 +285,11 @@ Each item: after it, the sketch the tool makes solves with `result_code == 0`. A
 
 ### 5. Lost-diameter follow-ups (backend)
 
+- From the code review of the item 4 fix (pre-existing, not introduced by it): `_follow_circle_centre` moves a user Circle's rim Points
+  with the centre, and those Points may be shared with other geometry (a line endpoint merged onto the rim, even another reference).
+  It also leaves a **user Arc** drawn on a converted centre with its start and end behind when the centre moves, which distorts it.
+  The re-solve below is the cure for both: move only the centre and the converted copy, then let the solve carry everything tied to them.
+  Add tests for a user arc on a converted centre and a line ending on a user circle's rim.
 - `refresh_external_references` moves reference points (and converted copies) but never solves. Geometry tied to them by constraints
   stays where it was until the next edit, and the profile is built from those stale points. Re-solve a scratch copy after a refresh that
   moved anything, and write it back only if it converged (external references stay pinned). (With no compatibility owed, the attached test file is simply re-saved once.)
@@ -353,7 +367,7 @@ projected part origin.
 
 ## Verification notes
 
-- Measured here: the backend solver and prototype on the attached parts and synthetic sketches (numbers above). The fix in item 4: both
-  new tests fail before and pass after; the whole backend suite passed (3985 passed, 1 skipped) with the first form of the fix (lock
-  only), and the reference / convert / sketch / circle tests (566 passed) with the final form, which only narrows which circles follow.
+- Measured here: the backend solver and prototype on the attached parts and synthetic sketches (numbers above). The fix in item 4 (final,
+  `copy_circle_id` form): the whole backend suite passed (3990 passed, 1 skipped); each new test was seen failing against the version
+  before its fix.
 - Not run: the Flutter client and VR client (no code changed there yet). Nothing was tried on a device or the headset.

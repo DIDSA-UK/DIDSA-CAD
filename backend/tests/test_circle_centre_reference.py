@@ -5,6 +5,7 @@ Needs a real pythonocc-core environment."""
 import dataclasses
 import json
 import math
+from pathlib import Path
 
 import pytest
 
@@ -275,6 +276,79 @@ def test_reattaching_a_lost_circle_centre_picks_another_edge_and_confirm_keeps_a
     assert _feature(part_id, sketch["id"])["moved_reference_point_ids"] == []
 
 
+def test_reattaching_to_a_rim_of_another_size_resizes_the_converted_circle_and_not_the_users():
+    """Code review of the 2026-12-03 fix: a radius-match rule left the copy at its old size after a re-attach to a different-size edge. The reference
+    names its copy (`copy_circle_id`), so the copy follows the new edge and a user's circle on the same centre does not."""
+    part_id, extrude, sketch, circle, reshape = _rim_filleted_upstream()
+    sid = sketch["sketch_id"]
+    mine = _json(client.post(f"/sketch/sketches/{sid}/circles", json={"center_point_id": circle["center_point_id"], "radius": 2.0, "angle": 0.0}))
+    reshape()
+    base = f"/document/parts/{part_id}/features/sketch/{sketch['id']}/external-references"
+    body = compute_part_bodies(get_part_or_404(part_id))[extrude["id"]]
+    # the bottom face's rim after the fillet: radius 5 - 1 = 4, at z = 0
+    target = next(i for i, s in enumerate(BodyEdgeMeasurer(body).all()) if s.curve_kind == "circle" and abs(s.centre[2]) < 1e-6 and abs(s.radius - 4.0) < 1e-6)
+    _json(client.post(f"{base}/{circle['center_point_id']}/reattach", json={"body_id": extrude["id"], "edge_index": target}))
+    _feature(part_id, sketch["id"])
+    points = _points(sketch)
+    assert _radius_of(points, circle) == pytest.approx(4.0)
+    assert _radius_of(points, mine) == pytest.approx(2.0)
+
+
+def test_a_potentially_moved_converted_circle_keeps_following_its_rim():
+    """Code review of the 2026-12-03 fix: while a reference is potentially moved its stored signature keeps the old radius, so a radius-match rule
+    stopped the copy following after one refresh."""
+    part_id, base, extrude, centre_id, radius_id = _cylinder()
+    sketch = _new_sketch(part_id)
+    circle = _convert_edge(part_id, sketch, extrude["id"], _circle_edge_index(part_id, extrude["id"], 0.0))["circle"]
+    refs = all_sketches()[sketch["sketch_id"]].external_references
+    ref = refs[circle["center_point_id"]]
+    stale = dataclasses.replace(ref.signature, face_kinds=("cone", "cone"), face_normals=((1.0, 0.0, 0.0), (0.0, 1.0, 0.0)))
+    refs[circle["center_point_id"]] = dataclasses.replace(ref, signature=stale, lineage=None)
+    for radius in (7.0, 9.0):
+        _move_base_circle(base, centre_id, radius_id, 0.0, 0.0, radius)
+        assert _feature(part_id, sketch["id"])["moved_reference_point_ids"] == [circle["center_point_id"]]
+        assert _radius_of(_points(sketch), circle) == pytest.approx(radius)
+
+
+def test_converting_a_rim_whose_centre_already_has_a_users_circle_makes_its_own_copy():
+    """The convert's "already converted" answer looks for the copy the reference names, not for any Circle on the centre."""
+    part_id, base, extrude, *_ = _cylinder()
+    sketch = _new_sketch(part_id)
+    edge = _circle_edge_index(part_id, extrude["id"], 0.0)
+    first = _convert_edge(part_id, sketch, extrude["id"], edge)["circle"]
+    mine = _json(
+        client.post(f"/sketch/sketches/{sketch['sketch_id']}/circles", json={"center_point_id": first["center_point_id"], "radius": 2.0, "angle": 0.0})
+    )
+    again = _convert_edge(part_id, sketch, extrude["id"], edge)["circle"]
+    assert again["id"] == first["id"] != mine["id"]
+
+
+def test_the_reported_part_keeps_its_30mm_circles_after_a_resolve_and_a_features_listing():
+    """The attached part of the bug report: two Ø30 circles drawn on the centres of a converted slot's ends (the copies there are construction
+    arcs). Saved with the bug's r 32.9 in its points; one solve puts them at r 15 and the features listing (what leaving the sketch does) must
+    leave them there."""
+    with open(Path(__file__).parent / "data" / "bug_report_2026_12_03" / "Sketch_circle_lost_diameter.didsa") as f:
+        payload = json.load(f)
+    assert client.post("/document/import/native", json=payload).status_code == 200
+    part_id = payload["document"]["root_part_id"]
+    sketch_feature = next(f for f in payload["document"]["parts"][0]["features"] if f["type"] == "sketch" and f.get("plane_feature_id"))
+    sid = sketch_feature["sketch_id"]
+    _json(client.post(f"/sketch/sketches/{sid}/solve"))
+
+    def radii():
+        sketch = all_sketches()[sid]
+        out = []
+        for c in sketch.circles():
+            centre, rim = sketch.points[c.center_point_id], sketch.points[c.radius_point_id]
+            out.append(math.hypot(rim.x - centre.x, rim.y - centre.y))
+        return out
+
+    assert radii() == pytest.approx([15.0, 15.0])
+    feature = _feature(part_id, sketch_feature["id"])
+    assert not feature["has_lost_reference"]
+    assert radii() == pytest.approx([15.0, 15.0])
+
+
 def test_reattaching_a_circle_centre_needs_a_circular_edge_and_a_vertex_reference_needs_a_vertex():
     part_id, base_sketch, extrude, *_ = _cylinder()
     sketch = _new_sketch(part_id)
@@ -323,3 +397,4 @@ def test_a_circle_centre_reference_survives_a_native_save_and_load():
     loaded = sketches[sketch["sketch_id"]].external_references[circle["center_point_id"]]
     assert loaded.kind == "circle_centre" and loaded.signature == original.signature and isinstance(loaded.signature, EdgeSignature)
     assert loaded.lineage == original.lineage and loaded.lineage is not None and loaded.lineage.kind == "edge"
+    assert loaded.copy_circle_id == circle["id"]  # the converted copy is still the one that follows the edge

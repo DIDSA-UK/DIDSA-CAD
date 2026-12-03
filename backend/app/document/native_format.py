@@ -731,6 +731,8 @@ def _external_reference_to_dict(point_id: str, ref: ExternalVertexReference) -> 
         data["kind"] = ref.kind  # absent == "vertex": every file written before circle-centre references reads as it always did
     if ref.signature is not None:
         data["signature"] = _signature_to_dict(ref.signature) if ref.kind == "vertex" else _shape_signature_to_dict(ref.signature)
+    if ref.copy_circle_id is not None:
+        data["copy_circle_id"] = ref.copy_circle_id
     if ref.lineage is not None:
         data["lineage"] = {
             "feature_id": ref.lineage.feature_id,
@@ -759,7 +761,12 @@ def _external_reference_from_dict(data: dict) -> ExternalVertexReference:
             kind=lineage_kind,
         )
     return ExternalVertexReference(
-        body_id=data["body_id"], vertex_index=data["vertex_index"], signature=signature, lineage=lineage, kind=kind
+        body_id=data["body_id"],
+        vertex_index=data["vertex_index"],
+        signature=signature,
+        lineage=lineage,
+        kind=kind,
+        copy_circle_id=data.get("copy_circle_id"),
     )
 
 

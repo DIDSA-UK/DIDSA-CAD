@@ -720,9 +720,10 @@ def make_circle_centre_reference(
 def capture_external_reference(
     bodies: dict[str, TopoDS_Shape], ref: ExternalVertexReference, lineage: LineageOrigin | None = None
 ) -> ExternalVertexReference:
-    """`ref` re-captured against `bodies` as it names its sub-shape now (confirm / re-attach): a fresh signature, whatever the kind."""
+    """`ref` re-captured against `bodies` as it names its sub-shape now (confirm / re-attach): a fresh signature, whatever the kind. A circle centre keeps
+    naming its converted Circle (`copy_circle_id`)."""
     if ref.kind == "circle_centre":
-        return make_circle_centre_reference(bodies, ref.body_id, ref.vertex_index, lineage)
+        return replace(make_circle_centre_reference(bodies, ref.body_id, ref.vertex_index, lineage), copy_circle_id=ref.copy_circle_id)
     return make_external_vertex_reference(bodies, ref.body_id, ref.vertex_index, lineage)
 
 
@@ -793,25 +794,22 @@ def _follow_circle_centre(
     old_xy: tuple[float, float],
     new_xy: tuple[float, float],
     new_radius: float,
-    captured_radius: float = 0.0,
+    copy_circle_id: str | None,
 ) -> bool:
     """The Circle built on a re-found circle centre follows it: every Point that defines it (radius Point, the four cardinal Points) is moved with the centre
     and scaled about it to the circle's new radius, so a hole that moved or changed diameter upstream moves and resizes here too. An Arc only has its centre
     to move (its start / end Points are vertex references of their own). Returns whether anything moved or resized (the centre Point itself is the caller's).
 
-    Only the converted copy of the edge takes the edge's radius. That copy is a Circle whose rim is locked (`convert_body_edge` pins it with a
-    `FixedConstraint`) and whose radius is still the one the edge had when the reference was last captured (`captured_radius`, the stored signature's; 0 for
-    an old reference without one, when the lock alone decides). Any other Circle on the centre is the user's own, drawn on it (e.g. a Ø30 hole on a slot's
-    end), Fixed or not: it moves with the centre and keeps its size, which is its constraints' to decide. Rescaling it too set every rebuild's profile back
-    to the edge's radius, whatever the sketch's dimensions said (bug report 2026-12-03: "Sketch circle lost diameter")."""
+    Only the converted copy of the edge takes the edge's radius: the Circle the reference names (`copy_circle_id`, set by `convert_body_edge`). Any other
+    Circle on the centre is the user's own, drawn on it (e.g. a Ø30 hole on a slot's end), Fixed or not: it moves with the centre and keeps its size, which is
+    its constraints' to decide. Rescaling it too set every rebuild's profile back to the edge's radius, whatever the sketch's dimensions said (bug report
+    2026-12-03: "Sketch circle lost diameter")."""
     changed = math.dist(old_xy, new_xy) > 1e-12
     for entity in sketch.entities.values():
         if isinstance(entity, Circle) and entity.center_point_id == centre_point_id:
             radius_point = sketch.points[entity.radius_point_id]
             old_radius = math.dist(old_xy, (radius_point.x, radius_point.y))
-            follows_edge = sketch.is_point_locked(entity.radius_point_id) and (
-                captured_radius <= 1e-12 or abs(old_radius - captured_radius) <= 1e-6 * max(1.0, captured_radius)
-            )
+            follows_edge = entity.id == copy_circle_id
             scale = new_radius / old_radius if follows_edge and old_radius > 1e-12 else 1.0
             if abs(scale - 1.0) > 1e-12:
                 changed = True
@@ -890,7 +888,7 @@ def refresh_external_references(
         x, y = world_point_to_basis(basis, _reference_world_position(ref, here))
         point = sketch.points[point_id]
         if ref.kind == "circle_centre" and _follow_circle_centre(
-            sketch, point_id, (point.x, point.y), (x, y), here.radius, getattr(ref.signature, "radius", 0.0) or 0.0
+            sketch, point_id, (point.x, point.y), (x, y), here.radius, ref.copy_circle_id
         ):
             moved_centres.add(point_id)
         point.x = x
