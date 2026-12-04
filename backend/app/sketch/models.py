@@ -104,6 +104,11 @@ class ExternalVertexReference:
     # Point sits at that circle's centre, and the Circle / Arc built on it follows its position and radius - see `refresh_external_references`). Part of the
     # reference's identity (compare=True): the same index means different things for the two kinds.
     kind: str = "vertex"
+    # A "circle_centre" reference only: the id of the Circle that is the converted copy of the edge (made by `convert_body_edge`), the one Circle on
+    # this centre that takes the edge's radius when the edge is resized upstream. Any other Circle drawn on the centre is the user's own and keeps its
+    # size (bug report 2026-12-03, "Sketch circle lost diameter"). None for a vertex reference or a centre with no converted Circle (an Arc's).
+    # compare=False, like signature: re-picking the same edge must still reuse the reference.
+    copy_circle_id: str | None = field(default=None, compare=False)
 
 
 EXTERNAL_CURVE_SOURCES = ("body_edge", "sketch_entity")
