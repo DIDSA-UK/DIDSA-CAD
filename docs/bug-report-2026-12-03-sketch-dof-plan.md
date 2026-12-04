@@ -178,6 +178,10 @@ bugs in each client. Part 4 is the UX work that makes it fast and clean. Part O 
   DIDSA-CAD branch when the part changes the API. Report what could not be run, and never claim device or headset behaviour.
 - Open a PR per repo. Review: **`/code-review high` on the PR, apply the fixes in one commit, then `/code-review medium` on that fix
   commit.**
+- **Give `/code-review` an explicit target.** Both clones use the same branch name, so `/code-review <branch>` once reviewed DIDSA-VR's
+  `main` instead of the DIDSA-CAD change. Pass the repo path, the base and the commits (or the PR number), e.g. `/code-review high the
+  DIDSA-CAD repository at /home/user/DIDSA-CAD, PR #N (diff against origin/main); do not review DIDSA-VR`. Then check that every finding's
+  file is in your diff before acting on it.
 - Record the outcome in a **Progress** table at the end of this file (what landed, tests added, what ran, what did not), as earlier
   plans in `docs/` do. Answer any decision marked "owner" by asking, or build the recommendation and say so in the PR.
 
@@ -294,10 +298,10 @@ Each item: after it, the sketch the tool makes solves with `result_code == 0`. A
   It also leaves a **user Arc** drawn on a converted centre with its start and end behind when the centre moves, which distorts it.
   The re-solve below is the cure for both: move only the centre and the converted copy, then let the solve carry everything tied to them.
   Add tests for a user arc on a converted centre and a line ending on a user circle's rim.
-- Also from the reviews (pre-existing): trimming the converted copy into an Arc leaves `copy_circle_id` naming a deleted Circle, so the arc
-  stops following and converting the rim again draws a full circle over it. Either the trim (`trim_circle`) hands the marker on to the
-  arc (and `_follow_circle_centre` learns to resize an Arc copy's ends), or the product decides a trimmed copy is the user's; ask the
-  owner. And re-attaching one centre Point to an edge another centre Point already tracks leaves two Points on one edge (stacked
+- Also from the reviews (pre-existing): trimming the converted copy into an Arc leaves `copy_circle_id` naming a deleted Circle. **Owner
+  decision (2026-12-04): accepted.** A trimmed copy is the user's and stops following the edge; the user can tie it back by hand (e.g.
+  constrain an arc end point to the edge). Only make sure nothing breaks: a refresh with a `copy_circle_id` naming no Circle is a no-op
+  (it is today), and converting the rim again after a trim may add a new full copy, which is acceptable. And re-attaching one centre Point to an edge another centre Point already tracks leaves two Points on one edge (stacked
   copies): refuse that re-attach (`422`, "already referenced by point N") or merge the two.
 - `refresh_external_references` moves reference points (and converted copies) but never solves. Geometry tied to them by constraints
   stays where it was until the next edit, and the profile is built from those stale points. Re-solve a scratch copy after a refresh that
