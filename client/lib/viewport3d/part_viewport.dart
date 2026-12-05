@@ -4617,7 +4617,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   }
 
   void panByPixels(double dx, double dy) => setState(() {
-        _camera.panByScreenDelta(dx, dy);
+        _camera.panByScreenDeltaUnderCursor(dx, dy, _viewportSize.height); // the model moves that many pixels on screen
         _resyncCameraDependentOverlays();
       });
 

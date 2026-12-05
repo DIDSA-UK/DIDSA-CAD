@@ -36,7 +36,11 @@ void main() {
       ]);
       final top = tester.getTopLeft(find.byType(ListTile).first).dy;
       expect(top, greaterThanOrEqualTo(47), reason: 'the first entry is under the status bar at $top');
-      expect(find.byType(SingleChildScrollView), findsOneWidget);
+      // The last entry is reachable by scrolling and still picks its action.
+      await tester.scrollUntilVisible(find.text('Entry 19'), 100, scrollable: find.byType(Scrollable).last);
+      await tester.tap(find.text('Entry 19'));
+      await tester.pumpAndSettle();
+      expect(await pendingResult, _TestAction.first);
     });
 
     testWidgets('tapping an enabled row resolves its action', (tester) async {

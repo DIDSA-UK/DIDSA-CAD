@@ -79,9 +79,7 @@ Future<T?> showActionSheet<T>(BuildContext context, List<ActionSheetEntry<T>> en
     // `RenderFlex overflowed` failure the first version of this widget test
     // caught.
     isScrollControlled: true,
-    // Device checks (3 Dec, P-11): a scroll-controlled sheet may be as tall as the screen, and the SafeArea below cannot keep it from the
-    // status bar (the sheet's route takes the top inset away). This keeps a long menu (a component's More) below it; it scrolls instead.
-    useSafeArea: true,
+    // (Scroll-controlled, so it stops below the status bar: [showAdaptiveSheet]'s default, P-11.)
     builder: (context) => SafeArea(
       child: SingleChildScrollView(
         child: Column(

@@ -23,14 +23,16 @@ Future<T?> showAdaptiveSheet<T>({
   ShapeBorder? shape,
   Color? backgroundColor,
   bool enableDrag = true,
-  bool useSafeArea = false,
+  bool? useSafeArea,
 }) {
   if (!LayoutModeScope.isDesktop(context)) {
     return showModalBottomSheet<T>(
       context: context,
       builder: builder,
       isScrollControlled: isScrollControlled,
-      useSafeArea: useSafeArea,
+      // Device checks (3 Dec, P-11): a scroll-controlled sheet may be as tall as the screen and its route drops the top inset, so a SafeArea
+      // inside it cannot keep it from the status bar; by default such a sheet stops below the bar.
+      useSafeArea: useSafeArea ?? isScrollControlled,
       shape: shape,
       backgroundColor: backgroundColor,
       enableDrag: enableDrag,

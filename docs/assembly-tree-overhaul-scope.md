@@ -2921,10 +2921,11 @@ vignette, rather than bringing the part to you; a mate on another level gets **R
 ## 15. Second device checks (3 Dec): follow-up briefs
 
 **State (5 Dec 2026).** The owner filled the checklist "Assembly tree: outstanding device checks" (<https://claude.ai/artifact/JepXogLcPdki8RQ6qJNKkQ>):
-36 pass, 6 partial (D-16, P-1, P-6, P-10, P-11, R-4), 1 fail (P-2), and seven general comments. The results and what the investigation found are
+46 checks: 40 pass (P-10 with a request), 5 partial (D-16, P-1, P-6, P-11, R-4), 1 fail (P-2), and seven general comments. The results and what the investigation found are
 in `docs/assembly-tree/device-check-findings-2026-12.md` section 5. Two were fixed by the investigating session, a test each, before these briefs:
-the mouse pan now keeps the model under the cursor (`OrbitCamera.panByScreenDeltaUnderCursor`; touch pan unchanged), and a long phone menu stops
-below the status bar (`showActionSheet` uses `useSafeArea`, P-11's first half). In DIDSA-VR, H-5: the room's tree leaves its console once carried by
+the mouse pan now keeps the model under the cursor (`OrbitCamera.panByScreenDeltaUnderCursor`, in the part viewport, the mesh viewer and the
+Ctrl+arrow nudges; touch pan unchanged), and a long phone menu stops below the status bar (`showAdaptiveSheet` gives every scroll-controlled sheet
+`useSafeArea` by default, P-11's first half). In DIDSA-VR, H-5: the room's tree leaves its console once carried by
 its handle (`room_tree_window.gd`, `tree_c7.gd` 7b).
 
 **Owner's answers (5 Dec 2026), each the recommendation:**
@@ -3039,7 +3040,7 @@ under every part row in the World, PARTS and Room trees (answer 2; the BUILD tab
 
 | Chunk | State | PR | Model | Notes |
 |---|---|---|---|---|
-| (investigation) | pushed, no PR yet | DIDSA-CAD and DIDSA-VR branch `ccr-c873ca12-jhvboi` | strongest | Mouse pan, phone menu safe area; VR H-5 |
+| (investigation) | in review | DIDSA-CAD #445, DIDSA-VR #113 | strongest | Mouse pan (and the mesh viewer's, Ctrl+arrow nudges) under the cursor; scroll-controlled phone sheets stop below the status bar; VR H-5. Both merge before E2 |
 | E1 | not started | | | |
 | E2 | not started | | | |
 | E3 | not started | | | |
