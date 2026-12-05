@@ -2925,7 +2925,7 @@ vignette, rather than bringing the part to you; a mate on another level gets **R
 in `docs/assembly-tree/device-check-findings-2026-12.md` section 5. Two were fixed by the investigating session, a test each, before these briefs:
 the mouse pan now keeps the model under the cursor (`OrbitCamera.panByScreenDeltaUnderCursor`, in the part viewport, the mesh viewer and the
 Ctrl+arrow nudges; touch pan unchanged), and a long phone menu stops below the status bar (`showAdaptiveSheet` gives every scroll-controlled sheet
-`useSafeArea` by default, P-11's first half). In DIDSA-VR, H-5: the room's tree leaves its console once carried by
+`useSafeArea` by default, and the Move to... level sheet passes it; P-11's first half). In DIDSA-VR, H-5: the room's tree leaves its console once carried by
 its handle (`room_tree_window.gd`, `tree_c7.gd` 7b).
 
 **Owner's answers (5 Dec 2026), each the recommendation:**
@@ -3040,7 +3040,7 @@ under every part row in the World, PARTS and Room trees (answer 2; the BUILD tab
 
 | Chunk | State | PR | Model | Notes |
 |---|---|---|---|---|
-| (investigation) | in review | DIDSA-CAD #445, DIDSA-VR #113 | strongest | Mouse pan (and the mesh viewer's, Ctrl+arrow nudges) under the cursor; scroll-controlled phone sheets stop below the status bar; VR H-5. Both merge before E2 |
+| (investigation) | in review | DIDSA-CAD #445, DIDSA-VR #113 | strongest | Mouse pan (and the mesh viewer's, Ctrl+arrow nudges) under the cursor; scroll-controlled phone sheets (through `showAdaptiveSheet`, and Move to...) stop below the status bar; VR H-5. Both merge before E2 |
 | E1 | not started | | | |
 | E2 | not started | | | |
 | E3 | not started | | | |
