@@ -79,6 +79,7 @@ Future<T?> showActionSheet<T>(BuildContext context, List<ActionSheetEntry<T>> en
     // `RenderFlex overflowed` failure the first version of this widget test
     // caught.
     isScrollControlled: true,
+    // (Scroll-controlled, so it stops below the status bar: [showAdaptiveSheet]'s default, P-11.)
     builder: (context) => SafeArea(
       child: SingleChildScrollView(
         child: Column(

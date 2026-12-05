@@ -972,7 +972,7 @@ class _MeshViewerViewportState extends State<_MeshViewerViewport> {
             _camera.orbitByScreenDelta(delta.dx, delta.dy);
           });
         case MouseNavAction.pan:
-          setState(() => _camera.panByScreenDelta(event.delta.dx, event.delta.dy));
+          setState(() => _camera.panByScreenDeltaUnderCursor(event.delta.dx, event.delta.dy, _lastSize.height)); // the model follows the cursor
         case MouseNavAction.zoom:
           setState(() => _camera.zoomByFactor(dragZoomFactor(event.delta.dy)));
         case null:

@@ -85,3 +85,27 @@ updated by the chunk that fixes it.
 | F14 | `part_viewport.dart` `_fireSelectOther` | Not the overhaul: Select Other, `366864a0` (Sep 2026); C4's hover is desktop only and off while the sheet is open | The tap selects, the hold undoes it, then the sheet's highlight paints the candidate: three paints in a few frames | Low | S | X4 | Read (needs touch and a GPU) | fixed in X4, #431 (the undo and the list are one update; no frame is shown between them in a widget test; the look on a touch device is the owner's to check) |
 | F15 | `assembly_tree_view.dart` `_sheetFrame` | **Overhaul**: B4 (#408) | Half is 50 % of the space the sheet is given, clamped between peek (172 dp with a row selected) and full. On paper that is about twice peek, so the cause is not confirmed: X5 measures the real heights on the phone layout first | Low | S (answer 5: measure, then two-thirds) | X5 | Read; not confirmed | fixed in X5, #429 |
 | F16 | The phone sheet's pinned chain (B5) | **Overhaul**: B5 (#409), as designed | Works as designed; the cue is a design request | Low | S-M (answer 6: thin lines) | X5 | n/a | fixed in X5, #429 |
+
+## 5. Second round (checklist of 3 Dec, investigated 5 Dec)
+
+The owner's results from the checklist <https://claude.ai/artifact/JepXogLcPdki8RQ6qJNKkQ>, 46 checks: 40 pass (P-10 with a request), 5 partial (D-16, P-1, P-6, P-11, R-4: iOS untested), 1 fail (P-2). The rows with a comment are below.
+Owner's words kept, tidied. The follow-up briefs are scope section 15 (E1-E4).
+
+| Id | Result | Owner's comment | Found | Where it goes |
+|---|---|---|---|---|
+| D-13 | Pass | Should features in parts be draggable? | Not in Phase D (answer 3, 2 Dec) | Roadmap: reorder features by drag (backend move in the history) |
+| D-14 | Pass | Should I be able to make folders in parts for features? | Answer 3 (2 Dec): no feature folders | Kept |
+| D-16 | Partial | Two copies of one Part in an assembly, one showing the Part's name, the other the file name. Rows should read file name (Part name), as the root. | Spec 3 names a row by `name_override`, then the Part's name, then the file. A placement renamed earlier with plain Rename (X7 keeps that a placement name on a saved Part) leaves the copies disagreeing. | E1 (answer 1: file first, `(Part name)` after) |
+| P-1 | Partial | File name <part name> would be better in Edit Alone's name. | As D-16 | E1 |
+| P-2 | Fail | Sheet heights are off: two small heights look alike, then 2/3, then full. | Snaps are peek (header, plus the selected row and its bar), 2/3 of the space (X5), full; the two small ones were not identified from the code | E2 (answer 4: free height) |
+| P-6 | Partial | Edit Mate works, but its dialog hides the viewport and its preview. A drawer like the tools? | The phone keeps the dialog; X4 gave the desktop a docked panel | E3 |
+| P-10 | Pass (a request) | The rollback bar cannot be dragged on the phone; press and hold then drag feels like it should work. | `_dragOn` is desktop only (D6 by design) | E2 |
+| P-11 | Partial | The More menu strays into the notification bar; Rename file... takes a long time to open. | (a) `showModalBottomSheet(isScrollControlled)` without `useSafeArea`: **fixed** for every scroll-controlled sheet shown through `showAdaptiveSheet`, and the Move to... level sheet (the action sheet has a test). (b) The dialog waits for a full export, two listings and a read of every native file: D7-2 | (a) done; (b) E3 |
+| H-5 | Pass | Once moved, the room's tree should detach from the console. | The tree was the console's child | **Fixed** in DIDSA-VR (`tree_c7` 7b) |
+| General 1 | | Phone: Select Other opens behind the tree; the tree should shrink and Select Other sit on top. | Select Other's bottom panel is in the viewport's Stack, under the sheet | E2 |
+| General 2 | | Phone sheet heights (as P-2). | | E2 |
+| General 3 | | DeX: Extrude asked for a sketch in a part with none; no way out (Esc worked later). Suggest Cancel and New sketch. | The picker banner has no button; Esc comes through `HardwareKeyboard` and needs the window's key focus | E3 |
+| General 4 | | DeX: Ctrl + middle drag pans at a different speed from the cursor. | A fixed 0.002 x distance per pixel, whatever the viewport size (about 2x the cursor on a 1080 px view) | **Fixed**: mouse pan follows the cursor (part viewport, mesh viewer, Ctrl+arrows; the camera method has a test, the two callers do not); touch unchanged |
+| General 5 | | Selecting an assembly in the tree lights only its own bodies, not its components (sometimes it works); the bright green is hard. | `_treeHighlightKeys` lights below a row only in the Assembly lens; lime is one of four contrast colours | E2 (answer 3: drop lime) |
+| General 6 | | A new component is not expandable to show its Origin. | Spec 13 lists Origin for the live part only | E1 (answer 2) |
+| General 7 | | What is the difference between file name and part name? The tree should always show the file name. | As D-16 | E1 (answer 1) |

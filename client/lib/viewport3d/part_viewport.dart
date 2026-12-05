@@ -4617,7 +4617,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   }
 
   void panByPixels(double dx, double dy) => setState(() {
-        _camera.panByScreenDelta(dx, dy);
+        _camera.panByScreenDeltaUnderCursor(dx, dy, _viewportSize.height); // the model moves that many pixels on screen
         _resyncCameraDependentOverlays();
       });
 
@@ -5638,7 +5638,8 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
           }
         case MouseNavAction.pan:
           _noteViewMoving();
-          _camera.panByScreenDelta(event.delta.dx, event.delta.dy);
+          // A mouse pan keeps the model under the cursor (device checks, 3 Dec).
+          _camera.panByScreenDeltaUnderCursor(event.delta.dx, event.delta.dy, _viewportSize.height);
         case MouseNavAction.zoom:
           _zoomCameraToward(dragZoomFactor(event.delta.dy), _mouseNavAnchor ?? event.localPosition);
       }

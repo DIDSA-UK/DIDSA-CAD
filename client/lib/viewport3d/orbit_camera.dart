@@ -538,6 +538,16 @@ class OrbitCamera {
     target = target - _right * (dxPixels * scale) + _up * (dyPixels * scale);
   }
 
+  /// A mouse pan (device checks, 3 Dec: "the model moves at a different speed to the mouse cursor"): the point under the cursor at [target]'s
+  /// depth stays under it. [panByScreenDelta]'s fixed rate per pixel ignores the viewport's size, so on a DeX monitor the model ran about twice
+  /// as fast as the cursor. One pixel here is `worldUnitsPerPixel`'s size (`edge_batching.dart`) at [target]'s depth for a viewport [viewportHeightPx] tall (the
+  /// same measure the edge widths use). Touch pans keep [panByScreenDelta], tuned by feel. A viewport with no height falls back to it.
+  void panByScreenDeltaUnderCursor(double dxPixels, double dyPixels, double viewportHeightPx) {
+    if (!(viewportHeightPx > 0)) return panByScreenDelta(dxPixels, dyPixels);
+    final scale = isPerspective ? 2 * distance * math.tan(fovRadiansY / 2) / viewportHeightPx : 2 * halfHeight / viewportHeightPx;
+    target = target - _right * (dxPixels * scale) + _up * (dyPixels * scale);
+  }
+
   void zoomByFactor(double scaleFactor) {
     distance = (distance * scaleFactor).clamp(minDistance, maxDistance);
   }
