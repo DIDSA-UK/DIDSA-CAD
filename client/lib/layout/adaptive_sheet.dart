@@ -23,12 +23,14 @@ Future<T?> showAdaptiveSheet<T>({
   ShapeBorder? shape,
   Color? backgroundColor,
   bool enableDrag = true,
+  bool useSafeArea = false,
 }) {
   if (!LayoutModeScope.isDesktop(context)) {
     return showModalBottomSheet<T>(
       context: context,
       builder: builder,
       isScrollControlled: isScrollControlled,
+      useSafeArea: useSafeArea,
       shape: shape,
       backgroundColor: backgroundColor,
       enableDrag: enableDrag,

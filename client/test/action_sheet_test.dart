@@ -26,6 +26,19 @@ void main() {
   }
 
   group('showActionSheet', () {
+    testWidgets('a long menu stays below the status bar and scrolls (device checks, P-11)', (tester) async {
+      tester.view.physicalSize = const Size(390 * 3, 844 * 3);
+      tester.view.devicePixelRatio = 3;
+      tester.view.padding = const FakeViewPadding(top: 47 * 3, bottom: 34 * 3);
+      addTearDown(tester.view.reset);
+      await openSheet(tester, [
+        for (var i = 0; i < 20; i++) ActionSheetEntry(action: _TestAction.first, label: 'Entry $i', icon: Icons.add),
+      ]);
+      final top = tester.getTopLeft(find.byType(ListTile).first).dy;
+      expect(top, greaterThanOrEqualTo(47), reason: 'the first entry is under the status bar at $top');
+      expect(find.byType(SingleChildScrollView), findsOneWidget);
+    });
+
     testWidgets('tapping an enabled row resolves its action', (tester) async {
       await openSheet(tester, const [
         ActionSheetEntry(action: _TestAction.first, label: 'First', icon: Icons.add),
