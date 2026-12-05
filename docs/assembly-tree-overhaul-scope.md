@@ -2950,7 +2950,7 @@ part of these chunks. R-4's iOS folder is still untested (owner-run, no code).
 | T2 | E1 | DIDSA-CAD (spec, reference, vectors, `client/` model) | strongest | E3 merged (it touches the same view) |
 | T3 | E4 | DIDSA-VR | mid-tier | E1 merged |
 
-`part_screen.dart` chunks run one at a time (E2, E3, then E1). Every worker follows 14.3 with `E` for `D`, reports as 14.4, runs the owner steps
+`part_screen.dart` chunks run one at a time (E2, E3, then E1). Paste-ready prompts: `docs/assembly-tree/device-check-2026-12-worker-briefs.md`. Every worker follows 14.3 with `E` for `D`, reports as 14.4, runs the owner steps
 of 14.5 (`/code-review high` on the whole PR, fix the important findings, `/code-review medium` on the fix commits), updates 15.2 and 15.3 in the
 same PR (VR: in the report). The worker prompt is 14.3's with `section 15` for `section 14.6`. **PR title** `Tree E<n>: <summary>`.
 
@@ -2972,7 +2972,8 @@ same PR (VR: in the report). The worker prompt is 14.3's with `section 15` for `
 - Keep: plain Rename on a saved Part placed more than once still sets the placement's name (it shows as the override, rule 1); Rename file...
   still sets the Part's name to the file's.
 
-**Done when:** the reference tests and the vectors CI pass; Flutter's vector runner passes v6; `part_screen_test`: a Part saved as `bracket.didsa`
+**Done when:** the reference tests and the vectors CI pass, and `backend/tests/test_assembly_tree.py` (the rollup vectors the generator also
+writes); Flutter's vector runner passes v6; `part_screen_test`: a Part saved as `bracket.didsa`
 named "Mount plate" reads `bracket (Mount plate)`, placed twice `bracket (Mount plate) <1>`/`<2>`; a document `Rover.didsa` root reads
 `Rover (Part 1)`; a new component with no features opens to Origin with three planes (desktop and phone). Analyze and the whole suite pass.
 **Don't touch:** the backend endpoint (names are the clients'), VR (E4).
@@ -3007,9 +3008,10 @@ rolls back. Analyze and the whole suite pass. **Don't touch:** the contract, VR.
 **Build:**
 - **Picker Cancel** (general comment: stuck in Extrude's "select a sketch" with no sketch; Esc did nothing). The tree's picker banner
   (`assembly_tree_view.dart` `_pickerBanner`) has no button; the only ways out are Esc and Back (`_cancelActiveMode`). Add **Cancel** to the banner
-  for every picker (calls `_cancelActiveMode`), and when the part has no eligible sketch (`_pickableSketchIds` empty once
-  `_refreshPickableSketchIds` answers; for Revolve, Sweep, Loft and the surface pickers their own sets), the banner says "No sketch with a closed
-  profile in this part" with **New sketch** (starts a sketch, the pending tool cancelled) and Cancel. Esc: it is read from `HardwareKeyboard`
+  for every picker (calls `_cancelActiveMode`), and when the part has no eligible sketch (once its check has answered), the banner says "No sketch with a closed
+  profile in this part" with **New sketch** (starts a sketch, the pending tool cancelled) and Cancel. Every sketch picker's eligible set is
+  `_treePickableSketchIds`; each set starts empty before its check answers, so add a "checked" flag per picker rather than reading an empty set
+  as "none". Esc: it is read from `HardwareKeyboard`
   (`keyboard_shortcuts.dart`), so a DeX window without key focus gets nothing; the owner says it worked later. Not reproducible headless; say so.
 - **Edit Mate on the phone as a panel** (P-6): the phone opens a dialog that covers the viewport (`_openMateEdit`); the desktop has X4's docked
   panel (`_mateEditPanel`). Show the same panel content in the phone's bottom tool frame (`BottomToolPanelFrame`, as New Mate), so the viewport pans,
