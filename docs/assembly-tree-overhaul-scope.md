@@ -2639,7 +2639,7 @@ screenshots of a folder and the BUILD tab's bar. `tests/ci.sh` clean; tests regi
 **State (3 Dec 2026): Phase D complete.** Every chunk merged: **D1** (#435), **D2+D3** (#436), **D2.1** (#438), **D7** (#439),
 **D4+D5** (#440), **D6** (#441), **D8** (DIDSA-VR #111), **D9** (DIDSA-VR #112). No chunk is left in the phase.
 
-**Next: the owner's device checks.** Every check still owed, from Phases B, C and D and section 13, is gathered with ids in one
+**Done 5 Dec: the device checks were run; their follow-up is section 15.** **Next (as of 3 Dec): the owner's device checks.** Every check still owed, from Phases B, C and D and section 13, is gathered with ids in one
 checklist, "Assembly tree: outstanding device checks", <https://claude.ai/artifact/JepXogLcPdki8RQ6qJNKkQ> (private to the owner): **D-1 to D-16** desktop (DeX),
 **P-1 to P-12** phone, **H-1 to H-12** headset, **R-1 to R-6** against a real backend or real storage, each with a Result and a
 Comments cell. The "owed" lists in 10.8, 12.8, 13.8 and below are kept as the record of what each chunk asked for; the checklist is the one to
@@ -2917,6 +2917,139 @@ vignette, rather than bringing the part to you; a mate on another level gets **R
 - **D9-5** (nit): laser hover and `listed_ancestor` don't know user folders, so a part in a collapsed folder marks the parent assembly row.
 - **D9-6** (nit): undo and redo of folder edits don't respect `_folder_busy`, and an undone folder delete returns at the end of the folder
   order.
+
+## 15. Second device checks (3 Dec): follow-up briefs
+
+**State (5 Dec 2026).** The owner filled the checklist "Assembly tree: outstanding device checks" (<https://claude.ai/artifact/JepXogLcPdki8RQ6qJNKkQ>):
+36 pass, 6 partial (D-16, P-1, P-6, P-10, P-11, R-4), 1 fail (P-2), and seven general comments. The results and what the investigation found are
+in `docs/assembly-tree/device-check-findings-2026-12.md` section 5. Two were fixed by the investigating session, a test each, before these briefs:
+the mouse pan now keeps the model under the cursor (`OrbitCamera.panByScreenDeltaUnderCursor`; touch pan unchanged), and a long phone menu stops
+below the status bar (`showActionSheet` uses `useSafeArea`, P-11's first half). In DIDSA-VR, H-5: the room's tree leaves its console once carried by
+its handle (`room_tree_window.gd`, `tree_c7.gd` 7b).
+
+**Owner's answers (5 Dec 2026), each the recommendation:**
+1. *Row names (D-16, P-1, the last general comment).* **The file name first, the Part's name after it in round brackets when it differs**:
+   `Bracket (Mount plate)`, numbered `Bracket (Mount plate) <2>`. The root row changes to the same form, `Rover (Part 1)` (it was `Rover <Part 1>`;
+   the angle brackets stay the instance numbers' alone). A new Part and Rename file... keep the Part's name equal to the file name, so most rows
+   show one name.
+2. *Origin under every part (general comment).* **Yes:** every part row (not only the live part) can open, its Origin folder first with the three
+   default planes, read-only away from the live part. A new component with no features opens to its Origin.
+3. *Highlight colour.* **Drop lime** from the face highlight palette (amber, cyan, magenta stay).
+4. *Phone sheet heights (P-2).* **Free height:** the sheet stays where a drag lets go, between peek and full; a fast flick still goes to peek or full.
+
+**Left for later** (owner's questions in D-13 and D-14, already answered 2 Dec, answer 3): no folders of features and no dragging of features;
+reordering features by drag goes to `docs/roadmap.md` ("Assembly tree: left for later") as a backend feature (a move in the build history), not
+part of these chunks. R-4's iOS folder is still untested (owner-run, no code).
+
+### 15.1 Order and sessions
+
+| Session | Chunk | Repo | Model | Depends on |
+|---|---|---|---|---|
+| T1 | E2 | DIDSA-CAD `client/` | mid-tier | nothing |
+| T1 | E3 | DIDSA-CAD `client/` | strongest (`part_screen.dart`'s tool flows) | E2 merged |
+| T2 | E1 | DIDSA-CAD (spec, reference, vectors, `client/` model) | strongest | E3 merged (it touches the same view) |
+| T3 | E4 | DIDSA-VR | mid-tier | E1 merged |
+
+`part_screen.dart` chunks run one at a time (E2, E3, then E1). Every worker follows 14.3 with `E` for `D`, reports as 14.4, runs the owner steps
+of 14.5 (`/code-review high` on the whole PR, fix the important findings, `/code-review medium` on the fix commits), updates 15.2 and 15.3 in the
+same PR (VR: in the report). The worker prompt is 14.3's with `section 15` for `section 14.6`. **PR title** `Tree E<n>: <summary>`.
+
+#### E1. Contract version 6: file-first names, Origin under every part (answers 1, 2) (DIDSA-CAD)
+
+**Build:**
+- **Spec 3**: the base name is (1) `name_override`; (2) the file name (as now: last `/` segment of `external_ref`, last extension off), unless it
+  looks generated; (3) the Part's name; (4) `Component N`. When the base is the file name and `part_name` is not generated and differs from it
+  (trimmed, ignoring case), the label is `<file> (<part_name>)`. Instance groups keep their key; the group's base is the first member's usable
+  file name (as now), and numbering appends ` <n>` after the bracket. The root's version 4 rule becomes `<document_name> (<p>)`. Update section
+  10's table and every example.
+- **Spec 7 / 13**: every `part` row (not missing, not a pattern copy) is `expandable` and lists, when open, an `origin_folder` first (key
+  `<row key>#origin`, as the live row's) with its three `default_plane` rows, then its features as C9 lists them. Away from the live part these
+  rows are read-only: no bar actions but Hide / Show and Zoom (say which). A part's features are still fetched on open; the Origin needs no fetch.
+- `tools/assembly_tree_vectors/reference.py`, `generate.py --changed`, `vectors.json` **version 6**, spec 9's version note (which cases changed:
+  every case naming a Part through its file, the `root_name*` cases, every case with an open part row).
+- **Flutter adopts it in the same PR** (its tests read the vectors from `../docs`): `assembly_tree_model.dart` (names, the Origin under part rows),
+  `assembly_tree_view.dart` (the Origin folder and its planes on a non-live part, read-only bar), `part_screen.dart` only where it passes names.
+- Keep: plain Rename on a saved Part placed more than once still sets the placement's name (it shows as the override, rule 1); Rename file...
+  still sets the Part's name to the file's.
+
+**Done when:** the reference tests and the vectors CI pass; Flutter's vector runner passes v6; `part_screen_test`: a Part saved as `bracket.didsa`
+named "Mount plate" reads `bracket (Mount plate)`, placed twice `bracket (Mount plate) <1>`/`<2>`; a document `Rover.didsa` root reads
+`Rover (Part 1)`; a new component with no features opens to Origin with three planes (desktop and phone). Analyze and the whole suite pass.
+**Don't touch:** the backend endpoint (names are the clients'), VR (E4).
+
+#### E2. Flutter: highlight, Select Other over the sheet, free sheet height, the bar's drag on the phone (DIDSA-CAD `client/`)
+
+**Build:**
+- **Assembly highlight in the Part lens** (general comment: "selecting a sub-assembly lights only its own bodies"). `_treeHighlightKeys`
+  (`part_screen.dart`) returns nothing unless `_lens == AssemblyLens.assembly`, and the component selection lights the one instance whose path equals
+  the row's (`part_viewport.dart` `_worldTrianglesForOccurrence`), so in the Part lens (the default) a sub-assembly row lights only that Part's own
+  bodies. It works in the Assembly lens, hence "sometimes". Remove the lens gate (keep it off while a tool or picker owns the highlight), so a
+  sub-assembly lights every part below it and the root row lights everything, the live part's own bodies included.
+- **Drop lime** (answer 3): `_faceHighlightPalette` in `part_viewport.dart` keeps amber, cyan, magenta; its contrast pick still works with three.
+- **Select Other on the phone** (general comment): its panel is a bottom panel drawn in the viewport's Stack (`select-other-slot`), under the tree
+  sheet, which is drawn later. While Select Other is open on the sheet layout, the sheet drops to peek (as under a tool panel:
+  `_treeSheetShownHeight`) and the Select Other panel is drawn above it (move the slot above the tree overlay, or lift it by the sheet's height);
+  closing it gives the sheet its height back.
+- **Free sheet height** (answer 4, P-2): `assembly_tree_view.dart` `_sheetDragEnd` keeps the height the drag let go at (clamped peek..full); a
+  fling (|v| > 700) goes to peek or full; the handle's tap toggles peek and the last free height. The host stores a height in dp (or a fraction of the
+  space, for turning the phone) instead of `AssemblyTreeSheetHeight.half`; a picker that needs rows still lifts peek to at least the old half.
+- **The rollback bar by long press on the phone** (P-10): on the sheet, a long press on the bar row starts the same drag the desktop has (`_dragOn`
+  is desktop only today; allow the bar row alone on the phone, with the list's edge scroll), dropping between feature rows rolls back; Roll back to
+  here stays in the menu.
+
+**Done when:** `part_screen_test`: in the Part lens a sub-assembly row lights every part below it and the root lights all (assert
+`highlightedInstanceKeys`); a palette test without lime; Select Other on a 390 x 844 phone with the sheet open is hit-testable above the sheet and
+the sheet is at peek, then back; a sheet drag released between heights stays there, a fling goes to full; a long-press drag of the bar on the phone
+rolls back. Analyze and the whole suite pass. **Don't touch:** the contract, VR.
+
+#### E3. Flutter: a way out of the sketch picker, Edit Mate as a phone panel, Rename file... opens at once (DIDSA-CAD `client/`)
+
+**Build:**
+- **Picker Cancel** (general comment: stuck in Extrude's "select a sketch" with no sketch; Esc did nothing). The tree's picker banner
+  (`assembly_tree_view.dart` `_pickerBanner`) has no button; the only ways out are Esc and Back (`_cancelActiveMode`). Add **Cancel** to the banner
+  for every picker (calls `_cancelActiveMode`), and when the part has no eligible sketch (`_pickableSketchIds` empty once
+  `_refreshPickableSketchIds` answers; for Revolve, Sweep, Loft and the surface pickers their own sets), the banner says "No sketch with a closed
+  profile in this part" with **New sketch** (starts a sketch, the pending tool cancelled) and Cancel. Esc: it is read from `HardwareKeyboard`
+  (`keyboard_shortcuts.dart`), so a DeX window without key focus gets nothing; the owner says it worked later. Not reproducible headless; say so.
+- **Edit Mate on the phone as a panel** (P-6): the phone opens a dialog that covers the viewport (`_openMateEdit`); the desktop has X4's docked
+  panel (`_mateEditPanel`). Show the same panel content in the phone's bottom tool frame (`BottomToolPanelFrame`, as New Mate), so the viewport pans,
+  orbits and shows the ghost. Save, Cancel, Back and the sheet-at-peek rule as other tools.
+- **Rename file... opens at once** (P-11, its second half; carried **D7-2**): today the dialog waits for `exportNative()`, two folder listings and a
+  read of every native file (`filesPlacing`, `rename_file.dart`), slow on SAF and server projects. Open the dialog at once; count "Used N×" from the
+  session's tree model; fill "Also updates" when the read ends (a spinner line until then; Rename waits for it); list the folder once and read the
+  files in parallel (or take candidates from `project_file_index.dart`). Take **D7-1** (drop renames of Parts gone from the session at Save),
+  **D7-3** (a case-only rename), **D7-4** (store first, undo the name on failure) while there, a test each.
+
+**Done when:** `part_screen_test`: Extrude on a part with no sketch shows the banner with New sketch and Cancel, Cancel leaves no picker, New sketch
+opens the sketcher; Edit Mate on a 390 x 844 phone is a bottom panel and a pan in the viewport moves the camera while it is open; Rename file...'s
+dialog is on screen before a slow fake folder answers, then lists the file. Analyze and the whole suite pass. **Don't touch:** the contract, VR.
+
+#### E4. VR: vectors version 6 (DIDSA-VR)
+
+**Build:** copy `vectors.json` v6 to `tests/fixtures/assembly_tree_vectors.json`; `occurrence_tree_model.gd` names (answer 1) and the Origin folder
+under every part row in the World, PARTS and Room trees (answer 2; the BUILD tab's live part as now), read-only away from the table's part. Update
+`tests/occurrence_tree_model.gd` (version 6) and the tree tests that assert names.
+
+**Done when:** every vector case passes; `tree_c9` (or a new `tree_e4`) shows a part row with no features opening to Origin and three planes;
+`tests/ci.sh` and `ci_render.sh` green. **Don't touch:** the BUILD tab's own planes.
+
+### 15.2 Progress
+
+| Chunk | State | PR | Model | Notes |
+|---|---|---|---|---|
+| (investigation) | pushed, no PR yet | DIDSA-CAD and DIDSA-VR branch `ccr-c873ca12-jhvboi` | strongest | Mouse pan, phone menu safe area; VR H-5 |
+| E1 | not started | | | |
+| E2 | not started | | | |
+| E3 | not started | | | |
+| E4 | not started | | | |
+
+### 15.3 Hand-off
+
+**Owner device checks owed:** the investigation's fixes: a mouse pan on DeX follows the cursor; the component's More on a phone stays below the
+status bar; on the headset, carry a room's tree by its handle, then move the console (the tree stays), minimise and restore the room. Each chunk
+adds its own here.
+
+**Nits carried:** (each chunk adds its own here.)
 
 ## Sources
 

@@ -921,7 +921,7 @@ phases close. Each names where it was left out. None is scoped; each needs a sho
 - **Carry component patterns in a move.** D2 refuses to move a pattern's seed or copy (`pattern_member`); carrying the pattern
   with it, or rebuilding it in the target level, is the follow-up.
 - **Move several rows at once; drag a user folder or a group** (D5 drags one occurrence row).
-- **Reorder features by drag.** The backend's feature graph (`graph.py` dependants) would refuse a move above something a feature
+- **Reorder features by drag** (asked again at the 3 Dec device checks, D-13 and D-14, with feature folders). The backend's feature graph (`graph.py` dependants) would refuse a move above something a feature
   depends on; D3's insert at a point is the first step.
 - **Feature folders and nested folders** (answer 3). Phase D's folders hold placed components, one level. Feature folders must
   keep build order and the rollback bar's place, which makes them harder.
