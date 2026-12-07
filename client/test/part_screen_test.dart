@@ -13731,6 +13731,36 @@ void main() {
       expect(_TreeProbe(tester).model.selectedKey, '');
     });
 
+    testWidgets('E2: in the Part lens (the default) a sub-assembly row highlights every part below it and the root row everything, the live part\'s own bodies too',
+        (tester) async {
+      await openNested(tester);
+      await switchLens(tester, 'Part');
+      await tapQuickButton(tester, 'quick-tree-fab');
+      await settle(tester);
+      expect(tester.widget<PartViewport>(find.byType(PartViewport)).highlightOwnBodies, isFalse);
+      _TreeProbe(tester).model.openAll(const ['asm-1', 'asm-2']);
+      await settle(tester);
+
+      await _TreeProbe(tester).tapRow('asm-2/c1');
+      await settle(tester);
+      expect(highlighted(tester), {'asm-2/c1'});
+
+      await _TreeProbe(tester).tapRow('asm-2');
+      await settle(tester);
+      expect(highlighted(tester), {'asm-2', 'asm-2/c1', 'asm-2/c2'}, reason: 'a sub-assembly row lights every part in it, in the Part lens too');
+      expect(tester.widget<PartViewport>(find.byType(PartViewport)).highlightOwnBodies, isFalse, reason: 'not the live part\'s own bodies');
+
+      await _TreeProbe(tester).tapRow('');
+      await settle(tester);
+      expect(highlighted(tester), {for (final i in instances(tester)) i.occurrencePath.join('/')}, reason: 'the root row is everything');
+      expect(tester.widget<PartViewport>(find.byType(PartViewport)).highlightOwnBodies, isTrue, reason: 'the live part\'s own bodies are part of everything');
+
+      await _TreeProbe(tester).tapRow('plate');
+      await settle(tester);
+      expect(highlighted(tester), {'plate'});
+      expect(tester.widget<PartViewport>(find.byType(PartViewport)).highlightOwnBodies, isFalse);
+    });
+
     testWidgets('hiding a nested sub-assembly hides everything in it (that placement only); showing it restores its children, except one hidden on its own',
         (tester) async {
       final backend = await openDeep(tester);

@@ -845,6 +845,10 @@ class PartViewport extends StatefulWidget {
   /// screen works with; an instance already in it is not drawn twice.
   final Set<String> highlightedInstanceKeys;
 
+  /// E2: also highlight the live part's own bodies (the tree's root row stands for everything, and the live part's bodies are not
+  /// placed instances, so [highlightedInstanceKeys] cannot name them). Hidden bodies are not drawn, so not lit.
+  final bool highlightOwnBodies;
+
   /// C4 (#12): what the tree row under the pointer lights. A separate input from [highlightOverride] (Select Other): it dims nothing and
   /// changes no selection. Not drawn while Select Other is open or a component gizmo is being dragged.
   final ValueListenable<ViewportTreeHover?>? treeHover;
@@ -1168,6 +1172,7 @@ class PartViewport extends StatefulWidget {
     this.selectionMode = false,
     this.selectedEntities = const {},
     this.highlightedInstanceKeys = const {},
+    this.highlightOwnBodies = false,
     this.treeHover,
     this.onHoverOccurrenceChanged,
     this.onSelectionToggle,
