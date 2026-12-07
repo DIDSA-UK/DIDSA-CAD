@@ -50,6 +50,15 @@ import 'triad.dart';
 import 'view_appearance_override.dart';
 import 'view_preferences.dart';
 
+/// The colours a selected face or body can be drawn in; the one furthest from the body colour is picked (see
+/// [_PartViewportState._highContrastFaceHighlightColor]). E2: lime is gone (the owner found the bright green hard to look at); amber, cyan
+/// and magenta stay.
+final List<vm.Vector4> kFaceHighlightPalette = [
+  vector4FromHex('#FFC400', opacity: 0.95), // amber
+  vector4FromHex('#00E5FF', opacity: 0.95), // cyan
+  vector4FromHex('#FF00E5', opacity: 0.95), // magenta
+];
+
 /// The Stage 7 3D viewport: renders [mesh] (the placeholder Part mesh from
 /// `/document/parts/{id}/mesh`) via `flutter_scene`'s default Unlit
 /// material - no custom shaders, wireframes, or cross-sections, per the
@@ -1997,16 +2006,9 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// saturated "signal" colors is furthest (by RGB distance - see
   /// [_highContrastFaceHighlightColor]) from the *current* body color,
   /// rather than a single hardcoded constant.
-  static final List<vm.Vector4> _faceHighlightPalette = [
-    vector4FromHex('#FFC400', opacity: 0.95), // amber
-    vector4FromHex('#00E5FF', opacity: 0.95), // cyan
-    vector4FromHex('#FF00E5', opacity: 0.95), // magenta
-    vector4FromHex('#76FF03', opacity: 0.95), // lime
-  ];
-
   vm.Vector4 _highContrastFaceHighlightColor() =>
       highContrastColorFrom(
-        _faceHighlightPalette,
+        kFaceHighlightPalette,
         vector4FromHex(widget.appearanceOverride?.colourHex ?? widget.bodyColourHex),
       );
 
@@ -2449,6 +2451,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     // only when the selection itself changes.
     if (widget.selectedEntities == oldWidget.selectedEntities &&
         setEquals(widget.highlightedInstanceKeys, oldWidget.highlightedInstanceKeys) &&
+        widget.highlightOwnBodies == oldWidget.highlightOwnBodies &&
         (widget.assemblyGeometry != oldWidget.assemblyGeometry || _highlightedOccurrenceMoved(oldWidget))) {
       setState(() {
         _syncSelectedEntityNodes();
@@ -2456,6 +2459,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       });
     }
     if (widget.selectedEntities != oldWidget.selectedEntities ||
+        widget.highlightOwnBodies != oldWidget.highlightOwnBodies ||
         !setEquals(widget.highlightedInstanceKeys, oldWidget.highlightedInstanceKeys)) {
       // Fix 2: re-adding the hover node *after* the selected nodes (rather
       // than leaving it wherever it last landed in the Scene's node list)
@@ -7338,6 +7342,11 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       };
       for (final key in widget.highlightedInstanceKeys) {
         if (!alreadyDrawn.contains(key)) faceTriangles.addAll(_worldTrianglesForOccurrence(key));
+      }
+      if (widget.highlightOwnBodies && !widget.bodiesHidden) {
+        for (final body in widget.bodies) {
+          if (!body.hidden) faceTriangles.addAll(trianglesFromMesh(body.mesh));
+        }
       }
     }
 

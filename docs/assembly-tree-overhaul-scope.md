@@ -3042,7 +3042,7 @@ under every part row in the World, PARTS and Room trees (answer 2; the BUILD tab
 |---|---|---|---|---|
 | (investigation) | in review | DIDSA-CAD #445, DIDSA-VR #113 | strongest | Mouse pan (and the mesh viewer's, Ctrl+arrow nudges) under the cursor; scroll-controlled phone sheets (through `showAdaptiveSheet`, and Move to...) stop below the status bar; VR H-5. Both merge before E2 |
 | E1 | not started | | | |
-| E2 | not started | | | |
+| E2 | in review | (this PR) | mid-tier | The tree's selection lights the viewport in both lenses (`_treeHighlightKeys` lost its lens gate; the root row also lights the live part's own bodies, `PartViewport.highlightOwnBodies`); lime out of `kFaceHighlightPalette`; Select Other drawn above the phone sheet (sheet at peek meanwhile, locked); free sheet height (`AssemblyTreeSheetHeight.free` + `sheetFraction`); long-press drag of the rollback bar on the phone sheet |
 | E3 | not started | | | |
 | E4 | not started | | | |
 
@@ -3052,7 +3052,12 @@ under every part row in the World, PARTS and Room trees (answer 2; the BUILD tab
 status bar; on the headset, carry a room's tree by its handle, then move the console (the tree stays), minimise and restore the room. Each chunk
 adds its own here.
 
+**E2 device checks owed (phone, then DeX):** select a sub-assembly row in the Part lens: every part below it lights, and the root row lights the whole model including the live part's own bodies (the amber / cyan / magenta pick reads well on your body colours, no green); open Select Other with the tree sheet up: the list is on top and the sheet is at peek, and it comes back to its height when the list closes; drag the sheet to a height of your choosing and let go (it stays; a flick goes to peek or full; the handle toggles peek and that height); long-press the rollback bar row and drag it between features (the list should still scroll with a plain swipe, and the drag near the list's top or bottom edge should scroll it; none of this was run on a device).
+
 **Nits carried:** (each chunk adds its own here.)
+- E2: the highlight is not drawn while a tool, a picker or Select Other owns it (a new gate, `_treeHighlightAllowed`; it was not gated before, only by lens). The root row's own-bodies light is only at the document root (not under Edit Alone or a focus-rooted tree, where the root row is another part's).
+- E2: a sheet released within 12 dp of peek or full is that height; any other release is a free height, so a drag that returns to where it began leaves a free height equal to half's (the half snap is gone; `half` is still the host's default and what a picker lifts peek to).
+- E2: the sheet's free height is kept for the session only (not stored with the view preferences), and as a fraction of the space, so a turn of the phone keeps the proportion.
 
 ## Sources
 

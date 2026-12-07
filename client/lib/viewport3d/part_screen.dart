@@ -26893,7 +26893,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// selection or the mesh changes (it is asked for on every build).
   Set<String> _treeHighlightKeys() {
     final mesh = _assemblyMesh;
-    if (_lens != AssemblyLens.assembly || mesh == null) return const {};
+    if (!_treeHighlightAllowed || mesh == null) return const {};
     final paths = _treeSelectionPaths;
     if (paths.isEmpty) return const {};
     final memoKey = [_treeRootPath.join('/'), for (final p in paths) p.join('/')];
@@ -26906,6 +26906,16 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         if (keys.any((k) => instanceKeyIsAtOrBelow(i.occurrencePath.join('/'), k))) i.occurrencePath.join('/'),
     };
   }
+
+  /// E2: the tree's selection lights the viewport in either lens (it was the Assembly lens only, so in the Part lens a sub-assembly row lit
+  /// just its own bodies). Not while a tool, a picker or Select Other owns the highlight.
+  bool get _treeHighlightAllowed =>
+      !_anyToolSessionActive && !_anyFeatureOrSourcePickerSessionActive && !_selectOtherSheetOpen && _treeModel.picker == null;
+
+  /// E2: whether the root row is the selection, so the live part's own bodies are lit with every placed instance ("everything"). Only at
+  /// the document root: under Edit Alone or a focus-rooted tree the root row is another part's.
+  bool get _treeHighlightOwnBodies =>
+      _treeHighlightAllowed && _assemblyMesh != null && _treeRootPath.isEmpty && _treeSelectionPaths.any((p) => p.isEmpty);
 
   // --- C4 (#12): hover linking ----------------------------------------------------------------------------------------------------------
 
@@ -32220,7 +32230,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       visible: shown ?? (docked || _featureTreePanelVisible),
       sheetHeight: sheet,
       // Not while a tool panel holds it at peek: the drag and the filter (which wants full) are off then.
-      onSheetHeightChanged: sheet == null || _treeSheetToolOpen ? null : _setTreeSheetHeight,
+      onSheetHeightChanged: sheet == null || _treeSheetLocked ? null : _setTreeSheetHeight,
+      sheetFraction: _treeSheetFraction,
+      onSheetFreeHeight: sheet == null || _treeSheetLocked ? null : _setTreeSheetFraction,
       editAlone: _editAlone == null
           ? null
           : AssemblyEditAloneInfo(label: _editAlone!.label, inLabels: _editAlone!.inLabels, usedCount: _editAlone!.usedCount),
@@ -32470,6 +32482,21 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// The height the person chose (a drag, the handle, the filter); [_treeSheetShownHeight] is what is drawn.
   AssemblyTreeSheetHeight _treeSheetHeight = AssemblyTreeSheetHeight.half;
 
+  /// E2 (answer 4): the free height the last drag let go at, as a fraction of the space the sheet is given (null before any).
+  double? _treeSheetFraction;
+
+  void _setTreeSheetFraction(double fraction) {
+    if (!mounted) return;
+    setState(() {
+      _treeSheetFraction = fraction.clamp(0.0, 1.0);
+      _treeSheetHeight = AssemblyTreeSheetHeight.free;
+      _treeSheetPickPeek = false;
+    });
+  }
+
+  /// The sheet cannot be moved: a tool panel or Select Other holds it at peek.
+  bool get _treeSheetLocked => _treeSheetToolOpen || _selectOtherSheetOpen;
+
   void _setTreeSheetHeight(AssemblyTreeSheetHeight height) {
     if (!mounted) return;
     setState(() {
@@ -32534,7 +32561,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
 
   /// The height drawn: peek under a tool panel; at least half while a tree picker or a multi-select needs the rows; else the person's.
   AssemblyTreeSheetHeight get _treeSheetShownHeight {
-    if (_treeSheetToolOpen) return AssemblyTreeSheetHeight.peek;
+    // E2: Select Other's panel is drawn over the sheet (the viewport pick is what the person is working on): the sheet is at peek meanwhile.
+    if (_treeSheetToolOpen || _selectOtherSheetOpen) return AssemblyTreeSheetHeight.peek;
     final chosen = _treeSheetPickPeek ? AssemblyTreeSheetHeight.peek : _treeSheetHeight;
     final needsRows = _treePickerActive ||
         _activeMultiSelect != null ||
@@ -32552,6 +32580,23 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _treeSheetPickPeek = true;
     });
   }
+
+  /// The Select Other panel in the viewport's Stack ([_selectOtherCandidates] is non-null).
+  Widget _selectOtherSlot() => Positioned.fill(
+        key: const ValueKey('select-other-slot'),
+        child: SelectOtherPanel(
+          candidates: _selectOtherCandidates!,
+          bodyNames: _selectionBodyNames,
+          anchor: _selectOtherAnchor,
+          desktop: _desktopLayout,
+          onSelect: (entity) {
+            _closeSelectOther();
+            _toggleSelectedEntity(entity);
+          },
+          onHighlight: (entity) => setState(() => _selectOtherHighlight = entity),
+          onClose: _closeSelectOther,
+        ),
+      );
 
   Widget _buildScaffold(BuildContext context) {
     return Scaffold(
@@ -32820,6 +32865,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                   selectionMode: _viewportSelectionMode,
                   selectedEntities: _selectedEntities,
                   highlightedInstanceKeys: _treeHighlightKeys(),
+                  highlightOwnBodies: _treeHighlightOwnBodies,
                   treeHover: _treeHover,
                   onHoverOccurrenceChanged: _viewportHoverThrottle.push,
                   onSelectionToggle: _toggleSelectedEntity,
@@ -32855,22 +32901,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                   anythingHidden: _anythingHidden,
                   onTurntableChanged: (on) => setState(() => _turntableOn = on),
                 ),
-                if (_selectOtherCandidates != null)
-                  Positioned.fill(
-                    key: const ValueKey('select-other-slot'),
-                    child: SelectOtherPanel(
-                      candidates: _selectOtherCandidates!,
-                      bodyNames: _selectionBodyNames,
-                      anchor: _selectOtherAnchor,
-                      desktop: _desktopLayout,
-                      onSelect: (entity) {
-                        _closeSelectOther();
-                        _toggleSelectedEntity(entity);
-                      },
-                      onHighlight: (entity) => setState(() => _selectOtherHighlight = entity),
-                      onClose: _closeSelectOther,
-                    ),
-                  ),
+                // E2: on the phone sheet layout it is drawn above the tree sheet instead (below).
+                if (_selectOtherCandidates != null && !_treeSheetMode) _selectOtherSlot(),
                 // On-device feedback ("move the select/orbit fab to the top
                 // right group of fabs under 'centre view'"): a sibling of
                 // [PartViewport] here, not a widget passed into it - that
@@ -33004,6 +33036,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                 Positioned.fill(
                   child: _buildTreePanel(docked: false),
                 ),
+                // E2 (general comment): Select Other's bottom panel is above the tree sheet (the sheet is at peek meanwhile), not under it.
+                if (_selectOtherCandidates != null && _treeSheetMode) _selectOtherSlot(),
                 // Feature 1 (tree multi-select): replaces the Part-lens
                 // SelectionListDrawer (and, in Assembly lens,
                 // ComponentSelectionToolbar) above for the lifetime of a

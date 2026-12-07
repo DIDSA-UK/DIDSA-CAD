@@ -6,6 +6,7 @@ import 'package:vector_math/vector_math.dart' as vm;
 
 import 'package:didsa_cad_client/api/document_api_client.dart';
 import 'package:didsa_cad_client/viewport3d/mesh_geometry.dart';
+import 'package:didsa_cad_client/viewport3d/part_viewport.dart' show kFaceHighlightPalette;
 import 'package:didsa_cad_client/viewport3d/view_preferences.dart';
 
 void main() {
@@ -520,6 +521,19 @@ void main() {
       final onlyOption = [vm.Vector4(0.5, 0.5, 0.5, 1)];
       expect(highContrastColorFrom(onlyOption, vm.Vector4(0.5, 0.5, 0.5, 1)), onlyOption.single);
     });
+  });
+
+  test('E2: the face highlight palette is amber, cyan and magenta: no lime, whatever the body colour', () {
+    expect(kFaceHighlightPalette, hasLength(3));
+    final lime = vector4FromHex('#76FF03', opacity: 0.95);
+    expect(kFaceHighlightPalette, isNot(contains(lime)));
+    for (final body in ['#FFFFFF', '#000000', '#808080', '#FF0000', '#00FF00', '#0000FF', '#76FF03', '#FFC400', '#00E5FF', '#FF00E5']) {
+      final picked = highContrastColorFrom(kFaceHighlightPalette, vector4FromHex(body));
+      expect(kFaceHighlightPalette, contains(picked), reason: 'the pick still works with three: $body');
+      expect(picked, isNot(lime));
+    }
+    // Against the colour amber itself, the pick is another one.
+    expect(highContrastColorFrom(kFaceHighlightPalette, vector4FromHex('#FFC400')), isNot(vector4FromHex('#FFC400', opacity: 0.95)));
   });
 
   group('renderMirrorCorrectedMesh (confirmed rendering-pipeline Z-mirror fix)', () {

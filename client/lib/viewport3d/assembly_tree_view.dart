@@ -25,7 +25,10 @@ const double kAssemblyTreeRowHeightPhone = 48;
 
 /// B4 (`docs/assembly-tree-overhaul-scope.md` 10.6, sections 5 and 8.2): the heights of the phone portrait sheet. **Peek** is the header and the
 /// selected row with its bar; **half** half the space; **full** all of it but a strip of the viewport.
-enum AssemblyTreeSheetHeight { peek, half, full }
+///
+/// E2 (answer 4): **free** is a height between peek and full where a drag let go ([AssemblyTreeView.sheetFraction] of the space the sheet is
+/// given), so the sheet stays where the finger left it; a fast flick still goes to peek or full.
+enum AssemblyTreeSheetHeight { peek, half, full, free }
 
 /// D5 (#16): where a dragged row would land on the row under the pointer: just above it, into it (an assembly, the root, a user folder), or
 /// just below it.
@@ -48,6 +51,12 @@ const double kAssemblyTreeSheetHandleHeight = 20;
 const double kAssemblyTreeSheetTopGap = 24;
 
 /// C0: what the sheet assumes for its header and its selection bar (and the banners) until they have been laid out and measured.
+/// E2: a sheet drag released faster than this (logical px/s) goes to peek or full; slower stays where it let go.
+const double kAssemblyTreeSheetFlingVelocity = 700;
+
+/// E2: a released height this close (dp) to peek or full is that height.
+const double kAssemblyTreeSheetSnapSlop = 12;
+
 const double kAssemblyTreeSheetHeaderHeight = 48;
 const double kAssemblyTreeSheetBarHeight = 56;
 
@@ -170,6 +179,8 @@ class AssemblyTreeView extends StatefulWidget {
     this.flashFolderKey = '#mates',
     this.sheetHeight,
     this.onSheetHeightChanged,
+    this.sheetFraction,
+    this.onSheetFreeHeight,
     this.selectionBar = true,
     this.flyout = false,
     this.canDragRow,
@@ -207,6 +218,12 @@ class AssemblyTreeView extends StatefulWidget {
   /// host keeps the height), and opening the filter asks for full. Null is the side panel ([docked], [width]).
   final AssemblyTreeSheetHeight? sheetHeight;
   final ValueChanged<AssemblyTreeSheetHeight>? onSheetHeightChanged;
+
+  /// E2: the height of [AssemblyTreeSheetHeight.free], as a fraction of the space the sheet is given (a fraction, not dp, so turning the
+  /// phone keeps it sensible). Also what the handle's tap opens from peek (null: half). [onSheetFreeHeight] is told the fraction a drag let
+  /// go at; the host keeps it and sets the height to free.
+  final double? sheetFraction;
+  final ValueChanged<double>? onSheetFreeHeight;
 
   /// Whether a phone draws the selection bar (B4: one selection surface per layout). False in phone landscape, where the component drawer is
   /// the surface and the tree shows no bar; the picker banner and the multi-select header are not the bar and stay.
@@ -427,6 +444,9 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
   double _peekPixels = 0;
   double _halfPixels = 0;
   double _fullPixels = 0;
+
+  /// The space the sheet was last given (E2: a free height is a fraction of it).
+  double _sheetSpace = 0;
   final GlobalKey _sheetKey = GlobalKey(debugLabel: 'assembly-tree-sheet');
 
   /// C0 (10.8 items 1 and 2): the sheet's header, selection bar, picker banner and the two "Focus here" bars as they were laid out last (px). They
@@ -1031,24 +1051,27 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
     setState(() => _dragHeight = (h - details.delta.dy).clamp(_peekPixels, math.max(_peekPixels, _fullPixels)));
   }
 
-  /// Snaps to a height: a fling goes one height up or down from where the drag let go; a slow release goes to the nearest.
+  /// E2 (answer 4, P-2): the sheet stays where the drag let go (peek..full) as a free height; a fling (|v| > 700) goes to full (up) or peek
+  /// (down); a release within [kAssemblyTreeSheetSnapSlop] of peek or full is that height.
   void _sheetDragEnd(DragEndDetails details) {
     final h = _dragHeight;
     if (h == null) return;
     setState(() => _dragHeight = null);
-    final heights = <AssemblyTreeSheetHeight, double>{
-      AssemblyTreeSheetHeight.peek: _peekPixels,
-      AssemblyTreeSheetHeight.half: _halfPixels,
-      AssemblyTreeSheetHeight.full: _fullPixels,
-    };
     final v = details.primaryVelocity ?? 0;
-    AssemblyTreeSheetHeight to;
-    if (v < -700) {
-      to = heights.entries.where((e) => e.value > h + 1).map((e) => e.key).firstOrNull ?? AssemblyTreeSheetHeight.full;
-    } else if (v > 700) {
-      to = heights.entries.where((e) => e.value < h - 1).map((e) => e.key).lastOrNull ?? AssemblyTreeSheetHeight.peek;
+    final AssemblyTreeSheetHeight to;
+    if (v < -kAssemblyTreeSheetFlingVelocity) {
+      to = AssemblyTreeSheetHeight.full;
+    } else if (v > kAssemblyTreeSheetFlingVelocity) {
+      to = AssemblyTreeSheetHeight.peek;
+    } else if (h <= _peekPixels + kAssemblyTreeSheetSnapSlop) {
+      to = AssemblyTreeSheetHeight.peek;
+    } else if (h >= _fullPixels - kAssemblyTreeSheetSnapSlop) {
+      to = AssemblyTreeSheetHeight.full;
+    } else if (widget.onSheetFreeHeight != null && _sheetSpace > 0) {
+      widget.onSheetFreeHeight!(h / _sheetSpace);
+      return;
     } else {
-      to = heights.entries.reduce((a, b) => (a.value - h).abs() <= (b.value - h).abs() ? a : b).key;
+      to = (h - _peekPixels).abs() < (_fullPixels - h).abs() ? AssemblyTreeSheetHeight.peek : AssemblyTreeSheetHeight.full;
     }
     widget.onSheetHeightChanged?.call(to);
   }
@@ -1063,9 +1086,10 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
     return first != null && first.kind == AssemblyRowKind.root ? first.label : null;
   }
 
-  /// A tap on the handle: peek opens to half, any other height drops to peek.
-  void _sheetHandleTap() => widget.onSheetHeightChanged
-      ?.call(widget.sheetHeight == AssemblyTreeSheetHeight.peek ? AssemblyTreeSheetHeight.half : AssemblyTreeSheetHeight.peek);
+  /// A tap on the handle: peek opens to the last free height (half before any was set), any other height drops to peek.
+  void _sheetHandleTap() => widget.onSheetHeightChanged?.call(widget.sheetHeight == AssemblyTreeSheetHeight.peek
+      ? (widget.sheetFraction != null ? AssemblyTreeSheetHeight.free : AssemblyTreeSheetHeight.half)
+      : AssemblyTreeSheetHeight.peek);
 
   /// The handle strip and whatever header is on top of the sheet: both take the vertical drag.
   Widget _sheetDragArea(BuildContext context, Widget header) {
@@ -1253,7 +1277,10 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
                 : null,
             onToggle: () => _toggle(r),
             onTap: pinned ? () => _pinnedTap(r) : () => _tap(r),
-            onLongPress: () => _longPress(r),
+            // E2: the phone's bar row takes the long press as its drag (the bar has no long-press action of its own).
+            onLongPress: !pinned && !desktop && r.kind == AssemblyRowKind.rollbackBar && _dragOn(desktop) && (widget.canDragRow?.call(r) ?? false)
+                ? null
+                : () => _longPress(r),
             onContextMenu: widget.isMultiSelectMode || picker != null || widget.onRowContextMenu == null
                 ? null
                 : (at) => widget.onRowContextMenu!(r, at),
@@ -1265,6 +1292,20 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
           : rowWidget(0);
       // D5 (#16): a desktop drag of an occurrence row (the host says which rows can move).
       if (!pinned && _dragOn(desktop) && (widget.canDragRow?.call(r) ?? false)) {
+        // E2 (P-10): on the phone sheet only the rollback bar drags, by a long press (a finger drag scrolls the list).
+        if (!desktop) {
+          if (r.kind != AssemblyRowKind.rollbackBar) return built;
+          return LongPressDraggable<AssemblyTreeRow>(
+            key: ValueKey('tree-drag:${r.key}'),
+            data: r,
+            dragAnchorStrategy: pointerDragAnchorStrategy,
+            hapticFeedbackOnStart: true,
+            feedback: _dragFeedback(context, r),
+            onDragEnd: (_) => _endDrag(),
+            onDraggableCanceled: (_, __) => _endDrag(),
+            child: built,
+          );
+        }
         return Draggable<AssemblyTreeRow>(
           key: ValueKey('tree-drag:${r.key}'),
           data: r,
@@ -1466,11 +1507,13 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
       // F15 (X5): "half" is two thirds of the space the sheet is given, or full less three rows, whichever is lower: the swipe up from peek
       // shows most of the tree. (It was half of the space: 394 of 788 dp on a 390 x 844 phone, 230 dp above peek.)
       _halfPixels = math.min(maxH * 2 / 3, _fullPixels - 3 * rowH).clamp(_peekPixels, _fullPixels);
+      _sheetSpace = maxH;
       _scheduleRemeasure();
       final height = _dragHeight ??
           switch (widget.sheetHeight) {
             AssemblyTreeSheetHeight.half => _halfPixels,
             AssemblyTreeSheetHeight.full => _fullPixels,
+            AssemblyTreeSheetHeight.free => (maxH * (widget.sheetFraction ?? 0.5)).clamp(_peekPixels, _fullPixels),
             _ => null,
           };
       final sheet = Material(
@@ -1856,7 +1899,7 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
   /// Whether rows can be dragged now: desktop, the host takes drops, and no filter, multi-select or picker is on (a list that shows only
   /// some rows, or a mode of its own).
   bool _dragOn(bool desktop) =>
-      desktop &&
+      (desktop || _sheet) &&
       !widget.flyout &&
       widget.onRowDrop != null &&
       widget.canDragRow != null &&
@@ -2361,7 +2404,7 @@ class _TreeRow extends StatefulWidget {
   final bool? lockedEye;
   final VoidCallback onToggle;
   final VoidCallback onTap;
-  final VoidCallback onLongPress;
+  final VoidCallback? onLongPress;
   final ValueChanged<Offset>? onContextMenu;
   final VoidCallback onEye;
 
