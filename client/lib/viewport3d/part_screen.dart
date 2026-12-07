@@ -29090,6 +29090,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final picked = await showModalBottomSheet<List<String>>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true, // below the status bar however tall (P-11)
       builder: (context) => SafeArea(
         child: ConstrainedBox(
           constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.7),

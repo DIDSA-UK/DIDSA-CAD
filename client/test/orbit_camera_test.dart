@@ -871,5 +871,41 @@ void main() {
       expect((pivoted.target - plain.target).length, closeTo(0, 1e-4));
     });
   });
+
+  // Device checks (3 Dec): a mouse pan keeps the model under the cursor. The world point under a screen point, on the plane through the
+  // target facing the camera, is still under that screen point moved by the drag.
+  for (final perspective in [true, false]) {
+    test('panByScreenDeltaUnderCursor keeps the point under the cursor (${perspective ? 'perspective' : 'orthographic'})', () {
+      const viewport = Size(1280, 720);
+      final camera = OrbitCamera()
+        ..isPerspective = perspective
+        ..orbitByScreenDelta(37, -21);
+      vm.Vector3 underCursor(Offset at) {
+        final ray = camera.cameraFor(viewport).screenPointToRay(at, viewport);
+        final normal = (camera.position - camera.target).normalized();
+        final dir = ray.direction.normalized();
+        final t = (camera.target - ray.origin).dot(normal) / dir.dot(normal);
+        return ray.origin + dir * t;
+      }
+
+      const start = Offset(900, 250);
+      const drag = Offset(-140, 95);
+      final before = underCursor(start);
+      final distanceBefore = camera.distance;
+      camera.panByScreenDeltaUnderCursor(drag.dx, drag.dy, viewport.height);
+      final after = underCursor(start + drag);
+      // Within one pixel's width at the target's depth (the float32 unprojection is noisy to about a third of one; the old fixed rate missed
+      // by over a hundred here).
+      final onePixel = perspective ? 2 * camera.distance * math.tan(camera.fovRadiansY / 2) / viewport.height : 2 * camera.halfHeight / viewport.height;
+      expect((after - before).length, lessThan(onePixel), reason: 'moved from $before to $after');
+      expect(camera.distance, distanceBefore);
+    });
+  }
+
+  test('panByScreenDeltaUnderCursor with no viewport height falls back to the touch rate', () {
+    final a = OrbitCamera()..panByScreenDelta(10, 5);
+    final b = OrbitCamera()..panByScreenDeltaUnderCursor(10, 5, 0);
+    expect(b.target, a.target);
+  });
 }
 
