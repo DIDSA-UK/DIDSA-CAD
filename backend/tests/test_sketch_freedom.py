@@ -384,6 +384,111 @@ def test_a_probe_py_slvs_calls_failed_but_whose_constraints_all_hold_counts_as_s
     assert expected.dof == 1 and expected.free_point_ids == {points[1], points[2]}
 
 
+def test_a_probe_is_judged_by_the_main_solves_rule_not_by_its_code_alone():
+    """Review fix: codes 4/5 used to count as solved outright. A probe at code 5 whose positions break a Horizontal is not a solution
+    (the main solve would not accept it either), and a position that is not finite never is (a residual compared with NaN reads as
+    satisfied)."""
+    sketch, points, lines = _origin_rectangle()
+    sketch.add_line_distance_constraint(lines[0], lines[2], 25.0)
+    _solved(sketch)
+    at_solution = {point_id: (point.x, point.y) for point_id, point in sketch.points.items()}
+    assert freedom_module._solved(sketch, 0, at_solution)
+    broken = dict(at_solution)
+    broken[points[1]] = (at_solution[points[1]][0], at_solution[points[1]][1] + 3.0)  # bottom edge no longer horizontal
+    assert not freedom_module._solved(sketch, 5, broken)
+    not_finite = dict(at_solution)
+    not_finite[points[2]] = (math.nan, at_solution[points[2]][1])
+    assert not freedom_module._solved(sketch, 0, not_finite)
+
+
+def test_an_svd_that_does_not_converge_reports_doubt(monkeypatch):
+    sketch, _, lines = _origin_rectangle()
+    sketch.add_line_distance_constraint(lines[0], lines[2], 25.0)
+    _solved(sketch)
+
+    def failing_svd(*args, **kwargs):
+        raise freedom_module.np.linalg.LinAlgError("SVD did not converge")
+
+    monkeypatch.setattr(freedom_module.np.linalg, "svd", failing_svd)
+    result = analyse_freedom(sketch)
+    assert result.dof >= 1 and result.dof_is_lower_bound
+    assert result.free_point_ids == unpinned_point_ids(sketch)
+
+
+def _row_of_squares(n: int, size: float, *, every_height: bool = False, skip_width: int | None = None):
+    """n squares in a row sharing their vertical edges, every line Horizontal or Vertical, the first corner on the origin, each
+    square's width dimensioned (but `skip_width`'s) and the first square's height (every square's with `every_height`: those restate
+    each other through the shared edges, so the system is redundant)."""
+    sketch = Sketch(id="row", plane=Plane.XY)
+    origin = sketch.origin_point()
+    bottom = [sketch.add_point(i * size, 0.0) for i in range(n + 1)]
+    top = [sketch.add_point(i * size, size) for i in range(n + 1)]
+    sketch.add_coincident_constraint(bottom[0].id, origin.id)
+    bottom_lines = [sketch.add_line(bottom[i].id, bottom[i + 1].id) for i in range(n)]
+    top_lines = [sketch.add_line(top[i].id, top[i + 1].id) for i in range(n)]
+    sides = [sketch.add_line(bottom[i].id, top[i].id) for i in range(n + 1)]
+    for line in bottom_lines + top_lines:
+        sketch.add_horizontal_constraint(line.id)
+    for line in sides:
+        sketch.add_vertical_constraint(line.id)
+    for i in range(n):
+        if i == 0 or every_height:
+            sketch.add_line_distance_constraint(bottom_lines[i].id, top_lines[i].id, size)
+        if i != skip_width:
+            sketch.add_line_distance_constraint(sides[i].id, sides[i + 1].id, size)
+    return sketch, bottom, top
+
+
+@pytest.mark.parametrize("size", [0.5, 5.0])
+def test_a_row_of_ten_dimensioned_squares_is_exactly_fixed_and_one_missing_width_frees_only_the_squares_beyond_it(size):
+    """Review: a large component (22 free Points) of small features reads exact, no false doubt and no false freedom."""
+    sketch, _, _ = _row_of_squares(10, size)
+    result = _solved(sketch)
+    assert (result.dof, result.dof_is_lower_bound, result.free_point_ids) == (0, False, [])
+
+    sketch, bottom, top = _row_of_squares(10, size, skip_width=4)
+    result = _solved(sketch)
+    assert (result.dof, result.dof_is_lower_bound) == (1, False)
+    assert set(result.free_point_ids) == {p.id for p in bottom[5:] + top[5:]}
+
+
+def test_a_redundant_row_of_squares_that_py_slvs_cannot_move_reports_doubt_not_a_count():
+    """Known limit (freedom.py docstring), until part 4 refuses redundant dimensions: with every square's height dimensioned, py-slvs
+    solves the row where it is but answers code 1 from any nudge, and so does the main solve itself. No probe solves, so the honest
+    answer is doubt: a lower bound and every Point free, never a green "fixed" it could not check."""
+    sketch, _, _ = _row_of_squares(10, 0.5, every_height=True)
+    result = _solved(sketch)
+    assert result.result_code != 0
+    rng = random.Random(1)
+    main_solves = []
+    for _ in range(3):
+        nudged = copy.deepcopy(sketch)
+        for point in nudged.points.values():
+            if point.id != nudged.origin_point_id:
+                point.x += rng.gauss(0.0, 0.02)
+                point.y += rng.gauss(0.0, 0.02)
+        main_solves.append(solve_sketch(nudged, freedom=False).converged)
+    assert not all(main_solves)  # the main solve cannot move it either (measured: most nudges fail)
+    assert result.dof >= 1 and result.dof_is_lower_bound
+    assert set(result.free_point_ids) == unpinned_point_ids(sketch)
+
+
+def test_the_raw_count_is_a_lower_bound_whenever_it_is_not_exact():
+    """Review fix, the opt-out's contract: `dof_is_lower_bound` is False only for a converged code-0 solve with no drag anchor kept.
+    An anchor takes away freedom the sketch keeps (a rectangle on the origin: DOF 2, but py-slvs counts 0 with its far corner
+    anchored, at code 0)."""
+    sketch, points, lines = _origin_rectangle()
+    sketch.add_line_distance_constraint(lines[0], lines[2], 25.0)
+    sketch.add_line_distance_constraint(lines[1], lines[3], 40.0)
+    plain = solve_sketch(copy.deepcopy(sketch), freedom=False)
+    assert (plain.converged, plain.result_code, plain.dof, plain.dof_is_lower_bound) == (True, 0, 0, False)
+
+    sketch, points, _ = _origin_rectangle()
+    anchored = solve_sketch(sketch, anchor_point_ids=frozenset({points[2]}), freedom=False)
+    assert (anchored.converged, anchored.result_code) == (True, 0)
+    assert anchored.dof < 2 and anchored.dof_is_lower_bound
+
+
 def test_the_same_sketch_always_gets_the_same_answer():
     (sketch,) = _file_sketches("Sketch_incorrectly_shows_fully_constrained_slot.didsa")
     _solved(sketch)

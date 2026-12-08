@@ -4224,6 +4224,10 @@ The contract the rest of Phase A builds on (scope 9.2): one call for the whole t
 - **Differs from the plan:** the count never uses `System.Dof` (a repeated Vertical is absorbed by substitution at `result_code` 0 and undercounts),
   the nudge is bounded to 0.02-0.05 mm, sliding and failed probes are skipped. Calibration and reasons in the module docstring and the plan's
   Progress section.
+- **Review fixes (PR #454):** a probe counts as solved only by the main solve's own rule (`solver.solve_is_accepted`, now shared) on finite
+  positions; an SVD failure reports doubt; with the analysis off, `dof_is_lower_bound` is also true when drag anchors were kept or the solve did not
+  converge. Known limit until part 4a: a row of squares with every height dimensioned (redundant) cannot be moved by py-slvs from any nudge, so it
+  reads as doubt (lower bound, every Point free) though fully defined; without the redundant heights it reads exact.
 - **Not verified:** no client reads the fields yet (parts 2, 3); the extra solves were not timed on the Pi 5; nothing on a device.
 
 ## 2026-12-08 — Assembly tree: second device checks and their follow-up E1-E4 (`docs/assembly-tree-overhaul-scope.md` section 15)

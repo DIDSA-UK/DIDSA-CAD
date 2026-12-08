@@ -48,8 +48,9 @@ Details, each measured (see "Calibration" below):
   Coincident, zero distances) by substitution before its rank test, and a repeated one is absorbed there without a redundancy
   flag. A Line with Vertical twice (the API accepts both) solves with `result_code` 0 and `Dof` 2; it has 3. The probes run anyway
   for the free Points, so counting with them costs nothing. Capped at `_MAX_PROBES` probes (see the doubt rule below).
-- "Solved" means what it means for the main solve: `result_code` 0, 4 or 5, or every constraint holding at the result
-  (`solver._residual_verified_convergence`, which accepts some redundant sketches py-slvs answers with code 1).
+- "Solved" means exactly what it means for the main solve: `solver.solve_is_accepted` (code 0, or the residual check, the Slot or
+  the Ellipse override, with every measured dimension holding), on the probe's positions, which must also be finite. A looser rule
+  (any code 4/5) would let a probe that broke a constraint add a false direction.
 - Doubt is never reported as fixed. If the base system does not solve, the result is "unknown": every unpinned Point free, `dof`
   at least 1, `dof_is_lower_bound` True. A probe that does not solve gives no row and another is made. (The plan had it end the
   analysis. But py-slvs's answers depend on what the process solved before: a slot answered code 1 at its own solution only after
@@ -57,6 +58,12 @@ Details, each measured (see "Calibration" below):
   cause not pinned down. One failed probe says little about the sketch.) A component that has not settled when the probes run out (still
   growing at the cap, or too few usable probes, e.g. every probe failing) reports its rank so far (at least 1) with
   `dof_is_lower_bound`, and all its Points free.
+- Known limit, until part 4 of the plan removes redundant dimensions: some redundant sketches solve only where they already are.
+  A row of squares with shared edges and a height dimension on every square (the heights restate each other) solves at its
+  solution (code 5, accepted by the residual check), but py-slvs answers code 1 from any nudge, 1e-6 mm included, and so does the
+  main solve itself (`solve_sketch` from the same nudged positions; a drag there fails the same way). No probe can solve, so the
+  analysis reports doubt: a lower bound and every Point free, though the sketch is fully defined. That is the doubt rule working,
+  not a count it got wrong; without the redundant heights the same row reads exact (tests: `test_sketch_freedom.py`, the rows of squares).
 - The random nudges come from a fixed seed, so the same sketch always gets the same answer.
 
 Calibration (2026-12-08, py-slvs as installed by DIDSA-VR `tools/setup_test_env.sh backend`). Each component's final singular values
@@ -76,19 +83,18 @@ slot (DOF 3) signal >= 2.9, noise <= 6.6e-3; lost-diameter sketch 2 (DOF 0) ever
 from __future__ import annotations
 
 import copy
+import math
 from dataclasses import dataclass
 
 import numpy as np
 
 from app.sketch.models import Point, Sketch
-from app.sketch.solver import _SOLVE_GROUP, _build_system, _residual_verified_convergence, read_solved_positions
+from app.sketch.solver import _SOLVE_GROUP, _build_system, read_solved_positions, solve_is_accepted
 
 # Nudge: `_NUDGE` x the sketch's bounding size, kept within [`_MIN_NUDGE`, `_MAX_NUDGE`] mm (module docstring).
 _NUDGE = 1e-3
 _MIN_NUDGE = 0.02
 _MAX_NUDGE = 0.05
-# py-slvs results that mean "solved" (0 clean, 4/5 solved with redundant equations: see solver.py's overrides).
-_SOLVED_CODES = (0, 4, 5)
 # A projection is never longer than its nudge; a little slack for py-slvs's convergence noise.
 _PROJECTION_SLACK = 1.05
 # Singular value threshold, in units of a unit-Gaussian nudge. Observed gap (module docstring): noise <= 0.064, signal >= 0.445. The
@@ -166,14 +172,14 @@ def _unknown(sketch: Sketch, base_dof: int) -> FreedomResult:
 
 
 def _solved(sketch: Sketch, code: int, positions: dict[str, tuple[float, float]]) -> bool:
-    """Whether a solve landed on a solution, by the main solve's own rules: a code py-slvs calls solved, or (a sketch that
-    `_solve_sketch_once` accepts only through `_residual_verified_convergence`, e.g. code 1 on some redundant sketches) every
-    constraint holding at `positions`. The Slot and Ellipse overrides there accept codes 4 and 5 only, which this already does."""
-    if code in _SOLVED_CODES:
-        return True
+    """Whether a solve landed on a solution, by exactly the main solve's rule (`solver.solve_is_accepted`: code 0, or the residual,
+    Slot and Ellipse overrides, and the measured dimensions holding), checked on a scratch copy at `positions`. A position that is
+    not finite never counts: a residual compared with NaN reads as satisfied."""
+    if not all(math.isfinite(x) and math.isfinite(y) for x, y in positions.values()):
+        return False
     scratch = copy.copy(sketch)
     scratch.points = {point_id: Point(id=point_id, x=x, y=y) for point_id, (x, y) in positions.items()}
-    return _residual_verified_convergence(scratch) is True
+    return solve_is_accepted(scratch, code)
 
 
 def analyse_freedom(sketch: Sketch) -> FreedomResult:
@@ -181,6 +187,8 @@ def analyse_freedom(sketch: Sketch) -> FreedomResult:
     `solve_sketch`). Does not change `sketch`. See the module docstring for the method and its limits."""
     pinned = pinned_point_ids(sketch)
     free_ids = [point_id for point_id in sketch.points if point_id not in pinned]
+    if not free_ids:
+        return FreedomResult(dof=0, dof_is_lower_bound=False, free_point_ids=frozenset())
 
     # The base: the same system with structural pins only, solved from where the sketch is (already a solution, so this only
     # settles py-slvs's own tolerance). Displacements are measured from here, not from the stored positions.
@@ -192,8 +200,6 @@ def analyse_freedom(sketch: Sketch) -> FreedomResult:
     base = read_solved_positions(system, builder)
     if not _solved(sketch, base_code, base):
         return _unknown(sketch, base_dof)
-    if not free_ids:
-        return FreedomResult(dof=0, dof_is_lower_bound=False, free_point_ids=frozenset())
 
     xs = [x for x, _ in base.values()]
     ys = [y for _, y in base.values()]
@@ -233,7 +239,10 @@ def analyse_freedom(sketch: Sketch) -> FreedomResult:
             if np.linalg.norm(row) > _PROJECTION_SLACK * np.linalg.norm(direction[cols]):
                 continue  # slid along the solution set: not a projection (module docstring)
             rows[c].append(row)
-            rank, _ = _rank_and_basis(rows[c])
+            try:
+                rank, _ = _rank_and_basis(rows[c])
+            except np.linalg.LinAlgError:
+                return _unknown(sketch, base_dof)  # the SVD did not converge: no count to trust
             stable[c] = stable[c] + 1 if rank == ranks[c] else 0
             ranks[c] = rank
 
@@ -248,7 +257,10 @@ def analyse_freedom(sketch: Sketch) -> FreedomResult:
             dof += max(ranks[c], 1)
             free.update(free_ids[i] for i in members)
             continue
-        rank, basis = _rank_and_basis(rows[c])
+        try:
+            rank, basis = _rank_and_basis(rows[c])
+        except np.linalg.LinAlgError:
+            return _unknown(sketch, base_dof)
         dof += rank
         if rank == 0:
             continue

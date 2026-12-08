@@ -420,8 +420,9 @@ projected part origin.
 count with the structural pins only (origin, external references, Fixed points; never the request's anchors), `dof_is_lower_bound` false, and
 `free_point_ids` every Point that can still move (pinned Points never in it). `dof_is_lower_bound` true means the count is not exact (probe cap, or
 the analysis could not decide); `dof` is then at least 1 and every Point that might move is in `free_point_ids`. `"freedom": false` returns
-`free_point_ids: null` (keep the last answer) and py-slvs's raw `dof` (with `dof_is_lower_bound` true whenever the system is redundant). A solve
-that did not converge returns every unpinned Point in `free_point_ids` and py-slvs's raw `dof`.
+`free_point_ids: null` (keep the last answer) and py-slvs's raw `dof`, with the request's anchors pinned if the solve kept them;
+`dof_is_lower_bound` is then false only when that count is exact (code 0, converged, no anchor kept). A solve that did not converge returns every
+unpinned Point in `free_point_ids`, py-slvs's raw `dof` and `dof_is_lower_bound` true.
 
 **Where this differs from the plan, and why** (all measured; details in `freedom.py`):
 - **The count always comes from the probes**, never from `System.Dof`, even at `result_code` 0. SolveSpace solves "param = param" equations by
@@ -433,8 +434,9 @@ that did not converge returns every unpinned Point in `free_point_ids` and py-sl
 - **Probes that slide are dropped.** On redundant systems about 45% of probes slide far along the solution set instead of projecting (up to 70 x the
   nudge); a displacement longer than its nudge is not a projection and is not used.
 - **Points split into independent components**, each with its own rank, sharing the probes (25 rectangles: ~15 solves, not 75).
-- **A probe py-slvs fails on is skipped, not fatal**, and "solved" uses the main solve's rule (codes 0/4/5, or every constraint holding by
-  `_residual_verified_convergence`). py-slvs's answers vary with what the process solved before: a slot the residual check accepts gave code 1 at
+- **A probe py-slvs fails on is skipped, not fatal**, and "solved" is exactly the main solve's rule, now one function both use
+  (`solver.solve_is_accepted`: code 0, or the residual check, the Slot or the Ellipse override, with the measured dimensions holding), on finite
+  positions. py-slvs's answers vary with what the process solved before: a slot the residual check accepts gave code 1 at
   its own solution only after other tests had run in the same process, and in one full suite run the circle report came back as a lower bound
   (never alone; not reproduced, cause not pinned down). A component that never settles is reported as a lower bound with all its Points free, so
   doubt still never shows green. Only a base solve that does not solve gives "unknown".
@@ -442,5 +444,9 @@ that did not converge returns every unpinned Point in `free_point_ids` and py-sl
   the sketch tests: boundary singular values noise <= 0.064, signal >= 0.445; a component with no freedom <= 0.016 against >= 0.65 with some; point
   shares <= 3e-8 against >= 0.246.
 
-**For part 4:** a Horizontal Angle on a Slot's centreline is not in the Slot override's types, so a slot dimensioned that way does not converge
+**For part 4:** with a height dimension on every square of a row of squares (they restate each other through the shared edges), py-slvs solves
+the row where it is (code 5) but answers code 1 from any nudge (1e-6 mm included), and so does the main solve: a drag there fails too. The analysis
+can get no probe to solve, so it reports doubt (a lower bound, every Point free) for a sketch that is fully defined. 4a's refusal of redundant
+dimensions removes the cause (`test_a_redundant_row_of_squares_that_py_slvs_cannot_move_reports_doubt_not_a_count`; without the extra heights the
+row reads exact). A Horizontal Angle on a Slot's centreline is not in the Slot override's types, so a slot dimensioned that way does not converge
 (the test uses a Horizontal); a Fix on a whole Spline does not converge (its tangents sit between pinned points: 4e).
