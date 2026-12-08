@@ -3053,6 +3053,31 @@ under every part row in the World, PARTS and Room trees (answer 2; the BUILD tab
 
 ### 15.3 Hand-off
 
+**Next: the owner's round-3 device checks.** Every check owed below is gathered with ids in one checklist, "Assembly tree: device checks round 3",
+<https://claude.ai/artifact/6rFF56bwDZ9GgWNSP2euHJ> (private to the owner): **D3-1 to D3-10** desktop (DeX), **P3-1 to P3-10** phone, **H3-1 to H3-6**
+headset (after DIDSA-VR #113 and #114 merge), **R3-1 to R3-4** real storage or backend. The owner takes the filled sheet to a new session, which
+records the results (as `device-check-findings-2026-12.md` section 5 did) and writes one follow-up chunk for what fails, with the nits below as sorted.
+
+**The nits, sorted (owner, 8 Dec): no chunk of their own.** The follow-up chunk of round 3 takes the first group; the second waits for the checks named;
+the third stays recorded.
+1. **Take in the next follow-up** (small, and a user could notice):
+   - **E4 VR Rename:** the box starts from the full `file (Part name)` label, so OK can write the bracket text into the Part's name; seed it from
+     the Part's name, as E1 did in Flutter.
+   - **E3 failed check reads as "none":** `_checkExtrudeEligibility` / `_checkRevolveEligibility` turn an error into "ineligible", so a network
+     failure shows "No sketch ... in this part" with New sketch; say the check failed instead (they must report which).
+   - **D9-2 (VR):** `restore_occurrence` retries without folder and place on any failure, so a lost reply can place the part twice; retry only on
+     a refusal of the folder or place, not on a lost reply.
+   - **D4+D5-3:** the undo entry of a folder edit, a transform or a delete is taken off the stack before its call; put it back when the call fails,
+     as the move's entry already is.
+   - **D6-1:** `_openGearScreenForEdit` rolls forward without a word; show the snackbar the add-feature path shows.
+2. **Wait for the round-3 results:** the three plane rows built per part on every chevron press and Find keystroke (E1, E4; H3-6 and a large
+   assembly on the phone); the sheet's 12 dp snap-to-peek / full and the 2/3 lift for pickers (E2; P3-2); long file-first names in narrow places,
+   the phone sheet, the strips, the Pattern panel's chips (E1; D3-8, P3-9). Act only on what the checks show.
+3. **Recorded, no action:** the rest of the list below, chiefly E3's file-rename corner cases (a gone Part's swap half, the spare-name moves, the
+   batches of 8), E1's filter on plane names and the Assembly lens's Origin, E2's gates and session-only height, E4's older-backend fallback names,
+   and the earlier carried items (D6-2 to D6-5, D8-1 to D8-3, D9-1 and D9-3 to D9-6, D4+D5-1, -2, -4, X4, X7, X8, X9, C6-2). They need unusual
+   sequences, show nothing wrong on screen, or lose no data; a later chunk that touches the same code takes them by number.
+
 **Owner device checks owed:** the investigation's fixes: a mouse pan on DeX follows the cursor; the component's More on a phone stays below the
 status bar; on the headset, carry a room's tree by its handle, then move the console (the tree stays), minimise and restore the room. Each chunk
 adds its own here.
