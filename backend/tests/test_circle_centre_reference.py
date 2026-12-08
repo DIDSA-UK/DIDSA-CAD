@@ -590,3 +590,39 @@ def test_a_users_fixed_arc_moves_with_a_moving_centre():
     points = _points(sketch)
     assert _xy(points, start["id"]) == pytest.approx((6.0, 3.0))
     assert _xy(points, arc["end_point_id"]) == pytest.approx((4.0, 5.0))
+
+
+def test_a_pinned_point_shared_by_the_copy_and_a_fixed_arc_is_moved_once():
+    """Code review of the part 5 fixes: a pinned Point shared by two entities on the centre (here the copy's radius point, where a Fixed user arc
+    starts) was moved once per entity."""
+    part_id, base, centre_id, radius_id, sketch, converted = _converted_construction_rim()
+    sid = sketch["sketch_id"]
+    east = converted["radius_point_id"]
+    arc = _json(client.post(f"/sketch/sketches/{sid}/arcs", json={"center_point_id": converted["center_point_id"], "start_point_id": east, "end_angle": math.pi}))
+    _json(client.post(f"/sketch/sketches/{sid}/constraints", json={"type": "fixed", "entity_id": arc["id"]}))
+    before = _points(sketch)
+    _move_base_circle(base, centre_id, radius_id, 4.0, 3.0, 5.0)
+    _feature(part_id, sketch["id"])
+    points = _points(sketch)
+    for point_id in (east, arc["end_point_id"]):
+        x, y = _xy(before, point_id)
+        assert _xy(points, point_id) == pytest.approx((x + 4.0, y + 3.0), abs=1e-9)
+
+
+def test_an_arc_pinned_only_by_another_entitys_fix_is_not_dragged_by_the_centre():
+    """Code review of the part 5 fixes: an Arc end locked only because a Line ending on it is Fixed must not be moved with the centre, which would bend
+    the Fixed line."""
+    part_id, base, centre_id, radius_id, sketch, converted = _converted_construction_rim()
+    sid = sketch["sketch_id"]
+    start = _json(client.post(f"/sketch/sketches/{sid}/points", json={"x": 2.0, "y": 0.0}))
+    arc = _json(
+        client.post(f"/sketch/sketches/{sid}/arcs", json={"center_point_id": converted["center_point_id"], "start_point_id": start["id"], "end_angle": math.pi / 2})
+    )
+    far = _json(client.post(f"/sketch/sketches/{sid}/points", json={"x": 20.0, "y": 0.0}))
+    line = _json(client.post(f"/sketch/sketches/{sid}/lines", json={"start_point_id": far["id"], "end_point_id": start["id"]}))
+    _json(client.post(f"/sketch/sketches/{sid}/constraints", json={"type": "fixed", "entity_id": line["id"]}))
+    _move_base_circle(base, centre_id, radius_id, 4.0, 3.0, 7.0)
+    _feature(part_id, sketch["id"])
+    points = _points(sketch)
+    assert _xy(points, start["id"]) == pytest.approx((2.0, 0.0))  # the Fixed line keeps both ends
+    assert _xy(points, far["id"]) == pytest.approx((20.0, 0.0))
