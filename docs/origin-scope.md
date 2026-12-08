@@ -1,0 +1,550 @@
+# The origin: scope (O0)
+
+Output of session O0 of [`bug-report-2026-12-03-sketch-dof-plan.md`](bug-report-2026-12-03-sketch-dof-plan.md), Part O (the "plan" below).
+O0 was a design session with the owner; nothing here is built. The kick-off briefs for the sessions are in
+[`origin-worker-briefs.md`](origin-worker-briefs.md). Code pointers were checked against DIDSA-CAD `main` at `786e896` and DIDSA-VR `main` at
+`5c6f9f4` (8 Dec 2026); line numbers drift, so search for the named symbol. Section 15 says which pointers could not be checked.
+
+Contents: 1. owner decisions; 2. what exists (corrections to the plan); 3. the origin set; 4. backend schema (O1); 5. the sketch (O2) and its
+VR impact; 6. tree contract version 7 (O3a); 7. Flutter 3D (O3a); 8. assemblies (O4); 9. the AI plan (O3b); 10. VR (O5a, O5b); 11. every
+consumer to change; 12. the native format and the files to regenerate; 13. sessions and dependencies; 14. not in scope; 15. pointers not checked.
+
+## 1. Owner decisions (8 Dec 2026)
+
+Asked one at a time, each with a recommendation; **every answer was the recommendation**.
+
+| # | Question | Answer |
+|---|---|---|
+| D1 | The first component placed in an assembly: auto-mated to the origin? | **No auto-mate.** Keep today's rule: placed at the origin and **grounded** (`fixed`), as SOLIDWORKS does (Flutter `client/lib/assembly/add_component.dart`, `isFirstOccurrence`, `'fixed': isFirstOccurrence`). O4 adds a **Mate to origin** action for a floated or later component. |
+| D2 | Sketch axis lines: infinite or clipped? | **Infinite**: drawn edge to edge of the view at any zoom, thin and dashed in the axis colour (X red, Y green, Z blue), pickable anywhere along them. In the model each is a locked construction Line (section 5). |
+| D3 | Does the corner triad stay? | **In the corner only.** The triad stays an orientation compass, never pickable. The variant that moves it to the world origin while a tool panel covers the corner (`PartViewport.anchorTriadAtOrigin`) is dropped: while a tool panel is open the triad is not drawn (the view cube and the real origin axes show orientation). |
+| D4 | O2: the sketch's pinned origin becomes the projected part origin? | **Yes.** One pinned origin Point per sketch = the part origin projected onto the sketch plane, in every sketch. The placement origin (`SketchFeature.origin`, Pick origin) stays, and only sets the sheet's frame (where its coordinates, grid and u/v axes start). |
+| D5 | May mate pickers pick another part's Origin items? | **Mates and Measure only.** The mate pickers (New Mate, Edit Mate, Width's sides, Mate to origin) and Measure may pick the Origin items of any part placed in the assembly being mated or measured. Feature pickers keep them locked (a feature can only reference its own part). The rows stay read-only otherwise: no eye, no bar actions. |
+| D6 | (extra) Which world axes does a sketch show? | **Every world axis parallel to the sketch plane** (within 1e-9), projected through the projected origin. A sketch on XY shows X and Y; an offset plane above XY or a box's top face also gets X and Y; a tilted plane gets none (or the one axis it is parallel to). The plan's outline said "the axes that lie in its plane"; this replaces it. |
+
+Already settled before O0 and kept: an Origin folder at the top of every part row, read-only away from the live part (tree overhaul scope
+section 15, answer 2); no saved-file compatibility (the plan's "Owner decision", 3 Dec).
+
+## 2. What exists, and corrections to the plan's Part O
+
+The plan's "What exists" is right except for these, found while checking it:
+
+- **VR already draws an origin and axes** on the design table: `scripts/design_table/origin_axes.gd` (a ball and three axis lines, shown by the
+  Visibility drawer's "Origin, axes" tile, `Visibility.ORIGIN_AXES`, session only) and the three planes, `plane_markers.gd` (hit-tested by hand,
+  pickable as sketch planes; `Visibility.REFERENCE_PLANES`). Neither is a reference: the axes cannot be picked. VR keeps its own session
+  switches and never reads `Part.hidden_reference_planes` (`table_tree_window.gd` `planes_hidden`, `build_tree.gd` `live_part`).
+- **The first component is already grounded at the origin** in Flutter (`add_component.dart`), so D1 changes nothing there.
+- **More features use the "scattered" axis references** than the plan lists: `PatternDirectionRef` also types `SurfaceFeature.direction_ref`
+  (extrude-surface direction) and `MoveFaceFeature.direction_ref`; `PatternAxisRef` also types `MoveBodyFeature.rotation_axis`
+  (`backend/app/document/models.py`). They all become `AxisRef` (section 4).
+- **Helix's `axis_ref` is a `PlaneRef`, not an axis** (`CurveFeature.axis_ref`, `curve.py` `_resolve_helix_from_bodies`): it needs the plane's x axis
+  for where the helix starts. It **stays a `PlaneRef`** (an origin plane already gives "a helix about Z"); see section 14.
+- **There is no "plane at an angle about an axis" method** (`PlaneType` has eight methods, none of them angled), so the plan's "accept
+  `AxisRef` in create-plane 'angle about axis'" has nothing to change. Adding that method is new work (section 14).
+- **The picker lock is a client rule, not in the spec.** Spec section 13 says the Origin rows of other parts are read-only (no bar actions,
+  no eye); the lock while a picker is open is Flutter's `AssemblyTreeModel._withPick` ("A default plane of another part (version 6,
+  read-only) is locked as a read-only feature row is") and VR's tree view (`occurrence_tree_view.gd`: "a default plane away from the live
+  part: no actions, no eye"). D5 is written into the spec as a client rule (section 6).
+- **`SketchFixedAxis` is out of scope.** `app/sketch/models.py` `SketchFixedAxis` (`x` / `y`) is the sketch's own u/v direction for a 2D
+  pattern (`SketchPatternDirection`); Flutter's `SketchPatternDirectionDto.fixedAxis`, `PatternMirrorDirection.fixedAxis`. It is a local
+  axis of the sheet, not a world axis, and keeps working (it could later name an axis line; not needed).
+- **A sketch's frame is now worked out by the backend for both clients.** The sketch-feature response carries the whole resolved frame
+  (`resolved_frame_origin`, `resolved_x_axis`, `resolved_y_axis`, `resolved_normal`, `schemas.py` `SketchFeatureResponse`), and DIDSA-VR uses it
+  (`SketchMath.with_frame`, falling back to `with_origin` and `fixed_basis` for an older backend). The frame does not change in O2 (section 5),
+  so VR's frame code is untouched.
+- **The refresh that keeps a sketch in step with the part** is `create_plane.refresh_external_references`, run from the features listing
+  (`router._sketch_reference_state`) and the external-reference routes; since part 5 it re-solves a scratch copy when it moved a Point. O2 hangs
+  the origin geometry on it.
+
+## 3. The origin set
+
+Seven items, the same in every part, never stored as features, never lost (no topology), drawn at the part's world zero:
+
+| Item | Id | Reference | Tree row (v7) | Tree key | Label |
+|---|---|---|---|---|---|
+| Point | `origin` | `PointRef.fixed_point = "origin"` | `origin_point` | `K#point:origin` | Origin point |
+| X axis | `x` | `AxisRef.fixed_axis = "x"` | `origin_axis` | `K#axis:x` | X axis |
+| Y axis | `y` | `AxisRef.fixed_axis = "y"` | `origin_axis` | `K#axis:y` | Y axis |
+| Z axis | `z` | `AxisRef.fixed_axis = "z"` | `origin_axis` | `K#axis:z` | Z axis |
+| XY plane | `XY` | `PlaneRef.fixed_plane = "XY"` (unchanged) | `default_plane` (unchanged) | `K#plane:xy` (unchanged) | XY plane |
+| XZ plane | `XZ` | `PlaneRef.fixed_plane = "XZ"` | `default_plane` | `K#plane:xz` | XZ plane |
+| YZ plane | `YZ` | `PlaneRef.fixed_plane = "YZ"` | `default_plane` | `K#plane:yz` | YZ plane |
+
+The ids keep what exists: the planes' `XY` / `XZ` / `YZ` (`REFERENCE_PLANE_IDS`, `app.sketch.models.Plane`) and the axes' `x` / `y` / `z`
+(`FixedAxis`). The order (point, axes, planes) is Fusion's. The planes keep their frames (`plane_geometry._PLANE_BASIS`: XZ's x axis is -X).
+In an assembly the root part's Origin is the assembly origin; each occurrence's Origin is its part's, placed by the occurrence's transform.
+
+## 4. Backend schema (O1)
+
+The owner decision on file compatibility applies: **one reference type replaces the scattered ones**, the native format changes outright,
+`SCHEMA_VERSION` is bumped, the repo files are regenerated, no migration. The **HTTP API changes additively** within the session (the plan's
+rule: the Pi server and the clients are not updated together): where a request or response shape would break, the old field is kept for a
+transition and removed by the cleanup in O5a (section 13).
+
+### 4.1 Model (`backend/app/document/models.py`)
+
+```python
+class FixedPoint(str, Enum):
+    """The Origin's point (docs/origin-scope.md section 3)."""
+    ORIGIN = "origin"
+
+class FixedAxis(str, Enum):          # kept; now "the Origin's axes", used beyond patterns
+    X = "x"; Y = "y"; Z = "z"
+
+@dataclass(frozen=True)
+class PointRef:                      # exactly one of three (router-validated, as today)
+    vertex_ref: SubShapeRef | None = None
+    sketch_point_ref: SketchEntityRef | None = None
+    fixed_point: FixedPoint | None = None          # NEW: the part origin, (0, 0, 0) in the part's frame
+
+@dataclass(frozen=True)
+class AxisRef:                       # NEW; exactly one of four. Replaces PatternDirectionRef and PatternAxisRef
+    fixed_axis: FixedAxis | None = None             # an Origin axis: through (0, 0, 0) along +X / +Y / +Z
+    edge_ref: SubShapeRef | None = None             # a straight Body edge (its line) or a circular one (its axis)
+    face_ref: SubShapeRef | None = None             # a cylindrical Body face (its axis)
+    sketch_line_ref: SketchEntityRef | None = None  # a Sketch Line (entity_type LINE)
+
+ORIGIN_POINT_ID = "origin"
+ORIGIN_AXIS_IDS = ("x", "y", "z")
+REFERENCE_PLANE_IDS = ("XY", "XZ", "YZ")            # unchanged
+ORIGIN_ITEM_IDS = (ORIGIN_POINT_ID, *ORIGIN_AXIS_IDS, *REFERENCE_PLANE_IDS)
+```
+
+`PlaneRef` is unchanged: `fixed_plane` already is the Origin plane reference, and nothing else names an origin plane. `PatternDirectionRef`
+and `PatternAxisRef` are **deleted**; every field they typed becomes `AxisRef`, and the Revolve axes become `AxisRef` under a new name:
+
+| Field | Before | After |
+|---|---|---|
+| `PatternFeature.direction_1`, `direction_2` | `PatternDirectionRef` | `AxisRef` (direction only) |
+| `PatternFeature.axis` | `PatternAxisRef` | `AxisRef` |
+| `SurfaceFeature.direction_ref` | `PatternDirectionRef` | `AxisRef` (direction only) |
+| `MoveFaceFeature.direction_ref` | `PatternDirectionRef` | `AxisRef` (direction only) |
+| `MoveBodyFeature.rotation_axis` | `PatternAxisRef` | `AxisRef` |
+| `RevolveFeature.axis_ref` | `SketchEntityRef` (a Line) | **`RevolveFeature.axis: AxisRef`** |
+| `RevolveSurfaceFeature.axis_ref` | `SketchEntityRef` (a Line) | **`RevolveSurfaceFeature.axis: AxisRef`** |
+| `MateEntityRef` | `subshape_ref` / `plane_ref` / `point_ref` / `midplane` | + **`axis_ref: AxisRef`** (exactly one of five) |
+| `MeasureEntityRef` | `subshape_ref` (required) | `subshape_ref` optional + **`origin_item: str`** (one of `ORIGIN_ITEM_IDS`), exactly one (O3a builds it; section 7) |
+| `Part.hidden_reference_planes: set[str]` | the three plane ids | **`Part.hidden_origin_items: set[str]`**, any of `ORIGIN_ITEM_IDS`; empty = all seven shown. `reference_planes_hidden` (the derived bool) is kept for the transition only |
+
+The Revolve field is renamed (`axis`, as `PatternFeature.axis`) so the wire can carry both shapes during the transition (4.2). The
+direction-only uses read `AxisRef` the same way and ignore its origin.
+
+### 4.2 Wire (`backend/app/document/schemas.py`)
+
+- `PointRefSchema` gains `fixed_point: Literal["origin"] | None`. Additive.
+- `AxisRefSchema` (new) with `fixed_axis`, `edge_ref`, `face_ref`, `sketch_line_ref`. It **replaces** `PatternDirectionRefSchema` and
+  `PatternAxisRefSchema` and keeps their key names, so every request an old client sends still parses and every response only gains keys
+  (`face_ref` / `fixed_axis` null): additive for Pattern, Surface, Move Face and Move Body.
+- Revolve and Revolve surface create, update and preview bodies take **`axis: AxisRefSchema`**; the old **`axis_ref`** (a Sketch Line
+  `SketchEntityRefSchema`) is still accepted, exactly one of the two (422 otherwise), and stored as `AxisRef(sketch_line_ref=...)`. Their
+  responses carry `axis` and keep `axis_ref` (the Line when the axis is a Sketch Line, else null). **Transition field**: removed in O5a's
+  cleanup.
+- `MateEntityRefResponse` (also the request side of mates) gains `axis_ref: AxisRefSchema | None`. Additive.
+- `PartResponse` and `PartVisibilityResponse` gain `hidden_origin_items: list[str]` (sorted in `ORIGIN_ITEM_IDS` order) and keep
+  `hidden_reference_planes` (its planes) and `reference_planes_hidden` (all three planes hidden) derived from it. `PartVisibilityUpdate` gains
+  `origin_item_ids: list[Literal[...the seven...]]` and keeps `reference_planes` and `reference_plane_ids` (they name planes; the union is
+  applied). **Transition fields** `hidden_reference_planes`, `reference_planes_hidden`, `reference_planes`, `reference_plane_ids`: removed in O5a's
+  cleanup.
+- `MeasureEntityRefSchema`: `subshape_ref` optional, `origin_item` added (O3a).
+- `GET /health` `api_features` (`backend/app/main.py` `API_FEATURES`) gains `origin.references` (O1) so a client can tell a backend that
+  takes `fixed_point`, `fixed_axis` axes and `axis` from an older one, as `feature.insert_before` is used (spec section 13).
+
+### 4.3 Resolution
+
+One module, **`backend/app/document/origin_refs.py`** (new): `resolve_axis_ref(part, bodies, ref, excluded) -> gp_Ax1` and
+`axis_ref_direction(...) -> gp_Dir` (direction-only uses), moved and merged from `pattern._axis_from_ref` (edge, face, sketch line),
+`pattern.direction_vector` (edge, sketch line, fixed axis) and `revolve._resolve_axis` (sketch line, with its `invalid_axis_ref` errors). A fixed
+axis is `gp_Ax1((0, 0, 0), ±dir)`. Callers: `pattern.py`, `move_body.py`, `move_face.py`, `surface.py`, `split.py` (it calls `direction_vector` on a
+Surface feature's `direction_ref`), `revolve.py`, `revolve_surface.py`.
+
+- `create_plane.resolve_point_ref_position` gains the `fixed_point` branch: `(0.0, 0.0, 0.0)`. Every `PointRef` user gets it: create-plane
+  `THREE_POINTS`, `SketchOrigin.point_ref` (a sketch whose placement origin is the part origin: its projection), mates
+  (`assembly_solver._resolve_local_geometry`).
+- `assembly_solver._resolve_local_geometry` gains the `axis_ref` branch: `axis_origin`, `direction`, `perp` (`_axis_perpendicular`), exactly the
+  shape a straight edge gives, so CONCENTRIC / PARALLEL / ANGLE / COINCIDENT treat it as one.
+- **Errors keep their types** (clients show them): `invalid_axis_ref` (Revolve), `invalid_direction_ref`, `non_linear_edge`,
+  `unsupported_axis_edge`, `non_cylindrical_face` (pattern). One validator, `router._validate_axis_ref(ref, field_name, direction_only)`, replaces
+  `_validate_pattern_direction_ref` and `_validate_pattern_axis_ref`. Direction-only: a straight edge, a cylindrical face (its axis
+  direction), a Sketch Line or a fixed axis (today's direction rule plus `face_ref`). Full axis: also a circular edge.
+- **Point refs are validated in three places today**; make it one `_validate_point_ref` (exactly one of three): create-plane payload
+  validation, `_validate_sketch_origin` (around `router.py` 5730, "origin.point_ref"), and `_validate_mate_entity_ref` (exactly one of five).
+- **Graph** (`graph.py`): `_revolve_dependencies` and `_revolve_surface_dependencies` read `feature.axis_ref.sketch_id`; make one
+  `_axis_dependency(part, ref)` from `_pattern_direction_dependency` and `_pattern_axis_dependency` (a fixed axis depends on nothing, as a
+  `fixed_plane` does).
+- **Lost / moved references:** `subshape_identity._rebuild` walks every dataclass field, so `AxisRef.edge_ref` / `face_ref` are checked with no
+  change; the reported paths change (`axis.edge_ref`, `references[0].axis_ref.edge_ref`). Clients that label paths must know the new ones.
+- `mate_suggest.pick_kind`: an `axis_ref` is a new kind `AXIS`, suggested like `ROUND` (CONCENTRIC); a `fixed_point` is `OTHER`. (O4.)
+
+### 4.4 Native format (`backend/app/document/native_format.py`)
+
+- `SCHEMA_VERSION = 2` (the next free one: if P4-II bumped first, take the next).
+- `_point_ref_to_dict` / `_from_dict`: `fixed_point`.
+- `_pattern_direction_ref_*` and `_pattern_axis_ref_*` become `_axis_ref_to_dict` / `_axis_ref_from_dict`, keys `fixed_axis`, `edge_ref`,
+  `face_ref`, `sketch_line_ref` (written as today: every key, null when unset).
+- Revolve and Revolve surface: key **`axis`** (an `AxisRef` dict) instead of `axis_ref`; required.
+- Mates: `axis_ref` in `_mate_entity_ref_to_dict` / `_from_dict`.
+- Part: **`hidden_origin_items`** (sorted, written only when not empty) instead of `hidden_reference_planes`. Delete the read of the old
+  `hidden_reference_planes` and the `reference_planes_hidden` bool fallback (no migration).
+- O2 adds `world_axis_lines` to a sketch (section 5.2) with no version bump: a new key, written only when not empty.
+
+## 5. The sketch (O2): the frame change and its VR impact
+
+### 5.1 What changes, what does not
+
+- **The frame does not change.** `basis_for_sketch` (anchor plane, alignment, flip / turns, then the placement origin) stays exactly as built;
+  a sketch point `(u, v)` is still `resolved_frame_origin + u * resolved_x_axis + v * resolved_y_axis`. `SketchFeature.origin`, Pick origin, the
+  "auto" bottom-left corner, `x_axis_ref` alignment: unchanged, and they now only move the sheet's frame (D4).
+- **The origin Point moves.** Today `Sketch.origin_point()` makes a Point at local `(0, 0)` and the solver pins it. After O2 the document
+  layer keeps that same Point (same id, `origin_point_id`, still pinned, still not deletable or movable) **at the projection of the part origin**:
+  `u0 = dot(-O, x)`, `v0 = dot(-O, y)` with `O, x, y` the resolved frame. On a fixed plane with no placement origin that is `(0, 0)` as today,
+  so most sketches and files do not change. On a face sketch whose frame sits at the face's corner it is wherever the part origin projects.
+- **Axis lines are added** (D2, D6): for each world axis `a` with `|dot(a, n)| < 1e-9`, a **construction Line** from the origin Point to a
+  pinned **tip Point** at `(u0, v0) + L * (dot(a, x), dot(a, y))`, `L` a fixed length (start from 10 mm and check part 1's calibration, below).
+  Clients draw it infinite (D2); the tip is an implementation detail: never drawn, selected, snapped to, dimensioned to or numbered.
+- **Geometry tied to the origin follows the part origin.** When the frame moves (Pick origin, flip, rotate, alignment, a redefined plane, an
+  upstream change), the origin Point and tips move in local coordinates; part 5's re-solve in `refresh_external_references` (it re-solves a
+  scratch copy when it moved any Point and writes it back only if it converged) carries everything constrained to them, while free geometry moves
+  with the frame, as 3b decided. A sketch that cannot follow (a conflict) keeps the old write-back rule (rigid guess only) and reads not converged.
+- **An axis that stops being parallel** (the plane was redefined): if nothing refers to its Line, the Line and tip are removed; if something
+  does, they stay where they were, pinned, and the sketch feature reports a lost reference `world_axis_lines.<axis>` with the reason
+  `axis_not_parallel` (the tree's usual red state), as a lost vertex reference keeps its last position.
+
+### 5.2 Sketch model and wire (`backend/app/sketch/`)
+
+- `Sketch.world_axis_lines: dict[str, str]` (`"x"` / `"y"` / `"z"` -> Line id; the Line's `start_point_id` is the origin Point, its
+  `end_point_id` the tip). Persisted under `world_axis_lines`, written when not empty (`native_format.sketch_to_dict`, beside
+  `origin_point_id`).
+- `Sketch.origin_geometry_point_ids` (the origin Point and every tip) and `Sketch.is_origin_geometry(id)` (those Points and the axis Lines):
+  the one test every place that special-cases the origin today uses instead of `== origin_point_id`.
+- `SketchResponse` (`app/sketch/schemas.py`, beside `origin_point_id`) gains `world_axis_lines: dict[str, str]` (additive). The Lines and tip
+  Points are in the ordinary `lines` / `points`, so an older client draws them as short construction lines; it cannot move them (the backend pins
+  the tips and the origin and refuses the edits of 5.3).
+- The bare `/sketch` API (no SketchFeature) cannot know the part: it keeps `origin_point()` at `(0, 0)` and makes no axis lines. The document
+  layer makes them when a SketchFeature is created and, in the refresh, whenever they are missing (the same "ensure" rule `origin_point()` has;
+  needed because a client can make the Sketch first and wrap it after).
+
+### 5.3 Places that special-case the origin today (each must also cover the axis lines and tips)
+
+| Where | What |
+|---|---|
+| `app/sketch/solver.py` (`origin_point_id=` around 708, 727, 755-759, 1354, 1652) | pins the origin in the fixed group; pin every origin-geometry Point |
+| `app/sketch/freedom.py` (around 129) | adds the origin to the pinned set; add the tips. Re-run part 1's calibration tests (`tests/test_sketch_freedom.py`): the tips widen the sketch's extent, which sets the probe nudge (bounded 0.02-0.05 mm) |
+| `app/sketch/router.py` (`update_point` around 897, the bulk update around 2170, `is_fixed` around 1915 and 1989) | refuse moving the origin; extend to tips, and refuse delete, trim / split / extend, fillet / chamfer of a corner, construction toggle and any edit of an axis Line (find every route that takes a Line id; 422 `origin_geometry_locked`) |
+| `app/sketch/numbering.py` (around 98, 157, 181) | the origin has no number; neither do the axis Lines and tips |
+| `app/sketch/point_merge.py` (around 111) | the origin cannot be merged; nor can a tip |
+| `app/document/projected_curves.py` (around 348) | the origin is never pruned as unused; nor are the tips and axis Lines |
+| `app/sketch/models.py` `origin_point()` (around 1429) | unchanged (the lazy `(0, 0)` Point); the document layer moves it |
+| `app/document/create_plane.py` `refresh_external_references` (918) | new step first: place the origin Point and tips from the resolved basis, make missing axis Lines, retire non-parallel ones (5.1). Then the existing reference refresh and part 5's re-solve |
+| `app/document/router.py` `_sketch_reference_state` (1071) and the sketch-feature create, `sketch-origin` (around 5748) and `sketch-alignment` (around 5784) PATCHes, and the flip / rotation update | today the refresh runs from the features listing; make sure every route that changes a sketch's frame runs it before answering, so the sketch read next has the origin where it belongs |
+
+Usable in constraints as ordinary geometry: Coincident and Point on Line (to the infinite line), Collinear, Parallel / Perpendicular / Angle,
+point-line Distance, Symmetric about a line, Mirror about (a `SketchMirrorInstance` axis is a Line id of the same sketch), a 2D pattern's
+`line_id`. Inference snaps onto them (clients, 5.4). A constraint between two pieces of origin geometry only is redundant; P4-I refuses it
+(if P4-I is not merged when O2 lands, O2 adds the test and P4-I keeps it green).
+
+### 5.4 Clients
+
+**Flutter sketcher** (`client/lib/sketch/`, O2): `SketchDto` / `sketch_api_client.dart` parses `world_axis_lines`; `SketchController`
+(`_originPointId` and its uses: `_isPointDragLocked`, `fixedPointIds` around 3018, the drag pins around 7914 and 7938, the hit-test exclusions
+around 4955, 5211, 5604) treats every origin-geometry id as the origin is treated; `sketch_canvas.dart` draws each axis Line infinite across the
+canvas, dashed, in `triadColorX` / `Y` / `Z` (`viewport3d/triad.dart`), hit-tests it along its whole length, never draws or hits the tips;
+inference snaps a point onto an axis line anywhere along it (Point on Line); `dof_analysis.dart`'s leftovers (after P2) and the colours ignore
+origin geometry; the 3D sketch geometry (`viewport3d/sketch_geometry_3d.dart`, `originPointId` around 358 and 1242) draws neither the tips nor the
+axis Lines (the 3D view has the real axes, O3a). The origin marker is drawn where the Point is (it already reads the Point's coordinates, not
+`(0, 0)`).
+
+**DIDSA-VR impact (O5a):**
+- **Frames: none.** VR builds a sketch's frame from the resolved frame (`SketchMath.with_frame`), which O2 does not change; `with_origin` and
+  `fixed_basis` stay as the older-backend path.
+- **The origin Point: none in the code.** VR reads `origin_point_id` from the backend (`sketch_session.gd` `origin_id`, around 168 and 190) and
+  the Point's coordinates (`_point_at_origin`, snapping `snap_resolver.gd` around 90-96, `is_origin`), never assumes `(0, 0)`.
+- **What changes:** `sketch_view.gd` draws "the origin's axes" as a cross at sheet `(0, 0)` (around 555-560); after O2 `(0, 0)` is the frame,
+  not the origin. Draw the axis Lines from `world_axis_lines` across the sheet window in the axis colours, and keep the `(0, 0)` cross only as a
+  grey frame mark. `sketch_session.gd` keeps `world_axis_lines` and treats the tips like the origin (`is_origin` and the fixed / pinned sets
+  around 3620, 4125, 4156); `snap_resolver.gd` snaps onto axis Lines along their whole length and never to a tip; point drag and delete refuse
+  them (the backend refuses too). `tests/helpers/fake_cad.gd` (the sketch create around 198) returns `world_axis_lines`.
+- **Tests that may assume the origin at `(0, 0)` on a face sketch:** `tests/sketch_origin.gd`, `tests/design_table_sketch_origin.gd`,
+  `tests/design_table_sketch_frame.gd` (check each).
+
+## 6. Tree contract version 7 (O3a)
+
+A change of the contract (spec rule: the spec, the reference, the vectors and both clients at once; Flutter in O3a, VR in O5a).
+
+- **Spec section 13**, Origin folder: `count` **7**; when open it lists, in this order, `origin_point` "Origin point" (`K#point:origin`),
+  `origin_axis` "X axis" / "Y axis" / "Z axis" (`K#axis:x` / `y` / `z`), then the three `default_plane` rows as now (`K#plane:xy` / `xz` / `yz`).
+  The new rows behave as `default_plane` rows do: state `hidden` or `none`, `hidden` flag, no bubble, cannot open, never open keys, read-only away
+  from the live part (`hidden` false, state `none`, `type` null when `live` is given). Keys: `#point:` and `#axis:` are new prefixes, so they
+  cannot collide with `#plane:` keys or `#origin` (the folder key is `K#origin`; no key starts `K#origin:`).
+- **Input** `live.default_planes_hidden` (`{xy, xz, yz}`) is **renamed `live.origin_items_hidden`**: `{origin, x, y, z, xy, xz, yz}`, a
+  missing key false. (Renamed with the model field, as the plan says.)
+- **Spec section 7** (row kinds list), **8** (key table), **11 / 13** (the filter: the new rows match by label and `:hidden` as the default planes
+  do; "axis" lists the three axes of every part row whose Origin is open, as "xy" lists the XY plane today), **12** (never open keys), **9**
+  (version 7; which cases changed).
+- **Picker rule (new paragraph in section 13, client rule, no vectors):** while a feature picker is open, the Origin rows of a part that is not
+  live are locked (today's behaviour); while a **mate picker or Measure** is open, the Origin rows of any part row are pickable (D5). The live
+  part's own Origin rows are pickable by any picker that takes their kind.
+- `tools/assembly_tree_vectors/reference.py`: `DEFAULT_PLANES` and `emit_origin` (around 344 and 541) become the seven items; the input name;
+  `generate.py`: `VERSION = 7` and its history comment, new cases (an Origin open on the live part with some items hidden; on a part row that is
+  not live; a filter "axis" and `:hidden` over the new rows; a restore dropping a stored `K#axis:x`), `generate.py --changed` against v6 to list
+  the changed cases in spec section 9 (every case listing an `origin_folder` row changes, its `count`; every case with an Origin open gains four
+  rows); `test_reference.py`; `docs/assembly-tree/vectors.json`; `backend/tests/data/assembly_tree_rollup_vectors.json` (regenerated; it carries
+  no origin rows, only `schema_version`, section 12).
+- **Flutter adopts v7 in the same PR:** `assembly_tree_model.dart` (`AssemblyRowKind` gains `originPoint`, `originAxis`; the hidden map;
+  `_withPick` takes the D5 rule: a picker gains a flag `takesOtherPartsOrigin`, set by the mate pickers and Measure), `assembly_tree_view.dart` (the row kinds
+  around 2178 and the icons around 2456-2505), `part_screen.dart` (`hiddenDefaultPlanes:` around 31607 becomes the origin map; `_onTreeRowTap`
+  (around 27108), the long-press and context-menu switches (around 27214, 27248) and the live-row handlers around 31722-31815 gain the two kinds), `test/assembly_tree_model_test.dart` and the vector runner.
+- Sequencing (plan, "Sequencing with the tree work"): start when no tree chunk is open, and take the next free contract version (7 unless a
+  tree chunk took it). On 8 Dec none is open (DIDSA-CAD #448 and DIDSA-VR #114 are merged); the round-3 device checks may add a chunk.
+
+## 7. Flutter 3D (O3a)
+
+- **Drawing.** `viewport3d/reference_planes.dart` draws the three planes. Add the point and three axes at world zero at a **screen-constant size**
+  (an axis a fixed number of logical pixels long, the point a fixed radius), in `triadColorX` / `Y` / `Z`; each item honours
+  `Part.hidden_origin_items`. Only the live part's Origin is drawn in 3D (as the planes today); another part's Origin is reached through its tree
+  rows (D5) and, in O4, drawn while a mate picker has it in hand.
+- **Picking.** `SelectionEntityKind` (`selection_hit_test.dart`) gains `originPoint` and `originAxis` beside `referencePlane`, with the
+  selection filter, Select Other, the selection drawer and context panel (`selection_filter.dart`, `select_other_sheet.dart`,
+  `selection_list_drawer.dart`, `selection_context_panel.dart`, `selection_actions.dart`). Hit test in screen space (a point radius, a segment
+  distance).
+- **Pickers that accept them:** sketch plane (planes, as now); Revolve and Revolve surface axis (an axis: send `axis: {fixed_axis}`; the
+  axis pick may also take a straight or circular Body edge, which O1 makes valid); Pattern direction and axis, Move Body rotation axis, Move
+  Face and Surface direction (`fixed_axis`, wire unchanged); Mirror plane (planes, as now); create plane `THREE_POINTS` (the origin point as
+  `{fixed_point: "origin"}`); Measure (`origin_item`, below); mates in O4. `move_face_panel.dart` and `surface_panel.dart` already offer X / Y / Z by
+  buttons: keep them, and let a pick of an origin axis set the same value.
+- **DTOs** (`api/document_api_client.dart`): `AxisRefDto` replaces `PatternDirectionRefDto` (around 717) and `PatternAxisRefDto` (around 746);
+  `PointRefDto` (around 551) gains `fixedPoint`; Revolve DTOs send and read `axis`; `MateEntityRefDto` (around 2430) gains `axisRef`; Part DTOs
+  read `hidden_origin_items` and the visibility call sends `origin_item_ids`.
+- **Visibility:** `_hiddenReferencePlanes` (`part_screen.dart`, `part_viewport.dart`, `sketch/sketch_screen.dart` passes all three hidden) becomes
+  the origin items' set. "Show / Hide Reference Planes" (`viewport_context_menus.dart` around 120, `part_toolbar.dart` `referencePlanesHidden`)
+  becomes **Show / Hide Origin** (all seven); each row's eye in the tree hides one item.
+- **Triad (D3):** delete `PartViewport.anchorTriadAtOrigin` (`part_viewport.dart` around 1115, its painter around 8257, the call in
+  `part_screen.dart` around 33126); while a tool panel is open (`_anyToolPanelOpen`) the triad is not painted. Its tests change with it.
+- **Measure** (`backend/app/document/measure.py` and its client): `MeasureEntityRef.origin_item` resolves to geometry, not a sub-shape. The
+  point is `BRepBuilderAPI_MakeVertex` at the origin, so the existing pair code works for it; an axis and a plane need the analytic cases
+  `measure.py` already has for faces and axes (`_axis_to_axis_distance`, `_point_to_plane_distance`) fed from a `gp_Ax1` / `gp_Pln` rather than a
+  shape, not a finite OCCT edge or face (a closest point past its end would be wrong). Results: point-point, point-axis, point-plane, axis-axis,
+  axis-plane (angle, distance when parallel), plane-plane, and each against a picked vertex, edge or face where the existing code can answer.
+  On an occurrence the item is placed by its transform, as `occurrence_id` already is.
+
+## 8. Assemblies (O4)
+
+- **The assembly origin** is the root part's Origin (`MateEntityRef.occurrence_id == ""`, the root's own content, as `MeasureEntityRef` uses
+  it). Check that the assembly solver accepts a mate whose one side is the root's own content; if it does not, that is O4's first change.
+- **Each occurrence's Origin is pickable for mates** (D5): in the tree (lift the lock for the mate pickers, section 6) and in 3D: while a mate
+  picker is open, the Origin of the component under the pointer (or the selected one) is drawn at its placement and can be picked. A pick
+  makes a `MateEntityRef` with `point_ref {fixed_point}`, `axis_ref {fixed_axis}` or `plane_ref {fixed_plane}` and the occurrence's id. Which
+  mate types take which kind: as a straight edge (axis), a vertex (point), a planar face (plane) today; the router's `_validate_mate_entity_ref`
+  rules apply unchanged once `axis_ref` is accepted.
+- **Mate to origin** (D1): a component menu action (and VR's in O5b). Recommended form: three COINCIDENT mates between the component's XY / XZ
+  / YZ and the root's, aligned, which fully define it; first measure what the assembly solver answers for them (DOF 0, converged, no conflict;
+  it accepts redundant-but-consistent mates through its residual check). If it does not settle, use COINCIDENT origin points plus PARALLEL
+  Z axes plus PARALLEL X axes and say why. Offered on a component that is not grounded; on a grounded one the action says "grounded: Float it
+  first", as VR's mates tool does. The first component stays grounded (D1).
+- `mate_suggest.py` (`pick_kind` around 47): the `AXIS` kind (4.3); with a round face or circle, suggest CONCENTRIC.
+- `mate_status.py`, `mate_measure.py`, `occurrence_moves.py`, `pattern_dissolve.py`, `section.py`, `assembly.py`, `assembly_group.py`: they copy or
+  read mate references; check each still carries an `axis_ref` (most go through `dataclasses.replace` or `_rebuild` and need nothing;
+  `assembly_group.py` around 522 builds `MateEntityRef(... plane_ref=...)` for a Width mate's sides, unaffected).
+- `ComponentPatternAxis` (a free origin and direction, deliberately not resolved from geometry) is **not** changed: picking an occurrence's
+  axis for a component pattern is later work (section 14).
+
+## 9. The AI plan (O3b)
+
+The plan language is validated by the backend (`ai_plan.py`, `ai_plan_schemas.py`) and run by Flutter (`client/lib/ai/ai_plan.dart`,
+`ai_plan_translator.dart`, described to the model by `ai_scoping_prompt.dart`), so both change in one PR:
+
+- `RevolveStep.axis_ref: str` (the `local_id` of a `sketch_line` step) becomes **`axis: AxisStep`**.
+- `PatternDirectionStep` and `PatternAxisStep` become one **`AxisStep`**: `fixed_axis` or `sketch_line_ref` (a `local_id`), exactly one. This
+  also lets a Circular Pattern turn about Z, which `PatternAxisStep` could not (its docstring says why: `PatternAxisRef` had no fixed axis).
+- `MoveBodyStep.rotation_axis` takes `AxisStep`.
+- `MateEntityRefStep`: `point_ref` may be `{fixed_point: "origin"}`; new `axis_ref` (`{fixed_axis}` only: a plan has no edges, as today).
+- `MirrorPlaneStep` keeps `fixed_plane`. `CreatePlaneStep`'s points may be the origin.
+- Translator: `_axis_ref` / the direction helper (`ai_plan.py` around 1613-1643) and Flutter's twin build `AxisRefDto`; the summary
+  (`ai_plan_summary.dart`) names the origin items; the prompt (`ai_scoping_prompt.dart`) and `docs/ai-modelling/03-structured-plan-schema.md`,
+  `04-translator-and-execution.md`, `07-editable-system-prompt.md` describe the new shapes. Tests: `backend/tests/test_ai_plan_validate.py`,
+  `test_validation_uses_body_cache.py`, `client/test/ai_scoping_prompt_test.dart`, `ai_plan_translator_test.dart`.
+- The AI eval fixtures (`tools/ai_eval/fixtures/plt-platform-6m-25t/plan/*.json`) use none of these steps' axis fields (checked); their
+  `.didsa` files are regenerated in O1 for the version alone.
+
+## 10. VR (O5a, O5b)
+
+**O5a: the tree, the sketch, the new wire, and the cleanup.**
+- Contract v7: copy `vectors.json` to `tests/fixtures/assembly_tree_vectors.json`; `scripts/tree/occurrence_tree_model.gd` (`DEFAULT_PLANES`
+  around 954, the Origin emit around 998-1003, the kinds around 1073-1077, `NON_MATCHING_KINDS`, `OPEN_KINDS`); `occurrence_tree_view.gd` (the
+  kinds around 2109-2112); `design_table/build_tree.gd` `live_part` (`default_planes_hidden` around 413 becomes `origin_items_hidden`: VR's
+  "Origin, axes" switch for the point and axes, "Ref. planes" for the planes); `design_table/table_tree_window.gd` (the kinds around 354-407,
+  535, 582: the eyes of the new rows drive `Visibility.ORIGIN_AXES`); `tests/occurrence_tree_model.gd` (`version == 7`, the per-kind counts
+  around 218), `tests/tree_c8.gd`, `tests/tree_x11.gd`, `tests/design_table_build_tree.gd`, `tests/design_table_visibility_tree.gd`.
+- The sketch (section 5.4).
+- The wire: Revolve sends `axis` (`design_table/part_features.gd` around 68 builds `axis_ref` from a Sketch Line); a revolve axis may also be
+  an origin axis (picked in O5b). Pattern, Move Face (`pattern_tool.gd` around 160-223, `move_face_tool.gd` around 89, `part_features.gd` around
+  304) already send `fixed_axis` and keep working; `helix_tool.gd`, `gear_common.gd`, `mirror_tool.gd`, `split_tool.gd`, `build_tree.gd` around 114
+  keep `fixed_plane` unchanged. `docs/backend-api-notes.md`, `docs/status.md`.
+- **Cleanup (a small DIDSA-CAD PR, last):** once Flutter (O3a) and VR (this session) send `axis` and `origin_item_ids` and read
+  `hidden_origin_items`, delete the transition fields of 4.2 (Revolve `axis_ref`; `hidden_reference_planes`, `reference_planes_hidden`,
+  `reference_planes`, `reference_plane_ids`). Grep both clients for them first.
+
+**O5b: the origin in 3D, picks and mates.**
+- `design_table/origin_axes.gd` becomes pickable (the point and the three axes, hit-tested by hand as `plane_markers.gd` does its planes); a pick
+  feeds the revolve axis, the pattern direction and axis, move face / body, and the mates tool.
+- `scripts/mates_tool.gd` (the reference kinds around 304-306): `point_ref {fixed_point}`, `axis_ref {fixed_axis}`, `plane_ref {fixed_plane}` on any
+  occurrence; the World tree's Origin rows pickable while the mates tool picks (D5); **Mate to origin** in VR's component menu, O4's form.
+- `scripts/measure_tool.gd` (it posts `MeasureEntityRef`s with a `subshape_ref`, around 143-156): an origin pick sends `origin_item`.
+- `docs/backend-api-notes.md`, `docs/status.md`. Never "works on the headset".
+
+## 11. Every consumer to change
+
+From `git grep -lwE` over the names the brief lists (`fixed_plane`, `hidden_reference_planes`, `fixed_axis`, `FixedAxis`, `axis_ref`,
+`PointRef`, `MateEntityRef`, `origin_folder`, `originFolder`, `default_plane`, `default_planes_hidden`) plus `PatternDirectionRef`,
+`PatternAxisRef`, their Dart DTO names, `axisRef`, `fixedAxis`, `fixedPlane`, `hiddenReferencePlanes`, `referencePlanesHidden`, `defaultPlane`.
+Rerun it at the start of each session; "no change" rows are listed so nobody re-checks them.
+
+### 11.1 DIDSA-CAD backend (`backend/app/`)
+
+| File | Change | Session |
+|---|---|---|
+| `document/models.py` | `FixedPoint`, `AxisRef`, `PointRef.fixed_point`, the fields of 4.1, `MateEntityRef.axis_ref`, `Part.hidden_origin_items`, `ORIGIN_*` ids; delete `PatternDirectionRef`, `PatternAxisRef`; docstrings | O1 (Measure: O3a) |
+| `document/schemas.py` | 4.2 | O1 (Measure: O3a) |
+| `document/router.py` | converters (`_pattern_direction_ref_to_domain` / `_to_schema`, `_pattern_axis_ref_*`, around 893-925) become `_axis_ref_*`; `_validate_axis_ref`, `_validate_point_ref`; Revolve / Revolve-surface create, update, preview take `axis` or `axis_ref`; responses; `set_part_visibility` (around 3783) and `_part_response` (around 558); `_validate_mate_entity_ref` (around 4208); the sketch routes of 5.3 | O1, O2 |
+| `document/native_format.py` | 4.4; O2's `world_axis_lines` | O1, O2 |
+| `document/origin_refs.py` (new) | 4.3 | O1 |
+| `document/pattern.py` | `_axis_from_ref` and `direction_vector` move to `origin_refs.py`; `_FIXED_AXIS_DIRECTIONS` with them | O1 |
+| `document/revolve.py`, `revolve_surface.py` | `_resolve_axis` moves to `origin_refs.py`; read `feature.axis` | O1 |
+| `document/move_body.py`, `move_face.py`, `surface.py`, `split.py` | call `origin_refs` | O1 |
+| `document/create_plane.py` | `resolve_point_ref_position` `fixed_point`; `refresh_external_references` origin step (5.1) | O1, O2 |
+| `document/plane_geometry.py` | docstrings only (`PointRef` mentions) | O1 |
+| `document/graph.py` | `_axis_dependency` (4.3) | O1 |
+| `document/assembly_solver.py` | `axis_ref` branch in `_resolve_local_geometry`; `fixed_point` through `resolve_point_ref_position`. (Its `fixed_axis` at around 569 is a parameter name: no change) | O1 |
+| `document/mate_suggest.py` | `AXIS` kind | O4 |
+| `document/measure.py` | `origin_item` (section 7) | O3a |
+| `document/ai_plan.py`, `ai_plan_schemas.py` | section 9 | O3b |
+| `document/curve.py` | none (Helix keeps `PlaneRef`) | - |
+| `document/sweep.py`, `sketch_origin.py`, `subshape_identity.py`, `assembly.py`, `assembly_group.py`, `occurrence_moves.py`, `pattern_dissolve.py`, `section.py` | none expected (docstrings, or generic walks); check that a mate's `axis_ref` survives each | O1 / O4 check |
+| `document/step_assembly.py` | `build_native_payload(..., schema_version: int = 1)` defaults to `SCHEMA_VERSION` | O1 |
+| `document/add_component.py` | none (compares the two files' versions) | - |
+| `sketch/models.py` | `world_axis_lines`, `origin_geometry_point_ids`, `is_origin_geometry`; `SketchFixedAxis` unchanged | O2 |
+| `sketch/solver.py`, `freedom.py`, `router.py`, `numbering.py`, `point_merge.py`, `schemas.py`; `document/projected_curves.py` | 5.3 | O2 |
+| `main.py` `API_FEATURES` (`GET /health`) | `origin.references` (O1), `origin.sketch_axes` (O2), `origin.measure` (O3a) | O1-O3a |
+
+Backend tests: 61 test files name one of these today; the ones that build `PatternDirectionRef` / `PatternAxisRef` / Revolve `axis_ref` or
+`hidden_reference_planes` change with O1 (chiefly `test_stage_j_pattern.py`, `test_stage_k_pattern_circular.py`, `test_stage_l_pattern_skip.py`,
+`test_stage_f_revolve.py`, `test_stage_f_graph.py`, `test_revolve_surface_feature.py`, `test_revolve_thin.py`, `test_surface.py`,
+`test_surface_graph.py`, `test_stage_native_format.py`, `test_part_visibility.py` (its old-bool test is deleted), `test_resolve_feature_produces.py`,
+`test_ai_plan_validate.py`). New: `tests/test_origin_refs.py` (every consumer with each kind of `AxisRef`, the origin `PointRef`, the
+errors), `tests/test_sketch_part_origin.py` (O2).
+
+### 11.2 DIDSA-CAD Flutter (`client/lib/`)
+
+| File | Change | Session |
+|---|---|---|
+| `api/document_api_client.dart` | `AxisRefDto`, `PointRefDto.fixedPoint`, Revolve `axis`, `MateEntityRefDto.axisRef`, `hidden_origin_items`, visibility, Measure | O3a (Mates: O4) |
+| `api/sketch_api_client.dart` | `world_axis_lines` (its `SketchPatternDirectionDto.fixedAxis` is sketch-local: no change) | O2 |
+| `assembly/assembly_tree_model.dart`, `viewport3d/assembly_tree_view.dart` | contract v7, the picker rule | O3a (mate pickers' flag set: O4) |
+| `viewport3d/part_screen.dart` | origin pickers, visibility, tree rows, triad call, Revolve axis, Mate to origin | O3a, O4 |
+| `viewport3d/part_viewport.dart`, `reference_planes.dart`, `triad.dart` | drawing, hit test, triad (D3) | O3a |
+| `viewport3d/selection_hit_test.dart`, `selection_filter.dart`, `select_other_sheet.dart`, `selection_list_drawer.dart`, `selection_context_panel.dart`, `selection_actions.dart` | `originPoint`, `originAxis` kinds | O3a |
+| `viewport3d/move_face_panel.dart`, `surface_panel.dart`, `mirror_panel.dart` | an origin pick sets the axis / plane | O3a |
+| `viewport3d/width_pick.dart` | Width's sides may be origin planes of an occurrence | O4 |
+| `viewport3d/part_toolbar.dart`, `viewport_context_menus.dart` | Show / Hide Origin | O3a |
+| `gear/gear_design_screen.dart`, `bevel_design_screen.dart`, `gear_chain_design_screen.dart` | none (`PlaneRefDto.fixedPlane` unchanged) | - |
+| `sketch/sketch_controller.dart`, `sketch_canvas.dart`, `sketch_screen.dart`, `dof_analysis.dart`; `viewport3d/sketch_geometry_3d.dart` | 5.4 (the `fixedAxis` hits in `sketch_controller.dart`, `pattern_mirror_expansion.dart`, `sketch_geometry_3d.dart` are sketch-local: no change) | O2 |
+| `ai/ai_plan.dart`, `ai_plan_translator.dart`, `ai_scoping_prompt.dart`, `ai_plan_summary.dart` | section 9 | O3b |
+| `assembly/assembly_graph_composer.dart` (`'schema_version': 1`, around 471), `assembly/relative_path.dart` (comment around 52) | the version from the backend's constant or the files read, not a literal | O1 |
+
+Flutter tests naming these today: `ai_scoping_prompt_test.dart`, `assembly_tree_helpers_test.dart`, `assembly_tree_model_test.dart`,
+`document_api_client_test.dart`, `mate_first_guess_m4_test.dart`, `mate_hover_light_test.dart`, `mate_measured_distance_m41_test.dart`,
+`part_screen_test.dart`, `pattern_followers_test.dart`, `sketch_controller_test.dart`, `sketch_geometry_3d_test.dart`, `touch_pivot_test.dart`,
+`width_mate_test.dart`; plus every test holding a native document inline (section 12).
+
+### 11.3 DIDSA-CAD tree contract and tools
+
+`docs/assembly-tree/spec.md` (sections 7, 8, 9, 11, 12, 13), `tools/assembly_tree_vectors/reference.py`, `generate.py`, `test_reference.py`,
+`docs/assembly-tree/vectors.json`, `backend/tests/data/assembly_tree_rollup_vectors.json` (O3a; the rollup's `schema_version` in O1, by
+rerunning `generate.py`). `tools/assembly_tree_vectors/generate.py` `native_document` (around 1164) writes `"schema_version": 1`: take the
+backend's constant (O1).
+
+### 11.4 DIDSA-VR (`scripts/`)
+
+| File | Change | Session |
+|---|---|---|
+| `tree/occurrence_tree_model.gd`, `tree/occurrence_tree_view.gd`, `design_table/build_tree.gd`, `design_table/table_tree_window.gd` | contract v7 | O5a |
+| `design_table/sketch_session.gd`, `sketch_view.gd`, `snap_resolver.gd`, `point_drag.gd` | axis lines and tips (5.4) | O5a |
+| `design_table/part_features.gd` | Revolve `axis` (around 68) | O5a |
+| `design_table/features/pattern_tool.gd`, `move_face_tool.gd` | none for the wire; an origin pick in O5b | O5b |
+| `design_table/features/helix_tool.gd`, `gear_common.gd`, `mirror_tool.gd`, `split_tool.gd`, `spring_tool.gd` | none (`fixed_plane`, Helix `PlaneRef`) | - |
+| `design_table/origin_axes.gd`, `plane_markers.gd`, `table_editor.gd` | pickable origin items | O5b |
+| `mates_tool.gd`, `measure_tool.gd` | origin references in mates (and measure) | O5b |
+| `main.gd` (`_SNAPSHOT_SCHEMA_VERSION := 1`, around 2677) | the new version | O1 |
+| `native_compose.gd` (around 144), `project_save.gd` (around 133) | none (they copy `schema_version` from the file) | - |
+| `tests/helpers/fake_cad.gd` | `world_axis_lines`; Revolve `axis`; visibility fields | O5a |
+
+DIDSA-VR tests naming these: listed by `git grep -lwE` in that repo (the design-table feature tests, `tests/mate_health.gd`,
+`tests/mate_highlight.gd`, `tests/design_table_mates.gd`, `tests/pattern_followers.gd`, the tree tests of section 10, `tests/e2e_gears.gd`).
+
+## 12. The native format change and the files to regenerate
+
+**O1 bumps `SCHEMA_VERSION` to 2** (4.4). The backend refuses any other version (`native_format.import_native`), so every native document
+in both repos is regenerated **in O1**, by a throwaway script (not committed as a loader path): read each file, set `schema_version` 2, rewrite
+the changed keys (a Revolve's / Revolve surface's `axis_ref` Line becomes `axis: {sketch_line_ref: ..., fixed_axis: null, edge_ref: null,
+face_ref: null}`; a Part's `hidden_reference_planes` becomes `hidden_origin_items`; a pattern's `direction_*` / `axis` and the surface / move
+references gain the `face_ref` / `fixed_axis` keys), import it into the new backend, export it, and commit the export. Check each still loads in
+the backend tests and both clients' tests.
+
+| Repo | Files |
+|---|---|
+| DIDSA-CAD | `backend/tests/data/` (`*.didsa`, `*.DIDSAprt`, `mitred_frame_member.didsa.json`; folders `broken_mate_deep/`, `bug_report_2026_12_03/`, `frame_ai_test/`, `table_top_frame/`: 26 files), `client/test/data/` (3), `client/test/fixtures/` (2), `docs/assembly-tree/test-documents/broken-mate-3-deep/` (8; made by `tools/test_documents/broken_mate_deep.py`, rerun it), `tools/ai_eval/fixtures/plt-platform-6m-25t/` (15 `.didsa`), `backend/tests/data/assembly_tree_rollup_vectors.json` (rerun `generate.py`) |
+| DIDSA-VR | `assembly.didsa`, `demo/assemblies/` (`gear_train/` 1, `plate_and_peg/` 3, `table/` 5; shipped in the APK), `tests/data/` (4), `tests/fixtures/` (3) |
+| Inline documents in code | DIDSA-CAD: the backend tests and tools that write `"schema_version": 1` (today `git grep -l schema_version -- backend client tools`, data files left out, lists 36 backend files (4 of them in `app/`), 20 client files and 3 tools); DIDSA-VR: `git grep -l schema_version -- tests tools` lists 21 `.gd` tests, `tests/e2e/session_common.py` and `tools/assembly_tree_render_check/assembly_tree_render_check.gd` (the last two copy the exported version). Use the constant where the code can see it; otherwise the literal 2 |
+
+Tests that exist to load **old** files (`backend/tests/test_didsacad_backward_compat.py`, `client/test/data/*_legacy.didsa`,
+`gear_train_demo_old_bevel_indices.didsa`, `test_part_visibility.py`'s old-bool case) keep only what still means something after
+regeneration; delete what tested a fallback this scope removes, and say so in the PR.
+
+**Deployment, said plainly:** after O1, files saved by an older client or server do not load, and the Pi server and both clients must be
+updated together for files to open (the API itself stays additive). The owner's own files on devices and on the server need re-saving from a
+pre-O1 build first, or are lost; the owner accepted that no compatibility is owed. **O2 does not bump:** `world_axis_lines` is a new key the
+refresh fills in when missing, and O2 reruns the script so the committed files carry stable ids. **P4-II also regenerates the files**: the
+second of O1 and P4-II to merge reruns its script on the other's outputs.
+
+## 13. Sessions and dependencies
+
+| Wave | Session | Repos | Starts when | Model, effort |
+|---|---|---|---|---|
+| 1 | **O1** Backend: the origin references, `AxisRef`, visibility, format v2, files | DIDSA-CAD (backend; the client's version literal and inline docs), DIDSA-VR (files, `main.gd` constant) | now; independent of P2-P5 and S (coordinate the files with P4-II) | Opus, high |
+| 2 | **O2** Sketch: the projected origin and axis lines (backend + Flutter sketcher) | DIDSA-CAD (DIDSA-VR for the env script) | O1 merged | Opus, high |
+| 2 | **O3a** Flutter 3D origin, tree contract v7, pickers, Measure, triad | DIDSA-CAD | O1 merged; no tree chunk open | Opus, high |
+| 2 | **O3b** AI plan: axes and the origin in plans | DIDSA-CAD | O1 merged | Sonnet, medium |
+| 3 | **O4** Assemblies: origins in mates, Mate to origin | DIDSA-CAD | O3a merged | Opus, high |
+| 4 | **O5a** VR: contract v7, sketch axis lines, the new wire; then the DIDSA-CAD transition cleanup | DIDSA-VR, DIDSA-CAD | O2 and O3a merged (O3b too, for the cleanup's grep) | Sonnet, high |
+| 5 | **O5b** VR: the origin in 3D, picks, mates, Mate to origin | DIDSA-VR | O4 and O5a merged | Sonnet, high |
+
+Why: O1 is the foundation every other session's wire rests on. O2 and O3a touch different files (O2 `client/lib/sketch/` and the sketch
+layer; O3a `viewport3d/`, the tree), both touch `document_api_client.dart` lightly: the second to merge rebases. O3b is small and could run any
+time after O1. O4 needs O3a's pickers and drawing. VR goes last so it is written against the merged API once (O5a), and the transition fields
+are removed only when no client uses them. **With the DOF plan:** O2 edits `solver.py` and `freedom.py` lightly (the pinned set); if S, P4-I or
+P4-II is open at the same time the second to merge rebases and reruns `tests/test_sketch_freedom.py`.
+
+Opus where the session designs against code the doc cannot settle line by line: O1 (a schema across 30 backend files, the format and the
+files of two repos), O2 (the solver's pinned set, the refresh's re-solve, the calibration), O3a (a contract change plus 3D drawing and picking in
+`part_screen.dart`), O4 (the assembly solver's answer to Mate to origin). Sonnet where the backend is settled and the client follows it: O3b, O5a,
+O5b (high effort for their size and the second repo's PR).
+
+## 14. Not in scope (recommended for `docs/roadmap.md`)
+
+- A **plane at an angle about an axis** (`PlaneType`): the obvious next use of `AxisRef`; new work, not a consumer.
+- **Helix about an `AxisRef`**: it needs a start direction too; an origin plane already gives a helix about Z.
+- `NORMAL_TO_EDGE_THROUGH_VERTEX` / `PARALLEL_TO_FACE_THROUGH_VERTEX` taking an `AxisRef` / `PointRef` (they take a Body edge and vertex).
+- `ComponentPatternAxis` from an occurrence's axis.
+- Picking an origin by hand in VR's sketch frame (the 3d note of the sketch-origin plan; VR still has no orientation step).
+- Showing other parts' Origins in 3D outside a mate picker.
+
+## 15. Pointers not checked
+
+Checked against the code: every file, symbol and line-number area named above, except these, which the sessions must check:
+- Whether every route that changes a sketch's frame (`sketch-origin`, `sketch-alignment`, the flip / rotation update in the sketch layer, a
+  redefined plane) runs the refresh before answering (5.3): only the features listing and the external-reference routes were seen calling it.
+- The sketch routes that edit a Line (trim, split, extend, fillet, construction toggle): their names in `app/sketch/router.py` were not listed.
+- Whether the assembly solver accepts a mate whose side is the root's own content (`occurrence_id == ""`) (section 8).
+- What the assembly solver answers to three coincident origin-plane mates (section 8).
+- DIDSA-VR `point_drag.gd` (not opened; its gating reads `free_point_ids` after P3, so pinned origin geometry should already be refused).
+- Which Flutter code labels lost-reference paths (4.3).
+- The exact Flutter routes the Revolve DTO uses (create, update, preview) and VR's revolve tool beyond `part_features.gd`.

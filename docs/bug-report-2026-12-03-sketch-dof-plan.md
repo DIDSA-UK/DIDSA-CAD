@@ -167,8 +167,9 @@ bugs in each client. Part 4 is the UX work that makes it fast and clean. Part O 
 | 2 Flutter colours | DIDSA-CAD | 1 merged | **Ready** |
 | 3 VR colours | DIDSA-VR (+ a small doc PR in DIDSA-CAD) | 1 merged | **Ready** |
 | 4 No redundancy | DIDSA-CAD + DIDSA-VR | 1, 2, 3 merged | **Ready** (owner answered 4a: refuse both) |
+| O0 Origin design (branch `ccr-51a0ba77-xiz3i1`) | `docs/origin-scope.md` (owner decisions D1-D6, the origin set, the schema, the sketch frame change and its VR impact, tree contract v7, every consumer in both repos, the format change and the files to regenerate, sessions O1-O5b) and `docs/origin-worker-briefs.md` (one brief per session). No code | - | Every code pointer checked against DIDSA-CAD `786e896` and DIDSA-VR `5c6f9f4`, except those the scope's section 15 lists | No implementation; no test run (docs only) |
 | 5 Refresh re-solves | DIDSA-CAD | - (any time) | **Done** (see Progress) |
-| O Origin | both | - | **Strategy only.** The tree's Origin folder already exists (contract v6, see Part O); O3 extends it. Needs O0 (a design session with the owner's decisions) before O1-O5 can be handed out |
+| O Origin | both | - | **O0 done (8 Dec):** owner decisions D1-D6 and the scope in [`origin-scope.md`](origin-scope.md); O1 is **Ready**, O2-O5b follow it (briefs: [`origin-worker-briefs.md`](origin-worker-briefs.md)) |
 
 ### How to run each session
 
@@ -474,9 +475,12 @@ contract version, so start them when no tree chunk is open, and take the next fr
 
 Already settled by the tree work (owner, 5 Dec): an Origin folder at the top of every part row, read-only away from the live part.
 
-Owner decisions for part O (settled in O0): whether a newly placed first component is mated to the origin automatically; axis line
-extent in sketches; whether the existing corner triad stays; and O2's recommendation that the sketch's pinned origin becomes the
-projected part origin.
+Owner decisions for part O, **settled in O0 (8 Dec, each the recommendation; [`origin-scope.md`](origin-scope.md) section 1)**: the first
+component is not auto-mated (it stays grounded at the origin; O4 adds Mate to origin); sketch axis lines are infinite; the corner triad
+stays in its corner only; the sketch's pinned origin becomes the projected part origin (the placement origin only sets the frame); mate
+pickers and Measure may pick another part's Origin items; and every world axis parallel to a sketch plane is shown, not only those in it.
+**O1-O5 are handed out from `origin-scope.md` and [`origin-worker-briefs.md`](origin-worker-briefs.md)**, which split O3 into O3a / O3b and
+O5 into O5a / O5b and correct a few points of the outline above (its section 2).
 
 ## Verification notes
 

@@ -15,7 +15,7 @@ New session **S** (the solver's own state bug) runs in wave 2 and gates P4-I; P4
 |---|---|---|---|---|
 | 1 | **P1** Backend freedom analysis | DIDSA-CAD, DIDSA-VR (for the env script) | done (merged with P5 and the plan update in one PR) | Opus, high |
 | 1 | **P5** Refresh re-solves | DIDSA-CAD, DIDSA-VR (env script) | done (merged with P1 and the plan update in one PR) | Opus, medium |
-| 1 | **O0** Origin design (with the owner) | DIDSA-CAD, DIDSA-VR | now (independent) | Opus, high |
+| 1 | **O0** Origin design (with the owner) | DIDSA-CAD, DIDSA-VR | done (`docs/origin-scope.md`, `docs/origin-worker-briefs.md`) | Opus, high |
 | 2 | **P2** Flutter colours | DIDSA-CAD, DIDSA-VR (env script) | P1 merged | Sonnet, medium |
 | 2 | **P3** VR colours | DIDSA-VR, DIDSA-CAD | P1 merged | Sonnet, high |
 | 2 | **S** Solver state: patch py-slvs, then 5b | DIDSA-CAD, DIDSA-VR (env script) | P1 and P5 merged | Opus, high |
@@ -32,7 +32,8 @@ S is Opus: it builds a patched native library and changes the environment every 
 part 1's calibration. Effort is the session's own; the reviews keep the levels in the briefs (`/code-review high`, then `medium`) whatever the model.
 
 P1 and P5 both edit `backend/app/sketch/solver.py` callers lightly; if both are open at once, the second to merge rebases.
-O1-O5 get their own briefs from O0's output (`docs/origin-scope.md`), not from this file.
+O1-O5 get their own briefs from O0's output, not from this file: **O0 is done (8 Dec)**; the scope is `docs/origin-scope.md` and the
+briefs `docs/origin-worker-briefs.md`.
 
 Every brief ends with the same **common rules** block; it is repeated in each so a brief can be pasted alone.
 
