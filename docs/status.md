@@ -4212,6 +4212,20 @@ The contract the rest of Phase A builds on (scope 9.2): one call for the whole t
 - **Screenshots:** none (C10's brief asks for none; the changes are selection, marks and hover state, asserted in widget tests).
 - **Not verified:** nothing on a device or desktop build, or against a real backend: that the first read before an edit opens is quick enough on a large Part (C10-6), the hover light following a moving focused part (C4-3) and the viewport's report on re-entry (C4-5) need a GPU, which the tests here and CI lack (their tests skip or are absent); C4-4's GPU test skips; the section-plane part of C3-2's compare and the bulk new-project marks have no test.
 
+## 2026-12-08 — Assembly tree: second device checks and their follow-up E1-E4 (`docs/assembly-tree-overhaul-scope.md` section 15)
+
+- **Investigation (#445, merged 7 Dec):** the owner's checklist of 3 Dec (46 checks: 40 pass, 5 partial, 1 fail) recorded in
+  `docs/assembly-tree/device-check-findings-2026-12.md` section 5. Fixed there: a mouse pan keeps the model under the cursor (part viewport, mesh viewer,
+  Ctrl+arrow nudges; touch unchanged); scroll-controlled phone sheets stop below the status bar.
+- **E2 (#446):** the tree's selection lights the viewport in the Part lens too (a sub-assembly lights every part below it, the root everything);
+  lime out of the highlight palette; Select Other above the phone sheet; a free sheet height; a long-press drag of the rollback bar on the phone.
+- **E3 (#447):** Cancel on every picker's banner, "No sketch..." with New sketch; Edit Mate on the phone as a bottom panel; Rename file... opens at
+  once (D7-1 to D7-4 done).
+- **E1 (#448):** contract version 6: rows named file first, the Part's name in round brackets (`bracket (Mount plate)`, the root `Rover (Part 1)`);
+  every part row opens to an Origin folder with three read-only default planes.
+- **DIDSA-VR:** H-5 (#113: a carried room tree stays put) and E4 (#114: VR on vectors v6) green, waiting for the owner's merge.
+- **Not verified:** nothing in this round ran on a phone, DeX or a headset; the device checks owed and the carried nits are in the scope's 15.3.
+
 ## 2026-12-03 — Assembly tree D6: the rollback bar in Flutter (`docs/assembly-tree-overhaul-scope.md` 14.6 D6, #17, X7 (a) (c) (g); branch `ccr-3e4e08af-u32xu9`)
 
 The tree's rollback bar is a real control. Drag it (desktop), Roll back to here on a feature row's menu, double-click it to roll forward, or use the
