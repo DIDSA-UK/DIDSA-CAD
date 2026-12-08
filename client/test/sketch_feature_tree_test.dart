@@ -615,6 +615,31 @@ void main() {
     expect(stateOf(copy, 'z'), AssemblyRowState.none);
   });
 
+  testWidgets('a tree rooted elsewhere than the Part screen\'s still names a moved file as the screen does (E1 medium review)', (tester) async {
+    final main = AssemblyTreeModel(tree: _assembly())..movedFiles = const {'part-z': 'parts/Zed.didsa'};
+    final seed = AssemblyTreeResponseDto.fromJson({
+      'part_id': 'other',
+      'part_name': 'Other',
+      'kind': 'assembly',
+      'feature_count': 0,
+      'status_included': true,
+      'children': [
+        {..._node('z', ['z'], featureCount: 1), 'external_ref': 'parts/zold.didsa'},
+      ],
+    });
+    await tester.pumpWidget(_host(SketchFeatureTree(
+      tree: seed,
+      livePart: null,
+      openKeys: main.openKeys,
+      fetchedFrom: main,
+      sketchFeatureId: 'current',
+      onClose: () {},
+    )));
+    await tester.pump();
+    final model = tester.widget<AssemblyTreeView>(find.byType(AssemblyTreeView)).model;
+    expect(model.labelAtPath(const ['z']), 'Zed (Item z)', reason: 'not the old file, `zold (Item z)`');
+  });
+
   testWidgets('an unsaved Part shows its dot in the sketcher\'s tree', (tester) async {
     final main = AssemblyTreeModel(tree: _assembly(), unsavedPartIds: const {'part-z'});
     await tester.pumpWidget(_host(SketchFeatureTree(

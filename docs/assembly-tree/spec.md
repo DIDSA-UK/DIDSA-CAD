@@ -161,22 +161,36 @@ Measured on this repo's dev container (4 vCPU Xeon 2.1 GHz, one process, `tests/
 
 For each node, among its siblings:
 
-1. **Base name**, the first that applies:
+1. **Base name**, the first that applies (version 6: the file before the Part's name; owner, 5 Dec 2026, scope section 15 answer 1):
    1. `name_override`, when it has a non-space character (shown as stored);
-   2. `part_name`, unless it looks generated;
-   3. the file name: the last `/` segment of `external_ref` without its last extension (`lib/v1.2/clip.step.didsa` ->
-      `clip.step`; a leading dot is not an extension: `.washer`), unless it looks generated;
+   2. the file name: the last `/` segment of `external_ref` without its last extension (`lib/v1.2/clip.step.didsa` ->
+      `clip.step`; a leading dot is not an extension: `.washer`), unless it looks generated. **When `part_name` does not look
+      generated and differs from the file name (both trimmed, compared ignoring case), the Part's name follows in round
+      brackets:** `<file> (<part_name>)`, the Part's name trimmed: a Part saved as `bracket.didsa` and named `Mount plate` is
+      `bracket (Mount plate)`; one named `Bracket` is `bracket`. A new Part and Rename file... keep the Part's name equal to the
+      file's, so most rows show one name;
+   3. `part_name`, unless it looks generated (a file name that looks generated, or no file);
    4. `Component N`, N = the node's 1-based place among all its siblings.
+
+   A client that moved a Part's file during the session (Rename file... moves it on Save; the backend's `external_ref` is not
+   changed) names that Part's placements by the moved file, so the row reads the new name alone; the vectors have no such input.
+
+   Until version 6 the order was override, `part_name`, file name, `Component N`, so a placement renamed with plain Rename and a
+   copy that was not could show the Part's name and the file name side by side (device check D-16). Plain Rename on a saved Part
+   placed more than once still names the placement (rule 1.1, shown alone and not numbered); Rename file... still sets the Part's
+   name to the file's.
 2. **Looks generated**: empty or only spaces; a UUID with or without dashes; or 16+ hex digits with an optional 1-6 letter
    prefix and `-` / `_` (`part-3f2a...`, `occ_ab12...`). Regexes: `^[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}$`
    and `^(?:[A-Za-z]{1,6}[-_])?[0-9a-fA-F]{16,}$`, on the trimmed name.
 3. **Instance groups and numbers**: siblings without a name override that place the same Part (`resolved_part_id`), or,
    when missing, the same `external_ref`, form one instance group (the **instance key**). The whole group takes one base
-   name: the Part's name unless it looks generated, else the file name of the **first member, in sibling order, whose file
-   name does not look generated** (so one Part placed through `parts/left_arm.didsa` and `parts/arm_copy.didsa` is
-   `left_arm` throughout, a member placed through a generated file name included). A group with neither has no instance
+   name (version 6): the file name of the **first member, in sibling order, whose file name does not look generated**, with the
+   Part's name in round brackets as rule 1.2 says (so one Part named `Arm` placed through `parts/left_arm.didsa` and
+   `parts/arm_copy.didsa` is `left_arm (Arm)` throughout, a member placed through a generated file name included); with no
+   such member, the Part's name unless it looks generated. (Before version 6 the Part's name came first.) A group with neither has no instance
    key: its members are each `Component N` (rule 1.4) and are neither numbered nor grouped. When a group has two or more
-   members, each is named `Base <n>`, n = 1, 2, ... in sibling order. A renamed placement is never numbered and is not
+   members, each is named `Base <n>`, n = 1, 2, ... in sibling order: the number comes after the bracket,
+   `bracket (Mount plate) <2>`. A renamed placement is never numbered and is not
    counted. One placement keeps the plain base name. Two different Parts with the same name are not numbered.
 4. Numbers are display-time only: they renumber after a delete.
 
@@ -188,10 +202,10 @@ a part opened from inside an assembly) gets none, so the answer needs no new fie
 1. no `document_name` (absent, empty or only spaces): the root row's name is `p`, as before version 4;
 2. else `p` looks generated (rule 2), or `p` and `document_name` are the same (compared trimmed, ignoring case): `document_name`
    alone (trimmed);
-3. else `<document_name> <p>`, e.g. `Rover <Part 1>`.
+3. else `<document_name> (<p>)`, e.g. `Rover (Part 1)`: the same form as rule 1.2's rows (version 6; versions 4 and 5 had
+   `Rover <Part 1>`).
 
-The angle brackets are the instance numbers' form (`Bolt <2>`); the root row never carries an instance number, so the two cannot be
-confused. Only the label changes: the root row's key (`""`), state and every other field are as before, and the root never matches a
+The angle brackets are the instance numbers' alone (`bolt <2>`, `bracket (Mount plate) <2>`). Only the label changes: the root row's key (`""`), state and every other field are as before, and the root never matches a
 filter, so the document's name finds nothing. (Not chosen: Save As renaming the root Part.) Group rows and folders: sections 4 and 7.
 
 ## 4. Grouping repeats
@@ -282,16 +296,19 @@ mate and pattern items it has fetched (per folder key, section 14).
    them (section 15, version 5).
 3. Under an **open occurrence row**: its children at depth + 1, then (an assembly row) its Mates and Patterns folders at depth + 1
    (section 14), then its features (when fetched) at depth + 1. The **live** row (section 13) lists its Origin folder first, before its
-   children (version 4).
+   children (version 4). **Version 6:** every open `part` row, live or not, lists its **Origin folder first** (section 13: key
+   `<row key>#origin`, its three default planes), then its features.
 4. Under an **open group row**: its members at depth + 1, each followed by its own rows when it is open.
 5. After the root's children: the **Mates** folder (if `mates.count > 0`), then **Patterns** (if `patterns.count > 0`), at
    depth 1; then the root's own features, at depth 1 (a Part opened on its own: the root row and its features). This is section
    14's rule at the root.
-6. A row **can open** (`expandable`) when: an occurrence row is not missing and has children or `feature_count > 0`; a group or
+6. A row **can open** (`expandable`) when: a `part` row always (version 6: its Origin folder; a new component with no features opens to
+   it); another occurrence row (an assembly) when it is the live row, or has children or `feature_count > 0`; a group or
    folder always, except a user folder with no members (section 15). Version 5: an occurrence row whose node has `folders` can open too
    (a level the node cap cut, with no children listed and no features, still opens onto its folders). The root, missing rows, features, mate and pattern items, and cycle / truncated nodes with no children and no
    features cannot. An open key on a row that cannot open is ignored (`open` is false).
-7. An open part row whose features are not fetched yet lists nothing under it (a client may show progress on the row).
+7. An open part row whose features are not fetched yet lists its Origin folder and nothing else under it (a client may show progress on
+   the row). The Origin needs no fetch.
 8. An open Mates or Patterns folder lists its level's items (kind `mate` / `pattern`) at depth + 1, from what the client fetched
    (section 14); an open folder whose items are not fetched lists nothing under it. (Before version 3 the folders' contents were
    not rows of this model, and only the root had folders.)
@@ -299,7 +316,7 @@ mate and pattern items it has fetched (per folder key, section 14).
 Each row: `key`, `kind` (`root` / `assembly` / `part` / `missing` / `group` / `feature` / `mates_folder` / `patterns_folder` /
 `mate` / `pattern` (section 14) / `folder` (a user folder, section 15; version 5); and, only with a live part (section 13),
 `origin_folder` / `bodies_folder` / `planes_folder` / `surfaces_folder` / `curves_folder` / `body` / `surface` / `curve` /
-`default_plane` / `rollback_bar` (version 5)),
+`default_plane` / `rollback_bar` (version 5); since version 6 `origin_folder` and `default_plane` also under any open part row),
 `depth`, `label`, `state` (an item row's is section 14's item state), `bubble` (`{level, count}` or `null`), `expandable`, `open`,
 `count` (members of a group or of a user folder, a Mates folder's `mates.count`, a Patterns folder's `patterns.count`, a live folder's items, else
 `null`), `path` (the node's `path` for occurrence rows, `[]` for the root, else `null`), `hidden`, `suppressed` (an item's own
@@ -321,7 +338,7 @@ document is Phase B.
 | Mate or pattern item (section 14) | the folder's key, `#item:` and the mate's or pattern's id | `mast/arm#mates#item:m3`, `#patterns#item:p1` |
 | User folder (section 15, version 5) | the level's row key, `#folder:` and the folder's id (the root's `#folder:<id>`) | `#folder:f1`, `wheel_l#folder:f2` |
 | Rollback bar (section 13, version 5) | the live row's key `K` and `#rollback` | `#rollback`, `mast/arm/head#rollback` |
-| Live part's folders and items (section 13) | the live row's key `K` and `#origin` / `#bodies` / `#planes` / `#surfaces` / `#curves`; `K#body:<id>`, `K#surface:<id>`, `K#curve:<id>`; `K#plane:xy` / `xz` / `yz` (in Origin; unchanged by version 4); `K#plane:feature:<feature id>` (in Planes) | `mast/arm/head#origin`, `mast/arm/head#bodies`, `#plane:xy`, `#plane:feature:f3`, `#body:b1` |
+| Live part's folders and items (section 13) | the live row's key `K` and `#origin` / `#bodies` / `#planes` / `#surfaces` / `#curves`; `K#body:<id>`, `K#surface:<id>`, `K#curve:<id>`; `K#plane:xy` / `xz` / `yz` (in Origin; unchanged by version 4; version 6: `K` is also any part row's key, for its Origin); `K#plane:feature:<feature id>` (in Planes) | `mast/arm/head#origin`, `mast/arm/head#bodies`, `#plane:xy`, `#plane:feature:f3`, `#body:b1` |
 
 The ids the backend and both clients make never contain `#` or `/` (the backend's uuid4, VR's `occ_<hex>`; the contract is only that property, not the format), and pattern copies use `#pattern:`, so keys do not collide.
 The backend does not check an id it is given (`POST /parts/{id}/occurrences`, `POST /parts/{id}/add-component`, whose
@@ -348,11 +365,12 @@ A group key changes when its first member is deleted; the group then starts coll
 what the generator writes; CI: `.github/workflows/assembly-tree-vectors.yml`). Flutter reads it from
 `../docs/assembly-tree/vectors.json`; DIDSA-VR copies it unchanged to `tests/fixtures/assembly_tree_vectors.json`.
 
-- `version`: 5 (version 1 had the `rows` and `reveal` cases only, the first 36 cases; version 2 added sections 11 to 13; version 3
+- `version`: 6 (version 1 had the `rows` and `reveal` cases only, the first 36 cases; version 2 added sections 11 to 13; version 3
   adds section 14 and changes the expected rows of the earlier cases whose open rows include an assembly with mates or patterns;
   version 4 adds the root row's name and the Origin folder, and changes the expected rows of the live-part cases: those that list the
   live row's folders, its default planes or a stored `#planes` key; version 5 adds user folders (section 15) and the rollback bar
-  (section 13), and changes the expected rows of the live-part cases whose live row is open and has a feature: they list the bar).
+  (section 13), and changes the expected rows of the live-part cases whose live row is open and has a feature: they list the bar; version 6 names rows by their file first, the Part's name in round brackets (section 3), and opens every part row
+  onto its Origin folder (sections 7 and 13)).
   `states`: the state slot order (section 5).
 - `trees`: name -> a full response (section 1), every field present. Ids are made up and mean nothing outside the file.
 - `cases`, each with `name`, `why`, `tree`:
@@ -380,6 +398,14 @@ what the generator writes; CI: `.github/workflows/assembly-tree-vectors.yml`). F
     (`root_name_live_root` among them: the bar is listed; their `why` says so) and the one `live_part_filter` case whose query is empty
     (`live_filter_empty_query`); no restore case can change (the bar is never an open key), and no case changes from folders (none
     had any).
+  - Version 6 (sections 3, 7 and 13): no new kind and no new input. The new cases use the existing kinds over a new tree, `file_first`:
+    `root_name` (plain rows: `file_first_names`, `file_first_names_grouping_off`, `file_first_group_open`, `origin_under_a_part_row`,
+    `origin_open_on_a_new_component`, `origin_two_levels_down`, and `root_name_round_brackets` with a `document_name`), `live_part`
+    (`origin_live_and_not_live`), `filter` (`origin_filter_default_plane_everywhere`, `origin_filter_folder_never_matches`) and `restore`
+    (`origin_restore_part_rows`). Changed from version 5 (`generate.py --changed`), 102 cases: the root row's form, five cases
+    (`root_name_document_and_part`, `root_name_with_open_rows`, `root_name_live_root`, `root_name_part_name_trimmed`, `root_name_filter_never_matches`); an open part row now lists its Origin folder (and a label changed), four (`rover_four_deep_with_features`, `rover_open_part_without_features_yet`, `live_part_three_levels_down`, `live_part_at_root_of_assembly`); and every other case
+    naming a Part through its file whose Part name differs, the label alone, 93 (`rover_collapsed`, `rover_both_wheels_open`, `rover_wheel_group_open`, `rover_screws_group_open`, `rover_grouping_off`, `rover_folders_open`, `rover_unsaved`, `unsaved_bubble`, `unsaved_open`, `rover_unsaved_root`, `rover_no_status`, `rover_no_status_grouping_off`, `names`, `names_grouping_off`, `states`, `states_no_status`, `repeats`, `repeats_open`, `repeats_grouping_off`, `cycle`, `cycle_collapsed`, `deep_capped`, `wide_capped`, `suppressed`, `suppressed_open`, `filter_empty_query`, `filter_spaces_only`, `filter_deep_collapsed`, `filter_ignores_open_keys`, `filter_case_insensitive`, `filter_in_group`, `filter_two_terms`, `filter_instance_number`, `filter_grouping_off`, `filter_missing`, `filter_errors`, `filter_errors_no_status`, `filter_unsaved`, `filter_fixed`, `filter_fixed_flag_without_status`, `filter_hidden`, `filter_suppressed`, `filter_parts`, `filter_assemblies`, `filter_token_and_name`, `filter_two_tokens`, `filter_token_case`, `filter_unknown_token`, `filter_fetched_and_unfetched_features`, `filter_features_token`, `live_part_three_levels_down_collapsed`, `live_part_three_levels_down_folders_open`, `live_part_leaf_four_deep`, `live_part_key_names_no_row`, `live_part_on_missing_row`, `live_filter_lost_reference_in_collapsed_live_part`, `live_filter_warnings_moved_reference`, `live_filter_match_inside_bodies`, `levels_collapsed`, `levels_sub_assembly_placed_twice`, `levels_folder_open_with_items`, `levels_unfetched_open_folder`, `levels_three_down_every_item_state`, `levels_root_folders_with_items`, `levels_grouping_off`, `live_part_assembly_with_mates`, `levels_filter_empty_query`, `levels_filter_mates_token`, `levels_filter_errors_three_down`, `levels_filter_row_without_its_folder`, `levels_filter_warnings`, `levels_filter_held_and_broken`, `levels_filter_suppressed`, `levels_filter_term_and_token`, `root_name_same_name`, `root_name_no_document_name`, `root_name_blank_document_name`, `root_name_rooted_elsewhere`, `live_origin_first_with_children_and_mates`, `live_origin_collapsed_three_levels_down`, `folders_collapsed`, `folders_open_two_groups`, `folders_grouping_off`, `folders_sub_assembly_placed_twice`, `folders_three_levels_open`, `folders_empty_cannot_open`, `folders_node_capped_level`, `folders_unsaved_members`, `folders_root_under_live_part`, `folders_filter_by_name`, `folders_filter_member_three_levels_down`, `folders_filter_member_in_group_in_folder`, `rollback_bar_three_levels_down`). No case changed from
+    `expandable` (every part row of the earlier trees has features) and no restore or reveal case changed.
   DIDSA-VR's `tests/occurrence_tree_model.gd` checks `version == 1` and runs every case that is not `rows` as a reveal, so B7 changes
   it when it copies version 2 (`filter` and `restore` implemented; the three `live_part` kinds skipped by name). VR keeps its earlier
   copy until the chunk that brings the later sections to VR copies the new version (X11 copies version 4).
@@ -398,8 +424,8 @@ switch. Chosen here where they differed and section 8 did not say:
 
 | Topic | Flutter (Nov 2026) | VR (Nov 2026) | This spec |
 |---|---|---|---|
-| Base name | override, file name, `Component N` (never the Part's name) | override, the Part's name (fetched), placeholder `Occurrence <id>` | override, Part name, file name, `Component N` (as 9.2 lists); generated names skipped at each step |
-| Which siblings are numbered | same `resolvedPartId ?? externalRef`, renamed ones still counted (gaps) | same Part, renamed and missing ones left out | same Part (missing: same file), named after the Part or the first member's usable file name; renamed and `Component N` left out, no gaps |
+| Base name | override, file name, `Component N` (never the Part's name) | override, the Part's name (fetched), placeholder `Occurrence <id>` | override, file name (with the Part's name in round brackets when it differs), Part name, `Component N`; generated names skipped at each step. Until version 6 the Part's name came before the file (as 9.2 lists); the owner chose the file first (5 Dec 2026, scope 15 answer 1) |
+| Which siblings are numbered | same `resolvedPartId ?? externalRef`, renamed ones still counted (gaps) | same Part, renamed and missing ones left out | same Part (missing: same file), named after the first member's usable file name (the Part's name in brackets), else the Part (version 6; before it the Part first); renamed and `Component N` left out, no gaps |
 | Missing file state | red link-off in the trailing cluster | `warning` | `missing`, its own state, the most severe |
 | Over-constrained by `near` mates only | amber warning | (not handled) | `near`, amber |
 | A broken mate on a row | only as "red, not amber" on an over-constrained row; otherwise on the mate row | not on the row | `broken` state on every row it touches |
@@ -488,6 +514,16 @@ One row at a time is the **live part**: the root when a part is opened on its ow
 lens inside an assembly. Only its rows are built from the inputs below; feature rows under other parts stay section 7's
 (`label` only, no `type`).
 
+**Origin under every part row (version 6;** owner, 5 Dec 2026, scope section 15 answer 2). Every `part` row (not missing; pattern
+copies are not rows, section 1), live or not, can open, and lists first, when open, an Origin folder exactly as item 0 below (key
+`<row key>#origin`, `count` 3, collapsed unless open) with the three `default_plane` rows `<row key>#plane:xy` / `xz` / `yz`, then its
+features as section 7 lists them (fetched on open, as before; the Origin needs no fetch). Away from the live part these rows are
+**read-only**: their `hidden` is false and their state `none` (only the live part's `default_planes_hidden` is an input), their `type` is null
+when `live` is given, and a client offers **no bar actions on them** (no Hide / Show: a client draws only the live part's default planes;
+no Zoom: the live part's own default planes have none either). They match a filter as the live part's do (below), and a part row's
+Origin key is an open key (section 12). An assembly row lists an Origin only while it is the live row. A row made live keeps its Origin
+key.
+
 **Inputs** (`live`): `key` (the live row's key, `K`); `features`, in build order, each `{id, label, type, lost_reference,
 moved_reference, pending_detail, rolled_back, hidden}` (`lost_reference` is the reason as a string, or null when not lost; the
 rest are booleans, false when absent); `bodies`, `surfaces`, `curves` (`{id, label, hidden}`); `default_planes_hidden`
@@ -575,11 +611,12 @@ feature as built at that point (its `locked` reads false; it is not the last fea
 - A backend from before D3 ignores the parameter and appends: a client checks that `GET /health`'s `api_features` lists
   `feature.insert_before` before offering to create while rolled back (and `occurrence_moves` before offering section 16's moves).
 
-**The filter (section 11) on these rows.** Feature, body, surface, curve and plane rows (the default planes under Origin too) match by `label` and the tokens above;
+**The filter (section 11) on these rows.** Feature, body, surface, curve and plane rows (the default planes under Origin too, under any part
+row since version 6: `xy` lists every part row with its Origin open) match by `label` and the tokens above;
 `:errors` also matches `lost_reference`, `:warnings` `moved_reference`, `:hidden` the `hidden` flag of any of them. A folder never
 matches, but a match inside one lists the folder, open, as a group is listed. A plane feature matches in both places it is listed.
 
-**Remembered rows (section 12):** folder keys (Origin's included) can be open keys; feature, body, surface, curve and plane keys never are,
+**Remembered rows (section 12):** folder keys (Origin's included, any part row's since version 6) can be open keys; feature, body, surface, curve and plane keys never are,
 and neither is the rollback bar's.
 A stored `K#planes` from before version 4 that held only the default planes opens nothing: Planes is not listed without plane features,
 so the key is dropped (section 12).

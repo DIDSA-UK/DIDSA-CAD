@@ -60,8 +60,65 @@ void main() {
   final cases = (_vectors['cases'] as List).cast<Map<String, dynamic>>();
 
   test('the vectors file is the version this model knows', () {
-    expect(_vectors['version'], 5);
+    expect(_vectors['version'], 6);
     expect([for (final s in AssemblyRowState.occurrenceStates) s.wire], _vectors['states']);
+  });
+
+  group('E1 (spec version 6)', () {
+    test('names: the file first, the Part\'s name in round brackets when it differs, the number after it', () {
+      expect(AssemblyTreeNaming.withPartName('bracket', 'Mount plate'), 'bracket (Mount plate)');
+      expect(AssemblyTreeNaming.withPartName('bracket', ' Bracket '), 'bracket');
+      expect(AssemblyTreeNaming.withPartName('bracket', 'part-0123456789abcdef0123'), 'bracket');
+      expect(AssemblyTreeNaming.withPartName('bracket', null), 'bracket');
+      final model = AssemblyTreeModel(tree: _tree('file_first'));
+      final labels = {for (final r in model.visibleRows()) r.key: r.label};
+      expect([labels['m1'], labels['m2'], labels['m3']], ['bracket (Mount plate) <1>', 'bracket (Mount plate) <2>', 'Left plate']);
+      expect(model.labelAtPath(['sub', 'fp']), 'bracket (Mount plate)');
+      model.documentName = 'Rover';
+      expect(model.visibleRows().first.label, 'Rover (Part 1)');
+    });
+
+    test('a part row away from the live part opens to a read-only Origin; its keys are rows, open keys and selectable', () {
+      final model = AssemblyTreeModel(tree: _tree('file_first'));
+      final n1 = model.visibleRows().firstWhere((r) => r.key == 'n1');
+      expect(n1.expandable, isTrue, reason: 'a new component with no features opens to its Origin');
+      model.openAll(['n1', 'n1#origin']);
+      final rows = model.visibleRows();
+      final i = rows.indexWhere((r) => r.key == 'n1');
+      expect([for (final r in rows.sublist(i + 1, i + 5)) r.key], ['n1#origin', 'n1#plane:xy', 'n1#plane:xz', 'n1#plane:yz']);
+      expect(rows.sublist(i + 1, i + 5).every((r) => !r.live && !r.hidden), isTrue, reason: 'read-only: not live, never hidden');
+      expect(model.restoreOpenKeys(['n1#origin', 'sub#origin']), ['n1#origin']);
+      model.selectedKey = 'n1#plane:xz';
+      model.merge(_tree('file_first'));
+      expect(model.openKeys, containsAll(['n1', 'n1#origin']), reason: 'a refresh keeps a part row\'s Origin open');
+      expect(model.selectedKey, 'n1#plane:xz');
+    });
+
+    test('a file moved in this session (Rename file... then Save) names the rows; open rows stay open', () {
+      final model = AssemblyTreeModel(tree: _tree('file_first'));
+      model.openAll(['m1']);
+      model.movedFiles = {'bracket': 'parts/Mount plate.didsa'};
+      expect([model.labelAtPath(['m1']), model.labelAtPath(['m2']), model.labelAtPath(['sub', 'fp'])],
+          ['Mount plate <1>', 'Mount plate <2>', 'Mount plate'], reason: 'the Part\'s name now equals the file\'s: one name');
+      expect(model.labelAtPath(['m3']), 'Left plate', reason: 'a placement\'s own name is kept');
+      expect(model.isOpen('m1'), isTrue);
+      model.movedFiles = const {};
+      expect(model.labelAtPath(['m1']), 'bracket (Mount plate) <1>');
+    });
+
+    test('copyFetchedFrom carries the moved files (the sketcher\'s tree names a moved Part as the screen\'s does; E1 review)', () {
+      final screen = AssemblyTreeModel(tree: _tree('file_first'))..movedFiles = {'bracket': 'parts/Mount plate.didsa'};
+      final sketcher = AssemblyTreeModel(tree: _tree('file_first'))..copyFetchedFrom(screen);
+      expect(sketcher.labelAtPath(['m1']), 'Mount plate <1>');
+    });
+
+    test('a picker locks another part\'s default planes as it locks its read-only features', () {
+      final model = AssemblyTreeModel(tree: _tree('file_first'));
+      model.openAll(['n1', 'n1#origin']);
+      model.setPicker(const AssemblyPicker(pickable: {}, otherReason: 'Pick a sketch of the part being edited'));
+      final plane = model.visibleRows().firstWhere((r) => r.key == 'n1#plane:xy');
+      expect(plane.pick, AssemblyPickState.locked);
+    });
   });
 
   group('vectors', () {
@@ -201,9 +258,9 @@ void main() {
       expect(model.visibleRows().first.label, 'Part 1');
       expect(model.documentName, isNull);
       model.documentName = 'Rover';
-      expect(model.visibleRows().first.label, 'Rover <Part 1>');
-      expect(model.rootLabel, 'Rover <Part 1>');
-      expect(model.filteredRows('rover').rows.map((r) => r.label), ['Rover <Part 1>'], reason: 'the root is listed and never matches');
+      expect(model.visibleRows().first.label, 'Rover (Part 1)');
+      expect(model.rootLabel, 'Rover (Part 1)');
+      expect(model.filteredRows('rover').rows.map((r) => r.label), ['Rover (Part 1)'], reason: 'the root is listed and never matches');
       expect(model.filteredRows('rover').rows.any((r) => r.match), isFalse);
       model.documentName = '  ';
       expect(model.visibleRows().first.label, 'Part 1');
@@ -401,10 +458,11 @@ void main() {
       model.setFeatures(['chassis'], [const AssemblyFeature('f1', 'Sketch 1'), const AssemblyFeature('f2', 'Extrude 1')]);
       final rows = model.visibleRows();
       final i = rows.indexWhere((r) => r.key == 'chassis');
-      expect(rows[i + 1].key, 'chassis#feature:f1');
-      expect(rows[i + 1].kind, AssemblyRowKind.feature);
-      expect(rows[i + 1].depth, 2);
-      expect(rows[i + 2].label, 'Extrude 1');
+      expect(rows[i + 1].key, 'chassis#origin', reason: 'version 6: every open part row lists its Origin first');
+      expect(rows[i + 2].key, 'chassis#feature:f1');
+      expect(rows[i + 2].kind, AssemblyRowKind.feature);
+      expect(rows[i + 2].depth, 2);
+      expect(rows[i + 3].label, 'Extrude 1');
       model.setOpen('chassis', false);
       expect(model.visibleRows().any((r) => r.kind == AssemblyRowKind.feature), isFalse);
     });

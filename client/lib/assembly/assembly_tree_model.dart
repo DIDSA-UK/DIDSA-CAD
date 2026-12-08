@@ -557,6 +557,15 @@ class AssemblyTreeNaming {
   }
 
   static bool hasOverride(String? nameOverride) => nameOverride != null && nameOverride.trim().isNotEmpty;
+
+  /// Spec section 3 (version 6): [fileName] with the Part's name after it in round brackets when that name is usable (does not look generated)
+  /// and differs from the file name (compared trimmed, ignoring case): `bracket (Mount plate)`; else the file name alone. The Part's name is
+  /// shown trimmed.
+  static String withPartName(String fileName, String? partName) {
+    final p = (partName ?? '').trim();
+    if (looksGenerated(p) || p.toLowerCase() == fileName.trim().toLowerCase()) return fileName;
+    return '$fileName ($p)';
+  }
 }
 
 // Internal: one node plus everything worked out about it once per load.
@@ -777,7 +786,7 @@ class AssemblyTreeModel {
     _invalidate();
   }
 
-  /// The root row's label: `Rover <Part 1>` for a document named Rover whose root Part is Part 1, just `Rover` when the two names are the
+  /// The root row's label: `Rover (Part 1)` for a document named Rover whose root Part is Part 1, just `Rover` when the two names are the
   /// same (trimmed, ignoring case) or the Part's name looks generated, else the Part's name (spec section 3). Public for the title and tests.
   String get rootLabel => rootRowLabel(_tree?.partName ?? '', _documentName);
 
@@ -787,7 +796,24 @@ class AssemblyTreeModel {
     if (doc.isEmpty) return partName;
     final part = partName.trim();
     if (AssemblyTreeNaming.looksGenerated(part) || part.toLowerCase() == doc.toLowerCase()) return doc;
-    return '$doc <$part>';
+    // Version 6: round brackets, as every other row's Part name (`Rover (Part 1)`); the angle brackets are the instance numbers' alone.
+    return '$doc ($part)';
+  }
+
+  Map<String, String> _movedFiles = const {};
+
+  /// E1 (spec section 3, version 6): the file each Part was moved to in this session (Part id, the nodes' `resolvedPartId` -> its new path),
+  /// for a client whose backend still holds the old `external_ref` (Rename file... moves the file on Save; nothing tells the backend). Rows
+  /// are named by the moved file, so a renamed file reads as its new name, not `old (New name)`. Not a contract input (no vector has it).
+  Map<String, String> get movedFiles => _movedFiles;
+  set movedFiles(Map<String, String> value) {
+    if (value.length == _movedFiles.length && value.entries.every((e) => _movedFiles[e.key] == e.value)) return;
+    _movedFiles = Map.unmodifiable(value);
+    final t = _tree;
+    if (t == null) return;
+    // The names are worked out on load; no key depends on a name, so nothing is pruned (not [merge]: medium review).
+    _load(t);
+    _invalidate();
   }
 
   /// Part ids (the nodes' `resolvedPartId`) the client has unsaved changes to.
@@ -1123,7 +1149,8 @@ class AssemblyTreeModel {
   AssemblyTreeRow _withPick(AssemblyTreeRow r) {
     final p = _picker;
     if (p == null) return r;
-    if (!(r.kind == AssemblyRowKind.feature || (r.live && !r.kind.isLiveFolder))) return r;
+    // A default plane of another part (version 6, read-only) is locked as a read-only feature row is.
+    if (!(r.kind == AssemblyRowKind.feature || r.kind == AssemblyRowKind.defaultPlane || (r.live && !r.kind.isLiveFolder))) return r;
     final m = r.live ? _liveRefMap[r.key]?.ms : null;
     if (m != null) {
       if (p.picked.contains(m)) return r.withPick(AssemblyPickState.picked, null);
@@ -1169,13 +1196,14 @@ class AssemblyTreeModel {
 
   /// Takes what [other]'s host fetched, for a copy that only reads (P3: the sketcher's tree): the features [setFeatures] gave each row, the
   /// Mates and Patterns folder items, the rows hidden for this session and the unsaved Parts (B3: the two trees agree on which Parts show
-  /// the unsaved dot). The tree, the open keys, the live part, the selection and the picker stay this model's own. Nothing changes (and no rows
+  /// the unsaved dot), and the moved files (E1: rows renamed, the open keys untouched). The tree, the open keys, the live part, the selection and the picker stay this model's own. Nothing changes (and no rows
   /// are rebuilt) when [other] holds what was copied last.
   void copyFetchedFrom(AssemblyTreeModel other) {
     bool sameLists<T>(Map<String, List<T>> a, Map<String, List<T>> b) =>
         a.length == b.length && b.entries.every((e) => identical(a[e.key], e.value));
     final hidden = other._sessionHidden;
     final unsavedSame = other._unsaved.length == _unsaved.length && other._unsaved.containsAll(_unsaved);
+    movedFiles = other._movedFiles; // E1 (review): the sketcher's tree names a moved Part as the screen's does
     if (sameLists(_features, other._features) &&
         sameLists(_folderItems, other._folderItems) &&
         hidden.length == _sessionHidden.length &&
@@ -1583,9 +1611,22 @@ class AssemblyTreeModel {
     final t = _tree;
     if (t == null) return false;
     if (_levelFolderOwner(key) != null) return true;
+    if (_partOriginOwner(key, '#origin') != null) return true; // version 6: a part row's Origin, live or not
     final ref = _liveRefMap[key];
     return ref != null && ref.ms == null && _liveFolderKey(key); // a live folder (the only live rows that can open)
   }
+
+  /// The part row whose Origin row [key] is (spec section 13, version 6: every part row has one): [key] is `<row key><suffix>` for an
+  /// occurrence row drawn as a part (not an assembly, not missing); null otherwise. [suffix] is `#origin` or a default plane's `#plane:xy`...
+  _N? _partOriginOwner(String key, String suffix) {
+    if (!key.endsWith(suffix)) return null;
+    final n = _byKey[key.substring(0, key.length - suffix.length)];
+    return n != null && _hasOrigin(n) ? n : null;
+  }
+
+  /// Whether [key] is a default plane row under a part row's Origin (`<row key>#plane:xy` / `xz` / `yz`).
+  bool _partDefaultPlaneExists(String key) =>
+      const ['#plane:xy', '#plane:xz', '#plane:yz'].any((suffix) => _partOriginOwner(key, suffix) != null);
 
   /// The owning row's key when [key] is a Mates or Patterns folder that shows (spec section 14): `<row key>#mates` / `#patterns` of the root
   /// or of an occurrence whose level has mates / patterns; null otherwise.
@@ -1625,7 +1666,7 @@ class AssemblyTreeModel {
 
   bool _selectionExists(String key) {
     // A user folder stays selectable while it is a row, empty or not (only its open key goes when it empties).
-    if (key.isEmpty || _rowKeyExists(key) || _foldersByKey.containsKey(key) || _liveRefMap.containsKey(key)) return true;
+    if (key.isEmpty || _rowKeyExists(key) || _foldersByKey.containsKey(key) || _liveRefMap.containsKey(key) || _partDefaultPlaneExists(key)) return true;
     // D6 (D1-3): the live part's rollback bar is selectable (its bar says Roll forward) while the part has a feature, as it is listed then.
     final live = _live;
     if (live != null && _liveDataValid && key == '${live.key}#rollback') return live.features.isNotEmpty;
@@ -1799,15 +1840,15 @@ class AssemblyTreeModel {
     return d.resolvedPartId == null ? null : 'p:${d.resolvedPartId}';
   }
 
-  /// The group's shared base name: the Part's name unless it looks generated, else the first member's usable file name; null for none.
-  static String? _groupBase(List<_N> members) {
-    final partName = members.first.dto.partName;
-    if (!AssemblyTreeNaming.looksGenerated(partName)) return partName;
+  /// The group's shared base name (spec section 3, version 6): the first member's usable file name, with the Part's name in round brackets
+  /// when it differs ([AssemblyTreeNaming.withPartName]); else the Part's name unless it looks generated; null for none.
+  String? _groupBase(List<_N> members) {
     for (final m in members) {
-      final f = AssemblyTreeNaming.fileBaseName(m.dto.externalRef);
-      if (!AssemblyTreeNaming.looksGenerated(f)) return f;
+      final f = AssemblyTreeNaming.fileBaseName(_movedFiles[m.dto.resolvedPartId] ?? m.dto.externalRef);
+      if (!AssemblyTreeNaming.looksGenerated(f)) return AssemblyTreeNaming.withPartName(f!, m.dto.partName);
     }
-    return null;
+    final partName = members.first.dto.partName;
+    return AssemblyTreeNaming.looksGenerated(partName) ? null : partName;
   }
 
   /// A level's rows with grouping on: each node, with a group's members replaced (at the first member) by the group.
@@ -1871,6 +1912,13 @@ class AssemblyTreeModel {
     return AssemblyRowState.none;
   }
 
+  /// Spec sections 7 and 13 (version 6): every part row (not missing, not an assembly) lists an Origin folder first when open, live or not, so
+  /// it can always open (a new component with no features opens to its Origin). An assembly row has one only while it is the live row.
+  static bool _hasOrigin(_N n) => _isPartRow(n.dto);
+
+  /// Whether [d] is drawn as a `part` row ([AssemblyRowKind.part]: neither an assembly nor a missing file).
+  static bool _isPartRow(AssemblyTreeNodeDto d) => d.kind != 'assembly' && d.kind != 'missing';
+
   /// Spec section 7 rule 6: children, features, or (version 5) user folders: a level the node cap cut still opens onto its folders.
   bool _canOpen(_N n) => !n.missing && (n.children.isNotEmpty || (n.dto.featureCount ?? 0) > 0 || n.dto.folders.isNotEmpty);
 
@@ -1926,7 +1974,8 @@ class AssemblyTreeModel {
 
   void _emitNode(_N n, int depth, String parentKey, _Walk w) {
     final d = n.dto;
-    final expandable = _canOpen(n) || (_liveIn(w) && _live!.key == n.key);
+    final hasOrigin = _hasOrigin(n) || (_liveIn(w) && _live!.key == n.key);
+    final expandable = _canOpen(n) || hasOrigin;
     final open = expandable && w.isOpen(n.key);
     AssemblyBubble? bubble;
     if (expandable) {
@@ -1960,7 +2009,7 @@ class AssemblyTreeModel {
       fixed: d.fixed,
     );
     if (!shown || !open) return;
-    if (_liveIn(w) && _live!.key == n.key) _emitOrigin(n.key, depth + 1, w);
+    if (hasOrigin) _emitOrigin(n.key, depth + 1, w);
     _emitLevel(w.grouping ? n.layout : n.flat, depth + 1, n.key, w);
     _emitLevelFolders(n.key, d.mates, d.patterns, d.statusFailed, depth + 1, w);
     _emitTail(n.key, depth + 1, w);
@@ -2136,10 +2185,10 @@ class AssemblyTreeModel {
     }
   }
 
-  AssemblyTreeRow _liveItemRow(String key, AssemblyRowKind kind, int d, AssemblyLiveItem it) => AssemblyTreeRow(
+  AssemblyTreeRow _liveItemRow(String key, AssemblyRowKind kind, int d, AssemblyLiveItem it, {bool live = true}) => AssemblyTreeRow(
         key: key,
         kind: kind,
-        live: true,
+        live: live,
         depth: d,
         label: it.label,
         state: it.hidden ? AssemblyRowState.hidden : AssemblyRowState.none,
@@ -2147,16 +2196,18 @@ class AssemblyTreeModel {
         itemId: it.id,
       );
 
-  /// Spec section 13 (version 4): the Origin folder, the live row's first child, above its child occurrences: the three default planes.
+  /// Spec section 13 (version 4): the Origin folder, the live row's first child, above its child occurrences: the three default planes. Since
+  /// version 6 every open part row lists one too ([_hasOrigin]); away from the live part its rows are read-only (`live` false: no bar actions,
+  /// no eye; only the live part's default planes can be hidden).
   void _emitOrigin(String k, int depth, _Walk w) {
-    final l = _live!;
+    final l = _liveIn(w) && _live!.key == k ? _live : null;
     final fkey = '$k#origin';
     final open = w.isOpen(fkey);
     final shown = w.add(
       AssemblyTreeRow(
         key: fkey,
         kind: AssemblyRowKind.originFolder,
-        live: true,
+        live: l != null,
         depth: depth,
         label: 'Origin',
         state: AssemblyRowState.none,
@@ -2169,7 +2220,8 @@ class AssemblyTreeModel {
     if (!shown || !open) return;
     const planes = [('xy', 'XY plane'), ('xz', 'XZ plane'), ('yz', 'YZ plane')];
     for (final (id, plabel) in planes) {
-      w.add(_liveItemRow('$k#plane:$id', AssemblyRowKind.defaultPlane, depth + 1, AssemblyLiveItem(id, plabel, hidden: l.hiddenDefaultPlanes.contains(id))), fkey);
+      final item = AssemblyLiveItem(id, plabel, hidden: l?.hiddenDefaultPlanes.contains(id) ?? false);
+      w.add(_liveItemRow('$k#plane:$id', AssemblyRowKind.defaultPlane, depth + 1, item, live: l != null), fkey);
     }
   }
 

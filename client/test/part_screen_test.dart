@@ -9943,7 +9943,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 250));
       await tester.pump(const Duration(milliseconds: 250));
       expect(storage.files.keys, contains('Rover.didsa'));
-      expect(_TreeProbe(tester).model.visibleRows().first.label, 'Rover <Part 1>');
+      expect(_TreeProbe(tester).model.visibleRows().first.label, 'Rover (Part 1)');
     });
 
     // F9(a) (X7): a component that was never written has no file to move: Rename renames the Part and the path its first Save writes.
@@ -10178,7 +10178,8 @@ void main() {
       expect(storage.files.keys, contains('bracket.didsa'), reason: 'the file moves on Save');
       final probe = _TreeProbe(tester);
       expect(probe.unsavedRowKeys, containsAll(['', 'occ-1', 'occ-2']), reason: 'the Part, its placements and the Part that places it');
-      expect([for (final r in probe.model.visibleRows()) if (r.key == 'occ-1' || r.key == 'occ-2') r.label], ['Left Bracket <1>', 'Left Bracket <2>']);
+      expect([for (final r in probe.model.visibleRows()) if (r.key == 'occ-1' || r.key == 'occ-2') r.label], ['Left Bracket <1>', 'Left Bracket <2>'],
+          reason: 'E1 (review): named by the file the waiting rename moves it to, so the new name reads at once (not `bracket (Left Bracket)`)');
 
       await fileMenu(tester, 'Save All');
       expect(find.text('Saved 2 file(s)'), findsOneWidget);
@@ -10186,6 +10187,9 @@ void main() {
       expect(storage.renames, ['bracket.didsa -> Left Bracket.didsa']);
       expect(refsOf(storage, 'top.didsa'), ['Left Bracket.didsa', 'Left Bracket.didsa']);
       expect(partIdIn(storage, 'Left Bracket.didsa'), 'part-2');
+      await _pumpUntil(tester, () => probe.model.labelAtPath(const ['occ-1']) == 'Left Bracket <1>');
+      expect([for (final r in probe.model.visibleRows()) if (r.key == 'occ-1' || r.key == 'occ-2') r.label], ['Left Bracket <1>', 'Left Bracket <2>'],
+          reason: 'E1: once the file has moved, one name (the Part\'s equals the file\'s)');
     });
 
     testWidgets('on the root row: the document\'s own file, and the title follows', (tester) async {
@@ -14360,6 +14364,9 @@ void main() {
         await _TreeProbe(tester).menuAction('asm-1/c1', 'Make Focus');
         await settle(tester);
         expect(focusPath(tester), ['asm-1', 'c1']);
+        // E1: the file-first labels are longer, so the strip (scrolled to its end) has the root crumb out of view: scroll to it, as a person would.
+        await tester.ensureVisible(find.byKey(const ValueKey('focus-crumb:0')));
+        await tester.pump();
         await tester.tap(find.byKey(const ValueKey('focus-crumb:0')));
         await settle(tester);
         await settle(tester);
@@ -14729,7 +14736,7 @@ void main() {
       final model = _TreeProbe(tester).model;
       expect(model.labelAtPath(const ['b1']), 'bolt <1>');
       expect(model.labelAtPath(const ['b2']), 'bolt <2>');
-      expect(model.labelAtPath(const ['lone']), 'lone-part');
+      expect(model.labelAtPath(const ['lone']), 'lone (lone-part)', reason: 'E1: the file first, the Part\'s name in round brackets');
 
       await _TreeProbe(tester).onOccurrenceTap(_TreeProbe(tester).occurrences.firstWhere((o) => o.id == 'b2'));
       await settle(tester);
@@ -15033,8 +15040,9 @@ void main() {
 
       testWidgets('keys of rows that are gone are dropped from what is restored, and a refresh of the same tree does not restore again', (tester) async {
         SharedPreferences.setMockInitialValues({
-          'assembly_tree_open:file:/docs/a.didsa': jsonEncode(['asm-1', 'gone', 'asm-2/c1#feature:f1', 'plate', '']),
+          'assembly_tree_open:file:/docs/a.didsa': jsonEncode(['asm-1', 'gone', 'asm-2/c1#feature:f1', 'plate#mates', '']),
         });
+        // E1: `plate` itself can open now (a part row opens to its Origin), so the key of a row that is not there is its Mates folder (a part has none).
         final backend = await openNested(tester, filePath: '/docs/a.didsa');
         expect(_TreeProbe(tester).model.openKeys, {'asm-1'});
 
@@ -18707,7 +18715,7 @@ void main() {
       });
     });
 
-    // X7 (13.6; spec 3): the root row reads `<document name> <<part name>>` while the tree is rooted at the document's root Part.
+    // X7 (13.6; spec 3): the root row reads `<document name> (<part name>)` (version 6; it was angle brackets) while the tree is rooted at the document's root Part.
     group('The root row\'s name (X7, F1)', () {
       LayoutModeController desktop() =>
           LayoutModeController(preference: LayoutPreference.desktop, windowSize: const Size(1280, 800), mouseActive: true);
@@ -18719,16 +18727,16 @@ void main() {
 
       String rootLabel(WidgetTester tester) => _TreeProbe(tester).model.visibleRows().first.label;
 
-      testWidgets('a document saved as Rover.didsa: the root row reads "Rover <Part 1>" (desktop)', (tester) async {
+      testWidgets('a document saved as Rover.didsa: the root row reads "Rover (Part 1)" (desktop)', (tester) async {
         await openSaved(tester, 'Rover.didsa', layout: desktop());
-        expect(rootLabel(tester), 'Rover <Part 1>');
-        expect(find.descendant(of: find.byType(AssemblyTreeView), matching: find.text('Rover <Part 1>')), findsOneWidget);
+        expect(rootLabel(tester), 'Rover (Part 1)');
+        expect(find.descendant(of: find.byType(AssemblyTreeView), matching: find.text('Rover (Part 1)')), findsOneWidget);
       });
 
-      testWidgets('a document saved as Rover.didsa: the root row reads "Rover <Part 1>" (phone)', (tester) async {
+      testWidgets('a document saved as Rover.didsa: the root row reads "Rover (Part 1)" (phone)', (tester) async {
         await openSaved(tester, 'Rover.didsa');
-        expect(rootLabel(tester), 'Rover <Part 1>');
-        expect(find.descendant(of: find.byType(AssemblyTreeView), matching: find.text('Rover <Part 1>')), findsOneWidget);
+        expect(rootLabel(tester), 'Rover (Part 1)');
+        expect(find.descendant(of: find.byType(AssemblyTreeView), matching: find.text('Rover (Part 1)')), findsOneWidget);
       });
 
       testWidgets('the same name twice, or no file name, leaves the Part\'s name', (tester) async {
@@ -18753,7 +18761,110 @@ void main() {
         await _TreeProbe(tester).menuAction('asm-1', 'Make Focus');
         await _pumpUntil(tester, () => tester.widget<PartViewport>(find.byType(PartViewport)).focusedOccurrencePath.join('/') == 'asm-1');
         await settle(tester);
-        expect(_TreeProbe(tester).view.focusCrumbs.first, 'Rover <Part 1>');
+        expect(_TreeProbe(tester).view.focusCrumbs.first, 'Rover (Part 1)');
+      });
+    });
+
+    // E1 (scope 15, answers 1 and 2; spec version 6): rows read the file first, the Part's name in round brackets when it differs; every part
+    // row opens to an Origin folder with the three default planes, read-only away from the live part.
+    group('E1: file-first names, Origin under every part row', () {
+      LayoutModeController desktop() =>
+          LayoutModeController(preference: LayoutPreference.desktop, windowSize: const Size(1280, 800), mouseActive: true);
+
+      /// The root places the Part saved as bracket.didsa and named "Mount plate" [times] times, and the plate (a Part with no features).
+      void brackets(_FakeDocumentBackend b, int times) {
+        b.occurrences
+          ..clear()
+          ..addAll([
+            for (var i = 1; i <= times; i++) occ('m$i', part: 'bracket', ref: 'parts/bracket.didsa'),
+            occ('plate'),
+          ]);
+        b.extraParts['bracket'] = {'id': 'bracket', 'name': 'Mount plate', 'occurrences': <Map<String, dynamic>>[]};
+        b.treeFeatureCounts['bracket'] = 2;
+        b.extraAssemblyInstances = const [];
+      }
+
+      String labelOf(WidgetTester tester, String key) => _TreeProbe(tester).model.visibleRows().firstWhere((r) => r.key == key).label;
+
+      testWidgets('a Part saved as bracket.didsa named "Mount plate" reads "bracket (Mount plate)"', (tester) async {
+        await openNested(tester, layout: desktop(), configure: (b) => brackets(b, 1));
+        expect(labelOf(tester, 'm1'), 'bracket (Mount plate)');
+        expect(find.descendant(of: find.byType(AssemblyTreeView), matching: find.text('bracket (Mount plate)')), findsOneWidget);
+      });
+
+      testWidgets('Rename starts from the Part\'s name, not the row\'s "file (Part name)" label (E1 review)', (tester) async {
+        await openNested(tester, layout: desktop(), configure: (b) => brackets(b, 1));
+        await _TreeProbe(tester).menuAction('m1', 'Rename');
+        await settle(tester);
+        final field = tester.widget<TextFormField>(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextFormField)));
+        expect(field.controller?.text ?? field.initialValue, 'Mount plate');
+        await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+        await settle(tester);
+      });
+
+      testWidgets('Rename OK on the Part\'s name unchanged still renames the file to it (medium review)', (tester) async {
+        final backend = await openNested(tester, layout: desktop(), configure: (b) => brackets(b, 1));
+        await _TreeProbe(tester).menuAction('m1', 'Rename');
+        await settle(tester);
+        await tester.tap(find.widgetWithText(FilledButton, 'Rename'));
+        await settle(tester);
+        await settle(tester);
+        expect(backend.extraParts['bracket']!['name'], 'Mount plate');
+        expect(backend.occurrences.firstWhere((o) => o['id'] == 'm1')['name_override'], 'Mount plate',
+            reason: 'the rename went through (before the medium review OK on the unchanged box did nothing)');
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('placed twice: "bracket (Mount plate) <1>" and "<2>"', (tester) async {
+        await openNested(tester, layout: desktop(), configure: (b) => brackets(b, 2));
+        expect([labelOf(tester, 'm1'), labelOf(tester, 'm2')], ['bracket (Mount plate) <1>', 'bracket (Mount plate) <2>']);
+        expect(find.descendant(of: find.byType(AssemblyTreeView), matching: find.text('bracket (Mount plate) <2>')), findsOneWidget);
+      });
+
+      testWidgets('a new component with no features opens to Origin with three planes, read-only (desktop)', (tester) async {
+        await openNested(tester, layout: desktop(), configure: (b) => brackets(b, 1));
+        final plate = _TreeProbe(tester).rowOf('plate');
+        expect(plate.expandable, isTrue);
+        await tester.tap(find.byKey(const ValueKey('tree-chevron:plate')));
+        await settle(tester);
+        expect(rowKeys(tester), containsAllInOrder(['plate', 'plate#origin']));
+        await tester.tap(find.byKey(const ValueKey('tree-chevron:plate#origin')));
+        await settle(tester);
+        expect(rowKeys(tester), containsAllInOrder(['plate#origin', 'plate#plane:xy', 'plate#plane:xz', 'plate#plane:yz']));
+        for (final id in ['xy', 'xz', 'yz']) {
+          expect(find.byKey(ValueKey('tree-row:plate#plane:$id')), findsOneWidget);
+        }
+        await tester.tap(find.byKey(const ValueKey('tree-row:plate#plane:xy')));
+        await settle(tester);
+        expect(_TreeProbe(tester).model.selectedKey, 'plate#plane:xy');
+        expect(_TreeProbe(tester).rowOf('plate#plane:xy').live, isFalse);
+        expect(find.byKey(const ValueKey('tree-bar-hide')), findsNothing, reason: 'read-only: no bar actions');
+        expect(find.byKey(const ValueKey('tree-eye:plate#plane:xy')), findsNothing, reason: 'and no eye');
+        expect(find.descendant(of: find.byKey(const ValueKey('tree-row:plate#plane:xy')), matching: find.byType(SvgIcon)), findsOneWidget,
+            reason: 'E1 (review): the plane glyph, as under the live part (not the generic one)');
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('a new component with no features opens to Origin with three planes, read-only (phone)', (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await openNested(tester, configure: (b) => brackets(b, 1));
+        expect(_TreeProbe(tester).rowOf('plate').expandable, isTrue);
+        // The sheet is at peek: open the rows in the model, as the half sheet's chevrons would.
+        _TreeProbe(tester).model.openAll(['plate', 'plate#origin']);
+        _TreeProbe(tester).view.controller!.refresh();
+        await settle(tester);
+        expect(rowKeys(tester), containsAllInOrder(['plate', 'plate#origin', 'plate#plane:xy', 'plate#plane:xz', 'plate#plane:yz']));
+        // Selected as the view's tap selects (the probe's tapRow calls only the host's handler, which keeps the screen's selection for a plane).
+        _TreeProbe(tester).model.selectedKey = 'plate#plane:yz';
+        await _TreeProbe(tester).tapRow('plate#plane:yz');
+        _TreeProbe(tester).view.controller!.refresh();
+        await settle(tester);
+        expect(_TreeProbe(tester).model.selectedKey, 'plate#plane:yz');
+        expect(_TreeProbe(tester).rowOf('plate#plane:yz').live, isFalse);
+        expect(find.byKey(const ValueKey('tree-bar-hide')), findsNothing, reason: 'read-only: no bar actions');
+        expect(tester.takeException(), isNull);
       });
     });
 

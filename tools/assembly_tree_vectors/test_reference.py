@@ -99,8 +99,10 @@ class Arguments(unittest.TestCase):
 class DisplayNames(unittest.TestCase):
     def test_order_override_part_file_ordinal(self):
         self.assertEqual(ref.base_name(node("a", name_override="Left"), 0), ("Left", "override"))
-        self.assertEqual(ref.base_name(node("a", name_override="  "), 0), ("Bolt", "part"))
+        self.assertEqual(ref.base_name(node("a", name_override="  "), 0), ("p (Bolt)", "file"))  # version 6: the file first
         self.assertEqual(ref.base_name(node("a", part_name="part-0123456789abcdef"), 0), ("p", "file"))
+        self.assertEqual(ref.base_name(node("a", part_name=" P "), 0), ("p", "file"))  # the same name (trimmed, ignoring case): once
+        self.assertEqual(ref.base_name(node("a", external_ref="parts/0f8e2a1c-9b7d-4e3f-8a6b-5c4d3e2f1a0b.didsa"), 0), ("Bolt", "part"))
         uuid_ref = "parts/0f8e2a1c-9b7d-4e3f-8a6b-5c4d3e2f1a0b.didsa"
         self.assertEqual(ref.base_name(node("a", part_name="", external_ref=uuid_ref), 4), ("Component 5", "ordinal"))
 
@@ -125,8 +127,37 @@ class DisplayNames(unittest.TestCase):
     def test_instance_numbers(self):
         """Owner, 11 and 20 Nov: `Bolt <2>`. Numbered per Part among unnamed siblings; a renamed placement is not counted."""
         names = ref.sibling_names([node("a"), node("b", name_override="Lid"), node("c"), node("d", "q", part_name="Nut")])
-        self.assertEqual([n["name"] for n in names], ["Bolt <1>", "Lid", "Bolt <2>", "Nut"])
-        self.assertEqual([n["name"] for n in ref.sibling_names([node("a")])], ["Bolt"])
+        self.assertEqual([n["name"] for n in names], ["p (Bolt) <1>", "Lid", "p (Bolt) <2>", "q (Nut)"])  # version 6: the number after the bracket
+        self.assertEqual([n["name"] for n in ref.sibling_names([node("a")])], ["p (Bolt)"])
+
+    def test_file_first_with_the_part_name_in_round_brackets(self):
+        """Version 6 (scope 15, answer 1): the file name, then the Part's name in round brackets when it differs."""
+        self.assertEqual(ref.with_part_name("bracket", "Mount plate"), "bracket (Mount plate)")
+        self.assertEqual(ref.with_part_name("bracket", " Mount plate "), "bracket (Mount plate)")  # trimmed
+        self.assertEqual(ref.with_part_name("Bracket", "bracket"), "Bracket")  # differs only in case: one name
+        self.assertEqual(ref.with_part_name("bracket", "part-0123456789abcdef0123"), "bracket")  # generated: left out
+        self.assertEqual(ref.with_part_name("bracket", None), "bracket")  # a missing file has no Part name
+        bracket = dict(external_ref="parts/bracket.didsa", part_name="Mount plate")
+        twice = ref.sibling_names([node("a", "br", **bracket), node("b", "br", **bracket)])
+        self.assertEqual([n["name"] for n in twice], ["bracket (Mount plate) <1>", "bracket (Mount plate) <2>"])
+        # Plain Rename on a Part placed more than once names the placement (the override shows alone, unnumbered); the other keeps its name.
+        renamed = ref.sibling_names([node("a", "br", **bracket), node("b", "br", name_override="Left plate", **bracket)])
+        self.assertEqual([n["name"] for n in renamed], ["bracket (Mount plate)", "Left plate"])
+        # One Part through a generated file name then a usable one: the first usable file names the group, the Part's name after it.
+        gen = "parts/0f8e2a1c-9b7d-4e3f-8a6b-5c4d3e2f1a0b.didsa"
+        shim = ref.sibling_names([node("a", "s", external_ref=gen, part_name="Shim"), node("b", "s", external_ref="parts/shim_b.didsa", part_name="Shim")])
+        self.assertEqual([n["name"] for n in shim], ["shim_b (Shim) <1>", "shim_b (Shim) <2>"])
+        # No usable file name in the group: the Part's name.
+        self.assertEqual([n["name"] for n in ref.sibling_names([node("a", "s", external_ref=gen, part_name="Shim"), node("b", "s", external_ref=gen, part_name="Shim")])], ["Shim <1>", "Shim <2>"])
+
+    def test_file_first_cases(self):
+        rows = {r["key"]: r["label"] for r in case("file_first_names")["expected"]}
+        self.assertEqual([rows[k] for k in ("m1", "m2", "m3", "c1", "g1", "#group:w1", "x1", "x2", "n1", "sub", "gone")], [
+            "bracket (Mount plate) <1>", "bracket (Mount plate) <2>", "Left plate", "Cover", "Gusset", "washer (Spacer washer) x4",
+            "shim_b (Shim) <1>", "shim_b (Shim) <2>", "Part 2", "frame_asm (Frame)", "spacer"])
+        off = {r["key"]: r["label"] for r in case("file_first_names_grouping_off")["expected"]}
+        self.assertEqual(off["w4"], "washer (Spacer washer) <4>")
+        self.assertEqual(case("root_name_round_brackets")["expected"][0]["label"], "Rover (Part 1)")
 
 
 class Grouping(unittest.TestCase):
@@ -143,14 +174,14 @@ class Grouping(unittest.TestCase):
         self.assertTrue(any(r["kind"] == "group" and r["count"] > 3 for c in rows for r in c["expected"]))
         off = case("rover_grouping_off")["expected"]
         self.assertFalse(any(r["kind"] == "group" for r in off))
-        self.assertIn("Bolt M4 <4>", [r["label"] for r in off])
+        self.assertIn("bolt (Bolt M4) <4>", [r["label"] for r in off])
 
     def test_group_row(self):
         rows = case("rover_wheel_group_open")["expected"]
         group = next(r for r in rows if r["kind"] == "group")
-        self.assertEqual((group["label"], group["key"], group["count"]), ("Bolt M4 x4", "wheel_l/#group:b1", 4))
+        self.assertEqual((group["label"], group["key"], group["count"]), ("bolt (Bolt M4) x4", "wheel_l/#group:b1", 4))
         members = rows[rows.index(group) + 1 : rows.index(group) + 5]
-        self.assertEqual([m["label"] for m in members], ["Bolt M4 <1>", "Bolt M4 <2>", "Bolt M4 <3>", "Bolt M4 <4>"])
+        self.assertEqual([m["label"] for m in members], ["bolt (Bolt M4) <1>", "bolt (Bolt M4) <2>", "bolt (Bolt M4) <3>", "bolt (Bolt M4) <4>"])
         self.assertTrue(all(m["depth"] == group["depth"] + 1 for m in members))
 
 
@@ -212,7 +243,7 @@ class KeysAndRows(unittest.TestCase):
             self.assertEqual(len(keys), len(set(keys)), c["name"])
             self.assertEqual(c["expected"][0]["kind"], "root")
             kinds |= {r["kind"] for r in c["expected"]}
-        self.assertEqual(kinds, {"root", "assembly", "part", "missing", "group", "feature", "mates_folder", "patterns_folder"})
+        self.assertEqual(kinds, {"root", "assembly", "part", "missing", "group", "feature", "mates_folder", "patterns_folder", "origin_folder"})  # Origin under an open part row: version 6
 
     def test_key_formats(self):
         self.assertEqual(ref.occurrence_key(["a", "b"]), "a/b")
@@ -266,7 +297,7 @@ class VersionTwo(unittest.TestCase):
     """Spec sections 11 to 13 (B1). Hand-written from the spec, like the rest."""
 
     def test_version_and_the_36_version_1_cases_come_first(self):
-        self.assertEqual(VECTORS["version"], 5)
+        self.assertEqual(VECTORS["version"], 6)
         first = VECTORS["cases"][:36]
         self.assertTrue(all(c["kind"] in ("rows", "reveal") for c in first))
         self.assertEqual(sum(c["kind"] == "reveal" for c in first), 6)
@@ -331,9 +362,9 @@ class VersionTwo(unittest.TestCase):
         self.assertNotIn("#group", " ".join(keys_of("filter_grouping_off")))
 
     def test_two_terms_and_instance_numbers(self):
-        self.assertEqual([r["label"] for r in rows_of(case("filter_two_terms")) if r["match"]], ["Screw M3 <2>"])
+        self.assertEqual([r["label"] for r in rows_of(case("filter_two_terms")) if r["match"]], ["screw (Screw M3) <2>"])
         labels = [r["label"] for r in rows_of(case("filter_instance_number")) if r["match"]]
-        self.assertEqual(labels, ["Bolt M4 <2>", "Wheel <2>", "Bolt M4 <2>", "Screw M3 <2>"])
+        self.assertEqual(labels, ["bolt (Bolt M4) <2>", "wheel <2>", "bolt (Bolt M4) <2>", "screw (Screw M3) <2>"])
 
     def test_group_and_root_labels_never_match(self):
         self.assertEqual(keys_of("filter_group_and_own_label"), [""])
@@ -460,12 +491,13 @@ class VersionTwo(unittest.TestCase):
         keys = [r["key"] for r in rows]
         head = keys.index("mast/arm/head")
         self.assertEqual(
-            keys[head : head + 12],
-            ["mast/arm/head", "mast/arm/head#origin", "mast/arm/head/lens", "mast/arm/head/lens#feature:f1", "mast/arm/head/lens#feature:f2", "mast/arm/head/lens#feature:f3", "mast/arm/head/cable", "mast/arm/head#mates", "mast/arm/head#bodies", "mast/arm/head#surfaces", "mast/arm/head#feature:h1", "mast/arm/head#feature:h2"],
+            keys[head : head + 13],
+            ["mast/arm/head", "mast/arm/head#origin", "mast/arm/head/lens", "mast/arm/head/lens#origin", "mast/arm/head/lens#feature:f1", "mast/arm/head/lens#feature:f2", "mast/arm/head/lens#feature:f3", "mast/arm/head/cable", "mast/arm/head#mates", "mast/arm/head#bodies", "mast/arm/head#surfaces", "mast/arm/head#feature:h1", "mast/arm/head#feature:h2"],
         )  # Origin first (version 4); since version 3 the level's own Mates folder comes between its children and the live part's folders (section 14)
         self.assertEqual(rows[head + 1]["depth"], rows[head]["depth"] + 1)
-        self.assertEqual(rows[head + 10]["depth"], rows[head]["depth"] + 1)  # features at the same depth as the children and folders
+        self.assertEqual(rows[head + 11]["depth"], rows[head]["depth"] + 1)  # features at the same depth as the children and folders
         self.assertTrue(all(r["type"] is None for r in rows if "lens#feature" in r["key"]))  # read-only names: no type
+        self.assertEqual(rows[keys.index("mast/arm/head/lens#origin")]["kind"], "origin_folder")  # version 6: every open part row, live or not
         self.assertEqual(rows[-2]["key"], "#mates")  # the root's folders come before the root's own live block, which is not here
         root = case("live_part_at_root_of_assembly")["expected"]
         order = [r["key"] for r in root]
@@ -629,11 +661,12 @@ class VersionThree(unittest.TestCase):
 
 
 class VersionFour(unittest.TestCase):
-    """Spec sections 3 and 13 as version 4 changes them (X6): the root row's name and the Origin folder. Hand-written from the spec."""
+    """Spec sections 3 and 13 as version 4 changes them (X6): the root row's name and the Origin folder. Hand-written from the spec.
+    Version 6 (E1) puts the Part's name in round brackets: `Rover (Part 1)` (it was `Rover <Part 1>`)."""
 
     def test_the_root_row_name(self):
         tree = {"part_name": "Part 1"}
-        self.assertEqual(ref.root_name(tree, "Rover"), "Rover <Part 1>")
+        self.assertEqual(ref.root_name(tree, "Rover"), "Rover (Part 1)")
         self.assertEqual(ref.root_name(tree, None), "Part 1")
         self.assertEqual(ref.root_name(tree), "Part 1")
         self.assertEqual(ref.root_name(tree, ""), "Part 1")
@@ -642,23 +675,23 @@ class VersionFour(unittest.TestCase):
         self.assertEqual(ref.root_name({"part_name": " Rover"}, "Rover "), "Rover")  # compared trimmed
         self.assertEqual(ref.root_name({"part_name": "part-0123456789abcdef0123"}, "Rover"), "Rover")  # generated: the document's alone
         self.assertEqual(ref.root_name({"part_name": ""}, "Rover"), "Rover")
-        self.assertEqual(ref.root_name({"part_name": " Mast "}, "Rover"), "Rover <Mast>")  # `p` is trimmed
-        self.assertEqual(ref.root_name({"part_name": "Bolt <2>"}, "Rover"), "Rover <Bolt <2>>")  # otherwise as it is
+        self.assertEqual(ref.root_name({"part_name": " Mast "}, "Rover"), "Rover (Mast)")  # `p` is trimmed
+        self.assertEqual(ref.root_name({"part_name": "Bolt <2>"}, "Rover"), "Rover (Bolt <2>)")  # otherwise as it is
 
     def test_the_root_name_cases(self):
         def label(name):
             return case(name)["expected"][0]["label"]
 
-        self.assertEqual(label("root_name_document_and_part"), "Rover <Part 1>")
+        self.assertEqual(label("root_name_document_and_part"), "Rover (Part 1)")
         self.assertEqual(label("root_name_same_name"), "ROVER")
         self.assertEqual(label("root_name_generated_part_name"), "Rover")
         self.assertEqual(label("root_name_no_document_name"), "Part 1")
         self.assertNotIn("document_name", case("root_name_no_document_name"))
         self.assertEqual(label("root_name_blank_document_name"), "Part 1")
-        self.assertEqual(label("root_name_part_name_trimmed"), "Rover <Mast>")
+        self.assertEqual(label("root_name_part_name_trimmed"), "Rover (Mast)")
         self.assertEqual(label("root_name_rooted_elsewhere"), "Mast")
-        self.assertEqual(label("root_name_with_open_rows"), "Field rover <Rover>")
-        self.assertEqual(label("root_name_live_root"), "Rover <Part 1>")
+        self.assertEqual(label("root_name_with_open_rows"), "Field rover (Rover)")
+        self.assertEqual(label("root_name_live_root"), "Rover (Part 1)")
         self.assertEqual(rows_of(case("root_name_filter_never_matches")), [{**rows_of(case("root_name_filter_never_matches"))[0]}])
         self.assertEqual(rows_of(case("root_name_filter_never_matches"))[0]["match"], False)
         # Only the root row's label moves: the rest of the rows are those of the same case without a document name.
@@ -731,7 +764,7 @@ class VersionFive(unittest.TestCase):
         items = ref.level_items(tree, True)
         self.assertEqual(len(items), 4)  # b1, the folder (at b2), b3, b5: three loose bolts are too few to group
         self.assertEqual([i["group"] for i in items[1]["items"]], [[1, 3, 5, 6]])  # the four inside group among themselves
-        self.assertEqual([i["name"] for i in items if "node" in i], ["Bolt <1>", "Bolt <3>", "Bolt <5>"])  # numbers count the whole level
+        self.assertEqual([i["name"] for i in items if "node" in i], ["p (Bolt) <1>", "p (Bolt) <3>", "p (Bolt) <5>"])  # numbers count the whole level
 
     def test_folder_rows(self):
         rows = {r["key"]: r for r in case("folders_collapsed")["expected"]}
@@ -760,7 +793,7 @@ class VersionFive(unittest.TestCase):
         self.assertEqual(keys[2:9], ["#folder:f_fast", "#group:b1", "b1", "b2", "b5", "b7", "#folder:f_panels"])
         self.assertEqual(keys[9], "#group:b3")
         rows = {r["key"]: r for r in case("folders_open_two_groups")["expected"]}
-        self.assertEqual((rows["#group:b1"]["depth"], rows["b5"]["depth"], rows["b5"]["label"]), (2, 3, "Bolt M4 <5>"))
+        self.assertEqual((rows["#group:b1"]["depth"], rows["b5"]["depth"], rows["b5"]["label"]), (2, 3, "bolt (Bolt M4) <5>"))
         twice = {r["key"]: r for r in case("folders_sub_assembly_placed_twice")["expected"]}
         self.assertIn("drawer_l#folder:f_hw", twice)
         self.assertIn("drawer_r#folder:f_hw", twice)
@@ -838,6 +871,40 @@ class VersionFive(unittest.TestCase):
                 self.assertIn("live", c, c["name"])
                 if "query" in c:
                     self.assertEqual(c["query"].split(), [], c["name"])
+
+
+class VersionSix(unittest.TestCase):
+    """Spec sections 3, 7 and 13 as version 6 changes them (E1, scope section 15 answers 1 and 2). Hand-written from the spec."""
+
+    def test_every_part_row_opens_onto_its_origin(self):
+        new_part = node("n", feature_count=0)
+        rows = ref.visible_rows({**node("", None), "kind": "assembly", "part_id": "r", "part_name": "R", "path": [], "children": [new_part], "mates": None, "patterns": None, "folders": []}, {"n", "n#origin"})
+        self.assertEqual([(r["key"], r["kind"], r["depth"]) for r in rows[1:]], [
+            ("n", "part", 1), ("n#origin", "origin_folder", 2), ("n#plane:xy", "default_plane", 3), ("n#plane:xz", "default_plane", 3), ("n#plane:yz", "default_plane", 3)])
+        self.assertTrue(rows[1]["expandable"])  # no features: it can open now
+        self.assertEqual((rows[2]["count"], rows[2]["state"], rows[2]["bubble"]), (3, "none", None))
+        self.assertFalse(any(r["hidden"] for r in rows))  # only the live part's planes can be hidden
+
+    def test_origin_first_then_features_and_none_on_assemblies_or_missing_rows(self):
+        keys = keys_of("origin_under_a_part_row")
+        self.assertEqual(keys[keys.index("m1") : keys.index("m1") + 4], ["m1", "m1#origin", "m1#feature:fb1", "m1#feature:fb2"])
+        self.assertEqual(keys[keys.index("m2") : keys.index("m2") + 2], ["m2", "m2#origin"])  # features not fetched: Origin alone
+        self.assertNotIn("sub#origin", keys)  # an assembly row (not live) has none
+        self.assertEqual(keys_of("origin_two_levels_down")[-7:-1], ["sub/fp", "sub/fp#origin", "sub/fp#plane:xy", "sub/fp#plane:xz", "sub/fp#plane:yz", "gone"])
+
+    def test_the_live_and_another_placement(self):
+        rows = {r["key"]: r for r in case("origin_live_and_not_live")["expected"]}
+        self.assertTrue(rows["m1#plane:xy"]["hidden"])
+        self.assertFalse(rows["m2#plane:xy"]["hidden"])
+        self.assertIsNone(rows["m2#plane:xy"]["type"])
+        self.assertNotIn("m2#rollback", rows)
+
+    def test_filter_and_restore(self):
+        matched = [r["key"] for r in rows_of(case("origin_filter_default_plane_everywhere")) if r["match"]]
+        self.assertIn("sub/fp#plane:xy", matched)
+        self.assertTrue(all(k.endswith("#plane:xy") for k in matched))
+        self.assertEqual(keys_of("origin_filter_folder_never_matches"), [""])
+        self.assertEqual(case("origin_restore_part_rows")["expected"], ["m2#origin", "n1", "n1#origin"])
 
 
 if __name__ == "__main__":
