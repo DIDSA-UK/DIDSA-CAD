@@ -10365,6 +10365,42 @@ void main() {
       expect(storage.files.keys.where((k) => k.startsWith('renaming-')), isEmpty);
     });
 
+    testWidgets('E3 (medium review): a swap\'s gone half whose file is no longer in the folder is dropped, and the Save goes through', (tester) async {
+      final (:backend, :storage) = await openSaved(tester, gasket: true);
+      await renameFileOf(tester, 'occ-1', 'spare');
+      await renameFileOf(tester, 'occ-3', 'bracket');
+      await renameFileOf(tester, 'occ-1', 'gasket');
+      backend.extraParts.remove('part-3');
+      backend.occurrences.removeWhere((o) => o['id'] == 'occ-3');
+      storage.files.remove('gasket.didsa'); // removed outside the app
+      await fileMenu(tester, 'Save All');
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.textContaining('Could not rename'), findsNothing);
+      expect(partIdIn(storage, 'gasket.didsa'), 'part-2');
+      expect(storage.files.keys, isNot(contains('bracket.didsa')));
+    });
+
+    testWidgets('E3 (medium review): the plain Rename to the name a waiting case-only rename gives is no error; another casing is kept', (tester) async {
+      final (:backend, :storage) = await openSaved(tester, gasket: true);
+      await renameFileOf(tester, 'occ-3', 'Gasket');
+      Future<void> plainRename(String name) async {
+        await _TreeProbe(tester).menuAction('occ-3', 'Rename');
+        await tester.enterText(find.byType(TextFormField), name);
+        await tester.pump();
+        await tester.tap(find.widgetWithText(FilledButton, 'Rename'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+      }
+
+      await plainRename('Gasket');
+      expect(find.textContaining('Renamed the component, but not its file'), findsNothing);
+      await plainRename('GASKET');
+      expect(find.textContaining('Renamed the component, but not its file'), findsNothing);
+      await fileMenu(tester, 'Save All');
+      expect(storage.files.keys, contains('GASKET.didsa'), reason: 'the casing asked for, not the one on disk');
+      expect(storage.files.keys, isNot(contains('gasket.didsa')));
+    });
+
     testWidgets('E3 (D7-4): when the step after the name fails, the name is put back and nothing waits', (tester) async {
       final (:backend, :storage) = await openSaved(tester);
       backend.failPartGet = true;

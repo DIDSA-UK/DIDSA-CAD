@@ -28500,12 +28500,15 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
             pending: _pendingFileRenames.values,
             sessionPaths: _relativePathByPartId,
           );
-          if (problem != null && problem.isNotEmpty) {
+          if (problem == kAlreadyItsName) {
+            // E3 (review): the name the waiting rename already gives it (a case-only one included): nothing changes.
+          } else if (problem != null && problem.isNotEmpty) {
             setState(() => _errorMessage = 'Renamed the component, but not its file: $problem');
           } else {
             final newPath = siblingRelativePath(oldPath, newFileName);
             setState(() {
-              if (nativeBaseNameKey(newPath) == nativeBaseNameKey(waiting.fromPath)) {
+              // D7-3: back to the name on disk only when it is that name exactly (a change of letter case is a rename of its own).
+              if (stripNativeExtension(newPath) == stripNativeExtension(waiting.fromPath)) {
                 _pendingFileRenames = {..._pendingFileRenames}..remove(partId);
                 _relativePathByPartId = {..._relativePathByPartId, partId: waiting.fromPath};
               } else {
@@ -29604,22 +29607,27 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       };
       // Review: a gone Part's file that a kept rename moves onto (half of a swap or a chain) still has to move out of the way, so its rename
       // is kept too (its file goes to the name it was given; nothing in the session writes it).
+      // Only while that file is still there (medium review): a file already gone from the folder holds no name, and moving it would fail.
       var changed = true;
       while (changed) {
         changed = false;
         for (final id in gone.toList()) {
-          final from = nativeBaseNameKey(_pendingFileRenames[id]!.fromPath);
-          final needed = _pendingFileRenames.entries.any((e) => !gone.contains(e.key) && nativeBaseNameKey(e.value.toPath) == from);
-          if (needed) {
+          final from = _pendingFileRenames[id]!.fromPath;
+          final needed = _pendingFileRenames.entries.any((e) => !gone.contains(e.key) && nativeBaseNameKey(e.value.toPath) == nativeBaseNameKey(from));
+          if (needed && await _storageService.resolve(root, from) != null) {
             gone.remove(id);
             changed = true;
           }
         }
       }
+      if (!mounted) return false;
       if (gone.isNotEmpty) setState(() => _pendingFileRenames = {..._pendingFileRenames}..removeWhere((id, _) => gone.contains(id)));
     } on ApiException {
       // The renames go as they are.
+    } on StorageException {
+      // The folder could not say whether a gone Part's file is there: the renames go as they are.
     }
+    if (!mounted) return false;
     if (_pendingFileRenames.isEmpty) return true;
     final pending = _pendingFileRenames.values.toList();
     final outcome = await applyFileRenames(

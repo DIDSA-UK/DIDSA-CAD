@@ -3064,6 +3064,9 @@ adds its own here.
 - E3: a sketch picker whose eligibility check failed (a network error on `getProfile`) reads as "none": the banner says "No sketch with a closed profile in this part" and offers New sketch. `_checkExtrudeEligibility` / `_checkRevolveEligibility` turn any error into "ineligible" (as before E3); a "could not check" note would need them to say which.
 - E3: D7-4's undo puts the old name back only when the export had one; a Part with no stored name keeps the file's name if the `getPart` after it fails (the path does not change).
 - E3 (review, fixed): D7-1 keeps a gone Part's rename when a kept rename moves onto its file (half of a swap); `applyFileRenames` compares names by key for the two-step choice (a chain differing only in case, pre-existing); a waiting case-only rename is "already its name"; `filesPlacing` reads at most 8 files at a time.
+- E3 (medium review): a gone Part's file moved out of the way of a swap keeps the name it was given (the other half's old name) and nothing in the session writes it; the files that placed it point at it. Nothing on screen says so.
+- E3 (medium review): the two-step choice compares name keys, so a rename onto another pending file's old name in the other native extension (`x.DIDSAprt` / `x.didsa`) also goes through spare names (more moves, no harm).
+- E3 (medium review): `filesPlacing` reads in batches of 8 (a batch waits for its slowest file), not a pool of 8. `spare()` now compares keys too (no test: the moves run in list order, so the first spare is freed before a later move could want its name; not reproduced).
 
 ## Sources
 

@@ -220,7 +220,6 @@ Future<FileRenameOutcome> applyFileRenames(
   required Set<String> sessionPaths,
 }) async {
   if (pending.isEmpty) return const FileRenameOutcome();
-  final from = {for (final p in pending) p.fromPath};
   // D7-3: a case-only rename also goes through a spare name (its new name is its own on a case-insensitive file system).
   // Names compared by their key: on a case-insensitive file system `B.didsa` is taken while `b.didsa` is still there.
   final fromKeys = {for (final p in pending) nativeBaseNameKey(p.fromPath)};
@@ -238,7 +237,10 @@ Future<FileRenameOutcome> applyFileRenames(
     var n = i;
     while (true) {
       final candidate = siblingRelativePath(p.fromPath, 'renaming-$n$extension');
-      if (!from.contains(candidate) && !pending.any((q) => q.toPath == candidate) && await storage.resolve(root, candidate) == null) return candidate;
+      // By key (medium review): on a case-insensitive file system `Renaming-1` is taken by `renaming-1`.
+      final key = nativeBaseNameKey(candidate);
+      final used = pending.any((q) => nativeBaseNameKey(q.fromPath) == key || nativeBaseNameKey(q.toPath) == key);
+      if (!used && await storage.resolve(root, candidate) == null) return candidate;
       n++;
     }
   }
