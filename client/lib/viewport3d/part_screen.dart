@@ -4365,6 +4365,12 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// re-checks the tapped Sketch itself.
   Set<String> _pickableSketchIds = {};
 
+  /// E3: whether the open sketch picker's eligible set ([_treePickableSketchIds]) has answered. Each set starts empty while its check runs,
+  /// so an empty set alone does not mean "nothing to pick". One flag serves every sketch picker (only one is open at a time); each start
+  /// clears it and bumps [_sketchPickerCheck], so a check started for an earlier picker does not answer for this one.
+  bool _treeSketchPickerChecked = false;
+  int _sketchPickerCheck = 0;
+
   /// Pattern/Mirror scoping's Phase 6 (`docs/pattern-mirror-scope.md`
   /// §2.8/§4): non-null while the Build Tree is acting as a multi-select
   /// Feature picker for [MirrorPanel]/[PatternPanel]'s own `source_
@@ -9361,6 +9367,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _toolbarOpen = false;
       _planeSelectionModeStack.pop();
       _pickableSweepSketchIds = {};
+      _treeSketchPickerChecked = false;
+      _sketchPickerCheck++;
     });
     _refreshPickableSweepSketchIds();
   }
@@ -9368,14 +9376,16 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// Mirrors [_refreshPickableRevolveSketchIds] exactly, for the Sweep
   /// picker.
   Future<void> _refreshPickableSweepSketchIds() async {
+    final check = _sketchPickerCheck;
     final sketchFeatures = _features.where((f) => f.type == 'sketch').toList();
     final results = await Future.wait(sketchFeatures.map((feature) async {
       final reason = await _checkExtrudeEligibility(feature);
       return MapEntry(feature.id, reason == null);
     }));
-    if (!mounted || !_sweepSketchPickerActive) return;
+    if (!mounted || !_sweepSketchPickerActive || check != _sketchPickerCheck) return;
     setState(() {
       _pickableSweepSketchIds = {for (final entry in results) if (entry.value) entry.key};
+      _treeSketchPickerChecked = true;
     });
   }
 
@@ -17817,6 +17827,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _toolbarOpen = false;
       _planeSelectionModeStack.pop();
       _pickableSketchIds = {};
+      _treeSketchPickerChecked = false;
+      _sketchPickerCheck++;
     });
     _refreshPickableSketchIds();
   }
@@ -17827,14 +17839,16 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// rather than trusting this set, so a stale or still-in-flight result
   /// here can never let an ineligible Sketch through.
   Future<void> _refreshPickableSketchIds() async {
+    final check = _sketchPickerCheck;
     final sketchFeatures = _features.where((f) => f.type == 'sketch').toList();
     final results = await Future.wait(sketchFeatures.map((feature) async {
       final reason = await _checkExtrudeEligibility(feature);
       return MapEntry(feature.id, reason == null);
     }));
-    if (!mounted || !_sketchPickerActive) return;
+    if (!mounted || !_sketchPickerActive || check != _sketchPickerCheck) return;
     setState(() {
       _pickableSketchIds = {for (final entry in results) if (entry.value) entry.key};
+      _treeSketchPickerChecked = true;
     });
   }
 
@@ -17905,6 +17919,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         for (final f in _features)
           if (f.type == 'sketch') f.id,
       };
+      // Every sketch can be picked: the set is the answer.
+      _treeSketchPickerChecked = true;
+      _sketchPickerCheck++;
     });
   }
 
@@ -18153,20 +18170,24 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _toolbarOpen = false;
       _planeSelectionModeStack.pop();
       _pickableRevolveSketchIds = {};
+      _treeSketchPickerChecked = false;
+      _sketchPickerCheck++;
     });
     _refreshPickableRevolveSketchIds();
   }
 
   /// Mirrors [_refreshPickableSketchIds] exactly, for the Revolve picker.
   Future<void> _refreshPickableRevolveSketchIds() async {
+    final check = _sketchPickerCheck;
     final sketchFeatures = _features.where((f) => f.type == 'sketch').toList();
     final results = await Future.wait(sketchFeatures.map((feature) async {
       final reason = await _checkRevolveEligibility(feature);
       return MapEntry(feature.id, reason == null);
     }));
-    if (!mounted || !_revolveSketchPickerActive) return;
+    if (!mounted || !_revolveSketchPickerActive || check != _sketchPickerCheck) return;
     setState(() {
       _pickableRevolveSketchIds = {for (final entry in results) if (entry.value) entry.key};
+      _treeSketchPickerChecked = true;
     });
   }
 
@@ -20530,20 +20551,24 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _toolbarOpen = false;
       _planeSelectionModeStack.pop();
       _pickablePlanarSurfaceSketchIds = {};
+      _treeSketchPickerChecked = false;
+      _sketchPickerCheck++;
     });
     _refreshPickablePlanarSurfaceSketchIds();
   }
 
   /// Mirrors [_refreshPickableRevolveSketchIds] exactly.
   Future<void> _refreshPickablePlanarSurfaceSketchIds() async {
+    final check = _sketchPickerCheck;
     final sketchFeatures = _features.where((f) => f.type == 'sketch').toList();
     final results = await Future.wait(sketchFeatures.map((feature) async {
       final reason = await _checkExtrudeEligibility(feature);
       return MapEntry(feature.id, reason == null);
     }));
-    if (!mounted || !_planarSurfaceSketchPickerActive) return;
+    if (!mounted || !_planarSurfaceSketchPickerActive || check != _sketchPickerCheck) return;
     setState(() {
       _pickablePlanarSurfaceSketchIds = {for (final entry in results) if (entry.value) entry.key};
+      _treeSketchPickerChecked = true;
     });
   }
 
@@ -20788,6 +20813,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         for (final f in _features)
           if (f.type == 'sketch') f.id,
       };
+      // Every sketch can be picked: the set is the answer.
+      _treeSketchPickerChecked = true;
+      _sketchPickerCheck++;
     });
   }
 
@@ -21103,6 +21131,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         for (final f in _features)
           if (f.type == 'sketch') f.id,
       };
+      // Every sketch can be picked: the set is the answer.
+      _treeSketchPickerChecked = true;
+      _sketchPickerCheck++;
     });
   }
 
@@ -27524,8 +27555,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     }
   }
 
-  /// X4 (F7): the desktop's Edit Mate panel, docked at the left like New Mate's ([_desktopToolPanelOpen]); null while none is open. Built from
-  /// [_openMateEdit]'s own state, so it repaints through [setState]. The phone keeps the dialog.
+  /// X4 (F7): the Edit Mate panel, docked at the left on the desktop like New Mate's ([_desktopToolPanelOpen]), and (E3, P-6) across the bottom
+  /// on the phone like New Mate's; null while none is open. Built from [_openMateEdit]'s own state, so it repaints through [setState].
   Widget Function()? _mateEditPanel;
   Completer<bool>? _mateEditDone;
   bool get _mateEditActive => _mateEditPanel != null;
@@ -27747,67 +27778,51 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
 
     unawaited(refreshPreview());
     final bool? save;
-    if (_desktopLayout) {
-      // X4 (F7): on the desktop Edit docks in the left pane like New Mate, so the viewport stays live while it is open (the ghost preview
-      // follows the fields, pan / orbit work, nothing covers the view). The phone keeps the dialog: its bottom sheet and a modal fit a
-      // small screen, and a docked column does not exist there.
-      final done = Completer<bool>();
-      _mateEditDone = done;
-      _mateEditFocusKey = (_focusStack?.currentOccurrencePath ?? const <String>[]).join('/');
-      _mateEditMateId = _mates.any((m) => m.id == mate.id) ? mate.id : null;
-      void close(bool saved) {
-        if (!done.isCompleted) done.complete(saved);
-      }
-
-      dialogRefresh = () {
-        if (mounted) setState(() {});
-      };
-      setState(() {
-        _mateEditPanel = () => ResizableToolPanel(
-              key: const ValueKey('mate-edit-panel'),
-              title: 'Edit ${mateLabel(mate)} Mate',
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  editBody((fn) => setState(fn)),
-                  const SizedBox(height: 12),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      ToolPanelKeys(onConfirm: canSave() ? () => close(true) : null, onCancel: () => close(false)),
-                      TextButton(key: const ValueKey('mate-edit-cancel'), onPressed: () => close(false), child: const Text('Cancel')),
-                      const SizedBox(width: 8),
-                      FilledButton(key: const ValueKey('mate-edit-save'), onPressed: canSave() ? () => close(true) : null, child: const Text('Save')),
-                    ],
-                  ),
-                ],
-              ),
-            );
-      });
-      save = await done.future;
-      _mateEditDone = null;
-      if (mounted) setState(() => _mateEditPanel = null);
-    } else {
-      save = await showDialog<bool>(
-        context: context,
-        // Light barrier: the ghost behind the dialog is the point of the live preview.
-        barrierColor: Colors.black12,
-        builder: (context) => StatefulBuilder(
-          builder: (context, setDialogState) {
-            dialogRefresh = () => setDialogState(() {});
-            return AlertDialog(
-              title: Text('Edit ${mateLabel(mate)} Mate'),
-              content: editBody(setDialogState),
-              actions: [
-                TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
-                FilledButton(onPressed: canSave() ? () => Navigator.of(context).pop(true) : null, child: const Text('Save')),
-              ],
-            );
-          },
-        ),
-      );
+    // X4 (F7): on the desktop Edit docks in the left pane like New Mate; E3 (P-6): on the phone it is the same panel in the bottom tool frame
+    // (as New Mate's), not a dialog over the view. Either way the viewport stays live while it is open: the ghost preview follows the fields,
+    // pan and orbit work, nothing covers the view.
+    final done = Completer<bool>();
+    _mateEditDone = done;
+    _mateEditFocusKey = (_focusStack?.currentOccurrencePath ?? const <String>[]).join('/');
+    _mateEditMateId = _mates.any((m) => m.id == mate.id) ? mate.id : null;
+    void close(bool saved) {
+      if (!done.isCompleted) done.complete(saved);
     }
+
+    dialogRefresh = () {
+      if (mounted) setState(() {});
+    };
+    setState(() {
+      if (!_desktopLayout) {
+        // As New Mate: the phone's Menu and floating tree close (a tree sheet drops to peek and comes back after, [_treeSheetToolOpen]).
+        _toolbarOpen = false;
+        _featureTreeVisible = false;
+      }
+      _mateEditPanel = () => ResizableToolPanel(
+            key: const ValueKey('mate-edit-panel'),
+            title: 'Edit ${mateLabel(mate)} Mate',
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                editBody((fn) => setState(fn)),
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    ToolPanelKeys(onConfirm: canSave() ? () => close(true) : null, onCancel: () => close(false)),
+                    TextButton(key: const ValueKey('mate-edit-cancel'), onPressed: () => close(false), child: const Text('Cancel')),
+                    const SizedBox(width: 8),
+                    FilledButton(key: const ValueKey('mate-edit-save'), onPressed: canSave() ? () => close(true) : null, child: const Text('Save')),
+                  ],
+                ),
+              ],
+            ),
+          );
+    });
+    save = await done.future;
+    _mateEditDone = null;
+    if (mounted) setState(() => _mateEditPanel = null);
     dialogRefresh = null;
     // Cancel, Save and a dismissed dialog all end the live preview. Not while New Mate is open over an Edit that [_syncMateEdit] ended: the
     // token and the ghost are New Mate's then (review).
@@ -28485,12 +28500,15 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
             pending: _pendingFileRenames.values,
             sessionPaths: _relativePathByPartId,
           );
-          if (problem != null && problem.isNotEmpty) {
+          if (problem == kAlreadyItsName) {
+            // E3 (review): the name the waiting rename already gives it (a case-only one included): nothing changes.
+          } else if (problem != null && problem.isNotEmpty) {
             setState(() => _errorMessage = 'Renamed the component, but not its file: $problem');
           } else {
             final newPath = siblingRelativePath(oldPath, newFileName);
             setState(() {
-              if (nativeBaseNameKey(newPath) == nativeBaseNameKey(waiting.fromPath)) {
+              // D7-3: back to the name on disk only when it is that name exactly (a change of letter case is a rename of its own).
+              if (stripNativeExtension(newPath) == stripNativeExtension(waiting.fromPath)) {
                 _pendingFileRenames = {..._pendingFileRenames}..remove(partId);
                 _relativePathByPartId = {..._relativePathByPartId, partId: waiting.fromPath};
               } else {
@@ -29334,59 +29352,27 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// placed and which other files in the project folder place it (they are updated in the same Save). On confirm: the Part's name
   /// (`updatePart`: every placement without a name of its own shows it), the new path in [_relativePathByPartId], and the Part and every Part
   /// that places it marked unsaved. The file itself moves on the next Save / Save All ([_applyPendingFileRenames]).
+  ///
+  /// E3 (P-11, D7-2): the dialog opens at once. "Used N×" is counted from the session's tree; the session export (the Parts that place it,
+  /// the Part's name), the folder (listed once) and the files that place it (read in parallel) are read meanwhile ([_readForRenameFile]), and
+  /// "Also updated" is filled when that ends. Rename waits for it.
   Future<void> _renameFile(String partId) async {
     final root = _projectRoot;
     final path = _relativePathByPartId[partId];
     if (root == null || path == null || !_canRenameFileOf(partId)) return;
     final waiting = _pendingFileRenames[partId];
     final onDisk = waiting?.fromPath ?? path;
-
-    // The Parts that place it, and how often (the whole session, not just the focused level).
-    var used = 0;
-    var partName = 'Part';
-    final parents = <String>{};
-    try {
-      final session = await _api.exportNative();
-      for (final raw in ((session['document'] as Map?)?['parts'] as List?) ?? const []) {
-        if (raw is! Map) continue;
-        if (raw['id'] == partId) partName = (raw['name'] as String?) ?? partName;
-        for (final occurrence in (raw['occurrences'] as List?) ?? const []) {
-          if (occurrence is Map && occurrence['resolved_part_id'] == partId) {
-            used++;
-            if (raw['id'] is String) parents.add(raw['id'] as String);
-          }
-        }
-      }
-    } on ApiException catch (e) {
-      if (mounted) setState(() => _errorMessage = e.message);
-      return;
-    }
-    if (!mounted) return;
-    List<String> filesOnDisk = const [];
-    List<String> alsoUpdated = const [];
-    try {
-      if (await _storageService.resolve(root, onDisk) == null) {
-        setState(() => _errorMessage = '"$partName" has no file in the project folder yet. Save it first, then rename the file.');
-        return;
-      }
-      filesOnDisk = await _storageService.listNativeFiles(root);
-      alsoUpdated = await filesPlacing(
-        _storageService,
-        root,
-        [PendingFileRename(partId: partId, fromPath: onDisk, toPath: '')], // what would be rewritten, whatever the new name
-        sessionPaths: {for (final e in _relativePathByPartId.entries) _pendingFileRenames[e.key]?.fromPath ?? e.value},
-      );
-    } on StorageException catch (e) {
-      setState(() => _errorMessage = 'Could not read the project folder: ${e.message}');
-      return;
-    }
-    if (!mounted) return;
-
+    final read = _readForRenameFile(
+      partId,
+      root,
+      onDisk,
+      sessionPaths: {for (final e in _relativePathByPartId.entries) _pendingFileRenames[e.key]?.fromPath ?? e.value},
+    );
     final typed = await _promptRenameFile(
       currentPath: path,
-      used: used,
-      alsoUpdated: alsoUpdated,
-      problemFor: (text) => fileNameProblem(
+      used: _placementsInTree(_treeModel.tree, partId),
+      read: read,
+      problemFor: (text, filesOnDisk) => fileNameProblem(
         text,
         partId: partId,
         currentPath: path,
@@ -29396,22 +29382,36 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       ),
     );
     if (typed == null || !mounted) return;
+    final found = await read; // already in: Rename waited for it
+    if (!mounted || found.problem != null) return;
     var newPath = siblingRelativePath(path, fileNameFor(typed, path));
     final pending = {..._pendingFileRenames};
-    if (waiting != null && nativeBaseNameKey(newPath) == nativeBaseNameKey(waiting.fromPath)) {
+    // D7-3: back to the name it has on disk only when the name is that one exactly (a change of letter case is a rename of its own).
+    if (waiting != null && stripNativeExtension(newPath) == stripNativeExtension(waiting.fromPath)) {
       // Back to the name it has on disk: nothing is waiting any more.
       newPath = waiting.fromPath;
       pending.remove(partId);
     } else {
       pending[partId] = (waiting ?? PendingFileRename(partId: partId, fromPath: path, toPath: path)).movedTo(newPath);
     }
+    var named = false;
     try {
       await _api.updatePart(partId, name: stripNativeExtension(newPath.split('/').last));
+      named = true;
       if (partId == _part?.id) {
         final refreshed = await _api.getPart(partId);
         if (mounted) setState(() => _part = refreshed);
       }
     } on ApiException catch (e) {
+      // D7-4: nothing is stored unless the whole step went: a name already set is put back (best effort), so the name and the path agree.
+      final before = found.partName;
+      if (named && before != null) {
+        try {
+          await _api.updatePart(partId, name: before);
+        } on ApiException {
+          // The name stays changed; the file keeps its path (the tree shows both).
+        }
+      }
       if (mounted) setState(() => _errorMessage = e.message);
       return;
     }
@@ -29420,74 +29420,169 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _pendingFileRenames = pending;
       _relativePathByPartId = {..._relativePathByPartId, partId: newPath};
       _markPartDirty(partId);
-      for (final parent in parents) {
+      for (final parent in found.parents) {
         _markPartDirty(parent);
       }
     });
     await _refreshAssemblyTree();
   }
 
+  /// What Rename file... reads while its dialog is open (E3): the session export and the folder at the same time; the folder is listed once
+  /// (for the name check and for the files that place the Part, read in parallel by [filesPlacing]). Never throws: a failure is the record's
+  /// [problem], which the dialog shows in place of the list (and Rename stays off).
+  Future<_RenameFileRead> _readForRenameFile(String partId, ProjectRoot root, String onDisk, {required Set<String> sessionPaths}) async {
+    Future<({String? partName, Set<String> parents, int used, String? error})> session() async {
+      try {
+        final exported = await _api.exportNative();
+        String? partName;
+        var used = 0;
+        final parents = <String>{};
+        for (final raw in ((exported['document'] as Map?)?['parts'] as List?) ?? const []) {
+          if (raw is! Map) continue;
+          if (raw['id'] == partId) partName = raw['name'] as String?;
+          for (final occurrence in (raw['occurrences'] as List?) ?? const []) {
+            if (occurrence is Map && occurrence['resolved_part_id'] == partId) {
+              used++;
+              if (raw['id'] is String) parents.add(raw['id'] as String);
+            }
+          }
+        }
+        return (partName: partName, parents: parents, used: used, error: null);
+      } on ApiException catch (e) {
+        return (partName: null, parents: const <String>{}, used: 0, error: e.message);
+      }
+    }
+
+    Future<({bool missing, List<String> listed, List<String> alsoUpdated, String? error})> folder() async {
+      try {
+        final (handle, listed) = await (_storageService.resolve(root, onDisk), _storageService.listNativeFiles(root)).wait;
+        if (handle == null) return (missing: true, listed: listed, alsoUpdated: const <String>[], error: null);
+        final alsoUpdated = await filesPlacing(
+          _storageService,
+          root,
+          [PendingFileRename(partId: partId, fromPath: onDisk, toPath: '')], // what would be rewritten, whatever the new name
+          sessionPaths: sessionPaths,
+          listed: listed,
+        );
+        return (missing: false, listed: listed, alsoUpdated: alsoUpdated, error: null);
+      } on ParallelWaitError catch (e) {
+        final errors = e.errors;
+        final cause = errors is (AsyncError?, AsyncError?) ? (errors.$1 ?? errors.$2)?.error : e;
+        return (missing: false, listed: const <String>[], alsoUpdated: const <String>[], error: cause is StorageException ? cause.message : '$cause');
+      } on StorageException catch (e) {
+        return (missing: false, listed: const <String>[], alsoUpdated: const <String>[], error: e.message);
+      }
+    }
+
+    // Both start now and run together.
+    final (s, f) = await (session(), folder()).wait;
+    final name = s.partName ?? 'Part';
+    return _RenameFileRead(
+      partName: s.partName,
+      used: s.error == null ? s.used : null,
+      parents: s.parents,
+      filesOnDisk: f.listed,
+      alsoUpdated: f.alsoUpdated,
+      problem: s.error ??
+          (f.error != null
+              ? 'Could not read the project folder: ${f.error}'
+              : f.missing
+                  ? '"$name" has no file in the project folder yet. Save it first, then rename the file.'
+                  : null),
+    );
+  }
+
   /// The Rename file... dialog: the file name (its extension is kept), how often the Part is placed, and the other files that will be
-  /// updated. [problemFor] says why a name is refused (null: fine, empty: nothing typed yet). Resolves to the typed name, or null.
+  /// updated, filled when [read] ends (a spinner line until then; Rename waits for it). [problemFor] says why a name is refused (null: fine,
+  /// empty: nothing typed yet), given the folder's files once they are listed. Resolves to the typed name, or null.
   Future<String?> _promptRenameFile({
     required String currentPath,
-    required int used,
-    required List<String> alsoUpdated,
-    required String? Function(String text) problemFor,
+    required int? used,
+    required Future<_RenameFileRead> read,
+    required String? Function(String text, List<String> filesOnDisk) problemFor,
   }) {
     final extension = nativeExtensionOf(currentPath);
     var value = stripNativeExtension(currentPath.split('/').last);
     return showDialog<String>(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          final problem = problemFor(value);
-          return AlertDialog(
-            title: const Text('Rename file'),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  TextFormField(
-                    key: const ValueKey('rename-file-field'),
-                    initialValue: value,
-                    autofocus: true,
-                    decoration: InputDecoration(
-                      labelText: 'File name',
-                      suffixText: hasNativeExtension(value.trim()) ? null : extension,
-                      errorText: problem == null || problem.isEmpty ? null : problem,
-                    ),
-                    onChanged: (text) => setDialogState(() => value = text),
-                  ),
-                  if (used > 1)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text(
-                        'Used $used×. Every placement without a name of its own shows the new name.',
-                        style: const TextStyle(fontSize: 12),
+      builder: (context) => FutureBuilder<_RenameFileRead>(
+        future: read,
+        builder: (context, snapshot) => StatefulBuilder(
+          builder: (context, setDialogState) {
+            final found = snapshot.data;
+            final readProblem = found?.problem ?? (snapshot.hasError ? '${snapshot.error}' : null);
+            final reading = found == null && !snapshot.hasError;
+            final problem = problemFor(value, found?.filesOnDisk ?? const []);
+            final count = used ?? found?.used;
+            final scheme = Theme.of(context).colorScheme;
+            return AlertDialog(
+              title: const Text('Rename file'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextFormField(
+                      key: const ValueKey('rename-file-field'),
+                      initialValue: value,
+                      autofocus: true,
+                      decoration: InputDecoration(
+                        labelText: 'File name',
+                        suffixText: hasNativeExtension(value.trim()) ? null : extension,
+                        errorText: problem == null || problem.isEmpty ? null : problem,
                       ),
+                      onChanged: (text) => setDialogState(() => value = text),
                     ),
-                  if (alsoUpdated.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text(
-                        'Also updated when you save: ${alsoUpdated.join(', ')}',
-                        style: const TextStyle(fontSize: 12),
+                    if (count != null && count > 1)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          'Used $count×. Every placement without a name of its own shows the new name.',
+                          style: const TextStyle(fontSize: 12),
+                        ),
                       ),
-                    ),
-                ],
+                    if (reading)
+                      const Padding(
+                        key: ValueKey('rename-file-reading'),
+                        padding: EdgeInsets.only(top: 8),
+                        child: Row(
+                          children: [
+                            SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2)),
+                            SizedBox(width: 8),
+                            Expanded(child: Text('Looking for other files that place it…', style: TextStyle(fontSize: 12))),
+                          ],
+                        ),
+                      )
+                    else if (readProblem != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(readProblem,
+                            key: const ValueKey('rename-file-problem'), style: TextStyle(fontSize: 12, color: scheme.error)),
+                      )
+                    else if (found!.alsoUpdated.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          'Also updated when you save: ${found.alsoUpdated.join(', ')}',
+                          key: const ValueKey('rename-file-also'),
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                  ],
+                ),
               ),
-            ),
-            actions: [
-              TextButton(onPressed: () => Navigator.of(context).pop(null), child: const Text('Cancel')),
-              FilledButton(
-                onPressed: value.trim().isEmpty || problem != null ? null : () => Navigator.of(context).pop(value.trim()),
-                child: const Text('Rename file'),
-              ),
-            ],
-          );
-        },
+              actions: [
+                TextButton(onPressed: () => Navigator.of(context).pop(null), child: const Text('Cancel')),
+                FilledButton(
+                  onPressed: reading || readProblem != null || value.trim().isEmpty || problem != null
+                      ? null
+                      : () => Navigator.of(context).pop(value.trim()),
+                  child: const Text('Rename file'),
+                ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -29496,6 +29591,43 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// them, for the Save that follows. False (nothing was renamed, the Save must stop and say so) when a move failed. Run before a Save writes
   /// anything, so the Parts are then written at their new paths and the old files are gone.
   Future<bool> _applyPendingFileRenames(ProjectRoot root) async {
+    if (_pendingFileRenames.isEmpty) return true;
+    // D7-1: a Part no longer in the session (its component deleted, or a delete undone away) does not move its old file or rewrite the
+    // files that placed it: its waiting rename is dropped. Kept, all of them, when the session cannot be read (as before).
+    try {
+      final exported = await _api.exportNative();
+      final inSession = {
+        for (final raw in ((exported['document'] as Map?)?['parts'] as List?) ?? const [])
+          if (raw is Map && raw['id'] is String) raw['id'] as String,
+      };
+      if (!mounted) return false;
+      final gone = {
+        for (final id in _pendingFileRenames.keys)
+          if (!inSession.contains(id)) id,
+      };
+      // Review: a gone Part's file that a kept rename moves onto (half of a swap or a chain) still has to move out of the way, so its rename
+      // is kept too (its file goes to the name it was given; nothing in the session writes it).
+      // Only while that file is still there (medium review): a file already gone from the folder holds no name, and moving it would fail.
+      var changed = true;
+      while (changed) {
+        changed = false;
+        for (final id in gone.toList()) {
+          final from = _pendingFileRenames[id]!.fromPath;
+          final needed = _pendingFileRenames.entries.any((e) => !gone.contains(e.key) && nativeBaseNameKey(e.value.toPath) == nativeBaseNameKey(from));
+          if (needed && await _storageService.resolve(root, from) != null) {
+            gone.remove(id);
+            changed = true;
+          }
+        }
+      }
+      if (!mounted) return false;
+      if (gone.isNotEmpty) setState(() => _pendingFileRenames = {..._pendingFileRenames}..removeWhere((id, _) => gone.contains(id)));
+    } on ApiException {
+      // The renames go as they are.
+    } on StorageException {
+      // The folder could not say whether a gone Part's file is there: the renames go as they are.
+    }
+    if (!mounted) return false;
     if (_pendingFileRenames.isEmpty) return true;
     final pending = _pendingFileRenames.values.toList();
     final outcome = await applyFileRenames(
@@ -30044,6 +30176,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (_toolbarOpen && !_desktopLayout) {
       // The phone layout's Menu panel is a short-lived overlay: Back closes it before anything else.
       setState(() => _toolbarOpen = false);
+    } else if (_mateEditDone != null && !_mateEditDone!.isCompleted) {
+      // E3 (P-6): Back cancels Edit Mate's panel, as it dismissed the dialog the phone had.
+      _mateEditDone!.complete(false);
     } else if (_activeMultiSelect != null) {
       // Feature 1 (tree multi-select): back cancels the session, same
       // as the action bar's own Cancel.
@@ -30072,6 +30207,19 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _cancelLoftSurfaceSketchPicker();
     } else if (_ruledSurfaceSketchPickerActive) {
       _cancelRuledSurfaceSketchPicker();
+    } else if (_surfaceSketchPickerActive) {
+      // E3: the tree pickers Back and Esc did not reach (the banner's Cancel comes here too).
+      _cancelSurfaceSketchPicker();
+    } else if (_thickenSourcePickerActive) {
+      _cancelThickenSourcePicker();
+    } else if (_knitSurfacePickerActive) {
+      _cancelKnitSurfacePicker();
+    } else if (_solidFromSurfacesPickerActive) {
+      _cancelSolidFromSurfacesPicker();
+    } else if (_offsetSurfaceSourcePickerActive) {
+      _cancelOffsetSurfaceSourcePicker();
+    } else if (_sourceFeaturePickerTarget != null) {
+      _cancelSourceFeaturePicker();
     } else if (_profilePickerActive) {
       _cancelProfilePicker();
     } else if (_pathPickerActive) {
@@ -31266,6 +31414,28 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
 
   String? _treePickerSignature;
 
+  /// E3: what the banner says once the open sketch picker's check has answered and no sketch of the part can be used (general comment 3:
+  /// Extrude asked for a sketch in a part with none, and the banner gave no way out). Null while the check runs, when a sketch can be picked,
+  /// and for the feature pickers.
+  String? get _treePickerEmptyNote {
+    if (!_treeSketchPickerMode || !_treeSketchPickerChecked || _treePickableSketchIds.isNotEmpty) return null;
+    if (_surfaceSketchPickerActive || _revolveSurfaceSketchPickerActive || _sweptSurfaceSketchPickerActive) return 'No sketch in this part';
+    if (_revolveSketchPickerActive) return 'No sketch with a closed profile or an open line in this part';
+    return 'No sketch with a closed profile in this part';
+  }
+
+  /// E3: the picker banner's Cancel: backs out of the open picker, as Back and Esc do.
+  void _treePickerCancel() {
+    // The phone's Menu panel is closed when a picker opens, so this reaches the picker (as Back does).
+    _cancelActiveMode();
+  }
+
+  /// E3: the empty sketch picker's New sketch: the pending tool is cancelled and a sketch starts (pick its plane or face).
+  void _treePickerNewSketch() {
+    _cancelActiveMode();
+    _startNewSketchPicker();
+  }
+
   /// The live part is drawn while the Part lens is on, and while a tree picker picks from it (a picker can be opened from either lens).
   bool get _treeLiveShown => _lens == AssemblyLens.part || _treePickerActive;
 
@@ -32322,6 +32492,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       canDragRow: flyout ? null : _canDragTreeRow,
       dropReason: flyout ? null : _treeDropReason,
       onRowDrop: flyout ? null : _onTreeRowDrop,
+      // E3: a way out of every picker on its banner, and New sketch when a sketch picker has nothing to pick.
+      onPickerCancel: _treePickerCancel,
+      pickerEmptyNote: _treePickerEmptyNote,
+      onPickerNewSketch: _treePickerNewSketch,
       onEditSelected: live ? _editLiveRow : null,
       // D6 (#17): Roll back to here (a feature's bar), Roll forward (the bar row's, the strip's, a double-click on the bar); the rollback bar
       // is the live part's, and waits while an edit's panel or a tool is open.
@@ -32512,7 +32686,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// A tool panel (bottom-docked, like the sheet) is open: the sheet drops to peek under it, and comes back to its height after. Not a tree
   /// picker (the sketch picker, a source picker, the component pattern's source pick): those need the rows.
   bool get _treeSheetToolOpen =>
-      (_anyToolPanelOpen || _mateActive || _componentPatternPanelActive) &&
+      (_anyToolPanelOpen || _mateActive || _mateEditActive || _componentPatternPanelActive) &&
       !_treePickerActive &&
       _sourceFeaturePickerTarget == null &&
       !(_componentPatternPanelActive && _componentPatternPickingSources);
@@ -34844,4 +35018,34 @@ class _FeatureEdit {
 
   /// The Parts written so far, as the edit opened.
   final int writesBefore;
+}
+
+/// What Rename file... read while its dialog was open (E3, `_PartScreenState._readForRenameFile`).
+class _RenameFileRead {
+  const _RenameFileRead({
+    required this.partName,
+    required this.used,
+    required this.parents,
+    required this.filesOnDisk,
+    required this.alsoUpdated,
+    required this.problem,
+  });
+
+  /// The Part's name before the rename (null when the export did not answer).
+  final String? partName;
+
+  /// How often the session places the Part (null when the export did not answer).
+  final int? used;
+
+  /// The Parts that place it (marked unsaved with it).
+  final Set<String> parents;
+
+  /// The folder's native files (listed once).
+  final List<String> filesOnDisk;
+
+  /// The other files in the folder that place it.
+  final List<String> alsoUpdated;
+
+  /// Why the file cannot be renamed now (the export or the folder failed, the file is not written yet); null when it can.
+  final String? problem;
 }

@@ -63,6 +63,9 @@ String? fileNameProblem(
   final full = fileNameFor(name, currentPath);
   if (stripNativeExtension(full).trim().isEmpty) return 'Give the file a name';
   final target = siblingRelativePath(currentPath, full);
+  // D7-3: the exact name: a change of letter case alone is a rename (the name key is lower case, so the folder checks below leave the
+  // file's own name out). Checked first, so a waiting case-only rename is not offered again.
+  if (stripNativeExtension(target) == stripNativeExtension(currentPath)) return kAlreadyItsName;
   final own = pending.where((p) => p.partId == partId).firstOrNull;
   // Back to the name it has on disk: it cancels the waiting rename, unless another waiting rename has taken that name meanwhile (it was
   // free while this file was leaving it).
@@ -75,7 +78,6 @@ String? fileNameProblem(
     ];
     return findNativeNameCollision(target, claimed) == null ? null : 'Another rename waiting for Save already uses that name';
   }
-  if (nativeBaseNameKey(target) == nativeBaseNameKey(currentPath)) return kAlreadyItsName;
   final leaving = {for (final p in pending) p.fromPath};
   final ownPaths = {currentPath, if (own != null) own.fromPath};
   final taken = <String>[
@@ -133,26 +135,45 @@ Map<String, dynamic>? repointReferences(Map<String, dynamic> document, List<Pend
 /// The other files in the project folder that place a renamed Part and would have to change ([repointReferences] would rewrite them):
 /// each native file that is not one of [sessionPaths] (the session's own Parts are written by Save itself). A file that cannot be read
 /// or is not a native file is left out. Paths in order.
+///
+/// E3 (D7-2): [listed] is the folder's native files when the caller has listed it already (Rename file... lists it once, for the name
+/// check too); null lists it here. The files are read in parallel (on a server project each read is a download).
 Future<List<String>> filesPlacing(
   StorageService storage,
   ProjectRoot root,
   List<PendingFileRename> renames, {
   required Set<String> sessionPaths,
+  List<String>? listed,
 }) async {
-  final found = <String>[];
   final List<String> paths;
   try {
-    paths = (await storage.listNativeFiles(root)).where((p) => !sessionPaths.contains(p) && !p.split('/').any((s) => s.startsWith('.'))).toList()
+    paths = (listed ?? await storage.listNativeFiles(root))
+        .where((p) => !sessionPaths.contains(p) && !p.split('/').any((s) => s.startsWith('.')))
+        .toList()
       ..sort();
   } on StorageException {
-    return found;
+    return [];
   }
-  for (final path in paths) {
-    final document = await _readDocument(storage, root, path);
-    if (document != null && repointReferences(document, renames) != null) found.add(path);
+  // In parallel, at most [_kParallelReads] at a time (a server project downloads each).
+  final places = <bool>[];
+  for (var i = 0; i < paths.length; i += _kParallelReads) {
+    places.addAll(await Future.wait(paths.skip(i).take(_kParallelReads).map((path) async {
+      final document = await _readDocument(storage, root, path);
+      return document != null && repointReferences(document, renames) != null;
+    })));
   }
-  return found;
+  return [
+    for (var i = 0; i < paths.length; i++)
+      if (places[i]) paths[i],
+  ];
 }
+
+const int _kParallelReads = 8;
+
+/// D7-3: whether [rename] changes only the letter case of the file's name (`Bracket.didsa` to `bracket.didsa`). On a case-insensitive
+/// file system the new name finds the file itself, so [applyFileRenames] moves it through a spare name.
+bool isCaseOnlyRename(PendingFileRename rename) =>
+    stripNativeExtension(rename.toPath) != stripNativeExtension(rename.fromPath) && nativeBaseNameKey(rename.toPath) == nativeBaseNameKey(rename.fromPath);
 
 Future<Map<String, dynamic>?> _readDocument(StorageService storage, ProjectRoot root, String path) async {
   try {
@@ -199,8 +220,10 @@ Future<FileRenameOutcome> applyFileRenames(
   required Set<String> sessionPaths,
 }) async {
   if (pending.isEmpty) return const FileRenameOutcome();
-  final from = {for (final p in pending) p.fromPath};
-  final twoStep = pending.length > 1 && pending.any((p) => from.contains(p.toPath));
+  // D7-3: a case-only rename also goes through a spare name (its new name is its own on a case-insensitive file system).
+  // Names compared by their key: on a case-insensitive file system `B.didsa` is taken while `b.didsa` is still there.
+  final fromKeys = {for (final p in pending) nativeBaseNameKey(p.fromPath)};
+  final twoStep = (pending.length > 1 && pending.any((p) => fromKeys.contains(nativeBaseNameKey(p.toPath)))) || pending.any(isCaseOnlyRename);
   // Where each file is now, as it goes (what [putBack] reads).
   final at = {for (final p in pending) p.partId: p.fromPath};
 
@@ -214,7 +237,10 @@ Future<FileRenameOutcome> applyFileRenames(
     var n = i;
     while (true) {
       final candidate = siblingRelativePath(p.fromPath, 'renaming-$n$extension');
-      if (!from.contains(candidate) && await storage.resolve(root, candidate) == null) return candidate;
+      // By key (medium review): on a case-insensitive file system `Renaming-1` is taken by `renaming-1`.
+      final key = nativeBaseNameKey(candidate);
+      final used = pending.any((q) => nativeBaseNameKey(q.fromPath) == key || nativeBaseNameKey(q.toPath) == key);
+      if (!used && await storage.resolve(root, candidate) == null) return candidate;
       n++;
     }
   }

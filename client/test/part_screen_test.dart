@@ -107,6 +107,9 @@ class _FakeDocumentBackend {
   /// M1: makes `POST .../mates` answer 422.
   bool failMateCreate = false;
 
+  /// E3 (D7-4): makes `GET /document/parts/{id}` answer 500.
+  bool failPartGet = false;
+
   /// M3: what `POST .../occurrences/{id}/preview-mate-solve` answers (null = 404, no preview). A `POST .../mates` carrying `solve` stores the poses of its
   /// `members` on the occurrences, as the backend's atomic create does.
   Map<String, dynamic>? previewMateSolveAnswer;
@@ -716,6 +719,7 @@ class _FakeDocumentBackend {
     }
 
     final getPartMatch = RegExp(r'^/document/parts/([^/]+)$').firstMatch(path);
+    if (getPartMatch != null && method == 'GET' && failPartGet) return _json({'detail': 'The part could not be read'}, 500);
     if (getPartMatch != null && method == 'GET') {
       final id = getPartMatch.group(1);
       if (id == 'part-1') {
@@ -1777,7 +1781,10 @@ class _FakeStorageService with FileByFileCommit implements StorageService {
   }
 
   @override
-  Future<Uint8List> readFile(FileHandle handle) async => files[handle.relativePath]!;
+  Future<Uint8List> readFile(FileHandle handle) async {
+    readCalls++;
+    return files[handle.relativePath]!;
+  }
 
   @override
   Future<FileHandle> writeFile(ProjectRoot root, String relativePath, Uint8List bytes, {int? baseVersion}) async {
@@ -1794,8 +1801,18 @@ class _FakeStorageService with FileByFileCommit implements StorageService {
   @override
   Future<bool> exists(FileHandle handle) async => files.containsKey(handle.relativePath);
 
+  /// E3 (D7-2): how often the folder was listed and files read, and a gate a listing waits on (a slow SAF or server folder).
+  int listCalls = 0;
+  int readCalls = 0;
+  Completer<void>? listGate;
+
   @override
-  Future<List<String>> listFiles(ProjectRoot root, {String? extensionFilter}) async => files.keys.toList();
+  Future<List<String>> listFiles(ProjectRoot root, {String? extensionFilter}) async {
+    listCalls++;
+    final gate = listGate;
+    if (gate != null) await gate.future;
+    return files.keys.toList();
+  }
 
   /// D7: relative paths a [renameFile] to which fails (a revoked grant part-way through a Save), and every rename that went through.
   final Set<String> failRenameTo = {};
@@ -6001,6 +6018,135 @@ void main() {
       await tapStartCommand(tester, 'Extrude');
     }
 
+    // E3 (general comment 3: Extrude asked for a sketch in a part with none, and nothing but Esc got out).
+    Future<_FakeSketchBackend> openPart(WidgetTester tester, {List<Map<String, dynamic>> seedFeatures = const [], Future<void>? profileGate, String profileStatus = 'closed_loop'}) async {
+      final backend = _FakeDocumentBackend(seedFeatures: [...seedFeatures]);
+      final documentApi = DocumentApiClient(httpClient: MockClient((request) async => backend.handle(request)));
+      final sketchBackend = _FakeSketchBackend(profileStatus: profileStatus);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PartScreen(
+            documentApi: documentApi,
+            sketchApiFactory: () => SketchApiClient(httpClient: MockClient((r) async {
+              if (profileGate != null && r.url.path.endsWith('/profile')) await profileGate;
+              return sketchBackend.handle(r);
+            })),
+          ),
+        ),
+      );
+      await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
+      return sketchBackend;
+    }
+
+    final bannerKey = find.byKey(const ValueKey('tree-picker-banner'));
+    final cancelKey = find.byKey(const ValueKey('tree-picker-cancel'));
+    final newSketchKey = find.byKey(const ValueKey('tree-picker-new-sketch'));
+
+    testWidgets('E3: Extrude on a part with no sketch says so, with New sketch and Cancel; Cancel leaves no picker', (tester) async {
+      await openPart(tester);
+      await tapAddFeatureExtrude(tester);
+      await tester.pump();
+
+      expect(bannerKey, findsOneWidget);
+      expect(find.text('No sketch with a closed profile in this part'), findsOneWidget);
+      expect(find.text('Select a sketch to extrude'), findsNothing);
+      expect(newSketchKey, findsOneWidget);
+      expect(cancelKey, findsOneWidget);
+
+      await tester.tap(cancelKey);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(bannerKey, findsNothing);
+      expect(find.text('No sketch with a closed profile in this part'), findsNothing);
+      // The picker is gone: Extrude starts it afresh.
+      await tapAddFeatureExtrude(tester);
+      await tester.pump();
+      expect(find.text('No sketch with a closed profile in this part'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('E3: New sketch on the empty picker cancels the Extrude and opens the sketcher', (tester) async {
+      await openPart(tester);
+      await toggleSelectionMode(tester);
+      await tapAddFeatureExtrude(tester);
+      await tester.pump();
+      await tester.tap(newSketchKey);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(bannerKey, findsNothing, reason: 'the pending Extrude is cancelled');
+
+      tester.widget<PartViewport>(find.byType(PartViewport)).onSelectionToggle!(
+        const SelectionEntityRef(kind: SelectionEntityKind.referencePlane, referencePlaneKind: ReferencePlaneKind.xy),
+      );
+      await _pumpUntil(tester, () => find.text('Continue').evaluate().isNotEmpty);
+      await tester.tap(find.text('Continue'));
+      await _pumpUntil(tester, () => find.text('DIDSA-CAD Sketch').evaluate().isNotEmpty);
+      expect(find.text('DIDSA-CAD Sketch'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('E3: the empty note waits for the check; a part whose only sketch is open gets it once the check answers', (tester) async {
+      final gate = Completer<void>();
+      await openPart(
+        tester,
+        seedFeatures: [
+          {'type': 'sketch', 'id': 'feature-1', 'sketch_id': 'sketch-1', 'locked': false},
+        ],
+        profileGate: gate.future,
+        profileStatus: 'open',
+      );
+      await tapAddFeatureExtrude(tester);
+      await tester.pump();
+      // The eligible set is empty while the check runs: that is not "none".
+      expect(find.text('Select a sketch to extrude'), findsOneWidget);
+      expect(find.text('No sketch with a closed profile in this part'), findsNothing);
+      expect(cancelKey, findsOneWidget, reason: 'Cancel is there for every picker, at once');
+      expect(newSketchKey, findsNothing);
+
+      gate.complete();
+      await _pumpUntil(tester, () => find.text('No sketch with a closed profile in this part').evaluate().isNotEmpty);
+      expect(newSketchKey, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('E3: a picker with a sketch to pick has Cancel and no New sketch', (tester) async {
+      await openPart(tester, seedFeatures: [
+        {'type': 'sketch', 'id': 'feature-1', 'sketch_id': 'sketch-1', 'locked': false},
+      ]);
+      await tapAddFeatureExtrude(tester);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text('Select a sketch to extrude'), findsOneWidget);
+      expect(cancelKey, findsOneWidget);
+      expect(newSketchKey, findsNothing);
+      await tester.tap(cancelKey);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('Select a sketch to extrude'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('E3: the feature pickers and the Surface sketch picker have Cancel too (Back and Esc did not reach them)', (tester) async {
+      await openPart(tester);
+      await tapStartCommand(tester, 'Extrude Surface');
+      await tester.pump();
+      expect(find.text('No sketch in this part'), findsOneWidget);
+      await tester.tap(cancelKey);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(bannerKey, findsNothing);
+
+      await tapStartCommand(tester, 'Thicken');
+      await tester.pump();
+      expect(find.text('Select a surface to thicken'), findsOneWidget);
+      expect(newSketchKey, findsNothing);
+      await tester.tap(cancelKey);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(bannerKey, findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('opens the Feature tree with the picker banner visible', (tester) async {
       final backend = _FakeDocumentBackend(
         seedFeatures: [
@@ -6095,7 +6241,8 @@ void main() {
       await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
 
       await tapAddFeatureExtrude(tester);
-      expect(find.text('Select a sketch to extrude'), findsOneWidget);
+      // E3: the fake's check answers at once: no sketch has a closed profile, so the banner says so.
+      expect(find.text('No sketch with a closed profile in this part'), findsOneWidget);
 
       await tester.tap(find.text('Sketch 1'));
       await tester.pump();
@@ -6105,8 +6252,9 @@ void main() {
       expect(find.byKey(const ValueKey('tree-picker-reason')), findsOneWidget);
       expect(find.text('Pick a sketch with a closed profile'), findsOneWidget);
       // Still in picker mode - the banner is still up and no Extrude panel
-      // opened.
-      expect(find.text('Select a sketch to extrude'), findsOneWidget);
+      // opened. E3: the check has answered and no sketch is eligible, so the banner says so (with New sketch and Cancel).
+      expect(find.text('No sketch with a closed profile in this part'), findsOneWidget);
+      expect(find.byKey(const ValueKey('tree-picker-cancel')), findsOneWidget);
       expect(find.text('Confirm'), findsNothing);
       expect(backend.features.where((f) => f['type'] == 'extrude'), isEmpty);
       expect(tester.takeException(), isNull);
@@ -10108,6 +10256,160 @@ void main() {
       expect(refsOf(storage, 'other.didsa'), ['Left.didsa', 'unrelated.didsa']);
       expect(utf8.decode(storage.files['unrelated.didsa']!), '{}');
       expect(backend.extraParts['part-2']!['name'], 'Left');
+    });
+
+    // E3 (P-11, D7-2): the dialog is up before the folder answers; the folder is listed once and the files that may place it are read then.
+    testWidgets('E3: the dialog is on screen before a slow folder answers, then lists the file; the folder is listed once', (tester) async {
+      final other = {
+        'document': {
+          'id': 'other-doc',
+          'root_part_id': 'other',
+          'parts': [
+            {
+              'id': 'other',
+              'name': 'Other',
+              'occurrences': [
+                {'id': 'o1', 'resolved_part_id': null, 'ref_part_id': 'part-2', 'external_ref': 'bracket.didsa'},
+              ],
+            },
+          ],
+        },
+      };
+      final (:backend, :storage) = await openSaved(tester, configure: (s) {
+        s.files['other.didsa'] = Uint8List.fromList(utf8.encode(jsonEncode(other)));
+      });
+      final gate = Completer<void>();
+      storage
+        ..listGate = gate
+        ..listCalls = 0
+        ..readCalls = 0;
+      await _TreeProbe(tester).menuAction('occ-1', 'Rename file...');
+      expect(find.byKey(const ValueKey('rename-file-field')), findsOneWidget, reason: 'the dialog is up while the folder is still being listed');
+      expect(find.byKey(const ValueKey('rename-file-reading')), findsOneWidget);
+      expect(find.textContaining('Used 2×'), findsOneWidget, reason: 'counted from the session\'s tree, not the read');
+      expect(find.textContaining('Also updated'), findsNothing);
+      await tester.enterText(find.byKey(const ValueKey('rename-file-field')), 'Left');
+      await tester.pump();
+      expect(renameButton(tester).onPressed, isNull, reason: 'Rename waits for the read');
+
+      gate.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(find.byKey(const ValueKey('rename-file-reading')), findsNothing);
+      expect(find.text('Also updated when you save: other.didsa'), findsOneWidget);
+      expect(renameButton(tester).onPressed, isNotNull);
+      expect(storage.listCalls, 1, reason: 'the folder is listed once (it was twice: the name check and the files that place it)');
+      expect(storage.readCalls, 1, reason: 'only other.didsa is read: the session\'s own files are not');
+      await confirm(tester);
+      expect(backend.extraParts['part-2']!['name'], 'Left');
+    });
+
+    testWidgets('E3: a Part with no file yet says so in the dialog, and Rename stays off', (tester) async {
+      final (:backend, :storage) = await openSaved(tester);
+      storage.files.remove('bracket.didsa');
+      await _TreeProbe(tester).menuAction('occ-1', 'Rename file...');
+      await tester.pump();
+      expect(find.text('"Bracket" has no file in the project folder yet. Save it first, then rename the file.'), findsOneWidget);
+      await tester.enterText(find.byKey(const ValueKey('rename-file-field')), 'Left');
+      await tester.pump();
+      expect(renameButton(tester).onPressed, isNull);
+      expect(backend.extraParts['part-2']!['name'], 'Bracket');
+    });
+
+    testWidgets('E3 (D7-3): a case-only rename is a rename, and Save moves the file through a spare name', (tester) async {
+      final (:backend, :storage) = await openSaved(tester);
+      await typeName(tester, 'occ-1', 'bracket');
+      expect(find.text('That is already its name'), findsOneWidget, reason: 'the exact name it has');
+      expect(renameButton(tester).onPressed, isNull);
+      await tester.enterText(find.byKey(const ValueKey('rename-file-field')), 'Bracket');
+      await tester.pump();
+      expect(find.text('That is already its name'), findsNothing);
+      expect(renameButton(tester).onPressed, isNotNull);
+      await confirm(tester);
+      expect(backend.extraParts['part-2']!['name'], 'Bracket');
+
+      await fileMenu(tester, 'Save All');
+      expect(find.text('Saved 2 file(s)'), findsOneWidget);
+      expect(storage.renames, ['bracket.didsa -> renaming-1.didsa', 'renaming-1.didsa -> Bracket.didsa'],
+          reason: 'two steps: on a case-insensitive file system the new name is the file itself');
+      expect(storage.files.keys.toSet(), {'top.didsa', 'Bracket.didsa'});
+      expect(refsOf(storage, 'top.didsa'), ['Bracket.didsa', 'Bracket.didsa']);
+    });
+
+    testWidgets('E3 (D7-1): a Part gone from the session at Save keeps its file: the waiting rename is dropped', (tester) async {
+      final (:backend, :storage) = await openSaved(tester, gasket: true);
+      await renameFileOf(tester, 'occ-3', 'Seal');
+      // Gasket leaves the session (its component deleted, a delete undone away: the export no longer has it).
+      backend.extraParts.remove('part-3');
+      backend.occurrences.removeWhere((o) => o['id'] == 'occ-3');
+      await fileMenu(tester, 'Save All');
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(storage.renames, isEmpty, reason: 'no move for a Part that is not in the session');
+      expect(storage.files.keys, contains('gasket.didsa'));
+      expect(storage.files.keys, isNot(contains('Seal.didsa')));
+    });
+
+    testWidgets('E3 (D7-1, review): a swap whose other half left the session still moves both files, and the Save goes through', (tester) async {
+      final (:backend, :storage) = await openSaved(tester, gasket: true);
+      await renameFileOf(tester, 'occ-1', 'spare');
+      await renameFileOf(tester, 'occ-3', 'bracket');
+      await renameFileOf(tester, 'occ-1', 'gasket');
+      // Gasket leaves the session: its file still holds the name Bracket's rename moves onto.
+      backend.extraParts.remove('part-3');
+      backend.occurrences.removeWhere((o) => o['id'] == 'occ-3');
+      await fileMenu(tester, 'Save All');
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.textContaining('Could not rename'), findsNothing);
+      expect(partIdIn(storage, 'gasket.didsa'), 'part-2', reason: 'Bracket took the name');
+      expect(storage.files.keys, contains('bracket.didsa'), reason: 'the gone Part\'s file moved out of the way');
+      expect(storage.files.keys.where((k) => k.startsWith('renaming-')), isEmpty);
+    });
+
+    testWidgets('E3 (medium review): a swap\'s gone half whose file is no longer in the folder is dropped, and the Save goes through', (tester) async {
+      final (:backend, :storage) = await openSaved(tester, gasket: true);
+      await renameFileOf(tester, 'occ-1', 'spare');
+      await renameFileOf(tester, 'occ-3', 'bracket');
+      await renameFileOf(tester, 'occ-1', 'gasket');
+      backend.extraParts.remove('part-3');
+      backend.occurrences.removeWhere((o) => o['id'] == 'occ-3');
+      storage.files.remove('gasket.didsa'); // removed outside the app
+      await fileMenu(tester, 'Save All');
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.textContaining('Could not rename'), findsNothing);
+      expect(partIdIn(storage, 'gasket.didsa'), 'part-2');
+      expect(storage.files.keys, isNot(contains('bracket.didsa')));
+    });
+
+    testWidgets('E3 (medium review): the plain Rename to the name a waiting case-only rename gives is no error; another casing is kept', (tester) async {
+      final (:backend, :storage) = await openSaved(tester, gasket: true);
+      await renameFileOf(tester, 'occ-3', 'Gasket');
+      Future<void> plainRename(String name) async {
+        await _TreeProbe(tester).menuAction('occ-3', 'Rename');
+        await tester.enterText(find.byType(TextFormField), name);
+        await tester.pump();
+        await tester.tap(find.widgetWithText(FilledButton, 'Rename'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+      }
+
+      await plainRename('Gasket');
+      expect(find.textContaining('Renamed the component, but not its file'), findsNothing);
+      await plainRename('GASKET');
+      expect(find.textContaining('Renamed the component, but not its file'), findsNothing);
+      await fileMenu(tester, 'Save All');
+      expect(storage.files.keys, contains('GASKET.didsa'), reason: 'the casing asked for, not the one on disk');
+      expect(storage.files.keys, isNot(contains('gasket.didsa')));
+    });
+
+    testWidgets('E3 (D7-4): when the step after the name fails, the name is put back and nothing waits', (tester) async {
+      final (:backend, :storage) = await openSaved(tester);
+      backend.failPartGet = true;
+      await renameFileOf(tester, '', 'Rover');
+      backend.failPartGet = false;
+      expect(backend.partOneName, 'Part 1', reason: 'the name set before the failure is undone');
+      await fileMenu(tester, 'Save All');
+      expect(storage.renames, isEmpty, reason: 'no rename was stored');
+      expect(storage.files.keys, contains('top.didsa'));
     });
 
     testWidgets('a second rename to a name waiting for the same Save is refused', (tester) async {
@@ -17679,13 +17981,12 @@ void main() {
             expect(find.byKey(const ValueKey('mate-edit-panel')), findsNothing);
           });
 
-          testWidgets('on the phone Edit is still a dialog (a docked column does not exist there); Save sends the edit', (tester) async {
-            tester.view.physicalSize = const Size(390, 844);
-            tester.view.devicePixelRatio = 1;
-            addTearDown(tester.view.reset);
-            final backend = await openRootMate(tester);
-            await tapQuickButton(tester, 'quick-tree-fab');
-            await settle(tester);
+          // E3 (P-6): the phone's Edit is X4's panel in the bottom tool frame, not a dialog over the view.
+          Future<void> chooseEditOnPhone(WidgetTester tester) async {
+            if (find.byType(AssemblyTreeView).evaluate().isEmpty || find.byKey(const ValueKey('start-fab')).evaluate().isNotEmpty) {
+              await tapQuickButton(tester, 'quick-tree-fab');
+              await settle(tester);
+            }
             _TreeProbe(tester).model.setOpen('#mates', true);
             _TreeProbe(tester).view.controller!.refresh();
             await settle(tester);
@@ -17695,13 +17996,59 @@ void main() {
             await tester.tap(find.text('Edit'));
             await settle(tester);
             await tester.pump(const Duration(seconds: 1));
-            expect(find.byType(AlertDialog), findsOneWidget);
-            expect(find.byKey(const ValueKey('mate-edit-panel')), findsNothing);
-            await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Save')));
+          }
+
+          testWidgets('E3: on a 390 x 844 phone Edit is a bottom panel, nothing covers the viewport above it, and Save sends the edit', (tester) async {
+            tester.view.physicalSize = const Size(390, 844);
+            tester.view.devicePixelRatio = 1;
+            addTearDown(tester.view.reset);
+            final backend = await openRootMate(tester);
+            final barriersBefore = find.byType(ModalBarrier).evaluate().length;
+            await chooseEditOnPhone(tester);
+            expect(find.byType(AlertDialog), findsNothing);
+            expect(find.byKey(const ValueKey('mate-edit-panel')), findsOneWidget);
+            expect(find.byKey(const ValueKey('docked-tool-panel')), findsNothing, reason: 'the phone frame, not the desktop column');
+            expect(find.byType(ModalBarrier).evaluate().length, barriersBefore, reason: 'nothing covers the viewport');
+            // The panel is across the bottom; a press above it reaches the viewport, and a right drag there pans the camera.
+            expect(hits<ResizableToolPanel>(tester, const Offset(195, 830)), isTrue, reason: 'across the bottom');
+            expect(hits<ResizableToolPanel>(tester, const Offset(20, 830)), isTrue, reason: 'the whole width');
+            const above = Offset(195, 200);
+            expect(hits<ResizableToolPanel>(tester, above), isFalse);
+            expect(hits<ModalBarrier>(tester, above), isFalse);
+            expect(hits<AssemblyTreeView>(tester, above), isFalse, reason: 'the tree sheet is down at peek');
+            expect(tester.getRect(find.byType(PartViewport)).contains(above), isTrue, reason: 'the point is the viewport\'s');
+            // (A drag there cannot be followed to the camera headless: the viewport's pointer listener is built only once its GPU scene exists,
+            // as X4's desktop test says. This checks that nothing over the viewport would stop it.)
+            await tester.pump();
+            expect(find.byKey(const ValueKey('mate-edit-panel')), findsOneWidget, reason: 'and the panel stays');
+
+            await tester.tap(find.byKey(const ValueKey('mate-edit-save')));
             await settle(tester);
             await settle(tester);
             expect(backend.mateUpdates, hasLength(1));
-            expect(find.byType(AlertDialog), findsNothing);
+            expect(find.byKey(const ValueKey('mate-edit-panel')), findsNothing);
+          });
+
+          testWidgets('E3: on the phone Cancel and Back end Edit Mate without sending, and the tree sheet is at peek meanwhile', (tester) async {
+            tester.view.physicalSize = const Size(390, 844);
+            tester.view.devicePixelRatio = 1;
+            addTearDown(tester.view.reset);
+            final backend = await openRootMate(tester);
+            await chooseEditOnPhone(tester);
+            expect(find.byKey(const ValueKey('mate-edit-panel')), findsOneWidget);
+            expect(_TreeProbe(tester).view.sheetHeight, AssemblyTreeSheetHeight.peek, reason: 'a tool panel holds the sheet at peek');
+            await tester.tap(find.byKey(const ValueKey('mate-edit-cancel')));
+            await settle(tester);
+            expect(find.byKey(const ValueKey('mate-edit-panel')), findsNothing);
+            expect(_TreeProbe(tester).view.sheetHeight, isNot(AssemblyTreeSheetHeight.peek), reason: 'the sheet comes back');
+
+            await chooseEditOnPhone(tester);
+            expect(find.byKey(const ValueKey('mate-edit-panel')), findsOneWidget);
+            await tester.binding.handlePopRoute();
+            await settle(tester);
+            expect(find.byKey(const ValueKey('mate-edit-panel')), findsNothing, reason: 'Back cancels it, as it dismissed the dialog');
+            expect(find.byType(AlertDialog), findsNothing, reason: 'Back did not ask to leave the part');
+            expect(backend.mateUpdates, isEmpty);
           });
 
           testWidgets('an open Edit ends as a Cancel when another tool opens over it', (tester) async {

@@ -16,6 +16,9 @@ class _Folder with FileByFileCommit implements StorageService {
   final Set<String> failRenameTo = {};
   final List<String> renames = [];
 
+  /// Review: a name that differs from an existing file's only in case is taken (Windows, macOS, SAF).
+  bool caseInsensitive = false;
+
   FileHandle _handle(String path) => DesktopFileHandle(root: root, relativePath: path, path: path);
 
   @override
@@ -38,7 +41,9 @@ class _Folder with FileByFileCommit implements StorageService {
     final target = siblingRelativePath(relativePath, newFileName);
     if (failRenameTo.contains(target)) throw StorageException('Permission denied');
     if (!files.containsKey(relativePath)) throw StorageException('Cannot rename $relativePath: no such file');
-    if (files.containsKey(target)) throw StorageException('A file already exists at $target');
+    if (files.containsKey(target) || (caseInsensitive && files.keys.any((k) => k != relativePath && k.toLowerCase() == target.toLowerCase()))) {
+      throw StorageException('A file already exists at $target');
+    }
     files[target] = files.remove(relativePath)!;
     renames.add('$relativePath -> $target');
     return _handle(target);
@@ -95,6 +100,30 @@ void main() {
       expect(problem('c'), isNull);
       expect(problem('  '), '');
       expect(problem('a'), 'That is already its name');
+    });
+    test('review: a waiting case-only rename is not offered again', () {
+      expect(
+          problem('bracket',
+              current: 'bracket.didsa',
+              onDisk: ['Bracket.didsa'],
+              session: {'a': 'bracket.didsa'},
+              pending: const [PendingFileRename(partId: 'a', fromPath: 'Bracket.didsa', toPath: 'bracket.didsa')]),
+          'That is already its name');
+      expect(
+          problem('Bracket',
+              current: 'bracket.didsa',
+              onDisk: ['Bracket.didsa'],
+              session: {'a': 'bracket.didsa'},
+              pending: const [PendingFileRename(partId: 'a', fromPath: 'Bracket.didsa', toPath: 'bracket.didsa')]),
+          isNull,
+          reason: 'back to the name on disk');
+    });
+    test('E3 (D7-3): a change of letter case alone is a rename; the same name in the other extension is still its own', () {
+      expect(problem('A'), isNull);
+      expect(problem('A.didsa'), isNull);
+      expect(problem('a.DIDSA'), 'That is already its name');
+      expect(isCaseOnlyRename(const PendingFileRename(partId: 'a', fromPath: 'a.didsa', toPath: 'A.didsa')), isTrue);
+      expect(isCaseOnlyRename(const PendingFileRename(partId: 'a', fromPath: 'a.didsa', toPath: 'c.didsa')), isFalse);
     });
     test('a name another file has is refused, in either extension and in any case', () {
       expect(problem('b'), contains('b.didsa'));
@@ -203,6 +232,54 @@ void main() {
       expect(jsonDecode(utf8.decode(f.files['b.didsa']!))['document']['root_part_id'], 'a');
       expect(jsonDecode(utf8.decode(f.files['a.didsa']!))['document']['root_part_id'], 'b');
       expect(_refs(f, 'other.didsa'), ['b.didsa', 'a.didsa']);
+    });
+
+    test('E3 (D7-3): a case-only rename moves through a spare name, and the files placing it follow', () async {
+      final f = _Folder();
+      f.files['bracket.didsa'] = _doc('a');
+      f.files['other.didsa'] = _doc('other', [_places('a', 'bracket.didsa')]);
+      final outcome = await applyFileRenames(
+        f,
+        f.root,
+        const [PendingFileRename(partId: 'a', fromPath: 'bracket.didsa', toPath: 'Bracket.didsa')],
+        sessionPaths: {'Bracket.didsa'},
+      );
+      expect(outcome.ok, isTrue);
+      expect(f.renames, ['bracket.didsa -> renaming-1.didsa', 'renaming-1.didsa -> Bracket.didsa']);
+      expect(f.files.keys.toSet(), {'Bracket.didsa', 'other.didsa'});
+      expect(_refs(f, 'other.didsa'), ['Bracket.didsa']);
+    });
+
+    test('review: a chain whose names differ only in case moves in two steps (a case-insensitive file system holds the name)', () async {
+      final f = _Folder()..caseInsensitive = true;
+      f.files['a.didsa'] = _doc('a');
+      f.files['b.didsa'] = _doc('b');
+      final outcome = await applyFileRenames(
+        f,
+        f.root,
+        const [
+          PendingFileRename(partId: 'a', fromPath: 'a.didsa', toPath: 'B.didsa'),
+          PendingFileRename(partId: 'b', fromPath: 'b.didsa', toPath: 'c.didsa'),
+        ],
+        sessionPaths: {'B.didsa', 'c.didsa'},
+      );
+      expect(outcome.ok, isTrue, reason: '${outcome.error}');
+      expect(f.files.keys.toSet(), {'B.didsa', 'c.didsa'});
+    });
+
+    test('E3 (D7-2): filesPlacing reads from a listing it is given, without listing again', () async {
+      final f = _Folder();
+      f.files['a.didsa'] = _doc('a');
+      f.files['other.didsa'] = _doc('other', [_places('a', 'a.didsa')]);
+      f.files['unlisted.didsa'] = _doc('unlisted', [_places('a', 'a.didsa')]);
+      final found = await filesPlacing(
+        f,
+        f.root,
+        const [PendingFileRename(partId: 'a', fromPath: 'a.didsa', toPath: '')],
+        sessionPaths: {'a.didsa'},
+        listed: const ['a.didsa', 'other.didsa'],
+      );
+      expect(found, ['other.didsa'], reason: 'only what the given listing holds');
     });
 
     test('a move that fails puts the others back and says why', () async {

@@ -910,6 +910,25 @@ Background: `docs/occt-8-upgrade-evaluation.md` section 4. Not started.
 
 A modelled thread (external on a cylinder face, internal in a hole) built by sweeping a thread profile along a helix, now that OCCT 8's `HelixBRep` builds tapered helices (pipe threads) and sweeps along a helix about 8x faster than our old recipe (`docs/occt-8-upgrade-evaluation.md`). Needs scoping first: standards and sizes (ISO metric coarse/fine first, then UNC/UNF, BSP/NPT tapered), picking the target face and its start edge, run-out at the end, left/right hand, a cosmetic (texture-only) option for the many-threads case, and how it shows on the VR table. Depends on the helix adoption in `docs/loft-gordon-and-helix-plan.md` (tapered, variable-pitch helices). Not started.
 
+## Candidate: thin Extrude of an open line chain (added 2026-12-08)
+
+Extrude has a Thin toggle, but the backend builds a thin Extrude only from a closed profile: it prisms the profile's face into a capped
+solid and hollows it (`backend/app/document/extrude.py`, `_thin_wall_solid_for_direction`; a sketch whose profile status is not in
+`EXTRUDABLE_STATUSES` is refused). An open line (an L, a U, a single line) cannot be extruded into a wall, unlike Revolve, which already
+revolves a sketch with no closed profile but one open chain as a thin wall (`revolve.py`, `detect_open_chain` /
+`wire_for_open_chain`; the client locks Thin on for it).
+
+The chunk, as Revolve's open-chain path did it:
+1. Backend: when Thin is on and the sketch has no closed profile but one open chain, prism the chain's wire into a wall and offset it by
+   the thickness (one side, the other, or both, as the direction says), capped flat at the start and end distances; a test per direction
+   and a native file written before it loading unchanged.
+2. Client: Extrude's sketch picker accepts such a sketch (`_checkExtrudeEligibility`, as `_checkRevolveEligibility` does), the panel opens
+   with Thin locked on, and E3's empty-picker note reads "No sketch with a closed profile or an open line in this part" for Extrude too
+   (`_treePickerEmptyNote` in `part_screen.dart`).
+3. Decide whether Sweep gets a Thin option on the same terms (it has none today).
+
+Raised at the E3 review (`docs/assembly-tree-overhaul-scope.md` section 15). Not started; needs a short scope first.
+
 ## Assembly tree: left for later (added 2026-12-02)
 
 Features the assembly tree overhaul (`docs/assembly-tree-overhaul-scope.md`) chose not to build, so they are not lost when its

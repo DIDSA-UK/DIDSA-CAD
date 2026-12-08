@@ -191,7 +191,20 @@ class AssemblyTreeView extends StatefulWidget {
     this.onRollForward,
     this.dropReason,
     this.onRowDrop,
+    this.onPickerCancel,
+    this.pickerEmptyNote,
+    this.onPickerNewSketch,
   });
+
+  /// E3: the picker banner's Cancel (every picker the host opens; it backs out as Esc and Back do). Null: no button.
+  final VoidCallback? onPickerCancel;
+
+  /// E3: set once the host's check has answered and nothing can be picked ("No sketch with a closed profile in this part"); the banner shows
+  /// it in place of its own text, with [onPickerNewSketch] beside Cancel. Null while the check is running or when something is pickable.
+  final String? pickerEmptyNote;
+
+  /// E3: New sketch on the empty banner (the host cancels the pending tool and starts a sketch). Null: no button.
+  final VoidCallback? onPickerNewSketch;
 
   /// D6 (#17): how many features of the live part are rolled back (left out of the build); the strip under the header says so and the bar row
   /// is drawn as active while it is above zero.
@@ -2235,23 +2248,44 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
     final banner = picker.banner;
     if (banner == null && _pickNote == null) return const SizedBox.shrink();
     final count = picker.multi ? picker.picked.length : 0;
+    final empty = banner == null ? null : widget.pickerEmptyNote;
+    final cancel = banner == null ? null : widget.onPickerCancel;
+    final newSketch = empty == null ? null : widget.onPickerNewSketch;
+    const dense = VisualDensity(horizontal: -2, vertical: -2);
+    final text = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (empty != null)
+          Text(empty,
+              key: const ValueKey('tree-picker-empty'),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13))
+        else if (banner != null)
+          Text(count == 0 ? banner : '$banner - $count selected',
+              maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13)),
+        if (_pickNote != null)
+          Text(_pickNote!,
+              key: const ValueKey('tree-picker-reason'), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: scheme.error, fontSize: 12)),
+      ],
+    );
     return Container(
       key: const ValueKey('tree-picker-banner'),
       width: double.infinity,
       color: scheme.surfaceContainerHighest,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (banner != null)
-            Text(count == 0 ? banner : '$banner - $count selected',
-                maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13)),
-          if (_pickNote != null)
-            Text(_pickNote!,
-                key: const ValueKey('tree-picker-reason'), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: scheme.error, fontSize: 12)),
-        ],
-      ),
+      padding: EdgeInsets.only(left: 16, right: cancel == null ? 16 : 4, top: 8, bottom: 8),
+      child: cancel == null
+          ? text
+          : Row(
+              children: [
+                Expanded(child: text),
+                if (newSketch != null)
+                  TextButton(
+                      key: const ValueKey('tree-picker-new-sketch'), style: TextButton.styleFrom(visualDensity: dense), onPressed: newSketch, child: const Text('New sketch')),
+                TextButton(key: const ValueKey('tree-picker-cancel'), style: TextButton.styleFrom(visualDensity: dense), onPressed: cancel, child: const Text('Cancel')),
+              ],
+            ),
     );
   }
 }
