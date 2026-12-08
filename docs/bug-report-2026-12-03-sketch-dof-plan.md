@@ -165,7 +165,7 @@ bugs in each client. Part 4 is the UX work that makes it fast and clean. Part O 
 | 2 Flutter colours | DIDSA-CAD | 1 merged | **Ready** |
 | 3 VR colours | DIDSA-VR (+ a small doc PR in DIDSA-CAD) | 1 merged | **Ready** |
 | 4 No redundancy | DIDSA-CAD + DIDSA-VR | 1, 2, 3 merged | **Ready** (owner answered 4a: refuse both) |
-| 5 Refresh re-solves | DIDSA-CAD | - (any time) | **Ready** (small) |
+| 5 Refresh re-solves | DIDSA-CAD | - (any time) | **Done** (see Progress) |
 | O Origin | both | - | **Strategy only.** The tree's Origin folder already exists (contract v6, see Part O); O3 extends it. Needs O0 (a design session with the owner's decisions) before O1-O5 can be handed out |
 
 ### How to run each session
@@ -409,3 +409,9 @@ projected part origin.
   `copy_circle_id` form): the whole backend suite passed (3990 passed, 1 skipped); each new test was seen failing against the version
   before its fix.
 - Not run: the Flutter client and VR client (no code changed there yet). Nothing was tried on a device or the headset.
+
+## Progress
+
+| Part | What landed | Tests added | What ran | What did not |
+|---|---|---|---|---|
+| 5 Refresh re-solves | Branch `ccr-0716dbcb-4vyvp3`. `refresh_external_references` re-solves a scratch copy when it moved any Point (more than 1e-9 mm), external references pinned, and writes it back only if it converged. In the scratch copy the free Points of Circles and Arcs on a moved centre are first moved with it, as the solve's starting guess. `_follow_circle_centre` moves only the converted copy (scaled while its rim is locked) and the pinned Points of other Circles on the centre (a Fixed user circle cannot be carried by the solve, so it is moved rigidly). `_sync_provisional_radius_dimensions` only touches radii whose far end is pinned. Re-attaching a centre to an edge another centre Point tracks now: `422 already_referenced` (`point_id`, `point_number`). Trimmed copy (owner decision): only checked that a `copy_circle_id` naming no Circle is harmless. The refresh stays in the features listing (out of scope). The attached test file was not re-saved: its existing test documents the stale r 32.9 and still passes | `test_circle_centre_reference.py`: user arc carried whole, line on a user circle's rim stays horizontal, attached part fixed by a listing after its references move, write-back only on convergence, no solve when nothing moved, `copy_circle_id` naming no Circle, re-attach refused, Fixed user circle moves with the centre. Six failed against `main` (the `copy_circle_id` and Fixed-circle checks pass on both) | Whole backend suite: 3995 passed, 1 skipped, 4 failed. All 4 failures were in `test_planetary_gear_jobs.py` (job timing under `-n 8`) and passed on rerun | No client change, so no Flutter or VR run. Feel of a moved reference in either client not tried; nothing on a device or headset |
