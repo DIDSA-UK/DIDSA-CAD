@@ -47,10 +47,28 @@ def _solved(sketch: Sketch):
 # --- the three reports -------------------------------------------------------------------------------------------------
 
 
+def _py_slvs_can_move(sketch: Sketch) -> bool:
+    """Whether the main solve converges from a small nudge of `sketch` in this process (see the circle test)."""
+    nudged = copy.deepcopy(sketch)
+    for point in nudged.points.values():
+        if point.id != nudged.origin_point_id:
+            point.x += 0.03
+            point.y -= 0.02
+    return solve_sketch(nudged, freedom=False).converged
+
+
 def test_circle_report_has_one_dof_the_radius_and_its_centre_is_fixed():
+    """Exact in a clean process. py-slvs keeps state between solves: after one particular failed solve (one of the sketches
+    `test_sketch_point_merge.py::test_no_absorbed_id_is_left_anywhere_in_sketch_to_dict` builds), this circle fails from any nudge for
+    the rest of the process, the main solve included, on `main` as well (plan, Progress: found, not fixed). Then no probe can solve
+    and the analysis must answer doubt, never a count it could not check."""
     (sketch,) = _file_sketches("Sketch_incorrectly_shows_fully_constrained_circle.didsa")
     result = _solved(sketch)
     assert result.result_code != 0  # redundant: py-slvs's own Dof cannot be trusted here
+    if not _py_slvs_can_move(sketch):
+        assert result.dof >= 1 and result.dof_is_lower_bound
+        assert set(result.free_point_ids) == unpinned_point_ids(sketch)
+        return
     assert (result.dof, result.dof_is_lower_bound) == (1, False)
     circle = next(iter(sketch.circles()))
     assert circle.center_point_id not in result.free_point_ids

@@ -54,8 +54,9 @@ Details, each measured (see "Calibration" below):
 - Doubt is never reported as fixed. If the base system does not solve, the result is "unknown": every unpinned Point free, `dof`
   at least 1, `dof_is_lower_bound` True. A probe that does not solve gives no row and another is made. (The plan had it end the
   analysis. But py-slvs's answers depend on what the process solved before: a slot answered code 1 at its own solution only after
-  other tests had run in the process, and the circle report once came back as a lower bound in a full suite run and never alone,
-  cause not pinned down. One failed probe says little about the sketch.) A component that has not settled when the probes run out (still
+  other tests had run in the process; and one failed solve of a particular sketch leaves libslvs state behind that makes the circle
+  report fail from any nudge for the rest of the process, the main solve included, on `main` too: see the plan's Progress, "Found,
+  not fixed". One failed probe says little about the sketch.) A component that has not settled when the probes run out (still
   growing at the cap, or too few usable probes, e.g. every probe failing) reports its rank so far (at least 1) with
   `dof_is_lower_bound`, and all its Points free.
 - Known limit, until part 4 of the plan removes redundant dimensions: some redundant sketches solve only where they already are.
