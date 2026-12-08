@@ -156,11 +156,13 @@ def probe_freedom(sketch, max_probes=64):
 
 Order: **1 → 2 and 3 (in parallel) → 4 → 5**. Part 1 is the foundation and changes the API (additive). Parts 2 and 3 fix the reported
 bugs in each client. Part 4 is the UX work that makes it fast and clean. Part O (origin) is independent and can be scheduled separately.
+**Added 8 Dec: S** (the solver's own state bug, found by part 1) runs beside 2 and 3 and must merge before 4. See "Found by parts 1 and 5".
 
 ### Readiness
 
 | Part | Repos | Depends on | Ready? |
 |---|---|---|---|
+| S Solver state (added 8 Dec) | DIDSA-CAD (+ DIDSA-VR `tools/setup_test_env.sh`) | 1 and 5 merged | **Ready**; cause found, see section S |
 | 1 Backend freedom | DIDSA-CAD | - | **Ready** |
 | 2 Flutter colours | DIDSA-CAD | 1 merged | **Ready** |
 | 3 VR colours | DIDSA-VR (+ a small doc PR in DIDSA-CAD) | 1 merged | **Ready** |
@@ -259,6 +261,64 @@ for random small sketches, `analyse_freedom.dof` equals `system.Dof` whenever `r
 - E2E: one live-backend test drawing the rectangle with one distance and checking only the left edge is "fully" (add to
   `tests/e2e_ci_list.txt`).
 
+### Found by parts 1 and 5 (8 Dec): where each issue goes
+
+PR #454 (part 1) and PR #453 (part 5) each found pre-existing bugs they did not fix (their Progress rows have the detail). Each now has a home:
+
+| Found | By | Goes to |
+|---|---|---|
+| py-slvs keeps state between solves: after one particular failed solve, the circle report's circle fails from any nudge for the rest of the process, the main solve included | 1 | **S** (new, below): cause found |
+| A row of squares with every height dimensioned (redundant) cannot be moved by py-slvs from any nudge, so the analysis answers doubt for a fully defined sketch | 1 | **4a** (refusing the redundant height removes it); re-measure after S |
+| A Horizontal Angle on a Slot's centreline is outside the Slot override's types: a slot dimensioned that way does not converge | 1 | **4d** (slot) and the deletion step |
+| A Fix on a whole Spline does not converge (its tangents sit between pinned points) | 1 | **4e** |
+| Fixing a user Arc keeps its end equal-radius constraint next to the pins: py-slvs answers code 5 and the backend counts it converged without moving free geometry tied to the arc | 5 | **4e** |
+| `convert_body_edge` matches an existing centre on its stored `(body_id, edge index)` without refreshing first: a rim whose index changed upstream can stack a second centre and copy | 5 | **5b** (below), done with S |
+| The residual check read NaN as satisfied | 1 | fixed in #454 (`solver.solve_is_accepted`) |
+| Test hygiene, unrelated to this plan: `test_planetary_gear_jobs.py` times out under `-n 8` (CI runs it serially); `test_add_component.py::test_add_component_file_saved_before_sketch_numbers_is_the_same_part` fails alone on `main` (it needs sketches other tests leave) | 1, 5 | not this plan: a note for whoever next touches those files |
+
+How this was checked (8 Dec): the py-slvs cause was read from py-slvs 1.0.6's sdist and confirmed with the one-process experiment in
+section S, on PR #454's branch. PRs #453 and #454 merged together in a scratch tree: the only conflict is this file's Progress section, and
+`test_circle_centre_reference.py` with `test_sketch_freedom.py` pass (65).
+
+**Are the foundations shaky?** In one place, yes: libslvs (below) solves a **redundant** system with a step that depends on what the process
+solved before. That makes every redundant sketch's solve, and the freedom probes on it, depend on history. Part 1's design already treats
+it safely (an analysis that cannot settle answers doubt, and doubt never shows green), so parts 2 and 3 can build on it now. Part 4 must
+not: 4a decides refusals from the analysis, and the deletion step must measure which overrides still fire, both of which need a solver that
+answers the same way every time. Hence S before 4. Part 4's aim (no redundant systems at all) is the long-term cure in any case; S makes
+the solver deterministic meanwhile and for whatever redundancy 4 misses.
+
+### S. Solver: py-slvs keeps state between solves (DIDSA-CAD backend and its environment)
+
+**Cause (found 8 Dec, from py-slvs 1.0.6's own sdist, `py_slvs/src/`).** `lib.cpp` keeps one `static System SYS` for the whole process and,
+between solves, clears only its lists (`param`, `entity`, `eq`, `dragged`); the matrices in `SYS.mat` live on. `system.cpp`
+`System::SolveLinearSystem` (Gaussian elimination on `A·Aᵀ` in `SolveLeastSquares`) skips a pivot column below `1e-20` and, in back
+substitution, skips a row with `|A[i][i]| < 1e-20`, **leaving `X[i]` as it was**. `X` there is `SYS.mat.Z`. So on a rank-deficient `A·Aᵀ`
+(any redundant system) the Newton step uses a value an earlier, unrelated solve left behind. Nothing in a later small or clean solve
+overwrites rows beyond its own size, which is why "nothing tried resets it" (part 1's Progress).
+
+**Evidence.** In one process on PR #454's branch: the circle report moves from a nudge (clean); after
+`test_no_absorbed_id_is_left_anywhere_in_sketch_to_dict` it does not; after one solve of a 700-point chain of satisfied point-to-point
+distances (full rank, zero residuals, so it writes `Z[i] = 0` for every row below 700) it moves again, and again on a second try. Not
+measured: how much of part 1's probe sliding, the row of squares, or the convergence overrides this explains.
+
+**Build.**
+- Check first whether a newer py-slvs (or the SolveSpace libslvs it forks) already fixes `SolveLinearSystem`; if so, pin that.
+- Otherwise patch it: zero `X` on entry and leave `X[i] = 0` for a skipped row, so a singular system gets a deterministic step. Build
+  py-slvs from the patched source (CMake and SWIG, as its sdist does) and pin the result wherever the backend's environment is made:
+  the backend's requirements, DIDSA-VR `tools/setup_test_env.sh` (the env the tests use), CI, and the owner's server install (say what the
+  owner must run on the Pi 5; do not assume access). Keep the patch as a file in the repo with a note of the upstream version.
+- Fallback only if a build is not possible: before each solve, a zero-residual coupled solve at least as large as the coming system (the
+  experiment above). It is O(m³) per solve (1.3 s for 700 equations), so it is a stopgap, not the fix.
+- Not a subprocess per solve.
+
+**Tests.** A deterministic test in one process: solve the poisoning sketch, then the circle report from a nudge, which must converge
+(today it fails; it must not depend on which xdist worker ran what). Then `test_circle_report_has_one_dof_the_radius_and_its_centre_is_fixed`
+asserts the exact count unconditionally (drop its poisoned branch). Re-run part 1's calibration log (sliding-probe rate, singular-value and
+point-share gaps, the row of squares) and record the before and after in `freedom.py`'s docstring and the Progress table. Whole backend
+suite twice (`-n 8` and `-n 1`).
+
+**Then 5b** (same session, small; see part 5).
+
 ### 4. Stop making redundant constraints (backend + both clients)
 
 Each item: after it, the sketch the tool makes solves with `result_code == 0`. Assert that in the tests.
@@ -272,6 +332,9 @@ Each item: after it, the sketch the tool makes solves with `result_code == 0`. A
   not a create and is not checked here. Both clients handle the 422 wherever the user makes a constraint or dimension (Flutter
   `SketchController`'s create paths and the ghost-dimension confirm; VR `sketch_session.gd`'s constraint and dimension paths), and VR's
   take-back must not treat the 422 as a conflict. Nothing is left behind on refusal: a ghost dimension is cancelled, the selection kept.
+  **Refuse only on an exact answer (added 8 Dec):** when either analysis is a lower bound (doubt), create the constraint as today. Test
+  (found by part 1): on a row of squares, a height dimension that restates the others is refused, and the row then reads exact (part 1's
+  `test_a_redundant_row_of_squares_reads_exact_or_doubt_never_a_wrong_count` can then assert exact).
 - **4b. Line tool inference** (client `SketchController`, VR `sketch_session.gd`): inferred relations go through 4a and a refused one is
   dropped silently (no toast for inference). This fixes report 2's cause.
 - **4c. Line-to-line distance** (`confirmGhostValue`'s `lineDistance` branch, VR equivalent): create the companion Parallel only when the
@@ -279,17 +342,21 @@ Each item: after it, the sketch the tool makes solves with `result_code == 0`. A
 - **4d. Shape tools emit independent sets.** Audit each with the probe and `result_code`: slot (3 redundant today; it needs 7
   independent equations for 12 parameters and DOF 5), polygon (documented redundant chain), circle cardinal points (independent today,
   keep), ellipse and ellipse arc (the fixed-ellipse redundancy), rectangle variants, pattern and mirror instances. No old files to keep:
-  regenerate the repo's `.didsa` files (owner decision above) so they hold the new, independent sets.
+  regenerate the repo's `.didsa` files (owner decision above) so they hold the new, independent sets. Found by part 1: a Horizontal Angle
+  on a Slot's centreline is outside the Slot override's types, so a slot dimensioned that way does not converge today; add it to the
+  slot's tests.
 - **4e. Constraints between pinned points.** A constraint whose every point is pinned (origin, external references, Fixed points,
   drag anchors) has an all-zero Jacobian row, which libslvs reports as redundant (result 4/5) every time. That is why the Ellipse
   override exists, and why `convert_body_edge` calls `_drop_constraints_between_pinned_points`. Generalise that in the solver: have
   `_solver_constraints` leave such constraints out of the system, check each against the pinned positions with a residual instead, and
-  count a violated one as a conflict (not converged, named in the failed list). Needed before the deletion below.
+  count a violated one as a conflict (not converged, named in the failed list). Needed before the deletion below. Known cases, a test
+  each: Fixing a user Arc keeps its end equal-radius constraint next to the pins, py-slvs answers code 5 and the backend counts it converged
+  without moving free geometry tied to the arc (found by part 5); a Fix on a whole Spline does not converge (found by part 1).
 - After 4, **delete** the repair stack in `_solve_sketch_once` (`_residual_verified_convergence`, the Slot and Ellipse overrides, the
   provisional floor if part 1 has not already, `_has_free_motion`) and `_REDUNDANCY_SAFE_CONSTRAINT_TYPES` /
   `_RESIDUAL_CHECKABLE_CONSTRAINT_TYPES`. Rule from then on: a converged solve is `result_code == 0`; a redundant result is a bug in
   whatever made the constraint. Before deleting, run the whole backend suite with an assertion that no override fires, to find any tool
-  that still makes redundancy.
+  that still makes redundancy. Measure on a solver with S's fix: some overrides may exist only because of the stale state.
 
 ### 5. Lost-diameter follow-ups (backend)
 
@@ -306,6 +373,13 @@ Each item: after it, the sketch the tool makes solves with `result_code == 0`. A
 - `refresh_external_references` moves reference points (and converted copies) but never solves. Geometry tied to them by constraints
   stays where it was until the next edit, and the profile is built from those stale points. Re-solve a scratch copy after a refresh that
   moved anything, and write it back only if it converged (external references stay pinned). (With no compatibility owed, the attached test file is simply re-saved once.)
+- **5b (added 8 Dec; found by part 5's review, pre-existing).** `convert_body_edge` matches an existing centre only on its stored
+  `(body_id, edge index)` and does not refresh first, so converting a rim whose index changed upstream since the last refresh can still
+  stack a second centre and copy on one edge. Decide each existing reference against the current bodies before matching, as part 5's
+  re-attach refusal does (one reference history for both). A test: change the edge's index upstream, convert again, one centre. Done in
+  session S.
+- **After parts 1 and 5 are both in:** part 5's `_resolve_after_refresh` must call `solve_sketch(scratch, freedom=False)`; with part 1's
+  default it would run the freedom analysis inside every features listing that moved a reference. (Merge note, 8 Dec.)
 - Not in scope, a note only: a GET (`_sketch_reference_state` in the features listing) mutates sketches. That is why exiting the sketch
   changed the model. Moving the refresh into rebuild is a separate, larger change; raise it with the owner rather than doing it here.
 
