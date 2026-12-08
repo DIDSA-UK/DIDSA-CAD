@@ -1,0 +1,47 @@
+--- a/py_slvs/src/system.cpp
++++ b/py_slvs/src/system.cpp
+@@ -186,6 +186,18 @@
+     int i, j, ip, jp, imax = 0;
+     double max, temp;
+ 
++    // DIDSA-CAD patch (backend/third_party/py-slvs/README.md): X is the
++    // caller's buffer (SYS.mat.Z in lib.cpp's one static System), which
++    // keeps whatever the previous solve left in it. Back substitution
++    // skips a singular row and so used to leave that stale value in X[i],
++    // and feed it into the rows above it: on a rank-deficient system (any
++    // redundant constraint) the Newton step depended on what the process
++    // solved before. Start from zero, so a skipped row gives X[i] = 0 and
++    // the step depends only on this system.
++    for(i = 0; i < n; i++) {
++        X[i] = 0;
++    }
++
+     for(i = 0; i < n; i++) {
+         // We are trying eliminate the term in column i, for rows i+1 and
+         // greater. First, find a pivot (between rows i and N-1).
+@@ -221,6 +233,7 @@
+     // We've put the matrix in upper triangular form, so at this point we
+     // can solve by back-substitution.
+     for(i = n - 1; i >= 0; i--) {
++        // A singular row keeps X[i] = 0 from the start (DIDSA-CAD patch).
+         if(ffabs(A[i][i]) < 1e-20) continue;
+ 
+         temp = B[i];
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -1,3 +1,3 @@
+ [build-system]
+-requires = ["setuptools", "wheel", "scikit-build", "cmake", "ninja"]
++requires = ["setuptools<81", "wheel", "scikit-build==0.18.1", "cmake==3.31.6", "ninja==1.11.1.4", "swig==4.1.1"]
+ build-backend = "setuptools.build_meta"
+--- a/setup.py
++++ b/setup.py
+@@ -8,7 +8,7 @@
+ if __name__ == '__main__':
+     setup(
+         name='py_slvs',
+-        version='1.0.6',
++        version='1.0.6+didsa.1',
+         packages=['py_slvs'],
+         license='Gnu General Public License 3.0',
+         author='Zheng, Lei',

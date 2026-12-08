@@ -162,7 +162,7 @@ bugs in each client. Part 4 is the UX work that makes it fast and clean. Part O 
 
 | Part | Repos | Depends on | Ready? |
 |---|---|---|---|
-| S Solver state (added 8 Dec) | DIDSA-CAD (+ DIDSA-VR `tools/setup_test_env.sh`) | 1 and 5 merged | **Ready**; cause found, see section S |
+| S Solver state (added 8 Dec) | DIDSA-CAD (+ DIDSA-VR `tools/setup_test_env.sh`) | 1 and 5 merged | **Done** with 5b (see Progress); the owner rebuilds the Pi 5's backend image (`backend/third_party/py-slvs/README.md`) |
 | 1 Backend freedom | DIDSA-CAD | - | **Done** (see Progress) |
 | 2 Flutter colours | DIDSA-CAD | 1 merged | **Ready** |
 | 3 VR colours | DIDSA-VR (+ a small doc PR in DIDSA-CAD) | 1 merged | **Ready** |
@@ -267,12 +267,12 @@ PR #454 (part 1) and PR #453 (part 5) each found pre-existing bugs they did not 
 
 | Found | By | Goes to |
 |---|---|---|
-| py-slvs keeps state between solves: after one particular failed solve, the circle report's circle fails from any nudge for the rest of the process, the main solve included | 1 | **S** (new, below): cause found |
-| A row of squares with every height dimensioned (redundant) cannot be moved by py-slvs from any nudge, so the analysis answers doubt for a fully defined sketch | 1 | **4a** (refusing the redundant height removes it); re-measure after S |
+| py-slvs keeps state between solves: after one particular failed solve, the circle report's circle fails from any nudge for the rest of the process, the main solve included | 1 | **S**: fixed (patched py-slvs build, see Progress) |
+| A row of squares with every height dimensioned (redundant) cannot be moved by py-slvs from any nudge, so the analysis answers doubt for a fully defined sketch | 1 | Re-measured after S: it was S's bug. With the patched build the row moves from a nudge and reads exact (0); **4a** still refuses the redundant height |
 | A Horizontal Angle on a Slot's centreline is outside the Slot override's types: a slot dimensioned that way does not converge | 1 | **4d** (slot) and the deletion step |
 | A Fix on a whole Spline does not converge (its tangents sit between pinned points) | 1 | **4e** |
 | Fixing a user Arc keeps its end equal-radius constraint next to the pins: py-slvs answers code 5 and the backend counts it converged without moving free geometry tied to the arc | 5 | **4e** |
-| `convert_body_edge` matches an existing centre on its stored `(body_id, edge index)` without refreshing first: a rim whose index changed upstream can stack a second centre and copy | 5 | **5b** (below), done with S |
+| `convert_body_edge` matches an existing centre on its stored `(body_id, edge index)` without refreshing first: a rim whose index changed upstream can stack a second centre and copy | 5 | **5b**: done with S (see Progress) |
 | The residual check read NaN as satisfied | 1 | fixed in #454 (`solver.solve_is_accepted`) |
 | Test hygiene, unrelated to this plan: `test_planetary_gear_jobs.py` times out under `-n 8` (CI runs it serially); `test_add_component.py::test_add_component_file_saved_before_sketch_numbers_is_the_same_part` fails alone on `main` (it needs sketches other tests leave) | 1, 5 | not this plan: a note for whoever next touches those files |
 
@@ -288,6 +288,9 @@ answers the same way every time. Hence S before 4. Part 4's aim (no redundant sy
 the solver deterministic meanwhile and for whatever redundancy 4 misses.
 
 ### S. Solver: py-slvs keeps state between solves (DIDSA-CAD backend and its environment)
+
+**Done 8 Dec** (Progress, row S): no upstream fix exists, so the backend installs py-slvs 1.0.6 built with a patch, `1.0.6+didsa.1`
+(`backend/third_party/py-slvs/`). The text below is the brief as written.
 
 **Cause (found 8 Dec, from py-slvs 1.0.6's own sdist, `py_slvs/src/`).** `lib.cpp` keeps one `static System SYS` for the whole process and,
 between solves, clears only its lists (`param`, `entity`, `eq`, `dragged`); the matrices in `SYS.mat` live on. `system.cpp`
@@ -333,8 +336,8 @@ Each item: after it, the sketch the tool makes solves with `result_code == 0`. A
   `SketchController`'s create paths and the ghost-dimension confirm; VR `sketch_session.gd`'s constraint and dimension paths), and VR's
   take-back must not treat the 422 as a conflict. Nothing is left behind on refusal: a ghost dimension is cancelled, the selection kept.
   **Refuse only on an exact answer (added 8 Dec):** when either analysis is a lower bound (doubt), create the constraint as today. Test
-  (found by part 1): on a row of squares, a height dimension that restates the others is refused, and the row then reads exact (part 1's
-  `test_a_redundant_row_of_squares_reads_exact_or_doubt_never_a_wrong_count` can then assert exact).
+  (found by part 1): on a row of squares, a height dimension that restates the others is refused. (Since S the redundant row itself reads
+  exact: `test_a_redundant_row_of_squares_reads_exact`.)
 - **4b. Line tool inference** (client `SketchController`, VR `sketch_session.gd`): inferred relations go through 4a and a refused one is
   dropped silently (no toast for inference). This fixes report 2's cause.
 - **4c. Line-to-line distance** (`confirmGhostValue`'s `lineDistance` branch, VR equivalent): create the companion Parallel only when the
@@ -376,8 +379,8 @@ Each item: after it, the sketch the tool makes solves with `result_code == 0`. A
 - **5b (added 8 Dec; found by part 5's review, pre-existing).** `convert_body_edge` matches an existing centre only on its stored
   `(body_id, edge index)` and does not refresh first, so converting a rim whose index changed upstream since the last refresh can still
   stack a second centre and copy on one edge. Decide each existing reference against the current bodies before matching, as part 5's
-  re-attach refusal does (one reference history for both). A test: change the edge's index upstream, convert again, one centre. Done in
-  session S.
+  re-attach refusal does (one reference history for both). A test: change the edge's index upstream, convert again, one centre. **Done** in
+  session S (Progress, row 5b).
 - **Merge note (8 Dec), done:** part 5's `_resolve_after_refresh` calls `solve_sketch(scratch, freedom=False)`; with part 1's default it
   would run the freedom analysis inside every features listing that moved a reference. Done where parts 1 and 5 were merged together, with
   `test_a_refresh_re_solve_does_not_run_the_freedom_analysis` (seen failing without it).
@@ -525,7 +528,7 @@ unpinned Point in `free_point_ids`, py-slvs's raw `dof` and `dof_is_lower_bound`
   the sketch tests: boundary singular values noise <= 0.064, signal >= 0.445; a component with no freedom <= 0.016 against >= 0.65 with some; point
   shares <= 3e-8 against >= 0.246.
 
-**Found, not fixed: py-slvs keeps state between solves (pre-existing, `main` too).** After one failed solve (code 1) of one particular sketch,
+**Found, not fixed: py-slvs keeps state between solves (pre-existing, `main` too).** (Fixed since by S: see its row.) After one failed solve (code 1) of one particular sketch,
 every later solve of the circle report's circle from a nudge fails (code 1, not converged) for the rest of the process: the main solve as well as
 the probes, so a drag of that circle would fail on a server that had solved such a sketch. Reproduced on `main` (9f3bb74, every solve
 `reportFailed=True`) and on this branch alike, so it is not the cheap solve. The sketch is one of those
@@ -537,7 +540,7 @@ the analysis then answers doubt (lower bound, every Point free), and `test_circl
 asserts exact in a clean process and doubt in a poisoned one (it failed in two full-suite runs before that, both when it ran after the merge test
 on the same worker). Needs its own session: find the libslvs global that survives (the C++ side of the py-slvs fork), or isolate solves.
 
-**For part 4:** with a height dimension on every square of a row of squares (they restate each other through the shared edges), py-slvs solves
+**For part 4:** (Re-measured by S: this was py-slvs's state between solves; with the patched build the row moves from a nudge and reads exact.) With a height dimension on every square of a row of squares (they restate each other through the shared edges), py-slvs solves
 the row where it is (code 5) but answers code 1 from any nudge (1e-6 mm included), and so does the main solve: a drag there fails too. The analysis
 can get no probe to solve, so it reports doubt (a lower bound, every Point free) for a sketch that is fully defined. 4a's refusal of redundant
 dimensions removes the cause (`test_a_redundant_row_of_squares_reads_exact_or_doubt_never_a_wrong_count`; without the extra heights the

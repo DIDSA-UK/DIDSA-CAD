@@ -491,6 +491,7 @@ from app.sketch.models import (
     ExternalVertexReference,
     Line,
     Plane,
+    Point,
     SketchEntityRef,
     SketchEntityType,
     Spline,
@@ -5891,24 +5892,21 @@ def reattach_external_reference(
 
 def _refuse_edge_tracked_by_another_centre(sketch, point_id: str, body_id: str, edge_index: int, bodies: dict, history) -> None:
     """422 `already_referenced` when another circle-centre Point of `sketch` tracks edge `edge_index` of `body_id` now: re-attaching `point_id` there too would
-    leave two Points (and two stacked copies) on one edge (part 5 of docs/bug-report-2026-12-03-sketch-dof-plan.md). Each other reference is decided
-    against the current `bodies` with the same `history` the re-attach's own refresh uses, so a stored index that is out of date neither refuses nor
+    leave two Points (and two stacked copies) on one edge (part 5 of docs/bug-report-2026-12-03-sketch-dof-plan.md). Decided as
+    `_point_tracking_now` decides, with the same `history` the re-attach's own refresh uses, so a stored index that is out of date neither refuses nor
     lets through the wrong edge."""
-    for other_id, other in sketch.external_references.items():
-        if other_id == point_id or other.kind != "circle_centre" or other.body_id != body_id:
-            continue
-        decision = _decide_external_reference(other, bodies, history)
-        if decision.status != ReferenceStatus.LOST and decision.index == edge_index:
-            number = sketch.number_of(other_id)
-            raise HTTPException(
-                status_code=422,
-                detail={
-                    "type": "already_referenced",
-                    "point_id": other_id,
-                    "point_number": number,
-                    "message": f"That edge is already referenced by point {number}",
-                },
-            )
+    other_id = _point_tracking_now(sketch, "circle_centre", body_id, edge_index, bodies, history, other_than=point_id)
+    if other_id is not None:
+        number = sketch.number_of(other_id)
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "type": "already_referenced",
+                "point_id": other_id,
+                "point_number": number,
+                "message": f"That edge is already referenced by point {number}",
+            },
+        )
 
 
 def _reattach_vertex_point(part, sketch, point_id: str, body_id: str, vertex_index: int, bodies: dict, excluded) -> None:
@@ -6025,30 +6023,65 @@ def _confirm_curve_reference(part: Part, feature_id: str, sketch, curve_id: str,
     return PointResponse(id=point.id, x=point.x, y=point.y, is_locked=True)
 
 
+def _point_tracking_now(sketch, kind: str, body_id: str, index: int, bodies: dict, history, other_than: str | None = None) -> str | None:
+    """The Point of `sketch` whose `kind` reference ("vertex", or "circle_centre" with `index` an edge) tracks sub-shape `index` of `body_id` now, or None.
+    Every stored reference is decided against the current `bodies` with `history`, by the refresh's own rule (`_decide_external_reference`), never matched
+    on its stored index: an upstream edit that renumbers the body leaves that index out of date until the next refresh, and matching on it stacked a
+    second Point (and a second converted copy) on an edge already tracked, or reused a Point that tracks another edge (5b of
+    docs/bug-report-2026-12-03-sketch-dof-plan.md). A lost reference tracks nothing. Cheap for a healthy reference: the decision's fast path measures
+    only the sub-shape its stored index names, and `history` (lazy) is replayed only when that fails."""
+    for point_id, ref in sketch.external_references.items():
+        if point_id == other_than or ref.kind != kind or ref.body_id != body_id or point_id not in sketch.points:
+            continue
+        decision = _decide_external_reference(ref, bodies, history)
+        if decision.status != ReferenceStatus.LOST and decision.index == index:
+            return point_id
+    return None
+
+
+def _tracked_reference(sketch, point_id: str, index: int) -> ExternalVertexReference:
+    """The reference of `point_id` (which `_point_tracking_now` found tracking sub-shape `index`), its stored index brought up to date as a refresh would,
+    so the position resolved from it is the sub-shape's. The stored object is returned: `_reference_point` matches on it."""
+    reference = sketch.external_references[point_id]
+    if reference.vertex_index != index:
+        reference = dataclasses.replace(reference, vertex_index=index)
+        sketch.external_references[point_id] = reference
+    return reference
+
+
+def _reference_point(sketch, x: float, y: float, reference: ExternalVertexReference) -> Point:
+    """The Point that `reference` (from `_new_external_reference` / `_new_circle_centre_reference`) is stored for, else a new external-reference Point at
+    (`x`, `y`). Matched on the stored object itself, not on its value: `Sketch.add_or_reuse_external_vertex_reference` compares stored indexes, and two
+    stored references can carry the same index until the next refresh (one of them out of date: 5b)."""
+    for point_id, existing in sketch.external_references.items():
+        if existing is reference and point_id in sketch.points:
+            return sketch.points[point_id]
+    return sketch.add_external_vertex_reference(x, y, reference)
+
+
 def _new_external_reference(
     part: Part, sketch, bodies: dict, excluded: frozenset[str], body_id: str, vertex_index: int
 ) -> ExternalVertexReference:
     """The `ExternalVertexReference` a creation route stores for (`body_id`, `vertex_index`): carries the vertex's geometric signature and, when OCCT history
-    can say, its lineage (reference-identity overhaul, docs/reference-identity-design.md). A vertex the Sketch already tracks is returned as it is (the
-    convert-entities routes are re-pick-idempotent, and re-measuring must neither cost a history replay nor replace a healthy signature)."""
-    probe = ExternalVertexReference(body_id=body_id, vertex_index=vertex_index)
-    for point_id, existing in sketch.external_references.items():
-        if existing == probe and point_id in sketch.points:
-            return existing
+    can say, its lineage (reference-identity overhaul, docs/reference-identity-design.md). The reference of a Point that already tracks the vertex now
+    (`_point_tracking_now`) is returned as it is, index brought up to date (the convert-entities routes are re-pick-idempotent, and re-measuring must not
+    replace a healthy signature); give it to `_reference_point` to get that Point."""
+    history = history_for_part(part, excluded)
+    tracking = _point_tracking_now(sketch, "vertex", body_id, vertex_index, bodies, history)
+    if tracking is not None:
+        return _tracked_reference(sketch, tracking, vertex_index)
     reference = make_external_vertex_reference(bodies, body_id, vertex_index)
-    lineage = history_for_part(part, excluded).lineage_for(body_id, vertex_index)
-    return dataclasses.replace(reference, lineage=lineage)
+    return dataclasses.replace(reference, lineage=history.lineage_for(body_id, vertex_index))
 
 
 def _new_circle_centre_reference(part: Part, sketch, bodies: dict, excluded: frozenset[str], body_id: str, edge_index: int) -> ExternalVertexReference:
-    """`_new_external_reference`'s sibling for the centre of a circular edge (`kind="circle_centre"`, lineage of the EDGE): the
-    reference already tracking this edge's centre if the Sketch has one, else a new, signed one."""
-    probe = ExternalVertexReference(body_id=body_id, vertex_index=edge_index, kind="circle_centre")
-    for point_id, existing in sketch.external_references.items():
-        if existing == probe and point_id in sketch.points:
-            return existing
-    lineage = history_for_part(part, excluded).lineage_for(body_id, edge_index, "edge")
-    return make_circle_centre_reference(bodies, body_id, edge_index, lineage)
+    """`_new_external_reference`'s sibling for the centre of a circular edge (`kind="circle_centre"`, lineage of the EDGE): the reference of the Point
+    already tracking this edge's centre now if the Sketch has one, else a new, signed one."""
+    history = history_for_part(part, excluded)
+    tracking = _point_tracking_now(sketch, "circle_centre", body_id, edge_index, bodies, history)
+    if tracking is not None:
+        return _tracked_reference(sketch, tracking, edge_index)
+    return make_circle_centre_reference(bodies, body_id, edge_index, history.lineage_for(body_id, edge_index, "edge"))
 
 
 @router.post(
@@ -6205,7 +6238,7 @@ def _convert_body_vertex(part_id: str, feature_id: str, payload: ConvertVertexCr
     bodies = compute_part_bodies(part, excluded)
     ref = _new_external_reference(part, sketch, bodies, excluded, payload.body_id, payload.vertex_index)
     x, y = resolve_external_vertex_position(part, sketch, ref, bodies, excluded)
-    point = sketch.add_or_reuse_external_vertex_reference(x, y, ref)
+    point = _reference_point(sketch, x, y, ref)
     return PointResponse(id=point.id, number=sketch.number_of(point.id), x=point.x, y=point.y, is_locked=sketch.is_point_locked(point.id))
 
 
@@ -6247,7 +6280,7 @@ def convert_body_face(part_id: str, feature_id: str, payload: ConvertFaceCreate)
     kind = classify_face(bodies, payload.body_id, payload.face_index, basis)
     if kind == "centre":
         axis = face_axis(bodies, payload.body_id, payload.face_index, basis)
-        centre = sketch.add_or_reuse_external_vertex_reference(
+        centre = _reference_point(sketch, 
             axis.xy[0], axis.xy[1], _new_circle_centre_reference(part, sketch, bodies, excluded, payload.body_id, axis.edge_index)
         )
         _flag_converted(sketch, payload.reference, before_points, before_entities, [centre.id], [])
@@ -6257,9 +6290,9 @@ def convert_body_face(part_id: str, feature_id: str, payload: ConvertFaceCreate)
         )
     face = face_line(bodies, payload.body_id, payload.face_index, basis)
     start_ref = _new_external_reference(part, sketch, bodies, excluded, payload.body_id, face.start_vertex)
-    start_point = sketch.add_or_reuse_external_vertex_reference(face.start_xy[0], face.start_xy[1], start_ref)
+    start_point = _reference_point(sketch, face.start_xy[0], face.start_xy[1], start_ref)
     end_ref = _new_external_reference(part, sketch, bodies, excluded, payload.body_id, face.end_vertex)
-    end_point = sketch.add_or_reuse_external_vertex_reference(face.end_xy[0], face.end_xy[1], end_ref)
+    end_point = _reference_point(sketch, face.end_xy[0], face.end_xy[1], end_ref)
     line = next((l for l in sketch.lines() if {l.start_point_id, l.end_point_id} == {start_point.id, end_point.id}), None)
     if line is None:
         line = sketch.add_line(start_point.id, end_point.id, construction=payload.construction)
@@ -6435,7 +6468,7 @@ def _convert_projected_body_edge(part, sketch, bodies: dict, excluded, payload, 
     }
     if existing and len(existing) == len(projected):
         return _with_more([_projected_copy_response(sketch, existing[piece]) for piece in sorted(existing)])
-    ends = [sketch.add_or_reuse_external_vertex_reference(x, y, ref).id for ref, x, y in vertex_ends]
+    ends = [_reference_point(sketch, x, y, ref).id for ref, x, y in vertex_ends]
     pool = PointPool(sketch, ends)
     signature = measurer_for(bodies[payload.body_id], "edge").signature(edge_index)
     lineage = history_for_part(part, excluded).lineage_for(payload.body_id, edge_index, "edge")
@@ -6532,7 +6565,7 @@ def _convert_body_edge(part_id: str, feature_id: str, payload: ConvertEdgeCreate
         center_x, center_y, radius = circle_params
         # Reference-identity overhaul: the centre is a live reference to the circular edge (`kind="circle_centre"`), so the Circle follows its hole / boss when an
         # upstream edit moves it or changes its diameter - and is flagged, like any reference, when the edge is gone.
-        center_point = sketch.add_or_reuse_external_vertex_reference(
+        center_point = _reference_point(sketch, 
             center_x, center_y, _new_circle_centre_reference(part, sketch, bodies, excluded, payload.body_id, payload.edge_index)
         )
         # The reference names its converted copy: a Circle the user drew on the same centre is not it (bug report 2026-12-03).
@@ -6606,7 +6639,7 @@ def _convert_body_edge(part_id: str, feature_id: str, payload: ConvertEdgeCreate
         if only is not None and only.kind == "arc" and _is_circular_edge(bodies, edge_ref):
             arc_params = (only.centre[0], only.centre[1], only.radius, only.start, only.end)
         elif only is not None and only.kind == "point" and _is_straight_edge(bodies, edge_ref):
-            point = sketch.add_or_reuse_external_vertex_reference(start_x, start_y, start_vertex_ref)
+            point = _reference_point(sketch, start_x, start_y, start_vertex_ref)
             response = PointResponse(id=point.id, x=point.x, y=point.y, is_locked=True)
             return ConvertEdgeResponse(point=response, start_point=response, end_point=response)
         elif only is None or only.kind != "line" or not _is_straight_edge(bodies, edge_ref):
@@ -6614,15 +6647,15 @@ def _convert_body_edge(part_id: str, feature_id: str, payload: ConvertEdgeCreate
                 part, sketch, bodies, excluded, payload, projected, [(start_vertex_ref, start_x, start_y), (end_vertex_ref, end_x, end_y)]
             )
 
-    start_point = sketch.add_or_reuse_external_vertex_reference(start_x, start_y, start_vertex_ref)
-    end_point = sketch.add_or_reuse_external_vertex_reference(end_x, end_y, end_vertex_ref)
+    start_point = _reference_point(sketch, start_x, start_y, start_vertex_ref)
+    end_point = _reference_point(sketch, end_x, end_y, end_vertex_ref)
     if arc_params is not None:
         center_x, center_y, _radius, resolved_start_xy, resolved_end_xy = arc_params
         if math.dist(resolved_start_xy, (start_x, start_y)) <= POINT_MATCH:
             arc_start_point, arc_end_point = start_point, end_point
         else:
             arc_start_point, arc_end_point = end_point, start_point
-        center_point = sketch.add_or_reuse_external_vertex_reference(
+        center_point = _reference_point(sketch, 
             center_x, center_y, _new_circle_centre_reference(part, sketch, bodies, excluded, payload.body_id, payload.edge_index)
         )
         existing_arc = next(
