@@ -5866,16 +5866,17 @@ def reattach_external_reference(
     if existing.kind == "circle_centre":
         if payload.edge_index is None:
             raise HTTPException(status_code=422, detail={"type": "edge_required", "point_id": point_id})
-        _refuse_edge_tracked_by_another_centre(part, sketch, point_id, payload.body_id, payload.edge_index, bodies, excluded)
+        history = history_for_part(part, excluded)
+        _refuse_edge_tracked_by_another_centre(sketch, point_id, payload.body_id, payload.edge_index, bodies, history)
         reference = make_circle_centre_reference(
-            bodies, payload.body_id, payload.edge_index, history_for_part(part, excluded).lineage_for(payload.body_id, payload.edge_index, "edge")
+            bodies, payload.body_id, payload.edge_index, history.lineage_for(payload.body_id, payload.edge_index, "edge")
         )
         # The converted Circle stays the copy, so it takes the new edge's radius in the refresh below.
         reference = dataclasses.replace(reference, copy_circle_id=existing.copy_circle_id)
         sketch.external_references[point_id] = reference
         # `refresh_external_references` moves the Point to the new centre, and the Circle / Arc built on it with it (position and radius); the new edge must lie in
         # this Sketch's plane, otherwise it is refused and the old binding restored.
-        lost = refresh_external_references(part, sketch, bodies, excluded)
+        lost = refresh_external_references(part, sketch, bodies, excluded, history=history)
         if point_id in lost:
             reason = sketch.external_reference_decisions[point_id].reason
             sketch.external_references[point_id] = existing
@@ -5888,11 +5889,11 @@ def reattach_external_reference(
     return PointResponse(id=point.id, number=sketch.number_of(point.id), x=point.x, y=point.y, is_locked=True)
 
 
-def _refuse_edge_tracked_by_another_centre(part, sketch, point_id: str, body_id: str, edge_index: int, bodies: dict, excluded) -> None:
+def _refuse_edge_tracked_by_another_centre(sketch, point_id: str, body_id: str, edge_index: int, bodies: dict, history) -> None:
     """422 `already_referenced` when another circle-centre Point of `sketch` tracks edge `edge_index` of `body_id` now: re-attaching `point_id` there too would
     leave two Points (and two stacked copies) on one edge (part 5 of docs/bug-report-2026-12-03-sketch-dof-plan.md). Each other reference is decided
-    against the current `bodies`, as a refresh would, so a stored index that is out of date neither refuses nor lets through the wrong edge."""
-    history = history_for_part(part, excluded)
+    against the current `bodies` with the same `history` the re-attach's own refresh uses, so a stored index that is out of date neither refuses nor
+    lets through the wrong edge."""
     for other_id, other in sketch.external_references.items():
         if other_id == point_id or other.kind != "circle_centre" or other.body_id != body_id:
             continue

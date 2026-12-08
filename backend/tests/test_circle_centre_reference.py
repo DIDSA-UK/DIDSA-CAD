@@ -504,7 +504,9 @@ def test_a_refresh_writes_the_re_solve_back_only_if_it_converged(monkeypatch):
     points = _points(sketch)
     assert _xy(points, converted["center_point_id"]) == pytest.approx((4.0, 3.0))  # the refresh's own moves stay
     assert _radius_of(points, converted) == pytest.approx(7.0)
-    assert _xy(points, mine["radius_point_id"]) == pytest.approx((2.0, 0.0))  # nothing of the failed solve is written back
+    # nothing of the failed solve is written back; the user's circle is moved rigidly with the centre (the solve's starting guess), not stretched
+    assert _xy(points, mine["radius_point_id"]) == pytest.approx((6.0, 3.0))
+    assert _radius_of(points, mine) == pytest.approx(2.0)
 
 
 def test_a_refresh_that_moves_nothing_does_not_solve(monkeypatch):
@@ -571,3 +573,20 @@ def test_a_users_fixed_circle_moves_with_a_moving_centre():
     assert _xy(points, mine["radius_point_id"]) == pytest.approx((6.0, 3.0))
     assert _radius_of(points, mine) == pytest.approx(2.0)
     assert _radius_of(points, converted) == pytest.approx(7.0)
+
+
+def test_a_users_fixed_arc_moves_with_a_moving_centre():
+    """Code review of part 5: a Fixed user Arc's ends were left behind when its centre moved (the solve cannot carry pinned Points), which stretched
+    the arc and made every re-solve of the sketch fail."""
+    part_id, base, centre_id, radius_id, sketch, converted = _converted_construction_rim()
+    sid = sketch["sketch_id"]
+    start = _json(client.post(f"/sketch/sketches/{sid}/points", json={"x": 2.0, "y": 0.0}))
+    arc = _json(
+        client.post(f"/sketch/sketches/{sid}/arcs", json={"center_point_id": converted["center_point_id"], "start_point_id": start["id"], "end_angle": math.pi / 2})
+    )
+    _json(client.post(f"/sketch/sketches/{sid}/constraints", json={"type": "fixed", "entity_id": arc["id"]}))
+    _move_base_circle(base, centre_id, radius_id, 4.0, 3.0, 7.0)
+    _feature(part_id, sketch["id"])
+    points = _points(sketch)
+    assert _xy(points, start["id"]) == pytest.approx((6.0, 3.0))
+    assert _xy(points, arc["end_point_id"]) == pytest.approx((4.0, 5.0))

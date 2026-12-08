@@ -816,12 +816,19 @@ def _follow_circle_centre(
             scale = new_radius / old_radius if follows_edge and old_radius > 1e-12 else 1.0
             if abs(scale - 1.0) > 1e-12:
                 changed = True
-            for point_id in {entity.radius_point_id, *entity.cardinal_point_ids}:
-                if point_id in sketch.external_references or not sketch.is_point_locked(point_id):
-                    continue
-                point = sketch.points[point_id]
-                point.x = new_xy[0] + (point.x - old_xy[0]) * scale
-                point.y = new_xy[1] + (point.y - old_xy[1]) * scale
+            point_ids = {entity.radius_point_id, *entity.cardinal_point_ids}
+        elif isinstance(entity, Arc) and entity.center_point_id == centre_point_id:
+            # A Fixed user Arc's ends: the solve cannot carry them either, and left behind they make every re-solve fail (code review of part 5).
+            scale = 1.0
+            point_ids = {entity.start_point_id, entity.end_point_id}
+        else:
+            continue
+        for point_id in point_ids:
+            if point_id in sketch.external_references or not sketch.is_point_locked(point_id):
+                continue
+            point = sketch.points[point_id]
+            point.x = new_xy[0] + (point.x - old_xy[0]) * scale
+            point.y = new_xy[1] + (point.y - old_xy[1]) * scale
     return changed
 
 
@@ -853,11 +860,12 @@ def _resolve_after_refresh(
 ) -> bool:
     """Part 5 of docs/bug-report-2026-12-03-sketch-dof-plan.md: after a refresh moved anything, geometry tied to the moved Points by constraints must
     follow them now, not at the next edit (the profile is built from these Points). Solves a scratch copy with every external reference pinned (as
-    `solve_sketch` always does) and writes its positions back only if it converged; otherwise the Sketch keeps what the refresh alone did.
+    `solve_sketch` always does) and writes its positions back only if it converged; otherwise only the starting guess below is written back.
 
     `before` is every Point's position before the refresh. `centre_moves` maps a moved circle-centre reference to its (old, new) position: in the scratch
     copy, the Points of the Circles and Arcs built on it that are free are first moved with it, as the solve's starting guess, so a user's circle or arc
-    is carried whole rather than stretched (the solve decides where they end up). Returns whether the solve was written back."""
+    is carried whole rather than stretched (the solve decides where they end up; when it does not converge, they are moved rigidly, as the refresh did
+    before part 5). Returns whether the solve converged and was written back."""
     moved = any(
         pid in before and math.dist(before[pid], (point.x, point.y)) > _REFRESH_MOVE_TOLERANCE for pid, point in sketch.points.items()
     )
@@ -883,13 +891,19 @@ def _resolve_after_refresh(
                 point = scratch.points[point_id]
                 point.x += dx
                 point.y += dy
-    if not solve_sketch(scratch).converged:
-        return False
+    guess = {pid: (p.x, p.y) for pid, p in scratch.points.items()}
+    if solve_sketch(scratch).converged:
+        positions = {pid: (p.x, p.y) for pid, p in scratch.points.items()}
+        written = True
+    else:
+        # The solve cannot carry them (a conflict the user kept, say): the starting guess is still better than a user's circle or arc stretched
+        # between a moved centre and a rim left behind, which no later refresh would re-solve (code review of part 5).
+        positions = guess
+        written = False
     for point_id, point in sketch.points.items():
-        solved = scratch.points.get(point_id)
-        if solved is not None:
-            point.x, point.y = solved.x, solved.y
-    return True
+        if point_id in positions:
+            point.x, point.y = positions[point_id]
+    return written
 
 
 def refresh_external_references(
