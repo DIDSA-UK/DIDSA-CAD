@@ -44,6 +44,7 @@ class _SheetHost extends StatefulWidget {
 
 class _SheetHostState extends State<_SheetHost> {
   late AssemblyTreeSheetHeight height = widget.initial;
+  double? fraction;
   final List<String> hidden = [];
 
   void setHeight(AssemblyTreeSheetHeight value) => setState(() => height = value);
@@ -53,6 +54,11 @@ class _SheetHostState extends State<_SheetHost> {
         model: widget.model,
         sheetHeight: height,
         onSheetHeightChanged: (h) => setState(() => height = h),
+        sheetFraction: fraction,
+        onSheetFreeHeight: (f) => setState(() {
+          fraction = f;
+          height = AssemblyTreeSheetHeight.free;
+        }),
         onHideSelected: (row) => hidden.add(row.key),
         onIsolateSelected: (_) {},
         onFocusSelected: (_) {},
@@ -113,8 +119,7 @@ void main() {
     expect(find.descendant(of: _row('a'), matching: find.byType(IconButton)), findsNothing);
   });
 
-  testWidgets('three heights: half, full, peek; a drag on the handle moves between them and a slow release snaps to the nearest',
-      (tester) async {
+  testWidgets('E2 (P-2): a drag released between heights stays there (a free height); near peek or full it is that height', (tester) async {
     await _pump(tester, _SheetHost(model: _model()));
     // F15 (X5): half is two thirds of the space (it was a half: 422 dp).
     expect(_sheetHeight(tester), closeTo(844 * 2 / 3, 1));
@@ -125,6 +130,18 @@ void main() {
     expect(_host(tester).height, AssemblyTreeSheetHeight.full);
     expect(_sheetHeight(tester), closeTo(844 - kAssemblyTreeSheetTopGap, 1));
 
+    // Down 300 from full: where the finger let go, not a snap to half (563) or peek.
+    final full = _sheetHeight(tester);
+    await tester.drag(find.byKey(const ValueKey('tree-sheet-handle')), const Offset(0, 300));
+    await tester.pumpAndSettle();
+    expect(_host(tester).height, AssemblyTreeSheetHeight.free);
+    expect(_sheetHeight(tester), closeTo(full - 300, 1.5), reason: 'it stays where the drag let go');
+    expect(_host(tester).fraction, closeTo((full - 300) / 844, 0.005));
+    // A second, shorter drag from there.
+    await tester.drag(find.byKey(const ValueKey('tree-sheet-handle')), const Offset(0, 40));
+    await tester.pumpAndSettle();
+    expect(_sheetHeight(tester), closeTo(full - 340, 1.5));
+
     // All the way down: peek, which is the header alone with nothing selected.
     await tester.drag(find.byKey(const ValueKey('tree-sheet-handle')), const Offset(0, 800));
     await tester.pumpAndSettle();
@@ -133,30 +150,45 @@ void main() {
     expect(find.byKey(const ValueKey('assembly-tree-list')), findsNothing);
     expect(_sheetHeight(tester), lessThan(100));
 
-    // A little way up from peek: back to peek (the nearest); a long way: half.
-    await tester.drag(find.byKey(const ValueKey('tree-sheet-handle')), const Offset(0, -60));
+    // A hair up from peek (inside the snap slop): peek; a little way up: that height; the last way: full.
+    final hair = await tester.startGesture(tester.getCenter(find.byKey(const ValueKey('tree-sheet-handle'))));
+    await hair.moveBy(const Offset(0, -24));
+    await hair.moveBy(const Offset(0, 18)); // 6 dp above where it went down
+    await tester.pump();
+    await hair.up();
     await tester.pumpAndSettle();
     expect(_host(tester).height, AssemblyTreeSheetHeight.peek);
-    await tester.drag(find.byKey(const ValueKey('tree-sheet-handle')), const Offset(0, -380));
+    await tester.drag(find.byKey(const ValueKey('tree-sheet-handle')), const Offset(0, -90));
     await tester.pumpAndSettle();
-    expect(_host(tester).height, AssemblyTreeSheetHeight.half);
+    expect(_host(tester).height, AssemblyTreeSheetHeight.free);
+    expect(_sheetHeight(tester), inInclusiveRange(150, 190), reason: 'peek and a bit, not two thirds');
   });
 
-  testWidgets('a fling goes one height up or down; a tap on the handle opens peek to half and drops the rest to peek', (tester) async {
+  testWidgets('E2: a fling goes to full (up) or peek (down); the handle\'s tap toggles peek and the last free height', (tester) async {
     await _pump(tester, _SheetHost(model: _model()));
     await tester.fling(find.byKey(const ValueKey('tree-sheet-handle')), const Offset(0, -100), 2000);
     await tester.pumpAndSettle();
     expect(_host(tester).height, AssemblyTreeSheetHeight.full, reason: 'a short fling up from half');
     await tester.fling(find.byKey(const ValueKey('tree-sheet-handle')), const Offset(0, 100), 2000);
     await tester.pumpAndSettle();
-    expect(_host(tester).height, AssemblyTreeSheetHeight.half, reason: 'one height down from full');
+    expect(_host(tester).height, AssemblyTreeSheetHeight.peek, reason: 'a fling down goes all the way to peek');
 
+    // No free height yet: the tap opens half.
+    await tester.tap(find.byKey(const ValueKey('tree-sheet-handle')));
+    await tester.pumpAndSettle();
+    expect(_host(tester).height, AssemblyTreeSheetHeight.half);
+    // A slow drag leaves a free height; peek and back brings that one.
+    await tester.drag(find.byKey(const ValueKey('tree-sheet-handle')), const Offset(0, -120));
+    await tester.pumpAndSettle();
+    expect(_host(tester).height, AssemblyTreeSheetHeight.free);
+    final free = _sheetHeight(tester);
     await tester.tap(find.byKey(const ValueKey('tree-sheet-handle')));
     await tester.pumpAndSettle();
     expect(_host(tester).height, AssemblyTreeSheetHeight.peek);
     await tester.tap(find.byKey(const ValueKey('tree-sheet-handle')));
     await tester.pumpAndSettle();
-    expect(_host(tester).height, AssemblyTreeSheetHeight.half);
+    expect(_host(tester).height, AssemblyTreeSheetHeight.free);
+    expect(_sheetHeight(tester), closeTo(free, 1));
   });
 
   testWidgets('peek is the header and the selected row with its bar; going up lists the rows from the selected one', (tester) async {
@@ -232,7 +264,7 @@ void main() {
     expect(_sheetHeight(tester), closeTo(before, 1));
     await gesture.up();
     await tester.pumpAndSettle();
-    expect(_host(tester).height, AssemblyTreeSheetHeight.half);
+    expect(_sheetHeight(tester), closeTo(before, 1), reason: 'E2: it stays where the drag let go (a free height, not a snap)');
   });
 
   // Review of B4's fix round: a filter open when the host began holding the sheet at peek stayed open with no list and no way to close it.

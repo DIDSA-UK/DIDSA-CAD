@@ -50,6 +50,43 @@ import 'triad.dart';
 import 'view_appearance_override.dart';
 import 'view_preferences.dart';
 
+/// E2: the triangles of the live part's own bodies, in world space (at [transform], the focus transform they are drawn at, else as they are):
+/// what the tree's root row lights besides the placed instances. A hidden body, or all of them hidden, is not drawn, so not lit.
+List<(vm.Vector3, vm.Vector3, vm.Vector3)> ownBodyHighlightTriangles(List<BodyMeshDto> bodies,
+    {required bool bodiesHidden, vm.Matrix4? transform}) {
+  if (bodiesHidden) return const [];
+  final m = transform ?? vm.Matrix4.identity();
+  return [
+    for (final body in bodies)
+      if (!body.hidden)
+        for (final t in trianglesFromMesh(body.mesh)) (m.transformed3(t.$1), m.transformed3(t.$2), m.transformed3(t.$3)),
+  ];
+}
+
+/// E2: whether the highlight of the live part's own bodies must be rebuilt because what it was built from changed.
+bool ownBodiesHighlightStale(
+        {required bool shown, required bool bodiesChanged, required bool bodiesHiddenChanged, required bool transformChanged}) =>
+    shown && (bodiesChanged || bodiesHiddenChanged || transformChanged);
+
+/// E2 (review): whether two body lists differ in their bodies (the host may hand over a new list of the same bodies on every rebuild).
+bool bodyListsDiffer(List<BodyMeshDto> a, List<BodyMeshDto> b) {
+  if (identical(a, b)) return false;
+  if (a.length != b.length) return true;
+  for (var i = 0; i < a.length; i++) {
+    if (!identical(a[i], b[i])) return true;
+  }
+  return false;
+}
+
+/// The colours a selected face or body can be drawn in; the one furthest from the body colour is picked (see
+/// [_PartViewportState._highContrastFaceHighlightColor]). E2: lime is gone (the owner found the bright green hard to look at); amber, cyan
+/// and magenta stay.
+final List<vm.Vector4> kFaceHighlightPalette = [
+  vector4FromHex('#FFC400', opacity: 0.95), // amber
+  vector4FromHex('#00E5FF', opacity: 0.95), // cyan
+  vector4FromHex('#FF00E5', opacity: 0.95), // magenta
+];
+
 /// The Stage 7 3D viewport: renders [mesh] (the placeholder Part mesh from
 /// `/document/parts/{id}/mesh`) via `flutter_scene`'s default Unlit
 /// material - no custom shaders, wireframes, or cross-sections, per the
@@ -845,6 +882,10 @@ class PartViewport extends StatefulWidget {
   /// screen works with; an instance already in it is not drawn twice.
   final Set<String> highlightedInstanceKeys;
 
+  /// E2: also highlight the live part's own bodies (the tree's root row stands for everything, and the live part's bodies are not
+  /// placed instances, so [highlightedInstanceKeys] cannot name them). Hidden bodies are not drawn, so not lit.
+  final bool highlightOwnBodies;
+
   /// C4 (#12): what the tree row under the pointer lights. A separate input from [highlightOverride] (Select Other): it dims nothing and
   /// changes no selection. Not drawn while Select Other is open or a component gizmo is being dragged.
   final ValueListenable<ViewportTreeHover?>? treeHover;
@@ -1168,6 +1209,7 @@ class PartViewport extends StatefulWidget {
     this.selectionMode = false,
     this.selectedEntities = const {},
     this.highlightedInstanceKeys = const {},
+    this.highlightOwnBodies = false,
     this.treeHover,
     this.onHoverOccurrenceChanged,
     this.onSelectionToggle,
@@ -1992,16 +2034,9 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// saturated "signal" colors is furthest (by RGB distance - see
   /// [_highContrastFaceHighlightColor]) from the *current* body color,
   /// rather than a single hardcoded constant.
-  static final List<vm.Vector4> _faceHighlightPalette = [
-    vector4FromHex('#FFC400', opacity: 0.95), // amber
-    vector4FromHex('#00E5FF', opacity: 0.95), // cyan
-    vector4FromHex('#FF00E5', opacity: 0.95), // magenta
-    vector4FromHex('#76FF03', opacity: 0.95), // lime
-  ];
-
   vm.Vector4 _highContrastFaceHighlightColor() =>
       highContrastColorFrom(
-        _faceHighlightPalette,
+        kFaceHighlightPalette,
         vector4FromHex(widget.appearanceOverride?.colourHex ?? widget.bodyColourHex),
       );
 
@@ -2444,13 +2479,24 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     // only when the selection itself changes.
     if (widget.selectedEntities == oldWidget.selectedEntities &&
         setEquals(widget.highlightedInstanceKeys, oldWidget.highlightedInstanceKeys) &&
+        widget.highlightOwnBodies == oldWidget.highlightOwnBodies &&
         (widget.assemblyGeometry != oldWidget.assemblyGeometry || _highlightedOccurrenceMoved(oldWidget))) {
       setState(() {
         _syncSelectedEntityNodes();
         _syncHoverNode();
       });
     }
+    // E2 (review): the own-bodies highlight is baked from the bodies, so it follows a change of them, of their hidden flags or of the focus
+    // transform they are drawn at.
+    final ownBodiesStale = ownBodiesHighlightStale(
+      shown: widget.highlightOwnBodies,
+      bodiesChanged: bodyListsDiffer(widget.bodies, oldWidget.bodies),
+      bodiesHiddenChanged: widget.bodiesHidden != oldWidget.bodiesHidden,
+      transformChanged: widget.focusWorldTransformMatrix != oldWidget.focusWorldTransformMatrix,
+    );
     if (widget.selectedEntities != oldWidget.selectedEntities ||
+        widget.highlightOwnBodies != oldWidget.highlightOwnBodies ||
+        ownBodiesStale ||
         !setEquals(widget.highlightedInstanceKeys, oldWidget.highlightedInstanceKeys)) {
       // Fix 2: re-adding the hover node *after* the selected nodes (rather
       // than leaving it wherever it last landed in the Scene's node list)
@@ -7333,6 +7379,10 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       };
       for (final key in widget.highlightedInstanceKeys) {
         if (!alreadyDrawn.contains(key)) faceTriangles.addAll(_worldTrianglesForOccurrence(key));
+      }
+      if (widget.highlightOwnBodies) {
+        faceTriangles.addAll(ownBodyHighlightTriangles(widget.bodies,
+            bodiesHidden: widget.bodiesHidden, transform: widget.focusWorldTransformMatrix));
       }
     }
 

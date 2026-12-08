@@ -13731,6 +13731,36 @@ void main() {
       expect(_TreeProbe(tester).model.selectedKey, '');
     });
 
+    testWidgets('E2: in the Part lens (the default) a sub-assembly row highlights every part below it and the root row everything, the live part\'s own bodies too',
+        (tester) async {
+      await openNested(tester);
+      await switchLens(tester, 'Part');
+      await tapQuickButton(tester, 'quick-tree-fab');
+      await settle(tester);
+      expect(tester.widget<PartViewport>(find.byType(PartViewport)).highlightOwnBodies, isFalse);
+      _TreeProbe(tester).model.openAll(const ['asm-1', 'asm-2']);
+      await settle(tester);
+
+      await _TreeProbe(tester).tapRow('asm-2/c1');
+      await settle(tester);
+      expect(highlighted(tester), {'asm-2/c1'});
+
+      await _TreeProbe(tester).tapRow('asm-2');
+      await settle(tester);
+      expect(highlighted(tester), {'asm-2', 'asm-2/c1', 'asm-2/c2'}, reason: 'a sub-assembly row lights every part in it, in the Part lens too');
+      expect(tester.widget<PartViewport>(find.byType(PartViewport)).highlightOwnBodies, isFalse, reason: 'not the live part\'s own bodies');
+
+      await _TreeProbe(tester).tapRow('');
+      await settle(tester);
+      expect(highlighted(tester), {for (final i in instances(tester)) i.occurrencePath.join('/')}, reason: 'the root row is everything');
+      expect(tester.widget<PartViewport>(find.byType(PartViewport)).highlightOwnBodies, isTrue, reason: 'the live part\'s own bodies are part of everything');
+
+      await _TreeProbe(tester).tapRow('plate');
+      await settle(tester);
+      expect(highlighted(tester), {'plate'});
+      expect(tester.widget<PartViewport>(find.byType(PartViewport)).highlightOwnBodies, isFalse);
+    });
+
     testWidgets('hiding a nested sub-assembly hides everything in it (that placement only); showing it restores its children, except one hidden on its own',
         (tester) async {
       final backend = await openDeep(tester);
@@ -15132,6 +15162,102 @@ void main() {
         expect(sheet(), space - kAssemblyTreeSheetTopGap);
       });
 
+      testWidgets('E2 (P-2): the sheet stays where a drag lets go; a fling goes to full or peek; the handle toggles peek and that height',
+          (tester) async {
+        portrait(tester);
+        await openNested(tester);
+        await tapQuickButton(tester, 'quick-tree-fab');
+        await settle(tester);
+        double sheet() => tester.getSize(find.byKey(const ValueKey('tree-sheet'))).height;
+        final half = sheet();
+        await tester.drag(find.byKey(const ValueKey('tree-sheet-handle')), const Offset(0, -100));
+        await settle(tester);
+        expect(_TreeProbe(tester).view.sheetHeight, AssemblyTreeSheetHeight.free);
+        expect(sheet(), closeTo(half + 100, 1.5), reason: 'between half and full, where the finger let go');
+        final free = sheet();
+        // A drag back down to somewhere between peek and half stays too.
+        await tester.drag(find.byKey(const ValueKey('tree-sheet-handle')), const Offset(0, 330));
+        await settle(tester);
+        expect(sheet(), closeTo(free - 330, 1.5));
+        final low = sheet();
+        await tester.tap(find.byKey(const ValueKey('tree-sheet-handle')));
+        await settle(tester);
+        expect(_TreeProbe(tester).view.sheetHeight, AssemblyTreeSheetHeight.peek);
+        await tester.tap(find.byKey(const ValueKey('tree-sheet-handle')));
+        await settle(tester);
+        expect(sheet(), closeTo(low, 1.5), reason: 'the handle brings the last free height back');
+        await tester.fling(find.byKey(const ValueKey('tree-sheet-handle')), const Offset(0, -60), 2000);
+        await settle(tester);
+        expect(_TreeProbe(tester).view.sheetHeight, AssemblyTreeSheetHeight.full);
+        await tester.fling(find.byKey(const ValueKey('tree-sheet-handle')), const Offset(0, 60), 2000);
+        await settle(tester);
+        expect(_TreeProbe(tester).view.sheetHeight, AssemblyTreeSheetHeight.peek);
+      });
+
+      testWidgets('E2 (review): a free height below half is lifted to half while the rows are needed (a multi-select), and comes back after', (tester) async {
+        portrait(tester);
+        await openNested(tester);
+        await tapQuickButton(tester, 'quick-tree-fab');
+        await settle(tester);
+        await tester.drag(find.byKey(const ValueKey('tree-sheet-handle')), const Offset(0, 200));
+        await settle(tester);
+        expect(_TreeProbe(tester).view.sheetHeight, AssemblyTreeSheetHeight.free);
+        final low = tester.getSize(find.byKey(const ValueKey('tree-sheet'))).height;
+        expect(low, lessThan(844 * 0.6));
+        await tester.longPress(find.byKey(const ValueKey('tree-row:plate')));
+        await settle(tester);
+        expect(_TreeProbe(tester).view.isMultiSelectMode, isTrue);
+        expect(_TreeProbe(tester).view.sheetHeight, AssemblyTreeSheetHeight.half, reason: 'the rows are needed');
+        // Out of the multi-select (Back): the person's free height is back, not half.
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await settle(tester);
+        expect(_TreeProbe(tester).view.isMultiSelectMode, isFalse);
+        expect(_TreeProbe(tester).view.sheetHeight, AssemblyTreeSheetHeight.free);
+        expect(tester.getSize(find.byKey(const ValueKey('tree-sheet'))).height, closeTo(low, 1.5));
+      });
+
+      testWidgets('E2: Select Other on a 390 x 844 phone is drawn above the open sheet (hit-testable there), the sheet at peek meanwhile, and back after',
+          (tester) async {
+        portrait(tester);
+        await openNested(tester);
+        await tapQuickButton(tester, 'quick-tree-fab');
+        await settle(tester);
+        await tester.drag(find.byKey(const ValueKey('tree-sheet-handle')), const Offset(0, -100));
+        await settle(tester);
+        expect(_TreeProbe(tester).view.sheetHeight, AssemblyTreeSheetHeight.free);
+        final heightBefore = tester.getSize(find.byKey(const ValueKey('tree-sheet'))).height;
+
+        const plate = SelectionEntityRef(kind: SelectionEntityKind.component, occurrenceId: 'plate');
+        const other = SelectionEntityRef(kind: SelectionEntityKind.component, occurrenceId: 'asm-1/c1');
+        tester.widget<PartViewport>(find.byType(PartViewport)).onSelectOtherRequested!(
+          [HoverHit(entity: plate, rayT: 1), HoverHit(entity: other, rayT: 2)],
+          const Offset(200, 400),
+        );
+        await settle(tester);
+        final panel = find.byKey(const ValueKey('select-other-panel'));
+        expect(panel, findsOneWidget);
+        expect(_TreeProbe(tester).view.sheetHeight, AssemblyTreeSheetHeight.peek, reason: 'the sheet drops to peek while it is open');
+        final sheetRect = tester.getRect(find.byKey(const ValueKey('tree-sheet')));
+        final panelRect = tester.getRect(panel);
+        expect(panelRect.overlaps(sheetRect), isTrue, reason: 'they share the bottom of the screen');
+        expect(panel.hitTestable(), findsOneWidget, reason: 'nothing (the sheet) is drawn over it');
+        // A tap inside the panel where the sheet is drawn reaches the panel's row, not the sheet.
+        final row = find.descendant(of: panel, matching: find.byType(ListTile)).first;
+        expect(row.hitTestable(), findsOneWidget);
+        // A tap where the sheet is drawn lands on the panel (it covers the sheet's handle): nothing of the sheet moves.
+        await tester.tapAt(Offset(sheetRect.center.dx, sheetRect.top + 8));
+        await settle(tester);
+        expect(panel, findsOneWidget);
+        expect(_TreeProbe(tester).view.sheetHeight, AssemblyTreeSheetHeight.peek);
+        expect(_TreeProbe(tester).view.onSheetHeightChanged, isNull, reason: 'a drag of the sheet does nothing meanwhile');
+
+        await tester.tap(find.byKey(const ValueKey('select-other-close')));
+        await settle(tester);
+        expect(panel, findsNothing);
+        expect(_TreeProbe(tester).view.sheetHeight, AssemblyTreeSheetHeight.free, reason: 'the sheet has its height back');
+        expect(tester.getSize(find.byKey(const ValueKey('tree-sheet'))).height, closeTo(heightBefore, 1.5));
+      });
+
       testWidgets('a viewport pick shows the peek with the bar, not the component drawer', (tester) async {
         portrait(tester);
         await openNested(tester);
@@ -15620,6 +15746,37 @@ void main() {
         expect(find.byKey(const ValueKey('tree-rollback-strip')), findsNothing);
         expect(buildKeys(tester), ['#feature:feature-1', '#feature:feature-2', '#feature:feature-3', '#rollback']);
         expect(_TreeProbe(tester).model.visibleRows().firstWhere((r) => r.key == '#feature:feature-3').state, isNot(AssemblyRowState.rolledBack));
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('E2 (P-10): on the phone a long press on the bar row drags it, and dropping between feature rows rolls back; a plain swipe still scrolls',
+          (tester) async {
+        phoneUpright(tester);
+        final backend = await openPart(tester);
+        final bar = find.byKey(const ValueKey('tree-row:#rollback'));
+        expect(bar, findsOneWidget);
+        // A drag without the hold does not move the bar (it scrolls the list).
+        final quick = await tester.startGesture(tester.getCenter(bar));
+        await quick.moveBy(const Offset(0, -60));
+        await tester.pump();
+        await quick.up();
+        await settle(tester);
+        expect(excludedOf(backend), isEmpty);
+
+        final target = tester.getRect(find.byKey(const ValueKey('tree-row:#feature:feature-2')));
+        final g = await tester.startGesture(tester.getCenter(bar));
+        await tester.pump(const Duration(milliseconds: 700)); // the hold
+        await g.moveBy(const Offset(0, -8));
+        await tester.pump();
+        await g.moveTo(Offset(target.center.dx, target.top + 4));
+        await tester.pump();
+        await g.moveBy(const Offset(1, 0));
+        await tester.pump();
+        await g.up();
+        await settle(tester);
+        await settle(tester);
+        expect(excludedOf(backend), ['feature-2', 'feature-3'], reason: 'dropped above Extrude 1: it and what follows are left out of the build');
+        expect(buildKeys(tester), ['#feature:feature-1', '#rollback', '#feature:feature-2', '#feature:feature-3']);
         expect(tester.takeException(), isNull);
       });
 
