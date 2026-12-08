@@ -25,6 +25,10 @@ The file is self-contained, so DIDSA-VR copies it as-is (`tests/fixtures/assembl
   rows inputs plus optional `live`, `items` and `document_name`; every row has `type` when `live` is given), `"user_folders_filter"`
   (plus `query`), `"user_folders_restore"` (`stored`, `grouping`, `limit`, optional `live`) and `"user_folders_reveal"` (`path`,
   `grouping`); a `rollback_bar` row under the live part. `--changed` lists the version 4 cases whose expectation moved (the bar).
+- Version 6 (spec sections 3, 7 and 13): a row's base name is its file name first, the Part's name after it in round brackets when
+  it differs (`bracket (Mount plate)`, `bracket (Mount plate) <2>`; the root `Rover (Part 1)`), and every `part` row can open onto an
+  Origin folder (its three default planes) before its features. No new kind: the new cases are `root_name` (plain rows), `filter`,
+  `restore` and `live_part` cases over the `file_first` tree. `--changed` lists the version 5 cases whose expectation moved.
 - Version 3 adds (spec section 14): `kind: "level_folders"` (the rows inputs plus `items`, folder key -> mate / pattern items),
   `"level_folders_filter"` (plus `query`), `"level_folders_restore"`, `"mate_names"` (`mates`: one level's `/mates` entries;
   `expected`: the labels) and `"pattern_names"` (`patterns`: one level's `/component-patterns` entries). Earlier cases keep their
@@ -45,7 +49,7 @@ OUT = REPO / "docs" / "assembly-tree" / "vectors.json"
 # The backend's copy of a few models as native documents, with the trees the reference builds for them (no status): the
 # endpoint must answer exactly these (backend/tests/test_assembly_tree.py). The CI image holds backend/ only, hence a copy.
 BACKEND_OUT = REPO / "backend" / "tests" / "data" / "assembly_tree_rollup_vectors.json"
-VERSION = 5  # vectors.json: 2 added the filter, restore and live-part cases (spec sections 11-13); 3 adds a folder per assembly level (spec section 14); 4 names the root row after the document and puts the default planes in an Origin folder first (spec sections 3 and 13); 5 adds user folders (spec section 15) and the rollback bar row (section 13)
+VERSION = 6  # vectors.json: 2 added the filter, restore and live-part cases (spec sections 11-13); 3 adds a folder per assembly level (spec section 14); 4 names the root row after the document and puts the default planes in an Origin folder first (spec sections 3 and 13); 5 adds user folders (spec section 15) and the rollback bar row (section 13); 6 names a row by its file first with the Part's name in round brackets, and opens every part row onto its Origin folder (spec sections 3, 7 and 13)
 BACKEND_VERSION = 2  # 2: every node carries `folders`, and one model has user folders (`tree_folders` in the native document)
 
 
@@ -441,6 +445,44 @@ FOLDERS = {"parts": FOLDER_PARTS}
 # the lamp, the fan and panel_r are not listed and their folders show only the members that are.
 FOLDERS_CAPPED = FOLDERS
 
+# ---- version 6: file-first names (spec section 3) and an Origin folder under every part row (spec sections 7 and 13) -------------
+# The root places a Part saved as bracket.didsa and named "Mount plate" twice and once renamed (plain Rename on a Part placed more than
+# once names the placement); a Part whose name is its file's in another case; one whose file name looks generated; four washers (a group);
+# one Part through a generated file name and then a usable one (the first usable file names the group); a new component with no
+# features (its name the file's, as a new Part's is); and a sub-assembly whose file and Part names differ, placing the bracket again.
+FILE_FIRST = {
+    "parts": {
+        "ff": part(
+            "Part 1",
+            [
+                occ("m1", "bracket", constraint=FULL, external_ref="parts/bracket.didsa"),
+                occ("m2", "bracket", constraint=FULL, external_ref="parts/bracket.didsa"),
+                occ("m3", "bracket", name_override="Left plate", constraint=FULL, external_ref="parts/bracket.didsa"),
+                occ("c1", "cover", constraint=FULL, external_ref="parts/Cover.didsa"),
+                occ("g1", "gusset", constraint=FULL, external_ref="parts/3f2a9c1d-7e6b-4a5c-9d8e-1f2a3b4c5d6e.didsa"),
+                occ("w1", "washer", constraint=FULL, external_ref="parts/washer.didsa"),
+                occ("w2", "washer", constraint=FULL, external_ref="parts/washer.didsa"),
+                occ("w3", "washer", constraint=FULL, external_ref="parts/washer.didsa"),
+                occ("w4", "washer", constraint=FULL, external_ref="parts/washer.didsa"),
+                occ("x1", "shim", constraint=FULL, external_ref="parts/0f8e2a1c-9b7d-4e3f-8a6b-5c4d3e2f1a0b.didsa"),
+                occ("x2", "shim", constraint=FULL, external_ref="parts/shim_b.didsa"),
+                occ("n1", "new_part", constraint=UNDER, external_ref="parts/Part 2.didsa"),
+                occ("sub", "frame", constraint=FIXED, fixed=True, external_ref="assemblies/frame_asm.didsa"),
+                occ("gone", None, external_ref="parts/spacer.didsa"),
+            ],
+            feature_count=1,
+            mates={"count": 2},
+        ),
+        "bracket": part("Mount plate", feature_count=2),
+        "cover": part("cover"),
+        "gusset": part("Gusset"),
+        "washer": part(" Spacer washer "),
+        "shim": part("Shim"),
+        "new_part": part("Part 2", feature_count=0),
+        "frame": part("Frame", [occ("fp", "bracket", constraint=FULL, external_ref="../parts/bracket.didsa")], feature_count=0, mates={"count": 0}),
+    }
+}
+
 TREES = {
     "rover": ref.build_tree(ROVER, "rover", status=True),
     "rover_no_status": ref.build_tree(ROVER, "rover", status=False),
@@ -467,6 +509,8 @@ TREES = {
     # version 5 (user folders, spec section 15)
     "folders": ref.build_tree(FOLDERS, "shelf", status=True),
     "folders_capped": ref.build_tree(FOLDERS_CAPPED, "shelf", status=True, max_nodes=15),
+    # version 6 (file-first names, an Origin folder under every part row)
+    "file_first": ref.build_tree(FILE_FIRST, "ff", status=True),
 }
 
 FEATURES_LENS = {"mast/arm/head/lens": [{"id": "f1", "label": "Sketch 1"}, {"id": "f2", "label": "Revolve 1"}, {"id": "f3", "label": "Fillet 1"}]}
@@ -504,7 +548,7 @@ CASES = [
     ),
     rows_case(
         "rover_wheel_group_open",
-        "A group open under one placement only: its key includes the parent's path; members are numbered Bolt M4 <1>..<4>.",
+        "A group open under one placement only: its key includes the parent's path; members are numbered bolt (Bolt M4) <1>..<4> (version 6: the file name first).",
         "rover",
         ["wheel_l", "wheel_l/#group:b1"],
     ),
@@ -515,7 +559,7 @@ CASES = [
         ["mast", "mast/arm", "mast/arm/head", "mast/arm/head/lens"],
         features=FEATURES_LENS,
     ),
-    rows_case("rover_open_part_without_features_yet", "An open part whose features the client has not fetched: no rows under it yet, still open.", "rover", ["chassis"]),
+    rows_case("rover_open_part_without_features_yet", "An open part whose features the client has not fetched: no feature rows under it yet, still open (version 6: its Origin folder is listed, collapsed).", "rover", ["chassis"]),
     rows_case("rover_screws_group_open", "The root-level group open: key #group:s1; the renamed screw stays a row of its own where it was.", "rover", ["#group:s1"]),
     rows_case("rover_grouping_off", "Grouping switched off: the repeats are listed one by one with their numbers.", "rover", ["wheel_l"], grouping=False),
     rows_case("rover_folders_open", "The root's Mates and Patterns folders open (their contents are the client's: not rows here); an open key on a row that cannot open (a missing file) is ignored.", "rover", ["#mates", "#patterns", "batt"]),
@@ -526,7 +570,7 @@ CASES = [
     rows_case("rover_no_status", "Without ?status=true: no constraint states, only missing / cycle / unsaved / fixed flags; bubbles count missing files and cycles only.", "rover_no_status", ["mast", "mast/arm"]),
     rows_case("rover_no_status_grouping_off", "Without status, grouping off.", "rover_no_status", grouping=False),
     # --- names
-    rows_case("names", "Every name fallback: override, Part name, file name, Component N; generated names skipped; numbering per Part (or per file when missing).", "names"),
+    rows_case("names", "Every name fallback: override, file name (version 6: before the Part's name, which follows in round brackets when it differs), Part name, Component N; generated names skipped; numbering per Part (or per file when missing).", "names"),
     rows_case("names_grouping_off", "Names do not depend on grouping when nothing reaches four.", "names", grouping=False),
     rows_case(
         "names_one_part_through_different_files",
@@ -888,11 +932,11 @@ LIVE_ORIGIN_ROOT_PLANES = {**LIVE_ORIGIN_ROOT, "features": LIVE_ORIGIN_ROOT["fea
 
 CASES += [
     # --- the root row's name
-    named(rows_case("root_name_document_and_part", "A document started as Part 1 and saved as Rover: the root row reads `Rover <Part 1>` (the angle brackets are the instance numbers' form, which the root never carries).", "part_one"), "Rover"),
+    named(rows_case("root_name_document_and_part", "A document started as Part 1 and saved as Rover: the root row reads `Rover (Part 1)` (version 6; version 4 and 5 had `Rover <Part 1>`: the angle brackets are now the instance numbers' alone).", "part_one"), "Rover"),
     named(rows_case("root_name_same_name", "The document name and the Part's name are the same (trimmed, ignoring case): one name, the document's as given (trimmed).", "rover", ["wheel_l"]), "  ROVER "),
     named(rows_case("root_name_generated_part_name", "The Part's name looks generated (rule 2): the document name alone.", "generated_root"), "Rover"),
     named(rows_case("root_name_no_document_name", "No document name (a client that has none, `document_name` absent): `part_name`, as before version 4.", "part_one"), None),
-    named(rows_case("root_name_part_name_trimmed", "The Part's name has spaces around it: it is trimmed in the label (spec section 3 rule 3), `Rover <Mast>`.", "spaced_root"), "Rover"),
+    named(rows_case("root_name_part_name_trimmed", "The Part's name has spaces around it: it is trimmed in the label (spec section 3 rule 3), `Rover (Mast)`.", "spaced_root"), "Rover"),
     named(rows_case("root_name_blank_document_name", "A document name of only spaces is no document name.", "part_one"), "   "),
     named(rows_case("root_name_rooted_elsewhere", "A tree rooted at another Part (Edit Alone's target, here the rover's mast): the client passes no document name, so the root row keeps `part_name`.", "mast_rooted", ["arm"]), None),
     named(rows_case("root_name_with_open_rows", "The document name changes the root row's label only: the rows below are as without it.", "rover", ["mast", "mast/arm"]), "Field rover"),
@@ -940,8 +984,8 @@ CASES += [
     folder_case(
         "folders_collapsed",
         "A level's user folders: each placed where its first member is in sibling order (Fasteners at b1, Panels at panel_l, Electrics at "
-        "the lamp), the loose bolts grouped among themselves (Bolt M4 x4 at b3); the empty Spares after the children, before Mates. "
-        "Names count every sibling (Bolt M4 <1>...<8>). Panels: both members hidden, so hidden. Electrics: its unsuppressed member is "
+        "the lamp), the loose bolts grouped among themselves (bolt (Bolt M4) x4 at b3); the empty Spares after the children, before Mates. "
+        "Names count every sibling (bolt (Bolt M4) <1>...<8>). Panels: both members hidden, so hidden. Electrics: its unsuppressed member is "
         "missing, so its state; its collapsed bubble counts the missing lamp. Spares names an id the Part does not place: left out.",
         "folders",
     ),
@@ -1014,6 +1058,67 @@ CASES += [
     filter_case("rollback_bar_filter_on", "While a filter is on the bar is not listed (it never matches, and is not a match's ancestor).", "single_part", "sketch", live=LIVE_BAR_MIDDLE),
     filter_case("rollback_bar_filter_empty_query", "An empty query is no filter: the bar is listed.", "single_part", "", live=LIVE_BAR_MIDDLE),
     restore_case("rollback_bar_never_an_open_key", "The bar's key is never an open key.", "single_part", ["#rollback", "#origin"], live=LIVE_BAR_MIDDLE),
+]
+
+
+# ---- version 6: file-first names (spec section 3), an Origin folder under every part row (spec sections 7 and 13) ---------------
+FEATURES_BRACKET = {"m1": [{"id": "fb1", "label": "Sketch 1"}, {"id": "fb2", "label": "Extrude 1"}]}
+LIVE_M1 = {"key": "m1", "features": [lf("fb1", "Sketch 1", "sketch"), lf("fb2", "Extrude 1", "extrude")], "bodies": [], "surfaces": [], "curves": [], "default_planes_hidden": {"xy": True, "xz": False, "yz": False}}
+
+CASES += [
+    # --- names
+    named(rows_case(
+        "file_first_names",
+        "Version 6: the file name first, the Part's name in round brackets when it differs (trimmed, ignoring case): `bracket (Mount plate) <1>`/`<2>`; "
+        "the renamed placement shows its override alone and is not numbered; `Cover` (the Part's name is the file's but for case); a generated "
+        "file name falls back to the Part's name (`Gusset`); four washers group as `washer (Spacer washer) x4` (the Part's name trimmed); one Part "
+        "through a generated file and a usable one is named after the first usable file (`shim_b (Shim) <1>`, `<2>`); a new component named as its "
+        "file (`Part 2`); a sub-assembly `frame_asm (Frame)`; a missing file by its file name.",
+        "file_first",
+    ), None),
+    named(rows_case("file_first_names_grouping_off", "Grouping off: the four washers are `washer (Spacer washer) <1>` to `<4>`: the number comes after the bracket.", "file_first", grouping=False), None),
+    named(rows_case("file_first_group_open", "The washers' group open: its members are numbered after the bracket.", "file_first", ["#group:w1"]), None),
+    named(rows_case("root_name_round_brackets", "Version 6: the root row is `<document_name> (<part_name>)`, `Rover (Part 1)`, the same form as the rows below it.", "file_first"), "Rover"),
+    # --- the Origin folder under every part row
+    named(rows_case(
+        "origin_under_a_part_row",
+        "Version 6: an open part row lists its Origin folder first (`m1#origin`, collapsed, count 3), then its features as fetched; an open part "
+        "row whose features are not fetched yet lists Origin alone. Assembly rows (`sub`) get none unless live.",
+        "file_first",
+        ["m1", "m2", "sub"],
+        features=FEATURES_BRACKET,
+    ), None),
+    named(rows_case(
+        "origin_open_on_a_new_component",
+        "A new component with no features (`feature_count` 0) can open (it could not before version 6): open, it lists Origin; Origin open, the three "
+        "default planes (`n1#plane:xy` / `xz` / `yz`), none hidden (only the live part's can be).",
+        "file_first",
+        ["n1", "n1#origin"],
+    ), None),
+    named(rows_case("origin_two_levels_down", "A part placed inside a sub-assembly: its Origin key is `<its key>#origin` (`sub/fp#origin`).", "file_first", ["sub", "sub/fp", "sub/fp#origin"]), None),
+    live_case(
+        "origin_live_and_not_live",
+        "The bracket live at `m1` and also placed at `m2`: the live row's Origin carries `default_planes_hidden` and every row a `type`; the other "
+        "placement's Origin and planes are the same rows (types null), never hidden, and its features are section 7's (none fetched here).",
+        "file_first",
+        LIVE_M1,
+        ["m1", "m1#origin", "m2", "m2#origin"],
+    ),
+    filter_case(
+        "origin_filter_default_plane_everywhere",
+        "A default plane under any part row matches by its label, as under the live part: `xy` lists every part row (a group's members too), each open "
+        "with its Origin open and only the XY plane; assembly rows only as ancestors. The missing file has no Origin.",
+        "file_first",
+        "xy",
+    ),
+    filter_case("origin_filter_folder_never_matches", "Origin is a folder under any part row: `origin` finds nothing.", "file_first", "origin"),
+    restore_case(
+        "origin_restore_part_rows",
+        "A part row's Origin key is an open key (kept); an assembly's (`sub#origin`, not live) and a missing file's are dropped; a part row with no "
+        "features (`n1`) is kept now that it can open.",
+        "file_first",
+        ["sub#origin", "m2#origin", "gone#origin", "n1", "n1#origin", "gone"],
+    ),
 ]
 
 

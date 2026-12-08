@@ -2565,6 +2565,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// unrelated bare-filename concept (see that function's doc comment).
   Map<String, String> _relativePathByPartId = {};
 
+  /// E1: the file each Part's Rename file... moved it to in this session (Part id -> new path): the tree names its placements by it, as the
+  /// backend's `external_ref` is not changed by the move.
+  Map<String, String> _movedFileByPartId = const {};
+
   /// D7 (#20): files renamed by Rename file... that the next Save has not moved yet, by Part id. The session already uses the new path
   /// ([_relativePathByPartId]); the file on disk is at [PendingFileRename.fromPath] until [_applyPendingFileRenames] moves it.
   Map<String, PendingFileRename> _pendingFileRenames = {};
@@ -13980,6 +13984,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   void _syncTreeSideData() {
     _syncLevelFolderItems();
     _treeModel.documentName = _treeDocumentName;
+    _treeModel.movedFiles = _movedFileByPartId;
     _treeModel.setUnsavedPartIds(_unsavedPartIds);
     final rootPath = _treeRootPath;
     final prefix = rootPath.isEmpty ? '' : '${rootPath.join('/')}/';
@@ -29645,7 +29650,13 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _assemblyDocumentClient.fileIndex.forget(root, p.fromPath);
       _assemblyDocumentClient.fileIndex.forget(root, p.toPath);
     }
-    setState(() => _pendingFileRenames = {});
+    setState(() {
+      _pendingFileRenames = {};
+      // E1: the backend still holds the old `external_ref`; the tree names these Parts by their moved files (spec section 3, file first).
+      _movedFileByPartId = {..._movedFileByPartId, for (final p in pending) p.partId: p.toPath};
+    });
+    _syncTreeSideData();
+    _treeController.refresh();
     if (outcome.rewriteErrors.isNotEmpty) {
       await showDialog<void>(
         context: context,

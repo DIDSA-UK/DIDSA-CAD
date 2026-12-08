@@ -37,19 +37,29 @@ def file_base_name(external_ref: str | None) -> str | None:
     return name[:dot] if dot > 0 else name
 
 
+def with_part_name(file_name: str, part_name: str | None) -> str:
+    """Spec section 3 (version 6): a file name with the Part's name after it in round brackets when that name is usable and
+    differs (trimmed, ignoring case): `bracket (Mount plate)`; else the file name alone."""
+    p = (part_name or "").strip()
+    if p == "" or looks_generated(p) or p.lower() == file_name.strip().lower():
+        return file_name
+    return f"{file_name} ({p})"
+
+
 def base_name(node: dict[str, Any], sibling_index: int) -> tuple[str, str]:
-    """(name, source): the name override, else the Part's name, else the file name, else `Component N` (N = 1-based place
-    among the siblings). A Part name or file name that looks generated is skipped. `source` is `override`, `part`, `file`
-    or `ordinal`. For a single node; `sibling_names` names placements of the same Part alike."""
+    """(name, source): the name override, else the file name (with the Part's name in round brackets when it differs,
+    `with_part_name`), else the Part's name, else `Component N` (N = 1-based place among the siblings). A file name or Part
+    name that looks generated is skipped. `source` is `override`, `file`, `part` or `ordinal`. For a single node;
+    `sibling_names` names placements of the same Part alike. Version 6: the file comes first (before it, the Part's name)."""
     override = node.get("name_override")
     if override is not None and override.strip() != "":
         return override, "override"
     part_name = node.get("part_name")
-    if part_name is not None and not looks_generated(part_name):
-        return part_name, "part"
     file_name = file_base_name(node.get("external_ref"))
     if file_name is not None and not looks_generated(file_name):
-        return file_name, "file"
+        return with_part_name(file_name, part_name), "file"
+    if part_name is not None and not looks_generated(part_name):
+        return part_name, "part"
     return f"Component {sibling_index + 1}", "ordinal"
 
 
@@ -72,22 +82,27 @@ def instance_key(node: dict[str, Any]) -> str | None:
 
 def sibling_names(children: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Per child, in order: {name, base, key}. Siblings sharing an instance key form one instance group, named alike: the
-    Part's name unless it looks generated, else the file name of the first member (in sibling order) whose file name does
-    not look generated. A group with neither has no name of its own: each member is `Component N` and is not numbered or
-    grouped (key None). Members of a group of two or more are numbered `Base <1>`, `Base <2>`... in sibling order; a group of
+    file name of the first member (in sibling order) whose file name does not look generated, with the Part's name in round
+    brackets when it differs (`with_part_name`, version 6), else the Part's name unless it looks generated. A group with neither has no name of its own: each member is `Component N` and is not numbered or
+    grouped (key None). Members of a group of two or more are numbered `Base <1>`, `Base <2>`... in sibling order (after the
+    bracket: `bracket (Mount plate) <2>`); a group of
     one keeps the plain base name. Every other child: `base_name`."""
     keys = [instance_key(child) for child in children]
     group_base: dict[str, str | None] = {}
     for child, key in zip(children, keys):
         if key is None:
             continue
-        if key not in group_base:
-            part_name = child.get("part_name")
-            group_base[key] = part_name if key.startswith("part:") and not looks_generated(part_name) else None
-        if group_base[key] is None:
-            file_name = file_base_name(child.get("external_ref"))
-            if file_name is not None and not looks_generated(file_name):
-                group_base[key] = file_name
+        if group_base.get(key) is not None:
+            continue
+        file_name = file_base_name(child.get("external_ref"))
+        if file_name is not None and not looks_generated(file_name):
+            group_base[key] = with_part_name(file_name, child.get("part_name"))
+        else:
+            group_base[key] = None
+    for child, key in zip(children, keys):
+        # No member with a usable file name: the Part's name, unless it looks generated (a missing file's group has none).
+        if key is not None and group_base[key] is None and key.startswith("part:") and not looks_generated(child.get("part_name")):
+            group_base[key] = child["part_name"]
     keys = [key if key is not None and group_base[key] is not None else None for key in keys]
     totals: dict[str, int] = {}
     for key in keys:
@@ -334,7 +349,7 @@ def root_name(tree: dict[str, Any], document_name: str | None = None) -> str:
     """The root row's label (spec section 3, version 4). `document_name` is the file the document was opened from or saved as,
     without its extension, and is given only for a tree rooted at the document's root Part (a client passes none for Edit Alone's
     tree, the focus-rooted fallback, a room's tree or a part opened from inside an assembly). With one: `<document_name>
-    <<part_name>>` (`Rover <Part 1>`, `part_name` trimmed); just `document_name` when the two are the same (trimmed, ignoring case) or `part_name`
+    (<part_name>)` (`Rover (Part 1)`, `part_name` trimmed; version 4 to 5 had `Rover <Part 1>`); just `document_name` when the two are the same (trimmed, ignoring case) or `part_name`
     looks generated. Without one (None, empty or only spaces): `part_name`."""
     part_name = tree["part_name"]
     doc = (document_name or "").strip()
@@ -343,7 +358,7 @@ def root_name(tree: dict[str, Any], document_name: str | None = None) -> str:
     part = part_name.strip()
     if looks_generated(part) or part.lower() == doc.lower():
         return doc
-    return f"{doc} <{part}>"
+    return f"{doc} ({part})"
 
 
 def feature_state(feature: dict[str, Any]) -> str:
@@ -472,6 +487,12 @@ def _expandable(node: dict[str, Any]) -> bool:
     return node["kind"] != "missing" and (bool(node.get("children")) or (node.get("feature_count") or 0) > 0 or bool(node.get("folders")))
 
 
+def has_origin_folder(node: dict[str, Any], key: str, live_key: str | None) -> bool:
+    """Whether an occurrence row lists an Origin folder first when open (section 13): the live row (unless missing), and since
+    version 6 every `part` row, live or not (an assembly row only when it is the live one). Such a row can always open."""
+    return node["kind"] == "part" or (key == live_key and node["kind"] != "missing")
+
+
 def visible_rows(
     tree: dict[str, Any],
     open_keys: set[str] | frozenset[str] = frozenset(),
@@ -518,8 +539,9 @@ def visible_rows(
             add(_row(feature_key(node_key, feature["id"]), "feature", depth, feature["label"]), node_key)
 
     def emit_origin(node_key: str, depth: int) -> None:
-        """Section 13: the Origin folder, the live row's first child (above its child occurrences): the three default planes."""
-        hidden = live.get("default_planes_hidden", {})
+        """Section 13: the Origin folder, the live row's first child (above its child occurrences), and since version 6 the first
+        child of every open part row: the three default planes. Only the live part's can be hidden (`default_planes_hidden`)."""
+        hidden = live.get("default_planes_hidden", {}) if live is not None and node_key == live_key else {}
         fkey = folder_key(node_key, "origin")
         opened = is_open_key(fkey)
         if not add(_row(fkey, "origin_folder", depth, "Origin", expandable=True, is_open=opened, count=len(DEFAULT_PLANES)), node_key) or not opened:
@@ -587,7 +609,8 @@ def visible_rows(
 
     def emit_occurrence(node: dict[str, Any], name: str, depth: int, parent: str) -> None:
         key = occurrence_key(node["path"])
-        expandable = _expandable(node) or (live is not None and key == live_key and node["kind"] != "missing")
+        has_origin = has_origin_folder(node, key, live_key if live is not None else None)
+        expandable = _expandable(node) or has_origin
         is_open = expandable and is_open_key(key)
         if not expandable:
             counts = None
@@ -615,7 +638,7 @@ def visible_rows(
             fixed=node["fixed"],
         )
         if shown and is_open:
-            if live is not None and key == live_key:
+            if has_origin:
                 emit_origin(key, depth + 1)
             emit_level(node, key, depth + 1)
             emit_level_folders(node, key, depth + 1)
