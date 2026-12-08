@@ -4,8 +4,9 @@ Kick-off prompts for the implementation sessions of [`bug-report-2026-12-03-sket
 (the "plan" below). Paste one brief per session. Each brief is short on purpose: the plan holds the detail, the evidence and the owner's
 decisions, and the session must read it.
 
-**Before any session:** merge branch `ccr-f9d7fc9b-klg9m7` (DIDSA-CAD) into `main`. It holds the plan, this file, the lost-diameter fix
-and the attached test parts.
+**Before any session:** done. Branch `ccr-f9d7fc9b-klg9m7` (the plan, this file, the lost-diameter fix, the attached test parts) is
+in `main` (DIDSA-CAD #443, #444, 4 Dec). Checked 8 Dec: nothing merged since touches the sketcher, the solver or the DOF code in either
+repo, so P1-P5 stand as written; the tree work (contract v6) changed Part O, which the plan and the O0 brief now reflect.
 
 | Wave | Session | Repos to attach | Starts when |
 |---|---|---|---|
@@ -181,15 +182,19 @@ Common rules:
 Run O0 of DIDSA-CAD's docs/bug-report-2026-12-03-sketch-dof-plan.md (Part O): a design session, no implementation. Output:
 docs/origin-scope.md in DIDSA-CAD, plus kick-off briefs for O1-O5 in the format of docs/bug-report-2026-12-03-worker-briefs.md.
 
-Read first: Part O of the plan, the owner decision on file compatibility (replace the scattered references, no migration),
+Read first: Part O of the plan (its "What exists" includes the tree's Origin folder, already under every part row since contract v6),
+docs/assembly-tree/spec.md sections 7 and 13 and docs/assembly-tree-overhaul-scope.md section 15 (answer 2: the owner's Origin decision),
+the owner decision on file compatibility (replace the scattered references, no migration),
 docs/view-override-edit-alone-sketch-origin-plan.md (the sketch placement origin already built), and DIDSA-VR's
 scripts/design_table/sketch_math.gd (VR builds sketch frames itself).
 
 Ask the owner (one question at a time, each with a recommendation): first component auto-mated to the origin; sketch axis lines infinite
-or clipped; whether the corner triad stays; and confirm O2's recommendation that the sketch's pinned origin becomes the projected part
-origin. Then: list every consumer to change in both repos (grep fixed_plane, hidden_reference_planes, fixed_axis, FixedAxis, axis_ref,
-PointRef, MateEntityRef, ai_plan.py, the AI eval fixtures), write the exact schema (PointRef.fixed_point "origin", AxisRef, the origin
-visibility field), the O2 frame change and its VR impact, the native-format change and the files to regenerate, and split O1-O5 into
+or clipped; whether the corner triad stays; confirm O2's recommendation that the sketch's pinned origin becomes the projected part
+origin; and whether mate pickers may pick another part's Origin items (tree contract v6 locks them in pickers; O4 needs them). Then:
+list every consumer to change in both repos (grep fixed_plane, hidden_reference_planes, fixed_axis, FixedAxis, axis_ref, PointRef,
+MateEntityRef, origin_folder, originFolder, default_plane, default_planes_hidden; ai_plan.py and the AI eval fixtures; the tree's
+spec, vector tools and vectors), write the exact schema (PointRef.fixed_point "origin", AxisRef, the origin visibility field, the tree
+contract's new Origin rows and version), the O2 frame change and its VR impact, the native-format change and the files to regenerate, and split O1-O5 into
 sessions with dependencies.
 
 Common rules:
