@@ -166,7 +166,7 @@ bugs in each client. Part 4 is the UX work that makes it fast and clean. Part O 
 | 3 VR colours | DIDSA-VR (+ a small doc PR in DIDSA-CAD) | 1 merged | **Ready** |
 | 4 No redundancy | DIDSA-CAD + DIDSA-VR | 1, 2, 3 merged | **Ready** (owner answered 4a: refuse both) |
 | 5 Refresh re-solves | DIDSA-CAD | - (any time) | **Ready** (small) |
-| O Origin | both | - | **Strategy only.** Needs O0 (a design session with the owner's decisions) before O1-O5 can be handed out |
+| O Origin | both | - | **Strategy only.** The tree's Origin folder already exists (contract v6, see Part O); O3 extends it. Needs O0 (a design session with the owner's decisions) before O1-O5 can be handed out |
 
 ### How to run each session
 
@@ -320,6 +320,14 @@ Each item: after it, the sketch the tool makes solves with `result_code == 0`. A
 - **3D (Flutter):** the three default planes (`viewport3d/reference_planes.dart`) are drawn, hit-tested, hideable
   (`Part.hidden_reference_planes`), and referable as `PlaneRef.fixed_plane`. There is a corner triad and a view cube for orientation, but
   **no origin point and no axes as selectable objects**.
+- **Feature tree (Flutter and VR, the assembly-tree contract):** an **Origin folder** already exists. Since contract version 4
+  (X6, 2 Dec) the live part's first row is `origin_folder` (key `K#origin`) holding the three `default_plane` rows `K#plane:xy` / `xz` /
+  `yz`, with eyes fed by the tree input `default_planes_hidden` (from `Part.hidden_reference_planes`). Since **version 6** (E1, DIDSA-CAD
+  #448, and E4, DIDSA-VR #114, 8 Dec; owner, 5 Dec) **every part row** opens to its Origin folder, **read-only away from the live part**
+  (no bar actions, no eye, and a picker locks them). It holds planes only: no point, no axes. Spec: `docs/assembly-tree/spec.md`
+  sections 7 and 13; vectors from `tools/assembly_tree_vectors/` (`reference.py`, `generate.py`); clients
+  `client/lib/assembly/assembly_tree_model.dart`, `client/lib/viewport3d/assembly_tree_view.dart` and `part_screen.dart`, and DIDSA-VR
+  `scripts/tree/occurrence_tree_model.gd` (+ `occurrence_tree_view.gd`, `design_table/build_tree.gd`, `table_tree_window.gd`).
 - **Axes in the model are ad hoc:** `FixedAxis` (x/y/z) exists for pattern directions; Revolve and Revolve-surface `axis_ref` only take
   a Sketch Line (you cannot revolve about Z without drawing a line); `PointRef` has no "origin" option; mates (`MateEntityRef`) can use
   `plane_ref.fixed_plane` but not an origin point or an axis.
@@ -349,7 +357,9 @@ small changes in many places rather than a deep change in one.
 
 - **O0. Design (one session with the owner, output: `docs/origin-scope.md`).** Settle the owner decisions below; list every consumer to
   change (today 23 files in DIDSA-CAD's backend and client and 7 in DIDSA-VR's `scripts/` name `fixed_plane`, `hidden_reference_planes`
-  or `fixed_axis`, plus `ai_plan.py` and the AI eval fixtures); write the exact schema; and work out O2's frame change. Today a sketch's
+  or `fixed_axis`, plus `ai_plan.py` and the AI eval fixtures; since 8 Dec also the assembly-tree contract: `origin_folder`,
+  `default_plane`, `default_planes_hidden` in the spec, the vector tools, `vectors.json` and both clients' tree code, listed under "What
+  exists"); write the exact schema; and work out O2's frame change. Today a sketch's
   pinned origin point is its local (0, 0), and DIDSA-VR builds sketch frames itself (`SketchMath.with_origin`), so making that point the
   projected part origin changes what both clients assume. O1-O5 are handed out from that document, not from this outline.
 - **O1. Backend model.** Stable ids for the origin set: point `origin`, axes `x`/`y`/`z`, planes `XY`/`XZ`/`YZ` (the existing ids). Add
@@ -367,12 +377,27 @@ small changes in many places rather than a deep change in one.
   origin. The face-corner placement origin (`SketchFeature.origin`) stays the sketch's frame, and when it is a body vertex the user can
   still snap to it as an ordinary reference point. Do not keep two pinned origin points. Usable in Coincident, Point on Line, Collinear, Symmetric, Mirror about. Inference snaps to them. Decide with the owner:
   infinite axis lines or clipped to the view.
-- **O3. Flutter 3D.** An "Origin" row at the top of the feature tree (point, 3 axes, 3 planes; per-item eye; replaces the planes-only
-  visibility: `Part.hidden_reference_planes` becomes `hidden_origin_items`, no migration); draw the origin and axes at world zero at a screen-constant size; hit-testing and
+- **O3. Flutter 3D.** **Extend the existing Origin folder** (it is there for every part row since contract version 6; see "What
+  exists"), do not add a second one: add the origin point and the three axes beside the three planes, each with its eye on the live part.
+  That is an assembly-tree **contract change (version 7)**: spec section 13 (new row kinds, keys such as `K#origin:point` and
+  `K#axis:x`, the counts), `reference.py` and `generate.py` (new and changed cases, `generate.py --changed`), `vectors.json`, and the
+  tree input `default_planes_hidden` becoming the origin items' hidden map, renamed with the model field
+  (`Part.hidden_reference_planes` becomes `hidden_origin_items`, no migration). Flutter adopts v7 in the same PR, as E1 did; VR adopts it
+  in O5. draw the origin and axes at world zero at a screen-constant size; hit-testing and
   every picker (sketch plane, revolve axis, pattern axis, mirror plane, plane creation, measure, mates) accept them.
-- **O4. Assemblies.** The root part's Origin is the assembly origin. "Mate to origin" (coincident origin-origin plus the three planes,
+- **O4. Assemblies.** The root part's Origin is the assembly origin. E1 made the Origin rows of non-live parts read-only and locked in
+  pickers; picking an occurrence's origin for a mate needs that lock lifted for the mate pickers (decide in O0; spec section 13 changes
+  with it). "Mate to origin" (coincident origin-origin plus the three planes,
   or one "fix at origin" action) for the first component; each occurrence's own origin is pickable for mates.
-- **O5. VR parity.** Draw and pick the origin set in VR (design table and assembly tools); a VR plan from O1's API.
+- **O5. VR parity.** Draw and pick the origin set in VR (design table and assembly tools); adopt the tree contract version 7 from O3
+  (copy the vectors to `tests/fixtures/assembly_tree_vectors.json`, `occurrence_tree_model.gd`, `build_tree.gd`'s
+  `default_planes_hidden`); a VR plan from O1's API.
+
+**Sequencing with the tree work (8 Dec):** the assembly-tree overhaul (`docs/assembly-tree-overhaul-scope.md` section 15) is still
+landing chunks that edit `part_screen.dart`, `assembly_tree_view.dart` and the contract. O3 and O5 change the same files and the
+contract version, so start them when no tree chunk is open, and take the next free contract version (7 unless another chunk took it).
+
+Already settled by the tree work (owner, 5 Dec): an Origin folder at the top of every part row, read-only away from the live part.
 
 Owner decisions for part O (settled in O0): whether a newly placed first component is mated to the origin automatically; axis line
 extent in sketches; whether the existing corner triad stays; and O2's recommendation that the sketch's pinned origin becomes the
