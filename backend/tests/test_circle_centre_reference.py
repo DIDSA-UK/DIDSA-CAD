@@ -411,3 +411,218 @@ def test_a_circle_centre_reference_survives_a_native_save_and_load():
     assert loaded.kind == "circle_centre" and loaded.signature == original.signature and isinstance(loaded.signature, EdgeSignature)
     assert loaded.lineage == original.lineage and loaded.lineage is not None and loaded.lineage.kind == "edge"
     assert loaded.copy_circle_id == circle["id"]  # the converted copy is still the one that follows the edge
+
+
+# --- part 5: a refresh that moved anything re-solves (docs/bug-report-2026-12-03-sketch-dof-plan.md) ------------------------------------------------
+
+
+def _converted_construction_rim():
+    """Cylinder r 5 at the origin and a Sketch with its bottom rim converted as construction. Returns (part, base, centre id, radius id, sketch, copy)."""
+    part_id, base, extrude, centre_id, radius_id = _cylinder()
+    sketch = _new_sketch(part_id)
+    converted = _convert_edge(part_id, sketch, extrude["id"], _circle_edge_index(part_id, extrude["id"], 0.0), construction=True)["circle"]
+    return part_id, base, centre_id, radius_id, sketch, converted
+
+
+def _xy(points: dict, point_id: str) -> tuple[float, float]:
+    return points[point_id]["x"], points[point_id]["y"]
+
+
+def test_a_users_arc_on_a_converted_centre_is_carried_whole_when_the_centre_moves():
+    """Code review of the item 4 fix: the refresh moved only Circles' Points, so a user Arc drawn on a converted centre kept its ends where they were
+    when the centre moved, and stretched. The re-solve carries them."""
+    part_id, base, centre_id, radius_id, sketch, converted = _converted_construction_rim()
+    sid = sketch["sketch_id"]
+    start = _json(client.post(f"/sketch/sketches/{sid}/points", json={"x": 2.0, "y": 0.0}))
+    arc = _json(
+        client.post(f"/sketch/sketches/{sid}/arcs", json={"center_point_id": converted["center_point_id"], "start_point_id": start["id"], "end_angle": math.pi / 2})
+    )
+    _json(client.post(f"/sketch/sketches/{sid}/solve"))
+    assert _xy(_points(sketch), arc["end_point_id"]) == pytest.approx((0.0, 2.0), abs=1e-9)
+
+    _move_base_circle(base, centre_id, radius_id, 4.0, 3.0, 7.0)
+    assert not _feature(part_id, sketch["id"])["has_lost_reference"]
+    points = _points(sketch)
+    assert _xy(points, converted["center_point_id"]) == pytest.approx((4.0, 3.0))
+    assert _radius_of(points, converted) == pytest.approx(7.0)
+    assert _xy(points, start["id"]) == pytest.approx((6.0, 3.0), abs=1e-6)  # left at (2, 0) before part 5
+    assert _xy(points, arc["end_point_id"]) == pytest.approx((4.0, 5.0), abs=1e-6)
+
+
+def test_a_line_ending_on_a_users_circle_rim_keeps_its_constraints_when_the_centre_moves():
+    """Code review of the item 4 fix: the refresh moved a user Circle's rim Point with the centre without solving, so a line sharing that Point was
+    pulled out of its own constraints (here: no longer horizontal). The re-solve carries the line with it."""
+    part_id, base, centre_id, radius_id, sketch, converted = _converted_construction_rim()
+    sid = sketch["sketch_id"]
+    mine = _json(client.post(f"/sketch/sketches/{sid}/circles", json={"center_point_id": converted["center_point_id"], "radius": 2.0, "angle": 0.0}))
+    far = _json(client.post(f"/sketch/sketches/{sid}/points", json={"x": 20.0, "y": 0.0}))
+    line = _json(client.post(f"/sketch/sketches/{sid}/lines", json={"start_point_id": far["id"], "end_point_id": mine["radius_point_id"]}))
+    _json(client.post(f"/sketch/sketches/{sid}/constraints", json={"type": "horizontal", "line_id": line["id"]}))
+    _json(client.post(f"/sketch/sketches/{sid}/solve"))
+
+    _move_base_circle(base, centre_id, radius_id, 0.0, 3.0, 5.0)  # the hole moves up 3
+    _feature(part_id, sketch["id"])
+    points = _points(sketch)
+    assert _xy(points, mine["radius_point_id"]) == pytest.approx((2.0, 3.0), abs=1e-6)
+    assert _radius_of(points, mine) == pytest.approx(2.0)
+    assert points[far["id"]]["y"] == pytest.approx(3.0, abs=1e-6)  # stayed at y 0 before part 5: the line was no longer horizontal
+
+
+def test_the_reported_part_needs_no_manual_solve_once_a_refresh_moves_its_references():
+    """The attached part (saved with the bug's r 32.9 in its points): when an upstream change moves its references, the features listing alone now puts
+    the Ø30 circles right - nothing else re-solved them before part 5."""
+    with open(Path(__file__).parent / "data" / "bug_report_2026_12_03" / "Sketch_circle_lost_diameter.didsa") as f:
+        payload = json.load(f)
+    assert client.post("/document/import/native", json=payload).status_code == 200
+    part_id = payload["document"]["root_part_id"]
+    sketch_feature = next(f for f in payload["document"]["parts"][0]["features"] if f["type"] == "sketch" and f.get("plane_feature_id"))
+    sketch = all_sketches()[sketch_feature["sketch_id"]]
+    for point_id in sketch.external_references:
+        sketch.points[point_id].x += 1.0  # as if the slot had moved since the last refresh
+    _feature(part_id, sketch_feature["id"])
+    radii = [math.dist((sketch.points[c.center_point_id].x, sketch.points[c.center_point_id].y), (sketch.points[c.radius_point_id].x, sketch.points[c.radius_point_id].y)) for c in sketch.circles()]
+    assert radii == pytest.approx([15.0, 15.0])
+
+
+def test_a_refresh_writes_the_re_solve_back_only_if_it_converged(monkeypatch):
+    import app.sketch.solver as solver
+
+    part_id, base, centre_id, radius_id, sketch, converted = _converted_construction_rim()
+    sid = sketch["sketch_id"]
+    mine = _json(client.post(f"/sketch/sketches/{sid}/circles", json={"center_point_id": converted["center_point_id"], "radius": 2.0, "angle": 0.0}))
+    real = solver.solve_sketch
+
+    def failing(scratch, *args, **kwargs):
+        result = real(scratch, *args, **kwargs)
+        for point in scratch.points.values():
+            point.x += 100.0
+        return dataclasses.replace(result, converged=False)
+
+    monkeypatch.setattr(solver, "solve_sketch", failing)
+    _move_base_circle(base, centre_id, radius_id, 4.0, 3.0, 7.0)
+    _feature(part_id, sketch["id"])
+    points = _points(sketch)
+    assert _xy(points, converted["center_point_id"]) == pytest.approx((4.0, 3.0))  # the refresh's own moves stay
+    assert _radius_of(points, converted) == pytest.approx(7.0)
+    # nothing of the failed solve is written back; the user's circle is moved rigidly with the centre (the solve's starting guess), not stretched
+    assert _xy(points, mine["radius_point_id"]) == pytest.approx((6.0, 3.0))
+    assert _radius_of(points, mine) == pytest.approx(2.0)
+
+
+def test_a_refresh_that_moves_nothing_does_not_solve(monkeypatch):
+    import app.sketch.solver as solver
+
+    part_id, base, centre_id, radius_id, sketch, converted = _converted_construction_rim()
+    calls = []
+    real = solver.solve_sketch
+    monkeypatch.setattr(solver, "solve_sketch", lambda s, *a, **k: calls.append(1) or real(s, *a, **k))
+    _feature(part_id, sketch["id"])
+    _feature(part_id, sketch["id"])
+    assert calls == []
+    _move_base_circle(base, centre_id, radius_id, 1.0, 0.0, 5.0)
+    _feature(part_id, sketch["id"])
+    assert len(calls) == 1
+
+
+def test_a_refresh_with_a_copy_circle_id_naming_no_circle_is_harmless():
+    """Owner decision 2026-12-04: a copy the user trimmed (into an Arc) is theirs and stops following. The reference then names a Circle that is gone;
+    a refresh must still move the centre and the user's geometry on it, and flag nothing."""
+    part_id, base, centre_id, radius_id, sketch, converted = _converted_construction_rim()
+    sid = sketch["sketch_id"]
+    mine = _json(client.post(f"/sketch/sketches/{sid}/circles", json={"center_point_id": converted["center_point_id"], "radius": 2.0, "angle": 0.0}))
+    refs = all_sketches()[sid].external_references
+    refs[converted["center_point_id"]] = dataclasses.replace(refs[converted["center_point_id"]], copy_circle_id="no-such-circle")
+    _move_base_circle(base, centre_id, radius_id, 4.0, 3.0, 7.0)
+    feature = _feature(part_id, sketch["id"])
+    assert not feature["has_lost_reference"] and feature["moved_reference_point_ids"] == []
+    points = _points(sketch)
+    assert _xy(points, converted["center_point_id"]) == pytest.approx((4.0, 3.0))
+    assert _radius_of(points, mine) == pytest.approx(2.0)
+    assert _radius_of(points, converted) == pytest.approx(5.0)  # no longer the copy: keeps its size
+
+
+def test_reattaching_a_centre_to_an_edge_another_centre_tracks_is_refused():
+    """Part 5: two centre Points on one edge would stack two copies; the re-attach is refused and the Point keeps its edge."""
+    part_id, base, extrude, *_ = _cylinder()
+    sketch = _new_sketch(part_id)
+    bottom_edge, top_edge = (_circle_edge_index(part_id, extrude["id"], z) for z in (0.0, 10.0))
+    bottom = _convert_edge(part_id, sketch, extrude["id"], bottom_edge)["circle"]
+    top = _convert_edge(part_id, sketch, extrude["id"], top_edge)["circle"]
+    assert bottom["center_point_id"] != top["center_point_id"]
+    url = f"/document/parts/{part_id}/features/sketch/{sketch['id']}/external-references"
+    refused = client.post(f"{url}/{top['center_point_id']}/reattach", json={"body_id": extrude["id"], "edge_index": bottom_edge})
+    assert refused.status_code == 422
+    detail = refused.json()["detail"]
+    sketch_obj = all_sketches()[sketch["sketch_id"]]
+    assert detail["type"] == "already_referenced" and detail["point_id"] == bottom["center_point_id"]
+    assert detail["point_number"] == sketch_obj.number_of(bottom["center_point_id"])
+    assert sketch_obj.external_references[top["center_point_id"]].vertex_index == top_edge
+    # re-attaching a Point to the edge it already tracks is not a clash
+    assert client.post(f"{url}/{top['center_point_id']}/reattach", json={"body_id": extrude["id"], "edge_index": top_edge}).status_code == 200
+
+
+def test_a_users_fixed_circle_moves_with_a_moving_centre():
+    """A Fix pins Points where they are, so the solve cannot carry a Fixed circle: the refresh moves its pinned Points with the centre itself."""
+    part_id, base, centre_id, radius_id, sketch, converted = _converted_construction_rim()
+    sid = sketch["sketch_id"]
+    mine = _json(client.post(f"/sketch/sketches/{sid}/circles", json={"center_point_id": converted["center_point_id"], "radius": 2.0, "angle": 0.0}))
+    _json(client.post(f"/sketch/sketches/{sid}/constraints", json={"type": "fixed", "entity_id": mine["id"]}))
+    _move_base_circle(base, centre_id, radius_id, 4.0, 3.0, 7.0)
+    _feature(part_id, sketch["id"])
+    points = _points(sketch)
+    assert _xy(points, mine["radius_point_id"]) == pytest.approx((6.0, 3.0))
+    assert _radius_of(points, mine) == pytest.approx(2.0)
+    assert _radius_of(points, converted) == pytest.approx(7.0)
+
+
+def test_a_users_fixed_arc_moves_with_a_moving_centre():
+    """Code review of part 5: a Fixed user Arc's ends were left behind when its centre moved (the solve cannot carry pinned Points), which stretched
+    the arc and made every re-solve of the sketch fail."""
+    part_id, base, centre_id, radius_id, sketch, converted = _converted_construction_rim()
+    sid = sketch["sketch_id"]
+    start = _json(client.post(f"/sketch/sketches/{sid}/points", json={"x": 2.0, "y": 0.0}))
+    arc = _json(
+        client.post(f"/sketch/sketches/{sid}/arcs", json={"center_point_id": converted["center_point_id"], "start_point_id": start["id"], "end_angle": math.pi / 2})
+    )
+    _json(client.post(f"/sketch/sketches/{sid}/constraints", json={"type": "fixed", "entity_id": arc["id"]}))
+    _move_base_circle(base, centre_id, radius_id, 4.0, 3.0, 7.0)
+    _feature(part_id, sketch["id"])
+    points = _points(sketch)
+    assert _xy(points, start["id"]) == pytest.approx((6.0, 3.0))
+    assert _xy(points, arc["end_point_id"]) == pytest.approx((4.0, 5.0))
+
+
+def test_a_pinned_point_shared_by_the_copy_and_a_fixed_arc_is_moved_once():
+    """Code review of the part 5 fixes: a pinned Point shared by two entities on the centre (here the copy's radius point, where a Fixed user arc
+    starts) was moved once per entity."""
+    part_id, base, centre_id, radius_id, sketch, converted = _converted_construction_rim()
+    sid = sketch["sketch_id"]
+    east = converted["radius_point_id"]
+    arc = _json(client.post(f"/sketch/sketches/{sid}/arcs", json={"center_point_id": converted["center_point_id"], "start_point_id": east, "end_angle": math.pi}))
+    _json(client.post(f"/sketch/sketches/{sid}/constraints", json={"type": "fixed", "entity_id": arc["id"]}))
+    before = _points(sketch)
+    _move_base_circle(base, centre_id, radius_id, 4.0, 3.0, 5.0)
+    _feature(part_id, sketch["id"])
+    points = _points(sketch)
+    for point_id in (east, arc["end_point_id"]):
+        x, y = _xy(before, point_id)
+        assert _xy(points, point_id) == pytest.approx((x + 4.0, y + 3.0), abs=1e-9)
+
+
+def test_an_arc_pinned_only_by_another_entitys_fix_is_not_dragged_by_the_centre():
+    """Code review of the part 5 fixes: an Arc end locked only because a Line ending on it is Fixed must not be moved with the centre, which would bend
+    the Fixed line."""
+    part_id, base, centre_id, radius_id, sketch, converted = _converted_construction_rim()
+    sid = sketch["sketch_id"]
+    start = _json(client.post(f"/sketch/sketches/{sid}/points", json={"x": 2.0, "y": 0.0}))
+    arc = _json(
+        client.post(f"/sketch/sketches/{sid}/arcs", json={"center_point_id": converted["center_point_id"], "start_point_id": start["id"], "end_angle": math.pi / 2})
+    )
+    far = _json(client.post(f"/sketch/sketches/{sid}/points", json={"x": 20.0, "y": 0.0}))
+    line = _json(client.post(f"/sketch/sketches/{sid}/lines", json={"start_point_id": far["id"], "end_point_id": start["id"]}))
+    _json(client.post(f"/sketch/sketches/{sid}/constraints", json={"type": "fixed", "entity_id": line["id"]}))
+    _move_base_circle(base, centre_id, radius_id, 4.0, 3.0, 7.0)
+    _feature(part_id, sketch["id"])
+    points = _points(sketch)
+    assert _xy(points, start["id"]) == pytest.approx((2.0, 0.0))  # the Fixed line keeps both ends
+    assert _xy(points, far["id"]) == pytest.approx((20.0, 0.0))
