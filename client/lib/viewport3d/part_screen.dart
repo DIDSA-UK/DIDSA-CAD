@@ -13573,10 +13573,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _treeKeyStoredUnder = _treeDocumentKey;
       _focusStack = AssemblyFocusStack(part.id);
       _editAlone = null;
-      _pendingFileRenames = {};
-      // E1 (review): the files moved under the last document are not this one's (Part ids are kept in the files, so they could match).
+      // E1 (review): the files moved under the last document are not this one's (Part ids are kept in the files, so they could match). Cleared
+      // before the waiting map, whose setter hands the model both.
       _movedFileByPartId = const {};
-      _syncTreeMovedFiles();
+      _pendingFileRenames = {};
       // D6: a new document starts rolled forward (its remembered bar comes back with its features).
       _barExcludedByPart.clear();
       _barFirstById.clear();
@@ -28458,13 +28458,17 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// else the Part's, else the file's, else the label.
   String _renamePrefill(List<String> rowPath, OccurrenceDto occurrence) {
     final override = occurrence.nameOverride;
-    if (AssemblyTreeNaming.hasOverride(override)) return override!;
+    if (AssemblyTreeNaming.hasOverride(override)) return override!.trim();
     final partName = _treeModel.nodeAtPath(rowPath)?.partName;
     if (!AssemblyTreeNaming.looksGenerated(partName)) return partName!.trim();
-    final file = AssemblyTreeNaming.fileBaseName(occurrence.externalRef);
+    final file = _renameFileBase(occurrence);
     if (!AssemblyTreeNaming.looksGenerated(file)) return file!;
     return _treeLabel(rowPath, occurrence);
   }
+
+  /// The file name the row is named by (medium review): a moved or waiting file ([AssemblyTreeModel.movedFiles]) before `external_ref`.
+  String? _renameFileBase(OccurrenceDto occurrence) =>
+      AssemblyTreeNaming.fileBaseName(_treeModel.movedFiles[occurrence.resolvedPartId] ?? occurrence.externalRef);
 
   Future<void> _renameOccurrence(OccurrenceDto occurrence, {List<String>? path}) async {
     final rowPath = path ?? _focusChildPath(occurrence.id);
@@ -28493,7 +28497,13 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
 
     final singlyInstanced = resolvedPartId != null && instanceCount <= 1;
     final newName = await _promptRenameComponent(currentName, singlyInstanced: singlyInstanced);
-    if (newName == null || !mounted || newName == currentName) return;
+    if (newName == null || !mounted) return;
+    // Medium review: the box starts from the Part's name, so OK on it unchanged still renames the file to it when the file has another name
+    // (a placement's own name, or a file already of that name, is nothing to do).
+    if (newName == currentName) {
+      final file = _renameFileBase(occurrence);
+      if (AssemblyTreeNaming.hasOverride(occurrence.nameOverride) || file == null || AssemblyTreeNaming.looksGenerated(file) || file == newName) return;
+    }
 
     // F9(a) (X7): a Part that was never written (a new component) has no file to move yet: Rename renames the Part and the path its first Save
     // will write, and the placement keeps no name of its own (it reads the Part's).
@@ -29683,9 +29693,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _assemblyDocumentClient.fileIndex.forget(root, p.toPath);
     }
     setState(() {
-      _pendingFileRenames = {};
       // E1: the backend still holds the old `external_ref`; the tree names these Parts by their moved files (spec section 3, file first).
+      // Before the waiting map is cleared, so the model is never handed the map without them (medium review).
       _movedFileByPartId = {..._movedFileByPartId, for (final p in pending) p.partId: p.toPath};
+      _pendingFileRenames = {};
     });
     _syncTreeSideData();
     _treeController.refresh();

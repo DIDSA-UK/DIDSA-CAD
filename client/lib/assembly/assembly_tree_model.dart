@@ -810,7 +810,10 @@ class AssemblyTreeModel {
     if (value.length == _movedFiles.length && value.entries.every((e) => _movedFiles[e.key] == e.value)) return;
     _movedFiles = Map.unmodifiable(value);
     final t = _tree;
-    if (t != null) merge(t); // the names are worked out on load
+    if (t == null) return;
+    // The names are worked out on load; no key depends on a name, so nothing is pruned (not [merge]: medium review).
+    _load(t);
+    _invalidate();
   }
 
   /// Part ids (the nodes' `resolvedPartId`) the client has unsaved changes to.
@@ -1193,7 +1196,7 @@ class AssemblyTreeModel {
 
   /// Takes what [other]'s host fetched, for a copy that only reads (P3: the sketcher's tree): the features [setFeatures] gave each row, the
   /// Mates and Patterns folder items, the rows hidden for this session and the unsaved Parts (B3: the two trees agree on which Parts show
-  /// the unsaved dot). The tree, the open keys, the live part, the selection and the picker stay this model's own. Nothing changes (and no rows
+  /// the unsaved dot), and the moved files (E1: rows renamed, the open keys untouched). The tree, the open keys, the live part, the selection and the picker stay this model's own. Nothing changes (and no rows
   /// are rebuilt) when [other] holds what was copied last.
   void copyFetchedFrom(AssemblyTreeModel other) {
     bool sameLists<T>(Map<String, List<T>> a, Map<String, List<T>> b) =>

@@ -136,6 +136,8 @@ class _SketchFeatureTreeState extends State<SketchFeatureTree> {
     } else {
       // Which Parts are unsaved does not depend on the root: both trees mark the same Parts.
       model.setUnsavedPartIds(widget.fetchedFrom?.unsavedPartIds ?? const <String>[]);
+      // E1 (medium review): nor which files were moved: both trees name a moved Part alike.
+      model.movedFiles = widget.fetchedFrom?.movedFiles ?? const {};
     }
     model.setLivePart(widget.livePart);
     model.selectedKey = model.liveFeatureKey(widget.sketchFeatureId);
@@ -175,6 +177,7 @@ class _SketchFeatureTreeState extends State<SketchFeatureTree> {
       _model.copyFetchedFrom(source);
     } else {
       _model.setUnsavedPartIds(widget.fetchedFrom?.unsavedPartIds ?? const <String>[]);
+      _model.movedFiles = widget.fetchedFrom?.movedFiles ?? const {}; // E1 (medium review)
     }
     if (!identical(old.livePart, widget.livePart)) _model.setLivePart(widget.livePart);
     if (old.grouping != widget.grouping) _model.grouping = widget.grouping;

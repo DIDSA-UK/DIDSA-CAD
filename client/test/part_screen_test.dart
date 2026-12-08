@@ -18802,6 +18802,19 @@ void main() {
         await settle(tester);
       });
 
+      testWidgets('Rename OK on the Part\'s name unchanged still renames the file to it (medium review)', (tester) async {
+        final backend = await openNested(tester, layout: desktop(), configure: (b) => brackets(b, 1));
+        await _TreeProbe(tester).menuAction('m1', 'Rename');
+        await settle(tester);
+        await tester.tap(find.widgetWithText(FilledButton, 'Rename'));
+        await settle(tester);
+        await settle(tester);
+        expect(backend.extraParts['bracket']!['name'], 'Mount plate');
+        expect(backend.occurrences.firstWhere((o) => o['id'] == 'm1')['name_override'], 'Mount plate',
+            reason: 'the rename went through (before the medium review OK on the unchanged box did nothing)');
+        expect(tester.takeException(), isNull);
+      });
+
       testWidgets('placed twice: "bracket (Mount plate) <1>" and "<2>"', (tester) async {
         await openNested(tester, layout: desktop(), configure: (b) => brackets(b, 2));
         expect([labelOf(tester, 'm1'), labelOf(tester, 'm2')], ['bracket (Mount plate) <1>', 'bracket (Mount plate) <2>']);
