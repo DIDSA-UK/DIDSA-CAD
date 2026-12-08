@@ -83,7 +83,6 @@ slot (DOF 3) signal >= 2.9, noise <= 6.6e-3; lost-diameter sketch 2 (DOF 0) ever
 from __future__ import annotations
 
 import copy
-import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -174,9 +173,7 @@ def _unknown(sketch: Sketch, base_dof: int) -> FreedomResult:
 def _solved(sketch: Sketch, code: int, positions: dict[str, tuple[float, float]]) -> bool:
     """Whether a solve landed on a solution, by exactly the main solve's rule (`solver.solve_is_accepted`: code 0, or the residual,
     Slot and Ellipse overrides, and the measured dimensions holding), checked on a scratch copy at `positions`. A position that is
-    not finite never counts: a residual compared with NaN reads as satisfied."""
-    if not all(math.isfinite(x) and math.isfinite(y) for x, y in positions.values()):
-        return False
+    not finite never counts (`solve_is_accepted` refuses it)."""
     scratch = copy.copy(sketch)
     scratch.points = {point_id: Point(id=point_id, x=x, y=y) for point_id, (x, y) in positions.items()}
     return solve_is_accepted(scratch, code)
@@ -188,6 +185,8 @@ def analyse_freedom(sketch: Sketch) -> FreedomResult:
     pinned = pinned_point_ids(sketch)
     free_ids = [point_id for point_id in sketch.points if point_id not in pinned]
     if not free_ids:
+        # Exact without a solve: the DOF counts the free Points' parameters, and there are none. (Whether the pinned Points satisfy
+        # their constraints is the main solve's question, not a freedom; this is only called after it converged.)
         return FreedomResult(dof=0, dof_is_lower_bound=False, free_point_ids=frozenset())
 
     # The base: the same system with structural pins only, solved from where the sketch is (already a solution, so this only

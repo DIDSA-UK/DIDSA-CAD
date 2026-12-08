@@ -447,6 +447,6 @@ unpinned Point in `free_point_ids`, py-slvs's raw `dof` and `dof_is_lower_bound`
 **For part 4:** with a height dimension on every square of a row of squares (they restate each other through the shared edges), py-slvs solves
 the row where it is (code 5) but answers code 1 from any nudge (1e-6 mm included), and so does the main solve: a drag there fails too. The analysis
 can get no probe to solve, so it reports doubt (a lower bound, every Point free) for a sketch that is fully defined. 4a's refusal of redundant
-dimensions removes the cause (`test_a_redundant_row_of_squares_that_py_slvs_cannot_move_reports_doubt_not_a_count`; without the extra heights the
+dimensions removes the cause (`test_a_redundant_row_of_squares_reads_exact_or_doubt_never_a_wrong_count`; without the extra heights the
 row reads exact). A Horizontal Angle on a Slot's centreline is not in the Slot override's types, so a slot dimensioned that way does not converge
 (the test uses a Horizontal); a Fix on a whole Spline does not converge (its tangents sit between pinned points: 4e).

@@ -679,7 +679,8 @@ class SolveResult:
     the analysis off, or on a solve that did not converge, `dof` is
     py-slvs's raw `System.Dof`, with the drag anchors pinned if the solve
     kept them, and `dof_is_lower_bound` is True unless that count is exact:
-    code 0 (no redundant equation), converged, and no drag anchor pinned.
+    code 0 (no redundant equation), converged, and no drag anchor kept on
+    a Point the sketch does not already pin.
     `free_point_ids` is then None (off: not computed) or every unpinned
     Point (not converged: nothing is known to be fixed).
     """
@@ -1391,7 +1392,10 @@ def solve_is_accepted(sketch: Sketch, result_code: int) -> bool:
     overrides below (the residual check, the Slot and Ellipse rules), and every measured dimension holding either way.
     `_solve_sketch_once` and `freedom.analyse_freedom`'s probes both decide by this, so a probe is never trusted on a looser rule
     than the solve it measures. Part 4 of the DOF plan deletes the overrides; then this is `result_code == 0` plus the measured
-    dimensions."""
+    dimensions. A Point that is not finite is never a solution: the residual check would read a residual compared with NaN as
+    satisfied."""
+    if not all(math.isfinite(point.x) and math.isfinite(point.y) for point in sketch.points.values()):
+        return False
     converged = result_code == 0
     residual_result = _residual_verified_convergence(sketch) if not converged else None
     ellipse_owned_at_midpoint_ids = (
@@ -1641,7 +1645,10 @@ def _solve_sketch_once(
         solver_reported_failed_constraint_ids=solver_reported_failed_constraint_ids,
         detail=detail,
         # A lower bound unless py-slvs certified a full-rank system (code 0) that converged with no drag anchor pinned: anchors take
-        # away freedom the sketch itself does not (external references are the sketch's own pins, so they do not count here), and a
-        # solve that did not converge (a measured dimension can fail at code 0) has no meaningful count.
-        dof_is_lower_bound=result_code != 0 or not converged or bool(anchor_point_ids - frozenset(sketch.external_references)),
+        # away freedom the sketch itself does not (an anchor on a Point the sketch already pins, the origin, an external reference
+        # or a Fixed Point, takes nothing, so it does not count), and a solve that did not converge (a measured dimension can fail at
+        # code 0) has no meaningful count.
+        dof_is_lower_bound=result_code != 0 or not converged or any(
+            point_id != sketch.origin_point_id and not sketch.is_point_locked(point_id) for point_id in anchor_point_ids
+        ),
     )

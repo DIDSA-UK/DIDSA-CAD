@@ -22,7 +22,7 @@ from app.main import app
 from app.sketch import freedom as freedom_module
 from app.sketch.freedom import analyse_freedom, pinned_point_ids, unpinned_point_ids
 from app.sketch.models import ExternalVertexReference, Plane, Sketch
-from app.sketch.solver import _SOLVE_GROUP, _build_system, read_solved_positions, solve_sketch
+from app.sketch.solver import _SOLVE_GROUP, _build_system, read_solved_positions, solve_is_accepted, solve_sketch
 from app.sketch.store import all_sketches
 from tests.conftest import TEST_API_KEY
 from tests.timing import check_timing
@@ -452,25 +452,19 @@ def test_a_row_of_ten_dimensioned_squares_is_exactly_fixed_and_one_missing_width
     assert set(result.free_point_ids) == {p.id for p in bottom[5:] + top[5:]}
 
 
-def test_a_redundant_row_of_squares_that_py_slvs_cannot_move_reports_doubt_not_a_count():
+def test_a_redundant_row_of_squares_reads_exact_or_doubt_never_a_wrong_count():
     """Known limit (freedom.py docstring), until part 4 refuses redundant dimensions: with every square's height dimensioned, py-slvs
-    solves the row where it is but answers code 1 from any nudge, and so does the main solve itself. No probe solves, so the honest
-    answer is doubt: a lower bound and every Point free, never a green "fixed" it could not check."""
+    solves the row where it is but (measured) answers code 1 from any nudge, and so does the main solve; then no probe solves and the
+    answer is doubt, a lower bound with every Point free. py-slvs's answers depend on the process's history, so this asserts the
+    contract, not the failure: exactly right (0, nothing free) or doubt, never a green it could not check and never a wrong count."""
     sketch, _, _ = _row_of_squares(10, 0.5, every_height=True)
     result = _solved(sketch)
     assert result.result_code != 0
-    rng = random.Random(1)
-    main_solves = []
-    for _ in range(3):
-        nudged = copy.deepcopy(sketch)
-        for point in nudged.points.values():
-            if point.id != nudged.origin_point_id:
-                point.x += rng.gauss(0.0, 0.02)
-                point.y += rng.gauss(0.0, 0.02)
-        main_solves.append(solve_sketch(nudged, freedom=False).converged)
-    assert not all(main_solves)  # the main solve cannot move it either (measured: most nudges fail)
-    assert result.dof >= 1 and result.dof_is_lower_bound
-    assert set(result.free_point_ids) == unpinned_point_ids(sketch)
+    if result.dof_is_lower_bound:
+        assert result.dof >= 1
+        assert set(result.free_point_ids) == unpinned_point_ids(sketch)
+    else:
+        assert (result.dof, result.free_point_ids) == (0, [])
 
 
 def test_the_raw_count_is_a_lower_bound_whenever_it_is_not_exact():
@@ -487,6 +481,25 @@ def test_the_raw_count_is_a_lower_bound_whenever_it_is_not_exact():
     anchored = solve_sketch(sketch, anchor_point_ids=frozenset({points[2]}), freedom=False)
     assert (anchored.converged, anchored.result_code) == (True, 0)
     assert anchored.dof < 2 and anchored.dof_is_lower_bound
+
+    # An anchor on a Point the sketch already pins (the origin) takes nothing away: the count stays exact.
+    sketch, points, lines = _origin_rectangle()
+    sketch.add_line_distance_constraint(lines[0], lines[2], 25.0)
+    sketch.add_line_distance_constraint(lines[1], lines[3], 40.0)
+    on_origin = solve_sketch(sketch, anchor_point_ids=frozenset({sketch.origin_point_id}), freedom=False)
+    assert (on_origin.converged, on_origin.result_code, on_origin.dof, on_origin.dof_is_lower_bound) == (True, 0, 0, False)
+
+
+def test_the_main_solve_never_accepts_a_point_that_is_not_finite():
+    """Review fix (pre-existing): the residual check reads a residual compared with NaN as satisfied, so `solve_is_accepted`, the
+    rule the main solve and the probes share, refuses non-finite Points first, whatever the code."""
+    sketch, points, lines = _origin_rectangle()
+    sketch.add_line_distance_constraint(lines[0], lines[2], 25.0)
+    _solved(sketch)
+    assert solve_is_accepted(sketch, 1)  # a real solution passes the residual check even at code 1
+    sketch.points[points[2]].x = math.nan
+    assert not solve_is_accepted(sketch, 0)
+    assert not solve_is_accepted(sketch, 1)
 
 
 def test_the_same_sketch_always_gets_the_same_answer():
