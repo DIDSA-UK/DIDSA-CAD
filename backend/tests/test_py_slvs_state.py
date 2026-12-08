@@ -61,7 +61,9 @@ def test_a_failed_solve_leaves_nothing_behind_for_the_next_one():
     assert first.converged and first.result_code != 0  # a redundant system: the case where the stale value used to enter the step
 
     poison = solve_sketch(_poisoning_sketch(), freedom=False)
-    assert (poison.converged, poison.result_code) == (False, 1)  # still the failing solve that used to leave its values behind
+    # Still the failing solve that used to leave its values behind (code 1 on amd64; only "not converged" is asserted, since py-slvs's
+    # codes on redundant systems have differed between amd64 and arm64).
+    assert not poison.converged
 
     again_sketch = _nudged(circle)
     again = solve_sketch(again_sketch, freedom=False)

@@ -4212,6 +4212,20 @@ The contract the rest of Phase A builds on (scope 9.2): one call for the whole t
 - **Screenshots:** none (C10's brief asks for none; the changes are selection, marks and hover state, asserted in widget tests).
 - **Not verified:** nothing on a device or desktop build, or against a real backend: that the first read before an edit opens is quick enough on a large Part (C10-6), the hover light following a moving focused part (C4-3) and the viewport's report on re-entry (C4-5) need a GPU, which the tests here and CI lack (their tests skip or are absent); C4-4's GPU test skips; the section-plane part of C3-2's compare and the bulk new-project marks have no test.
 
+## 2026-12-08 — Sketch DOF plan S and 5b: a patched py-slvs, and convert decides references first (`docs/bug-report-2026-12-03-sketch-dof-plan.md`, branch `ccr-95879f97-7fyrj0`)
+
+- **S, the solver:** py-slvs 1.0.6 kept one static `System` per process, and `SolveLinearSystem` left a singular row's `X[i]` from the
+  previous solve in the Newton step of every redundant system: a solve's answer depended on what the process had solved before (part 1's
+  "found, not fixed"). No newer py-slvs or SolveSpace fork fixes it, so the backend installs 1.0.6 built from its PyPI sdist with a patch
+  (zero `X` on entry), version `1.0.6+didsa.1`: `backend/third_party/py-slvs/` (patch, `build_wheel.sh`, README). `environment.yml` no longer
+  lists py-slvs; the Dockerfile builds the wheel in its own stage; DIDSA-VR `tools/setup_test_env.sh` builds it for the test env.
+- **Measured:** the circle report and the redundant row of squares now move from any nudge in any process and read exact; across the sketch
+  tests no freedom probe fails any more (186 on redundant systems before). Before / after calibration in `app/sketch/freedom.py`.
+- **5b:** the convert routes decide every stored reference against the current bodies before matching (an index renumbered upstream no longer
+  stacks a second centre, and a rim that took over a stale index gets its own).
+- **The Pi 5 must be rebuilt by the owner** (`backend/third_party/py-slvs/README.md`, "The Pi 5 server"). Not run there; arm64 not built
+  here (CI builds it). Nothing on a device.
+
 ## 2026-12-08 — Sketch DOF plan part 1: exact DOF and per-point freedom in the backend (`docs/bug-report-2026-12-03-sketch-dof-plan.md`, branch `ccr-0c666837-qfpnrl`)
 
 - **Freedom:** `app/sketch/freedom.py` `analyse_freedom` nudges every free Point and re-solves, with py-slvs as the oracle: the rank of the
