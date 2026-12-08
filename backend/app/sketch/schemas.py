@@ -1530,12 +1530,21 @@ class ConstraintValueUpdate(BaseModel):
 
 
 class SolveResultResponse(BaseModel):
+    """A solve's outcome (`solver.SolveResult`). Freedom (plan docs/bug-report-2026-12-03-sketch-dof-plan.md, part 1c): `dof` is the
+    exact count of the sketch's degrees of freedom with only its structural pins (origin, external references, Fixed points; never
+    this request's drag anchors) unless `dof_is_lower_bound`, when the truth is at least `dof`. `free_point_ids` names every Point that
+    can still move: an entity is fully defined when none of its defining Points is in it. It is null when the request opted out
+    (`SolveRequest.freedom` false; keep the last answer) and every unpinned Point when the solve did not converge. Both fields are
+    additive: a client that ignores them keeps working."""
+
     converged: bool
     dof: int
     result_code: int
     blamed_constraint_ids: list[str]
     solver_reported_failed_constraint_ids: list[str]
     detail: str
+    dof_is_lower_bound: bool = False
+    free_point_ids: list[str] | None = None
 
 
 class SolveRequest(BaseModel):
@@ -1553,10 +1562,15 @@ class SolveRequest(BaseModel):
     sketch (all-or-nothing, as one atomic step) before the solve runs, so
     "sync every point the client moved, then solve" is one request instead
     of one PATCH per point plus the solve. The sketch origin cannot be
-    placed (same rule as PATCH .../points/{id})."""
+    placed (same rule as PATCH .../points/{id}).
+
+    `freedom` (default true): analyse the sketch's freedom after a converged solve (exact `dof`, `free_point_ids`; see
+    `SolveResultResponse`). It costs a few extra solves, so the throttled mid-drag solve sends false and keeps its last answer. Do
+    not key it on anchors: a drag's end also sends anchors and must refresh the colours."""
 
     anchor_point_ids: list[str] = []
     point_updates: list[PointPlacement] = []
+    freedom: bool = True
 
 
 class SketchStateResponse(BaseModel):
