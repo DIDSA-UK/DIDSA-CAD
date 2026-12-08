@@ -2470,7 +2470,7 @@ class _TreeRowState extends State<_TreeRow> {
         AssemblyRowKind.surfacesFolder ||
         AssemblyRowKind.curvesFolder =>
           Icons.folder_outlined,
-        // Drawn with the feature SVGs ([_liveIcon]); these are never used.
+        // Drawn with the feature SVGs ([_liveIcon], a read-only default plane too); these are never used.
         AssemblyRowKind.body || AssemblyRowKind.surface || AssemblyRowKind.curve || AssemblyRowKind.defaultPlane => Icons.tune,
         AssemblyRowKind.feature => Icons.tune,
         AssemblyRowKind.matesFolder => Icons.link,
@@ -2609,7 +2609,10 @@ class _TreeRowState extends State<_TreeRow> {
                       ? Icon(Icons.circle_outlined, size: iconSize, color: scheme.primary)
                       : r.live
                           ? _liveIcon(r, iconSize, scheme.primary)
-                          : Icon(kindIcon, size: iconSize, color: toneColour ?? scheme.onSurfaceVariant),
+                          // E1 (review): a read-only default plane (another part's Origin) keeps the plane glyph, in the read-only colour.
+                          : r.kind == AssemblyRowKind.defaultPlane
+                              ? _liveIcon(r, iconSize, toneColour ?? scheme.onSurfaceVariant)
+                              : Icon(kindIcon, size: iconSize, color: toneColour ?? scheme.onSurfaceVariant),
         ),
         const SizedBox(width: 8),
         Expanded(

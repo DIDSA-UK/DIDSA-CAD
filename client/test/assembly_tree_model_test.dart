@@ -106,6 +106,12 @@ void main() {
       expect(model.labelAtPath(['m1']), 'bracket (Mount plate) <1>');
     });
 
+    test('copyFetchedFrom carries the moved files (the sketcher\'s tree names a moved Part as the screen\'s does; E1 review)', () {
+      final screen = AssemblyTreeModel(tree: _tree('file_first'))..movedFiles = {'bracket': 'parts/Mount plate.didsa'};
+      final sketcher = AssemblyTreeModel(tree: _tree('file_first'))..copyFetchedFrom(screen);
+      expect(sketcher.labelAtPath(['m1']), 'Mount plate <1>');
+    });
+
     test('a picker locks another part\'s default planes as it locks its read-only features', () {
       final model = AssemblyTreeModel(tree: _tree('file_first'));
       model.openAll(['n1', 'n1#origin']);

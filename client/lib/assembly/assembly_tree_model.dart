@@ -1200,6 +1200,7 @@ class AssemblyTreeModel {
         a.length == b.length && b.entries.every((e) => identical(a[e.key], e.value));
     final hidden = other._sessionHidden;
     final unsavedSame = other._unsaved.length == _unsaved.length && other._unsaved.containsAll(_unsaved);
+    movedFiles = other._movedFiles; // E1 (review): the sketcher's tree names a moved Part as the screen's does
     if (sameLists(_features, other._features) &&
         sameLists(_folderItems, other._folderItems) &&
         hidden.length == _sessionHidden.length &&

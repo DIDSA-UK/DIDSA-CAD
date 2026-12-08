@@ -10178,8 +10178,8 @@ void main() {
       expect(storage.files.keys, contains('bracket.didsa'), reason: 'the file moves on Save');
       final probe = _TreeProbe(tester);
       expect(probe.unsavedRowKeys, containsAll(['', 'occ-1', 'occ-2']), reason: 'the Part, its placements and the Part that places it');
-      expect([for (final r in probe.model.visibleRows()) if (r.key == 'occ-1' || r.key == 'occ-2') r.label], ['bracket (Left Bracket) <1>', 'bracket (Left Bracket) <2>'],
-          reason: 'E1: the file has not moved yet (Save All moves it), so the row reads the file first and the Part\'s new name after it');
+      expect([for (final r in probe.model.visibleRows()) if (r.key == 'occ-1' || r.key == 'occ-2') r.label], ['Left Bracket <1>', 'Left Bracket <2>'],
+          reason: 'E1 (review): named by the file the waiting rename moves it to, so the new name reads at once (not `bracket (Left Bracket)`)');
 
       await fileMenu(tester, 'Save All');
       expect(find.text('Saved 2 file(s)'), findsOneWidget);
@@ -18792,6 +18792,16 @@ void main() {
         expect(find.descendant(of: find.byType(AssemblyTreeView), matching: find.text('bracket (Mount plate)')), findsOneWidget);
       });
 
+      testWidgets('Rename starts from the Part\'s name, not the row\'s "file (Part name)" label (E1 review)', (tester) async {
+        await openNested(tester, layout: desktop(), configure: (b) => brackets(b, 1));
+        await _TreeProbe(tester).menuAction('m1', 'Rename');
+        await settle(tester);
+        final field = tester.widget<TextFormField>(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextFormField)));
+        expect(field.controller?.text ?? field.initialValue, 'Mount plate');
+        await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+        await settle(tester);
+      });
+
       testWidgets('placed twice: "bracket (Mount plate) <1>" and "<2>"', (tester) async {
         await openNested(tester, layout: desktop(), configure: (b) => brackets(b, 2));
         expect([labelOf(tester, 'm1'), labelOf(tester, 'm2')], ['bracket (Mount plate) <1>', 'bracket (Mount plate) <2>']);
@@ -18817,6 +18827,8 @@ void main() {
         expect(_TreeProbe(tester).rowOf('plate#plane:xy').live, isFalse);
         expect(find.byKey(const ValueKey('tree-bar-hide')), findsNothing, reason: 'read-only: no bar actions');
         expect(find.byKey(const ValueKey('tree-eye:plate#plane:xy')), findsNothing, reason: 'and no eye');
+        expect(find.descendant(of: find.byKey(const ValueKey('tree-row:plate#plane:xy')), matching: find.byType(SvgIcon)), findsOneWidget,
+            reason: 'E1 (review): the plane glyph, as under the live part (not the generic one)');
         expect(tester.takeException(), isNull);
       });
 

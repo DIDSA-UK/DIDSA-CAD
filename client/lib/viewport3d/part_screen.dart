@@ -2571,7 +2571,15 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
 
   /// D7 (#20): files renamed by Rename file... that the next Save has not moved yet, by Part id. The session already uses the new path
   /// ([_relativePathByPartId]); the file on disk is at [PendingFileRename.fromPath] until [_applyPendingFileRenames] moves it.
-  Map<String, PendingFileRename> _pendingFileRenames = {};
+  Map<String, PendingFileRename> _pendingFileRenamesValue = {};
+
+  /// D7: the Rename file... moves waiting for Save, by Part id. E1 (review): setting it also names the tree's rows by those files at once
+  /// ([_syncTreeMovedFiles]), so a renamed Part reads its new name before Save, as it did before the file-first names.
+  Map<String, PendingFileRename> get _pendingFileRenames => _pendingFileRenamesValue;
+  set _pendingFileRenames(Map<String, PendingFileRename> value) {
+    _pendingFileRenamesValue = value;
+    _syncTreeMovedFiles();
+  }
 
   /// B4 true-rollback's own "pretend these Features (and hence everything
   /// depending on them) don't exist yet" state (see [_beginRollback]/
@@ -13566,6 +13574,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _focusStack = AssemblyFocusStack(part.id);
       _editAlone = null;
       _pendingFileRenames = {};
+      // E1 (review): the files moved under the last document are not this one's (Part ids are kept in the files, so they could match).
+      _movedFileByPartId = const {};
+      _syncTreeMovedFiles();
       // D6: a new document starts rolled forward (its remembered bar comes back with its features).
       _barExcludedByPart.clear();
       _barFirstById.clear();
@@ -13979,12 +13990,21 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     _treeController.refresh();
   }
 
+  /// E1: the files the tree names Parts by in place of the backend's `external_ref`: those moved by a Save ([_movedFileByPartId]) and those a
+  /// Rename file... is waiting to move. The view reads the model's rows when this screen rebuilds.
+  void _syncTreeMovedFiles() {
+    _treeModel.movedFiles = {
+      ..._movedFileByPartId,
+      for (final p in _pendingFileRenamesValue.values) p.partId: p.toPath,
+    };
+  }
+
   /// What the model keeps besides the tree: the mates and patterns under the root folders, the unsaved Parts, and the nested rows hidden for
   /// this session (as keys relative to the tree's root).
   void _syncTreeSideData() {
     _syncLevelFolderItems();
     _treeModel.documentName = _treeDocumentName;
-    _treeModel.movedFiles = _movedFileByPartId;
+    _syncTreeMovedFiles();
     _treeModel.setUnsavedPartIds(_unsavedPartIds);
     final rootPath = _treeRootPath;
     final prefix = rootPath.isEmpty ? '' : '${rootPath.join('/')}/';
@@ -28434,12 +28454,24 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// plainly rather than silently doing the narrower thing unexplained.
   ///
   /// A4: the name change goes to the occurrence on its parent Part ([_ownerPartIdOf]), also for a nested row.
+  /// E1 (review): what Rename's box starts with: a name, not the row's label (which is now `file (Part name) <n>`): the placement's own name,
+  /// else the Part's, else the file's, else the label.
+  String _renamePrefill(List<String> rowPath, OccurrenceDto occurrence) {
+    final override = occurrence.nameOverride;
+    if (AssemblyTreeNaming.hasOverride(override)) return override!;
+    final partName = _treeModel.nodeAtPath(rowPath)?.partName;
+    if (!AssemblyTreeNaming.looksGenerated(partName)) return partName!.trim();
+    final file = AssemblyTreeNaming.fileBaseName(occurrence.externalRef);
+    if (!AssemblyTreeNaming.looksGenerated(file)) return file!;
+    return _treeLabel(rowPath, occurrence);
+  }
+
   Future<void> _renameOccurrence(OccurrenceDto occurrence, {List<String>? path}) async {
     final rowPath = path ?? _focusChildPath(occurrence.id);
     final focusPartId = _ownerPartIdOf(rowPath);
     if (focusPartId == null) return;
 
-    final currentName = _treeLabel(rowPath, occurrence);
+    final currentName = _renamePrefill(rowPath, occurrence);
     final resolvedPartId = occurrence.resolvedPartId;
 
     var instanceCount = 1;

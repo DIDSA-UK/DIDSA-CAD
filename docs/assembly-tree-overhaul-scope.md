@@ -3071,7 +3071,9 @@ adds its own here.
 - E3 (medium review): `filesPlacing` reads in batches of 8 (a batch waits for its slowest file), not a pool of 8. `spare()` now compares keys too (no test: the moves run in list order, so the first spare is freed before a later move could want its name; not reproduced).
 - E1: a filter on a default plane's name (`xy`, `plane`) lists every part row with its Origin open (spec 13: the non-live Origin's planes match as the live part's do); a filter for the live part's planes alone would need a token.
 - E1: Edit Alone's and the focus-rooted tree's root row still read the Part's name alone (spec 3: `document_name` is passed only for a tree rooted at the document's root); the Edit Alone strip reads the file-first label (P-1).
-- E1: while a Rename file... waits for Save, its rows read `old file (New name)` (the file has not moved yet); after Save, the new name alone. The moved files are kept for the session only (a reopen reads the new `external_ref` anyway).
+- E1: the moved files (a waiting Rename file... and one Save moved) are kept for the screen only (a reopen reads the new `external_ref` anyway). A waiting rename that Save then fails to move still reads the new name.
+- E1 (review, fixed): the moved files also name rows while a Rename file... waits for Save; the sketcher's tree copies them; a new document starts with none; another part's default planes keep the plane glyph; Rename's box starts from the Part's name, not the `file (Part name)` label.
+- E1 (review): in the Assembly lens the live part's row lists a read-only Origin whose planes read shown even when the Part lens hides one (the lens hides the live part's data; only the live part's own Origin carries `default_planes_hidden`).
 - E1: the Flutter model gives a non-missing node without `resolved_part_id` `Component N` where the reference uses its file name (pre-existing; no vector case has such a node).
 
 ## Sources
