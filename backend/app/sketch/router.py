@@ -705,6 +705,8 @@ def _solve_result_response(result: SolveResult) -> SolveResultResponse:
         blamed_constraint_ids=result.blamed_constraint_ids,
         solver_reported_failed_constraint_ids=result.solver_reported_failed_constraint_ids,
         detail=result.detail,
+        dof_is_lower_bound=result.dof_is_lower_bound,
+        free_point_ids=result.free_point_ids,
     )
 
 
@@ -2183,7 +2185,7 @@ def solve(sketch_id: str, payload: SolveRequest | None = None) -> SolveResultRes
     sketch = _get_sketch_or_404(sketch_id)
     _apply_point_updates(sketch, payload)
     anchor_point_ids = frozenset(payload.anchor_point_ids) if payload else frozenset()
-    result = solve_sketch(sketch, anchor_point_ids=anchor_point_ids)
+    result = solve_sketch(sketch, anchor_point_ids=anchor_point_ids, freedom=payload.freedom if payload else True)
     return _solve_result_response(result)
 
 
@@ -2197,7 +2199,7 @@ def solve_and_refresh(sketch_id: str, payload: SolveRequest | None = None) -> Sk
     sketch = _get_sketch_or_404(sketch_id)
     _apply_point_updates(sketch, payload)
     anchor_point_ids = frozenset(payload.anchor_point_ids) if payload else frozenset()
-    result = solve_sketch(sketch, anchor_point_ids=anchor_point_ids)
+    result = solve_sketch(sketch, anchor_point_ids=anchor_point_ids, freedom=payload.freedom if payload else True)
     return SketchStateResponse(
         solve=_solve_result_response(result),
         points=[_point_response(sketch, point) for point in sketch.points.values()],

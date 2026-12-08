@@ -251,7 +251,7 @@ def merge_points(sketch: Sketch, point_ids: list[str], anchored_ids: set[str] | 
     absorbed = set(absorbed_list)
 
     backup = copy.deepcopy(sketch)
-    converged_before = solve_sketch(copy.deepcopy(sketch)).converged
+    converged_before = solve_sketch(copy.deepcopy(sketch), freedom=False).converged
     try:
         return _apply(sketch, keep_id, absorbed_list, absorbed, converged_before)
     except MergeRefused:
@@ -319,7 +319,7 @@ def _apply(sketch: Sketch, keep_id: str, absorbed_list: list[str], absorbed: set
             sketch.reference_dimensions[dimension_id] = ReferenceDimension(id=dimension.id, kind=dimension.kind, refs=refs)
 
     # 5. Solve. The kept Point holds its place; what hung on the absorbed ones follows.
-    solved = solve_sketch(sketch, anchor_point_ids=frozenset({keep_id}))
+    solved = solve_sketch(sketch, anchor_point_ids=frozenset({keep_id}), freedom=False)
     if converged_before and not solved.converged:
         raise MergeRefused("conflict", "That conflicts with the other constraints, so the points weren't merged.", [keep_id, *absorbed_list])
     result.converged = solved.converged

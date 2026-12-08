@@ -4212,6 +4212,27 @@ The contract the rest of Phase A builds on (scope 9.2): one call for the whole t
 - **Screenshots:** none (C10's brief asks for none; the changes are selection, marks and hover state, asserted in widget tests).
 - **Not verified:** nothing on a device or desktop build, or against a real backend: that the first read before an edit opens is quick enough on a large Part (C10-6), the hover light following a moving focused part (C4-3) and the viewport's report on re-entry (C4-5) need a GPU, which the tests here and CI lack (their tests skip or are absent); C4-4's GPU test skips; the section-plane part of C3-2's compare and the bulk new-project marks have no test.
 
+## 2026-12-08 — Sketch DOF plan part 1: exact DOF and per-point freedom in the backend (`docs/bug-report-2026-12-03-sketch-dof-plan.md`, branch `ccr-0c666837-qfpnrl`)
+
+- **Freedom:** `app/sketch/freedom.py` `analyse_freedom` nudges every free Point and re-solves, with py-slvs as the oracle: the rank of the
+  displacements is the exact DOF, a Point that never moves is fixed. Every converged solve returns it: `dof` exact, `dof_is_lower_bound`,
+  `free_point_ids` (structural pins only; drag anchors never count). `SolveRequest.freedom: false` (the throttled mid-drag solve) skips it and
+  returns `free_point_ids: null`. Additive: clients that ignore the fields keep working. The reports now read circle 1, slot 3, lost diameter 3 / 0.
+- **Cheap solve:** `reportFailed=False` on every solve; the failed list comes from a second solve only when not converged (25 dimensioned rectangles:
+  16 ms, was 2,087 ms).
+- **Removed:** `_has_free_motion` and the provisional floor (the 2026-11-17 entry's "Sketch DOF under redundancy" fix is replaced by the analysis).
+- **Differs from the plan:** the count never uses `System.Dof` (a repeated Vertical is absorbed by substitution at `result_code` 0 and undercounts),
+  the nudge is bounded to 0.02-0.05 mm, sliding and failed probes are skipped. Calibration and reasons in the module docstring and the plan's
+  Progress section.
+- **Review fixes (PR #454):** a probe counts as solved only by the main solve's own rule (`solver.solve_is_accepted`, now shared) on finite
+  positions; an SVD failure reports doubt; with the analysis off, `dof_is_lower_bound` is also true when drag anchors were kept or the solve did not
+  converge. Known limit until part 4a: a row of squares with every height dimensioned (redundant) cannot be moved by py-slvs from any nudge, so it
+  reads as doubt (lower bound, every Point free) though fully defined; without the redundant heights it reads exact.
+- **Found, not fixed (pre-existing, `main` too):** py-slvs keeps state between solves. After one failed solve of one particular sketch (built by
+  the point-merge net test), the circle report's circle fails from any nudge for the rest of the process, the main solve included (a drag there
+  would fail on a long-running server). Details and what was tried: the plan's Progress, "Found, not fixed". Needs its own session.
+- **Not verified:** no client reads the fields yet (parts 2, 3); the extra solves were not timed on the Pi 5; nothing on a device.
+
 ## 2026-12-08 — Assembly tree: second device checks and their follow-up E1-E4 (`docs/assembly-tree-overhaul-scope.md` section 15)
 
 - **Investigation (#445, merged 7 Dec):** the owner's checklist of 3 Dec (46 checks: 40 pass, 5 partial, 1 fail) recorded in
