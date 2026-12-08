@@ -900,7 +900,8 @@ def _resolve_after_refresh(
                 point.x += dx
                 point.y += dy
     guess = {pid: (p.x, p.y) for pid, p in scratch.points.items()}
-    if solve_sketch(scratch).converged:
+    # Positions only: the freedom analysis (part 1) is for the sketcher, not for a refresh inside the features listing.
+    if solve_sketch(scratch, freedom=False).converged:
         positions = {pid: (p.x, p.y) for pid, p in scratch.points.items()}
         written = True
     else:

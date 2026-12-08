@@ -378,8 +378,9 @@ Each item: after it, the sketch the tool makes solves with `result_code == 0`. A
   stack a second centre and copy on one edge. Decide each existing reference against the current bodies before matching, as part 5's
   re-attach refusal does (one reference history for both). A test: change the edge's index upstream, convert again, one centre. Done in
   session S.
-- **After parts 1 and 5 are both in:** part 5's `_resolve_after_refresh` must call `solve_sketch(scratch, freedom=False)`; with part 1's
-  default it would run the freedom analysis inside every features listing that moved a reference. (Merge note, 8 Dec.)
+- **Merge note (8 Dec), done:** part 5's `_resolve_after_refresh` calls `solve_sketch(scratch, freedom=False)`; with part 1's default it
+  would run the freedom analysis inside every features listing that moved a reference. Done where parts 1 and 5 were merged together, with
+  `test_a_refresh_re_solve_does_not_run_the_freedom_analysis` (seen failing without it).
 - Not in scope, a note only: a GET (`_sketch_reference_state` in the features listing) mutates sketches. That is why exiting the sketch
   changed the model. Moving the refresh into rebuild is a separate, larger change; raise it with the owner rather than doing it here.
 

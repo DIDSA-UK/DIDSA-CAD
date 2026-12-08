@@ -524,6 +524,21 @@ def test_a_refresh_that_moves_nothing_does_not_solve(monkeypatch):
     assert len(calls) == 1
 
 
+def test_a_refresh_re_solve_does_not_run_the_freedom_analysis(monkeypatch):
+    """The refresh runs inside the features listing (a GET): its re-solve needs positions only, not part 1's probes, which would add several solves
+    per sketch to every listing that moved a reference."""
+    import app.sketch.freedom as freedom
+
+    part_id, base, centre_id, radius_id, sketch, converted = _converted_construction_rim()
+    calls = []
+    real = freedom.analyse_freedom
+    monkeypatch.setattr(freedom, "analyse_freedom", lambda s, *a, **k: calls.append(1) or real(s, *a, **k))
+    _move_base_circle(base, centre_id, radius_id, 1.0, 0.0, 5.0)
+    _feature(part_id, sketch["id"])
+    assert _xy(_points(sketch), converted["center_point_id"]) == pytest.approx((1.0, 0.0))  # the refresh did run
+    assert calls == []
+
+
 def test_a_refresh_with_a_copy_circle_id_naming_no_circle_is_harmless():
     """Owner decision 2026-12-04: a copy the user trimmed (into an Arc) is theirs and stops following. The reference then names a Circle that is gone;
     a refresh must still move the centre and the user's geometry on it, and flag nothing."""

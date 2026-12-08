@@ -8,13 +8,13 @@ decisions, and the session must read it.
 in `main` (DIDSA-CAD #443, #444, 4 Dec). Checked 8 Dec: nothing merged since touches the sketcher, the solver or the DOF code in either
 repo, so P1-P5 stand as written; the tree work (contract v6) changed Part O, which the plan and the O0 brief now reflect.
 
-**8 Dec: P1 (#454) and P5 (#453) are in review.** They found pre-existing bugs; the plan's "Found by parts 1 and 5" says where each went.
+**8 Dec: P1 (#454) and P5 (#453) are merged together with the plan update.** They found pre-existing bugs; the plan's "Found by parts 1 and 5" says where each went.
 New session **S** (the solver's own state bug) runs in wave 2 and gates P4-I; P4-I and P4-II carry the other findings.
 
 | Wave | Session | Repos to attach | Starts when | Model, effort |
 |---|---|---|---|---|
-| 1 | **P1** Backend freedom analysis | DIDSA-CAD, DIDSA-VR (for the env script) | in review, PR #454 | Opus, high |
-| 1 | **P5** Refresh re-solves | DIDSA-CAD, DIDSA-VR (env script) | in review, PR #453 | Opus, medium |
+| 1 | **P1** Backend freedom analysis | DIDSA-CAD, DIDSA-VR (for the env script) | done (merged with P5 and the plan update in one PR) | Opus, high |
+| 1 | **P5** Refresh re-solves | DIDSA-CAD, DIDSA-VR (env script) | done (merged with P1 and the plan update in one PR) | Opus, medium |
 | 1 | **O0** Origin design (with the owner) | DIDSA-CAD, DIDSA-VR | now (independent) | Opus, high |
 | 2 | **P2** Flutter colours | DIDSA-CAD, DIDSA-VR (env script) | P1 merged | Sonnet, medium |
 | 2 | **P3** VR colours | DIDSA-VR, DIDSA-CAD | P1 merged | Sonnet, high |
