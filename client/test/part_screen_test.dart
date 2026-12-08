@@ -6001,6 +6001,135 @@ void main() {
       await tapStartCommand(tester, 'Extrude');
     }
 
+    // E3 (general comment 3: Extrude asked for a sketch in a part with none, and nothing but Esc got out).
+    Future<_FakeSketchBackend> openPart(WidgetTester tester, {List<Map<String, dynamic>> seedFeatures = const [], Future<void>? profileGate, String profileStatus = 'closed_loop'}) async {
+      final backend = _FakeDocumentBackend(seedFeatures: [...seedFeatures]);
+      final documentApi = DocumentApiClient(httpClient: MockClient((request) async => backend.handle(request)));
+      final sketchBackend = _FakeSketchBackend(profileStatus: profileStatus);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PartScreen(
+            documentApi: documentApi,
+            sketchApiFactory: () => SketchApiClient(httpClient: MockClient((r) async {
+              if (profileGate != null && r.url.path.endsWith('/profile')) await profileGate;
+              return sketchBackend.handle(r);
+            })),
+          ),
+        ),
+      );
+      await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
+      return sketchBackend;
+    }
+
+    final bannerKey = find.byKey(const ValueKey('tree-picker-banner'));
+    final cancelKey = find.byKey(const ValueKey('tree-picker-cancel'));
+    final newSketchKey = find.byKey(const ValueKey('tree-picker-new-sketch'));
+
+    testWidgets('E3: Extrude on a part with no sketch says so, with New sketch and Cancel; Cancel leaves no picker', (tester) async {
+      await openPart(tester);
+      await tapAddFeatureExtrude(tester);
+      await tester.pump();
+
+      expect(bannerKey, findsOneWidget);
+      expect(find.text('No sketch with a closed profile in this part'), findsOneWidget);
+      expect(find.text('Select a sketch to extrude'), findsNothing);
+      expect(newSketchKey, findsOneWidget);
+      expect(cancelKey, findsOneWidget);
+
+      await tester.tap(cancelKey);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(bannerKey, findsNothing);
+      expect(find.text('No sketch with a closed profile in this part'), findsNothing);
+      // The picker is gone: Extrude starts it afresh.
+      await tapAddFeatureExtrude(tester);
+      await tester.pump();
+      expect(find.text('No sketch with a closed profile in this part'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('E3: New sketch on the empty picker cancels the Extrude and opens the sketcher', (tester) async {
+      await openPart(tester);
+      await toggleSelectionMode(tester);
+      await tapAddFeatureExtrude(tester);
+      await tester.pump();
+      await tester.tap(newSketchKey);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(bannerKey, findsNothing, reason: 'the pending Extrude is cancelled');
+
+      tester.widget<PartViewport>(find.byType(PartViewport)).onSelectionToggle!(
+        const SelectionEntityRef(kind: SelectionEntityKind.referencePlane, referencePlaneKind: ReferencePlaneKind.xy),
+      );
+      await _pumpUntil(tester, () => find.text('Continue').evaluate().isNotEmpty);
+      await tester.tap(find.text('Continue'));
+      await _pumpUntil(tester, () => find.text('DIDSA-CAD Sketch').evaluate().isNotEmpty);
+      expect(find.text('DIDSA-CAD Sketch'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('E3: the empty note waits for the check; a part whose only sketch is open gets it once the check answers', (tester) async {
+      final gate = Completer<void>();
+      await openPart(
+        tester,
+        seedFeatures: [
+          {'type': 'sketch', 'id': 'feature-1', 'sketch_id': 'sketch-1', 'locked': false},
+        ],
+        profileGate: gate.future,
+        profileStatus: 'open',
+      );
+      await tapAddFeatureExtrude(tester);
+      await tester.pump();
+      // The eligible set is empty while the check runs: that is not "none".
+      expect(find.text('Select a sketch to extrude'), findsOneWidget);
+      expect(find.text('No sketch with a closed profile in this part'), findsNothing);
+      expect(cancelKey, findsOneWidget, reason: 'Cancel is there for every picker, at once');
+      expect(newSketchKey, findsNothing);
+
+      gate.complete();
+      await _pumpUntil(tester, () => find.text('No sketch with a closed profile in this part').evaluate().isNotEmpty);
+      expect(newSketchKey, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('E3: a picker with a sketch to pick has Cancel and no New sketch', (tester) async {
+      await openPart(tester, seedFeatures: [
+        {'type': 'sketch', 'id': 'feature-1', 'sketch_id': 'sketch-1', 'locked': false},
+      ]);
+      await tapAddFeatureExtrude(tester);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text('Select a sketch to extrude'), findsOneWidget);
+      expect(cancelKey, findsOneWidget);
+      expect(newSketchKey, findsNothing);
+      await tester.tap(cancelKey);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('Select a sketch to extrude'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('E3: the feature pickers and the Surface sketch picker have Cancel too (Back and Esc did not reach them)', (tester) async {
+      await openPart(tester);
+      await tapStartCommand(tester, 'Extrude Surface');
+      await tester.pump();
+      expect(find.text('No sketch in this part'), findsOneWidget);
+      await tester.tap(cancelKey);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(bannerKey, findsNothing);
+
+      await tapStartCommand(tester, 'Thicken');
+      await tester.pump();
+      expect(find.text('Select a surface to thicken'), findsOneWidget);
+      expect(newSketchKey, findsNothing);
+      await tester.tap(cancelKey);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(bannerKey, findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('opens the Feature tree with the picker banner visible', (tester) async {
       final backend = _FakeDocumentBackend(
         seedFeatures: [
@@ -17679,13 +17808,12 @@ void main() {
             expect(find.byKey(const ValueKey('mate-edit-panel')), findsNothing);
           });
 
-          testWidgets('on the phone Edit is still a dialog (a docked column does not exist there); Save sends the edit', (tester) async {
-            tester.view.physicalSize = const Size(390, 844);
-            tester.view.devicePixelRatio = 1;
-            addTearDown(tester.view.reset);
-            final backend = await openRootMate(tester);
-            await tapQuickButton(tester, 'quick-tree-fab');
-            await settle(tester);
+          // E3 (P-6): the phone's Edit is X4's panel in the bottom tool frame, not a dialog over the view.
+          Future<void> chooseEditOnPhone(WidgetTester tester) async {
+            if (find.byType(AssemblyTreeView).evaluate().isEmpty || find.byKey(const ValueKey('start-fab')).evaluate().isNotEmpty) {
+              await tapQuickButton(tester, 'quick-tree-fab');
+              await settle(tester);
+            }
             _TreeProbe(tester).model.setOpen('#mates', true);
             _TreeProbe(tester).view.controller!.refresh();
             await settle(tester);
@@ -17695,13 +17823,59 @@ void main() {
             await tester.tap(find.text('Edit'));
             await settle(tester);
             await tester.pump(const Duration(seconds: 1));
-            expect(find.byType(AlertDialog), findsOneWidget);
-            expect(find.byKey(const ValueKey('mate-edit-panel')), findsNothing);
-            await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Save')));
+          }
+
+          testWidgets('E3: on a 390 x 844 phone Edit is a bottom panel, nothing covers the viewport above it, and Save sends the edit', (tester) async {
+            tester.view.physicalSize = const Size(390, 844);
+            tester.view.devicePixelRatio = 1;
+            addTearDown(tester.view.reset);
+            final backend = await openRootMate(tester);
+            final barriersBefore = find.byType(ModalBarrier).evaluate().length;
+            await chooseEditOnPhone(tester);
+            expect(find.byType(AlertDialog), findsNothing);
+            expect(find.byKey(const ValueKey('mate-edit-panel')), findsOneWidget);
+            expect(find.byKey(const ValueKey('docked-tool-panel')), findsNothing, reason: 'the phone frame, not the desktop column');
+            expect(find.byType(ModalBarrier).evaluate().length, barriersBefore, reason: 'nothing covers the viewport');
+            // The panel is across the bottom; a press above it reaches the viewport, and a right drag there pans the camera.
+            expect(hits<ResizableToolPanel>(tester, const Offset(195, 830)), isTrue, reason: 'across the bottom');
+            expect(hits<ResizableToolPanel>(tester, const Offset(20, 830)), isTrue, reason: 'the whole width');
+            const above = Offset(195, 200);
+            expect(hits<ResizableToolPanel>(tester, above), isFalse);
+            expect(hits<ModalBarrier>(tester, above), isFalse);
+            expect(hits<AssemblyTreeView>(tester, above), isFalse, reason: 'the tree sheet is down at peek');
+            expect(tester.getRect(find.byType(PartViewport)).contains(above), isTrue, reason: 'the point is the viewport\'s');
+            // (A drag there cannot be followed to the camera headless: the viewport's pointer listener is built only once its GPU scene exists,
+            // as X4's desktop test says. This checks that nothing over the viewport would stop it.)
+            await tester.pump();
+            expect(find.byKey(const ValueKey('mate-edit-panel')), findsOneWidget, reason: 'and the panel stays');
+
+            await tester.tap(find.byKey(const ValueKey('mate-edit-save')));
             await settle(tester);
             await settle(tester);
             expect(backend.mateUpdates, hasLength(1));
-            expect(find.byType(AlertDialog), findsNothing);
+            expect(find.byKey(const ValueKey('mate-edit-panel')), findsNothing);
+          });
+
+          testWidgets('E3: on the phone Cancel and Back end Edit Mate without sending, and the tree sheet is at peek meanwhile', (tester) async {
+            tester.view.physicalSize = const Size(390, 844);
+            tester.view.devicePixelRatio = 1;
+            addTearDown(tester.view.reset);
+            final backend = await openRootMate(tester);
+            await chooseEditOnPhone(tester);
+            expect(find.byKey(const ValueKey('mate-edit-panel')), findsOneWidget);
+            expect(_TreeProbe(tester).view.sheetHeight, AssemblyTreeSheetHeight.peek, reason: 'a tool panel holds the sheet at peek');
+            await tester.tap(find.byKey(const ValueKey('mate-edit-cancel')));
+            await settle(tester);
+            expect(find.byKey(const ValueKey('mate-edit-panel')), findsNothing);
+            expect(_TreeProbe(tester).view.sheetHeight, isNot(AssemblyTreeSheetHeight.peek), reason: 'the sheet comes back');
+
+            await chooseEditOnPhone(tester);
+            expect(find.byKey(const ValueKey('mate-edit-panel')), findsOneWidget);
+            await tester.binding.handlePopRoute();
+            await settle(tester);
+            expect(find.byKey(const ValueKey('mate-edit-panel')), findsNothing, reason: 'Back cancels it, as it dismissed the dialog');
+            expect(find.byType(AlertDialog), findsNothing, reason: 'Back did not ask to leave the part');
+            expect(backend.mateUpdates, isEmpty);
           });
 
           testWidgets('an open Edit ends as a Cancel when another tool opens over it', (tester) async {

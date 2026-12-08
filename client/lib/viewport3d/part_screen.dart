@@ -4365,6 +4365,12 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// re-checks the tapped Sketch itself.
   Set<String> _pickableSketchIds = {};
 
+  /// E3: whether the open sketch picker's eligible set ([_treePickableSketchIds]) has answered. Each set starts empty while its check runs,
+  /// so an empty set alone does not mean "nothing to pick". One flag serves every sketch picker (only one is open at a time); each start
+  /// clears it and bumps [_sketchPickerCheck], so a check started for an earlier picker does not answer for this one.
+  bool _treeSketchPickerChecked = false;
+  int _sketchPickerCheck = 0;
+
   /// Pattern/Mirror scoping's Phase 6 (`docs/pattern-mirror-scope.md`
   /// §2.8/§4): non-null while the Build Tree is acting as a multi-select
   /// Feature picker for [MirrorPanel]/[PatternPanel]'s own `source_
@@ -9361,6 +9367,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _toolbarOpen = false;
       _planeSelectionModeStack.pop();
       _pickableSweepSketchIds = {};
+      _treeSketchPickerChecked = false;
+      _sketchPickerCheck++;
     });
     _refreshPickableSweepSketchIds();
   }
@@ -9368,14 +9376,16 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// Mirrors [_refreshPickableRevolveSketchIds] exactly, for the Sweep
   /// picker.
   Future<void> _refreshPickableSweepSketchIds() async {
+    final check = _sketchPickerCheck;
     final sketchFeatures = _features.where((f) => f.type == 'sketch').toList();
     final results = await Future.wait(sketchFeatures.map((feature) async {
       final reason = await _checkExtrudeEligibility(feature);
       return MapEntry(feature.id, reason == null);
     }));
-    if (!mounted || !_sweepSketchPickerActive) return;
+    if (!mounted || !_sweepSketchPickerActive || check != _sketchPickerCheck) return;
     setState(() {
       _pickableSweepSketchIds = {for (final entry in results) if (entry.value) entry.key};
+      _treeSketchPickerChecked = true;
     });
   }
 
@@ -17817,6 +17827,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _toolbarOpen = false;
       _planeSelectionModeStack.pop();
       _pickableSketchIds = {};
+      _treeSketchPickerChecked = false;
+      _sketchPickerCheck++;
     });
     _refreshPickableSketchIds();
   }
@@ -17827,14 +17839,16 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// rather than trusting this set, so a stale or still-in-flight result
   /// here can never let an ineligible Sketch through.
   Future<void> _refreshPickableSketchIds() async {
+    final check = _sketchPickerCheck;
     final sketchFeatures = _features.where((f) => f.type == 'sketch').toList();
     final results = await Future.wait(sketchFeatures.map((feature) async {
       final reason = await _checkExtrudeEligibility(feature);
       return MapEntry(feature.id, reason == null);
     }));
-    if (!mounted || !_sketchPickerActive) return;
+    if (!mounted || !_sketchPickerActive || check != _sketchPickerCheck) return;
     setState(() {
       _pickableSketchIds = {for (final entry in results) if (entry.value) entry.key};
+      _treeSketchPickerChecked = true;
     });
   }
 
@@ -17905,6 +17919,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         for (final f in _features)
           if (f.type == 'sketch') f.id,
       };
+      // Every sketch can be picked: the set is the answer.
+      _treeSketchPickerChecked = true;
+      _sketchPickerCheck++;
     });
   }
 
@@ -18153,20 +18170,24 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _toolbarOpen = false;
       _planeSelectionModeStack.pop();
       _pickableRevolveSketchIds = {};
+      _treeSketchPickerChecked = false;
+      _sketchPickerCheck++;
     });
     _refreshPickableRevolveSketchIds();
   }
 
   /// Mirrors [_refreshPickableSketchIds] exactly, for the Revolve picker.
   Future<void> _refreshPickableRevolveSketchIds() async {
+    final check = _sketchPickerCheck;
     final sketchFeatures = _features.where((f) => f.type == 'sketch').toList();
     final results = await Future.wait(sketchFeatures.map((feature) async {
       final reason = await _checkRevolveEligibility(feature);
       return MapEntry(feature.id, reason == null);
     }));
-    if (!mounted || !_revolveSketchPickerActive) return;
+    if (!mounted || !_revolveSketchPickerActive || check != _sketchPickerCheck) return;
     setState(() {
       _pickableRevolveSketchIds = {for (final entry in results) if (entry.value) entry.key};
+      _treeSketchPickerChecked = true;
     });
   }
 
@@ -20530,20 +20551,24 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _toolbarOpen = false;
       _planeSelectionModeStack.pop();
       _pickablePlanarSurfaceSketchIds = {};
+      _treeSketchPickerChecked = false;
+      _sketchPickerCheck++;
     });
     _refreshPickablePlanarSurfaceSketchIds();
   }
 
   /// Mirrors [_refreshPickableRevolveSketchIds] exactly.
   Future<void> _refreshPickablePlanarSurfaceSketchIds() async {
+    final check = _sketchPickerCheck;
     final sketchFeatures = _features.where((f) => f.type == 'sketch').toList();
     final results = await Future.wait(sketchFeatures.map((feature) async {
       final reason = await _checkExtrudeEligibility(feature);
       return MapEntry(feature.id, reason == null);
     }));
-    if (!mounted || !_planarSurfaceSketchPickerActive) return;
+    if (!mounted || !_planarSurfaceSketchPickerActive || check != _sketchPickerCheck) return;
     setState(() {
       _pickablePlanarSurfaceSketchIds = {for (final entry in results) if (entry.value) entry.key};
+      _treeSketchPickerChecked = true;
     });
   }
 
@@ -20788,6 +20813,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         for (final f in _features)
           if (f.type == 'sketch') f.id,
       };
+      // Every sketch can be picked: the set is the answer.
+      _treeSketchPickerChecked = true;
+      _sketchPickerCheck++;
     });
   }
 
@@ -21103,6 +21131,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         for (final f in _features)
           if (f.type == 'sketch') f.id,
       };
+      // Every sketch can be picked: the set is the answer.
+      _treeSketchPickerChecked = true;
+      _sketchPickerCheck++;
     });
   }
 
@@ -27524,8 +27555,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     }
   }
 
-  /// X4 (F7): the desktop's Edit Mate panel, docked at the left like New Mate's ([_desktopToolPanelOpen]); null while none is open. Built from
-  /// [_openMateEdit]'s own state, so it repaints through [setState]. The phone keeps the dialog.
+  /// X4 (F7): the Edit Mate panel, docked at the left on the desktop like New Mate's ([_desktopToolPanelOpen]), and (E3, P-6) across the bottom
+  /// on the phone like New Mate's; null while none is open. Built from [_openMateEdit]'s own state, so it repaints through [setState].
   Widget Function()? _mateEditPanel;
   Completer<bool>? _mateEditDone;
   bool get _mateEditActive => _mateEditPanel != null;
@@ -27747,67 +27778,51 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
 
     unawaited(refreshPreview());
     final bool? save;
-    if (_desktopLayout) {
-      // X4 (F7): on the desktop Edit docks in the left pane like New Mate, so the viewport stays live while it is open (the ghost preview
-      // follows the fields, pan / orbit work, nothing covers the view). The phone keeps the dialog: its bottom sheet and a modal fit a
-      // small screen, and a docked column does not exist there.
-      final done = Completer<bool>();
-      _mateEditDone = done;
-      _mateEditFocusKey = (_focusStack?.currentOccurrencePath ?? const <String>[]).join('/');
-      _mateEditMateId = _mates.any((m) => m.id == mate.id) ? mate.id : null;
-      void close(bool saved) {
-        if (!done.isCompleted) done.complete(saved);
-      }
-
-      dialogRefresh = () {
-        if (mounted) setState(() {});
-      };
-      setState(() {
-        _mateEditPanel = () => ResizableToolPanel(
-              key: const ValueKey('mate-edit-panel'),
-              title: 'Edit ${mateLabel(mate)} Mate',
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  editBody((fn) => setState(fn)),
-                  const SizedBox(height: 12),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      ToolPanelKeys(onConfirm: canSave() ? () => close(true) : null, onCancel: () => close(false)),
-                      TextButton(key: const ValueKey('mate-edit-cancel'), onPressed: () => close(false), child: const Text('Cancel')),
-                      const SizedBox(width: 8),
-                      FilledButton(key: const ValueKey('mate-edit-save'), onPressed: canSave() ? () => close(true) : null, child: const Text('Save')),
-                    ],
-                  ),
-                ],
-              ),
-            );
-      });
-      save = await done.future;
-      _mateEditDone = null;
-      if (mounted) setState(() => _mateEditPanel = null);
-    } else {
-      save = await showDialog<bool>(
-        context: context,
-        // Light barrier: the ghost behind the dialog is the point of the live preview.
-        barrierColor: Colors.black12,
-        builder: (context) => StatefulBuilder(
-          builder: (context, setDialogState) {
-            dialogRefresh = () => setDialogState(() {});
-            return AlertDialog(
-              title: Text('Edit ${mateLabel(mate)} Mate'),
-              content: editBody(setDialogState),
-              actions: [
-                TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
-                FilledButton(onPressed: canSave() ? () => Navigator.of(context).pop(true) : null, child: const Text('Save')),
-              ],
-            );
-          },
-        ),
-      );
+    // X4 (F7): on the desktop Edit docks in the left pane like New Mate; E3 (P-6): on the phone it is the same panel in the bottom tool frame
+    // (as New Mate's), not a dialog over the view. Either way the viewport stays live while it is open: the ghost preview follows the fields,
+    // pan and orbit work, nothing covers the view.
+    final done = Completer<bool>();
+    _mateEditDone = done;
+    _mateEditFocusKey = (_focusStack?.currentOccurrencePath ?? const <String>[]).join('/');
+    _mateEditMateId = _mates.any((m) => m.id == mate.id) ? mate.id : null;
+    void close(bool saved) {
+      if (!done.isCompleted) done.complete(saved);
     }
+
+    dialogRefresh = () {
+      if (mounted) setState(() {});
+    };
+    setState(() {
+      if (!_desktopLayout) {
+        // As New Mate: the phone's Menu and floating tree close (a tree sheet drops to peek and comes back after, [_treeSheetToolOpen]).
+        _toolbarOpen = false;
+        _featureTreeVisible = false;
+      }
+      _mateEditPanel = () => ResizableToolPanel(
+            key: const ValueKey('mate-edit-panel'),
+            title: 'Edit ${mateLabel(mate)} Mate',
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                editBody((fn) => setState(fn)),
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    ToolPanelKeys(onConfirm: canSave() ? () => close(true) : null, onCancel: () => close(false)),
+                    TextButton(key: const ValueKey('mate-edit-cancel'), onPressed: () => close(false), child: const Text('Cancel')),
+                    const SizedBox(width: 8),
+                    FilledButton(key: const ValueKey('mate-edit-save'), onPressed: canSave() ? () => close(true) : null, child: const Text('Save')),
+                  ],
+                ),
+              ],
+            ),
+          );
+    });
+    save = await done.future;
+    _mateEditDone = null;
+    if (mounted) setState(() => _mateEditPanel = null);
     dialogRefresh = null;
     // Cancel, Save and a dismissed dialog all end the live preview. Not while New Mate is open over an Edit that [_syncMateEdit] ended: the
     // token and the ghost are New Mate's then (review).
@@ -30044,6 +30059,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (_toolbarOpen && !_desktopLayout) {
       // The phone layout's Menu panel is a short-lived overlay: Back closes it before anything else.
       setState(() => _toolbarOpen = false);
+    } else if (_mateEditDone != null && !_mateEditDone!.isCompleted) {
+      // E3 (P-6): Back cancels Edit Mate's panel, as it dismissed the dialog the phone had.
+      _mateEditDone!.complete(false);
     } else if (_activeMultiSelect != null) {
       // Feature 1 (tree multi-select): back cancels the session, same
       // as the action bar's own Cancel.
@@ -30072,6 +30090,19 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _cancelLoftSurfaceSketchPicker();
     } else if (_ruledSurfaceSketchPickerActive) {
       _cancelRuledSurfaceSketchPicker();
+    } else if (_surfaceSketchPickerActive) {
+      // E3: the tree pickers Back and Esc did not reach (the banner's Cancel comes here too).
+      _cancelSurfaceSketchPicker();
+    } else if (_thickenSourcePickerActive) {
+      _cancelThickenSourcePicker();
+    } else if (_knitSurfacePickerActive) {
+      _cancelKnitSurfacePicker();
+    } else if (_solidFromSurfacesPickerActive) {
+      _cancelSolidFromSurfacesPicker();
+    } else if (_offsetSurfaceSourcePickerActive) {
+      _cancelOffsetSurfaceSourcePicker();
+    } else if (_sourceFeaturePickerTarget != null) {
+      _cancelSourceFeaturePicker();
     } else if (_profilePickerActive) {
       _cancelProfilePicker();
     } else if (_pathPickerActive) {
@@ -31266,6 +31297,27 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
 
   String? _treePickerSignature;
 
+  /// E3: what the banner says once the open sketch picker's check has answered and no sketch of the part can be used (general comment 3:
+  /// Extrude asked for a sketch in a part with none, and the banner gave no way out). Null while the check runs, when a sketch can be picked,
+  /// and for the feature pickers.
+  String? get _treePickerEmptyNote {
+    if (!_treeSketchPickerMode || !_treeSketchPickerChecked || _treePickableSketchIds.isNotEmpty) return null;
+    if (_surfaceSketchPickerActive || _revolveSurfaceSketchPickerActive || _sweptSurfaceSketchPickerActive) return 'No sketch in this part';
+    if (_revolveSketchPickerActive) return 'No sketch with a closed profile or an open line in this part';
+    return 'No sketch with a closed profile in this part';
+  }
+
+  /// E3: the empty sketch picker's New sketch: the pending tool is cancelled and a sketch starts (pick its plane or face).
+  void _treePickerCancel() {
+    // The phone's Menu panel is closed when a picker opens, so this reaches the picker (as Back does).
+    _cancelActiveMode();
+  }
+
+  void _treePickerNewSketch() {
+    _cancelActiveMode();
+    _startNewSketchPicker();
+  }
+
   /// The live part is drawn while the Part lens is on, and while a tree picker picks from it (a picker can be opened from either lens).
   bool get _treeLiveShown => _lens == AssemblyLens.part || _treePickerActive;
 
@@ -32322,6 +32374,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       canDragRow: flyout ? null : _canDragTreeRow,
       dropReason: flyout ? null : _treeDropReason,
       onRowDrop: flyout ? null : _onTreeRowDrop,
+      // E3: a way out of every picker on its banner, and New sketch when a sketch picker has nothing to pick.
+      onPickerCancel: _treePickerCancel,
+      pickerEmptyNote: _treePickerEmptyNote,
+      onPickerNewSketch: _treePickerNewSketch,
       onEditSelected: live ? _editLiveRow : null,
       // D6 (#17): Roll back to here (a feature's bar), Roll forward (the bar row's, the strip's, a double-click on the bar); the rollback bar
       // is the live part's, and waits while an edit's panel or a tool is open.
@@ -32512,7 +32568,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// A tool panel (bottom-docked, like the sheet) is open: the sheet drops to peek under it, and comes back to its height after. Not a tree
   /// picker (the sketch picker, a source picker, the component pattern's source pick): those need the rows.
   bool get _treeSheetToolOpen =>
-      (_anyToolPanelOpen || _mateActive || _componentPatternPanelActive) &&
+      (_anyToolPanelOpen || _mateActive || _mateEditActive || _componentPatternPanelActive) &&
       !_treePickerActive &&
       _sourceFeaturePickerTarget == null &&
       !(_componentPatternPanelActive && _componentPatternPickingSources);
