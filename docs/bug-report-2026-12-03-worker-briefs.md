@@ -8,15 +8,23 @@ decisions, and the session must read it.
 in `main` (DIDSA-CAD #443, #444, 4 Dec). Checked 8 Dec: nothing merged since touches the sketcher, the solver or the DOF code in either
 repo, so P1-P5 stand as written; the tree work (contract v6) changed Part O, which the plan and the O0 brief now reflect.
 
-| Wave | Session | Repos to attach | Starts when |
-|---|---|---|---|
-| 1 | **P1** Backend freedom analysis | DIDSA-CAD, DIDSA-VR (for the env script) | now |
-| 1 | **P5** Refresh re-solves | DIDSA-CAD, DIDSA-VR (env script) | now (independent of P1) |
-| 1 | **O0** Origin design (with the owner) | DIDSA-CAD, DIDSA-VR | now (independent) |
-| 2 | **P2** Flutter colours | DIDSA-CAD, DIDSA-VR (env script) | P1 merged |
-| 2 | **P3** VR colours | DIDSA-VR, DIDSA-CAD | P1 merged |
-| 3 | **P4-I** Refuse redundant constraints (4a-4c) | DIDSA-CAD, DIDSA-VR | P1, P2, P3 merged |
-| 4 | **P4-II** Independent shape sets, delete the repair stack (4d, 4e, deletion) | DIDSA-CAD, DIDSA-VR | P4-I merged |
+| Wave | Session | Repos to attach | Starts when | Model, effort |
+|---|---|---|---|---|
+| 1 | **P1** Backend freedom analysis | DIDSA-CAD, DIDSA-VR (for the env script) | now | Opus, high |
+| 1 | **P5** Refresh re-solves | DIDSA-CAD, DIDSA-VR (env script) | now (independent of P1) | Opus, medium |
+| 1 | **O0** Origin design (with the owner) | DIDSA-CAD, DIDSA-VR | now (independent) | Opus, high |
+| 2 | **P2** Flutter colours | DIDSA-CAD, DIDSA-VR (env script) | P1 merged | Sonnet, medium |
+| 2 | **P3** VR colours | DIDSA-VR, DIDSA-CAD | P1 merged | Sonnet, high |
+| 3 | **P4-I** Refuse redundant constraints (4a-4c) | DIDSA-CAD, DIDSA-VR | P1, P2, P3 merged | Opus, high |
+| 4 | **P4-II** Independent shape sets, delete the repair stack (4d, 4e, deletion) | DIDSA-CAD, DIDSA-VR | P4-I merged | Opus, high |
+
+**Why these models.** Opus where the work needs judgement the plan cannot settle in advance: P1 calibrates a numerical method
+(thresholds, the probe's failure modes) that every later part trusts; P5 is small but every earlier attempt at this code had a subtle
+hole the reviews found; O0 designs a schema across both repos with the owner; P4-I changes behaviour in three codebases at once (the
+backend's refusal, two clients' undo and ghost paths); P4-II deletes the solver's safety net and must find every source of redundancy
+first. Sonnet where the backend's answer is settled and the client work follows it: P2 and P3 replace counting with a set the backend
+sends, against tests the brief names. P3 gets high effort for its extra pieces (an e2e test, deleted fixtures, a second repo's PR).
+Effort is the session's own; the reviews keep the levels in the briefs (`/code-review high`, then `medium`) whatever the model.
 
 P1 and P5 both edit `backend/app/sketch/solver.py` callers lightly; if both are open at once, the second to merge rebases.
 O1-O5 get their own briefs from O0's output (`docs/origin-scope.md`), not from this file.
