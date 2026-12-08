@@ -7,12 +7,17 @@ and the session must read it. The results behind it are `docs/assembly-tree/devi
 **Before any session:** merge the investigation's PRs (branch `ccr-c873ca12-jhvboi` in DIDSA-CAD and in DIDSA-VR). The DIDSA-CAD one holds
 section 15, this file, the mouse-pan and phone-menu fixes; the DIDSA-VR one holds H-5.
 
-| Order | Session | Chunk | Repos to attach | Model | Starts when |
-|---|---|---|---|---|---|
-| 1 | T1a | **E2** highlight, Select Other, sheet height, the bar on the phone | DIDSA-CAD, DIDSA-VR (env script) | mid-tier | the investigation merged |
-| 2 | T1b | **E3** picker Cancel, Edit Mate panel on the phone, Rename file... speed | DIDSA-CAD, DIDSA-VR (env script) | strongest | E2 merged |
-| 3 | T2 | **E1** contract v6: file-first names, Origin under every part | DIDSA-CAD, DIDSA-VR (env script) | strongest | E3 merged |
-| 4 | T3 | **E4** VR adopts v6 | DIDSA-VR, DIDSA-CAD | mid-tier | E1 merged |
+| Order | Session | Chunk | Repos to attach | Model | Recommended (model, effort) | Starts when |
+|---|---|---|---|---|---|---|
+| 1 | T1a | **E2** highlight, Select Other, sheet height, the bar on the phone | DIDSA-CAD, DIDSA-VR (env script) | mid-tier | Sonnet, high | the investigation merged |
+| 2 | T1b | **E3** picker Cancel, Edit Mate panel on the phone, Rename file... speed | DIDSA-CAD, DIDSA-VR (env script) | strongest | Opus, high | E2 merged |
+| 3 | T2 | **E1** contract v6: file-first names, Origin under every part | DIDSA-CAD, DIDSA-VR (env script) | strongest | Opus, high | E3 merged |
+| 4 | T3 | **E4** VR adopts v6 | DIDSA-VR, DIDSA-CAD | mid-tier | Sonnet, medium | E1 merged |
+
+Effort: **high** where a chunk changes behaviour in `part_screen.dart`'s flows or the contract (E2's gestures and highlight, E3's tool flows and
+file moves, E1's spec, reference and vectors), where a missed case is a quiet bug; **medium** for E4, which follows a fixed contract and the
+vectors check it. Opus where a chunk spans many flows or changes the contract (E3, E1); Sonnet where the work is bounded and tested by vectors
+or widget tests (E2, E4). The reviews keep their own levels (`/code-review high`, then medium on the fix commit) whatever the session's effort.
 
 E1, E2 and E3 all edit `client/lib/viewport3d/part_screen.dart` and `assembly_tree_view.dart`, so they run one at a time in this order.
 T1a and T1b can be one session if the context allows (E3 after E2's PR merges).
