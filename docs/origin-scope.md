@@ -173,6 +173,10 @@ Surface feature's `direction_ref`), `revolve.py`, `revolve_surface.py`.
   direction), a Sketch Line or a fixed axis (today's direction rule plus `face_ref`). Full axis: also a circular edge.
 - **Point refs are validated in three places today**; make it one `_validate_point_ref` (exactly one of three): create-plane payload
   validation, `_validate_sketch_origin` (around `router.py` 5730, "origin.point_ref"), and `_validate_mate_entity_ref` (exactly one of five).
+- **A Revolve axis must lie in the sketch plane.** A Sketch Line always does; a fixed axis, an edge or a cylindrical face may not (a revolve
+  about Z of a sketch on XY, or about X of a sketch on an offset plane above XY). Refuse it before OCCT sees it: `invalid_axis_ref` with the
+  reason `axis_not_in_sketch_plane` when the axis direction is not parallel to the plane (1e-6, as 5.1) or its point is off the plane (a
+  linear tolerance, 1e-6 mm). Revolve and Revolve surface, create, update and preview; tests for each. AI plans hit this most (section 9).
 - **Graph** (`graph.py`): `_revolve_dependencies` and `_revolve_surface_dependencies` read `feature.axis_ref.sketch_id`; make one
   `_axis_dependency(part, ref)` from `_pattern_direction_dependency` and `_pattern_axis_dependency` (a fixed axis depends on nothing, as a
   `fixed_plane` does).
@@ -383,8 +387,35 @@ The plan language is validated by the backend (`ai_plan.py`, `ai_plan_schemas.py
   (`ai_plan_summary.dart`) names the origin items; the prompt (`ai_scoping_prompt.dart`) and `docs/ai-modelling/03-structured-plan-schema.md`,
   `04-translator-and-execution.md`, `07-editable-system-prompt.md` describe the new shapes. Tests: `backend/tests/test_ai_plan_validate.py`,
   `test_validation_uses_body_cache.py`, `client/test/ai_scoping_prompt_test.dart`, `ai_plan_translator_test.dart`.
-- The AI eval fixtures (`tools/ai_eval/fixtures/plt-platform-6m-25t/plan/*.json`) use none of these steps' axis fields (checked); their
-  `.didsa` files are regenerated in O1 for the version alone.
+- The AI eval fixtures (`tools/ai_eval/fixtures/plt-platform-6m-25t/plan/*.json`) use none of these steps' axis fields (checked: their
+  `rotation_axis` is `move_component`'s free vector, which does not change), nor do the selftest bundles (`tools/ai_eval/selftest/`); the
+  fixtures' `.didsa` files are regenerated in O1 for the version alone.
+- **No old plans** (owner, 8 Dec): the plan stays `"version": 1` (`PlanValidateRequest.version`, `ai_plan_schemas.py` around 774) and a
+  Revolve step with the old `axis_ref` string is refused like any unknown field; no alias, no migration. Plans and zips written from an older
+  hand-off do not import. Pattern's directions and axis and Move Body's rotation axis keep working unchanged: `{"sketch_line_ref": ...}` and
+  `{"fixed_axis": ...}` are already `AxisStep`'s two shapes.
+- **O1 already widens plan mates.** `MateEntityRefStep` reuses `PlaneRefSchema` / `PointRefSchema` verbatim and converts them through the
+  router (`ai_plan._mate_entity_ref_from_step`, around 1252-1303), so once O1 adds `fixed_point` a plan mate with `point_ref: {"fixed_point": "origin"}`
+  validates. O1 adds one `test_ai_plan_validate.py` case showing the dry run resolves it (on `""` and on a placed component), or refuses it
+  cleanly if it cannot. O3b adds `axis_ref` to that step and to the exactly-one check (around 1264).
+- **The "backend is older" gate** (`client/lib/ai/ai_plan_features.dart` `requiredApiFeatures`): a plan using a fixed or non-line axis on
+  Revolve or a circular Pattern, an origin `point_ref` or an `axis_ref` in a mate needs O1's `origin.references`; add it, so importing a zip
+  against an older backend says so once instead of failing step by step.
+- **Keep the hand-off lean.** The prompt is sent on every turn and pasted whole into external chats: every option it teaches costs tokens and is
+  one more thing a model can pick wrongly. So:
+  - The prompt is not taught origin mates (in-app or external: `assemblyModeVocabularyText` and
+    `assemblyModeExternalVocabularyText`, around 1033 and 1091, the hand-off preambles in `ai_plan_export.dart` and the mates-fix package stay as they are). Plans may still use them (they
+    validate); face selectors remain the taught way to mate, and the line "plane_ref/point_ref also exist but are rarely what you want"
+    (around 743) stays.
+  - The axis change replaces text, it does not add it: Revolve's `axis_ref` line (around 291) and vocabulary (around 341), Move Body's
+    `rotation_axis` (around 443) and the circular-pattern paragraph that explains why `axis` cannot be a fixed axis (around 464-469) become one
+    short `AxisStep` description, plus one line for the in-plane rule (4.3). The worked revolve example (around 1287) may switch to a world
+    axis if that shortens it.
+  - Report the prompt's length (in-app and `externalHandoff: true`, each generation mode) before and after in the PR; it should not grow.
+- `docs/ai-modelling/09-existing-part-editing.md` (around 37) and `12-provenance-edge-selectors.md` (around 125) also name `revolve.axis_ref`:
+  update them with 03, 04 and 07.
+- Unchanged and checked: the existing-part summary skips construction entities (`ai_existing_part_summary.dart` around 89), so O2's axis lines
+  never reach the model; the render-back check draws the B-rep in the backend (`line_drawing.py`), so viewport origin glyphs cannot reach it.
 
 ## 10. VR (O5a, O5b)
 
@@ -471,7 +502,7 @@ errors), `tests/test_sketch_part_origin.py` (O2).
 | `viewport3d/part_toolbar.dart`, `viewport_context_menus.dart` | Show / Hide Origin | O3a |
 | `gear/gear_design_screen.dart`, `bevel_design_screen.dart`, `gear_chain_design_screen.dart` | none (`PlaneRefDto.fixedPlane` unchanged) | - |
 | `sketch/sketch_controller.dart`, `sketch_canvas.dart`, `sketch_screen.dart`, `dof_analysis.dart`; `viewport3d/sketch_geometry_3d.dart` | 5.4 (the `fixedAxis` hits in `sketch_controller.dart`, `pattern_mirror_expansion.dart`, `sketch_geometry_3d.dart` are sketch-local: no change) | O2 |
-| `ai/ai_plan.dart`, `ai_plan_translator.dart`, `ai_scoping_prompt.dart`, `ai_plan_summary.dart` | section 9 | O3b |
+| `ai/ai_plan.dart`, `ai_plan_translator.dart`, `ai_scoping_prompt.dart`, `ai_plan_summary.dart`, `ai_plan_features.dart` | section 9 | O3b |
 | `assembly/assembly_graph_composer.dart` (`'schema_version': 1`, around 471), `assembly/relative_path.dart` (comment around 52) | the version from the backend's constant or the files read, not a literal | O1 |
 
 Flutter tests naming these today: `ai_scoping_prompt_test.dart`, `assembly_tree_helpers_test.dart`, `assembly_tree_model_test.dart`,

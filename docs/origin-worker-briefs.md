@@ -45,7 +45,9 @@ PlaneRef; Measure and mates' UI are not this session's.
 Read first: the scope's sections 1-4, 11.1, 12 and 15, and the plan's owner decision on file compatibility. Tests: tests/test_origin_refs.py
 (new: each consumer with a fixed axis, an edge, a face, a sketch line where it applies; the origin PointRef in three-point planes, a sketch
 origin and a mate; each error type kept; the native round trip of every changed field; the visibility PATCH with origin_item_ids and with the
-old plane fields; Revolve create given axis, given the old axis_ref, given both or neither (422); Revolve update given neither keeps the axis); update the tests scope 11.1 names. A revolve about the Z
+old plane fields; Revolve create given axis, given the old axis_ref, given both or neither (422); Revolve update given neither keeps the axis;
+a Revolve about an axis not in the sketch plane refused with axis_not_in_sketch_plane (scope 4.3); a plan mate with the origin point_ref
+through test_ai_plan_validate.py (scope 9)); update the tests scope 11.1 names. A revolve about the Z
 axis with no sketch line must build. Check every regenerated file loads in the backend, Flutter and VR test suites.
 
 Setup: from DIDSA-VR's root, tools/setup_test_env.sh with no argument (every piece: the regenerated files are checked in all three
@@ -138,10 +140,13 @@ Implement O3b of DIDSA-CAD's docs/origin-scope.md (section 9): one AxisStep (fix
 RevolveStep.axis_ref), Pattern's directions and axis (replacing PatternDirectionStep and PatternAxisStep: a circular pattern about Z becomes
 possible) and Move Body's rotation axis; MateEntityRefStep's point_ref may be the origin and gains axis_ref (fixed_axis only); create-plane
 points may be the origin. Backend validator (ai_plan.py, ai_plan_schemas.py) and Flutter (ai_plan.dart, ai_plan_translator.dart,
-ai_plan_summary.dart, the prompt in ai_scoping_prompt.dart) in one PR, with docs/ai-modelling/03, 04 and 07.
+ai_plan_summary.dart, the prompt in ai_scoping_prompt.dart, the backend gate in ai_plan_features.dart) in one PR, with docs/ai-modelling/03,
+04, 07, 09 and 12. No old plans (owner): version stays 1, the old revolve axis_ref is refused, no alias. Keep the hand-off lean (scope 9): do
+not teach origin mates in any prompt; the axis text replaces today's lines and the prompt does not grow (report its length before and after,
+in-app and external, each mode).
 
 Read first: the scope's sections 1, 4 and 9, and docs/ai-modelling/03-structured-plan-schema.md. Tests: test_ai_plan_validate.py (each new
-shape, both refusals of exactly-one), test_validation_uses_body_cache.py, the translator tests (a plan revolving about Z, a circular pattern
+shape, both refusals of exactly-one, the old revolve axis_ref refused, a revolve about Z of an XY sketch refused), test_validation_uses_body_cache.py, the translator tests (a plan revolving about Z, a circular pattern
 about Z, a mate of a component's origin to the assembly's), ai_scoping_prompt_test.dart. The AI eval fixtures need nothing beyond O1's files
 (checked: no plan uses these fields).
 
