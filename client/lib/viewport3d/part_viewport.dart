@@ -50,9 +50,6 @@ import 'triad.dart';
 import 'view_appearance_override.dart';
 import 'view_preferences.dart';
 
-/// The colours a selected face or body can be drawn in; the one furthest from the body colour is picked (see
-/// [_PartViewportState._highContrastFaceHighlightColor]). E2: lime is gone (the owner found the bright green hard to look at); amber, cyan
-/// and magenta stay.
 /// E2: the triangles of the live part's own bodies, in world space (at [transform], the focus transform they are drawn at, else as they are):
 /// what the tree's root row lights besides the placed instances. A hidden body, or all of them hidden, is not drawn, so not lit.
 List<(vm.Vector3, vm.Vector3, vm.Vector3)> ownBodyHighlightTriangles(List<BodyMeshDto> bodies,
@@ -71,6 +68,19 @@ bool ownBodiesHighlightStale(
         {required bool shown, required bool bodiesChanged, required bool bodiesHiddenChanged, required bool transformChanged}) =>
     shown && (bodiesChanged || bodiesHiddenChanged || transformChanged);
 
+/// E2 (review): whether two body lists differ in their bodies (the host may hand over a new list of the same bodies on every rebuild).
+bool bodyListsDiffer(List<BodyMeshDto> a, List<BodyMeshDto> b) {
+  if (identical(a, b)) return false;
+  if (a.length != b.length) return true;
+  for (var i = 0; i < a.length; i++) {
+    if (!identical(a[i], b[i])) return true;
+  }
+  return false;
+}
+
+/// The colours a selected face or body can be drawn in; the one furthest from the body colour is picked (see
+/// [_PartViewportState._highContrastFaceHighlightColor]). E2: lime is gone (the owner found the bright green hard to look at); amber, cyan
+/// and magenta stay.
 final List<vm.Vector4> kFaceHighlightPalette = [
   vector4FromHex('#FFC400', opacity: 0.95), // amber
   vector4FromHex('#00E5FF', opacity: 0.95), // cyan
@@ -2480,7 +2490,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     // transform they are drawn at.
     final ownBodiesStale = ownBodiesHighlightStale(
       shown: widget.highlightOwnBodies,
-      bodiesChanged: widget.bodies != oldWidget.bodies,
+      bodiesChanged: bodyListsDiffer(widget.bodies, oldWidget.bodies),
       bodiesHiddenChanged: widget.bodiesHidden != oldWidget.bodiesHidden,
       transformChanged: widget.focusWorldTransformMatrix != oldWidget.focusWorldTransformMatrix,
     );

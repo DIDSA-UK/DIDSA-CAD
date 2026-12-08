@@ -15208,6 +15208,12 @@ void main() {
         await settle(tester);
         expect(_TreeProbe(tester).view.isMultiSelectMode, isTrue);
         expect(_TreeProbe(tester).view.sheetHeight, AssemblyTreeSheetHeight.half, reason: 'the rows are needed');
+        // Out of the multi-select (Back): the person's free height is back, not half.
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await settle(tester);
+        expect(_TreeProbe(tester).view.isMultiSelectMode, isFalse);
+        expect(_TreeProbe(tester).view.sheetHeight, AssemblyTreeSheetHeight.free);
+        expect(tester.getSize(find.byKey(const ValueKey('tree-sheet'))).height, closeTo(low, 1.5));
       });
 
       testWidgets('E2: Select Other on a 390 x 844 phone is drawn above the open sheet (hit-testable there), the sheet at peek meanwhile, and back after',

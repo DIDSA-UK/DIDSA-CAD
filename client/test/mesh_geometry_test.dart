@@ -6,7 +6,7 @@ import 'package:vector_math/vector_math.dart' as vm;
 
 import 'package:didsa_cad_client/api/document_api_client.dart';
 import 'package:didsa_cad_client/viewport3d/mesh_geometry.dart';
-import 'package:didsa_cad_client/viewport3d/part_viewport.dart' show kFaceHighlightPalette, ownBodyHighlightTriangles, ownBodiesHighlightStale;
+import 'package:didsa_cad_client/viewport3d/part_viewport.dart' show kFaceHighlightPalette, ownBodyHighlightTriangles, ownBodiesHighlightStale, bodyListsDiffer;
 import 'package:didsa_cad_client/viewport3d/view_preferences.dart';
 
 void main() {
@@ -566,6 +566,14 @@ void main() {
     test('a hidden body, or all bodies hidden, is not lit', () {
       expect(ownBodyHighlightTriangles([body('a'), body('b', hidden: true)], bodiesHidden: false), hasLength(1));
       expect(ownBodyHighlightTriangles([body('a')], bodiesHidden: true), isEmpty);
+    });
+
+    test('a new list of the same bodies is not a change (the host builds one on every rebuild); another body, or one fewer, is', () {
+      final a = body('a');
+      final b = body('b');
+      expect(bodyListsDiffer([a, b], [a, b]), isFalse);
+      expect(bodyListsDiffer([a], [a, b]), isTrue);
+      expect(bodyListsDiffer([a, b], [a, body('b')]), isTrue, reason: 'a recomputed body is a new object');
     });
 
     test('it is rebuilt when the bodies, their hidden flag or the focus transform change while it is shown (review finding)', () {

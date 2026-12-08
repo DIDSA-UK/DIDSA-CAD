@@ -3057,6 +3057,7 @@ adds its own here.
 **Nits carried:** (each chunk adds its own here.)
 - E2: the highlight is not drawn while a tool, a picker or Select Other owns it (a new gate, `_treeHighlightAllowed`; it was not gated before, only by lens). The root row's own-bodies light is only at the document root (not under Edit Alone or a focus-rooted tree, where the root row is another part's).
 - E2: a sheet released within 12 dp of peek or full is that height; any other release is a free height, so a drag that returns to where it began leaves a free height equal to half's (the half snap is gone; `half` is still the host's default and what a picker lifts peek to).
+- E2: a free height is lifted to half for a picker or multi-select when its fraction is under 2/3 (`kAssemblyTreeSheetHalfFraction`); where the sheet's own half is lower than 2/3 of the space (a short window, full less three rows) a free height just under 2/3 is "lifted" to a slightly lower half.
 - E2: the sheet's free height is kept for the session only (not stored with the view preferences), and as a fraction of the space, so a turn of the phone keeps the proportion.
 
 ## Sources
