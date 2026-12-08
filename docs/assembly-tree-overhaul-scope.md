@@ -2773,13 +2773,13 @@ vignette, rather than bringing the part to you; a mate on another level gets **R
   leaves the parent on disk naming the old path": no change: the parent stays marked unsaved (a test asserts it) and the next Save writes it,
   as a Save that stops part-way does. 2 nits fixed: the Change Folder shortcut (4 above), a no-file component's path counts as taken when
   renaming back. The rest below.
-- **D7-1** (nit): a Part removed from the session (its component deleted, or a delete undone away) keeps its entry in `_pendingFileRenames`: the next
+- **D7-1** (nit; **done in E3**: dropped at Save when the session export no longer has the Part (`_applyPendingFileRenames`; test `E3 (D7-1)`)): a Part removed from the session (its component deleted, or a delete undone away) keeps its entry in `_pendingFileRenames`: the next
   Save moves its old file to the new name and rewrites the files that place it. Drop the entries whose Part is not in the session export at Save.
-- **D7-2** (nit): `filesPlacing` reads and decodes every native file in the folder when the dialog opens and again at Save; on a server project each
+- **D7-2** (nit; **done in E3**: the dialog opens at once, the folder is listed once and the files read in parallel (`filesPlacing(listed:)`; tests `E3: the dialog is on screen before a slow folder answers` and `rename_file_test` `E3 (D7-2)`). Not taken from `project_file_index.dart`: the store's index does not say which files place a Part): `filesPlacing` reads and decodes every native file in the folder when the dialog opens and again at Save; on a server project each
   read is a download. Take the candidates from `project_file_index.dart` (the store's index), or read only files it shows can place the Part.
-- **D7-3** (nit): a case-only rename (`Bracket` to `bracket`) is refused as "already its name" (the name key is lower case). Compare the exact name
+- **D7-3** (nit; **done in E3**: the exact name is compared, and a case-only move goes through a spare name (`isCaseOnlyRename`; tests `E3 (D7-3)` in both files)): a case-only rename (`Bracket` to `bracket`) is refused as "already its name" (the name key is lower case). Compare the exact name
   there, and check the two-step move on a case-insensitive file system.
-- **D7-4** (nit): `_renameFile` sets the Part's name (`updatePart`) before it stores the waiting rename; if the `getPart` after it fails (the root
+- **D7-4** (nit; **done in E3**: a name set before a failing `getPart` is put back, and nothing is stored (test `E3 (D7-4)`)): `_renameFile` sets the Part's name (`updatePart`) before it stores the waiting rename; if the `getPart` after it fails (the root
   only), the name changed and the path did not. It also replaces a custom Part name with the file's name (the brief's rule). Store first, or undo
   the name on failure.
 - **D7 not verified (headless):** no real SAF, iOS or desktop folder ran `renameFile` (a fake folder and the fake store did); Save As with Change
@@ -3043,7 +3043,7 @@ under every part row in the World, PARTS and Room trees (answer 2; the BUILD tab
 | (investigation) | in review | DIDSA-CAD #445, DIDSA-VR #113 | strongest | Mouse pan (and the mesh viewer's, Ctrl+arrow nudges) under the cursor; scroll-controlled phone sheets (through `showAdaptiveSheet`, and Move to...) stop below the status bar; VR H-5. Both merge before E2 |
 | E1 | not started | | | |
 | E2 | in review | (this PR) | mid-tier | The tree's selection lights the viewport in both lenses (`_treeHighlightKeys` lost its lens gate; the root row also lights the live part's own bodies, `PartViewport.highlightOwnBodies`); lime out of `kFaceHighlightPalette`; Select Other drawn above the phone sheet (sheet at peek meanwhile, locked); free sheet height (`AssemblyTreeSheetHeight.free` + `sheetFraction`); long-press drag of the rollback bar on the phone sheet |
-| E3 | not started | | | |
+| E3 | in review | (this PR) | strongest | Picker banner Cancel on every part-screen picker (`onPickerCancel` → `_cancelActiveMode`, which now also reaches the Surface sketch, Thicken, Knit, Solid from Surfaces, Offset Surface and Pattern / Mirror source pickers, so Back and Esc do too); "No sketch with a closed profile in this part" (Surface-type pickers: "No sketch in this part"; Revolve: "... or an open line ...") with New sketch, once the picker's check has answered (`_treeSketchPickerChecked`, one flag for the one open sketch picker, with a check number so an earlier check does not answer); Edit Mate on the phone is X4's panel in the bottom tool frame (sheet at peek, Back cancels it); Rename file... opens at once ("Used N×" from the tree, export and folder read together, the folder listed once, files read in parallel, Rename waits); D7-1, D7-2, D7-3, D7-4 done, a test each |
 | E4 | not started | | | |
 
 ### 15.3 Hand-off
@@ -3053,6 +3053,8 @@ status bar; on the headset, carry a room's tree by its handle, then move the con
 adds its own here.
 
 **E2 device checks owed (phone, then DeX):** select a sub-assembly row in the Part lens: every part below it lights, and the root row lights the whole model including the live part's own bodies (the amber / cyan / magenta pick reads well on your body colours, no green); open Select Other with the tree sheet up: the list is on top and the sheet is at peek, and it comes back to its height when the list closes; drag the sheet to a height of your choosing and let go (it stays; a flick goes to peek or full; the handle toggles peek and that height); long-press the rollback bar row and drag it between features (the list should still scroll with a plain swipe, and the drag near the list's top or bottom edge should scroll it; none of this was run on a device).
+
+**E3 device checks owed (phone, then DeX):** Extrude (and Revolve, Extrude Surface) in a part with no sketch: the banner says so, New sketch starts a sketch (pick its plane), Cancel leaves the picker; Cancel on a picker that has sketches; on DeX, Esc in the picker (it comes through `HardwareKeyboard` and needs the window's key focus: not reproducible headless, not changed); Edit Mate on the phone: the panel is across the bottom, the view pans and orbits above it and shows the ghost as a value changes, Save, Cancel and Back each end it and the tree sheet comes back to its height; Rename file... on a SAF folder and on a server project: the dialog is up at once, "Also updated" fills in after, Rename is off until then; a case-only rename (`bracket` to `Bracket`) on a case-insensitive file system (Windows, macOS, SAF), then Save. None of this was run on a device.
 
 **Nits carried:** (each chunk adds its own here.)
 - E2: the highlight is not drawn while a tool, a picker or Select Other owns it (a new gate, `_treeHighlightAllowed`; it was not gated before, only by lens). The root row's own-bodies light is only at the document root (not under Edit Alone or a focus-rooted tree, where the root row is another part's).

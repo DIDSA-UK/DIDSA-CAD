@@ -29349,59 +29349,27 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// placed and which other files in the project folder place it (they are updated in the same Save). On confirm: the Part's name
   /// (`updatePart`: every placement without a name of its own shows it), the new path in [_relativePathByPartId], and the Part and every Part
   /// that places it marked unsaved. The file itself moves on the next Save / Save All ([_applyPendingFileRenames]).
+  ///
+  /// E3 (P-11, D7-2): the dialog opens at once. "Used N×" is counted from the session's tree; the session export (the Parts that place it,
+  /// the Part's name), the folder (listed once) and the files that place it (read in parallel) are read meanwhile ([_readForRenameFile]), and
+  /// "Also updated" is filled when that ends. Rename waits for it.
   Future<void> _renameFile(String partId) async {
     final root = _projectRoot;
     final path = _relativePathByPartId[partId];
     if (root == null || path == null || !_canRenameFileOf(partId)) return;
     final waiting = _pendingFileRenames[partId];
     final onDisk = waiting?.fromPath ?? path;
-
-    // The Parts that place it, and how often (the whole session, not just the focused level).
-    var used = 0;
-    var partName = 'Part';
-    final parents = <String>{};
-    try {
-      final session = await _api.exportNative();
-      for (final raw in ((session['document'] as Map?)?['parts'] as List?) ?? const []) {
-        if (raw is! Map) continue;
-        if (raw['id'] == partId) partName = (raw['name'] as String?) ?? partName;
-        for (final occurrence in (raw['occurrences'] as List?) ?? const []) {
-          if (occurrence is Map && occurrence['resolved_part_id'] == partId) {
-            used++;
-            if (raw['id'] is String) parents.add(raw['id'] as String);
-          }
-        }
-      }
-    } on ApiException catch (e) {
-      if (mounted) setState(() => _errorMessage = e.message);
-      return;
-    }
-    if (!mounted) return;
-    List<String> filesOnDisk = const [];
-    List<String> alsoUpdated = const [];
-    try {
-      if (await _storageService.resolve(root, onDisk) == null) {
-        setState(() => _errorMessage = '"$partName" has no file in the project folder yet. Save it first, then rename the file.');
-        return;
-      }
-      filesOnDisk = await _storageService.listNativeFiles(root);
-      alsoUpdated = await filesPlacing(
-        _storageService,
-        root,
-        [PendingFileRename(partId: partId, fromPath: onDisk, toPath: '')], // what would be rewritten, whatever the new name
-        sessionPaths: {for (final e in _relativePathByPartId.entries) _pendingFileRenames[e.key]?.fromPath ?? e.value},
-      );
-    } on StorageException catch (e) {
-      setState(() => _errorMessage = 'Could not read the project folder: ${e.message}');
-      return;
-    }
-    if (!mounted) return;
-
+    final read = _readForRenameFile(
+      partId,
+      root,
+      onDisk,
+      sessionPaths: {for (final e in _relativePathByPartId.entries) _pendingFileRenames[e.key]?.fromPath ?? e.value},
+    );
     final typed = await _promptRenameFile(
       currentPath: path,
-      used: used,
-      alsoUpdated: alsoUpdated,
-      problemFor: (text) => fileNameProblem(
+      used: _placementsInTree(_treeModel.tree, partId),
+      read: read,
+      problemFor: (text, filesOnDisk) => fileNameProblem(
         text,
         partId: partId,
         currentPath: path,
@@ -29411,22 +29379,36 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       ),
     );
     if (typed == null || !mounted) return;
+    final found = await read; // already in: Rename waited for it
+    if (!mounted || found.problem != null) return;
     var newPath = siblingRelativePath(path, fileNameFor(typed, path));
     final pending = {..._pendingFileRenames};
-    if (waiting != null && nativeBaseNameKey(newPath) == nativeBaseNameKey(waiting.fromPath)) {
+    // D7-3: back to the name it has on disk only when the name is that one exactly (a change of letter case is a rename of its own).
+    if (waiting != null && stripNativeExtension(newPath) == stripNativeExtension(waiting.fromPath)) {
       // Back to the name it has on disk: nothing is waiting any more.
       newPath = waiting.fromPath;
       pending.remove(partId);
     } else {
       pending[partId] = (waiting ?? PendingFileRename(partId: partId, fromPath: path, toPath: path)).movedTo(newPath);
     }
+    var named = false;
     try {
       await _api.updatePart(partId, name: stripNativeExtension(newPath.split('/').last));
+      named = true;
       if (partId == _part?.id) {
         final refreshed = await _api.getPart(partId);
         if (mounted) setState(() => _part = refreshed);
       }
     } on ApiException catch (e) {
+      // D7-4: nothing is stored unless the whole step went: a name already set is put back (best effort), so the name and the path agree.
+      final before = found.partName;
+      if (named && before != null) {
+        try {
+          await _api.updatePart(partId, name: before);
+        } on ApiException {
+          // The name stays changed; the file keeps its path (the tree shows both).
+        }
+      }
       if (mounted) setState(() => _errorMessage = e.message);
       return;
     }
@@ -29435,74 +29417,169 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _pendingFileRenames = pending;
       _relativePathByPartId = {..._relativePathByPartId, partId: newPath};
       _markPartDirty(partId);
-      for (final parent in parents) {
+      for (final parent in found.parents) {
         _markPartDirty(parent);
       }
     });
     await _refreshAssemblyTree();
   }
 
+  /// What Rename file... reads while its dialog is open (E3): the session export and the folder at the same time; the folder is listed once
+  /// (for the name check and for the files that place the Part, read in parallel by [filesPlacing]). Never throws: a failure is the record's
+  /// [problem], which the dialog shows in place of the list (and Rename stays off).
+  Future<_RenameFileRead> _readForRenameFile(String partId, ProjectRoot root, String onDisk, {required Set<String> sessionPaths}) async {
+    Future<({String? partName, Set<String> parents, int used, String? error})> session() async {
+      try {
+        final exported = await _api.exportNative();
+        String? partName;
+        var used = 0;
+        final parents = <String>{};
+        for (final raw in ((exported['document'] as Map?)?['parts'] as List?) ?? const []) {
+          if (raw is! Map) continue;
+          if (raw['id'] == partId) partName = raw['name'] as String?;
+          for (final occurrence in (raw['occurrences'] as List?) ?? const []) {
+            if (occurrence is Map && occurrence['resolved_part_id'] == partId) {
+              used++;
+              if (raw['id'] is String) parents.add(raw['id'] as String);
+            }
+          }
+        }
+        return (partName: partName, parents: parents, used: used, error: null);
+      } on ApiException catch (e) {
+        return (partName: null, parents: const <String>{}, used: 0, error: e.message);
+      }
+    }
+
+    Future<({bool missing, List<String> listed, List<String> alsoUpdated, String? error})> folder() async {
+      try {
+        final (handle, listed) = await (_storageService.resolve(root, onDisk), _storageService.listNativeFiles(root)).wait;
+        if (handle == null) return (missing: true, listed: listed, alsoUpdated: const <String>[], error: null);
+        final alsoUpdated = await filesPlacing(
+          _storageService,
+          root,
+          [PendingFileRename(partId: partId, fromPath: onDisk, toPath: '')], // what would be rewritten, whatever the new name
+          sessionPaths: sessionPaths,
+          listed: listed,
+        );
+        return (missing: false, listed: listed, alsoUpdated: alsoUpdated, error: null);
+      } on ParallelWaitError catch (e) {
+        final errors = e.errors;
+        final cause = errors is (AsyncError?, AsyncError?) ? (errors.$1 ?? errors.$2)?.error : e;
+        return (missing: false, listed: const <String>[], alsoUpdated: const <String>[], error: cause is StorageException ? cause.message : '$cause');
+      } on StorageException catch (e) {
+        return (missing: false, listed: const <String>[], alsoUpdated: const <String>[], error: e.message);
+      }
+    }
+
+    // Both start now and run together.
+    final (s, f) = await (session(), folder()).wait;
+    final name = s.partName ?? 'Part';
+    return _RenameFileRead(
+      partName: s.partName,
+      used: s.error == null ? s.used : null,
+      parents: s.parents,
+      filesOnDisk: f.listed,
+      alsoUpdated: f.alsoUpdated,
+      problem: s.error ??
+          (f.error != null
+              ? 'Could not read the project folder: ${f.error}'
+              : f.missing
+                  ? '"$name" has no file in the project folder yet. Save it first, then rename the file.'
+                  : null),
+    );
+  }
+
   /// The Rename file... dialog: the file name (its extension is kept), how often the Part is placed, and the other files that will be
-  /// updated. [problemFor] says why a name is refused (null: fine, empty: nothing typed yet). Resolves to the typed name, or null.
+  /// updated, filled when [read] ends (a spinner line until then; Rename waits for it). [problemFor] says why a name is refused (null: fine,
+  /// empty: nothing typed yet), given the folder's files once they are listed. Resolves to the typed name, or null.
   Future<String?> _promptRenameFile({
     required String currentPath,
-    required int used,
-    required List<String> alsoUpdated,
-    required String? Function(String text) problemFor,
+    required int? used,
+    required Future<_RenameFileRead> read,
+    required String? Function(String text, List<String> filesOnDisk) problemFor,
   }) {
     final extension = nativeExtensionOf(currentPath);
     var value = stripNativeExtension(currentPath.split('/').last);
     return showDialog<String>(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          final problem = problemFor(value);
-          return AlertDialog(
-            title: const Text('Rename file'),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  TextFormField(
-                    key: const ValueKey('rename-file-field'),
-                    initialValue: value,
-                    autofocus: true,
-                    decoration: InputDecoration(
-                      labelText: 'File name',
-                      suffixText: hasNativeExtension(value.trim()) ? null : extension,
-                      errorText: problem == null || problem.isEmpty ? null : problem,
-                    ),
-                    onChanged: (text) => setDialogState(() => value = text),
-                  ),
-                  if (used > 1)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text(
-                        'Used $used×. Every placement without a name of its own shows the new name.',
-                        style: const TextStyle(fontSize: 12),
+      builder: (context) => FutureBuilder<_RenameFileRead>(
+        future: read,
+        builder: (context, snapshot) => StatefulBuilder(
+          builder: (context, setDialogState) {
+            final found = snapshot.data;
+            final readProblem = found?.problem ?? (snapshot.hasError ? '${snapshot.error}' : null);
+            final reading = found == null && !snapshot.hasError;
+            final problem = problemFor(value, found?.filesOnDisk ?? const []);
+            final count = used ?? found?.used;
+            final scheme = Theme.of(context).colorScheme;
+            return AlertDialog(
+              title: const Text('Rename file'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextFormField(
+                      key: const ValueKey('rename-file-field'),
+                      initialValue: value,
+                      autofocus: true,
+                      decoration: InputDecoration(
+                        labelText: 'File name',
+                        suffixText: hasNativeExtension(value.trim()) ? null : extension,
+                        errorText: problem == null || problem.isEmpty ? null : problem,
                       ),
+                      onChanged: (text) => setDialogState(() => value = text),
                     ),
-                  if (alsoUpdated.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text(
-                        'Also updated when you save: ${alsoUpdated.join(', ')}',
-                        style: const TextStyle(fontSize: 12),
+                    if (count != null && count > 1)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          'Used $count×. Every placement without a name of its own shows the new name.',
+                          style: const TextStyle(fontSize: 12),
+                        ),
                       ),
-                    ),
-                ],
+                    if (reading)
+                      const Padding(
+                        key: ValueKey('rename-file-reading'),
+                        padding: EdgeInsets.only(top: 8),
+                        child: Row(
+                          children: [
+                            SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2)),
+                            SizedBox(width: 8),
+                            Expanded(child: Text('Looking for other files that place it…', style: TextStyle(fontSize: 12))),
+                          ],
+                        ),
+                      )
+                    else if (readProblem != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(readProblem,
+                            key: const ValueKey('rename-file-problem'), style: TextStyle(fontSize: 12, color: scheme.error)),
+                      )
+                    else if (found!.alsoUpdated.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          'Also updated when you save: ${found.alsoUpdated.join(', ')}',
+                          key: const ValueKey('rename-file-also'),
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                  ],
+                ),
               ),
-            ),
-            actions: [
-              TextButton(onPressed: () => Navigator.of(context).pop(null), child: const Text('Cancel')),
-              FilledButton(
-                onPressed: value.trim().isEmpty || problem != null ? null : () => Navigator.of(context).pop(value.trim()),
-                child: const Text('Rename file'),
-              ),
-            ],
-          );
-        },
+              actions: [
+                TextButton(onPressed: () => Navigator.of(context).pop(null), child: const Text('Cancel')),
+                FilledButton(
+                  onPressed: reading || readProblem != null || value.trim().isEmpty || problem != null
+                      ? null
+                      : () => Navigator.of(context).pop(value.trim()),
+                  child: const Text('Rename file'),
+                ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -29511,6 +29588,24 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// them, for the Save that follows. False (nothing was renamed, the Save must stop and say so) when a move failed. Run before a Save writes
   /// anything, so the Parts are then written at their new paths and the old files are gone.
   Future<bool> _applyPendingFileRenames(ProjectRoot root) async {
+    if (_pendingFileRenames.isEmpty) return true;
+    // D7-1: a Part no longer in the session (its component deleted, or a delete undone away) does not move its old file or rewrite the
+    // files that placed it: its waiting rename is dropped. Kept, all of them, when the session cannot be read (as before).
+    try {
+      final exported = await _api.exportNative();
+      final inSession = {
+        for (final raw in ((exported['document'] as Map?)?['parts'] as List?) ?? const [])
+          if (raw is Map && raw['id'] is String) raw['id'] as String,
+      };
+      if (!mounted) return false;
+      final gone = [
+        for (final id in _pendingFileRenames.keys)
+          if (!inSession.contains(id)) id,
+      ];
+      if (gone.isNotEmpty) setState(() => _pendingFileRenames = {..._pendingFileRenames}..removeWhere((id, _) => gone.contains(id)));
+    } on ApiException {
+      // The renames go as they are.
+    }
     if (_pendingFileRenames.isEmpty) return true;
     final pending = _pendingFileRenames.values.toList();
     final outcome = await applyFileRenames(
@@ -34900,4 +34995,34 @@ class _FeatureEdit {
 
   /// The Parts written so far, as the edit opened.
   final int writesBefore;
+}
+
+/// What Rename file... read while its dialog was open (E3, `_PartScreenState._readForRenameFile`).
+class _RenameFileRead {
+  const _RenameFileRead({
+    required this.partName,
+    required this.used,
+    required this.parents,
+    required this.filesOnDisk,
+    required this.alsoUpdated,
+    required this.problem,
+  });
+
+  /// The Part's name before the rename (null when the export did not answer).
+  final String? partName;
+
+  /// How often the session places the Part (null when the export did not answer).
+  final int? used;
+
+  /// The Parts that place it (marked unsaved with it).
+  final Set<String> parents;
+
+  /// The folder's native files (listed once).
+  final List<String> filesOnDisk;
+
+  /// The other files in the folder that place it.
+  final List<String> alsoUpdated;
+
+  /// Why the file cannot be renamed now (the export or the folder failed, the file is not written yet); null when it can.
+  final String? problem;
 }

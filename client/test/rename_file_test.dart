@@ -96,6 +96,13 @@ void main() {
       expect(problem('  '), '');
       expect(problem('a'), 'That is already its name');
     });
+    test('E3 (D7-3): a change of letter case alone is a rename; the same name in the other extension is still its own', () {
+      expect(problem('A'), isNull);
+      expect(problem('A.didsa'), isNull);
+      expect(problem('a.DIDSA'), 'That is already its name');
+      expect(isCaseOnlyRename(const PendingFileRename(partId: 'a', fromPath: 'a.didsa', toPath: 'A.didsa')), isTrue);
+      expect(isCaseOnlyRename(const PendingFileRename(partId: 'a', fromPath: 'a.didsa', toPath: 'c.didsa')), isFalse);
+    });
     test('a name another file has is refused, in either extension and in any case', () {
       expect(problem('b'), contains('b.didsa'));
       expect(problem('B.DIDSAprt'), isNotNull);
@@ -203,6 +210,37 @@ void main() {
       expect(jsonDecode(utf8.decode(f.files['b.didsa']!))['document']['root_part_id'], 'a');
       expect(jsonDecode(utf8.decode(f.files['a.didsa']!))['document']['root_part_id'], 'b');
       expect(_refs(f, 'other.didsa'), ['b.didsa', 'a.didsa']);
+    });
+
+    test('E3 (D7-3): a case-only rename moves through a spare name, and the files placing it follow', () async {
+      final f = _Folder();
+      f.files['bracket.didsa'] = _doc('a');
+      f.files['other.didsa'] = _doc('other', [_places('a', 'bracket.didsa')]);
+      final outcome = await applyFileRenames(
+        f,
+        f.root,
+        const [PendingFileRename(partId: 'a', fromPath: 'bracket.didsa', toPath: 'Bracket.didsa')],
+        sessionPaths: {'Bracket.didsa'},
+      );
+      expect(outcome.ok, isTrue);
+      expect(f.renames, ['bracket.didsa -> renaming-1.didsa', 'renaming-1.didsa -> Bracket.didsa']);
+      expect(f.files.keys.toSet(), {'Bracket.didsa', 'other.didsa'});
+      expect(_refs(f, 'other.didsa'), ['Bracket.didsa']);
+    });
+
+    test('E3 (D7-2): filesPlacing reads from a listing it is given, without listing again', () async {
+      final f = _Folder();
+      f.files['a.didsa'] = _doc('a');
+      f.files['other.didsa'] = _doc('other', [_places('a', 'a.didsa')]);
+      f.files['unlisted.didsa'] = _doc('unlisted', [_places('a', 'a.didsa')]);
+      final found = await filesPlacing(
+        f,
+        f.root,
+        const [PendingFileRename(partId: 'a', fromPath: 'a.didsa', toPath: '')],
+        sessionPaths: {'a.didsa'},
+        listed: const ['a.didsa', 'other.didsa'],
+      );
+      expect(found, ['other.didsa'], reason: 'only what the given listing holds');
     });
 
     test('a move that fails puts the others back and says why', () async {

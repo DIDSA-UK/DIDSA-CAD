@@ -107,6 +107,9 @@ class _FakeDocumentBackend {
   /// M1: makes `POST .../mates` answer 422.
   bool failMateCreate = false;
 
+  /// E3 (D7-4): makes `GET /document/parts/{id}` answer 500.
+  bool failPartGet = false;
+
   /// M3: what `POST .../occurrences/{id}/preview-mate-solve` answers (null = 404, no preview). A `POST .../mates` carrying `solve` stores the poses of its
   /// `members` on the occurrences, as the backend's atomic create does.
   Map<String, dynamic>? previewMateSolveAnswer;
@@ -716,6 +719,7 @@ class _FakeDocumentBackend {
     }
 
     final getPartMatch = RegExp(r'^/document/parts/([^/]+)$').firstMatch(path);
+    if (getPartMatch != null && method == 'GET' && failPartGet) return _json({'detail': 'The part could not be read'}, 500);
     if (getPartMatch != null && method == 'GET') {
       final id = getPartMatch.group(1);
       if (id == 'part-1') {
@@ -1777,7 +1781,10 @@ class _FakeStorageService with FileByFileCommit implements StorageService {
   }
 
   @override
-  Future<Uint8List> readFile(FileHandle handle) async => files[handle.relativePath]!;
+  Future<Uint8List> readFile(FileHandle handle) async {
+    readCalls++;
+    return files[handle.relativePath]!;
+  }
 
   @override
   Future<FileHandle> writeFile(ProjectRoot root, String relativePath, Uint8List bytes, {int? baseVersion}) async {
@@ -1794,8 +1801,18 @@ class _FakeStorageService with FileByFileCommit implements StorageService {
   @override
   Future<bool> exists(FileHandle handle) async => files.containsKey(handle.relativePath);
 
+  /// E3 (D7-2): how often the folder was listed and files read, and a gate a listing waits on (a slow SAF or server folder).
+  int listCalls = 0;
+  int readCalls = 0;
+  Completer<void>? listGate;
+
   @override
-  Future<List<String>> listFiles(ProjectRoot root, {String? extensionFilter}) async => files.keys.toList();
+  Future<List<String>> listFiles(ProjectRoot root, {String? extensionFilter}) async {
+    listCalls++;
+    final gate = listGate;
+    if (gate != null) await gate.future;
+    return files.keys.toList();
+  }
 
   /// D7: relative paths a [renameFile] to which fails (a revoked grant part-way through a Save), and every rename that went through.
   final Set<String> failRenameTo = {};
@@ -6224,7 +6241,8 @@ void main() {
       await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
 
       await tapAddFeatureExtrude(tester);
-      expect(find.text('Select a sketch to extrude'), findsOneWidget);
+      // E3: the fake's check answers at once: no sketch has a closed profile, so the banner says so.
+      expect(find.text('No sketch with a closed profile in this part'), findsOneWidget);
 
       await tester.tap(find.text('Sketch 1'));
       await tester.pump();
@@ -6234,8 +6252,9 @@ void main() {
       expect(find.byKey(const ValueKey('tree-picker-reason')), findsOneWidget);
       expect(find.text('Pick a sketch with a closed profile'), findsOneWidget);
       // Still in picker mode - the banner is still up and no Extrude panel
-      // opened.
-      expect(find.text('Select a sketch to extrude'), findsOneWidget);
+      // opened. E3: the check has answered and no sketch is eligible, so the banner says so (with New sketch and Cancel).
+      expect(find.text('No sketch with a closed profile in this part'), findsOneWidget);
+      expect(find.byKey(const ValueKey('tree-picker-cancel')), findsOneWidget);
       expect(find.text('Confirm'), findsNothing);
       expect(backend.features.where((f) => f['type'] == 'extrude'), isEmpty);
       expect(tester.takeException(), isNull);
@@ -10237,6 +10256,108 @@ void main() {
       expect(refsOf(storage, 'other.didsa'), ['Left.didsa', 'unrelated.didsa']);
       expect(utf8.decode(storage.files['unrelated.didsa']!), '{}');
       expect(backend.extraParts['part-2']!['name'], 'Left');
+    });
+
+    // E3 (P-11, D7-2): the dialog is up before the folder answers; the folder is listed once and the files that may place it are read then.
+    testWidgets('E3: the dialog is on screen before a slow folder answers, then lists the file; the folder is listed once', (tester) async {
+      final other = {
+        'document': {
+          'id': 'other-doc',
+          'root_part_id': 'other',
+          'parts': [
+            {
+              'id': 'other',
+              'name': 'Other',
+              'occurrences': [
+                {'id': 'o1', 'resolved_part_id': null, 'ref_part_id': 'part-2', 'external_ref': 'bracket.didsa'},
+              ],
+            },
+          ],
+        },
+      };
+      final (:backend, :storage) = await openSaved(tester, configure: (s) {
+        s.files['other.didsa'] = Uint8List.fromList(utf8.encode(jsonEncode(other)));
+      });
+      final gate = Completer<void>();
+      storage
+        ..listGate = gate
+        ..listCalls = 0
+        ..readCalls = 0;
+      await _TreeProbe(tester).menuAction('occ-1', 'Rename file...');
+      expect(find.byKey(const ValueKey('rename-file-field')), findsOneWidget, reason: 'the dialog is up while the folder is still being listed');
+      expect(find.byKey(const ValueKey('rename-file-reading')), findsOneWidget);
+      expect(find.textContaining('Used 2×'), findsOneWidget, reason: 'counted from the session\'s tree, not the read');
+      expect(find.textContaining('Also updated'), findsNothing);
+      await tester.enterText(find.byKey(const ValueKey('rename-file-field')), 'Left');
+      await tester.pump();
+      expect(renameButton(tester).onPressed, isNull, reason: 'Rename waits for the read');
+
+      gate.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(find.byKey(const ValueKey('rename-file-reading')), findsNothing);
+      expect(find.text('Also updated when you save: other.didsa'), findsOneWidget);
+      expect(renameButton(tester).onPressed, isNotNull);
+      expect(storage.listCalls, 1, reason: 'the folder is listed once (it was twice: the name check and the files that place it)');
+      expect(storage.readCalls, 1, reason: 'only other.didsa is read: the session\'s own files are not');
+      await confirm(tester);
+      expect(backend.extraParts['part-2']!['name'], 'Left');
+    });
+
+    testWidgets('E3: a Part with no file yet says so in the dialog, and Rename stays off', (tester) async {
+      final (:backend, :storage) = await openSaved(tester);
+      storage.files.remove('bracket.didsa');
+      await _TreeProbe(tester).menuAction('occ-1', 'Rename file...');
+      await tester.pump();
+      expect(find.text('"Bracket" has no file in the project folder yet. Save it first, then rename the file.'), findsOneWidget);
+      await tester.enterText(find.byKey(const ValueKey('rename-file-field')), 'Left');
+      await tester.pump();
+      expect(renameButton(tester).onPressed, isNull);
+      expect(backend.extraParts['part-2']!['name'], 'Bracket');
+    });
+
+    testWidgets('E3 (D7-3): a case-only rename is a rename, and Save moves the file through a spare name', (tester) async {
+      final (:backend, :storage) = await openSaved(tester);
+      await typeName(tester, 'occ-1', 'bracket');
+      expect(find.text('That is already its name'), findsOneWidget, reason: 'the exact name it has');
+      expect(renameButton(tester).onPressed, isNull);
+      await tester.enterText(find.byKey(const ValueKey('rename-file-field')), 'Bracket');
+      await tester.pump();
+      expect(find.text('That is already its name'), findsNothing);
+      expect(renameButton(tester).onPressed, isNotNull);
+      await confirm(tester);
+      expect(backend.extraParts['part-2']!['name'], 'Bracket');
+
+      await fileMenu(tester, 'Save All');
+      expect(find.text('Saved 2 file(s)'), findsOneWidget);
+      expect(storage.renames, ['bracket.didsa -> renaming-1.didsa', 'renaming-1.didsa -> Bracket.didsa'],
+          reason: 'two steps: on a case-insensitive file system the new name is the file itself');
+      expect(storage.files.keys.toSet(), {'top.didsa', 'Bracket.didsa'});
+      expect(refsOf(storage, 'top.didsa'), ['Bracket.didsa', 'Bracket.didsa']);
+    });
+
+    testWidgets('E3 (D7-1): a Part gone from the session at Save keeps its file: the waiting rename is dropped', (tester) async {
+      final (:backend, :storage) = await openSaved(tester, gasket: true);
+      await renameFileOf(tester, 'occ-3', 'Seal');
+      // Gasket leaves the session (its component deleted, a delete undone away: the export no longer has it).
+      backend.extraParts.remove('part-3');
+      backend.occurrences.removeWhere((o) => o['id'] == 'occ-3');
+      await fileMenu(tester, 'Save All');
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(storage.renames, isEmpty, reason: 'no move for a Part that is not in the session');
+      expect(storage.files.keys, contains('gasket.didsa'));
+      expect(storage.files.keys, isNot(contains('Seal.didsa')));
+    });
+
+    testWidgets('E3 (D7-4): when the step after the name fails, the name is put back and nothing waits', (tester) async {
+      final (:backend, :storage) = await openSaved(tester);
+      backend.failPartGet = true;
+      await renameFileOf(tester, '', 'Rover');
+      backend.failPartGet = false;
+      expect(backend.partOneName, 'Part 1', reason: 'the name set before the failure is undone');
+      await fileMenu(tester, 'Save All');
+      expect(storage.renames, isEmpty, reason: 'no rename was stored');
+      expect(storage.files.keys, contains('top.didsa'));
     });
 
     testWidgets('a second rename to a name waiting for the same Save is refused', (tester) async {
