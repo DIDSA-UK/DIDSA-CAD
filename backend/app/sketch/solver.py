@@ -666,9 +666,23 @@ class SolveResult:
     a single root cause - it's surfaced for transparency, not used for
     blame.
 
-    `dof` is py-slvs's degrees-of-freedom count (System.Dof) and
     `result_code` is the raw return value of System.solve() (0 = success).
-    Both are genuine py-slvs diagnostics, included alongside the above.
+
+    `dof`, `dof_is_lower_bound` and `free_point_ids` describe the sketch's
+    freedom with only its structural pins (the origin, external references,
+    Fixed points; never the drag anchors of this solve). On a converged
+    solve with the analysis on (`solve_sketch(freedom=True)`, the default)
+    they come from `freedom.analyse_freedom`: `dof` is the exact count
+    (`dof_is_lower_bound` False) unless the analysis hit its probe cap or
+    could not decide, when `dof` is at least that and `dof_is_lower_bound`
+    is True; `free_point_ids` names every Point that can still move. With
+    the analysis off, or on a solve that did not converge, `dof` is
+    py-slvs's raw `System.Dof`, with the drag anchors pinned if the solve
+    kept them, and `dof_is_lower_bound` is True unless that count is exact:
+    code 0 (no redundant equation), converged, and no drag anchor kept on
+    a Point the sketch does not already pin.
+    `free_point_ids` is then None (off: not computed) or every unpinned
+    Point (not converged: nothing is known to be fixed).
     """
 
     converged: bool
@@ -677,6 +691,8 @@ class SolveResult:
     blamed_constraint_ids: list[str] = field(default_factory=list)
     solver_reported_failed_constraint_ids: list[str] = field(default_factory=list)
     detail: str = ""
+    dof_is_lower_bound: bool = False
+    free_point_ids: list[str] | None = None
 
 
 class _PySlvsBuilder:
@@ -1120,7 +1136,7 @@ class _PySlvsBuilder:
         return self._point_handles[point_id]
 
 
-def solve_sketch(sketch: Sketch, anchor_point_ids: frozenset[str] = frozenset()) -> SolveResult:
+def solve_sketch(sketch: Sketch, anchor_point_ids: frozenset[str] = frozenset(), *, freedom: bool = True) -> SolveResult:
     """Build the py-slvs problem for `sketch`'s Points + Constraints, solve
     it, and write the resulting positions back onto `sketch.points` (best
     effort even when it doesn't fully converge). Does not mutate
@@ -1166,6 +1182,14 @@ def solve_sketch(sketch: Sketch, anchor_point_ids: frozenset[str] = frozenset())
     (SolverBuilder.where_dragged), so unlike `external_references` it needs
     no entry in `locked_point_ids` here at all to stay immobile on both
     solve attempts.
+
+    `freedom` (plan docs/bug-report-2026-12-03-sketch-dof-plan.md, part 1):
+    on a converged solve, `freedom.analyse_freedom` replaces `dof` with the
+    exact count and fills `free_point_ids` / `dof_is_lower_bound` (see
+    `SolveResult`). It costs a few extra solves, so a caller that only
+    needs the positions (the throttled mid-drag solve) passes False and
+    gets `free_point_ids` None. A solve that did not converge gets no
+    analysis: every unpinned Point is reported free.
     """
 
     locked_point_ids = frozenset(sketch.external_references)
@@ -1174,6 +1198,17 @@ def solve_sketch(sketch: Sketch, anchor_point_ids: frozenset[str] = frozenset())
         result = _solve_sketch_once(sketch, locked_point_ids)
     if result.converged:
         _fix_circle_cardinal_point_signs(sketch)
+    if freedom:
+        # Imported here: `freedom` builds its probe systems with this module's `_build_system`.
+        from app.sketch.freedom import analyse_freedom, unpinned_point_ids
+
+        if result.converged:
+            analysis = analyse_freedom(sketch)
+            result.dof = analysis.dof
+            result.dof_is_lower_bound = analysis.dof_is_lower_bound
+            result.free_point_ids = sorted(analysis.free_point_ids)
+        else:
+            result.free_point_ids = sorted(unpinned_point_ids(sketch))
     return result
 
 
@@ -1227,67 +1262,6 @@ def _fix_circle_cardinal_point_signs(sketch: Sketch) -> None:
             if is_positive != expect_positive and actual != 0:
                 point.x = 2 * center.x - point.x
                 point.y = 2 * center.y - point.y
-
-
-def _has_free_motion(sketch: Sketch, anchor_point_ids: frozenset[str]) -> bool:
-    """Whether an already-solved Sketch can still move, tested without trusting py-slvs's rank count (see the call site).
-
-    Every free Point is nudged off the solution by a small, deterministic offset and the system re-solved in a scratch copy:
-    a fully constrained Sketch has a locally unique solution, so the solve returns every Point to where it was, redundant
-    constraints or not; any remaining freedom lets the solve settle on a different nearby solution. Writes nothing back to
-    `sketch`."""
-    xs = [p.x for p in sketch.points.values()] or [0.0]
-    ys = [p.y for p in sketch.points.values()] or [0.0]
-    scale = max(max(xs) - min(xs), max(ys) - min(ys), 1.0)
-    nudge = 1e-3 * scale
-    # A free direction keeps a sizeable share of the nudge; a fully constrained Sketch returns to within Newton's own
-    # tolerance, which near a tangency is a few percent of a nudge this size at most (a slot's rim points: ~0.5%).
-    tolerance = 0.05 * nudge
-
-    # Points held where they currently are (the origin, drag anchors, external references, FixedConstraint) are not nudged:
-    # the solver pins them at whatever position it is given, so a nudged one would stay nudged.
-    pinned = set(anchor_point_ids) | set(sketch.external_references)
-    if sketch.origin_point_id is not None:
-        pinned.add(sketch.origin_point_id)
-    for constraint in sketch.constraints.values():
-        if isinstance(constraint, FixedConstraint):
-            pinned.update(constraint.fixed_point_ids)
-
-    nudged: dict[str, Point] = {}
-    for n, (point_id, point) in enumerate(sketch.points.items()):
-        if point_id in pinned:
-            nudged[point_id] = point
-            continue
-        # Deterministic, different direction per Point, so no single symmetric motion is missed.
-        angle = 2.399963 * (n + 1)  # golden angle
-        nudged[point_id] = Point(
-            id=point.id, x=point.x + nudge * math.cos(angle), y=point.y + nudge * math.sin(angle)
-        )
-
-    system = slvs.System()
-    origin = system.addPoint3dV(0, 0, 0, group=_FIXED_GROUP)
-    normal = system.addNormal3dV(1, 0, 0, 0, group=_FIXED_GROUP)
-    workplane = system.addWorkplane(origin, normal, group=_FIXED_GROUP)
-    builder = _PySlvsBuilder(
-        system,
-        workplane,
-        nudged,
-        origin_point_id=sketch.origin_point_id,
-        anchor_point_ids=anchor_point_ids,
-    )
-    for constraint in _solver_constraints(sketch):
-        constraint.add_to_solver(builder)
-    for point_id in sketch.points:
-        builder.point2d(point_id)
-    system.solve(group=_SOLVE_GROUP, reportFailed=False)
-    for point_id in builder.solved_point_ids():
-        handle = builder.handle_for_point(point_id)
-        x = system.getParam(system.getEntityParam(handle, 0)).val
-        y = system.getParam(system.getEntityParam(handle, 1)).val
-        original = sketch.points[point_id]
-        if math.hypot(x - original.x, y - original.y) > tolerance:
-            return True
-    return False
 
 
 def _independent_constraint_groups(points_by_constraint: dict[str, set[str]]) -> list[list[str]]:
@@ -1350,30 +1324,19 @@ def _failed_ids_in_conflicting_groups(
             scratch_point.x, scratch_point.y = start_positions[point_id]
             scratch.points[point_id] = scratch_point
         scratch.constraints = {c: constraint for c, constraint in sketch.constraints.items() if c in members}
-        if not _solve_sketch_once(scratch, anchor_point_ids, narrow_failed=False).converged:
+        if not _solve_sketch_once(scratch, anchor_point_ids, narrow_failed=False, find_failed=False).converged:
             conflicting.add(index)
 
     narrowed = [c for c in failed_ids if group_of.get(c) in conflicting]
     return narrowed or failed_ids
 
 
-def _solve_sketch_once(sketch: Sketch, anchor_point_ids: frozenset[str], *, narrow_failed: bool = True) -> SolveResult:
-    """One py-slvs solve attempt - see `solve_sketch` for the retry-without-
-    anchors fallback built on top of this.
-
-    Always builds and solves the system - including every Point, even ones
-    no Constraint references - rather than skipping straight to a canned
-    "nothing to solve" result whenever `sketch.constraints` is empty. It
-    used to skip (hardcoding `dof=0`), which was harmless before `dof` had
-    any UI meaning, but is wrong once it does (see Bug-fix round item: the
-    sketcher's "fully constrained" indicator/line colouring): a sketch with
-    free, unconstrained geometry and zero Constraints is exactly the
-    opposite of fully constrained, and must report a nonzero `dof`
-    (verified directly against the installed py-slvs wheel - solving an
-    otherwise-empty constraint set is safe and reports the correct free
-    parameter count, not an error).
-    """
-
+def _build_system(
+    sketch: Sketch, points: dict[str, Point], anchor_point_ids: frozenset[str]
+) -> tuple["slvs.System", _PySlvsBuilder, dict[int, str], dict[str, set[str]]]:
+    """A py-slvs system for `sketch`'s solver constraints (`_solver_constraints`), every Point seeded from `points` (the sketch's own,
+    or scratch copies: the builder only reads them). Pinned: the origin and `anchor_point_ids`. Returns the system, its builder, the
+    constraint id of each constraint handle, and the free Points each constraint touched (`_PySlvsBuilder.record_points`)."""
     system = slvs.System()
     # The "V" suffix matters: addPoint3d (no V) takes existing param
     # *handles*, not raw coordinate values - passing literal 0/0/0 there
@@ -1387,13 +1350,10 @@ def _solve_sketch_once(sketch: Sketch, anchor_point_ids: frozenset[str], *, narr
     builder = _PySlvsBuilder(
         system,
         workplane,
-        sketch.points,
+        points,
         origin_point_id=sketch.origin_point_id,
         anchor_point_ids=anchor_point_ids,
     )
-
-    # Where every Point starts, for `_failed_ids_in_conflicting_groups` (the solve below writes its result over them).
-    start_positions = {point_id: (point.x, point.y) for point_id, point in sketch.points.items()}
 
     constraint_id_by_handle: dict[int, str] = {}
     points_by_constraint: dict[str, set[str]] = {}
@@ -1406,57 +1366,37 @@ def _solve_sketch_once(sketch: Sketch, anchor_point_ids: frozenset[str], *, narr
         constraint_id_by_handle[handle] = constraint.id
 
     # Register every Point - not just ones a Constraint happens to
-    # reference - so its free parameters are counted toward `dof` below.
+    # reference - so its free parameters are counted toward `dof`.
     # `point2d` is idempotent (a no-op for a Point already registered by a
     # Constraint above), and the Sketch's own origin Point is still pinned
     # into the fixed group exactly as before (see _PySlvsBuilder.point2d).
     for point_id in sketch.points:
         builder.point2d(point_id)
+    return system, builder, constraint_id_by_handle, points_by_constraint
 
-    result_code = system.solve(group=_SOLVE_GROUP, reportFailed=True)
-    converged = result_code == 0
 
-    # Point positions are written back *before* either redundancy override
-    # below (both the narrow one and the residual-based one) rather than
-    # after, the same "best effort even when it doesn't fully converge"
-    # behaviour this function has always had - `_residual_verified_
-    # convergence` needs the just-solved positions in `sketch.points` to
-    # check against.
+def read_solved_positions(system: "slvs.System", builder: _PySlvsBuilder) -> dict[str, tuple[float, float]]:
+    """Every sketch Point's (x, y) as `system` now holds it."""
+    positions = {}
     for point_id in builder.solved_point_ids():
         handle = builder.handle_for_point(point_id)
-        u_param = system.getEntityParam(handle, 0)
-        v_param = system.getEntityParam(handle, 1)
-        point = sketch.points[point_id]
-        point.x = system.getParam(u_param).val
-        point.y = system.getParam(v_param).val
+        positions[point_id] = (
+            system.getParam(system.getEntityParam(handle, 0)).val,
+            system.getParam(system.getEntityParam(handle, 1)).val,
+        )
+    return positions
 
-    # Bug fix (on-device feedback: a Polygon's own edge, given a Horizontal
-    # constraint plus a further "across flats" LineDistanceConstraint, was
-    # reported as over-constrained/not-fully-solved even though the
-    # geometry was genuinely consistent): this residual-verified check is
-    # now run *before* the narrower Slot-shaped override below, not after.
-    # `HorizontalConstraint`/`VerticalConstraint` are members of both
-    # `_REDUNDANCY_SAFE_CONSTRAINT_TYPES` (below) and, as of this fix,
-    # `_RESIDUAL_CHECKABLE_CONSTRAINT_TYPES` - so a Polygon's own
-    # EqualRadius chain plus a Horizontal constraint satisfied the older
-    # override's own trigger condition (`any(...EqualRadiusConstraint...)`)
-    # and got blindly trusted on `result_code in (4, 5)` alone, without ever
-    # actually checking whether the Horizontal constraint (or anything
-    # else) was satisfied - confirmed directly: a genuinely *unconverged*
-    # solve (a Polygon edge nowhere near horizontal) was accepted as
-    # `converged=True` purely because it shared a result_code with a
-    # real Slot. Running the stronger, numerically-verified check first
-    # whenever every Constraint type is one it actually understands closes
-    # that gap without weakening the older override's own already-narrow
-    # scope for the Sketches it's still needed for (whatever mix of
-    # `_REDUNDANCY_SAFE_CONSTRAINT_TYPES` types the residual checker
-    # doesn't yet know how to verify).
-    # `residual_result` is deliberately tri-state (`True`/`False`/`None`,
-    # not a plain `bool`) - see `_residual_verified_convergence`'s own doc
-    # comment for the bug a plain `bool` caused here: the narrow override
-    # immediately below must only run when residual verification couldn't
-    # rule on this Sketch at all (`None`), never when it confidently ruled
-    # `False`.
+
+def solve_is_accepted(sketch: Sketch, result_code: int) -> bool:
+    """Whether a solve whose positions are already written to `sketch.points` counts as converged: `result_code` 0, or one of the
+    overrides below (the residual check, the Slot and Ellipse rules), and every measured dimension holding either way.
+    `_solve_sketch_once` and `freedom.analyse_freedom`'s probes both decide by this, so a probe is never trusted on a looser rule
+    than the solve it measures. Part 4 of the DOF plan deletes the overrides; then this is `result_code == 0` plus the measured
+    dimensions. A Point that is not finite is never a solution: the residual check would read a residual compared with NaN as
+    satisfied."""
+    if not all(math.isfinite(point.x) and math.isfinite(point.y) for point in sketch.points.values()):
+        return False
+    converged = result_code == 0
     residual_result = _residual_verified_convergence(sketch) if not converged else None
     ellipse_owned_at_midpoint_ids = (
         _ellipse_owned_at_midpoint_constraint_ids(sketch) if not converged and residual_result is None else frozenset()
@@ -1563,79 +1503,116 @@ def _solve_sketch_once(sketch: Sketch, anchor_point_ids: frozenset[str], *, narr
 
     if converged and not _measured_dimensions_hold(sketch):
         converged = False
+    return converged
 
-    # On-device feedback: a freshly-drawn Slot (2 Arcs tied together via
-    # Tangent/EqualRadius, arc1's own radius DistanceConstraint still
-    # `provisional` - see that flag's own doc comment) showed as fully
-    # constrained (padlocked green) the instant it was drawn, before the
-    # user ever confirmed a radius value. Root cause: `system.Dof` above is
-    # py-slvs's own naive param-count-minus-equation-count for this
-    # *redundant* system (the whole reason the REDUNDANT_OKAY override two
-    # paragraphs up exists at all) - it does not distinguish "the one
-    # genuinely-implied-by-the-others equation" from "every equation is
-    # independent", so it reports 0 even while a real, still-unconfirmed
-    # degree of freedom (the shared radius) remains. Confirmed directly
-    # against this exact Slot construction (a fresh 2-Arc/2-Line/
-    # Tangent+EqualRadius sketch, radius left provisional): `system.Dof`
-    # reads 0 immediately after creation and stays 0 after adding a
-    # Horizontal constraint on the centerline, even though the geometry
-    # itself solves correctly (unlike the AtMidpoint false-positive the
-    # comment above already documents, this one leaves the actual Point
-    # positions untouched - only the reported count is wrong). A `dof` of 0
-    # is only trustworthy once every DistanceConstraint that measures this
-    # redundant sub-system has actually been confirmed - `provisional`
-    # existing at all on such a Constraint means the opposite by
-    # definition, so bump the floor to 1 rather than trust py-slvs's count.
-    # Bug fix (Component 2 report: an L-profile with only one dimension
-    # showed green/fully constrained): whenever `result_code != 0` the
-    # system is rank-deficient, and py-slvs's `Dof` for a rank-deficient
-    # solve is not a free-parameter count at all (it read 0 for a sketch
-    # with 3 real DOF, because a LineDistance's companion Parallel between
-    # two already-Vertical lines was one redundant equation). Once one of
-    # the overrides above has accepted the solve as `converged`, check it
-    # with a test that is not fooled by the redundancy.
-    # A positive count is kept (the indicator only needs "zero or not"); a zero is double-checked by perturbing the solution
-    # (`_has_free_motion`), which does not depend on the rank count.
-    base_dof = system.Dof
-    if converged and result_code != 0 and base_dof <= 0 and _has_free_motion(sketch, anchor_point_ids):
-        base_dof = 1  # At least one; the exact count is not known on this path.
 
-    if converged and any(
-        isinstance(c, DistanceConstraint) and c.provisional for c in sketch.constraints.values()
-    ):
-        dof = max(base_dof, 1)
-    else:
-        dof = base_dof
+def _solve_sketch_once(
+    sketch: Sketch, anchor_point_ids: frozenset[str], *, narrow_failed: bool = True, find_failed: bool = True
+) -> SolveResult:
+    """One py-slvs solve attempt - see `solve_sketch` for the retry-without-
+    anchors fallback built on top of this.
+
+    Always builds and solves the system - including every Point, even ones
+    no Constraint references - rather than skipping straight to a canned
+    "nothing to solve" result whenever `sketch.constraints` is empty. It
+    used to skip (hardcoding `dof=0`), which was harmless before `dof` had
+    any UI meaning, but is wrong once it does (see Bug-fix round item: the
+    sketcher's "fully constrained" indicator/line colouring): a sketch with
+    free, unconstrained geometry and zero Constraints is exactly the
+    opposite of fully constrained, and must report a nonzero `dof`
+    (verified directly against the installed py-slvs wheel - solving an
+    otherwise-empty constraint set is safe and reports the correct free
+    parameter count, not an error).
+    """
+
+    # Where every Point starts, for the diagnostic re-solve and `_failed_ids_in_conflicting_groups` (the solve below writes its
+    # result over them).
+    start_positions = {point_id: (point.x, point.y) for point_id, point in sketch.points.items()}
+    system, builder, constraint_id_by_handle, points_by_constraint = _build_system(sketch, sketch.points, anchor_point_ids)
+
+    # `reportFailed=False`: with it True, py-slvs runs SolveSpace's "which constraint to remove" search (one rank test per
+    # constraint) on every redundant system, and this app's sketches are redundant all the time (plan
+    # docs/bug-report-2026-12-03-sketch-dof-plan.md, part 1a: 2,087 ms against 15 ms on 25 dimensioned rectangles, same result
+    # code). The failed list is only read when the solve is not converged, so it comes from a second solve on that path (below).
+    result_code = system.solve(group=_SOLVE_GROUP, reportFailed=False)
+
+    # Point positions are written back *before* either redundancy override
+    # (in `solve_is_accepted`) (both the narrow one and the residual-based one) rather than
+    # after, the same "best effort even when it doesn't fully converge"
+    # behaviour this function has always had - `_residual_verified_
+    # convergence` needs the just-solved positions in `sketch.points` to
+    # check against.
+    for point_id in builder.solved_point_ids():
+        handle = builder.handle_for_point(point_id)
+        u_param = system.getEntityParam(handle, 0)
+        v_param = system.getEntityParam(handle, 1)
+        point = sketch.points[point_id]
+        point.x = system.getParam(u_param).val
+        point.y = system.getParam(v_param).val
+
+    # Bug fix (on-device feedback: a Polygon's own edge, given a Horizontal
+    # constraint plus a further "across flats" LineDistanceConstraint, was
+    # reported as over-constrained/not-fully-solved even though the
+    # geometry was genuinely consistent): this residual-verified check is
+    # now run *before* the narrower Slot-shaped override below, not after.
+    # `HorizontalConstraint`/`VerticalConstraint` are members of both
+    # `_REDUNDANCY_SAFE_CONSTRAINT_TYPES` (below) and, as of this fix,
+    # `_RESIDUAL_CHECKABLE_CONSTRAINT_TYPES` - so a Polygon's own
+    # EqualRadius chain plus a Horizontal constraint satisfied the older
+    # override's own trigger condition (`any(...EqualRadiusConstraint...)`)
+    # and got blindly trusted on `result_code in (4, 5)` alone, without ever
+    # actually checking whether the Horizontal constraint (or anything
+    # else) was satisfied - confirmed directly: a genuinely *unconverged*
+    # solve (a Polygon edge nowhere near horizontal) was accepted as
+    # `converged=True` purely because it shared a result_code with a
+    # real Slot. Running the stronger, numerically-verified check first
+    # whenever every Constraint type is one it actually understands closes
+    # that gap without weakening the older override's own already-narrow
+    # scope for the Sketches it's still needed for (whatever mix of
+    # `_REDUNDANCY_SAFE_CONSTRAINT_TYPES` types the residual checker
+    # doesn't yet know how to verify).
+    # `residual_result` (in `solve_is_accepted`) is deliberately tri-state (`True`/`False`/`None`,
+    # not a plain `bool`) - see `_residual_verified_convergence`'s own doc
+    # comment for the bug a plain `bool` caused there: the narrow override
+    # after it must only run when residual verification couldn't
+    # rule on this Sketch at all (`None`), never when it confidently ruled
+    # `False`.
+    converged = solve_is_accepted(sketch, result_code)
+
+    # `system.Dof` is exact only when the system has no redundant equation (`result_code` 0): SolveSpace counts it after its rank
+    # test passes. On a redundant system it is parameters minus equations, a lower bound (a redundant equation takes away a degree of
+    # freedom it does not really remove: a Slot read 0 with 3 left). `solve_sketch` replaces it with `freedom.analyse_freedom`'s
+    # exact count unless the caller opts out; this raw value is what is left on the opt-out and on a solve that did not converge.
+    # (The provisional floor and `_has_free_motion` that used to patch it here went with part 1 of the plan: the analysis leaves
+    # provisional dimensions out exactly as the solve does, so a radius nothing else fixes is free and one an Equal Radius fixes is
+    # not.)
+    dof = system.Dof
 
     # Bug fix (on-device feedback: a Polygon's own across-flats
     # LineDistanceConstraint - or a Horizontal/Vertical one on an edge -
     # left every one of the Polygon's Points shown/treated as
     # over-constrained client-side, even though `converged` above is
-    # correctly `True`): `system.Failed` is py-slvs's own raw diagnostic
+    # correctly `True`): py-slvs's own failed list is a raw diagnostic
     # from *before* either redundancy override ran, and is populated
     # whenever `result_code != 0` - exactly the case both overrides above
-    # exist to reinterpret as a genuine, consistent solve. Confirmed
-    # directly against the Polygon-across-flats case this module's own
-    # comments describe: `result_code == 1` with every one of the
-    # Sketch's constraints (not just the redundant chain) present in
-    # `system.Failed`, despite `converged` correctly ending up `True` via
-    # `_residual_verified_convergence`. The client
+    # exist to reinterpret as a genuine, consistent solve. The client
     # (`SketchController.backendFlaggedOverConstrainedPointIds`) trusts
     # this list unconditionally to flag/redden/un-drag Points, with no
-    # `converged` check of its own - so a stale, pre-override `Failed`
-    # list surfaces as a false "over constrained" report there regardless
-    # of how correct `converged`/`dof` above already are. Nothing "failed"
-    # once the solve is reported converged, so the list is only ever
-    # meaningful - and only ever populated - alongside `converged=False`.
-    solver_reported_failed_constraint_ids = (
-        []
-        if converged
-        else [
-            constraint_id_by_handle[handle]
-            for handle in system.Failed
-            if handle in constraint_id_by_handle
+    # `converged` check of its own. Nothing "failed" once the solve is
+    # reported converged, so the list is only ever meaningful - and only
+    # ever populated - alongside `converged=False`.
+    #
+    # It comes from a second solve, made only on that path (plan part 1a): the same system rebuilt from the same starting positions,
+    # solved with `reportFailed=True`. Same Newton from the same start, so it ends where the first one did; its positions are not
+    # written back (the first solve's already are), only `system.Failed` is read from it.
+    solver_reported_failed_constraint_ids: list[str] = []
+    if not converged and find_failed:
+        start_points = {point_id: Point(id=point_id, x=x, y=y) for point_id, (x, y) in start_positions.items()}
+        diagnostic, _, diagnostic_ids_by_handle, _ = _build_system(sketch, start_points, anchor_point_ids)
+        diagnostic.solve(group=_SOLVE_GROUP, reportFailed=True)
+        solver_reported_failed_constraint_ids = [
+            diagnostic_ids_by_handle[handle] for handle in diagnostic.Failed if handle in diagnostic_ids_by_handle
         ]
-    )
     if solver_reported_failed_constraint_ids and narrow_failed:
         solver_reported_failed_constraint_ids = _failed_ids_in_conflicting_groups(
             sketch, anchor_point_ids, solver_reported_failed_constraint_ids, points_by_constraint, start_positions
@@ -1667,4 +1644,11 @@ def _solve_sketch_once(sketch: Sketch, anchor_point_ids: frozenset[str], *, narr
         blamed_constraint_ids=blamed_constraint_ids,
         solver_reported_failed_constraint_ids=solver_reported_failed_constraint_ids,
         detail=detail,
+        # A lower bound unless py-slvs certified a full-rank system (code 0) that converged with no drag anchor pinned: anchors take
+        # away freedom the sketch itself does not (an anchor on a Point the sketch already pins, the origin, an external reference
+        # or a Fixed Point, takes nothing, so it does not count), and a solve that did not converge (a measured dimension can fail at
+        # code 0) has no meaningful count.
+        dof_is_lower_bound=result_code != 0 or not converged or any(
+            point_id != sketch.origin_point_id and not sketch.is_point_locked(point_id) for point_id in anchor_point_ids
+        ),
     )

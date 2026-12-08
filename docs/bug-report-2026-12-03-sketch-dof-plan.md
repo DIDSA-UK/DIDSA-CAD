@@ -483,3 +483,57 @@ projected part origin.
   `copy_circle_id` form): the whole backend suite passed (3990 passed, 1 skipped); each new test was seen failing against the version
   before its fix.
 - Not run: the Flutter client and VR client (no code changed there yet). Nothing was tried on a device or the headset.
+
+## Progress
+
+| Part | What landed | Tests | Ran | Not run / not verified |
+|---|---|---|---|---|
+| 1 Backend freedom (P1, branch `ccr-0c666837-qfpnrl`) | **1a** `_solve_sketch_once` solves with `reportFailed=False`; only a solve that ends not converged is rebuilt from its start positions and solved again with `reportFailed=True` for `system.Failed` (positions still from the first solve; same Newton, same start). The system build is one function now, `solver._build_system`. **1b** `app/sketch/freedom.py` `analyse_freedom` (method, rules and calibration in its docstring). **1c** `SolveResult` / `SolveResultResponse` gain `dof_is_lower_bound` and `free_point_ids`; `SolveRequest.freedom` (default true); `solve_sketch(freedom=True)`; point merge passes `freedom=False` (it reads `converged` only). `_has_free_motion` and the provisional floor are gone; the convergence overrides stay. | `tests/test_sketch_freedom.py` (new, 29; 36 after the review, next row): the three reports (circle 1, slot 3, lost diameter 3 and 0), the rectangle sequence (2; 1 with and without the companion Parallel, only the two right-hand corners free; 0), a floating rectangle (2, all free), a fresh slot (3) and one with length, angle and confirmed radius (0), a circle on the origin (1 provisional, 0 confirmed), a hexagon across flats (1, then 0 with an edge Horizontal), an ellipse (3, then 1), a spline, external references and a Fix, drag anchors not counting, the opt-out, a non-converged solve, a failed probe, the probe cap, determinism, the property test against `System.Dof`, the repeated-Vertical case, the 1a failed list and positions, the 25 rectangles (one `reportFailed=False` solve; timing reported with `check_timing`), the API (`solve`, `solve-and-refresh`, the value PATCH). Two tests in `test_bugfix_provisional_size_constraints.py` grounded a circle and a slot with a drag anchor to reach `dof` 0; they now ground with a Fix (anchors never count). | Whole backend suite (`-n 8`): 4016 passed, 1 skipped, 4 failed (all `test_planetary_gear_jobs.py`, job-cancel timing; CI runs that file serially; it passes alone, 8 passed). `main` in the same container: 3991 passed, 1 skipped. 25 rectangles: one solve 16 ms (2,087 ms before), solve with freedom ~250-300 ms (this container). | No client reads the new fields yet (parts 2 and 3). Not measured on the Pi 5 server: the analysis adds a few solves to every solve that does not opt out (the reports 7-40 ms here; the 25 rectangles ~0.3 s). Nothing on a device or headset. |
+| 1 review (`/code-review high` on PR #454, fixes `aa2fcd2`; `/code-review medium` on that, fixes `fdd344a` and the last commit) | A probe counts as solved only by the main solve's own rule, now one function (`solver.solve_is_accepted`, behaviour unchanged for the main solve), which also refuses non-finite Points (pre-existing: the residual check read NaN as satisfied). An SVD failure reports doubt. With `freedom: false`, `dof_is_lower_bound` is also true when a drag anchor on a Point the sketch does not already pin was kept, or the solve did not converge. No free Point: DOF 0 without a solve. Not changed: `freedom` stays on by default (plan 1c; parts 2/3 add the opt-out); the stricter rule costs ~7-9% of the analysis (25 rectangles ~300 ms). Finding 5 (a large component reading false doubt) traced to py-slvs: see "For part 4". A rerun found the circle report's flake and its cause ("Found, not fixed"). | 7 more in `test_sketch_freedom.py`: the stricter solved rule, NaN in the shared rule, an SVD failure, rows of ten squares (0 and 1 exact for 0.5 and 5 mm, only the squares beyond a missing width free), the redundant row (exact or doubt), the lower-bound contract (anchor kept, anchor on the origin); the circle report test now checks exact or doubt by the process's state. | Whole suite on `fdd344a`: 4026 passed, 1 skipped, 1 failed (the circle report, after the merge test on the same worker; reproduced, cause above); `test_planetary_gear_jobs.py` alone 8 passed. After the circle test change: the freedom file clean, in a poisoned process and right after the merge test (all pass); whole suite on `4251e38`: 4027 passed, 1 skipped, 0 failed. | The py-slvs state bug is not fixed. Nothing timed on the Pi 5; nothing on a device or headset. |
+
+**The API as built (for parts 2 and 3).** On every converged solve with `freedom` true (the default, so older clients get it): `dof` is the exact
+count with the structural pins only (origin, external references, Fixed points; never the request's anchors), `dof_is_lower_bound` false, and
+`free_point_ids` every Point that can still move (pinned Points never in it). `dof_is_lower_bound` true means the count is not exact (probe cap, or
+the analysis could not decide); `dof` is then at least 1 and every Point that might move is in `free_point_ids`. `"freedom": false` returns
+`free_point_ids: null` (keep the last answer) and py-slvs's raw `dof`, with the request's anchors pinned if the solve kept them;
+`dof_is_lower_bound` is then false only when that count is exact (code 0, converged, no anchor kept). A solve that did not converge returns every
+unpinned Point in `free_point_ids`, py-slvs's raw `dof` and `dof_is_lower_bound` true.
+
+**Where this differs from the plan, and why** (all measured; details in `freedom.py`):
+- **The count always comes from the probes**, never from `System.Dof`, even at `result_code` 0. SolveSpace solves "param = param" equations by
+  substitution before its rank test and absorbs a repeated one there without a redundancy flag: the same Vertical twice on a Line (the API accepts it)
+  gives `result_code` 0 and `Dof` 2 for a Line that has 3 (`test_a_repeated_vertical_is_counted_right_where_py_slvs_is_not`). The probes run anyway
+  for the free Points, so this costs nothing. Part 4a's refusal will see such a repeat as redundant (DOF unchanged).
+- **The nudge is bounded: 1e-3 x size, kept within 0.02-0.05 mm.** py-slvs's noise is absolute (2-4e-4 mm whatever the sketch's scale), and
+  curvature bends a displacement by about nudge / radius: under the plain 1e-3 x size a radius-5 feature in a 1,000 mm sketch read a false second DOF.
+- **Probes that slide are dropped.** On redundant systems about 45% of probes slide far along the solution set instead of projecting (up to 70 x the
+  nudge); a displacement longer than its nudge is not a projection and is not used.
+- **Points split into independent components**, each with its own rank, sharing the probes (25 rectangles: ~15 solves, not 75).
+- **A probe py-slvs fails on is skipped, not fatal**, and "solved" is exactly the main solve's rule, now one function both use
+  (`solver.solve_is_accepted`: code 0, or the residual check, the Slot or the Ellipse override, with the measured dimensions holding), on finite
+  positions. py-slvs's answers vary with what the process solved before: a slot the residual check accepts gave code 1 at
+  its own solution only after other tests had run in the same process, and the circle report comes back as a lower bound after one particular
+  failed solve in the same process (found, below). A component that never settles is reported as a lower bound with all its Points free, so
+  doubt still never shows green. Only a base solve that does not solve gives "unknown".
+- **Thresholds:** singular value 0.1 (the plan started from 0.2) and point share 0.05, on a 4-probe stability rule. Observed over 673 components of
+  the sketch tests: boundary singular values noise <= 0.064, signal >= 0.445; a component with no freedom <= 0.016 against >= 0.65 with some; point
+  shares <= 3e-8 against >= 0.246.
+
+**Found, not fixed: py-slvs keeps state between solves (pre-existing, `main` too).** After one failed solve (code 1) of one particular sketch,
+every later solve of the circle report's circle from a nudge fails (code 1, not converged) for the rest of the process: the main solve as well as
+the probes, so a drag of that circle would fail on a server that had solved such a sketch. Reproduced on `main` (9f3bb74, every solve
+`reportFailed=True`) and on this branch alike, so it is not the cheap solve. The sketch is one of those
+`test_sketch_point_merge.py::test_no_absorbed_id_is_left_anywhere_in_sketch_to_dict` builds (73 Points, 81 constraints, the first merge whose
+"before" solve flips it); a failed solve in general does not do it (two contradictory distances do not), and leaving out any one of the equal radius,
+parallel, equal length, collinear, concentric, point on circle or point-line distance constraints stops it. Nothing tried resets it (`gc`, a
+`reportFailed=True` solve, an empty system, a clean solve, the circle at its solution). Only the circle report among the freedom tests is affected;
+the analysis then answers doubt (lower bound, every Point free), and `test_circle_report_has_one_dof_the_radius_and_its_centre_is_fixed`
+asserts exact in a clean process and doubt in a poisoned one (it failed in two full-suite runs before that, both when it ran after the merge test
+on the same worker). Needs its own session: find the libslvs global that survives (the C++ side of the py-slvs fork), or isolate solves.
+
+**For part 4:** with a height dimension on every square of a row of squares (they restate each other through the shared edges), py-slvs solves
+the row where it is (code 5) but answers code 1 from any nudge (1e-6 mm included), and so does the main solve: a drag there fails too. The analysis
+can get no probe to solve, so it reports doubt (a lower bound, every Point free) for a sketch that is fully defined. 4a's refusal of redundant
+dimensions removes the cause (`test_a_redundant_row_of_squares_reads_exact_or_doubt_never_a_wrong_count`; without the extra heights the
+row reads exact). A Horizontal Angle on a Slot's centreline is not in the Slot override's types, so a slot dimensioned that way does not converge
+(the test uses a Horizontal); a Fix on a whole Spline does not converge (its tangents sit between pinned points: 4e).

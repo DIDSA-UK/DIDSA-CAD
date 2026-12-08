@@ -139,6 +139,9 @@ def test_provisional_size_constraint_does_not_inflate_dof_used_for_over_constrai
     radius_constraint = sketch.constraints[circle.radius_constraint_id]
     radius_constraint.provisional = False
     radius_constraint.distance = 7.0
+    # Grounded by a Fix: `dof` counts the sketch's own freedom, never a drag anchor's (plan docs/bug-report-2026-12-03-sketch-dof-plan.md,
+    # part 1), so the anchor this used to pass would leave the centre's 2.
+    sketch.add_fixed_constraint(center.id)
 
     result = solve_sketch(sketch, anchor_point_ids=frozenset({center.id}))
 
@@ -328,8 +331,9 @@ def test_slot_leaves_radius_unconstrained_until_confirmed():
     that `system.Dof` is unreliable for this deliberately-redundant
     Tangent+EqualRadius system (the same REDUNDANT_OKAY path documented in
     solver.py), reporting 0 even though a real, unconfirmed degree of
-    freedom (the shared radius) remains. See solver.py's own dof-floor
-    comment for the fix."""
+    freedom (the shared radius) remains. The count now comes from
+    `app.sketch.freedom` (plan docs/bug-report-2026-12-03-sketch-dof-plan.md,
+    part 1), which leaves the provisional radius out as the solve does."""
     sketch = Sketch(id="s", plane=Plane.XY)
     c1p, c2p, a, b, c, d, arc1, arc2, centerline = _build_slot(sketch, (0.0, 0.0), (20.0, 0.0), 5.0)
 
@@ -373,7 +377,9 @@ def test_slot_becomes_fully_constrained_once_radius_is_confirmed():
     # the centerline itself is fully pinned (length + one endpoint's
     # position), nothing but the radius was ever left free.
     length_constraint = sketch.add_distance_constraint(c1p.id, c2p.id, 20.0)
+    # Grounded by a Fix: a drag anchor no longer counts (see the circle test above).
+    sketch.add_fixed_constraint(c1p.id)
 
     result = solve_sketch(sketch, anchor_point_ids=frozenset({c1p.id}))
     assert result.converged
-    assert result.dof <= 0
+    assert result.dof == 0 and not result.dof_is_lower_bound
