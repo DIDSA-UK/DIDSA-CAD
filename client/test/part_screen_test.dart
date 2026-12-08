@@ -15194,6 +15194,22 @@ void main() {
         expect(_TreeProbe(tester).view.sheetHeight, AssemblyTreeSheetHeight.peek);
       });
 
+      testWidgets('E2 (review): a free height below half is lifted to half while the rows are needed (a multi-select), and comes back after', (tester) async {
+        portrait(tester);
+        await openNested(tester);
+        await tapQuickButton(tester, 'quick-tree-fab');
+        await settle(tester);
+        await tester.drag(find.byKey(const ValueKey('tree-sheet-handle')), const Offset(0, 200));
+        await settle(tester);
+        expect(_TreeProbe(tester).view.sheetHeight, AssemblyTreeSheetHeight.free);
+        final low = tester.getSize(find.byKey(const ValueKey('tree-sheet'))).height;
+        expect(low, lessThan(844 * 0.6));
+        await tester.longPress(find.byKey(const ValueKey('tree-row:plate')));
+        await settle(tester);
+        expect(_TreeProbe(tester).view.isMultiSelectMode, isTrue);
+        expect(_TreeProbe(tester).view.sheetHeight, AssemblyTreeSheetHeight.half, reason: 'the rows are needed');
+      });
+
       testWidgets('E2: Select Other on a 390 x 844 phone is drawn above the open sheet (hit-testable there), the sheet at peek meanwhile, and back after',
           (tester) async {
         portrait(tester);

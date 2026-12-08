@@ -50,13 +50,16 @@ const double kAssemblyTreeSheetHandleHeight = 20;
 /// What of the viewport full height leaves showing above the sheet.
 const double kAssemblyTreeSheetTopGap = 24;
 
-/// C0: what the sheet assumes for its header and its selection bar (and the banners) until they have been laid out and measured.
 /// E2: a sheet drag released faster than this (logical px/s) goes to peek or full; slower stays where it let go.
 const double kAssemblyTreeSheetFlingVelocity = 700;
 
 /// E2: a released height this close (dp) to peek or full is that height.
 const double kAssemblyTreeSheetSnapSlop = 12;
 
+/// Half's share of the space the sheet is given (X5: two thirds; the sheet's own half also stops three rows short of full).
+const double kAssemblyTreeSheetHalfFraction = 2 / 3;
+
+/// C0: what the sheet assumes for its header and its selection bar (and the banners) until they have been laid out and measured.
 const double kAssemblyTreeSheetHeaderHeight = 48;
 const double kAssemblyTreeSheetBarHeight = 56;
 

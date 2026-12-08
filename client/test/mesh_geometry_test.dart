@@ -6,7 +6,7 @@ import 'package:vector_math/vector_math.dart' as vm;
 
 import 'package:didsa_cad_client/api/document_api_client.dart';
 import 'package:didsa_cad_client/viewport3d/mesh_geometry.dart';
-import 'package:didsa_cad_client/viewport3d/part_viewport.dart' show kFaceHighlightPalette;
+import 'package:didsa_cad_client/viewport3d/part_viewport.dart' show kFaceHighlightPalette, ownBodyHighlightTriangles, ownBodiesHighlightStale;
 import 'package:didsa_cad_client/viewport3d/view_preferences.dart';
 
 void main() {
@@ -534,6 +534,49 @@ void main() {
     }
     // Against the colour amber itself, the pick is another one.
     expect(highContrastColorFrom(kFaceHighlightPalette, vector4FromHex('#FFC400')), isNot(vector4FromHex('#FFC400', opacity: 0.95)));
+  });
+
+  group('E2: the root row\'s own-bodies highlight', () {
+    BodyMeshDto body(String id, {bool hidden = false}) => BodyMeshDto(
+          bodyId: id,
+          source: 'computed',
+          hidden: hidden,
+          mesh: MeshDto(vertices: [
+            [0, 0, 0],
+            [1, 0, 0],
+            [0, 1, 0],
+          ], normals: [
+            [0, 0, 1],
+            [0, 0, 1],
+            [0, 0, 1],
+          ], triangleIndices: [
+            [0, 1, 2],
+          ], edges: const []),
+        );
+
+    test('drawn where the body is drawn: through the focus transform, not at the origin (review finding)', () {
+      final moved = vm.Matrix4.translationValues(10, 20, 30);
+      final tris = ownBodyHighlightTriangles([body('a')], bodiesHidden: false, transform: moved);
+      expect(tris, hasLength(1));
+      expect(tris.single.$1, vm.Vector3(10, 20, 30));
+      expect(tris.single.$2, vm.Vector3(11, 20, 30));
+      expect(ownBodyHighlightTriangles([body('a')], bodiesHidden: false).single.$1, vm.Vector3(0, 0, 0), reason: 'no focus: as they are');
+    });
+
+    test('a hidden body, or all bodies hidden, is not lit', () {
+      expect(ownBodyHighlightTriangles([body('a'), body('b', hidden: true)], bodiesHidden: false), hasLength(1));
+      expect(ownBodyHighlightTriangles([body('a')], bodiesHidden: true), isEmpty);
+    });
+
+    test('it is rebuilt when the bodies, their hidden flag or the focus transform change while it is shown (review finding)', () {
+      bool stale({bool shown = true, bool bodies = false, bool hidden = false, bool transform = false}) =>
+          ownBodiesHighlightStale(shown: shown, bodiesChanged: bodies, bodiesHiddenChanged: hidden, transformChanged: transform);
+      expect(stale(), isFalse);
+      expect(stale(bodies: true), isTrue);
+      expect(stale(hidden: true), isTrue);
+      expect(stale(transform: true), isTrue);
+      expect(stale(shown: false, bodies: true), isFalse, reason: 'nothing to rebuild when it is not lit');
+    });
   });
 
   group('renderMirrorCorrectedMesh (confirmed rendering-pipeline Z-mirror fix)', () {

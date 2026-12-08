@@ -32568,7 +32568,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         _activeMultiSelect != null ||
         _sourceFeaturePickerTarget != null ||
         (_componentPatternPanelActive && _componentPatternPickingSources);
-    return needsRows && chosen == AssemblyTreeSheetHeight.peek ? AssemblyTreeSheetHeight.half : chosen;
+    // A free height below half's two thirds of the space is lifted too (E2: it can be a hair above peek).
+    final low = chosen == AssemblyTreeSheetHeight.peek || (chosen == AssemblyTreeSheetHeight.free && (_treeSheetFraction ?? 0) < kAssemblyTreeSheetHalfFraction);
+    return needsRows && low ? AssemblyTreeSheetHeight.half : chosen;
   }
 
   /// A component picked in the viewport, on a phone held upright: the sheet shows the pick at peek if it was closed (an open sheet keeps its

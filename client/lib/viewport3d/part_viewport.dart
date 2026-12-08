@@ -53,6 +53,24 @@ import 'view_preferences.dart';
 /// The colours a selected face or body can be drawn in; the one furthest from the body colour is picked (see
 /// [_PartViewportState._highContrastFaceHighlightColor]). E2: lime is gone (the owner found the bright green hard to look at); amber, cyan
 /// and magenta stay.
+/// E2: the triangles of the live part's own bodies, in world space (at [transform], the focus transform they are drawn at, else as they are):
+/// what the tree's root row lights besides the placed instances. A hidden body, or all of them hidden, is not drawn, so not lit.
+List<(vm.Vector3, vm.Vector3, vm.Vector3)> ownBodyHighlightTriangles(List<BodyMeshDto> bodies,
+    {required bool bodiesHidden, vm.Matrix4? transform}) {
+  if (bodiesHidden) return const [];
+  final m = transform ?? vm.Matrix4.identity();
+  return [
+    for (final body in bodies)
+      if (!body.hidden)
+        for (final t in trianglesFromMesh(body.mesh)) (m.transformed3(t.$1), m.transformed3(t.$2), m.transformed3(t.$3)),
+  ];
+}
+
+/// E2: whether the highlight of the live part's own bodies must be rebuilt because what it was built from changed.
+bool ownBodiesHighlightStale(
+        {required bool shown, required bool bodiesChanged, required bool bodiesHiddenChanged, required bool transformChanged}) =>
+    shown && (bodiesChanged || bodiesHiddenChanged || transformChanged);
+
 final List<vm.Vector4> kFaceHighlightPalette = [
   vector4FromHex('#FFC400', opacity: 0.95), // amber
   vector4FromHex('#00E5FF', opacity: 0.95), // cyan
@@ -2458,8 +2476,17 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         _syncHoverNode();
       });
     }
+    // E2 (review): the own-bodies highlight is baked from the bodies, so it follows a change of them, of their hidden flags or of the focus
+    // transform they are drawn at.
+    final ownBodiesStale = ownBodiesHighlightStale(
+      shown: widget.highlightOwnBodies,
+      bodiesChanged: widget.bodies != oldWidget.bodies,
+      bodiesHiddenChanged: widget.bodiesHidden != oldWidget.bodiesHidden,
+      transformChanged: widget.focusWorldTransformMatrix != oldWidget.focusWorldTransformMatrix,
+    );
     if (widget.selectedEntities != oldWidget.selectedEntities ||
         widget.highlightOwnBodies != oldWidget.highlightOwnBodies ||
+        ownBodiesStale ||
         !setEquals(widget.highlightedInstanceKeys, oldWidget.highlightedInstanceKeys)) {
       // Fix 2: re-adding the hover node *after* the selected nodes (rather
       // than leaving it wherever it last landed in the Scene's node list)
@@ -7343,10 +7370,9 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       for (final key in widget.highlightedInstanceKeys) {
         if (!alreadyDrawn.contains(key)) faceTriangles.addAll(_worldTrianglesForOccurrence(key));
       }
-      if (widget.highlightOwnBodies && !widget.bodiesHidden) {
-        for (final body in widget.bodies) {
-          if (!body.hidden) faceTriangles.addAll(trianglesFromMesh(body.mesh));
-        }
+      if (widget.highlightOwnBodies) {
+        faceTriangles.addAll(ownBodyHighlightTriangles(widget.bodies,
+            bodiesHidden: widget.bodiesHidden, transform: widget.focusWorldTransformMatrix));
       }
     }
 
