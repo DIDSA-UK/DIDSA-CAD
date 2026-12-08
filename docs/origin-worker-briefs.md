@@ -38,14 +38,14 @@ directions and axis, Surface and Move Face direction, Move Body rotation axis) a
 `axis`); MateEntityRef.axis_ref; one resolver module (app/document/origin_refs.py) and one validator each for axes and points; the graph's
 _axis_dependency; Part.hidden_origin_items replacing hidden_reference_planes; API_FEATURES "origin.references". The HTTP API stays additive
 (scope 4.2: Revolve keeps accepting and returning axis_ref, visibility keeps the plane fields, until O5a's cleanup). SCHEMA_VERSION 2 and every
-native file in both repos regenerated with a throwaway script (scope 12: the file list, the inline documents, Flutter's composer literal,
+native file in both repos regenerated with a script committed under tools/origin_regen/ (scope 12: the file list, the inline documents, Flutter's composer literal,
 DIDSA-VR main.gd _SNAPSHOT_SCHEMA_VERSION, generate.py's native_document, step_assembly.build_native_payload's default). Helix keeps its
 PlaneRef; Measure and mates' UI are not this session's.
 
 Read first: the scope's sections 1-4, 11.1, 12 and 15, and the plan's owner decision on file compatibility. Tests: tests/test_origin_refs.py
 (new: each consumer with a fixed axis, an edge, a face, a sketch line where it applies; the origin PointRef in three-point planes, a sketch
 origin and a mate; each error type kept; the native round trip of every changed field; the visibility PATCH with origin_item_ids and with the
-old plane fields; Revolve given axis, given the old axis_ref, given both or neither); update the tests scope 11.1 names. A revolve about the Z
+old plane fields; Revolve create given axis, given the old axis_ref, given both or neither (422); Revolve update given neither keeps the axis); update the tests scope 11.1 names. A revolve about the Z
 axis with no sketch line must build. Check every regenerated file loads in the backend, Flutter and VR test suites.
 
 Setup: from DIDSA-VR's root, tools/setup_test_env.sh with no argument (every piece: the regenerated files are checked in all three
@@ -74,7 +74,9 @@ plane (D6) is a locked construction Line from the origin Point to a pinned tip (
 native key world_axis_lines, no version bump); the refresh places them first and part 5's re-solve carries what is tied to them; an axis that
 stops being parallel goes, or is reported lost when used; every place of scope 5.3 treats origin geometry as it treats the origin. Flutter's
 sketcher (scope 5.4): axis lines drawn infinite (D2), dashed, in the axis colours, hit along their whole length, snapped onto; tips never shown,
-picked, snapped or numbered; API_FEATURES "origin.sketch_axes". Rerun the files script so committed files carry the lines.
+picked, snapped or numbered; API_FEATURES "origin.sketch_axes". The origin step runs on every sketch, not only those with external references
+(scope 2 and 5.1: the refresh is gated today); backend trim / extend / split treat an axis Line as infinite. Rerun tools/origin_regen/ with
+the refresh (import, list features, export), keeping the committed files' shapes as scope 12 says, and list the files it changed.
 
 Read first: the scope's sections 1, 2 and 5, part 5's Progress row in the plan (the refresh re-solve) and part 1's (freedom.py's pinned set and
 calibration). Tests: tests/test_sketch_part_origin.py (new): a sketch on XY (origin at (0, 0), X and Y lines), on XZ and YZ, on an offset plane
@@ -165,8 +167,8 @@ point_ref {fixed_point}, axis_ref {fixed_axis} and plane_ref {fixed_plane} on an
 Width's sides may be origin planes; a Mate to origin action on a component that is not grounded (D1: the first component stays grounded, no
 auto-mate).
 
-Read first: the scope's sections 1, 2, 4.3 and 8, and its section 15 (two things only this session can find out). First check the assembly
-solver accepts a mate whose side is the root's own content; then measure Mate to origin's recommended form (three coincident origin-plane
+Read first: the scope's sections 1, 2, 4.3 and 8, and its section 15 (the solver measurement only this session can make). The backend already accepts
+a mate whose side is the root's own content (scope 8); first measure Mate to origin's recommended form (three coincident origin-plane
 mates) and record what the solver answers (DOF, converged, conflicts) before building it; fall back as section 8 says if it does not settle.
 Tests: backend (a coincident origin-origin mate places a part; an axis_ref concentric with a hole's face; Mate to origin gives DOF 0 and survives
 a reopen; a grounded component refuses it); part_screen_test (another part's Origin rows pickable in New Mate and Measure, locked in Extrude's
@@ -191,7 +193,8 @@ vectors.json v7 to tests/fixtures/assembly_tree_vectors.json and adopt it in occ
 (origin_items_hidden from VR's "Origin, axes" and "Ref. planes" switches) and table_tree_window.gd; the sketch's axis lines (sketch_session.gd
 keeps world_axis_lines and treats tips as the origin; sketch_view.gd draws the lines across the sheet window in the axis colours, the (0, 0)
 cross a grey frame mark; snap_resolver.gd snaps onto the lines, never to a tip); Revolve sends `axis`; fake_cad.gd returns the new fields.
-Then a small DIDSA-CAD PR removing the transition fields of scope 4.2 once a grep of both clients shows nothing sends or reads them.
+Then a small DIDSA-CAD PR removing the transition fields of scope 4.2 (and tools/origin_regen/) once a grep of both clients shows nothing sends
+or reads them; Revolve's axis_ref only, never Helix's (scope 10).
 
 Read first: DIDSA-VR's CLAUDE.md (test registration, DIDSA_NO_LANDING, secrets_file_path), the scope's sections 1, 5.4, 6, 10 and 11.4, and the
 Progress rows of O1-O3b. Tests: tests/occurrence_tree_model.gd on v7 (version 7, the per-kind counts), the tree tests that count Origin rows
