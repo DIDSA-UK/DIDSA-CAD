@@ -10349,6 +10349,22 @@ void main() {
       expect(storage.files.keys, isNot(contains('Seal.didsa')));
     });
 
+    testWidgets('E3 (D7-1, review): a swap whose other half left the session still moves both files, and the Save goes through', (tester) async {
+      final (:backend, :storage) = await openSaved(tester, gasket: true);
+      await renameFileOf(tester, 'occ-1', 'spare');
+      await renameFileOf(tester, 'occ-3', 'bracket');
+      await renameFileOf(tester, 'occ-1', 'gasket');
+      // Gasket leaves the session: its file still holds the name Bracket's rename moves onto.
+      backend.extraParts.remove('part-3');
+      backend.occurrences.removeWhere((o) => o['id'] == 'occ-3');
+      await fileMenu(tester, 'Save All');
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.textContaining('Could not rename'), findsNothing);
+      expect(partIdIn(storage, 'gasket.didsa'), 'part-2', reason: 'Bracket took the name');
+      expect(storage.files.keys, contains('bracket.didsa'), reason: 'the gone Part\'s file moved out of the way');
+      expect(storage.files.keys.where((k) => k.startsWith('renaming-')), isEmpty);
+    });
+
     testWidgets('E3 (D7-4): when the step after the name fails, the name is put back and nothing waits', (tester) async {
       final (:backend, :storage) = await openSaved(tester);
       backend.failPartGet = true;

@@ -3061,6 +3061,9 @@ adds its own here.
 - E2: a sheet released within 12 dp of peek or full is that height; any other release is a free height, so a drag that returns to where it began leaves a free height equal to half's (the half snap is gone; `half` is still the host's default and what a picker lifts peek to).
 - E2: a free height is lifted to half for a picker or multi-select when its fraction is under 2/3 (`kAssemblyTreeSheetHalfFraction`); where the sheet's own half is lower than 2/3 of the space (a short window, full less three rows) a free height just under 2/3 is "lifted" to a slightly lower half.
 - E2: the sheet's free height is kept for the session only (not stored with the view preferences), and as a fraction of the space, so a turn of the phone keeps the proportion.
+- E3: a sketch picker whose eligibility check failed (a network error on `getProfile`) reads as "none": the banner says "No sketch with a closed profile in this part" and offers New sketch. `_checkExtrudeEligibility` / `_checkRevolveEligibility` turn any error into "ineligible" (as before E3); a "could not check" note would need them to say which.
+- E3: D7-4's undo puts the old name back only when the export had one; a Part with no stored name keeps the file's name if the `getPart` after it fails (the path does not change).
+- E3 (review, fixed): D7-1 keeps a gone Part's rename when a kept rename moves onto its file (half of a swap); `applyFileRenames` compares names by key for the two-step choice (a chain differing only in case, pre-existing); a waiting case-only rename is "already its name"; `filesPlacing` reads at most 8 files at a time.
 
 ## Sources
 

@@ -29598,10 +29598,24 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
           if (raw is Map && raw['id'] is String) raw['id'] as String,
       };
       if (!mounted) return false;
-      final gone = [
+      final gone = {
         for (final id in _pendingFileRenames.keys)
           if (!inSession.contains(id)) id,
-      ];
+      };
+      // Review: a gone Part's file that a kept rename moves onto (half of a swap or a chain) still has to move out of the way, so its rename
+      // is kept too (its file goes to the name it was given; nothing in the session writes it).
+      var changed = true;
+      while (changed) {
+        changed = false;
+        for (final id in gone.toList()) {
+          final from = nativeBaseNameKey(_pendingFileRenames[id]!.fromPath);
+          final needed = _pendingFileRenames.entries.any((e) => !gone.contains(e.key) && nativeBaseNameKey(e.value.toPath) == from);
+          if (needed) {
+            gone.remove(id);
+            changed = true;
+          }
+        }
+      }
       if (gone.isNotEmpty) setState(() => _pendingFileRenames = {..._pendingFileRenames}..removeWhere((id, _) => gone.contains(id)));
     } on ApiException {
       // The renames go as they are.
@@ -31402,12 +31416,13 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     return 'No sketch with a closed profile in this part';
   }
 
-  /// E3: the empty sketch picker's New sketch: the pending tool is cancelled and a sketch starts (pick its plane or face).
+  /// E3: the picker banner's Cancel: backs out of the open picker, as Back and Esc do.
   void _treePickerCancel() {
     // The phone's Menu panel is closed when a picker opens, so this reaches the picker (as Back does).
     _cancelActiveMode();
   }
 
+  /// E3: the empty sketch picker's New sketch: the pending tool is cancelled and a sketch starts (pick its plane or face).
   void _treePickerNewSketch() {
     _cancelActiveMode();
     _startNewSketchPicker();
