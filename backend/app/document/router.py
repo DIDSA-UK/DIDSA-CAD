@@ -101,6 +101,7 @@ from app.document.subshape_identity import (
 )
 from app.document.create_plane import (
     _circle_centre_of_edge,
+    _decide_external_reference,
     basis_for_sketch,
     capture_external_reference,
     make_circle_centre_reference,
@@ -5865,6 +5866,7 @@ def reattach_external_reference(
     if existing.kind == "circle_centre":
         if payload.edge_index is None:
             raise HTTPException(status_code=422, detail={"type": "edge_required", "point_id": point_id})
+        _refuse_edge_tracked_by_another_centre(part, sketch, point_id, payload.body_id, payload.edge_index, bodies, excluded)
         reference = make_circle_centre_reference(
             bodies, payload.body_id, payload.edge_index, history_for_part(part, excluded).lineage_for(payload.body_id, payload.edge_index, "edge")
         )
@@ -5884,6 +5886,28 @@ def reattach_external_reference(
         raise HTTPException(status_code=422, detail={"type": "vertex_required", "point_id": point_id})
     _reattach_vertex_point(part, sketch, point_id, payload.body_id, payload.vertex_index, bodies, excluded)
     return PointResponse(id=point.id, number=sketch.number_of(point.id), x=point.x, y=point.y, is_locked=True)
+
+
+def _refuse_edge_tracked_by_another_centre(part, sketch, point_id: str, body_id: str, edge_index: int, bodies: dict, excluded) -> None:
+    """422 `already_referenced` when another circle-centre Point of `sketch` tracks edge `edge_index` of `body_id` now: re-attaching `point_id` there too would
+    leave two Points (and two stacked copies) on one edge (part 5 of docs/bug-report-2026-12-03-sketch-dof-plan.md). Each other reference is decided
+    against the current `bodies`, as a refresh would, so a stored index that is out of date neither refuses nor lets through the wrong edge."""
+    history = history_for_part(part, excluded)
+    for other_id, other in sketch.external_references.items():
+        if other_id == point_id or other.kind != "circle_centre" or other.body_id != body_id:
+            continue
+        decision = _decide_external_reference(other, bodies, history)
+        if decision.status != ReferenceStatus.LOST and decision.index == edge_index:
+            number = sketch.number_of(other_id)
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "type": "already_referenced",
+                    "point_id": other_id,
+                    "point_number": number,
+                    "message": f"That edge is already referenced by point {number}",
+                },
+            )
 
 
 def _reattach_vertex_point(part, sketch, point_id: str, body_id: str, vertex_index: int, bodies: dict, excluded) -> None:

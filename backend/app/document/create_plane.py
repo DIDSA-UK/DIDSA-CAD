@@ -38,6 +38,7 @@ accumulator - calling back into a fresh top-level `compute_part_bodies`
 there would recurse forever.
 """
 
+import copy
 import math
 from dataclasses import replace
 from typing import TYPE_CHECKING
@@ -796,15 +797,16 @@ def _follow_circle_centre(
     new_radius: float,
     copy_circle_id: str | None,
 ) -> bool:
-    """The Circle built on a re-found circle centre follows it: every Point that defines it (radius Point, the four cardinal Points) is moved with the centre
-    and scaled about it to the circle's new radius, so a hole that moved or changed diameter upstream moves and resizes here too. An Arc only has its centre
-    to move (its start / end Points are vertex references of their own). Returns whether anything moved or resized (the centre Point itself is the caller's).
+    """Moves what a re-found circle centre must move itself, and nothing else: the converted copy of the edge (`copy_circle_id`, set by
+    `convert_body_edge`), and, on any other Circle built on the centre, only its pinned Points (a FixedConstraint pins a Point where it is, so the solve
+    cannot carry it). Returns whether anything moved or resized (the centre Point itself is the caller's).
 
-    Only the converted copy of the edge takes the edge's radius: the Circle the reference names (`copy_circle_id`, set by `convert_body_edge`), and only
-    while its rim is still locked (a user who removes the copy's Fix has made its size theirs). Any other
-    Circle on the centre is the user's own, drawn on it (e.g. a Ø30 hole on a slot's end), Fixed or not: it moves with the centre and keeps its size, which is
-    its constraints' to decide. Rescaling it too set every rebuild's profile back to the edge's radius, whatever the sketch's dimensions said (bug report
-    2026-12-03: "Sketch circle lost diameter")."""
+    The copy takes the edge's radius only while its rim is still locked (a user who removes the copy's Fix has made its size theirs): its pinned Points are
+    moved with the centre and scaled about it. A user's Fixed Circle on the centre is moved with it and keeps its size. Every Point that is not pinned
+    (a user Circle's rim, a user Arc's ends, a line ending on them) is left where it is: the re-solve after the refresh (`_resolve_after_refresh`) carries
+    it with the centre by its constraints. Moving those Points here (as this did before part 5 of docs/bug-report-2026-12-03-sketch-dof-plan.md) dragged
+    geometry that shares them out of its own constraints, and left a user Arc's ends behind. Rescaling every Circle on the centre set every rebuild's
+    profile back to the edge's radius, whatever the sketch's dimensions said (bug report 2026-12-03: "Sketch circle lost diameter")."""
     changed = math.dist(old_xy, new_xy) > 1e-12
     for entity in sketch.entities.values():
         if isinstance(entity, Circle) and entity.center_point_id == centre_point_id:
@@ -815,6 +817,8 @@ def _follow_circle_centre(
             if abs(scale - 1.0) > 1e-12:
                 changed = True
             for point_id in {entity.radius_point_id, *entity.cardinal_point_ids}:
+                if point_id in sketch.external_references or not sketch.is_point_locked(point_id):
+                    continue
                 point = sketch.points[point_id]
                 point.x = new_xy[0] + (point.x - old_xy[0]) * scale
                 point.y = new_xy[1] + (point.y - old_xy[1]) * scale
@@ -822,7 +826,9 @@ def _follow_circle_centre(
 
 
 def _sync_provisional_radius_dimensions(sketch: Sketch, centre_point_ids: set[str]) -> None:
-    """The provisional radius DistanceConstraint a converted Circle / Arc carries stores a length; after its centre moved it must say the geometry's own."""
+    """The provisional radius DistanceConstraint a converted Circle / Arc carries stores a length; after its centre moved it must say the geometry's own.
+    Only where both ends of the radius are pinned (the geometry decides the length): a user's Circle or Arc whose rim the re-solve has yet to carry keeps
+    its own length, which is what carries it."""
     for entity in sketch.entities.values():
         if isinstance(entity, Circle) and entity.center_point_id in centre_point_ids:
             far_point_id = entity.radius_point_id
@@ -830,10 +836,60 @@ def _sync_provisional_radius_dimensions(sketch: Sketch, centre_point_ids: set[st
             far_point_id = entity.start_point_id
         else:
             continue
+        if not sketch.is_point_locked(far_point_id):
+            continue
         constraint = sketch.constraints.get(entity.radius_constraint_id)
         if isinstance(constraint, DistanceConstraint) and getattr(constraint, "provisional", False):
             centre, far = sketch.points[entity.center_point_id], sketch.points[far_point_id]
             constraint.distance = math.dist((centre.x, centre.y), (far.x, far.y))
+
+
+# A refresh that moves no Point by more than this (mm) changed nothing worth a solve: a reference re-derived from the same body lands within float noise.
+_REFRESH_MOVE_TOLERANCE = 1e-9
+
+
+def _resolve_after_refresh(
+    sketch: Sketch, before: dict[str, tuple[float, float]], centre_moves: dict[str, tuple[tuple[float, float], tuple[float, float]]]
+) -> bool:
+    """Part 5 of docs/bug-report-2026-12-03-sketch-dof-plan.md: after a refresh moved anything, geometry tied to the moved Points by constraints must
+    follow them now, not at the next edit (the profile is built from these Points). Solves a scratch copy with every external reference pinned (as
+    `solve_sketch` always does) and writes its positions back only if it converged; otherwise the Sketch keeps what the refresh alone did.
+
+    `before` is every Point's position before the refresh. `centre_moves` maps a moved circle-centre reference to its (old, new) position: in the scratch
+    copy, the Points of the Circles and Arcs built on it that are free are first moved with it, as the solve's starting guess, so a user's circle or arc
+    is carried whole rather than stretched (the solve decides where they end up). Returns whether the solve was written back."""
+    moved = any(
+        pid in before and math.dist(before[pid], (point.x, point.y)) > _REFRESH_MOVE_TOLERANCE for pid, point in sketch.points.items()
+    )
+    if not moved:
+        return False
+    from app.sketch.solver import solve_sketch
+
+    scratch = copy.deepcopy(sketch)
+    for centre_id, (old_xy, new_xy) in centre_moves.items():
+        dx, dy = new_xy[0] - old_xy[0], new_xy[1] - old_xy[1]
+        guessed: set[str] = set()
+        for entity in scratch.entities.values():
+            if isinstance(entity, Circle) and entity.center_point_id == centre_id:
+                point_ids = {entity.radius_point_id, *entity.cardinal_point_ids}
+            elif isinstance(entity, Arc) and entity.center_point_id == centre_id:
+                point_ids = {entity.start_point_id, entity.end_point_id}
+            else:
+                continue
+            for point_id in point_ids - guessed:
+                guessed.add(point_id)
+                if scratch.is_point_locked(point_id):
+                    continue
+                point = scratch.points[point_id]
+                point.x += dx
+                point.y += dy
+    if not solve_sketch(scratch).converged:
+        return False
+    for point_id, point in sketch.points.items():
+        solved = scratch.points.get(point_id)
+        if solved is not None:
+            point.x, point.y = solved.x, solved.y
+    return True
 
 
 def refresh_external_references(
@@ -861,6 +917,8 @@ def refresh_external_references(
     lost_point_ids: list[str] = []
     decisions: dict[str, ReferenceDecision] = {}
     moved_centres: set[str] = set()
+    centre_moves: dict[str, tuple[tuple[float, float], tuple[float, float]]] = {}
+    before = {pid: (p.x, p.y) for pid, p in sketch.points.items()} if sketch.external_references or sketch.external_curves else {}
     try:
         basis = basis_for_sketch(part, sketch, bodies, excluded_feature_ids) if sketch.external_references or sketch.external_curves else None
     except HTTPException:
@@ -892,6 +950,7 @@ def refresh_external_references(
             sketch, point_id, (point.x, point.y), (x, y), here.radius, ref.copy_circle_id
         ):
             moved_centres.add(point_id)
+            centre_moves[point_id] = ((point.x, point.y), (x, y))
         point.x = x
         point.y = y
     if moved_centres:
@@ -899,6 +958,8 @@ def refresh_external_references(
     if sketch.external_curves:
         lost_point_ids.extend(_refresh_external_curves(part, sketch, basis, bodies, history, decisions))
     sketch.external_reference_decisions = decisions
+    if before:
+        _resolve_after_refresh(sketch, before, centre_moves)
     return lost_point_ids
 
 
