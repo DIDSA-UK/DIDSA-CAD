@@ -630,6 +630,11 @@ class TangentConstraint(Constraint):
         tangent_line = builder.line_segment(
             builder.point2d(self.line_start_id), builder.point2d(self.line_end_id)
         )
+        if self.radius_point_id in (self.line_start_id, self.line_end_id):
+            # The Line ends on the curve's own rim Point (`Sketch.add_tangent_constraint` picks it): tangent there is the radius to
+            # that Point perpendicular to the Line. The distance form below is a double root at a touch point the two share (its
+            # Jacobian row is zero), which py-slvs reports as redundant.
+            return builder.perpendicular(radius_line, tangent_line)
         return builder.equal_length_point_line_distance(center, radius_line, tangent_line)
 
 

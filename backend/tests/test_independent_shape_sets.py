@@ -394,3 +394,81 @@ def test_every_constraint_names_every_point_it_sends_to_the_solver():
         assert builder.recorded_points() <= set(constraint.point_ids()), constraint.type
         seen.add(constraint.type)
     assert len(seen) >= 10
+
+
+def _arc_and_a_line_from_its_end(tangent: bool) -> tuple[Sketch, str, str]:
+    """A quarter Arc (centre (0, 0), (10, 0) to (0, 10)) and a Line from its end (0, 10) to (-15, 10): tangent there already."""
+    sketch = _sketch()
+    centre, start, end = (sketch.add_point(x, y).id for x, y in ((0.0, 0.0), (10.0, 0.0), (0.0, 10.0)))
+    arc = sketch.add_arc(centre, start, end)
+    line = sketch.add_line(end, sketch.add_point(-15.0, 10.0).id)
+    if tangent:
+        sketch.add_tangent_constraint(arc.id, line.id)
+    return sketch, arc.id, line.id
+
+
+def test_a_line_tangent_to_an_arc_at_the_end_they_share_is_code_0_and_takes_one_freedom():
+    """Found by the review of P4-II: the Tangent's distance form (centre-to-line distance equal to the radius) is a double root where
+    the Line touches the Arc at a Point they share (the tangent arc tool's case): its Jacobian row is zero, py-slvs answered code 5,
+    which is not converged, and the create route refused it as implied by rank. At a shared rim Point it is now the radius to that
+    Point perpendicular to the Line."""
+    before = solve_sketch(_arc_and_a_line_from_its_end(tangent=False)[0])
+    after = solve_sketch(_arc_and_a_line_from_its_end(tangent=True)[0])
+    assert (before.converged, before.result_code, before.dof, before.dof_is_lower_bound) == (True, 0, 7, False)
+    assert (after.converged, after.result_code, after.dof, after.dof_is_lower_bound) == (True, 0, 6, False)
+
+
+def test_a_line_from_an_arcs_end_made_tangent_over_the_api_is_created_not_refused():
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from tests.conftest import TEST_API_KEY
+
+    client = TestClient(app)
+    client.headers.update({"X-API-Key": TEST_API_KEY})
+    sketch_id = client.post("/sketch/sketches", json={"plane": "XY"}).json()["id"]
+
+    def point(x: float, y: float) -> str:
+        return client.post(f"/sketch/sketches/{sketch_id}/points", json={"x": x, "y": y}).json()["id"]
+
+    centre, start, end = point(0.0, 0.0), point(10.0, 0.0), point(0.0, 10.0)
+    arc = client.post(f"/sketch/sketches/{sketch_id}/arcs", json={"center_point_id": centre, "start_point_id": start, "end_point_id": end})
+    line = client.post(f"/sketch/sketches/{sketch_id}/lines", json={"start_point_id": end, "end_point_id": point(-15.0, 10.0)})
+    created = client.post(
+        f"/sketch/sketches/{sketch_id}/constraints", json={"type": "tangent", "circle_or_arc_id": arc.json()["id"], "line_id": line.json()["id"]}
+    )
+    assert created.status_code == 201, created.text
+    solved = client.post(f"/sketch/sketches/{sketch_id}/solve", json={}).json()
+    assert (solved["converged"], solved["result_code"]) == (True, 0)
+    # Dragging the line's far end keeps it tangent: the arc's end moves round so the radius there stays square to the line.
+    far = line.json()["end_point_id"]
+    dragged = client.post(
+        f"/sketch/sketches/{sketch_id}/solve", json={"anchor_point_ids": [far], "point_updates": [{"id": far, "x": -15.0, "y": 14.0}]}
+    ).json()
+    assert (dragged["converged"], dragged["result_code"]) == (True, 0)
+    points = {p["id"]: p for p in client.get(f"/sketch/sketches/{sketch_id}/points").json()}
+    cx, cy = points[centre]["x"], points[centre]["y"]
+    ex, ey = points[end]["x"], points[end]["y"]
+    fx, fy = points[far]["x"], points[far]["y"]
+    assert (fx, fy) == pytest.approx((-15.0, 14.0))
+    assert (ex - cx) * (fx - ex) + (ey - cy) * (fy - ey) == pytest.approx(0.0, abs=1e-6)
+    assert math.hypot(ex - cx, ey - cy) == pytest.approx(math.hypot(points[start]["x"] - cx, points[start]["y"] - cy), abs=1e-6)
+
+
+def test_an_angle_between_short_fixed_lines_in_a_large_sketch_is_checked_to_their_own_size():
+    """Found by the review of P4-II: the pinned check's tolerance was 1e-4 of the whole sketch's diagonal, so a Perpendicular 2
+    degrees out between two Fixed 10 mm lines read as holding once the sketch reached a metre or so. It is now scaled to the
+    constraint's own Points."""
+    for far_corner in (100.0, 1000.0, 10000.0):
+        sketch = _sketch()
+        a, b = sketch.add_point(0.0, 0.0).id, sketch.add_point(10.0, 0.0).id
+        tilt = math.radians(92.0)
+        c = sketch.add_point(10.0 * math.cos(tilt), 10.0 * math.sin(tilt)).id
+        first, second = sketch.add_line(a, b), sketch.add_line(a, c)
+        sketch.add_point(far_corner, far_corner)
+        sketch.add_fixed_constraint(first.id)
+        sketch.add_fixed_constraint(second.id)
+        perpendicular = sketch.add_perpendicular_constraint(first.id, second.id)
+        result = solve_sketch(sketch)
+        assert not result.converged, far_corner
+        assert perpendicular.id in result.solver_reported_failed_constraint_ids, far_corner

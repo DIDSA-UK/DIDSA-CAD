@@ -885,28 +885,25 @@ def pinned_point_ids(sketch: Sketch, anchor_point_ids: frozenset[str] = frozense
     return frozenset(pinned)
 
 
-def residual_tolerance(sketch: Sketch) -> float:
-    """How far a solved Point may sit from where a constraint wants it and still count as satisfied: 1e-4 of the sketch's diagonal
-    (at least 1e-6 mm), so a tiny sketch is not judged too loosely nor a large one too tightly."""
-    xs = [p.x for p in sketch.points.values()]
-    ys = [p.y for p in sketch.points.values()]
-    diagonal = math.hypot((max(xs) - min(xs)) if xs else 0.0, (max(ys) - min(ys)) if ys else 0.0)
-    return max(diagonal * _RESIDUAL_TOLERANCE, 1e-6)
-
-
 def pinned_constraints_violated(sketch: Sketch, constraint_ids: list[str]) -> list[str]:
     """Which of `constraint_ids` (those `_build_system` left out because every Point they name is pinned) do not hold where the
     pinned Points are. Each is measured by py-slvs itself rather than by a residual formula of our own (one per constraint type
     would be a second set of equations to keep in step): the constraint alone, every Point it names free and starting where it
     is, is solved, and it holds when that solve settles (py-slvs's own convergence test, result 0, or 5 for a constraint that is
     degenerate on its own, such as a zero distance between coincident Points) with no Point moving further than
-    `residual_tolerance`. The solve's step is the shortest one onto the constraint, so the distance moved is how far the pinned
-    geometry is from satisfying it, in millimetres whatever the constraint's type."""
+    1e-4 of the diagonal of the constraint's own Points (at least 1e-6 mm). The solve's step is the shortest one onto the constraint,
+    so the distance moved is how far the pinned geometry is from satisfying it, in millimetres whatever the constraint's type; scaled
+    to the constraint's own size, not the sketch's, an angle between two short Fixed lines in a large sketch is judged as tightly
+    (about 1e-2 degrees) as anywhere else."""
     if not constraint_ids:
         return []
-    tolerance = residual_tolerance(sketch)
     violated = []
     for constraint_id in constraint_ids:
+        own_points = [sketch.points[point_id] for point_id in sketch.constraints[constraint_id].point_ids() if point_id in sketch.points]
+        xs = [point.x for point in own_points]
+        ys = [point.y for point in own_points]
+        diagonal = math.hypot(max(xs) - min(xs), max(ys) - min(ys)) if own_points else 0.0
+        tolerance = max(diagonal * _RESIDUAL_TOLERANCE, 1e-6)
         system, workplane = _new_system()
         builder = _PySlvsBuilder(system, workplane, sketch.points)
         sketch.constraints[constraint_id].add_to_solver(builder)

@@ -32,7 +32,7 @@ import math
 from dataclasses import dataclass
 
 from app.sketch.models import Sketch
-from app.sketch.solver import SolveResult, solve_sketch
+from app.sketch.solver import SolveResult, _measured_dimensions_hold, solve_sketch
 
 
 # How far a Point may move when the new constraint is solved in and still count as "nothing moved". py-slvs's noise is absolute (2-4e-4 mm,
@@ -90,7 +90,9 @@ def check_redundancy(before: Sketch, after: Sketch) -> RedundancyCheck:
         ),
         default=0.0,
     )
-    if before_result.converged and after_result.result_code in (4, 5) and moved <= _MOVED_MM:
+    # The rank answer alone does not say the new constraint holds: a side-specific measured dimension (a helper Point on the wrong
+    # side, which is not a sketch Point and so not in `moved`) must hold too, as `solve_is_accepted` would have asked.
+    if before_result.converged and after_result.result_code in (4, 5) and moved <= _MOVED_MM and _measured_dimensions_hold(plain_after):
         return RedundancyCheck(before=before_result, after=after_result, analysed=False, moved=moved, implied_by_rank=True)
     if not (before_result.converged and after_result.converged) or not moved <= _MOVED_MM:
         return RedundancyCheck(before=before_result, after=after_result, analysed=False, moved=moved)

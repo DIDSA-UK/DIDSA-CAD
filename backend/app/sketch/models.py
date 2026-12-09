@@ -4952,6 +4952,20 @@ class Sketch:
         line = self.entities.get(line_id)
         if not isinstance(line, Line):
             raise KeyError(line_id)
+        # A Line that ends on one of the curve's own rim Points (the tangent arc tool's arc starts on the line's end) is tangent there:
+        # that Point is the rim Point, and TangentConstraint solves it as the radius to it perpendicular to the Line. The distance
+        # form is a double root at a shared point (zero Jacobian row: py-slvs answers redundant, which is not converged since the DOF
+        # plan's part 4).
+        curve = self.entities[circle_or_arc_id]
+        rim_point_ids = (
+            (curve.start_point_id, curve.end_point_id)
+            if isinstance(curve, Arc)
+            else (curve.radius_point_id, *(getattr(curve, "cardinal_point_ids", None) or ()))
+        )
+        for line_point_id in (line.start_point_id, line.end_point_id):
+            if line_point_id in rim_point_ids:
+                radius_point_id = line_point_id
+                break
 
         constraint = TangentConstraint(
             id=str(uuid.uuid4()),
