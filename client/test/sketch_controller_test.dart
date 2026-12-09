@@ -15104,38 +15104,29 @@ void main() {
     expect(controller.isPointForcedOverConstrained(line.startPointId), isTrue);
   });
 
-  test('isFullyConstrained requires both a backend-confirmed dof<=0 solve AND every entity '
-      'being topologically grounded to the origin', () async {
+  test('isFullyConstrained is the backend\'s word: converged, an exact dof of 0 (a floating shape reports its translation, '
+      'so it is not 0)', () async {
     expect(controller.isFullyConstrained, isFalse); // no geometry yet.
 
     controller.selectDrawTool(SketchTool.line);
-    // Away from the origin, deliberately not snapped to it (same pattern as
-    // "a fully constrained and grounded Point..." below) - a bare Line
-    // creates no Constraint of its own (see dof_analysis.dart), so this
-    // test's whole premise (nothing grounded until an explicit Constraint
-    // reaches the origin) needs a start Point that isn't auto-coincided
-    // with the origin just by being placed near it (see
-    // SketchController._pointIdAt's own doc comment for that fix).
+    // Away from the origin, deliberately not snapped to it.
     await controller.handleCanvasTap(20, 0);
-    // Phase 6.1: off-axis (not (30, 0)) so placement doesn't auto-add a
-    // Constraint of its own - this test's whole premise is that a bare
-    // Line creates none until the explicit VerticalConstraint below.
+    // Off-axis so placement doesn't auto-add a Constraint of its own.
     await controller.handleCanvasTap(30, 3);
     controller.finishChain();
     final line = controller.lines.values.single;
     final startId = line.startPointId;
     controller.exitToSelectMode();
 
-    // Backend confirms dof<=0, but no Constraint ties the Line back to the
-    // origin at all yet, so this must not read as fully constrained.
-    backend.dof = 0;
+    // Nothing ties the Line to the origin: the backend counts its translation and rotation, so dof is not 0.
+    backend.dof = 3;
     controller.selectDrawTool(SketchTool.point);
     await controller.handleCanvasTap(50, 50); // any mutation re-solves; unrelated standalone Point.
     expect(controller.isUnderConstrained, isTrue);
     expect(controller.isFullyConstrained, isFalse);
 
-    // Ground it: a real CoincidentConstraint ties the Line's start Point to
-    // the origin.
+    // Ground it: a real CoincidentConstraint ties the Line's start Point to the origin, and the backend now counts 0.
+    backend.dof = 0;
     controller.exitToSelectMode();
     await controller.handleCanvasTap(0, 0); // the origin
     expect(controller.selection!.id, controller.originPointId);
