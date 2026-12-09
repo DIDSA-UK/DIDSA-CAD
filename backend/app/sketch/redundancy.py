@@ -1,0 +1,91 @@
+"""Refusing a new constraint or dimension that repeats what the sketch already says (plan docs/bug-report-2026-12-03-sketch-dof-plan.md, part 4a).
+
+A constraint the sketch already implies adds an equation that does not lower its degrees of freedom. py-slvs then solves a redundant system:
+`result_code` 4/5, `System.Dof` not set, and slower, less certain answers everywhere downstream (the plan's "The DOF problem"). So the create
+path asks, before it adds anything: solve the sketch as it is and with the new constraint (each on a scratch copy, with the freedom analysis of
+part 1); when both converge, both counts are exact and the count did not drop, the new constraint is redundant and is refused (owner decision,
+2026-12-03: dimensions as well as relations; nothing is turned into a reference dimension).
+
+What is not refused here:
+- A conflicting constraint (the solve with it does not converge): it is created as before, and the clients' take-back flow removes it.
+- Doubt: when either analysis is a lower bound (`dof_is_lower_bound`), the constraint is created as before. Refusing needs an exact answer.
+- A sketch that does not converge before the new constraint: nothing to compare with, so it is created as before.
+- A constraint the solve has to move geometry for (the review of PR #461, found by DIDSA-VR's e2e): a constraint the sketch already implies
+  already holds where the sketch is (implied with another value would be a conflict), so solving with it moves nothing. When it moves a Point
+  (by more than `_MOVED_MM`), it is not implied and is created; the two counts would also be read at two different configurations, which can
+  differ (a sketch of two circles and a free point read 19 before a Circle-Circle distance and 20 after it, both "exact"). Only when nothing
+  moved are both analyses run, at the same solution, and the count must be exactly the same to refuse (a count that rose is a counting error:
+  doubt). This also keeps the common case cheap: a dimension typed with a new value costs two plain solves, not two analyses.
+"""
+
+from __future__ import annotations
+
+import copy
+import math
+from dataclasses import dataclass
+
+from app.sketch.models import Sketch
+from app.sketch.solver import SolveResult, solve_sketch
+
+
+# How far a Point may move when the new constraint is solved in and still count as "nothing moved". py-slvs's noise is absolute (2-4e-4 mm,
+# freedom.py's calibration); the bound only decides whether the analyses run, so either side of it is safe: a move above it creates the
+# constraint as before, one below it is decided by the two counts at (almost) the same solution.
+_MOVED_MM = 1e-3
+
+
+@dataclass(frozen=True)
+class RedundancyCheck:
+    """The two solves the decision was made from (scratch copies; the sketch itself is never touched). `analysed`: whether the freedom analysis
+    ran (both plain solves converged and nothing moved); without it `before` / `after` are plain solves (`freedom=False`) and nothing is refused.
+    `moved`: the largest distance a Point moved between the two plain solves (mm)."""
+
+    before: SolveResult
+    after: SolveResult
+    analysed: bool
+    moved: float
+
+    @property
+    def redundant(self) -> bool:
+        """True only on an exact answer at one solution: analysed, both converged, neither count a lower bound, the same count."""
+        before, after = self.before, self.after
+        if not self.analysed or not (before.converged and after.converged):
+            return False
+        if before.dof_is_lower_bound or after.dof_is_lower_bound:
+            return False
+        return after.dof == before.dof
+
+
+def check_redundancy(before: Sketch, after: Sketch) -> RedundancyCheck:
+    """Solves a deep copy of `before` (the sketch as it is), then a deep copy of `after` (the same sketch with the new constraint added) started
+    from where that solve left the Points, both plainly; when both converge and no Point moved, reads the freedom analysis of each at exactly
+    those solved positions. Neither argument is changed.
+
+    Starting `after` from the solved `before` matters when the stored sketch is not at a solution (a Point edited with no solve since): an
+    implied constraint still moves nothing from there, where two solves from the unsolved start could land apart."""
+    plain_before = copy.deepcopy(before)
+    before_result = solve_sketch(plain_before, freedom=False)
+    plain_after = copy.deepcopy(after)
+    for point_id, point in plain_before.points.items():
+        if point_id in plain_after.points:
+            plain_after.points[point_id].x, plain_after.points[point_id].y = point.x, point.y
+    after_result = solve_sketch(plain_after, freedom=False)
+    moved = max(
+        (
+            math.hypot(point.x - plain_before.points[point_id].x, point.y - plain_before.points[point_id].y)
+            for point_id, point in plain_after.points.items()
+            if point_id in plain_before.points
+        ),
+        default=0.0,
+    )
+    if not (before_result.converged and after_result.converged) or not moved <= _MOVED_MM:
+        return RedundancyCheck(before=before_result, after=after_result, analysed=False, moved=moved)
+    # Imported here, as solve_sketch does (`freedom` builds its probe systems with the solver's own helpers).
+    from app.sketch import freedom
+
+    for result, solved in ((before_result, plain_before), (after_result, plain_after)):
+        analysis = freedom.analyse_freedom(solved)
+        result.dof = analysis.dof
+        result.dof_is_lower_bound = analysis.dof_is_lower_bound
+        result.free_point_ids = sorted(analysis.free_point_ids)
+    return RedundancyCheck(before=before_result, after=after_result, analysed=True, moved=moved)

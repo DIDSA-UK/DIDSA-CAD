@@ -1,3 +1,4 @@
+import copy
 import dataclasses
 import json
 import math
@@ -196,6 +197,7 @@ from app.sketch.schemas import (
     VerticalConstraintResponse,
 )
 from app.session_context import bind_session_id
+from app.sketch.redundancy import check_redundancy
 from app.sketch.solver import SolveResult, solve_sketch
 from app.sketch.store import add_sketch as _add_sketch
 from app.sketch import reference_dimensions
@@ -1692,9 +1694,61 @@ def get_profile(sketch_id: str) -> ProfileDetectionResponse:
     return _profile_detection_response(sketch)
 
 
+# Part 4a of docs/bug-report-2026-12-03-sketch-dof-plan.md: the create payloads that are dimensions (a value the user types); every other one is a
+# relation. Says which message the clients show for a refused one ("kind" of the 422 `redundant_constraint`).
+_DIMENSION_CREATE_TYPES = (
+    DistanceConstraintCreate,
+    AngleConstraintCreate,
+    LineDistanceConstraintCreate,
+    PointLineDistanceConstraintCreate,
+    ArcLengthConstraintCreate,
+    HorizontalAngleConstraintCreate,
+    LineCircleDistanceConstraintCreate,
+    CircleCircleDistanceConstraintCreate,
+    PointCircleDistanceConstraintCreate,
+    PointAngleConstraintCreate,
+)
+
+_REDUNDANT_MESSAGES = {
+    "dimension": "Already defined by other dimensions or relations",
+    "relation": "Already implied",
+}
+
+
 @router.post("/sketches/{sketch_id}/constraints", response_model=ConstraintResponse, status_code=201)
 def create_constraint(sketch_id: str, payload: ConstraintCreate) -> ConstraintResponse:
+    """Adds one constraint or dimension. Part 4a of docs/bug-report-2026-12-03-sketch-dof-plan.md: one the sketch already implies is refused,
+    not added: `422 {"type": "redundant_constraint", "kind": "dimension" | "relation", "message"}`. Implied means (`app.sketch.redundancy`): the
+    sketch converges with and without it, solving it in moves no Point, and the exact freedom counts at that solution are the same. Never on
+    doubt (a lower bound), a conflict, or a constraint the solve moves geometry for. Not checked: a provisional dimension (a shape tool's placeholder, which
+    the solver leaves out), and a create that carries `number` (an undo putting back a constraint the user deleted: the sketch had it before)."""
     sketch = _get_sketch_or_404(sketch_id)
+    if _checks_redundancy(payload):
+        # The add itself is tried on a scratch copy first: it raises the same 404 / 400 the real add would, and the copy is the "after" sketch.
+        after = copy.deepcopy(sketch)
+        _add_constraint(after, payload)
+        if check_redundancy(sketch, after).redundant:
+            kind = "dimension" if isinstance(payload, _DIMENSION_CREATE_TYPES) else "relation"
+            raise HTTPException(
+                status_code=422,
+                detail={"type": "redundant_constraint", "kind": kind, "message": _REDUNDANT_MESSAGES[kind]},
+            )
+    constraint = _add_constraint(sketch, payload)
+    _restore_number(sketch, constraint.id, payload)
+    return _constraint_response_with_label(sketch, constraint)
+
+
+def _checks_redundancy(payload: ConstraintCreate) -> bool:
+    """Whether `create_constraint` asks `app.sketch.redundancy` before adding `payload` (see its docstring for the two exceptions)."""
+    if getattr(payload, "number", None) is not None:
+        return False
+    if isinstance(payload, DistanceConstraintCreate) and payload.provisional:
+        return False
+    return True
+
+
+def _add_constraint(sketch: Sketch, payload: ConstraintCreate) -> Constraint:
+    """`create_constraint`'s add, on `sketch` (the stored sketch, or a scratch copy for the redundancy check). Raises the route's 404 / 400."""
     try:
         if isinstance(payload, DistanceConstraintCreate):
             constraint = sketch.add_distance_constraint(
@@ -1802,8 +1856,7 @@ def create_constraint(sketch_id: str, payload: ConstraintCreate) -> ConstraintRe
         raise HTTPException(status_code=404, detail="Something it refers to is no longer in the sketch") from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    _restore_number(sketch, constraint.id, payload)
-    return _constraint_response_with_label(sketch, constraint)
+    return constraint
 
 
 @router.get("/sketches/{sketch_id}/constraints", response_model=list[ConstraintResponse])

@@ -504,6 +504,25 @@ class PlanTranslator {
     await sketchApi.updateConstraintValue(sketchId, constraintId, value);
   }
 
+  /// A plan's dimension, as the backend's dry run makes it (`ai_plan._create_distance`): one the sketch already implies is refused by the
+  /// backend (422 `redundant_constraint`, sketch DOF plan 4a: a line drawn between points already held) and skipped, not a failed step. The
+  /// size is already what the plan asks; a different size would be a conflict, which the backend still creates.
+  Future<void> _createPlanDistance(
+    String sketchId,
+    String pointAId,
+    String pointBId,
+    double distance, {
+    required String orientation,
+    bool provisional = false,
+  }) async {
+    try {
+      await sketchApi.createDistanceConstraint(sketchId, pointAId, pointBId, distance,
+          orientation: orientation, provisional: provisional);
+    } on ApiException catch (e) {
+      if (!e.isRedundantConstraint) rethrow;
+    }
+  }
+
   Future<String> _executeStep(
     AiPlanStep step, {
     required AiGenerationPlan plan,
@@ -562,7 +581,7 @@ class PlanTranslator {
           if (drawn > 1e-9) length = drawn;
         }
         if (length != null) {
-          await sketchApi.createDistanceConstraint(
+          await _createPlanDistance(
             sketchId,
             line.startPointId,
             line.endPointId,
@@ -686,7 +705,7 @@ class PlanTranslator {
         // has no global horizontal/vertical to pin, so a plain "linear"
         // distance is used instead - still that edge's own real length.
         if (step.width != null) {
-          await sketchApi.createDistanceConstraint(
+          await _createPlanDistance(
             rectangleSketchId,
             cornerIds[0],
             cornerIds[1],
@@ -695,7 +714,7 @@ class PlanTranslator {
           );
         }
         if (step.height != null) {
-          await sketchApi.createDistanceConstraint(
+          await _createPlanDistance(
             rectangleSketchId,
             cornerIds[1],
             cornerIds[2],

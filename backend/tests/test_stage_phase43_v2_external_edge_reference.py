@@ -147,7 +147,10 @@ def test_a_dimension_between_the_two_materialized_edge_points_works_unmodified()
         json={"body_id": box["id"], "edge_index": 0},
     ).json()
 
-    constraint_response = client.post(
+    # Part 4a of docs/bug-report-2026-12-03-sketch-dof-plan.md: both Points are pinned to the edge, so a dimension between them at the edge's own
+    # length says nothing new and is refused (the reference-dimension tool measures it instead); one from an edge end to a free Point is a
+    # real dimension and goes through the same path as before.
+    refused = client.post(
         f"/sketch/sketches/{sketch_feature['sketch_id']}/constraints",
         json={
             "point_a_id": created["start_point"]["id"],
@@ -155,7 +158,14 @@ def test_a_dimension_between_the_two_materialized_edge_points_works_unmodified()
             "distance": 10.0,
         },
     )
-    assert constraint_response.status_code == 201
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"]["kind"] == "dimension"
+    free_point = client.post(f"/sketch/sketches/{sketch_feature['sketch_id']}/points", json={"x": 3.0, "y": 4.0}).json()
+    constraint_response = client.post(
+        f"/sketch/sketches/{sketch_feature['sketch_id']}/constraints",
+        json={"point_a_id": created["start_point"]["id"], "point_b_id": free_point["id"], "distance": 10.0},
+    )
+    assert constraint_response.status_code == 201, constraint_response.text
 
     solve_response = client.post(f"/sketch/sketches/{sketch_feature['sketch_id']}/solve")
     assert solve_response.status_code == 200

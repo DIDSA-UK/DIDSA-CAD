@@ -132,8 +132,13 @@ def test_api_create_update_and_read_back():
     created = response.json()
     assert created["quadrant"] == 1
     assert client.post(url, json={"type": "angle", "line1_id": l1, "line2_id": l2, "angle_degrees": 30.0, "quadrant": 7}).status_code == 422
-    plain = client.post(url, json={"type": "angle", "line1_id": l1, "line2_id": l2, "angle_degrees": 30.0})
-    assert plain.status_code == 201 and plain.json()["quadrant"] is None
+    # The same angle again without a quadrant already holds: refused as redundant (sketch DOF plan 4a), so the
+    # plain create is checked on another pair of lines.
+    again = client.post(url, json={"type": "angle", "line1_id": l1, "line2_id": l2, "angle_degrees": 30.0})
+    assert again.status_code == 422 and again.json()["detail"]["type"] == "redundant_constraint", again.text
+    l3 = client.post(f"/sketch/sketches/{sketch_id}/lines", json={"start_point_id": v, "end_point_id": point(5.0, 8.0)}).json()["id"]
+    plain = client.post(url, json={"type": "angle", "line1_id": l1, "line2_id": l3, "angle_degrees": 30.0})
+    assert plain.status_code == 201 and plain.json()["quadrant"] is None, plain.text
     client.delete(f"{url}/{plain.json()['id']}")
 
     assert client.patch(f"{url}/{created['id']}", json={"value": 40.0}).status_code == 200

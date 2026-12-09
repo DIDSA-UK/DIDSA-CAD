@@ -11856,10 +11856,7 @@ class SketchController extends ChangeNotifier {
         .toList();
     if (targets.isEmpty) return;
     await _runGuarded(() async {
-      final created = <ConstraintDto>[];
-      for (final target in targets) {
-        created.add(await _api.createFixedConstraint(_sketchId!, target.id));
-      }
+      final created = await _createSkippingImplied([for (final target in targets) () => _api.createFixedConstraint(_sketchId!, target.id)]);
       if (!await _solveKeeping([for (final c in created) c.id])) return;
       _pushUndo(() async {
         for (final constraint in created.reversed) {
@@ -11886,13 +11883,19 @@ class SketchController extends ChangeNotifier {
         .toList();
     if (targets.isEmpty) return;
     await _runGuarded(() async {
+      // Read before the delete. Each re-made Fix carries its constraint's old number: the backend does not check a numbered create for
+      // redundancy (part 4a), so a Point another re-made Fix now determines is still fixed again (the first gets the number back; the
+      // others keep a new one, the number being taken). Re-made Fixes have new ids (pre-existing: an older undo entry naming the old id
+      // then misses).
+      final numbers = {for (final constraint in targets) constraint.id: _api.numberOf(constraint.id)};
       for (final constraint in targets) {
         await _api.deleteConstraint(_sketchId!, constraint.id);
       }
       _pushUndo(() async {
         for (final constraint in targets.reversed) {
           for (final pointId in constraint.pointIds) {
-            await _api.createFixedConstraint(_sketchId!, pointId);
+            // Without a known number the re-make is checked: a refusal then means the Point is already determined (skipped).
+            await _unlessImplied(_api.createFixedConstraint(_sketchId!, pointId, number: numbers[constraint.id]));
           }
         }
       });
@@ -16471,6 +16474,16 @@ class SketchController extends ChangeNotifier {
   /// dismisses on confirm").
   Future<void> confirmGhostValue(String key, double value) async {
     if (_busy || _sketchId == null) return;
+    // Part 4a: a dimension the sketch already implies is refused by the backend. The ghost is cancelled (no ghost, no open value editor), the
+    // picked entities stay picked, and [_runGuarded] shows "Already defined by other dimensions or relations".
+    Future<void> runGuarded(Future<void> Function() body) => _runGuarded(() async {
+          try {
+            await body();
+          } on ApiException catch (e) {
+            if (e.isRedundantConstraint) _cancelRefusedGhost();
+            rethrow;
+          }
+        });
     DimensionGhost? ghost;
     for (final candidate in _ghosts) {
       if (candidate.key == key) {
@@ -16492,7 +16505,7 @@ class SketchController extends ChangeNotifier {
       final template = _typedGhostTemplate(target);
       if (template == null) return;
       final quadrant = dimensionQuadrant(template);
-      await _runGuarded(() async {
+      await runGuarded(() async {
         ConstraintDto? existing;
         for (final constraint in constraints.values) {
           if (sameDimensionTarget(constraint, template)) {
@@ -16529,7 +16542,7 @@ class SketchController extends ChangeNotifier {
     }
 
     if (target.kind == GhostKind.pointLine) {
-      await _runGuarded(() async {
+      await runGuarded(() async {
         final existing = _findPointLineDistanceConstraint(target.pointAId!, target.lineAId!);
         final String constraintId;
         var solved = false;
@@ -16557,7 +16570,7 @@ class SketchController extends ChangeNotifier {
 
     if (target.kind == GhostKind.angle) {
       final pickedQuadrant = angleGhostQuadrant(target);
-      await _runGuarded(() async {
+      await runGuarded(() async {
         final existing = _findAngleConstraint(target.lineAId!, target.lineBId!);
         final String constraintId;
         var solved = false;
@@ -16603,7 +16616,7 @@ class SketchController extends ChangeNotifier {
       // no materialized midpoint Points are created, so dragging this
       // dimension moves the Lines themselves, same as every other
       // line-to-line constraint (Parallel, Perpendicular, ...).
-      await _runGuarded(() async {
+      await runGuarded(() async {
         final existing = _findLineDistanceConstraint(target.lineAId!, target.lineBId!);
         final String constraintId;
         var solved = false;
@@ -16657,13 +16670,19 @@ class SketchController extends ChangeNotifier {
           // object (e.g. materializing a midpoint Point then a constraint
           // on it, elsewhere in this file) - two backend objects, two
           // separate undo-stack pushes, popped one undo-press at a time.
-          final parallel = await _api.createParallelConstraint(_sketchId!, target.lineAId!, target.lineBId!);
-          await _solveAndTrackDof();
-          if (_lastSolveConverged) {
-            _pushUndo(() async => _api.deleteConstraint(_sketchId!, parallel.id));
-          } else {
-            await _api.deleteConstraint(_sketchId!, parallel.id);
-            solved = false;
+          //
+          // Part 4c of docs/bug-report-2026-12-03-sketch-dof-plan.md: the backend now refuses a Parallel the sketch already implies (part 4a), so
+          // it is made only when it is not refused; a refused one is dropped without a word. The rectangle of report 1 (both lines Horizontal)
+          // used to keep a redundant Parallel here, which converged (so the take-back below never saw it) and left the count one short.
+          final parallel = await _unlessImplied(_api.createParallelConstraint(_sketchId!, target.lineAId!, target.lineBId!));
+          if (parallel != null) {
+            await _solveAndTrackDof();
+            if (_lastSolveConverged) {
+              _pushUndo(() async => _api.deleteConstraint(_sketchId!, parallel.id));
+            } else {
+              await _api.deleteConstraint(_sketchId!, parallel.id);
+              solved = false;
+            }
           }
         }
         if (!solved) await _solveAndTrackDof();
@@ -16688,7 +16707,7 @@ class SketchController extends ChangeNotifier {
       _ => 'linear',
     };
 
-    await _runGuarded(() async {
+    await runGuarded(() async {
       final existing = _findDistanceConstraint(pointAId, pointBId, orientation: orientation);
       // See [autoFitRequestToken]'s own doc comment - must be read before
       // any mutation below, since confirming this value is what would make
@@ -16723,25 +16742,45 @@ class SketchController extends ChangeNotifier {
         // 'linear' constraint (which pins the same overall distance a more
         // specific orientation would) is genuinely superseded here.
         final mismatched = _findDistanceConstraint(pointAId, pointBId);
+        // Read before the delete below. Putting the linear one back carries its number: it keeps its name and, as a re-make of what was
+        // there, is not checked for redundancy (part 4a). Without a known number it is checked, and a refusal then means the sketch already
+        // implies it: nothing to put back.
+        final mismatchedNumber = mismatched == null ? null : _api.numberOf(mismatched.id);
         Future<void> recreateMismatched() async {
-          await _api.createDistanceConstraint(
+          await _unlessImplied(_api.createDistanceConstraint(
             _sketchId!,
             mismatched!.pointAId,
             mismatched.pointBId,
             mismatched.distance,
+            number: mismatchedNumber,
             orientation: mismatched.orientation,
-          );
+            provisional: mismatched.provisional,
+          ));
         }
 
         final replaces = mismatched != null && mismatched.orientation == 'linear';
         if (replaces) await _api.deleteConstraint(_sketchId!, mismatched.id);
-        final constraint = await _api.createDistanceConstraint(
-          _sketchId!,
-          pointAId,
-          pointBId,
-          distanceValue,
-          orientation: orientation,
-        );
+        final ConstraintDto constraint;
+        try {
+          constraint = await _api.createDistanceConstraint(
+            _sketchId!,
+            pointAId,
+            pointBId,
+            distanceValue,
+            orientation: orientation,
+          );
+        } on ApiException {
+          // A refused dimension (part 4a), or any other failure, puts back the linear one it would have replaced. The solve reads the
+          // constraints again, so the local copy has the re-made one (a new id) and not the deleted one. A failure while putting it back
+          // is not shown: the create's own error is what the user needs (a refusal cancels the ghost in confirmGhostValue).
+          if (replaces) {
+            try {
+              await recreateMismatched();
+              await _solveAndTrackDof();
+            } catch (_) {}
+          }
+          rethrow;
+        }
         constraintId = constraint.id;
         // A refused dimension takes the linear one it would have replaced back with it.
         if (!await _solveKeeping([constraint.id], what: 'dimension', restore: replaces ? recreateMismatched : null)) return;
@@ -16767,6 +16806,16 @@ class SketchController extends ChangeNotifier {
       _activeGhostKey = null;
       _frozenPlacement = null;
     });
+  }
+
+  /// [confirmGhostValue]'s cancel for a refused dimension: the ghost and its value editor go; [dimensionSelection] (what was picked) stays.
+  void _cancelRefusedGhost() {
+    _ghosts = [];
+    _activeGhostKey = null;
+    _pendingKey = null;
+    _frozenPlacement = null;
+    _frozenTypedTemplate = null;
+    _tappedAngleGhost = null;
   }
 
   /// Stage 15 item 5 (repointed by Stage 16 item 7): whether [type] is both
@@ -16802,10 +16851,7 @@ class SketchController extends ChangeNotifier {
     final referenceId = _selectionSet[0].id;
     final targetIds = _selectionSet.skip(1).map((s) => s.id).toList();
     await _runGuarded(() async {
-      final created = <ConstraintDto>[];
-      for (final targetId in targetIds) {
-        created.add(await create(_sketchId!, referenceId, targetId));
-      }
+      final created = await _createSkippingImplied([for (final targetId in targetIds) () => create(_sketchId!, referenceId, targetId)]);
       if (!await _solveKeeping([for (final c in created) c.id])) return;
       _pushUndo(() async {
         for (final constraint in created.reversed) {
@@ -17422,7 +17468,8 @@ class SketchController extends ChangeNotifier {
   Future<void> _autoCoincideIfNear(String pointId, double x, double y) async {
     final existingId = _existingPointIdNear(x, y, excludeId: pointId);
     if (existingId == null) return;
-    final constraint = await _api.createCoincidentConstraint(_sketchId!, pointId, existingId);
+    final constraint = await _unlessImplied(_api.createCoincidentConstraint(_sketchId!, pointId, existingId));
+    if (constraint == null) return;
     _pushUndo(() async => _api.deleteConstraint(_sketchId!, constraint.id));
     _autoCoincidentIndicatorPointId = pointId;
   }
@@ -17484,13 +17531,15 @@ class SketchController extends ChangeNotifier {
         pointId = point.id;
 
         if (existingId != null) {
-          final constraint = await _api.createCoincidentConstraint(_sketchId!, pointId, existingId);
-          _pushConstraintUndo(constraint.id);
-          _autoCoincidentIndicatorPointId = pointId;
+          final constraint = await _unlessImplied(_api.createCoincidentConstraint(_sketchId!, pointId, existingId));
+          if (constraint != null) {
+            _pushConstraintUndo(constraint.id);
+            _autoCoincidentIndicatorPointId = pointId;
+          }
         } else if (onCurveTarget != null) {
           final (target, _, _) = onCurveTarget;
-          final constraint = await _pointOnCurveConstraintFor(pointId, target);
-          _pushConstraintUndo(constraint.id);
+          final constraint = await _unlessImplied(_pointOnCurveConstraintFor(pointId, target));
+          if (constraint != null) _pushConstraintUndo(constraint.id);
         }
       }
       // A midpoint-snapped or auto-coincident placement adds a new
@@ -17650,10 +17699,10 @@ class SketchController extends ChangeNotifier {
         arcs.remove(arc.id);
       });
 
-      final tangentConstraint = source.kind == SelectionKind.line
-          ? await _api.createTangentConstraint(_sketchId!, arc.id, source.id)
-          : await _api.createCurveTangentConstraint(_sketchId!, arc.id, source.id, startId);
-      _pushConstraintUndo(tangentConstraint.id);
+      final tangentConstraint = await _unlessImplied(source.kind == SelectionKind.line
+          ? _api.createTangentConstraint(_sketchId!, arc.id, source.id)
+          : _api.createCurveTangentConstraint(_sketchId!, arc.id, source.id, startId));
+      if (tangentConstraint != null) _pushConstraintUndo(tangentConstraint.id);
 
       await _solveKeeping(const []);
 
@@ -17726,12 +17775,14 @@ class SketchController extends ChangeNotifier {
       if (anchorId != null && points.containsKey(anchorId) && anchorId != endAId) {
         final midpointPointId =
             anchorId == _originPointId ? await _createPointCoincidentWithExisting(anchorId) : anchorId;
-        final midpointConstraint = await _api.createAtMidpointConstraint(_sketchId!, midpointPointId, line.id);
-        constraints[midpointConstraint.id] = midpointConstraint;
-        _pushConstraintUndo(midpointConstraint.id, () async {
-          await _api.deleteConstraint(_sketchId!, midpointConstraint.id);
-          constraints.remove(midpointConstraint.id);
-        });
+        final midpointConstraint = await _unlessImplied(_api.createAtMidpointConstraint(_sketchId!, midpointPointId, line.id));
+        if (midpointConstraint != null) {
+          constraints[midpointConstraint.id] = midpointConstraint;
+          _pushConstraintUndo(midpointConstraint.id, () async {
+            await _api.deleteConstraint(_sketchId!, midpointConstraint.id);
+            constraints.remove(midpointConstraint.id);
+          });
+        }
       }
 
       await _solveKeeping(const []);
@@ -17757,9 +17808,10 @@ class SketchController extends ChangeNotifier {
   /// ghost-only), relying on [_solveAndTrackDof] to pull it onto the
   /// constraint afterward, exactly as H/V always has. No-op when
   /// [inference] is null.
+  /// Part 4b: an inferred relation the sketch already implies is refused by the backend and dropped here without a word ([_unlessImplied]).
   Future<void> _applyLineInference(String lineId, String endPointId, LineInference? inference) async {
     if (inference == null) return;
-    final constraint = await (switch (inference.kind) {
+    final constraint = await _unlessImplied(switch (inference.kind) {
       LineInferenceKind.horizontal => _api.createHorizontalConstraint(_sketchId!, lineId),
       LineInferenceKind.vertical => _api.createVerticalConstraint(_sketchId!, lineId),
       LineInferenceKind.parallel => _api.createParallelConstraint(_sketchId!, inference.target!.id, lineId),
@@ -17768,7 +17820,7 @@ class SketchController extends ChangeNotifier {
       LineInferenceKind.pointOnCurve => _pointOnCurveConstraintFor(endPointId, inference.target!),
       LineInferenceKind.collinear => _api.createCollinearConstraint(_sketchId!, inference.target!.id, lineId),
     });
-    _pushConstraintUndo(constraint.id);
+    if (constraint != null) _pushConstraintUndo(constraint.id);
   }
 
   /// The Line/Circle/Arc/Ellipse-specific `create*` call
@@ -17853,8 +17905,8 @@ class SketchController extends ChangeNotifier {
 
       final concentricTarget = _circleConcentricTarget;
       if (concentricTarget != null) {
-        final constraint = await _api.createConcentricConstraint(_sketchId!, circle.id, concentricTarget.id);
-        _pushConstraintUndo(constraint.id);
+        final constraint = await _unlessImplied(_api.createConcentricConstraint(_sketchId!, circle.id, concentricTarget.id));
+        if (constraint != null) _pushConstraintUndo(constraint.id);
       }
 
       // Same rule as a completed Line: one finished entity = one solve call.
@@ -17956,8 +18008,8 @@ class SketchController extends ChangeNotifier {
 
       final concentricTarget = _arcConcentricTarget;
       if (concentricTarget != null) {
-        final constraint = await _api.createConcentricConstraint(_sketchId!, arc.id, concentricTarget.id);
-        _pushConstraintUndo(constraint.id);
+        final constraint = await _unlessImplied(_api.createConcentricConstraint(_sketchId!, arc.id, concentricTarget.id));
+        if (constraint != null) _pushConstraintUndo(constraint.id);
       }
 
       // Same rule as a completed Circle: one finished entity = one solve call.
@@ -20146,11 +20198,49 @@ class SketchController extends ChangeNotifier {
     try {
       await body();
     } on ApiException catch (e) {
-      errorMessage = e.message;
+      // Part 4a: a constraint or dimension the sketch already implies is refused, not added; the user is told so in plain words.
+      errorMessage = e.isRedundantConstraint ? ApiException.redundantConstraintMessage(e.detailKind) : e.message;
     } finally {
       _busy = false;
       notifyListeners();
     }
+  }
+
+  /// Part 4b of docs/bug-report-2026-12-03-sketch-dof-plan.md: a constraint a drawing tool makes on its own (an inferred relation, a snap, a
+  /// concentric or tangent tie) that the backend refuses as already implied (`422 redundant_constraint`) is dropped silently, with no message:
+  /// the sketch already says it. Null then; any other failure goes on as before.
+  Future<ConstraintDto?> _unlessImplied(Future<ConstraintDto> create) async {
+    try {
+      return await create;
+    } on ApiException catch (e) {
+      if (e.isRedundantConstraint) return null;
+      rethrow;
+    }
+  }
+
+  /// Makes several constraints for one user action, in order. One the backend refuses as already implied (part 4a; often implied by one made
+  /// earlier in the same action, as Fix on both ends of a dimensioned Horizontal line) is skipped and the others are kept; only when every one
+  /// is refused does the refusal go on to [_runGuarded]'s message. Any other failure deletes the ones already made before it goes on, so the
+  /// action never leaves a half-made set without an undo entry.
+  Future<List<ConstraintDto>> _createSkippingImplied(Iterable<Future<ConstraintDto> Function()> makers) async {
+    final created = <ConstraintDto>[];
+    ApiException? refused;
+    for (final make in makers) {
+      try {
+        created.add(await make());
+      } on ApiException catch (e) {
+        if (e.isRedundantConstraint) {
+          refused = e;
+          continue;
+        }
+        for (final constraint in created.reversed) {
+          await _api.deleteConstraint(_sketchId!, constraint.id);
+        }
+        rethrow;
+      }
+    }
+    if (created.isEmpty && refused != null) throw refused;
+    return created;
   }
 
   @override

@@ -14,7 +14,8 @@ The rule in both:
 
 So the backend owes the apps four answers, one test each below:
 
-- A redundant but consistent constraint converges and names nothing (kept).
+- A redundant but consistent constraint converges and names nothing (kept). Since part 4a the create route refuses one (422), but a sketch
+  can still hold one, so the answer is still owed.
 - A contradiction added to a converged sketch does not converge and names the new constraint (taken back).
 - While a conflict is kept, a constraint on unrelated geometry is not named (kept), and a further contradiction is (taken back).
 - Deleting the refused constraint, which is what a take-back does, leaves the sketch converged again.
@@ -106,13 +107,28 @@ def _aligned_distance_over_horizontal_and_horizontal_distance():
     ids=["second-horizontal", "same-distance-twice", "aligned-over-horizontal-and-horizontal-distance"],
 )
 def test_a_redundant_but_consistent_constraint_converges_and_is_not_named(build):
+    """Since part 4a of docs/bug-report-2026-12-03-sketch-dof-plan.md the create route refuses such a restatement (422 `redundant_constraint`,
+    nothing added). A sketch can still hold one (made under doubt, a shape tool's own set, a file saved before 4a), so the solve's answer
+    is still owed: the restatement is put in the model directly, past the route."""
     sketch_id, restatement = build()
     assert _solve(sketch_id)["converged"] is True
 
-    _add(sketch_id, **restatement)
+    refused = client.post(f"/sketch/sketches/{sketch_id}/constraints", json=restatement)
+    assert refused.status_code == 422 and refused.json()["detail"]["type"] == "redundant_constraint", refused.text
+    _add_past_the_route(sketch_id, restatement)
     solve = _solve(sketch_id)
     assert solve["converged"] is True, "rule 1: a redundant but consistent constraint must be kept"
     assert _failed(solve) == []
+
+
+def _add_past_the_route(sketch_id: str, body: dict) -> None:
+    """Adds `body`'s constraint to the stored sketch as the route would, without the route's part 4a check."""
+    from app.sketch.router import _add_constraint
+    from app.sketch.schemas import ConstraintCreate
+    from app.sketch.store import all_sketches
+    from pydantic import TypeAdapter
+
+    _add_constraint(all_sketches()[sketch_id], TypeAdapter(ConstraintCreate).validate_python(body))
 
 
 def _converged_ten(sketch_id: str) -> tuple[str, str, str]:

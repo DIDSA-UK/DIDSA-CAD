@@ -9,6 +9,11 @@ as the app solves it (`solve_sketch`, no freedom analysis); for each one py-slvs
 again with `reportFailed=True` and the constraints SolveSpace's "which to remove" search names are listed with their type and whether the app
 made them for an entity (a Circle's cardinal ties, a radius) or they are the user's / another tool's. An empty list on a redundant sketch means
 that search named nothing (it looks for one constraint to remove, so a redundancy spread over a shape may not show).
+
+Part 4a column: for each constraint named, whether the create path would refuse it now (`app.sketch.redundancy`: the sketch without it, then
+with it, solved plainly, and when nothing moved both read by the freedom analysis). "refused" means a user making it again in this sketch gets
+the 422; "kept" says why not (a solve did not converge, a Point moved, a count was a lower bound, or the counts differ). The app's own constraints (a Circle's cardinal ties) never go
+through that path; they are listed for 4d.
 """
 
 import collections
@@ -21,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.document.native_format import import_native
 from app.sketch import solver
+from app.sketch.redundancy import check_redundancy
 
 _DATA = Path(__file__).resolve().parent / "data"
 
@@ -38,6 +44,23 @@ def _owners(sketch) -> dict[str, str]:
         for cid in getattr(entity, "cardinal_constraint_ids", None) or []:
             owned[cid] = f"{kind}.cardinal"
     return owned
+
+
+def _would_4a_refuse(sketch, constraint_id: str) -> str:
+    """Whether the part 4a check refuses `constraint_id` made again in `sketch` (as it is, the others kept)."""
+    without = copy.deepcopy(sketch)
+    del without.constraints[constraint_id]
+    check = check_redundancy(without, sketch)
+    if check.redundant:
+        return "refused"
+    before, after = check.before, check.after
+    if not (before.converged and after.converged):
+        return f"kept (converged {before.converged} / {after.converged})"
+    if not check.analysed:
+        return f"kept (moved {check.moved:.4g} mm)"
+    if before.dof_is_lower_bound or after.dof_is_lower_bound:
+        return "kept (a lower bound)"
+    return f"kept (dof {before.dof} -> {after.dof})"
 
 
 def audit(paths: list[str]) -> None:
@@ -76,8 +99,9 @@ def audit(paths: list[str]) -> None:
                 constraint = work.constraints.get(cid)
                 kind = type(constraint).__name__ if constraint is not None else cid
                 named[kind] += 1
+                verdict = _would_4a_refuse(sketch, cid) if constraint is not None else "-"
                 print(
-                    f"    {kind:28s} {owners.get(cid, 'user / other tool'):22s} provisional={getattr(constraint, 'provisional', None)}"
+                    f"    {kind:28s} {owners.get(cid, 'user / other tool'):22s} provisional={getattr(constraint, 'provisional', None)!s:5s} 4a: {verdict}"
                 )
     print(dict(totals))
     print("named redundant, by type:", dict(named.most_common()))

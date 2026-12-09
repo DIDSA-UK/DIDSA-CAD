@@ -18,6 +18,8 @@ session below gets it from the usual setup line. The owner rebuilds the Pi 5's b
 S also added **part 6** to the plan, a measured spike after P4-II (**P6** below), and an audit of the repo's saved sketches for
 redundancy (part 4's "Audit" note, `backend/tests/audit_sketch_redundancy.py`) that P4-I and P4-II re-run.
 
+**9 Dec, later: P4-I is merged** (DIDSA-CAD #461, DIDSA-VR #119): the backend refuses redundant constraints and dimensions (`422 redundant_constraint`). **P4-II is next**; the plan's "Found by 4a-4c: where each issue goes" adds to it (and to P6), and the P4-II and P6 briefs below name what.
+
 | Wave | Session | Repos to attach | Starts when | Model, effort |
 |---|---|---|---|---|
 | 1 | **P1** Backend freedom analysis | DIDSA-CAD, DIDSA-VR (for the env script) | done (merged with P5 and the plan update in one PR) | Opus, high |
@@ -26,8 +28,8 @@ redundancy (part 4's "Audit" note, `backend/tests/audit_sketch_redundancy.py`) t
 | 2 | **P2** Flutter colours | DIDSA-CAD, DIDSA-VR (env script) | done (#458) | Sonnet, medium |
 | 2 | **P3** VR colours | DIDSA-VR, DIDSA-CAD | P1 merged. **Done 9 Dec** (DIDSA-VR #117, DIDSA-CAD #460) | Sonnet, high |
 | 2 | **S** Solver state: patch py-slvs, then 5b | DIDSA-CAD, DIDSA-VR (env script) | done (#457, DIDSA-VR #115); the owner rebuilds the Pi 5 | Opus, high |
-| 3 | **P4-I** Refuse redundant constraints (4a-4c) | DIDSA-CAD, DIDSA-VR | P3 merged (P1, P2 and S are) | Opus, high |
-| 4 | **P4-II** Independent shape sets, delete the repair stack (4d, 4e, deletion) | DIDSA-CAD, DIDSA-VR | P4-I merged | Opus, high |
+| 3 | **P4-I** Refuse redundant constraints (4a-4c) | DIDSA-CAD, DIDSA-VR | P3 merged. **Done, merged 9 Dec** (DIDSA-CAD #461, then DIDSA-VR #119) | Opus, high |
+| 4 | **P4-II** Independent shape sets, delete the repair stack (4d, 4e, deletion) | DIDSA-CAD, DIDSA-VR | **now** (P4-I merged 9 Dec) | Opus, high |
 | 5 | **P6** Freedom from the solver's own rank tests (a measured spike) | DIDSA-CAD, DIDSA-VR (env script) | P4-II merged | Opus, high |
 
 **Why these models.** Opus where the work needs judgement the plan cannot settle in advance: P1 calibrates a numerical method
@@ -232,7 +234,10 @@ Read first: the plan's "Is it the free solver?" and part 4 (4d, 4e, the deletion
 the repos' .didsa files with a throwaway script; no migration code), and the Progress rows so far. Before deleting, run the whole backend
 suite with an assertion that no override fires, and fix whatever still makes redundancy. Check both clients for shape code that creates
 constraints itself. The plan's "Found by parts 1 and 5" adds three cases, a test each: a Horizontal Angle on a Slot's centreline (4d), a
-Fixed user Arc's equal-radius constraint next to its pins (4e), and a Fix on a whole Spline (4e). Re-run
+Fixed user Arc's equal-radius constraint next to its pins (4e), and a Fix on a whole Spline (4e). The plan's "Found by 4a-4c" adds:
+4a's two unanswerable cases and a drag test (the deletion step's "4a with the deletion": decide 4a's rule for a code 4 / 5 "after", a
+test each), and two client decisions made the same in Flutter and VR (a refused ghost's other candidates; saying a skipped implied pick).
+If the owner finds 4a's check slow on the line tool, cut it to the touched component (part 6's item 4). Re-run
 backend/tests/audit_sketch_redundancy.py on the regenerated files: nothing should be redundant (part 4's "Audit" note: the slot report
 and the lost-diameter sketch read code 5 with nothing named, most likely the Slot's own set). Part 6 (P6) starts from your result, so say
 in the Progress row whether every converged solve is now result_code 0.
@@ -257,8 +262,10 @@ whether SolveSpace's own DOF count and free-parameter test can replace the freed
 backend/third_party/py-slvs/ (return each parameter's free flag from py_slvs/src/swig/slvs_swig.hpp's solve; give a parameter removed by
 substitution its partner's flag in System::Solve), turn the flags into a DOF and a free-Point set for code-0 solves, and run that side by
 side with analyse_freedom: the same DOF and free Points on every freedom test and on the files backend/tests/audit_sketch_redundancy.py
-reads. Time both with backend/tests/bench_freedom_cost.py (add the new column). Then decide from the numbers: replace the probes for
-code 0 (keeping them as the fallback for anything else, the doubt rule unchanged) or keep them, and record why. If P4-II reports that some
+reads. Time both with backend/tests/bench_freedom_cost.py (add the new column), and time 4a's check through the route (part 6's
+item 4: a refused implied Parallel and a created chance-held Horizontal on 25 rectangles). Then decide from the numbers: replace the probes for
+code 0 (keeping them as the fallback for anything else, the doubt rule unchanged) or keep them, and record why; if they stay, cut 4a's
+cost as item 4 says, unless P4-II already did. If P4-II reports that some
 converged solves are still not code 0, try part 6's alternative instead (export the Jacobian, rank and null space with numpy).
 
 Read first: part 6, part 4's "Audit" note and P4-II's Progress row, S's Progress row and backend/third_party/py-slvs/README.md, and
