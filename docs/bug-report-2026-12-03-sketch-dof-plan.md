@@ -64,7 +64,7 @@ solved once (Resolve, or any edit). See part 5 for making a reference refresh re
   say "at least 1"). The result is right for "zero or not" for the whole sketch, but the count is not exact. Measured: 25 dimensioned
   rectangles report `dof` 1 when the truth is 75.
 - **Flutter** (`client/lib/sketch/dof_analysis.dart`, `SketchRigidity`) and **VR** (`scripts/design_table/sketch_rigidity.gd`, written
-  from `docs/sketch-rigidity-spec.md`; the spec was deleted in part 3) colour each entity with a **Gruebler-style count** (as it was: Flutter's was removed in part 2, VR's in part 3): per cluster of connected points, raw DOF
+  from `docs/sketch-rigidity-spec.md`, deleted in part 3) coloured each entity with a **Gruebler-style count** (Flutter's was removed in part 2, VR's in part 3): per cluster of connected points, raw DOF
   (2 per point) minus a fixed cost per constraint type. `sketch_canvas.dart` paints an entity green when
   `controller.isFullyConstrained || rigidity.isSegmentFullyConstrained(...)`, so the count alone is enough to go green. A count cannot
   tell an independent constraint from a redundant one. Each redundant constraint cancels one real DOF, and the count hits exactly 0

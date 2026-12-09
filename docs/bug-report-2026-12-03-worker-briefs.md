@@ -127,7 +127,7 @@ Common rules:
 
 ## P3. VR: colour from the backend
 
-**Done 9 Dec (DIDSA-VR #117, DIDSA-CAD #460).** Two points of the brief below did not apply as written: VR has no mid-drag backend solve (its projector runs locally and only the drop sends `solve-and-refresh`), so nothing there sends `freedom: false`; and the deck's `Colours: Structure / Exact` switch went with the count (see the plan's Progress row).
+**Done 9 Dec (DIDSA-VR #117, DIDSA-CAD #460).** Three points differ from the brief below (see the plan's Progress row): VR has no mid-drag backend solve (its projector runs locally and only the drop sends `solve-and-refresh`), so nothing there sends `freedom: false` or "keeps the last colours" mid-drag, and the drop always asks for the set; the deck's `Colours: Structure / Exact` switch went with the count; and the padlock needs the same solve to carry the set as `dof` (an older backend's 0 is not trusted). The fake backend is `tests/helpers/fake_cad.gd`, not `tests/fake_cad.gd`.
 
 ```
 Implement part 3 of DIDSA-CAD's docs/bug-report-2026-12-03-sketch-dof-plan.md in DIDSA-VR: sketch_session.gd stores free_point_ids from
