@@ -88,6 +88,10 @@ class _FakeBackend {
   final Map<String, Map<String, dynamic>> texts = {};
   final Map<String, Map<String, dynamic>> sketches = {};
   final Map<String, Map<String, dynamic>> constraints = {};
+
+  /// Part 4a of docs/bug-report-2026-12-03-sketch-dof-plan.md: given a constraint create body, the `kind` ("dimension" / "relation") to refuse it
+  /// with as the real backend refuses a redundant one (`422 redundant_constraint`), or null to make it. Null (the default) refuses nothing.
+  String? Function(Map<String, dynamic> body)? redundantKind;
   // Sketcher-roadmap Phase 7 (2D Pattern/Mirror).
   final Map<String, Map<String, dynamic>> patternInstances = {};
   final Map<String, Map<String, dynamic>> mirrorInstances = {};
@@ -2548,6 +2552,16 @@ class _FakeBackend {
 
     final constraintsCollectionMatch = RegExp(r'^/sketch/sketches/[^/]+/constraints$').hasMatch(path);
     if (constraintsCollectionMatch && request.method == 'POST') {
+      final refusedKind = body['number'] == null ? redundantKind?.call(body) : null;
+      if (refusedKind != null) {
+        return _json({
+          'detail': {
+            'type': 'redundant_constraint',
+            'kind': refusedKind,
+            'message': refusedKind == 'dimension' ? 'Already defined by other dimensions or relations' : 'Already implied',
+          },
+        }, 422);
+      }
       final id = _newId('constraint');
       final type = body['type'] as String? ?? 'distance';
       Map<String, dynamic> constraint;
@@ -3150,6 +3164,149 @@ void main() {
     final mockClient = MockClient((request) async => backend.handle(request));
     controller = SketchController(api: SketchApiClient(httpClient: mockClient));
     await controller.ensureSketch();
+  });
+
+  // --- Part 4a-4c of docs/bug-report-2026-12-03-sketch-dof-plan.md: the backend refuses a redundant constraint or dimension -----------------
+
+  group('a constraint or dimension the backend refuses as already implied (422 redundant_constraint)', () {
+    List<Map<String, dynamic>> backendConstraintsOfType(String type) => [
+          for (final c in backend.constraints.values)
+            if ((c['type'] ?? 'distance') == type) c, // the fake keeps a distance's body as sent, with no type
+        ];
+
+    Future<void> twoParallelLinesPickedForDimension() async {
+      controller.selectDrawTool(SketchTool.line);
+      await controller.handleCanvasTap(0, 0);
+      await controller.handleCanvasTap(10, 0);
+      controller.finishChain();
+      await controller.handleCanvasTap(0, 5);
+      await controller.handleCanvasTap(10, 5);
+      controller.finishChain();
+      controller.enterDimensionMode();
+      await controller.handleCanvasTap(8, 0.1);
+      await controller.handleCanvasTap(8, 5.1);
+    }
+
+    test('4b: a refused inferred Horizontal is dropped silently and the line stays', () async {
+      backend.redundantKind = (body) => body['type'] == 'horizontal' ? 'relation' : null;
+      controller.selectDrawTool(SketchTool.line);
+      await controller.handleCanvasTap(5, 5); // away from the origin: no snap constraint
+      await controller.handleCanvasTap(15, 5.3); // the line tool infers Horizontal here
+
+      expect(controller.errorMessage, isNull);
+      expect(backendConstraintsOfType('horizontal'), isEmpty);
+      expect(controller.constraints.values.whereType<HorizontalConstraintDto>(), isEmpty);
+      expect(controller.lines, hasLength(1));
+      expect(backend.requestLog.where((r) => r.startsWith('POST') && r.endsWith('/constraints')), hasLength(1)); // it was asked for
+    });
+
+    test('4c: the line-to-line distance keeps its dimension and makes no Parallel when the Parallel is refused', () async {
+      await twoParallelLinesPickedForDimension();
+      backend.redundantKind = (body) => body['type'] == 'parallel' ? 'relation' : null;
+
+      await controller.confirmGhostValue('lineDistance', 7.0);
+
+      expect(controller.errorMessage, isNull);
+      expect(controller.ghosts, isEmpty);
+      expect(backendConstraintsOfType('line_distance'), hasLength(1));
+      expect(backendConstraintsOfType('parallel'), isEmpty);
+      // One undo takes the dimension out: there is no Parallel entry on the stack.
+      await controller.undo();
+      expect(backendConstraintsOfType('line_distance'), isEmpty);
+    });
+
+    test('4c: the companion Parallel is still made when it is not refused', () async {
+      await twoParallelLinesPickedForDimension();
+      await controller.confirmGhostValue('lineDistance', 7.0);
+      expect(backendConstraintsOfType('line_distance'), hasLength(1));
+      expect(backendConstraintsOfType('parallel'), hasLength(1));
+    });
+
+    test('a refused dimension cancels the ghost, keeps the pick, adds nothing and says why', () async {
+      controller.selectDrawTool(SketchTool.point);
+      await controller.handleCanvasTap(0, 0);
+      await controller.handleCanvasTap(3, 4);
+      controller.enterDimensionMode();
+      await controller.handleCanvasTap(0, 0);
+      await controller.handleCanvasTap(3, 4);
+      backend.redundantKind = (body) => body.containsKey('distance') ? 'dimension' : null;
+      controller.tapGhost('linear');
+      expect(controller.activeGhostKey, 'linear');
+
+      await controller.confirmGhostValue('linear', 5.0);
+
+      expect(controller.errorMessage, 'Already defined by other dimensions or relations');
+      expect(controller.ghosts, isEmpty);
+      expect(controller.activeGhostKey, isNull);
+      expect(controller.dimensionSelection, hasLength(2));
+      expect(backendConstraintsOfType('distance'), isEmpty);
+    });
+
+    test('a refused horizontal dimension puts back the linear one it would have replaced', () async {
+      controller.selectDrawTool(SketchTool.point);
+      await controller.handleCanvasTap(0, 0);
+      await controller.handleCanvasTap(3, 4);
+      controller.enterDimensionMode();
+      await controller.handleCanvasTap(0, 0);
+      await controller.handleCanvasTap(3, 4);
+      await controller.confirmGhostValue('linear', 5.0);
+      backend.redundantKind = (body) => body['orientation'] == 'horizontal' ? 'dimension' : null;
+
+      await controller.handleCanvasTap(0, 0);
+      await controller.handleCanvasTap(3, 4);
+      await controller.confirmGhostValue('h', 3.0);
+
+      expect(controller.errorMessage, 'Already defined by other dimensions or relations');
+      final distances = backendConstraintsOfType('distance');
+      expect(distances, hasLength(1));
+      expect(distances.single['orientation'], 'linear');
+      expect(distances.single['distance'], 5.0);
+    });
+
+    test('a refused relation from the flyout says "Already implied", adds nothing and keeps the selection', () async {
+      controller.selectDrawTool(SketchTool.line);
+      await controller.handleCanvasTap(0, 0);
+      await controller.handleCanvasTap(5, 5);
+      controller.finishChain();
+      controller.exitToSelectMode();
+      await controller.handleCanvasTap(4, 4);
+      backend.redundantKind = (body) => body['type'] == 'horizontal' ? 'relation' : null;
+
+      await controller.applyConstraintOption(ConstraintOptionType.horizontal);
+
+      expect(controller.errorMessage, 'Already implied');
+      expect(backendConstraintsOfType('horizontal'), isEmpty);
+      expect(controller.selectionSet, hasLength(1));
+      expect(controller.canUndo, isTrue); // the line's own entry, nothing for the refused constraint
+      await controller.undo();
+      expect(controller.lines, isEmpty);
+    });
+
+    test('several lines made equal at once: one refused pair takes the others back with it', () async {
+      controller.selectDrawTool(SketchTool.line);
+      await controller.handleCanvasTap(0, 0);
+      await controller.handleCanvasTap(10, 0);
+      controller.finishChain();
+      await controller.handleCanvasTap(0, 5);
+      await controller.handleCanvasTap(0, 8);
+      controller.finishChain();
+      await controller.handleCanvasTap(20, 20);
+      await controller.handleCanvasTap(27, 31);
+      controller.finishChain();
+      controller.exitToSelectMode();
+      await controller.handleCanvasTap(8, 0.1);
+      await controller.handleCanvasTap(0.15, 7.1);
+      await controller.handleCanvasTap(24.5, 27.1);
+      expect(controller.selectionSet, hasLength(3));
+      var made = 0;
+      backend.redundantKind = (body) => body['type'] == 'equal_length' && ++made == 2 ? 'relation' : null;
+
+      await controller.addEqualLengthConstraint();
+
+      expect(controller.errorMessage, 'Already implied');
+      expect(backendConstraintsOfType('equal_length'), isEmpty);
+      expect(controller.selectionSet, hasLength(3));
+    });
   });
 
   group('a drag starts where the pointer was pressed (F3)', () {

@@ -4305,3 +4305,16 @@ the app build (screenshots in `docs/assembly-tree/d6-screenshots/` are test rend
 - **VR:** the design table's sketch colours and drag gates read `solve.free_point_ids`, as the flat app's do since part 2 (DIDSA-VR `docs/backend-api-notes.md`, "Sketch freedom"). VR's count, its vectors test and fixture are gone. VR has no mid-drag backend solve, so nothing there sends `freedom: false`.
 - **Docs:** `docs/sketch-rigidity-spec.md` and `docs/sketch-rigidity-vectors.json` are deleted; `docs/motion/sketch-projector-spec.md` 13.5 now says the pre-grab rule's "fully pinned" is the backend's set (the mobility oracle stays an extra refusal), and the two older entries above that name the files say they are gone. Older docs that mention `rigidity.isPointFullyConstrained` in prose (`sketch-drag-hybrid.md`, `sketch-drag-projector.md`, `sketcher-overhaul-scope.md`, `sketcher-architecture-ux-scoping.md`) are history and were not rewritten.
 - **Not verified:** how the colours read on a device or a headset. See the plan's Progress row for what ran in VR.
+
+## 2026-12-09 — Sketch DOF plan 4a-4c: redundant constraints and dimensions are refused (`docs/bug-report-2026-12-03-sketch-dof-plan.md`, P4-I; with DIDSA-VR)
+
+- **Backend (4a):** `POST /sketch/sketches/{id}/constraints` solves the sketch before and after the new constraint (copies, `app/sketch/redundancy.py`); when both converge,
+  neither freedom count is a lower bound and the count did not drop, the constraint is not added: `422 {"type": "redundant_constraint", "kind": "dimension" | "relation",
+  "message"}`. Owner decision: dimensions are refused too. Not checked: provisional distances and creates carrying `number` (an undo re-making a deleted constraint). A conflict
+  (the "after" solve does not converge) and doubt (a lower bound) create the constraint as before.
+- **Flutter (4a-4c):** `ApiException.isRedundantConstraint` and `detailKind`; the messages "Already defined by other dimensions or relations" and "Already implied". A refused
+  ghost dimension is cancelled with the selection kept; a refused horizontal / vertical distance that replaced a linear one puts it back. Inferred relations, snaps and tool
+  ties are dropped silently when refused; the line-to-line distance's companion Parallel is made only when not refused; multi-pick relations and Fix are all or none.
+- **Found:** two places 4a cannot answer (the plan's "Found by 4a-4c"): a restatement py-slvs cannot probe (doubt), and a sketch with a constraint the residual check does not
+  cover (a conflict). Both create the constraint as before.
+- **Not verified:** how the messages read on a device. See the plan's Progress row for what ran.

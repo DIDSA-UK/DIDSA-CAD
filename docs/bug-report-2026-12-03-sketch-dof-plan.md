@@ -166,7 +166,7 @@ bugs in each client. Part 4 is the UX work that makes it fast and clean. Part O 
 | 1 Backend freedom | DIDSA-CAD | - | **Done** (see Progress) |
 | 2 Flutter colours | DIDSA-CAD | 1 merged | **Done, merged (PR #458)** (see Progress) |
 | 3 VR colours | DIDSA-VR (+ a small doc PR in DIDSA-CAD) | 1 merged | **Done** (see Progress; merge the DIDSA-VR PR first: its CI checks out this repo's `main`) |
-| 4 No redundancy | DIDSA-CAD + DIDSA-VR | 1, 2, 3 merged | **Ready** (owner answered 4a: refuse both) |
+| 4 No redundancy | DIDSA-CAD + DIDSA-VR | 1, 2, 3 merged | **4a-4c done** (P4-I, see Progress); 4d, 4e and the deletion step (P4-II) **Ready** once it merges |
 | 5 Refresh re-solves | DIDSA-CAD | - (any time) | **Done** (see Progress) |
 | 6 Freedom from the solver (added 9 Dec) | DIDSA-CAD (`backend/third_party/py-slvs/` + `freedom.py`) | 4 merged | **Ready after 4**: a measured spike, keep or replace the probes |
 | O Origin | both | - | **O0 done (8 Dec):** owner decisions D1-D6 and the scope in [`origin-scope.md`](origin-scope.md); O1 is **Ready**, O2-O5b follow it (briefs: [`origin-worker-briefs.md`](origin-worker-briefs.md)) |
@@ -345,6 +345,13 @@ Each item: after it, the sketch the tool makes solves with `result_code == 0`. A
   dropped silently (no toast for inference). This fixes report 2's cause.
 - **4c. Line-to-line distance** (`confirmGhostValue`'s `lineDistance` branch, VR equivalent): create the companion Parallel only when the
   lines are not already parallel by constraint (a refused Parallel via 4a). This fixes report 1's cause.
+- **Found by 4a-4c (9 Dec): where 4a cannot answer.** Both cases create the constraint as before (doubt or conflict, never a wrong refusal).
+  (1) A restatement py-slvs cannot probe: a second Horizontal on the bottom edge of a line-drawn rectangle that has a line-to-line distance solves where it
+  is (code 5), but from any nudge py-slvs answers code 1 and moves nothing, so every "after" probe fails and the count is a lower bound (a second
+  Vertical, or a length restating the others, reads exact and is refused). The main solve from a nudged start answers code 1 there too, so a
+  drag of that sketch probably fails (not tried through the drag route). (2) A sketch holding a constraint outside `_RESIDUAL_CHECKABLE_CONSTRAINT_TYPES` (the rectangle tool's centre
+  `AtMidpoint`, `PointOnCircle`, ...) reads a consistent restatement as not converged, so it is a conflict and the clients' old take-back applies.
+  Both go once a redundant result is a bug rather than an answer (4d, 4e, the deletion step); part 6 may make (1) answerable.
 - **4d. Shape tools emit independent sets.** Audit each with the probe and `result_code`: slot (3 redundant today; it needs 7
   independent equations for 12 parameters and DOF 5), polygon (documented redundant chain), circle cardinal points (independent today,
   keep), ellipse and ellipse arc (the fixed-ellipse redundancy), rectangle variants, pattern and mirror instances. No old files to keep:

@@ -28,7 +28,21 @@ class ApiException implements Exception {
   final Object? cause;
   final StackTrace? causeStackTrace;
 
-  ApiException(this.message, {this.statusCode, this.cause, this.causeStackTrace});
+  /// A structured refusal's `detail.type` (e.g. `merge_refused`, `redundant_constraint`), or null when the answer carried none.
+  final String? detailType;
+
+  /// A `redundant_constraint` refusal's `detail.kind`: "dimension" or "relation" (null otherwise).
+  final String? detailKind;
+
+  ApiException(this.message, {this.statusCode, this.cause, this.causeStackTrace, this.detailType, this.detailKind});
+
+  /// Part 4a of docs/bug-report-2026-12-03-sketch-dof-plan.md: the backend refused a new constraint or dimension because it repeats what the
+  /// sketch already says (`422 redundant_constraint`). Nothing was added; it is not a conflict, so nothing is taken back.
+  bool get isRedundantConstraint => statusCode == 422 && detailType == 'redundant_constraint';
+
+  /// What the user is told for a refusal: [isRedundantConstraint]'s two messages, by kind.
+  static String redundantConstraintMessage(String? kind) =>
+      kind == 'dimension' ? 'Already defined by other dimensions or relations' : 'Already implied';
 
   /// Several failures said as one (each message once, in order), keeping a status code: the first one given (B4, from P3's review: the
   /// joined exception had none, so a caller that reads the status could not tell a server's 4xx from a transport failure).
@@ -2192,9 +2206,12 @@ class SketchApiClient {
       throw ApiException('Could not reach the server: $e');
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
+      final detail = _structuredDetailOf(response);
       throw ApiException(
         'Server returned ${response.statusCode}: ${_detailOf(response)}',
         statusCode: response.statusCode,
+        detailType: detail?['type'] is String ? detail!['type'] as String : null,
+        detailKind: detail?['kind'] is String ? detail!['kind'] as String : null,
       );
     }
     return decodeOrUnreadable(response.body, (decoded) {
@@ -2250,6 +2267,19 @@ class SketchApiClient {
   /// FastAPI's HTTPException responses are `{"detail": "..."}` - extracting
   /// that gives a much more useful [ApiException] message (e.g. the actual
   /// reason a Point delete was rejected) than the raw response body.
+  /// The answer's `detail` when it is an object (a structured refusal), else null.
+  Map<String, dynamic>? _structuredDetailOf(http.Response response) {
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic> && decoded['detail'] is Map<String, dynamic>) {
+        return decoded['detail'] as Map<String, dynamic>;
+      }
+    } catch (_) {
+      // Not JSON.
+    }
+    return null;
+  }
+
   String _detailOf(http.Response response) {
     try {
       final decoded = jsonDecode(response.body);
