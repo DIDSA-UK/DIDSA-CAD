@@ -717,6 +717,75 @@ void main() {
       expect(constraintCalls.single['provisional'], false);
     });
 
+    test('a line dimension the sketch already implies (422 redundant_constraint, sketch DOF plan 4a) is skipped, not a failed step', () async {
+      final constraintCalls = <Map<String, dynamic>>[];
+      final mock = MockClient((request) async {
+        if (request.url.path.endsWith('/ai-plan/validate')) {
+          return jsonResponse({
+            'results': [
+              {'local_id': 'sk1', 'ok': true, 'warnings': [], 'error': null},
+              {'local_id': 'p1', 'ok': true, 'warnings': [], 'error': null},
+              {'local_id': 'p2', 'ok': true, 'warnings': [], 'error': null},
+              {'local_id': 'l1', 'ok': true, 'warnings': [], 'error': null},
+            ],
+          });
+        }
+        if (request.url.path == '/document/parts/part-1/features/sketch') {
+          return jsonResponse({'type': 'sketch', 'id': 'feat-sk1', 'locked': false, 'sketch_id': 'sketch-1'});
+        }
+        if (request.url.path == '/sketch/sketches/sketch-1/points') {
+          final body = decodeBody(request);
+          return jsonResponse({'id': 'point-${body['x']}-${body['y']}', 'x': body['x'], 'y': body['y']});
+        }
+        if (request.url.path == '/sketch/sketches/sketch-1/lines') {
+          return jsonResponse({
+            'id': 'line-1',
+            'start_point_id': decodeBody(request)['start_point_id'],
+            'end_point_id': decodeBody(request)['end_point_id'],
+            'length': 25.0,
+            'construction': false,
+          });
+        }
+        if (request.method == 'POST' && request.url.path == '/sketch/sketches/sketch-1/constraints') {
+          final body = decodeBody(request);
+          constraintCalls.add(body);
+          return http.Response(
+            jsonEncode({
+              'detail': {'type': 'redundant_constraint', 'kind': 'dimension', 'message': 'Already defined by other dimensions or relations'},
+            }),
+            422,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return http.Response('not found', 404);
+      });
+
+      final plan = AiGenerationPlan.fromJson({
+        'version': 1,
+        'steps': [
+          {'local_id': 'sk1', 'kind': 'sketch', 'plane': 'XY'},
+          {'local_id': 'p1', 'kind': 'sketch_point', 'sketch_feature_id': 'sk1', 'x': 0, 'y': 0},
+          {'local_id': 'p2', 'kind': 'sketch_point', 'sketch_feature_id': 'sk1', 'x': 25, 'y': 0},
+          {
+            'local_id': 'l1',
+            'kind': 'sketch_line',
+            'sketch_feature_id': 'sk1',
+            'start_point_id': 'p1',
+            'end_point_id': 'p2',
+          },
+        ],
+      });
+
+      final translator = PlanTranslator(
+        documentApi: DocumentApiClient(httpClient: mock),
+        sketchApi: SketchApiClient(httpClient: mock),
+      );
+      final result = await translator.execute(plan: plan, partId: 'part-1');
+
+      expect(result.outcome, PlanTranslationOutcome.success);
+      expect(constraintCalls, hasLength(1)); // asked once, refused, and the plan went on
+    });
+
     test('construction sketch_line with no literal length creates no constraint at all', () async {
       final constraintCalls = <Map<String, dynamic>>[];
       final mock = MockClient((request) async {

@@ -3243,6 +3243,7 @@ void main() {
     });
 
     test('a refused horizontal dimension puts back the linear one it would have replaced', () async {
+      backend.numbering = true;
       controller.selectDrawTool(SketchTool.point);
       await controller.handleCanvasTap(0, 0);
       await controller.handleCanvasTap(3, 4);
@@ -3250,7 +3251,10 @@ void main() {
       await controller.handleCanvasTap(0, 0);
       await controller.handleCanvasTap(3, 4);
       await controller.confirmGhostValue('linear', 5.0);
-      backend.redundantKind = (body) => body['orientation'] == 'horizontal' ? 'dimension' : null;
+      final linearNumber = backend._numbers[backendConstraintsOfType('distance').single['id']];
+      expect(linearNumber, isNotNull);
+      // Anything made without a number is refused: putting the linear one back must carry its number (so it is not checked, and keeps its name).
+      backend.redundantKind = (body) => body.containsKey('distance') ? 'dimension' : null;
 
       await controller.handleCanvasTap(0, 0);
       await controller.handleCanvasTap(3, 4);
@@ -3261,6 +3265,9 @@ void main() {
       expect(distances, hasLength(1));
       expect(distances.single['orientation'], 'linear');
       expect(distances.single['distance'], 5.0);
+      expect(backend._numbers[distances.single['id']], linearNumber);
+      // The local copy follows: the re-made one (a new id) is there, the deleted one is not.
+      expect(controller.constraints.values.whereType<DistanceConstraintDto>().map((c) => c.id), [distances.single['id']]);
     });
 
     test('a refused relation from the flyout says "Already implied", adds nothing and keeps the selection', () async {
@@ -3282,7 +3289,7 @@ void main() {
       expect(controller.lines, isEmpty);
     });
 
-    test('several lines made equal at once: one refused pair takes the others back with it', () async {
+    Future<void> threeLinesSelected() async {
       controller.selectDrawTool(SketchTool.line);
       await controller.handleCanvasTap(0, 0);
       await controller.handleCanvasTap(10, 0);
@@ -3298,14 +3305,70 @@ void main() {
       await controller.handleCanvasTap(0.15, 7.1);
       await controller.handleCanvasTap(24.5, 27.1);
       expect(controller.selectionSet, hasLength(3));
+    }
+
+    test('several lines made equal at once: a pair the others already imply is skipped, the rest are kept', () async {
+      await threeLinesSelected();
       var made = 0;
       backend.redundantKind = (body) => body['type'] == 'equal_length' && ++made == 2 ? 'relation' : null;
+
+      await controller.addEqualLengthConstraint();
+
+      expect(controller.errorMessage, isNull);
+      expect(backendConstraintsOfType('equal_length'), hasLength(1));
+      await controller.undo();
+      expect(backendConstraintsOfType('equal_length'), isEmpty);
+    });
+
+    test('several lines made equal at once: when every pair is refused, nothing is made and it says why', () async {
+      await threeLinesSelected();
+      backend.redundantKind = (body) => body['type'] == 'equal_length' ? 'relation' : null;
 
       await controller.addEqualLengthConstraint();
 
       expect(controller.errorMessage, 'Already implied');
       expect(backendConstraintsOfType('equal_length'), isEmpty);
       expect(controller.selectionSet, hasLength(3));
+    });
+
+    test('Fix on two points: one the first Fix already determines is skipped, the first is kept', () async {
+      controller.selectDrawTool(SketchTool.point);
+      await controller.handleCanvasTap(5, 5);
+      await controller.handleCanvasTap(15, 5);
+      controller.exitToSelectMode();
+      await controller.handleCanvasTap(5, 5);
+      await controller.handleCanvasTap(15, 5);
+      expect(controller.selectionSet, hasLength(2));
+      var made = 0;
+      backend.redundantKind = (body) => body['type'] == 'fixed' && ++made == 2 ? 'relation' : null;
+
+      await controller.fixSelected();
+
+      expect(controller.errorMessage, isNull);
+      expect(backendConstraintsOfType('fixed'), hasLength(1));
+    });
+
+    test('undoing Unfix re-makes each Fix with its number, so none is refused as implied', () async {
+      backend.numbering = true;
+      controller.selectDrawTool(SketchTool.line);
+      await controller.handleCanvasTap(0, 0);
+      await controller.handleCanvasTap(10, 0);
+      controller.finishChain();
+      controller.exitToSelectMode();
+      await controller.handleCanvasTap(8, 0.1);
+      await controller.fixSelected();
+      final fixedNumber = backend._numbers[backendConstraintsOfType('fixed').single['id']];
+      await controller.handleCanvasTap(8, 0.1);
+      await controller.unfixSelected();
+      expect(backendConstraintsOfType('fixed'), isEmpty);
+      backend.redundantKind = (body) => body['type'] == 'fixed' ? 'relation' : null; // anything made without a number
+
+      await controller.undo();
+
+      expect(controller.errorMessage, isNull);
+      final remade = backendConstraintsOfType('fixed');
+      expect(remade, hasLength(2)); // one per Point (see unfixSelected)
+      expect(remade.map((c) => backend._numbers[c['id']]), contains(fixedNumber));
     });
   });
 

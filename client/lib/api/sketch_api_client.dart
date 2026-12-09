@@ -2264,9 +2264,6 @@ class SketchApiClient {
     }
   }
 
-  /// FastAPI's HTTPException responses are `{"detail": "..."}` - extracting
-  /// that gives a much more useful [ApiException] message (e.g. the actual
-  /// reason a Point delete was rejected) than the raw response body.
   /// The answer's `detail` when it is an object (a structured refusal), else null.
   Map<String, dynamic>? _structuredDetailOf(http.Response response) {
     try {
@@ -2280,6 +2277,9 @@ class SketchApiClient {
     return null;
   }
 
+  /// FastAPI's HTTPException responses are `{"detail": "..."}` - extracting
+  /// that gives a much more useful [ApiException] message (e.g. the actual
+  /// reason a Point delete was rejected) than the raw response body.
   String _detailOf(http.Response response) {
     try {
       final decoded = jsonDecode(response.body);
@@ -3865,15 +3865,20 @@ class SketchApiClient {
   /// to every Point that defines it - see [FixedConstraintDto]/backend
   /// `Sketch.add_fixed_constraint`. "Unfix" is just [deleteConstraint] on
   /// the returned constraint's own id, same as any other constraint type.
+  ///
+  /// [number]: an undo re-making a Fix the user deleted sends the number it had (the backend gives it back unless it is taken, and does not
+  /// check a numbered create for redundancy, part 4a).
   Future<ConstraintDto> createFixedConstraint(
     String sketchId,
-    String entityId,
-  ) =>
+    String entityId, {
+    int? number,
+  }) =>
       _send(
         () => _httpClient.post(
               _uri('/sketch/sketches/$sketchId/constraints'),
               headers: _headers,
               body: jsonEncode({
+                if (number != null) 'number': number,
                 'type': 'fixed',
                 'entity_id': entityId,
               }),

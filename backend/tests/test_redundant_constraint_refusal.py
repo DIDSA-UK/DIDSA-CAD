@@ -274,6 +274,22 @@ def test_the_check_never_touches_the_sketches_it_is_given():
     assert {pid: (p.x, p.y) for pid, p in after.points.items()} == where_after
 
 
+def test_a_plan_dimension_the_sketch_already_implies_is_skipped_not_a_failed_step():
+    """The AI plan's dry run calls the create route directly and dimensions every two-point line at its drawn length. A braced rectangle's
+    second diagonal is already set by the other five lines' lengths: its dimension is refused (4a), and the step goes on without it (4a's first
+    commit failed the step, leaving the line drawn but unresolved for later steps)."""
+    part = client.post("/document/parts", json={"name": "Braced"}).json()
+    steps = [{"local_id": "sk1", "kind": "sketch", "plane": "XY"}]
+    for i, (x, y) in enumerate([(0, 0), (60, 0), (60, 40), (0, 40)], 1):
+        steps.append({"local_id": f"p{i}", "kind": "sketch_point", "sketch_feature_id": "sk1", "x": x, "y": y})
+    for n, (a, b) in enumerate([(1, 2), (2, 3), (3, 4), (4, 1), (1, 3), (2, 4)], 1):
+        steps.append({"local_id": f"l{n}", "kind": "sketch_line", "sketch_feature_id": "sk1", "start_point_id": f"p{a}", "end_point_id": f"p{b}"})
+    response = client.post(f"/document/parts/{part['id']}/ai-plan/validate", json={"version": 1, "steps": steps})
+    assert response.status_code == 200
+    results = {r["local_id"]: r for r in response.json()["results"]}
+    assert all(results[f"l{n}"]["ok"] for n in range(1, 7)), {k: r["error"] for k, r in results.items() if not r["ok"]}
+
+
 # --- helpers ------------------------------------------------------------------------------------------------------------
 
 

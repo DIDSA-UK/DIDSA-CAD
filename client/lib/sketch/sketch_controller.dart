@@ -11856,7 +11856,7 @@ class SketchController extends ChangeNotifier {
         .toList();
     if (targets.isEmpty) return;
     await _runGuarded(() async {
-      final created = await _createAllOrNone([for (final target in targets) () => _api.createFixedConstraint(_sketchId!, target.id)]);
+      final created = await _createSkippingImplied([for (final target in targets) () => _api.createFixedConstraint(_sketchId!, target.id)]);
       if (!await _solveKeeping([for (final c in created) c.id])) return;
       _pushUndo(() async {
         for (final constraint in created.reversed) {
@@ -11883,13 +11883,17 @@ class SketchController extends ChangeNotifier {
         .toList();
     if (targets.isEmpty) return;
     await _runGuarded(() async {
+      // Read before the delete. Each re-made Fix carries its constraint's old number: the backend does not check a numbered create for
+      // redundancy (part 4a), so a Point another re-made Fix now determines is still fixed again (the first gets the number back; the
+      // others keep a new one, the number being taken).
+      final numbers = {for (final constraint in targets) constraint.id: _api.numberOf(constraint.id)};
       for (final constraint in targets) {
         await _api.deleteConstraint(_sketchId!, constraint.id);
       }
       _pushUndo(() async {
         for (final constraint in targets.reversed) {
           for (final pointId in constraint.pointIds) {
-            await _api.createFixedConstraint(_sketchId!, pointId);
+            await _api.createFixedConstraint(_sketchId!, pointId, number: numbers[constraint.id]);
           }
         }
       });
@@ -16736,13 +16740,18 @@ class SketchController extends ChangeNotifier {
         // 'linear' constraint (which pins the same overall distance a more
         // specific orientation would) is genuinely superseded here.
         final mismatched = _findDistanceConstraint(pointAId, pointBId);
+        // Read before the delete below. Putting the linear one back carries its number: it keeps its name and, as a re-make of what was
+        // there, is not checked for redundancy (part 4a), so it cannot itself be refused.
+        final mismatchedNumber = mismatched == null ? null : _api.numberOf(mismatched.id);
         Future<void> recreateMismatched() async {
           await _api.createDistanceConstraint(
             _sketchId!,
             mismatched!.pointAId,
             mismatched.pointBId,
             mismatched.distance,
+            number: mismatchedNumber,
             orientation: mismatched.orientation,
+            provisional: mismatched.provisional,
           );
         }
 
@@ -16758,8 +16767,12 @@ class SketchController extends ChangeNotifier {
             orientation: orientation,
           );
         } on ApiException catch (e) {
-          // A refused dimension (part 4a) puts back the linear one it would have replaced: nothing is left changed.
-          if (e.isRedundantConstraint && replaces) await recreateMismatched();
+          // A refused dimension (part 4a) puts back the linear one it would have replaced: nothing is left changed. The solve reads the
+          // constraints again, so the local copy has the re-made one (a new id) and not the deleted one.
+          if (e.isRedundantConstraint && replaces) {
+            await recreateMismatched();
+            await _solveAndTrackDof();
+          }
           rethrow;
         }
         constraintId = constraint.id;
@@ -16832,7 +16845,7 @@ class SketchController extends ChangeNotifier {
     final referenceId = _selectionSet[0].id;
     final targetIds = _selectionSet.skip(1).map((s) => s.id).toList();
     await _runGuarded(() async {
-      final created = await _createAllOrNone([for (final targetId in targetIds) () => create(_sketchId!, referenceId, targetId)]);
+      final created = await _createSkippingImplied([for (final targetId in targetIds) () => create(_sketchId!, referenceId, targetId)]);
       if (!await _solveKeeping([for (final c in created) c.id])) return;
       _pushUndo(() async {
         for (final constraint in created.reversed) {
@@ -20199,23 +20212,28 @@ class SketchController extends ChangeNotifier {
     }
   }
 
-  /// Makes several constraints for one user action, in order. When the backend refuses one as already implied (part 4a), the ones made before
-  /// it are deleted again before the refusal goes on to [_runGuarded]'s message: the action leaves nothing behind, as a conflict's take-back
-  /// does.
-  Future<List<ConstraintDto>> _createAllOrNone(Iterable<Future<ConstraintDto> Function()> makers) async {
+  /// Makes several constraints for one user action, in order. One the backend refuses as already implied (part 4a; often implied by one made
+  /// earlier in the same action, as Fix on both ends of a dimensioned Horizontal line) is skipped and the others are kept; only when every one
+  /// is refused does the refusal go on to [_runGuarded]'s message. Any other failure deletes the ones already made before it goes on, so the
+  /// action never leaves a half-made set without an undo entry.
+  Future<List<ConstraintDto>> _createSkippingImplied(Iterable<Future<ConstraintDto> Function()> makers) async {
     final created = <ConstraintDto>[];
+    ApiException? refused;
     for (final make in makers) {
       try {
         created.add(await make());
       } on ApiException catch (e) {
         if (e.isRedundantConstraint) {
-          for (final constraint in created.reversed) {
-            await _api.deleteConstraint(_sketchId!, constraint.id);
-          }
+          refused = e;
+          continue;
+        }
+        for (final constraint in created.reversed) {
+          await _api.deleteConstraint(_sketchId!, constraint.id);
         }
         rethrow;
       }
     }
+    if (created.isEmpty && refused != null) throw refused;
     return created;
   }
 

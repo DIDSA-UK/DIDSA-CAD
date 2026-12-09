@@ -626,10 +626,17 @@ def _confirm_radius(sketch_id: str, constraint_id: str, value: float) -> None:
 def _create_distance(
     sketch_id: str, point_a_id: str, point_b_id: str, value: float, orientation: str = "linear"
 ) -> None:
-    _create_sketch_constraint(
-        sketch_id,
-        DistanceConstraintCreate(point_a_id=point_a_id, point_b_id=point_b_id, distance=value, orientation=orientation),
-    )
+    """A plan's dimension. One the sketch already implies (the route's `422 redundant_constraint`, sketch DOF plan 4a: a line drawn between
+    points already held, or a rectangle side the others set) is skipped, not a failed step: the size is already what the plan asks, and a
+    different size would be a conflict, which the route still creates."""
+    try:
+        _create_sketch_constraint(
+            sketch_id,
+            DistanceConstraintCreate(point_a_id=point_a_id, point_b_id=point_b_id, distance=value, orientation=orientation),
+        )
+    except HTTPException as exc:
+        if not (exc.status_code == 422 and isinstance(exc.detail, dict) and exc.detail.get("type") == "redundant_constraint"):
+            raise
 
 
 # --- Sketch anchoring ------------------------------------------------------
