@@ -352,6 +352,12 @@ Each item: after it, the sketch the tool makes solves with `result_code == 0`. A
   drag of that sketch probably fails (not tried through the drag route). (2) A sketch holding a constraint outside `_RESIDUAL_CHECKABLE_CONSTRAINT_TYPES` (the rectangle tool's centre
   `AtMidpoint`, `PointOnCircle`, ...) reads a consistent restatement as not converged, so it is a conflict and the clients' old take-back applies.
   Both go once a redundant result is a bug rather than an answer (4d, 4e, the deletion step); part 6 may make (1) answerable.
+  (3) **Counts read at two solutions are not comparable (found by DIDSA-VR's e2e, fixed).** The first rule solved "before" and "after" each from
+  the stored positions and compared their counts; a new constraint that moved geometry landed "after" at a different solution, where py-slvs's
+  probes read a count that did not drop (circles: 19, then 20), and real dimensions were refused. A constraint the sketch already implies already
+  holds where the sketch is, so 4a now solves "after" from "before"'s solved positions and analyses only when no Point moved (at most 1e-3 mm);
+  a constraint that moves anything is never redundant and costs two plain solves. `test_a_constraint_the_solve_moves_geometry_for_is_never_refused`
+  replays the VR sequence (it fails on the first rule).
 - **4d. Shape tools emit independent sets.** Audit each with the probe and `result_code`: slot (3 redundant today; it needs 7
   independent equations for 12 parameters and DOF 5), polygon (documented redundant chain), circle cardinal points (independent today,
   keep), ellipse and ellipse arc (the fixed-ellipse redundancy), rectangle variants, pattern and mirror instances. No old files to keep:

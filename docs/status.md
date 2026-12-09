@@ -4308,13 +4308,15 @@ the app build (screenshots in `docs/assembly-tree/d6-screenshots/` are test rend
 
 ## 2026-12-09 — Sketch DOF plan 4a-4c: redundant constraints and dimensions are refused (`docs/bug-report-2026-12-03-sketch-dof-plan.md`, P4-I; with DIDSA-VR)
 
-- **Backend (4a):** `POST /sketch/sketches/{id}/constraints` solves the sketch before and after the new constraint (copies, `app/sketch/redundancy.py`); when both converge,
-  neither freedom count is a lower bound and the count did not drop, the constraint is not added: `422 {"type": "redundant_constraint", "kind": "dimension" | "relation",
-  "message"}`. Owner decision: dimensions are refused too. Not checked: provisional distances and creates carrying `number` (an undo re-making a deleted constraint). A conflict
+- **Backend (4a):** `POST /sketch/sketches/{id}/constraints` solves the sketch before and after the new constraint (copies, `app/sketch/redundancy.py`), "after" from
+  "before"'s solved positions. Only when both converge and no Point moved (an implied constraint already holds) are both counted; when neither count is a lower bound and
+  the count did not drop, the constraint is not added: `422 {"type": "redundant_constraint", "kind": "dimension" | "relation", "message"}`. A constraint that moves
+  geometry is never refused (counts read at two solutions are not comparable: found by DIDSA-VR's e2e). AI plans skip a refused plan dimension. Owner decision: dimensions are refused too. Not checked: provisional distances and creates carrying `number` (an undo re-making a deleted constraint). A conflict
   (the "after" solve does not converge) and doubt (a lower bound) create the constraint as before.
 - **Flutter (4a-4c):** `ApiException.isRedundantConstraint` and `detailKind`; the messages "Already defined by other dimensions or relations" and "Already implied". A refused
   ghost dimension is cancelled with the selection kept; a refused horizontal / vertical distance that replaced a linear one puts it back. Inferred relations, snaps and tool
-  ties are dropped silently when refused; the line-to-line distance's companion Parallel is made only when not refused; multi-pick relations and Fix are all or none.
+  ties are dropped silently when refused; the line-to-line distance's companion Parallel is made only when not refused; multi-pick relations and Fix skip a refused one and keep the rest (the message only
+  when none was made); Unfix's undo re-makes the Fixes with their numbers.
 - **Found:** two places 4a cannot answer (the plan's "Found by 4a-4c"): a restatement py-slvs cannot probe (doubt), and a sketch with a constraint the residual check does not
   cover (a conflict). Both create the constraint as before.
 - **Not verified:** how the messages read on a device. See the plan's Progress row for what ran.

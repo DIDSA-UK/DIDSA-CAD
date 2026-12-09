@@ -26,7 +26,7 @@ redundancy (part 4's "Audit" note, `backend/tests/audit_sketch_redundancy.py`) t
 | 2 | **P2** Flutter colours | DIDSA-CAD, DIDSA-VR (env script) | done (#458) | Sonnet, medium |
 | 2 | **P3** VR colours | DIDSA-VR, DIDSA-CAD | P1 merged. **Done 9 Dec** (DIDSA-VR #117, DIDSA-CAD #460) | Sonnet, high |
 | 2 | **S** Solver state: patch py-slvs, then 5b | DIDSA-CAD, DIDSA-VR (env script) | done (#457, DIDSA-VR #115); the owner rebuilds the Pi 5 | Opus, high |
-| 3 | **P4-I** Refuse redundant constraints (4a-4c) | DIDSA-CAD, DIDSA-VR | P3 merged (P1, P2 and S are) | Opus, high |
+| 3 | **P4-I** Refuse redundant constraints (4a-4c) | DIDSA-CAD, DIDSA-VR | P3 merged. **Done 9 Dec** (DIDSA-CAD #461, DIDSA-VR #119; merge DIDSA-CAD first) | Opus, high |
 | 4 | **P4-II** Independent shape sets, delete the repair stack (4d, 4e, deletion) | DIDSA-CAD, DIDSA-VR | P4-I merged | Opus, high |
 | 5 | **P6** Freedom from the solver's own rank tests (a measured spike) | DIDSA-CAD, DIDSA-VR (env script) | P4-II merged | Opus, high |
 
