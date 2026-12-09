@@ -522,20 +522,22 @@ The drop is the ordinary point drop (the moved points ride in `solve-and-refresh
 In this order; the first that applies refuses the grab:
 
 1. The sketch is busy, or the point is the origin or a locked point.
-2. **A point on no intact shape**: refused if it is over-constrained (the rigidity analysis says so, `docs/sketch-rigidity-spec.md`; or a
-   constraint the last solve reported failed names it; or it is on a line that is both horizontal and vertical, or on either of two lines
-   that are both parallel and perpendicular) or **immobile**: its mobility (13.6) is 0; when the mobility oracle is unsupported, when it is
-   *fully pinned*.
+2. **A point on no intact shape**: refused if it is over-constrained (a constraint the last solve reported failed names it; or it is on a line
+   that is both horizontal and vertical, or on either of two lines that are both parallel and perpendicular) or **immobile**: it is *fully
+   pinned*, or its mobility (13.6) is 0 (an extra refusal: it can catch a point an edit has just pinned that the last solve has not
+   seen yet, and it never lets a point move that the backend's set pins; when the oracle is unsupported, only *fully pinned* counts).
 3. **A shape point**, by family: circle centre, polygon centre, arc centre: refused when the centre is fully pinned; circle rim /
    cardinal with a confirmed radius, arc end with a confirmed radius: refused when the centre is fully pinned; arc end: also refused when
-   the rigidity analysis says the end is fully constrained; slot corner with a confirmed radius, ellipse minor tip (either) with a
+   the end is fully pinned; slot corner with a confirmed radius, ellipse minor tip (either) with a
    confirmed minor radius, ellipse arc minor tip with a confirmed minor radius: refused.
-4. **A hybrid drag** (13.4): also refused when the point is over-constrained (as in 2) or immobile (mobility 0; when the oracle is
-   unsupported, when the rigidity analysis says it is fully constrained).
+4. **A hybrid drag** (13.4): also refused when the point is over-constrained (as in 2) or immobile (fully pinned, or mobility 0).
 
-**Fully pinned** (point p): the whole sketch is fully constrained (the backend's last solve converged with `dof ≤ 0`, the sketch has
-geometry, and the rigidity analysis grounds at least one point), or the rigidity analysis says p is fully constrained or pinned
-(`docs/sketch-rigidity-spec.md`).
+**Fully pinned** (point p): the backend's answer to the last solve that carried a set. Two sets matter: the Points that solve *covered* (the Points of
+its response) and its `free_point_ids`. p is fully pinned if and only if it is covered and not in `free_point_ids`; a Point that answer did not cover
+(just drawn, a response in flight) is free. A response without the set (an older backend) or a solve that opted out of the analysis (`"freedom": false`; Flutter's mid-drag solve does this, VR
+never does: its projector runs locally and only the drop solves) leaves the last answer unchanged. The sketch with DOF 0 names no point free, so the whole-sketch case is this same rule, not a second one
+(`docs/bug-report-2026-12-03-sketch-dof-plan.md`, parts 1 to 3). No degrees of freedom or rigidity are counted on the client; the mobility oracle
+(13.6) is a local extra refusal only.
 
 ### 13.6 The mobility oracle
 
