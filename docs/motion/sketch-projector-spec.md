@@ -532,10 +532,12 @@ In this order; the first that applies refuses the grab:
    confirmed minor radius, ellipse arc minor tip with a confirmed minor radius: refused.
 4. **A hybrid drag** (13.4): also refused when the point is over-constrained (as in 2) or immobile (fully pinned, or mobility 0).
 
-**Fully pinned** (point p): the backend's answer to the last solve that carried one: that solve listed p and did not name it in
-`free_point_ids`. A response without the set (an older backend) or a solve that opted out of the analysis (`"freedom": false`) leaves the
-last answer unchanged, and a point that answer did not list is free. The sketch with DOF 0 names no point free, so the whole-sketch case is this
-same rule, not a second one (`docs/bug-report-2026-12-03-sketch-dof-plan.md`, parts 1 to 3). Nothing is counted on the client.
+**Fully pinned** (point p): the backend's answer to the last solve that carried a set. Two sets matter: the Points that solve *covered* (the Points of
+its response) and its `free_point_ids`. p is fully pinned if and only if it is covered and not in `free_point_ids`; a Point that answer did not cover
+(just drawn, a response in flight) is free. A response without the set (an older backend) or a solve that opted out of the analysis (`"freedom": false`)
+leaves the last answer unchanged. The sketch with DOF 0 names no point free, so the whole-sketch case is this same rule, not a second one
+(`docs/bug-report-2026-12-03-sketch-dof-plan.md`, parts 1 to 3). No degrees of freedom or rigidity are counted on the client; the mobility oracle
+(13.6) is a local extra refusal only.
 
 ### 13.6 The mobility oracle
 

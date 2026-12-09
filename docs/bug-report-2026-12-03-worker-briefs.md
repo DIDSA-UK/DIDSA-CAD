@@ -11,7 +11,7 @@ repo, so P1-P5 stand as written; the tree work (contract v6) changed Part O, whi
 **8 Dec: P1 (#454) and P5 (#453) are merged together with the plan update.** They found pre-existing bugs; the plan's "Found by parts 1 and 5" says where each went.
 New session **S** (the solver's own state bug) runs in wave 2 and gates P4-I; P4-I and P4-II carry the other findings.
 
-**9 Dec: S (DIDSA-CAD #457, DIDSA-VR #115) and P2 (#458) are merged.** P3 is the last session before P4-I. Since S, the backend runs
+**9 Dec: S (DIDSA-CAD #457, DIDSA-VR #115) and P2 (#458) are merged.** P3 is done (DIDSA-VR #117 and the doc PR #460, 9 Dec; see its Progress row) and is the last session before P4-I. Since S, the backend runs
 py-slvs `1.0.6+didsa.1`, built from source with DIDSA-CAD's patch: `tools/setup_test_env.sh backend` builds it (about 20 s; a C/C++
 compiler, `patch` and PyPI access, the compiler installed with apt when missing) and replaces PyPI's wheel in an older env, so every
 session below gets it from the usual setup line. The owner rebuilds the Pi 5's backend image (`backend/third_party/py-slvs/README.md`).
@@ -24,7 +24,7 @@ redundancy (part 4's "Audit" note, `backend/tests/audit_sketch_redundancy.py`) t
 | 1 | **P5** Refresh re-solves | DIDSA-CAD, DIDSA-VR (env script) | done (merged with P1 and the plan update in one PR) | Opus, medium |
 | 1 | **O0** Origin design (with the owner) | DIDSA-CAD, DIDSA-VR | done (`docs/origin-scope.md`, `docs/origin-worker-briefs.md`) | Opus, high |
 | 2 | **P2** Flutter colours | DIDSA-CAD, DIDSA-VR (env script) | done (#458) | Sonnet, medium |
-| 2 | **P3** VR colours | DIDSA-VR, DIDSA-CAD | P1 merged | Sonnet, high |
+| 2 | **P3** VR colours | DIDSA-VR, DIDSA-CAD | P1 merged. **Done 9 Dec** (DIDSA-VR #117, DIDSA-CAD #460) | Sonnet, high |
 | 2 | **S** Solver state: patch py-slvs, then 5b | DIDSA-CAD, DIDSA-VR (env script) | done (#457, DIDSA-VR #115); the owner rebuilds the Pi 5 | Opus, high |
 | 3 | **P4-I** Refuse redundant constraints (4a-4c) | DIDSA-CAD, DIDSA-VR | P3 merged (P1, P2 and S are) | Opus, high |
 | 4 | **P4-II** Independent shape sets, delete the repair stack (4d, 4e, deletion) | DIDSA-CAD, DIDSA-VR | P4-I merged | Opus, high |
@@ -126,6 +126,8 @@ Common rules:
 ```
 
 ## P3. VR: colour from the backend
+
+**Done 9 Dec (DIDSA-VR #117, DIDSA-CAD #460).** Two points of the brief below did not apply as written: VR has no mid-drag backend solve (its projector runs locally and only the drop sends `solve-and-refresh`), so nothing there sends `freedom: false`; and the deck's `Colours: Structure / Exact` switch went with the count (see the plan's Progress row).
 
 ```
 Implement part 3 of DIDSA-CAD's docs/bug-report-2026-12-03-sketch-dof-plan.md in DIDSA-VR: sketch_session.gd stores free_point_ids from
