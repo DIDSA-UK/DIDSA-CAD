@@ -5,6 +5,7 @@ is dropped, the line-to-line distance's companion Parallel is made only when not
 
 import copy
 import json
+import math
 from pathlib import Path
 
 import pytest
@@ -272,6 +273,51 @@ def test_the_check_never_touches_the_sketches_it_is_given():
     assert not check.redundant and (check.before.dof, check.after.dof) == (2, 1)
     assert {pid: (p.x, p.y) for pid, p in sketch.points.items()} == where
     assert {pid: (p.x, p.y) for pid, p in after.points.items()} == where_after
+
+
+def test_a_constraint_the_solve_moves_geometry_for_is_never_refused():
+    """Found by DIDSA-VR's e2e_sketch_dimension_types: two lines, an arc, two circles and a free point, dimensioned one by one with a solve after
+    each (as the clients do). The Circle-Circle distance moves the circles to hold (so it is not implied), but its "after" count was read at the
+    moved solution as 20 against 19 before, both exact, and it was refused. A constraint the solve has to move geometry for is now created
+    without comparing counts read at two different solutions."""
+    sketch_id = _new_sketch()
+
+    def point(x: float, y: float) -> str:
+        return client.post(f"/sketch/sketches/{sketch_id}/points", json={"x": x, "y": y}).json()["id"]
+
+    def line(a, b):
+        start, end = point(*a), point(*b)
+        line_id = client.post(f"/sketch/sketches/{sketch_id}/lines", json={"start_point_id": start, "end_point_id": end}).json()["id"]
+        return line_id, start, end
+
+    def circle(centre, rim) -> str:
+        body = {"center_point_id": point(*centre), "radius_point_id": point(*rim)}
+        return client.post(f"/sketch/sketches/{sketch_id}/circles", json=body).json()["id"]
+
+    def solve() -> dict:
+        response = client.post(f"/sketch/sketches/{sketch_id}/solve-and-refresh", json={})
+        assert response.status_code == 200
+        return response.json()["solve"]
+
+    line_a, a_start, a_end = line((10, 10), (70, 50))
+    line_b, b_start, _ = line((10, 110), (90, 110))
+    arc_body = {"center_point_id": point(200, 0), "start_point_id": point(230, 0), "end_angle": math.pi / 2}
+    arc = client.post(f"/sketch/sketches/{sketch_id}/arcs", json=arc_body).json()["id"]
+    c1, c2, free = circle((200, 140), (210, 140)), circle((260, 140), (268, 140)), point(120, -40)
+    solve()
+    bodies = [
+        {"type": "arc_length", "arc_id": arc, "length": 30 * math.pi / 2},
+        {"type": "horizontal_angle", "line_id": line_a, "angle_degrees": math.degrees(math.atan2(40, 60)), "quadrant": 3},
+        {"type": "point_angle", "vertex_point_id": a_start, "point1_id": a_end, "point2_id": b_start,
+         "angle_degrees": math.degrees(math.atan2(100, 0) - math.atan2(40, 60))},
+        {"type": "point_circle_distance", "point_id": free, "circle_or_arc_id": c2, "distance": 20.0, "side": "min"},
+        {"type": "circle_distance", "entity1_id": c1, "entity2_id": c2, "distance": 42.0, "side": "min"},
+        {"type": "line_circle_distance", "line_id": line_b, "circle_or_arc_id": c1, "distance": 20.0, "side": "min"},
+    ]
+    for body in bodies:
+        response = _post_constraint(sketch_id, body)
+        assert response.status_code == 201, (body["type"], response.json())
+        assert solve()["converged"]
 
 
 def test_a_plan_dimension_the_sketch_already_implies_is_skipped_not_a_failed_step():

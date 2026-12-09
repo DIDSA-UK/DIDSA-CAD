@@ -10,36 +10,68 @@ What is not refused here:
 - A conflicting constraint (the solve with it does not converge): it is created as before, and the clients' take-back flow removes it.
 - Doubt: when either analysis is a lower bound (`dof_is_lower_bound`), the constraint is created as before. Refusing needs an exact answer.
 - A sketch that does not converge before the new constraint: nothing to compare with, so it is created as before.
+- A constraint the solve has to move geometry for (the review of PR #461, found by DIDSA-VR's e2e): a constraint the sketch already implies
+  already holds where the sketch is (implied with another value would be a conflict), so solving with it moves nothing. When it moves a Point
+  (by more than `_MOVED_MM`), it is not implied and is created; the two counts would also be read at two different configurations, which can
+  differ (a sketch of two circles and a free point read 19 before a Circle-Circle distance and 20 after it, both "exact"). Only when nothing
+  moved are both analyses run, at the same solution, and the count must be exactly the same to refuse (a count that rose is a counting error:
+  doubt). This also keeps the common case cheap: a dimension typed with a new value costs two plain solves, not two analyses.
 """
 
 from __future__ import annotations
 
 import copy
+import math
 from dataclasses import dataclass
 
 from app.sketch.models import Sketch
 from app.sketch.solver import SolveResult, solve_sketch
 
 
+# How far a Point may move when the new constraint is solved in and still count as "nothing moved". py-slvs's noise is absolute (2-4e-4 mm,
+# freedom.py's calibration); the bound only decides whether the analyses run, so either side of it is safe: a move above it creates the
+# constraint as before, one below it is decided by the two counts at (almost) the same solution.
+_MOVED_MM = 1e-3
+
+
 @dataclass(frozen=True)
 class RedundancyCheck:
-    """The two solves the decision was made from (scratch copies; the sketch itself is never touched)."""
+    """The two solves the decision was made from (scratch copies; the sketch itself is never touched). `analysed`: whether the freedom analysis
+    ran (both plain solves converged and nothing moved); without it `before` / `after` are plain solves (`freedom=False`) and nothing is refused.
+    `moved`: the largest distance a Point moved between the two plain solves (mm)."""
 
     before: SolveResult
     after: SolveResult
+    analysed: bool
+    moved: float
 
     @property
     def redundant(self) -> bool:
-        """True only on an exact answer: both converged, neither count a lower bound, and the new constraint did not lower the DOF."""
+        """True only on an exact answer at one solution: analysed, both converged, neither count a lower bound, the same count."""
         before, after = self.before, self.after
-        if not (before.converged and after.converged):
+        if not self.analysed or not (before.converged and after.converged):
             return False
         if before.dof_is_lower_bound or after.dof_is_lower_bound:
             return False
-        return after.dof >= before.dof
+        return after.dof == before.dof
 
 
 def check_redundancy(before: Sketch, after: Sketch) -> RedundancyCheck:
-    """Solves deep copies of `before` (the sketch as it is) and `after` (the same sketch with the new constraint added) with the freedom
-    analysis on, and returns both answers. Neither argument is changed."""
-    return RedundancyCheck(before=solve_sketch(copy.deepcopy(before)), after=solve_sketch(copy.deepcopy(after)))
+    """Solves deep copies of `before` (the sketch as it is) and `after` (the same sketch with the new constraint added), plainly; when both
+    converge and no Point moved, solves them again with the freedom analysis on. Returns the answers. Neither argument is changed."""
+    plain_before, plain_after = copy.deepcopy(before), copy.deepcopy(after)
+    before_result = solve_sketch(plain_before, freedom=False)
+    after_result = solve_sketch(plain_after, freedom=False)
+    moved = max(
+        (
+            math.hypot(point.x - plain_before.points[point_id].x, point.y - plain_before.points[point_id].y)
+            for point_id, point in plain_after.points.items()
+            if point_id in plain_before.points
+        ),
+        default=0.0,
+    )
+    if not (before_result.converged and after_result.converged) or not moved <= _MOVED_MM:
+        return RedundancyCheck(before=before_result, after=after_result, analysed=False, moved=moved)
+    return RedundancyCheck(
+        before=solve_sketch(copy.deepcopy(before)), after=solve_sketch(copy.deepcopy(after)), analysed=True, moved=moved
+    )
