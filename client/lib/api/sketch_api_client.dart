@@ -1844,8 +1844,20 @@ class LineCircleDistanceConstraintDto extends ConstraintDto {
 
 class SolveResultDto {
   final bool converged;
+
+  /// The backend's degrees-of-freedom count: exact (structural pins only: the origin, external references, Fixed points; never
+  /// a request's anchors) unless [dofIsLowerBound]. With `freedom: false` it is py-slvs's raw count.
   final int dof;
   final String detail;
+
+  /// True when [dof] is not exact (the analysis could not decide, or hit its probe cap): at least 1, and every Point that might
+  /// move is in [freePointIds]. False from a backend that does not send it.
+  final bool dofIsLowerBound;
+
+  /// Every Point that can still move after this solve (backend `free_point_ids`; pinned Points are never in it). Null when
+  /// the response carries no answer (the request opted out with `freedom: false`, or an older backend): the caller keeps its
+  /// last answer.
+  final List<String>? freePointIds;
 
   /// Phase 3 bug-fix round: py-slvs's own `Failed` constraint-handle list
   /// (see backend solver.py's `SolveResult.solver_reported_failed_
@@ -1853,18 +1865,17 @@ class SolveResultDto {
   /// inconsistent system rather than a single culprit", which is exactly
   /// why it's useful here: when [converged] is false, this is the closest
   /// thing to "which entities are actually responsible" the backend can
-  /// offer, used to colour those entities red even though the client's own
-  /// purely-structural dof_analysis.dart has no way to know a solve
-  /// numerically failed (see [SketchController.rigidity]'s own doc
-  /// comment on why it can't - a *topology*-only check can never catch a
-  /// numeric conflict like "these dimensions are geometrically
-  /// impossible").
+  /// offer, used to colour those entities red (a numeric conflict such as
+  /// "these dimensions are geometrically impossible" is not something the
+  /// freedom set can say).
   final List<String> solverReportedFailedConstraintIds;
 
   SolveResultDto({
     required this.converged,
     required this.dof,
     required this.detail,
+    this.dofIsLowerBound = false,
+    this.freePointIds,
     this.solverReportedFailedConstraintIds = const [],
   });
 
@@ -1872,6 +1883,8 @@ class SolveResultDto {
         converged: json['converged'] as bool,
         dof: json['dof'] as int,
         detail: json['detail'] as String,
+        dofIsLowerBound: json['dof_is_lower_bound'] as bool? ?? false,
+        freePointIds: (json['free_point_ids'] as List<dynamic>?)?.cast<String>(),
         solverReportedFailedConstraintIds:
             (json['solver_reported_failed_constraint_ids'] as List<dynamic>? ?? []).cast<String>(),
       );
@@ -3879,16 +3892,20 @@ class SketchApiClient {
   /// one request instead of one PATCH per point. Omitting both (the common case, every call
   /// site that isn't a drag-drop) sends no body at all, same request the backend already
   /// handled before these parameters existed.
+  ///
+  /// [freedom] false asks the backend to skip the freedom analysis (the answer then has no `free_point_ids`): the throttled
+  /// mid-drag solve, which keeps the last colours. Every other caller leaves it true.
   Future<SolveResultDto> solve(
     String sketchId, {
     List<String> anchorPointIds = const [],
     Map<String, (double, double)> pointUpdates = const {},
+    bool freedom = true,
   }) =>
       _send(
         () => _httpClient.post(
           _uri('/sketch/sketches/$sketchId/solve'),
           headers: _headers,
-          body: _solveBody(anchorPointIds, pointUpdates),
+          body: _solveBody(anchorPointIds, pointUpdates, freedom: freedom),
         ),
         (body) => SolveResultDto.fromJson(body as Map<String, dynamic>),
       );
@@ -3937,10 +3954,11 @@ class SketchApiClient {
         (_) {},
       );
 
-  String? _solveBody(List<String> anchorPointIds, Map<String, (double, double)> pointUpdates) {
-    if (anchorPointIds.isEmpty && pointUpdates.isEmpty) return null;
+  String? _solveBody(List<String> anchorPointIds, Map<String, (double, double)> pointUpdates, {bool freedom = true}) {
+    if (anchorPointIds.isEmpty && pointUpdates.isEmpty && freedom) return null;
     return jsonEncode({
       'anchor_point_ids': anchorPointIds,
+      if (!freedom) 'freedom': false,
       if (pointUpdates.isNotEmpty)
         'point_updates': [
           for (final entry in pointUpdates.entries) {'id': entry.key, 'x': entry.value.$1, 'y': entry.value.$2},

@@ -2874,7 +2874,7 @@ class _FakeBackend {
     final solveMatch = RegExp(r'^/sketch/sketches/[^/]+/solve$').hasMatch(path);
     if (solveMatch && request.method == 'POST') {
       _applyPointUpdates(body);
-      return _json(_solveResultBody(), 200);
+      return _json(_solveResultBody(body), 200);
     }
 
     // Phase 0 round-trip reduction: bundles the same solve result with the
@@ -2884,7 +2884,7 @@ class _FakeBackend {
     if (solveAndRefreshMatch && request.method == 'POST') {
       _applyPointUpdates(body);
       return _json({
-        'solve': _solveResultBody(),
+        'solve': _solveResultBody(body),
         'points': points.values.toList(),
         'constraints': constraints.values.toList(),
         'profile': _profileBody(),
@@ -3095,17 +3095,39 @@ class _FakeBackend {
   /// What a solve that does not converge puts in `detail`: the real backend's developer text (`solver.py`), which the flat app must not show.
   String solveDetail = 'Solve did not fully converge. blamed_constraint_ids names the most-recently-added constraint by convention only (result code 1)';
 
-  Map<String, dynamic> _solveResultBody() {
+  /// The body of every `.../solve` and `.../solve-and-refresh` request so far (empty map when it had none): lets a test see
+  /// that the mid-drag solve sent `freedom: false`.
+  final List<Map<String, dynamic>> solveRequestBodies = [];
+
+  Map<String, dynamic> _solveResultBody([Map<String, dynamic> request = const {}]) {
+    solveRequestBodies.add(request);
+    // A solve that opts out (`freedom: false`) carries no freedom answer, like the real backend.
+    final withFreedom = request['freedom'] != false;
     if (convergeFirst > 0) {
       convergeFirst--;
-      return _solveBody(true);
+      return _solveBody(true, withFreedom);
     }
-    return _solveBody(convergeFirst == 0 ? false : converged);
+    return _solveBody(convergeFirst == 0 ? false : converged, withFreedom);
   }
 
-  Map<String, dynamic> _solveBody(bool converged) => {
+  /// The freedom answer every solve carries: `free_point_ids` (null leaves the key out, like an older backend, or a solve that
+  /// opted out with `freedom: false`) and `dof_is_lower_bound`. A test that wants a Point pinned sets [freePointIds] to every
+  /// Point of the sketch that may move; the Points the response lists are the ones the controller then knows.
+  List<String>? freePointIds;
+  bool dofIsLowerBound = false;
+
+  /// The freedom analysis's answer as the real backend would give it, computed on demand: every Point of the fake sketch
+  /// except [pinned] is free (set this to evaluate at solve time instead of fixing a list).
+  Set<String>? pinned;
+
+  Map<String, dynamic> _solveBody(bool converged, [bool withFreedom = true]) => {
         'converged': converged,
         'dof': dof,
+        'dof_is_lower_bound': dofIsLowerBound,
+        if (withFreedom && pinned != null)
+          'free_point_ids': [for (final id in points.keys) if (!pinned!.contains(id)) id]
+        else if (withFreedom && freePointIds != null)
+          'free_point_ids': freePointIds,
         'result_code': converged ? 0 : 1,
         'blamed_constraint_ids': [],
         'solver_reported_failed_constraint_ids': solverReportedFailedConstraintIds,
@@ -5549,7 +5571,7 @@ void main() {
     controller.setPolygonSides(6);
     // Away from the origin, so the shape isn't topologically grounded to it
     // and this fake backend's default dof: 0 doesn't make beginPointDrag
-    // treat it as already fully pinned - see isPointFullyPinned.
+    // treat it as already fully pinned - see isPointPinned.
     await controller.handleCanvasTap(20, 20);
     await controller.handleCanvasTap(30, 20);
     controller.exitToSelectMode();
@@ -7081,6 +7103,8 @@ void main() {
       // exactly on top of the origin and so isn't distinctly tappable.
       controller.selectEntity(SketchSelection(kind: SelectionKind.point, id: controller.originPointId!));
       controller.selectEntity(SketchSelection(kind: SelectionKind.point, id: circle.centerPointId));
+      // The backend's free set after the Coincident: the centre is pinned (the rim can still move).
+      backend.pinned = {circle.centerPointId, controller.originPointId!};
       await controller.addCoincidentConstraint();
 
       controller.enterDimensionMode();
@@ -7090,7 +7114,7 @@ void main() {
 
       final radiusConstraint = controller.constraints.values.whereType<DistanceConstraintDto>().single;
       expect(radiusConstraint.provisional, isFalse);
-      expect(controller.isPointFullyPinned(circle.centerPointId), isTrue);
+      expect(controller.isPointPinned(circle.centerPointId), isTrue);
       expect(controller.beginPointDrag(circle.radiusPointId), isFalse);
     });
 
@@ -7213,11 +7237,12 @@ void main() {
       'live on-device regression this closes: on-device feedback ("create an arc in a sketch, give '
       'it a dimension and anchor the centre (coincident to origin) then try drag operations on the '
       'end points and the curve") found the whole Arc, centre included, could be dragged clean off '
-      'the origin - the "Coincident" badge left stranded behind it - because SketchRigidity\'s own '
-      'per-cluster DOF count (what isPointFullyPinned used to rely on exclusively) understates a '
-      'Point whose *own* position is exactly pinned whenever a radius dimension unions it into the '
-      'same cluster as a start/end Point that still has its own sweep-angle freedom - see '
-      'SketchRigidity.isPointPinned\'s own doc comment (dof_analysis.dart) for the fix', () {
+      'the origin - the "Coincident" badge left stranded behind it - because a per-cluster DOF count '
+      '(the old client analysis) understated a Point whose *own* position is exactly pinned whenever a '
+      'radius dimension unions it into the same cluster as a start/end Point that still has its own '
+      'sweep-angle freedom. The backend\'s free set is per Point (the centre\'s own displacement is '
+      'zero), so it gets this right: the fake backend here answers with the centre pinned and the '
+      'start/end free, as the real one does', () {
     test(
         'dragging the start Point is refused outright once the confirmed dimension\'s own centre is '
         'coincident to the origin - there is nowhere left for the drag to go (the exact live-app '
@@ -7247,26 +7272,18 @@ void main() {
 
       controller.enterDimensionMode();
       await controller.handleCanvasTap(10 * math.cos(math.pi / 8), 10 * math.sin(math.pi / 8));
-      // The real backend's own py-slvs solve would report the sketch's two
-      // genuinely-remaining degrees of freedom here (start/end's own sweep
-      // angles) - this fake backend's `dof` defaults to 0 regardless of
-      // real topology (see the many other `backend.dof = ...` call sites
-      // in this file for the same pattern), which would otherwise mask
-      // this exact bug behind `isFullyConstrained`'s *other* disjunct
-      // (`_backendConfirmsSolved && isAnyPointGrounded`, already
-      // trivially true once *anything* is grounded) rather than actually
-      // exercising `SketchRigidity.isPointPinned` the way the real app
-      // does.
+      // What the real backend answers here: the sketch's two remaining degrees of freedom (the start and end sweep angles),
+      // the start and end Points free, the centre (coincident to the origin) pinned. Per Point, not per cluster.
+      backend.pinned = {arc.centerPointId, controller.originPointId!};
       backend.dof = 2;
       await controller.confirmGhostValue('radius', 10.0);
       controller.exitToSelectMode();
 
       final radiusConstraint = controller.constraints.values.whereType<DistanceConstraintDto>().single;
       expect(radiusConstraint.provisional, isFalse);
-      expect(controller.rigidity.isPointFullyConstrained(arc.centerPointId), isFalse,
-          reason: 'the pre-existing gap: the cluster\'s own remaining DOF (the two endpoints\' sweep '
-              'angles) masks that the centre\'s own position never moved');
-      expect(controller.isPointFullyPinned(arc.centerPointId), isTrue);
+      expect(controller.isPointPinned(arc.centerPointId), isTrue);
+      expect(controller.isPointPinned(arc.startPointId), isFalse, reason: 'the start can still sweep');
+      expect(controller.isFullyConstrained, isFalse, reason: 'dof 2: not the padlock');
       expect(controller.beginPointDrag(arc.startPointId), isFalse);
       expect(controller.beginPointDrag(arc.endPointId), isFalse);
       expect(controller.beginPointDrag(arc.centerPointId), isFalse);
@@ -7286,11 +7303,12 @@ void main() {
 
       controller.selectEntity(SketchSelection(kind: SelectionKind.point, id: controller.originPointId!));
       controller.selectEntity(SketchSelection(kind: SelectionKind.point, id: arc.centerPointId));
+      backend.pinned = {arc.centerPointId, controller.originPointId!};
       await controller.addCoincidentConstraint();
 
       final radiusConstraint = controller.constraints.values.whereType<DistanceConstraintDto>().single;
       expect(radiusConstraint.provisional, isTrue);
-      expect(controller.isPointFullyPinned(arc.centerPointId), isTrue, reason: 'the centre is still pinned');
+      expect(controller.isPointPinned(arc.centerPointId), isTrue, reason: 'the centre is still pinned');
       expect(controller.beginPointDrag(arc.startPointId), isTrue,
           reason: 'a provisional radius always has somewhere to go, regardless of the centre');
     });
@@ -7500,9 +7518,10 @@ void main() {
 
       controller.selectEntity(SketchSelection(kind: SelectionKind.point, id: controller.originPointId!));
       controller.selectEntity(SketchSelection(kind: SelectionKind.point, id: polygon.centerPointId));
+      backend.pinned = {polygon.centerPointId, controller.originPointId!};
       await controller.addCoincidentConstraint();
 
-      expect(controller.isPointFullyPinned(polygon.centerPointId), isTrue);
+      expect(controller.isPointPinned(polygon.centerPointId), isTrue);
       expect(controller.beginPointDrag(polygon.centerPointId), isFalse);
     });
   });
@@ -15085,38 +15104,29 @@ void main() {
     expect(controller.isPointForcedOverConstrained(line.startPointId), isTrue);
   });
 
-  test('isFullyConstrained requires both a backend-confirmed dof<=0 solve AND every entity '
-      'being topologically grounded to the origin', () async {
+  test('isFullyConstrained is the backend\'s word: converged, an exact dof of 0 (a floating shape reports its translation, '
+      'so it is not 0)', () async {
     expect(controller.isFullyConstrained, isFalse); // no geometry yet.
 
     controller.selectDrawTool(SketchTool.line);
-    // Away from the origin, deliberately not snapped to it (same pattern as
-    // "a fully constrained and grounded Point..." below) - a bare Line
-    // creates no Constraint of its own (see dof_analysis.dart), so this
-    // test's whole premise (nothing grounded until an explicit Constraint
-    // reaches the origin) needs a start Point that isn't auto-coincided
-    // with the origin just by being placed near it (see
-    // SketchController._pointIdAt's own doc comment for that fix).
+    // Away from the origin, deliberately not snapped to it.
     await controller.handleCanvasTap(20, 0);
-    // Phase 6.1: off-axis (not (30, 0)) so placement doesn't auto-add a
-    // Constraint of its own - this test's whole premise is that a bare
-    // Line creates none until the explicit VerticalConstraint below.
+    // Off-axis so placement doesn't auto-add a Constraint of its own.
     await controller.handleCanvasTap(30, 3);
     controller.finishChain();
     final line = controller.lines.values.single;
     final startId = line.startPointId;
     controller.exitToSelectMode();
 
-    // Backend confirms dof<=0, but no Constraint ties the Line back to the
-    // origin at all yet, so this must not read as fully constrained.
-    backend.dof = 0;
+    // Nothing ties the Line to the origin: the backend counts its translation and rotation, so dof is not 0.
+    backend.dof = 3;
     controller.selectDrawTool(SketchTool.point);
     await controller.handleCanvasTap(50, 50); // any mutation re-solves; unrelated standalone Point.
     expect(controller.isUnderConstrained, isTrue);
     expect(controller.isFullyConstrained, isFalse);
 
-    // Ground it: a real CoincidentConstraint ties the Line's start Point to
-    // the origin.
+    // Ground it: a real CoincidentConstraint ties the Line's start Point to the origin, and the backend now counts 0.
+    backend.dof = 0;
     controller.exitToSelectMode();
     await controller.handleCanvasTap(0, 0); // the origin
     expect(controller.selection!.id, controller.originPointId);
@@ -15154,23 +15164,21 @@ void main() {
     await controller.handleCanvasTap(20, 20); // adds A to the selection
     await controller.addCoincidentConstraint();
 
-    // The fake backend's dof is independent of this file's own structural
-    // analysis - set it to simulate "the rest of the Sketch (here, D's own
-    // freedom) isn't backend-confirmed done yet", so isFullyConstrained
-    // (whole-Sketch) reads false, while rigidity's *local* verdict for A's
-    // own now-grounded-and-pinned cluster is unaffected by that.
+    // The backend's answer: the rest of the Sketch (here, D's own freedom) isn't done yet (dof 1, so the whole-Sketch padlock
+    // reads false), while A, grounded by the Coincident, is not in the free set.
+    backend.pinned = {pointAId, controller.originPointId!};
     backend.dof = 1;
     controller.selectDrawTool(SketchTool.point);
     await controller.handleCanvasTap(25, 30); // any mutation re-solves; unrelated standalone Point.
 
     expect(controller.isFullyConstrained, isFalse);
-    expect(controller.rigidity.isPointFullyConstrained(pointAId), isTrue);
-    expect(controller.isPointFullyPinned(pointAId), isTrue);
+    expect(controller.isPointFullyConstrained(pointAId), isTrue);
+    expect(controller.isPointPinned(pointAId), isTrue);
     expect(controller.beginPointDrag(pointAId), isFalse);
 
     // Control: D is still genuinely free, and must remain draggable - the
     // refusal above is per-Point, not an accidental whole-Sketch block.
-    expect(controller.isPointFullyPinned(pointDId), isFalse);
+    expect(controller.isPointPinned(pointDId), isFalse);
     expect(controller.beginPointDrag(pointDId), isTrue);
   });
 

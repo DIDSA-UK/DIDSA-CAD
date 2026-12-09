@@ -1,0 +1,70 @@
+{
+ "arcs": [],
+ "circles": [
+  {
+   "cardinals": [
+    "0b77f542-8102-4999-a702-cd210ae7bd1b",
+    "50fbb153-14cc-4881-8610-dcd6bb7c25bc",
+    "5d47b2ea-8020-4526-b640-6b588b3448c8",
+    "18c07ac6-da50-437a-aa89-a006c3eb98fd"
+   ],
+   "center": "0b3a5484-965c-40e3-989d-eb08384cdd1d",
+   "id": "3a2a63b2-17cb-40f8-a0a3-4ec7f1ac9fea",
+   "radius": "0b77f542-8102-4999-a702-cd210ae7bd1b"
+  }
+ ],
+ "lines": [
+  {
+   "end": "50fbb153-14cc-4881-8610-dcd6bb7c25bc",
+   "id": "a98f58b1-ab5d-489b-87a5-6d50161bd792",
+   "start": "18c07ac6-da50-437a-aa89-a006c3eb98fd"
+  }
+ ],
+ "name": "circle_report",
+ "origin_point_id": "f4cc1322-b7a9-4dc8-a9ae-77772f107dab",
+ "points": [
+  {
+   "id": "f4cc1322-b7a9-4dc8-a9ae-77772f107dab",
+   "x": 0.0,
+   "y": 0.0
+  },
+  {
+   "id": "0b3a5484-965c-40e3-989d-eb08384cdd1d",
+   "x": 0.0,
+   "y": 0.0
+  },
+  {
+   "id": "0b77f542-8102-4999-a702-cd210ae7bd1b",
+   "x": 0.0,
+   "y": 55.80304769292165
+  },
+  {
+   "id": "50fbb153-14cc-4881-8610-dcd6bb7c25bc",
+   "x": 55.80304769292165,
+   "y": 0.0
+  },
+  {
+   "id": "5d47b2ea-8020-4526-b640-6b588b3448c8",
+   "x": 0.0,
+   "y": -55.80304769292165
+  },
+  {
+   "id": "18c07ac6-da50-437a-aa89-a006c3eb98fd",
+   "x": -55.80304769292165,
+   "y": 0.0
+  }
+ ],
+ "solve": {
+  "converged": true,
+  "detail": "Solve converged.",
+  "dof": 1,
+  "dof_is_lower_bound": false,
+  "free_point_ids": [
+   "0b77f542-8102-4999-a702-cd210ae7bd1b",
+   "18c07ac6-da50-437a-aa89-a006c3eb98fd",
+   "50fbb153-14cc-4881-8610-dcd6bb7c25bc",
+   "5d47b2ea-8020-4526-b640-6b588b3448c8"
+  ],
+  "solver_reported_failed_constraint_ids": []
+ }
+}

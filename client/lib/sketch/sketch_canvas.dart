@@ -2590,8 +2590,7 @@ class _SketchPainter extends CustomPainter {
   static const Color referenceHelperColor = Color(0xFF8CCBFF);
 
   /// Phase 3 (3.1): a Line/Circle/Point whose defining Points are all fully
-  /// constrained (see [SketchController.rigidity]/[SketchController.
-  /// isFullyConstrained]) - deliberately a darker green than
+  /// constrained (see [SketchController.isEntityFullyConstrained]) - deliberately a darker green than
   /// [_sketchingCursorColor]'s plain green (the draw-mode cursor) or the
   /// origin marker's "snapping" green, both unrelated signals, so none of
   /// the three read as the same thing. Bug-fix round: nudged a shade
@@ -4613,22 +4612,15 @@ class _SketchPainter extends CustomPainter {
       final lineIsGrabbed = controller.draggingLineId == line.id;
       final lineIsSelected = isSelected(SelectionKind.line, line.id);
       final isHovered = hovered?.kind == SelectionKind.line && hovered!.id == line.id;
-      // Phase 3: per-entity structural DOF preview (dof_analysis.dart) plus
-      // the two backend-derived red sources and the whole-sketch green
-      // override (see SketchController.isFullyConstrained/
-      // backendFlaggedOverConstrainedPointIds/degenerateConstraintPointIds'
-      // doc comments for why [rigidity] alone can't produce either) -
-      // superseding Prompt B item B5's sketch-wide-only black/grey signal
-      // now that per-entity colouring exists. Over-constrained takes
+      // Per-entity colours come from the backend: green when the last solve converged and none of the entity's defining Points
+      // is in its free set (SketchController.isEntityFullyConstrained); red from the two backend-derived sources
+      // (backendFlaggedOverConstrainedPointIds/degenerateConstraintPointIds). Over-constrained takes
       // priority over construction (a warning that matters regardless of
       // whether the Line is construction geometry), fully-constrained does
       // not (construction's own color stays the stronger signal there).
-      final lineIsOverConstrained =
-          controller.rigidity.isSegmentOverConstrained(line.startPointId, line.endPointId) ||
-              controller.isPointForcedOverConstrained(line.startPointId) ||
-              controller.isPointForcedOverConstrained(line.endPointId);
-      final lineIsFullyConstrained = controller.isFullyConstrained ||
-          controller.rigidity.isSegmentFullyConstrained(line.startPointId, line.endPointId);
+      final lineIsOverConstrained = controller.isPointForcedOverConstrained(line.startPointId) ||
+          controller.isPointForcedOverConstrained(line.endPointId);
+      final lineIsFullyConstrained = controller.isEntityFullyConstrained([line.startPointId, line.endPointId]);
       final linePaint = Paint()
         ..color = lineIsGrabbed
             ? _grabbedColor
@@ -4668,15 +4660,11 @@ class _SketchPainter extends CustomPainter {
           constraintReferencedPointIds.contains(circle.centerPointId) ||
           constraintReferencedPointIds.contains(circle.radiusPointId);
       final isHovered = hovered?.kind == SelectionKind.circle && hovered!.id == circle.id;
-      // Phase 3: same per-entity DOF preview (plus the same backend-derived
-      // red/whole-sketch-green sources) as the Line loop above, treating a
-      // Circle's center/radius Points as its defining pair.
-      final circleIsOverConstrained =
-          controller.rigidity.isSegmentOverConstrained(circle.centerPointId, circle.radiusPointId) ||
-              controller.isPointForcedOverConstrained(circle.centerPointId) ||
-              controller.isPointForcedOverConstrained(circle.radiusPointId);
-      final circleIsFullyConstrained = controller.isFullyConstrained ||
-          controller.rigidity.isSegmentFullyConstrained(circle.centerPointId, circle.radiusPointId);
+      // Same colours as the Line loop above, a Circle's centre and radius Points being its defining Points.
+      final circleIsOverConstrained = controller.isPointForcedOverConstrained(circle.centerPointId) ||
+          controller.isPointForcedOverConstrained(circle.radiusPointId);
+      final circleIsFullyConstrained =
+          controller.isEntityFullyConstrained([circle.centerPointId, circle.radiusPointId]);
       final circlePaint = Paint()
         ..color = circleIsSelected
             ? _selectedColor
@@ -4725,15 +4713,11 @@ class _SketchPainter extends CustomPainter {
       // segments - over-constrained if either is, fully constrained only
       // if both are (the two DistanceConstraints are independent - see
       // the backend's `app.sketch.models.Arc` docstring).
-      final arcIsOverConstrained =
-          controller.rigidity.isSegmentOverConstrained(arc.centerPointId, arc.startPointId) ||
-              controller.rigidity.isSegmentOverConstrained(arc.centerPointId, arc.endPointId) ||
-              controller.isPointForcedOverConstrained(arc.centerPointId) ||
-              controller.isPointForcedOverConstrained(arc.startPointId) ||
-              controller.isPointForcedOverConstrained(arc.endPointId);
-      final arcIsFullyConstrained = controller.isFullyConstrained ||
-          (controller.rigidity.isSegmentFullyConstrained(arc.centerPointId, arc.startPointId) &&
-              controller.rigidity.isSegmentFullyConstrained(arc.centerPointId, arc.endPointId));
+      final arcIsOverConstrained = controller.isPointForcedOverConstrained(arc.centerPointId) ||
+          controller.isPointForcedOverConstrained(arc.startPointId) ||
+          controller.isPointForcedOverConstrained(arc.endPointId);
+      final arcIsFullyConstrained =
+          controller.isEntityFullyConstrained([arc.centerPointId, arc.startPointId, arc.endPointId]);
       final arcPaint = Paint()
         ..color = arcIsSelected
             ? _selectedColor
@@ -4775,15 +4759,11 @@ class _SketchPainter extends CustomPainter {
       // major-axis AND minor-axis segments (feedback round: the minor axis
       // is real, solver-tracked geometry too, see the Ellipse class's
       // docstring - it's no longer excluded from this coloring).
-      final ellipseIsOverConstrained =
-          controller.rigidity.isSegmentOverConstrained(ellipse.centerPointId, ellipse.majorPointId) ||
-              controller.rigidity.isSegmentOverConstrained(ellipse.centerPointId, ellipse.minorPointId) ||
-              controller.isPointForcedOverConstrained(ellipse.centerPointId) ||
-              controller.isPointForcedOverConstrained(ellipse.majorPointId) ||
-              controller.isPointForcedOverConstrained(ellipse.minorPointId);
-      final ellipseIsFullyConstrained = controller.isFullyConstrained ||
-          (controller.rigidity.isSegmentFullyConstrained(ellipse.centerPointId, ellipse.majorPointId) &&
-              controller.rigidity.isSegmentFullyConstrained(ellipse.centerPointId, ellipse.minorPointId));
+      final ellipseIsOverConstrained = controller.isPointForcedOverConstrained(ellipse.centerPointId) ||
+          controller.isPointForcedOverConstrained(ellipse.majorPointId) ||
+          controller.isPointForcedOverConstrained(ellipse.minorPointId);
+      final ellipseIsFullyConstrained = controller
+          .isEntityFullyConstrained([ellipse.centerPointId, ellipse.majorPointId, ellipse.minorPointId]);
       final ellipsePaint = Paint()
         ..color = ellipseIsSelected
             ? _selectedColor
@@ -4832,21 +4812,18 @@ class _SketchPainter extends CustomPainter {
       final rotation = math.atan2(major.y - center.y, major.x - center.x);
       final ellipseArcIsSelected = isSelected(SelectionKind.ellipseArc, ellipseArc.id);
       final isHovered = hovered?.kind == SelectionKind.ellipseArc && hovered!.id == ellipseArc.id;
-      final ellipseArcIsOverConstrained =
-          controller.rigidity.isSegmentOverConstrained(ellipseArc.centerPointId, ellipseArc.majorPointId) ||
-              controller.rigidity.isSegmentOverConstrained(ellipseArc.centerPointId, ellipseArc.minorPointId) ||
-              controller.rigidity.isSegmentOverConstrained(ellipseArc.centerPointId, ellipseArc.startPointId) ||
-              controller.rigidity.isSegmentOverConstrained(ellipseArc.centerPointId, ellipseArc.endPointId) ||
-              controller.isPointForcedOverConstrained(ellipseArc.centerPointId) ||
+      final ellipseArcIsOverConstrained = controller.isPointForcedOverConstrained(ellipseArc.centerPointId) ||
               controller.isPointForcedOverConstrained(ellipseArc.majorPointId) ||
               controller.isPointForcedOverConstrained(ellipseArc.minorPointId) ||
               controller.isPointForcedOverConstrained(ellipseArc.startPointId) ||
               controller.isPointForcedOverConstrained(ellipseArc.endPointId);
-      final ellipseArcIsFullyConstrained = controller.isFullyConstrained ||
-          (controller.rigidity.isSegmentFullyConstrained(ellipseArc.centerPointId, ellipseArc.majorPointId) &&
-              controller.rigidity.isSegmentFullyConstrained(ellipseArc.centerPointId, ellipseArc.minorPointId) &&
-              controller.rigidity.isSegmentFullyConstrained(ellipseArc.centerPointId, ellipseArc.startPointId) &&
-              controller.rigidity.isSegmentFullyConstrained(ellipseArc.centerPointId, ellipseArc.endPointId));
+      final ellipseArcIsFullyConstrained = controller.isEntityFullyConstrained([
+        ellipseArc.centerPointId,
+        ellipseArc.majorPointId,
+        ellipseArc.minorPointId,
+        ellipseArc.startPointId,
+        ellipseArc.endPointId,
+      ]);
       final ellipseArcPaint = Paint()
         ..color = ellipseArcIsSelected
             ? _selectedColor
@@ -4912,26 +4889,9 @@ class _SketchPainter extends CustomPainter {
 
       final splineIsSelected = isSelected(SelectionKind.spline, spline.id);
       final isHovered = hovered?.kind == SelectionKind.spline && hovered!.id == spline.id;
-      // Same per-entity DOF preview as the other curved entities above,
-      // generalized from a single defining pair to every consecutive
-      // through-point pair - over-constrained if any segment is, fully
-      // constrained only if every segment is (mirrors Arc's own
-      // "both segments must agree" reasoning, generalized to N-1
-      // segments instead of a fixed 2).
-      var splineIsOverConstrained = false;
-      var splineIsFullyConstrained = true;
-      for (var i = 0; i < spline.throughPointIds.length; i++) {
-        if (controller.isPointForcedOverConstrained(spline.throughPointIds[i])) {
-          splineIsOverConstrained = true;
-        }
-      }
-      for (var i = 0; i < spline.throughPointIds.length - 1; i++) {
-        final a = spline.throughPointIds[i];
-        final b = spline.throughPointIds[i + 1];
-        if (controller.rigidity.isSegmentOverConstrained(a, b)) splineIsOverConstrained = true;
-        if (!controller.rigidity.isSegmentFullyConstrained(a, b)) splineIsFullyConstrained = false;
-      }
-      splineIsFullyConstrained = controller.isFullyConstrained || splineIsFullyConstrained;
+      // Same rule as the other curved entities above: red if any through-point is flagged, green only when none of them is free.
+      final splineIsOverConstrained = spline.throughPointIds.any(controller.isPointForcedOverConstrained);
+      final splineIsFullyConstrained = controller.isEntityFullyConstrained(spline.throughPointIds);
 
       final splinePaint = Paint()
         ..color = splineIsSelected
@@ -4993,13 +4953,9 @@ class _SketchPainter extends CustomPainter {
       final textIsSelected = isSelected(SelectionKind.text, text.id);
       final isHovered = hovered?.kind == SelectionKind.text && hovered!.id == text.id;
       // Text's only defining Point is its anchor (see SketchTextView's own
-      // doc comment - glyph geometry is never decomposed into Points), so
-      // its DOF preview is the same plain single-Point check the origin's
-      // own marker below uses, rather than the per-segment checks every
-      // other curved entity above needs.
+      // doc comment - glyph geometry is never decomposed into Points).
       final textIsOverConstrained = controller.isPointForcedOverConstrained(text.anchorPointId);
-      final textIsFullyConstrained =
-          controller.isFullyConstrained || controller.rigidity.isPointFullyConstrained(text.anchorPointId);
+      final textIsFullyConstrained = controller.isPointFullyConstrained(text.anchorPointId);
       final textColor = textIsSelected
           ? _selectedColor
           : isHovered
@@ -5238,9 +5194,9 @@ class _SketchPainter extends CustomPainter {
       } else if (isHovered) {
         color = _hoverColor;
         radius = _pointRadiusEmphasis;
-      } else if (controller.isFullyConstrained || controller.rigidity.isPointFullyConstrained(point.id)) {
-        // Phase 3 (3.1): same whole-sketch-or-per-cluster verdict as the
-        // Line/Circle loops above, applied to a standalone Point too.
+      } else if (controller.isPointFullyConstrained(point.id)) {
+        // Phase 3 (3.1): same rule as the Line/Circle loops above (the last solve converged and the backend does not list
+        // the Point as free), applied to a standalone Point too.
         color = _fullyConstrainedColor;
       }
       canvas.drawCircle(screenPos, radius, Paint()..color = color);

@@ -1,5 +1,12 @@
 # Sketch rigidity: spec (parity follow-ups F6)
 
+> **Superseded (2026-12-09, DIDSA-DOF plan part 2).** The flat app no longer counts degrees of freedom: `SketchRigidity`,
+> `dofCostByConstraintType` and `SketchController.rigidity` are deleted, and its colours and drag gates read the backend's
+> `free_point_ids` (`docs/bug-report-2026-12-03-sketch-dof-plan.md`). The Dart reference named below, its generator
+> (`client/test/sketch_rigidity_vectors_test.dart`, `tools/sketch_vectors/export_rigidity.sh`) and `dof_analysis_test.dart` are gone, so
+> `sketch-rigidity-vectors.json` is frozen and no longer checked. This text and that file stay only until part 3 (VR) replaces
+> `sketch_rigidity.gd`; part 3 deletes both.
+
 Normative for DIDSA-VR's per-entity constraint colours (`scripts/design_table/sketch_rigidity.gd`, parity follow-ups F7; decision 8 of
 DIDSA-VR `docs/parity-followups-investigation.md`). The reference is the flat app's `client/lib/sketch/dof_analysis.dart`
 (`SketchRigidity.analyze`, `describeConstraint`, `dofCostByConstraintType`), built by `SketchController.rigidity` and read by

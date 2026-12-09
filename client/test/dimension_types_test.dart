@@ -1,5 +1,5 @@
 // Bug report 2026-11-18 part D: the new dimension types on the client - the shared maths of `dimension_types.dart` (value, label
-// placement and layout), the DOF table, the drag projector's model, the Point Merge / delete point lists, and the flat canvas putting
+// placement and layout), the drag projector's model, the Point Merge / delete point lists, and the flat canvas putting
 // a dragged label where it was dropped. The dimension tool's flow (offered, previewed, confirmed) is in `sketch_controller_test.dart`.
 import 'dart:math' as math;
 
@@ -107,8 +107,7 @@ void main() {
       expect(dto.label?.leg, 1.5);
     });
 
-    test('DOF table: one equation, standing on the arc\'s three points; merge and delete see the same three', () {
-      expect(dofCostByConstraintType['arc_length'], 1);
+    test('points: standing on the arc\'s three points; merge and delete see the same three', () {
       final described = describeConstraint(arcLength, const {}, const {});
       expect(described.type, 'arc_length');
       expect(described.pointIds.toSet(), {'c', 's', 'e'});
@@ -187,12 +186,11 @@ void main() {
       expect(layout.strokes.any((s) => s.length == 2 && s.first == (0.0, 0.0)), isTrue);
     });
 
-    test('text, create body (with the quadrant), identity, DOF, points', () {
+    test('text, create body (with the quadrant), identity, points', () {
       expect(dimensionLabelText(dim), '30.0°');
       expect(isAngularDimension(dim), isTrue);
       expect(dimensionCreateJson(dim, 45), {'type': 'horizontal_angle', 'line_id': 'l', 'angle_degrees': 45.0, 'quadrant': 0});
       expect(sameDimensionTarget(dim, withQuadrant(3)), isTrue);
-      expect(dofCostByConstraintType['horizontal_angle'], 1);
       expect(describeConstraint(dim, const {}, const {}).pointIds.toSet(), {'a', 'b'});
       expect(constraintPointIds(dim, const {}), {'a', 'b'});
       final parsed = ConstraintDto.fromJson({
@@ -262,7 +260,7 @@ void main() {
       expect(flipped.strokes.any((s) => s.length == 2 && s.first == (0.0, 0.0) && s.last.$1 < 0), isTrue);
     });
 
-    test('text, create body, identity (either order of the two rays), DOF and points', () {
+    test('text, create body, identity (either order of the two rays) and points', () {
       expect(dimensionLabelText(dim()), '40.0°');
       expect(dimensionCreateJson(dim(), 50), {
         'type': 'point_angle',
@@ -274,7 +272,6 @@ void main() {
       });
       const swapped = PointAngleConstraintDto(id: 'x', vertexPointId: 'v', point1Id: 'b', point2Id: 'a', angleDegrees: 1);
       expect(sameDimensionTarget(dim(), swapped), isTrue);
-      expect(dofCostByConstraintType['point_angle'], 1);
       expect(describeConstraint(dim(), const {}, const {}).pointIds, ['v', 'a', 'b']);
       expect(constraintPointIds(dim(), const {}), {'v', 'a', 'b'});
       expect(
@@ -336,12 +333,11 @@ void main() {
       }
     });
 
-    test('create body, identity by side, DOF and points', () {
+    test('create body, identity by side and points', () {
       expect(dimensionCreateJson(dim('max'), 9),
           {'type': 'point_circle_distance', 'point_id': 'p', 'circle_or_arc_id': 'circle', 'distance': 9.0, 'side': 'max'});
       expect(sameDimensionTarget(dim('min'), dim('min')), isTrue);
       expect(sameDimensionTarget(dim('min'), dim('max')), isFalse);
-      expect(dofCostByConstraintType['point_circle_distance'], 1);
       expect(describeConstraint(dim('min'), const {}, const {}).pointIds, ['p', 'c', 'r']);
       expect(constraintPointIds(dim('min'), const {}), {'p', 'c', 'r'});
     });
@@ -405,7 +401,7 @@ void main() {
       }
     });
 
-    test('create body, identity (either order), DOF and points', () {
+    test('create body, identity (either order) and points', () {
       expect(dimensionCreateJson(dim('min'), 5),
           {'type': 'circle_distance', 'entity1_id': 'one', 'entity2_id': 'two', 'distance': 5.0, 'side': 'min'});
       const swapped = CircleCircleDistanceConstraintDto(
@@ -418,7 +414,6 @@ void main() {
           radius2PointId: 'r1',
           distance: 1);
       expect(sameDimensionTarget(dim('min'), swapped), isTrue);
-      expect(dofCostByConstraintType['circle_distance'], 1);
       expect(constraintPointIds(dim('min'), const {}), {'c1', 'r1', 'c2', 'r2'});
       expect(describeConstraint(dim('min'), const {}, const {}).pointIds.toSet(), {'c1', 'r1', 'c2', 'r2'});
     });
@@ -476,12 +471,11 @@ void main() {
       }
     });
 
-    test('create body, identity by side, DOF and points', () {
+    test('create body, identity by side and points', () {
       expect(dimensionCreateJson(dim('min'), 4),
           {'type': 'line_circle_distance', 'line_id': 'l', 'circle_or_arc_id': 'circle', 'distance': 4.0, 'side': 'min'});
       expect(sameDimensionTarget(dim('min'), dim('min', 1)), isTrue);
       expect(sameDimensionTarget(dim('min'), dim('max')), isFalse);
-      expect(dofCostByConstraintType['line_circle_distance'], 1);
       expect(constraintPointIds(dim('min'), const {}), {'a', 'b', 'c', 'r'});
       expect(describeConstraint(dim('min'), const {}, const {}).pointIds.toSet(), {'a', 'b', 'c', 'r'});
     });
