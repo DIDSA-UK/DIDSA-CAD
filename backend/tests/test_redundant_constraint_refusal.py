@@ -258,21 +258,78 @@ def test_the_mitred_frame_members_restating_angle_is_refused_when_made_again():
 # --- the check itself ---------------------------------------------------------------------------------------------------
 
 
-def test_the_check_never_touches_the_sketches_it_is_given():
+def _origin_line(b: tuple[float, float]) -> tuple[Sketch, str]:
+    """A line from a Point coincident with the origin to `b`, not solved (the first Point sits off the origin)."""
     sketch = Sketch(id="untouched", plane=Plane.XY)
     origin = sketch.origin_point()
     a = sketch.add_point(3.0, 4.0)
-    b = sketch.add_point(9.0, 1.0)
-    line = sketch.add_line(a.id, b.id)
+    end = sketch.add_point(*b)
+    line = sketch.add_line(a.id, end.id)
     sketch.add_coincident_constraint(a.id, origin.id)
+    return sketch, line.id
+
+
+def test_the_check_never_touches_the_sketches_it_is_given():
+    for b in ((9.0, 1.0), (9.0, 4.0)):  # a Horizontal that moves the end, and one that already holds once the start is on the origin
+        sketch, line_id = _origin_line(b)
+        after = copy.deepcopy(sketch)
+        after.add_horizontal_constraint(line_id)
+        where = {pid: (p.x, p.y) for pid, p in sketch.points.items()}
+        where_after = {pid: (p.x, p.y) for pid, p in after.points.items()}
+        check_redundancy(sketch, after)
+        assert {pid: (p.x, p.y) for pid, p in sketch.points.items()} == where
+        assert {pid: (p.x, p.y) for pid, p in after.points.items()} == where_after
+
+
+def test_a_constraint_that_moves_a_point_is_not_analysed_one_that_moves_nothing_is():
+    sketch, line_id = _origin_line((9.0, 1.0))  # once the start is on the origin, the end is 1 mm above it: a Horizontal moves it
     after = copy.deepcopy(sketch)
-    after.add_horizontal_constraint(line.id)
-    where = {pid: (p.x, p.y) for pid, p in sketch.points.items()}
-    where_after = {pid: (p.x, p.y) for pid, p in after.points.items()}
+    after.add_horizontal_constraint(line_id)
     check = check_redundancy(sketch, after)
-    assert not check.redundant and (check.before.dof, check.after.dof) == (2, 1)
-    assert {pid: (p.x, p.y) for pid, p in sketch.points.items()} == where
-    assert {pid: (p.x, p.y) for pid, p in after.points.items()} == where_after
+    assert not check.analysed and check.moved > 0.5 and not check.redundant
+
+    sketch, line_id = _origin_line((9.0, 0.0))  # the end already level with the origin: nothing moves, both counts are read (2 then 1)
+    after = copy.deepcopy(sketch)
+    after.add_horizontal_constraint(line_id)
+    check = check_redundancy(sketch, after)
+    assert check.analysed and check.moved <= 1e-3 and (check.before.dof, check.after.dof) == (2, 1) and not check.redundant
+
+    sketch_id = _new_sketch()  # report 1: a rectangle from the origin with a line-to-line distance; its Parallel is implied, nothing moves
+    _, lines = _api_origin_rectangle(sketch_id)
+    assert _post_constraint(sketch_id, {"type": "line_distance", "line1_id": lines[0], "line2_id": lines[2], "distance": 25.0}).status_code == 201
+    rectangle = all_sketches()[sketch_id]
+    with_parallel = copy.deepcopy(rectangle)
+    with_parallel.add_parallel_constraint(lines[0], lines[2])
+    check = check_redundancy(rectangle, with_parallel)
+    assert check.analysed and check.moved <= 1e-3 and (check.before.dof, check.after.dof) == (1, 1) and check.redundant
+
+
+def test_a_count_that_rose_at_one_solution_is_doubt_not_a_refusal(monkeypatch):
+    """At one solution an added equation can only keep or lower the count; one that rose is a counting error, and nothing is refused on it."""
+    sketch, line_id = _origin_line((9.0, 0.0))
+    once = copy.deepcopy(sketch)
+    once.add_horizontal_constraint(line_id)
+    twice = copy.deepcopy(once)
+    twice.add_horizontal_constraint(line_id)
+    counts = iter([1, 2])
+
+    def rising(solved):
+        return FreedomResult(dof=next(counts), dof_is_lower_bound=False, free_point_ids=frozenset())
+
+    monkeypatch.setattr(freedom_module, "analyse_freedom", rising)
+    check = check_redundancy(once, twice)
+    assert check.analysed and (check.before.dof, check.after.dof) == (1, 2) and not check.redundant
+
+
+def test_an_implied_constraint_is_refused_even_when_the_stored_sketch_is_not_at_a_solution():
+    """A Point edited with no solve since: the "after" solve starts where the "before" solve left the Points, so the implied Parallel still
+    moves nothing and is refused."""
+    sketch_id = _new_sketch()
+    points, lines = _api_origin_rectangle(sketch_id)
+    assert _post_constraint(sketch_id, {"type": "line_distance", "line1_id": lines[0], "line2_id": lines[2], "distance": 25.0}).status_code == 201
+    corner = all_sketches()[sketch_id].points[points[2]]
+    corner.x, corner.y = corner.x + 3.0, corner.y - 2.0  # off the rectangle, as a drag the client has not solved yet would leave it
+    _assert_refused(_post_constraint(sketch_id, {"type": "parallel", "line1_id": lines[0], "line2_id": lines[2]}), "relation")
 
 
 def test_a_constraint_the_solve_moves_geometry_for_is_never_refused():

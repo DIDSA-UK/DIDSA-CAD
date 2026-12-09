@@ -57,10 +57,18 @@ class RedundancyCheck:
 
 
 def check_redundancy(before: Sketch, after: Sketch) -> RedundancyCheck:
-    """Solves deep copies of `before` (the sketch as it is) and `after` (the same sketch with the new constraint added), plainly; when both
-    converge and no Point moved, solves them again with the freedom analysis on. Returns the answers. Neither argument is changed."""
-    plain_before, plain_after = copy.deepcopy(before), copy.deepcopy(after)
+    """Solves a deep copy of `before` (the sketch as it is), then a deep copy of `after` (the same sketch with the new constraint added) started
+    from where that solve left the Points, both plainly; when both converge and no Point moved, reads the freedom analysis of each at exactly
+    those solved positions. Neither argument is changed.
+
+    Starting `after` from the solved `before` matters when the stored sketch is not at a solution (a Point edited with no solve since): an
+    implied constraint still moves nothing from there, where two solves from the unsolved start could land apart."""
+    plain_before = copy.deepcopy(before)
     before_result = solve_sketch(plain_before, freedom=False)
+    plain_after = copy.deepcopy(after)
+    for point_id, point in plain_before.points.items():
+        if point_id in plain_after.points:
+            plain_after.points[point_id].x, plain_after.points[point_id].y = point.x, point.y
     after_result = solve_sketch(plain_after, freedom=False)
     moved = max(
         (
@@ -72,6 +80,12 @@ def check_redundancy(before: Sketch, after: Sketch) -> RedundancyCheck:
     )
     if not (before_result.converged and after_result.converged) or not moved <= _MOVED_MM:
         return RedundancyCheck(before=before_result, after=after_result, analysed=False, moved=moved)
-    return RedundancyCheck(
-        before=solve_sketch(copy.deepcopy(before)), after=solve_sketch(copy.deepcopy(after)), analysed=True, moved=moved
-    )
+    # Imported here, as solve_sketch does (`freedom` builds its probe systems with the solver's own helpers).
+    from app.sketch import freedom
+
+    for result, solved in ((before_result, plain_before), (after_result, plain_after)):
+        analysis = freedom.analyse_freedom(solved)
+        result.dof = analysis.dof
+        result.dof_is_lower_bound = analysis.dof_is_lower_bound
+        result.free_point_ids = sorted(analysis.free_point_ids)
+    return RedundancyCheck(before=before_result, after=after_result, analysed=True, moved=moved)

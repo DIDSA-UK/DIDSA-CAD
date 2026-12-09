@@ -11,8 +11,8 @@ made them for an entity (a Circle's cardinal ties, a radius) or they are the use
 that search named nothing (it looks for one constraint to remove, so a redundancy spread over a shape may not show).
 
 Part 4a column: for each constraint named, whether the create path would refuse it now (`app.sketch.redundancy`: the sketch without it, then
-with it, both solved with the freedom analysis). "refused" means a user making it again in this sketch gets the 422; "kept" says why not
-(the DOF dropped, a solve did not converge, or a count was a lower bound). The app's own constraints (a Circle's cardinal ties) never go
+with it, solved plainly, and when nothing moved both read by the freedom analysis). "refused" means a user making it again in this sketch gets
+the 422; "kept" says why not (a solve did not converge, a Point moved, a count was a lower bound, or the counts differ). The app's own constraints (a Circle's cardinal ties) never go
 through that path; they are listed for 4d.
 """
 
@@ -56,6 +56,8 @@ def _would_4a_refuse(sketch, constraint_id: str) -> str:
     before, after = check.before, check.after
     if not (before.converged and after.converged):
         return f"kept (converged {before.converged} / {after.converged})"
+    if not check.analysed:
+        return f"kept (moved {check.moved:.4g} mm)"
     if before.dof_is_lower_bound or after.dof_is_lower_bound:
         return "kept (a lower bound)"
     return f"kept (dof {before.dof} -> {after.dof})"

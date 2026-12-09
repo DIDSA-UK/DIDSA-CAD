@@ -1717,9 +1717,10 @@ _REDUNDANT_MESSAGES = {
 
 @router.post("/sketches/{sketch_id}/constraints", response_model=ConstraintResponse, status_code=201)
 def create_constraint(sketch_id: str, payload: ConstraintCreate) -> ConstraintResponse:
-    """Adds one constraint or dimension. Part 4a of docs/bug-report-2026-12-03-sketch-dof-plan.md: one that would not lower the degrees of freedom
-    of a sketch that converges is refused, not added: `422 {"type": "redundant_constraint", "kind": "dimension" | "relation", "message"}`
-    (`app.sketch.redundancy`; only on an exact answer, never on doubt). Not checked: a provisional dimension (a shape tool's placeholder, which
+    """Adds one constraint or dimension. Part 4a of docs/bug-report-2026-12-03-sketch-dof-plan.md: one the sketch already implies is refused,
+    not added: `422 {"type": "redundant_constraint", "kind": "dimension" | "relation", "message"}`. Implied means (`app.sketch.redundancy`): the
+    sketch converges with and without it, solving it in moves no Point, and the exact freedom counts at that solution are the same. Never on
+    doubt (a lower bound), a conflict, or a constraint the solve moves geometry for. Not checked: a provisional dimension (a shape tool's placeholder, which
     the solver leaves out), and a create that carries `number` (an undo putting back a constraint the user deleted: the sketch had it before)."""
     sketch = _get_sketch_or_404(sketch_id)
     if _checks_redundancy(payload):
