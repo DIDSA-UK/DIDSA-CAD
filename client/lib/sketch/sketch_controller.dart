@@ -2969,7 +2969,10 @@ class SketchController extends ChangeNotifier {
   /// gates a few whole-sketch actions. All of it is the backend's word: something is drawn, the last solve converged, and
   /// its exact count is 0 (`dof == 0` and not a lower bound). The count already means "grounded": the backend counts with
   /// the origin, external references and Fixed points pinned, so a floating rigid shape reports its translation and
-  /// rotation, not 0.
+  /// rotation, not 0. Exactly 0, as the plan says (a count below 0 can only come from an older backend's raw count, and
+  /// is not trusted). The padlock follows the newest solve; the per-Point answer below follows the last one that carried a
+  /// set (an answer without one, from an older backend, leaves it unchanged, by the plan), so they can differ until the next
+  /// answer with a set.
   bool get isFullyConstrained => hasGeometry && _lastSolveConverged && _dof == 0 && !_dofIsLowerBound;
 
   /// The inverse of [isFullyConstrained].
@@ -2977,6 +2980,9 @@ class SketchController extends ChangeNotifier {
 
   /// Whether the last solve that carried an answer said [pointId] can still move. A Point that solve did not list (just
   /// drawn, response in flight, an older backend that sends no set) is free: never green on doubt.
+  ///
+  /// The set is the last solve's: it does not react to an edit before that edit's own solve-and-refresh answers (every mutation
+  /// ends in one), so a Point an edit just freed reads pinned for that round trip.
   bool isPointFree(String pointId) => !_freedomKnownPointIds.contains(pointId) || _freePointIds.contains(pointId);
 
   /// [pointId] cannot move (the backend listed it and did not name it free): the drag gates' test. Says nothing about
