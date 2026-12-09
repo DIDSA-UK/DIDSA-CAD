@@ -4280,3 +4280,18 @@ the app build (screenshots in `docs/assembly-tree/d6-screenshots/` are test rend
 - **Self-review (section 11, owner-run):** `/code-review high` on the whole PR: 4 important, 3 nits, all fixed with tests; `/code-review medium` on the fix commit: 0 important, 5 nits (14.8, D2-1 to D2-5).
 - **Manager review (2 Dec), fix round:** finding 1 (the cut was on the shared Part: a GET, save or job saw a cut history) fixed by the stand-in above, tested with a read made from another thread while an inserting create runs; finding 2 (`GET .../mates` persists re-found indices and signatures, which made the undo stale) fixed by letting the undo ignore what a re-validation stores, tested with a drifted reference; items 3-9 fixed (float-only clients' undo read leniently or 422 `invalid_undo`; spec 16 gains `not_root` and the undo's cycle refusal; the answer is built before the commit; `?insert_before=` empty means absent; `_is_dry_run` parses the query as FastAPI does; a reorder between placements answers the path through `to_parent`; an emptied sub-assembly takes a move). D2-1, D2-2, D2-3 resolved by these. `/code-review medium` on that fix: the undo now carries `after` (not a digest) and refuses a re-picked reference while allowing re-validation; the splice copies back only fields the route replaced; a non-whole lineage index is refused; D2-6 (a blank part is a move target, by item 9) left for D5's confirm.
 - **Not verified:** no client calls either yet (D5, D6, D9); the rest of the gear suites (the bevel pair modules, the other gear files) were not run here (CI's gears legs run them). The move was checked on small hand-made assemblies with fixed-plane mates, not on a real model's face references or a solved assembly.
+
+## 2026-12-09 — Sketch DOF plan part 2: the Flutter sketcher colours from the backend (`docs/bug-report-2026-12-03-sketch-dof-plan.md`, PR #458, merged)
+
+- **Colours:** the client no longer counts degrees of freedom. `SolveResultDto` reads `free_point_ids` and `dof_is_lower_bound`; an entity is green when the
+  last solve converged and none of its defining Points is free (a Point the solve did not list counts as free). The padlock is
+  `hasGeometry && converged && dof == 0 && !dofIsLowerBound`. A response without a set (an older backend, or a `freedom: false` solve) leaves the last set unchanged.
+- **Drag gates:** `beginPointDrag`, `beginLineDrag` and the circle, arc and polygon modes refuse a Point the backend's set pins (an arc centre on the origin does
+  not drag); the Jacobian mobility check stays as an extra refusal only. The throttled mid-drag solve sends `freedom: false` and keeps the last colours.
+- **Removed:** `SketchRigidity`, `dofCostByConstraintType`, `SketchController.rigidity`, `isPointFullyPinned`, the count-based green and red in the 2D canvas and the 3D
+  colours, `dof_analysis_test.dart`, and the rigidity vectors test, cases and `export_rigidity.sh`. `dof_analysis.dart` keeps `describeConstraint`. A redundant but
+  consistent constraint no longer shows red until part 4. `docs/sketch-rigidity-spec.md` and `sketch-rigidity-vectors.json` stay (banner) until part 3 deletes them.
+- **Tests:** `sketch_freedom_colours_test.dart` (20) with the backend's recorded answers for the three reports (`client/test/data/dof_reports/`). `flutter analyze` clean;
+  whole `flutter test` 5213 passed, 68 skipped, 0 failed.
+- **Not verified:** how the colours read on a device; no live backend run.
+
