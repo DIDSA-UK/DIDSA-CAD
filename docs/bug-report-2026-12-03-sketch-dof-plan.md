@@ -166,7 +166,7 @@ bugs in each client. Part 4 is the UX work that makes it fast and clean. Part O 
 | 1 Backend freedom | DIDSA-CAD | - | **Done** (see Progress) |
 | 2 Flutter colours | DIDSA-CAD | 1 merged | **Done, merged (PR #458)** (see Progress) |
 | 3 VR colours | DIDSA-VR (+ a small doc PR in DIDSA-CAD) | 1 merged | **Done** (see Progress; merge the DIDSA-VR PR first: its CI checks out this repo's `main`) |
-| 4 No redundancy | DIDSA-CAD + DIDSA-VR | 1, 2, 3 merged | **4a-4c done, merged** (P4-I: #461, DIDSA-VR #119; see Progress); 4d, 4e and the deletion step (P4-II) **Ready** |
+| 4 No redundancy | DIDSA-CAD + DIDSA-VR | 1, 2, 3 merged | **4a-4c done, merged** (P4-I: #461, DIDSA-VR #119); **4d, 4e and the deletion step done** (P4-II, PRs open; see Progress): converged means `result_code == 0` |
 | 5 Refresh re-solves | DIDSA-CAD | - (any time) | **Done** (see Progress) |
 | 6 Freedom from the solver (added 9 Dec) | DIDSA-CAD (`backend/third_party/py-slvs/` + `freedom.py`) | 4 merged | **Ready after 4**: a measured spike, keep or replace the probes |
 | O Origin | both | - | **O0 done (8 Dec):** owner decisions D1-D6 and the scope in [`origin-scope.md`](origin-scope.md); O1 is **Ready**, O2-O5b follow it (briefs: [`origin-worker-briefs.md`](origin-worker-briefs.md)) |
@@ -384,6 +384,16 @@ Each item: after it, the sketch the tool makes solves with `result_code == 0`. A
   from "before"'s positions (4a already does), is redundant without the freedom analysis (case 1 then reads "Already implied", and the refusal
   costs two plain solves); "after" at code 0 still needs the DOF comparison (a repeat SolveSpace absorbs by substitution: the repeated-Vertical
   case). Also add a test that drags case (1)'s sketch through the drag route (not tried by 4a-4c; the main solve from a nudge answers code 1).
+- **As built (P4-II, 9 Dec; Progress row "4d, 4e, deletion").** 4d: the slot is the only shape tool whose fresh set was redundant once
+  4e took pinned constraints out (every other tool, Fixed or free, measured at code 0: `test_independent_shape_sets.py`); its new set is
+  in `models.Slot`'s docstring. 4e: `FixedConstraint` pins each Point in the solver's fixed group (`SolverBuilder.fix_point`); a constraint
+  whose every Point is pinned is left out of the system and checked against the pinned positions (`solver.pinned_constraints_violated`),
+  a violated one making the solve not converged and named. Deletion: done as written, plus 4a's rank rule as recommended ("before"
+  converged, "after" code 4 / 5 with nothing moved: refused, `RedundancyCheck.implied_by_rank`). The provisional floor and
+  `_has_free_motion` were already gone (part 1). `_drop_constraints_between_pinned_points` (convert) is left in place: harmless now, not
+  needed. **Not done as the owner decision says:** `SCHEMA_VERSION` is not bumped (about 140 literal `schema_version: 1` sites in both
+  repos' tests and fixtures); the regenerated files load, and a slot saved before this fails to load with the format's missing-field error
+  (`chord1_id`), not a version error. The repos' files were regenerated with throwaway scripts (not committed).
 - **Audit of the repo's saved sketches (9 Dec, with S's fix).** `backend/tests/audit_sketch_redundancy.py` solves every sketch of the native
   files under `backend/tests/data/` as the app does and, for each redundant one, lists what SolveSpace's "which to remove" search names (type,
   and whether the app made it for an entity). 32 sketches with constraints: 26 code 0, 6 code 5. The 6: the mitred frame member (3 copies of

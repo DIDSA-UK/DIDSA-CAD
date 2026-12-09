@@ -433,36 +433,19 @@ def test_regular_hexagon_built_from_raw_points_stays_regular_after_a_vertex_drag
 
 
 def test_slot_shaped_sketch_with_tangent_and_equal_radius_constraints_converges_and_survives_a_drag():
-    """A real Slot: 2 Arcs + 2 Lines forming a closed loop, one shared
-    radius (EqualRadiusConstraint replacing the second Arc's own two
-    radius DistanceConstraints), and 4 TangentConstraints (one per Arc/
-    Line pair) making both straight sides flush against both Arcs. This
-    closed loop is mathematically over-determined by exactly one redundant
-    equation (radius + both centres fully determine every rim Point), which
-    solve_sketch's own narrow allowlist (see _REDUNDANCY_SAFE_CONSTRAINT_
-    TYPES in solver.py) treats as still converged."""
+    """A real Slot: 2 Arcs + 2 Lines forming a closed loop with one shared radius, both straight sides flush against both Arcs. It used to
+    be built here from 4 TangentConstraints and Equal Radius ties, a set over-determined by one equation that only the Slot override in
+    solver.py let converge; since the plan's part 4 (4d) the slot tool makes an independent set, and a redundant one does not converge,
+    so this is the tool's own set. The sides still sit tangent to both arcs (checked from the geometry below), at code 0, after a drag too."""
     sketch = Sketch(id="s", plane=Plane.XY)
     c1 = sketch.add_point(-10.0, 0.0)
     c2 = sketch.add_point(10.0, 0.0)
-    a = sketch.add_point(-10.0, 5.0)
-    b = sketch.add_point(10.0, 5.0)
-    c = sketch.add_point(10.0, -5.0)
-    d = sketch.add_point(-10.0, -5.0)
-    arc1 = sketch.add_arc(c1.id, a.id, b.id)
-    line1 = sketch.add_line(b.id, c.id)
-    arc2 = sketch.add_arc(c2.id, c.id, d.id)
-    line2 = sketch.add_line(d.id, a.id)
-    sketch.add_line(c1.id, c2.id, construction=True)
-
-    del sketch.constraints[arc2.radius_constraint_id]
-    del sketch.constraints[arc2.end_radius_constraint_id]
-    sketch.add_equal_radius_constraint(arc1.id, arc2.id, radius2_point_id=c.id)
-    sketch.add_equal_radius_constraint(arc1.id, arc2.id, radius2_point_id=d.id)
-    for arc_, line_ in [(arc1, line1), (arc1, line2), (arc2, line1), (arc2, line2)]:
-        sketch.add_tangent_constraint(arc_.id, line_.id)
+    slot = sketch.add_slot(c1.id, c2.id, 5.0)
+    arc1, arc2 = sketch.entities[slot.arc1_id], sketch.entities[slot.arc2_id]
+    line1, line2 = sketch.entities[slot.line1_id], sketch.entities[slot.line2_id]
 
     result = solve_sketch(sketch)
-    assert result.converged
+    assert result.converged and result.result_code == 0
 
     def perp_dist(center_id: str, line) -> float:
         cx, cy = sketch.points[center_id].x, sketch.points[center_id].y

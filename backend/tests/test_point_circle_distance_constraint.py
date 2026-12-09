@@ -49,23 +49,33 @@ def test_dof_drops_by_exactly_one_the_helper_adds_none():
     assert pinned.converged and pinned.result_code == 0 and pinned.dof == after.dof - 1
 
 
+def _circle_with_a_free_radius(sketch):
+    """A radius-5 Circle with its centre fixed and its radius still provisional (free). With the radius confirmed as well, a distance from a
+    fixed Point would restate fixed geometry: a redundant system, which since the plan's part 4 is not converged whatever its side."""
+    center = sketch.add_point(0.0, 0.0)
+    sketch.add_fixed_constraint(center.id)
+    return sketch.add_circle(center.id, radius=5.0, angle=0.0)
+
+
 def test_the_side_check_a_minimum_given_the_maximums_value_is_not_converged():
-    # The Point is fixed 10 from the centre of a radius-5 circle: the minimum is 5 and the maximum 15. A "minimum" of 15 can only be met
-    # by the helper on the far side, which is the maximum: the solve must not call that converged.
+    # The Point is fixed 10 from the centre of a radius-5 circle: the minimum is 5 and the maximum 15. From there py-slvs meets a "minimum"
+    # of 15 with the helper on the far side, which is the maximum (code 0): the solve must not call that converged.
     sketch = new_sketch()
-    circle = fixed_circle(sketch)
+    circle = _circle_with_a_free_radius(sketch)
     point = sketch.add_point(10.0, 0.0)
     sketch.add_fixed_constraint(point.id)
     sketch.add_point_circle_distance_constraint(point.id, circle.id, 15.0, "min")
-    assert not solve_sketch(sketch).converged
+    result = solve_sketch(sketch)
+    assert (result.converged, result.result_code) == (False, 0)
     # The same value as a maximum is right.
     sketch = new_sketch()
-    circle = fixed_circle(sketch)
+    circle = _circle_with_a_free_radius(sketch)
     point = sketch.add_point(10.0, 0.0)
     sketch.add_fixed_constraint(point.id)
     sketch.add_point_circle_distance_constraint(point.id, circle.id, 15.0, "max")
     result = solve_sketch(sketch)
-    assert result.converged
+    assert result.converged and result.result_code == 0
+    assert circle.radius(sketch.points) == pytest.approx(5.0, abs=1e-6)
 
 
 def test_a_drag_keeps_the_distance_and_the_circle_can_grow():

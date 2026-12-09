@@ -643,8 +643,8 @@ class Polygon(SketchEntity):
     other two families combined), and it was the extra stacked-redundant
     equation family that made py-slvs's own rank-deficiency detection
     unable to tell a genuinely-implied further Constraint (Horizontal, an
-    across-flats LineDistance) apart from a real conflict (see solver.py's
-    own `_residual_verified_convergence` doc comment). Dropping the equal-
+    across-flats LineDistance) apart from a real conflict (the residual
+    check solver.py had until the DOF plan's part 4). Dropping the equal-
     length family and switching the angle family from edge-to-edge to
     radial-line-to-radial-line (see `radial_line_ids` below) removes that
     redundancy entirely - confirmed directly against the real solver
@@ -716,14 +716,12 @@ class Polygon(SketchEntity):
     # as the first edge's own midpoint (`AtMidpointConstraint`) instead of
     # this TangentConstraint, on the theory that it's more clearly
     # "driven" - reverted (see git history) once that turned out to be
-    # unsafe in general: `_residual_verified_convergence`'s own doc comment
-    # in solver.py explains why `AtMidpointConstraint` can't be trusted to
-    # verify "no remaining freedom", using the exact same real regression
-    # test that already excluded it from the *other*, weaker override
-    # (`test_two_at_midpoint_constraints_on_the_same_point_is_singular_
-    # once_hv_ties_diagonals_together`, test_stage15_constraints.py).
-    # TangentConstraint has no such gap and was already safely on that
-    # allowlist, so the inscribed circle goes back to it.
+    # unsafe at the time: the residual check solver.py had until the DOF
+    # plan's part 4 could not trust `AtMidpointConstraint` to verify "no
+    # remaining freedom" (`test_two_at_midpoint_constraints_on_the_same_
+    # point_is_singular_once_hv_ties_diagonals_together`, test_stage15_
+    # constraints.py), while TangentConstraint was on its allowlist, so the
+    # inscribed circle went back to the Tangent. (Fresh, it solves at code 0.)
     circumscribed_circle_id: str | None = None
     inscribed_circle_id: str | None = None
     # The inscribed circle's own TangentConstraint against the first edge
@@ -764,33 +762,40 @@ class Slot(SketchEntity):
     Arcs bulging away from the other centre).
 
     arc1's own radius DistanceConstraint (`radius_constraint_id`) is the
-    Slot's one real, independently-editable radius dimension - arc2's own
-    equivalent is deleted and replaced by two EqualRadiusConstraint ties
-    back to arc1 instead (`equal_radius_constraint_ids`, which also
-    includes each Arc's own internal start<->end tie from `add_arc`) - a
-    single shared radius across both end caps, not two independent ones.
-    The 4 TangentConstraints (`tangent_constraint_ids`, one per Arc/Line
-    pair) pin both caps flush against both sides; the last 2 are
-    mathematically implied by the first 2 plus the EqualRadius ties, which
-    is why solving this treats that redundancy as still converged (see
-    solver.py's own comment on result_code 4/5).
+    Slot's one real, independently-editable radius dimension (arc2's own
+    provisional radius is deleted: the shape gives arc2 the same radius).
 
-    Bug fix (on-device report: dimensioning one straight side then dragging
-    a corner solved to a self-intersecting, unequal-sided shape - "wrong
-    root on a tangent"): a TangentConstraint only pins the *perpendicular
-    distance* from an Arc's centre to a Line to that Arc's radius, which a
-    Line already passing through a Point on that circle (as every Slot side
-    always does, at its own shared corner) satisfies at exactly two
-    tangent-point locations - the intended one, on the side of the circle
-    facing away from the other end cap, and a spurious second one facing
-    *toward* it, which drags that corner across to the near side of its own
-    circle and produces exactly the reported shape. Nothing in the 4
-    TangentConstraints + EqualRadius chain above rules that second root out
-    - both satisfy the same tangency equations equally validly. The 2
-    ParallelConstraints below (`parallel_constraint_ids`, each straight
-    side tied to the construction centreline) close that gap: only the
-    intended root has both sides running parallel to the centreline, so it's
-    now the only one that satisfies the whole chain.
+    The constraint set is independent (plan
+    docs/bug-report-2026-12-03-sketch-dof-plan.md, 4d): seven equations for
+    the twelve parameters of the six Points, leaving the five a slot really
+    has (both centres and the radius), so a fresh slot solves with
+    result_code 0. Its pieces:
+    - each Arc's own end-radius tie from `add_arc` (`equal_radius_
+      constraint_ids`: b on arc1's circle, d on arc2's);
+    - two construction chords across the end caps, a-b (`chord1_id`) and
+      c-d (`chord2_id`), with each centre on its chord (PointOnLine) and
+      chord 1 perpendicular to the centreline (`chord_constraint_ids`:
+      on chord 1, perpendicular, on chord 2), so a and b sit opposite each
+      other across centre 1, square to the centreline;
+    - line1 (b->c) parallel to the centreline (`parallel_constraint_ids`)
+      and the same length as it (`equal_length_constraint_ids`): line1 is
+      the centreline moved sideways by the radius, which places c, and the
+      chord through centre 2 places d opposite it.
+    The tangency of both sides and the equal radius of both caps follow
+    from these; stating them as well (the set before 4d: four Tangent, two
+    Parallel and two more EqualRadius ties) made three equations redundant,
+    and a tangency whose touch point lies on the circle is a double root,
+    which no choice among those constraints could avoid.
+
+    Roots: a Newton solve finds *a* solution near where it starts. Besides
+    the slot and its mirror image (a and b swapped across the centreline,
+    as before 4d), this set admits a chord shrunk to a point (b on a) and
+    line1 running backwards (c - b = c1 - c2), both far from any slot a
+    drag starts from. Measured on 240 random corner and centre drags of a
+    slot with its radius dimensioned: 222 stay a proper slot, against 115
+    with the set before 4d (whose tangencies also admitted the "near side"
+    root of the on-device report: a corner dragged across to the near side
+    of its own circle).
 
     Does NOT override `endpoint_point_ids()` (same reasoning as Polygon):
     always its own standalone closed profile.
@@ -810,8 +815,11 @@ class Slot(SketchEntity):
     d_point_id: str
     radius_constraint_id: str
     equal_radius_constraint_ids: list[str]
-    tangent_constraint_ids: list[str]
     parallel_constraint_ids: list[str]
+    chord1_id: str
+    chord2_id: str
+    chord_constraint_ids: list[str]
+    equal_length_constraint_ids: list[str]
 
     @property
     def type(self) -> str:
@@ -2111,25 +2119,20 @@ class Sketch:
 
         # A Slot should carry a single editable radius dimension, not one
         # per end-cap Arc - arc2's own provisional radius DistanceConstraint
-        # (from its own add_arc call) is replaced by two EqualRadiusConstraint
-        # ties back to arc1's; arc1's own two constraints stay untouched and
-        # remain the one visible/editable dimension (see the Slot class
-        # docstring).
+        # (from its own add_arc call) is deleted: the shape's own set (below)
+        # gives arc2 arc1's radius, and arc1's provisional radius stays the
+        # one visible/editable dimension (see the Slot class docstring).
         self.constraints.pop(arc2.radius_constraint_id, None)
-        equal_radius_constraint_ids = [
-            self.add_equal_radius_constraint(arc1.id, arc2.id, radius2_point_id=point_id).id
-            for point_id in (c.id, d.id)
+        # The independent set (Slot class docstring, plan 4d).
+        chord1 = self.add_line(a.id, b.id, construction=True)
+        chord2 = self.add_line(c.id, d.id, construction=True)
+        chord_constraint_ids = [
+            self.add_point_on_line_constraint(center1_point_id, chord1.id).id,
+            self.add_perpendicular_constraint(chord1.id, centerline.id).id,
+            self.add_point_on_line_constraint(center2_point_id, chord2.id).id,
         ]
-        tangent_constraint_ids = [
-            self.add_tangent_constraint(arc.id, line.id).id
-            for arc, line in ((arc1, line1), (arc1, line2), (arc2, line1), (arc2, line2))
-        ]
-
-        # Rules out the tangent chain's own spurious "near side" root - see
-        # the Slot class docstring's bug-fix note above.
-        parallel_constraint_ids = [
-            self.add_parallel_constraint(line.id, centerline.id).id for line in (line1, line2)
-        ]
+        parallel_constraint_ids = [self.add_parallel_constraint(line1.id, centerline.id).id]
+        equal_length_constraint_ids = [self.add_equal_length_constraint(line1.id, centerline.id).id]
 
         slot = Slot(
             id=str(uuid.uuid4()),
@@ -2145,13 +2148,12 @@ class Sketch:
             c_point_id=c.id,
             d_point_id=d.id,
             radius_constraint_id=arc1.radius_constraint_id,
-            equal_radius_constraint_ids=[
-                arc1.end_radius_constraint_id,
-                arc2.end_radius_constraint_id,
-                *equal_radius_constraint_ids,
-            ],
-            tangent_constraint_ids=tangent_constraint_ids,
+            equal_radius_constraint_ids=[arc1.end_radius_constraint_id, arc2.end_radius_constraint_id],
             parallel_constraint_ids=parallel_constraint_ids,
+            chord1_id=chord1.id,
+            chord2_id=chord2.id,
+            chord_constraint_ids=chord_constraint_ids,
+            equal_length_constraint_ids=equal_length_constraint_ids,
             construction=construction,
         )
         self.entities[slot.id] = slot
@@ -3170,8 +3172,8 @@ class Sketch:
     def delete_slot(self, slot_id: str) -> list[str]:
         """Remove a Slot and everything `add_slot` always creates alongside
         it - both end-cap Arcs, both straight Lines, the construction
-        centreline, and every constraint in its radius/equal-radius/
-        tangent/parallel chain - same "internal implementation detail"
+        centreline and end chords, and every constraint in its radius/equal-radius/
+        chord/parallel/equal-length set - same "internal implementation detail"
         exception `delete_polygon`/`delete_circle`/etc. already make for
         their own radius constraint(s). Every centre and corner Point is
         pruned automatically if nothing else still needs it - see
@@ -3187,13 +3189,22 @@ class Sketch:
         # trim, or a direct `DELETE /lines/{id}`/`/arcs/{id}`), so it may
         # already be gone by the time this runs - a silent no-op here, not
         # a KeyError.
-        for entity_id in (slot.centerline_id, slot.arc1_id, slot.arc2_id, slot.line1_id, slot.line2_id):
+        for entity_id in (
+            slot.centerline_id,
+            slot.arc1_id,
+            slot.arc2_id,
+            slot.line1_id,
+            slot.line2_id,
+            slot.chord1_id,
+            slot.chord2_id,
+        ):
             self.entities.pop(entity_id, None)
         self.constraints.pop(slot.radius_constraint_id, None)
         for constraint_id in (
             *slot.equal_radius_constraint_ids,
-            *slot.tangent_constraint_ids,
             *slot.parallel_constraint_ids,
+            *slot.chord_constraint_ids,
+            *slot.equal_length_constraint_ids,
         ):
             self.constraints.pop(constraint_id, None)
         return self._prune_orphaned_points(candidates)

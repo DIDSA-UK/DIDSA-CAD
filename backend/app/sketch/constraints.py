@@ -286,6 +286,13 @@ class SolverBuilder(Protocol):
         behavioural) gain."""
         ...
 
+    def fix_point(self, point_id: str) -> int | None:
+        """Pin a Sketch Point where it is with `where_dragged`, once: None (nothing added) when the Point is already held, by the
+        solver's fixed group (the origin, a drag anchor, an external reference) or by an earlier `fix_point` in this system. Pinning
+        a held Point again adds equations with no unknown left, which py-slvs reports as redundant (plan
+        docs/bug-report-2026-12-03-sketch-dof-plan.md, 4e)."""
+        ...
+
 
 class Constraint(ABC):
     """Base type for anything that can live in a Sketch's constraint
@@ -1105,6 +1112,12 @@ class FixedConstraint(Constraint):
     discarded"). Every Point still gets genuinely pinned regardless - this
     only affects which single py-slvs handle a solve failure on one of
     this Constraint's *other* Points gets attributed back to.
+
+    A Point something already holds (the origin, a drag anchor, an external
+    reference, or another FixedConstraint: two Fixed Lines sharing a corner)
+    is not pinned again (`SolverBuilder.fix_point`): its second pair of
+    equations would have no unknown left, a redundancy py-slvs reports as
+    result_code 5 (plan docs/bug-report-2026-12-03-sketch-dof-plan.md, 4e).
     """
 
     id: str
@@ -1124,11 +1137,11 @@ class FixedConstraint(Constraint):
     def point_ids(self) -> tuple[str, ...]:
         return tuple(self.fixed_point_ids)
 
-    def add_to_solver(self, builder: SolverBuilder) -> int:
-        handle = builder.where_dragged(builder.point2d(self.fixed_point_ids[0]))
-        for point_id in self.fixed_point_ids[1:]:
-            builder.where_dragged(builder.point2d(point_id))
-        return handle
+    def add_to_solver(self, builder: SolverBuilder) -> int | None:
+        # `fix_point` skips a Point something already holds (the origin, an anchor, another Fix), so the handle is that of the first
+        # Point this constraint really pinned, or None when it pinned none (nothing of it reaches the solver).
+        handles = [builder.fix_point(point_id) for point_id in self.fixed_point_ids]
+        return next((handle for handle in handles if handle is not None), None)
 
 
 @dataclass

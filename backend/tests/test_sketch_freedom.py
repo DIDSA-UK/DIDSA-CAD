@@ -53,7 +53,8 @@ def test_circle_report_has_one_dof_the_radius_and_its_centre_is_fixed():
     analysis right after it)."""
     (sketch,) = _file_sketches("Sketch_incorrectly_shows_fully_constrained_circle.didsa")
     result = _solved(sketch)
-    assert result.result_code != 0  # redundant: py-slvs's own Dof cannot be trusted here
+    # The file is regenerated without the user's Horizontal that restated two cardinal ties (plan part 4): no longer redundant.
+    assert result.result_code == 0
     assert (result.dof, result.dof_is_lower_bound) == (1, False)
     circle = next(iter(sketch.circles()))
     assert circle.center_point_id not in result.free_point_ids
@@ -114,25 +115,30 @@ def test_rectangle_from_the_origin_has_two_dof():
     assert set(result.free_point_ids) == set(points[1:])  # p0 sits on the origin
 
 
-@pytest.mark.parametrize("companion_parallel", [True, False])
-def test_rectangle_with_one_line_distance_has_one_dof_and_only_the_free_side_moves(companion_parallel):
+def test_rectangle_with_one_line_distance_has_one_dof_and_only_the_free_side_moves():
     sketch, points, lines = _origin_rectangle()
     sketch.add_line_distance_constraint(lines[0], lines[2], 25.0)  # the height
-    if companion_parallel:
-        sketch.add_parallel_constraint(lines[0], lines[2])  # redundant: both lines are already Horizontal
     result = _solved(sketch)
-    if companion_parallel:
-        assert result.result_code != 0
+    assert result.result_code == 0
     assert (result.dof, result.dof_is_lower_bound) == (1, False)
     assert set(result.free_point_ids) == {points[1], points[2]}  # the right-hand corners: the width is free
+
+
+def test_rectangle_with_a_redundant_companion_parallel_is_not_converged_and_its_count_unknown():
+    """Report 1's sketch: the old line-to-line distance also made a Parallel between two lines already Horizontal. That is redundant (code
+    5), which since the plan's part 4 is not converged, so the count is unknown (a lower bound, every unpinned Point free). The create route
+    refuses that Parallel now (4a, 4c); this sketch is made on the model directly."""
+    sketch, points, lines = _origin_rectangle()
+    sketch.add_line_distance_constraint(lines[0], lines[2], 25.0)
+    sketch.add_parallel_constraint(lines[0], lines[2])
+    result = solve_sketch(sketch)
+    assert (result.converged, result.result_code, result.dof_is_lower_bound) == (False, 5, True)
 
 
 def test_rectangle_with_both_line_distances_is_fully_constrained():
     sketch, points, lines = _origin_rectangle()
     sketch.add_line_distance_constraint(lines[0], lines[2], 25.0)
-    sketch.add_parallel_constraint(lines[0], lines[2])
     sketch.add_line_distance_constraint(lines[1], lines[3], 40.0)
-    sketch.add_parallel_constraint(lines[1], lines[3])
     result = _solved(sketch)
     assert (result.dof, result.dof_is_lower_bound, result.free_point_ids) == (0, False, [])
 
@@ -150,15 +156,15 @@ def test_a_floating_fully_dimensioned_rectangle_keeps_its_translation_and_every_
 
 
 def _grid_of_rectangles() -> Sketch:
-    """The plan's 1a sketch: 25 separate rectangles (5 x 5, 40 x 25), H / V sides, one LineDistance between the horizontal sides plus
-    its companion Parallel. Each keeps x, y and width: 75 DOF."""
+    """The plan's 1a sketch: 25 separate rectangles (5 x 5, 40 x 25), H / V sides, one LineDistance between the horizontal sides. Each keeps
+    x, y and width: 75 DOF. (Part 1a's sketch also had the old companion Parallel on each, which made it redundant; since part 4 a redundant
+    sketch does not converge, and 4c no longer makes that Parallel.)"""
     sketch = Sketch(id="grid", plane=Plane.XY)
     sketch.origin_point()
     for row in range(5):
         for col in range(5):
             _, lines = _rectangle(sketch, col * 60.0, row * 40.0)
             sketch.add_line_distance_constraint(lines[0], lines[2], 25.0)
-            sketch.add_parallel_constraint(lines[0], lines[2])
     return sketch
 
 
@@ -176,7 +182,7 @@ def test_25_rectangles_solve_fast_without_the_failed_search(monkeypatch):
     started = time.perf_counter()
     result = solve_sketch(sketch, freedom=False)
     elapsed = time.perf_counter() - started
-    assert result.converged and result.result_code != 0  # redundant: the companion Parallels
+    assert result.converged and result.result_code == 0
     assert report_failed == [False]  # a converged solve never runs py-slvs's "which constraint to remove" search
     check_timing(elapsed * 1000, 100.0, "25 rectangles, one solve (2,087 ms with reportFailed=True)", unit="ms")
 
@@ -317,8 +323,10 @@ def test_opting_out_leaves_the_free_points_unknown_and_the_raw_count():
     result = solve_sketch(sketch, freedom=False)
     assert result.converged
     assert result.free_point_ids is None
-    assert result.dof_is_lower_bound  # redundant: py-slvs's Dof is parameters minus equations
-    assert result.dof <= 3
+    # Since plan 4d the slot's own set is independent (code 0), so py-slvs's own count is exact: length, angle and radius.
+    assert result.result_code == 0
+    assert not result.dof_is_lower_bound
+    assert result.dof == 3
 
 
 def test_a_solve_that_did_not_converge_reports_every_unpinned_point_free():
@@ -374,17 +382,19 @@ def test_the_probe_cap_reports_a_lower_bound_and_every_point_of_the_unsettled_co
         assert result.free_point_ids == frozenset(p.id for p in points)
 
 
-def test_a_probe_py_slvs_calls_failed_but_whose_constraints_all_hold_counts_as_solved(monkeypatch):
-    """Some redundant sketches converge only through the residual check (py-slvs answers code 1 at a real solution); the analysis
-    judges its own solves by the same rule rather than giving up on them."""
+def test_a_probe_py_slvs_calls_failed_is_not_solved_even_where_its_constraints_hold(monkeypatch):
+    """Until the plan's part 4 a probe py-slvs answered 1 for counted as solved when the residual check found every constraint holding.
+    Since part 4 only code 0 is solved, for the analysis as for the main solve: with py-slvs answering 1 everywhere (at a real solution),
+    nothing settles, and the analysis answers doubt (a lower bound, every unpinned Point free), never a count."""
     sketch, points, lines = _origin_rectangle()
     sketch.add_line_distance_constraint(lines[0], lines[2], 25.0)
     _solved(sketch)
-    expected = analyse_freedom(sketch)
+    assert analyse_freedom(sketch).free_point_ids == {points[1], points[2]}
     real_solve = slvs.System.solve
     monkeypatch.setattr(slvs.System, "solve", lambda self, *a, **k: (real_solve(self, *a, **k), 1)[1])
-    assert analyse_freedom(sketch) == expected
-    assert expected.dof == 1 and expected.free_point_ids == {points[1], points[2]}
+    doubt = analyse_freedom(sketch)
+    assert doubt.dof_is_lower_bound
+    assert doubt.free_point_ids == unpinned_point_ids(sketch)
 
 
 def test_a_probe_is_judged_by_the_main_solves_rule_not_by_its_code_alone():
@@ -456,14 +466,13 @@ def test_a_row_of_ten_dimensioned_squares_is_exactly_fixed_and_one_missing_width
 
 
 @pytest.mark.parametrize("size", [0.5, 5.0])
-def test_a_redundant_row_of_squares_reads_exact(size):
-    """Every square's height dimensioned: the heights restate each other through the shared edges (redundant, code 5). With py-slvs 1.0.6 as
-    published this answered code 1 from any nudge, so the analysis could only answer doubt; that was its state between solves (plan section S),
-    and with the patched build the row solves from a nudge and reads exactly fixed. Part 4a will refuse the extra heights in any case."""
+def test_a_redundant_row_of_squares_is_not_converged(size):
+    """Every square's height dimensioned: the heights restate each other through the shared edges (redundant, code 5). Part 1 read this
+    exactly fixed with the patched py-slvs (plan section S); since part 4 a redundant system is not converged, so its count is unknown. The
+    create route refuses the extra heights (4a: `test_a_redundant_height_on_a_row_of_squares_is_refused_and_the_row_reads_exact`)."""
     sketch, _, _ = _row_of_squares(10, size, every_height=True)
-    result = _solved(sketch)
-    assert result.result_code != 0
-    assert (result.dof, result.dof_is_lower_bound, result.free_point_ids) == (0, False, [])
+    result = solve_sketch(sketch)
+    assert (result.converged, result.result_code, result.dof_is_lower_bound) == (False, 5, True)
 
 
 def test_the_raw_count_is_a_lower_bound_whenever_it_is_not_exact():
@@ -490,15 +499,17 @@ def test_the_raw_count_is_a_lower_bound_whenever_it_is_not_exact():
 
 
 def test_the_main_solve_never_accepts_a_point_that_is_not_finite():
-    """Review fix (pre-existing): the residual check reads a residual compared with NaN as satisfied, so `solve_is_accepted`, the
-    rule the main solve and the probes share, refuses non-finite Points first, whatever the code."""
+    """Review fix (pre-existing, from when a residual check compared with NaN read as satisfied): `solve_is_accepted`, the rule the main
+    solve and the probes share, refuses non-finite Points whatever the code. Since the plan's part 4 it also refuses every code but 0, at a
+    real solution too."""
     sketch, points, lines = _origin_rectangle()
     sketch.add_line_distance_constraint(lines[0], lines[2], 25.0)
     _solved(sketch)
-    assert solve_is_accepted(sketch, 1)  # a real solution passes the residual check even at code 1
+    assert solve_is_accepted(sketch, 0)
+    assert not solve_is_accepted(sketch, 1)
+    assert not solve_is_accepted(sketch, 5)
     sketch.points[points[2]].x = math.nan
     assert not solve_is_accepted(sketch, 0)
-    assert not solve_is_accepted(sketch, 1)
 
 
 def test_the_same_sketch_always_gets_the_same_answer():
@@ -618,7 +629,6 @@ def _api_rectangle() -> tuple[str, list[str]]:
     sketch = all_sketches()[sketch_id]
     points, lines = _rectangle(sketch, 0.0, 0.0, on_origin=True)
     sketch.add_line_distance_constraint(lines[0], lines[2], 25.0)
-    sketch.add_parallel_constraint(lines[0], lines[2])
     return sketch_id, points
 
 

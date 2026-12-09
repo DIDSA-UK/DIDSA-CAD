@@ -6,7 +6,6 @@ a signed `point_line_distance` on the centre's side. Covers both sides (and both
 (a line cutting the circle where the tangent side was asked for), refusals, an Arc, the delete cascade and Point Merge, the saved file,
 the routes and the driven kinds."""
 
-import math
 
 import pytest
 
@@ -66,17 +65,19 @@ def test_a_centre_on_the_line_is_fine_for_the_far_side():
 
 
 def test_the_side_check_a_tangent_side_given_the_far_sides_value_is_not_converged():
-    # The line and the circle are both fixed: centre 10 above the line, radius 4 - tangent side 6, far side 14.
-    sketch = new_sketch()
-    line = _floor(sketch)
-    circle = fixed_circle(sketch, 0.0, 10.0, 4.0)
-    sketch.add_line_circle_distance_constraint(line.id, circle.id, 14.0, "min")
-    assert not solve_sketch(sketch).converged
-    sketch = new_sketch()
-    line = _floor(sketch)
-    circle = fixed_circle(sketch, 0.0, 10.0, 4.0)
-    sketch.add_line_circle_distance_constraint(line.id, circle.id, 14.0, "max")
-    assert solve_sketch(sketch).converged
+    # The line and the circle's centre are fixed: centre 10 above the line, radius 4 - tangent side 6, far side 14. The radius is left
+    # provisional (free): with it confirmed too the dimension would restate fixed geometry, a redundant system, which since the plan's part 4
+    # is not converged whatever its side. From there py-slvs meets a tangent-side 14 on the far side (code 0): not converged.
+    for side, converged in (("min", False), ("max", True)):
+        sketch = new_sketch()
+        line = _floor(sketch)
+        center = sketch.add_point(0.0, 10.0)
+        sketch.add_fixed_constraint(center.id)
+        circle = sketch.add_circle(center.id, radius=4.0, angle=0.0)
+        sketch.add_line_circle_distance_constraint(line.id, circle.id, 14.0, side)
+        result = solve_sketch(sketch)
+        assert (result.converged, result.result_code) == (converged, 0), side
+        assert circle.radius(sketch.points) == pytest.approx(4.0, abs=1e-6)
 
 
 def test_refusals():

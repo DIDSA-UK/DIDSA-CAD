@@ -108,14 +108,18 @@ def test_drawing_the_circle_and_a_line_across_it_leaves_no_horizontal():
     assert (body["converged"], body["result_code"], body["dof"], body["dof_is_lower_bound"]) == (True, 0, 1, False)
 
 
+# The line the circle report's user Horizontal was on. The file was regenerated without that Horizontal (plan part 4: it restated two
+# of the Circle's cardinal ties, and a redundant sketch no longer converges).
+_CIRCLE_REPORT_HORIZONTAL_LINE = "a98f58b1-ab5d-489b-87a5-6d50161bd792"
+
+
 def test_the_circle_reports_own_horizontal_is_refused_when_made_again():
-    """The attached file itself: its user Horizontal taken out and made again is refused, and without it the sketch has no redundancy."""
-    sketch_id, sketch = _stored_file_sketch("bug_report_2026_12_03/Sketch_incorrectly_shows_fully_constrained_circle.didsa", "horizontal")
-    horizontal = next(c for c in sketch.constraints.values() if c.type == "horizontal")
-    assert client.delete(f"/sketch/sketches/{sketch_id}/constraints/{horizontal.id}").status_code == 204
-    _assert_refused(_post_constraint(sketch_id, {"type": "horizontal", "line_id": horizontal.line_id}), "relation")
+    """The attached file itself, without its user Horizontal: the sketch has no redundancy, and making the Horizontal again is refused."""
+    sketch_id, sketch = _stored_file_sketch("bug_report_2026_12_03/Sketch_incorrectly_shows_fully_constrained_circle.didsa", "coincident")
     body = _solve(sketch_id)
     assert (body["result_code"], body["dof"], body["dof_is_lower_bound"]) == (0, 1, False)
+    _assert_refused(_post_constraint(sketch_id, {"type": "horizontal", "line_id": _CIRCLE_REPORT_HORIZONTAL_LINE}), "relation")
+    assert not any(c.type == "horizontal" for c in sketch.constraints.values())
 
 
 # --- 4a: dimensions and relations ---------------------------------------------------------------------------------------
@@ -161,16 +165,19 @@ def test_a_conflicting_dimension_still_takes_the_old_path():
 
 
 def test_doubt_on_either_side_creates_the_constraint_as_before(monkeypatch):
-    """Refuse only on an exact answer: with the analysis reporting a lower bound, the redundant companion Parallel is created as before."""
+    """Refuse only on an exact answer: with the analysis reporting a lower bound, a restatement that py-slvs solves at code 0 (a second
+    Vertical on a free line: SolveSpace absorbs the repeat by substitution) is created as before. (A restatement py-slvs answers 4 / 5 for
+    is refused on that answer, without the analysis: `test_a_restatement_py_slvs_cannot_probe_is_refused_by_its_rank_answer`.)"""
     sketch_id = _new_sketch()
-    _, lines = _api_origin_rectangle(sketch_id)
-    assert _post_constraint(sketch_id, {"type": "line_distance", "line1_id": lines[0], "line2_id": lines[2], "distance": 25.0}).status_code == 201
+    sketch = all_sketches()[sketch_id]
+    line = sketch.add_line(sketch.add_point(1.0, 2.0).id, sketch.add_point(1.0, 9.0).id)
+    assert _post_constraint(sketch_id, {"type": "vertical", "line_id": line.id}).status_code == 201
 
     def doubt(sketch):
         return FreedomResult(dof=1, dof_is_lower_bound=True, free_point_ids=unpinned_point_ids(sketch))
 
     monkeypatch.setattr(freedom_module, "analyse_freedom", doubt)
-    made = _post_constraint(sketch_id, {"type": "parallel", "line1_id": lines[0], "line2_id": lines[2]})
+    made = _post_constraint(sketch_id, {"type": "vertical", "line_id": line.id})
     assert made.status_code == 201, made.text
 
 
@@ -242,15 +249,17 @@ def test_a_redundant_height_on_a_row_of_squares_is_refused_and_the_row_reads_exa
 
 
 def test_the_mitred_frame_members_restating_angle_is_refused_when_made_again():
-    """`audit_sketch_redundancy.py` names two Angles and a Perpendicular in the mitred frame member, one restating the others: taking out an
-    Angle and making it again is refused, and the sketch without it has no redundancy."""
+    """`audit_sketch_redundancy.py` named two Angles and a Perpendicular in the mitred frame member, one restating the others: the sketch
+    without the first Angle (as the files are now) has no redundancy, and making that Angle again is refused."""
     sketch_id, sketch = _stored_file_sketch("mitred_frame_member.didsa.json", "angle")
-    angle = next(c for c in sketch.constraints.values() if c.type == "angle")
-    body = {"type": "angle", "line1_id": angle.line1_id, "line2_id": angle.line2_id, "angle_degrees": angle.angle_degrees}
-    if getattr(angle, "quadrant", None) is not None:
-        body["quadrant"] = angle.quadrant
-    # Taken out directly: the delete route would also prune the reference helpers (the part's edges) only this Angle uses.
-    del sketch.constraints[angle.id]
+    # The files were regenerated without this Angle (plan part 4); its lines and value as they were.
+    body = {
+        "type": "angle",
+        "line1_id": "24881fce-69d5-4080-bd66-06307fdf5cf9",
+        "line2_id": "a989c04d-8c16-40c8-8890-901e3d2ad6cf",
+        "angle_degrees": 45.0,
+    }
+    assert {body["line1_id"], body["line2_id"]} <= set(sketch.entities)
     assert _solve(sketch_id)["result_code"] == 0
     _assert_refused(_post_constraint(sketch_id, body), "dimension")
 
@@ -301,16 +310,19 @@ def test_a_constraint_that_moves_a_point_is_not_analysed_one_that_moves_nothing_
     with_parallel = copy.deepcopy(rectangle)
     with_parallel.add_parallel_constraint(lines[0], lines[2])
     check = check_redundancy(rectangle, with_parallel)
-    assert check.analysed and check.moved <= 1e-3 and (check.before.dof, check.after.dof) == (1, 1) and check.redundant
+    # Since the plan's deletion step: py-slvs answers 5 with it, nothing moved, so it is refused on that rank answer, without the analyses.
+    assert check.implied_by_rank and not check.analysed and check.moved <= 1e-3 and check.after.result_code == 5 and check.redundant
 
 
 def test_a_count_that_rose_at_one_solution_is_doubt_not_a_refusal(monkeypatch):
     """At one solution an added equation can only keep or lower the count; one that rose is a counting error, and nothing is refused on it."""
-    sketch, line_id = _origin_line((9.0, 0.0))
+    sketch = Sketch(id="free", plane=Plane.XY)
+    sketch.origin_point()
+    line_id = sketch.add_line(sketch.add_point(1.0, 2.0).id, sketch.add_point(8.0, 2.0).id).id
     once = copy.deepcopy(sketch)
     once.add_horizontal_constraint(line_id)
     twice = copy.deepcopy(once)
-    twice.add_horizontal_constraint(line_id)
+    twice.add_horizontal_constraint(line_id)  # a free line: py-slvs absorbs the repeat at code 0, so the counts decide
     counts = iter([1, 2])
 
     def rising(solved):
@@ -412,3 +424,63 @@ def _stored_file_sketch(relative: str, having: str) -> tuple[str, Sketch]:
     sketch_id = _store(sketch)
     solve_sketch(sketch)
     return sketch_id, sketch
+
+
+# --- 4a with the deletion step (plan part 4, "4a with the deletion"; found by 4a-4c) -----------------------------------------------
+
+
+def test_a_restatement_py_slvs_cannot_probe_is_refused_by_its_rank_answer():
+    """Found by 4a-4c (1): a second Horizontal on the bottom edge of a line-drawn rectangle with a line-to-line distance solves where it is at
+    code 5, but from any nudge py-slvs answers code 1, so the freedom analysis could only answer doubt and the constraint was created. Since
+    the deletion step "before" at code 0 and "after" at code 4 / 5 with nothing moved is refused without the analysis: "Already implied"."""
+    sketch_id = _new_sketch()
+    _, lines = _api_origin_rectangle(sketch_id)
+    assert _post_constraint(sketch_id, {"type": "line_distance", "line1_id": lines[0], "line2_id": lines[2], "distance": 25.0}).status_code == 201
+    count = len(all_sketches()[sketch_id].constraints)
+
+    _assert_refused(_post_constraint(sketch_id, {"type": "horizontal", "line_id": lines[0]}), "relation")
+    assert len(all_sketches()[sketch_id].constraints) == count
+    body = _solve(sketch_id)
+    assert (body["converged"], body["result_code"], body["dof"], body["dof_is_lower_bound"]) == (True, 0, 1, False)
+
+
+def test_that_rectangle_drags_through_the_drag_route():
+    """Found by 4a-4c: a drag of that sketch "probably fails (the main solve from a nudge answers code 1)". That was with the second Horizontal
+    in it, which is now refused; the sketch the user has drags. A mid-drag solve (anchored, no analysis) and the drop's solve-and-refresh each
+    keep the height and move the free side."""
+    sketch_id = _new_sketch()
+    points, lines = _api_origin_rectangle(sketch_id)
+    assert _post_constraint(sketch_id, {"type": "line_distance", "line1_id": lines[0], "line2_id": lines[2], "distance": 25.0}).status_code == 201
+    _assert_refused(_post_constraint(sketch_id, {"type": "horizontal", "line_id": lines[0]}), "relation")
+    sketch = all_sketches()[sketch_id]
+
+    for step, (x, y) in enumerate(((44.0, 26.0), (50.0, 28.0), (55.0, 30.0))):
+        sketch.points[points[2]].x, sketch.points[points[2]].y = x, y  # where the hand has the top-right corner (PATCH, as the clients send)
+        if step < 2:
+            body = client.post(f"/sketch/sketches/{sketch_id}/solve", json={"anchor_point_ids": [points[2]], "freedom": False}).json()
+        else:
+            body = client.post(f"/sketch/sketches/{sketch_id}/solve-and-refresh", json={"anchor_point_ids": [points[2]]}).json()["solve"]
+        assert (body["converged"], body["result_code"]) == (True, 0), (step, body["detail"])
+        assert sketch.points[points[2]].y == pytest.approx(25.0, abs=1e-6)
+        assert sketch.points[points[1]].x == pytest.approx(sketch.points[points[2]].x, abs=1e-6)
+    assert sketch.points[points[2]].x == pytest.approx(55.0, abs=1e-6)
+
+
+def test_a_consistent_restatement_beside_the_rectangle_tools_centre_is_refused_not_a_conflict():
+    """Found by 4a-4c (2): a sketch holding the rectangle tool's centre `AtMidpoint` (outside the residual check's types) read a consistent
+    restatement as not converged, so the create made it and the clients took it back with the conflict wording. With the residual check
+    gone, "after" answers 5 with nothing moved: refused as a dimension, nothing added, the sketch still at code 0."""
+    sketch_id = _new_sketch()
+    corners = [client.post(f"/sketch/sketches/{sketch_id}/points", json={"x": x, "y": y}).json()["id"] for x, y in ((0, 0), (40, 0), (40, 25), (0, 25))]
+    rectangle = client.post(f"/sketch/sketches/{sketch_id}/rectangles", json={"corner_point_ids": corners}).json()
+    assert rectangle["center_point_id"] is not None
+    lines = rectangle["line_ids"]
+    for a, b, value in ((lines[0], lines[2], 25.0), (lines[1], lines[3], 40.0)):
+        assert _post_constraint(sketch_id, {"type": "line_distance", "line1_id": a, "line2_id": b, "distance": value}).status_code == 201
+    assert _solve(sketch_id)["result_code"] == 0
+    count = len(all_sketches()[sketch_id].constraints)
+
+    diagonal = math.hypot(40.0, 25.0)
+    _assert_refused(_post_constraint(sketch_id, {"point_a_id": corners[0], "point_b_id": corners[2], "distance": diagonal}), "dimension")
+    assert len(all_sketches()[sketch_id].constraints) == count
+    assert _solve(sketch_id)["result_code"] == 0
