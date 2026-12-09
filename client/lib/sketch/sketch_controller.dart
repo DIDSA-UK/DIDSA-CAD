@@ -2969,8 +2969,7 @@ class SketchController extends ChangeNotifier {
   /// gates a few whole-sketch actions. All of it is the backend's word: something is drawn, the last solve converged, and
   /// its exact count is 0 (`dof == 0` and not a lower bound). The count already means "grounded": the backend counts with
   /// the origin, external references and Fixed points pinned, so a floating rigid shape reports its translation and
-  /// rotation, not 0. Exactly 0, as the plan says (a count below 0 can only come from an older backend's raw count, and
-  /// is not trusted). The padlock follows the newest solve; the per-Point answer below follows the last one that carried a
+  /// rotation, not 0. Exactly 0, as the plan says: a count above or below 0 both read as not fully constrained. The mid-drag solve's answer is never read, so neither moves during a drag. The padlock follows the newest solve; the per-Point answer below follows the last one that carried a
   /// set (an answer without one, from an older backend, leaves it unchanged, by the plan), so they can differ until the next
   /// answer with a set.
   bool get isFullyConstrained => hasGeometry && _lastSolveConverged && _dof == 0 && !_dofIsLowerBound;
