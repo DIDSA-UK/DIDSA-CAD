@@ -116,7 +116,8 @@ def pytest_configure(config):
 
 
 @pytest.hookimpl(hookwrapper=True)
-def pytest_runtest_call(item):
+def pytest_runtest_protocol(item, nextitem):
+    # The whole protocol, so an analysis in a fixture's setup or teardown is filed under its own test too.
     _LOG.test = item.nodeid
     yield
 

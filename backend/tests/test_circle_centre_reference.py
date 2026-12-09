@@ -720,3 +720,22 @@ def test_converting_a_vertex_whose_index_changed_upstream_reuses_its_point():
     again = _json(client.post(url, json={"body_id": body_id, "vertex_index": new_index}))
     assert again["id"] == first["id"]
     assert len(all_sketches()[sketch["sketch_id"]].external_references) == 1
+
+
+def test_converting_a_rim_renumbered_and_moved_upstream_answers_with_its_centre_where_the_rim_is_now():
+    """5b, found by its review: the reused centre and its Circle are brought to where the rim is now before the convert answers (a refresh runs first),
+    not left where the last listing put them. Hole B is moved to x = 10 and resized to r 4 as well as renumbered, with no listing in between."""
+    part_id, base, extrude, holes, sketch = _disc_with_two_holes()
+    body_id = extrude["id"]
+    first = _convert_edge(part_id, sketch, body_id, _bottom_rim_at(part_id, body_id, sketch, 8.0))["circle"]
+    assert client.delete(f"/sketch/sketches/{base['sketch_id']}/circles/{holes['A']['id']}").status_code == 200
+    _move_base_circle(base, holes["B"]["center_point_id"], holes["B"]["radius_point_id"], 10.0, 0.0, 4.0)
+    new_index = _bottom_rim_at(part_id, body_id, sketch, 10.0, radius=4.0)
+
+    again = _convert_edge(part_id, sketch, body_id, new_index)
+    assert again["circle"]["id"] == first["id"] and again["center_point"]["id"] == first["center_point_id"]
+    assert (again["center_point"]["x"], again["center_point"]["y"]) == pytest.approx((10.0, 0.0))
+    assert again["circle"]["radius"] == pytest.approx(4.0)
+    points = _points(sketch)
+    assert _xy(points, first["center_point_id"]) == pytest.approx((10.0, 0.0)) and _radius_of(points, first) == pytest.approx(4.0)
+    assert len(all_sketches()[sketch["sketch_id"]].external_references) == 1

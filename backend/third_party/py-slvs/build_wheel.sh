@@ -26,7 +26,7 @@ out="$(cd "$out" && pwd)"
 
 # Download, check and unpack with the target python (no curl/sha256sum needed; honours HTTPS_PROXY and SSL_CERT_FILE).
 "$python" - "$sdist_url" "$sdist_sha256" "$work" <<'PY'
-import hashlib, sys, tarfile, urllib.request
+import hashlib, os, sys, tarfile, urllib.request
 url, want, work = sys.argv[1:4]
 data = urllib.request.urlopen(url, timeout=120).read()
 got = hashlib.sha256(data).hexdigest()
@@ -36,7 +36,15 @@ path = f"{work}/py_slvs-1.0.6.tar.gz"
 with open(path, "wb") as f:
     f.write(data)
 with tarfile.open(path) as tar:
-    tar.extractall(work, filter="data")
+    if hasattr(tarfile, "data_filter"):
+        tar.extractall(work, filter="data")
+    else:  # Python before 3.11.4 has no extraction filters: refuse any member that would land outside `work`, or a link
+        root = os.path.realpath(work)
+        for member in tar.getmembers():
+            target = os.path.realpath(os.path.join(work, member.name))
+            if not (member.isfile() or member.isdir()) or os.path.commonpath([root, target]) != root:
+                sys.exit(f"unexpected member in the py-slvs sdist: {member.name}")
+        tar.extractall(work)
 PY
 
 cd "$work/py_slvs-1.0.6"

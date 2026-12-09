@@ -1,6 +1,6 @@
 """N1b: what a mate-reference refresh costs, on the M0 scaling scenes (`tests/motion_scaling_scenes.py`).
 
-Not collected by pytest (no `test_` prefix). Run from `backend/` in the conda env of `backend/environment.yml`, on the same machine for every comparison:
+Not collected by pytest (no `test_` prefix). Run from `backend/` in the conda env of `backend/environment.yml` (plus the patched py-slvs, `backend/third_party/py-slvs/README.md`), on the same machine for every comparison:
 
     CAD_API_KEY=test-api-key python -m tests.bench_mate_reference_refresh [--only chain-20 frame-20 ...] [--json FILE]
 

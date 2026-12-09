@@ -308,3 +308,53 @@ def test_a_potentially_moved_edge_is_flagged_on_the_copy_and_confirm_clears_it()
     base = f"/document/parts/{part_id}/features/sketch/{sketch['id']}/external-references"
     _json(client.post(f"{base}/{arc['center_point_id']}/confirm"))
     assert _feature(part_id, sketch["id"])["moved_reference_point_ids"] == []
+
+
+# --- 5b: an edge renumbered upstream (docs/bug-report-2026-12-03-sketch-dof-plan.md, part 5b; found by its review) ---------------------------------
+
+
+def test_a_projected_copy_whose_edge_was_renumbered_upstream_is_answered_and_the_edge_now_at_its_old_index_gets_its_own():
+    """A copy used to be matched on its stored edge index without a refresh: an edge renumbered upstream since the last listing got a second copy,
+    and the edge that took over the stale index was answered with the first edge's copy. Here a disc's two holes, A and B; deleting A renumbers B's rim."""
+    part_id = _part()
+    base = _json(client.post(f"/document/parts/{part_id}/features/sketch", json={"plane": "XY"}))
+    sid = base["sketch_id"]
+    holes = {}
+    for name, x, radius in (("disc", 0.0, 20.0), ("A", -8.0, 3.0), ("B", 8.0, 3.0)):
+        centre = _json(client.post(f"/sketch/sketches/{sid}/points", json={"x": x, "y": 0.0}))
+        holes[name] = _json(client.post(f"/sketch/sketches/{sid}/circles", json={"center_point_id": centre["id"], "radius": radius, "angle": 0.0}))
+    extrude = _json(
+        client.post(
+            f"/document/parts/{part_id}/extrude-features",
+            json={"sketch_feature_id": base["id"], "extrude_type": "boss", "start_distance": 0.0, "end_distance": 10.0, "target_body_ids": []},
+        )
+    )
+    body_id = extrude["id"]
+    sketch = _tilted_sketch(part_id)
+
+    def rim(x: float, radius: float = 3.0) -> int:
+        return _edge(
+            part_id, body_id, lambda s: s.curve_kind == "circle" and s.centre == pytest.approx((x, 0.0, 0.0)) and s.radius == pytest.approx(radius)
+        )
+
+    def copies() -> list:
+        return [c for c in all_sketches()[sketch["sketch_id"]].external_curves.values() if c.source == "body_edge"]
+
+    old_index = rim(8.0)
+    first = _json(_convert(part_id, sketch, body_id, old_index))["ellipse"]
+    assert client.delete(f"/sketch/sketches/{sid}/circles/{holes['A']['id']}").status_code == 200
+    new_index = rim(8.0)
+    assert new_index != old_index
+
+    again = _json(_convert(part_id, sketch, body_id, new_index))["ellipse"]
+    assert again["id"] == first["id"]
+    assert len(copies()) == 1 and copies()[0].edge_index == new_index
+
+    centre = _json(client.post(f"/sketch/sketches/{sid}/points", json={"x": -8.0, "y": 0.0}))
+    _json(client.post(f"/sketch/sketches/{sid}/circles", json={"center_point_id": centre["id"], "radius": 2.0, "angle": 0.0}))
+    other_index = rim(-8.0, radius=2.0)
+    assert other_index == old_index and rim(8.0) == new_index
+    other = _json(_convert(part_id, sketch, body_id, other_index))["ellipse"]
+    assert other["id"] != first["id"] and other["major_radius"] == pytest.approx(2.0)
+    assert sorted(c.edge_index for c in copies()) == sorted([new_index, other_index])
+    assert not _feature(part_id, sketch["id"])["has_lost_reference"]

@@ -1,7 +1,7 @@
 """Mates benchmark, phase M0 of `docs/mates-storage-sessions-plan-2026-11-12.md`: the numbers every later mates phase is judged
 against. It changes nothing in the solver; it only measures it.
 
-Not collected by pytest (no `test_` prefix). Run from `backend/`, in the conda env of `backend/environment.yml`:
+Not collected by pytest (no `test_` prefix). Run from `backend/`, in the conda env of `backend/environment.yml` (plus the patched py-slvs, `backend/third_party/py-slvs/README.md`):
 
     CAD_API_KEY=test-api-key python -m tests.bench_mates_m0 scaling  [--quick] [--json FILE]
     CAD_API_KEY=test-api-key python -m tests.bench_mates_m0 accuracy [--trials N] [--json FILE]

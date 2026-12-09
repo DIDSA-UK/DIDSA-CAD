@@ -4,7 +4,7 @@
     python tools/test_documents/broken_mate_deep.py            # (re)writes the project's files
     python tools/test_documents/broken_mate_deep.py --check    # exits 1 if a committed file differs from what this writes
 
-Run it in the backend's environment (pythonocc-core, FastAPI, py-slvs; `backend/environment.yml`), from anywhere. It builds the
+Run it in the backend's environment (pythonocc-core, FastAPI, py-slvs; `backend/environment.yml` plus the patched py-slvs of `backend/third_party/py-slvs/README.md`), from anywhere. It builds the
 project in the backend's own in-process app, as the backend tests do, then writes it as the files the client opens: one `.didsa`
 per Part, `external_ref`s relative to the project folder, `resolved_part_id` stripped, exactly as Save All writes them
 (`client/lib/assembly/assembly_document_client.dart` `savePart`; `docs/save-project-overhaul-scope.md`).
