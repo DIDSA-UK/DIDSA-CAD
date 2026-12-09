@@ -739,3 +739,52 @@ def test_converting_a_rim_renumbered_and_moved_upstream_answers_with_its_centre_
     points = _points(sketch)
     assert _xy(points, first["center_point_id"]) == pytest.approx((10.0, 0.0)) and _radius_of(points, first) == pytest.approx(4.0)
     assert len(all_sketches()[sketch["sketch_id"]].external_references) == 1
+
+
+def _count_refreshes(monkeypatch) -> list:
+    import app.document.router as router_module
+
+    calls = []
+    real = router_module.refresh_external_references
+
+    def counting(*args, **kwargs):
+        calls.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(router_module, "refresh_external_references", counting)
+    return calls
+
+
+def test_a_potentially_moved_reference_does_not_make_every_convert_refresh(monkeypatch):
+    """5b's refresh-first runs only when a stored index or position is out of date: a potentially-moved binding keeps its old signature until it is
+    confirmed, so it never takes the decision's fast path, and counting that as out of date refreshed on every pick (found by the review)."""
+    part_id, extrude, sketch, circle, reshape = _rim_filleted_upstream()
+    obj = all_sketches()[sketch["sketch_id"]]
+    centre_id = circle["center_point_id"]
+    obj.external_references[centre_id] = dataclasses.replace(obj.external_references[centre_id], lineage=None)
+    reshape()
+    assert _feature(part_id, sketch["id"])["moved_reference_point_ids"] == [centre_id]
+    calls = _count_refreshes(monkeypatch)
+    index = obj.external_references[centre_id].vertex_index
+    for _ in range(2):
+        again = _convert_edge(part_id, sketch, extrude["id"], index)
+        assert again["circle"]["id"] == circle["id"]
+    assert calls == []
+
+
+def test_a_malformed_pick_refuses_before_refreshing_anything(monkeypatch):
+    """A pick the route refuses on its own payload (no such edge or vertex, a degenerate edge) leaves the Sketch as it was, even with a stored reference
+    out of date; the refresh-first runs only once the pick is known good."""
+    part_id, base, extrude, holes, sketch = _disc_with_two_holes()
+    body_id = extrude["id"]
+    old_index = _bottom_rim_at(part_id, body_id, sketch, 8.0)
+    first = _convert_edge(part_id, sketch, body_id, old_index)["circle"]
+    assert client.delete(f"/sketch/sketches/{base['sketch_id']}/circles/{holes['A']['id']}").status_code == 200
+    calls = _count_refreshes(monkeypatch)
+    convert = f"/document/parts/{part_id}/features/sketch/{sketch['id']}/convert-entities"
+    assert client.post(f"{convert}/edge", json={"body_id": body_id, "edge_index": 9999}).status_code == 422
+    assert client.post(f"{convert}/vertex", json={"body_id": body_id, "vertex_index": 9999}).status_code == 422
+    reference = f"/document/parts/{part_id}/features/sketch/{sketch['id']}/external-references"
+    assert client.post(reference, json={"body_id": body_id, "vertex_index": 9999}).status_code == 422
+    assert calls == []
+    assert all_sketches()[sketch["sketch_id"]].external_references[first["center_point_id"]].vertex_index == old_index

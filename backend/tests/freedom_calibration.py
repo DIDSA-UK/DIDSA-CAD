@@ -117,9 +117,11 @@ def pytest_configure(config):
 
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_protocol(item, nextitem):
-    # The whole protocol, so an analysis in a fixture's setup or teardown is filed under its own test too.
+    # The whole protocol, so an analysis in a function-scoped fixture's setup or teardown is filed under its own test too. A module- or
+    # session-scoped fixture's is filed under the test whose protocol runs it (the first or last that uses it).
     _LOG.test = item.nodeid
     yield
+    _LOG.test = ""
 
 
 def pytest_terminal_summary(terminalreporter, exitstatus, config):

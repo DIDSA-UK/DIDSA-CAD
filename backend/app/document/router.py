@@ -5869,6 +5869,7 @@ def reattach_external_reference(
         if payload.edge_index is None:
             raise HTTPException(status_code=422, detail={"type": "edge_required", "point_id": point_id})
         stored = _stored_references_now(part, sketch, bodies, excluded)
+        existing = sketch.external_references[point_id]  # read again: the refresh may have brought its index up to date
         history = stored.history
         _refuse_edge_tracked_by_another_centre(sketch, point_id, payload.body_id, payload.edge_index, stored)
         reference = make_circle_centre_reference(
@@ -6043,7 +6044,9 @@ def _stored_references_now(part: Part, sketch, bodies: dict, excluded: frozenset
     or only by signature or history (it moved), `refresh_external_references` runs first, with the same history: the stored indexes, the Points, the
     converted Circles / Arcs and the projected copies are then where the current bodies put them, exactly as the next features listing would leave
     them, and matching on a stored index is right. Cheap when nothing changed: each healthy reference's decision measures only the sub-shape its index
-    names, and the history is replayed only for a reference that fails that."""
+    names, and the history is replayed only for a reference that fails that. Routes call it after checking their own payload, so a malformed pick
+    changes nothing; a refusal decided after it (a re-attach to an edge another centre tracks, a projection that cannot be made) may leave the
+    refresh's result, which is what the next listing would do anyway."""
     history = history_for_part(part, excluded)
     lost_points: set[str] = set()
     lost_copies: set[str] = set()
@@ -6054,7 +6057,7 @@ def _stored_references_now(part: Part, sketch, bodies: dict, excluded: frozenset
         decision = _decide_external_reference(ref, bodies, history)
         if decision.status == ReferenceStatus.LOST or decision.index is None:
             lost_points.add(point_id)
-        elif decision.index != ref.vertex_index or decision.method != "index":
+        elif _out_of_date(decision, ref.vertex_index):
             out_of_date = True
     for made_id, curve in sketch.external_curves.items():
         if curve.source != "body_edge" or made_kind(sketch, made_id) is None:
@@ -6062,12 +6065,34 @@ def _stored_references_now(part: Part, sketch, bodies: dict, excluded: frozenset
         decision = _decide_subshape(curve.body_id, curve.edge_index, curve.signature, curve.lineage, "edge", bodies, history)
         if decision.status == ReferenceStatus.LOST or decision.index is None:
             lost_copies.add(made_id)
-        elif decision.index != curve.edge_index or decision.method != "index":
+        elif _out_of_date(decision, curve.edge_index):
             out_of_date = True
     if out_of_date:
-        lost = set(refresh_external_references(part, sketch, bodies, excluded, history=history))
-        lost_points = {point_id for point_id in lost if point_id in sketch.external_references}
+        refresh_external_references(part, sketch, bodies, excluded, history=history)
+        decisions = sketch.external_reference_decisions
+
+        def lost(point_id: str) -> bool:
+            decision = decisions.get(point_id)
+            return decision is not None and (decision.status == ReferenceStatus.LOST or decision.index is None)
+
+        # A reference's own decision (the refresh's list of lost Points also names the ends of a lost projected copy, whose own references may be
+        # healthy); a copy is lost when the refresh flagged its own Points (a copy that could not be re-applied keeps the current edge index).
+        lost_points = {point_id for point_id in sketch.external_references if lost(point_id)}
+        lost_copies |= {
+            made_id
+            for made_id, curve in sketch.external_curves.items()
+            if curve.source == "body_edge" and any(lost(pid) for pid in copy_point_ids(sketch, made_id) if pid not in sketch.external_references)
+        }
     return _StoredReferences(history, frozenset(lost_points), frozenset(lost_copies))
+
+
+def _out_of_date(decision, stored_index: int) -> bool:
+    """Whether a reference that is not lost needs the refresh before a stored index is matched on: it was found at another index, or found again only
+    by signature or history (it moved). A potentially-moved binding at its own index is not: it keeps its old signature until the user confirms it, so it
+    would never take the fast path, and the refresh would run on every request; its Point was put where it is bound by the refresh that flagged it."""
+    if decision.index != stored_index:
+        return True
+    return decision.method != "index" and decision.status != ReferenceStatus.POTENTIALLY_MOVED
 
 
 def _point_tracking_now(sketch, kind: str, body_id: str, index: int, stored: _StoredReferences, other_than: str | None = None) -> str | None:
@@ -6140,6 +6165,7 @@ def create_external_vertex_reference(
     sketch = get_sketch_or_404(sketch_feature.sketch_id)
     excluded = excluded_feature_ids_after(part, feature_id)
     bodies = compute_part_bodies(part, excluded)
+    resolve_subshape_from_bodies(bodies, SubShapeRef(body_id=payload.body_id, shape_type=SubShapeType.VERTEX, index=payload.vertex_index))
     stored = _stored_references_now(part, sketch, bodies, excluded)
     ref = _new_external_reference(sketch, bodies, stored, payload.body_id, payload.vertex_index)
     x, y = resolve_external_vertex_position(part, sketch, ref, bodies, excluded)
@@ -6176,7 +6202,6 @@ def create_external_edge_reference(
     sketch = get_sketch_or_404(sketch_feature.sketch_id)
     excluded = excluded_feature_ids_after(part, feature_id)
     bodies = compute_part_bodies(part, excluded)
-    stored = _stored_references_now(part, sketch, bodies, excluded)
     edge_ref = SubShapeRef(body_id=payload.body_id, shape_type=SubShapeType.EDGE, index=payload.edge_index)
     start_ref, end_ref = edge_endpoint_vertex_refs(bodies, edge_ref)
     if start_ref.index == end_ref.index:
@@ -6184,6 +6209,7 @@ def create_external_edge_reference(
             status_code=422,
             detail={"type": "degenerate_edge", "body_id": payload.body_id, "index": payload.edge_index},
         )
+    stored = _stored_references_now(part, sketch, bodies, excluded)
 
     start_vertex_ref = _new_external_reference(sketch, bodies, stored, start_ref.body_id, start_ref.index)
     start_x, start_y = resolve_external_vertex_position(part, sketch, start_vertex_ref, bodies, excluded)
@@ -6266,6 +6292,7 @@ def _convert_body_vertex(part_id: str, feature_id: str, payload: ConvertVertexCr
     sketch = get_sketch_or_404(sketch_feature.sketch_id)
     excluded = excluded_feature_ids_after(part, feature_id)
     bodies = compute_part_bodies(part, excluded)
+    resolve_subshape_from_bodies(bodies, SubShapeRef(body_id=payload.body_id, shape_type=SubShapeType.VERTEX, index=payload.vertex_index))
     stored = _stored_references_now(part, sketch, bodies, excluded)
     ref = _new_external_reference(sketch, bodies, stored, payload.body_id, payload.vertex_index)
     x, y = resolve_external_vertex_position(part, sketch, ref, bodies, excluded)
@@ -6306,12 +6333,12 @@ def convert_body_face(part_id: str, feature_id: str, payload: ConvertFaceCreate)
     sketch = get_sketch_or_404(sketch_feature.sketch_id)
     excluded = excluded_feature_ids_after(part, feature_id)
     bodies = compute_part_bodies(part, excluded)
-    stored = _stored_references_now(part, sketch, bodies, excluded)
     basis = basis_for_sketch(part, sketch, bodies, excluded)
     before_points, before_entities = set(sketch.points), set(sketch.entities)
     kind = classify_face(bodies, payload.body_id, payload.face_index, basis)
     if kind == "centre":
         axis = face_axis(bodies, payload.body_id, payload.face_index, basis)
+        stored = _stored_references_now(part, sketch, bodies, excluded)
         centre = _reference_point(sketch, 
             axis.xy[0], axis.xy[1], _new_circle_centre_reference(sketch, bodies, stored, payload.body_id, axis.edge_index)
         )
@@ -6321,6 +6348,7 @@ def convert_body_face(part_id: str, feature_id: str, payload: ConvertFaceCreate)
             center_point=PointResponse(id=centre.id, number=sketch.number_of(centre.id), x=centre.x, y=centre.y, is_locked=True, is_reference=sketch.is_reference(centre.id)),
         )
     face = face_line(bodies, payload.body_id, payload.face_index, basis)
+    stored = _stored_references_now(part, sketch, bodies, excluded)
     start_ref = _new_external_reference(sketch, bodies, stored, payload.body_id, face.start_vertex)
     start_point = _reference_point(sketch, face.start_xy[0], face.start_xy[1], start_ref)
     end_ref = _new_external_reference(sketch, bodies, stored, payload.body_id, face.end_vertex)
@@ -6583,9 +6611,9 @@ def _convert_body_edge(part_id: str, feature_id: str, payload: ConvertEdgeCreate
     sketch = get_sketch_or_404(sketch_feature.sketch_id)
     excluded = excluded_feature_ids_after(part, feature_id)
     bodies = compute_part_bodies(part, excluded)
-    stored = _stored_references_now(part, sketch, bodies, excluded)
     edge_ref = SubShapeRef(body_id=payload.body_id, shape_type=SubShapeType.EDGE, index=payload.edge_index)
     start_ref, end_ref = edge_endpoint_vertex_refs(bodies, edge_ref)
+    stored = _stored_references_now(part, sketch, bodies, excluded)
     if start_ref.index == end_ref.index:
         basis = basis_for_sketch(part, sketch, bodies, excluded)
         circle_params = resolve_full_circular_edge(bodies, edge_ref, basis)
