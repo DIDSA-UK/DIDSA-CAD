@@ -11,16 +11,24 @@ repo, so P1-P5 stand as written; the tree work (contract v6) changed Part O, whi
 **8 Dec: P1 (#454) and P5 (#453) are merged together with the plan update.** They found pre-existing bugs; the plan's "Found by parts 1 and 5" says where each went.
 New session **S** (the solver's own state bug) runs in wave 2 and gates P4-I; P4-I and P4-II carry the other findings.
 
+**9 Dec: S (DIDSA-CAD #457, DIDSA-VR #115) and P2 (#458) are merged.** P3 is the last session before P4-I. Since S, the backend runs
+py-slvs `1.0.6+didsa.1`, built from source with DIDSA-CAD's patch: `tools/setup_test_env.sh backend` builds it (about 20 s; a C/C++
+compiler, `patch` and PyPI access, the compiler installed with apt when missing) and replaces PyPI's wheel in an older env, so every
+session below gets it from the usual setup line. The owner rebuilds the Pi 5's backend image (`backend/third_party/py-slvs/README.md`).
+S also added **part 6** to the plan, a measured spike after P4-II (**P6** below), and an audit of the repo's saved sketches for
+redundancy (part 4's "Audit" note, `backend/tests/audit_sketch_redundancy.py`) that P4-I and P4-II re-run.
+
 | Wave | Session | Repos to attach | Starts when | Model, effort |
 |---|---|---|---|---|
 | 1 | **P1** Backend freedom analysis | DIDSA-CAD, DIDSA-VR (for the env script) | done (merged with P5 and the plan update in one PR) | Opus, high |
 | 1 | **P5** Refresh re-solves | DIDSA-CAD, DIDSA-VR (env script) | done (merged with P1 and the plan update in one PR) | Opus, medium |
 | 1 | **O0** Origin design (with the owner) | DIDSA-CAD, DIDSA-VR | done (`docs/origin-scope.md`, `docs/origin-worker-briefs.md`) | Opus, high |
-| 2 | **P2** Flutter colours | DIDSA-CAD, DIDSA-VR (env script) | P1 merged | Sonnet, medium |
+| 2 | **P2** Flutter colours | DIDSA-CAD, DIDSA-VR (env script) | done (#458) | Sonnet, medium |
 | 2 | **P3** VR colours | DIDSA-VR, DIDSA-CAD | P1 merged | Sonnet, high |
-| 2 | **S** Solver state: patch py-slvs, then 5b | DIDSA-CAD, DIDSA-VR (env script) | P1 and P5 merged | Opus, high |
-| 3 | **P4-I** Refuse redundant constraints (4a-4c) | DIDSA-CAD, DIDSA-VR | P1, P2, P3 **and S** merged | Opus, high |
+| 2 | **S** Solver state: patch py-slvs, then 5b | DIDSA-CAD, DIDSA-VR (env script) | done (#457, DIDSA-VR #115); the owner rebuilds the Pi 5 | Opus, high |
+| 3 | **P4-I** Refuse redundant constraints (4a-4c) | DIDSA-CAD, DIDSA-VR | P3 merged (P1, P2 and S are) | Opus, high |
 | 4 | **P4-II** Independent shape sets, delete the repair stack (4d, 4e, deletion) | DIDSA-CAD, DIDSA-VR | P4-I merged | Opus, high |
+| 5 | **P6** Freedom from the solver's own rank tests (a measured spike) | DIDSA-CAD, DIDSA-VR (env script) | P4-II merged | Opus, high |
 
 **Why these models.** Opus where the work needs judgement the plan cannot settle in advance: P1 calibrates a numerical method
 (thresholds, the probe's failure modes) that every later part trusts; P5 is small but every earlier attempt at this code had a subtle
@@ -29,7 +37,8 @@ backend's refusal, two clients' undo and ghost paths); P4-II deletes the solver'
 first. Sonnet where the backend's answer is settled and the client work follows it: P2 and P3 replace counting with a set the backend
 sends, against tests the brief names. P3 gets high effort for its extra pieces (an e2e test, deleted fixtures, a second repo's PR).
 S is Opus: it builds a patched native library and changes the environment every test and the server run on, then re-measures
-part 1's calibration. Effort is the session's own; the reviews keep the levels in the briefs (`/code-review high`, then `medium`) whatever the model.
+part 1's calibration. P6 is Opus for the same reasons: it extends that patch, and it must show a new DOF method gives the probes'
+answers everywhere before deciding, from measurements, whether to replace them. Effort is the session's own; the reviews keep the levels in the briefs (`/code-review high`, then `medium`) whatever the model.
 
 P1 and P5 both edit `backend/app/sketch/solver.py` callers lightly; if both are open at once, the second to merge rebases.
 O1-O5 get their own briefs from O0's output, not from this file: **O0 is done (8 Dec)**; the scope is `docs/origin-scope.md` and the
@@ -91,6 +100,8 @@ Common rules:
 
 ## P2. Flutter: colour from the backend
 
+**Done (9 Dec, #458).** Kept for the record.
+
 ```
 Implement part 2 of docs/bug-report-2026-12-03-sketch-dof-plan.md in DIDSA-CAD's Flutter client (client/): parse free_point_ids and
 dof_is_lower_bound; an entity is green only when the last solve converged and none of its defining points is free (unknown points count
@@ -124,10 +135,12 @@ with their entries; add the live-backend e2e test part 3 describes. Then a small
 docs/sketch-rigidity-vectors.json and fixing the docs that link to them.
 
 Read first: DIDSA-VR's CLAUDE.md (test registration rules, DIDSA_NO_LANDING, secrets_file_path in tests that load main.tscn), the plan's
-"The DOF problem" and part 3, and part 1's Progress row (the API as built).
+"The DOF problem" and part 3, part 1's Progress row (the API as built) and part 2's (the Flutter rules VR should match: an unlisted point
+is free, the padlock, drag gates read the set, the mid-drag solve keeps the last colours; the two docs P3 deletes carry P2's banner).
 
-Setup: from DIDSA-VR's root, tools/setup_test_env.sh (Godot, render, backend), then source /opt/tools/env.sh. For the e2e test, run a
-local backend from DIDSA-CAD main with tools/start_backend.sh.
+Setup: from DIDSA-VR's root, tools/setup_test_env.sh (Godot, render, backend; the backend env now builds DIDSA-CAD's patched py-slvs,
+which needs a compiler and PyPI), then source /opt/tools/env.sh. For the e2e test, run a local backend from DIDSA-CAD main with
+tools/start_backend.sh.
 
 Common rules:
 - Branch from each repo's main (after P1 merged). Read the plan's "How to run each session" and follow it.
@@ -140,6 +153,8 @@ Common rules:
 ```
 
 ## S. Backend: make py-slvs deterministic (and 5b)
+
+**Done (9 Dec, DIDSA-CAD #457, DIDSA-VR #115).** Kept for the record. The owner's step left: rebuild the Pi 5's backend image.
 
 ```
 Implement section S of DIDSA-CAD's docs/bug-report-2026-12-03-sketch-dof-plan.md, then 5b. py-slvs keeps one static System for the
@@ -183,8 +198,10 @@ relation; the owner decided both are refused, none is turned into a reference di
 ghost dimension cleanly, and VR's take-back does not treat the 422 as a conflict; the line tool's inferred relations are dropped
 silently when refused; the line-to-line distance's companion Parallel is created only when not refused.
 
-Read first: the plan's "The strategy", part 4 (4a-4c), and the Progress rows of parts 1-3. Use part 1's analyse_freedom for the DOF
-before and after. Tests: the rectangle repro ends with result_code 0 and no Parallel; drawing the circle-plus-line case leaves no
+Read first: the plan's "The strategy", part 4 (4a-4c and its "Audit" note), and the Progress rows of parts 1-3 and S. Use part 1's
+analyse_freedom for the DOF before and after (since S, py-slvs no longer carries state between solves, so the answers are deterministic).
+Re-run backend/tests/audit_sketch_redundancy.py before and after: the user-made redundancies it lists (the mitred frame's angles, the
+circle report's Horizontal) are what 4a refuses. Tests: the rectangle repro ends with result_code 0 and no Parallel; drawing the circle-plus-line case leaves no
 Horizontal; a redundant dimension and a redundant relation each give the 422; a conflicting one still takes the old path; refuse only on
 an exact answer (a lower bound creates the constraint as today); the row of squares' redundant height is refused and the row reads exact.
 
@@ -213,7 +230,10 @@ Read first: the plan's "Is it the free solver?" and part 4 (4d, 4e, the deletion
 the repos' .didsa files with a throwaway script; no migration code), and the Progress rows so far. Before deleting, run the whole backend
 suite with an assertion that no override fires, and fix whatever still makes redundancy. Check both clients for shape code that creates
 constraints itself. The plan's "Found by parts 1 and 5" adds three cases, a test each: a Horizontal Angle on a Slot's centreline (4d), a
-Fixed user Arc's equal-radius constraint next to its pins (4e), and a Fix on a whole Spline (4e).
+Fixed user Arc's equal-radius constraint next to its pins (4e), and a Fix on a whole Spline (4e). Re-run
+backend/tests/audit_sketch_redundancy.py on the regenerated files: nothing should be redundant (part 4's "Audit" note: the slot report
+and the lost-diameter sketch read code 5 with nothing named, most likely the Slot's own set). Part 6 (P6) starts from your result, so say
+in the Progress row whether every converged solve is now result_code 0.
 
 Setup: from DIDSA-VR's root, tools/setup_test_env.sh, then source /opt/tools/env.sh.
 
@@ -225,6 +245,35 @@ Common rules:
   "do not review the other repo"; see the plan). Check each finding's file is in your diff. Apply fixes in one commit, then
   /code-review medium on that commit.
 - Add a Progress row at the end of the plan. Say what you could not verify. Never claim device or headset behaviour.
+```
+
+## P6. Freedom from the solver's own rank tests (a measured spike)
+
+```
+Run part 6 of DIDSA-CAD's docs/bug-report-2026-12-03-sketch-dof-plan.md: now that part 4 has made converged solves result_code 0, find out
+whether SolveSpace's own DOF count and free-parameter test can replace the freedom analysis's probe solves. Extend the py-slvs patch in
+backend/third_party/py-slvs/ (return each parameter's free flag from py_slvs/src/swig/slvs_swig.hpp's solve; give a parameter removed by
+substitution its partner's flag in System::Solve), turn the flags into a DOF and a free-Point set for code-0 solves, and run that side by
+side with analyse_freedom: the same DOF and free Points on every freedom test and on the files backend/tests/audit_sketch_redundancy.py
+reads. Time both with backend/tests/bench_freedom_cost.py (add the new column). Then decide from the numbers: replace the probes for
+code 0 (keeping them as the fallback for anything else, the doubt rule unchanged) or keep them, and record why. If P4-II reports that some
+converged solves are still not code 0, try part 6's alternative instead (export the Jacobian, rank and null space with numpy).
+
+Read first: part 6, part 4's "Audit" note and P4-II's Progress row, S's Progress row and backend/third_party/py-slvs/README.md, and
+backend/app/sketch/freedom.py's docstring (why the probes; the repeated-Vertical case, test_a_repeated_vertical_is_counted_right_where_py_slvs_is_not).
+
+Setup: from DIDSA-VR's root, tools/setup_test_env.sh backend, then source /opt/tools/env.sh ($CAD_PY is the backend python). After each
+patch change, rebuild with backend/third_party/py-slvs/build_wheel.sh "$CAD_PY" <dir> and pip install --no-deps --force-reinstall the wheel.
+
+Common rules:
+- Branch from DIDSA-CAD main (after P4-II merged). Read the plan's "How to run each session" and follow it.
+- Bump the patch's local version (1.0.6+didsa.2) and the two places that assert it (backend/Dockerfile, backend/tests/test_py_slvs_state.py);
+  DIDSA-VR's setup script reads it from the patch. CI builds amd64 and arm64; check both legs.
+- Run the whole backend suite twice (-n 8 and -n 1) before the PR; report the counts.
+- Open a PR. Review it with /code-review high, giving an explicit target (repo path, PR number or base and commits, "do not review
+  DIDSA-VR"; see the plan). Check each finding's file is in your diff. Apply fixes in one commit, then /code-review medium on that commit.
+- Add a Progress row for part 6 at the end of the plan: the numbers and the decision. Say what you could not verify (the Pi 5 rebuild is
+  the owner's, and its timings). Never claim device or headset behaviour.
 ```
 
 ## O0. Origin: design session with the owner

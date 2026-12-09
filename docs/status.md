@@ -4212,7 +4212,7 @@ The contract the rest of Phase A builds on (scope 9.2): one call for the whole t
 - **Screenshots:** none (C10's brief asks for none; the changes are selection, marks and hover state, asserted in widget tests).
 - **Not verified:** nothing on a device or desktop build, or against a real backend: that the first read before an edit opens is quick enough on a large Part (C10-6), the hover light following a moving focused part (C4-3) and the viewport's report on re-entry (C4-5) need a GPU, which the tests here and CI lack (their tests skip or are absent); C4-4's GPU test skips; the section-plane part of C3-2's compare and the bulk new-project marks have no test.
 
-## 2026-12-08 — Sketch DOF plan S and 5b: a patched py-slvs, and convert decides references first (`docs/bug-report-2026-12-03-sketch-dof-plan.md`, branch `ccr-95879f97-7fyrj0`)
+## 2026-12-08 — Sketch DOF plan S and 5b: a patched py-slvs, and convert decides references first (`docs/bug-report-2026-12-03-sketch-dof-plan.md`, PR #457 and DIDSA-VR #115, merged 9 Dec)
 
 - **S, the solver:** py-slvs 1.0.6 kept one static `System` per process, and `SolveLinearSystem` left a singular row's `X[i]` from the
   previous solve in the Newton step of every redundant system: a solve's answer depended on what the process had solved before (part 1's
@@ -4223,6 +4223,11 @@ The contract the rest of Phase A builds on (scope 9.2): one call for the whole t
   tests no freedom probe fails any more (186 on redundant systems before). Before / after calibration in `app/sketch/freedom.py`.
 - **5b:** the convert routes decide every stored reference against the current bodies before matching (an index renumbered upstream no longer
   stacks a second centre, and a rim that took over a stale index gets its own).
+- **Review fixes:** a convert refreshes the stored references first when any is out of date (a reused centre and its Circle are where the
+  rim is now), the projected copies use the same rule, and a malformed pick refreshes nothing.
+- **Hand-off:** the plan's new part 6 (after part 4): SolveSpace's own DOF and free-parameter test could replace the probes once converged
+  solves are code 0. Tools: `backend/tests/audit_sketch_redundancy.py` (6 of the repo's 32 saved sketches are redundant, all user-made or the
+  Slot) and `backend/tests/bench_freedom_cost.py`.
 - **The Pi 5 must be rebuilt by the owner** (`backend/third_party/py-slvs/README.md`, "The Pi 5 server"). Not run there; arm64 not built
   here (CI builds it). Nothing on a device.
 
