@@ -11,8 +11,8 @@ import pytest
 
 from app.document.extrude import compute_part_bodies
 from app.document.native_format import export_native, import_native
-from app.document.reference_signature import BodyEdgeMeasurer
-from app.document.router import get_part_or_404
+from app.document.reference_signature import BodyEdgeMeasurer, BodyVertexMeasurer
+from app.document.router import excluded_feature_ids_after, get_part_or_404
 from app.document.store import get_document
 from app.sketch.reference_signature import EdgeSignature
 from app.sketch.store import all_sketches
@@ -641,3 +641,150 @@ def test_an_arc_pinned_only_by_another_entitys_fix_is_not_dragged_by_the_centre(
     points = _points(sketch)
     assert _xy(points, start["id"]) == pytest.approx((2.0, 0.0))  # the Fixed line keeps both ends
     assert _xy(points, far["id"]) == pytest.approx((20.0, 0.0))
+
+
+# --- 5b: an index changed upstream (plan docs/bug-report-2026-12-03-sketch-dof-plan.md, part 5b) ----------------------------------------------
+
+
+def _disc_with_two_holes():
+    """A disc (r 20) with two r 3 holes, A at x = -8 and B at x = 8, and a Sketch after it. Deleting A renumbers B's edges and vertices."""
+    part_id, base, extrude, *_ = _cylinder(radius=20.0)
+    sid = base["sketch_id"]
+    holes = {}
+    for name, x in (("A", -8.0), ("B", 8.0)):
+        centre = _json(client.post(f"/sketch/sketches/{sid}/points", json={"x": x, "y": 0.0}))
+        holes[name] = _json(client.post(f"/sketch/sketches/{sid}/circles", json={"center_point_id": centre["id"], "radius": 3.0, "angle": 0.0}))
+    return part_id, base, extrude, holes, _new_sketch(part_id)
+
+
+def _bottom_rim_at(part_id: str, body_id: str, sketch: dict, x: float, radius: float = 3.0) -> int:
+    """The index of the circular edge centred on (x, 0, 0) with `radius`, as the Part stands before `sketch`."""
+    part = get_part_or_404(part_id)
+    body = compute_part_bodies(part, excluded_feature_ids_after(part, sketch["id"]))[body_id]
+    for i, sig in enumerate(BodyEdgeMeasurer(body).all()):
+        if sig.curve_kind == "circle" and sig.centre == pytest.approx((x, 0.0, 0.0)) and sig.radius == pytest.approx(radius):
+            return i
+    raise AssertionError("no such rim")
+
+
+def test_converting_a_rim_whose_index_changed_upstream_reuses_its_centre_and_never_another_rims():
+    """5b: convert matched an existing centre on its stored (body, edge index) without refreshing, so a rim renumbered upstream since the last refresh got
+    a second centre and copy stacked on it, and a rim that took over the stale index was answered with the other rim's centre. Each stored reference
+    is now decided against the current bodies first (no features listing in between here, which is what used to refresh the index)."""
+    part_id, base, extrude, holes, sketch = _disc_with_two_holes()
+    body_id = extrude["id"]
+    old_index = _bottom_rim_at(part_id, body_id, sketch, 8.0)
+    first = _convert_edge(part_id, sketch, body_id, old_index)["circle"]
+    assert client.delete(f"/sketch/sketches/{base['sketch_id']}/circles/{holes['A']['id']}").status_code == 200
+    new_index = _bottom_rim_at(part_id, body_id, sketch, 8.0)
+    assert new_index != old_index
+
+    again = _convert_edge(part_id, sketch, body_id, new_index)["circle"]
+    sketch_obj = all_sketches()[sketch["sketch_id"]]
+    assert again["center_point_id"] == first["center_point_id"] and again["id"] == first["id"]
+    assert sum(1 for r in sketch_obj.external_references.values() if r.kind == "circle_centre") == 1
+    assert len(list(sketch_obj.circles())) == 1
+    assert sketch_obj.external_references[first["center_point_id"]].vertex_index == new_index
+
+    # A new hole whose bottom rim takes B's old index is its own rim: its own centre and copy, not B's.
+    centre = _json(client.post(f"/sketch/sketches/{base['sketch_id']}/points", json={"x": -8.0, "y": 0.0}))
+    _json(client.post(f"/sketch/sketches/{base['sketch_id']}/circles", json={"center_point_id": centre["id"], "radius": 2.0, "angle": 0.0}))
+    other_index = _bottom_rim_at(part_id, body_id, sketch, -8.0, radius=2.0)
+    assert other_index == old_index
+    assert _bottom_rim_at(part_id, body_id, sketch, 8.0) == new_index
+    other = _convert_edge(part_id, sketch, body_id, other_index)["circle"]
+    assert other["center_point_id"] != first["center_point_id"]
+    feature = _feature(part_id, sketch["id"])
+    assert not feature["has_lost_reference"] and feature["moved_reference_point_ids"] == []
+    points = _points(sketch)
+    assert _xy(points, first["center_point_id"]) == pytest.approx((8.0, 0.0)) and _radius_of(points, first) == pytest.approx(3.0)
+    assert _xy(points, other["center_point_id"]) == pytest.approx((-8.0, 0.0)) and _radius_of(points, other) == pytest.approx(2.0)
+
+
+def test_converting_a_vertex_whose_index_changed_upstream_reuses_its_point():
+    """5b, the same for a vertex reference: hole B's bottom seam vertex, converted again after deleting hole A renumbered it, is the Point already there."""
+    part_id, base, extrude, holes, sketch = _disc_with_two_holes()
+    body_id = extrude["id"]
+
+    def seam_vertex() -> int:
+        part = get_part_or_404(part_id)
+        body = compute_part_bodies(part, excluded_feature_ids_after(part, sketch["id"]))[body_id]
+        return next(i for i, sig in enumerate(BodyVertexMeasurer(body).all()) if sig.position == pytest.approx((11.0, 0.0, 0.0)))
+
+    url = f"/document/parts/{part_id}/features/sketch/{sketch['id']}/convert-entities/vertex"
+    old_index = seam_vertex()
+    first = _json(client.post(url, json={"body_id": body_id, "vertex_index": old_index}))
+    assert client.delete(f"/sketch/sketches/{base['sketch_id']}/circles/{holes['A']['id']}").status_code == 200
+    new_index = seam_vertex()
+    assert new_index != old_index
+    again = _json(client.post(url, json={"body_id": body_id, "vertex_index": new_index}))
+    assert again["id"] == first["id"]
+    assert len(all_sketches()[sketch["sketch_id"]].external_references) == 1
+
+
+def test_converting_a_rim_renumbered_and_moved_upstream_answers_with_its_centre_where_the_rim_is_now():
+    """5b, found by its review: the reused centre and its Circle are brought to where the rim is now before the convert answers (a refresh runs first),
+    not left where the last listing put them. Hole B is moved to x = 10 and resized to r 4 as well as renumbered, with no listing in between."""
+    part_id, base, extrude, holes, sketch = _disc_with_two_holes()
+    body_id = extrude["id"]
+    first = _convert_edge(part_id, sketch, body_id, _bottom_rim_at(part_id, body_id, sketch, 8.0))["circle"]
+    assert client.delete(f"/sketch/sketches/{base['sketch_id']}/circles/{holes['A']['id']}").status_code == 200
+    _move_base_circle(base, holes["B"]["center_point_id"], holes["B"]["radius_point_id"], 10.0, 0.0, 4.0)
+    new_index = _bottom_rim_at(part_id, body_id, sketch, 10.0, radius=4.0)
+
+    again = _convert_edge(part_id, sketch, body_id, new_index)
+    assert again["circle"]["id"] == first["id"] and again["center_point"]["id"] == first["center_point_id"]
+    assert (again["center_point"]["x"], again["center_point"]["y"]) == pytest.approx((10.0, 0.0))
+    assert again["circle"]["radius"] == pytest.approx(4.0)
+    points = _points(sketch)
+    assert _xy(points, first["center_point_id"]) == pytest.approx((10.0, 0.0)) and _radius_of(points, first) == pytest.approx(4.0)
+    assert len(all_sketches()[sketch["sketch_id"]].external_references) == 1
+
+
+def _count_refreshes(monkeypatch) -> list:
+    import app.document.router as router_module
+
+    calls = []
+    real = router_module.refresh_external_references
+
+    def counting(*args, **kwargs):
+        calls.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(router_module, "refresh_external_references", counting)
+    return calls
+
+
+def test_a_potentially_moved_reference_does_not_make_every_convert_refresh(monkeypatch):
+    """5b's refresh-first runs only when a stored index or position is out of date: a potentially-moved binding keeps its old signature until it is
+    confirmed, so it never takes the decision's fast path, and counting that as out of date refreshed on every pick (found by the review)."""
+    part_id, extrude, sketch, circle, reshape = _rim_filleted_upstream()
+    obj = all_sketches()[sketch["sketch_id"]]
+    centre_id = circle["center_point_id"]
+    obj.external_references[centre_id] = dataclasses.replace(obj.external_references[centre_id], lineage=None)
+    reshape()
+    assert _feature(part_id, sketch["id"])["moved_reference_point_ids"] == [centre_id]
+    calls = _count_refreshes(monkeypatch)
+    index = obj.external_references[centre_id].vertex_index
+    for _ in range(2):
+        again = _convert_edge(part_id, sketch, extrude["id"], index)
+        assert again["circle"]["id"] == circle["id"]
+    assert calls == []
+
+
+def test_a_malformed_pick_refuses_before_refreshing_anything(monkeypatch):
+    """A pick the route refuses on its own payload (no such edge or vertex, a degenerate edge) leaves the Sketch as it was, even with a stored reference
+    out of date; the refresh-first runs only once the pick is known good."""
+    part_id, base, extrude, holes, sketch = _disc_with_two_holes()
+    body_id = extrude["id"]
+    old_index = _bottom_rim_at(part_id, body_id, sketch, 8.0)
+    first = _convert_edge(part_id, sketch, body_id, old_index)["circle"]
+    assert client.delete(f"/sketch/sketches/{base['sketch_id']}/circles/{holes['A']['id']}").status_code == 200
+    calls = _count_refreshes(monkeypatch)
+    convert = f"/document/parts/{part_id}/features/sketch/{sketch['id']}/convert-entities"
+    assert client.post(f"{convert}/edge", json={"body_id": body_id, "edge_index": 9999}).status_code == 422
+    assert client.post(f"{convert}/vertex", json={"body_id": body_id, "vertex_index": 9999}).status_code == 422
+    reference = f"/document/parts/{part_id}/features/sketch/{sketch['id']}/external-references"
+    assert client.post(reference, json={"body_id": body_id, "vertex_index": 9999}).status_code == 422
+    assert calls == []
+    assert all_sketches()[sketch["sketch_id"]].external_references[first["center_point_id"]].vertex_index == old_index

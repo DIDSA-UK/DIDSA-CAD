@@ -53,23 +53,23 @@ Details, each measured (see "Calibration" below):
   (any code 4/5) would let a probe that broke a constraint add a false direction.
 - Doubt is never reported as fixed. If the base system does not solve, the result is "unknown": every unpinned Point free, `dof`
   at least 1, `dof_is_lower_bound` True. A probe that does not solve gives no row and another is made. (The plan had it end the
-  analysis. But py-slvs's answers depend on what the process solved before: a slot answered code 1 at its own solution only after
-  other tests had run in the process; and one failed solve of a particular sketch leaves libslvs state behind that makes the circle
-  report fail from any nudge for the rest of the process, the main solve included, on `main` too: see the plan's Progress, "Found,
-  not fixed". One failed probe says little about the sketch.) A component that has not settled when the probes run out (still
+  analysis. With py-slvs 1.0.6 as published, the answers depended on what the process had solved before: `SolveLinearSystem` left
+  a singular row's value from the previous solve in the Newton step of any redundant system, so one failed solve of a particular
+  sketch made the circle report fail from any nudge for the rest of the process. The backend now installs py-slvs built with a
+  patch for that (`backend/third_party/py-slvs/`, plan section S), and the probes no longer fail on the backend's sketch tests (see
+  "Calibration"); the rule stays, since one failed probe says little about the sketch.) A component that has not settled when the probes run out (still
   growing at the cap, or too few usable probes, e.g. every probe failing) reports its rank so far (at least 1) with
   `dof_is_lower_bound`, and all its Points free.
-- Known limit, until part 4 of the plan removes redundant dimensions: some redundant sketches solve only where they already are.
-  A row of squares with shared edges and a height dimension on every square (the heights restate each other) solves at its
-  solution (code 5, accepted by the residual check), but py-slvs answers code 1 from any nudge, 1e-6 mm included, and so does the
-  main solve itself (`solve_sketch` from the same nudged positions; a drag there fails the same way). No probe can solve, so the
-  analysis reports doubt: a lower bound and every Point free, though the sketch is fully defined. That is the doubt rule working,
-  not a count it got wrong; without the redundant heights the same row reads exact (tests: `test_sketch_freedom.py`, the rows of squares).
+- A redundant sketch that no probe can solve reports doubt (a lower bound, every Point free): the doubt rule working, not a count
+  it got wrong. Part 1 found one, a row of squares with shared edges and a height dimension on every square (the heights restate
+  each other): it solved at its solution (code 5) but py-slvs 1.0.6 answered code 1 from any nudge, and so did the main solve. That
+  was the state between solves above; with the patched build the row solves from a nudge and reads exact (tests:
+  `test_sketch_freedom.py`, the rows of squares).
 - The random nudges come from a fixed seed, so the same sketch always gets the same answer.
 
-Calibration (2026-12-08, py-slvs as installed by DIDSA-VR `tools/setup_test_env.sh backend`). Each component's final singular values
-and point shares were logged across the backend's sketch tests (673 components, 86 of them in redundant systems; `pytest -k` on
-sketch, solver, constraint, shape and pattern tests), plus the reports:
+Calibration (2026-12-08, part 1, py-slvs 1.0.6 from PyPI as installed by DIDSA-VR `tools/setup_test_env.sh backend` then). Each
+component's final singular values and point shares were logged across the backend's sketch tests (673 components, 86 of them in
+redundant systems; `pytest -k` on sketch, solver, constraint, shape and pattern tests), plus the reports:
 
 | | below the threshold (noise) | above it (signal) |
 |---|---|---|
@@ -79,6 +79,26 @@ sketch, solver, constraint, shape and pattern tests), plus the reports:
 
 The reports alone: circle (DOF 1) signal 5.4-5.9, noise <= 1e-13; slot (DOF 3) signal >= 3.6, noise 4e-3 - 2.1e-2; lost-diameter
 slot (DOF 3) signal >= 2.9, noise <= 6.6e-3; lost-diameter sketch 2 (DOF 0) every value <= 1e-31.
+
+Re-measured 2026-12-08 for plan section S, before and after the patched py-slvs, with the logger kept as `tests/freedom_calibration.py`
+(its docstring has the command: one process, `-k "sketch or solver or constraint or shape or pattern"`; 332 analyses, 502 components,
+84 in redundant systems; part 1's own selection was not kept, hence the different count). "Before" is PyPI's 1.0.6, "after" the
+patched `1.0.6+didsa.1`, same tests, same order:
+
+| | before (1.0.6) | after (1.0.6+didsa.1) |
+|---|---|---|
+| probes on redundant systems: solved / not solved | 650 / 186 | 626 / 0 |
+| probes elsewhere: solved / not solved | 2048 / 64 (all 64 in the test that makes every probe fail) | the same |
+| sliding rate (rows dropped as slid), redundant / elsewhere | 37.4% / 4.3% (the slot report 11 of 18) | 34.7% / 4.3% (the slot report 9 of 16) |
+| singular values at the rank boundary: noise / signal | <= 0.047 / >= 0.582 | <= 0.047 / >= 0.587 |
+| largest singular value: no freedom / some | <= 0.0158 / >= 0.653 | the same |
+| point shares: fixed / free | <= 2.7e-8 / >= 0.289 | the same |
+| analyses that answered doubt, beyond the 4 tests that force it | 3: the redundant row of squares, two redundant-but-consistent answers in `test_sketch_solver_answers.py` | none |
+
+The thresholds stand (the gaps barely moved). What the patch changed is that redundant systems now solve from a nudge: no probe fails,
+and no analysis answers doubt for want of one. The sliding stays: it is how least squares steps on a redundant system, not the stale
+state. And "before" is not one number: an earlier run of the same selection under 1.0.6, with a slightly different test file, had
+62 failed probes on redundant systems instead of 186 and only the row of squares in doubt; the two "after" runs were identical.
 """
 
 from __future__ import annotations
@@ -109,6 +129,11 @@ _STABLE_PROBES = 4
 _MAX_PROBES = 64
 # Fixed seed: same sketch, same answer.
 _SEED = 20261203
+
+# Calibration hook, None in production: `tests/freedom_calibration.py` sets it to log what the thresholds above were chosen from.
+# Called as `_observer(event, data)`: "probe" (whether a probe solved), "slid" (a component's row dropped as sliding), "component"
+# (a component's final rows, whether it settled, the base solve's result code), "result" (the FreedomResult).
+_observer = None
 
 
 @dataclass(frozen=True)
@@ -168,6 +193,8 @@ def _rank_and_basis(rows: list[np.ndarray]) -> tuple[int, np.ndarray]:
 
 
 def _unknown(sketch: Sketch, base_dof: int) -> FreedomResult:
+    if _observer is not None:
+        _observer("unknown", {})
     return FreedomResult(dof=max(base_dof, 1), dof_is_lower_bound=True, free_point_ids=unpinned_point_ids(sketch))
 
 
@@ -226,8 +253,11 @@ def analyse_freedom(sketch: Sketch) -> FreedomResult:
         probe, probe_builder, _, _ = _build_system(sketch, probe_points, structural_pins)
         probe_code = probe.solve(group=_SOLVE_GROUP, reportFailed=False)
         solved = read_solved_positions(probe, probe_builder)
-        if not _solved(sketch, probe_code, solved):
-            # No row from it (module docstring: py-slvs's answers depend on the process's history, so one failed probe is not a
+        probe_solved = _solved(sketch, probe_code, solved)
+        if _observer is not None:
+            _observer("probe", {"solved": probe_solved, "base_code": base_code})
+        if not probe_solved:
+            # No row from it (module docstring: py-slvs 1.0.6 unpatched answered by the process's history, so one failed probe is not a
             # reason to drop the others). A component that never gets enough rows is reported unsettled below (all its Points free).
             continue
         displacement = (np.array([solved[point_id][axis] for point_id in free_ids for axis in (0, 1)]) - base_vector) / nudge
@@ -237,6 +267,8 @@ def analyse_freedom(sketch: Sketch) -> FreedomResult:
                 continue
             row = displacement[cols]
             if np.linalg.norm(row) > _PROJECTION_SLACK * np.linalg.norm(direction[cols]):
+                if _observer is not None:
+                    _observer("slid", {"base_code": base_code})
                 continue  # slid along the solution set: not a projection (module docstring)
             rows[c].append(row)
             try:
@@ -250,6 +282,8 @@ def analyse_freedom(sketch: Sketch) -> FreedomResult:
     dof = 0
     lower_bound = False
     for c, members in enumerate(components):
+        if _observer is not None:
+            _observer("component", {"rows": list(rows[c]), "settled": stable[c] >= _STABLE_PROBES, "base_code": base_code})
         if stable[c] < _STABLE_PROBES:
             # Still growing at the cap, or too few usable probes: the rank so far (at least 1) is a lower bound, and every Point of
             # the component is reported free, since a direction not found yet could move any of them. Never green on doubt.
@@ -267,4 +301,7 @@ def analyse_freedom(sketch: Sketch) -> FreedomResult:
         shares = np.sqrt((basis.reshape(rank, len(members), 2) ** 2).sum(axis=(0, 2)))
         free.update(free_ids[members[k]] for k in range(len(members)) if shares[k] > _POINT_SHARE_THRESHOLD)
 
-    return FreedomResult(dof=dof, dof_is_lower_bound=lower_bound, free_point_ids=frozenset(free))
+    result = FreedomResult(dof=dof, dof_is_lower_bound=lower_bound, free_point_ids=frozenset(free))
+    if _observer is not None:
+        _observer("result", {"result": result, "base_code": base_code})
+    return result

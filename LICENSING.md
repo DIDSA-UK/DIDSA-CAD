@@ -9,6 +9,7 @@ full texts are also in [`LICENSES/`](LICENSES/) and the folder-to-licence map is
 | `backend/` | `AGPL-3.0-only` | Strong copyleft **including network use**: if you run a modified backend for other people to use over a network, you must offer them its source. |
 | `client/` | `Apache-2.0` | Permissive: use, modify, and ship it (including in closed or App Store apps) if you keep the licence and notice and state changes. Includes a patent grant. |
 | `tools/gui_harness/` | `AGPL-3.0-only` | Test tooling that imports backend code, so it follows the backend. |
+| `backend/third_party/py-slvs/` | `GPL-3.0-only` | A patch to py-slvs (GPL v3) and the script that builds the backend's py-slvs from its PyPI sdist with it. The source of the solver the backend links is therefore that sdist plus this patch. |
 | `tools/solvespace-reference/` | `GPL-3.0-only` | Test-only reference solver built from SolveSpace (GPL v3). Never part of the app. |
 | `client/assets/fonts/`, `backend/app/sketch/fonts/` | `OFL-1.1` | Third-party fonts, each with its own `OFL.txt`. |
 | `browser-relay/`, `project-store/`, `session-hub/`, `docs/`, `tools/motion_*`, root files | `GPL-3.0-only` | Unchanged from before the split; **see open decisions below**. |

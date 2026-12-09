@@ -47,28 +47,13 @@ def _solved(sketch: Sketch):
 # --- the three reports -------------------------------------------------------------------------------------------------
 
 
-def _py_slvs_can_move(sketch: Sketch) -> bool:
-    """Whether the main solve converges from a small nudge of `sketch` in this process (see the circle test)."""
-    nudged = copy.deepcopy(sketch)
-    for point in nudged.points.values():
-        if point.id != nudged.origin_point_id:
-            point.x += 0.03
-            point.y -= 0.02
-    return solve_sketch(nudged, freedom=False).converged
-
-
 def test_circle_report_has_one_dof_the_radius_and_its_centre_is_fixed():
-    """Exact in a clean process. py-slvs keeps state between solves: after one particular failed solve (one of the sketches
-    `test_sketch_point_merge.py::test_no_absorbed_id_is_left_anywhere_in_sketch_to_dict` builds), this circle fails from any nudge for
-    the rest of the process, the main solve included, on `main` as well (plan, Progress: found, not fixed). Then no probe can solve
-    and the analysis must answer doubt, never a count it could not check."""
+    """Exact in any process. It used to be exact only in a clean one: py-slvs 1.0.6 as published kept state between solves, and after one
+    particular failed solve this circle failed from any nudge (plan section S; `test_py_slvs_state.py` makes that solve and checks this
+    analysis right after it)."""
     (sketch,) = _file_sketches("Sketch_incorrectly_shows_fully_constrained_circle.didsa")
     result = _solved(sketch)
     assert result.result_code != 0  # redundant: py-slvs's own Dof cannot be trusted here
-    if not _py_slvs_can_move(sketch):
-        assert result.dof >= 1 and result.dof_is_lower_bound
-        assert set(result.free_point_ids) == unpinned_point_ids(sketch)
-        return
     assert (result.dof, result.dof_is_lower_bound) == (1, False)
     circle = next(iter(sketch.circles()))
     assert circle.center_point_id not in result.free_point_ids
@@ -470,19 +455,15 @@ def test_a_row_of_ten_dimensioned_squares_is_exactly_fixed_and_one_missing_width
     assert set(result.free_point_ids) == {p.id for p in bottom[5:] + top[5:]}
 
 
-def test_a_redundant_row_of_squares_reads_exact_or_doubt_never_a_wrong_count():
-    """Known limit (freedom.py docstring), until part 4 refuses redundant dimensions: with every square's height dimensioned, py-slvs
-    solves the row where it is but (measured) answers code 1 from any nudge, and so does the main solve; then no probe solves and the
-    answer is doubt, a lower bound with every Point free. py-slvs's answers depend on the process's history, so this asserts the
-    contract, not the failure: exactly right (0, nothing free) or doubt, never a green it could not check and never a wrong count."""
-    sketch, _, _ = _row_of_squares(10, 0.5, every_height=True)
+@pytest.mark.parametrize("size", [0.5, 5.0])
+def test_a_redundant_row_of_squares_reads_exact(size):
+    """Every square's height dimensioned: the heights restate each other through the shared edges (redundant, code 5). With py-slvs 1.0.6 as
+    published this answered code 1 from any nudge, so the analysis could only answer doubt; that was its state between solves (plan section S),
+    and with the patched build the row solves from a nudge and reads exactly fixed. Part 4a will refuse the extra heights in any case."""
+    sketch, _, _ = _row_of_squares(10, size, every_height=True)
     result = _solved(sketch)
     assert result.result_code != 0
-    if result.dof_is_lower_bound:
-        assert result.dof >= 1
-        assert set(result.free_point_ids) == unpinned_point_ids(sketch)
-    else:
-        assert (result.dof, result.free_point_ids) == (0, [])
+    assert (result.dof, result.dof_is_lower_bound, result.free_point_ids) == (0, False, [])
 
 
 def test_the_raw_count_is_a_lower_bound_whenever_it_is_not_exact():

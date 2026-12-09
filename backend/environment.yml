@@ -11,5 +11,5 @@ dependencies:
   - httpx=0.27.*
   - numpy
   - pip
-  - pip:
-      - py-slvs==1.0.6
+  # py-slvs is NOT installed from here: the backend needs py-slvs 1.0.6 built with a patch (version 1.0.6+didsa.1), which
+  # third_party/py-slvs/build_wheel.sh builds (README.md there: why, and how each environment installs it; the Dockerfile does it).
