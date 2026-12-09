@@ -164,7 +164,7 @@ bugs in each client. Part 4 is the UX work that makes it fast and clean. Part O 
 |---|---|---|---|
 | S Solver state (added 8 Dec) | DIDSA-CAD (+ DIDSA-VR `tools/setup_test_env.sh`) | 1 and 5 merged | **Done** with 5b (see Progress); the owner rebuilds the Pi 5's backend image (`backend/third_party/py-slvs/README.md`) |
 | 1 Backend freedom | DIDSA-CAD | - | **Done** (see Progress) |
-| 2 Flutter colours | DIDSA-CAD | 1 merged | **Ready** |
+| 2 Flutter colours | DIDSA-CAD | 1 merged | **Done** (see Progress) |
 | 3 VR colours | DIDSA-VR (+ a small doc PR in DIDSA-CAD) | 1 merged | **Ready** |
 | 4 No redundancy | DIDSA-CAD + DIDSA-VR | 1, 2, 3 merged | **Ready** (owner answered 4a: refuse both) |
 | 5 Refresh re-solves | DIDSA-CAD | - (any time) | **Done** (see Progress) |

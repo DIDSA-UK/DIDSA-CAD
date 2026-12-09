@@ -1045,13 +1045,11 @@ const double sketchPointMarkerWidth = sketchLineWidth * 3.0;
 
 /// P23 (2D-sketcher feature parity): green, mirrors `sketch_canvas.dart`'s
 /// own `_fullyConstrainedColor` (`0xFF2E7D32`) - an entity whose defining
-/// Points are all fully constrained (see [SketchController.isFullyConstrained]/
-/// `rigidity`).
+/// Points are all fully constrained (see [SketchController.isEntityFullyConstrained]).
 final vm.Vector4 sketchFullyConstrainedColor = vm.Vector4(0.180, 0.490, 0.196, 1.0);
 
 /// P23: red, mirrors `sketch_canvas.dart`'s own `_overConstrainedColor`
-/// (`0xFFB71C1C`) - an entity implicated by an over-constrained (redundant/
-/// conflicting) Constraint cluster or solver failure (see
+/// (`0xFFB71C1C`) - an entity implicated by a solver failure or a degenerate Constraint pair (see
 /// [SketchController.isPointForcedOverConstrained]).
 final vm.Vector4 sketchOverConstrainedColor = vm.Vector4(0.718, 0.109, 0.109, 1.0);
 

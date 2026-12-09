@@ -3054,8 +3054,8 @@ Stack(
 
   /// [PartViewport.sketchEntityColors]' data source - the constraint-status
   /// colour coding `sketch_canvas.dart` has always had, computed the exact
-  /// same way (same priority chain, same `SketchController.rigidity`/
-  /// `isFullyConstrained`/`isPointForcedOverConstrained` reads) but without
+  /// same way (same priority chain, same `SketchController.isEntityFullyConstrained`/
+  /// `isPointForcedOverConstrained` reads) but without
   /// that painter's own selected/hovered/grabbed overrides - Orbit View's
   /// selection highlight is a completely separate overlay system
   /// ([PartViewport.selectedEntities]/its own hover node), layered on top
@@ -3086,13 +3086,6 @@ Stack(
 
   Map<String, vm.Vector4> _computeEmbeddedSketchEntityColors() {
     final colors = <String, vm.Vector4>{};
-    // Bug fix: `SketchController.rigidity` is a fresh graph analysis on
-    // every access, not a cached property - the old version of this method
-    // called it (directly, or indirectly via `isPointForcedOverConstrained`,
-    // which reads it too) dozens of times per call, once or twice per
-    // entity. Read once here and reused throughout instead.
-    final rigidity = _controller.rigidity;
-    final isFullyConstrained = _controller.isFullyConstrained;
     // A Point shared by several entities (e.g. every corner of a
     // Rectangle) would otherwise re-run `isPointForcedOverConstrained`
     // (itself non-trivial - see its own doc comment) once per entity
@@ -3124,81 +3117,57 @@ Stack(
     }
 
     for (final line in _controller.lines.values) {
-      final overConstrained = rigidity.isSegmentOverConstrained(line.startPointId, line.endPointId) ||
-          pointOverConstrained(line.startPointId) ||
-          pointOverConstrained(line.endPointId);
-      final fullyConstrained =
-          isFullyConstrained || rigidity.isSegmentFullyConstrained(line.startPointId, line.endPointId);
+      final overConstrained = pointOverConstrained(line.startPointId) || pointOverConstrained(line.endPointId);
+      final fullyConstrained = _controller.isEntityFullyConstrained([line.startPointId, line.endPointId]);
       colors[line.id] =
           statusColor(overConstrained: overConstrained, construction: line.construction, fullyConstrained: fullyConstrained);
     }
 
     for (final circle in _controller.circles.values) {
-      final overConstrained = rigidity.isSegmentOverConstrained(circle.centerPointId, circle.radiusPointId) ||
-          pointOverConstrained(circle.centerPointId) ||
-          pointOverConstrained(circle.radiusPointId);
-      final fullyConstrained =
-          isFullyConstrained || rigidity.isSegmentFullyConstrained(circle.centerPointId, circle.radiusPointId);
+      final overConstrained = pointOverConstrained(circle.centerPointId) || pointOverConstrained(circle.radiusPointId);
+      final fullyConstrained = _controller.isEntityFullyConstrained([circle.centerPointId, circle.radiusPointId]);
       colors[circle.id] = statusColor(
           overConstrained: overConstrained, construction: circle.construction, fullyConstrained: fullyConstrained);
     }
 
     for (final arc in _controller.arcs.values) {
-      final overConstrained = rigidity.isSegmentOverConstrained(arc.centerPointId, arc.startPointId) ||
-          rigidity.isSegmentOverConstrained(arc.centerPointId, arc.endPointId) ||
-          pointOverConstrained(arc.centerPointId) ||
+      final overConstrained = pointOverConstrained(arc.centerPointId) ||
           pointOverConstrained(arc.startPointId) ||
           pointOverConstrained(arc.endPointId);
-      final fullyConstrained = isFullyConstrained ||
-          (rigidity.isSegmentFullyConstrained(arc.centerPointId, arc.startPointId) &&
-              rigidity.isSegmentFullyConstrained(arc.centerPointId, arc.endPointId));
+      final fullyConstrained = _controller.isEntityFullyConstrained([arc.centerPointId, arc.startPointId, arc.endPointId]);
       colors[arc.id] =
           statusColor(overConstrained: overConstrained, construction: arc.construction, fullyConstrained: fullyConstrained);
     }
 
     for (final ellipse in _controller.ellipses.values) {
-      final overConstrained = rigidity.isSegmentOverConstrained(ellipse.centerPointId, ellipse.majorPointId) ||
-          rigidity.isSegmentOverConstrained(ellipse.centerPointId, ellipse.minorPointId) ||
-          pointOverConstrained(ellipse.centerPointId) ||
+      final overConstrained = pointOverConstrained(ellipse.centerPointId) ||
           pointOverConstrained(ellipse.majorPointId) ||
           pointOverConstrained(ellipse.minorPointId);
-      final fullyConstrained = isFullyConstrained ||
-          (rigidity.isSegmentFullyConstrained(ellipse.centerPointId, ellipse.majorPointId) &&
-              rigidity.isSegmentFullyConstrained(ellipse.centerPointId, ellipse.minorPointId));
+      final fullyConstrained = _controller
+          .isEntityFullyConstrained([ellipse.centerPointId, ellipse.majorPointId, ellipse.minorPointId]);
       colors[ellipse.id] = statusColor(
           overConstrained: overConstrained, construction: ellipse.construction, fullyConstrained: fullyConstrained);
     }
 
     for (final spline in _controller.splines.values) {
-      var overConstrained = false;
-      var fullyConstrainedSpline = true;
-      for (final pointId in spline.throughPointIds) {
-        if (pointOverConstrained(pointId)) overConstrained = true;
-      }
-      for (var i = 0; i < spline.throughPointIds.length - 1; i++) {
-        final a = spline.throughPointIds[i];
-        final b = spline.throughPointIds[i + 1];
-        if (rigidity.isSegmentOverConstrained(a, b)) overConstrained = true;
-        if (!rigidity.isSegmentFullyConstrained(a, b)) fullyConstrainedSpline = false;
-      }
-      fullyConstrainedSpline = isFullyConstrained || fullyConstrainedSpline;
+      final overConstrained = spline.throughPointIds.any(pointOverConstrained);
+      final fullyConstrained = _controller.isEntityFullyConstrained(spline.throughPointIds);
       colors[spline.id] = statusColor(
-          overConstrained: overConstrained, construction: spline.construction, fullyConstrained: fullyConstrainedSpline);
+          overConstrained: overConstrained, construction: spline.construction, fullyConstrained: fullyConstrained);
     }
 
     // Points don't carry their own construction/over-constrained state
-    // beyond what SketchController.isPointForcedOverConstrained/rigidity
-    // already report per-id - mirrors sketch_canvas.dart's own point loop,
+    // beyond what SketchController.isPointForcedOverConstrained/
+    // isPointFullyConstrained already report per-id - mirrors sketch_canvas.dart's own point loop,
     // minus the origin, which never participates in the green/red/blue
     // status scheme (mirrors 2D's own dedicated origin marker, which is
     // always the same colour regardless of constraint status).
     for (final point in _controller.points.values) {
       if (point.id == _controller.originPointId) continue;
-      final fullyConstrained = isFullyConstrained || rigidity.isPointFullyConstrained(point.id);
       colors[point.id] = statusColor(
         overConstrained: pointOverConstrained(point.id),
         construction: false,
-        fullyConstrained: fullyConstrained,
+        fullyConstrained: _controller.isPointFullyConstrained(point.id),
       );
     }
     // P24: the currently-grabbed Point/Line (see [_dragModeActiveInOrbitView])

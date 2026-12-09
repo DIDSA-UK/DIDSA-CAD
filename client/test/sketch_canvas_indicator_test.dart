@@ -156,12 +156,8 @@ class _FakeBackend {
       http.Response(jsonEncode(body), statusCode);
 }
 
-/// [grounded]: Phase 3 bug-fix round - backend.dof == 0 alone isn't "fully
-/// constrained" any more (see SketchController.isFullyConstrained's own
-/// doc comment); pass true to also add a Vertical Constraint on the Line,
-/// unioning its two endpoints - one of which is the origin itself - into
-/// one grounded cluster, so a dof == 0 case actually reads as fully
-/// constrained.
+/// [grounded] only adds a Vertical Constraint on the Line. The padlock no longer depends on it: it is the backend's word (the
+/// fake's `dof` 0, converged, no lower bound), see SketchController.isFullyConstrained.
 Future<SketchController> _controllerWithALineAfterASolve(int dof, {bool grounded = false}) async {
   final backend = _FakeBackend()..dof = dof;
   final mockClient = MockClient((request) async => backend.handle(request));

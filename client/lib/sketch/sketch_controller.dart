@@ -2905,21 +2905,41 @@ class SketchController extends ChangeNotifier {
 
   String? errorMessage;
 
-  /// The whole-sketch degrees-of-freedom count from the most recent solve -
-  /// 0 until the first solve actually runs (e.g. the very first Line/Circle
-  /// created), which is accurate for a brand-new Sketch (nothing but a
-  /// pinned origin Point has no freedom to report). The backend only ever
-  /// reports one number for the entire system, not a per-entity breakdown,
-  /// so [isUnderConstrained] - new work package item 8's drag-to-reposition
-  /// gate - is necessarily a coarse, whole-sketch approximation: dragging
-  /// is offered whenever *something* in the sketch still has slack, not
-  /// verified against the specific Point being dragged.
+  /// The whole-sketch degrees-of-freedom count from the most recent solve that carried an answer - 0 until the first solve
+  /// runs. The backend's own number (exact unless [_dofIsLowerBound]; structural pins only), never a client count. The
+  /// per-entity colours and the drag gates read [_freePointIds], not this.
   int _dof = 0;
+
+  /// True when [_dof] is only a lower bound (the backend's analysis could not decide): never "fully constrained".
+  bool _dofIsLowerBound = false;
+
+  /// The Points the last solve that carried an answer said can still move (`free_point_ids`). A Point is *known* only if
+  /// that solve listed it ([_freedomKnownPointIds]); one it did not list (just drawn, response in flight, or a response
+  /// from a backend that sends no set) counts as free, so nothing is ever green on doubt. See [isPointFree].
+  Set<String> _freePointIds = const {};
+  Set<String> _freedomKnownPointIds = const {};
 
   /// Test hook: pretend the backend's last solve reported [dof] degrees of freedom (a sketch built straight into the maps
   /// has had no solve, and a converged 0 would read as "fully constrained" and refuse every grab).
   @visibleForTesting
   void debugSetBackendDof(int dof) => _dof = dof;
+
+  /// Test hook: pretend the last solve answered with this freedom (what a fake API's response would have set). [knownPointIds]
+  /// are the Points that solve listed; [freePointIds] the ones it said can move (the rest of the known ones are pinned).
+  @visibleForTesting
+  void debugSetFreedom({
+    required int dof,
+    bool converged = true,
+    bool dofIsLowerBound = false,
+    required Iterable<String> knownPointIds,
+    required Iterable<String> freePointIds,
+  }) {
+    _dof = dof;
+    _lastSolveConverged = converged;
+    _dofIsLowerBound = dofIsLowerBound;
+    _freedomKnownPointIds = knownPointIds.toSet();
+    _freePointIds = freePointIds.toSet();
+  }
 
   /// Bug-fix round 2: whether the most recent solve actually converged.
   /// `dof` is only meaningful when it did - py-slvs can (and does, for a
@@ -2930,13 +2950,6 @@ class SketchController extends ChangeNotifier {
   /// reporting `dof == 0`, which - trusted blindly - showed a visibly
   /// under-constrained sketch as "fully constrained".
   bool _lastSolveConverged = true;
-
-  /// Whether the backend's own numbers say there's nothing left to solve -
-  /// `dof <= 0` (a genuinely negative dof, e.g. from a redundant Constraint
-  /// counted twice, is just as "nothing left to solve" as exactly 0) and
-  /// the solve actually converged. Deliberately says nothing about
-  /// *grounding* - see [isFullyConstrained], which is the one that does.
-  bool get _backendConfirmsSolved => _dof <= 0 && _lastSolveConverged;
 
   /// Whether this Sketch has any drawn entity at all (Lines/Circles) -
   /// bug-fix round: a brand-new, empty Sketch has `dof == 0` too (nothing
@@ -2952,81 +2965,38 @@ class SketchController extends ChangeNotifier {
       splines.isNotEmpty ||
       texts.isNotEmpty;
 
-  /// Whole-sketch "grounded and fully pinned" - what the padlock icon
-  /// (sketch_screen.dart) shows, and (via [isUnderConstrained] below) what
-  /// gates whether dragging is offered at all. Phase 3 bug-fix round: a
-  /// fully dimensioned rectangle nowhere near the origin solves to
-  /// `dof == 0` (confirmed directly against py-slvs - a floating rigid
-  /// body's whole-body translate/rotate freedom reads as "no freedom left"
-  /// by the same generic-rigidity convention py-slvs itself uses), but a
-  /// shape that can still be dragged/rotated as a whole is *not* "fully
-  /// constrained" from this app's point of view (raised directly against
-  /// an on-device sketch) - so trusting the backend's raw `dof`/`converged`
-  /// alone isn't enough here.
-  ///
-  /// Combines that authoritative backend signal (for "is everything
-  /// numerically settled" - topology alone can never answer that, see
-  /// dof_analysis.dart's own doc comment) with [SketchRigidity.
-  /// isAnyPointGrounded] - just *one* Point anywhere in the Sketch needs
-  /// to be grounded, not every individual entity's own Points: grounding
-  /// propagates through a whole connected/rigid cluster's union-find (see
-  /// [SketchRigidity.isPointGrounded]'s doc comment), and a genuinely
-  /// separate, ungrounded piece of geometry can never coexist with a
-  /// backend-confirmed `dof <= 0` for the *whole* Sketch - it would always
-  /// contribute its own nonzero remaining freedom (confirmed directly
-  /// against py-slvs: two disjoint rigid clusters, one grounded and one
-  /// not, report `dof: 2`, not `0`). So checking for any single grounded
-  /// Point, rather than looping every Line/Circle's own Points
-  /// individually, is both simpler and exactly as correct given that
-  /// precondition.
-  bool get isFullyConstrained => hasGeometry && _backendConfirmsSolved && rigidity.isAnyPointGrounded;
+  /// Whole-sketch "fully constrained" - what the padlock icon (sketch_screen.dart) shows, and (via [isUnderConstrained]) what
+  /// gates a few whole-sketch actions. All of it is the backend's word: something is drawn, the last solve converged, and
+  /// its exact count is 0 (`dof == 0` and not a lower bound). The count already means "grounded": the backend counts with
+  /// the origin, external references and Fixed points pinned, so a floating rigid shape reports its translation and
+  /// rotation, not 0.
+  bool get isFullyConstrained => hasGeometry && _lastSolveConverged && _dof == 0 && !_dofIsLowerBound;
 
-  /// The inverse of [isFullyConstrained] - kept as its own getter (rather
-  /// than inlining `!isFullyConstrained` at each call site) since it reads
-  /// more naturally at the two drag-gating sites below ("is dragging worth
-  /// offering") than the double negative would.
+  /// The inverse of [isFullyConstrained].
   bool get isUnderConstrained => !isFullyConstrained;
 
-  /// Phase 3's client-side structural DOF/rigidity preview (see
-  /// dof_analysis.dart's own doc comment for the full algorithm and its
-  /// architecture rule) - recomputed fresh on every access rather than
-  /// cached, since it's a fast union-find over this Sketch's local graph
-  /// (small by construction - tens to low hundreds of entities) and a
-  /// cached-and-invalidated version would need touching every mutation
-  /// call site in this file to stay correct, for no real benefit at this
-  /// scale. [isUnderConstrained] above stays the whole-sketch, backend-
-  /// authoritative signal (built partly from this getter's own
-  /// [SketchRigidity.isAnyPointGrounded]); this is the finer-grained,
-  /// advisory-only, per-entity one `sketch_canvas.dart` renders from -
-  /// together with [backendFlaggedOverConstrainedPointIds]/
-  /// [degenerateConstraintPointIds] below (additional red sources
-  /// [rigidity] alone can't produce).
-  SketchRigidity get rigidity => SketchRigidity.analyze(
-        pointIds: points.keys,
-        // Bug fix (found while adding the "Fix" constraint): this used to
-        // seed only the origin, leaving every externally-referenced or
-        // Fixed Point ungrounded from this preview's own point of view -
-        // an entity anchored solely through one of those could render as
-        // "not fully constrained" here even though the backend solver
-        // already treats it as immovable. `_lockedPointIds` (populated
-        // from `PointDto.isLocked`, refreshed on every solve - see
-        // `_solveAndTrackDof`) is the single client-side source for "is
-        // this Point locked" and already drives drag-exclusion
-        // ([_isPointDragLocked]); folding it in here too means a
-        // FixedConstraint's own target Points get correct grounding
-        // automatically, with no separate tracking of their own.
-        fixedPointIds: {if (_originPointId != null) _originPointId!, ..._lockedPointIds},
-        lineStartPointId: {for (final line in lines.values) line.id: line.startPointId},
-        lineEndPointId: {for (final line in lines.values) line.id: line.endPointId},
-        constraints: constraints.values,
-        // Bug fix (on-device feedback: a Polygon's own Horizontal-edge +
-        // across-flats-LineDistance combination showed a false red
-        // over-constrained outline) - see [SketchRigidity.analyze]'s own
-        // `trustConvergedSolve` doc comment for why deferring to the
-        // backend's last known convergence, when available, is strictly
-        // more trustworthy than this getter's own topological approximation.
-        trustConvergedSolve: _lastSolveConverged,
-      );
+  /// Whether the last solve that carried an answer said [pointId] can still move. A Point that solve did not list (just
+  /// drawn, response in flight, an older backend that sends no set) is free: never green on doubt.
+  bool isPointFree(String pointId) => !_freedomKnownPointIds.contains(pointId) || _freePointIds.contains(pointId);
+
+  /// [pointId] cannot move (the backend listed it and did not name it free): the drag gates' test. Says nothing about
+  /// convergence, see [isPointFullyConstrained] for the colour.
+  bool isPointPinned(String pointId) => !isPointFree(pointId);
+
+  /// Green for one Point: the last solve converged and the Point is not free.
+  bool isPointFullyConstrained(String pointId) => _lastSolveConverged && isPointPinned(pointId);
+
+  /// Green for an entity: the last solve converged and none of its defining Points ([pointIds]: a line's two ends, a circle's
+  /// centre and radius Point, an arc's centre, start and end, ...) is free. An empty list is not green.
+  bool isEntityFullyConstrained(Iterable<String> pointIds) {
+    if (!_lastSolveConverged) return false;
+    var any = false;
+    for (final id in pointIds) {
+      if (isPointFree(id)) return false;
+      any = true;
+    }
+    return any;
+  }
 
   /// py-slvs's own report of which Constraints were implicated the last
   /// time a solve failed to converge (empty on a converged solve) - see
@@ -3038,11 +3008,8 @@ class SketchController extends ChangeNotifier {
   /// solve - e.g. a rectangle dimensioned with mutually-impossible width/
   /// height/diagonal values (confirmed directly against py-slvs: this
   /// converges to `converged: false`, and [isUnderConstrained] already
-  /// reflects that correctly, but [rigidity] has no way to know *why*,
-  /// since it never looks at solved values - see dof_analysis.dart's
-  /// KNOWN LIMITATIONS). `sketch_canvas.dart` colours any Line/Circle/
-  /// Point referencing one of these ids red, on top of [rigidity]'s own
-  /// (purely structural) over-constrained verdict.
+  /// reflects that, but only this list says *which* entities). `sketch_canvas.dart`
+  /// colours any Line/Circle/Point referencing one of these ids red.
   Set<String> get backendFlaggedOverConstrainedPointIds {
     final lineStartPointId = {for (final line in lines.values) line.id: line.startPointId};
     final lineEndPointId = {for (final line in lines.values) line.id: line.endPointId};
@@ -3060,8 +3027,7 @@ class SketchController extends ChangeNotifier {
   /// would have to share both their x and their y - a zero-length Line) -
   /// confirmed directly against py-slvs that this *does* still converge
   /// (it just collapses the Line to a degenerate point, `dof: 2`, not a
-  /// solve failure), so neither [rigidity]'s structural count nor
-  /// [backendFlaggedOverConstrainedPointIds] above catches it. Same for a
+  /// solve failure), so [backendFlaggedOverConstrainedPointIds] above does not catch it. Same for a
   /// Line pair carrying both a Parallel and a Perpendicular Constraint
   /// between them - two Lines cannot be both. Both are flagged red
   /// unconditionally, independent of whatever the solver actually does
@@ -3104,43 +3070,15 @@ class SketchController extends ChangeNotifier {
     return ids;
   }
 
-  /// Whether [pointId] should be treated as over-constrained by *any* of
-  /// the three red sources `sketch_canvas.dart` renders from - [rigidity]'s
-  /// own structural verdict, [backendFlaggedOverConstrainedPointIds], or
-  /// [degenerateConstraintPointIds]. The single check [beginPointDrag]/
+  /// Whether [pointId] should be treated as over-constrained by either of
+  /// the two red sources `sketch_canvas.dart` renders from -
+  /// [backendFlaggedOverConstrainedPointIds] or
+  /// [degenerateConstraintPointIds] (there is no client-side count any more). The single check [beginPointDrag]/
   /// [beginLineDrag] use to refuse a grab, kept in sync with whatever the
   /// canvas colours red so a Point is never draggable while it's visibly
   /// flagged.
   bool isPointForcedOverConstrained(String pointId) =>
-      rigidity.isPointOverConstrained(pointId) ||
-      backendFlaggedOverConstrainedPointIds.contains(pointId) ||
-      degenerateConstraintPointIds.contains(pointId);
-
-  /// Whether dragging [pointId] would be pointless because it has no
-  /// freedom left to move into - confirmed directly (raised on-device):
-  /// a fully constrained *and* grounded Point should never be movable,
-  /// even while some other, unrelated part of the same Sketch still has
-  /// freedom. [isFullyConstrained] alone is too coarse for that second
-  /// case - it's a whole-Sketch signal, true only once *every* connected
-  /// piece of geometry is done - so this also checks [rigidity]'s own
-  /// per-cluster verdict ([SketchRigidity.isPointFullyConstrained], which
-  /// already requires grounding - see that method's own doc comment) for
-  /// [pointId] specifically.
-  ///
-  /// Bug fix (on-device feedback: an Arc/Circle centred exactly on the
-  /// origin, with a confirmed radius dimension, could still have its
-  /// centre dragged away - the "Coincident" badge left stranded at the
-  /// origin while the shape itself visibly detached from it): the
-  /// per-cluster check above understates a Point whose *own* position is
-  /// exactly pinned (via Coincident/Concentric to the origin) whenever a
-  /// separate, non-pinning Constraint - a radius dimension unioning centre
-  /// with a still-freely-rotating start/end Point, say - also happens to
-  /// share its cluster. [rigidity.isPointPinned] closes that gap with an
-  /// exact (not approximate) reachability check scoped to only the
-  /// Constraint types that actually assert one Point's position equals
-  /// another's - see that method's own doc comment for the full reasoning.
-  bool isPointFullyPinned(String pointId) =>
-      isFullyConstrained || rigidity.isPointFullyConstrained(pointId) || rigidity.isPointPinned(pointId);
+      backendFlaggedOverConstrainedPointIds.contains(pointId) || degenerateConstraintPointIds.contains(pointId);
 
   /// [anchorPointIds] passes through to [SketchApiClient.solveAndRefresh] -
   /// see that method's doc comment. Defaults to none, which every call site
@@ -3164,6 +3102,14 @@ class SketchController extends ChangeNotifier {
         await _api.solveAndRefresh(_sketchId!, anchorPointIds: anchorPointIds, pointUpdates: pointUpdates);
     _dof = result.solve.dof;
     _lastSolveConverged = result.solve.converged;
+    _dofIsLowerBound = result.solve.dofIsLowerBound;
+    // The freedom answer: a response without a set (an older backend, or an opted-out solve) leaves the last one unchanged; the
+    // Points this solve listed are the ones it knows, any other counts as free (see [isPointFree]).
+    final freePointIds = result.solve.freePointIds;
+    if (freePointIds != null) {
+      _freePointIds = freePointIds.toSet();
+      _freedomKnownPointIds = {for (final p in result.points) p.id};
+    }
     _solverReportedFailedConstraintIds = result.solve.solverReportedFailedConstraintIds;
     final freshIds = result.points.map((p) => p.id).toSet();
     points
@@ -6357,7 +6303,7 @@ class SketchController extends ChangeNotifier {
   /// unless a confirmed radius dimension drives the size, in which case it only rotates.
   PolygonDragMode _polygonDragMode(SketchPolygonView polygon, String draggedPointId) {
     if (draggedPointId == polygon.centerPointId) {
-      return isPointFullyPinned(polygon.centerPointId) ? PolygonDragMode.blocked : PolygonDragMode.resize;
+      return isPointPinned(polygon.centerPointId) ? PolygonDragMode.blocked : PolygonDragMode.resize;
     }
     return _confirmedPolygonCircumradius(polygon) != null ? PolygonDragMode.rotateOnly : PolygonDragMode.resize;
   }
@@ -6697,7 +6643,7 @@ class SketchController extends ChangeNotifier {
   /// for this case (see [circleDragTranslatesOnly]).
   ///
   /// [blocked] is the one case with nowhere left to go at all: the Circle's
-  /// own centre is itself fully pinned (see [isPointFullyPinned]), so
+  /// own centre is itself fully pinned (see [isPointPinned]), so
   /// neither resizing (forbidden - the dimension is driving) nor
   /// translating (forbidden - the centre can't move either) is possible.
   /// [beginPointDrag] refuses the grab outright for this case, the same
@@ -6708,17 +6654,17 @@ class SketchController extends ChangeNotifier {
     // constraints or dimensions and a drag is attempted, the [entity] can
     // be dragged and dropped[,] it then returns on the solve. If it's
     // grounded, the drag should be blocked."): a center-drag never
-    // consulted [isPointFullyPinned] at all, so a fully-grounded centre
+    // consulted [isPointPinned] at all, so a fully-grounded centre
     // could still be grabbed and dragged (only to snap back once the
     // solver re-ran) - blocked outright now, same "nowhere for this drag
     // to go" precedent every other fully-pinned-Point case here already
     // uses.
     if (draggedPointId == circle.centerPointId) {
-      return isPointFullyPinned(circle.centerPointId) ? CircleDragMode.blocked : CircleDragMode.resize;
+      return isPointPinned(circle.centerPointId) ? CircleDragMode.blocked : CircleDragMode.resize;
     }
     final radiusConstraint = _circleRadiusConstraint(circle);
     if (radiusConstraint == null || radiusConstraint.provisional) return CircleDragMode.resize;
-    return isPointFullyPinned(circle.centerPointId) ? CircleDragMode.blocked : CircleDragMode.translate;
+    return isPointPinned(circle.centerPointId) ? CircleDragMode.blocked : CircleDragMode.translate;
   }
 
   /// [_closedFormCircleGeometry]'s own drag-target-position computation,
@@ -6854,31 +6800,24 @@ class SketchController extends ChangeNotifier {
     // dropped[,] it then returns on the solve. If it's grounded, the drag
     // should be blocked."): two gaps here previously let a grounded Arc
     // start a drag anyway (only to snap back once the solver re-ran) -
-    // (1) a centre-drag never consulted [isPointFullyPinned] at all, and
+    // (1) a centre-drag never consulted [isPointPinned] at all, and
     // (2) a start/end-drag only ever returned [blocked] when a confirmed,
     // non-provisional radius dimension existed, falling through to
-    // [resize] regardless of [isPointFullyPinned] whenever the Arc was
+    // [resize] regardless of [isPointPinned] whenever the Arc was
     // grounded some other way (e.g. Coincident/PointOnLine constraints on
     // start/end, no radius dimension confirmed yet). Both now check
-    // [isPointFullyPinned] directly, mirroring [beginLineDrag]'s own
+    // [isPointPinned] directly, mirroring [beginLineDrag]'s own
     // unconditional endpoint check.
     if (draggedPointId == arc.centerPointId) {
-      return isPointFullyPinned(arc.centerPointId) ? ArcDragMode.blocked : ArcDragMode.translate;
+      return isPointPinned(arc.centerPointId) ? ArcDragMode.blocked : ArcDragMode.translate;
     }
-    // Deliberately the narrower `rigidity.isPointFullyConstrained` here, not
-    // `isPointFullyPinned` (which ORs in the sketch-wide `isFullyConstrained`
-    // flag) - `isFullyConstrained` goes true whenever *any* point anywhere
-    // in the sketch is grounded (e.g. this Arc's own centre sitting at the
-    // origin, which `beginPointDrag`'s own origin guard already treats as
-    // grounded), which has nothing to do with whether *this* start/end
-    // Point specifically is pinned. Confirmed against a real scenario: an
-    // Arc centred exactly at the origin with a free (undimensioned)
-    // start/end incorrectly reported `isPointFullyPinned(draggedPointId)`
-    // as true and blocked a perfectly legitimate resize drag.
-    if (rigidity.isPointFullyConstrained(draggedPointId)) return ArcDragMode.blocked;
+    // The per-Point test, never a whole-sketch one: an Arc centred exactly on the origin with a free (undimensioned)
+    // start/end has a pinned centre (not draggable: the first branch) but a start/end that can still move (a legitimate
+    // resize). The backend's free set says exactly that, point by point.
+    if (isPointPinned(draggedPointId)) return ArcDragMode.blocked;
     final radiusConstraint = _arcRadiusConstraint(arc);
     if (radiusConstraint == null || radiusConstraint.provisional) return ArcDragMode.resize;
-    return isPointFullyPinned(arc.centerPointId) ? ArcDragMode.blocked : ArcDragMode.translate;
+    return isPointPinned(arc.centerPointId) ? ArcDragMode.blocked : ArcDragMode.translate;
   }
 
   /// [_closedFormArcGeometry]'s own drag-target-position computation,
@@ -7597,25 +7536,24 @@ class SketchController extends ChangeNotifier {
       // move it anywhere the solver would actually let it stay, so refuse
       // the grab rather than start a drag that's guaranteed to snap back.
       // sketch_canvas.dart colors these Points red so this isn't a silent
-      // no-op. Checks every red source (see [isPointForcedOverConstrained]),
-      // not just [rigidity]'s own structural verdict.
+      // no-op. Checks every red source (see [isPointForcedOverConstrained]).
       if (isPointForcedOverConstrained(pointId)) {
         _logGrabRefused(pointId, 'forced over-constrained (structural/backend flags)');
         return false;
       }
       // Bug-fix round: a fully constrained *and* grounded Point (rendered
-      // green - see [isPointFullyPinned]'s own doc comment) has nowhere
+      // green - see [isPointPinned]'s own doc comment) has nowhere
       // left to move into either, same reasoning as the over-constrained
       // case above but for the opposite ("done", not "broken") reason.
-      // Measured, not counted: [_isPointImmobile] asks the constraints' own Jacobian what the Point can still do.
-      if (_isPointImmobile(pointId, structural: isPointFullyPinned)) {
-        _logGrabRefused(pointId, 'immobile (mobility oracle / structural fallback)');
+      // The backend's free set decides ([isPointPinned]); [_isPointImmobile] also asks the constraints' own Jacobian.
+      if (_isPointImmobile(pointId)) {
+        _logGrabRefused(pointId, 'immobile (not in the backend\'s free set, or the mobility oracle)');
         return false;
       }
     }
     // Bug fix (on-device feedback, see [_circleDragMode]'s own doc
     // comment): the intact-shape exemption just above is deliberately blind
-    // to [isPointFullyPinned] ("a formula always has somewhere to go") -
+    // to [isPointPinned] ("a formula always has somewhere to go") -
     // true for a resize or a translate, but not for [CircleDragMode.blocked]
     // (a confirmed dimension protects the radius, and the centre itself has
     // nowhere left to move either) - refuse the grab outright rather than
@@ -7658,11 +7596,10 @@ class SketchController extends ChangeNotifier {
     // A shape a user constraint touches is dragged hybrid (see [_hybridStructuralFor]). Unlike a plain
     // closed-form drag, such a point can genuinely have nowhere to go, so the pre-grab rules apply:
     // refuse over-constrained and fully-constrained points rather than start a drag that can't move.
-    // (The narrower per-point test, not the sketch-wide flag [isPointFullyPinned] ORs in - see [_arcDragMode].)
     final hybridStructural = _hybridStructuralFor(pointId);
     if (hybridStructural != null) {
       if (isPointForcedOverConstrained(pointId) ||
-          _isPointImmobile(pointId, structural: rigidity.isPointFullyConstrained)) {
+          _isPointImmobile(pointId)) {
         _logGrabRefused(pointId, 'hybrid shape point: over-constrained or immobile');
         return false;
       }
@@ -7900,11 +7837,12 @@ class SketchController extends ChangeNotifier {
     return wish;
   }
 
-  /// Whether the constraints leave [pointId] no motion at all, *measured* on the constraint Jacobian
-  /// ([analyseSketchMobility]: a rank, so redundant-but-consistent constraints don't fool it and a point pinned by a
-  /// dimension plus a horizontal is found pinned). [structural] (the old union-find count of `dof_analysis.dart`, which is
-  /// wrong both ways on such sketches) is only the fallback when the group holds a constraint the oracle has no model for.
-  bool _isPointImmobile(String pointId, {required bool Function(String) structural}) {
+  /// Whether [pointId] has no motion left, so a grab would go nowhere. The backend's free set decides ([isPointPinned]: the
+  /// Point is not in the last solve's `free_point_ids`). On top of that the constraints' own Jacobian ([analyseSketchMobility]:
+  /// a rank, so redundant-but-consistent constraints don't fool it) may still refuse a Point the last answer calls free, for
+  /// instance one pinned by an edit the last solve has not seen yet; it never allows a Point the set pins.
+  bool _isPointImmobile(String pointId) {
+    if (isPointPinned(pointId)) return true;
     final lineEnds = {for (final e in lines.entries) e.key: (e.value.startPointId, e.value.endPointId)};
     final mobility = analyseSketchMobility(
       points: {for (final e in points.entries) e.key: (e.value.x, e.value.y)},
@@ -7913,7 +7851,7 @@ class SketchController extends ChangeNotifier {
       startIds: {pointId},
       pinnedPointIds: {..._lockedPointIds, if (_originPointId != null) _originPointId!},
     );
-    if (mobility.unsupported) return structural(pointId);
+    if (mobility.unsupported) return false;
     return mobility.mobilityOf(pointId) == 0;
   }
 
@@ -8229,7 +8167,9 @@ class SketchController extends ChangeNotifier {
 
   Future<void> _solveDuringDrag(List<String> anchorPointIds, bool Function() isStillActive) async {
     try {
-      await _api.solve(_sketchId!, anchorPointIds: anchorPointIds);
+      // `freedom: false`: no freedom analysis mid-drag, and the answer (which carries no free set) is not read: the colours and
+      // the padlock keep the last full answer until the drop's solve-and-refresh brings a new one.
+      await _api.solve(_sketchId!, anchorPointIds: anchorPointIds, freedom: false);
       // The drag may have ended (or moved to different geometry) while this
       // request was in flight - stale results are dropped, same convention
       // as every unsequenced PATCH in this file.
@@ -8466,7 +8406,7 @@ class SketchController extends ChangeNotifier {
       return false;
     }
     // Bug-fix round: mirrors [beginPointDrag]'s fully-pinned refusal.
-    if (isPointFullyPinned(line.startPointId) || isPointFullyPinned(line.endPointId)) {
+    if (isPointPinned(line.startPointId) || isPointPinned(line.endPointId)) {
       return false;
     }
     _draggingLineId = lineId;
