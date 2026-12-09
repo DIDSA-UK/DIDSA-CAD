@@ -18,6 +18,8 @@ session below gets it from the usual setup line. The owner rebuilds the Pi 5's b
 S also added **part 6** to the plan, a measured spike after P4-II (**P6** below), and an audit of the repo's saved sketches for
 redundancy (part 4's "Audit" note, `backend/tests/audit_sketch_redundancy.py`) that P4-I and P4-II re-run.
 
+**9 Dec, later: P4-I is merged** (DIDSA-CAD #461, DIDSA-VR #119): the backend refuses redundant constraints and dimensions (`422 redundant_constraint`). **P4-II is next**; the plan's "Found by 4a-4c: where each issue goes" adds to it (and to P6), and the P4-II and P6 briefs below name what.
+
 | Wave | Session | Repos to attach | Starts when | Model, effort |
 |---|---|---|---|---|
 | 1 | **P1** Backend freedom analysis | DIDSA-CAD, DIDSA-VR (for the env script) | done (merged with P5 and the plan update in one PR) | Opus, high |
@@ -26,8 +28,8 @@ redundancy (part 4's "Audit" note, `backend/tests/audit_sketch_redundancy.py`) t
 | 2 | **P2** Flutter colours | DIDSA-CAD, DIDSA-VR (env script) | done (#458) | Sonnet, medium |
 | 2 | **P3** VR colours | DIDSA-VR, DIDSA-CAD | P1 merged. **Done 9 Dec** (DIDSA-VR #117, DIDSA-CAD #460) | Sonnet, high |
 | 2 | **S** Solver state: patch py-slvs, then 5b | DIDSA-CAD, DIDSA-VR (env script) | done (#457, DIDSA-VR #115); the owner rebuilds the Pi 5 | Opus, high |
-| 3 | **P4-I** Refuse redundant constraints (4a-4c) | DIDSA-CAD, DIDSA-VR | P3 merged. **Done 9 Dec** (DIDSA-CAD #461, DIDSA-VR #119; merge DIDSA-CAD first) | Opus, high |
-| 4 | **P4-II** Independent shape sets, delete the repair stack (4d, 4e, deletion) | DIDSA-CAD, DIDSA-VR | P4-I merged | Opus, high |
+| 3 | **P4-I** Refuse redundant constraints (4a-4c) | DIDSA-CAD, DIDSA-VR | P3 merged. **Done, merged 9 Dec** (DIDSA-CAD #461, then DIDSA-VR #119) | Opus, high |
+| 4 | **P4-II** Independent shape sets, delete the repair stack (4d, 4e, deletion) | DIDSA-CAD, DIDSA-VR | **now** (P4-I merged 9 Dec) | Opus, high |
 | 5 | **P6** Freedom from the solver's own rank tests (a measured spike) | DIDSA-CAD, DIDSA-VR (env script) | P4-II merged | Opus, high |
 
 **Why these models.** Opus where the work needs judgement the plan cannot settle in advance: P1 calibrates a numerical method

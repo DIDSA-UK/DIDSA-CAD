@@ -4319,4 +4319,5 @@ the app build (screenshots in `docs/assembly-tree/d6-screenshots/` are test rend
   when none was made); Unfix's undo re-makes the Fixes with their numbers.
 - **Found:** two places 4a cannot answer (the plan's "Found by 4a-4c"): a restatement py-slvs cannot probe (doubt), and a sketch with a constraint the residual check does not
   cover (a conflict). Both create the constraint as before.
-- **Not verified:** how the messages read on a device. See the plan's Progress row for what ran.
+- **Merged 9 Dec** (#461, then DIDSA-VR #119). CI on #461 green (backend amd64 and arm64, client analyze-and-test); locally the whole backend suite 4068 passed, `flutter test` 5226 passed, DIDSA-VR `ci.sh` and all 71 e2e tests 0 failures. What is left open has a home in the plan's "Found by 4a-4c: where each issue goes" (P4-II, part 6, DIDSA-VR's parity follow-ups C9).
+- **Not verified:** how the messages read on a device; the Pi 5 server. See the plan's Progress row for what ran.
