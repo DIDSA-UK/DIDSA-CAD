@@ -11885,7 +11885,8 @@ class SketchController extends ChangeNotifier {
     await _runGuarded(() async {
       // Read before the delete. Each re-made Fix carries its constraint's old number: the backend does not check a numbered create for
       // redundancy (part 4a), so a Point another re-made Fix now determines is still fixed again (the first gets the number back; the
-      // others keep a new one, the number being taken).
+      // others keep a new one, the number being taken). Re-made Fixes have new ids (pre-existing: an older undo entry naming the old id
+      // then misses).
       final numbers = {for (final constraint in targets) constraint.id: _api.numberOf(constraint.id)};
       for (final constraint in targets) {
         await _api.deleteConstraint(_sketchId!, constraint.id);
@@ -11893,7 +11894,8 @@ class SketchController extends ChangeNotifier {
       _pushUndo(() async {
         for (final constraint in targets.reversed) {
           for (final pointId in constraint.pointIds) {
-            await _api.createFixedConstraint(_sketchId!, pointId, number: numbers[constraint.id]);
+            // Without a known number the re-make is checked: a refusal then means the Point is already determined (skipped).
+            await _unlessImplied(_api.createFixedConstraint(_sketchId!, pointId, number: numbers[constraint.id]));
           }
         }
       });
@@ -16741,10 +16743,11 @@ class SketchController extends ChangeNotifier {
         // specific orientation would) is genuinely superseded here.
         final mismatched = _findDistanceConstraint(pointAId, pointBId);
         // Read before the delete below. Putting the linear one back carries its number: it keeps its name and, as a re-make of what was
-        // there, is not checked for redundancy (part 4a), so it cannot itself be refused.
+        // there, is not checked for redundancy (part 4a). Without a known number it is checked, and a refusal then means the sketch already
+        // implies it: nothing to put back.
         final mismatchedNumber = mismatched == null ? null : _api.numberOf(mismatched.id);
         Future<void> recreateMismatched() async {
-          await _api.createDistanceConstraint(
+          await _unlessImplied(_api.createDistanceConstraint(
             _sketchId!,
             mismatched!.pointAId,
             mismatched.pointBId,
@@ -16752,7 +16755,7 @@ class SketchController extends ChangeNotifier {
             number: mismatchedNumber,
             orientation: mismatched.orientation,
             provisional: mismatched.provisional,
-          );
+          ));
         }
 
         final replaces = mismatched != null && mismatched.orientation == 'linear';
@@ -16766,12 +16769,15 @@ class SketchController extends ChangeNotifier {
             distanceValue,
             orientation: orientation,
           );
-        } on ApiException catch (e) {
-          // A refused dimension (part 4a) puts back the linear one it would have replaced: nothing is left changed. The solve reads the
-          // constraints again, so the local copy has the re-made one (a new id) and not the deleted one.
-          if (e.isRedundantConstraint && replaces) {
-            await recreateMismatched();
-            await _solveAndTrackDof();
+        } on ApiException {
+          // A refused dimension (part 4a), or any other failure, puts back the linear one it would have replaced. The solve reads the
+          // constraints again, so the local copy has the re-made one (a new id) and not the deleted one. A failure while putting it back
+          // is not shown: the create's own error is what the user needs (a refusal cancels the ghost in confirmGhostValue).
+          if (replaces) {
+            try {
+              await recreateMismatched();
+              await _solveAndTrackDof();
+            } catch (_) {}
           }
           rethrow;
         }

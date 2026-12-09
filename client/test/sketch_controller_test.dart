@@ -92,6 +92,9 @@ class _FakeBackend {
   /// Part 4a of docs/bug-report-2026-12-03-sketch-dof-plan.md: given a constraint create body, the `kind` ("dimension" / "relation") to refuse it
   /// with as the real backend refuses a redundant one (`422 redundant_constraint`), or null to make it. Null (the default) refuses nothing.
   String? Function(Map<String, dynamic> body)? redundantKind;
+
+  /// Given a constraint create body, true to fail it with a plain 400 (not a redundancy refusal). Null (the default) fails nothing.
+  bool Function(Map<String, dynamic> body)? failCreate;
   // Sketcher-roadmap Phase 7 (2D Pattern/Mirror).
   final Map<String, Map<String, dynamic>> patternInstances = {};
   final Map<String, Map<String, dynamic>> mirrorInstances = {};
@@ -2552,6 +2555,7 @@ class _FakeBackend {
 
     final constraintsCollectionMatch = RegExp(r'^/sketch/sketches/[^/]+/constraints$').hasMatch(path);
     if (constraintsCollectionMatch && request.method == 'POST') {
+      if (failCreate?.call(body) ?? false) return _json({'detail': 'refused for the test'}, 400);
       final refusedKind = body['number'] == null ? redundantKind?.call(body) : null;
       if (refusedKind != null) {
         return _json({
@@ -3287,6 +3291,41 @@ void main() {
       expect(controller.canUndo, isTrue); // the line's own entry, nothing for the refused constraint
       await controller.undo();
       expect(controller.lines, isEmpty);
+    });
+
+    Future<void> linearThenHorizontalOnTwoPoints() async {
+      controller.selectDrawTool(SketchTool.point);
+      await controller.handleCanvasTap(0, 0);
+      await controller.handleCanvasTap(3, 4);
+      controller.enterDimensionMode();
+      await controller.handleCanvasTap(0, 0);
+      await controller.handleCanvasTap(3, 4);
+      await controller.confirmGhostValue('linear', 5.0);
+      await controller.handleCanvasTap(0, 0);
+      await controller.handleCanvasTap(3, 4);
+    }
+
+    test('a refused horizontal dimension whose linear one has no known number: the re-make is refused too, the refusal still shows', () async {
+      await linearThenHorizontalOnTwoPoints(); // numbering off: the client knows no numbers
+      backend.redundantKind = (body) => body.containsKey('distance') ? 'dimension' : null;
+
+      await controller.confirmGhostValue('h', 3.0);
+
+      expect(controller.errorMessage, 'Already defined by other dimensions or relations');
+      expect(controller.ghosts, isEmpty);
+      expect(backendConstraintsOfType('distance'), isEmpty); // the sketch implies the linear one: not put back
+    });
+
+    test('a horizontal dimension that fails for another reason also puts back the linear one it replaced', () async {
+      await linearThenHorizontalOnTwoPoints();
+      backend.failCreate = (body) => body['orientation'] == 'horizontal';
+
+      await controller.confirmGhostValue('h', 3.0);
+
+      expect(controller.errorMessage, isNotNull);
+      final distances = backendConstraintsOfType('distance');
+      expect(distances, hasLength(1));
+      expect(distances.single['orientation'], 'linear');
     });
 
     Future<void> threeLinesSelected() async {
