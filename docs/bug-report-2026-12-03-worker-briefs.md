@@ -12,13 +12,15 @@ repo, so P1-P5 stand as written; the tree work (contract v6) changed Part O, whi
 New session **S** (the solver's own state bug) runs in wave 2 and gates P4-I; P4-I and P4-II carry the other findings.
 
 **9 Dec: S (DIDSA-CAD #457, DIDSA-VR #115) and P2 (#458) are merged.** P3 is done (DIDSA-VR #117 and the doc PR #460, 9 Dec; see its Progress row) and is the last session before P4-I. Since S, the backend runs
-py-slvs `1.0.6+didsa.1`, built from source with DIDSA-CAD's patch: `tools/setup_test_env.sh backend` builds it (about 20 s; a C/C++
+py-slvs `1.0.6+didsa.1` (`+didsa.2` since P6: the free flags), built from source with DIDSA-CAD's patch: `tools/setup_test_env.sh backend` builds it (about 20 s; a C/C++
 compiler, `patch` and PyPI access, the compiler installed with apt when missing) and replaces PyPI's wheel in an older env, so every
 session below gets it from the usual setup line. The owner rebuilds the Pi 5's backend image (`backend/third_party/py-slvs/README.md`).
 S also added **part 6** to the plan, a measured spike after P4-II (**P6** below), and an audit of the repo's saved sketches for
 redundancy (part 4's "Audit" note, `backend/tests/audit_sketch_redundancy.py`) that P4-I and P4-II re-run.
 
 **9 Dec, later: P4-I is merged** (DIDSA-CAD #461, DIDSA-VR #119): the backend refuses redundant constraints and dimensions (`422 redundant_constraint`). **P4-II is next**; the plan's "Found by 4a-4c: where each issue goes" adds to it (and to P6), and the P4-II and P6 briefs below name what.
+
+**10 Dec: P6 is merged** (DIDSA-CAD #463): freedom is read from py-slvs's own flags for code-0 solves (`1.0.6+didsa.2`), the probes are the fallback. The owner rebuilds the Pi 5's image and runs the on-device checks under part 6's "As built" in the plan. Every session in this file is now done.
 
 | Wave | Session | Repos to attach | Starts when | Model, effort |
 |---|---|---|---|---|
@@ -29,8 +31,8 @@ redundancy (part 4's "Audit" note, `backend/tests/audit_sketch_redundancy.py`) t
 | 2 | **P3** VR colours | DIDSA-VR, DIDSA-CAD | P1 merged. **Done 9 Dec** (DIDSA-VR #117, DIDSA-CAD #460) | Sonnet, high |
 | 2 | **S** Solver state: patch py-slvs, then 5b | DIDSA-CAD, DIDSA-VR (env script) | done (#457, DIDSA-VR #115); the owner rebuilds the Pi 5 | Opus, high |
 | 3 | **P4-I** Refuse redundant constraints (4a-4c) | DIDSA-CAD, DIDSA-VR | P3 merged. **Done, merged 9 Dec** (DIDSA-CAD #461, then DIDSA-VR #119) | Opus, high |
-| 4 | **P4-II** Independent shape sets, delete the repair stack (4d, 4e, deletion) | DIDSA-CAD, DIDSA-VR | **now** (P4-I merged 9 Dec) | Opus, high |
-| 5 | **P6** Freedom from the solver's own rank tests (a measured spike) | DIDSA-CAD, DIDSA-VR (env script) | P4-II merged | Opus, high |
+| 4 | **P4-II** Independent shape sets, delete the repair stack (4d, 4e, deletion) | DIDSA-CAD, DIDSA-VR | P4-I merged. **Done, merged** (DIDSA-CAD #462, DIDSA-VR #120) | Opus, high |
+| 5 | **P6** Freedom from the solver's own rank tests (a measured spike) | DIDSA-CAD, DIDSA-VR (env script) | P4-II merged. **Done, merged** (DIDSA-CAD #463, 10 Dec; the plan's Progress row 6): the probes replaced for code 0; py-slvs `1.0.6+didsa.2`, the owner rebuilds the Pi 5 | Opus, high |
 
 **Why these models.** Opus where the work needs judgement the plan cannot settle in advance: P1 calibrates a numerical method
 (thresholds, the probe's failure modes) that every later part trusts; P5 is small but every earlier attempt at this code had a subtle

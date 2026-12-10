@@ -1,6 +1,115 @@
 --- a/py_slvs/src/system.cpp
 +++ b/py_slvs/src/system.cpp
-@@ -186,6 +186,18 @@
+@@ -7,6 +7,7 @@
+ // Copyright 2008-2013 Jonathan Westhues.
+ //-----------------------------------------------------------------------------
+ #include "solvespace.h"
++#include <vector> // DIDSA-CAD patch: FindFreeParams
+ 
+ // This tolerance is used to determine whether two (linearized) constraints
+ // are linearly dependent. If this is too small, then we will attempt to
+@@ -84,8 +85,9 @@
+     return false;
+ }
+ 
+-void System::SolveBySubstitution(void) {
++int System::SolveBySubstitution(void) {
+     int i;
++    int selfSubstituted = 0;
+     for(i = 0; i < eq.n; i++) {
+         Equation *teq = &(eq.elem[i]);
+         Expr *tex = teq->e;
+@@ -102,6 +104,14 @@
+                 // or an error to flag later.
+                 continue;
+             }
++            // DIDSA-CAD patch (backend/third_party/py-slvs/README.md): an
++            // earlier substitution already made a and b the same parameter,
++            // so this equation repeats one before it (a Vertical given twice,
++            // a loop of Coincidents). What follows still drops it and
++            // removes the parameter as before (unchanged), which hides the
++            // redundancy from the rank test and makes the DOF and the free
++            // flags wrong; count it so the caller knows not to trust them.
++            if(a.v == b.v) selfSubstituted++;
+ 
+             if(IsDragged(a)) {
+                 // A is being dragged, so A should stay, and B should go
+@@ -128,6 +138,74 @@
+             teq->tag = EQ_SUBSTITUTED;
+         }
+     }
++    return selfSubstituted;
++}
++
++//-----------------------------------------------------------------------------
++// DIDSA-CAD patch (backend/third_party/py-slvs/README.md): SolveSpace's
++// free-parameter test, asked another way. A parameter of the big system
++// (tag 0) is free when it can move along the solution set to first order,
++// i.e. when its unit vector is not in the Jacobian's row space. Upstream
++// asked that once per parameter: tag it, WriteJacobian(0) (which rebuilds
++// and differentiates every equation symbolically), evaluate, and see
++// whether CalculateRank drops, a row counting as lost when its squared
++// residual is <= RANK_MAG_TOLERANCE^2 in the sketch's own units. Seconds on
++// a 32-sided polygon, and about n^4 as a sketch grows. Here every column is
++// asked at once: the Jacobian (written by Solve's WriteJacobian(0), at the
++// solution) is evaluated once, its rows orthonormalised (Gram-Schmidt,
++// twice), and a column k is free when 1 - sum_i Q[i][k]^2, the part of its
++// unit vector outside the row space, is above FREE_TOLERANCE. O(m^2 n), the
++// order of one Newton step. Not the same test: it does not depend on how
++// an equation is scaled, where upstream's absolute cut does. Calibrated
++// against upstream's on the 785 sketches the backend's tests analyse (9,358
++// parameters): every one it called fixed read <= 6.7e-16 here, every one it
++// called free >= 1.6e-7; 1e-10 sits between, and the flags were the same
++// for all of them.
++//-----------------------------------------------------------------------------
++void System::FindFreeParams(void) {
++    const double FREE_TOLERANCE = 1e-10;
++    int i, j, k, p;
++    int m = mat.m, n = mat.n;
++    EvalJacobian();
++    std::vector<double> q((size_t)m * (size_t)n);
++    for(i = 0; i < m; i++) {
++        for(j = 0; j < n; j++) {
++            q[(size_t)i * n + j] = mat.A.num[i][j];
++        }
++    }
++    std::vector<bool> kept(m, false);
++    double tol = RANK_MAG_TOLERANCE*RANK_MAG_TOLERANCE;
++    for(i = 0; i < m; i++) {
++        double *qi = &q[(size_t)i * n];
++        // Twice: one Gram-Schmidt pass loses orthogonality on nearly
++        // dependent rows, and the test below needs Q orthonormal to well
++        // under FREE_TOLERANCE ("twice is enough").
++        for(int pass = 0; pass < 2; pass++) {
++            for(p = 0; p < i; p++) {
++                if(!kept[p]) continue;
++                double *qp = &q[(size_t)p * n];
++                double dot = 0;
++                for(j = 0; j < n; j++) dot += qi[j] * qp[j];
++                for(j = 0; j < n; j++) qi[j] -= dot * qp[j];
++            }
++        }
++        double mag = 0;
++        for(j = 0; j < n; j++) mag += qi[j] * qi[j];
++        if(mag > tol) {
++            double norm = sqrt(mag);
++            for(j = 0; j < n; j++) qi[j] /= norm;
++            kept[i] = true;
++        }
++    }
++    for(k = 0; k < n; k++) {
++        double inRowSpace = 0;
++        for(i = 0; i < m; i++) {
++            if(kept[i]) inRowSpace += q[(size_t)i * n + k] * q[(size_t)i * n + k];
++        }
++        if(1 - inRowSpace > FREE_TOLERANCE) {
++            param.FindById(mat.param[k])->free = true;
++        }
++    }
+ }
+ 
+ //-----------------------------------------------------------------------------
+@@ -186,6 +264,18 @@
      int i, j, ip, jp, imax = 0;
      double max, temp;
  
@@ -19,7 +128,7 @@
      for(i = 0; i < n; i++) {
          // We are trying eliminate the term in column i, for rows i+1 and
          // greater. First, find a pivot (between rows i and N-1).
-@@ -221,6 +233,7 @@
+@@ -221,6 +311,7 @@
      // We've put the matrix in upper triangular form, so at this point we
      // can solve by back-substitution.
      for(i = n - 1; i >= 0; i--) {
@@ -27,6 +136,154 @@
          if(ffabs(A[i][i]) < 1e-20) continue;
  
          temp = B[i];
+@@ -419,7 +510,7 @@
+     param.ClearTags();
+     eq.ClearTags();
+ 
+-    SolveBySubstitution();
++    absorbed = SolveBySubstitution();
+ 
+     // Before solving the big system, see if we can find any equations that
+     // are soluble alone. This can be a huge speedup. We don't know whether
+@@ -477,35 +568,32 @@
+         for(i = 0; i < param.n; i++) {
+             Param *p = &(param.elem[i]);
+             p->free = false;
+-
+-            if(andFindFree) {
+-                if(p->tag == 0) {
+-                    p->tag = VAR_DOF_TEST;
+-                    WriteJacobian(0);
+-                    EvalJacobian();
+-                    int rank = CalculateRank();
+-                    if(rank == mat.m) {
+-                        p->free = true;
+-                    }
+-                    p->tag = 0;
+-                }
+-            }
+         }
++        // DIDSA-CAD patch (backend/third_party/py-slvs/README.md): the same
++        // question, asked of every parameter at once.
++        if(andFindFree) FindFreeParams();
+     }
+     // System solved correctly, so write the new values back in to the
+     // main parameter table.
+     for(i = 0; i < param.n; i++) {
+         Param *p = &(param.elem[i]);
+         double val;
++        bool free;
+         if(p->tag == VAR_SUBSTITUTED) {
+-            val = param.FindById(p->substd)->val;
++            // DIDSA-CAD patch: a parameter substitution removed takes the
++            // free flag of the one it was replaced by, as it takes its value
++            // (it used to keep false whatever its partner's freedom).
++            Param *partner = param.FindById(p->substd);
++            val = partner->val;
++            free = partner->free;
+         } else {
+             val = p->val;
++            free = p->free;
+         }
+         Param *pp = SK.GetParam(p->h);
+         pp->val = val;
+         pp->known = true;
+-        pp->free = p->free;
++        pp->free = free;
+     }
+     return rankOk ? System::SOLVED_OKAY : System::REDUNDANT_OKAY;
+ 
+--- a/py_slvs/src/solvespace.h
++++ b/py_slvs/src/solvespace.h
+@@ -460,7 +460,11 @@
+ 
+     void WriteEquationsExceptFor(hConstraint hc, Group *g);
+     void FindWhichToRemoveToFixJacobian(Group *g, List<hConstraint> *bad);
+-    void SolveBySubstitution(void);
++    // DIDSA-CAD patch: returns how many equations substitution reduced to
++    // "a - a" (see system.cpp); Solve keeps its own count in `absorbed`.
++    int SolveBySubstitution(void);
++    void FindFreeParams(void); // DIDSA-CAD patch (system.cpp)
++    int absorbed;
+ 
+     bool IsDragged(hParam p);
+ 
+--- a/py_slvs/src/lib.cpp
++++ b/py_slvs/src/lib.cpp
+@@ -256,6 +256,7 @@
+     bool andFindBad = ssys->calculateFaileds ? true : false;
+     bool andFindFree = ssys->findFreeParams ? true : false;
+     int how = SYS.Solve(&g, &(ssys->dof), &bad, andFindBad, andFindFree);
++    ssys->absorbed = SYS.absorbed; // DIDSA-CAD patch (see system.cpp)
+ 
+     switch(how) {
+         case System::SOLVED_OKAY:
+--- a/py_slvs/include/slvs.h
++++ b/py_slvs/include/slvs.h
+@@ -197,6 +197,11 @@
+     /* The solver indicates the number of unconstrained degrees of freedom. */
+     int                 dof;
+ 
++    /* DIDSA-CAD patch: how many equations substitution found repeating an
++     * earlier one (reduced to "a - a"). Such a system is redundant, but the
++     * rank test does not see it: dof and the free flags are then not exact. */
++    int                 absorbed;
++
+     /* The solver indicates whether the solution succeeded. */
+ #define SLVS_RESULT_OKAY                0
+ #define SLVS_RESULT_INCONSISTENT        1
+--- a/py_slvs/src/swig/slvs_swig.hpp
++++ b/py_slvs/src/swig/slvs_swig.hpp
+@@ -24,6 +24,8 @@
+     Slvs_hEntity EntityHandle;
+     Slvs_hConstraint ConstraintHandle;
+     int Dof;
++    // DIDSA-CAD patch: Slvs_System.absorbed of the last solve (-1 before one).
++    int Absorbed;
+ 
+     System() {
+         reset();
+@@ -39,6 +41,7 @@
+         EntityHandle = 0;
+         ConstraintHandle = 0;
+         Dof = -1;
++        Absorbed = -1;
+     }
+ 
+     int solve(Slvs_hGroup group=0, bool reportFailed=false, bool findFreeParams=false) {
+@@ -70,13 +73,20 @@
+         }catch(std::exception &) {
+             Failed.clear();
+             Dof = -1;
++            Absorbed = -1;
+             throw;
+         }
+         Dof = sys.dof;
++        Absorbed = sys.absorbed;
+ 
++        // DIDSA-CAD patch: copy each parameter's free flag back with its
++        // value (set when solve is called with findFreeParams).
+         int i = 0;
+-        for(auto &v : ParamMap)
+-            v.second.val = Param[i++].val;
++        for(auto &v : ParamMap) {
++            v.second.val = Param[i].val;
++            v.second.free = Param[i].free;
++            i++;
++        }
+         if(reportFailed)
+             Failed.resize(sys.faileds);
+         return sys.result;
+--- a/py_slvs/src/swig/slvs.i
++++ b/py_slvs/src/swig/slvs.i
+@@ -42,6 +42,7 @@
+ 
+ %immutable System::Failed;
+ %immutable System::Dof;
++%immutable System::Absorbed;
+ 
+ %include "slvs_swig.hpp"
+ 
 --- a/pyproject.toml
 +++ b/pyproject.toml
 @@ -1,3 +1,3 @@
@@ -41,7 +298,7 @@
      setup(
          name='py_slvs',
 -        version='1.0.6',
-+        version='1.0.6+didsa.1',
++        version='1.0.6+didsa.2',
          packages=['py_slvs'],
          license='Gnu General Public License 3.0',
          author='Zheng, Lei',

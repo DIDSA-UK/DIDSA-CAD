@@ -46,7 +46,7 @@ class RedundancyCheck:
     """The two solves the decision was made from (scratch copies; the sketch itself is never touched). `analysed`: whether the freedom analysis
     ran (both plain solves converged and nothing moved); without it `before` / `after` are plain solves (`freedom=False`) and nothing is refused.
     `moved`: the largest distance a Point moved between the two plain solves (mm). `implied_by_rank`: "before" converged and "after" answered
-    4 / 5 with nothing moved (see the module docstring); the analyses are not run then."""
+    4 / 5 with nothing moved (see the module docstring); the analyses are not run then. Neither solve carries a failed list (`find_failed`)."""
 
     before: SolveResult
     after: SolveResult
@@ -76,12 +76,13 @@ def check_redundancy(before: Sketch, after: Sketch) -> RedundancyCheck:
     Starting `after` from the solved `before` matters when the stored sketch is not at a solution (a Point edited with no solve since): an
     implied constraint still moves nothing from there, where two solves from the unsolved start could land apart."""
     plain_before = copy.deepcopy(before)
-    before_result = solve_sketch(plain_before, freedom=False)
+    # `find_failed=False`: only convergence is read here, never the failed list (its search was nearly all of a refusal's cost).
+    before_result = solve_sketch(plain_before, freedom=False, find_failed=False)
     plain_after = copy.deepcopy(after)
     for point_id, point in plain_before.points.items():
         if point_id in plain_after.points:
             plain_after.points[point_id].x, plain_after.points[point_id].y = point.x, point.y
-    after_result = solve_sketch(plain_after, freedom=False)
+    after_result = solve_sketch(plain_after, freedom=False, find_failed=False)
     moved = max(
         (
             math.hypot(point.x - plain_before.points[point_id].x, point.y - plain_before.points[point_id].y)
@@ -108,8 +109,17 @@ def check_redundancy(before: Sketch, after: Sketch) -> RedundancyCheck:
     # Imported here, as solve_sketch does (`freedom` builds its probe systems with the solver's own helpers).
     from app.sketch import freedom
 
-    for result, solved in ((before_result, plain_before), (after_result, plain_after)):
-        analysis = freedom.analyse_freedom(solved)
+    analyses = [freedom.analyse_freedom(plain_before), freedom.analyse_freedom(plain_after)]
+    # The same method for both counts (plan part 6): the flags may answer one side and the probes the other (the new constraint adds a
+    # helper Point, or absorbs an equation), and the probes can read one off where the flags do not, so a count that dropped could read
+    # the same. Then both are the probes' (the old rule).
+    # (A lower bound on either side is never refused, so there is nothing to re-answer then.)
+    if {analysis.answered_by for analysis in analyses} == {"flags", "probes"} and not any(a.dof_is_lower_bound for a in analyses):
+        analyses = [
+            freedom.analyse_freedom(solved, solver_flags=False) if analysis.answered_by == "flags" else analysis
+            for analysis, solved in zip(analyses, (plain_before, plain_after))
+        ]
+    for result, analysis in zip((before_result, after_result), analyses):
         result.dof = analysis.dof
         result.dof_is_lower_bound = analysis.dof_is_lower_bound
         result.free_point_ids = sorted(analysis.free_point_ids)

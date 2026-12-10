@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the backend's py-slvs: py-slvs 1.0.6's PyPI sdist with this folder's patch, as a wheel versioned 1.0.6+didsa.1.
+# Builds the backend's py-slvs: py-slvs 1.0.6's PyPI sdist with this folder's patch, as a wheel versioned 1.0.6+didsa.2.
 # Why, and what the patch changes: README.md next to this file.
 #
 # Usage: backend/third_party/py-slvs/build_wheel.sh PYTHON OUT_DIR
@@ -51,4 +51,4 @@ cd "$work/py_slvs-1.0.6"
 rm -rf _skbuild # the sdist ships its author's CMake build tree; never reuse it
 patch -p1 --forward < "$here/py-slvs-1.0.6-didsa.patch"
 "$python" -m pip wheel --no-deps -w "$out" .
-ls "$out"/py_slvs-1.0.6+didsa.1-*.whl
+ls "$out"/py_slvs-1.0.6+didsa.2-*.whl

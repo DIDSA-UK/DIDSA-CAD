@@ -21,7 +21,7 @@ from app.sketch.models import Sketch
 from app.sketch.solver import solve_sketch
 
 _DATA = Path(__file__).parent / "data"
-_PATCHED_VERSION = "1.0.6+didsa.1"
+_PATCHED_VERSION = "1.0.6+didsa.2"
 
 
 def _poisoning_sketch() -> Sketch:
