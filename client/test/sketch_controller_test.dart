@@ -740,6 +740,8 @@ class _FakeBackend {
           slot['arc2_id'],
           slot['line1_id'],
           slot['line2_id'],
+          slot['chord1_id'],
+          slot['chord2_id'],
         ]) {
           lines.remove(entityId);
           arcs.remove(entityId);
@@ -2312,29 +2314,28 @@ class _FakeBackend {
       final arc2RadiusConstraintId = arcs[arc2Id]!.remove('_radius_constraint_id') as String;
       constraints.remove(arc2RadiusConstraintId);
       final radiusConstraintId = arcs[arc1Id]!.remove('_radius_constraint_id') as String;
-      for (final radiusPointId in [cId, dId]) {
-        final equalRadiusId = _newId('constraint');
-        constraints[equalRadiusId] = {
-          'id': equalRadiusId,
-          'type': 'equal_radius',
-          'center1_point_id': center1Id,
-          'radius1_point_id': aId,
-          'center2_point_id': center2Id,
-          'radius2_point_id': radiusPointId,
-        };
-        constraintIds.add(equalRadiusId);
+      // DOF plan part 4d: two construction chords (a to b, c to d) hold each centre between its rim Points, and line1
+      // is parallel to the centreline and as long: an independent set, the same as the real backend.
+      String newChord(String startId, String endId) {
+        final chordId = _newId('line');
+        lines[chordId] = {'id': chordId, 'start_point_id': startId, 'end_point_id': endId, 'length': 2 * radius, 'construction': true};
+        return chordId;
       }
-      for (final entry in [(arc1Id, line1Id), (arc1Id, line2Id), (arc2Id, line1Id), (arc2Id, line2Id)]) {
-        final tangentId = _newId('constraint');
-        constraints[tangentId] = {
-          'id': tangentId,
-          'type': 'tangent',
-          'center_point_id': entry.$1 == arc1Id ? center1Id : center2Id,
-          'radius_point_id': entry.$1 == arc1Id ? aId : cId,
-          'line_id': entry.$2,
-        };
-        constraintIds.add(tangentId);
+
+      final chord1Id = newChord(aId, bId);
+      final chord2Id = newChord(cId, dId);
+      String newConstraint(Map<String, dynamic> fields) {
+        final constraintId = _newId('constraint');
+        constraints[constraintId] = {'id': constraintId, ...fields};
+        constraintIds.add(constraintId);
+        return constraintId;
       }
+
+      newConstraint({'type': 'point_on_line', 'point_id': center1Id, 'line_id': chord1Id});
+      newConstraint({'type': 'perpendicular', 'line1_id': chord1Id, 'line2_id': centerlineId});
+      newConstraint({'type': 'point_on_line', 'point_id': center2Id, 'line_id': chord2Id});
+      newConstraint({'type': 'parallel', 'line1_id': line1Id, 'line2_id': centerlineId});
+      newConstraint({'type': 'equal_length', 'line1_id': line1Id, 'line2_id': centerlineId});
       constraintIds.add(radiusConstraintId);
 
       final slot = {
@@ -2350,6 +2351,8 @@ class _FakeBackend {
         'b_point_id': bId,
         'c_point_id': cId,
         'd_point_id': dId,
+        'chord1_id': chord1Id,
+        'chord2_id': chord2Id,
         'radius': radius,
         'construction': body['construction'] as bool? ?? false,
         // Not part of the real API response - kept only so this fake's own
@@ -6444,8 +6447,8 @@ void main() {
     expect(slot.d.$2, closeTo(5, 1e-9));
   });
 
-  test('the slot tool places both centers then width across three taps, creating 2 Arcs, 2 Lines, and a '
-      'construction centerline, wired with a single shared radius and real tangency', () async {
+  test('the slot tool places both centers then width across three taps, creating 2 Arcs, 2 Lines, a '
+      'construction centerline and two construction chords, wired with a single shared radius and an independent set', () async {
     controller.selectDrawTool(SketchTool.slot);
     await controller.handleCanvasTap(0, 0);
     await controller.handleCanvasTap(20, 0);
@@ -6454,21 +6457,27 @@ void main() {
     expect(controller.errorMessage, isNull);
     expect(controller.slotInProgress, isFalse);
     expect(controller.arcs.length, 2);
-    // 2 straight sides + 1 construction centerline between the two centres.
-    expect(controller.lines.length, 3);
-    final centerline = controller.lines.values.firstWhere((line) => line.construction);
-    expect(centerline.startPointId, isNotNull);
-    expect(centerline.endPointId, isNotNull);
-    // A single real, editable radius dimension for the whole Slot: arc1's
-    // own one real DistanceConstraint (feedback round: an Arc now has
-    // exactly one, with its own end Point tied via EqualRadiusConstraint
-    // instead of a second independent DistanceConstraint). Every other
-    // radius tie - arc1's own end, arc2's own internal tie (kept - its own
-    // radius DistanceConstraint was deleted, not this), and the 2 new ties
-    // back to arc1 - is an EqualRadiusConstraint instead.
+    // 2 straight sides + the construction centerline between the two centres + the two construction chords
+    // across the end caps (DOF plan part 4d).
+    expect(controller.lines.length, 5);
+    final slot = controller.slots.values.single;
+    final centerline = controller.lines[slot.centerlineId]!;
+    expect(centerline.construction, isTrue);
+    expect(centerline.startPointId, slot.center1PointId);
+    expect(centerline.endPointId, slot.center2PointId);
+    final chord1 = controller.lines[slot.chord1Id]!, chord2 = controller.lines[slot.chord2Id]!;
+    expect((chord1.startPointId, chord1.endPointId, chord1.construction), (slot.aPointId, slot.bPointId, true));
+    expect((chord2.startPointId, chord2.endPointId, chord2.construction), (slot.cPointId, slot.dPointId, true));
+    // A single real, editable radius dimension for the whole Slot: arc1's own one real DistanceConstraint. Each
+    // Arc keeps its own end tied to its start by an EqualRadiusConstraint; each centre lies on its chord, chord1 is
+    // square to the centreline, and line1 is parallel to the centreline and as long: no tangency, nothing implied.
     expect(controller.constraints.values.whereType<DistanceConstraintDto>().length, 1);
-    expect(controller.constraints.values.whereType<EqualRadiusConstraintDto>().length, 4);
-    expect(controller.constraints.values.whereType<TangentConstraintDto>().length, 4);
+    expect(controller.constraints.values.whereType<EqualRadiusConstraintDto>().length, 2);
+    expect(controller.constraints.values.whereType<TangentConstraintDto>(), isEmpty);
+    expect(controller.constraints.values.whereType<PointOnLineConstraintDto>().length, 2);
+    expect(controller.constraints.values.whereType<PerpendicularConstraintDto>().length, 1);
+    expect(controller.constraints.values.whereType<ParallelConstraintDto>().length, 1);
+    expect(controller.constraints.values.whereType<EqualLengthConstraintDto>().length, 1);
 
     final arc1 = controller.arcs.values.first; // centered at center 1 (the origin)
     final arc2 = controller.arcs.values.last; // centered at center 2

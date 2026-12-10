@@ -16,6 +16,13 @@ What is not refused here:
   differ (a sketch of two circles and a free point read 19 before a Circle-Circle distance and 20 after it, both "exact"). Only when nothing
   moved are both analyses run, at the same solution, and the count must be exactly the same to refuse (a count that rose is a counting error:
   doubt). This also keeps the common case cheap: a dimension typed with a new value costs two plain solves, not two analyses.
+
+Since the plan's deletion step (part 4), a converged solve is `result_code` 0 and nothing else. A sketch that converges before the new
+constraint and answers 4 / 5 (redundant) with it, solved from where "before" left the Points and with nothing moved, gains an equation that
+holds and that py-slvs's rank test finds dependent: refused without the freedom analysis (`implied_by_rank`), for two plain solves. This is
+also the restatement py-slvs cannot probe (a second Horizontal on a line-drawn rectangle with a line-to-line distance: code 5 where it is,
+code 1 from any nudge), which part 4a had to create as doubt. "After" at code 0 still needs the counts: SolveSpace absorbs a repeated
+substitution equation (Vertical twice) without a redundancy flag.
 """
 
 from __future__ import annotations
@@ -25,7 +32,7 @@ import math
 from dataclasses import dataclass
 
 from app.sketch.models import Sketch
-from app.sketch.solver import SolveResult, solve_sketch
+from app.sketch.solver import SolveResult, _measured_dimensions_hold, constraints_not_holding, solve_sketch
 
 
 # How far a Point may move when the new constraint is solved in and still count as "nothing moved". py-slvs's noise is absolute (2-4e-4 mm,
@@ -38,16 +45,21 @@ _MOVED_MM = 1e-3
 class RedundancyCheck:
     """The two solves the decision was made from (scratch copies; the sketch itself is never touched). `analysed`: whether the freedom analysis
     ran (both plain solves converged and nothing moved); without it `before` / `after` are plain solves (`freedom=False`) and nothing is refused.
-    `moved`: the largest distance a Point moved between the two plain solves (mm)."""
+    `moved`: the largest distance a Point moved between the two plain solves (mm). `implied_by_rank`: "before" converged and "after" answered
+    4 / 5 with nothing moved (see the module docstring); the analyses are not run then."""
 
     before: SolveResult
     after: SolveResult
     analysed: bool
     moved: float
+    implied_by_rank: bool = False
 
     @property
     def redundant(self) -> bool:
-        """True only on an exact answer at one solution: analysed, both converged, neither count a lower bound, the same count."""
+        """True on py-slvs's rank answer (`implied_by_rank`) or on an exact answer at one solution: analysed, both converged, neither count
+        a lower bound, the same count."""
+        if self.implied_by_rank:
+            return True
         before, after = self.before, self.after
         if not self.analysed or not (before.converged and after.converged):
             return False
@@ -78,6 +90,19 @@ def check_redundancy(before: Sketch, after: Sketch) -> RedundancyCheck:
         ),
         default=0.0,
     )
+    # The rank answer alone does not say the new constraint holds: py-slvs answers 4 / 5 for an inconsistent system too, and its
+    # best-effort positions may barely move. So the new constraint must hold where the sketch is, checked alone and to its own size
+    # (`constraints_not_holding`), and a side-specific measured dimension (a helper Point on the wrong side, not a sketch Point and
+    # so not in `moved`) must hold too, as `solve_is_accepted` would have asked.
+    new_constraint_ids = [constraint_id for constraint_id in plain_after.constraints if constraint_id not in plain_before.constraints]
+    if (
+        before_result.converged
+        and after_result.result_code in (4, 5)
+        and moved <= _MOVED_MM
+        and _measured_dimensions_hold(plain_after)
+        and not constraints_not_holding(plain_after, new_constraint_ids)
+    ):
+        return RedundancyCheck(before=before_result, after=after_result, analysed=False, moved=moved, implied_by_rank=True)
     if not (before_result.converged and after_result.converged) or not moved <= _MOVED_MM:
         return RedundancyCheck(before=before_result, after=after_result, analysed=False, moved=moved)
     # Imported here, as solve_sketch does (`freedom` builds its probe systems with the solver's own helpers).

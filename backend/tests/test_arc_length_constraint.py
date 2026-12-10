@@ -133,8 +133,10 @@ def test_point_ids_are_the_arcs_three_points_and_block_their_deletion():
 
 
 def test_a_point_merge_rewrites_the_dimension_to_the_kept_point():
+    # The radius is left provisional: with it confirmed and the centre fixed, pinning the end as well would restate the radius (a redundant
+    # system, which since the plan's part 4 is not converged, so the merge is refused as a conflict). Here the pinned end sets the radius.
     sketch = new_sketch()
-    arc = _quarter_arc(sketch)
+    arc = _quarter_arc(sketch, confirm_radius=False)
     constraint = sketch.add_arc_length_constraint(arc.id, 20.0)
     assert solve_sketch(sketch).converged
     # A loose line end fixed exactly where the arc's end is: the fixed one is kept, the arc's end absorbed.

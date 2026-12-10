@@ -20,11 +20,7 @@ test_bugfix_horizontal_vertical_distance_sign.py already covers.
 import math
 
 from app.sketch.constraints import (
-    AngleConstraint,
     DistanceConstraint,
-    EqualLengthConstraint,
-    EqualRadiusConstraint,
-    TangentConstraint,
 )
 from app.sketch.models import Plane, Sketch
 from app.sketch.solver import solve_sketch
@@ -149,74 +145,15 @@ def test_provisional_size_constraint_does_not_inflate_dof_used_for_over_constrai
     assert result.dof == 0
 
 
-def _regular_polygon_angles(sides: int, radius: float, cx: float = 0.0, cy: float = 0.0):
-    return [
-        (cx + radius * math.cos(2 * math.pi * i / sides), cy + radius * math.sin(2 * math.pi * i / sides))
-        for i in range(sides)
-    ]
-
-
 def _build_polygon(sketch: Sketch, sides: int, radius: float):
-    """Mirrors the client's own `_clickPolygonTool` (Fix #6/#7): a centre
-    Point, `sides` vertex Points connected in a cycle by Lines, an
-    EqualLength chain plus an AngleConstraint (360/sides degrees) between
-    every consecutive pair of edges (the validated fix for the polygon
-    collapsing under drag), and a single provisional circumradius
-    DistanceConstraint - the polygon tool is a shortcut, not itself a
-    dimensioning action, so nothing here should count as a user dimension
-    until confirmed.
-    """
+    """The polygon tool (`Sketch.add_polygon`): a centre Point and `sides` vertices on a circumradius that starts provisional (the tool is
+    a shortcut, not a dimensioning action). This helper used to hand-build the client's old set (an EqualLength chain plus an Angle per
+    edge pair, Fix #6/#7), which was redundant; since the plan's part 4 a redundant set does not converge, and the tool's own set is
+    independent (equal radii and equal central angles)."""
     center = sketch.add_point(0.0, 0.0)
-    positions = _regular_polygon_angles(sides, radius)
-    vertices = [sketch.add_point(x, y) for x, y in positions]
-
-    line_ids = []
-    for i in range(sides):
-        line = sketch.add_line(vertices[i].id, vertices[(i + 1) % sides].id)
-        line_ids.append(line.id)
-
-    exterior_angle = 360.0 / sides
-    for i in range(sides - 1):
-        line1 = sketch.entities[line_ids[i]]
-        line2 = sketch.entities[line_ids[i + 1]]
-        equal_length = EqualLengthConstraint(
-            id=f"el-{i}",
-            line1_id=line_ids[i],
-            line2_id=line_ids[i + 1],
-            line1_start_id=line1.start_point_id,
-            line1_end_id=line1.end_point_id,
-            line2_start_id=line2.start_point_id,
-            line2_end_id=line2.end_point_id,
-        )
-        sketch.constraints[equal_length.id] = equal_length
-        angle = AngleConstraint(
-            id=f"ang-{i}",
-            line1_id=line_ids[i],
-            line2_id=line_ids[i + 1],
-            line1_start_id=line1.start_point_id,
-            line1_end_id=line1.end_point_id,
-            line2_start_id=line2.start_point_id,
-            line2_end_id=line2.end_point_id,
-            angle_degrees=exterior_angle,
-        )
-        sketch.constraints[angle.id] = angle
-
-    circumradius = math.hypot(vertices[0].x - center.x, vertices[0].y - center.y)
-    radius_constraint = DistanceConstraint(
-        id="radius-c", point_a_id=center.id, point_b_id=vertices[0].id, distance=circumradius, provisional=True
-    )
-    sketch.constraints[radius_constraint.id] = radius_constraint
-    for i in range(1, sides):
-        equal_radius = EqualRadiusConstraint(
-            id=f"er-{i}",
-            center1_point_id=center.id,
-            radius1_point_id=vertices[0].id,
-            center2_point_id=center.id,
-            radius2_point_id=vertices[i].id,
-        )
-        sketch.constraints[equal_radius.id] = equal_radius
-
-    return center, vertices, line_ids
+    first = sketch.add_point(radius, 0.0)
+    polygon = sketch.add_polygon(center.id, first.id, sides)
+    return center, [sketch.points[v] for v in polygon.vertex_point_ids], polygon.line_ids
 
 
 def test_polygon_radius_constraint_is_provisional_and_size_is_not_solver_pinned():
@@ -289,37 +226,14 @@ def test_polygon_stays_regular_under_incremental_drag():
 
 
 def _build_slot(sketch: Sketch, c1: tuple[float, float], c2: tuple[float, float], radius: float):
-    """Mirrors the client's `SketchController._clickSlotTool` exactly: a
-    construction centerline, two Arcs (arc1's own radius DistanceConstraint
-    stays provisional per `add_arc`), arc2's own two auto radius
-    constraints deleted and replaced with EqualRadiusConstraint ties to
-    arc1, and 4 TangentConstraints (2 mathematically redundant given the
-    EqualRadius ties - see solver.py's own REDUNDANT_OKAY comment)."""
+    """The slot tool (`Sketch.add_slot`). This helper used to hand-build the client's old set (four Tangents and Equal Radius ties, which
+    was redundant); since the plan's part 4 (4d) the tool makes an independent set, and a redundant one does not converge."""
     c1p = sketch.add_point(*c1)
     c2p = sketch.add_point(*c2)
-    dx, dy = c2[0] - c1[0], c2[1] - c1[1]
-    length = math.hypot(dx, dy)
-    dirx, diry = dx / length, dy / length
-    nx, ny = -diry, dirx
-    a = sketch.add_point(c1[0] + nx * radius, c1[1] + ny * radius)
-    b = sketch.add_point(c1[0] - nx * radius, c1[1] - ny * radius)
-    c = sketch.add_point(c2[0] - nx * radius, c2[1] - ny * radius)
-    d = sketch.add_point(c2[0] + nx * radius, c2[1] + ny * radius)
-
-    centerline = sketch.add_line(c1p.id, c2p.id, construction=True)
-    arc1 = sketch.add_arc(c1p.id, a.id, b.id)
-    line1 = sketch.add_line(b.id, c.id)
-    arc2 = sketch.add_arc(c2p.id, c.id, d.id)
-    line2 = sketch.add_line(d.id, a.id)
-
-    del sketch.constraints[arc2.radius_constraint_id]
-    del sketch.constraints[arc2.end_radius_constraint_id]
-    for radius_point_id in (c.id, d.id):
-        sketch.add_equal_radius_constraint(arc1.id, arc2.id, radius2_point_id=radius_point_id)
-    for arc, line in [(arc1, line1), (arc1, line2), (arc2, line1), (arc2, line2)]:
-        sketch.add_tangent_constraint(arc.id, line.id)
-
-    return c1p, c2p, a, b, c, d, arc1, arc2, centerline
+    slot = sketch.add_slot(c1p.id, c2p.id, radius)
+    a, b, c, d = (sketch.points[getattr(slot, f"{k}_point_id")] for k in "abcd")
+    arc1, arc2 = sketch.entities[slot.arc1_id], sketch.entities[slot.arc2_id]
+    return c1p, c2p, a, b, c, d, arc1, arc2, sketch.entities[slot.centerline_id]
 
 
 def test_slot_leaves_radius_unconstrained_until_confirmed():

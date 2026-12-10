@@ -279,14 +279,11 @@ def test_a_fixed_point_that_conflicts_with_another_constraint_fails_to_converge_
 
 def test_fixed_constraint_on_an_hv_tied_rectangle_corner_does_not_falsely_report_over_constrained():
     """Root-cause regression fixture for the same class of bug the
-    AtMidpointConstraint/H+V rectangle redundancy clash already fixed on
-    this branch (see solver.py's own `_RESIDUAL_CHECKABLE_CONSTRAINT_TYPES`
-    doc comment): a Rectangle's own H/V axis-constraint chain plus its
-    AtMidpointConstraint diagonal tie is already redundant by construction,
-    so stacking one further genuinely-implied Constraint on top (here, a
-    FixedConstraint on one corner) is exactly the shape that previously
-    tripped py-slvs's own ambiguous result_code before the residual-
-    verification fix landed. Confirms a FixedConstraint doesn't reopen that
+    AtMidpointConstraint/H+V rectangle redundancy clash: a Rectangle's H/V
+    axis-constraint chain with a FixedConstraint stacked on one corner once
+    tripped py-slvs's redundant result_code. Since the DOF plan's part 4
+    every point a Fix pins leaves the solver, and converged means
+    result_code 0, so this confirms a FixedConstraint doesn't reopen that
     class of false positive."""
     sketch = Sketch(id="s", plane=Plane.XY)
     corner0 = sketch.add_point(0.0, 0.0)
@@ -537,11 +534,9 @@ def test_fixing_an_ellipse_alone_converges_cleanly():
     every Point landed exactly where it should - `add_ellipse`'s own
     DistanceConstraint(radius)/PerpendicularConstraint chain becomes a
     zero-derivative ("redundant") row in py-slvs's Jacobian the moment
-    every Point it references is pinned, the same structural situation
-    Circle's own Fix already had to be rescued from (see
-    `_REDUNDANCY_SAFE_CONSTRAINT_TYPES`'s own comment in solver.py) - see
-    the new override in `_solve_sketch_once` (gated on
-    `_ellipse_owned_at_midpoint_constraint_ids`) for the fix."""
+    every Point it references is pinned. Since the DOF plan's part 4 (4e)
+    a constraint whose every point is pinned leaves the solver and is
+    checked as a residual instead, so the solve is result_code 0."""
     sketch = Sketch(id="s", plane=Plane.XY)
     center = sketch.add_point(0.0, 0.0)
     ellipse = sketch.add_ellipse(center.id, major_radius=8.0, angle=0.0, minor_radius=3.0)

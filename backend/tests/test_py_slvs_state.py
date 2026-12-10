@@ -35,6 +35,14 @@ def _circle_report() -> Sketch:
     return sketch_from_dict(data)
 
 
+def _redundant_circle_report() -> Sketch:
+    """The circle report as it was attached, with the user's Horizontal across two cardinal Points that the regenerated file no longer has
+    (plan part 4: it restates two cardinal ties). A redundant system: the case where the stale value used to enter the Newton step."""
+    sketch = _circle_report()
+    sketch.add_horizontal_constraint("a98f58b1-ab5d-489b-87a5-6d50161bd792")
+    return sketch
+
+
 def _nudged(sketch: Sketch) -> Sketch:
     nudged = copy.deepcopy(sketch)
     for point in nudged.points.values():
@@ -53,12 +61,13 @@ def test_the_installed_py_slvs_is_the_patched_build():
 
 
 def test_a_failed_solve_leaves_nothing_behind_for_the_next_one():
-    """In one process: the circle report from a nudge, then the poisoning sketch, then the circle report from the same nudge again. The second
-    circle solve must converge and land exactly where the first did (bit for bit: a solve depends only on its own system)."""
-    circle = _circle_report()
+    """In one process: the redundant circle report from a nudge, then the poisoning sketch, then the circle report from the same nudge again.
+    The second circle solve must answer what the first did and land exactly where it did (bit for bit: a solve depends only on its own
+    system). Since the plan's part 4 a redundant system is not converged, so the answer compared is py-slvs's code and the positions."""
+    circle = _redundant_circle_report()
     first_sketch = _nudged(circle)
     first = solve_sketch(first_sketch, freedom=False)
-    assert first.converged and first.result_code != 0  # a redundant system: the case where the stale value used to enter the step
+    assert first.result_code in (4, 5)  # a redundant system that solved: the case where the stale value used to enter the step
 
     poison = solve_sketch(_poisoning_sketch(), freedom=False)
     # Still the failing solve that used to leave its values behind (code 1 on amd64; only "not converged" is asserted, since py-slvs's
@@ -67,7 +76,7 @@ def test_a_failed_solve_leaves_nothing_behind_for_the_next_one():
 
     again_sketch = _nudged(circle)
     again = solve_sketch(again_sketch, freedom=False)
-    assert again.converged, "py-slvs carried state from the previous solve into this one"
+    assert again.result_code == first.result_code, "py-slvs carried state from the previous solve into this one"
     assert {pid: (p.x, p.y) for pid, p in again_sketch.points.items()} == {pid: (p.x, p.y) for pid, p in first_sketch.points.items()}
 
 

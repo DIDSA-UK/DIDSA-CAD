@@ -1230,8 +1230,9 @@ def _mate_residual_satisfied(mate: Mate, driven_world: _ResolvedGeometry, fixed:
     `solve_occurrence_from_guess`'s own residual-verified-convergence fallback, run only
     when `py_slvs`'s raw `result_code` reported failure.
 
-    Mirrors `app.sketch.solver._residual_verified_convergence`'s exact
-    reasoning (see that function's own docstring for the full story):
+    The same reasoning as the residual check `app.sketch.solver` had until
+    the sketch DOF plan's part 4 deleted it (sketches no longer make
+    redundant systems; assemblies still do, so this one stays):
     `result_code` cannot tell "every constraint is actually satisfied, just
     redundantly so in a way this build's rank-deficiency handling doesn't
     cleanly certify" apart from a genuine conflict. Confirmed directly
@@ -1244,9 +1245,7 @@ def _mate_residual_satisfied(mate: Mate, driven_world: _ResolvedGeometry, fixed:
     second, independently-built pair of line entities - mathematically
     redundant, not conflicting, but `py_slvs` reports a non-zero
     `result_code` for it regardless (same "redundant produces the identical
-    ambiguous code as a real conflict" shape `app.sketch.solver`'s own
-    `_REDUNDANCY_SAFE_CONSTRAINT_TYPES`/`_residual_verified_convergence`
-    comments already document at length for the 2D sketch solver).
+    ambiguous code as a real conflict" shape the 2D sketch solver had).
 
     Each branch below checks exactly the geometric relationship the
     matching branch of `_add_mate_constraints` encodes as a `py_slvs`

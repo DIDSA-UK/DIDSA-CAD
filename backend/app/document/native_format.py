@@ -359,8 +359,11 @@ def _entity_to_dict(entity: SketchEntity) -> dict:
             "d_point_id": entity.d_point_id,
             "radius_constraint_id": entity.radius_constraint_id,
             "equal_radius_constraint_ids": entity.equal_radius_constraint_ids,
-            "tangent_constraint_ids": entity.tangent_constraint_ids,
             "parallel_constraint_ids": entity.parallel_constraint_ids,
+            "chord1_id": entity.chord1_id,
+            "chord2_id": entity.chord2_id,
+            "chord_constraint_ids": entity.chord_constraint_ids,
+            "equal_length_constraint_ids": entity.equal_length_constraint_ids,
         }
     if isinstance(entity, Rectangle):
         return {
@@ -500,8 +503,11 @@ def _entity_from_dict(data: dict) -> SketchEntity:
             d_point_id=_require(data, "d_point_id"),
             radius_constraint_id=_require(data, "radius_constraint_id"),
             equal_radius_constraint_ids=list(_require(data, "equal_radius_constraint_ids")),
-            tangent_constraint_ids=list(_require(data, "tangent_constraint_ids")),
             parallel_constraint_ids=list(_require(data, "parallel_constraint_ids")),
+            chord1_id=_require(data, "chord1_id"),
+            chord2_id=_require(data, "chord2_id"),
+            chord_constraint_ids=list(_require(data, "chord_constraint_ids")),
+            equal_length_constraint_ids=list(_require(data, "equal_length_constraint_ids")),
         )
     if entity_type == "rectangle":
         return Rectangle(

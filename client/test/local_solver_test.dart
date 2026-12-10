@@ -919,8 +919,8 @@ void main() {
       );
       // Still a genuinely valid Slot (this isn't the false-positive-
       // convergence class of bug the CurveTangentConstraint investigation
-      // found earlier this session - see solver.py's own doc comment on
-      // _REDUNDANCY_SAFE_CONSTRAINT_TYPES) - every radius and parallelism
+      // found - the reference solver's frozen redundancy override, see the
+      // header of support/slvs_reference/local_sketch_solver.dart) - every radius and parallelism
       // relationship really is satisfied exactly, just at an unexpected,
       // far-away position nothing here asked for.
       expect(result.converged, isTrue, reason: 'resultCode=${result.resultCode}');

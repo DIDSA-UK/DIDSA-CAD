@@ -48,9 +48,9 @@ Details, each measured (see "Calibration" below):
   Coincident, zero distances) by substitution before its rank test, and a repeated one is absorbed there without a redundancy
   flag. A Line with Vertical twice (the API accepts both) solves with `result_code` 0 and `Dof` 2; it has 3. The probes run anyway
   for the free Points, so counting with them costs nothing. Capped at `_MAX_PROBES` probes (see the doubt rule below).
-- "Solved" means exactly what it means for the main solve: `solver.solve_is_accepted` (code 0, or the residual check, the Slot or
-  the Ellipse override, with every measured dimension holding), on the probe's positions, which must also be finite. A looser rule
-  (any code 4/5) would let a probe that broke a constraint add a false direction.
+- "Solved" means exactly what it means for the main solve: `solver.solve_is_accepted` (code 0 with every measured dimension
+  holding), on the probe's positions, which must also be finite. A looser rule (any code 4/5) would let a probe that broke a
+  constraint add a false direction. (Until the plan's part 4 it also took the residual check and the Slot and Ellipse overrides.)
 - Doubt is never reported as fixed. If the base system does not solve, the result is "unknown": every unpinned Point free, `dof`
   at least 1, `dof_is_lower_bound` True. A probe that does not solve gives no row and another is made. (The plan had it end the
   analysis. With py-slvs 1.0.6 as published, the answers depended on what the process had solved before: `SolveLinearSystem` left
@@ -199,8 +199,8 @@ def _unknown(sketch: Sketch, base_dof: int) -> FreedomResult:
 
 
 def _solved(sketch: Sketch, code: int, positions: dict[str, tuple[float, float]]) -> bool:
-    """Whether a solve landed on a solution, by exactly the main solve's rule (`solver.solve_is_accepted`: code 0, or the residual,
-    Slot and Ellipse overrides, and the measured dimensions holding), checked on a scratch copy at `positions`. A position that is
+    """Whether a solve landed on a solution, by exactly the main solve's rule (`solver.solve_is_accepted`: code 0 and the measured
+    dimensions holding), checked on a scratch copy at `positions`. A position that is
     not finite never counts (`solve_is_accepted` refuses it)."""
     scratch = copy.copy(sketch)
     scratch.points = {point_id: Point(id=point_id, x=x, y=y) for point_id, (x, y) in positions.items()}

@@ -468,6 +468,8 @@ def _slot_response(sketch: Sketch, slot: Slot) -> SlotResponse:
         construction=slot.construction,
         radius_constraint_id=slot.radius_constraint_id,
         structural_constraint_ids=_structural_constraint_ids(sketch, slot, slot.arc1_id, slot.arc2_id),
+        chord1_id=slot.chord1_id,
+        chord2_id=slot.chord2_id,
     )
 
 

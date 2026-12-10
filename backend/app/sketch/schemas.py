@@ -720,6 +720,11 @@ class SlotResponse(_NumberedResponse):
     # radius_constraint_id's Slot-shaped sibling, added alongside AI
     # Modelling's dimension-driven-sketches workstream.
     radius_constraint_id: str
+    # The construction chords across the end caps (a-b and c-d) that hold the slot's shape (plan
+    # docs/bug-report-2026-12-03-sketch-dof-plan.md, 4d; see `Slot`). Part of the slot like
+    # `centerline_id`. Added in 4d; an older backend sends neither.
+    chord1_id: str
+    chord2_id: str
 
 
 class SlotUpdate(BaseModel):

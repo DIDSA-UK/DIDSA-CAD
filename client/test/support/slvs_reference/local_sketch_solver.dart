@@ -17,6 +17,13 @@
 //   - solveSketch retries once with no anchors if an anchored solve fails
 //     to converge, exactly like the backend.
 //
+// Frozen: this ports solver.py as it stood before the DOF plan's part 4
+// (docs/bug-report-2026-12-03-sketch-dof-plan.md). The backend has since
+// deleted `_residual_verified_convergence` and both type allowlists, and
+// converged now means result_code 0; the override below is kept here only
+// because this reference solver's own tests were written against it. The
+// names it cites no longer exist in solver.py.
+//
 // Not yet ported: `_fix_circle_cardinal_point_signs` (solver.py) - a
 // Circle-specific cardinal-point mirror-ambiguity fix. Out of scope for
 // this port's initial (single Point / simple sketch) landing; flagged here

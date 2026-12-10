@@ -87,7 +87,7 @@ def test_across_flats_line_distance_constraint_resizes_a_hexagon_to_a_new_radius
     dimensioned "across flats" to a genuinely different (but perfectly
     achievable) target value - the real-world dimensioning workflow, not
     just the degenerate "already at the target value" case
-    test_residual_verified_convergence.py's own tests happen to cover."""
+    test_converged_is_code_0.py's own tests happen to cover."""
     sketch = Sketch(id="s", plane=Plane.XY)
     polygon, center = _hexagon_across_flats_distance(sketch, radius=10.0)
 

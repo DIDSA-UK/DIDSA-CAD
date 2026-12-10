@@ -21,13 +21,9 @@ def _dist(sketch: Sketch, a_id: str, b_id: str) -> float:
 
 
 def test_add_slot_creates_the_full_constraint_chain_atomically():
-    """2 Arcs, 2 straight Lines + 1 construction centreline, 1 real radius
-    DistanceConstraint (arc1's own), 4 EqualRadiusConstraints (each Arc's
-    own start<->end tie from add_arc, plus the 2 new cross-ties back to
-    arc1), 4 TangentConstraints (one per Arc/Line pair), 2 ParallelConstraints
-    (each straight side tied to the construction centreline, ruling out the
-    tangent chain's own spurious "near side" root) - see the Slot class
-    docstring for why each family exists."""
+    """2 Arcs, 2 straight Lines, a construction centreline and two construction end chords (a-b, c-d), 1 real radius DistanceConstraint
+    (arc1's own) and the independent set of plan 4d (see the Slot class docstring): each Arc's own start<->end EqualRadius tie, each centre on
+    its chord, chord 1 perpendicular to the centreline, line1 parallel to and as long as the centreline. Seven equations, no Tangent."""
     sketch = Sketch(id="s", plane=Plane.XY)
     center1 = sketch.add_point(0.0, 0.0)
     center2 = sketch.add_point(20.0, 0.0)
@@ -40,14 +36,21 @@ def test_add_slot_creates_the_full_constraint_chain_atomically():
     assert slot.center2_point_id == center2.id
     assert len(sketch.points) == points_before + 4, "4 new corner points (a/b/c/d)"
     assert len({slot.a_point_id, slot.b_point_id, slot.c_point_id, slot.d_point_id}) == 4
-    assert len(slot.equal_radius_constraint_ids) == 4
-    assert len(slot.tangent_constraint_ids) == 4
-    assert len(slot.parallel_constraint_ids) == 2
+    assert len(slot.equal_radius_constraint_ids) == 2
+    assert len(slot.chord_constraint_ids) == 3
+    assert len(slot.parallel_constraint_ids) == 1
+    assert len(slot.equal_length_constraint_ids) == 1
+    chord1, chord2 = sketch.entities[slot.chord1_id], sketch.entities[slot.chord2_id]
+    assert (chord1.start_point_id, chord1.end_point_id, chord1.construction) == (slot.a_point_id, slot.b_point_id, True)
+    assert (chord2.start_point_id, chord2.end_point_id, chord2.construction) == (slot.c_point_id, slot.d_point_id, True)
     assert slot.radius_constraint_id in sketch.constraints
     # arc2's own provisional radius DistanceConstraint was deleted, not left dangling.
     arc2 = sketch.entities[slot.arc2_id]
     assert arc2.radius_constraint_id not in sketch.constraints
     assert slot.radius(sketch.points) == pytest.approx(5.0)
+    # Every constraint in the sketch is the slot's: the radius (provisional) and the seven.
+    solver_constraints = [c for c in sketch.constraints.values() if not getattr(c, "provisional", False)]
+    assert len(solver_constraints) == 7
 
 
 def test_add_slot_corners_land_on_the_expected_geometry():
@@ -255,7 +258,8 @@ def test_collapse_slot_removes_the_slot_specific_point_deletion_blocker():
     endpoint by construction. To actually exercise "no longer blocked by
     the Slot record specifically", first remove those two real
     geometric references (arc1, line2 - both touch `a_point_id`), which
-    isolates the Slot's own remaining claim on the Point."""
+    isolates the Slot's own remaining claim on the Point (and chord 1,
+    plan 4d, the third)."""
     sketch = Sketch(id="s", plane=Plane.XY)
     center1 = sketch.add_point(0.0, 0.0)
     center2 = sketch.add_point(20.0, 0.0)
@@ -263,6 +267,7 @@ def test_collapse_slot_removes_the_slot_specific_point_deletion_blocker():
 
     sketch.delete_arc(slot.arc1_id)
     sketch.delete_line(slot.line2_id)
+    sketch.delete_line(slot.chord1_id)
 
     blocker = sketch._point_deletion_blocker(slot.a_point_id)
     assert blocker is not None
@@ -271,11 +276,8 @@ def test_collapse_slot_removes_the_slot_specific_point_deletion_blocker():
     sketch.collapse_slot(slot.id)
 
     blocker_after = sketch._point_deletion_blocker(slot.a_point_id)
-    # A dangling tangent Constraint (never cleaned up by deleting arc1/
-    # line2 directly - orthogonal to this test) still blocks it, but no
-    # longer the (now-gone) Slot record.
-    assert blocker_after is not None
-    assert "slot" not in blocker_after
+    # Nothing else references it once the Slot record is gone.
+    assert blocker_after is None or "slot" not in blocker_after.lower()
     assert slot.a_point_id in sketch.points
 
 

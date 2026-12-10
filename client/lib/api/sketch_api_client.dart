@@ -856,6 +856,11 @@ class SlotDto {
   /// reasoning as that field.
   final String? radiusConstraintId;
 
+  /// The two construction chords across the end caps (a to b, c to d) that hold each centre between its
+  /// rim Points (DOF plan part 4d). Null from a backend older than 4d, whose Slots have none.
+  final String? chord1Id;
+  final String? chord2Id;
+
   SlotDto({
     this.structuralConstraintIds = const [],
     required this.id,
@@ -873,6 +878,8 @@ class SlotDto {
     required this.radius,
     this.construction = false,
     this.radiusConstraintId,
+    this.chord1Id,
+    this.chord2Id,
   });
 
   factory SlotDto.fromJson(Map<String, dynamic> json) => SlotDto(
@@ -892,6 +899,8 @@ class SlotDto {
         radius: (json['radius'] as num).toDouble(),
         construction: json['construction'] as bool? ?? false,
         radiusConstraintId: json['radius_constraint_id'] as String?,
+        chord1Id: json['chord1_id'] as String?,
+        chord2Id: json['chord2_id'] as String?,
       );
 }
 

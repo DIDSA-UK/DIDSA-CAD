@@ -243,6 +243,16 @@ class SketchSlotView {
   final String dPointId;
   final bool construction;
 
+  /// [SlotDto.chord1Id]/[SlotDto.chord2Id]: the construction chords a to b and c to d, null from a backend
+  /// older than DOF plan part 4d.
+  final String? chord1Id;
+  final String? chord2Id;
+
+  /// Every Line the Slot owns: the centreline, both sides and whichever chords it has.
+  List<String>? get chordIds => chord1Id == null || chord2Id == null ? null : [chord1Id!, chord2Id!];
+
+  Set<String> get ownLineIds => {centerlineId, line1Id, line2Id, if (chord1Id != null) chord1Id!, if (chord2Id != null) chord2Id!};
+
   const SketchSlotView({
     required this.id,
     required this.center1PointId,
@@ -257,6 +267,8 @@ class SketchSlotView {
     required this.cPointId,
     required this.dPointId,
     this.construction = false,
+    this.chord1Id,
+    this.chord2Id,
   });
 }
 
@@ -6072,6 +6084,19 @@ class SketchController extends ChangeNotifier {
 
   void _noteStructural(String entityId, List<String> ids) => _structuralConstraintIds[entityId] = ids.toSet();
 
+  /// A freshly made Slot's construction chords (a to b, c to d; DOF plan part 4d) into [lines], as the
+  /// backend made them. Nothing for a backend older than 4d, whose Slots have none.
+  void _addSlotChordLines(String? chord1Id, String? chord2Id, SlotDto slot) {
+    if (chord1Id != null) {
+      lines[chord1Id] =
+          SketchLineView(id: chord1Id, startPointId: slot.aPointId, endPointId: slot.bPointId, construction: true);
+    }
+    if (chord2Id != null) {
+      lines[chord2Id] =
+          SketchLineView(id: chord2Id, startPointId: slot.cPointId, endPointId: slot.dPointId, construction: true);
+    }
+  }
+
   /// The still-*intact* Polygon [pointId] belongs to - as a vertex *or* as
   /// its own centre - or null. "Intact" - every Line this Polygon's own
   /// [SketchApiClient.createPolygon] call created is still present,
@@ -6192,7 +6217,7 @@ class SketchController extends ChangeNotifier {
         slot.dPointId,
         if (centre) ...[slot.center1PointId, slot.center2PointId],
       };
-      final lines = {slot.line1Id, slot.line2Id, if (centre) slot.centerlineId};
+      final lines = {slot.line1Id, slot.line2Id, if (centre) slot.centerlineId, ...?slot.chordIds};
       return _shapeHasUserConstraints(structural, points, lines) ? structural : null;
     }
     final circle = _intactCircleForPoint(pointId);
@@ -6358,9 +6383,7 @@ class SketchController extends ChangeNotifier {
           points.containsKey(slot.bPointId) &&
           points.containsKey(slot.cPointId) &&
           points.containsKey(slot.dPointId) &&
-          lines.containsKey(slot.centerlineId) &&
-          lines.containsKey(slot.line1Id) &&
-          lines.containsKey(slot.line2Id) &&
+          slot.ownLineIds.every(lines.containsKey) &&
           arcs.containsKey(slot.arc1Id) &&
           arcs.containsKey(slot.arc2Id);
       return intact ? slot : null;
@@ -9948,7 +9971,7 @@ class SketchController extends ChangeNotifier {
         slot.cPointId,
         slot.dPointId,
       };
-      final ownLineIds = {slot.centerlineId, slot.line1Id, slot.line2Id};
+      final ownLineIds = slot.ownLineIds;
       final ownArcIds = {slot.arc1Id, slot.arc2Id};
       final touchedPoints = ownPointIds.where(pointIds.contains).length;
       final touchedLines = ownLineIds.where(lineIds.contains).length;
@@ -9970,9 +9993,7 @@ class SketchController extends ChangeNotifier {
     for (final slotId in slotIds) {
       final slot = slots[slotId];
       if (slot == null) continue;
-      lineIds.remove(slot.centerlineId);
-      lineIds.remove(slot.line1Id);
-      lineIds.remove(slot.line2Id);
+      lineIds.removeAll(slot.ownLineIds);
       arcIds.remove(slot.arc1Id);
       arcIds.remove(slot.arc2Id);
     }
@@ -10827,6 +10848,9 @@ class SketchController extends ChangeNotifier {
           }
           lines.remove(slot.line1Id);
           lines.remove(slot.line2Id);
+          for (final chordId in slot.chordIds ?? const <String>[]) {
+            lines.remove(chordId);
+          }
         }
       }
       if (cascade.slots.isNotEmpty) {
@@ -11257,6 +11281,8 @@ class SketchController extends ChangeNotifier {
         cPointId: created.cPointId,
         dPointId: created.dPointId,
         construction: created.construction,
+        chord1Id: created.chord1Id,
+        chord2Id: created.chord2Id,
       );
       lines[created.centerlineId] = SketchLineView(
         id: created.centerlineId,
@@ -11280,6 +11306,7 @@ class SketchController extends ChangeNotifier {
           SketchLineView(id: created.line1Id, startPointId: created.bPointId, endPointId: created.cPointId);
       lines[created.line2Id] =
           SketchLineView(id: created.line2Id, startPointId: created.dPointId, endPointId: created.aPointId);
+      _addSlotChordLines(created.chord1Id, created.chord2Id, created);
       // The 4 corners are freshly created server-side by add_slot and
       // aren't locally known yet, same as Polygon's own extra vertices.
       for (final id in [created.aPointId, created.bPointId, created.cPointId, created.dPointId]) {
@@ -17147,6 +17174,8 @@ class SketchController extends ChangeNotifier {
         cPointId: slot.cPointId,
         dPointId: slot.dPointId,
         construction: slot.construction,
+        chord1Id: slot.chord1Id,
+        chord2Id: slot.chord2Id,
       );
     }
     for (final rectangle in await _api.listRectangles(sketchId)) {
@@ -18223,6 +18252,8 @@ class SketchController extends ChangeNotifier {
         cPointId: slot.cPointId,
         dPointId: slot.dPointId,
         construction: slot.construction,
+        chord1Id: slot.chord1Id,
+        chord2Id: slot.chord2Id,
       );
       lines[slot.centerlineId] = SketchLineView(
         id: slot.centerlineId,
@@ -18244,6 +18275,7 @@ class SketchController extends ChangeNotifier {
       );
       lines[slot.line1Id] = SketchLineView(id: slot.line1Id, startPointId: slot.bPointId, endPointId: slot.cPointId);
       lines[slot.line2Id] = SketchLineView(id: slot.line2Id, startPointId: slot.dPointId, endPointId: slot.aPointId);
+      _addSlotChordLines(slot.chord1Id, slot.chord2Id, slot);
       // The 4 corners are freshly created server-side by add_slot and
       // aren't locally known yet, same as Polygon's own extra vertices.
       for (final id in [slot.aPointId, slot.bPointId, slot.cPointId, slot.dPointId]) {
@@ -18259,6 +18291,9 @@ class SketchController extends ChangeNotifier {
         }
         lines.remove(slot.line1Id);
         lines.remove(slot.line2Id);
+        for (final chordId in [slot.chord1Id, slot.chord2Id]) {
+          if (chordId != null) lines.remove(chordId);
+        }
       });
 
       // Same rule as a completed Circle/Arc/Polygon: one finished entity = one solve call.
