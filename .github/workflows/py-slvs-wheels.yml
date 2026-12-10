@@ -55,7 +55,8 @@ jobs:
           patch_sha256="$(sha256sum "$patch_file" | cut -d' ' -f1)"
           ours="$(gh api "repos/$GH_REPO/releases?per_page=100" --jq "[.[] | select(.tag_name == \"$tag\" or (.name == \"$name\" and (.tag_name | startswith(\"untagged-\"))))]")" \
             || fail "cannot list the releases"
-          published_releases="$(jq '[.[] | select(.draft | not)]' <<<"$ours")"
+          # The release on the tag itself is the one environment.yml points at; a placeholder-tagged one counts only when none has the tag.
+          published_releases="$(jq --arg t "$tag" '[.[] | select(.draft | not)] | (map(select(.tag_name == $t)) | if length > 0 then . else empty end) // .' <<<"$ours")"
           published=false
           case "$(jq length <<<"$published_releases")" in
             0) ;;

@@ -118,6 +118,10 @@ Leave "Set as a pre-release" off and "Set as the latest release" **off** (the ap
 the release notes ("Built from commit ..."), then **Update release**. The wheels stay as they are, so the sha256s in `environment.yml` still
 match. Delete any other draft named `py-slvs 1.0.6+didsa.2 wheels` (a leftover of an earlier run). Then re-run `backend-verify.yml`.
 
+What was published in the end: the release on the tag `py-slvs-1.0.6-didsa.2` holds the wheels built from `10801ca` (the same patch and
+`build_wheel.sh` as today; that run's tests passed on both machines), and `environment.yml` lists their sha256s. The other release, on
+`untagged-d1406039ab3c113d9811`, is a duplicate nothing points at; delete it.
+
 ### Building it yourself
 
 For development, or a platform without a wheel (macOS, native Windows, another Python):
