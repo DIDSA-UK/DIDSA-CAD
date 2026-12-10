@@ -1,0 +1,183 @@
+name: py-slvs wheels - build and release
+
+# Builds the backend's patched py-slvs (backend/third_party/py-slvs/: 1.0.6 with this repository's patch, version 1.0.6+didsa.N) as cp311
+# wheels for Linux x86_64 and aarch64, tests each in the backend's environment, and attaches both to a DRAFT GitHub Release tagged
+# py-slvs-<version with + as ->. The owner publishes it (README.md in that folder). backend/environment.yml installs the published wheels by URL
+# and sha256, so nothing outside CI ever compiles py-slvs.
+#
+# A published release is never changed: its wheels' sha256s are in environment.yml. A change to the patch that keeps the version a published
+# release already has fails here; bump the version in the patch (setup.py's `+didsa.N`) and a new draft is made. While the release is a draft,
+# a later run replaces its wheels (and their sha256s change: build output is not byte-for-byte reproducible).
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "**"
+    paths:
+      - "backend/third_party/py-slvs/**"
+      - ".github/workflows/py-slvs-wheels.yml"
+
+permissions:
+  contents: read
+
+# One run at a time touches the draft release.
+concurrency:
+  group: py-slvs-wheels
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      patch_sha256: ${{ steps.plan.outputs.patch_sha256 }}
+      published: ${{ steps.plan.outputs.published }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          patch_file=backend/third_party/py-slvs/py-slvs-1.0.6-didsa.patch
+          version="$(sed -n "s/^+ *version='\([^']*\)'.*/\1/p" "$patch_file" | head -n 1)"
+          [ -n "$version" ] || { echo "::error::cannot read the version from $patch_file"; exit 1; }
+          tag="py-slvs-${version//+/-}"
+          patch_sha256="$(sha256sum "$patch_file" | cut -d' ' -f1)"
+          published=false
+          if info="$(gh release view "$tag" --json isDraft,body 2>/dev/null)"; then
+            if [ "$(jq -r .isDraft <<<"$info")" = false ]; then
+              published=true
+              if ! jq -r .body <<<"$info" | grep -q "patch sha256: $patch_sha256"; then
+                echo "::error::release $tag is published and was built from another patch: bump the version in $patch_file (+didsa.N)"
+                exit 1
+              fi
+              echo "::notice::release $tag is published and was built from this patch: nothing to do"
+            fi
+          fi
+          { echo "version=$version"; echo "tag=$tag"; echo "patch_sha256=$patch_sha256"; echo "published=$published"; } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.published == 'false'
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runs-on: ubuntu-latest
+          - arch: aarch64
+            runs-on: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runs-on }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # The image, Python and compilers the Dockerfile's build stage used before the wheels moved here: conda-forge's compilers and
+      # libstdc++, which the backend's environment (conda-forge) also has. Native runners, no QEMU (backend-verify.yml says why).
+      # build_wheel.sh replaces the build environment's RPATH with the installed environment's lib folder (patchelf).
+      - name: Build the wheel
+        run: |
+          mkdir -p dist
+          docker run --rm --user root -v "$PWD:/src" -w /src mambaorg/micromamba:1.5-bookworm bash -euc '
+            micromamba install -y -q -n base -c conda-forge python=3.11 pip c-compiler cxx-compiler binutils patch patchelf
+            eval "$(micromamba shell hook --shell bash)"
+            micromamba activate base
+            bash backend/third_party/py-slvs/build_wheel.sh python /tmp/wheels
+            cp /tmp/wheels/*.whl dist/
+            chown -R '"$(id -u):$(id -g)"' dist'
+          ls -l dist
+          wheel="dist/py_slvs-${{ needs.plan.outputs.version }}-cp311-cp311-linux_${{ matrix.arch }}.whl"
+          [ -f "$wheel" ] || { echo "::error::expected $wheel"; exit 1; }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: py-slvs-wheel-${{ matrix.arch }}
+          path: dist/*.whl
+          if-no-files-found: error
+
+  # The wheel just built, in the backend's own environment (environment.yml without its py-slvs lines): it loads the environment's
+  # libstdc++, reports the patched version, and the backend's core tests pass (the ones that are not gear tests: every sketch, mate and
+  # freedom test is there). backend-verify.yml then tests the same wheel through the release URL once it is published.
+  test:
+    needs: [plan, build]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runs-on: ubuntu-latest
+          - arch: aarch64
+            runs-on: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runs-on }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: py-slvs-wheel-${{ matrix.arch }}
+          path: dist
+      - name: Install into the backend's environment and run the core tests
+        run: |
+          grep -v -e 'py-slvs @' -e '^ *- pip:$' backend/environment.yml > env-without-py-slvs.yml
+          docker run --rm --user root -v "$PWD:/src" -w /src/backend mambaorg/micromamba:1.5-bookworm bash -euc '
+            micromamba install -y -q -n base -f /src/env-without-py-slvs.yml
+            eval "$(micromamba shell hook --shell bash)"
+            micromamba activate base
+            python -m pip install --no-deps /src/dist/py_slvs-*.whl
+            so="$(python -c "import importlib.util as u, os; print(os.path.join(os.path.dirname(u.find_spec(\"py_slvs\").origin), \"_slvs.so\"))")"
+            ldd "$so" | grep libstdc++
+            ldd "$so" | grep -q "libstdc++.so.6 => /opt/conda/lib/" || { echo "the extension does not load the environment'"'"'s libstdc++"; exit 1; }
+            python -c "import importlib.metadata as m; v = m.version(\"py_slvs\"); assert v == \"${{ needs.plan.outputs.version }}\", v; print(\"py_slvs\", v)"
+            python -c "from py_slvs import slvs; assert hasattr(slvs.System(), \"Absorbed\")"
+            python -m pytest tests/ -q -m "not gears" -n auto --dist=worksteal'
+
+  release:
+    needs: [plan, test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: py-slvs-wheel-*
+          path: dist
+          merge-multiple: true
+      - name: Attach the wheels to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          PATCH_SHA256: ${{ needs.plan.outputs.patch_sha256 }}
+        run: |
+          ls -l dist
+          # Re-checked here: the release may have been published while this run built and tested.
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)" = false ]; then
+            echo "::error::release $TAG was published during this run; it is not changed"
+            exit 1
+          fi
+          lines=""
+          for arch in x86_64 aarch64; do
+            whl="dist/py_slvs-${VERSION}-cp311-cp311-linux_${arch}.whl"
+            sha="$(sha256sum "$whl" | cut -d' ' -f1)"
+            url="https://github.com/${GH_REPO}/releases/download/${TAG}/$(basename "$whl" | sed 's/+/%2B/g')"
+            lines+="      - py-slvs @ ${url}#sha256=${sha} ; platform_machine == \"${arch}\""$'\n'
+          done
+          cat > notes.md <<EOF
+          py-slvs ${VERSION}: py-slvs 1.0.6 with \`backend/third_party/py-slvs/py-slvs-1.0.6-didsa.patch\` (README.md in that folder),
+          built by \`.github/workflows/py-slvs-wheels.yml\` for CPython 3.11 on Linux x86_64 and aarch64 (conda-forge toolchain).
+
+          Built from commit ${GITHUB_SHA} (${GITHUB_REF_NAME}), patch sha256: ${PATCH_SHA256}
+
+          \`backend/environment.yml\`'s pip section for these wheels:
+
+          \`\`\`
+          ${lines}\`\`\`
+          EOF
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.whl --clobber
+            gh release edit "$TAG" --notes-file notes.md --target "$GITHUB_SHA"
+          else
+            gh release create "$TAG" dist/*.whl --draft --target "$GITHUB_SHA" --title "py-slvs ${VERSION} wheels" --notes-file notes.md
+          fi
+          gh release view "$TAG" --json assets --jq '.assets[] | .name + "  " + .url'
+          { echo "Draft release \`$TAG\` holds these wheels. Lines for \`backend/environment.yml\`:"; echo '```'; printf '%s' "$lines"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
