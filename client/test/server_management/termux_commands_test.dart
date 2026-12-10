@@ -58,6 +58,16 @@ void main() {
       expect(TermuxCommands.pullAndStart('main', 'key').last, contains('micromamba install -n didsa'));
     });
 
+    test('the env check also wants the patched py-slvs, so Update re-syncs an env with stock 1.0.6 (or none)', () {
+      expect(TermuxCommands.patchedPySlvsVersion, '1.0.6+didsa.2');
+      expect(TermuxCommands.envImportCheck, endsWith(r'import importlib.metadata as m; assert m.version(\"py_slvs\") == \"1.0.6+didsa.2\"'));
+      // No single quote: the setup stages single-quote whole scripts that contain this check.
+      expect(TermuxCommands.envImportCheck, isNot(contains("'")));
+      final script = TermuxCommands.pullLatest('main').last;
+      expect(script, contains('micromamba run -n didsa python -c "${TermuxCommands.envImportCheck}"'));
+      expect(script.indexOf('micromamba run -n didsa python'), lessThan(script.indexOf('micromamba install -n didsa')));
+    });
+
     test('pullLatest single-quote-escapes a branch name containing a literal quote', () {
       final script = TermuxCommands.pullLatest("o'brien").last;
       expect(script, contains(r"'o'\''brien'"));

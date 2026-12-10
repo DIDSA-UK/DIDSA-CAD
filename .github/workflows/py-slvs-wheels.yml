@@ -177,7 +177,7 @@ jobs:
             gh release upload "$TAG" dist/*.whl --clobber
             gh release edit "$TAG" --notes-file notes.md --target "$GITHUB_SHA"
           else
-            gh release create "$TAG" dist/*.whl --draft --target "$GITHUB_SHA" --title "py-slvs ${VERSION} wheels" --notes-file notes.md
+            gh release create "$TAG" dist/*.whl --draft --latest=false --target "$GITHUB_SHA" --title "py-slvs ${VERSION} wheels" --notes-file notes.md
           fi
           gh release view "$TAG" --json assets --jq '.assets[] | .name + "  " + .url'
           { echo "Draft release \`$TAG\` holds these wheels. Lines for \`backend/environment.yml\`:"; echo '```'; printf '%s' "$lines"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

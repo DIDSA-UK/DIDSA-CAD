@@ -17,11 +17,11 @@ import json
 from pathlib import Path
 
 from app.document.native_format import sketch_from_dict
+from app.py_slvs_check import PATCHED_VERSION
 from app.sketch.models import Sketch
 from app.sketch.solver import solve_sketch
 
 _DATA = Path(__file__).parent / "data"
-_PATCHED_VERSION = "1.0.6+didsa.2"
 
 
 def _poisoning_sketch() -> Sketch:
@@ -54,9 +54,9 @@ def _nudged(sketch: Sketch) -> Sketch:
 
 def test_the_installed_py_slvs_is_the_patched_build():
     version = importlib.metadata.version("py_slvs")
-    assert version == _PATCHED_VERSION, (
-        f"py-slvs {version} is installed; the backend needs {_PATCHED_VERSION}, built by backend/third_party/py-slvs/build_wheel.sh "
-        "(README.md there says why and how)"
+    assert version == PATCHED_VERSION, (
+        f"py-slvs {version} is installed; the backend needs {PATCHED_VERSION}, from the release wheels backend/environment.yml lists "
+        "(backend/third_party/py-slvs/README.md says why, docs/backend-setup.md how to update)"
     )
 
 

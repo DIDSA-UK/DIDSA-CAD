@@ -86,9 +86,9 @@ DIDSA Design Tools is a thin client talking to a self-hosted backend — the bac
 
 ## Software requirements
 
-**Backend** — one of:
+**Backend** — one of (step by step, for Windows Docker Desktop and for the phone: [`docs/backend-setup.md`](docs/backend-setup.md)):
 - Docker (recommended) — build the multi-arch image from `backend/` and run it with a `CAD_API_KEY` environment variable set (see `backend/`)
-- [Termux](https://termux.dev/) + a Debian proot on an Android device, running the same Python/FastAPI stack directly — genuinely self-contained, no network dependency, and this is a real verified deployment target, not a hypothetical one
+- [Termux](https://termux.dev/) + a Debian proot on an Android device, running the same Python/FastAPI stack directly — genuinely self-contained, no network dependency once installed, and this is a real verified deployment target, not a hypothetical one; the app's Server Management screen installs and updates it
 
 **Client**:
 - A pre-built app for your platform, or

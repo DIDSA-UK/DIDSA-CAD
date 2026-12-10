@@ -60,30 +60,61 @@ delete this folder.
 
 ## Where it is installed
 
-- **Docker (CI and the Pi 5 server):** `backend/Dockerfile` builds the wheel in a stage of its own (conda-forge compilers) and installs it in
-  the image; it fails the build if the installed version is not `1.0.6+didsa.2`. CI (`backend-verify.yml`) builds that image on amd64 and arm64.
-- **A conda environment from `backend/environment.yml`** (the test environment): that file no longer lists py-slvs. Build and install:
+Nothing outside CI compiles it. The workflow `.github/workflows/py-slvs-wheels.yml` builds the wheel for CPython 3.11 on Linux x86_64 and
+aarch64 (native runners; `build_wheel.sh` in `mambaorg/micromamba:1.5-bookworm` with conda-forge's compilers, the backend image's base),
+installs each into the backend's environment and runs the backend's core tests with it, and attaches both wheels to a **draft** GitHub Release
+tagged `py-slvs-1.0.6-didsa.2` (the version with `+` as `-`). It runs on a push that changes this folder or the workflow, or by hand
+(Actions, "py-slvs wheels - build and release", Run workflow).
 
-  ```
-  backend/third_party/py-slvs/build_wheel.sh "$ENV/bin/python" /tmp/py-slvs-wheel
-  "$ENV/bin/python" -m pip install --no-deps --force-reinstall /tmp/py-slvs-wheel/py_slvs-1.0.6+didsa.2-*.whl
-  ```
+`backend/environment.yml` lists the two release URLs under `pip:`, each with `#sha256=` and a `platform_machine` marker, so every
+environment made from it gets the same checked wheel:
 
-  DIDSA-VR's `tools/setup_test_env.sh backend` does this. Needs a C and C++ compiler and `patch` (`apt-get install g++ patch`).
+- **Docker** (CI, the Pi 5, Docker Desktop): `backend/Dockerfile` installs `environment.yml` and fails the build if py-slvs is not
+  `1.0.6+didsa.2`. No build stage, no compilers.
+- **The phone** (Termux, from the app): setup stage 5 creates the `didsa` environment from `environment.yml`; Server Management's pulls run
+  `micromamba install -f environment.yml` when the environment fails `TermuxCommands.envImportCheck`, which also wants py-slvs
+  `1.0.6+didsa.2`, so an environment with stock 1.0.6 (or none) is brought up to date. micromamba runs the `pip:` section on `install -f`
+  even when every conda package is already there, and pip replaces stock 1.0.6 with the wheel (checked with micromamba 1.5.10 and 2.10.0).
+- **A conda environment by hand** (Linux): `micromamba create -f backend/environment.yml`, or `micromamba install -f` on an older one.
 
-## The Pi 5 server (owner, by hand)
+Step by step for Windows Docker Desktop and for the phone: [`docs/backend-setup.md`](../../../docs/backend-setup.md).
 
-The server runs the backend image built from `backend/` (`docker-compose.example.yml`, service `cad-backend`). After pulling a
-DIDSA-CAD `main` that has this folder, on the Pi:
+The backend logs one line at startup when py-slvs is not `1.0.6+didsa.2` (`app/py_slvs_check.py`), and the test
+`tests/test_py_slvs_state.py` fails.
+
+### The RPATH
+
+conda-forge's compilers link `_slvs.so` with an absolute RPATH to the build environment's `lib`. `build_wheel.sh` replaces it with
+`$ORIGIN/../../..`, the `lib` folder of the environment the wheel is installed in, so the extension loads that environment's libstdc++ (it
+needs `GLIBCXX_3.4.32`; pythonocc-core brings a newer one) and not the system's, which on Debian bookworm is older. A build with the
+system's compilers has no RPATH and is left as it is.
+
+### Changing the patch: a new version and release
+
+A published release is never changed: `environment.yml` holds its wheels' sha256s. To change the patch:
+
+1. Edit the patch, and bump the version it writes into `setup.py` (`1.0.6+didsa.3`), and the version wherever it is checked:
+   `backend/Dockerfile`, `backend/app/py_slvs_check.py` (`PATCHED_VERSION`), `client/lib/server_management/termux_commands.dart`
+   (`patchedPySlvsVersion`), this README and `docs/backend-setup.md`. (The workflow fails if the patch changes under a version that is
+   already published.)
+2. Push. The workflow makes a draft release `py-slvs-1.0.6-didsa.3`; its run summary (and the release notes) have the two lines for
+   `environment.yml`. Commit them. `backend-verify.yml` fails until the release is published: the URLs answer 404 while it is a draft.
+3. The owner publishes the draft (below), then re-runs `backend-verify.yml`.
+
+### Publishing a draft release (owner)
+
+On GitHub: the repository's **Releases** (right-hand column of the Code tab, or `/releases`), the draft `py-slvs 1.0.6+didsa.N wheels`,
+**Edit** (the pencil), check that both wheels are listed under Assets, leave "Set as a pre-release" off and "Set as the latest release"
+**off** (the app's own releases should stay latest), then **Publish release**. Publishing creates the tag on the commit the workflow built.
+
+### Building it yourself
+
+For development, or a platform without a wheel (macOS, native Windows, another Python):
 
 ```
-cd DIDSA-CAD
-git pull
-docker compose -f docker-compose.yml build cad-backend      # or: docker build -t <your tag> backend/
-docker compose -f docker-compose.yml up -d cad-backend
-docker compose -f docker-compose.yml exec cad-backend python -c "import importlib.metadata as m; print(m.version('py_slvs'))"
+backend/third_party/py-slvs/build_wheel.sh "$ENV/bin/python" /tmp/py-slvs-wheel
+"$ENV/bin/python" -m pip install --no-deps --force-reinstall /tmp/py-slvs-wheel/py_slvs-1.0.6+didsa.2-*.whl
 ```
 
-(use your own compose file name). The last line must print `1.0.6+didsa.2`. The build compiles SolveSpace's solver once (a few minutes
-on the Pi: not timed there), and needs the Pi to reach conda-forge and PyPI. A Termux / proot install outside Docker uses the conda
-environment steps above instead.
+Needs a C and C++ compiler and `patch` (`apt-get install g++ patch`), and `patchelf` with conda-forge's compilers. DIDSA-VR's
+`tools/setup_test_env.sh backend` does this for an environment that does not have the version yet.

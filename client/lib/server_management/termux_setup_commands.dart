@@ -204,8 +204,10 @@ class TermuxSetupCommands {
   // it successfully. `micromamba run -n <env> python -c "<imports>"`
   // is authoritative instead: it only succeeds if the env exists *and* has
   // what this project's backend actually needs (see
-  // [TermuxCommands.envImportCheck] - including the OCCT 8 import, so an env
-  // built before the pythonocc-core pin moved reads as not ready), which is
+  // [TermuxCommands.envImportCheck] - including the OCCT 8 import and the
+  // patched py-slvs version, so an env built before the pythonocc-core pin
+  // moved, or before environment.yml listed the py-slvs release wheels,
+  // reads as not ready and stage 5 updates it), which is
   // the real thing worth confirming here, not merely that some env named
   // "didsa" exists.
   static const String _condaEnvReadyCheck =
