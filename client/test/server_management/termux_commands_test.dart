@@ -74,6 +74,19 @@ void main() {
       expect(script, contains('micromamba install -n didsa -y -f ~/DIDSA-CAD/backend/environment.yml >> ~/didsa-backend.log 2>&1'));
     });
 
+    test('after the env update the check runs again; a failed or short update prints why and the server is not started', () {
+      final script = TermuxCommands.pullAndStart('main', 'key').last;
+      final install = script.indexOf('micromamba install -n didsa');
+      final recheck = script.indexOf('micromamba run -n didsa python -c', install);
+      expect(recheck, greaterThan(install));
+      expect(script, contains('|| { echo "${TermuxCommands.envSyncFailedMessage} The server was not started: see ~/didsa-backend.log." | tee -a ~/didsa-backend.log; false; }'));
+      expect(script.indexOf('false; }'), lessThan(script.indexOf('exec python -m uvicorn')));
+      // Echoed inside double quotes, and single-quoted again by the setup stages.
+      for (final c in ["'", r'$', '`']) {
+        expect(TermuxCommands.envSyncFailedMessage, isNot(contains(c)));
+      }
+    });
+
     test('pullLatest single-quote-escapes a branch name containing a literal quote', () {
       final script = TermuxCommands.pullLatest("o'brien").last;
       expect(script, contains(r"'o'\''brien'"));

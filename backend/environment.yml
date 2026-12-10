@@ -14,6 +14,7 @@ dependencies:
   - pip:
       # py-slvs 1.0.6 with this repository's patch (version 1.0.6+didsa.2; third_party/py-slvs/README.md says why), as the wheels
       # .github/workflows/py-slvs-wheels.yml built and attached to the GitHub Release py-slvs-1.0.6-didsa.2: CPython 3.11, Linux, one per
-      # machine type. pip checks each against its sha256. micromamba runs this section on `install -f` too, replacing stock 1.0.6.
-      - py-slvs @ https://github.com/DIDSA-UK/DIDSA-CAD/releases/download/py-slvs-1.0.6-didsa.2/py_slvs-1.0.6%2Bdidsa.2-cp311-cp311-linux_x86_64.whl#sha256=527a71a6941eb5eae3358906f998df9488aa9a7326aedf5050ed920870d3df1c ; platform_machine == "x86_64"
-      - py-slvs @ https://github.com/DIDSA-UK/DIDSA-CAD/releases/download/py-slvs-1.0.6-didsa.2/py_slvs-1.0.6%2Bdidsa.2-cp311-cp311-linux_aarch64.whl#sha256=5008707d6c173736bcf2531603d6f23c4817c684cdd34bdca325c86a18e45592 ; platform_machine == "aarch64"
+      # machine type (another OS, macOS included, gets no py-slvs from here: build_wheel.sh builds one). pip checks each against its
+      # sha256. micromamba runs this section on `install -f` too, replacing stock 1.0.6.
+      - py-slvs @ https://github.com/DIDSA-UK/DIDSA-CAD/releases/download/py-slvs-1.0.6-didsa.2/py_slvs-1.0.6%2Bdidsa.2-cp311-cp311-linux_x86_64.whl#sha256=527a71a6941eb5eae3358906f998df9488aa9a7326aedf5050ed920870d3df1c ; platform_machine == "x86_64" and sys_platform == "linux"
+      - py-slvs @ https://github.com/DIDSA-UK/DIDSA-CAD/releases/download/py-slvs-1.0.6-didsa.2/py_slvs-1.0.6%2Bdidsa.2-cp311-cp311-linux_aarch64.whl#sha256=5008707d6c173736bcf2531603d6f23c4817c684cdd34bdca325c86a18e45592 ; platform_machine == "aarch64" and sys_platform == "linux"

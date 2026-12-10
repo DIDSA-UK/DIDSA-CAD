@@ -6,8 +6,9 @@ name: py-slvs wheels - build and release
 # and sha256, so nothing outside CI ever compiles py-slvs.
 #
 # A published release is never changed: its wheels' sha256s are in environment.yml. A change to the patch that keeps the version a published
-# release already has fails here; bump the version in the patch (setup.py's `+didsa.N`) and a new draft is made. While the release is a draft,
-# a later run replaces its wheels (and their sha256s change: build output is not byte-for-byte reproducible).
+# release already has fails here; bump the version in the patch (setup.py's `+didsa.N`) and a new draft is made. Only the default branch
+# makes or changes the draft (other branches build and test); while it is a draft, a later run there replaces its wheels (and their sha256s
+# change: build output is not byte-for-byte reproducible).
 
 on:
   workflow_dispatch:
@@ -53,7 +54,7 @@ jobs:
           tag="py-slvs-${version//+/-}"
           name="py-slvs ${version} wheels"
           patch_sha256="$(sha256sum "$patch_file" | cut -d' ' -f1)"
-          ours="$(gh api "repos/$GH_REPO/releases?per_page=100" --jq "[.[] | select(.tag_name == \"$tag\" or (.name == \"$name\" and (.tag_name | startswith(\"untagged-\"))))]")" \
+          ours="$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\" or (.name == \"$name\" and (.tag_name | startswith(\"untagged-\"))))" | jq -s .)" \
             || fail "cannot list the releases"
           # The release on the tag itself is the one environment.yml points at; a placeholder-tagged one counts only when none has the tag.
           published_releases="$(jq --arg t "$tag" '[.[] | select(.draft | not)] | (map(select(.tag_name == $t)) | if length > 0 then . else empty end) // .' <<<"$ours")"
@@ -146,8 +147,11 @@ jobs:
             python -c "from py_slvs import slvs; assert hasattr(slvs.System(), \"Absorbed\")"
             python -m pytest tests/ -q -m "not gears" -n auto --dist=worksteal'
 
+  # Only the default branch (a push, or Run workflow on it) touches the release: a feature branch's push builds and tests, but must not
+  # move the tag or replace a draft's wheels whose sha256s main's environment.yml may already list.
   release:
     needs: [plan, test]
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -172,7 +176,7 @@ jobs:
           fail() { echo "::error::$*"; exit 1; }
           ls -l dist
           name="py-slvs ${VERSION} wheels"
-          matching="$(gh api "repos/$GH_REPO/releases?per_page=100" --jq "[.[] | select(.tag_name == \"$TAG\" or (.name == \"$name\" and (.tag_name | startswith(\"untagged-\"))))]")" \
+          matching="$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\" or (.name == \"$name\" and (.tag_name | startswith(\"untagged-\"))))" | jq -s .)" \
             || fail "cannot list the releases"
           # Re-checked here: the release may have been published while this run built and tested.
           [ "$(jq '[.[] | select(.draft | not)] | length' <<<"$matching")" = 0 ] || fail "release $TAG was published during this run; it is not changed"
@@ -216,7 +220,7 @@ jobs:
             # A draft's own download URL is a temporary "untagged-..." one; once published the asset is under the tag.
             url="https://github.com/$GH_REPO/releases/download/$TAG/$(jq -rn --arg n "$name" '$n|@uri')"
             echo "$name -> $url"
-            lines+="      - py-slvs @ ${url}#sha256=${sha} ; platform_machine == \"${arch}\""$'\n'
+            lines+="      - py-slvs @ ${url}#sha256=${sha} ; platform_machine == \"${arch}\" and sys_platform == \"linux\""$'\n'
           done
           cat > notes.md <<EOF
           py-slvs ${VERSION}: py-slvs 1.0.6 with \`backend/third_party/py-slvs/py-slvs-1.0.6-didsa.patch\` (README.md in that folder),

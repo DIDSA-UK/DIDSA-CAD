@@ -74,8 +74,9 @@ Back in Server Management, **Start**, then on the Server screen **Use Local Serv
 runs `micromamba install -f backend/environment.yml` when it falls short. An environment made before the release wheels (stock py-slvs
 1.0.6 from PyPI, or none) falls short, so the first update replaces py-slvs with the release wheel (a small download).
 
-**If sketches fail** ("AttributeError: 'Absorbed'", or the server log `~/didsa-backend.log` starts with
+**If sketches fail** ("AttributeError: 'Absorbed'", or near the end of the server log `~/didsa-backend.log`, which only ever grows,
 `ERROR: py-slvs 1.0.6 is installed, but the backend needs py-slvs 1.0.6+didsa.2`), run **Pull & start** once more with the phone online.
+If the update itself fails (offline, GitHub unreachable), the server is not started and Server Management's Termux result says so.
 Or by hand, in Termux:
 
 ```
@@ -92,5 +93,6 @@ The last line must print `1.0.6+didsa.2`.
 micromamba create -n didsa -f backend/environment.yml
 ```
 
-installs the same wheel on Linux x86_64 or aarch64. There is no wheel for macOS or native Windows (use Docker there).
+installs the same wheel on Linux x86_64 or aarch64. There is no wheel for macOS or native Windows: there the environment is made
+without py-slvs (use Docker, or build one).
 `backend/third_party/py-slvs/build_wheel.sh` builds one from source on any machine with a C++ compiler (its README says how).

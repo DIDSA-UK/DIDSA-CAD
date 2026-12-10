@@ -47,10 +47,22 @@ class TermuxCommands {
   /// The install's output goes to [logFile], after a line saying an update is running: under proot
   /// it can take minutes, longer than Server Management waits for the server to answer, and that
   /// screen then points the user at [logFile] (the server's own output, once it starts, follows).
+  ///
+  /// After the install the check runs again: an install that fails (offline, GitHub unreachable) or
+  /// leaves the env short (no py-slvs wheel for this machine) stops the chain before the server
+  /// starts, with [envSyncFailedMessage] on the dispatch's own output (the screen's "Last Termux
+  /// result") as well as in [logFile]. Without the re-check every later pull would re-run the
+  /// install and start a server whose sketches fail.
   static const String _envSyncScript =
       '{ if ! micromamba run -n $condaEnv python -c "$envImportCheck" >/dev/null 2>&1; then '
       'echo "Updating the $condaEnv environment from backend/environment.yml (this can take several minutes)..." >> $logFile; '
-      'micromamba install -n $condaEnv -y -f $backendDir/environment.yml >> $logFile 2>&1; fi; }';
+      '{ micromamba install -n $condaEnv -y -f $backendDir/environment.yml >> $logFile 2>&1 '
+      '&& micromamba run -n $condaEnv python -c "$envImportCheck" >/dev/null 2>&1; } '
+      '|| { echo "$envSyncFailedMessage The server was not started: see $logFile." | tee -a $logFile; false; }; fi; }';
+
+  /// What a failed env update prints (here and in setup stage 5); no single quote, `$` or backquote.
+  static const String envSyncFailedMessage =
+      'The didsa environment update failed or left it incomplete (it needs py-slvs $patchedPySlvsVersion and OCCT 8).';
 
   /// Anchored ("^..."), deliberately not a bare substring - pkill -f
   /// matches a process's *entire* command line, and proot has no real

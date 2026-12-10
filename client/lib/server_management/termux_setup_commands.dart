@@ -263,6 +263,9 @@ class TermuxSetupCommands {
         '  else\n'
         '    $micromambaBin create -n $condaEnv -y -f $backendDir/environment.yml\n'
         '  fi\n'
+        // Checked again: an install that succeeds but leaves the env short (no py-slvs wheel for this
+        // machine) must say so here, not look done until the status row stays unticked.
+        '  $_condaEnvReadyCheck || { echo "${TermuxCommands.envSyncFailedMessage}" >&2; exit 1; }\n'
         'fi';
   }
 

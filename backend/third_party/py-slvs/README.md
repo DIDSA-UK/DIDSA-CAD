@@ -62,12 +62,13 @@ delete this folder.
 
 Nothing outside CI compiles it. The workflow `.github/workflows/py-slvs-wheels.yml` builds the wheel for CPython 3.11 on Linux x86_64 and
 aarch64 (native runners; `build_wheel.sh` in `mambaorg/micromamba:1.5-bookworm` with conda-forge's compilers, the backend image's base),
-installs each into the backend's environment and runs the backend's core tests with it, and attaches both wheels to a **draft** GitHub Release
-tagged `py-slvs-1.0.6-didsa.2` (the version with `+` as `-`). It runs on a push that changes this folder or the workflow, or by hand
-(Actions, "py-slvs wheels - build and release", Run workflow).
+installs each into the backend's environment and runs the backend's core tests with it. On the default branch it then attaches both wheels
+to a **draft** GitHub Release tagged `py-slvs-1.0.6-didsa.2` (the version with `+` as `-`; the tag is made with the draft, on the commit
+built); on any other branch it stops after the tests, so a branch cannot replace a draft's wheels. It runs on a push that changes this
+folder or the workflow, or by hand (Actions, "py-slvs wheels - build and release", Run workflow).
 
-`backend/environment.yml` lists the two release URLs under `pip:`, each with `#sha256=` and a `platform_machine` marker, so every
-environment made from it gets the same checked wheel:
+`backend/environment.yml` lists the two release URLs under `pip:`, each with `#sha256=` and a `platform_machine` and `sys_platform == "linux"`
+marker, so every Linux environment made from it gets the same checked wheel (on macOS or Windows it installs no py-slvs; build one):
 
 - **Docker** (CI, the Pi 5, Docker Desktop): `backend/Dockerfile` installs `environment.yml` and fails the build if py-slvs is not
   `1.0.6+didsa.2`. No build stage, no compilers.
@@ -95,11 +96,13 @@ A published release is never changed: `environment.yml` holds its wheels' sha256
 
 1. Edit the patch, and bump the version it writes into `setup.py` (`1.0.6+didsa.3`), and the version wherever it is checked:
    `backend/Dockerfile`, `backend/app/py_slvs_check.py` (`PATCHED_VERSION`), `client/lib/server_management/termux_commands.dart`
-   (`patchedPySlvsVersion`), this README and `docs/backend-setup.md`. (The workflow fails if the patch changes under a version that is
-   already published.)
-2. Push. The workflow makes a draft release `py-slvs-1.0.6-didsa.3`; its run summary (and the release notes) have the two lines for
-   `environment.yml`. Commit them. `backend-verify.yml` fails until the release is published: the URLs answer 404 while it is a draft.
-3. The owner checks the draft's tag and publishes it (below), then re-runs `backend-verify.yml`.
+   (`patchedPySlvsVersion`), this README and `docs/backend-setup.md`. `build_wheel.sh` and the workflow read the version from the patch.
+   (The workflow fails if the patch changes under a version that is already published.)
+2. On a branch, push: the workflow builds and tests the new wheels (no release). Merge to `main`: it builds them again and makes the draft
+   release `py-slvs-1.0.6-didsa.3`; its run summary and the release notes have the two lines for `environment.yml`.
+3. The owner checks the draft's tag and publishes it (below).
+4. Commit those two lines to `environment.yml` (a branch and PR as usual): `backend-verify.yml` then installs the published wheels. Until
+   then `environment.yml` still names the previous release, so nothing breaks in between.
 
 ### Publishing a draft release (owner)
 

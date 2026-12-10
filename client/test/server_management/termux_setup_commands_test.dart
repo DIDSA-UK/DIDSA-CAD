@@ -215,6 +215,13 @@ void main() {
       expect(script.indexOf('micromamba install -n didsa'), lessThan(script.indexOf('micromamba create -n didsa')));
     });
 
+    test('stage 5 checks the env again after creating or updating it, and fails with the reason if it is still short', () {
+      final script = TermuxSetupCommands.installStage5().last;
+      final create = script.indexOf('micromamba create -n didsa');
+      expect(script.indexOf('micromamba run -n didsa python -c', create), greaterThan(create));
+      expect(script, contains('|| { echo "${TermuxCommands.envSyncFailedMessage}" >&2; exit 1; }'));
+    });
+
     test('installAllRemaining chains every stage in order inside one dispatched command', () {
       final script = TermuxSetupCommands.installAllRemaining(branch: 'main').last;
       final stage1 = script.indexOf('pkg install -y');

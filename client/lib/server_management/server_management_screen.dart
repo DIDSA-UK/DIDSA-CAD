@@ -130,7 +130,8 @@ class _ServerManagementScreenState extends State<ServerManagementScreen> {
         ServerReachability.unreachable =>
           '$label - dispatched, but the server is not responding yet. Check ~/didsa-backend.log in Termux.\n'
               'A pull that has to update the didsa environment (it says so at the end of that log) can take several '
-              'minutes before the server starts: wait for it rather than tapping again.\n\n'
+              'minutes before the server starts: wait for it rather than tapping again, unless the Termux result '
+              'below says the update failed.\n\n'
               'Last Termux result:\n$lastResult',
         ServerReachability.unknown => '$label - dispatched.\n\nLast Termux result:\n$lastResult',
       };
