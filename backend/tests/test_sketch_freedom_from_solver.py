@@ -1,0 +1,216 @@
+"""Part 6 of docs/bug-report-2026-12-03-sketch-dof-plan.md: a code-0 solve's degrees of freedom and free Points from py-slvs's own count and
+free-parameter test (the patch's `+didsa.2` items), with the freedom analysis's probes as the fallback (`app/sketch/freedom.py`, "From the
+solver"). Each answer the flags give must be the probes' own: checked here on the sketches the freedom tests build, and by
+`tests/freedom_side_by_side.py` on every analysis of the suite and every saved sketch."""
+
+import copy
+import random
+
+import pytest
+from py_slvs import slvs
+
+from app.sketch import freedom as freedom_module
+from app.sketch.freedom import analyse_freedom
+from app.sketch.models import Plane, Sketch
+from app.sketch.solver import solve_sketch
+from tests.test_sketch_freedom import (
+    _file_sketches,
+    _grid_of_rectangles,
+    _hexagon_on_origin,
+    _origin_rectangle,
+    _random_sketch,
+    _row_of_squares,
+    _slot_on_origin,
+)
+
+# --- the patch, at py-slvs's own level ---------------------------------------------------------------------------------
+
+
+def _line_system(verticals: int, *, find_free: bool = True) -> tuple[int, slvs.System, list[int]]:
+    """A free Line (x1, y1, x2, y2) with `verticals` Vertical constraints; returns the result code, the solved system and the four params."""
+    system = slvs.System()
+    origin = system.addPoint3dV(0, 0, 0, group=1)
+    normal = system.addNormal3dV(1, 0, 0, 0, group=1)
+    workplane = system.addWorkplane(origin, normal, group=1)
+    params = [system.addParamV(value, group=2) for value in (10.0, 10.0, 10.5, 30.0)]
+    start = system.addPoint2d(workplane, params[0], params[1], group=2)
+    end = system.addPoint2d(workplane, params[2], params[3], group=2)
+    line = system.addLineSegment(start, end, group=2)
+    for _ in range(verticals):
+        system.addLineVertical(line, wrkpln=workplane, group=2)
+    code = system.solve(group=2, findFreeParams=find_free)
+    return code, system, params
+
+
+def test_py_slvs_returns_each_parameters_free_flag_and_a_substituted_one_takes_its_partners():
+    """The Vertical is "x1 = x2", which SolveSpace solves by substitution (x1 is replaced by x2). Unpatched, the flags never reached Python
+    (`solve` copied back only `val`) and x1 read "not free" whatever x2's freedom."""
+    code, system, params = _line_system(1)
+    assert (code, system.Dof, system.Absorbed) == (0, 3, 0)
+    assert [system.getParam(param).free for param in params] == [1, 1, 1, 1]
+    assert system.getParam(params[0]).val == system.getParam(params[2]).val
+    _, without, params = _line_system(1, find_free=False)
+    assert [without.getParam(param).free for param in params] == [0, 0, 0, 0]  # only asked for
+
+
+def test_py_slvs_counts_a_repeated_substitution_as_absorbed():
+    """A Vertical given twice: the second is "x2 = x2" once the first is substituted. SolveSpace drops it and removes x2 anyway, so the
+    system reads full rank (code 0) with `Dof` one short and both x's fixed. Unchanged by the patch, which only counts it."""
+    code, system, params = _line_system(2)
+    assert (code, system.Dof, system.Absorbed) == (0, 2, 1)
+    assert [system.getParam(param).free for param in (params[0], params[2])] == [0, 0]
+    assert slvs.System().Absorbed == -1  # before any solve
+
+
+# --- the analysis: flags first, probes as the fallback -----------------------------------------------------------------
+
+
+def _probes(sketch: Sketch, monkeypatch) -> freedom_module.FreedomResult:
+    with monkeypatch.context() as patch:
+        patch.setattr(freedom_module, "_SOLVER_FLAGS", False)
+        return analyse_freedom(sketch)
+
+
+def _flags(sketch: Sketch) -> tuple[freedom_module.FreedomResult, str | None, int]:
+    """The default analysis, with why the flags declined (None when they answered) and how many systems it built."""
+    events, builds = [], []
+    real_build = freedom_module._build_system
+    freedom_module._observer = lambda event, data: events.append(data) if event == "solver_flags" else None
+    freedom_module._build_system = lambda *a, **k: builds.append(1) or real_build(*a, **k)
+    try:
+        result = analyse_freedom(sketch)
+    finally:
+        freedom_module._observer = None
+        freedom_module._build_system = real_build
+    (event,) = events
+    return result, event["reason"], len(builds)
+
+
+def test_a_code_0_sketch_is_answered_by_the_flags_with_one_system():
+    sketch, points, lines = _origin_rectangle()
+    sketch.add_line_distance_constraint(lines[0], lines[2], 25.0)
+    assert solve_sketch(sketch, freedom=False).result_code == 0
+    result, declined, builds = _flags(sketch)
+    assert declined is None and builds == 1  # the base solve alone: no probe
+    assert (result.dof, result.dof_is_lower_bound, result.free_point_ids) == (1, False, {points[1], points[2]})
+
+
+def test_the_repeated_vertical_falls_back_to_the_probes_and_is_counted_right():
+    """`test_a_repeated_vertical_is_counted_right_where_py_slvs_is_not`, through the flags: they decline (absorbed), the probes count 3."""
+    sketch = Sketch(id="twice", plane=Plane.XY)
+    sketch.origin_point()
+    line = sketch.add_line(sketch.add_point(10.0, 10.0).id, sketch.add_point(10.0, 30.0).id)
+    sketch.add_vertical_constraint(line.id)
+    sketch.add_vertical_constraint(line.id)
+    assert solve_sketch(sketch, freedom=False).converged
+    result, declined, builds = _flags(sketch)
+    assert declined == "absorbed" and builds > 1
+    assert (result.dof, result.dof_is_lower_bound, result.free_point_ids) == (3, False, {line.start_point_id, line.end_point_id})
+
+
+def test_a_sketch_with_nothing_free_needs_no_solve():
+    sketch, _, lines = _origin_rectangle()
+    sketch.add_line_distance_constraint(lines[0], lines[2], 25.0)
+    sketch.add_line_distance_constraint(lines[1], lines[3], 40.0)
+    for point_id in list(sketch.points):
+        if point_id != sketch.origin_point_id:
+            sketch.add_fixed_constraint(point_id)
+    assert analyse_freedom(sketch) == freedom_module.FreedomResult(dof=0, dof_is_lower_bound=False, free_point_ids=frozenset())
+
+
+# --- side by side: the same answer as the probes -----------------------------------------------------------------------
+
+
+def _row(n: int, size: float, **kwargs) -> Sketch:
+    return _row_of_squares(n, size, **kwargs)[0]
+
+
+def _sketches() -> dict[str, Sketch]:
+    cases = {
+        "circle report": _file_sketches("Sketch_incorrectly_shows_fully_constrained_circle.didsa")[0],
+        "slot report": _file_sketches("Sketch_incorrectly_shows_fully_constrained_slot.didsa")[0],
+        "slot on the origin": _slot_on_origin()[0],
+        "hexagon across flats": _hexagon_on_origin()[0],
+        "25 rectangles": _grid_of_rectangles(),
+        "row of ten squares": _row(10, 5.0),
+        "row of ten squares, a width missing": _row(10, 0.5, skip_width=4),
+    }
+    for i, sketch in enumerate(_file_sketches("Sketch_circle_lost_diameter.didsa")):
+        cases[f"lost-diameter sketch {i + 1}"] = sketch
+    rng = random.Random(61206)
+    for i in range(40):
+        sketch = _random_sketch(rng)
+        if solve_sketch(copy.deepcopy(sketch), freedom=False).converged:  # a random sketch can conflict: no analysis either way
+            cases[f"random {i}"] = sketch
+    return cases
+
+
+_CASES = _sketches()
+
+
+@pytest.mark.parametrize("name", sorted(_CASES))
+def test_the_flags_give_the_probes_answer(name, monkeypatch):
+    sketch = copy.deepcopy(_CASES[name])
+    assert solve_sketch(sketch, freedom=False).converged
+    probes = _probes(sketch, monkeypatch)
+    flags, declined, _ = _flags(sketch)
+    if declined is None:
+        assert not flags.dof_is_lower_bound
+        assert not probes.dof_is_lower_bound
+    assert (flags.dof, flags.dof_is_lower_bound, flags.free_point_ids) == (probes.dof, probes.dof_is_lower_bound, probes.free_point_ids)
+
+
+def test_a_free_helper_parameter_falls_back_to_the_probes():
+    """A Point-to-Circle distance adds a helper Point on the circle (`_PySlvsBuilder._point_on_circle_helper`) whose parameters are unknowns
+    of their own: it moves with the circle, so it reads free, and `Dof` counts it. The flags cannot tell whether the count holds a freedom no
+    sketch Point shows, so the probes answer."""
+    sketch = Sketch(id="helper", plane=Plane.XY)
+    origin = sketch.origin_point()
+    circle = sketch.add_circle(origin.id, radius=10.0)
+    point = sketch.add_point(30.0, 5.0)
+    sketch.add_point_circle_distance_constraint(point.id, circle.id, 15.0)
+    assert solve_sketch(sketch, freedom=False).result_code == 0
+    result, declined, builds = _flags(sketch)
+    assert declined == "a helper parameter is free" and builds > 1
+    assert (result.dof, result.dof_is_lower_bound) == (2, False)  # the radius, and the Point sliding round at its distance
+    assert {point.id, circle.radius_point_id} <= result.free_point_ids  # (with the Circle's cardinal Points)
+    assert origin.id not in result.free_point_ids
+
+
+@pytest.mark.parametrize("length", [0.0001, 0.01, 0.1, 10.0])
+def test_a_tiny_feature_is_counted_right_where_the_probes_were_not(length, monkeypatch):
+    """Found by the side by side (`test_stage15_constraints.py`'s 0.0001 mm distance): two free Points and one distance have 4 - 1 = 3 DOF at
+    any length. The probes' nudge (0.02 mm at least) is far larger than such a feature: they read 2 at 0.0001 mm and 4 at 0.01 and 0.1 mm."""
+    sketch = Sketch(id="tiny", plane=Plane.XY)
+    sketch.origin_point()
+    a, b = sketch.add_point(0.0, 0.0), sketch.add_point(length, 0.0)
+    sketch.add_distance_constraint(a.id, b.id, length)
+    assert solve_sketch(sketch, freedom=False).result_code == 0
+    result, declined, _ = _flags(sketch)
+    assert declined is None
+    assert (result.dof, result.dof_is_lower_bound, result.free_point_ids) == (3, False, {a.id, b.id})
+    if length < 1.0:
+        assert _probes(sketch, monkeypatch).dof != 3  # what the flags replace here; if the probes improve, drop this line
+
+
+def test_4a_reads_no_failed_list(monkeypatch):
+    """Part 6's timing of 4a through the route: a refused implied Parallel on 25 rectangles spent 136 of its 141 ms in py-slvs's "which
+    constraint to remove" search, made for the code-5 "after" and never read. The check solves without it (`solve_sketch(find_failed=False)`)."""
+    from app.sketch.redundancy import check_redundancy
+
+    before = _grid_of_rectangles()
+    bottom, _, top, _ = list(before.entities)[:4]
+    after = copy.deepcopy(before)
+    after.add_parallel_constraint(bottom, top)
+    report_failed = []
+    real_solve = slvs.System.solve
+
+    def recording_solve(self, *args, **kwargs):
+        report_failed.append(kwargs.get("reportFailed"))
+        return real_solve(self, *args, **kwargs)
+
+    monkeypatch.setattr(slvs.System, "solve", recording_solve)
+    check = check_redundancy(before, after)
+    assert check.redundant and check.implied_by_rank
+    assert True not in report_failed
+    assert check.after.solver_reported_failed_constraint_ids == []

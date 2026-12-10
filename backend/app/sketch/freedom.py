@@ -3,7 +3,22 @@
 Plan: docs/bug-report-2026-12-03-sketch-dof-plan.md, part 1b ("The DOF problem" says why `System.Dof` is not enough: it is exact only
 for a system with no redundant equation, and this app's sketches carry redundant ones all the time).
 
-Method: tangent-space probing. Every free Point of the solved sketch is nudged by a small random vector and the system re-solved from
+From the solver (plan part 6, since py-slvs `1.0.6+didsa.2`): a code-0 solve is answered by SolveSpace's own count and free-parameter
+test, and the probes below are the fallback. Since the plan's part 4 every converged solve is code 0 (no redundant equation), and then
+`System::Solve` counts `Dof` = unknowns - equations exactly and, asked with `findFreeParams`, tests each unknown: drop its column from the
+Jacobian at the solution and call it free if the rows stay independent, which for a full-rank Jacobian is exactly "its unit vector is not in
+the row space", i.e. the solution set moves it to first order: what the probes measure. The base solve below is asked for the flags, so the
+answer costs that one solve. Where they are not exact, `_from_solver_flags` declines and the probes answer, as before:
+- a repeated "param = param" equation (a Vertical twice, a loop of Coincidents): substitution absorbs it with no redundancy flag, so `Dof` is
+  one short and the parameter reads fixed (`test_a_repeated_vertical_is_counted_right_where_py_slvs_is_not`); the patch counts such equations
+  (`System.Absorbed`) and any of them sends the sketch to the probes;
+- a free helper parameter (an ephemeral Point a constraint adds, `_PySlvsBuilder.ephemeral_point2d`): `Dof` counts it, so the count could
+  hold a freedom no sketch Point shows; with every helper fixed the count is exactly the freedom of the sketch's own Points;
+- a solve that is not code 0 (the base not accepted already answers "unknown" below, as before).
+The patch also gives a parameter substitution removed the flag of the one it was replaced by (it read "not free" before). Measured side by
+side with the probes on every analysis of the backend suite and on every saved sketch of both repos: see the plan's Progress row for part 6.
+
+Method of the probes: tangent-space probing. Every free Point of the solved sketch is nudged by a small random vector and the system re-solved from
 there. Newton's least-squares step brings the nudged state back onto the solution set along the shortest path, so the displacement
 (re-solved minus solved) is, to first order, the nudge projected onto the tangent space of the solution set. Hence:
 
@@ -43,11 +58,11 @@ Details, each measured (see "Calibration" below):
   rows beyond the rank keep the chance of reading one too few below ~1e-3 for DOF up to 8 (simulated Gaussian rows).
 - A Point is free when its share of the found tangent basis (the norm of its x, y block in the significant right singular vectors) is
   above `_POINT_SHARE_THRESHOLD`. That is scale-free: it does not depend on how large a random probe happened to be.
-- The count is the sum of the components' ranks, always. The plan said to take `System.Dof` when the system has no redundancy
-  (`result_code` 0), but that is not always exact either: SolveSpace solves "param = param" equations (Horizontal, Vertical,
-  Coincident, zero distances) by substitution before its rank test, and a repeated one is absorbed there without a redundancy
-  flag. A Line with Vertical twice (the API accepts both) solves with `result_code` 0 and `Dof` 2; it has 3. The probes run anyway
-  for the free Points, so counting with them costs nothing. Capped at `_MAX_PROBES` probes (see the doubt rule below).
+- The probes' count is the sum of the components' ranks, always. Part 1 did not take `System.Dof` at `result_code` 0, since it is not
+  always exact there: SolveSpace solves "param = param" equations (Horizontal, Vertical, Coincident, zero distances) by substitution
+  before its rank test, and a repeated one is absorbed there without a redundancy flag. A Line with Vertical twice solves with
+  `result_code` 0 and `Dof` 2; it has 3. (Part 6 takes `Dof` only when the patched py-slvs reports nothing absorbed: "From the solver"
+  above.) Capped at `_MAX_PROBES` probes (see the doubt rule below).
 - "Solved" means exactly what it means for the main solve: `solver.solve_is_accepted` (code 0 with every measured dimension
   holding), on the probe's positions, which must also be finite. A looser rule (any code 4/5) would let a probe that broke a
   constraint add a false direction. (Until the plan's part 4 it also took the residual check and the Slot and Ellipse overrides.)
@@ -129,6 +144,9 @@ _STABLE_PROBES = 4
 _MAX_PROBES = 64
 # Fixed seed: same sketch, same answer.
 _SEED = 20261203
+# Answer from py-slvs's own count and free flags where they are exact (module docstring, "From the solver"); the probes otherwise.
+# False only to measure or compare the probes (`tests/bench_freedom_cost.py`, `tests/freedom_side_by_side.py`).
+_SOLVER_FLAGS = True
 
 # Calibration hook, None in production: `tests/freedom_calibration.py` sets it to log what the thresholds above were chosen from.
 # Called as `_observer(event, data)`: "probe" (whether a probe solved), "slid" (a component's row dropped as sliding), "component"
@@ -198,6 +216,40 @@ def _unknown(sketch: Sketch, base_dof: int) -> FreedomResult:
     return FreedomResult(dof=max(base_dof, 1), dof_is_lower_bound=True, free_point_ids=unpinned_point_ids(sketch))
 
 
+def _from_solver_flags(system, builder, free_ids: list[str], base_code: int) -> FreedomResult | None:
+    """The exact answer from py-slvs's own count and free flags (module docstring, "From the solver"), or None when they are not exact
+    and the probes must answer: the solve was not code 0 (no rank test passed, so no count and no flags), substitution absorbed a
+    repeated equation (`System.Absorbed`), or a helper parameter (an ephemeral Point some constraints add) is free, so the count may
+    hold freedom no sketch Point shows. `system` has been solved with `findFreeParams=True` and accepted (`_solved`)."""
+    reason = None
+    if base_code != 0:
+        reason = "not code 0"
+    elif system.Absorbed != 0:
+        reason = "absorbed"
+    params_of = {
+        point_id: (system.getEntityParam(builder.handle_for_point(point_id), 0), system.getEntityParam(builder.handle_for_point(point_id), 1))
+        for point_id in builder.solved_point_ids()
+    }
+    if reason is None:
+        own = {param for pair in params_of.values() for param in pair}
+        # Handles are numbered from 1 in the order they were added (`addParamV`); the solve group holds the unknowns.
+        if any(
+            system.getParam(param).free
+            for param in range(1, system.ParamHandle + 1)
+            if param not in own and system.getParam(param).group == _SOLVE_GROUP
+        ):
+            reason = "a helper parameter is free"
+    if _observer is not None:
+        _observer("solver_flags", {"used": reason is None, "reason": reason, "base_code": base_code})
+    if reason is not None:
+        return None
+    free = frozenset(point_id for point_id in free_ids if any(system.getParam(param).free for param in params_of[point_id]))
+    result = FreedomResult(dof=system.Dof, dof_is_lower_bound=False, free_point_ids=free)
+    if _observer is not None:
+        _observer("result", {"result": result, "base_code": base_code})
+    return result
+
+
 def _solved(sketch: Sketch, code: int, positions: dict[str, tuple[float, float]]) -> bool:
     """Whether a solve landed on a solution, by exactly the main solve's rule (`solver.solve_is_accepted`: code 0 and the measured
     dimensions holding), checked on a scratch copy at `positions`. A position that is
@@ -222,11 +274,16 @@ def analyse_freedom(sketch: Sketch) -> FreedomResult:
     structural_pins = frozenset(sketch.external_references)
     scratch = {point_id: Point(id=point_id, x=point.x, y=point.y) for point_id, point in sketch.points.items()}
     system, builder, _, points_by_constraint = _build_system(sketch, scratch, structural_pins)
-    base_code = system.solve(group=_SOLVE_GROUP, reportFailed=False)
-    base_dof = system.Dof  # only for the fallback: see the module docstring for why the count does not use it
+    # With `findFreeParams`, a code-0 solve also runs SolveSpace's free-parameter test (module docstring, "From the solver").
+    base_code = system.solve(group=_SOLVE_GROUP, reportFailed=False, findFreeParams=_SOLVER_FLAGS)
+    base_dof = system.Dof  # the count when `_from_solver_flags` answers; otherwise only for the fallback below
     base = read_solved_positions(system, builder)
     if not _solved(sketch, base_code, base):
         return _unknown(sketch, base_dof)
+    if _SOLVER_FLAGS:
+        from_flags = _from_solver_flags(system, builder, free_ids, base_code)
+        if from_flags is not None:
+            return from_flags
 
     xs = [x for x, _ in base.values()]
     ys = [y for _, y in base.values()]
@@ -305,3 +362,4 @@ def analyse_freedom(sketch: Sketch) -> FreedomResult:
     if _observer is not None:
         _observer("result", {"result": result, "base_code": base_code})
     return result
+

@@ -46,7 +46,7 @@ class RedundancyCheck:
     """The two solves the decision was made from (scratch copies; the sketch itself is never touched). `analysed`: whether the freedom analysis
     ran (both plain solves converged and nothing moved); without it `before` / `after` are plain solves (`freedom=False`) and nothing is refused.
     `moved`: the largest distance a Point moved between the two plain solves (mm). `implied_by_rank`: "before" converged and "after" answered
-    4 / 5 with nothing moved (see the module docstring); the analyses are not run then."""
+    4 / 5 with nothing moved (see the module docstring); the analyses are not run then. Neither solve carries a failed list (`find_failed`)."""
 
     before: SolveResult
     after: SolveResult
@@ -76,12 +76,13 @@ def check_redundancy(before: Sketch, after: Sketch) -> RedundancyCheck:
     Starting `after` from the solved `before` matters when the stored sketch is not at a solution (a Point edited with no solve since): an
     implied constraint still moves nothing from there, where two solves from the unsolved start could land apart."""
     plain_before = copy.deepcopy(before)
-    before_result = solve_sketch(plain_before, freedom=False)
+    # `find_failed=False`: only convergence is read here, never the failed list (its search was nearly all of a refusal's cost).
+    before_result = solve_sketch(plain_before, freedom=False, find_failed=False)
     plain_after = copy.deepcopy(after)
     for point_id, point in plain_before.points.items():
         if point_id in plain_after.points:
             plain_after.points[point_id].x, plain_after.points[point_id].y = point.x, point.y
-    after_result = solve_sketch(plain_after, freedom=False)
+    after_result = solve_sketch(plain_after, freedom=False, find_failed=False)
     moved = max(
         (
             math.hypot(point.x - plain_before.points[point_id].x, point.y - plain_before.points[point_id].y)

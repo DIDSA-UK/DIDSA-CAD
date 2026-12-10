@@ -7,6 +7,10 @@ unpatched answered by process history, which is part of what this measures):
     CAD_API_KEY=test-api-key python -m pytest -p tests.freedom_calibration -p no:xdist -q \\
         -k "sketch or solver or constraint or shape or pattern" tests/ [--freedom-calibration-out=calibration.json]
 
+Since part 6 the probes answer only where py-slvs's own free flags decline (`freedom._SOLVER_FLAGS`, "From the solver" in freedom.py), so this
+logs those analyses only. To measure the probes on every analysis, as the table below was, set `freedom._SOLVER_FLAGS = False` first (and
+leave out `tests/test_sketch_freedom_from_solver.py`, which checks the flags).
+
 Reported, as in freedom.py's "Calibration" table (part 1 of docs/bug-report-2026-12-03-sketch-dof-plan.md):
 - probes: solved / failed, and the sliding rate (rows dropped because the displacement was longer than its nudge, over all rows
   considered), for redundant systems (the base solve's result code is not 0) and the rest;

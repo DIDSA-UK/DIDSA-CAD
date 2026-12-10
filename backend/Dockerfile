@@ -16,8 +16,8 @@ RUN micromamba install -y -n base -f /tmp/environment.yml && \
 ARG MAMBA_DOCKERFILE_ACTIVATE=1
 
 COPY --from=py-slvs /tmp/wheels /tmp/wheels
-RUN pip install --no-deps --no-cache-dir /tmp/wheels/py_slvs-1.0.6+didsa.1-*.whl && \
-    python -c "import importlib.metadata as m; v = m.version('py_slvs'); assert v == '1.0.6+didsa.1', v"
+RUN pip install --no-deps --no-cache-dir /tmp/wheels/py_slvs-1.0.6+didsa.2-*.whl && \
+    python -c "import importlib.metadata as m; v = m.version('py_slvs'); assert v == '1.0.6+didsa.2', v"
 
 WORKDIR /app
 COPY app ./app

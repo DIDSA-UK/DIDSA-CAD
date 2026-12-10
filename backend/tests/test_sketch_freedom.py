@@ -188,6 +188,9 @@ def test_25_rectangles_solve_fast_without_the_failed_search(monkeypatch):
 
 
 def test_25_rectangles_freedom_is_exact_and_affordable(monkeypatch):
+    """The probes' cost on a sketch of many components. Since plan part 6 a code-0 sketch like this one is answered by py-slvs's own flags
+    (`test_sketch_freedom_from_solver.py`); the probes remain the fallback, and this is what they cost here."""
+    monkeypatch.setattr(freedom_module, "_SOLVER_FLAGS", False)  # the probes' own rule (plan part 6: they answer only past the flags)
     sketch = _grid_of_rectangles()
     builds = []
     real_build = freedom_module._build_system
@@ -343,6 +346,7 @@ def test_a_solve_that_did_not_converge_reports_every_unpinned_point_free():
 
 
 def test_probes_that_never_solve_leave_every_point_free_never_fixed(monkeypatch):
+    monkeypatch.setattr(freedom_module, "_SOLVER_FLAGS", False)  # the probes' own rule (plan part 6: they answer only past the flags)
     sketch, _, lines = _origin_rectangle()
     sketch.add_line_distance_constraint(lines[0], lines[2], 25.0)
     sketch.add_line_distance_constraint(lines[1], lines[3], 40.0)
@@ -364,6 +368,7 @@ def test_probes_that_never_solve_leave_every_point_free_never_fixed(monkeypatch)
 
 
 def test_the_probe_cap_reports_a_lower_bound_and_every_point_of_the_unsettled_component_free(monkeypatch):
+    monkeypatch.setattr(freedom_module, "_SOLVER_FLAGS", False)  # the probes' own rule (plan part 6: they answer only past the flags)
     sketch = Sketch(id="loose", plane=Plane.XY)
     sketch.origin_point()
     points = [sketch.add_point(float(i), float(i * i % 7)) for i in range(5)]
@@ -415,6 +420,7 @@ def test_a_probe_is_judged_by_the_main_solves_rule_not_by_its_code_alone():
 
 
 def test_an_svd_that_does_not_converge_reports_doubt(monkeypatch):
+    monkeypatch.setattr(freedom_module, "_SOLVER_FLAGS", False)  # the probes' own rule (plan part 6: they answer only past the flags)
     sketch, _, lines = _origin_rectangle()
     sketch.add_line_distance_constraint(lines[0], lines[2], 25.0)
     _solved(sketch)
@@ -561,7 +567,8 @@ def _random_sketch(rng: random.Random) -> Sketch:
     return sketch
 
 
-def test_property_probe_count_equals_py_slvs_dof_whenever_the_system_is_not_redundant():
+def test_property_probe_count_equals_py_slvs_dof_whenever_the_system_is_not_redundant(monkeypatch):
+    monkeypatch.setattr(freedom_module, "_SOLVER_FLAGS", False)  # the probes' own rule (plan part 6: they answer only past the flags)
     rng = random.Random(1203)
     checked = 0
     for _ in range(60):

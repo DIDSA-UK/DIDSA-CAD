@@ -624,7 +624,9 @@ class _PySlvsBuilder:
         return self._point_handles[point_id]
 
 
-def solve_sketch(sketch: Sketch, anchor_point_ids: frozenset[str] = frozenset(), *, freedom: bool = True) -> SolveResult:
+def solve_sketch(
+    sketch: Sketch, anchor_point_ids: frozenset[str] = frozenset(), *, freedom: bool = True, find_failed: bool = True
+) -> SolveResult:
     """Build the py-slvs problem for `sketch`'s Points + Constraints, solve
     it, and write the resulting positions back onto `sketch.points` (best
     effort even when it doesn't fully converge). Does not mutate
@@ -674,16 +676,24 @@ def solve_sketch(sketch: Sketch, anchor_point_ids: frozenset[str] = frozenset(),
     `freedom` (plan docs/bug-report-2026-12-03-sketch-dof-plan.md, part 1):
     on a converged solve, `freedom.analyse_freedom` replaces `dof` with the
     exact count and fills `free_point_ids` / `dof_is_lower_bound` (see
-    `SolveResult`). It costs a few extra solves, so a caller that only
+    `SolveResult`). It costs one extra solve with py-slvs's free-parameter
+    test (plan part 6), or a few when the analysis falls back to its
+    probes, so a caller that only
     needs the positions (the throttled mid-drag solve) passes False and
     gets `free_point_ids` None. A solve that did not converge gets no
     analysis: every unpinned Point is reported free.
+
+    `find_failed` False: a solve that is not converged gets no
+    `solver_reported_failed_constraint_ids` (none of py-slvs's "which
+    constraint to remove" search, the slow part of such a solve: 136 ms of
+    141 on 25 rectangles), for a caller that reads only whether it
+    converged (`redundancy.check_redundancy`, plan part 6).
     """
 
     locked_point_ids = frozenset(sketch.external_references)
-    result = _solve_sketch_once(sketch, anchor_point_ids | locked_point_ids)
+    result = _solve_sketch_once(sketch, anchor_point_ids | locked_point_ids, find_failed=find_failed)
     if anchor_point_ids and not result.converged:
-        result = _solve_sketch_once(sketch, locked_point_ids)
+        result = _solve_sketch_once(sketch, locked_point_ids, find_failed=find_failed)
     if result.converged:
         _fix_circle_cardinal_point_signs(sketch)
     if freedom:

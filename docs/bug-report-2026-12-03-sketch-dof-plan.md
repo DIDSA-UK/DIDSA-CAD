@@ -168,7 +168,7 @@ bugs in each client. Part 4 is the UX work that makes it fast and clean. Part O 
 | 3 VR colours | DIDSA-VR (+ a small doc PR in DIDSA-CAD) | 1 merged | **Done** (see Progress; merge the DIDSA-VR PR first: its CI checks out this repo's `main`) |
 | 4 No redundancy | DIDSA-CAD + DIDSA-VR | 1, 2, 3 merged | **4a-4c done, merged** (P4-I: #461, DIDSA-VR #119); **4d, 4e and the deletion step done** (P4-II: #462, DIDSA-VR #120; see Progress): converged means `result_code == 0` |
 | 5 Refresh re-solves | DIDSA-CAD | - (any time) | **Done** (see Progress) |
-| 6 Freedom from the solver (added 9 Dec) | DIDSA-CAD (`backend/third_party/py-slvs/` + `freedom.py`) | 4 merged | **Ready after 4**: a measured spike, keep or replace the probes |
+| 6 Freedom from the solver (added 9 Dec) | DIDSA-CAD (`backend/third_party/py-slvs/` + `freedom.py`) | 4 merged | **Done** (P6, see Progress): the probes are **replaced for code 0** by py-slvs's own count and free flags (`1.0.6+didsa.2`), and kept as the fallback; the owner rebuilds the Pi 5's backend image |
 | O Origin | both | - | **O0 done (8 Dec):** owner decisions D1-D6 and the scope in [`origin-scope.md`](origin-scope.md); O1 is **Ready**, O2-O5b follow it (briefs: [`origin-worker-briefs.md`](origin-worker-briefs.md)) |
 
 ### How to run each session
@@ -410,7 +410,7 @@ P4-I (DIDSA-CAD #461, DIDSA-VR #119) left these open; its Progress row has the d
 
 | Found | Goes to |
 |---|---|
-| 4a's check costs two freedom analyses for a constraint that holds where the sketch is, paid by every inferred relation the line tool makes (about half a second each on 25 rectangles here; slower on the Pi 5) | **6** (measure it; if the probes stay, analyse only the touched component). **P4-II** may take the component cut sooner if the owner finds it slow |
+| 4a's check costs two freedom analyses for a constraint that holds where the sketch is, paid by every inferred relation the line tool makes (about half a second each on 25 rectangles here; slower on the Pi 5) | **6** (measure it; if the probes stay, analyse only the touched component). **P4-II** may take the component cut sooner if the owner finds it slow. **Done** (P6): 31 ms created / 15 ms refused on 25 rectangles here; no component cut needed |
 | A restatement py-slvs cannot probe (a second Horizontal on a line-drawn rectangle with a line-to-line distance) is created, not refused (doubt) | **The deletion step** (4a's rule for a code 4 / 5 "after"; a test): **done** (P4-II, refused by its rank answer) |
 | A sketch holding the rectangle tool's `AtMidpoint` reads a consistent restatement as a conflict (taken back with the conflict wording) | **The deletion step** (goes with `_RESIDUAL_CHECKABLE_CONSTRAINT_TYPES`; a test): **done** (P4-II, refused, not a conflict) |
 | A drag of that first sketch probably fails (the main solve from a nudge answers code 1); not tried | **The deletion step** (a test through the drag route): **done** (P4-II; the drag solves) |
@@ -498,6 +498,17 @@ analysis once per sketch revision. Decide from the numbers:
 replace the probes for code 0 (keeping them as the fallback), or keep them and record why. Either way: bump the patch's local version
 (`1.0.6+didsa.2`) and update the two places that assert the literal (`backend/Dockerfile`, `tests/test_py_slvs_state.py`); DIDSA-VR's setup
 reads it from the patch. The patch folder is GPL-3.0-only (`LICENSING.md`).
+
+**As built (P6, 10 Dec; Progress row 6).** Decided: **replace the probes for code 0**, keep them as the fallback, the doubt rule unchanged.
+The patch (`1.0.6+didsa.2`) does items 1 and 2 as written, plus two: it counts the equations substitution reduces to "a = a" (`System.Absorbed`:
+the repeated-Vertical case, where `Dof` is one short and the flags wrong; any such equation sends the sketch to the probes), and it runs
+SolveSpace's free test on the Jacobian evaluated once instead of re-writing it symbolically per parameter (the same numbers, so the same
+flags: checked on 785 sketches; 81 s of free tests became 3 s, and a 32-sided polygon's 4 s became 78 ms). `analyse_freedom` asks its base
+solve for the flags and answers from them unless the solve was not code 0, something was absorbed, or a helper parameter (the Point a
+Point-, Line- or Circle-to-Circle distance or a Point on an Ellipse adds) reads free, since then `Dof` may count freedom no sketch Point
+shows. Item 4: 4a's check costs 31 ms for a created chance-held Horizontal on 25 rectangles (75 ms with the probes) and 15 ms for a refused
+implied Parallel (was 141 ms: 136 of it was py-slvs's "which constraint to remove" search on the code-5 "after", which the check never
+read; it no longer asks for it); the component cut is not needed.
 
 **Other notes from S.** py-slvs is built without SWIG's thread option, so a solve holds the GIL: two requests never solve at once (the static
 `System` is safe), and a long solve makes other requests wait. SolveSpace's own `master` replaced this solver; moving to it was not evaluated
