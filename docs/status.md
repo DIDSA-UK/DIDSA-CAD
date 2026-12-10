@@ -4334,4 +4334,5 @@ the app build (screenshots in `docs/assembly-tree/d6-screenshots/` are test rend
   probes were wrong; the same on the audit's 32 sketches and on every saved sketch of both repos. Bench: one solve instead of 6-14, 3.5-6.5x faster.
 - **4a:** a refused implied Parallel on 25 rectangles 141 ms → 15 ms (the check no longer asks py-slvs for the failed list it never read); a created
   chance-held Horizontal 76 ms → 21 ms. Two counts are compared only when one method gave both (the review found a refusal from mixed methods).
-- **Not verified:** the Pi 5 (rebuild and timings). Nothing on a device or headset. See the plan's Progress row 6 for what ran.
+- **Verified:** whole backend suite on `e63cc33`, `-n 8` and `-n 1`: 4169 passed, 1 skipped, 0 failed each; CI green on amd64 and arm64.
+- **Not verified:** the Pi 5 (rebuild and timings); the Docker image was built by CI only. Nothing on a device or headset. See the plan's Progress row 6 for what ran.
