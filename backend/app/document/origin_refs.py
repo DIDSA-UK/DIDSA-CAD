@@ -163,11 +163,9 @@ def revolve_axis(
     """A Revolve's (or Revolve surface's) axis: `resolve_axis_ref`, then refused with `invalid_axis_ref` and reason
     `axis_not_in_sketch_plane` when it does not lie in the plane of `basis` (the profile Sketch's resolved basis): its direction not
     parallel to the plane, or its point off it (`docs/origin-scope.md` section 4.3). OCCT would revolve about it anyway and make a
-    twisted or self-intersecting shape. A Sketch Line is not checked: it has always been allowed from any Sketch of the Part, and one
-    in the profile's own Sketch always lies in its plane."""
+    twisted or self-intersecting shape. Every kind is checked: a Sketch Line in the profile's own Sketch lies in the plane by
+    construction, but one from another Sketch of the Part (always allowed) may not."""
     axis = resolve_axis_ref(part, bodies, ref, excluded_feature_ids)
-    if ref.sketch_line_ref is not None:
-        return axis
     origin, normal = basis.origin, basis.normal
     direction = axis.Direction()
     off_plane_sine = abs(direction.X() * normal[0] + direction.Y() * normal[1] + direction.Z() * normal[2])

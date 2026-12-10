@@ -1202,13 +1202,21 @@ def _point_ref_to_dict(ref: PointRef) -> dict:
     }
 
 
+def _origin_enum(enum_type, value, field_name: str):
+    """An origin reference's `fixed_point` / `fixed_axis` value, or `NativeFormatError` (a 422 on import, not a 500) for one it does not know."""
+    try:
+        return enum_type(value)
+    except ValueError:
+        raise NativeFormatError(f"Unknown {field_name}: {value!r}") from None
+
+
 def _point_ref_from_dict(data: dict) -> PointRef:
     return PointRef(
         vertex_ref=_subshape_ref_from_dict(data["vertex_ref"]) if data.get("vertex_ref") else None,
         sketch_point_ref=_sketch_entity_ref_from_dict(data["sketch_point_ref"])
         if data.get("sketch_point_ref")
         else None,
-        fixed_point=FixedPoint(data["fixed_point"]) if data.get("fixed_point") else None,
+        fixed_point=_origin_enum(FixedPoint, data["fixed_point"], "fixed_point") if data.get("fixed_point") else None,
     )
 
 
@@ -1273,7 +1281,7 @@ def _axis_ref_from_dict(data: dict) -> AxisRef:
     if not isinstance(data, dict):
         raise NativeFormatError("An axis reference must be an object")
     return AxisRef(
-        fixed_axis=FixedAxis(data["fixed_axis"]) if data.get("fixed_axis") else None,
+        fixed_axis=_origin_enum(FixedAxis, data["fixed_axis"], "fixed_axis") if data.get("fixed_axis") else None,
         edge_ref=_subshape_ref_from_dict(data["edge_ref"]) if data.get("edge_ref") else None,
         face_ref=_subshape_ref_from_dict(data["face_ref"]) if data.get("face_ref") else None,
         sketch_line_ref=_sketch_entity_ref_from_dict(data["sketch_line_ref"]) if data.get("sketch_line_ref") else None,

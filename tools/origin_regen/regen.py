@@ -106,7 +106,8 @@ def to_version_2(data: dict) -> dict:
 
 
 def _layout(text: str) -> dict:
-    """`json.dumps` arguments that reproduce the file's own layout: compact, or its indent (and key sorting, when it was sorted)."""
+    """`json.dumps` arguments that reproduce the file's own layout: compact, or its indent. Keys keep the file's order (new axis keys go in
+    `_AXIS_KEYS` order); a key-sorted file is not detected or re-sorted."""
     lines = text.split("\n", 2)
     if len(lines) < 2 or not lines[1].strip():
         return {"separators": (",", ":"), "ensure_ascii": False}

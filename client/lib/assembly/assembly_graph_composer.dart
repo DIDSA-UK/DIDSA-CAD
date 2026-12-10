@@ -145,7 +145,8 @@ class AssemblyGraphComposer {
     var rootClientExtras = <String, dynamic>{};
     String? rootDiskPartId;
     // The composed payload carries the root file's own `schema_version` (no literal here: the backend refuses any version but its
-    // own, so a file of another version is reported by the import, `docs/origin-scope.md` section 12).
+    // own, so a root file of another version is reported by the import, `docs/origin-scope.md` section 12). A referenced file of
+    // another version than the root is refused here: the backend never sees a child's own version, and would read it with its own rules.
     Object? rootSchemaVersion;
 
     Future<Map<String, dynamic>> readAndDecode(String relativePath) async {
@@ -404,6 +405,11 @@ class AssemblyGraphComposer {
       if (ancestorPath.isEmpty) {
         rootDiskPartId = readParts.single['id'] as String?;
         rootSchemaVersion = payload['schema_version'];
+      } else if (payload['schema_version'] != rootSchemaVersion) {
+        throw FormatException(
+          '$relativePath is a version ${payload['schema_version']} save and the assembly is version $rootSchemaVersion: '
+          'it was saved by another version of the app',
+        );
       }
 
       // Heal id collisions between *different* files (bug report 2026-10-14,

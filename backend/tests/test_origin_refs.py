@@ -480,6 +480,18 @@ def test_a_revolve_axis_not_in_the_sketch_plane_is_refused(revolve_scene):
     assert stored["axis"] == _axis(fixed_axis="z")  # nothing changed
 
 
+def test_a_sketch_line_from_another_sketch_must_lie_in_the_profile_plane(revolve_scene):
+    """A Line from another Sketch is allowed when it lies in the profile's plane (XY's x axis is world X, in XZ) and refused when it does
+    not (XY's y axis is world Y, the XZ plane's normal)."""
+    other = _sketch(revolve_scene["part_id"], "XY")
+    along_x = _line_ref(other["sketch_id"], _line(other["sketch_id"], (0.0, 0.0), (10.0, 0.0))["id"])
+    along_y = _line_ref(other["sketch_id"], _line(other["sketch_id"], (0.0, 0.0), (0.0, 10.0))["id"])
+    refused = _detail(_revolve(revolve_scene, axis=_axis(sketch_line_ref=along_y)))
+    assert refused["type"] == "invalid_axis_ref" and refused["reason"] == "axis_not_in_sketch_plane"
+    assert _detail(_revolve(revolve_scene, axis_ref=along_y))["reason"] == "axis_not_in_sketch_plane"
+    assert _revolve(revolve_scene, axis=_axis(sketch_line_ref=along_x)).status_code == 201
+
+
 def test_a_revolve_surface_takes_axis_or_axis_ref_and_the_in_plane_rule(revolve_scene):
     part_id = revolve_scene["part_id"]
     chain = _sketch(part_id, "XZ")
@@ -763,6 +775,23 @@ def test_version_1_and_a_revolve_without_axis_are_refused():
     old_revolve = {"type": "revolve", "id": "r", "sketch_feature_id": "s", "axis_ref": {"sketch_id": "s", "entity_type": "line", "entity_id": "l"}, "angle": 90.0, "mode": "boss"}
     exported["document"]["parts"][0]["features"] = [old_revolve]
     with pytest.raises(NativeFormatError):
+        import_native(exported)
+
+
+def test_an_unknown_fixed_point_or_fixed_axis_in_a_file_is_a_format_error():
+    """Not a bare ValueError: the import route answers `NativeFormatError` with a 422, anything else with a 500."""
+    document = Document(id="doc-1")
+    document.parts["part-1"] = Part(id="part-1", name="P")
+    exported = export_native(document, {})
+    revolve = {"type": "revolve", "id": "r", "sketch_feature_id": "s", "angle": 90.0, "mode": "boss",
+               "axis": {"fixed_axis": "w", "edge_ref": None, "face_ref": None, "sketch_line_ref": None}}
+    exported["document"]["parts"][0]["features"] = [revolve]
+    with pytest.raises(NativeFormatError, match="fixed_axis"):
+        import_native(copy.deepcopy(exported))
+    exported["document"]["parts"][0]["features"] = []
+    exported["document"]["parts"][0]["mates"] = [{"id": "m", "type": "coincident", "references": [
+        {"occurrence_id": "", "point_ref": {"fixed_point": "centre"}}, {"occurrence_id": "o", "point_ref": {"fixed_point": "origin"}}]}]
+    with pytest.raises(NativeFormatError, match="fixed_point"):
         import_native(exported)
 
 

@@ -213,7 +213,7 @@ void main() {
     test('throws for a mismatched schema_version', () {
       final current = _documentPayload(parts: [_part('root')], rootPartId: 'root');
       final component = {
-        'schema_version': 2,
+        'schema_version': 1,
         'document': {'id': 'doc-2', 'root_part_id': 'bolt', 'parts': [_part('bolt')]},
         'sketches': [],
       };
