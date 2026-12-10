@@ -4947,25 +4947,49 @@ class Sketch:
         self.constraints[constraint.id] = constraint
         return constraint
 
+    @staticmethod
+    def _curve_rim_point_ids(entity: SketchEntity) -> tuple[str, ...]:
+        """The Points a Circle's or Arc's own constraints hold on its circle: an Arc's start and end, a Circle's radius and cardinal Points."""
+        if isinstance(entity, Arc):
+            return (entity.start_point_id, entity.end_point_id)
+        if isinstance(entity, Circle):
+            return (entity.radius_point_id, *(entity.cardinal_point_ids or ()))
+        return ()
+
+    def tangent_solver_form(self, constraint: TangentConstraint) -> TangentConstraint:
+        """`constraint` as the solver should state it: when its Line ends on a rim Point of its own curve (the curve with its centre whose rim
+        its radius Point is on), that Point as the radius Point, so `TangentConstraint.add_to_solver` states the radius there perpendicular
+        to the Line. The centre-to-line distance form is a double root at a shared touch Point (a zero Jacobian row, which py-slvs reports
+        as redundant). Applied when solving, not only at creation, so a Tangent stored before this or joined to the curve by a point merge
+        since is stated the same way. Returns `constraint` itself when nothing changes."""
+        line_point_ids = (constraint.line_start_id, constraint.line_end_id)
+        if constraint.radius_point_id in line_point_ids:
+            return constraint
+        for entity in self.entities.values():
+            if getattr(entity, "center_point_id", None) != constraint.center_point_id:
+                continue
+            rim_point_ids = self._curve_rim_point_ids(entity)
+            if constraint.radius_point_id not in rim_point_ids:
+                continue
+            shared = [point_id for point_id in line_point_ids if point_id in rim_point_ids]
+            if len(shared) == 1:
+                return replace(constraint, radius_point_id=shared[0])
+        return constraint
+
     def add_tangent_constraint(self, circle_or_arc_id: str, line_id: str) -> TangentConstraint:
         center_point_id, radius_point_id = self._center_radius_point_ids(circle_or_arc_id)
         line = self.entities.get(line_id)
         if not isinstance(line, Line):
             raise KeyError(line_id)
         # A Line that ends on one of the curve's own rim Points (the tangent arc tool's arc starts on the line's end) is tangent there:
-        # that Point is the rim Point, and TangentConstraint solves it as the radius to it perpendicular to the Line. The distance
-        # form is a double root at a shared point (zero Jacobian row: py-slvs answers redundant, which is not converged since the DOF
-        # plan's part 4).
-        curve = self.entities[circle_or_arc_id]
-        rim_point_ids = (
-            (curve.start_point_id, curve.end_point_id)
-            if isinstance(curve, Arc)
-            else (curve.radius_point_id, *(getattr(curve, "cardinal_point_ids", None) or ()))
-        )
-        for line_point_id in (line.start_point_id, line.end_point_id):
-            if line_point_id in rim_point_ids:
-                radius_point_id = line_point_id
-                break
+        # that Point is the rim Point, and TangentConstraint solves it as the radius to it perpendicular to the Line
+        # (`tangent_solver_form`, which the solver also applies to a Tangent stored before this or joined by a merge since).
+        rim_point_ids = self._curve_rim_point_ids(self.entities[circle_or_arc_id])
+        shared = [point_id for point_id in (line.start_point_id, line.end_point_id) if point_id in rim_point_ids]
+        if len(shared) == 2:
+            raise ValueError(f"{self.describe(line_id)} ends on {self.describe(circle_or_arc_id)} at both ends: a chord cannot be tangent")
+        if shared:
+            radius_point_id = shared[0]
 
         constraint = TangentConstraint(
             id=str(uuid.uuid4()),

@@ -180,7 +180,9 @@ def _collapse(constraint: Constraint) -> str:
             raise MergeRefused("degenerate_constraint", "This would break the midpoint on them (it would force a zero length).", [constraint.id])
         return _KEEP
     if isinstance(constraint, TangentConstraint):
-        if constraint.center_point_id in (constraint.radius_point_id, constraint.line_start_id, constraint.line_end_id):
+        if constraint.center_point_id in (constraint.radius_point_id, constraint.line_start_id, constraint.line_end_id) or (
+            constraint.line_start_id == constraint.line_end_id
+        ):
             raise MergeRefused("degenerate_constraint", "This would break the tangent on them.", [constraint.id])
         return _KEEP
     if isinstance(constraint, CurveTangentConstraint):

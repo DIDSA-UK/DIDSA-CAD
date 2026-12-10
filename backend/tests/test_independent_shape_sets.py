@@ -6,7 +6,7 @@ was the one that was not (three of its ten internal equations restated the other
 
 4e: a constraint whose every Point is pinned (the origin, external references, Fixed Points, drag anchors) has no unknown to act on, so its
 equations are rows of zeros that py-slvs reports as redundant (code 5) whether the constraint holds or not. `solver._build_system` leaves it out
-and `solver.pinned_constraints_violated` checks it where the pins are: one that does not hold is a conflict, named in the failed list.
+and `solver.constraints_not_holding` checks it where the pins are: one that does not hold is a conflict, named in the failed list.
 """
 
 import copy
@@ -472,3 +472,52 @@ def test_an_angle_between_short_fixed_lines_in_a_large_sketch_is_checked_to_thei
         result = solve_sketch(sketch)
         assert not result.converged, far_corner
         assert perpendicular.id in result.solver_reported_failed_constraint_ids, far_corner
+
+
+def test_a_tangent_stored_with_the_arcs_other_rim_point_is_solved_at_the_shared_one():
+    """Found by the second review: a Tangent made before the shared-point form (its radius Point the Arc's start, its Line from the Arc's
+    end), or joined to the Arc by a point merge since, is stated at the shared Point when solving (`Sketch.tangent_solver_form`)."""
+    sketch, arc_id, line_id = _arc_and_a_line_from_its_end(tangent=True)
+    arc = sketch.entities[arc_id]
+    tangent = next(c for c in sketch.constraints.values() if c.type == "tangent")
+    tangent.radius_point_id = arc.start_point_id  # as `main` stored it
+    result = solve_sketch(sketch)
+    assert (result.converged, result.result_code, result.dof, result.dof_is_lower_bound) == (True, 0, 6, False)
+    assert sketch.tangent_solver_form(tangent).radius_point_id == arc.end_point_id
+
+
+def test_a_chord_of_an_arc_cannot_be_made_tangent_to_it():
+    sketch = _sketch()
+    centre, start, end = (sketch.add_point(x, y).id for x, y in ((0.0, 0.0), (10.0, 0.0), (0.0, 10.0)))
+    arc = sketch.add_arc(centre, start, end)
+    chord = sketch.add_line(start, end)
+    with pytest.raises(ValueError):
+        sketch.add_tangent_constraint(arc.id, chord.id)
+
+
+def test_a_coincident_between_fixed_points_that_agree_to_a_solves_convergence_holds():
+    """Found by the second review: the pinned check's floor was 1e-6 mm, below what two Points an earlier solve made coincident may
+    differ by. Its floor is now 4a's "nothing moved" scale (1e-3 mm); a real gap is still a conflict."""
+    for gap, holds in ((1e-5, True), (1e-1, False)):
+        sketch = _sketch()
+        a, b = sketch.add_point(5.0, 5.0).id, sketch.add_point(5.0 + gap, 5.0).id
+        sketch.add_fixed_constraint(a)
+        sketch.add_fixed_constraint(b)
+        coincident = sketch.add_coincident_constraint(a, b)
+        result = solve_sketch(sketch)
+        assert result.converged is holds, gap
+        assert (coincident.id in result.solver_reported_failed_constraint_ids) is (not holds), gap
+
+
+def test_a_constraint_that_does_not_hold_where_the_sketch_is_is_not_refused_by_rank():
+    """Found by the second review: 4a's rank refusal takes a code 4 / 5 'after' with nothing moved as implied, but py-slvs answers
+    4 / 5 for an inconsistent system too. The new constraint must hold where the sketch is, solved alone to its own size."""
+    from app.sketch.solver import constraints_not_holding
+
+    sketch = _sketch()
+    a, b, c = (sketch.add_point(x, y).id for x, y in ((0.0, 0.0), (10.0, 0.0), (10.0 * math.cos(math.radians(30)), 10.0 * math.sin(math.radians(30)))))
+    first, second = sketch.add_line(a, b), sketch.add_line(a, c)
+    perpendicular = sketch.add_perpendicular_constraint(first.id, second.id)
+    assert constraints_not_holding(sketch, [perpendicular.id]) == [perpendicular.id]
+    sketch.points[c].x, sketch.points[c].y = 0.0, 10.0
+    assert constraints_not_holding(sketch, [perpendicular.id]) == []

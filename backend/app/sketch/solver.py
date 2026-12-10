@@ -17,14 +17,18 @@ from py_slvs import slvs
 
 from app.sketch.constraints import (
     ArcLengthConstraint,
+    Constraint,
     MeasuredDimension,
     DistanceConstraint,
     EqualRadiusConstraint,
     FixedConstraint,
+    TangentConstraint,
 )
 from app.sketch.models import Arc, Point, Sketch
 
 _RESIDUAL_TOLERANCE = 1e-4
+# The least move `constraints_not_holding` counts as a constraint not holding: the scale of 4a's "nothing moved" (`redundancy._MOVED_MM`).
+_HOLDS_FLOOR_MM = 1e-3
 
 
 def angle_outward_ray_signs(
@@ -101,7 +105,14 @@ def _solver_constraints(sketch: Sketch):
             continue
         if constraint.id in replaced:
             continue
-        yield constraint
+        yield _solver_form(sketch, constraint)
+
+
+def _solver_form(sketch: Sketch, constraint: Constraint) -> Constraint:
+    """`constraint` as py-slvs is given it: a Tangent whose Line ends on its curve's rim is stated at that Point (`Sketch.tangent_solver_form`)."""
+    if isinstance(constraint, TangentConstraint):
+        return sketch.tangent_solver_form(constraint)
+    return constraint
 
 
 # Group 1 holds the fixed workplane (origin + normal); group 2 holds every
@@ -824,7 +835,7 @@ def _build_system(
     A constraint whose every Point is pinned (`pinned_point_ids`: the origin, `anchor_point_ids`, Fixed Points) is left out
     (plan docs/bug-report-2026-12-03-sketch-dof-plan.md, 4e): with no unknown to act on, its equations are rows of zeros, which
     py-slvs reports as a redundant system (result_code 5) every time, whether the constraint holds or not. Its id goes to
-    `builder.pinned_constraint_ids`; `pinned_constraints_violated` checks it on the pinned positions instead."""
+    `builder.pinned_constraint_ids`; `constraints_not_holding` checks it on the pinned positions instead."""
     system, workplane = _new_system()
     builder = _PySlvsBuilder(
         system,
@@ -885,16 +896,18 @@ def pinned_point_ids(sketch: Sketch, anchor_point_ids: frozenset[str] = frozense
     return frozenset(pinned)
 
 
-def pinned_constraints_violated(sketch: Sketch, constraint_ids: list[str]) -> list[str]:
-    """Which of `constraint_ids` (those `_build_system` left out because every Point they name is pinned) do not hold where the
-    pinned Points are. Each is measured by py-slvs itself rather than by a residual formula of our own (one per constraint type
-    would be a second set of equations to keep in step): the constraint alone, every Point it names free and starting where it
-    is, is solved, and it holds when that solve settles (py-slvs's own convergence test, result 0, or 5 for a constraint that is
-    degenerate on its own, such as a zero distance between coincident Points) with no Point moving further than
-    1e-4 of the diagonal of the constraint's own Points (at least 1e-6 mm). The solve's step is the shortest one onto the constraint,
-    so the distance moved is how far the pinned geometry is from satisfying it, in millimetres whatever the constraint's type; scaled
-    to the constraint's own size, not the sketch's, an angle between two short Fixed lines in a large sketch is judged as tightly
-    (about 1e-2 degrees) as anywhere else."""
+def constraints_not_holding(sketch: Sketch, constraint_ids: list[str]) -> list[str]:
+    """Which of `constraint_ids` do not hold where `sketch`'s Points are: those `_build_system` left out because every Point they name
+    is pinned (checked where the pins are), and the constraint 4a refuses by rank (`redundancy.check_redundancy`: it must hold where the
+    sketch already is). Each is measured by py-slvs itself rather than by a residual formula of our own (one per constraint type would be
+    a second set of equations to keep in step): the constraint alone, every Point it names free and starting where it is, is solved,
+    and it holds when that solve settles (py-slvs's own convergence test, result 0, or 4 / 5 for a constraint that is degenerate on its
+    own, such as a zero distance between coincident Points) with no Point moving further than 1e-4 of the diagonal of the constraint's
+    own Points, and never less than `_HOLDS_FLOOR_MM`. The solve's step is the shortest one onto the constraint, so the distance moved is
+    how far the geometry is from satisfying it, in millimetres whatever the constraint's type; scaled to the constraint's own size, not
+    the sketch's, an angle between two short lines in a large sketch is judged as tightly (about 1e-2 degrees on a 10 mm line) as
+    anywhere else. The floor keeps a constraint between Points that agree only to an earlier solve's convergence (a Coincident between
+    two Fixed Points that solve made coincident) from reading as violated."""
     if not constraint_ids:
         return []
     violated = []
@@ -903,10 +916,10 @@ def pinned_constraints_violated(sketch: Sketch, constraint_ids: list[str]) -> li
         xs = [point.x for point in own_points]
         ys = [point.y for point in own_points]
         diagonal = math.hypot(max(xs) - min(xs), max(ys) - min(ys)) if own_points else 0.0
-        tolerance = max(diagonal * _RESIDUAL_TOLERANCE, 1e-6)
+        tolerance = max(diagonal * _RESIDUAL_TOLERANCE, _HOLDS_FLOOR_MM)
         system, workplane = _new_system()
         builder = _PySlvsBuilder(system, workplane, sketch.points)
-        sketch.constraints[constraint_id].add_to_solver(builder)
+        _solver_form(sketch, sketch.constraints[constraint_id]).add_to_solver(builder)
         code = system.solve(group=_SOLVE_GROUP, reportFailed=False)
         solved = read_solved_positions(system, builder)
         holds = code in (0, 4, 5) and all(
@@ -993,7 +1006,7 @@ def _solve_sketch_once(
     system_accepted = solve_is_accepted(sketch, result_code)
     # The constraints left out of the system because every Point they name is pinned (plan 4e): one that does not hold where the
     # pins are is a conflict like any other, named in the failed list below.
-    pinned_violations = pinned_constraints_violated(sketch, builder.pinned_constraint_ids)
+    pinned_violations = constraints_not_holding(sketch, builder.pinned_constraint_ids)
     converged = system_accepted and not pinned_violations
 
     # `system.Dof` is exact only when the system has no redundant equation (`result_code` 0): SolveSpace counts it after its rank
