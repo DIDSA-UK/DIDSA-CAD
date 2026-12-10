@@ -68,6 +68,12 @@ void main() {
       expect(script.indexOf('micromamba run -n didsa python'), lessThan(script.indexOf('micromamba install -n didsa')));
     });
 
+    test('the env sync writes what it does to the server log, which Server Management points the user at', () {
+      final script = TermuxCommands.pullLatest('main').last;
+      expect(script, contains('echo "Updating the didsa environment from backend/environment.yml (this can take several minutes)..." >> ~/didsa-backend.log'));
+      expect(script, contains('micromamba install -n didsa -y -f ~/DIDSA-CAD/backend/environment.yml >> ~/didsa-backend.log 2>&1'));
+    });
+
     test('pullLatest single-quote-escapes a branch name containing a literal quote', () {
       final script = TermuxCommands.pullLatest("o'brien").last;
       expect(script, contains(r"'o'\''brien'"));

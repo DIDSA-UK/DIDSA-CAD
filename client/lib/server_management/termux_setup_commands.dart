@@ -246,7 +246,10 @@ class TermuxSetupCommands {
     final quotedBranch = _shellQuote(branch);
     return 'set -e\n'
         'if [ -d $repoDir/.git ]; then\n'
-        '  git -C $repoDir fetch origin\n'
+        // The branch by name, as [TermuxCommands.pullLatest] does: a bare `fetch origin` puts the
+        // branch checked out *before* first in FETCH_HEAD, so the reset below gave a newly entered
+        // branch that branch's tip (main's, usually).
+        '  git -C $repoDir fetch origin $quotedBranch\n'
         '  git -C $repoDir checkout $quotedBranch\n'
         '  git -C $repoDir reset --hard FETCH_HEAD\n'
         'else\n'

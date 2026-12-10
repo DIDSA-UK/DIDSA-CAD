@@ -43,9 +43,14 @@ class TermuxCommands {
   /// Brings the `didsa` env in line with `backend/environment.yml` when it fails [envImportCheck]
   /// (a no-op, and fast, when it already passes) - a git pull alone never touches conda packages.
   /// Chains with `&&`: succeeds when nothing needed doing or the install succeeded.
+  ///
+  /// The install's output goes to [logFile], after a line saying an update is running: under proot
+  /// it can take minutes, longer than Server Management waits for the server to answer, and that
+  /// screen then points the user at [logFile] (the server's own output, once it starts, follows).
   static const String _envSyncScript =
       '{ if ! micromamba run -n $condaEnv python -c "$envImportCheck" >/dev/null 2>&1; then '
-      'micromamba install -n $condaEnv -y -f $backendDir/environment.yml; fi; }';
+      'echo "Updating the $condaEnv environment from backend/environment.yml (this can take several minutes)..." >> $logFile; '
+      'micromamba install -n $condaEnv -y -f $backendDir/environment.yml >> $logFile 2>&1; fi; }';
 
   /// Anchored ("^..."), deliberately not a bare substring - pkill -f
   /// matches a process's *entire* command line, and proot has no real

@@ -128,7 +128,9 @@ class _ServerManagementScreenState extends State<ServerManagementScreen> {
       _statusMessage = switch (result) {
         ServerReachability.reachable => '$label - server responding at $_localAddress.',
         ServerReachability.unreachable =>
-          '$label - dispatched, but the server is not responding yet. Check ~/didsa-backend.log in Termux.\n\n'
+          '$label - dispatched, but the server is not responding yet. Check ~/didsa-backend.log in Termux.\n'
+              'A pull that has to update the didsa environment (it says so at the end of that log) can take several '
+              'minutes before the server starts: wait for it rather than tapping again.\n\n'
               'Last Termux result:\n$lastResult',
         ServerReachability.unknown => '$label - dispatched.\n\nLast Termux result:\n$lastResult',
       };

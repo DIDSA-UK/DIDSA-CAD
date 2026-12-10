@@ -171,6 +171,13 @@ void main() {
       expect(script, contains('git -C ~/DIDSA-CAD reset --hard FETCH_HEAD'));
     });
 
+    test('stage 5 fetches the branch by name on an existing clone, so FETCH_HEAD is that branch and not the one checked out before', () {
+      final script = TermuxSetupCommands.installStage5(branch: 'claude/foo').last;
+      // Single-quoted twice (the branch, then the whole Debian script): see the comment above.
+      expect(script, contains(r"git -C ~/DIDSA-CAD fetch origin '\''claude/foo'\''"));
+      expect(script.indexOf('fetch origin'), lessThan(script.indexOf('reset --hard FETCH_HEAD')));
+    });
+
     test('stage 5 single-quote-escapes a branch name containing a literal quote', () {
       final script = TermuxSetupCommands.installStage5(branch: "o'brien").last;
       // Computed via the same standard POSIX escape applied twice (once for
