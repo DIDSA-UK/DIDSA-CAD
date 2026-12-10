@@ -20,6 +20,8 @@ redundancy (part 4's "Audit" note, `backend/tests/audit_sketch_redundancy.py`) t
 
 **9 Dec, later: P4-I is merged** (DIDSA-CAD #461, DIDSA-VR #119): the backend refuses redundant constraints and dimensions (`422 redundant_constraint`). **P4-II is next**; the plan's "Found by 4a-4c: where each issue goes" adds to it (and to P6), and the P4-II and P6 briefs below name what.
 
+**10 Dec: P6 is merged** (DIDSA-CAD #463): freedom is read from py-slvs's own flags for code-0 solves (`1.0.6+didsa.2`), the probes are the fallback. The owner rebuilds the Pi 5's image and runs the on-device checks under part 6's "As built" in the plan. Every session in this file is now done.
+
 | Wave | Session | Repos to attach | Starts when | Model, effort |
 |---|---|---|---|---|
 | 1 | **P1** Backend freedom analysis | DIDSA-CAD, DIDSA-VR (for the env script) | done (merged with P5 and the plan update in one PR) | Opus, high |
@@ -30,7 +32,7 @@ redundancy (part 4's "Audit" note, `backend/tests/audit_sketch_redundancy.py`) t
 | 2 | **S** Solver state: patch py-slvs, then 5b | DIDSA-CAD, DIDSA-VR (env script) | done (#457, DIDSA-VR #115); the owner rebuilds the Pi 5 | Opus, high |
 | 3 | **P4-I** Refuse redundant constraints (4a-4c) | DIDSA-CAD, DIDSA-VR | P3 merged. **Done, merged 9 Dec** (DIDSA-CAD #461, then DIDSA-VR #119) | Opus, high |
 | 4 | **P4-II** Independent shape sets, delete the repair stack (4d, 4e, deletion) | DIDSA-CAD, DIDSA-VR | P4-I merged. **Done, merged** (DIDSA-CAD #462, DIDSA-VR #120) | Opus, high |
-| 5 | **P6** Freedom from the solver's own rank tests (a measured spike) | DIDSA-CAD, DIDSA-VR (env script) | P4-II merged. **Done 10 Dec** (#463; the plan's Progress row 6): the probes replaced for code 0; py-slvs `1.0.6+didsa.2`, the owner rebuilds the Pi 5 | Opus, high |
+| 5 | **P6** Freedom from the solver's own rank tests (a measured spike) | DIDSA-CAD, DIDSA-VR (env script) | P4-II merged. **Done, merged** (DIDSA-CAD #463, 10 Dec; the plan's Progress row 6): the probes replaced for code 0; py-slvs `1.0.6+didsa.2`, the owner rebuilds the Pi 5 | Opus, high |
 
 **Why these models.** Opus where the work needs judgement the plan cannot settle in advance: P1 calibrates a numerical method
 (thresholds, the probe's failure modes) that every later part trusts; P5 is small but every earlier attempt at this code had a subtle

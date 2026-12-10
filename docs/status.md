@@ -4322,7 +4322,7 @@ the app build (screenshots in `docs/assembly-tree/d6-screenshots/` are test rend
 - **Merged 9 Dec** (#461, then DIDSA-VR #119). CI on #461 green (backend amd64 and arm64, client analyze-and-test); locally the whole backend suite 4068 passed, `flutter test` 5226 passed, DIDSA-VR `ci.sh` and all 71 e2e tests 0 failures. What is left open has a home in the plan's "Found by 4a-4c: where each issue goes" (P4-II, part 6, DIDSA-VR's parity follow-ups C9).
 - **Not verified:** how the messages read on a device; the Pi 5 server. See the plan's Progress row for what ran.
 
-## 2026-12-10 — Sketch DOF plan part 6: freedom from py-slvs's own free flags (`docs/bug-report-2026-12-03-sketch-dof-plan.md`, P6, PR #463)
+## 2026-12-10 — Sketch DOF plan part 6: freedom from py-slvs's own free flags (`docs/bug-report-2026-12-03-sketch-dof-plan.md`, P6, PR #463, merged)
 
 - **Decision: the freedom analysis's probes are replaced for code-0 solves** (every converged solve since P4-II) by SolveSpace's own count and
   free-parameter test, and kept as the fallback. `analyse_freedom`'s base solve asks for the flags; the probes answer only when substitution
@@ -4335,4 +4335,4 @@ the app build (screenshots in `docs/assembly-tree/d6-screenshots/` are test rend
 - **4a:** a refused implied Parallel on 25 rectangles 141 ms → 15 ms (the check no longer asks py-slvs for the failed list it never read); a created
   chance-held Horizontal 76 ms → 21 ms. Two counts are compared only when one method gave both (the review found a refusal from mixed methods).
 - **Verified:** whole backend suite on `e63cc33`, `-n 8` and `-n 1`: 4169 passed, 1 skipped, 0 failed each; CI green on amd64 and arm64.
-- **Not verified:** the Pi 5 (rebuild and timings); the Docker image was built by CI only. Nothing on a device or headset. See the plan's Progress row 6 for what ran.
+- **Not verified:** the Pi 5 (rebuild and timings); the Docker image was built by CI only. Nothing on a device or headset. See the plan's Progress row 6 for what ran, and part 6's on-device checklist.
