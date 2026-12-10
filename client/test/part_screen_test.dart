@@ -845,7 +845,7 @@ class _FakeDocumentBackend {
               : null;
       if (parts == null) return http.Response('not found: part', 404);
       return _json({
-        'schema_version': 1,
+        'schema_version': 2,
         'document': {'id': 'doc-1', 'root_part_id': requestedPartId ?? 'part-1', 'parts': parts},
         'sketches': <dynamic>[],
       }, 200);
@@ -8998,7 +8998,7 @@ void main() {
     });
 
     testWidgets('Open > Cloud storage on a project with files goes straight to choosing a file: no "Save current work here"', (tester) async {
-      store.writeJson('Gearbox', 'Existing.didsa', {'schema_version': 1, 'document': {'id': 'd', 'root_part_id': 'x', 'parts': []}});
+      store.writeJson('Gearbox', 'Existing.didsa', {'schema_version': 2, 'document': {'id': 'd', 'root_part_id': 'x', 'parts': []}});
       await pumpNewSession(tester);
       await openCloudFromMenu(tester);
       await tester.tap(find.byKey(const ValueKey('server-project-Gearbox')));
@@ -9160,7 +9160,7 @@ void main() {
       expect(store.versionOf('Gearbox', 'Part 1.didsa'), 1);
 
       // Another device saves Part 1; this session then renames its Part and Saves All.
-      store.writeJson('Gearbox', 'Part 1.didsa', {'schema_version': 1, 'document': {'id': 'd', 'root_part_id': 'x', 'parts': []}}, device: 'Quest 3');
+      store.writeJson('Gearbox', 'Part 1.didsa', {'schema_version': 2, 'document': {'id': 'd', 'root_part_id': 'x', 'parts': []}}, device: 'Quest 3');
       backend.partOneName = 'Edited here';
       await tapFileMenu(tester, 'Save All');
 
@@ -9193,7 +9193,7 @@ void main() {
       expect(await storedKeys(), isEmpty, reason: 'no file yet: no key');
 
       // Another device wrote the file before this session's first save: the save is queued as a clash.
-      store.writeJson('Gearbox', 'Part 1.didsa', {'schema_version': 1, 'document': {'id': 'd', 'root_part_id': 'x', 'parts': []}}, device: 'Quest 3');
+      store.writeJson('Gearbox', 'Part 1.didsa', {'schema_version': 2, 'document': {'id': 'd', 'root_part_id': 'x', 'parts': []}}, device: 'Quest 3');
       backend.partOneName = 'Edited here';
       await tapFileMenu(tester, 'Save All');
       expect(find.byKey(const ValueKey('sync-conflict-dialog')), findsOneWidget);
@@ -9215,7 +9215,7 @@ void main() {
     testWidgets('Decide later leaves the clash queued: nothing written, and the chip offers the dialog again', (tester) async {
       final backend = await pumpServerScreen(tester);
       await tapFileMenu(tester, 'Save All');
-      store.writeJson('Gearbox', 'Part 1.didsa', {'schema_version': 1, 'document': {'id': 'd', 'root_part_id': 'x', 'parts': []}}, device: 'Quest 3');
+      store.writeJson('Gearbox', 'Part 1.didsa', {'schema_version': 2, 'document': {'id': 'd', 'root_part_id': 'x', 'parts': []}}, device: 'Quest 3');
       backend.partOneName = 'Edited here';
       await tapFileMenu(tester, 'Save All');
 
@@ -11735,7 +11735,7 @@ void main() {
         storage.files['bundle.DIDSAprt'] = Uint8List.fromList(
           utf8.encode(
             jsonEncode({
-              'schema_version': 1,
+              'schema_version': 2,
               'document': {
                 'id': 'doc-1',
                 'root_part_id': 'part-1',
@@ -12082,7 +12082,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     Uint8List native(String id, {List<Map<String, dynamic>> occurrences = const []}) => Uint8List.fromList(utf8.encode(jsonEncode({
-          'schema_version': 1,
+          'schema_version': 2,
           'document': {
             'id': 'doc-$id',
             'root_part_id': id,
@@ -12159,7 +12159,7 @@ void main() {
 
   group('item 1c: bulk actions in the Review sheet relink in one merge', () {
     Uint8List native(String id) => Uint8List.fromList(utf8.encode(jsonEncode({
-          'schema_version': 1,
+          'schema_version': 2,
           'document': {
             'id': 'doc-$id',
             'root_part_id': id,

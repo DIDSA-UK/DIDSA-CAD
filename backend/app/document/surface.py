@@ -35,7 +35,7 @@ from app.document.extrude import (
 )
 from app.document.loft import wire_for_open_chain
 from app.document.models import Part, ResolvedPlane, SketchFeature, SurfaceFeature
-from app.document.pattern import direction_vector
+from app.document.origin_refs import axis_ref_direction
 from app.sketch.profile import OpenChainStatus, ProfileStatus, detect_open_chain, detect_profile
 from app.sketch.store import get_sketch_or_404
 
@@ -52,12 +52,12 @@ def _resolve_direction(
     """The world-space direction `feature` extrudes along - `None` (the
     default) is normal to the backing Sketch's own host plane, exactly
     `ExtrudeFeature`'s implicit direction; a real `direction_ref` resolves
-    through `app.document.pattern.direction_vector`, the identical helper
+    through `app.document.origin_refs.axis_ref_direction`, the identical helper
     `PatternFeature.direction_1`/`direction_2` already use for the same
-    `PatternDirectionRef` type."""
+    `AxisRef` type."""
     if feature.direction_ref is None:
         return basis_normal(basis)
-    return direction_vector(part, bodies_so_far, feature.direction_ref, excluded_feature_ids)
+    return axis_ref_direction(part, bodies_so_far, feature.direction_ref, excluded_feature_ids)
 
 
 def _prism_shell_for_wire(wire: TopoDS_Wire, direction: gp_Dir, feature: SurfaceFeature) -> TopoDS_Shape:

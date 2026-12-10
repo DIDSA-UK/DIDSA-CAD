@@ -47,7 +47,7 @@ from app.document.extrude import (
 )
 from app.document.loft import wire_for_open_chain
 from app.document.models import Part, RevolveSurfaceFeature, SketchFeature
-from app.document.revolve import _resolve_axis
+from app.document.origin_refs import revolve_axis
 from app.sketch.profile import OpenChainStatus, ProfileStatus, detect_open_chain, detect_profile
 from app.sketch.store import get_sketch_or_404
 
@@ -93,7 +93,7 @@ def resolve_revolve_surface_from_bodies(
     usable closed profile at all."""
     sketch = get_sketch_or_404(sketch_feature.sketch_id)
     basis = resolve_sketch_basis(part, sketch_feature, bodies_so_far, excluded_feature_ids)
-    axis = _resolve_axis(part, feature.axis_ref, bodies_so_far, excluded_feature_ids)
+    axis = revolve_axis(part, bodies_so_far, feature.axis, basis, excluded_feature_ids)
     angle_radians = math.radians(feature.angle)
 
     result = detect_profile(sketch)

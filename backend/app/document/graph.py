@@ -33,6 +33,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from app.document.models import (
+    AxisRef,
     BevelGearFeature,
     BevelPairFeature,
     BooleanFeature,
@@ -59,8 +60,6 @@ from app.document.models import (
     MoveFaceFeature,
     OffsetSurfaceFeature,
     Part,
-    PatternAxisRef,
-    PatternDirectionRef,
     PatternFeature,
     PlanarSurfaceFeature,
     PlanetaryGearFeature,
@@ -706,12 +705,11 @@ def build_feature_graph(part: Part) -> list[GraphNode]:
             # Direct Editing family, third entry ("Move/Copy Body"): the
             # owning Feature of `body_id` (identical single-Body treatment
             # to ScaleBodyFeature just above), plus whatever `rotation_axis`
-            # itself depends on (`_pattern_axis_dependency` - already shared
-            # with PatternFeature's own `axis` field, since `PatternAxisRef`
-            # is reused verbatim), deduplicated via a `set` in case they
+            # itself depends on (`_axis_dependency`, shared by every
+            # `AxisRef` field), deduplicated via a `set` in case they
             # happen to coincide.
             deps = {base_feature_id(feature.body_id)}
-            axis_dep = _pattern_axis_dependency(part, feature.rotation_axis)
+            axis_dep = _axis_dependency(part, feature.rotation_axis)
             if axis_dep is not None:
                 deps.add(axis_dep)
             depends_on = tuple(deps)
@@ -730,11 +728,10 @@ def build_feature_graph(part: Part) -> list[GraphNode]:
             # just above - in practice always exactly one distinct id,
             # since every entry must share the same Body, but computed the
             # identical way regardless), plus whatever `direction_ref`
-            # itself depends on (`_pattern_direction_dependency` - already
-            # shared with PatternFeature's own `direction_1`/`direction_2`
-            # fields), deduplicated via a `set` in case they coincide.
+            # itself depends on (`_axis_dependency`, shared by every
+            # `AxisRef` field), deduplicated via a `set` in case they coincide.
             deps = {base_feature_id(ref.body_id) for ref in feature.face_refs}
-            direction_dep = _pattern_direction_dependency(part, feature.direction_ref)
+            direction_dep = _axis_dependency(part, feature.direction_ref)
             if direction_dep is not None:
                 deps.add(direction_dep)
             depends_on = tuple(deps)
@@ -765,14 +762,16 @@ def build_feature_graph(part: Part) -> list[GraphNode]:
 def _revolve_dependencies(part: Part, feature: RevolveFeature) -> tuple[str, ...]:
     """Prompt F: `build_feature_graph`'s `RevolveFeature` dependency-edge
     logic, split out to keep `build_feature_graph` itself's per-type
-    dispatch readable - the Profile's own SketchFeature, the axis_ref's own
-    SketchFeature (possibly a different Sketch - see `RevolveFeature`'s own
-    docstring for why cross-Sketch is allowed), and every `target_body_ids`
+    dispatch readable - the Profile's own SketchFeature, whatever `axis`
+    depends on (`_axis_dependency`: a Sketch Line's own SketchFeature, possibly
+    a different Sketch - see `RevolveFeature`'s own docstring for why
+    cross-Sketch is allowed - an edge's or face's Body, or nothing for an
+    Origin axis), and every `target_body_ids`
     entry's owning Feature for Cut mode, deduplicated via a `set`."""
     deps: set[str] = {feature.sketch_feature_id}
-    axis_sketch_feature_id = sketch_feature_id_for_sketch(part, feature.axis_ref.sketch_id)
-    if axis_sketch_feature_id is not None:
-        deps.add(axis_sketch_feature_id)
+    axis_dep = _axis_dependency(part, feature.axis)
+    if axis_dep is not None:
+        deps.add(axis_dep)
     deps.update(base_feature_id(tid) for tid in feature.target_body_ids)
     return tuple(deps)
 
@@ -801,14 +800,13 @@ def _surface_dependencies(part: Part, feature: SurfaceFeature) -> tuple[str, ...
     depends on `sketch_feature_id` (the same single-Sketch dependency
     `ExtrudeFeature` has, no `target_body_ids` since a Surface never has
     one - see its own docstring) plus whatever `direction_ref` itself
-    depends on, via the same `_pattern_direction_dependency` helper
-    `PatternFeature.direction_1`/`direction_2` already use for the
-    identical `PatternDirectionRef` type. Deleting the Sketch a Surface
+    depends on, via the same `_axis_dependency` helper every `AxisRef`
+    field uses. Deleting the Sketch a Surface
     extrudes, or the Feature its `direction_ref` names, must cascade-delete
     the Surface too - identical reasoning to every other reference kind in
     this function."""
     deps: set[str] = {feature.sketch_feature_id}
-    direction_dep = _pattern_direction_dependency(part, feature.direction_ref)
+    direction_dep = _axis_dependency(part, feature.direction_ref)
     if direction_dep is not None:
         deps.add(direction_dep)
     return tuple(deps)
@@ -819,12 +817,12 @@ def _revolve_surface_dependencies(part: Part, feature: RevolveSurfaceFeature) ->
     Feature` dependency-edge logic - mirrors `_revolve_dependencies`
     exactly, minus the `target_body_ids` line (a standalone-only Feature,
     no Boss/Cut - see its own docstring): the Profile's own SketchFeature
-    plus the `axis_ref`'s own SketchFeature (possibly a different Sketch,
-    same as `RevolveFeature.axis_ref`)."""
+    plus whatever `axis` depends on (`_axis_dependency`, as for
+    `RevolveFeature.axis`)."""
     deps: set[str] = {feature.sketch_feature_id}
-    axis_sketch_feature_id = sketch_feature_id_for_sketch(part, feature.axis_ref.sketch_id)
-    if axis_sketch_feature_id is not None:
-        deps.add(axis_sketch_feature_id)
+    axis_dep = _axis_dependency(part, feature.axis)
+    if axis_dep is not None:
+        deps.add(axis_dep)
     return tuple(deps)
 
 
@@ -1022,34 +1020,13 @@ def _loft_dependencies(part: Part, feature: LoftFeature) -> tuple[str, ...]:
     return tuple(deps)
 
 
-def _pattern_direction_dependency(part: Part, ref: PatternDirectionRef | None) -> str | None:
-    """Pattern/Mirror Phase 2: the single Feature id `ref` depends on, or
-    `None` if it depends on nothing (also `None` when `ref` itself is -
-    `direction_2` is optional) - mirrors `_plane_ref_dependency`'s own
-    three-way shape: an `edge_ref` depends on the owning Feature of its
-    Body (`base_feature_id`), a `sketch_line_ref` depends on the
-    SketchFeature wrapping its Sketch (via `sketch_feature_id_for_sketch`,
-    same lookup `_revolve_dependencies` uses for `axis_ref`), and a
-    `fixed_axis` depends on nothing - one of the three world axes always
-    exists, no Feature produces it."""
-    if ref is None:
-        return None
-    if ref.edge_ref is not None:
-        return base_feature_id(ref.edge_ref.body_id)
-    if ref.sketch_line_ref is not None:
-        return sketch_feature_id_for_sketch(part, ref.sketch_line_ref.sketch_id)
-    return None
-
-
-def _pattern_axis_dependency(part: Part, ref: PatternAxisRef | None) -> str | None:
-    """Pattern/Mirror Phase 4: the single Feature id `ref` depends on, or
-    `None` if it depends on nothing (also `None` when `ref` itself is - a
-    Rectangular `PatternFeature` has no `axis` at all) - mirrors
-    `_pattern_direction_dependency`'s own three-way shape, generalized to
-    `face_ref` as well as `edge_ref`: both depend on the owning Feature of
-    their Body (`base_feature_id`), `sketch_line_ref` depends on the
-    SketchFeature wrapping its Sketch, same as `_pattern_direction_
-    dependency`'s own identical case."""
+def _axis_dependency(part: Part, ref: AxisRef | None) -> str | None:
+    """The single Feature id an `AxisRef` depends on, or `None` if it depends on nothing (also `None` when `ref` itself is:
+    `direction_2`, a Rectangular Pattern's `axis`, an unset `rotation_axis`). An `edge_ref` / `face_ref` depends on the owning
+    Feature of its Body (`base_feature_id`), a `sketch_line_ref` on the SketchFeature wrapping its Sketch
+    (`sketch_feature_id_for_sketch`), and a `fixed_axis` on nothing (an Origin axis always exists, as a `fixed_plane` does).
+    One helper for every axis field (`docs/origin-scope.md` section 4.3): Pattern directions and axis, Surface and Move Face
+    direction, Move Body rotation axis, the Revolve axes."""
     if ref is None:
         return None
     if ref.edge_ref is not None:
@@ -1076,13 +1053,13 @@ def _pattern_dependencies(part: Part, feature: PatternFeature) -> tuple[str, ...
     deduplicated via a `set`."""
     deps: set[str] = {base_feature_id(bid) for bid in feature.source_body_ids}
     deps.update(feature.source_feature_ids)
-    dep_1 = _pattern_direction_dependency(part, feature.direction_1)
+    dep_1 = _axis_dependency(part, feature.direction_1)
     if dep_1 is not None:
         deps.add(dep_1)
-    dep_2 = _pattern_direction_dependency(part, feature.direction_2)
+    dep_2 = _axis_dependency(part, feature.direction_2)
     if dep_2 is not None:
         deps.add(dep_2)
-    axis_dep = _pattern_axis_dependency(part, feature.axis)
+    axis_dep = _axis_dependency(part, feature.axis)
     if axis_dep is not None:
         deps.add(axis_dep)
     if feature.tool_feature_id is not None:

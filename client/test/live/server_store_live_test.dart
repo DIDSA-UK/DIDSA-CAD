@@ -30,7 +30,7 @@ final String? _url = Platform.environment['DIDSA_LIVE_STORE'];
 final String _key = Platform.environment['DIDSA_LIVE_STORE_KEY'] ?? 'e2e-store-key';
 
 Map<String, dynamic> _file(String id, {int marker = 0, List<Map<String, dynamic>> occurrences = const []}) => {
-      'schema_version': 1,
+      'schema_version': 2,
       'document': {
         'id': 'doc-$id',
         'root_part_id': id,

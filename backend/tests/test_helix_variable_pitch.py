@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.document.helix_profile import pchip, pitch_at_height, samples_to_height, samples_to_turns
+from app.document.native_format import SCHEMA_VERSION
 from app.main import app
 from tests.conftest import TEST_API_KEY
 
@@ -196,7 +197,7 @@ def test_a_file_from_before_pitch_points_still_loads():
 
     document, _ = import_native(
         {
-            "schema_version": 1,
+            "schema_version": SCHEMA_VERSION,
             "document": {
                 "id": "d",
                 "root_part_id": "p",

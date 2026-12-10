@@ -107,6 +107,7 @@ def test_hide_and_show_explicit_feature_ids():
     assert response.status_code == 200
     assert response.json() == {
         "hidden_feature_ids": sorted([s["sketch_1"], s["extrude"]]),
+        "hidden_origin_items": [],
         "hidden_reference_planes": [],
         "reference_planes_hidden": False,
     }
@@ -142,6 +143,7 @@ def test_reference_planes_flag():
     response = _patch(s["part_id"], hidden=True, reference_planes=True)
     assert response.json() == {
         "hidden_feature_ids": [],
+        "hidden_origin_items": ["XY", "XZ", "YZ"],
         "hidden_reference_planes": ["XY", "XZ", "YZ"],
         "reference_planes_hidden": True,
     }
@@ -196,7 +198,8 @@ def test_native_round_trip_keeps_both_fields_and_writes_the_legacy_top_level_key
     exported = client.get("/document/export/native", params={"part_id": s["part_id"]}).json()
     part_data = exported["document"]["parts"][0]
     assert part_data["hidden_feature_ids"] == [s["sketch_1"]]
-    assert part_data["reference_planes_hidden"] is True
+    assert part_data["hidden_origin_items"] == ["XY", "XZ", "YZ"]
+    assert "reference_planes_hidden" not in part_data  # version 2 writes the Origin items only
     assert exported["hidden_feature_ids"] == [s["sketch_1"]]  # legacy key: the root Part's set
 
     assert client.post("/document/import/native", json=exported).status_code == 200
@@ -210,7 +213,7 @@ def test_a_part_with_nothing_hidden_exports_no_visibility_keys():
     exported = client.get("/document/export/native", params={"part_id": s["part_id"]}).json()
     assert "hidden_feature_ids" not in exported
     assert "hidden_feature_ids" not in exported["document"]["parts"][0]
-    assert "reference_planes_hidden" not in exported["document"]["parts"][0]
+    assert "hidden_origin_items" not in exported["document"]["parts"][0]
 
 
 def test_a_file_with_only_the_legacy_key_moves_it_into_the_root_part():
@@ -275,35 +278,20 @@ def test_native_round_trip_keeps_a_single_hidden_plane():
     _patch(part_id, hidden=True, reference_plane_ids=["XZ"])
     exported = client.get("/document/export/native", params={"part_id": part_id}).json()
     part_data = exported["document"]["parts"][0]
-    assert part_data["hidden_reference_planes"] == ["XZ"]
-    assert "reference_planes_hidden" not in part_data  # the legacy bool is only written for all three
+    assert part_data["hidden_origin_items"] == ["XZ"]
+    assert "hidden_reference_planes" not in part_data and "reference_planes_hidden" not in part_data
     assert client.post("/document/import/native", json=exported).status_code == 200
     assert _planes(part_id) == {"ids": ["XZ"], "all": False}
 
 
-def test_native_all_three_hidden_also_writes_the_legacy_bool():
-    part_id = _create_part()["id"]
-    _patch(part_id, hidden=True, reference_planes=True)
-    part_data = client.get("/document/export/native", params={"part_id": part_id}).json()["document"]["parts"][0]
-    assert part_data["hidden_reference_planes"] == ["XY", "XZ", "YZ"]
-    assert part_data["reference_planes_hidden"] is True
-
-
-def test_a_file_with_only_the_old_bool_loads_as_all_three_hidden():
-    part_id = _create_part()["id"]
-    exported = client.get("/document/export/native", params={"part_id": part_id}).json()
-    old = copy.deepcopy(exported)
-    old["document"]["parts"][0]["reference_planes_hidden"] = True
-    assert "hidden_reference_planes" not in old["document"]["parts"][0]
-    assert client.post("/document/import/native", json=old).status_code == 200
-    assert _planes(part_id) == {"ids": ["XY", "XZ", "YZ"], "all": True}
-
-
-def test_the_new_list_wins_over_the_old_bool_and_drops_unknown_planes():
+def test_an_unknown_origin_item_in_a_file_is_dropped():
+    # Version 2 (`docs/origin-scope.md` section 4.4): `hidden_origin_items` only; the old plane keys and bool are not read (no
+    # migration, so the test of the old bool's fallback was deleted with it).
     part_id = _create_part()["id"]
     exported = client.get("/document/export/native", params={"part_id": part_id}).json()
     data = copy.deepcopy(exported)
+    data["document"]["parts"][0]["hidden_origin_items"] = ["YZ", "bogus", "x"]
     data["document"]["parts"][0]["reference_planes_hidden"] = True
-    data["document"]["parts"][0]["hidden_reference_planes"] = ["YZ", "bogus"]
     assert client.post("/document/import/native", json=data).status_code == 200
     assert _planes(part_id) == {"ids": ["YZ"], "all": False}
+    assert client.get(f"/document/parts/{part_id}").json()["hidden_origin_items"] == ["x", "YZ"]

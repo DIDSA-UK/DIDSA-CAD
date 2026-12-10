@@ -38,11 +38,25 @@ The file is self-contained, so DIDSA-VR copies it as-is (`tests/fixtures/assembl
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import reference as ref  # noqa: E402
+
+
+def _backend_schema_version() -> int:
+    """The backend's native `SCHEMA_VERSION` (`backend/app/document/native_format.py`), read from its source so this generator needs no
+    OCCT environment: the rollup vectors' native documents must carry it, or the backend refuses them."""
+    source = (Path(__file__).resolve().parents[2] / "backend" / "app" / "document" / "native_format.py").read_text(encoding="utf-8")
+    match = re.search(r"^SCHEMA_VERSION = (\d+)$", source, re.MULTILINE)
+    if match is None:
+        raise SystemExit("SCHEMA_VERSION not found in backend/app/document/native_format.py")
+    return int(match.group(1))
+
+
+_NATIVE_SCHEMA_VERSION = _backend_schema_version()
 
 REPO = Path(__file__).resolve().parents[2]
 OUT = REPO / "docs" / "assembly-tree" / "vectors.json"
@@ -1161,7 +1175,7 @@ def native_document(model: dict, root_id: str) -> dict:
         if p.get("folders"):
             entry["tree_folders"] = [dict(f) for f in p["folders"]]  # spec section 15, stored as given (the answer filters)
         parts.append(entry)
-    return {"schema_version": 1, "document": {"id": "rollup", "root_part_id": root_id, "parts": parts}, "sketches": []}
+    return {"schema_version": _NATIVE_SCHEMA_VERSION, "document": {"id": "rollup", "root_part_id": root_id, "parts": parts}, "sketches": []}
 
 
 def featureless(model: dict) -> dict:

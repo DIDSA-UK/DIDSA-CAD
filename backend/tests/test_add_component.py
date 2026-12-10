@@ -14,6 +14,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from app.document.native_format import SCHEMA_VERSION
 from app.main import app
 from tests.conftest import TEST_API_KEY
 
@@ -144,7 +145,7 @@ def test_add_component_rejects_empty_component_file():
 
     response = client.post(
         f"/document/parts/{root['id']}/add-component",
-        json={"component": {"schema_version": 1, "document": {"id": "x", "parts": []}, "sketches": []}},
+        json={"component": {"schema_version": SCHEMA_VERSION, "document": {"id": "x", "parts": []}, "sketches": []}},
     )
     assert response.status_code == 422
 

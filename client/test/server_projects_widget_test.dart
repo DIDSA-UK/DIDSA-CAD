@@ -35,7 +35,7 @@ RemoteStorageService _service(FakeProjectStore store, {String key = 'store-key'}
     );
 
 Uint8List _file(String id) => Uint8List.fromList(utf8.encode(jsonEncode({
-      'schema_version': 1,
+      'schema_version': 2,
       'document': {'id': 'd-$id', 'root_part_id': id, 'parts': [{'id': id, 'name': id, 'features': [], 'occurrences': [], 'mates': []}]},
       'sketches': [],
     })));

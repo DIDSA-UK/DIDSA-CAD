@@ -49,8 +49,8 @@ const String kNativeFileExtension = '.didsa';
 
 /// Legacy native extensions: **read-only**, never created. `.DIDSAprt` is what
 /// the flat app wrote before the migration; `.didsacad` is the pre-July name
-/// (`docs/status.md`). All three hold byte-for-byte the same `schema_version: 1`
-/// JSON, so the extension only decides whether a file is *listed and
+/// (`docs/status.md`). All three hold byte-for-byte the same native JSON (one
+/// `schema_version`, today 2), so the extension only decides whether a file is *listed and
 /// recognised*, never how it is parsed.
 ///
 /// An existing file always keeps its own path and extension on Save: other

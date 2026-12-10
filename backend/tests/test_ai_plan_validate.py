@@ -676,7 +676,7 @@ def test_edge_from_sketch_point_works_against_a_sketch_rectangle_shorthand_profi
 def test_circular_pattern_axis_accepts_sketch_line_ref() -> None:
     """Bug fix found while implementing workstream 4: `PatternAxisStep`
     used to also accept `fixed_axis` (copied from `PatternDirectionStep`'s
-    shape without checking `PatternAxisRef`, the real type it mirrors, has
+    shape without checking `AxisRef`, the real type it mirrors, has
     no such field) - would have raised an unhandled `TypeError` the moment
     a plan actually used it, rather than a structured validation error.
     `sketch_line_ref` was always the one working option; this just
@@ -1501,3 +1501,62 @@ def test_validate_ignores_an_unknown_top_level_field():
     )
     assert response.status_code == 200
     assert response.json()["results"][0]["ok"] is True
+
+
+def test_a_plan_mate_takes_the_origin_point_on_the_part_and_on_a_placed_component() -> None:
+    """Origin scope 9 (O1): `MateEntityRefStep.point_ref` reuses `PointRefSchema`, so `{"fixed_point": "origin"}` is accepted on the
+    Part's own content (`""`) and on a placed component (`existing:<id>`), and the dry run's Mate carries it through."""
+    from tests.test_ai_plan_assembly_steps import _setup_top_with_two_occurrences
+
+    top_id, occurrence_a, occurrence_b = _setup_top_with_two_occurrences()
+    origin = {"fixed_point": "origin"}
+    steps = [
+        {
+            "local_id": "mate_root",
+            "kind": "mate",
+            "type": "coincident",
+            "references": [
+                {"occurrence_id": f"existing:{occurrence_a}", "point_ref": origin},
+                {"occurrence_id": "", "point_ref": origin},
+            ],
+        },
+        {
+            "local_id": "mate_components",
+            "kind": "mate",
+            "type": "distance",
+            "value": 20.0,
+            "references": [
+                {"occurrence_id": f"existing:{occurrence_a}", "point_ref": origin},
+                {"occurrence_id": f"existing:{occurrence_b}", "point_ref": origin},
+            ],
+        },
+    ]
+    results = _results_by_local_id(_validate(top_id, steps))
+    assert results["mate_root"]["ok"] is True, results["mate_root"]
+    assert results["mate_components"]["ok"] is True, results["mate_components"]
+    # A dry run persists nothing.
+    assert get_part_or_404(top_id).mates == []
+
+
+def test_a_plan_mate_with_an_unknown_fixed_point_is_refused_cleanly() -> None:
+    from tests.test_ai_plan_assembly_steps import _setup_top_with_two_occurrences
+
+    top_id, occurrence_a, _ = _setup_top_with_two_occurrences()
+    response = client.post(
+        f"/document/parts/{top_id}/ai-plan/validate",
+        json={
+            "version": 1,
+            "steps": [
+                {
+                    "local_id": "mate1",
+                    "kind": "mate",
+                    "type": "coincident",
+                    "references": [
+                        {"occurrence_id": f"existing:{occurrence_a}", "point_ref": {"fixed_point": "centre"}},
+                        {"occurrence_id": "", "point_ref": {"fixed_point": "origin"}},
+                    ],
+                }
+            ],
+        },
+    )
+    assert response.status_code == 422

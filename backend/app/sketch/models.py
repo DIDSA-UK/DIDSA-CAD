@@ -1066,11 +1066,11 @@ class SketchFixedAxis(str, Enum):
 @dataclass(frozen=True)
 class SketchPatternDirection:
     """Exactly one of two - a 2D, same-sketch-scoped analogue of
-    `app.document.models.PatternDirectionRef`. Deliberately narrower than
+    `app.document.models.AxisRef` (`PatternDirectionRef` before origin scope O1). Deliberately narrower than
     that type in two ways: no `edge_ref` (a Sketch has no OCCT edges of its
     own to pick - every straight thing in it already is a Line, covered by
     `line_id`), and a bare `line_id: str` rather than a full
-    `SketchEntityRef` (unlike `RevolveFeature.axis_ref`/`SweepFeature.
+    `SketchEntityRef` (unlike `RevolveFeature.axis`/`SweepFeature.
     path_refs`, which reference a Sketch from *outside* it via the Document
     layer, a pattern direction's Line always lives in this exact same
     Sketch - carrying a separate `sketch_id` alongside it would only invite

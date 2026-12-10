@@ -16,7 +16,7 @@ from app.document.models import (
     FixedAxis,
     MirrorFeature,
     Part,
-    PatternDirectionRef,
+    AxisRef,
     PatternFeature,
     PatternType,
     PlaneRef,
@@ -102,7 +102,7 @@ def test_pattern_of_a_surface_resolves_to_surface():
         id="pattern1",
         source_body_ids=[surface_id],
         pattern_type=PatternType.RECTANGULAR,
-        direction_1=PatternDirectionRef(fixed_axis=FixedAxis.X),
+        direction_1=AxisRef(fixed_axis=FixedAxis.X),
         count_1=3,
         spacing_1=20.0,
     )
@@ -118,7 +118,7 @@ def test_pattern_of_a_solid_still_resolves_to_body_regression():
         id="pattern1",
         source_body_ids=[extrude_id],
         pattern_type=PatternType.RECTANGULAR,
-        direction_1=PatternDirectionRef(fixed_axis=FixedAxis.X),
+        direction_1=AxisRef(fixed_axis=FixedAxis.X),
         count_1=3,
         spacing_1=20.0,
     )

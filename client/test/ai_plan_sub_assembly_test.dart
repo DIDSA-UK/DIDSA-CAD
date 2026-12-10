@@ -124,7 +124,7 @@ class _FakeStorageService with FileByFileCommit implements StorageService {
 }
 
 Map<String, dynamic> _partFile(String partId, {List<Map<String, dynamic>> occurrences = const []}) => {
-      'schema_version': 1,
+      'schema_version': 2,
       'document': {
         'id': 'doc-$partId',
         'root_part_id': partId,

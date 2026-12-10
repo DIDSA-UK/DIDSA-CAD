@@ -117,6 +117,7 @@ from app.document.loft import resolve_loft
 from app.document.mirror import resolve_mirror
 from app.document.assembly import mate_ref_tops
 from app.document.models import (
+    AxisRef,
     BooleanFeature,
     ChamferFeature,
     ComponentPattern,
@@ -142,8 +143,6 @@ from app.document.models import (
     MoveBodyFeature,
     Occurrence,
     Part,
-    PatternAxisRef,
-    PatternDirectionRef,
     PatternFeature,
     PlaneRef,
     PlaneType,
@@ -900,7 +899,7 @@ def _handle_revolve(v: _PlanValidator, step: RevolveStep) -> None:
     feature = RevolveFeature(
         id=str(uuid.uuid4()),
         sketch_feature_id=sk.feature_id,
-        axis_ref=v._entity_ref(axis, SketchEntityType.LINE),
+        axis=AxisRef(sketch_line_ref=v._entity_ref(axis, SketchEntityType.LINE)),
         angle=step.angle,
         mode=step.mode,
         target_body_ids=target_body_ids,
@@ -1614,22 +1613,22 @@ def _handle_shell(v: _PlanValidator, step: ShellStep) -> None:
 # --- Pattern / Mirror / Create Plane -------------------------------------
 
 
-def _direction_ref(v: _PlanValidator, step: PatternDirectionStep | None, field: str) -> PatternDirectionRef | None:
+def _direction_ref(v: _PlanValidator, step: PatternDirectionStep | None, field: str) -> AxisRef | None:
     if step is None:
         return None
     if (step.fixed_axis is None) == (step.sketch_line_ref is None):
         raise _StepError({"type": "invalid_step_payload", "message": f"{field} requires exactly one of fixed_axis or sketch_line_ref"})
     if step.fixed_axis is not None:
-        return PatternDirectionRef(fixed_axis=step.fixed_axis)
+        return AxisRef(fixed_axis=step.fixed_axis)
     line = v._lookup(step.sketch_line_ref, frozenset({"sketch_line"}), field)
-    return PatternDirectionRef(sketch_line_ref=v._entity_ref(line, SketchEntityType.LINE))
+    return AxisRef(sketch_line_ref=v._entity_ref(line, SketchEntityType.LINE))
 
 
-def _axis_ref(v: _PlanValidator, step: PatternAxisStep | None, field: str) -> PatternAxisRef | None:
+def _axis_ref(v: _PlanValidator, step: PatternAxisStep | None, field: str) -> AxisRef | None:
     if step is None:
         return None
     line = v._lookup(step.sketch_line_ref, frozenset({"sketch_line"}), field)
-    return PatternAxisRef(sketch_line_ref=v._entity_ref(line, SketchEntityType.LINE))
+    return AxisRef(sketch_line_ref=v._entity_ref(line, SketchEntityType.LINE))
 
 
 def _handle_pattern(v: _PlanValidator, step: PatternStep) -> None:

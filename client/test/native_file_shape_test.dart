@@ -6,7 +6,7 @@ void main() {
   group('isBundleShapedNativeFile', () {
     test('a single-Part file is not Bundle-shaped', () {
       final decoded = {
-        'schema_version': 1,
+        'schema_version': 2,
         'document': {
           'id': 'doc-1',
           'root_part_id': 'part-1',
@@ -22,7 +22,7 @@ void main() {
 
     test('a multi-Part file (a legacy whole-session Bundle) is Bundle-shaped', () {
       final decoded = {
-        'schema_version': 1,
+        'schema_version': 2,
         'document': {
           'id': 'doc-1',
           'root_part_id': 'part-1',
@@ -39,7 +39,7 @@ void main() {
 
     test('a file with an empty parts list is not Bundle-shaped', () {
       final decoded = {
-        'schema_version': 1,
+        'schema_version': 2,
         'document': {'id': 'doc-1', 'root_part_id': null, 'parts': <dynamic>[]},
         'sketches': <dynamic>[],
       };
@@ -49,7 +49,7 @@ void main() {
 
     test('a document with no parts key at all is not Bundle-shaped', () {
       final decoded = {
-        'schema_version': 1,
+        'schema_version': 2,
         'document': {'id': 'doc-1', 'root_part_id': null},
         'sketches': <dynamic>[],
       };
@@ -58,7 +58,7 @@ void main() {
     });
 
     test('a file with no document key at all is not Bundle-shaped', () {
-      expect(isBundleShapedNativeFile({'schema_version': 1}), isFalse);
+      expect(isBundleShapedNativeFile({'schema_version': 2}), isFalse);
     });
   });
 }

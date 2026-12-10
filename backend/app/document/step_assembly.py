@@ -43,6 +43,7 @@ from OCC.Core.TopExp import TopExp_Explorer
 from OCC.Core.TopoDS import TopoDS_Shape, topods
 from OCC.Core.XCAFDoc import XCAFDoc_ColorGen, XCAFDoc_ColorSurf, XCAFDoc_ColorTool, XCAFDoc_DocumentTool
 
+from app.document.native_format import SCHEMA_VERSION
 from app.document.step_export import export_step
 
 MAX_PRODUCTS = 2000  # a file with more distinct products is refused with a clear error
@@ -307,7 +308,7 @@ class AssemblyImport:
     report: dict  # {"imported": n, "total": n, "skipped": [{"name", "reason"}], "baked": n}
 
 
-def build_native_payload(structure: StepStructure, root_name: str, schema_version: int = 1) -> AssemblyImport:
+def build_native_payload(structure: StepStructure, root_name: str, schema_version: int = SCHEMA_VERSION) -> AssemblyImport:
     """The parts, occurrences and import features of `structure` as one native payload (see the module docstring for the baking and skipping rules)."""
     used_files: set[str] = set()
     parts: list[dict] = []

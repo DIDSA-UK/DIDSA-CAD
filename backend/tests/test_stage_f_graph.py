@@ -10,6 +10,7 @@ this runs for real in this sandbox.
 
 from app.document.graph import build_feature_graph, topological_order, transitive_dependents
 from app.document.models import (
+    AxisRef,
     ExtrudeFeature,
     ExtrudeType,
     Part,
@@ -42,7 +43,7 @@ def test_revolve_depends_on_its_profile_sketch_feature_and_axis_sketch_feature()
     revolve = RevolveFeature(
         id="rev1",
         sketch_feature_id=profile_sketch_feature_id,
-        axis_ref=_axis_ref(axis_sketch_feature.sketch_id),
+        axis=AxisRef(sketch_line_ref=_axis_ref(axis_sketch_feature.sketch_id)),
         angle=180.0,
         mode=RevolveMode.BOSS,
     )
@@ -66,7 +67,7 @@ def test_revolve_with_axis_in_the_same_sketch_as_profile_depends_on_it_once():
     revolve = RevolveFeature(
         id="rev1",
         sketch_feature_id=sketch_feature_id,
-        axis_ref=_axis_ref("sketch-abc"),
+        axis=AxisRef(sketch_line_ref=_axis_ref("sketch-abc")),
         angle=360.0,
         mode=RevolveMode.BOSS,
     )
@@ -90,7 +91,7 @@ def test_revolve_cut_depends_on_target_body_ids_owning_extrude_feature():
     revolve = RevolveFeature(
         id="rev1",
         sketch_feature_id=sketch_feature_id,
-        axis_ref=_axis_ref(axis_sketch_feature.sketch_id),
+        axis=AxisRef(sketch_line_ref=_axis_ref(axis_sketch_feature.sketch_id)),
         angle=90.0,
         mode=RevolveMode.CUT,
         target_body_ids=[extrude.id],
@@ -115,7 +116,7 @@ def test_revolve_target_body_ids_with_a_split_body_id_depends_on_the_base_extrud
     revolve = RevolveFeature(
         id="rev1",
         sketch_feature_id=sketch_feature_id,
-        axis_ref=_axis_ref("sketch-abc"),
+        axis=AxisRef(sketch_line_ref=_axis_ref("sketch-abc")),
         angle=45.0,
         mode=RevolveMode.CUT,
         target_body_ids=[f"{extrude.id}#0"],
@@ -134,7 +135,7 @@ def test_cascade_deleting_the_profile_sketch_takes_the_revolve_with_it():
     revolve = RevolveFeature(
         id="rev1",
         sketch_feature_id=sketch_feature_id,
-        axis_ref=_axis_ref(axis_sketch_feature.sketch_id),
+        axis=AxisRef(sketch_line_ref=_axis_ref(axis_sketch_feature.sketch_id)),
         angle=180.0,
         mode=RevolveMode.BOSS,
     )
@@ -153,7 +154,7 @@ def test_cascade_deleting_the_axis_sketch_takes_the_revolve_with_it():
     revolve = RevolveFeature(
         id="rev1",
         sketch_feature_id=sketch_feature_id,
-        axis_ref=_axis_ref(axis_sketch_feature.sketch_id),
+        axis=AxisRef(sketch_line_ref=_axis_ref(axis_sketch_feature.sketch_id)),
         angle=180.0,
         mode=RevolveMode.BOSS,
     )
@@ -172,7 +173,7 @@ def test_deleting_an_unrelated_sketch_leaves_the_revolve_alone():
     revolve = RevolveFeature(
         id="rev1",
         sketch_feature_id=sketch_feature_id,
-        axis_ref=_axis_ref(axis_sketch_feature.sketch_id),
+        axis=AxisRef(sketch_line_ref=_axis_ref(axis_sketch_feature.sketch_id)),
         angle=180.0,
         mode=RevolveMode.BOSS,
     )

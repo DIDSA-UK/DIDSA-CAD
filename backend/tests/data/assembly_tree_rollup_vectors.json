@@ -386,7 +386,7 @@
      ],
      "root_part_id": "root"
     },
-    "schema_version": 1,
+    "schema_version": 2,
     "sketches": []
    },
    "expected": {
@@ -926,7 +926,7 @@
      ],
      "root_part_id": "root"
     },
-    "schema_version": 1,
+    "schema_version": 2,
     "sketches": []
    },
    "expected": {
@@ -1483,7 +1483,7 @@
      ],
      "root_part_id": "root"
     },
-    "schema_version": 1,
+    "schema_version": 2,
     "sketches": []
    },
    "expected": {
@@ -2306,7 +2306,7 @@
      ],
      "root_part_id": "top"
     },
-    "schema_version": 1,
+    "schema_version": 2,
     "sketches": []
    },
    "expected": {
@@ -2696,7 +2696,7 @@
      ],
      "root_part_id": "d0"
     },
-    "schema_version": 1,
+    "schema_version": 2,
     "sketches": []
    },
    "expected": {
@@ -3029,7 +3029,7 @@
      ],
      "root_part_id": "w"
     },
-    "schema_version": 1,
+    "schema_version": 2,
     "sketches": []
    },
    "expected": {
@@ -3814,7 +3814,7 @@
      ],
      "root_part_id": "shelf"
     },
-    "schema_version": 1,
+    "schema_version": 2,
     "sketches": []
    },
    "expected": {

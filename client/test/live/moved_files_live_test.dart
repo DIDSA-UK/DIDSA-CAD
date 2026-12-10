@@ -24,7 +24,7 @@ final String? _url = Platform.environment['DIDSA_LIVE_BACKEND'];
 final String _key = Platform.environment['DIDSA_LIVE_KEY'] ?? 'local-e2e-key';
 
 Map<String, dynamic> _file(String id, {List<Map<String, dynamic>> occurrences = const [], String? name}) => {
-      'schema_version': 1,
+      'schema_version': 2,
       'document': {
         'id': 'doc-$id',
         'root_part_id': id,

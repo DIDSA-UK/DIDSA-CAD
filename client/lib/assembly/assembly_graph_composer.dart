@@ -144,6 +144,9 @@ class AssemblyGraphComposer {
     final reports = <ReferenceReport>[];
     var rootClientExtras = <String, dynamic>{};
     String? rootDiskPartId;
+    // The composed payload carries the root file's own `schema_version` (no literal here: the backend refuses any version but its
+    // own, so a file of another version is reported by the import, `docs/origin-scope.md` section 12).
+    Object? rootSchemaVersion;
 
     Future<Map<String, dynamic>> readAndDecode(String relativePath) async {
       try {
@@ -398,7 +401,10 @@ class AssemblyGraphComposer {
           '$relativePath is not a valid single-file .didsa save (expected exactly one Part, found ${readParts.length})',
         );
       }
-      if (ancestorPath.isEmpty) rootDiskPartId = readParts.single['id'] as String?;
+      if (ancestorPath.isEmpty) {
+        rootDiskPartId = readParts.single['id'] as String?;
+        rootSchemaVersion = payload['schema_version'];
+      }
 
       // Heal id collisions between *different* files (bug report 2026-10-14,
       // item 3). The Part and sketch ids are session-global on the backend,
@@ -468,7 +474,7 @@ class AssemblyGraphComposer {
     return ComposedAssemblyGraph(
       rootPartId: rootPartId,
       documentPayload: {
-        'schema_version': 1,
+        'schema_version': rootSchemaVersion,
         'document': {
           'id': 'composed-${DateTime.now().microsecondsSinceEpoch}',
           'root_part_id': rootPartId,

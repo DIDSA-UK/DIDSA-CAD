@@ -18,6 +18,7 @@
             "id": "00000000-0000-4000-8000-000000000042",
             "references": [
               {
+                "axis_ref": null,
                 "occurrence_id": "hand",
                 "plane_ref": null,
                 "point_ref": null,
@@ -44,6 +45,7 @@
                 }
               },
               {
+                "axis_ref": null,
                 "occurrence_id": "pin",
                 "plane_ref": null,
                 "point_ref": null,
@@ -83,6 +85,7 @@
             "id": "00000000-0000-4000-8000-000000000043",
             "references": [
               {
+                "axis_ref": null,
                 "occurrence_id": "hand",
                 "plane_ref": null,
                 "point_ref": null,
@@ -109,6 +112,7 @@
                 }
               },
               {
+                "axis_ref": null,
                 "occurrence_id": "finger",
                 "plane_ref": null,
                 "point_ref": null,
@@ -222,6 +226,6 @@
     ],
     "root_part_id": "00000000-0000-4000-8000-00000000003f"
   },
-  "schema_version": 1,
+  "schema_version": 2,
   "sketches": []
 }

@@ -11,7 +11,7 @@ from app.document.models import (
     ExtrudeType,
     FixedAxis,
     Part,
-    PatternDirectionRef,
+    AxisRef,
     SketchFeature,
     SubShapeRef,
     SubShapeType,
@@ -49,7 +49,7 @@ def test_surface_with_edge_ref_direction_also_depends_on_the_owning_extrude_feat
         sketch_feature_id=sketch_feature_id,
         start_distance=0,
         end_distance=5,
-        direction_ref=PatternDirectionRef(
+        direction_ref=AxisRef(
             edge_ref=SubShapeRef(body_id=extrude_id, shape_type=SubShapeType.EDGE, index=0)
         ),
     )
@@ -70,7 +70,7 @@ def test_surface_with_edge_ref_direction_on_a_split_body_id_resolves_to_the_base
         end_distance=5,
         # A `#N`-suffixed Body id (see `app.document.extrude._register_solids`)
         # still resolves to its owning Feature via `base_feature_id`.
-        direction_ref=PatternDirectionRef(
+        direction_ref=AxisRef(
             edge_ref=SubShapeRef(body_id=f"{extrude_id}#0", shape_type=SubShapeType.EDGE, index=0)
         ),
     )
@@ -91,7 +91,7 @@ def test_surface_with_sketch_line_direction_depends_on_that_sketch_line_s_own_sk
         sketch_feature_id=sketch_feature_id,
         start_distance=0,
         end_distance=5,
-        direction_ref=PatternDirectionRef(
+        direction_ref=AxisRef(
             sketch_line_ref=SketchEntityRef(
                 sketch_id="sketch-direction", entity_type=SketchEntityType.LINE, entity_id="line1"
             )
@@ -112,7 +112,7 @@ def test_surface_with_fixed_axis_direction_depends_on_nothing_but_its_own_sketch
         sketch_feature_id=sketch_feature_id,
         start_distance=0,
         end_distance=5,
-        direction_ref=PatternDirectionRef(fixed_axis=FixedAxis.X),
+        direction_ref=AxisRef(fixed_axis=FixedAxis.X),
     )
     part.add_feature(surface)
 

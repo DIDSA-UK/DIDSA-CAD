@@ -66,7 +66,7 @@ def main() -> None:
     top = add_file(args.assembly)
     response = client.post(
         "/document/import/native",
-        json={"schema_version": 1, "document": {"id": "replay", "root_part_id": top, "parts": parts}, "sketches": sketches},
+        json={"schema_version": 2, "document": {"id": "replay", "root_part_id": top, "parts": parts}, "sketches": sketches},
     )
     print("import", response.status_code, "" if response.status_code == 200 else response.text[:300])
 

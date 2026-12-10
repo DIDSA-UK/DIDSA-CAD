@@ -19,6 +19,7 @@ module in one pytest session.
 import json
 
 from app.document.models import (
+    AxisRef,
     ChamferEdgeOptions,
     ChamferFeature,
     CreatePlaneFeature,
@@ -138,7 +139,7 @@ def _build_document_with_every_feature_type(sketch: Sketch) -> Document:
     revolve = RevolveFeature(
         id="feat-revolve",
         sketch_feature_id=sketch_feature.id,
-        axis_ref=_line_ref(sketch.id, lines[0].id),
+        axis=AxisRef(sketch_line_ref=_line_ref(sketch.id, lines[0].id)),
         angle=270.0,
         mode=RevolveMode.BOSS,
         target_body_ids=[extrude.id],
@@ -264,7 +265,7 @@ def test_round_trips_every_feature_type_through_real_json():
 
     revolve = imported_by_id["feat-revolve"]
     original_revolve = original_by_id["feat-revolve"]
-    assert revolve.axis_ref == original_revolve.axis_ref
+    assert revolve.axis == original_revolve.axis
     assert revolve.angle == original_revolve.angle
     assert revolve.mode == original_revolve.mode
     assert revolve.target_body_ids == original_revolve.target_body_ids
@@ -463,7 +464,7 @@ def test_mirror_and_pattern_tool_feature_id_defaults_to_none_for_pre_phase_8_sav
     `tool_feature_id` field existed has no `"tool_feature_id"` key at all -
     must import as `None`, not raise."""
     payload = {
-        "schema_version": 1,
+        "schema_version": SCHEMA_VERSION,
         "document": {
             "id": "doc-legacy-8",
             "parts": [
@@ -501,7 +502,7 @@ def test_mirror_and_pattern_merge_default_to_keep_separate_for_pre_phase_5_saves
     `merge` field existed has no `"merge"` key in its saved dict at all -
     must import as `KEEP_SEPARATE`, not raise."""
     payload = {
-        "schema_version": 1,
+        "schema_version": SCHEMA_VERSION,
         "document": {
             "id": "doc-legacy",
             "parts": [
@@ -558,7 +559,7 @@ def test_import_rejects_unsupported_schema_version():
 
 def test_import_rejects_missing_document_key():
     try:
-        import_native({"schema_version": 1})
+        import_native({"schema_version": SCHEMA_VERSION})
         raise AssertionError("expected NativeFormatError")
     except NativeFormatError as exc:
         assert "document" in str(exc)
@@ -566,7 +567,7 @@ def test_import_rejects_missing_document_key():
 
 def test_import_rejects_unknown_feature_type():
     payload = {
-        "schema_version": 1,
+        "schema_version": SCHEMA_VERSION,
         "document": {"id": "d", "parts": [{"id": "p1", "name": "P", "features": [{"type": "not_a_real_type", "id": "f1"}]}]},
         "sketches": [],
     }
@@ -579,7 +580,7 @@ def test_import_rejects_unknown_feature_type():
 
 def test_import_rejects_unknown_constraint_type():
     payload = {
-        "schema_version": 1,
+        "schema_version": SCHEMA_VERSION,
         "document": {"id": "d", "parts": []},
         "sketches": [
             {

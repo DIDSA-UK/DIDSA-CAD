@@ -18,6 +18,7 @@
             "id": "00000000-0000-4000-8000-000000000040",
             "references": [
               {
+                "axis_ref": null,
                 "occurrence_id": "base",
                 "plane_ref": null,
                 "point_ref": null,
@@ -44,6 +45,7 @@
                 }
               },
               {
+                "axis_ref": null,
                 "occurrence_id": "arm/upper",
                 "plane_ref": null,
                 "point_ref": null,
@@ -134,6 +136,6 @@
     ],
     "root_part_id": "00000000-0000-4000-8000-00000000003d"
   },
-  "schema_version": 1,
+  "schema_version": 2,
   "sketches": []
 }

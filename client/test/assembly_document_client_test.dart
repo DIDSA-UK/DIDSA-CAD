@@ -106,7 +106,7 @@ Map<String, dynamic> _singlePartPayload({
   required String name,
   List<Map<String, dynamic>> occurrences = const [],
 }) => {
-  'schema_version': 1,
+  'schema_version': 2,
   'document': {
     'id': 'doc-$id',
     'root_part_id': id,
@@ -335,7 +335,7 @@ void main() {
 
   group('saveAll', () {
     Map<String, dynamic> twoPartSession() => {
-      'schema_version': 1,
+      'schema_version': 2,
       'document': {
         'id': 'doc-1',
         'root_part_id': 'part-top',
@@ -381,7 +381,7 @@ void main() {
                 .cast<Map<String, dynamic>>()
                 .firstWhere((p) => p['id'] == partId);
             return _jsonResponse({
-              'schema_version': 1,
+              'schema_version': 2,
               'document': {'id': 'doc-1', 'root_part_id': partId, 'parts': [part]},
               'sketches': [],
             });
@@ -629,7 +629,7 @@ void main() {
       await client.saveAll(
         root,
         {
-          'schema_version': 1,
+          'schema_version': 2,
           'document': {
             'id': 'doc-1',
             'root_part_id': 'part-top',
@@ -700,7 +700,7 @@ void main() {
 
   test('stripSessionResolvedIds drops resolved_part_id only where an external_ref can recompute it', () {
     final exported = {
-      'schema_version': 1,
+      'schema_version': 2,
       'document': {
         'id': 'd',
         'root_part_id': 'p',

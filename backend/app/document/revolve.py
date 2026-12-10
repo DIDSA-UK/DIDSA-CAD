@@ -27,7 +27,7 @@ from fastapi import HTTPException
 from OCC.Core.BRep import BRep_Builder
 from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeRevol
 from OCC.Core.BRep import BRep_Tool
-from OCC.Core.gp import gp_Ax1, gp_Dir, gp_Pln, gp_Vec
+from OCC.Core.gp import gp_Pln
 from OCC.Core.TopoDS import TopoDS_Compound, TopoDS_Shape
 
 from app.document.create_plane import resolve_sketch_basis
@@ -38,15 +38,14 @@ from app.document.extrude import (
     _profile_boundary_shapes,
     _record_feature_edge_provenance,
     basis_normal,
-    basis_point_to_world,
     compute_part_bodies,
     excluded_with_own_id,
     face_for_profile,
     select_profiles,
     wire_for_profile,
 )
-from app.document.graph import sketch_feature_id_for_sketch
 from app.document.loft import wire_for_open_chain
+from app.document.origin_refs import revolve_axis
 from app.document.models import Part, RevolveFeature, SketchFeature
 from app.document.thin_profile import (
     ThinProfileError,
@@ -54,33 +53,10 @@ from app.document.thin_profile import (
     ring_for_closed_wire,
     ring_for_open_wire,
 )
-from app.sketch.models import Line, SketchEntityRef, SketchEntityType
 from app.sketch.profile import OpenChainStatus, ProfileStatus, detect_open_chain, detect_profile
-from app.sketch.store import get_sketch_or_404, resolve_sketch_entity
+from app.sketch.store import get_sketch_or_404
 
 logger = logging.getLogger(__name__)
-
-
-def _invalid_axis_ref(ref: SketchEntityRef) -> HTTPException:
-    """Prompt F: the structured `invalid_axis_ref` error for an `axis_ref`
-    that cannot be used as a Revolve axis - covers every way this can fail:
-    the entity doesn't exist, exists but isn't a Line (Point/Circle are
-    invalid axis references per Prompt F's own resolved decision), or is a
-    degenerate (zero-length) Line. Deliberately its own structured error
-    rather than reusing `app.sketch.store`'s generic `missing_reference`
-    (used for a plain unresolvable `SketchEntityRef`) - a client can tell
-    "this ref doesn't resolve to anything at all" apart from "this ref
-    resolves, just not to something usable as an axis", per the prompt's own
-    explicit error-type list."""
-    return HTTPException(
-        status_code=422,
-        detail={
-            "type": "invalid_axis_ref",
-            "sketch_id": ref.sketch_id,
-            "entity_type": ref.entity_type.value,
-            "entity_id": ref.entity_id,
-        },
-    )
 
 
 def _revolve_failed() -> HTTPException:
@@ -98,55 +74,6 @@ def _thin_revolve_failed(reason: str) -> HTTPException:
     `offset_failed`, `invalid_ring`, `crosses_axis` (the wall would reach across the axis, so the revolve would intersect itself),
     `near_axis` (an open chain's end is almost, but not exactly, on the axis) or `revolve_failed`."""
     return HTTPException(status_code=422, detail={"type": "thin_revolve_failed", "reason": reason})
-
-
-def _resolve_axis(
-    part: Part,
-    ref: SketchEntityRef,
-    bodies_so_far: dict[str, TopoDS_Shape],
-    excluded_feature_ids: frozenset[str],
-) -> gp_Ax1:
-    """The world-space `gp_Ax1` `ref` resolves to - `ref`'s Sketch is *not*
-    required to be the same Sketch as the Profile being revolved (Prompt
-    F's own confirmed decision), so it's resolved entirely independently:
-    its own owning SketchFeature, its own basis (fixed or custom plane, via
-    `app.document.create_plane.resolve_sketch_basis` - the same recursive,
-    `bodies_so_far`-aware resolution `app.document.extrude._solid_for_
-    extrude_feature` already uses for the Profile's own Sketch), and the
-    Line's two endpoints mapped through that basis. An axis Line that
-    happens to be one of the Profile's own entities (Prompt F's other
-    confirmed decision: this is allowed, no special-case rejection) needs
-    no different handling here at all - it's just another Line to resolve.
-
-    Fails closed with `invalid_axis_ref` (never a generic `missing_reference`
-    or an uncaught OCCT exception) for every way `ref` can be unusable as an
-    axis: wrong `entity_type`, an unresolvable Point/Line/Circle lookup, no
-    SketchFeature owning `ref.sketch_id` in this Part, or a degenerate
-    (zero-length) Line."""
-    if ref.entity_type != SketchEntityType.LINE:
-        raise _invalid_axis_ref(ref)
-    try:
-        entity = resolve_sketch_entity(ref)
-    except HTTPException:
-        raise _invalid_axis_ref(ref) from None
-    if not isinstance(entity, Line):
-        raise _invalid_axis_ref(ref)
-
-    axis_sketch_feature_id = sketch_feature_id_for_sketch(part, ref.sketch_id)
-    axis_sketch_feature = part.get_feature(axis_sketch_feature_id) if axis_sketch_feature_id else None
-    if not isinstance(axis_sketch_feature, SketchFeature):
-        raise _invalid_axis_ref(ref)
-
-    sketch = get_sketch_or_404(ref.sketch_id)
-    basis = resolve_sketch_basis(part, axis_sketch_feature, bodies_so_far, excluded_feature_ids)
-    start = sketch.points[entity.start_point_id]
-    end = sketch.points[entity.end_point_id]
-    origin = basis_point_to_world(basis, start.x, start.y)
-    end_world = basis_point_to_world(basis, end.x, end.y)
-    direction = gp_Vec(origin, end_world)
-    if direction.Magnitude() < 1e-9:
-        raise _invalid_axis_ref(ref)
-    return gp_Ax1(origin, gp_Dir(direction))
 
 
 def resolve_revolve_from_bodies(
@@ -194,7 +121,7 @@ def resolve_revolve_from_bodies(
         return None
 
     basis = resolve_sketch_basis(part, sketch_feature, bodies_so_far, excluded_feature_ids)
-    axis = _resolve_axis(part, feature.axis_ref, bodies_so_far, excluded_feature_ids)
+    axis = revolve_axis(part, bodies_so_far, feature.axis, basis, excluded_feature_ids)
     angle_radians = math.radians(feature.angle)
 
     if result.status == ProfileStatus.CLOSED_LOOP:
@@ -257,7 +184,7 @@ def _thin_revolve_solid(
     profile but one open chain is revolved as that chain (same fallback as Revolve Surface). `profile_refs` applies to closed
     profiles only. No edge provenance is recorded for this branch (as for a thin Extrude)."""
     basis = resolve_sketch_basis(part, sketch_feature, bodies_so_far, excluded_feature_ids)
-    axis = _resolve_axis(part, feature.axis_ref, bodies_so_far, excluded_feature_ids)
+    axis = revolve_axis(part, bodies_so_far, feature.axis, basis, excluded_feature_ids)
     angle_radians = math.radians(feature.angle)
     thickness = abs(feature.thickness)
 

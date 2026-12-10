@@ -78,7 +78,7 @@ Map<String, dynamic> _singlePartPayload({
   List<Map<String, dynamic>> occurrences = const [],
 }) {
   return {
-    'schema_version': 1,
+    'schema_version': 2,
     'document': {
       'id': 'doc-$id',
       'root_part_id': id,
@@ -304,7 +304,7 @@ void main() {
   // and the save-back path map taken from whichever was read last.
   group('id collisions between different files', () {
     Map<String, dynamic> sharedIdFile(String name, {double depth = 10}) => {
-      'schema_version': 1,
+      'schema_version': 2,
       'document': {
         'id': 'doc-shared',
         'root_part_id': 'part-shared',

@@ -71,7 +71,7 @@ Map<String, dynamic> _load(String name) =>
     jsonDecode(File('test/data/$name').readAsStringSync()) as Map<String, dynamic>;
 
 Map<String, dynamic> _topPayload() => {
-  'schema_version': 1,
+  'schema_version': 2,
   'document': {
     'id': 'doc-top',
     'root_part_id': 'part-top',
