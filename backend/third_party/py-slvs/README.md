@@ -35,6 +35,11 @@ particular failed solve, a redundant sketch that solves from a nudge in a fresh 
     equations substitution found already reduced to "a = a" (a Vertical given twice, a loop of Coincidents). SolveSpace drops such an equation
     and removes the parameter anyway, so the system reads full rank while `Dof` is one short per equation and the parameter reads fixed;
     the solve is unchanged, the count tells the caller not to trust `Dof` and the flags (`freedom.py` then probes).
+  - `system.cpp`, `System::FindFreeParams` (`solvespace.h`): SolveSpace's own free test, made cheaper. Upstream tagged each parameter in turn
+    and re-wrote the whole symbolic Jacobian without it (`WriteJacobian`, which differentiates every equation again) before ranking it:
+    seconds on a 32-sided polygon. The Jacobian at the solution is now evaluated once and each column left out of a copy of it; the
+    columns left are the same numbers in the same order, so `CalculateRank` and every flag are the same (checked on the 785 sketches the
+    backend suite analyses: 18,523 parameters, no flag different; their free tests took 81 s upstream and 3 s here).
   Nothing else changes: the same solve, the same values, the same result codes, and `Dof` as before.
 - `setup.py`: version `1.0.6+didsa.2` (`+didsa.1` was the fix alone; PEP 440 local version: it still satisfies `py-slvs==1.0.6`), so an unpatched install is visible
   (`importlib.metadata.version("py_slvs")`; the backend test `tests/test_py_slvs_state.py` checks it).
