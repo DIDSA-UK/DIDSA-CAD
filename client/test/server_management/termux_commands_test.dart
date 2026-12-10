@@ -58,6 +58,35 @@ void main() {
       expect(TermuxCommands.pullAndStart('main', 'key').last, contains('micromamba install -n didsa'));
     });
 
+    test('the env check also wants the patched py-slvs, so Update re-syncs an env with stock 1.0.6 (or none)', () {
+      expect(TermuxCommands.patchedPySlvsVersion, '1.0.6+didsa.2');
+      expect(TermuxCommands.envImportCheck, endsWith(r'import importlib.metadata as m; assert m.version(\"py_slvs\") == \"1.0.6+didsa.2\"'));
+      // No single quote: the setup stages single-quote whole scripts that contain this check.
+      expect(TermuxCommands.envImportCheck, isNot(contains("'")));
+      final script = TermuxCommands.pullLatest('main').last;
+      expect(script, contains('micromamba run -n didsa python -c "${TermuxCommands.envImportCheck}"'));
+      expect(script.indexOf('micromamba run -n didsa python'), lessThan(script.indexOf('micromamba install -n didsa')));
+    });
+
+    test('the env sync writes what it does to the server log, which Server Management points the user at', () {
+      final script = TermuxCommands.pullLatest('main').last;
+      expect(script, contains('echo "Updating the didsa environment from backend/environment.yml (this can take several minutes)..." >> ~/didsa-backend.log'));
+      expect(script, contains('micromamba install -n didsa -y -f ~/DIDSA-CAD/backend/environment.yml >> ~/didsa-backend.log 2>&1'));
+    });
+
+    test('after the env update the check runs again; a failed or short update prints why and the server is not started', () {
+      final script = TermuxCommands.pullAndStart('main', 'key').last;
+      final install = script.indexOf('micromamba install -n didsa');
+      final recheck = script.indexOf('micromamba run -n didsa python -c', install);
+      expect(recheck, greaterThan(install));
+      expect(script, contains('|| { echo "${TermuxCommands.envSyncFailedMessage} The server was not started: see ~/didsa-backend.log." | tee -a ~/didsa-backend.log; false; }'));
+      expect(script.indexOf('false; }'), lessThan(script.indexOf('exec python -m uvicorn')));
+      // Echoed inside double quotes, and single-quoted again by the setup stages.
+      for (final c in ["'", r'$', '`']) {
+        expect(TermuxCommands.envSyncFailedMessage, isNot(contains(c)));
+      }
+    });
+
     test('pullLatest single-quote-escapes a branch name containing a literal quote', () {
       final script = TermuxCommands.pullLatest("o'brien").last;
       expect(script, contains(r"'o'\''brien'"));

@@ -1,0 +1,240 @@
+name: py-slvs wheels - build and release
+
+# Builds the backend's patched py-slvs (backend/third_party/py-slvs/: 1.0.6 with this repository's patch, version 1.0.6+didsa.N) as cp311
+# wheels for Linux x86_64 and aarch64, tests each in the backend's environment, and attaches both to a DRAFT GitHub Release tagged
+# py-slvs-<version with + as ->. The owner publishes it (README.md in that folder). backend/environment.yml installs the published wheels by URL
+# and sha256, so nothing outside CI ever compiles py-slvs.
+#
+# A published release is never changed: its wheels' sha256s are in environment.yml. A change to the patch that keeps the version a published
+# release already has fails here; bump the version in the patch (setup.py's `+didsa.N`) and a new draft is made. Only the default branch
+# makes or changes the draft (other branches build and test); while it is a draft, a later run there replaces its wheels (and their sha256s
+# change: build output is not byte-for-byte reproducible).
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "**"
+    paths:
+      - "backend/third_party/py-slvs/**"
+      - ".github/workflows/py-slvs-wheels.yml"
+
+permissions:
+  contents: read
+
+# One run at a time touches the draft release.
+concurrency:
+  group: py-slvs-wheels
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      patch_sha256: ${{ steps.plan.outputs.patch_sha256 }}
+      published: ${{ steps.plan.outputs.published }}
+    steps:
+      - uses: actions/checkout@v4
+      # Releases are found in the REST API's list, by tag_name or by name: a draft made without its tag existing gets a placeholder tag
+      # ("untagged-..."), and publishing such a draft keeps the placeholder (py-slvs-1.0.6-didsa.2 was first published that way: its URLs
+      # under the real tag answered 404). A published release of this patch on a placeholder tag stops the run here with what to fix by
+      # hand (README.md in backend/third_party/py-slvs/); nothing is rebuilt over it.
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
+          patch_file=backend/third_party/py-slvs/py-slvs-1.0.6-didsa.patch
+          version="$(sed -n "s/^+ *version='\([^']*\)'.*/\1/p" "$patch_file" | head -n 1)"
+          [ -n "$version" ] || fail "cannot read the version from $patch_file"
+          tag="py-slvs-${version//+/-}"
+          name="py-slvs ${version} wheels"
+          patch_sha256="$(sha256sum "$patch_file" | cut -d' ' -f1)"
+          ours="$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\" or (.name == \"$name\" and (.tag_name | startswith(\"untagged-\"))))" | jq -s .)" \
+            || fail "cannot list the releases"
+          # The release on the tag itself is the one environment.yml points at; a placeholder-tagged one counts only when none has the tag.
+          published_releases="$(jq --arg t "$tag" '[.[] | select(.draft | not)] | (map(select(.tag_name == $t)) | if length > 0 then . else empty end) // .' <<<"$ours")"
+          published=false
+          case "$(jq length <<<"$published_releases")" in
+            0) ;;
+            1)
+              published=true
+              release="$(jq '.[0]' <<<"$published_releases")"
+              jq -r .body <<<"$release" | grep -q "patch sha256: $patch_sha256" \
+                || fail "release $tag is published and was built from another patch: bump the version in $patch_file (+didsa.N)"
+              if [ "$(jq -r .tag_name <<<"$release")" != "$tag" ]; then
+                fail "release $(jq -r .html_url <<<"$release") was published on the placeholder tag $(jq -r .tag_name <<<"$release"), so the URLs in backend/environment.yml (under $tag) answer 404. Edit the release, set its tag to $tag (a new tag on $(jq -r .target_commitish <<<"$release")) and update it; see backend/third_party/py-slvs/README.md"
+              fi
+              echo "::notice::release $tag is published and was built from this patch: nothing to build"
+              ;;
+            *) fail "more than one published release for $tag: $(jq -r 'map(.html_url) | join(", ")' <<<"$published_releases")" ;;
+          esac
+          { echo "version=$version"; echo "tag=$tag"; echo "patch_sha256=$patch_sha256"; echo "published=$published"; } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.published == 'false'
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runs-on: ubuntu-latest
+          - arch: aarch64
+            runs-on: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runs-on }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # The image, Python and compilers the Dockerfile's build stage used before the wheels moved here: conda-forge's compilers and
+      # libstdc++, which the backend's environment (conda-forge) also has. Native runners, no QEMU (backend-verify.yml says why).
+      # build_wheel.sh replaces the build environment's RPATH with the installed environment's lib folder (patchelf).
+      - name: Build the wheel
+        run: |
+          mkdir -p dist
+          docker run --rm --user root -v "$PWD:/src" -w /src mambaorg/micromamba:1.5-bookworm bash -euc '
+            micromamba install -y -q -n base -c conda-forge python=3.11 pip c-compiler cxx-compiler binutils patch patchelf
+            eval "$(micromamba shell hook --shell bash)"
+            micromamba activate base
+            bash backend/third_party/py-slvs/build_wheel.sh python /tmp/wheels
+            cp /tmp/wheels/*.whl dist/
+            chown -R '"$(id -u):$(id -g)"' dist'
+          ls -l dist
+          wheel="dist/py_slvs-${{ needs.plan.outputs.version }}-cp311-cp311-linux_${{ matrix.arch }}.whl"
+          [ -f "$wheel" ] || { echo "::error::expected $wheel"; exit 1; }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: py-slvs-wheel-${{ matrix.arch }}
+          path: dist/*.whl
+          if-no-files-found: error
+
+  # The wheel just built, in the backend's own environment (environment.yml without its py-slvs lines): it loads the environment's
+  # libstdc++, reports the patched version, and the backend's core tests pass (the ones that are not gear tests: every sketch, mate and
+  # freedom test is there). backend-verify.yml then tests the same wheel through the release URL once it is published.
+  test:
+    needs: [plan, build]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runs-on: ubuntu-latest
+          - arch: aarch64
+            runs-on: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runs-on }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: py-slvs-wheel-${{ matrix.arch }}
+          path: dist
+      - name: Install into the backend's environment and run the core tests
+        run: |
+          grep -v -e 'py-slvs @' -e '^ *- pip:$' backend/environment.yml > env-without-py-slvs.yml
+          docker run --rm --user root -v "$PWD:/src" -w /src/backend mambaorg/micromamba:1.5-bookworm bash -euc '
+            micromamba install -y -q -n base -f /src/env-without-py-slvs.yml
+            eval "$(micromamba shell hook --shell bash)"
+            micromamba activate base
+            python -m pip install --no-deps /src/dist/py_slvs-*.whl
+            so="$(python -c "import importlib.util as u, os; print(os.path.join(os.path.dirname(u.find_spec(\"py_slvs\").origin), \"_slvs.so\"))")"
+            ldd "$so" | grep libstdc++
+            ldd "$so" | grep -q "libstdc++.so.6 => /opt/conda/lib/" || { echo "the extension does not load the environment'"'"'s libstdc++"; exit 1; }
+            python -c "import importlib.metadata as m; v = m.version(\"py_slvs\"); assert v == \"${{ needs.plan.outputs.version }}\", v; print(\"py_slvs\", v)"
+            python -c "from py_slvs import slvs; assert hasattr(slvs.System(), \"Absorbed\")"
+            python -m pytest tests/ -q -m "not gears" -n auto --dist=worksteal'
+
+  # Only the default branch (a push, or Run workflow on it) touches the release: a feature branch's push builds and tests, but must not
+  # move the tag or replace a draft's wheels whose sha256s main's environment.yml may already list.
+  release:
+    needs: [plan, test]
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: py-slvs-wheel-*
+          path: dist
+          merge-multiple: true
+      # Through the REST API, not `gh release view/upload TAG`: those look a release up by its tag, which a draft may not have. The tag is
+      # made first, on the commit built: a draft made without it gets a placeholder tag that publishing keeps (see the plan job). Each
+      # failure is an ::error:: line (an annotation on the run).
+      - name: Attach the wheels to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          PATCH_SHA256: ${{ needs.plan.outputs.patch_sha256 }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
+          ls -l dist
+          name="py-slvs ${VERSION} wheels"
+          matching="$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\" or (.name == \"$name\" and (.tag_name | startswith(\"untagged-\"))))" | jq -s .)" \
+            || fail "cannot list the releases"
+          # Re-checked here: the release may have been published while this run built and tested.
+          [ "$(jq '[.[] | select(.draft | not)] | length' <<<"$matching")" = 0 ] || fail "release $TAG was published during this run; it is not changed"
+          # The tag, on this commit. No published release has it (just checked), so one left by an earlier draft is moved.
+          if gh api "repos/$GH_REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true >/dev/null || fail "cannot move the tag $TAG"
+          else
+            gh api -X POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" >/dev/null || fail "cannot create the tag $TAG"
+          fi
+          # Keep one draft; delete any other (an interrupted run can leave one).
+          for extra in $(jq -r '.[1:][] | .id' <<<"$matching"); do
+            gh api -X DELETE "repos/$GH_REPO/releases/$extra" || fail "cannot delete the extra draft $extra"
+            echo "deleted the extra draft $extra"
+          done
+          if [ "$(jq length <<<"$matching")" != 0 ]; then
+            id="$(jq -r '.[0].id' <<<"$matching")"
+            got="$(gh api -X PATCH "repos/$GH_REPO/releases/$id" -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" --jq .tag_name)" \
+              || fail "cannot update the draft $id"
+          else
+            release="$(gh api -X POST "repos/$GH_REPO/releases" -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" \
+                  -f name="$name" -F draft=true -f make_latest=false -f body="(wheels being attached)")" \
+              || fail "cannot create the draft release $TAG"
+            id="$(jq -r .id <<<"$release")"; got="$(jq -r .tag_name <<<"$release")"
+          fi
+          [ "$got" = "$TAG" ] || fail "the draft $id has the tag $got, not $TAG: publishing it would keep $got"
+          echo "draft release id $id"
+          lines=""
+          for arch in x86_64 aarch64; do
+            whl="dist/py_slvs-${VERSION}-cp311-cp311-linux_${arch}.whl"
+            name="$(basename "$whl")"
+            sha="$(sha256sum "$whl" | cut -d' ' -f1)"
+            # Replace an asset of the same name left by an earlier run.
+            for old in $(gh api "repos/$GH_REPO/releases/$id/assets?per_page=100" --jq ".[] | select(.name == \"$name\") | .id"); do
+              gh api -X DELETE "repos/$GH_REPO/releases/assets/$old" || fail "cannot delete the old asset $name"
+            done
+            asset="$(curl -sS --fail-with-body -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+                       -H "Content-Type: application/octet-stream" --data-binary "@$whl" \
+                       "https://uploads.github.com/repos/$GH_REPO/releases/$id/assets?name=$(jq -rn --arg n "$name" '$n|@uri')")" \
+              || fail "cannot upload $name: $asset"
+            [ "$(jq -r .name <<<"$asset")" = "$name" ] || fail "GitHub stored $name as $(jq -r .name <<<"$asset"): pip needs the wheel's own file name"
+            # A draft's own download URL is a temporary "untagged-..." one; once published the asset is under the tag.
+            url="https://github.com/$GH_REPO/releases/download/$TAG/$(jq -rn --arg n "$name" '$n|@uri')"
+            echo "$name -> $url"
+            lines+="      - py-slvs @ ${url}#sha256=${sha} ; platform_machine == \"${arch}\" and sys_platform == \"linux\""$'\n'
+          done
+          cat > notes.md <<EOF
+          py-slvs ${VERSION}: py-slvs 1.0.6 with \`backend/third_party/py-slvs/py-slvs-1.0.6-didsa.patch\` (README.md in that folder),
+          built by \`.github/workflows/py-slvs-wheels.yml\` for CPython 3.11 on Linux x86_64 and aarch64 (conda-forge toolchain).
+
+          Built from commit ${GITHUB_SHA} (${GITHUB_REF_NAME}), patch sha256: ${PATCH_SHA256}
+
+          \`backend/environment.yml\`'s pip section for these wheels:
+
+          \`\`\`
+          ${lines}\`\`\`
+          EOF
+          gh api -X PATCH "repos/$GH_REPO/releases/$id" -f body="$(cat notes.md)" >/dev/null \
+            || fail "cannot update the release notes"
+          { echo "Draft release \`$TAG\` holds these wheels. Lines for \`backend/environment.yml\`:"; echo; echo '```'; printf '%s' "$lines"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          # The same lines as annotations: readable from the run's checks without its log.
+          printf '%s' "$lines" | while IFS= read -r l; do echo "::notice title=environment.yml::$l"; done

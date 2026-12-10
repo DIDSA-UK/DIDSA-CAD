@@ -6,10 +6,15 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.gzip import GZipMiddleware
 from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox
 
-from app.auth import verify_access
-from app.document.router import router as document_router
-from app.session_hooks import SessionHooks
-from app.sketch.router import router as sketch_router
+from app import py_slvs_check
+
+# Before the routers are imported: they import py_slvs, which fails outright when it is not installed at all.
+py_slvs_check.log_if_not_patched()
+
+from app.auth import verify_access  # noqa: E402
+from app.document.router import router as document_router  # noqa: E402
+from app.session_hooks import SessionHooks  # noqa: E402
+from app.sketch.router import router as sketch_router  # noqa: E402
 
 # Applied at the app level (not per-router) so every route - including
 # /health - requires the API key. /health is included deliberately:

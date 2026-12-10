@@ -1,0 +1,4 @@
+# Shell scripts and patches keep LF line endings in every checkout, Windows included (git's core.autocrlf would otherwise give them CRLF,
+# and bash and patch then fail on the stray carriage returns: backend/third_party/py-slvs/build_wheel.sh did in a Docker Desktop build).
+*.sh text eol=lf
+*.patch text eol=lf

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:didsa_cad_client/server_management/termux_commands.dart';
 import 'package:didsa_cad_client/server_management/termux_setup_commands.dart';
 
 /// Pure string-building logic, so these run with no platform channel, no
@@ -61,12 +62,17 @@ void main() {
         'showing as created', () {
       final script = TermuxSetupCommands.checkStatus().last;
       expect(script, isNot(contains('env list')));
-      expect(script, contains('micromamba run -n didsa python -c "import uvicorn; from OCC.Core.GeomFill import GeomFill_Gordon"'));
+      expect(script, contains('micromamba run -n didsa python -c "${TermuxCommands.envImportCheck}"'));
     });
 
     test('checkStatus treats an env without OCCT 8 (GeomFill_Gordon) as not ready, so a stale env is not reported as created', () {
       final script = TermuxSetupCommands.checkStatus().last;
       expect(script, contains('from OCC.Core.GeomFill import GeomFill_Gordon'));
+    });
+
+    test('checkStatus treats an env without the patched py-slvs (stock 1.0.6, or none) as not ready, so stage 5 updates it', () {
+      final script = TermuxSetupCommands.checkStatus().last;
+      expect(script, contains(r'assert m.version(\"py_slvs\") == \"1.0.6+didsa.2\"'));
     });
 
     test('checkStatus prints exactly one JSON object with every expected field', () {
@@ -165,6 +171,13 @@ void main() {
       expect(script, contains('git -C ~/DIDSA-CAD reset --hard FETCH_HEAD'));
     });
 
+    test('stage 5 fetches the branch by name on an existing clone, so FETCH_HEAD is that branch and not the one checked out before', () {
+      final script = TermuxSetupCommands.installStage5(branch: 'claude/foo').last;
+      // Single-quoted twice (the branch, then the whole Debian script): see the comment above.
+      expect(script, contains(r"git -C ~/DIDSA-CAD fetch origin '\''claude/foo'\''"));
+      expect(script.indexOf('fetch origin'), lessThan(script.indexOf('reset --hard FETCH_HEAD')));
+    });
+
     test('stage 5 single-quote-escapes a branch name containing a literal quote', () {
       final script = TermuxSetupCommands.installStage5(branch: "o'brien").last;
       // Computed via the same standard POSIX escape applied twice (once for
@@ -190,16 +203,23 @@ void main() {
       final script = TermuxSetupCommands.installStage5().last;
       expect(script, isNot(contains('env list')));
       expect(script, isNot(contains('grep')));
-      expect(script, contains('micromamba run -n didsa python -c "import uvicorn; from OCC.Core.GeomFill import GeomFill_Gordon"'));
+      expect(script, contains('micromamba run -n didsa python -c "${TermuxCommands.envImportCheck}"'));
       expect(script, contains('micromamba create -n didsa -y -f ~/DIDSA-CAD/backend/environment.yml'));
     });
 
-    test('stage 5 updates an existing env that fails the readiness check (older pythonocc-core) instead of '
+    test('stage 5 updates an existing env that fails the readiness check (older pythonocc-core, or py-slvs not the patched build) instead of '
         'skipping it or re-creating it', () {
       final script = TermuxSetupCommands.installStage5().last;
       expect(script, contains('micromamba run -n didsa true'));
       expect(script, contains('micromamba install -n didsa -y -f ~/DIDSA-CAD/backend/environment.yml'));
       expect(script.indexOf('micromamba install -n didsa'), lessThan(script.indexOf('micromamba create -n didsa')));
+    });
+
+    test('stage 5 checks the env again after creating or updating it, and fails with the reason if it is still short', () {
+      final script = TermuxSetupCommands.installStage5().last;
+      final create = script.indexOf('micromamba create -n didsa');
+      expect(script.indexOf('micromamba run -n didsa python -c', create), greaterThan(create));
+      expect(script, contains('|| { echo "${TermuxCommands.envSyncFailedMessage}" >&2; exit 1; }'));
     });
 
     test('installAllRemaining chains every stage in order inside one dispatched command', () {

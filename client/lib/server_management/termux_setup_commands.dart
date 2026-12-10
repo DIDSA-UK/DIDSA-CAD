@@ -204,8 +204,10 @@ class TermuxSetupCommands {
   // it successfully. `micromamba run -n <env> python -c "<imports>"`
   // is authoritative instead: it only succeeds if the env exists *and* has
   // what this project's backend actually needs (see
-  // [TermuxCommands.envImportCheck] - including the OCCT 8 import, so an env
-  // built before the pythonocc-core pin moved reads as not ready), which is
+  // [TermuxCommands.envImportCheck] - including the OCCT 8 import and the
+  // patched py-slvs version, so an env built before the pythonocc-core pin
+  // moved, or before environment.yml listed the py-slvs release wheels,
+  // reads as not ready and stage 5 updates it), which is
   // the real thing worth confirming here, not merely that some env named
   // "didsa" exists.
   static const String _condaEnvReadyCheck =
@@ -244,7 +246,10 @@ class TermuxSetupCommands {
     final quotedBranch = _shellQuote(branch);
     return 'set -e\n'
         'if [ -d $repoDir/.git ]; then\n'
-        '  git -C $repoDir fetch origin\n'
+        // The branch by name, as [TermuxCommands.pullLatest] does: a bare `fetch origin` puts the
+        // branch checked out *before* first in FETCH_HEAD, so the reset below gave a newly entered
+        // branch that branch's tip (main's, usually).
+        '  git -C $repoDir fetch origin $quotedBranch\n'
         '  git -C $repoDir checkout $quotedBranch\n'
         '  git -C $repoDir reset --hard FETCH_HEAD\n'
         'else\n'
@@ -258,6 +263,9 @@ class TermuxSetupCommands {
         '  else\n'
         '    $micromambaBin create -n $condaEnv -y -f $backendDir/environment.yml\n'
         '  fi\n'
+        // Checked again: an install that succeeds but leaves the env short (no py-slvs wheel for this
+        // machine) must say so here, not look done until the status row stays unticked.
+        '  $_condaEnvReadyCheck || { echo "${TermuxCommands.envSyncFailedMessage}" >&2; exit 1; }\n'
         'fi';
   }
 
