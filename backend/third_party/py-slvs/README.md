@@ -99,13 +99,24 @@ A published release is never changed: `environment.yml` holds its wheels' sha256
    already published.)
 2. Push. The workflow makes a draft release `py-slvs-1.0.6-didsa.3`; its run summary (and the release notes) have the two lines for
    `environment.yml`. Commit them. `backend-verify.yml` fails until the release is published: the URLs answer 404 while it is a draft.
-3. The owner publishes the draft (below), then re-runs `backend-verify.yml`.
+3. The owner checks the draft's tag and publishes it (below), then re-runs `backend-verify.yml`.
 
 ### Publishing a draft release (owner)
 
 On GitHub: the repository's **Releases** (right-hand column of the Code tab, or `/releases`), the draft `py-slvs 1.0.6+didsa.N wheels`,
-**Edit** (the pencil), check that both wheels are listed under Assets, leave "Set as a pre-release" off and "Set as the latest release"
-**off** (the app's own releases should stay latest), then **Publish release**. Publishing creates the tag on the commit the workflow built.
+**Edit** (the pencil). Check that:
+
+- the tag field shows **`py-slvs-1.0.6-didsa.N`** (the workflow creates the tag before the draft; a draft without it shows a placeholder
+  `untagged-...`, which publishing keeps, and then every URL in `environment.yml` answers 404);
+- both wheels are listed under Assets.
+
+Leave "Set as a pre-release" off and "Set as the latest release" **off** (the app's own releases should stay latest), then
+**Publish release**.
+
+**A release published on a placeholder tag** (`py-slvs-1.0.6-didsa.2` was, on 10 Dec: the workflow did not yet create the tag first):
+**Edit** it, in the tag field type `py-slvs-1.0.6-didsa.2` and choose "Create new tag: ... on publish", with the target the commit named in
+the release notes ("Built from commit ..."), then **Update release**. The wheels stay as they are, so the sha256s in `environment.yml` still
+match. Delete any other draft named `py-slvs 1.0.6+didsa.2 wheels` (a leftover of an earlier run). Then re-run `backend-verify.yml`.
 
 ### Building it yourself
 

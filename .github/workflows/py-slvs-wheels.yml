@@ -36,26 +36,41 @@ jobs:
       published: ${{ steps.plan.outputs.published }}
     steps:
       - uses: actions/checkout@v4
+      # Releases are found in the REST API's list, by tag_name or by name: a draft made without its tag existing gets a placeholder tag
+      # ("untagged-..."), and publishing such a draft keeps the placeholder (py-slvs-1.0.6-didsa.2 was first published that way: its URLs
+      # under the real tag answered 404). A published release of this patch on a placeholder tag stops the run here with what to fix by
+      # hand (README.md in backend/third_party/py-slvs/); nothing is rebuilt over it.
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
           patch_file=backend/third_party/py-slvs/py-slvs-1.0.6-didsa.patch
           version="$(sed -n "s/^+ *version='\([^']*\)'.*/\1/p" "$patch_file" | head -n 1)"
-          [ -n "$version" ] || { echo "::error::cannot read the version from $patch_file"; exit 1; }
+          [ -n "$version" ] || fail "cannot read the version from $patch_file"
           tag="py-slvs-${version//+/-}"
+          name="py-slvs ${version} wheels"
           patch_sha256="$(sha256sum "$patch_file" | cut -d' ' -f1)"
+          ours="$(gh api "repos/$GH_REPO/releases?per_page=100" --jq "[.[] | select(.tag_name == \"$tag\" or (.name == \"$name\" and (.tag_name | startswith(\"untagged-\"))))]")" \
+            || fail "cannot list the releases"
+          published_releases="$(jq '[.[] | select(.draft | not)]' <<<"$ours")"
           published=false
-          if info="$(gh release view "$tag" --json isDraft,body 2>/dev/null)"; then
-            if [ "$(jq -r .isDraft <<<"$info")" = false ]; then
+          case "$(jq length <<<"$published_releases")" in
+            0) ;;
+            1)
               published=true
-              if ! jq -r .body <<<"$info" | grep -q "patch sha256: $patch_sha256"; then
-                echo "::error::release $tag is published and was built from another patch: bump the version in $patch_file (+didsa.N)"
-                exit 1
+              release="$(jq '.[0]' <<<"$published_releases")"
+              jq -r .body <<<"$release" | grep -q "patch sha256: $patch_sha256" \
+                || fail "release $tag is published and was built from another patch: bump the version in $patch_file (+didsa.N)"
+              if [ "$(jq -r .tag_name <<<"$release")" != "$tag" ]; then
+                fail "release $(jq -r .html_url <<<"$release") was published on the placeholder tag $(jq -r .tag_name <<<"$release"), so the URLs in backend/environment.yml (under $tag) answer 404. Edit the release, set its tag to $tag (a new tag on $(jq -r .target_commitish <<<"$release")) and update it; see backend/third_party/py-slvs/README.md"
               fi
-              echo "::notice::release $tag is published and was built from this patch: nothing to do"
-            fi
-          fi
+              echo "::notice::release $tag is published and was built from this patch: nothing to build"
+              ;;
+            *) fail "more than one published release for $tag: $(jq -r 'map(.html_url) | join(", ")' <<<"$published_releases")" ;;
+          esac
           { echo "version=$version"; echo "tag=$tag"; echo "patch_sha256=$patch_sha256"; echo "published=$published"; } >> "$GITHUB_OUTPUT"
 
   build:
@@ -141,8 +156,9 @@ jobs:
           pattern: py-slvs-wheel-*
           path: dist
           merge-multiple: true
-      # Through the REST API, not `gh release view/upload TAG`: those look a release up by its tag, and a draft has no tag until it is
-      # published. Each failure is an ::error:: line (an annotation on the run).
+      # Through the REST API, not `gh release view/upload TAG`: those look a release up by its tag, which a draft may not have. The tag is
+      # made first, on the commit built: a draft made without it gets a placeholder tag that publishing keeps (see the plan job). Each
+      # failure is an ::error:: line (an annotation on the run).
       - name: Attach the wheels to the draft release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -154,22 +170,33 @@ jobs:
           set -euo pipefail
           fail() { echo "::error::$*"; exit 1; }
           ls -l dist
-          matching="$(gh api "repos/$GH_REPO/releases?per_page=100" --jq "[.[] | select(.tag_name == \"$TAG\")]")" \
+          name="py-slvs ${VERSION} wheels"
+          matching="$(gh api "repos/$GH_REPO/releases?per_page=100" --jq "[.[] | select(.tag_name == \"$TAG\" or (.name == \"$name\" and (.tag_name | startswith(\"untagged-\"))))]")" \
             || fail "cannot list the releases"
           # Re-checked here: the release may have been published while this run built and tested.
           [ "$(jq '[.[] | select(.draft | not)] | length' <<<"$matching")" = 0 ] || fail "release $TAG was published during this run; it is not changed"
-          # Keep one draft for the tag; delete any other (an interrupted run can leave one).
+          # The tag, on this commit. No published release has it (just checked), so one left by an earlier draft is moved.
+          if gh api "repos/$GH_REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true >/dev/null || fail "cannot move the tag $TAG"
+          else
+            gh api -X POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" >/dev/null || fail "cannot create the tag $TAG"
+          fi
+          # Keep one draft; delete any other (an interrupted run can leave one).
           for extra in $(jq -r '.[1:][] | .id' <<<"$matching"); do
             gh api -X DELETE "repos/$GH_REPO/releases/$extra" || fail "cannot delete the extra draft $extra"
             echo "deleted the extra draft $extra"
           done
           if [ "$(jq length <<<"$matching")" != 0 ]; then
             id="$(jq -r '.[0].id' <<<"$matching")"
+            got="$(gh api -X PATCH "repos/$GH_REPO/releases/$id" -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" --jq .tag_name)" \
+              || fail "cannot update the draft $id"
           else
-            id="$(gh api -X POST "repos/$GH_REPO/releases" -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" \
-                  -f name="py-slvs ${VERSION} wheels" -F draft=true -f make_latest=false -f body="(wheels being attached)" --jq .id)" \
+            release="$(gh api -X POST "repos/$GH_REPO/releases" -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" \
+                  -f name="$name" -F draft=true -f make_latest=false -f body="(wheels being attached)")" \
               || fail "cannot create the draft release $TAG"
+            id="$(jq -r .id <<<"$release")"; got="$(jq -r .tag_name <<<"$release")"
           fi
+          [ "$got" = "$TAG" ] || fail "the draft $id has the tag $got, not $TAG: publishing it would keep $got"
           echo "draft release id $id"
           lines=""
           for arch in x86_64 aarch64; do
@@ -201,7 +228,7 @@ jobs:
           \`\`\`
           ${lines}\`\`\`
           EOF
-          gh api -X PATCH "repos/$GH_REPO/releases/$id" -f body="$(cat notes.md)" -f target_commitish="$GITHUB_SHA" >/dev/null \
+          gh api -X PATCH "repos/$GH_REPO/releases/$id" -f body="$(cat notes.md)" >/dev/null \
             || fail "cannot update the release notes"
           { echo "Draft release \`$TAG\` holds these wheels. Lines for \`backend/environment.yml\`:"; echo; echo '```'; printf '%s' "$lines"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           # The same lines as annotations: readable from the run's checks without its log.
