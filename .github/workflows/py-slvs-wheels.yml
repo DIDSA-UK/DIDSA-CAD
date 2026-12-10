@@ -141,6 +141,8 @@ jobs:
           pattern: py-slvs-wheel-*
           path: dist
           merge-multiple: true
+      # Through the REST API, not `gh release view/upload TAG`: those look a release up by its tag, and a draft has no tag until it is
+      # published. Each failure is an ::error:: line (an annotation on the run).
       - name: Attach the wheels to the draft release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -149,17 +151,37 @@ jobs:
           VERSION: ${{ needs.plan.outputs.version }}
           PATCH_SHA256: ${{ needs.plan.outputs.patch_sha256 }}
         run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
           ls -l dist
-          # Re-checked here: the release may have been published while this run built and tested.
-          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)" = false ]; then
-            echo "::error::release $TAG was published during this run; it is not changed"
-            exit 1
+          release="$(gh api "repos/$GH_REPO/releases?per_page=100" --jq "[.[] | select(.tag_name == \"$TAG\")][0] // empty")" \
+            || fail "cannot list the releases"
+          if [ -n "$release" ]; then
+            # Re-checked here: the release may have been published while this run built and tested.
+            [ "$(jq -r .draft <<<"$release")" = true ] || fail "release $TAG was published during this run; it is not changed"
+            id="$(jq -r .id <<<"$release")"
+          else
+            id="$(gh api -X POST "repos/$GH_REPO/releases" -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" \
+                  -f name="py-slvs ${VERSION} wheels" -F draft=true -f make_latest=false -f body="(wheels being attached)" --jq .id)" \
+              || fail "cannot create the draft release $TAG"
           fi
+          echo "draft release id $id"
           lines=""
           for arch in x86_64 aarch64; do
             whl="dist/py_slvs-${VERSION}-cp311-cp311-linux_${arch}.whl"
+            name="$(basename "$whl")"
             sha="$(sha256sum "$whl" | cut -d' ' -f1)"
-            url="https://github.com/${GH_REPO}/releases/download/${TAG}/$(basename "$whl" | sed 's/+/%2B/g')"
+            # Replace an asset of the same name left by an earlier run.
+            for old in $(gh api "repos/$GH_REPO/releases/$id/assets?per_page=100" --jq ".[] | select(.name == \"$name\") | .id"); do
+              gh api -X DELETE "repos/$GH_REPO/releases/assets/$old" || fail "cannot delete the old asset $name"
+            done
+            asset="$(curl -sS --fail-with-body -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+                       -H "Content-Type: application/octet-stream" --data-binary "@$whl" \
+                       "https://uploads.github.com/repos/$GH_REPO/releases/$id/assets?name=$(jq -rn --arg n "$name" '$n|@uri')")" \
+              || fail "cannot upload $name: $asset"
+            [ "$(jq -r .name <<<"$asset")" = "$name" ] || fail "GitHub stored $name as $(jq -r .name <<<"$asset"): pip needs the wheel's own file name"
+            url="$(jq -r .browser_download_url <<<"$asset")"
+            echo "$name -> $url"
             lines+="      - py-slvs @ ${url}#sha256=${sha} ; platform_machine == \"${arch}\""$'\n'
           done
           cat > notes.md <<EOF
@@ -173,11 +195,8 @@ jobs:
           \`\`\`
           ${lines}\`\`\`
           EOF
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/*.whl --clobber
-            gh release edit "$TAG" --notes-file notes.md --target "$GITHUB_SHA"
-          else
-            gh release create "$TAG" dist/*.whl --draft --latest=false --target "$GITHUB_SHA" --title "py-slvs ${VERSION} wheels" --notes-file notes.md
-          fi
-          gh release view "$TAG" --json assets --jq '.assets[] | .name + "  " + .url'
-          { echo "Draft release \`$TAG\` holds these wheels. Lines for \`backend/environment.yml\`:"; echo '```'; printf '%s' "$lines"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          gh api -X PATCH "repos/$GH_REPO/releases/$id" -f body="$(cat notes.md)" -f target_commitish="$GITHUB_SHA" >/dev/null \
+            || fail "cannot update the release notes"
+          { echo "Draft release \`$TAG\` holds these wheels. Lines for \`backend/environment.yml\`:"; echo; echo '```'; printf '%s' "$lines"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          # The same lines as annotations: readable from the run's checks without its log.
+          while IFS= read -r l; do [ -n "$l" ] && echo "::notice title=environment.yml::$l"; done <<<"$lines"
