@@ -119,7 +119,7 @@ state. And "before" is not one number: an earlier run of the same selection unde
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -159,11 +159,14 @@ class FreedomResult:
     """`dof`: the sketch's degrees of freedom with only its structural pins. `dof_is_lower_bound`: `dof` is not the exact count
     (the probe cap was reached, or the analysis could not decide): the truth is at least the rank found, and a part that could not
     be measured at all is counted as 1, so `dof` is never 0 on doubt. `free_point_ids`: every Point that can still move (on doubt,
-    every Point that might); pinned Points are never in it."""
+    every Point that might); pinned Points are never in it. `answered_by`: "flags" (py-slvs's own count and free flags), "probes", or
+    "none" (no free Point: exact without a solve); not part of equality. Two counts are compared only when the same method gave both
+    (`redundancy.check_redundancy`): the probes can be off by one where the flags are not."""
 
     dof: int
     dof_is_lower_bound: bool
     free_point_ids: frozenset[str]
+    answered_by: str = field(default="probes", compare=False)
 
 
 def pinned_point_ids(sketch: Sketch) -> frozenset[str]:
@@ -244,10 +247,7 @@ def _from_solver_flags(system, builder, free_ids: list[str], base_code: int) -> 
     if reason is not None:
         return None
     free = frozenset(point_id for point_id in free_ids if any(system.getParam(param).free for param in params_of[point_id]))
-    result = FreedomResult(dof=system.Dof, dof_is_lower_bound=False, free_point_ids=free)
-    if _observer is not None:
-        _observer("result", {"result": result, "base_code": base_code})
-    return result
+    return FreedomResult(dof=system.Dof, dof_is_lower_bound=False, free_point_ids=free, answered_by="flags")
 
 
 def _solved(sketch: Sketch, code: int, positions: dict[str, tuple[float, float]]) -> bool:
@@ -259,15 +259,17 @@ def _solved(sketch: Sketch, code: int, positions: dict[str, tuple[float, float]]
     return solve_is_accepted(scratch, code)
 
 
-def analyse_freedom(sketch: Sketch) -> FreedomResult:
+def analyse_freedom(sketch: Sketch, *, solver_flags: bool | None = None) -> FreedomResult:
     """The exact DOF and the free Points of `sketch`, whose Points must already sit on a solution (call it after a converged
-    `solve_sketch`). Does not change `sketch`. See the module docstring for the method and its limits."""
+    `solve_sketch`). Does not change `sketch`. See the module docstring for the method and its limits. `solver_flags` False: the
+    probes answer even where the flags would (None: `_SOLVER_FLAGS`)."""
+    use_flags = _SOLVER_FLAGS if solver_flags is None else solver_flags
     pinned = pinned_point_ids(sketch)
     free_ids = [point_id for point_id in sketch.points if point_id not in pinned]
     if not free_ids:
         # Exact without a solve: the DOF counts the free Points' parameters, and there are none. (Whether the pinned Points satisfy
         # their constraints is the main solve's question, not a freedom; this is only called after it converged.)
-        return FreedomResult(dof=0, dof_is_lower_bound=False, free_point_ids=frozenset())
+        return FreedomResult(dof=0, dof_is_lower_bound=False, free_point_ids=frozenset(), answered_by="none")
 
     # The base: the same system with structural pins only, solved from where the sketch is (already a solution, so this only
     # settles py-slvs's own tolerance). Displacements are measured from here, not from the stored positions.
@@ -275,12 +277,12 @@ def analyse_freedom(sketch: Sketch) -> FreedomResult:
     scratch = {point_id: Point(id=point_id, x=point.x, y=point.y) for point_id, point in sketch.points.items()}
     system, builder, _, points_by_constraint = _build_system(sketch, scratch, structural_pins)
     # With `findFreeParams`, a code-0 solve also runs SolveSpace's free-parameter test (module docstring, "From the solver").
-    base_code = system.solve(group=_SOLVE_GROUP, reportFailed=False, findFreeParams=_SOLVER_FLAGS)
+    base_code = system.solve(group=_SOLVE_GROUP, reportFailed=False, findFreeParams=use_flags)
     base_dof = system.Dof  # the count when `_from_solver_flags` answers; otherwise only for the fallback below
     base = read_solved_positions(system, builder)
     if not _solved(sketch, base_code, base):
         return _unknown(sketch, base_dof)
-    if _SOLVER_FLAGS:
+    if use_flags:
         from_flags = _from_solver_flags(system, builder, free_ids, base_code)
         if from_flags is not None:
             return from_flags

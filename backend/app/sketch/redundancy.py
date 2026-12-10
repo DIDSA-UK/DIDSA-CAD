@@ -109,8 +109,16 @@ def check_redundancy(before: Sketch, after: Sketch) -> RedundancyCheck:
     # Imported here, as solve_sketch does (`freedom` builds its probe systems with the solver's own helpers).
     from app.sketch import freedom
 
-    for result, solved in ((before_result, plain_before), (after_result, plain_after)):
-        analysis = freedom.analyse_freedom(solved)
+    analyses = [freedom.analyse_freedom(plain_before), freedom.analyse_freedom(plain_after)]
+    # The same method for both counts (plan part 6): the flags may answer one side and the probes the other (the new constraint adds a
+    # helper Point, or absorbs an equation), and the probes can read one off where the flags do not, so a count that dropped could read
+    # the same. Then both are the probes' (the old rule).
+    if {analysis.answered_by for analysis in analyses} == {"flags", "probes"}:
+        analyses = [
+            freedom.analyse_freedom(solved, solver_flags=False) if analysis.answered_by == "flags" else analysis
+            for analysis, solved in zip(analyses, (plain_before, plain_after))
+        ]
+    for result, analysis in zip((before_result, after_result), analyses):
         result.dof = analysis.dof
         result.dof_is_lower_bound = analysis.dof_is_lower_bound
         result.free_point_ids = sorted(analysis.free_point_ids)

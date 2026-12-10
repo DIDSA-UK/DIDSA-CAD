@@ -7,10 +7,12 @@ part 6). Not collected by pytest (no `test_` prefix). Two uses, from `backend/`,
     # solved as the app solves it, then answered both ways
     CAD_API_KEY=x python tests/freedom_side_by_side.py [FILE ...]
 
-Each call: the probes (`freedom._SOLVER_FLAGS` False) and the flags (True; `_from_solver_flags` answers or falls back to the probes). Counted:
+Each call: the probes (`analyse_freedom(solver_flags=False)`) and the flags (True; `_from_solver_flags` answers or falls back to the probes). Counted:
 "same" (the flags answered, with the probes' DOF and free Points, the probes exact), "fallback" (the flags declined: the reason), "differ" (the
 flags answered something else; printed). An answer the probes could only bound (`dof_is_lower_bound`) and the flags gave exactly is
-"probes in doubt", listed apart: nothing to compare with. Pytest's own verdict is unchanged: the test sees the answer `_SOLVER_FLAGS` gives.
+"probes in doubt", listed apart: nothing to compare with. Each test sees the answer it would see without the plugin (the one
+`_SOLVER_FLAGS` and its own `solver_flags` give), but the analysis now runs twice, so a test that counts the systems built or times the
+analysis can fail under the plugin (`test_sketch_freedom_from_solver.py`'s one-system test does); the counts above do not depend on that.
 """
 
 from __future__ import annotations
@@ -36,7 +38,7 @@ _current = {"test": ""}
 
 
 def answer_both_ways(sketch) -> tuple[freedom.FreedomResult, freedom.FreedomResult, str | None, float, float]:
-    """(probes, flags, why the flags declined or None, probe seconds, flag seconds). Sets `_SOLVER_FLAGS` back as it found it."""
+    """(probes, flags, why the flags declined or None, probe seconds, flag seconds)."""
     declined: list[str] = []
 
     def recording(system, builder, free_ids, base_code):
@@ -45,19 +47,15 @@ def answer_both_ways(sketch) -> tuple[freedom.FreedomResult, freedom.FreedomResu
             declined.append("not code 0" if base_code != 0 else ("absorbed" if system.Absorbed else "a helper parameter is free"))
         return answer
 
-    was = freedom._SOLVER_FLAGS
+    started = time.perf_counter()
+    probes = _real_analyse(sketch, solver_flags=False)
+    probe_seconds = time.perf_counter() - started
+    freedom._from_solver_flags = recording
     try:
-        freedom._SOLVER_FLAGS = False
         started = time.perf_counter()
-        probes = _real_analyse(sketch)
-        probe_seconds = time.perf_counter() - started
-        freedom._SOLVER_FLAGS = True
-        freedom._from_solver_flags = recording
-        started = time.perf_counter()
-        flags = _real_analyse(sketch)
+        flags = _real_analyse(sketch, solver_flags=True)
         flag_seconds = time.perf_counter() - started
     finally:
-        freedom._SOLVER_FLAGS = was
         freedom._from_solver_flags = _real_from_flags
     return probes, flags, (declined[0] if declined else None), probe_seconds, flag_seconds
 
@@ -71,7 +69,7 @@ def verdict(probes, flags, declined: str | None) -> str:
     return "same" if same else "differ"
 
 
-def _side_by_side(sketch):
+def _side_by_side(sketch, *, solver_flags=None):
     probes, flags, declined, probe_seconds, flag_seconds = answer_both_ways(sketch)
     _log.append(
         {
@@ -83,7 +81,7 @@ def _side_by_side(sketch):
             "flag_ms": flag_seconds * 1000,
         }
     )
-    return flags if freedom._SOLVER_FLAGS else probes
+    return flags if (freedom._SOLVER_FLAGS if solver_flags is None else solver_flags) else probes
 
 
 def pytest_addoption(parser):

@@ -4328,10 +4328,10 @@ the app build (screenshots in `docs/assembly-tree/d6-screenshots/` are test rend
   free-parameter test, and kept as the fallback. `analyse_freedom`'s base solve asks for the flags; the probes answer only when substitution
   absorbed a repeated equation or a helper parameter (a distance-to-circle or point-on-ellipse helper Point) reads free. The doubt rule is unchanged.
 - **py-slvs `1.0.6+didsa.2`** (`backend/third_party/py-slvs/`): the free flags reach Python, a substituted parameter takes its partner's flag,
-  `System.Absorbed` counts the absorbed equations, and the free test evaluates the Jacobian once (the same flags; 81 s of the suite's free tests
-  became 3 s). **The owner rebuilds the Pi 5's backend image** (README, "The Pi 5 server").
+  `System.Absorbed` counts the absorbed equations, and the free test asks every parameter at once from one orthonormalisation of the Jacobian (upstream's own flags on every
+  suite sketch; 81 s of the suite's free tests became 3 s, and no longer about n^4 on a large sketch). **The owner rebuilds the Pi 5's backend image** (README, "The Pi 5 server").
 - **Side by side:** on all 785 analyses of the suite the flags gave the probes' answer where they answered, except a 0.0001 mm distance where the
   probes were wrong; the same on the audit's 32 sketches and on every saved sketch of both repos. Bench: one solve instead of 6-14, 3.5-5.5x faster.
-- **4a:** a refused implied Parallel on 25 rectangles 141 ms → 15 ms (the check no longer asks py-slvs for the failed list it never read); a created
-  chance-held Horizontal 75 ms → about 30 ms.
+- **4a:** a refused implied Parallel on 25 rectangles 141 ms → 14 ms (the check no longer asks py-slvs for the failed list it never read); a created
+  chance-held Horizontal 74 ms → 20 ms. Two counts are compared only when one method gave both (the review found a refusal from mixed methods).
 - **Not verified:** the Pi 5 (rebuild and timings). Nothing on a device or headset. See the plan's Progress row 6 for what ran.

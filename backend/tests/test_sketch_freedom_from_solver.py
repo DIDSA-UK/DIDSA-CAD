@@ -4,7 +4,10 @@ solver"). Each answer the flags give must be the probes' own: checked here on th
 `tests/freedom_side_by_side.py` on every analysis of the suite and every saved sketch."""
 
 import copy
+import itertools
+import math
 import random
+import time
 
 import pytest
 from py_slvs import slvs
@@ -22,6 +25,7 @@ from tests.test_sketch_freedom import (
     _row_of_squares,
     _slot_on_origin,
 )
+from tests.timing import check_timing
 
 # --- the patch, at py-slvs's own level ---------------------------------------------------------------------------------
 
@@ -65,37 +69,44 @@ def test_py_slvs_counts_a_repeated_substitution_as_absorbed():
 # --- the analysis: flags first, probes as the fallback -----------------------------------------------------------------
 
 
-def _probes(sketch: Sketch, monkeypatch) -> freedom_module.FreedomResult:
-    with monkeypatch.context() as patch:
-        patch.setattr(freedom_module, "_SOLVER_FLAGS", False)
-        return analyse_freedom(sketch)
+def _probes(sketch: Sketch) -> freedom_module.FreedomResult:
+    result = analyse_freedom(sketch, solver_flags=False)
+    assert result.answered_by in ("probes", "none")
+    return result
 
 
-def _flags(sketch: Sketch) -> tuple[freedom_module.FreedomResult, str | None, int]:
-    """The default analysis, with why the flags declined (None when they answered) and how many systems it built."""
+def _flags(sketch: Sketch, monkeypatch) -> tuple[freedom_module.FreedomResult, str | None, int]:
+    """The default analysis, with why the flags declined (None when they answered) and how many systems it built. An observer already
+    set (the calibration logger) still sees every event."""
     events, builds = [], []
     real_build = freedom_module._build_system
-    freedom_module._observer = lambda event, data: events.append(data) if event == "solver_flags" else None
-    freedom_module._build_system = lambda *a, **k: builds.append(1) or real_build(*a, **k)
-    try:
+    previous = freedom_module._observer
+
+    def observe(event, data):
+        if event == "solver_flags":
+            events.append(data)
+        if previous is not None:
+            previous(event, data)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(freedom_module, "_observer", observe)
+        patch.setattr(freedom_module, "_build_system", lambda *a, **k: builds.append(1) or real_build(*a, **k))
         result = analyse_freedom(sketch)
-    finally:
-        freedom_module._observer = None
-        freedom_module._build_system = real_build
     (event,) = events
+    assert result.answered_by == ("flags" if event["reason"] is None else "probes")
     return result, event["reason"], len(builds)
 
 
-def test_a_code_0_sketch_is_answered_by_the_flags_with_one_system():
+def test_a_code_0_sketch_is_answered_by_the_flags_with_one_system(monkeypatch):
     sketch, points, lines = _origin_rectangle()
     sketch.add_line_distance_constraint(lines[0], lines[2], 25.0)
     assert solve_sketch(sketch, freedom=False).result_code == 0
-    result, declined, builds = _flags(sketch)
+    result, declined, builds = _flags(sketch, monkeypatch)
     assert declined is None and builds == 1  # the base solve alone: no probe
     assert (result.dof, result.dof_is_lower_bound, result.free_point_ids) == (1, False, {points[1], points[2]})
 
 
-def test_the_repeated_vertical_falls_back_to_the_probes_and_is_counted_right():
+def test_the_repeated_vertical_falls_back_to_the_probes_and_is_counted_right(monkeypatch):
     """`test_a_repeated_vertical_is_counted_right_where_py_slvs_is_not`, through the flags: they decline (absorbed), the probes count 3."""
     sketch = Sketch(id="twice", plane=Plane.XY)
     sketch.origin_point()
@@ -103,7 +114,7 @@ def test_the_repeated_vertical_falls_back_to_the_probes_and_is_counted_right():
     sketch.add_vertical_constraint(line.id)
     sketch.add_vertical_constraint(line.id)
     assert solve_sketch(sketch, freedom=False).converged
-    result, declined, builds = _flags(sketch)
+    result, declined, builds = _flags(sketch, monkeypatch)
     assert declined == "absorbed" and builds > 1
     assert (result.dof, result.dof_is_lower_bound, result.free_point_ids) == (3, False, {line.start_point_id, line.end_point_id})
 
@@ -152,15 +163,15 @@ _CASES = _sketches()
 def test_the_flags_give_the_probes_answer(name, monkeypatch):
     sketch = copy.deepcopy(_CASES[name])
     assert solve_sketch(sketch, freedom=False).converged
-    probes = _probes(sketch, monkeypatch)
-    flags, declined, _ = _flags(sketch)
+    probes = _probes(sketch)
+    flags, declined, _ = _flags(sketch, monkeypatch)
     if declined is None:
         assert not flags.dof_is_lower_bound
         assert not probes.dof_is_lower_bound
     assert (flags.dof, flags.dof_is_lower_bound, flags.free_point_ids) == (probes.dof, probes.dof_is_lower_bound, probes.free_point_ids)
 
 
-def test_a_free_helper_parameter_falls_back_to_the_probes():
+def test_a_free_helper_parameter_falls_back_to_the_probes(monkeypatch):
     """A Point-to-Circle distance adds a helper Point on the circle (`_PySlvsBuilder._point_on_circle_helper`) whose parameters are unknowns
     of their own: it moves with the circle, so it reads free, and `Dof` counts it. The flags cannot tell whether the count holds a freedom no
     sketch Point shows, so the probes answer."""
@@ -170,7 +181,7 @@ def test_a_free_helper_parameter_falls_back_to_the_probes():
     point = sketch.add_point(30.0, 5.0)
     sketch.add_point_circle_distance_constraint(point.id, circle.id, 15.0)
     assert solve_sketch(sketch, freedom=False).result_code == 0
-    result, declined, builds = _flags(sketch)
+    result, declined, builds = _flags(sketch, monkeypatch)
     assert declined == "a helper parameter is free" and builds > 1
     assert (result.dof, result.dof_is_lower_bound) == (2, False)  # the radius, and the Point sliding round at its distance
     assert {point.id, circle.radius_point_id} <= result.free_point_ids  # (with the Circle's cardinal Points)
@@ -186,11 +197,11 @@ def test_a_tiny_feature_is_counted_right_where_the_probes_were_not(length, monke
     a, b = sketch.add_point(0.0, 0.0), sketch.add_point(length, 0.0)
     sketch.add_distance_constraint(a.id, b.id, length)
     assert solve_sketch(sketch, freedom=False).result_code == 0
-    result, declined, _ = _flags(sketch)
+    result, declined, _ = _flags(sketch, monkeypatch)
     assert declined is None
     assert (result.dof, result.dof_is_lower_bound, result.free_point_ids) == (3, False, {a.id, b.id})
     if length < 1.0:
-        assert _probes(sketch, monkeypatch).dof != 3  # what the flags replace here; if the probes improve, drop this line
+        assert _probes(sketch).dof != 3  # what the flags replace here; if the probes improve, drop this line
 
 
 def test_4a_reads_no_failed_list(monkeypatch):
@@ -214,3 +225,42 @@ def test_4a_reads_no_failed_list(monkeypatch):
     assert check.redundant and check.implied_by_rank
     assert True not in report_failed
     assert check.after.solver_reported_failed_constraint_ids == []
+
+
+def test_4a_compares_counts_from_one_method(monkeypatch):
+    """Review of #463: the flags can answer "before" and the probes "after" (here the new constraint adds a free helper Point), and the probes
+    read a 0.01 mm feature one high (`test_a_tiny_feature_is_counted_right_where_the_probes_were_not`), so the two counts read the same (6 and
+    6) and a dimension that does take a freedom was refused. Mixed answers are now both the probes' (the old rule): 7 and 6, created."""
+    from app.sketch.redundancy import check_redundancy
+
+    before = Sketch(id="mixed", plane=Plane.XY)
+    origin = before.origin_point()
+    a, b = before.add_point(0.0, 0.0), before.add_point(0.01, 0.0)
+    before.add_distance_constraint(a.id, b.id, 0.01)
+    circle = before.add_circle(origin.id, radius=10.0)
+    point = before.add_point(30.0, 5.0)
+    assert solve_sketch(copy.deepcopy(before), freedom=False).converged
+    after = copy.deepcopy(before)
+    after.add_point_circle_distance_constraint(point.id, circle.id, math.hypot(30.0, 5.0) - 10.0)
+    assert analyse_freedom(before).answered_by == "flags"
+    check = check_redundancy(before, after)
+    assert check.analysed and not check.redundant
+    assert check.after.dof == check.before.dof - 1
+
+
+def test_the_flags_stay_affordable_on_a_long_chain(monkeypatch):
+    """Review of #463: upstream's free test re-wrote the Jacobian once per unknown (about n^4: 49 s for a chain of 400 free Points here); the
+    patch's asks every column at once (O(m^2 n), the order of a Newton step). A chain of 200 free Points and 199 distances: DOF 201, every
+    Point free, one system."""
+    sketch = Sketch(id="chain", plane=Plane.XY)
+    sketch.origin_point()
+    points = [sketch.add_point(10.0 * i, 3.0 * math.sin(i)) for i in range(200)]
+    for p, q in itertools.pairwise(points):
+        sketch.add_distance_constraint(p.id, q.id, math.hypot(q.x - p.x, q.y - p.y))
+    assert solve_sketch(sketch, freedom=False).result_code == 0
+    started = time.perf_counter()
+    result, declined, builds = _flags(sketch, monkeypatch)
+    elapsed = time.perf_counter() - started
+    assert declined is None and builds == 1
+    assert (result.dof, result.dof_is_lower_bound, len(result.free_point_ids)) == (201, False, 200)
+    check_timing(elapsed * 1000, 500.0, "chain of 200 free Points, freedom from the flags (2.7 s with upstream's free test)", unit="ms")
