@@ -34,7 +34,7 @@
  
              if(IsDragged(a)) {
                  // A is being dragged, so A should stay, and B should go
-@@ -128,6 +138,66 @@
+@@ -128,6 +138,74 @@
              teq->tag = EQ_SUBSTITUTED;
          }
      }
@@ -42,22 +42,25 @@
 +}
 +
 +//-----------------------------------------------------------------------------
-+// DIDSA-CAD patch (backend/third_party/py-slvs/README.md): SolveSpace's own
-+// free-parameter test, made cheaper. A parameter of the big system (tag 0)
-+// is free when the Jacobian without its column still has full row rank,
++// DIDSA-CAD patch (backend/third_party/py-slvs/README.md): SolveSpace's
++// free-parameter test, asked another way. A parameter of the big system
++// (tag 0) is free when it can move along the solution set to first order,
 +// i.e. when its unit vector is not in the Jacobian's row space. Upstream
 +// asked that once per parameter: tag it, WriteJacobian(0) (which rebuilds
-+// and differentiates every equation symbolically), evaluate, rank. Seconds
-+// on a 32-sided polygon, and O(n^2 m^2) as a sketch grows. Here the same
-+// question is asked of every column at once: the Jacobian (written by
-+// Solve's WriteJacobian(0), at the solution) is evaluated once, its rows
-+// orthonormalised (Gram-Schmidt, as CalculateRank; rank is m here), and a
-+// column k is free when 1 - sum_i Q[i][k]^2, the part of its unit vector
-+// outside the row space, is above FREE_TOLERANCE. O(m^2 n) in all, the
-+// order of one Newton step. Calibrated against upstream's own test on the
-+// 785 sketches the backend's tests analyse (9,358 parameters): every one it
-+// called fixed read <= 6.7e-16 here, every one it called free >= 1.6e-7;
-+// 1e-10 sits between the two, and the flags were the same for all of them.
++// and differentiates every equation symbolically), evaluate, and see
++// whether CalculateRank drops, a row counting as lost when its squared
++// residual is <= RANK_MAG_TOLERANCE^2 in the sketch's own units. Seconds on
++// a 32-sided polygon, and about n^4 as a sketch grows. Here every column is
++// asked at once: the Jacobian (written by Solve's WriteJacobian(0), at the
++// solution) is evaluated once, its rows orthonormalised (Gram-Schmidt,
++// twice), and a column k is free when 1 - sum_i Q[i][k]^2, the part of its
++// unit vector outside the row space, is above FREE_TOLERANCE. O(m^2 n), the
++// order of one Newton step. Not the same test: it does not depend on how
++// an equation is scaled, where upstream's absolute cut does. Calibrated
++// against upstream's on the 785 sketches the backend's tests analyse (9,358
++// parameters): every one it called fixed read <= 6.7e-16 here, every one it
++// called free >= 1.6e-7; 1e-10 sits between, and the flags were the same
++// for all of them.
 +//-----------------------------------------------------------------------------
 +void System::FindFreeParams(void) {
 +    const double FREE_TOLERANCE = 1e-10;
@@ -74,12 +77,17 @@
 +    double tol = RANK_MAG_TOLERANCE*RANK_MAG_TOLERANCE;
 +    for(i = 0; i < m; i++) {
 +        double *qi = &q[(size_t)i * n];
-+        for(p = 0; p < i; p++) {
-+            if(!kept[p]) continue;
-+            double *qp = &q[(size_t)p * n];
-+            double dot = 0;
-+            for(j = 0; j < n; j++) dot += qi[j] * qp[j];
-+            for(j = 0; j < n; j++) qi[j] -= dot * qp[j];
++        // Twice: one Gram-Schmidt pass loses orthogonality on nearly
++        // dependent rows, and the test below needs Q orthonormal to well
++        // under FREE_TOLERANCE ("twice is enough").
++        for(int pass = 0; pass < 2; pass++) {
++            for(p = 0; p < i; p++) {
++                if(!kept[p]) continue;
++                double *qp = &q[(size_t)p * n];
++                double dot = 0;
++                for(j = 0; j < n; j++) dot += qi[j] * qp[j];
++                for(j = 0; j < n; j++) qi[j] -= dot * qp[j];
++            }
 +        }
 +        double mag = 0;
 +        for(j = 0; j < n; j++) mag += qi[j] * qi[j];
@@ -101,7 +109,7 @@
  }
  
  //-----------------------------------------------------------------------------
-@@ -186,6 +256,18 @@
+@@ -186,6 +264,18 @@
      int i, j, ip, jp, imax = 0;
      double max, temp;
  
@@ -120,7 +128,7 @@
      for(i = 0; i < n; i++) {
          // We are trying eliminate the term in column i, for rows i+1 and
          // greater. First, find a pivot (between rows i and N-1).
-@@ -221,6 +303,7 @@
+@@ -221,6 +311,7 @@
      // We've put the matrix in upper triangular form, so at this point we
      // can solve by back-substitution.
      for(i = n - 1; i >= 0; i--) {
@@ -128,7 +136,7 @@
          if(ffabs(A[i][i]) < 1e-20) continue;
  
          temp = B[i];
-@@ -419,7 +502,7 @@
+@@ -419,7 +510,7 @@
      param.ClearTags();
      eq.ClearTags();
  
@@ -137,7 +145,7 @@
  
      // Before solving the big system, see if we can find any equations that
      // are soluble alone. This can be a huge speedup. We don't know whether
-@@ -477,35 +560,32 @@
+@@ -477,35 +568,32 @@
          for(i = 0; i < param.n; i++) {
              Param *p = &(param.elem[i]);
              p->free = false;

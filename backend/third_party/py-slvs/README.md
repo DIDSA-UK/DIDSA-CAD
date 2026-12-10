@@ -35,15 +35,18 @@ particular failed solve, a redundant sketch that solves from a nudge in a fresh 
     equations substitution found already reduced to "a = a" (a Vertical given twice, a loop of Coincidents). SolveSpace drops such an equation
     and removes the parameter anyway, so the system reads full rank while `Dof` is one short per equation and the parameter reads fixed;
     the solve is unchanged, the count tells the caller not to trust `Dof` and the flags (`freedom.py` then probes).
-  - `system.cpp`, `System::FindFreeParams` (`solvespace.h`): SolveSpace's own free test, asked of every parameter at once. A parameter is
-    free when the Jacobian without its column keeps full row rank, i.e. when its unit vector is not in the Jacobian's row space. Upstream
-    asked that once per parameter, re-writing the whole symbolic Jacobian each time (`WriteJacobian`, which differentiates every equation
-    again): seconds on a 32-sided polygon and about n^4 as a sketch grows (49 s for a chain of 400 free Points). Here the Jacobian at the
-    solution is evaluated once, its rows orthonormalised (Gram-Schmidt, as `CalculateRank`), and a column is free when the part of its unit
-    vector outside the row space, `1 - sum Q[i][k]^2`, is above 1e-10: O(m^2 n), the order of one Newton step (305 ms for the 400-Point
-    chain, whose plain solve takes 237 ms). Calibrated against upstream's own test on the 785 sketches the backend suite analyses (9,358
-    parameters of the big system): every one it calls fixed reads at most 6.7e-16, every one it calls free at least 1.6e-7, and with 1e-10
-    the flags are the same for all 785 (18,523 parameters with the substituted ones); their free tests took 81 s upstream, 3 s here.
+  - `system.cpp`, `System::FindFreeParams` (`solvespace.h`): SolveSpace's free test, asked another way. A parameter is free when it can
+    move along the solution set to first order: its unit vector is not in the Jacobian's row space. Upstream asked that once per parameter,
+    re-writing the whole symbolic Jacobian without its column (`WriteJacobian`, which differentiates every equation again) and seeing whether
+    `CalculateRank` dropped (a row lost when its squared residual is at most 1e-8, in the sketch's own units): seconds on a 32-sided polygon
+    and about n^4 as a sketch grows (49 s for a chain of 400 free Points). Here the Jacobian at the solution is evaluated once, its rows
+    orthonormalised (Gram-Schmidt, two passes), and a column is free when the part of its unit vector outside the row space,
+    `1 - sum Q[i][k]^2`, is above 1e-10: O(m^2 n), the order of one Newton step (345 ms for the 400-Point chain, whose plain solve takes about
+    200 ms). It is not upstream's test: it does not depend on how an equation is scaled, where upstream's absolute cut does (the backend's
+    `test_the_flags_do_not_depend_on_the_sketchs_scale` reads a rectangle the same from 0.04 mm to 40 m wide). Calibrated against upstream's on
+    the 785 sketches the backend suite analyses (9,358 parameters of the big system): every one upstream calls fixed reads at most 6.7e-16
+    here, every one it calls free at least 1.6e-7, and with 1e-10 the flags are the same for all 785 (18,523 parameters with the substituted
+    ones); their free tests took 81 s upstream, 3 s here.
   Nothing else changes: the same solve, the same values, the same result codes, and `Dof` as before.
 - `setup.py`: version `1.0.6+didsa.2` (`+didsa.1` was the fix alone; PEP 440 local version: it still satisfies `py-slvs==1.0.6`), so an unpatched install is visible
   (`importlib.metadata.version("py_slvs")`; the backend test `tests/test_py_slvs_state.py` checks it).

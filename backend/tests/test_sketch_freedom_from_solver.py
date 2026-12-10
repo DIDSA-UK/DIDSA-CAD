@@ -228,6 +228,7 @@ def test_4a_reads_no_failed_list(monkeypatch):
 
 
 def test_4a_compares_counts_from_one_method(monkeypatch):
+    monkeypatch.setattr(freedom_module, "_SOLVER_FLAGS", True)  # the default; the mixed case needs the flags on
     """Review of #463: the flags can answer "before" and the probes "after" (here the new constraint adds a free helper Point), and the probes
     read a 0.01 mm feature one high (`test_a_tiny_feature_is_counted_right_where_the_probes_were_not`), so the two counts read the same (6 and
     6) and a dimension that does take a freedom was refused. Mixed answers are now both the probes' (the old rule): 7 and 6, created."""
@@ -242,7 +243,8 @@ def test_4a_compares_counts_from_one_method(monkeypatch):
     assert solve_sketch(copy.deepcopy(before), freedom=False).converged
     after = copy.deepcopy(before)
     after.add_point_circle_distance_constraint(point.id, circle.id, math.hypot(30.0, 5.0) - 10.0)
-    assert analyse_freedom(before).answered_by == "flags"
+    assert analyse_freedom(before, solver_flags=True).answered_by == "flags"
+    assert analyse_freedom(after, solver_flags=True).answered_by == "probes"  # the helper Point
     check = check_redundancy(before, after)
     assert check.analysed and not check.redundant
     assert check.after.dof == check.before.dof - 1
@@ -264,3 +266,23 @@ def test_the_flags_stay_affordable_on_a_long_chain(monkeypatch):
     assert declined is None and builds == 1
     assert (result.dof, result.dof_is_lower_bound, len(result.free_point_ids)) == (201, False, 200)
     check_timing(elapsed * 1000, 500.0, "chain of 200 free Points, freedom from the flags (2.7 s with upstream's free test)", unit="ms")
+
+
+@pytest.mark.parametrize("scale", [0.001, 1.0, 1000.0])
+def test_the_flags_do_not_depend_on_the_sketchs_scale(scale, monkeypatch):
+    """Second review of #463: the patch's free test is not upstream's, which cut a rank at an absolute 1e-8 in the sketch's units; the patch
+    asks whether a parameter's unit vector is outside the Jacobian's row space, whatever the rows' size. The rectangle of `_origin_rectangle`
+    with its height, from 0.04 mm to 40 m wide: DOF 1 (the width), only the two right-hand corners free."""
+    sketch = Sketch(id="scaled", plane=Plane.XY)
+    origin = sketch.origin_point()
+    width, height = 40.0 * scale, 25.0 * scale
+    points = [sketch.add_point(x, y) for x, y in ((0.0, 0.0), (width, 0.0), (width, height), (0.0, height))]
+    lines = [sketch.add_line(points[i].id, points[(i + 1) % 4].id) for i in range(4)]
+    for line, kind in zip(lines, ("horizontal", "vertical", "horizontal", "vertical")):
+        getattr(sketch, f"add_{kind}_constraint")(line.id)
+    sketch.add_coincident_constraint(points[0].id, origin.id)
+    sketch.add_line_distance_constraint(lines[0].id, lines[2].id, height)
+    assert solve_sketch(sketch, freedom=False).result_code == 0
+    result, declined, _ = _flags(sketch, monkeypatch)
+    assert declined is None
+    assert (result.dof, result.dof_is_lower_bound, result.free_point_ids) == (1, False, {points[1].id, points[2].id})

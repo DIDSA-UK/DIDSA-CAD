@@ -113,7 +113,8 @@ def check_redundancy(before: Sketch, after: Sketch) -> RedundancyCheck:
     # The same method for both counts (plan part 6): the flags may answer one side and the probes the other (the new constraint adds a
     # helper Point, or absorbs an equation), and the probes can read one off where the flags do not, so a count that dropped could read
     # the same. Then both are the probes' (the old rule).
-    if {analysis.answered_by for analysis in analyses} == {"flags", "probes"}:
+    # (A lower bound on either side is never refused, so there is nothing to re-answer then.)
+    if {analysis.answered_by for analysis in analyses} == {"flags", "probes"} and not any(a.dof_is_lower_bound for a in analyses):
         analyses = [
             freedom.analyse_freedom(solved, solver_flags=False) if analysis.answered_by == "flags" else analysis
             for analysis, solved in zip(analyses, (plain_before, plain_after))

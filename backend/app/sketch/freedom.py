@@ -7,8 +7,9 @@ From the solver (plan part 6, since py-slvs `1.0.6+didsa.2`): a code-0 solve is 
 test, and the probes below are the fallback. Since the plan's part 4 every converged solve is code 0 (no redundant equation), and then
 `System::Solve` counts `Dof` = unknowns - equations exactly and, asked with `findFreeParams`, tests each unknown: drop its column from the
 Jacobian at the solution and call it free if the rows stay independent, which for a full-rank Jacobian is exactly "its unit vector is not in
-the row space", i.e. the solution set moves it to first order: what the probes measure. The base solve below is asked for the flags, so the
-answer costs that one solve. Where they are not exact, `_from_solver_flags` declines and the probes answer, as before:
+the row space", i.e. the solution set moves it to first order: what the probes measure. (The patch asks that of every column at once from
+one orthonormalisation of the rows, rather than upstream's absolute rank cut per column: `backend/third_party/py-slvs/README.md`.) The base
+solve below is asked for the flags, so the answer costs that one solve. Where they are not exact, `_from_solver_flags` declines and the probes answer, as before:
 - a repeated "param = param" equation (a Vertical twice, a loop of Coincidents): substitution absorbs it with no redundancy flag, so `Dof` is
   one short and the parameter reads fixed (`test_a_repeated_vertical_is_counted_right_where_py_slvs_is_not`); the patch counts such equations
   (`System.Absorbed`) and any of them sends the sketch to the probes;
@@ -150,7 +151,8 @@ _SOLVER_FLAGS = True
 
 # Calibration hook, None in production: `tests/freedom_calibration.py` sets it to log what the thresholds above were chosen from.
 # Called as `_observer(event, data)`: "probe" (whether a probe solved), "slid" (a component's row dropped as sliding), "component"
-# (a component's final rows, whether it settled, the base solve's result code), "result" (the FreedomResult).
+# (a component's final rows, whether it settled, the base solve's result code), "result" (the FreedomResult; the probes' answers only),
+# "unknown" (the base did not solve), "solver_flags" (whether the flags answered, and if not why).
 _observer = None
 
 
@@ -159,8 +161,8 @@ class FreedomResult:
     """`dof`: the sketch's degrees of freedom with only its structural pins. `dof_is_lower_bound`: `dof` is not the exact count
     (the probe cap was reached, or the analysis could not decide): the truth is at least the rank found, and a part that could not
     be measured at all is counted as 1, so `dof` is never 0 on doubt. `free_point_ids`: every Point that can still move (on doubt,
-    every Point that might); pinned Points are never in it. `answered_by`: "flags" (py-slvs's own count and free flags), "probes", or
-    "none" (no free Point: exact without a solve); not part of equality. Two counts are compared only when the same method gave both
+    every Point that might); pinned Points are never in it. `answered_by`: "flags" (py-slvs's own count and free flags), "probes",
+    "none" (no free Point: exact without a solve) or "unknown" (the base did not solve: doubt); not part of equality. Two counts are compared only when the same method gave both
     (`redundancy.check_redundancy`): the probes can be off by one where the flags are not."""
 
     dof: int
@@ -216,7 +218,7 @@ def _rank_and_basis(rows: list[np.ndarray]) -> tuple[int, np.ndarray]:
 def _unknown(sketch: Sketch, base_dof: int) -> FreedomResult:
     if _observer is not None:
         _observer("unknown", {})
-    return FreedomResult(dof=max(base_dof, 1), dof_is_lower_bound=True, free_point_ids=unpinned_point_ids(sketch))
+    return FreedomResult(dof=max(base_dof, 1), dof_is_lower_bound=True, free_point_ids=unpinned_point_ids(sketch), answered_by="unknown")
 
 
 def _from_solver_flags(system, builder, free_ids: list[str], base_code: int) -> FreedomResult | None:
