@@ -102,6 +102,7 @@ from app.document.assembly import (
     top_level_occurrence_id,
 )
 from app.document.create_plane import midplane_of_resolved, resolve_plane_ref, resolve_point_ref_position
+from app.document.origin_refs import resolve_axis_ref
 from app.document.extrude import compute_part_bodies, resolve_subshape_from_bodies
 from app.document.measure import single_shape_geometry
 from app.document.models import (
@@ -201,7 +202,7 @@ class _ResolvedGeometry:
       half of a mixed point/plane mate), `plane`, and `direction` (the
       plane's own normal - reused by PARALLEL/ANGLE, which only care about
       *a* direction, not which kind of reference it came from).
-    - A cylindrical Face or circular Edge `subshape_ref` -> `axis_origin`
+    - An `axis_ref`, or a cylindrical Face or circular / straight Edge `subshape_ref` -> `axis_origin`
       and `direction` (the axis' own direction - same field PARALLEL/ANGLE
       already read for a planar reference, so those two mate types treat a
       face normal and an axis direction identically)."""
@@ -308,8 +309,8 @@ def _resolve_local_geometry(
 ) -> _ResolvedGeometry:
     """`ref`'s own geometry, in `target_part`'s local frame (from `bodies`,
     `compute_part_bodies(target_part)`'s own result - never pre-transformed).
-    Exactly one of `ref.point_ref`/`ref.plane_ref`/`ref.subshape_ref` is
-    ever set (the router's own validation, mirroring `PlaneRef`/`PointRef`'s
+    Exactly one of `ref.point_ref`/`ref.plane_ref`/`ref.subshape_ref`/
+    `ref.midplane`/`ref.axis_ref` is ever set (the router's own validation, mirroring `PlaneRef`/`PointRef`'s
     established "exactly one of N fields" convention)."""
     if ref.point_ref is not None:
         point = resolve_point_ref_position(target_part, bodies, ref.point_ref, frozenset())
@@ -320,6 +321,17 @@ def _resolve_local_geometry(
     if ref.midplane is not None:
         plane = _resolve_midplane_plane(target_part, bodies, ref, document, root_part)
         return _ResolvedGeometry(point=plane.origin, plane=plane, direction=plane.normal)
+    if ref.axis_ref is not None:
+        # An axis (`docs/origin-scope.md` section 4.3): the same shape a straight edge gives below, so CONCENTRIC / PARALLEL / ANGLE /
+        # COINCIDENT treat an Origin axis, a cylinder's axis or a Sketch Line as one.
+        axis = resolve_axis_ref(target_part, bodies, ref.axis_ref, frozenset())
+        location, axis_direction = axis.Location(), axis.Direction()
+        direction = (axis_direction.X(), axis_direction.Y(), axis_direction.Z())
+        return _ResolvedGeometry(
+            axis_origin=(location.X(), location.Y(), location.Z()),
+            direction=direction,
+            perp=_axis_perpendicular(direction),
+        )
 
     assert ref.subshape_ref is not None
     sub = ref.subshape_ref

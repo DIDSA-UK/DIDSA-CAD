@@ -11,7 +11,7 @@ Map<String, dynamic> _documentPayload({
   required String rootPartId,
 }) {
   return {
-    'schema_version': 1,
+    'schema_version': 2,
     'document': {
       'id': 'doc-1',
       'root_part_id': rootPartId,
@@ -187,7 +187,7 @@ void main() {
     test('falls back to the incoming file\'s first Part when it has no root_part_id', () {
       final current = _documentPayload(parts: [_part('root')], rootPartId: 'root');
       final component = {
-        'schema_version': 1,
+        'schema_version': 2,
         'document': {
           'id': 'doc-2',
           'root_part_id': null,
@@ -213,7 +213,7 @@ void main() {
     test('throws for a mismatched schema_version', () {
       final current = _documentPayload(parts: [_part('root')], rootPartId: 'root');
       final component = {
-        'schema_version': 2,
+        'schema_version': 1,
         'document': {'id': 'doc-2', 'root_part_id': 'bolt', 'parts': [_part('bolt')]},
         'sketches': [],
       };

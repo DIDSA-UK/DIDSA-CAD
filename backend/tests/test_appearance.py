@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from app.document.appearance import appearance_errors, resolve_appearance, resolve_faces
 from app.document.mesh_export import material_for_appearance
+from app.document.native_format import SCHEMA_VERSION
 from app.main import app
 from tests.conftest import TEST_API_KEY
 
@@ -169,7 +170,7 @@ def _compose(root_id: str, placements: dict[str, list[dict]], part_ids: list[str
             part_dict["mates"] = []
         parts.append(part_dict)
         sketches += part_sketches
-    payload = {"schema_version": 1, "document": {"id": "composed", "root_part_id": root_id, "parts": parts}, "sketches": sketches}
+    payload = {"schema_version": SCHEMA_VERSION, "document": {"id": "composed", "root_part_id": root_id, "parts": parts}, "sketches": sketches}
     payload["schema_version"] = client.get("/document/export/native", params={"part_id": root_id}).json()["schema_version"]
     r = client.post("/document/import/native", json=payload)
     assert r.status_code == 200, r.text

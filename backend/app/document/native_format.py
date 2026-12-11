@@ -24,7 +24,7 @@ import uuid
 
 from app.document.appearance import SCOPES as APPEARANCE_SCOPES, Appearance, appearance_errors
 from app.document.models import (
-    REFERENCE_PLANE_IDS,
+    ORIGIN_ITEM_IDS,
     AppearanceOverride,
     Scene,
     SceneOverride,
@@ -55,7 +55,9 @@ from app.document.models import (
     Feature,
     FillSurfaceFeature,
     FilletFeature,
+    AxisRef,
     FixedAxis,
+    FixedPoint,
     GearChainFeature,
     GearChainMemberSpec,
     GearChainMemberType,
@@ -85,8 +87,6 @@ from app.document.models import (
     OffsetSourceRef,
     OffsetSurfaceFeature,
     Part,
-    PatternAxisRef,
-    PatternDirectionRef,
     PatternFeature,
     PatternOrientationMode,
     PatternType,
@@ -197,7 +197,14 @@ from app.sketch.reference_signature import (
 # just imports with empty lists) - the top-level `"parts"` list shape is
 # unchanged, so a version bump would have been a formality with nothing
 # for it to actually gate.
-SCHEMA_VERSION = 1
+#
+# Version 2 (the origin, `docs/origin-scope.md` sections 4.4 and 12): one `AxisRef` (`fixed_axis` / `edge_ref` / `face_ref` /
+# `sketch_line_ref`, every key written, null when unset) for every axis field (a Pattern's `direction_1` / `direction_2` / `axis`,
+# a Surface's and a Move Face's `direction_ref`, a Move Body's `rotation_axis`, a mate reference's `axis_ref`); a Revolve's and a
+# Revolve surface's axis is `axis` (an `AxisRef`, required) instead of `axis_ref` (a Sketch Line); `PointRef.fixed_point`; a Part's
+# `hidden_origin_items` instead of `hidden_reference_planes` / `reference_planes_hidden`. No migration (owner decision, 3 Dec 2026):
+# version 1 files are refused, and the repos' files were regenerated (`tools/origin_regen/`).
+SCHEMA_VERSION = 2
 
 _CONSTRAINT_CLASSES: dict[str, type[Constraint]] = {
     "distance": DistanceConstraint,
@@ -1191,7 +1198,16 @@ def _point_ref_to_dict(ref: PointRef) -> dict:
     return {
         "vertex_ref": _subshape_ref_to_dict(ref.vertex_ref) if ref.vertex_ref else None,
         "sketch_point_ref": _sketch_entity_ref_to_dict(ref.sketch_point_ref) if ref.sketch_point_ref else None,
+        "fixed_point": ref.fixed_point.value if ref.fixed_point else None,
     }
+
+
+def _origin_enum(enum_type, value, field_name: str):
+    """An origin reference's `fixed_point` / `fixed_axis` value, or `NativeFormatError` (a 422 on import, not a 500) for one it does not know."""
+    try:
+        return enum_type(value)
+    except ValueError:
+        raise NativeFormatError(f"Unknown {field_name}: {value!r}") from None
 
 
 def _point_ref_from_dict(data: dict) -> PointRef:
@@ -1200,6 +1216,7 @@ def _point_ref_from_dict(data: dict) -> PointRef:
         sketch_point_ref=_sketch_entity_ref_from_dict(data["sketch_point_ref"])
         if data.get("sketch_point_ref")
         else None,
+        fixed_point=_origin_enum(FixedPoint, data["fixed_point"], "fixed_point") if data.get("fixed_point") else None,
     )
 
 
@@ -1251,39 +1268,23 @@ def _split_tool_ref_from_dict(data: dict) -> SplitToolRef:
     )
 
 
-def _pattern_direction_ref_to_dict(ref: PatternDirectionRef) -> dict:
+def _axis_ref_to_dict(ref: AxisRef) -> dict:
     return {
-        "edge_ref": _subshape_ref_to_dict(ref.edge_ref) if ref.edge_ref else None,
-        "sketch_line_ref": _sketch_entity_ref_to_dict(ref.sketch_line_ref) if ref.sketch_line_ref else None,
         "fixed_axis": ref.fixed_axis.value if ref.fixed_axis else None,
-    }
-
-
-def _pattern_direction_ref_from_dict(data: dict) -> PatternDirectionRef:
-    return PatternDirectionRef(
-        edge_ref=_subshape_ref_from_dict(data["edge_ref"]) if data.get("edge_ref") else None,
-        sketch_line_ref=_sketch_entity_ref_from_dict(data["sketch_line_ref"])
-        if data.get("sketch_line_ref")
-        else None,
-        fixed_axis=FixedAxis(data["fixed_axis"]) if data.get("fixed_axis") else None,
-    )
-
-
-def _pattern_axis_ref_to_dict(ref: PatternAxisRef) -> dict:
-    return {
         "edge_ref": _subshape_ref_to_dict(ref.edge_ref) if ref.edge_ref else None,
         "face_ref": _subshape_ref_to_dict(ref.face_ref) if ref.face_ref else None,
         "sketch_line_ref": _sketch_entity_ref_to_dict(ref.sketch_line_ref) if ref.sketch_line_ref else None,
     }
 
 
-def _pattern_axis_ref_from_dict(data: dict) -> PatternAxisRef:
-    return PatternAxisRef(
+def _axis_ref_from_dict(data: dict) -> AxisRef:
+    if not isinstance(data, dict):
+        raise NativeFormatError("An axis reference must be an object")
+    return AxisRef(
+        fixed_axis=_origin_enum(FixedAxis, data["fixed_axis"], "fixed_axis") if data.get("fixed_axis") else None,
         edge_ref=_subshape_ref_from_dict(data["edge_ref"]) if data.get("edge_ref") else None,
         face_ref=_subshape_ref_from_dict(data["face_ref"]) if data.get("face_ref") else None,
-        sketch_line_ref=_sketch_entity_ref_from_dict(data["sketch_line_ref"])
-        if data.get("sketch_line_ref")
-        else None,
+        sketch_line_ref=_sketch_entity_ref_from_dict(data["sketch_line_ref"]) if data.get("sketch_line_ref") else None,
     )
 
 
@@ -1339,7 +1340,7 @@ def _feature_to_dict(feature: Feature) -> dict:
             "sketch_feature_id": feature.sketch_feature_id,
             "start_distance": feature.start_distance,
             "end_distance": feature.end_distance,
-            "direction_ref": _pattern_direction_ref_to_dict(feature.direction_ref)
+            "direction_ref": _axis_ref_to_dict(feature.direction_ref)
             if feature.direction_ref
             else None,
             "profile_refs": [_sketch_entity_ref_to_dict(r) for r in feature.profile_refs],
@@ -1356,7 +1357,7 @@ def _feature_to_dict(feature: Feature) -> dict:
             "type": "revolve_surface",
             "id": feature.id,
             "sketch_feature_id": feature.sketch_feature_id,
-            "axis_ref": _sketch_entity_ref_to_dict(feature.axis_ref),
+            "axis": _axis_ref_to_dict(feature.axis),
             "angle": feature.angle,
             "profile_refs": [_sketch_entity_ref_to_dict(r) for r in feature.profile_refs],
         }
@@ -1469,7 +1470,7 @@ def _feature_to_dict(feature: Feature) -> dict:
             "type": "revolve",
             "id": feature.id,
             "sketch_feature_id": feature.sketch_feature_id,
-            "axis_ref": _sketch_entity_ref_to_dict(feature.axis_ref),
+            "axis": _axis_ref_to_dict(feature.axis),
             "angle": feature.angle,
             "mode": feature.mode.value,
             "target_body_ids": list(feature.target_body_ids),
@@ -1547,7 +1548,7 @@ def _feature_to_dict(feature: Feature) -> dict:
             "id": feature.id,
             "body_id": feature.body_id,
             "delta": list(feature.delta),
-            "rotation_axis": _pattern_axis_ref_to_dict(feature.rotation_axis)
+            "rotation_axis": _axis_ref_to_dict(feature.rotation_axis)
             if feature.rotation_axis
             else None,
             "rotation_angle_degrees": feature.rotation_angle_degrees,
@@ -1575,7 +1576,7 @@ def _feature_to_dict(feature: Feature) -> dict:
             "face_refs": [_subshape_ref_to_dict(r) for r in feature.face_refs],
             "offset_distance": feature.offset_distance,
             "delta": list(feature.delta) if feature.delta is not None else None,
-            "direction_ref": _pattern_direction_ref_to_dict(feature.direction_ref)
+            "direction_ref": _axis_ref_to_dict(feature.direction_ref)
             if feature.direction_ref
             else None,
             "direction_distance": feature.direction_distance,
@@ -1594,19 +1595,19 @@ def _feature_to_dict(feature: Feature) -> dict:
             "source_body_ids": list(feature.source_body_ids),
             "source_feature_ids": list(feature.source_feature_ids),
             "pattern_type": feature.pattern_type.value,
-            "direction_1": _pattern_direction_ref_to_dict(feature.direction_1)
+            "direction_1": _axis_ref_to_dict(feature.direction_1)
             if feature.direction_1
             else None,
             "count_1": feature.count_1,
             "spacing_1": feature.spacing_1,
             "reverse_1": feature.reverse_1,
-            "direction_2": _pattern_direction_ref_to_dict(feature.direction_2)
+            "direction_2": _axis_ref_to_dict(feature.direction_2)
             if feature.direction_2
             else None,
             "count_2": feature.count_2,
             "spacing_2": feature.spacing_2,
             "reverse_2": feature.reverse_2,
-            "axis": _pattern_axis_ref_to_dict(feature.axis) if feature.axis else None,
+            "axis": _axis_ref_to_dict(feature.axis) if feature.axis else None,
             "count_angular": feature.count_angular,
             "angle_total": feature.angle_total,
             "reverse_angular": feature.reverse_angular,
@@ -1776,7 +1777,7 @@ def _feature_from_dict(data: dict) -> Feature:
             sketch_feature_id=_require(data, "sketch_feature_id"),
             start_distance=_require(data, "start_distance"),
             end_distance=_require(data, "end_distance"),
-            direction_ref=_pattern_direction_ref_from_dict(data["direction_ref"])
+            direction_ref=_axis_ref_from_dict(data["direction_ref"])
             if data.get("direction_ref")
             else None,
             profile_refs=[_sketch_entity_ref_from_dict(r) for r in data.get("profile_refs", [])],
@@ -1791,7 +1792,7 @@ def _feature_from_dict(data: dict) -> Feature:
         return RevolveSurfaceFeature(
             id=feature_id,
             sketch_feature_id=_require(data, "sketch_feature_id"),
-            axis_ref=_sketch_entity_ref_from_dict(_require(data, "axis_ref")),
+            axis=_axis_ref_from_dict(_require(data, "axis")),
             angle=_require(data, "angle"),
             profile_refs=[_sketch_entity_ref_from_dict(r) for r in data.get("profile_refs", [])],
         )
@@ -1889,7 +1890,7 @@ def _feature_from_dict(data: dict) -> Feature:
         return RevolveFeature(
             id=feature_id,
             sketch_feature_id=_require(data, "sketch_feature_id"),
-            axis_ref=_sketch_entity_ref_from_dict(_require(data, "axis_ref")),
+            axis=_axis_ref_from_dict(_require(data, "axis")),
             angle=_require(data, "angle"),
             mode=RevolveMode(_require(data, "mode")),
             target_body_ids=list(data.get("target_body_ids", [])),
@@ -1960,7 +1961,7 @@ def _feature_from_dict(data: dict) -> Feature:
             id=feature_id,
             body_id=_require(data, "body_id"),
             delta=(raw_delta[0], raw_delta[1], raw_delta[2]),
-            rotation_axis=_pattern_axis_ref_from_dict(data["rotation_axis"])
+            rotation_axis=_axis_ref_from_dict(data["rotation_axis"])
             if data.get("rotation_axis")
             else None,
             rotation_angle_degrees=data.get("rotation_angle_degrees", 0.0),
@@ -1986,7 +1987,7 @@ def _feature_from_dict(data: dict) -> Feature:
             face_refs=[_subshape_ref_from_dict(r) for r in data.get("face_refs", [])],
             offset_distance=data.get("offset_distance"),
             delta=(raw_delta[0], raw_delta[1], raw_delta[2]) if raw_delta is not None else None,
-            direction_ref=_pattern_direction_ref_from_dict(data["direction_ref"])
+            direction_ref=_axis_ref_from_dict(data["direction_ref"])
             if data.get("direction_ref")
             else None,
             direction_distance=data.get("direction_distance"),
@@ -2008,19 +2009,19 @@ def _feature_from_dict(data: dict) -> Feature:
             # Pattern persisted before this field existed (Phase 2) - see
             # `PatternType`'s own docstring.
             pattern_type=PatternType(data.get("pattern_type", PatternType.RECTANGULAR.value)),
-            direction_1=_pattern_direction_ref_from_dict(data["direction_1"])
+            direction_1=_axis_ref_from_dict(data["direction_1"])
             if data.get("direction_1")
             else None,
             count_1=data.get("count_1", 1),
             spacing_1=data.get("spacing_1", 0.0),
             reverse_1=data.get("reverse_1", False),
-            direction_2=_pattern_direction_ref_from_dict(data["direction_2"])
+            direction_2=_axis_ref_from_dict(data["direction_2"])
             if data.get("direction_2")
             else None,
             count_2=data.get("count_2", 1),
             spacing_2=data.get("spacing_2", 0.0),
             reverse_2=data.get("reverse_2", False),
-            axis=_pattern_axis_ref_from_dict(data["axis"]) if data.get("axis") else None,
+            axis=_axis_ref_from_dict(data["axis"]) if data.get("axis") else None,
             count_angular=data.get("count_angular", 1),
             angle_total=data.get("angle_total", 360.0),
             reverse_angular=data.get("reverse_angular", False),
@@ -2266,6 +2267,7 @@ def _mate_entity_ref_to_dict(ref: MateEntityRef) -> dict:
         "subshape_ref": _subshape_ref_to_dict(ref.subshape_ref) if ref.subshape_ref else None,
         "plane_ref": _plane_ref_to_dict(ref.plane_ref) if ref.plane_ref else None,
         "point_ref": _point_ref_to_dict(ref.point_ref) if ref.point_ref else None,
+        "axis_ref": _axis_ref_to_dict(ref.axis_ref) if ref.axis_ref else None,
         # Only written when set, so files without a Width reference are byte-identical to before.
         **(
             {
@@ -2287,6 +2289,7 @@ def _mate_entity_ref_from_dict(data: dict) -> MateEntityRef:
         subshape_ref=_subshape_ref_from_dict(data["subshape_ref"]) if data.get("subshape_ref") else None,
         plane_ref=_plane_ref_from_dict(data["plane_ref"]) if data.get("plane_ref") else None,
         point_ref=_point_ref_from_dict(data["point_ref"]) if data.get("point_ref") else None,
+        axis_ref=_axis_ref_from_dict(data["axis_ref"]) if data.get("axis_ref") else None,
         midplane=MidplaneRef(
             a=_plane_ref_from_dict(data["midplane"]["a"]),
             b=_plane_ref_from_dict(data["midplane"]["b"]),
@@ -2489,11 +2492,9 @@ def _part_to_dict(part: Part) -> dict:
         data["tree_folders"] = [
             {"id": f.id, "name": f.name, "occurrence_ids": list(f.occurrence_ids)} for f in part.tree_folders
         ]
-    if part.hidden_reference_planes:
-        data["hidden_reference_planes"] = sorted(part.hidden_reference_planes)
-    if part.reference_planes_hidden:
-        # Also the pre-per-plane bool when all three are hidden, so an older reader still sees them hidden.
-        data["reference_planes_hidden"] = True
+    if part.hidden_origin_items:
+        # The hidden Origin items (`docs/origin-scope.md` section 4.4), in `ORIGIN_ITEM_IDS` order, only when there is one.
+        data["hidden_origin_items"] = [item for item in ORIGIN_ITEM_IDS if item in part.hidden_origin_items]
     return data
 
 
@@ -2733,13 +2734,7 @@ def _part_from_dict(data: dict) -> Part:
     part.scenes = [_scene_from_dict(sc) for sc in data.get("scenes") or []]
     part.tree_folders = _tree_folders_from_dict(data.get("tree_folders") or [], part)
     part.hidden_feature_ids = {fid for fid in data.get("hidden_feature_ids") or [] if isinstance(fid, str)}
-    if "hidden_reference_planes" in data:
-        part.hidden_reference_planes = {
-            plane for plane in data.get("hidden_reference_planes") or [] if plane in REFERENCE_PLANE_IDS
-        }
-    elif data.get("reference_planes_hidden") is True:
-        # A file from before the per-plane list: the old bool meant all three.
-        part.hidden_reference_planes = set(REFERENCE_PLANE_IDS)
+    part.hidden_origin_items = {item for item in data.get("hidden_origin_items") or [] if item in ORIGIN_ITEM_IDS}
     return part
 
 

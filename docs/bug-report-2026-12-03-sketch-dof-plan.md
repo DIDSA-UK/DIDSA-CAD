@@ -169,7 +169,7 @@ bugs in each client. Part 4 is the UX work that makes it fast and clean. Part O 
 | 4 No redundancy | DIDSA-CAD + DIDSA-VR | 1, 2, 3 merged | **4a-4c done, merged** (P4-I: #461, DIDSA-VR #119); **4d, 4e and the deletion step done** (P4-II: #462, DIDSA-VR #120; see Progress): converged means `result_code == 0` |
 | 5 Refresh re-solves | DIDSA-CAD | - (any time) | **Done** (see Progress) |
 | 6 Freedom from the solver (added 9 Dec) | DIDSA-CAD (`backend/third_party/py-slvs/` + `freedom.py`) | 4 merged | **Done, merged** (P6, #463; see Progress): the probes are **replaced for code 0** by py-slvs's own count and free flags (`1.0.6+didsa.2`), and kept as the fallback; the owner rebuilds the Pi 5's backend image |
-| O Origin | both | - | **O0 done (8 Dec):** owner decisions D1-D6 and the scope in [`origin-scope.md`](origin-scope.md); O1 is **Ready**, O2-O5b follow it (briefs: [`origin-worker-briefs.md`](origin-worker-briefs.md)) |
+| O Origin | both | - | **O0 done (8 Dec):** owner decisions D1-D6 and the scope in [`origin-scope.md`](origin-scope.md); **O1 done** (DIDSA-CAD #465, DIDSA-VR #121; see the Progress table at the end of [`origin-scope.md`](origin-scope.md)): native files are version 2, the owner's own files and the Pi server need the new version together; O2-O5b follow it (briefs: [`origin-worker-briefs.md`](origin-worker-briefs.md)) |
 
 ### How to run each session
 

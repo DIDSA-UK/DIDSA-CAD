@@ -14,8 +14,8 @@ matches SolidWorks' own Move/Copy Body composition order - see
 reference is a fixed world-space pivot resolved once, before any
 translation moves the Body away from it).
 
-Reuses `app.document.pattern._axis_from_ref` verbatim for `rotation_axis`
-resolution - the exact same `PatternAxisRef` type Circular Pattern already
+Reuses `app.document.origin_refs.resolve_axis_ref` for `rotation_axis`
+resolution - the exact same `AxisRef` type Circular Pattern already
 resolves to a world-space `gp_Ax1`, no new axis-resolution logic needed.
 
 `make_copy=False` (default) modifies `body_id` in place (Fillet/Chamfer's
@@ -42,7 +42,7 @@ from OCC.Core.TopoDS import TopoDS_Shape
 from app.document.reference_history import note_operation
 from app.document.extrude import compute_part_bodies
 from app.document.models import MoveBodyFeature, Part
-from app.document.pattern import _axis_from_ref
+from app.document.origin_refs import resolve_axis_ref
 
 
 def _move_body_not_found(body_id: str) -> HTTPException:
@@ -75,14 +75,14 @@ def resolve_move_body_from_bodies(
     `resolve_fillet_from_bodies`'s own doc comment gives). Needs `part`/
     `excluded_feature_ids` (unlike Fillet/Chamfer/Scale Body's simpler two-
     argument shape) only because `rotation_axis` resolution
-    (`_axis_from_ref`) needs them, mirroring `resolve_pattern_from_bodies`'s
+    (`resolve_axis_ref`) needs them, mirroring `resolve_pattern_from_bodies`'s
     identical four-argument shape for the same reason."""
     shape = bodies.get(feature.body_id)
     if shape is None:
         raise _move_body_not_found(feature.body_id)
 
     if feature.rotation_axis is not None and feature.rotation_angle_degrees != 0:
-        axis = _axis_from_ref(part, bodies, feature.rotation_axis, excluded_feature_ids)
+        axis = resolve_axis_ref(part, bodies, feature.rotation_axis, excluded_feature_ids)
         rotation = gp_Trsf()
         rotation.SetRotation(axis, math.radians(feature.rotation_angle_degrees))
         rotated = BRepBuilderAPI_Transform(shape, rotation, True)

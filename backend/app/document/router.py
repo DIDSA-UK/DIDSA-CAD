@@ -68,7 +68,17 @@ from app.document.mate_status import MateStatusDetail, mate_status, mate_status_
 from app.document.rigid_sets import mate_rigid_sets
 from app.document.occurrence_paths import resolve_path
 from app.document.pattern_dissolve import PatternDissolveError, dissolve_component_pattern
-from app.document.models import BRANCH_AUTO, BRANCH_USER, COUPLER_TYPES, LIMIT_TYPES, REFERENCE_PLANE_IDS
+from app.document.models import (
+    BRANCH_AUTO,
+    BRANCH_USER,
+    COUPLER_TYPES,
+    LIMIT_TYPES,
+    ORIGIN_ITEM_IDS,
+    REFERENCE_PLANE_IDS,
+    AxisRef,
+    FixedPoint,
+)
+from app.document.schemas import AxisRefSchema
 from app.document.limit import current_limit_value, prepare_limit, validate_limit_fields
 from app.document.mate_measure import measured_distance
 from app.document.mate_suggest import SUGGEST_PEG_IN_HOLE, peg_concentric_alignment, peg_in_hole_faces, suggestion_or_none
@@ -223,8 +233,6 @@ from app.document.models import (
     OffsetSourceRef,
     OffsetSurfaceFeature,
     Part,
-    PatternAxisRef,
-    PatternDirectionRef,
     PatternFeature,
     PatternType,
     PlanarSurfaceFeature,
@@ -422,8 +430,6 @@ from app.document.schemas import (
     PartUpdate,
     PartVisibilityResponse,
     PartVisibilityUpdate,
-    PatternAxisRefSchema,
-    PatternDirectionRefSchema,
     PatternFeatureCreate,
     PatternFeatureResponse,
     PatternFeatureUpdate,
@@ -557,10 +563,19 @@ def _part_response(part: Part) -> PartResponse:
             for body_id, assignment in part.body_material_assignments.items()
         },
         hidden_feature_ids=sorted(part.hidden_feature_ids),
-        hidden_reference_planes=sorted(part.hidden_reference_planes),
-        reference_planes_hidden=part.reference_planes_hidden,
+        **_origin_visibility_fields(part),
         **part_appearance_fields(part),
     )
+
+
+def _origin_visibility_fields(part: Part) -> dict:
+    """A Part's hidden Origin items (`docs/origin-scope.md` section 4.2), in `ORIGIN_ITEM_IDS` order, and the transition fields derived
+    from them (its planes, and whether all three are hidden; removed by O5a's cleanup)."""
+    return {
+        "hidden_origin_items": [item for item in ORIGIN_ITEM_IDS if item in part.hidden_origin_items],
+        "hidden_reference_planes": sorted(part.hidden_reference_planes),
+        "reference_planes_hidden": part.reference_planes_hidden,
+    }
 
 
 def _subshape_ref_to_domain(schema: SubShapeRefSchema) -> SubShapeRef:
@@ -765,6 +780,7 @@ def _point_ref_to_domain(schema: PointRefSchema) -> PointRef:
         sketch_point_ref=_sketch_entity_ref_to_domain(schema.sketch_point_ref)
         if schema.sketch_point_ref
         else None,
+        fixed_point=FixedPoint(schema.fixed_point) if schema.fixed_point else None,
     )
 
 
@@ -788,6 +804,7 @@ def _point_ref_to_schema(ref: PointRef) -> PointRefSchema:
         sketch_point_ref=_sketch_entity_ref_to_schema(ref.sketch_point_ref)
         if ref.sketch_point_ref
         else None,
+        fixed_point=ref.fixed_point.value if ref.fixed_point else None,
     )
 
 
@@ -892,40 +909,44 @@ def _offset_source_ref_to_schema(ref: OffsetSourceRef) -> OffsetSourceRefSchema:
     )
 
 
-def _pattern_direction_ref_to_domain(schema: PatternDirectionRefSchema) -> PatternDirectionRef:
-    return PatternDirectionRef(
-        edge_ref=_subshape_ref_to_domain(schema.edge_ref) if schema.edge_ref else None,
-        sketch_line_ref=_sketch_entity_ref_to_domain(schema.sketch_line_ref)
-        if schema.sketch_line_ref
-        else None,
+def _axis_ref_to_domain(schema: AxisRefSchema) -> AxisRef:
+    return AxisRef(
         fixed_axis=schema.fixed_axis,
-    )
-
-
-def _pattern_direction_ref_to_schema(ref: PatternDirectionRef) -> PatternDirectionRefSchema:
-    return PatternDirectionRefSchema(
-        edge_ref=_subshape_ref_to_schema(ref.edge_ref) if ref.edge_ref else None,
-        sketch_line_ref=_sketch_entity_ref_to_schema(ref.sketch_line_ref) if ref.sketch_line_ref else None,
-        fixed_axis=ref.fixed_axis,
-    )
-
-
-def _pattern_axis_ref_to_domain(schema: PatternAxisRefSchema) -> PatternAxisRef:
-    return PatternAxisRef(
         edge_ref=_subshape_ref_to_domain(schema.edge_ref) if schema.edge_ref else None,
         face_ref=_subshape_ref_to_domain(schema.face_ref) if schema.face_ref else None,
-        sketch_line_ref=_sketch_entity_ref_to_domain(schema.sketch_line_ref)
-        if schema.sketch_line_ref
-        else None,
+        sketch_line_ref=_sketch_entity_ref_to_domain(schema.sketch_line_ref) if schema.sketch_line_ref else None,
     )
 
 
-def _pattern_axis_ref_to_schema(ref: PatternAxisRef) -> PatternAxisRefSchema:
-    return PatternAxisRefSchema(
+def _axis_ref_to_schema(ref: AxisRef) -> AxisRefSchema:
+    return AxisRefSchema(
+        fixed_axis=ref.fixed_axis,
         edge_ref=_subshape_ref_to_schema(ref.edge_ref) if ref.edge_ref else None,
         face_ref=_subshape_ref_to_schema(ref.face_ref) if ref.face_ref else None,
         sketch_line_ref=_sketch_entity_ref_to_schema(ref.sketch_line_ref) if ref.sketch_line_ref else None,
     )
+
+
+def _revolve_axis_from_payload(axis: AxisRefSchema | None, axis_ref: SketchEntityRefSchema | None) -> AxisRef | None:
+    """A Revolve body's axis (`docs/origin-scope.md` section 4.2): `axis`, or the older `axis_ref` (a Sketch Line; transition field)
+    stored as `AxisRef(sketch_line_ref=...)`. The schema allows at most one; None when neither is given (an update keeping the axis).
+    Validated like every `AxisRef` (`_validate_axis_ref`)."""
+    if axis is not None:
+        ref = _axis_ref_to_domain(axis)
+    elif axis_ref is not None:
+        ref = AxisRef(sketch_line_ref=_sketch_entity_ref_to_domain(axis_ref))
+    else:
+        return None
+    _validate_axis_ref(ref, "axis", direction_only=False)
+    return ref
+
+
+def _revolve_axis_response_fields(axis: AxisRef) -> dict:
+    """`axis`, and the transition field `axis_ref`: the Sketch Line when the axis is one, else null (removed by O5a's cleanup)."""
+    return {
+        "axis": _axis_ref_to_schema(axis),
+        "axis_ref": _sketch_entity_ref_to_schema(axis.sketch_line_ref) if axis.sketch_line_ref is not None else None,
+    }
 
 
 def _create_plane_feature_response(part: Part, feature: CreatePlaneFeature) -> CreatePlaneFeatureResponse:
@@ -1253,7 +1274,7 @@ def _feature_response_unflagged(part: Part, feature: Feature) -> FeatureResponse
             sketch_feature_id=feature.sketch_feature_id,
             start_distance=feature.start_distance,
             end_distance=feature.end_distance,
-            direction_ref=_pattern_direction_ref_to_schema(feature.direction_ref)
+            direction_ref=_axis_ref_to_schema(feature.direction_ref)
             if feature.direction_ref
             else None,
             profile_refs=[_sketch_entity_ref_to_schema(ref) for ref in feature.profile_refs],
@@ -1272,7 +1293,7 @@ def _feature_response_unflagged(part: Part, feature: Feature) -> FeatureResponse
         return RevolveSurfaceFeatureResponse(
             id=feature.id,
             sketch_feature_id=feature.sketch_feature_id,
-            axis_ref=_sketch_entity_ref_to_schema(feature.axis_ref),
+            **_revolve_axis_response_fields(feature.axis),
             angle=feature.angle,
             profile_refs=[_sketch_entity_ref_to_schema(ref) for ref in feature.profile_refs],
             locked=part.is_locked(feature.id),
@@ -1351,7 +1372,7 @@ def _feature_response_unflagged(part: Part, feature: Feature) -> FeatureResponse
         return RevolveFeatureResponse(
             id=feature.id,
             sketch_feature_id=feature.sketch_feature_id,
-            axis_ref=_sketch_entity_ref_to_schema(feature.axis_ref),
+            **_revolve_axis_response_fields(feature.axis),
             angle=feature.angle,
             mode=feature.mode,
             locked=part.is_locked(feature.id),
@@ -1424,7 +1445,7 @@ def _feature_response_unflagged(part: Part, feature: Feature) -> FeatureResponse
             id=feature.id,
             body_id=feature.body_id,
             delta=feature.delta,
-            rotation_axis=_pattern_axis_ref_to_schema(feature.rotation_axis)
+            rotation_axis=_axis_ref_to_schema(feature.rotation_axis)
             if feature.rotation_axis
             else None,
             rotation_angle_degrees=feature.rotation_angle_degrees,
@@ -1455,7 +1476,7 @@ def _feature_response_unflagged(part: Part, feature: Feature) -> FeatureResponse
             face_refs=[_subshape_ref_to_schema(r) for r in feature.face_refs],
             offset_distance=feature.offset_distance,
             delta=feature.delta,
-            direction_ref=_pattern_direction_ref_to_schema(feature.direction_ref)
+            direction_ref=_axis_ref_to_schema(feature.direction_ref)
             if feature.direction_ref
             else None,
             direction_distance=feature.direction_distance,
@@ -1476,19 +1497,19 @@ def _feature_response_unflagged(part: Part, feature: Feature) -> FeatureResponse
             source_body_ids=feature.source_body_ids,
             source_feature_ids=feature.source_feature_ids,
             pattern_type=feature.pattern_type,
-            direction_1=_pattern_direction_ref_to_schema(feature.direction_1)
+            direction_1=_axis_ref_to_schema(feature.direction_1)
             if feature.direction_1
             else None,
             count_1=feature.count_1,
             spacing_1=feature.spacing_1,
             reverse_1=feature.reverse_1,
-            direction_2=_pattern_direction_ref_to_schema(feature.direction_2)
+            direction_2=_axis_ref_to_schema(feature.direction_2)
             if feature.direction_2
             else None,
             count_2=feature.count_2,
             spacing_2=feature.spacing_2,
             reverse_2=feature.reverse_2,
-            axis=_pattern_axis_ref_to_schema(feature.axis) if feature.axis else None,
+            axis=_axis_ref_to_schema(feature.axis) if feature.axis else None,
             count_angular=feature.count_angular,
             angle_total=feature.angle_total,
             reverse_angular=feature.reverse_angular,
@@ -2109,7 +2130,7 @@ def _validate_scale_body_factor(part: Part, body_id: str, factor: float) -> None
 
 
 def _validate_move_body_payload(
-    part: Part, body_id: str, rotation_axis: PatternAxisRef | None
+    part: Part, body_id: str, rotation_axis: AxisRef | None
 ) -> None:
     """Direct Editing family (third entry, "Move/Copy Body"): `body_id`
     must resolve (via `base_feature_id`, same round-trip tolerance as
@@ -2120,9 +2141,8 @@ def _validate_move_body_payload(
     shell moves/copies exactly as well as a Body's solid does; the
     restriction to `Produces.BODY` only was purely this validation's own
     gap, not a geometry limitation); `rotation_axis`, if supplied, must have
-    exactly one of `edge_ref`/`face_ref`/`sketch_line_ref` set - reuses
-    `_validate_pattern_axis_ref` verbatim (already shared with Circular
-    Pattern's own `axis` field)."""
+    exactly one of `fixed_axis`/`edge_ref`/`face_ref`/`sketch_line_ref` set -
+    `_validate_axis_ref` (shared with every `AxisRef` field)."""
     source_feature = part.get_feature(base_feature_id(body_id))
     if source_feature is None or source_feature.produces not in (Produces.BODY, Produces.SURFACE):
         raise HTTPException(
@@ -2131,7 +2151,7 @@ def _validate_move_body_payload(
             "in this Part",
         )
     if rotation_axis is not None:
-        _validate_pattern_axis_ref(rotation_axis, field_name="rotation_axis")
+        _validate_axis_ref(rotation_axis, "rotation_axis", direction_only=False)
 
 
 def _validate_occurrence_transform_payload(
@@ -2140,7 +2160,7 @@ def _validate_occurrence_transform_payload(
     """§6 roadmap Phase 10, item `[4]`: mirrors `_validate_move_body_
     payload`'s own guard, one level up. An Occurrence's `rotation_axis` is
     a free world-space vector, never resolved from geometry
-    (`RigidTransform`'s own docstring), so unlike `_validate_pattern_axis_ref`
+    (`RigidTransform`'s own docstring), so unlike `_validate_axis_ref`
     there is no reference shape to check - only the one payload that would
     otherwise silently do nothing useful while still recording a "rotation":
     a non-zero `rotation_angle_degrees` paired with a zero-length
@@ -2193,7 +2213,7 @@ def _validate_move_face_payload(
     face_refs: list[SubShapeRef],
     offset_distance: float | None,
     delta: tuple[float, float, float] | None,
-    direction_ref: PatternDirectionRef | None,
+    direction_ref: AxisRef | None,
     direction_distance: float | None,
 ) -> None:
     """Direct Editing family (fifth/last entry): `face_refs` must all be
@@ -2242,7 +2262,7 @@ def _validate_move_face_payload(
             )
         if direction_distance == 0.0:
             raise HTTPException(status_code=422, detail="direction_distance must be non-zero")
-        _validate_pattern_direction_ref(direction_ref, "direction_ref")
+        _validate_axis_ref(direction_ref, "direction_ref", direction_only=True)
 
 
 def _validate_boolean_body_ids(
@@ -2575,7 +2595,7 @@ def _validate_tool_feature_id(
     picking mode on both `MirrorFeature`/`PatternFeature` - a no-op when
     `None` (every pre-Phase-8 payload). When set:
     - `source_body_ids`/`source_feature_ids` must both be empty - the same
-      "exactly one of N fields" convention `PlaneRef`/`PatternDirectionRef`
+      "exactly one of N fields" convention `PlaneRef`/`AxisRef`
       already use, generalized here to "this field vs. the other two as a
       group" rather than "exactly one of three siblings".
     - `merge` must not be `KEEP_SEPARATE` (the type's own default) - there
@@ -2613,28 +2633,39 @@ def _validate_tool_feature_id(
         raise _invalid_tool_feature_ref(tool_feature_id)
 
 
-def _validate_pattern_direction_ref(ref: PatternDirectionRef, field_name: str) -> None:
-    """Pattern/Mirror scoping's Phase 2: enforces exactly one of `edge_ref`/
-    `sketch_line_ref`/`fixed_axis` is supplied on `ref` (`field_name` is
-    `"direction_1"` or `"direction_2"`, for the error message), matching
-    `PatternDirectionRef`'s own "one of three" convention (see its
-    docstring) - mirrors `_validate_plane_ref`'s identical shape. Always
-    called with a non-`None` `ref` - `_validate_pattern_rectangular_
-    payload` only calls this for `direction_1`/`direction_2` when a value
-    was actually required and supplied, raising its own error directly
-    otherwise. Whichever field is supplied is itself well-formed: an
-    `edge_ref` must have `shape_type=EDGE` (the same typed-slot check
-    `_validate_plane_ref` makes for its own `face_ref`). `fixed_axis` needs
-    no further check - `FixedAxis` is already a closed enum, so pydantic
-    itself rejects anything else."""
-    set_count = sum(x is not None for x in (ref.edge_ref, ref.sketch_line_ref, ref.fixed_axis))
+def _validate_axis_ref(ref: AxisRef, field_name: str, direction_only: bool) -> None:
+    """Payload shape of an `AxisRef` (`docs/origin-scope.md` section 4.3), for every axis field: exactly one of `fixed_axis` /
+    `edge_ref` / `face_ref` / `sketch_line_ref`; an `edge_ref` must have `shape_type=EDGE`, a `face_ref` `shape_type=FACE`, and a
+    `sketch_line_ref` `entity_type=LINE` is left to the resolver (its `invalid_axis_ref` / `invalid_direction_ref`). `direction_only`
+    (a Rectangular Pattern's directions, Surface and Move Face direction) and a full axis (Circular Pattern, Move Body, Revolve) take
+    the same four kinds; what each kind may resolve to (a straight edge only for a direction, a straight or circular one for an axis;
+    a cylindrical face) is the resolver's (`app.document.origin_refs`), which raises the kept error types. `fixed_axis` needs no
+    further check: `FixedAxis` is a closed enum, so pydantic rejects anything else."""
+    set_count = sum(x is not None for x in (ref.fixed_axis, ref.edge_ref, ref.face_ref, ref.sketch_line_ref))
     if set_count != 1:
         raise HTTPException(
             status_code=422,
-            detail=f"{field_name} must have exactly one of edge_ref, sketch_line_ref, or fixed_axis",
+            detail=f"{field_name} must have exactly one of fixed_axis, edge_ref, face_ref, or sketch_line_ref",
         )
     if ref.edge_ref is not None and ref.edge_ref.shape_type != SubShapeType.EDGE:
         raise HTTPException(status_code=422, detail=f"{field_name} edge_ref must have shape_type=EDGE")
+    if ref.face_ref is not None and ref.face_ref.shape_type != SubShapeType.FACE:
+        raise HTTPException(status_code=422, detail=f"{field_name} face_ref must have shape_type=FACE")
+
+
+def _validate_point_ref(ref: PointRef, field_name: str) -> None:
+    """Payload shape of a `PointRef` (`docs/origin-scope.md` section 4.3), for every point field (a three-point plane's points, a
+    Sketch origin's `point_ref`, a mate's `point_ref`): exactly one of `vertex_ref` / `sketch_point_ref` / `fixed_point`; a
+    `vertex_ref` must have `shape_type=VERTEX`, a `sketch_point_ref` `entity_type=POINT`."""
+    if sum(x is not None for x in (ref.vertex_ref, ref.sketch_point_ref, ref.fixed_point)) != 1:
+        raise HTTPException(
+            status_code=422,
+            detail=f"{field_name} must have exactly one of vertex_ref, sketch_point_ref, or fixed_point",
+        )
+    if ref.vertex_ref is not None and ref.vertex_ref.shape_type != SubShapeType.VERTEX:
+        raise HTTPException(status_code=422, detail=f"{field_name}.vertex_ref must have shape_type=VERTEX")
+    if ref.sketch_point_ref is not None and ref.sketch_point_ref.entity_type != SketchEntityType.POINT:
+        raise HTTPException(status_code=422, detail=f"{field_name}.sketch_point_ref must have entity_type=POINT")
 
 
 _PATTERN_MAX_TOTAL_INSTANCES = 500
@@ -2663,10 +2694,10 @@ alone looks large."""
 
 
 def _validate_pattern_rectangular_payload(
-    direction_1: PatternDirectionRef | None,
+    direction_1: AxisRef | None,
     count_1: int,
     count_2: int,
-    direction_2: PatternDirectionRef | None,
+    direction_2: AxisRef | None,
 ) -> None:
     """Pattern/Mirror scoping's Phase 2: validates a Rectangular
     `PatternFeature`'s own fields (`pattern_type == RECTANGULAR`) -
@@ -2685,7 +2716,7 @@ def _validate_pattern_rectangular_payload(
             status_code=422,
             detail="PatternFeature requires a direction_1 when pattern_type is rectangular",
         )
-    _validate_pattern_direction_ref(direction_1, "direction_1")
+    _validate_axis_ref(direction_1, "direction_1", direction_only=True)
     if count_1 < 1 or count_2 < 1:
         raise HTTPException(status_code=422, detail="PatternFeature count_1 and count_2 must each be >= 1")
     if count_1 * count_2 < 2:
@@ -2701,34 +2732,13 @@ def _validate_pattern_rectangular_payload(
             f"total instances (got {count_1 * count_2})",
         )
     if direction_2 is not None:
-        _validate_pattern_direction_ref(direction_2, "direction_2")
+        _validate_axis_ref(direction_2, "direction_2", direction_only=True)
     elif count_2 > 1:
         raise HTTPException(status_code=422, detail="PatternFeature requires a direction_2 when count_2 > 1")
 
 
-def _validate_pattern_axis_ref(ref: PatternAxisRef, field_name: str = "axis") -> None:
-    """Pattern/Mirror scoping's Phase 4: enforces exactly one of `edge_ref`/
-    `face_ref`/`sketch_line_ref` is supplied on `ref`, matching
-    `PatternAxisRef`'s own "one of three" convention - mirrors
-    `_validate_pattern_direction_ref`'s identical shape, generalized to
-    `face_ref` as well as `edge_ref`: an `edge_ref` must have
-    `shape_type=EDGE`, a `face_ref` must have `shape_type=FACE` (the same
-    typed-slot checks `_validate_plane_ref`/`_validate_pattern_direction_
-    ref` already make for their own equivalents)."""
-    set_count = sum(x is not None for x in (ref.edge_ref, ref.face_ref, ref.sketch_line_ref))
-    if set_count != 1:
-        raise HTTPException(
-            status_code=422,
-            detail=f"{field_name} must have exactly one of edge_ref, face_ref, or sketch_line_ref",
-        )
-    if ref.edge_ref is not None and ref.edge_ref.shape_type != SubShapeType.EDGE:
-        raise HTTPException(status_code=422, detail=f"{field_name} edge_ref must have shape_type=EDGE")
-    if ref.face_ref is not None and ref.face_ref.shape_type != SubShapeType.FACE:
-        raise HTTPException(status_code=422, detail=f"{field_name} face_ref must have shape_type=FACE")
-
-
 def _validate_pattern_circular_payload(
-    axis: PatternAxisRef | None, count_angular: int, angle_total: float
+    axis: AxisRef | None, count_angular: int, angle_total: float
 ) -> None:
     """Pattern/Mirror scoping's Phase 4: validates a Circular
     `PatternFeature`'s own fields (`pattern_type == CIRCULAR`) - `axis` is
@@ -2745,7 +2755,7 @@ def _validate_pattern_circular_payload(
             status_code=422,
             detail="PatternFeature requires an axis when pattern_type is circular",
         )
-    _validate_pattern_axis_ref(axis)
+    _validate_axis_ref(axis, "axis", direction_only=False)
     if count_angular < 2:
         raise HTTPException(
             status_code=422,
@@ -2785,11 +2795,11 @@ def _validate_pattern_skip_indices(skip_indices: list[int], total_count: int) ->
 
 def _validate_pattern_payload(
     pattern_type: PatternType,
-    direction_1: PatternDirectionRef | None,
+    direction_1: AxisRef | None,
     count_1: int,
     count_2: int,
-    direction_2: PatternDirectionRef | None,
-    axis: PatternAxisRef | None,
+    direction_2: AxisRef | None,
+    axis: AxisRef | None,
     count_angular: int,
     angle_total: float,
     skip_indices: list[int],
@@ -2918,7 +2928,7 @@ def _validate_draft_payload(draft_angle: float | None, thickness: float | None, 
 
 
 def _validate_surface_payload(
-    part: Part, sketch_feature_id: str, direction_ref: PatternDirectionRef | None
+    part: Part, sketch_feature_id: str, direction_ref: AxisRef | None
 ) -> None:
     """Validates a `SurfaceFeature`'s own two structural preconditions -
     `sketch_feature_id` resolves to a SketchFeature in this Part (unlike
@@ -2930,7 +2940,7 @@ def _validate_surface_payload(
     gives Extrude/Revolve/Sweep), and `direction_ref` (if set) is
     structurally well-formed via the identical `_validate_pattern_
     direction_ref` check `PatternFeature.direction_1`/`direction_2` already
-    use for the same `PatternDirectionRef` type."""
+    use for the same `AxisRef` type."""
     sketch_feature = part.get_feature(sketch_feature_id)
     if not isinstance(sketch_feature, SketchFeature):
         raise HTTPException(
@@ -2938,7 +2948,7 @@ def _validate_surface_payload(
             detail="SurfaceFeature sketch_feature_id does not refer to a SketchFeature in this Part",
         )
     if direction_ref is not None:
-        _validate_pattern_direction_ref(direction_ref, "direction_ref")
+        _validate_axis_ref(direction_ref, "direction_ref", direction_only=True)
 
 
 _SWEEP_PATH_ENTITY_TYPES = frozenset(
@@ -3523,25 +3533,8 @@ def _validate_create_plane_payload(
                 status_code=422,
                 detail="THREE_POINTS requires exactly three point_refs entries, and nothing else",
             )
-        for entry in point_refs:
-            if (entry.vertex_ref is None) == (entry.sketch_point_ref is None):
-                raise HTTPException(
-                    status_code=422,
-                    detail="Each point_refs entry must have exactly one of vertex_ref or "
-                    "sketch_point_ref",
-                )
-            if entry.vertex_ref is not None and entry.vertex_ref.shape_type != SubShapeType.VERTEX:
-                raise HTTPException(
-                    status_code=422, detail="point_refs vertex_ref entries must have shape_type=VERTEX"
-                )
-            if (
-                entry.sketch_point_ref is not None
-                and entry.sketch_point_ref.entity_type != SketchEntityType.POINT
-            ):
-                raise HTTPException(
-                    status_code=422,
-                    detail="point_refs sketch_point_ref entries must have entity_type=POINT",
-                )
+        for index, entry in enumerate(point_refs):
+            _validate_point_ref(entry, f"point_refs[{index}]")
 
 
 def _helix_total_height(segments: list[HelixSegment], pitch_points: list[HelixPitchPoint] = ()) -> float:
@@ -3787,14 +3780,21 @@ def set_part_visibility(part_id: str, payload: PartVisibilityUpdate) -> PartVisi
     """Hide / Show as saved Part state (`docs/touch-viewport-ux-plan.md` section 6.1). Hides (`hidden=true`) or shows
     (`hidden=false`) every target named: explicit `feature_ids`, whole `categories` (every Feature whose `produces`, resolved
     through `resolve_feature_produces` so a Mirror / Pattern of a Surface counts as a surface, matches at call time), and the
-    default planes (`reference_planes` for all three, `reference_plane_ids` for single ones). At least one target is required and an unknown Feature id is a 422, not ignored; nothing is
+    Origin items (`origin_item_ids`; the older `reference_planes` for all three planes and `reference_plane_ids` for single ones are
+    kept for the transition, `docs/origin-scope.md` section 4.2). At least one target is required and an unknown Feature id is a 422, not ignored; nothing is
     changed on a 422. Purely cosmetic: it never changes what is computed, only what the mesh routes flag `hidden`. Returns
     the Part's whole state so the client replaces its copy."""
     part = get_part_or_404(part_id)
-    if not (payload.feature_ids or payload.categories or payload.reference_planes or payload.reference_plane_ids):
+    if not (
+        payload.feature_ids
+        or payload.categories
+        or payload.origin_item_ids
+        or payload.reference_planes
+        or payload.reference_plane_ids
+    ):
         raise HTTPException(
             status_code=422,
-            detail="At least one of feature_ids, categories, reference_planes or reference_plane_ids is required",
+            detail="At least one of feature_ids, categories, origin_item_ids, reference_planes or reference_plane_ids is required",
         )
     known_ids = {f.id for f in part.features}
     unknown = sorted(set(payload.feature_ids) - known_ids)
@@ -3808,18 +3808,15 @@ def set_part_visibility(part_id: str, payload: PartVisibilityUpdate) -> PartVisi
         part.hidden_feature_ids |= targets
     else:
         part.hidden_feature_ids -= targets
-    plane_targets = set(payload.reference_plane_ids)
+    # Origin items: `origin_item_ids`, plus the transition fields' planes (`reference_planes` all three, `reference_plane_ids`).
+    origin_targets = set(payload.origin_item_ids) | set(payload.reference_plane_ids)
     if payload.reference_planes:
-        plane_targets |= set(REFERENCE_PLANE_IDS)
+        origin_targets |= set(REFERENCE_PLANE_IDS)
     if payload.hidden:
-        part.hidden_reference_planes |= plane_targets
+        part.hidden_origin_items |= origin_targets
     else:
-        part.hidden_reference_planes -= plane_targets
-    return PartVisibilityResponse(
-        hidden_feature_ids=sorted(part.hidden_feature_ids),
-        hidden_reference_planes=sorted(part.hidden_reference_planes),
-        reference_planes_hidden=part.reference_planes_hidden,
-    )
+        part.hidden_origin_items -= origin_targets
+    return PartVisibilityResponse(hidden_feature_ids=sorted(part.hidden_feature_ids), **_origin_visibility_fields(part))
 
 
 @router.put("/parts/{part_id}/default-material", response_model=PartResponse)
@@ -3897,6 +3894,7 @@ def _mate_entity_ref_response(ref: MateEntityRef) -> MateEntityRefResponse:
         plane_ref=_plane_ref_to_schema(ref.plane_ref) if ref.plane_ref else None,
         point_ref=_point_ref_to_schema(ref.point_ref) if ref.point_ref else None,
         midplane=_midplane_ref_to_schema(ref.midplane) if ref.midplane else None,
+        axis_ref=_axis_ref_to_schema(ref.axis_ref) if ref.axis_ref else None,
     )
 
 
@@ -4200,6 +4198,7 @@ def _mate_entity_ref_to_domain(schema: MateEntityRefResponse) -> MateEntityRef:
         plane_ref=_plane_ref_to_domain(schema.plane_ref) if schema.plane_ref else None,
         point_ref=_point_ref_to_domain(schema.point_ref) if schema.point_ref else None,
         midplane=_midplane_ref_to_domain(schema.midplane) if schema.midplane else None,
+        axis_ref=_axis_ref_to_domain(schema.axis_ref) if schema.axis_ref else None,
     )
 
 
@@ -4209,7 +4208,9 @@ _MIDPLANE_MATE_TYPES = ("coincident", "distance", "parallel")
 
 def _validate_mate_entity_ref(part: Part, ref: MateEntityRefResponse, mate_type: str | None = None) -> None:
     """One `MateCreate.references` entry's own payload-shape validation -
-    exactly one of `subshape_ref`/`plane_ref`/`point_ref` (mirrors
+    exactly one of `subshape_ref`/`plane_ref`/`point_ref`/`midplane`/`axis_ref`
+    (a `point_ref` and an `axis_ref` well formed: `_validate_point_ref`,
+    `_validate_axis_ref`) (mirrors
     `_validate_plane_ref`'s identical "exactly one of N" check for
     `PlaneRef` itself), and `occurrence_id` is either `""` (this Part's own
     root content - Phase 6a/`assembly_solver`'s own convention) or names a
@@ -4217,12 +4218,16 @@ def _validate_mate_entity_ref(part: Part, ref: MateEntityRefResponse, mate_type:
     ever reference a top-level Occurrence of the currently-open Part, the
     same limit Phase 5's gizmo already has - see `assembly_solver`'s own
     module docstring)."""
-    set_count = sum(x is not None for x in (ref.subshape_ref, ref.plane_ref, ref.point_ref, ref.midplane))
+    set_count = sum(x is not None for x in (ref.subshape_ref, ref.plane_ref, ref.point_ref, ref.midplane, ref.axis_ref))
     if set_count != 1:
         raise HTTPException(
             status_code=422,
-            detail="Each mate reference must have exactly one of subshape_ref, plane_ref, point_ref, or midplane",
+            detail="Each mate reference must have exactly one of subshape_ref, plane_ref, point_ref, midplane, or axis_ref",
         )
+    if ref.point_ref is not None:
+        _validate_point_ref(_point_ref_to_domain(ref.point_ref), "point_ref")
+    if ref.axis_ref is not None:
+        _validate_axis_ref(_axis_ref_to_domain(ref.axis_ref), "axis_ref", direction_only=False)
     if ref.midplane is not None:
         if mate_type is not None and mate_type not in _MIDPLANE_MATE_TYPES:
             raise HTTPException(
@@ -4788,7 +4793,7 @@ def _validate_component_pattern_linear_payload(
     mirrors `_validate_pattern_rectangular_payload`'s own "`direction_2`
     required exactly when `count_2 > 1`" rule, just against a plain vector
     (always present, never `None`) instead of an optional
-    `PatternDirectionRef`."""
+    `AxisRef`."""
     if _is_zero_vector(direction):
         raise HTTPException(status_code=422, detail="ComponentPattern direction must not be the zero vector")
     if count < 1 or count_2 < 1:
@@ -4817,7 +4822,7 @@ def _validate_component_pattern_circular_payload(
     axis: ComponentPatternAxis | None, count_angular: int, angle_total: float
 ) -> None:
     """Mirrors `_validate_pattern_circular_payload`'s own shape - `axis` may
-    be omitted (unlike `PatternAxisRef`, `ComponentPatternAxis` has a
+    be omitted (unlike `AxisRef`, `ComponentPatternAxis` has a
     genuinely meaningful default, the world Z axis through the origin, see
     that dataclass's own docstring), but an explicitly-given `axis.direction`
     must still be non-zero. `count_angular`/`angle_total` share the exact
@@ -5729,13 +5734,8 @@ def _validate_sketch_origin(part: Part, origin: SketchOrigin, feature: SketchFea
         raise HTTPException(status_code=422, detail="origin.circle_centre_ref must have shape_type=EDGE")
     if origin.point_ref is not None:
         point_ref = origin.point_ref
-        if (point_ref.vertex_ref is None) == (point_ref.sketch_point_ref is None):
-            raise HTTPException(status_code=422, detail="origin.point_ref must have exactly one of vertex_ref or sketch_point_ref")
-        if point_ref.vertex_ref is not None and point_ref.vertex_ref.shape_type != SubShapeType.VERTEX:
-            raise HTTPException(status_code=422, detail="origin.point_ref.vertex_ref must have shape_type=VERTEX")
+        _validate_point_ref(point_ref, "origin.point_ref")
         if point_ref.sketch_point_ref is not None:
-            if point_ref.sketch_point_ref.entity_type != SketchEntityType.POINT:
-                raise HTTPException(status_code=422, detail="origin.point_ref.sketch_point_ref must have entity_type=POINT")
             owner_id = sketch_feature_id_for_sketch(part, point_ref.sketch_point_ref.sketch_id)
             if owner_id is None or (feature is not None and not sketch_origin_is_upstream(part, dataclasses.replace(feature, origin=origin))):
                 raise HTTPException(status_code=422, detail={"type": "origin_reference_not_upstream"})
@@ -6987,7 +6987,7 @@ def create_surface_feature(part_id: str, payload: SurfaceFeatureCreate) -> Surfa
     other Sketch-profile-backed Feature already gets for topology drift."""
     part = get_part_or_404(part_id)
     direction_ref = (
-        _pattern_direction_ref_to_domain(payload.direction_ref) if payload.direction_ref else None
+        _axis_ref_to_domain(payload.direction_ref) if payload.direction_ref else None
     )
     _validate_surface_payload(part, payload.sketch_feature_id, direction_ref)
     _validate_extrude_distances(payload.start_distance, payload.end_distance)
@@ -7026,7 +7026,7 @@ def update_surface_feature(
     new_start = payload.start_distance if payload.start_distance is not None else feature.start_distance
     new_end = payload.end_distance if payload.end_distance is not None else feature.end_distance
     new_direction_ref = (
-        _pattern_direction_ref_to_domain(payload.direction_ref)
+        _axis_ref_to_domain(payload.direction_ref)
         if payload.direction_ref is not None
         else feature.direction_ref
     )
@@ -7142,7 +7142,7 @@ def create_revolve_surface_feature(
     feature = RevolveSurfaceFeature(
         id=str(uuid.uuid4()),
         sketch_feature_id=payload.sketch_feature_id,
-        axis_ref=_sketch_entity_ref_to_domain(payload.axis_ref),
+        axis=_revolve_axis_from_payload(payload.axis, payload.axis_ref),
         angle=payload.angle,
         profile_refs=[_sketch_entity_ref_to_domain(ref) for ref in payload.profile_refs],
     )
@@ -7169,9 +7169,8 @@ def update_revolve_surface_feature(
     part = get_part_or_404(part_id)
     feature = _get_revolve_surface_feature_or_404(part, feature_id)
 
-    new_axis_ref = (
-        _sketch_entity_ref_to_domain(payload.axis_ref) if payload.axis_ref is not None else feature.axis_ref
-    )
+    # `axis` or the older `axis_ref` (transition field); neither keeps the axis.
+    new_axis = _revolve_axis_from_payload(payload.axis, payload.axis_ref) or feature.axis
     new_angle = payload.angle if payload.angle is not None else feature.angle
     new_profile_refs = (
         [_sketch_entity_ref_to_domain(ref) for ref in payload.profile_refs]
@@ -7183,13 +7182,13 @@ def update_revolve_surface_feature(
     candidate = RevolveSurfaceFeature(
         id=feature.id,
         sketch_feature_id=feature.sketch_feature_id,
-        axis_ref=new_axis_ref,
+        axis=new_axis,
         angle=new_angle,
         profile_refs=new_profile_refs,
     )
     resolve_revolve_surface(part, candidate)  # raises on an unresolvable reference or unusable sketch
 
-    feature.axis_ref = candidate.axis_ref
+    feature.axis = candidate.axis
     feature.angle = candidate.angle
     feature.profile_refs = candidate.profile_refs
     return _feature_response(part, feature)
@@ -8386,7 +8385,7 @@ def create_revolve_feature(part_id: str, payload: RevolveFeatureCreate) -> Revol
     feature = RevolveFeature(
         id=str(uuid.uuid4()),
         sketch_feature_id=payload.sketch_feature_id,
-        axis_ref=_sketch_entity_ref_to_domain(payload.axis_ref),
+        axis=_revolve_axis_from_payload(payload.axis, payload.axis_ref),
         angle=payload.angle,
         mode=payload.mode,
         target_body_ids=list(payload.target_body_ids),
@@ -8425,9 +8424,8 @@ def update_revolve_feature(
     part = get_part_or_404(part_id)
     feature = _get_revolve_feature_or_404(part, feature_id)
 
-    new_axis_ref = (
-        _sketch_entity_ref_to_domain(payload.axis_ref) if payload.axis_ref is not None else feature.axis_ref
-    )
+    # `axis` or the older `axis_ref` (transition field); neither keeps the axis.
+    new_axis = _revolve_axis_from_payload(payload.axis, payload.axis_ref) or feature.axis
     new_angle = payload.angle if payload.angle is not None else feature.angle
     new_mode = payload.mode if payload.mode is not None else feature.mode
     new_target_body_ids = (
@@ -8451,7 +8449,7 @@ def update_revolve_feature(
     candidate = RevolveFeature(
         id=feature.id,
         sketch_feature_id=feature.sketch_feature_id,
-        axis_ref=new_axis_ref,
+        axis=new_axis,
         angle=new_angle,
         mode=new_mode,
         target_body_ids=list(new_target_body_ids),
@@ -8461,7 +8459,7 @@ def update_revolve_feature(
     )
     resolve_revolve(part, candidate)  # raises on an unresolvable reference
 
-    feature.axis_ref = candidate.axis_ref
+    feature.axis = candidate.axis
     feature.angle = candidate.angle
     feature.mode = candidate.mode
     feature.target_body_ids = candidate.target_body_ids
@@ -9007,7 +9005,7 @@ def create_move_body_feature(part_id: str, payload: MoveBodyFeatureCreate) -> Mo
     Move/Copy)."""
     part = get_part_or_404(part_id)
     rotation_axis = (
-        _pattern_axis_ref_to_domain(payload.rotation_axis) if payload.rotation_axis is not None else None
+        _axis_ref_to_domain(payload.rotation_axis) if payload.rotation_axis is not None else None
     )
     _validate_move_body_payload(part, payload.body_id, rotation_axis)
     feature = MoveBodyFeature(
@@ -9050,7 +9048,7 @@ def update_move_body_feature(
     new_body_id = payload.body_id if payload.body_id is not None else feature.body_id
     new_delta = payload.delta if payload.delta is not None else feature.delta
     new_rotation_axis = (
-        _pattern_axis_ref_to_domain(payload.rotation_axis)
+        _axis_ref_to_domain(payload.rotation_axis)
         if payload.rotation_axis is not None
         else feature.rotation_axis
     )
@@ -9150,7 +9148,7 @@ def create_move_face_feature(part_id: str, payload: MoveFaceFeatureCreate) -> Mo
     part = get_part_or_404(part_id)
     face_refs = [_subshape_ref_to_domain(r) for r in payload.face_refs]
     direction_ref = (
-        _pattern_direction_ref_to_domain(payload.direction_ref)
+        _axis_ref_to_domain(payload.direction_ref)
         if payload.direction_ref is not None
         else None
     )
@@ -9215,7 +9213,7 @@ def update_move_face_feature(
         new_offset_distance = None
         new_delta = None
         new_direction_ref = (
-            _pattern_direction_ref_to_domain(payload.direction_ref)
+            _axis_ref_to_domain(payload.direction_ref)
             if payload.direction_ref is not None
             else feature.direction_ref
         )
@@ -9361,12 +9359,12 @@ def create_pattern_feature(part_id: str, payload: PatternFeatureCreate) -> Patte
     source_body_ids = list(payload.source_body_ids)
     source_feature_ids = list(payload.source_feature_ids)
     direction_1 = (
-        _pattern_direction_ref_to_domain(payload.direction_1) if payload.direction_1 is not None else None
+        _axis_ref_to_domain(payload.direction_1) if payload.direction_1 is not None else None
     )
     direction_2 = (
-        _pattern_direction_ref_to_domain(payload.direction_2) if payload.direction_2 is not None else None
+        _axis_ref_to_domain(payload.direction_2) if payload.direction_2 is not None else None
     )
-    axis = _pattern_axis_ref_to_domain(payload.axis) if payload.axis is not None else None
+    axis = _axis_ref_to_domain(payload.axis) if payload.axis is not None else None
     tool_ids = _payload_tool_ids(payload.tool_feature_id, payload.tool_feature_ids)
     _validate_pattern_source_body_ids(part, source_body_ids, source_feature_ids, tool_ids[0] if tool_ids else None)
     _validate_pattern_payload(
@@ -9430,12 +9428,12 @@ def preview_pattern_feature_coarse(
     source_body_ids = list(payload.source_body_ids)
     source_feature_ids = list(payload.source_feature_ids)
     direction_1 = (
-        _pattern_direction_ref_to_domain(payload.direction_1) if payload.direction_1 is not None else None
+        _axis_ref_to_domain(payload.direction_1) if payload.direction_1 is not None else None
     )
     direction_2 = (
-        _pattern_direction_ref_to_domain(payload.direction_2) if payload.direction_2 is not None else None
+        _axis_ref_to_domain(payload.direction_2) if payload.direction_2 is not None else None
     )
-    axis = _pattern_axis_ref_to_domain(payload.axis) if payload.axis is not None else None
+    axis = _axis_ref_to_domain(payload.axis) if payload.axis is not None else None
     tool_ids = _payload_tool_ids(payload.tool_feature_id, payload.tool_feature_ids)
     _validate_pattern_source_body_ids(part, source_body_ids, source_feature_ids, tool_ids[0] if tool_ids else None)
     _validate_pattern_payload(
@@ -9507,7 +9505,7 @@ def update_pattern_feature(
         else feature.source_feature_ids
     )
     new_direction_1 = (
-        _pattern_direction_ref_to_domain(payload.direction_1)
+        _axis_ref_to_domain(payload.direction_1)
         if payload.direction_1 is not None
         else feature.direction_1
     )
@@ -9515,14 +9513,14 @@ def update_pattern_feature(
     new_spacing_1 = payload.spacing_1 if payload.spacing_1 is not None else feature.spacing_1
     new_reverse_1 = payload.reverse_1 if payload.reverse_1 is not None else feature.reverse_1
     new_direction_2 = (
-        _pattern_direction_ref_to_domain(payload.direction_2)
+        _axis_ref_to_domain(payload.direction_2)
         if payload.direction_2 is not None
         else feature.direction_2
     )
     new_count_2 = payload.count_2 if payload.count_2 is not None else feature.count_2
     new_spacing_2 = payload.spacing_2 if payload.spacing_2 is not None else feature.spacing_2
     new_reverse_2 = payload.reverse_2 if payload.reverse_2 is not None else feature.reverse_2
-    new_axis = _pattern_axis_ref_to_domain(payload.axis) if payload.axis is not None else feature.axis
+    new_axis = _axis_ref_to_domain(payload.axis) if payload.axis is not None else feature.axis
     new_count_angular = (
         payload.count_angular if payload.count_angular is not None else feature.count_angular
     )

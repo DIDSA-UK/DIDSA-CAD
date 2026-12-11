@@ -62,7 +62,7 @@ def native_file(root_part_id: str | None, extra: str = "") -> bytes:
     document = {"id": "doc", "parts": [{"id": "x", "name": extra}]}
     if root_part_id is not None:
         document["root_part_id"] = root_part_id
-    return json.dumps({"schema_version": 1, "document": document}).encode()
+    return json.dumps({"schema_version": 2, "document": document}).encode()
 
 
 _counter = itertools.count()

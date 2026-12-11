@@ -80,6 +80,9 @@ API_FEATURES = [
     "glb.node_names",  # assembly-mesh.glb node extras carry `name` (the occurrence's display name)
     "feature.insert_before",  # create calls take `insert_before`: a feature made while rolled back goes in at the bar (spec 13)
     "occurrence_moves",  # POST /parts/{root}/occurrence-moves and its undo (spec 16)
+    # The origin (docs/origin-scope.md section 4.2): PointRef.fixed_point "origin", AxisRef (fixed_axis | edge_ref | face_ref |
+    # sketch_line_ref) for every axis field and a mate's axis_ref, Revolve `axis`, and the visibility's origin_item_ids.
+    "origin.references",
 ]
 
 

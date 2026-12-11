@@ -325,7 +325,7 @@ class ShellStep(BaseModel):
 
 
 class PatternDirectionStep(BaseModel):
-    """Mirrors `PatternDirectionRef`, minus its `edge_ref` option - a Body
+    """Mirrors the backend's `AxisRef` (`PatternDirectionRef` before origin scope O1), minus its `edge_ref` / `face_ref` options - a Body
     edge doesn't exist at plan-authoring time, the same problem Fillet/
     Chamfer's edges have, and no selector heuristic has been designed for
     a pattern direction the way one has for Fillet/Chamfer's edges (see
@@ -349,7 +349,9 @@ class PatternAxisStep(BaseModel):
     difference, and would have raised an unhandled `TypeError` (not even a
     structured validation error) the moment a plan actually used it.
     `sketch_line_ref` is `PatternAxisRef`'s only plan-authorable option as
-    a result - required, not optional, since it's the only field left."""
+    a result - required, not optional, since it's the only field left.
+    Origin scope O1 replaced both backend types with `AxisRef`, which has a `fixed_axis`; O3b merges this step and
+    `PatternDirectionStep` into one `AxisStep` (`docs/origin-scope.md` section 9)."""
 
     sketch_line_ref: str  # local_id of a `sketch_line` step
 

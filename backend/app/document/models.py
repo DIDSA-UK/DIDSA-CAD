@@ -412,8 +412,9 @@ class ResolvedPlane:
 @dataclass(frozen=True)
 class PointRef:
     """C4: a reference to one point usable in a `THREE_POINTS`
-    `CreatePlaneFeature` - either a Body vertex (`vertex_ref`) or a Sketch
-    Point (`sketch_point_ref`), never both at once. Mirrors
+    `CreatePlaneFeature` (and a Sketch origin, and a mate) - a Body vertex
+    (`vertex_ref`), a Sketch Point (`sketch_point_ref`) or the part origin
+    (`fixed_point`), exactly one of the three. Mirrors
     `CreatePlaneFeature`'s own "exactly one of two optional fields, payload
     shape validated by the router" convention, just at the single-point
     granularity rather than the whole Feature's - lets `THREE_POINTS` accept
@@ -423,6 +424,51 @@ class PointRef:
 
     vertex_ref: SubShapeRef | None = None
     sketch_point_ref: SketchEntityRef | None = None
+    # The Origin's point (`docs/origin-scope.md` section 3): the part origin, (0, 0, 0) in the Part's own frame. Exactly one of
+    # the three fields is set (`app.document.router._validate_point_ref`).
+    fixed_point: "FixedPoint | None" = None
+
+
+class FixedPoint(str, Enum):
+    """The Origin's point (`docs/origin-scope.md` section 3): `PointRef.fixed_point`."""
+
+    ORIGIN = "origin"
+
+
+class FixedAxis(str, Enum):
+    """The Origin's three axes (`docs/origin-scope.md` section 3): `AxisRef.fixed_axis`, each through the part origin along
+    +X / +Y / +Z of the Part's own frame. First added for a Rectangular Pattern's direction (`docs/pattern-mirror-scope.md`
+    section 2.2); since the origin work every axis reference may name one."""
+
+    X = "x"
+    Y = "y"
+    Z = "z"
+
+
+@dataclass(frozen=True)
+class AxisRef:
+    """An axis (a line in space) or, for the direction-only uses, just its direction (`docs/origin-scope.md` section 4.1).
+    Exactly one of four (router-validated: `app.document.router._validate_axis_ref`):
+    - `fixed_axis`: an Origin axis, through (0, 0, 0) along +X / +Y / +Z;
+    - `edge_ref`: a straight Body edge (its line) or, for a full axis, a circular one (its axis through its centre);
+    - `face_ref`: a cylindrical Body face (its axis);
+    - `sketch_line_ref`: a Sketch Line (`SketchEntityType.LINE`), start to end, in any Sketch of the Part.
+    Resolved by `app.document.origin_refs` (`resolve_axis_ref` for an axis, `axis_ref_direction` for a direction). Replaces the
+    old `PatternDirectionRef` (Pattern directions, Surface and Move Face direction) and `PatternAxisRef` (Circular Pattern
+    axis, Move Body rotation axis), and the Sketch-Line-only Revolve axis."""
+
+    fixed_axis: FixedAxis | None = None
+    edge_ref: SubShapeRef | None = None
+    face_ref: SubShapeRef | None = None
+    sketch_line_ref: SketchEntityRef | None = None
+
+
+# The Origin's items (`docs/origin-scope.md` section 3), the same in every Part: the point, the three axes, the three planes.
+ORIGIN_POINT_ID = "origin"
+ORIGIN_AXIS_IDS = ("x", "y", "z")
+# The three default reference planes, by the `apiValue` the clients use.
+REFERENCE_PLANE_IDS = ("XY", "XZ", "YZ")
+ORIGIN_ITEM_IDS = (ORIGIN_POINT_ID, *ORIGIN_AXIS_IDS, *REFERENCE_PLANE_IDS)
 
 
 @dataclass(frozen=True)
@@ -842,10 +888,12 @@ class RevolveMode(str, Enum):
 @dataclass
 class RevolveFeature(Feature):
     """Prompt F: revolves the closed Profile of the SketchFeature referenced
-    by `sketch_feature_id` around `axis_ref` (a Sketch Line reference - see
-    `app.sketch.models.SketchEntityRef`, restricted to `SketchEntityType.LINE`
-    here; a Point/Circle `axis_ref` is invalid and rejected as
-    `invalid_axis_ref`, see `app.document.revolve`) by `angle` degrees, an
+    by `sketch_feature_id` around `axis` (an `AxisRef`: an Origin axis, a
+    straight or circular Body edge, a cylindrical Body face or a Sketch Line;
+    `docs/origin-scope.md` section 4. Before the origin work it was `axis_ref`,
+    a Sketch Line only. The axis must lie in the Sketch's plane, otherwise
+    `invalid_axis_ref` with reason `axis_not_in_sketch_plane`, see
+    `app.document.origin_refs.revolve_axis`) by `angle` degrees, an
     arbitrary value in `(0, 360]` (360 itself is valid - a full revolve),
     then combines the resulting solid with `target_body_ids` exactly like
     `ExtrudeFeature` does: Boss fuses into each named Body (or starts a new
@@ -854,7 +902,7 @@ class RevolveFeature(Feature):
     accept a Body originating from either an ExtrudeFeature or a
     RevolveFeature).
 
-    `axis_ref`'s Sketch is *not* required to be the same Sketch as the
+    A Sketch Line `axis`'s Sketch is *not* required to be the same Sketch as the
     Profile being revolved (confirmed explicitly, not the prompt's own
     "same-Sketch" default recommendation) - the axis Line can live in any
     Sketch in the Part, resolved independently via its own owning
@@ -869,7 +917,7 @@ class RevolveFeature(Feature):
 
     id: str
     sketch_feature_id: str
-    axis_ref: SketchEntityRef
+    axis: AxisRef
     angle: float
     mode: RevolveMode
     target_body_ids: list[str] = field(default_factory=list)
@@ -1251,40 +1299,6 @@ class SplitFeature(Feature):
         return Produces.BODY
 
 
-class FixedAxis(str, Enum):
-    """Pattern/Mirror scoping's Phase 2 (`docs/pattern-mirror-scope.md`
-    §2.2/§2.5): a world-space X/Y/Z direction, for `PatternDirectionRef`'s
-    third option alongside a Body edge or a Sketch Line - the cheap, obvious
-    v1 addition the scope doc itself calls out. Mirrors `ExtrudeType`/
-    `SubShapeType`'s str-Enum pattern."""
-
-    X = "x"
-    Y = "y"
-    Z = "z"
-
-
-@dataclass(frozen=True)
-class PatternDirectionRef:
-    """Pattern/Mirror scoping's Phase 2 (`docs/pattern-mirror-scope.md`
-    §2.2/§2.5): exactly one of three - a straight Body edge, a straight
-    Sketch Line, or a fixed world axis - mirrors `PlaneRef`'s own "exactly
-    one of N fields, payload shape validated by the router" convention
-    (see `app.document.router._validate_pattern_direction_ref`). None of
-    the three existing reference types alone covers "an edge OR a sketch
-    line OR a fixed world axis", so this is genuinely new rather than a
-    reuse.
-
-    Resolved to a plain world-space direction (`app.document.pattern.
-    direction_vector`), not a full axis with an origin point - a
-    Rectangular Pattern only ever translates along a direction, it never
-    needs a pivot the way `PatternAxisRef` (Phase 4, Circular Pattern's own
-    axis reference) does."""
-
-    edge_ref: SubShapeRef | None = None
-    sketch_line_ref: SketchEntityRef | None = None
-    fixed_axis: FixedAxis | None = None
-
-
 @dataclass
 class SurfaceFeature(Feature):
     """Extrudes the Sketch wire referenced by `sketch_feature_id` - open or
@@ -1301,7 +1315,7 @@ class SurfaceFeature(Feature):
     docstring) - the surface spans from `start_distance` to `end_distance`
     along `direction_ref`.
 
-    `direction_ref` reuses `PatternDirectionRef` verbatim (an edge, a
+    `direction_ref` reuses `AxisRef` (direction only) (an edge, a
     Sketch Line, or a fixed world axis - see that type's own docstring)
     rather than inventing a new reference type; `None` (the default)
     extrudes normal to the backing Sketch's own host plane, matching
@@ -1321,7 +1335,7 @@ class SurfaceFeature(Feature):
     sketch_feature_id: str
     start_distance: float
     end_distance: float
-    direction_ref: PatternDirectionRef | None = None
+    direction_ref: AxisRef | None = None
     profile_refs: list[SketchEntityRef] = field(default_factory=list)
 
     @property
@@ -1384,8 +1398,8 @@ class RevolveSurfaceFeature(Feature):
     """Phase 1 surfacing package: the Revolve-Surface counterpart of
     `SurfaceFeature` - revolves the Sketch wire referenced by `sketch_
     feature_id` (closed profile or, mirroring `SurfaceFeature`'s own
-    tolerance, a single open chain) around `axis_ref` (a Sketch Line
-    reference, same restriction `RevolveFeature.axis_ref` already has) by
+    tolerance, a single open chain) around `axis` (an `AxisRef`, the same
+    rules as `RevolveFeature.axis`) by
     `angle` degrees, via OCCT `BRepPrimAPI_MakeRevol` applied directly to
     the wire rather than to a face (see `app.document.revolve_surface.
     resolve_revolve_surface_from_bodies`) - revolve-of-a-wire produces a
@@ -1405,7 +1419,7 @@ class RevolveSurfaceFeature(Feature):
 
     id: str
     sketch_feature_id: str
-    axis_ref: SketchEntityRef
+    axis: AxisRef
     angle: float
     profile_refs: list[SketchEntityRef] = field(default_factory=list)
 
@@ -1548,29 +1562,6 @@ class PatternOrientationMode(str, Enum):
     RADIAL_TO_AXIS = "radial_to_axis"
 
 
-@dataclass(frozen=True)
-class PatternAxisRef:
-    """Pattern/Mirror scoping's Phase 4 (`docs/pattern-mirror-scope.md`
-    §2.3/§2.7): exactly one of three - a circular Body edge, a cylindrical
-    Body face, or a Sketch Line - mirrors `PatternDirectionRef`'s own
-    "exactly one of N fields, payload shape validated by the router"
-    convention (see `app.document.router._validate_pattern_axis_ref`).
-
-    Unlike `PatternDirectionRef`, this resolves to a full world-space axis
-    (an origin point *and* a direction, not just a direction -
-    `app.document.pattern._axis_from_ref`) - a Circular Pattern rotates
-    around a real pivot, not just along a direction. `edge_ref`/`face_ref`
-    each already carry an implicit origin (the circle's centre, or a point
-    on the cylinder's own axis) via their own OCCT geometry; `sketch_line_ref`
-    supplies one explicitly (mirroring `RevolveFeature.axis_ref`'s identical
-    Sketch-Line-as-axis precedent, restricted to `SketchEntityType.LINE`
-    the same way)."""
-
-    edge_ref: SubShapeRef | None = None
-    face_ref: SubShapeRef | None = None
-    sketch_line_ref: SketchEntityRef | None = None
-
-
 @dataclass
 class PatternFeature(Feature):
     """Pattern/Mirror scoping's Phase 2/4 (`docs/pattern-mirror-scope.md`
@@ -1587,7 +1578,7 @@ class PatternFeature(Feature):
       `i * count_2 + j` (row-major).
     - **Circular** (`pattern_type=CIRCULAR` - Phase 4): `count_angular`
       instances spaced evenly across `angle_total` degrees (default 360 -
-      a full revolution) around `axis` (a `PatternAxisRef`), via OCCT
+      a full revolution) around `axis` (an `AxisRef`), via OCCT
       `gp_Trsf.SetRotation(gp_Ax1, angle)` per instance - the per-instance
       angular step is `angle_total / count_angular` (so a full-360 pattern
       distributes evenly around the circle with no overlapping duplicate at
@@ -1675,16 +1666,16 @@ class PatternFeature(Feature):
     source_feature_ids: list[str] = field(default_factory=list)
     pattern_type: PatternType = PatternType.RECTANGULAR
     # Rectangular:
-    direction_1: PatternDirectionRef | None = None
+    direction_1: AxisRef | None = None
     count_1: int = 1
     spacing_1: float = 0.0
     reverse_1: bool = False
-    direction_2: PatternDirectionRef | None = None
+    direction_2: AxisRef | None = None
     count_2: int = 1
     spacing_2: float = 0.0
     reverse_2: bool = False
     # Circular:
-    axis: PatternAxisRef | None = None
+    axis: AxisRef | None = None
     count_angular: int = 1
     angle_total: float = 360.0
     reverse_angular: bool = False
@@ -3033,7 +3024,7 @@ class MoveBodyFeature(Feature):
     scope doc §1.3/1.4 for why translate+rotate+copy are one Feature, not
     three): translates `body_id` by `delta` (world-space XYZ) and/or
     rotates it `rotation_angle_degrees` around `rotation_axis` (a
-    `PatternAxisRef`, reused verbatim from the Pattern/Mirror family - see
+    `AxisRef`, the same type as the Pattern/Mirror family - see
     that type's own docstring), composed rotate-then-translate (see
     `app.document.move_body`'s own module docstring for why: the axis
     reference is resolved once, against the Body's position *before* any
@@ -3056,7 +3047,7 @@ class MoveBodyFeature(Feature):
     id: str
     body_id: str
     delta: tuple[float, float, float] = (0.0, 0.0, 0.0)
-    rotation_axis: PatternAxisRef | None = None
+    rotation_axis: AxisRef | None = None
     rotation_angle_degrees: float = 0.0
     make_copy: bool = False
 
@@ -3123,7 +3114,7 @@ class MoveFaceFeature(Feature):
     own single-Body constraint) by exactly one of three mutually-exclusive
     modes (payload shape validated by `app.document.router._validate_
     move_face_payload`, same "exactly one of N fields" convention
-    `SplitToolRef`/`PatternAxisRef` already establish):
+    `SplitToolRef`/`AxisRef` already establish):
     - `offset_distance`: along each face's own outward normal (positive =
       outward/adds material, negative = inward/removes material), applied
       identically to every face in `face_refs` (one shared value, mirrors
@@ -3168,7 +3159,7 @@ class MoveFaceFeature(Feature):
       face by an arbitrary vector remains unsupported either way (a flat
       face alone has no "hole/boss" geometry to reconstruct).
     - `direction_ref` + `direction_distance`: along a picked edge's
-      direction (`PatternDirectionRef`, reused verbatim from the Pattern/
+      direction (`AxisRef`, direction only, as the Pattern/
       Mirror family), with the sign of `direction_distance` acting as the
       client's own "Flip direction" control (mirrors Extrude's own
       flip-via-sign convention, not a separate boolean field). **V3**/
@@ -3186,7 +3177,7 @@ class MoveFaceFeature(Feature):
     face_refs: list[SubShapeRef] = field(default_factory=list)  # every entry's shape_type must be FACE
     offset_distance: float | None = None
     delta: tuple[float, float, float] | None = None
-    direction_ref: PatternDirectionRef | None = None
+    direction_ref: AxisRef | None = None
     direction_distance: float | None = None
 
     @property
@@ -3345,10 +3336,6 @@ class TreeFolder:
     occurrence_ids: list[str] = field(default_factory=list)
 
 
-# The three default reference planes, by the `apiValue` the clients use.
-REFERENCE_PLANE_IDS = ("XY", "XZ", "YZ")
-
-
 @dataclass
 class Part:
     """A `.didsa` file's content: an ordered list of Features (this Part's
@@ -3425,13 +3412,13 @@ class Part:
     appearance_overrides: list[AppearanceOverride] = field(default_factory=list)
     # Scenes (`docs/scenes-scope.md` D1 B): named display arrangements of this Part's assembly, never its real state.
     scenes: list[Scene] = field(default_factory=list)
-    # Hide / Show (`docs/touch-viewport-ux-plan.md` section 6.1): the Features the user has hidden, and whether the three
-    # default reference planes are hidden. Purely cosmetic - every Body is still computed against the real history; the
+    # Hide / Show (`docs/touch-viewport-ux-plan.md` section 6.1): the Features the user has hidden, and which Origin items
+    # are hidden. Purely cosmetic - every Body is still computed against the real history; the
     # mesh routes only flag a hidden Body. Saved in the file (`native_format._part_to_dict`).
     hidden_feature_ids: set[str] = field(default_factory=set)
-    # Which of the three default planes are hidden, each one of `REFERENCE_PLANE_IDS`. Per plane since the build tree
-    # lists them as rows (`docs/flutter-testing-feedback-2026-11-05-plan.md` item 4).
-    hidden_reference_planes: set[str] = field(default_factory=set)
+    # Which Origin items are hidden, each one of `ORIGIN_ITEM_IDS` (`docs/origin-scope.md` section 4.1); empty = all seven
+    # shown. Replaced `hidden_reference_planes` (the three planes only).
+    hidden_origin_items: set[str] = field(default_factory=set)
     # User folders of this Part's own level in the assembly tree (spec section 15): display only, in the folder order. Saved in the
     # file under `tree_folders`, left out when empty (`native_format._part_to_dict`).
     tree_folders: list[TreeFolder] = field(default_factory=list)
@@ -3443,9 +3430,14 @@ class Part:
                 folder.occurrence_ids = [oid for oid in folder.occurrence_ids if oid != occurrence_id]
 
     @property
+    def hidden_reference_planes(self) -> set[str]:
+        """The hidden default planes: the wire's transition field, derived (removed by O5a's cleanup, `docs/origin-scope.md` 4.2)."""
+        return self.hidden_origin_items & set(REFERENCE_PLANE_IDS)
+
+    @property
     def reference_planes_hidden(self) -> bool:
-        """All three default planes hidden: the pre-per-plane bool, kept derived for older clients."""
-        return self.hidden_reference_planes >= set(REFERENCE_PLANE_IDS)
+        """All three default planes hidden: the pre-per-plane bool, kept derived for older clients (transition only)."""
+        return self.hidden_origin_items >= set(REFERENCE_PLANE_IDS)
 
     def resolve_material(self, body_id: str) -> MaterialAssignment | None:
         """The material that applies to `body_id`: its own override if one
@@ -3540,7 +3532,7 @@ class RigidTransform:
     composition order"), kept consistent across the codebase rather than
     introducing a second rotation convention.
 
-    Unlike `MoveBodyFeature.rotation_axis` (a `PatternAxisRef` - an axis
+    Unlike `MoveBodyFeature.rotation_axis` (an `AxisRef` - an axis
     *derived* from existing Body/Sketch geometry), a `RigidTransform`'s
     `rotation_axis` is a free unit-vector direction in the parent's
     coordinate space, not resolved from any geometry - an Occurrence's
@@ -3615,8 +3607,8 @@ class MateEntityRef:
     use - since a mate references a face/edge/vertex/plane exactly the way
     an existing Feature does; only `occurrence_id` is new, since a bare
     `SubShapeRef` alone doesn't say which of possibly-many Occurrences of
-    the same Part definition it belongs to. Exactly one of the four ref
-    fields (`subshape_ref`/`plane_ref`/`point_ref`/`midplane`) is ever set, mirroring `PointRef`/`PlaneRef`'s own established
+    the same Part definition it belongs to. Exactly one of the five ref
+    fields (`subshape_ref`/`plane_ref`/`point_ref`/`midplane`/`axis_ref`) is ever set, mirroring `PointRef`/`PlaneRef`'s own established
     "exactly one of N fields, payload shape validated by the router"
     convention."""
 
@@ -3625,6 +3617,9 @@ class MateEntityRef:
     plane_ref: PlaneRef | None = None
     point_ref: PointRef | None = None
     midplane: MidplaneRef | None = None
+    # An axis (`docs/origin-scope.md` section 4.1): an Origin axis, an edge, a cylindrical face or a Sketch Line; it resolves
+    # the way a straight edge does (`assembly_solver._resolve_local_geometry`).
+    axis_ref: AxisRef | None = None
 
 
 @dataclass
@@ -3814,7 +3809,7 @@ class ComponentPatternAxis:
     mirrors `RigidTransform.rotation_axis`'s own "free unit-vector
     direction ... not resolved from any geometry" convention (see that
     field's own docstring), the correct one-level-up precedent here rather
-    than `PatternAxisRef`'s edge/face/sketch-line resolution: an Occurrence
+    than `AxisRef`'s edge/face/sketch-line resolution: an Occurrence
     has no sub-shape topology of its own to reference without resolving its
     target Part's Bodies, which would reintroduce the OCCT dependency this
     whole feature is designed to avoid (`docs/assembly-scope.md` §3 item 7:

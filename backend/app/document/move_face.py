@@ -217,7 +217,7 @@ from app.document.reference_signature import measurer_for
 from app.sketch.reference_signature import fingerprint_matches, shape_distance
 from app.document.extrude import compute_part_bodies, resolve_subshape_from_bodies
 from app.document.models import MoveFaceFeature, Part, SubShapeType
-from app.document.pattern import direction_vector
+from app.document.origin_refs import axis_ref_direction
 
 # Below this fraction of the movement vector's own magnitude, its component
 # along the face's outward normal is treated as "no meaningful perpendicular
@@ -395,11 +395,11 @@ def _movement_vector(
         dx, dy, dz = feature.delta
         return gp_Vec(dx, dy, dz)
     if feature.direction_ref is not None and feature.direction_distance is not None:
-        direction = direction_vector(part, bodies, feature.direction_ref, excluded_feature_ids)
+        direction = axis_ref_direction(part, bodies, feature.direction_ref, excluded_feature_ids)
         return gp_Vec(direction.X(), direction.Y(), direction.Z()).Scaled(feature.direction_distance)
     # Unreachable once the router's own payload-shape validation runs first
     # (mirrors every other "exactly one of N fields" ref type in this
-    # codebase - SplitToolRef, PatternAxisRef - which likewise never check
+    # codebase - SplitToolRef, AxisRef - which likewise never check
     # this branch defensively beyond that validation).
     raise _move_face_failed(body_id)
 
@@ -744,7 +744,7 @@ def _resolve_move_face_from_bodies_core(
     `resolve_fillet_from_bodies`'s own doc comment gives). Needs `part`/
     `excluded_feature_ids` (unlike Fillet/Chamfer/Scale Body's simpler
     two-argument shape) only because `direction_ref` resolution
-    (`direction_vector`) needs them, mirroring `resolve_move_body_from_
+    (`axis_ref_direction`) needs them, mirroring `resolve_move_body_from_
     bodies`'s identical four-argument shape for the same reason."""
     body_ids = {ref.body_id for ref in feature.face_refs}
     if len(body_ids) != 1:

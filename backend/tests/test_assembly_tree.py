@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 
 from app.document import assembly_tree
 from app.document.models import Occurrence
+from app.document.native_format import SCHEMA_VERSION
 from app.document.store import get_document, get_part_or_404
 from app.main import app
 from tests.conftest import TEST_API_KEY
@@ -57,7 +58,7 @@ def _part(id_, name, occurrences=()):
 
 
 def _import(root_id, parts):
-    payload = {"schema_version": 1, "document": {"id": "tree-test", "root_part_id": root_id, "parts": parts}, "sketches": []}
+    payload = {"schema_version": SCHEMA_VERSION, "document": {"id": "tree-test", "root_part_id": root_id, "parts": parts}, "sketches": []}
     response = client.post("/document/import/native", json=payload)
     assert response.status_code == 200, response.text
     return root_id

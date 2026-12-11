@@ -90,7 +90,7 @@ from app.document.extrude import (
 from app.document.graph import sketch_feature_id_for_sketch
 from app.document.loft import wire_for_open_chain
 from app.document.models import Part, ResolvedPlane, SketchFeature, SplitFeature, SplitToolRef, SurfaceFeature
-from app.document.pattern import direction_vector
+from app.document.origin_refs import axis_ref_direction
 from app.document.plane_geometry import signed_distance_to_plane, world_point_to_basis
 from app.sketch.models import Arc, EllipseArc, Line, Sketch, SketchEntity, SketchEntityRef, SketchEntityType, Spline
 from app.sketch.profile import OpenChain, ProfileStatus, detect_profile
@@ -231,7 +231,7 @@ def _surface_block(
         direction: gp_Dir = (
             basis_normal(basis)
             if surface_feature.direction_ref is None
-            else direction_vector(part, bodies, surface_feature.direction_ref, excluded_feature_ids)
+            else axis_ref_direction(part, bodies, surface_feature.direction_ref, excluded_feature_ids)
         )
     except HTTPException:
         # A dangling edge_ref/sketch_line_ref `direction_ref` - same

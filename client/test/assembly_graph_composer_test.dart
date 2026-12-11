@@ -78,7 +78,7 @@ Map<String, dynamic> _singlePartPayload({
   List<Map<String, dynamic>> occurrences = const [],
 }) {
   return {
-    'schema_version': 1,
+    'schema_version': 2,
     'document': {
       'id': 'doc-$id',
       'root_part_id': id,
@@ -304,7 +304,7 @@ void main() {
   // and the save-back path map taken from whichever was read last.
   group('id collisions between different files', () {
     Map<String, dynamic> sharedIdFile(String name, {double depth = 10}) => {
-      'schema_version': 1,
+      'schema_version': 2,
       'document': {
         'id': 'doc-shared',
         'root_part_id': 'part-shared',
@@ -426,6 +426,24 @@ void main() {
     final result = await composer.compose(root, 'Frame.didsa');
 
     expect(result.documentPayload['document']['parts'] as List, hasLength(2));
+  });
+
+  // Origin scope O1 (native version 2): a referenced file of another version than the root is refused, naming it, not read with the
+  // root's rules; the composed payload carries the root's version.
+  test('a referenced file of another schema_version than the root is a FormatException naming it', () async {
+    storage.put('bolt.didsa', {..._singlePartPayload(id: 'part-bolt', name: 'Bolt'), 'schema_version': 1});
+    storage.put('top.didsa', _singlePartPayload(id: 'part-top', name: 'Top', occurrences: [_occurrence('occ-1', 'bolt.didsa')]));
+    await expectLater(
+      composer.compose(root, 'top.didsa'),
+      throwsA(isA<FormatException>().having((e) => e.message, 'message', contains('bolt.didsa is a version 1 save'))),
+    );
+  });
+
+  test('the composed payload carries the root file\'s schema_version', () async {
+    storage.put('bolt.didsa', _singlePartPayload(id: 'part-bolt', name: 'Bolt'));
+    storage.put('top.didsa', _singlePartPayload(id: 'part-top', name: 'Top', occurrences: [_occurrence('occ-1', 'bolt.didsa')]));
+    final result = await composer.compose(root, 'top.didsa');
+    expect(result.documentPayload['schema_version'], 2);
   });
 
   // B3 (P3's review): a project file that is valid JSON of the wrong shape was a TypeError nobody caught, so the Open banner never came; it

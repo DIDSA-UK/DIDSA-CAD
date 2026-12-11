@@ -201,7 +201,7 @@ Future<http.Response> Function(http.Request) _fullOrchestrationHandler() {
       final partId = request.url.queryParameters['part_id'] ?? 'part-$partCount';
       return http.Response(
         jsonEncode({
-          'schema_version': 1,
+          'schema_version': 2,
           'document': {
             'id': 'doc-$partId',
             'root_part_id': partId,
@@ -651,7 +651,7 @@ I found one distinct part.
       if (path == '/document/export/native') {
         return http.Response(
           jsonEncode({
-            'schema_version': 1,
+            'schema_version': 2,
             'document': {
               'id': 'doc-part-1',
               'root_part_id': 'part-1',

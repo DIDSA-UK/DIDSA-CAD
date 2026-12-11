@@ -1,7 +1,7 @@
 """The Part id of a native file, for the part-id index (the moved-files rule).
 
 Reads ONE field: `document.root_part_id` of a native project file (backend/app/document/native_format.py, `export_native`:
-`{"schema_version": 1, "document": {"root_part_id": "...", "parts": [...]}}`). Nothing else in the file is looked at or kept, and
+`{"schema_version": 2, "document": {"root_part_id": "...", "parts": [...]}}`). Nothing else in the file is looked at or kept, and
 nothing is imported from the backend. A file that is not native JSON, is unreadable, is over MAX_BYTES, or has no string
 root_part_id gets None.
 """

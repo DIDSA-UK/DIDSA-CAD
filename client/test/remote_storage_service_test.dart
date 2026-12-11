@@ -22,7 +22,7 @@ import 'package:didsa_cad_client/storage/storage_service.dart';
 import 'support/fake_project_store.dart';
 
 Map<String, dynamic> nativeFile(String partId, {String? name, List<Map<String, dynamic>> occurrences = const [], int marker = 0}) => {
-      'schema_version': 1,
+      'schema_version': 2,
       'document': {
         'id': 'doc-$partId',
         'root_part_id': partId,

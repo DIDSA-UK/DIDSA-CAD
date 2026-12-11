@@ -79,7 +79,7 @@ class _FakeStorageService with FileByFileCommit implements StorageService {
 }
 
 Map<String, dynamic> _part(String id, {List<Map<String, dynamic>> occurrences = const []}) => {
-      'schema_version': 1,
+      'schema_version': 2,
       'document': {
         'id': 'doc-$id',
         'root_part_id': id,
@@ -327,7 +327,7 @@ void main() {
 
       // Save the parent alone: b.didsa is still on disk with the old id, so the saved reference must say so.
       final topExport = {
-        'schema_version': 1,
+        'schema_version': 2,
         'document': {
           'id': 'doc',
           'root_part_id': 'top',
@@ -365,7 +365,7 @@ void main() {
     test('an unresolved reference keeps its stored id when saved (it is what the file is looked for by)', () async {
       storage.put('Plate.didsa', _part('not-the-plate'));
       final export = {
-        'schema_version': 1,
+        'schema_version': 2,
         'document': {
           'id': 'doc',
           'root_part_id': 'top',
@@ -393,7 +393,7 @@ void main() {
     test('Save All writes a file placed by another first', () async {
       storage.put('child.didsa', _part('child'));
       final export = {
-        'schema_version': 1,
+        'schema_version': 2,
         'document': {
           'id': 'doc',
           'root_part_id': 'top',

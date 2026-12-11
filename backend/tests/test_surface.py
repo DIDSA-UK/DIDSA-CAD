@@ -343,6 +343,7 @@ def test_surface_feature_round_trips_through_native_export_import():
         assert round_tripped["end_distance"] == 5.0
         assert round_tripped["direction_ref"] == {
             "edge_ref": None,
+            "face_ref": None,
             "sketch_line_ref": None,
             "fixed_axis": "x",
         }

@@ -120,7 +120,10 @@ class PartResponse(BaseModel):
     face_appearances: list["FaceAppearanceSchema"] = []
     # Hide / Show state (`PATCH /parts/{id}/visibility`); see `Part.hidden_feature_ids`.
     hidden_feature_ids: list[str] = []
-    # Per default plane (sorted, from "XY" / "XZ" / "YZ"); `reference_planes_hidden` stays as "all three" for older clients.
+    # The hidden Origin items (`docs/origin-scope.md` section 4.2), in `ORIGIN_ITEM_IDS` order; empty = all seven shown.
+    hidden_origin_items: list[str] = []
+    # Transition fields (removed by O5a's cleanup), derived from `hidden_origin_items`: its planes (sorted, from "XY" / "XZ" / "YZ"),
+    # and whether all three are hidden.
     hidden_reference_planes: list[str] = []
     reference_planes_hidden: bool = False
 
@@ -128,12 +131,14 @@ class PartResponse(BaseModel):
 class PartVisibilityUpdate(BaseModel):
     """`PATCH /parts/{part_id}/visibility`: hides (`hidden=True`) or shows (`hidden=False`) every named target. `feature_ids`
     are explicit Features, `categories` are resolved on the server from each Feature's `produces` at call time, and
-    `reference_planes` toggles all three default planes and `reference_plane_ids` names single planes (both may be given: the
-    union). Each list is optional but at least one target is required."""
+    `origin_item_ids` names Origin items (the point, the axes, the planes: `docs/origin-scope.md` section 3). The older
+    `reference_planes` (all three default planes) and `reference_plane_ids` (single planes) are kept for the transition (removed by
+    O5a's cleanup); every one given is applied (the union). Each list is optional but at least one target is required."""
 
     hidden: bool
     feature_ids: list[str] = []
     categories: list[Literal["plane", "sketch", "curve", "body", "surface"]] = []
+    origin_item_ids: list[Literal["origin", "x", "y", "z", "XY", "XZ", "YZ"]] = []
     reference_planes: bool = False
     reference_plane_ids: list[Literal["XY", "XZ", "YZ"]] = []
 
@@ -142,6 +147,8 @@ class PartVisibilityResponse(BaseModel):
     """A Part's whole Hide / Show state; the client replaces its copy with this, never patches it."""
 
     hidden_feature_ids: list[str]
+    hidden_origin_items: list[str]
+    # Transition fields, derived from `hidden_origin_items` (as `PartResponse`).
     hidden_reference_planes: list[str]
     reference_planes_hidden: bool
 
@@ -710,12 +717,38 @@ class ConvertFaceResponse(BaseModel):
 class PointRefSchema(BaseModel):
     """C4: the wire counterpart to `app.document.models.PointRef` - exactly
     one of `vertex_ref`/`sketch_point_ref` should be supplied, matching
-    `PointRef`'s own "one of two optional fields" convention (see its
+    `PointRef`'s own "one of three optional fields" convention (see its
     docstring); not enforced here, checked by
-    `app.document.router._validate_create_plane_payload`."""
+    `app.document.router._validate_point_ref`."""
 
     vertex_ref: SubShapeRefSchema | None = None
     sketch_point_ref: SketchEntityRefSchema | None = None
+    # The part origin (`docs/origin-scope.md` section 4.2): exactly one of the three (`app.document.router._validate_point_ref`).
+    fixed_point: Literal["origin"] | None = None
+
+
+class AxisRefSchema(BaseModel):
+    """The wire counterpart to `app.document.models.AxisRef` (`docs/origin-scope.md` section 4.2): exactly one of `fixed_axis`
+    (an Origin axis), `edge_ref`, `face_ref` (a cylinder) or `sketch_line_ref` should be supplied; not enforced here, checked by
+    `app.document.router._validate_axis_ref`. It replaced `PatternDirectionRefSchema` and `PatternAxisRefSchema` and keeps their
+    key names, so an older client's request still parses and a response only gains keys."""
+
+    edge_ref: SubShapeRefSchema | None = None
+    face_ref: SubShapeRefSchema | None = None
+    sketch_line_ref: SketchEntityRefSchema | None = None
+    fixed_axis: FixedAxis | None = None
+
+
+def _exactly_one_revolve_axis(model: BaseModel, required: bool) -> BaseModel:
+    """A Revolve body's axis (`docs/origin-scope.md` section 4.2): `axis` (an `AxisRefSchema`), or the old `axis_ref` (a Sketch Line,
+    the transition field, removed by O5a's cleanup). Create and preview take exactly one; update takes at most one (neither keeps
+    the axis). A 422 otherwise."""
+    given = sum(getattr(model, name) is not None for name in ("axis", "axis_ref"))
+    if given > 1:
+        raise ValueError("give axis or axis_ref, not both")
+    if required and given == 0:
+        raise ValueError("axis (or the older axis_ref) is required")
+    return model
 
 
 class SketchOriginSchema(BaseModel):
@@ -1141,7 +1174,9 @@ class RevolveFeatureCreate(BaseModel):
     `profile_refs` mirrors `ExtrudeFeatureCreate.profile_refs` exactly."""
 
     sketch_feature_id: str
-    axis_ref: SketchEntityRefSchema
+    # The axis: `axis`, or the older `axis_ref` (a Sketch Line; transition field), exactly one (`_exactly_one_revolve_axis`).
+    axis: AxisRefSchema | None = None
+    axis_ref: SketchEntityRefSchema | None = None
     angle: float
     mode: RevolveMode
     target_body_ids: list[str] = []
@@ -1149,6 +1184,10 @@ class RevolveFeatureCreate(BaseModel):
     # Thin revolve: see `app.document.models.RevolveFeature.thickness`.
     thickness: float | None = None
     thickness_direction: ThicknessDirection = ThicknessDirection.OUTWARD
+
+    @model_validator(mode="after")
+    def _one_axis(self):
+        return _exactly_one_revolve_axis(self, required=True)
 
 
 class RevolveFeatureUpdate(BaseModel):
@@ -1158,6 +1197,8 @@ class RevolveFeatureUpdate(BaseModel):
     Sketch), only the axis/angle/mode/targets/profile selection of whichever
     Sketch this Feature already revolves."""
 
+    # At most one of `axis` / the older `axis_ref` (transition field); neither keeps the axis.
+    axis: AxisRefSchema | None = None
     axis_ref: SketchEntityRefSchema | None = None
     angle: float | None = None
     mode: RevolveMode | None = None
@@ -1167,12 +1208,18 @@ class RevolveFeatureUpdate(BaseModel):
     thickness: float | None = None
     thickness_direction: ThicknessDirection | None = None
 
+    @model_validator(mode="after")
+    def _one_axis(self):
+        return _exactly_one_revolve_axis(self, required=False)
+
 
 class RevolveFeatureResponse(FeatureResponseBase):
     type: Literal["revolve"] = "revolve"
     id: str
     sketch_feature_id: str
-    axis_ref: SketchEntityRefSchema
+    axis: AxisRefSchema
+    # Transition field (`docs/origin-scope.md` section 4.2, removed by O5a's cleanup): the axis when it is a Sketch Line, else null.
+    axis_ref: SketchEntityRefSchema | None = None
     angle: float
     mode: RevolveMode
     locked: bool
@@ -1466,39 +1513,13 @@ class SplitFeatureResponse(FeatureResponseBase):
     produces: Produces
 
 
-class PatternDirectionRefSchema(BaseModel):
-    """Pattern/Mirror scoping's Phase 2 (`docs/pattern-mirror-scope.md`
-    §2.2/§2.5): the wire counterpart to `app.document.models.
-    PatternDirectionRef` - exactly one of `edge_ref`/`sketch_line_ref`/
-    `fixed_axis` should be supplied, matching `PlaneRefSchema`'s own "one of
-    three optional fields" convention (see its docstring); not enforced
-    here, checked by `app.document.router._validate_pattern_direction_ref`."""
-
-    edge_ref: SubShapeRefSchema | None = None
-    sketch_line_ref: SketchEntityRefSchema | None = None
-    fixed_axis: FixedAxis | None = None
-
-
-class PatternAxisRefSchema(BaseModel):
-    """Pattern/Mirror scoping's Phase 4 (`docs/pattern-mirror-scope.md`
-    §2.3/§2.7): the wire counterpart to `app.document.models.
-    PatternAxisRef` - exactly one of `edge_ref`/`face_ref`/`sketch_line_ref`
-    should be supplied, matching `PatternDirectionRefSchema`'s own "one of
-    three optional fields" convention; not enforced here, checked by
-    `app.document.router._validate_pattern_axis_ref`."""
-
-    edge_ref: SubShapeRefSchema | None = None
-    face_ref: SubShapeRefSchema | None = None
-    sketch_line_ref: SketchEntityRefSchema | None = None
-
-
 class MoveBodyFeatureCreate(BaseModel):
     """Direct Editing family (third entry, "Move/Copy Body"): creates a
     `MoveBodyFeature` translating `body_id` by `delta` and/or rotating it
     `rotation_angle_degrees` around `rotation_axis` (reuses
-    `PatternAxisRefSchema` verbatim - see `app.document.router._validate_
-    pattern_axis_ref` for the same "exactly one of edge_ref/face_ref/
-    sketch_line_ref" check Circular Pattern's own `axis` already gets).
+    `AxisRefSchema` - see `app.document.router._validate_axis_ref` for
+    the same "exactly one of fixed_axis/edge_ref/face_ref/sketch_line_ref"
+    check Circular Pattern's own `axis` already gets).
     `rotation_axis=None` (the default) means no rotation - translate-only
     is the common case. `make_copy` (default `False`) mirrors
     `BooleanFeature.consume_tool_bodies`'s plain-bool convention. Named
@@ -1510,7 +1531,7 @@ class MoveBodyFeatureCreate(BaseModel):
 
     body_id: str
     delta: tuple[float, float, float] = (0.0, 0.0, 0.0)
-    rotation_axis: PatternAxisRefSchema | None = None
+    rotation_axis: AxisRefSchema | None = None
     rotation_angle_degrees: float = 0.0
     make_copy: bool = False
 
@@ -1521,7 +1542,7 @@ class MoveBodyFeatureUpdate(BaseModel):
 
     body_id: str | None = None
     delta: tuple[float, float, float] | None = None
-    rotation_axis: PatternAxisRefSchema | None = None
+    rotation_axis: AxisRefSchema | None = None
     rotation_angle_degrees: float | None = None
     make_copy: bool | None = None
 
@@ -1531,7 +1552,7 @@ class MoveBodyFeatureResponse(FeatureResponseBase):
     id: str
     body_id: str
     delta: tuple[float, float, float]
-    rotation_axis: PatternAxisRefSchema | None
+    rotation_axis: AxisRefSchema | None
     rotation_angle_degrees: float
     make_copy: bool
     locked: bool
@@ -1618,7 +1639,7 @@ class MoveFaceFeatureCreate(BaseModel):
     face_refs: list[SubShapeRefSchema] = []
     offset_distance: float | None = None
     delta: tuple[float, float, float] | None = None
-    direction_ref: PatternDirectionRefSchema | None = None
+    direction_ref: AxisRefSchema | None = None
     direction_distance: float | None = None
 
 
@@ -1634,7 +1655,7 @@ class MoveFaceFeatureUpdate(BaseModel):
     face_refs: list[SubShapeRefSchema] | None = None
     offset_distance: float | None = None
     delta: tuple[float, float, float] | None = None
-    direction_ref: PatternDirectionRefSchema | None = None
+    direction_ref: AxisRefSchema | None = None
     direction_distance: float | None = None
 
 
@@ -1644,7 +1665,7 @@ class MoveFaceFeatureResponse(FeatureResponseBase):
     face_refs: list[SubShapeRefSchema]
     offset_distance: float | None
     delta: tuple[float, float, float] | None
-    direction_ref: PatternDirectionRefSchema | None
+    direction_ref: AxisRefSchema | None
     direction_distance: float | None
     locked: bool
     # B1: see SketchFeatureResponse.produces above - always BODY for a
@@ -1662,7 +1683,7 @@ class SurfaceFeatureCreate(BaseModel):
 
     `start_distance`/`end_distance` share `ExtrudeFeatureCreate`'s own
     signed-distance convention exactly. `direction_ref` reuses
-    `PatternDirectionRefSchema` verbatim - omitted (the default) extrudes
+    `AxisRefSchema` verbatim - omitted (the default) extrudes
     normal to the backing Sketch's own host plane. `profile_refs` mirrors
     `ExtrudeFeatureCreate.profile_refs` exactly - see that field's own
     docstring."""
@@ -1670,7 +1691,7 @@ class SurfaceFeatureCreate(BaseModel):
     sketch_feature_id: str
     start_distance: float
     end_distance: float
-    direction_ref: PatternDirectionRefSchema | None = None
+    direction_ref: AxisRefSchema | None = None
     profile_refs: list[SketchEntityRefSchema] = []
 
 
@@ -1686,7 +1707,7 @@ class SurfaceFeatureUpdate(BaseModel):
     sketch_feature_id: str | None = None
     start_distance: float | None = None
     end_distance: float | None = None
-    direction_ref: PatternDirectionRefSchema | None = None
+    direction_ref: AxisRefSchema | None = None
     profile_refs: list[SketchEntityRefSchema] | None = None
 
 
@@ -1696,7 +1717,7 @@ class SurfaceFeatureResponse(FeatureResponseBase):
     sketch_feature_id: str
     start_distance: float
     end_distance: float
-    direction_ref: PatternDirectionRefSchema | None = None
+    direction_ref: AxisRefSchema | None = None
     profile_refs: list[SketchEntityRefSchema] = []
     locked: bool
     # B1: see SketchFeatureResponse.produces above - always SURFACE for a
@@ -1744,22 +1765,36 @@ class RevolveSurfaceFeatureCreate(BaseModel):
     valid, mirroring `SurfaceFeatureCreate`'s own tolerance."""
 
     sketch_feature_id: str
-    axis_ref: SketchEntityRefSchema
+    # As `RevolveFeatureCreate`: `axis`, or the older `axis_ref` (transition field), exactly one.
+    axis: AxisRefSchema | None = None
+    axis_ref: SketchEntityRefSchema | None = None
     angle: float
     profile_refs: list[SketchEntityRefSchema] = []
 
+    @model_validator(mode="after")
+    def _one_axis(self):
+        return _exactly_one_revolve_axis(self, required=True)
+
 
 class RevolveSurfaceFeatureUpdate(BaseModel):
+    # At most one of `axis` / the older `axis_ref` (transition field); neither keeps the axis.
+    axis: AxisRefSchema | None = None
     axis_ref: SketchEntityRefSchema | None = None
     angle: float | None = None
     profile_refs: list[SketchEntityRefSchema] | None = None
+
+    @model_validator(mode="after")
+    def _one_axis(self):
+        return _exactly_one_revolve_axis(self, required=False)
 
 
 class RevolveSurfaceFeatureResponse(FeatureResponseBase):
     type: Literal["revolve_surface"] = "revolve_surface"
     id: str
     sketch_feature_id: str
-    axis_ref: SketchEntityRefSchema
+    axis: AxisRefSchema
+    # Transition field: the axis when it is a Sketch Line, else null (as `RevolveFeatureResponse.axis_ref`).
+    axis_ref: SketchEntityRefSchema | None = None
     angle: float
     profile_refs: list[SketchEntityRefSchema] = []
     locked: bool
@@ -1846,15 +1881,15 @@ class PatternFeatureCreate(BaseModel):
     source_body_ids: list[str]
     source_feature_ids: list[str] = []
     pattern_type: PatternType = PatternType.RECTANGULAR
-    direction_1: PatternDirectionRefSchema | None = None
+    direction_1: AxisRefSchema | None = None
     count_1: int = 1
     spacing_1: float = 0.0
     reverse_1: bool = False
-    direction_2: PatternDirectionRefSchema | None = None
+    direction_2: AxisRefSchema | None = None
     count_2: int = 1
     spacing_2: float = 0.0
     reverse_2: bool = False
-    axis: PatternAxisRefSchema | None = None
+    axis: AxisRefSchema | None = None
     count_angular: int = 1
     angle_total: float = 360.0
     reverse_angular: bool = False
@@ -1892,15 +1927,15 @@ class PatternFeatureUpdate(BaseModel):
 
     source_body_ids: list[str] | None = None
     source_feature_ids: list[str] | None = None
-    direction_1: PatternDirectionRefSchema | None = None
+    direction_1: AxisRefSchema | None = None
     count_1: int | None = None
     spacing_1: float | None = None
     reverse_1: bool | None = None
-    direction_2: PatternDirectionRefSchema | None = None
+    direction_2: AxisRefSchema | None = None
     count_2: int | None = None
     spacing_2: float | None = None
     reverse_2: bool | None = None
-    axis: PatternAxisRefSchema | None = None
+    axis: AxisRefSchema | None = None
     count_angular: int | None = None
     angle_total: float | None = None
     reverse_angular: bool | None = None
@@ -1919,15 +1954,15 @@ class PatternFeatureResponse(FeatureResponseBase):
     source_body_ids: list[str]
     source_feature_ids: list[str] = []
     pattern_type: PatternType
-    direction_1: PatternDirectionRefSchema | None = None
+    direction_1: AxisRefSchema | None = None
     count_1: int
     spacing_1: float
     reverse_1: bool
-    direction_2: PatternDirectionRefSchema | None = None
+    direction_2: AxisRefSchema | None = None
     count_2: int
     spacing_2: float
     reverse_2: bool
-    axis: PatternAxisRefSchema | None = None
+    axis: AxisRefSchema | None = None
     count_angular: int
     angle_total: float
     reverse_angular: bool
@@ -3760,13 +3795,15 @@ class MidplaneRefSchema(BaseModel):
 class MateEntityRefResponse(BaseModel):
     """One side of a `MateResponse` - see `app.document.models.
     MateEntityRef`'s own docstring. Exactly one of `subshape_ref`/
-    `plane_ref`/`point_ref`/`midplane` is ever set."""
+    `plane_ref`/`point_ref`/`midplane`/`axis_ref` is ever set."""
 
     occurrence_id: str
     subshape_ref: SubShapeRefSchema | None = None
     plane_ref: PlaneRefSchema | None = None
     point_ref: PointRefSchema | None = None
     midplane: MidplaneRefSchema | None = None
+    # An axis (`docs/origin-scope.md` section 4.2): an Origin axis, an edge, a cylinder or a Sketch Line.
+    axis_ref: AxisRefSchema | None = None
 
 
 class BranchChangeRequest(BaseModel):

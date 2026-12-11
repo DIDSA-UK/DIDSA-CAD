@@ -81,7 +81,7 @@ def _create_ellipse_sketch_feature(
     """An Ellipse-profile Sketch, extruded to a Body whose curved
     boundary edges are elliptical (`GeomAbs_Ellipse`) - neither circular
     nor straight, so a genuinely unsupported `axis` `edge_ref` shape for
-    `_axis_from_ref`'s rejection test below."""
+    `resolve_axis_ref`'s rejection test below."""
     feature = _create_sketch_feature(part_id, plane)
     center = _add_point(feature["sketch_id"], 0.0, 0.0)
     response = client.post(
@@ -446,7 +446,7 @@ def test_circular_pattern_via_a_sketch_line_axis_succeeds():
 def test_circular_pattern_via_a_straight_edge_axis_succeeds_and_rotates_correctly():
     """A straight Body edge is now (Pattern/Mirror Phase 4 revision) a
     valid Circular Pattern axis in its own right, not just a circular
-    edge/cylindrical face - `_axis_from_ref` resolves it via the edge's
+    edge/cylindrical face - `resolve_axis_ref` resolves it via the edge's
     own `gp_Lin` (`Location()`/`Direction()`), the same idea as a real
     axle running along that edge. Uses a dedicated axis-defining box whose
     `(x0=0, y0=0)` corner sits exactly at the world origin, so one of its
@@ -740,8 +740,8 @@ def test_cascade_deleting_the_sketch_owning_a_sketch_line_axis_takes_the_pattern
 #
 # Unit tests drive `_circular_instances` directly on an asymmetric L-shaped
 # solid (two fused boxes, offset from the axis) so every orientation
-# difference is geometrically detectable; `_axis_from_ref` is monkeypatched
-# to the world Z axis so no Part/axis reference has to be built.
+# difference is geometrically detectable; the axis is the Origin's Z axis
+# (`AxisRef.fixed_axis`), so no Part geometry has to be built for it.
 
 
 def _l_shaped_seed():
@@ -797,20 +797,15 @@ def _rounded(points) -> set[tuple[float, float, float]]:
 
 
 def _circular_instances_for_mode(monkeypatch, mode, *, count: int = 4):
-    from OCC.Core.gp import gp_Ax1, gp_Dir, gp_Pnt
-
     from app.document import pattern as pattern_module
-    from app.document.models import Part, PatternAxisRef, PatternFeature, PatternType
+    from app.document.models import AxisRef, FixedAxis, Part, PatternFeature, PatternType
 
-    monkeypatch.setattr(
-        pattern_module, "_axis_from_ref", lambda *_args, **_kwargs: gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1))
-    )
     seed = _l_shaped_seed()
     feature = PatternFeature(
         id="pattern",
         source_body_ids=["seed"],
         pattern_type=PatternType.CIRCULAR,
-        axis=PatternAxisRef(),
+        axis=AxisRef(fixed_axis=FixedAxis.Z),
         count_angular=count,
         orientation_mode=mode,
     )

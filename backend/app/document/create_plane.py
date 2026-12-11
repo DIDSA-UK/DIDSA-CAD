@@ -1083,7 +1083,12 @@ def resolve_point_ref_position(
     needs the exact same "resolve a `PointRef` to a world position" logic
     for a mate's own point-like references, mirroring `resolve_plane_ref`'s
     own identical public-promotion precedent in this same file. Behavior is
-    unchanged - only the name and its one call site below moved."""
+    unchanged - only the name and its one call site below moved.
+
+    `fixed_point` (`docs/origin-scope.md` section 4.3): the part origin, (0, 0, 0) in the Part's own frame - a three-point plane
+    through it, a Sketch whose placement origin is it (projected onto its plane), a mate to it."""
+    if point_ref.fixed_point is not None:
+        return (0.0, 0.0, 0.0)
     if point_ref.vertex_ref is not None:
         point = _resolve_vertex_position(bodies, point_ref.vertex_ref)
         return (point.X(), point.Y(), point.Z())

@@ -18,6 +18,7 @@ import time
 
 from fastapi.testclient import TestClient
 
+from app.document.native_format import SCHEMA_VERSION
 from app.main import app
 from tests.conftest import TEST_API_KEY
 from tests.gear_train_demo_motion_source import DEMO
@@ -65,7 +66,7 @@ def _payload(scenario: str) -> tuple[dict, str]:
         parts.append(_part(f"sub{s}", f"Sub {s}", leaves))
         subs.append(_occ(s, f"sub{s}"))
     parts.append(_part("bench_root", "Distinct parts", subs))
-    return {"schema_version": 1, "document": {"id": "bench", "root_part_id": "bench_root", "parts": parts}, "sketches": []}, "bench_root"
+    return {"schema_version": SCHEMA_VERSION, "document": {"id": "bench", "root_part_id": "bench_root", "parts": parts}, "sketches": []}, "bench_root"
 
 
 def main(scenario: str) -> None:

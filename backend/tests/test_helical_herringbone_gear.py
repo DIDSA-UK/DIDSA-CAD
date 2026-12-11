@@ -12,6 +12,7 @@ import math
 from fastapi.testclient import TestClient
 
 from app.document.gear_math import helical_twist_angle
+from app.document.native_format import SCHEMA_VERSION
 from app.main import app
 from tests.conftest import TEST_API_KEY
 
@@ -440,7 +441,7 @@ def test_native_import_of_a_pre_workstream_4a_gear_defaults_to_straight_teeth():
         # No helix_angle_degrees/herringbone keys - pre-Workstream-4a shape.
     }
     document_dict = {
-        "schema_version": 1,
+        "schema_version": SCHEMA_VERSION,
         "document": {
             "id": "legacy-doc",
             "parts": [{"id": "legacy-part", "name": "Legacy Part", "features": [legacy_gear_dict]}],

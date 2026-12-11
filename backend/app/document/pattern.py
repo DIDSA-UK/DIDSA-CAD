@@ -20,45 +20,28 @@ import math
 
 from fastapi import HTTPException
 from OCC.Core.BRep import BRep_Builder
-from OCC.Core.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_Transform
 from OCC.Core.BRepGProp import brepgprop
-from OCC.Core.GeomAbs import GeomAbs_Circle, GeomAbs_Cylinder, GeomAbs_Line
 from OCC.Core.GProp import GProp_GProps
-from OCC.Core.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
-from OCC.Core.TopoDS import TopoDS_Compound, TopoDS_Shape, topods
+from OCC.Core.gp import gp_Pnt, gp_Trsf, gp_Vec
+from OCC.Core.TopoDS import TopoDS_Compound, TopoDS_Shape
 
 from app.document.reference_history import note_operation
-from app.document.create_plane import resolve_sketch_basis
-from app.document.extrude import basis_point_to_world, compute_part_bodies, resolve_subshape_from_bodies
+from app.document.extrude import compute_part_bodies
 from app.document.graph import (
     body_ids_for_feature_id,
-    sketch_feature_id_for_sketch,
     tool_feature_qualifies,
 )
+from app.document.origin_refs import axis_ref_direction, resolve_axis_ref
 from app.document.models import (
-    FixedAxis,
     Part,
-    PatternAxisRef,
-    PatternDirectionRef,
     PatternFeature,
     PatternOrientationMode,
     PatternType,
-    SketchFeature,
-    SubShapeRef,
 )
-from app.sketch.models import Line, SketchEntityType
-from app.sketch.store import get_sketch_or_404, resolve_sketch_entity
 
 logger = logging.getLogger(__name__)
-
-_FIXED_AXIS_DIRECTIONS: dict[FixedAxis, gp_Dir] = {
-    FixedAxis.X: gp_Dir(1.0, 0.0, 0.0),
-    FixedAxis.Y: gp_Dir(0.0, 1.0, 0.0),
-    FixedAxis.Z: gp_Dir(0.0, 0.0, 1.0),
-}
-
 
 def _pattern_source_not_found(body_id: str) -> HTTPException:
     """One of `source_body_ids`' entries doesn't currently resolve to a Body
@@ -105,36 +88,6 @@ def effective_pattern_source_body_ids(bodies: dict[str, TopoDS_Shape], feature: 
     return ordered
 
 
-def _non_linear_edge(ref: SubShapeRef) -> HTTPException:
-    """A `direction_1`/`direction_2` `edge_ref` that resolves to a real edge
-    but not a straight one - a curved edge has no single well-defined
-    direction to translate along. Same structured envelope and `type` string
-    as `app.document.create_plane._non_linear_edge` (a different module's
-    own instance of the identical check - `create_plane.py`'s own edge-
-    direction validation is for `NORMAL_TO_EDGE_THROUGH_VERTEX`, not
-    reusable directly since it's bound to that module's own error-detail
-    shape, but the underlying condition and `type` string are the same
-    concept and kept identical for a client that pattern-matches on it)."""
-    return HTTPException(
-        status_code=422,
-        detail={"type": "non_linear_edge", "body_id": ref.body_id, "index": ref.index},
-    )
-
-
-def _invalid_direction_ref() -> HTTPException:
-    """A `direction_1`/`direction_2` `sketch_line_ref` that cannot be used
-    as a pattern direction - the entity doesn't exist, isn't a Line, is
-    degenerate (zero-length), or its owning SketchFeature can't be found.
-    Mirrors `app.document.revolve._invalid_axis_ref`'s identical reasoning
-    for `RevolveFeature.axis_ref`, generalized to a direction rather than a
-    full axis - deliberately its own structured error rather than the
-    generic `missing_reference` an unresolvable bare `SketchEntityRef`
-    raises, so a client can tell "this ref doesn't resolve to anything at
-    all" apart from "this ref resolves, just not to something usable as a
-    pattern direction"."""
-    return HTTPException(status_code=422, detail={"type": "invalid_direction_ref"})
-
-
 def _pattern_failed(body_id: str) -> HTTPException:
     """`BRepBuilderAPI_Transform` produced an invalid result for the seed
     Body named by `body_id` - rare for a rigid translation (unlike a
@@ -143,194 +96,6 @@ def _pattern_failed(body_id: str) -> HTTPException:
     OCCT failure surface as an uncaught 500" reason every other structured
     geometry error in this codebase exists for."""
     return HTTPException(status_code=422, detail={"type": "pattern_failed", "body_id": body_id})
-
-
-def _unsupported_axis_edge(ref: SubShapeRef) -> HTTPException:
-    """Pattern/Mirror Phase 4 (revised): an `axis` `edge_ref` that resolves
-    to a real edge but is neither circular nor straight - a
-    Bezier/BSpline/elliptical edge has no single well-defined axis to
-    rotate around. A circular edge supplies a centre + axis directly
-    (`gp_Circ.Location()`/`Axis()`); a straight edge supplies an axis via
-    its own line (`gp_Lin.Location()`/`Direction()` - the same pivot a real
-    axle running along that edge would have). Same structured envelope
-    shape as `_non_linear_edge`, its own inverse-shaped sibling - kept as
-    `type: "unsupported_axis_edge"` rather than the original Phase 4
-    `"non_circular_edge"` name now that a straight edge is a valid axis
-    too, not just a circular one."""
-    return HTTPException(
-        status_code=422,
-        detail={"type": "unsupported_axis_edge", "body_id": ref.body_id, "index": ref.index},
-    )
-
-
-def _non_cylindrical_face(ref: SubShapeRef) -> HTTPException:
-    """Pattern/Mirror Phase 4: an `axis` `face_ref` that resolves to a real
-    face but not a cylindrical one - a planar/spherical/conical face has no
-    single well-defined rotation axis the way a cylinder's own does."""
-    return HTTPException(
-        status_code=422,
-        detail={"type": "non_cylindrical_face", "body_id": ref.body_id, "index": ref.index},
-    )
-
-
-def _invalid_axis_ref() -> HTTPException:
-    """Pattern/Mirror Phase 4: an `axis` `sketch_line_ref` that cannot be
-    used as a Circular Pattern axis - mirrors `_invalid_direction_ref`'s
-    identical reasoning, generalized to a full axis (origin + direction)
-    rather than a bare direction."""
-    return HTTPException(status_code=422, detail={"type": "invalid_axis_ref"})
-
-
-def _axis_from_ref(
-    part: Part,
-    bodies: dict[str, TopoDS_Shape],
-    ref: PatternAxisRef,
-    excluded_feature_ids: frozenset[str],
-) -> gp_Ax1:
-    """The world-space `gp_Ax1` `ref` resolves to - exactly one of
-    `edge_ref`/`face_ref`/`sketch_line_ref` is set (enforced by
-    `app.document.router._validate_pattern_axis_ref` before this is ever
-    called).
-
-    `edge_ref` must be either a circular edge or a straight edge
-    (`BRepAdaptor_Curve.GetType()` one of `GeomAbs_Circle`/`GeomAbs_Line` -
-    any other curve type, e.g. Bezier/BSpline/elliptical, has no single
-    well-defined axis and is rejected via `_unsupported_axis_edge`). A
-    circular edge's own OCCT `gp_Circ` already carries a centre
-    (`Location()`) and axis (`Axis().Direction()`), the same raw
-    extraction `app.document.extrude.resolve_circular_edge_arc` performs
-    for the sketcher's own edge-dimensioning work, but without that
-    function's extra basis-projection step (a Circular Pattern axis needs
-    no 2D sketch-plane coordinates at all, unlike that function's own
-    Arc-materialization use case - see `docs/pattern-mirror-scope.md`
-    §2.7's own note on why this is a thin new wrapper rather than a
-    reuse). A straight edge's own OCCT `gp_Lin` gives an axis directly too
-    (`Location()`/`Direction()`) - the same idea as a real axle running
-    along that edge, and a genuinely useful axis source in its own right
-    (e.g. a Body's own straight side edge, rather than needing a separate
-    circular/cylindrical reference feature just to define a pivot).
-    `face_ref` must be a cylindrical face (`BRepAdaptor_Surface.GetType()
-    == GeomAbs_Cylinder`) - its own OCCT `gp_Cylinder.Axis()` gives the
-    identical `gp_Ax1` shape directly. `sketch_line_ref` mirrors
-    `app.document.revolve._resolve_axis`'s own Sketch-Line-to-`gp_Ax1`
-    resolution exactly (restricted to `SketchEntityType.LINE`, same "not
-    required to belong to the same Sketch as the Profile"
-    independence)."""
-    if ref.edge_ref is not None:
-        shape = resolve_subshape_from_bodies(bodies, ref.edge_ref)
-        edge = topods.Edge(shape)
-        curve = BRepAdaptor_Curve(edge)
-        curve_type = curve.GetType()
-        if curve_type == GeomAbs_Circle:
-            circle = curve.Circle()
-            return gp_Ax1(circle.Location(), circle.Axis().Direction())
-        if curve_type == GeomAbs_Line:
-            line = curve.Line()
-            return gp_Ax1(line.Location(), line.Direction())
-        raise _unsupported_axis_edge(ref.edge_ref)
-
-    if ref.face_ref is not None:
-        shape = resolve_subshape_from_bodies(bodies, ref.face_ref)
-        face = topods.Face(shape)
-        surface = BRepAdaptor_Surface(face, True)
-        if surface.GetType() != GeomAbs_Cylinder:
-            raise _non_cylindrical_face(ref.face_ref)
-        return surface.Cylinder().Axis()
-
-    if ref.sketch_line_ref is not None:
-        line_ref = ref.sketch_line_ref
-        if line_ref.entity_type != SketchEntityType.LINE:
-            raise _invalid_axis_ref()
-        try:
-            entity = resolve_sketch_entity(line_ref)
-        except HTTPException:
-            raise _invalid_axis_ref() from None
-        if not isinstance(entity, Line):
-            raise _invalid_axis_ref()
-
-        sketch_feature_id = sketch_feature_id_for_sketch(part, line_ref.sketch_id)
-        sketch_feature = part.get_feature(sketch_feature_id) if sketch_feature_id else None
-        if not isinstance(sketch_feature, SketchFeature):
-            raise _invalid_axis_ref()
-
-        sketch = get_sketch_or_404(line_ref.sketch_id)
-        basis = resolve_sketch_basis(part, sketch_feature, bodies, excluded_feature_ids)
-        start = sketch.points[entity.start_point_id]
-        end = sketch.points[entity.end_point_id]
-        origin = basis_point_to_world(basis, start.x, start.y)
-        end_world = basis_point_to_world(basis, end.x, end.y)
-        direction = gp_Vec(origin, end_world)
-        if direction.Magnitude() < 1e-9:
-            raise _invalid_axis_ref()
-        return gp_Ax1(origin, gp_Dir(direction))
-
-    raise _invalid_axis_ref()
-
-
-def direction_vector(
-    part: Part,
-    bodies: dict[str, TopoDS_Shape],
-    ref: PatternDirectionRef,
-    excluded_feature_ids: frozenset[str],
-) -> gp_Dir:
-    """The world-space unit direction `ref` resolves to - exactly one of
-    `edge_ref`/`sketch_line_ref`/`fixed_axis` is set (enforced by
-    `app.document.router._validate_pattern_direction_ref` before this is
-    ever called).
-
-    Public (no leading underscore) since `app.document.surface` also needs
-    it, to resolve a `SurfaceFeature.direction_ref` - mirrors `wire_for_
-    profile`'s own "public once a second module needs it" precedent (see
-    that function's own doc comment in `app.document.extrude`).
-
-    `edge_ref` reuses `app.document.create_plane`'s exact straight-edge-check
-    idiom (`BRepAdaptor_Curve(edge).GetType() == GeomAbs_Line`) - a curved
-    edge has no single direction. `sketch_line_ref` mirrors
-    `app.document.revolve._resolve_axis`'s own Sketch-Line resolution
-    (independently-resolved owning Sketch/basis, endpoints mapped through
-    that basis), just returning a bare direction instead of a full `gp_Ax1`
-    - a Rectangular Pattern only ever translates, it never needs the axis's
-    own origin point. `fixed_axis` is a plain lookup table - one of the
-    three world axes always exists, no resolution needed at all."""
-    if ref.edge_ref is not None:
-        shape = resolve_subshape_from_bodies(bodies, ref.edge_ref)
-        edge = topods.Edge(shape)
-        curve = BRepAdaptor_Curve(edge)
-        if curve.GetType() != GeomAbs_Line:
-            raise _non_linear_edge(ref.edge_ref)
-        return curve.Line().Direction()
-
-    if ref.sketch_line_ref is not None:
-        line_ref = ref.sketch_line_ref
-        if line_ref.entity_type != SketchEntityType.LINE:
-            raise _invalid_direction_ref()
-        try:
-            entity = resolve_sketch_entity(line_ref)
-        except HTTPException:
-            raise _invalid_direction_ref() from None
-        if not isinstance(entity, Line):
-            raise _invalid_direction_ref()
-
-        sketch_feature_id = sketch_feature_id_for_sketch(part, line_ref.sketch_id)
-        sketch_feature = part.get_feature(sketch_feature_id) if sketch_feature_id else None
-        if not isinstance(sketch_feature, SketchFeature):
-            raise _invalid_direction_ref()
-
-        sketch = get_sketch_or_404(line_ref.sketch_id)
-        basis = resolve_sketch_basis(part, sketch_feature, bodies, excluded_feature_ids)
-        start = sketch.points[entity.start_point_id]
-        end = sketch.points[entity.end_point_id]
-        origin = basis_point_to_world(basis, start.x, start.y)
-        end_world = basis_point_to_world(basis, end.x, end.y)
-        direction = gp_Vec(origin, end_world)
-        if direction.Magnitude() < 1e-9:
-            raise _invalid_direction_ref()
-        return gp_Dir(direction)
-
-    if ref.fixed_axis is not None:
-        return _FIXED_AXIS_DIRECTIONS[ref.fixed_axis]
-
-    raise _invalid_direction_ref()
 
 
 def _rectangular_instances(
@@ -353,12 +118,12 @@ def _rectangular_instances(
     own doc comment. `skip_indices` (Phase 3) is filtered out the same
     way - a skipped instance's `BRepBuilderAPI_Transform` is never even
     briefly built, cheaper than generate-then-discard."""
-    dir_1 = direction_vector(part, bodies, feature.direction_1, excluded_feature_ids)
+    dir_1 = axis_ref_direction(part, bodies, feature.direction_1, excluded_feature_ids)
     if feature.reverse_1:
         dir_1 = dir_1.Reversed()
     dir_2 = None
     if feature.count_2 > 1 and feature.direction_2 is not None:
-        dir_2 = direction_vector(part, bodies, feature.direction_2, excluded_feature_ids)
+        dir_2 = axis_ref_direction(part, bodies, feature.direction_2, excluded_feature_ids)
         if feature.reverse_2:
             dir_2 = dir_2.Reversed()
 
@@ -432,7 +197,7 @@ def _circular_instances(
       axis; the whole seed is then moved by a pure translation from the old
       centroid to the rotated one, so every copy keeps the seed's exact
       local orientation (no spin)."""
-    axis = _axis_from_ref(part, bodies, feature.axis, excluded_feature_ids)
+    axis = resolve_axis_ref(part, bodies, feature.axis, excluded_feature_ids)
     step_radians = math.radians(feature.angle_total / feature.count_angular)
     if feature.reverse_angular:
         step_radians = -step_radians
@@ -481,7 +246,7 @@ def resolve_pattern_from_bodies(
     `direction_1`/`direction_2`/`axis`, `count_1`/`count_2`/`count_
     angular`, `spacing_1`/`spacing_2`, `reverse_1`/`reverse_2`/`reverse_
     angular`, `skip_indices` all apply the same way to every source), so
-    `direction_vector`/`_axis_from_ref` are (harmlessly) re-resolved once
+    `axis_ref_direction`/`resolve_axis_ref` are (harmlessly) re-resolved once
     per source rather than hoisted out - simpler than threading a resolved
     direction/axis through, and every one of their own inputs is otherwise
     identical across sources anyway.
