@@ -392,16 +392,26 @@ def points_referenced_by_features(sketch_id: str) -> set[str]:
     Walks every Part's features generically - any `SketchEntityRef` with `entity_type == POINT` and this `sketch_id`, at any depth of dataclass / list / tuple /
     dict - rather than naming Loft and Create Plane, so a future feature that holds a Sketch Point is covered without touching this. A standalone Sketch
     (no document) gets the empty set."""
+    from app.sketch.models import SketchEntityType
+
+    return sketch_ids_referenced_by_features(sketch_id, SketchEntityType.POINT)
+
+
+def sketch_ids_referenced_by_features(sketch_id: str, entity_type=None) -> set[str]:
+    """The ids of the entities (or, with `entity_type`, only those of that type) of Sketch `sketch_id` that a Part feature of the current document
+    refers to through a `SketchEntityRef` at any depth (`points_referenced_by_features` is the Points' case). Also used for a world axis Line
+    (docs/origin-scope.md 5.1): a Revolve about it keeps it when its axis stops being parallel to the plane. A standalone Sketch (no document) gets
+    the empty set."""
     from dataclasses import fields, is_dataclass
 
     from app.document.store import get_document
-    from app.sketch.models import SketchEntityRef, SketchEntityType
+    from app.sketch.models import SketchEntityRef
 
     found: set[str] = set()
 
     def walk(value: object) -> None:
         if isinstance(value, SketchEntityRef):
-            if value.sketch_id == sketch_id and value.entity_type == SketchEntityType.POINT:
+            if value.sketch_id == sketch_id and (entity_type is None or value.entity_type == entity_type):
                 found.add(value.entity_id)
         elif is_dataclass(value) and not isinstance(value, type):
             for f in fields(value):

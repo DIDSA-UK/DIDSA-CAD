@@ -340,12 +340,13 @@ def sketch_edges(part, sketch_feature, *, construction: bool = False, basis=None
 
 
 def loose_point_ids(sketch: Sketch) -> list[str]:
-    """The Points of `sketch` (expanded) that belong to no entity: projected as Points. The origin and reference helpers are not among them."""
+    """The Points of `sketch` (expanded) that belong to no entity: projected as Points. Origin geometry (the origin, the axis tips) and
+    reference helpers are not among them."""
     used: set[str] = set()
     for entity in sketch.entities.values():
         used.update(sketch._entity_defining_point_ids(entity))
     return [
-        pid for pid in sketch.points if pid not in used and pid != sketch.origin_point_id and pid not in sketch.reference_ids
+        pid for pid in sketch.points if pid not in used and pid not in sketch.origin_geometry_point_ids and pid not in sketch.reference_ids
     ]
 
 

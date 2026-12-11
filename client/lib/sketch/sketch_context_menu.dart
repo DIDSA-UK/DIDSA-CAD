@@ -25,7 +25,9 @@ Future<void> showSketchEntityContextMenu(BuildContext context, SketchController 
   final construction = controller.availableConstructionToggles;
   final fix = controller.availableFixToggles;
   final deleteAction = sketchDeleteAction(context, controller);
-  final deleteReason = single?.kind == SelectionKind.point ? controller.selectedPointDeleteBlockedReason : null;
+  final deleteReason = single?.kind == SelectionKind.point || single?.kind == SelectionKind.line
+      ? controller.selectedPointDeleteBlockedReason
+      : null;
   final theme = Theme.of(context);
 
   final action = await showContextMenu<VoidCallback>(context, at: at, [

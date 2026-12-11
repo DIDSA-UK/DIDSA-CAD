@@ -95,10 +95,11 @@ def _structural_constraint_ids(sketch) -> set[str]:
 
 def _walk(sketch):
     """`(id, counter key, label)` for everything that is numbered, in stored order: points, entities, constraints, reference dimensions."""
-    origin_id = sketch.origin_point_id
+    origin_points = sketch.origin_geometry_point_ids  # the origin and the axis Lines' tips (docs/origin-scope.md 5.3): never numbered
+    axis_lines = sketch.world_axis_line_ids
     structural = _structural_constraint_ids(sketch)
     for point_id in sketch.points:
-        if point_id == origin_id:
+        if point_id in origin_points:
             continue
         reference = sketch.external_references.get(point_id)
         if reference is not None:
@@ -107,6 +108,8 @@ def _walk(sketch):
         else:
             yield point_id, "point", "Point"
     for entity_id, entity in sketch.entities.items():
+        if entity_id in axis_lines:
+            continue
         yield entity_id, entity.type, _ENTITY_LABELS.get(entity.type, entity.type.replace("_", " ").capitalize())
     for constraint_id, constraint in sketch.constraints.items():
         if constraint_id in structural:
@@ -144,7 +147,8 @@ def ensure_numbers(sketch) -> None:
 
 
 def number_of(sketch, item_id: str) -> int | None:
-    """The number of `item_id`, assigning numbers first when it has none yet. None for the origin Point and for ids that are not in the sketch."""
+    """The number of `item_id`, assigning numbers first when it has none yet. None for origin geometry (the origin Point, the axis Lines and their
+    tips) and for ids that are not in the sketch."""
     number = sketch.numbers.get(item_id)
     if number is not None:
         return number
@@ -153,9 +157,12 @@ def number_of(sketch, item_id: str) -> int | None:
 
 
 def name_of(sketch, item_id: str) -> str | None:
-    """`Line 3`, `D4`, `(D5)`, `Coincident 2`, `Part corner 2`, `Origin`; None when `item_id` is not in the sketch."""
+    """`Line 3`, `D4`, `(D5)`, `Coincident 2`, `Part corner 2`, `Origin`, `X axis`; None when `item_id` is not in the sketch."""
     if item_id == sketch.origin_point_id:
         return "Origin"
+    axis = sketch.world_axis_of(item_id)
+    if axis is not None:
+        return f"{axis.upper()} axis"  # an axis Line, or its tip (which no client shows)
     number = number_of(sketch, item_id)
     if number is None:
         return None
@@ -178,7 +185,7 @@ def set_number(sketch, item_id: str, number: int) -> bool:
     """Restores an earlier number on `item_id` (an undo that re-creates a deleted thing passes the number it had). Refused (False) when another live item of
     the same kind already has that number or `number` is not positive: the item keeps the number it was given. Never lowers a counter below a number in use;
     when `item_id` had just been given the highest number, that number is handed back so an undo does not leave a gap."""
-    if number < 1 or item_id == sketch.origin_point_id:
+    if number < 1 or sketch.is_origin_geometry(item_id):
         return False
     with _LOCK:
         ensure_numbers(sketch)

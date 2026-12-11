@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from tests.conftest import TEST_API_KEY
+from tests.test_sketch_part_origin import user_lines
 
 client = TestClient(app)
 client.headers.update({"X-API-Key": TEST_API_KEY})
@@ -1003,7 +1004,7 @@ def test_a_sketch_with_two_loops_needs_a_profile_pick_and_lofts_the_picked_one()
     assert ambiguous.status_code >= 400
     assert "exactly one profile" in str(ambiguous.json())
 
-    lines = client.get(f"/sketch/sketches/{bottom['sketch_id']}/lines").json()
+    lines = user_lines(bottom["sketch_id"])  # not the axis lines, which start at the origin too
     points = {p["id"]: p for p in client.get(f"/sketch/sketches/{bottom['sketch_id']}/points").json()}
     near_origin = next(
         line

@@ -1279,6 +1279,11 @@ class Sketch:
     # DIDSA-VR plan, phase 3: persistent reference (driven) dimensions, see `ReferenceDimension`. Persisted (additive).
     reference_dimensions: dict[str, ReferenceDimension] = field(default_factory=dict)
     _origin_point_id: str | None = field(default=None, repr=False)
+    # docs/origin-scope.md section 5 (O2): world axis ("x" / "y" / "z") -> the id of the locked construction Line that stands for it in this sketch. The Line runs
+    # from the origin Point (`start_point_id`) to a pinned tip Point (`end_point_id`); it is a segment here but means the infinite axis (trim / extend / split
+    # treat it so; clients draw it infinite). Made and placed by the document layer (`app.document.sketch_part_origin`): one for every world axis parallel to
+    # the sketch plane. A bare Sketch (the `/sketch` API with no SketchFeature) has none. Persisted (additive: written only when not empty).
+    world_axis_lines: dict[str, str] = field(default_factory=dict)
     # Sketcher-roadmap Phase 7 (2D Pattern/Mirror, §2.9 Option 2): lightweight,
     # non-solved instances - see SketchPatternInstance/SketchMirrorInstance's
     # own docstrings. Never contain real Points/entities themselves; expanded
@@ -1444,6 +1449,32 @@ class Sketch:
         if self._origin_point_id is None or self._origin_point_id not in self.points:
             self._origin_point_id = self.add_point(0.0, 0.0).id
         return self.points[self._origin_point_id]
+
+    @property
+    def world_axis_line_ids(self) -> frozenset[str]:
+        """The ids of the axis Lines (`world_axis_lines`) that exist."""
+        return frozenset(line_id for line_id in self.world_axis_lines.values() if isinstance(self.entities.get(line_id), Line))
+
+    @property
+    def origin_geometry_point_ids(self) -> frozenset[str]:
+        """The origin Point (when made) and every axis Line's tip: the Points the solver always pins and no edit may move, delete or merge
+        (docs/origin-scope.md 5.3). Every place that special-cases the origin asks this rather than comparing with `origin_point_id`."""
+        ids = {self._origin_point_id} if self._origin_point_id is not None and self._origin_point_id in self.points else set()
+        for line_id in self.world_axis_line_ids:
+            ids.add(self.entities[line_id].end_point_id)  # type: ignore[attr-defined]
+        return frozenset(ids)
+
+    def is_origin_geometry(self, item_id: str) -> bool:
+        """Whether `item_id` is the origin Point, an axis Line's tip or an axis Line (docs/origin-scope.md 5.2)."""
+        return item_id in self.origin_geometry_point_ids or item_id in self.world_axis_line_ids
+
+    def world_axis_of(self, item_id: str) -> str | None:
+        """The world axis ("x" / "y" / "z") whose Line or tip `item_id` is, or None."""
+        for axis, line_id in self.world_axis_lines.items():
+            line = self.entities.get(line_id)
+            if isinstance(line, Line) and item_id in (line_id, line.end_point_id):
+                return axis
+        return None
 
     def add_line(
         self,
@@ -2373,6 +2404,8 @@ class Sketch:
         line = self.entities.get(line_id)
         if not isinstance(line, Line):
             raise KeyError(line_id)
+        if line_id in self.world_axis_line_ids:
+            raise ValueError(f"Cannot delete the sketch's {self.world_axis_of(line_id).upper()} axis")
         candidates = self._entity_defining_point_ids(line)
         del self.entities[line_id]
         return self._prune_orphaned_points(candidates)
@@ -2474,7 +2507,11 @@ class Sketch:
                 other_start = self.points[entity.start_point_id]
                 other_end = self.points[entity.end_point_id]
                 hit = line_vs_segment(
-                    fixed_xy, moved_xy, (other_start.x, other_start.y), (other_end.x, other_end.y)
+                    fixed_xy,
+                    moved_xy,
+                    (other_start.x, other_start.y),
+                    (other_end.x, other_end.y),
+                    clip=entity.id not in self.world_axis_line_ids,  # an axis Line is the whole axis (docs/origin-scope.md 5.1)
                 )
                 if hit is not None:
                     candidates.append(hit)
@@ -2560,7 +2597,9 @@ class Sketch:
             if isinstance(entity, Line):
                 other_start = self.points[entity.start_point_id]
                 other_end = self.points[entity.end_point_id]
-                hit = line_vs_segment(a_xy, b_xy, (other_start.x, other_start.y), (other_end.x, other_end.y))
+                hit = line_vs_segment(
+                    a_xy, b_xy, (other_start.x, other_start.y), (other_end.x, other_end.y), clip=entity.id not in self.world_axis_line_ids
+                )
                 if hit is not None:
                     candidates.append(hit)
             elif isinstance(entity, Circle):
@@ -2674,10 +2713,11 @@ class Sketch:
             if isinstance(entity, Line):
                 other_start = self.points[entity.start_point_id]
                 other_end = self.points[entity.end_point_id]
+                infinite = entity.id in self.world_axis_line_ids  # an axis Line is the whole axis (docs/origin-scope.md 5.1)
                 for t, point in line_vs_circle(
                     (other_start.x, other_start.y), (other_end.x, other_end.y), center, radius
                 ):
-                    if -1e-9 <= t <= 1 + 1e-9:
+                    if infinite or -1e-9 <= t <= 1 + 1e-9:
                         points.append(point)
             elif isinstance(entity, Circle):
                 other_center = self.points[entity.center_point_id]
@@ -2744,7 +2784,7 @@ class Sketch:
                     minor_radius,
                     rotation,
                 ):
-                    if -1e-9 <= t <= 1 + 1e-9:
+                    if entity.id in self.world_axis_line_ids or -1e-9 <= t <= 1 + 1e-9:  # an axis Line is the whole axis
                         points.append(point)
         return points
 
@@ -4273,6 +4313,8 @@ class Sketch:
         conservative default `trim_or_extend_line` needs."""
         if point_id == self._origin_point_id:
             return "Cannot delete the sketch's origin point"
+        if point_id in self.origin_geometry_point_ids:
+            return f"Cannot delete the end of the sketch's {self.world_axis_of(point_id).upper()} axis"
         for entity in self.entities.values():
             if entity.id == exclude_entity_id:
                 continue

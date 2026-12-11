@@ -496,6 +496,27 @@ class _FakeBackend {
     points[originPointId] = {'id': originPointId, 'x': 0.0, 'y': 0.0};
   }
 
+  /// O2 (docs/origin-scope.md section 5): gives a seeded Sketch the X and Y world axis lines the real backend
+  /// makes on an XY sketch - a locked construction Line from the origin Point to a pinned tip 10 mm along the
+  /// axis - and lists them under `world_axis_lines`, as `GET /sketch/sketches/{id}` does.
+  void seedWorldAxes(String sketchId, String originPointId) {
+    final axes = <String, String>{};
+    for (final (axis, tx, ty) in [('x', 10.0, 0.0), ('y', 0.0, 10.0)]) {
+      final tipId = '$axis-axis-tip';
+      final lineId = '$axis-axis-line';
+      points[tipId] = {'id': tipId, 'x': tx, 'y': ty};
+      lines[lineId] = {
+        'id': lineId,
+        'start_point_id': originPointId,
+        'end_point_id': tipId,
+        'length': 10.0,
+        'construction': true,
+      };
+      axes[axis] = lineId;
+    }
+    sketches[sketchId]!['world_axis_lines'] = axes;
+  }
+
   /// Resolves a Circle or Arc id to its (centre, radius-defining rim) Point
   /// id pair - mirrors the real backend's Sketch._center_radius_point_ids
   /// (an Arc's own start Point, a Circle's own radius Point), just enough
@@ -9868,6 +9889,102 @@ void main() {
     expect(freshController.points['origin-99']!.x, 0);
     expect(freshController.points['origin-99']!.y, 0);
     expect(freshController.errorMessage, isNull);
+  });
+
+  group('world axis lines (O2, docs/origin-scope.md section 5)', () {
+    late _FakeBackend axisBackend;
+    late SketchController axisController;
+
+    setUp(() async {
+      axisBackend = _FakeBackend();
+      axisBackend.seedSketch('sketch-99', 'origin-99');
+      axisBackend.seedWorldAxes('sketch-99', 'origin-99');
+      final mockClient = MockClient((request) async => axisBackend.handle(request));
+      axisController = SketchController(api: SketchApiClient(httpClient: mockClient));
+      await axisController.adoptSketch('sketch-99');
+    });
+
+    test('adoptSketch reads world_axis_lines; the tips are origin geometry, the axis lines are not points', () {
+      expect(axisController.worldAxisLines, {'x': 'x-axis-line', 'y': 'y-axis-line'});
+      expect(axisController.isWorldAxisLine('x-axis-line'), isTrue);
+      expect(axisController.worldAxisOf('y-axis-line'), 'y');
+      expect(axisController.isAxisTip('x-axis-tip'), isTrue);
+      expect(axisController.isAxisTip('origin-99'), isFalse);
+      expect(axisController.originGeometryPointIds, {'origin-99', 'x-axis-tip', 'y-axis-tip'});
+    });
+
+    test('a missing world_axis_lines key reads as no axes', () {
+      final dto = SketchDto.fromJson({'id': 's', 'plane': 'XY', 'origin_point_id': 'o'});
+      expect(dto.worldAxisLines, isEmpty);
+    });
+
+    test('the X axis is hit far beyond its tip, and on its tip the line wins, never the tip', () {
+      axisController.moveCursorToSketchPoint(60, 0.05);
+      final far = axisController.hoveredEntity(20);
+      expect(far?.kind, SelectionKind.line);
+      expect(far?.id, 'x-axis-line');
+
+      axisController.moveCursorToSketchPoint(-45, 0.02);
+      expect(axisController.hoveredEntity(20)?.id, 'x-axis-line');
+
+      axisController.moveCursorToSketchPoint(10, 0);
+      final onTip = axisController.hoveredEntity(20);
+      expect(onTip?.kind, SelectionKind.line);
+      expect(onTip?.id, 'x-axis-line');
+    });
+
+    test('a Point dropped on the X axis beyond its tip gets Point on Line, not a tie to the tip', () async {
+      axisController.selectDrawTool(SketchTool.point);
+      axisController.moveCursorToSketchPoint(25, 0);
+      await axisController.handleCanvasTap(25, 0);
+      final onLine = axisController.constraints.values.whereType<PointOnLineConstraintDto>().single;
+      expect(onLine.lineId, 'x-axis-line');
+
+      axisController.moveCursorToSketchPoint(0, 10);
+      await axisController.handleCanvasTap(0, 10);
+      final ties = axisController.constraints.values.whereType<CoincidentConstraintDto>();
+      expect(ties.any((c) => c.pointAId == 'y-axis-tip' || c.pointBId == 'y-axis-tip'), isFalse);
+      final onY = axisController.constraints.values.whereType<PointOnLineConstraintDto>();
+      expect(onY.map((c) => c.lineId), contains('y-axis-line'));
+    });
+
+    test('an axis line cannot be deleted, given Equal, or picked by Select All', () async {
+      axisController.moveCursorToSketchPoint(30, 0);
+      await axisController.handleCanvasTap(30, 0);
+      expect(axisController.selection?.id, 'x-axis-line');
+      expect(axisController.selectedPointDeleteBlockedReason, contains('X axis'));
+      // Both of its Points are pinned: nothing is offered for it alone.
+      expect(axisController.availableConstraintOptions, isEmpty);
+
+      axisController.selectAll();
+      expect(axisController.selectionSet.where((s) => axisController.isWorldAxisLine(s.id)), isEmpty);
+      expect(axisController.selectionSet.where((s) => axisController.isAxisTip(s.id)), isEmpty);
+    });
+
+    test('with a free Line, an axis line is offered Parallel but never Equal', () async {
+      axisController.selectDrawTool(SketchTool.line);
+      await axisController.handleCanvasTap(3, 4);
+      await axisController.handleCanvasTap(8, 7);
+      axisController.finishChain();
+      axisController.exitToSelectMode();
+      final freeLineId = axisController.lines.keys.firstWhere((id) => !axisController.isWorldAxisLine(id));
+
+      axisController.selectClick = SelectClick.toggle;
+      axisController.selectEntity(const SketchSelection(kind: SelectionKind.line, id: 'x-axis-line'));
+      axisController.selectEntity(SketchSelection(kind: SelectionKind.line, id: freeLineId));
+      final types = axisController.availableConstraintOptions.map((o) => o.type).toSet();
+      expect(types, contains(ConstraintOptionType.parallel));
+      expect(types, isNot(contains(ConstraintOptionType.equalLength)));
+    });
+
+    test('Trim refuses an axis line and sends nothing', () async {
+      axisController.enterTrimMode();
+      axisBackend.requestLog.clear();
+      await axisController.handleCanvasTap(30, 0);
+      expect(axisController.errorMessage, contains("X axis is part of the sketch's origin"));
+      expect(axisBackend.requestLog.where((r) => r.startsWith('POST')), isEmpty);
+      expect(axisController.lines['x-axis-line'], isNotNull);
+    });
   });
 
   group('pickReferenceGhostVertex (Sketcher-roadmap Phase 4.3 v1)', () {

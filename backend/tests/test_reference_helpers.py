@@ -15,6 +15,7 @@ from app.document.store import get_document
 from app.sketch.store import all_sketches
 from tests.test_circle_centre_reference import _new_sketch, _points
 from tests.test_reference_identity import _feature, _json, _polygon_extrude, client
+from tests.test_sketch_part_origin import user_lines
 
 
 def _plate_with_blind_hole(depth_from: float = 4.0):
@@ -127,7 +128,7 @@ def test_converting_the_same_face_twice_gives_one_line():
     first = _json(_convert(part_id, sketch, "face", body_id=extrude["id"], face_index=face))
     second = _json(_convert(part_id, sketch, "face", body_id=extrude["id"], face_index=face))
     assert first["line"]["id"] == second["line"]["id"]
-    assert len(_json(client.get(f"/sketch/sketches/{sketch['sketch_id']}/lines"))) == 1
+    assert len(user_lines(sketch['sketch_id'])) == 1
 
 
 def test_a_flat_face_parallel_to_the_sketch_plane_is_refused():
@@ -136,7 +137,7 @@ def test_a_flat_face_parallel_to_the_sketch_plane_is_refused():
     top = _face(part_id, extrude["id"], "plane", lambda s: abs(s.direction[2]) > 0.99 and s.position[2] > 5.0)
     response = _convert(part_id, sketch, "face", body_id=extrude["id"], face_index=top)
     assert response.status_code == 422 and response.json()["detail"]["type"] == "face_not_perpendicular"
-    assert _json(client.get(f"/sketch/sketches/{sketch['sketch_id']}/lines")) == []
+    assert user_lines(sketch['sketch_id']) == []
 
 
 def test_a_blind_holes_wall_gives_a_live_centre_although_its_rim_is_not_in_the_sketch_plane():
@@ -188,9 +189,9 @@ def test_removing_the_last_constraint_on_a_reference_helper_removes_the_helper()
     line = _json(_convert(part_id, sketch, "face", body_id=extrude["id"], face_index=face, reference=True))["line"]
     point = _json(client.post(f"/sketch/sketches/{sketch['sketch_id']}/points", json={"x": 9.0, "y": 2.0}))
     constraint = _json(client.post(f"/sketch/sketches/{sketch['sketch_id']}/constraints", json={"type": "at_midpoint", "point_id": point["id"], "line_id": line["id"]}))
-    assert line["id"] in {l["id"] for l in _json(client.get(f"/sketch/sketches/{sketch['sketch_id']}/lines"))}
+    assert line["id"] in {l["id"] for l in user_lines(sketch['sketch_id'])}
     assert client.delete(f"/sketch/sketches/{sketch['sketch_id']}/constraints/{constraint['id']}").status_code == 204
-    assert _json(client.get(f"/sketch/sketches/{sketch['sketch_id']}/lines")) == []
+    assert user_lines(sketch['sketch_id']) == []
     remaining = {p["id"] for p in _json(client.get(f"/sketch/sketches/{sketch['sketch_id']}/points"))}
     assert line["start_point_id"] not in remaining and line["end_point_id"] not in remaining and point["id"] in remaining
     assert all_sketches()[sketch["sketch_id"]].external_references == {}
@@ -207,9 +208,9 @@ def test_a_helper_stays_while_another_constraint_still_uses_it_and_goes_with_the
     first = _json(client.post(f"/sketch/sketches/{sketch['sketch_id']}/constraints", json={"type": "at_midpoint", "point_id": a["id"], "line_id": line["id"]}))
     second = _json(client.post(f"/sketch/sketches/{sketch['sketch_id']}/constraints", json={"type": "point_on_line", "point_id": b["id"], "line_id": line["id"]}))
     client.delete(f"/sketch/sketches/{sketch['sketch_id']}/constraints/{first['id']}")
-    assert len(_json(client.get(f"/sketch/sketches/{sketch['sketch_id']}/lines"))) == 1
+    assert len(user_lines(sketch['sketch_id'])) == 1
     client.delete(f"/sketch/sketches/{sketch['sketch_id']}/constraints/{second['id']}")
-    assert _json(client.get(f"/sketch/sketches/{sketch['sketch_id']}/lines")) == []
+    assert user_lines(sketch['sketch_id']) == []
 
 
 def test_a_helper_real_geometry_depends_on_is_never_removed():

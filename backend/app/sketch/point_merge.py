@@ -110,6 +110,9 @@ def _check_refusals(sketch: Sketch, ids: list[str], anchored_ids: set[str] | fro
         raise MergeRefused("too_few", "Select two or more points to merge.", ids)
     if sketch.origin_point_id in ids:
         raise MergeRefused("origin", "The origin can't be merged. Use Coincident to tie a point to it.", [sketch.origin_point_id])
+    tips = [pid for pid in ids if pid in sketch.origin_geometry_point_ids]
+    if tips:  # an axis Line's tip (docs/origin-scope.md 5.3): no client offers it, but an older one draws it
+        raise MergeRefused("origin", "The axes can't be merged. Use Point on Line to put a point on one.", tips)
     anchored = [pid for pid in ids if pid in anchored_ids]
     if len(anchored) >= 2:
         raise MergeRefused("two_anchored", "Two of these points are pinned (to the part, a Fix or a feature), so they can't become one.", anchored)

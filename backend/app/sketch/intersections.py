@@ -28,7 +28,9 @@ import math
 Point2D = tuple[float, float]
 
 
-def line_vs_segment(a1: Point2D, a2: Point2D, seg_start: Point2D, seg_end: Point2D) -> tuple[float, Point2D] | None:
+def line_vs_segment(
+    a1: Point2D, a2: Point2D, seg_start: Point2D, seg_end: Point2D, *, clip: bool = True
+) -> tuple[float, Point2D] | None:
     """Where the *infinite* line through (a1, a2) crosses the *finite*
     segment (seg_start, seg_end), or None if they're parallel (or too
     close to it to be numerically meaningful) or the crossing falls outside
@@ -48,6 +50,9 @@ def line_vs_segment(a1: Point2D, a2: Point2D, seg_start: Point2D, seg_end: Point
     algebra, screen-pixel space there, sketch space here, and that one
     doesn't clip against either segment - used only for the angle-ghost
     arc, where clipping doesn't matter).
+
+    `clip=False` does not clip the target either: a sketch's world axis Line (docs/origin-scope.md 5.1) is stored as a short segment but stands
+    for the whole axis, so trim / extend / split reach it anywhere along it.
     """
     ax1, ay1 = a1
     ax2, ay2 = a2
@@ -62,7 +67,7 @@ def line_vs_segment(a1: Point2D, a2: Point2D, seg_start: Point2D, seg_end: Point
     t = (dir_b[0] * to_b[1] - to_b[0] * dir_b[1]) / denominator
     u = (dir_a[0] * to_b[1] - to_b[0] * dir_a[1]) / denominator
     tolerance = 1e-9
-    if u < -tolerance or u > 1 + tolerance:
+    if clip and (u < -tolerance or u > 1 + tolerance):
         return None
     point = (ax1 + t * dir_a[0], ay1 + t * dir_a[1])
     return (t, point)

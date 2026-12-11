@@ -1903,6 +1903,47 @@ class SketchController extends ChangeNotifier {
   /// snapping.
   String? get originPointId => _originPointId;
 
+  /// docs/origin-scope.md 5.2 (O2): world axis (`'x'` / `'y'` / `'z'`) -> the id of the locked construction Line standing for it
+  /// ([SketchDto.worldAxisLines]). The Line runs from the origin Point to a pinned tip; it means the whole axis, so it is drawn edge to
+  /// edge, hit-tested and snapped onto along its whole length, and never trimmed, moved, deleted or restyled. Its tip is never drawn,
+  /// picked, snapped to or numbered.
+  final Map<String, String> _worldAxisLines = {};
+
+  /// The axis Lines that exist, by axis (see [_worldAxisLines]).
+  Map<String, String> get worldAxisLines => {
+        for (final entry in _worldAxisLines.entries)
+          if (lines.containsKey(entry.value)) entry.key: entry.value,
+      };
+
+  /// Whether [lineId] is a world axis Line.
+  bool isWorldAxisLine(String lineId) => _worldAxisLines.containsValue(lineId) && lines.containsKey(lineId);
+
+  /// The axis (`'x'` / `'y'` / `'z'`) whose Line [lineId] is, or null.
+  String? worldAxisOf(String lineId) {
+    for (final entry in _worldAxisLines.entries) {
+      if (entry.value == lineId) return entry.key;
+    }
+    return null;
+  }
+
+  /// Whether [pointId] is an axis Line's tip (an implementation detail: never shown, picked, snapped to or numbered).
+  bool isAxisTip(String pointId) {
+    for (final lineId in _worldAxisLines.values) {
+      if (lines[lineId]?.endPointId == pointId) return true;
+    }
+    return false;
+  }
+
+  /// The origin Point and every axis tip: the Points the backend always pins and refuses to move (docs/origin-scope.md 5.3).
+  Set<String> get originGeometryPointIds => {
+        if (_originPointId != null) _originPointId!,
+        for (final lineId in _worldAxisLines.values)
+          if (lines[lineId] != null) lines[lineId]!.endPointId,
+      };
+
+  /// Whether [id] is the origin Point, an axis tip or an axis Line.
+  bool isOriginGeometry(String id) => id == _originPointId || isAxisTip(id) || isWorldAxisLine(id);
+
   /// On-device feedback ("converted edges... all the converted lines are
   /// completely mobile... should be locked"): whether [pointId] must be
   /// refused as a *drag* target - the sketch origin (already excluded from
@@ -1912,7 +1953,8 @@ class SketchController extends ChangeNotifier {
   /// dimension's own reference), which must keep working for a locked
   /// Point - only the drag-specific call sites ([dragTargetPointIdAt],
   /// [dragGrabTargetAt], [beginPointDrag], [beginLineDrag]) call this.
-  bool _isPointDragLocked(String pointId) => pointId == _originPointId || _lockedPointIds.contains(pointId);
+  bool _isPointDragLocked(String pointId) =>
+      pointId == _originPointId || isAxisTip(pointId) || _lockedPointIds.contains(pointId);
 
   String? _plane;
 
@@ -4270,7 +4312,9 @@ class SketchController extends ChangeNotifier {
         final aby = b.y - a.y;
         final lengthSquared = abx * abx + aby * aby;
         if (lengthSquared < 1e-12) return null;
-        final t = (((x - a.x) * abx + (y - a.y) * aby) / lengthSquared).clamp(0.0, 1.0);
+        final along = ((x - a.x) * abx + (y - a.y) * aby) / lengthSquared;
+        // An axis Line is the whole axis: snap onto it anywhere along it (docs/origin-scope.md 5.4).
+        final t = isWorldAxisLine(line.id) ? along : along.clamp(0.0, 1.0);
         return (a.x + t * abx, a.y + t * aby);
       case SelectionKind.circle:
       case SelectionKind.arc:
@@ -4916,6 +4960,7 @@ class SketchController extends ChangeNotifier {
       // independently blocked regardless of selectability, see
       // [selectedPointDeleteBlockedReason].
       if (point.id == _originPointId && !includeOrigin) continue;
+      if (isAxisTip(point.id)) continue; // never picked (docs/origin-scope.md 5.4)
       final dx = x - point.x;
       final dy = y - point.y;
       if (dx * dx + dy * dy <= pointRadius * pointRadius) {
@@ -4959,7 +5004,10 @@ class SketchController extends ChangeNotifier {
       considerEdgeLike(
         SelectionKind.line,
         line.id,
-        _distanceToSegment(x, y, start.x, start.y, end.x, end.y),
+        // An axis Line is the whole axis: hit anywhere along it, past its stored ends (docs/origin-scope.md 5.4).
+        isWorldAxisLine(line.id)
+            ? _distanceToInfiniteLine(x, y, start.x, start.y, end.x, end.y)
+            : _distanceToSegment(x, y, start.x, start.y, end.x, end.y),
       );
     }
 
@@ -5270,6 +5318,7 @@ class SketchController extends ChangeNotifier {
     String? bestId;
     var bestDistSq = double.infinity;
     for (final line in lines.values) {
+      if (isWorldAxisLine(line.id)) continue; // an axis has no midpoint (docs/origin-scope.md 5.1)
       final start = points[line.startPointId];
       final end = points[line.endPointId];
       if (start == null || end == null) continue;
@@ -5560,6 +5609,7 @@ class SketchController extends ChangeNotifier {
     String? originCandidateId;
     for (final point in points.values) {
       if (point.id == excludeId) continue;
+      if (isAxisTip(point.id)) continue; // never snapped to (docs/origin-scope.md 5.4)
       final dx = x - point.x;
       final dy = y - point.y;
       final distSq = dx * dx + dy * dy;
@@ -5596,7 +5646,7 @@ class SketchController extends ChangeNotifier {
   /// an `at_midpoint` constraint (or reuses the one already there) and selects it,
   /// exactly what a Select/Dimension tap on the midpoint does in 2D.
   Future<void> selectLineMidpoint(String lineId) async {
-    if (!lines.containsKey(lineId) || _busy) return;
+    if (!lines.containsKey(lineId) || isWorldAxisLine(lineId) || _busy) return;
     String? pointId;
     await _runGuarded(() async {
       pointId = await _materializeMidpoint(lineId);
@@ -7318,9 +7368,9 @@ class SketchController extends ChangeNotifier {
     // Slot-starting-at-origin fix earlier this session) - so the shape
     // self-corrects the instant the drag ends, and the origin is never
     // asked to move at all.
-    final originId = _originPointId;
+    final originIds = originGeometryPointIds;
     for (final entry in positions.entries) {
-      if (entry.key == originId) continue;
+      if (originIds.contains(entry.key)) continue;
       final (x, y) = entry.value;
       points[entry.key] = SketchPointView(id: entry.key, x: x, y: y);
     }
@@ -7335,7 +7385,7 @@ class SketchController extends ChangeNotifier {
     // against. Syncing every point here first makes that final solve a
     // small settle instead.
     for (final entry in positions.entries) {
-      if (entry.key == originId) continue;
+      if (originIds.contains(entry.key)) continue;
       final (x, y) = entry.value;
       await _api.updatePoint(_sketchId!, entry.key, x, y);
     }
@@ -7859,7 +7909,7 @@ class SketchController extends ChangeNotifier {
     final wish = <String, (double, double)>{};
     for (final id in _dragReflowedPointIds) {
       final p = points[id];
-      if (p != null && id != _originPointId) wish[id] = (p.x, p.y);
+      if (p != null && !originGeometryPointIds.contains(id)) wish[id] = (p.x, p.y);
     }
     _dragReflowedPointIds.clear();
     return wish;
@@ -7877,7 +7927,7 @@ class SketchController extends ChangeNotifier {
       constraints: constraints.values.toList(),
       lineEndpoints: (id) => lineEnds[id]!,
       startIds: {pointId},
-      pinnedPointIds: {..._lockedPointIds, if (_originPointId != null) _originPointId!},
+      pinnedPointIds: {..._lockedPointIds, ...originGeometryPointIds},
     );
     if (mobility.unsupported) return false;
     return mobility.mobilityOf(pointId) == 0;
@@ -7901,7 +7951,7 @@ class SketchController extends ChangeNotifier {
     required Set<String> stiff,
     required Map<String, double> provisionalDistances,
   }) {
-    final pinned = {..._lockedPointIds, if (_originPointId != null) _originPointId!};
+    final pinned = {..._lockedPointIds, ...originGeometryPointIds};
     final override = _dragClampOverride;
     if (override != null) {
       return override(
@@ -8266,7 +8316,7 @@ class SketchController extends ChangeNotifier {
           final restore = <String, (double, double)>{};
           for (final entry in startPoints.entries) {
             final current = points[entry.key];
-            if (current == null || entry.key == _originPointId) continue;
+            if (current == null || originGeometryPointIds.contains(entry.key)) continue;
             if (current.x == entry.value.$1 && current.y == entry.value.$2) continue;
             restore[entry.key] = entry.value;
           }
@@ -9555,6 +9605,15 @@ class SketchController extends ChangeNotifier {
   bool isImplicitLineDistanceParallel(String lineAId, String lineBId) =>
       _findLineDistanceConstraint(lineAId, lineBId) != null;
 
+  /// The distance from (px, py) to the infinite line through a and b (a world axis Line, docs/origin-scope.md 5.4).
+  double _distanceToInfiniteLine(double px, double py, double ax, double ay, double bx, double by) {
+    final abx = bx - ax;
+    final aby = by - ay;
+    final length = math.sqrt(abx * abx + aby * aby);
+    if (length < 1e-12) return math.sqrt((px - ax) * (px - ax) + (py - ay) * (py - ay));
+    return ((px - ax) * aby - (py - ay) * abx).abs() / length;
+  }
+
   double _distanceToSegment(
     double px,
     double py,
@@ -9672,9 +9731,13 @@ class SketchController extends ChangeNotifier {
   /// other geometry is no longer blocked here (see [computeDeleteCascade]/
   /// [deleteSelected], which now cascade the deletion instead, gated by a
   /// confirmation warning in the UI rather than an outright disable).
+  /// Also a lone world axis Line (docs/origin-scope.md 5.3), which is never deleted.
   String? get selectedPointDeleteBlockedReason {
     if (_selectionSet.length != 1) return null;
     final current = _selectionSet.first;
+    if (current.kind == SelectionKind.line && isWorldAxisLine(current.id)) {
+      return "Can't delete the sketch's ${worldAxisOf(current.id)!.toUpperCase()} axis";
+    }
     if (current.kind != SelectionKind.point) return null;
     if (current.id == _originPointId) {
       return "Can't delete the sketch's origin point";
@@ -9816,9 +9879,9 @@ class SketchController extends ChangeNotifier {
     for (final s in selection) {
       switch (s.kind) {
         case SelectionKind.point:
-          if (s.id != _originPointId) pointIds.add(s.id);
+          if (!originGeometryPointIds.contains(s.id)) pointIds.add(s.id);
         case SelectionKind.line:
-          lineIds.add(s.id);
+          if (!isWorldAxisLine(s.id)) lineIds.add(s.id); // origin geometry is never deleted (docs/origin-scope.md 5.3)
         case SelectionKind.circle:
           circleIds.add(s.id);
         case SelectionKind.arc:
@@ -10188,7 +10251,7 @@ class SketchController extends ChangeNotifier {
     String? best;
     var bestDistance = double.infinity;
     for (final candidate in points.values) {
-      if (candidate.id == hit.id || candidate.id == _originPointId) continue;
+      if (candidate.id == hit.id || candidate.id == _originPointId || isAxisTip(candidate.id)) continue;
       if (_selectionSet.any((s) => s.kind == SelectionKind.point && s.id == candidate.id)) continue;
       final distance = math.sqrt(math.pow(candidate.x - here.x, 2) + math.pow(candidate.y - here.y, 2));
       if (distance <= reach && distance < bestDistance) {
@@ -10323,10 +10386,12 @@ class SketchController extends ChangeNotifier {
   String _positionLabel(SketchSelection selection) {
     switch (selection.kind) {
       case SelectionKind.point:
-        final ids = points.keys.where((id) => id != _originPointId).toList();
+        final ids = points.keys.where((id) => !originGeometryPointIds.contains(id)).toList();
         return 'Point ${ids.indexOf(selection.id) + 1}';
       case SelectionKind.line:
-        return 'Line ${lines.keys.toList().indexOf(selection.id) + 1}';
+        final axis = worldAxisOf(selection.id);
+        if (axis != null) return '${axis.toUpperCase()} axis';
+        return 'Line ${lines.keys.where((id) => !isWorldAxisLine(id)).toList().indexOf(selection.id) + 1}';
       case SelectionKind.circle:
         return 'Circle ${circles.keys.toList().indexOf(selection.id) + 1}';
       case SelectionKind.arc:
@@ -10357,10 +10422,10 @@ class SketchController extends ChangeNotifier {
     if (_mode != SketchMode.select) return;
     _selectionSet
       ..clear()
-      ..addAll(points.keys.where((id) => id != _originPointId).map(
+      ..addAll(points.keys.where((id) => !originGeometryPointIds.contains(id)).map(
             (id) => SketchSelection(kind: SelectionKind.point, id: id),
           ))
-      ..addAll(lines.keys.map((id) => SketchSelection(kind: SelectionKind.line, id: id)))
+      ..addAll(lines.keys.where((id) => !isWorldAxisLine(id)).map((id) => SketchSelection(kind: SelectionKind.line, id: id)))
       ..addAll(circles.keys.map((id) => SketchSelection(kind: SelectionKind.circle, id: id)))
       ..addAll(arcs.keys.map((id) => SketchSelection(kind: SelectionKind.arc, id: id)))
       ..addAll(ellipses.keys.map((id) => SketchSelection(kind: SelectionKind.ellipse, id: id)))
@@ -10425,12 +10490,13 @@ class SketchController extends ChangeNotifier {
 
     final selected = <SketchSelection>[];
     for (final point in points.values) {
-      if (point.id == _originPointId) continue;
+      if (point.id == _originPointId || isAxisTip(point.id)) continue;
       if (insideRect(point.x, point.y)) {
         selected.add(SketchSelection(kind: SelectionKind.point, id: point.id));
       }
     }
     for (final line in lines.values) {
+      if (isWorldAxisLine(line.id)) continue; // the whole axis: never inside a box, and box-selecting it would catch it from anywhere
       final start = points[line.startPointId];
       final end = points[line.endPointId];
       if (start == null || end == null) continue;
@@ -11636,7 +11702,7 @@ class SketchController extends ChangeNotifier {
   /// construction-toggling method below - `null` for a kind with no such
   /// flag at all (Point/Constraint).
   bool? _constructionFlagOf(SketchSelection selection) => switch (selection.kind) {
-        SelectionKind.line => lines[selection.id]?.construction,
+        SelectionKind.line => isWorldAxisLine(selection.id) ? null : lines[selection.id]?.construction,
         SelectionKind.circle => circles[selection.id]?.construction,
         SelectionKind.arc => arcs[selection.id]?.construction,
         SelectionKind.ellipse => ellipses[selection.id]?.construction,
@@ -11790,7 +11856,8 @@ class SketchController extends ChangeNotifier {
   /// or the sketch's own origin - the "nothing is offered between two pinned things" rule shared by dimension ghosts and ribbon constraint options.
   bool _everyPointPinned(Iterable<SketchSelection> selection) {
     final pointIds = {for (final s in selection) ..._pointIdsForSelection(s)};
-    return pointIds.isNotEmpty && pointIds.every((id) => id == _originPointId || _lockedPointIds.contains(id));
+    final origin = originGeometryPointIds;
+    return pointIds.isNotEmpty && pointIds.every((id) => origin.contains(id) || _lockedPointIds.contains(id));
   }
 
   /// Every Point id [selection] itself references - the client-side mirror
@@ -11958,7 +12025,23 @@ class SketchController extends ChangeNotifier {
   /// too now - Tangent remains `wired: false` since a Circle/Arc + Line
   /// selection has no dedicated flyout row of its own yet (Slot's own
   /// tangent ties are created internally, not via this flyout).
+  /// Whether [hit] is a world axis Line, which no edit may change (docs/origin-scope.md 5.3): sets [errorMessage] and returns true.
+  /// Trim and extend reach an axis from other geometry (the backend treats it as infinite); the axis itself is never the one edited.
+  bool _refuseOriginAxisEdit(SketchSelection hit, String what) {
+    if (hit.kind != SelectionKind.line || !isWorldAxisLine(hit.id)) return false;
+    errorMessage = "The ${worldAxisOf(hit.id)!.toUpperCase()} axis is part of the sketch's origin: it can't be $what";
+    notifyListeners();
+    return true;
+  }
+
   List<ConstraintOption> get availableConstraintOptions {
+    final options = _availableConstraintOptionsIgnoringAxes;
+    // An axis Line has no length or midpoint (docs/origin-scope.md 5.1): Equal is not offered with one.
+    if (!_selectionSet.any((s) => s.kind == SelectionKind.line && isWorldAxisLine(s.id))) return options;
+    return [for (final option in options) if (option.type != ConstraintOptionType.equalLength) option];
+  }
+
+  List<ConstraintOption> get _availableConstraintOptionsIgnoringAxes {
     final sel = _selectionSet;
 
     // Nothing is offered between two pinned things (see [_rebuildDimensionGhosts]): every Point of the selection is already immovable.
@@ -12180,7 +12263,7 @@ class SketchController extends ChangeNotifier {
   bool _canMerge(List<String> ids) {
     final distinct = ids.toSet();
     if (distinct.length < 2 || !distinct.every(points.containsKey)) return false;
-    if (_originPointId != null && distinct.contains(_originPointId)) return false;
+    if (distinct.any(originGeometryPointIds.contains)) return false;
     final quadrant = _quadrantPointIds;
     if (distinct.any(quadrant.contains)) return false;
     for (final entityPoints in _entityPointSets) {
@@ -12894,6 +12977,7 @@ class SketchController extends ChangeNotifier {
     if (_busy || _sketchId == null) return;
     final hit = _entityAt(cursorX, cursorY, hitRadius);
     if (hit == null) return;
+    if (_refuseOriginAxisEdit(hit, 'offset')) return;
     if (hit.kind == SelectionKind.circle) {
       _offsetPreviewTargets = [hit];
       _offsetPreviewDistance = null;
@@ -14206,6 +14290,7 @@ class SketchController extends ChangeNotifier {
     if (_busy || _sketchId == null) return;
     final hit = _entityAt(cursorX, cursorY, hitRadius);
     if (hit == null) return;
+    if (_refuseOriginAxisEdit(hit, 'trimmed')) return;
     if (_trimCornerMode) {
       if (hit.kind != SelectionKind.line && hit.kind != SelectionKind.arc) return;
       _toggleTrimCornerPick(hit);
@@ -17292,6 +17377,9 @@ class SketchController extends ChangeNotifier {
   void _adoptSketchDto(SketchDto sketch) {
     _sketchId = sketch.id;
     _originPointId = sketch.originPointId;
+    _worldAxisLines
+      ..clear()
+      ..addAll(sketch.worldAxisLines);
     _plane = sketch.plane;
     _flip = sketch.flip;
     _rotationQuarterTurns = sketch.rotationQuarterTurns;

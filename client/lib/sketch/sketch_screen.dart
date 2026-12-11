@@ -106,6 +106,8 @@ Set<String> _hiddenPointIdsFrom(SketchController controller) {
   return {
     for (final id in controller.points.keys)
       if (controller.isReferenceHelper(id)) id, // pinned reference corners / centres: not drawn as markers in 3D (see [_lineDtosFrom])
+    for (final id in controller.points.keys)
+      if (controller.isAxisTip(id)) id, // an axis Line's tip is never shown (docs/origin-scope.md 5.4)
     for (final id in shapeCenterIds)
       if (id != revealedId && !isSelected(id) && controller.draggingPointId != id && !isInProgressAnchor(id)) id,
   };
@@ -124,6 +126,7 @@ double _sketchPointDistance(SketchPointView a, SketchPointView b) {
 List<LineDto> _lineDtosFrom(SketchController controller) => [
       for (final line in controller.lines.values)
         if (!controller.isReferenceHelper(line.id) &&
+            !controller.isWorldAxisLine(line.id) && // the 3D view has the real axes (docs/origin-scope.md 5.4)
             controller.points[line.startPointId] != null && controller.points[line.endPointId] != null)
           LineDto(
             id: line.id,
@@ -3163,7 +3166,7 @@ Stack(
     // status scheme (mirrors 2D's own dedicated origin marker, which is
     // always the same colour regardless of constraint status).
     for (final point in _controller.points.values) {
-      if (point.id == _controller.originPointId) continue;
+      if (_controller.originGeometryPointIds.contains(point.id)) continue;
       colors[point.id] = statusColor(
         overConstrained: pointOverConstrained(point.id),
         construction: false,

@@ -9,6 +9,7 @@ from app.document.reference_signature import BodyEdgeMeasurer
 from app.document.router import get_part_or_404
 from app.sketch.store import all_sketches
 from tests.test_reference_identity import _box, _feature, _fillet, _json, _reference_to, client, CORNER
+from tests.test_sketch_part_origin import user_lines
 
 
 def _row(part_id: str, feature_id: str) -> dict:
@@ -214,7 +215,7 @@ def test_one_call_re_attaches_both_corners_of_an_edge_and_keeps_the_line():
     # each end kept its side: the one that was at x = 0 is still at x = 0 (the pairing that moves the points least)
     for point_id in ends:
         assert after[point_id][0] == pytest.approx(before[point_id][0])
-    assert _json(client.get(f"/sketch/sketches/{sketch['sketch_id']}/lines"))[0]["id"] == line["id"]  # the line, and anything built on it, is the same
+    assert user_lines(sketch['sketch_id'])[0]["id"] == line["id"]  # the line, and anything built on it, is the same
     refs = all_sketches()[sketch["sketch_id"]].external_references
     assert all(refs[i].signature is not None for i in ends)
     assert not _feature(part_id, sketch["id"])["has_lost_reference"]

@@ -22,6 +22,13 @@ Not handled here, rerun their own generators after this: `tools/test_documents/b
 `docs/assembly-tree/test-documents/broken-mate-3-deep/` and `backend/tests/data/broken_mate_deep/`) and
 `tools/assembly_tree_vectors/generate.py` (`backend/tests/data/assembly_tree_rollup_vectors.json`). Inline documents in code (tests that
 write `"schema_version": 1`) were changed by hand to use the constant or the literal 2.
+
+O2 (`docs/origin-scope.md` section 5 and section 12): the pass then runs the sketch refresh, which places every sketch's origin Point at the part
+origin projected onto its plane and makes its world axis lines (`place_sketch_origins`): the file is imported into the backend's stores, every
+part's features are listed (that is the refresh), and the refreshed sketches are spliced back into the file's own JSON: moved Points take their
+new coordinates, new Points, entities and constraints are appended, `world_axis_lines` is added. Before the refresh, a sketch whose old origin is
+not where the part origin projects keeps its shape: everything that named the old origin Point (a constraint, or an entity's end) names a new
+Point at the old origin's place instead, held by a Fixed constraint (section 12). `--kept` lists the sketches where that was done.
 """
 
 from __future__ import annotations
@@ -122,8 +129,146 @@ def regenerate(path: Path) -> str:
     if data.get("schema_version") != SCHEMA_VERSION:
         data = to_version_2(data)
     import_native(json.loads(json.dumps(data)))  # the check: raises when the backend cannot read it
+    data = place_sketch_origins(data, path)
     out = json.dumps(data, **_layout(text))
     return out + "\n" if text.endswith("\n") else out
+
+
+# The sketches whose shape the O2 pass kept (section 12), as "path: sketch id (what was moved to the Fixed Point)", for the PR.
+KEPT: list[str] = []
+# Below this a coordinate counts as unchanged (the refresh's re-solve leaves round-off on Points it did not mean to move).
+_MOVED = 1e-9
+
+
+def _renamed(value, old: str, new: str):
+    """`value` (a dataclass field: an id, a list of ids, or anything else) with `old` replaced by `new`."""
+    if value == old:
+        return new
+    if isinstance(value, list) and old in value:
+        return [new if item == old else item for item in value]
+    if isinstance(value, tuple) and old in value:
+        return tuple(new if item == old else item for item in value)
+    return value
+
+
+def _keep_shape(sketch) -> tuple[str, str] | None:
+    """Section 12: points everything that names `sketch`'s origin Point at a new Point in the origin's place, held by a Fixed constraint, so the
+    refresh's move of the origin Point carries nothing. Returns (the new Point's id, what was moved), or None when nothing named the origin."""
+    import dataclasses
+    import uuid
+
+    from app.sketch.models import FixedConstraint, Point
+
+    origin_id = sketch.origin_point_id
+    origin = sketch.points[origin_id]
+    named = []
+    for collection, label in ((sketch.constraints, "constraint"), (sketch.entities, "entity")):
+        for item_id, item in list(collection.items()):
+            if not dataclasses.is_dataclass(item) or isinstance(item, FixedConstraint):
+                continue
+            changes = {f.name: _renamed(getattr(item, f.name), origin_id, "") for f in dataclasses.fields(item) if f.name != "id"}
+            if any(changes[name] != getattr(item, name) for name in changes):
+                named.append((collection, item_id, item, label))
+    if not named:
+        return None
+    # Stable ids, so a rerun of this script (or of O2's pass by P4-II) writes the same file.
+    anchor_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"didsa-origin-regen/{sketch.id}/old-origin"))
+    sketch.points[anchor_id] = Point(id=anchor_id, x=origin.x, y=origin.y)
+    for collection, item_id, item, _ in named:
+        changes = {f.name: _renamed(getattr(item, f.name), origin_id, anchor_id) for f in dataclasses.fields(item) if f.name != "id"}
+        collection[item_id] = dataclasses.replace(item, **{k: v for k, v in changes.items() if v != getattr(item, k)})
+    fixed_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"didsa-origin-regen/{sketch.id}/old-origin-fixed"))
+    sketch.constraints[fixed_id] = FixedConstraint(id=fixed_id, fixed_point_ids=[anchor_id])
+    counts: dict[str, int] = {}
+    for _, _, item, label in named:
+        kind = f"{label} {type(item).__name__}"
+        counts[kind] = counts.get(kind, 0) + 1
+    return anchor_id, ", ".join(f"{n} {kind}" for kind, n in sorted(counts.items()))
+
+
+def _splice_list(old: list, new: list, renamed_ids: dict[str, str], *, points: bool = False) -> list:
+    """`old` (a sketch's `points` / `entities` / `constraints` in the file) brought up to `new` (the backend's export of the refreshed sketch),
+    changing only what the refresh changed: an item gone from `new` is dropped; a Point that moved takes its new x / y; a key whose value was a
+    renamed id takes the new id; an item new in `new` is appended, in `new`'s order."""
+    by_id = {item["id"]: item for item in new}
+    out = []
+    for item in old:
+        fresh = by_id.get(item["id"])
+        if fresh is None:
+            continue
+        if points:
+            if abs(fresh["x"] - item["x"]) > _MOVED or abs(fresh["y"] - item["y"]) > _MOVED:
+                item = {**item, "x": fresh["x"], "y": fresh["y"]}
+        else:
+            for key, value in list(item.items()):
+                if key in fresh and fresh[key] != value and any(_renamed(value, a, b) == fresh[key] for a, b in renamed_ids.items()):
+                    item = {**item, key: fresh[key]}
+        out.append(item)
+    known = {item["id"] for item in old}
+    out.extend(item for item in new if item["id"] not in known)
+    return out
+
+
+def place_sketch_origins(data: dict, path: Path | None = None) -> dict:
+    """O2's pass (see the module docstring): the refresh's projected origin and world axis lines, spliced into `data` (a version 2 file)."""
+    from app.document.models import SketchFeature
+    from app.document.native_format import sketch_to_dict
+    from app.document.router import _resolved_sketch_basis, list_features
+    from app.document.sketch_part_origin import projected_origin
+    from app.document.store import replace_document
+    from app.sketch.store import replace_all_sketches
+
+    document, sketches = import_native(json.loads(json.dumps(data)))
+    replace_document(document)
+    replace_all_sketches(sketches)
+    renamed: dict[str, dict[str, str]] = {}
+    for part in document.parts.values():
+        for feature in part.features:
+            if not isinstance(feature, SketchFeature):
+                continue
+            sketch = sketches.get(feature.sketch_id)
+            if sketch is None or sketch.origin_point_id not in sketch.points:
+                continue
+            basis = _resolved_sketch_basis(part, feature)
+            if basis is None:
+                continue
+            u0, v0 = projected_origin(basis)
+            origin = sketch.points[sketch.origin_point_id]
+            if abs(origin.x - u0) <= _MOVED and abs(origin.y - v0) <= _MOVED:
+                continue
+            kept = _keep_shape(sketch)
+            if kept is not None:
+                anchor_id, moved = kept
+                renamed[sketch.id] = {sketch.origin_point_id: anchor_id}
+                KEPT.append(f"{path}: sketch {sketch.id} ({moved})")
+    for part_id in document.parts:
+        list_features(part_id)  # the refresh, for every sketch of the part
+    for stored in data.get("sketches") or []:
+        sketch = sketches.get(stored.get("id"))
+        if sketch is None:
+            continue
+        fresh = sketch_to_dict(sketch)
+        ids = renamed.get(sketch.id, {})
+        # An older file may name no origin Point (it was made on first use); the refresh made one, which the axis lines start from.
+        if stored.get("origin_point_id") != fresh["origin_point_id"]:
+            stored["origin_point_id"] = fresh["origin_point_id"]
+        for key in ("points", "entities", "constraints"):
+            if key in stored:
+                stored[key] = _splice_list(stored[key], fresh[key], ids, points=key == "points")
+        if "world_axis_lines" in fresh:
+            rebuilt = {}
+            for key, value in stored.items():
+                if key != "world_axis_lines":
+                    rebuilt[key] = value
+                if key == "origin_point_id":
+                    rebuilt["world_axis_lines"] = fresh["world_axis_lines"]
+            rebuilt.setdefault("world_axis_lines", fresh["world_axis_lines"])
+            stored.clear()
+            stored.update(rebuilt)
+        for key in ("numbers", "number_counters"):
+            if key in stored and stored[key] != fresh.get(key):
+                stored[key] = {**stored[key], **{k: v for k, v in fresh.get(key, {}).items() if k not in stored[key] or key == "number_counters"}}
+    return data
 
 
 def files(cad_root: Path, vr_root: Path | None) -> list[Path]:
@@ -160,6 +305,8 @@ def main() -> int:
                 path.write_text(new_text, encoding="utf-8")
     for path in changed:
         print(("would change " if args.check else "rewrote ") + str(path))
+    for line in KEPT:
+        print("kept the shape of " + line)
     for line in failed:
         print("FAILED " + line, file=sys.stderr)
     return 1 if failed or (args.check and changed) else 0

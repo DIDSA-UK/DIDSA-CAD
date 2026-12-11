@@ -29,7 +29,7 @@ there. Newton's least-squares step brings the nudged state back onto the solutio
 No Jacobian of our own is needed (the backend has residuals for only some constraint types; a hand-written Jacobian would be a second
 set of equations that drifts from the solver's).
 
-Pinned (never nudged, never free): the origin, `external_references`, every `FixedConstraint` Point (`Sketch.is_point_locked`). Never
+Pinned (never nudged, never free): the origin and the world axis Lines' tips (docs/origin-scope.md 5.3), `external_references`, every `FixedConstraint` Point (`Sketch.is_point_locked`). Never
 drag anchors: freedom is a property of the sketch, not of the current drag. Provisional dimensions are left out exactly as the solve
 leaves them out (`solver._solver_constraints`): a provisional radius that nothing else fixes is free, one an Equal Radius fixes is not.
 A floating rigid shape (no tie to the origin) keeps its translation and rotation, so its Points come back free.
@@ -172,10 +172,10 @@ class FreedomResult:
 
 
 def pinned_point_ids(sketch: Sketch) -> frozenset[str]:
-    """The Points the solver always holds: the origin, external references, `FixedConstraint` Points. Not drag anchors."""
+    """The Points the solver always holds: the origin and the world axis Lines' tips (`Sketch.origin_geometry_point_ids`), external references,
+    `FixedConstraint` Points. Not drag anchors."""
     pinned = {point_id for point_id in sketch.points if sketch.is_point_locked(point_id)}
-    if sketch.origin_point_id is not None:
-        pinned.add(sketch.origin_point_id)
+    pinned.update(sketch.origin_geometry_point_ids)
     return frozenset(pinned)
 
 
