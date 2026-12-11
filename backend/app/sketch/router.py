@@ -740,7 +740,24 @@ def _sketch_response(sketch: Sketch) -> SketchResponse:
         origin_point_id=sketch.origin_point().id,
         flip=sketch.flip,
         rotation_quarter_turns=sketch.rotation_quarter_turns,
+        world_axis_lines={axis: line_id for axis, line_id in sketch.world_axis_lines.items() if line_id in sketch.world_axis_line_ids},
     )
+
+
+def _refuse_origin_geometry(sketch: Sketch, item_ids, what: str) -> None:
+    """422 `origin_geometry_locked` when any of `item_ids` is an axis Line or its tip (docs/origin-scope.md 5.3): the document layer places them, so
+    no edit may move, delete, trim, split, extend, offset or restyle them. The origin Point itself keeps its older 400 refusals where it had one."""
+    locked = [item_id for item_id in item_ids if item_id is not None and item_id != sketch.origin_point_id and sketch.is_origin_geometry(item_id)]
+    if locked:
+        axis = sketch.world_axis_of(locked[0])
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "type": "origin_geometry_locked",
+                "message": f"The {axis.upper() if axis else 'origin'} axis is part of the sketch's origin: it cannot be {what}.",
+                "ids": locked,
+            },
+        )
 
 
 @router.post("/sketches", response_model=SketchResponse, status_code=201)
@@ -837,6 +854,10 @@ def update_sketch_orientation(sketch_id: str, payload: SketchOrientationUpdate) 
     general "store what's given, resolve meaning at read time" pattern."""
     sketch = _get_sketch_or_404(sketch_id)
     sketch.set_orientation(flip=payload.flip, rotation_quarter_turns=payload.rotation_quarter_turns)
+    # The frame turned: a Part's Sketch has its origin Point and axis Lines placed again now (docs/origin-scope.md 5.3), and what is tied to them re-solved.
+    from app.document.router import refresh_sketch_after_frame_change
+
+    refresh_sketch_after_frame_change(sketch_id)
     return _sketch_response(sketch)
 
 
@@ -900,6 +921,7 @@ def update_point(sketch_id: str, point_id: str, payload: PointUpdate) -> PointRe
     point = _get_point_or_404(sketch, point_id)
     if point_id == sketch.origin_point_id:
         raise HTTPException(status_code=400, detail="Cannot move the sketch's origin point")
+    _refuse_origin_geometry(sketch, [point_id], "moved")
     if sketch.is_point_locked(point_id):
         raise HTTPException(status_code=400, detail="Cannot move a point pinned to the part or fixed in place")
     point.x = payload.x
@@ -911,6 +933,7 @@ def update_point(sketch_id: str, point_id: str, payload: PointUpdate) -> PointRe
 def delete_point(sketch_id: str, point_id: str) -> None:
     sketch = _get_sketch_or_404(sketch_id)
     _get_point_or_404(sketch, point_id)
+    _refuse_origin_geometry(sketch, [point_id], "deleted")
     try:
         sketch.delete_point(point_id)
     except ValueError as exc:
@@ -952,6 +975,7 @@ def get_line(sketch_id: str, line_id: str) -> LineResponse:
 def delete_line(sketch_id: str, line_id: str) -> DeleteEntityResponse:
     sketch = _get_sketch_or_404(sketch_id)
     _get_line_or_404(sketch, line_id)
+    _refuse_origin_geometry(sketch, [line_id], "deleted")
     pruned_point_ids = sketch.delete_line(line_id)
     return DeleteEntityResponse(pruned_point_ids=pruned_point_ids)
 
@@ -960,6 +984,7 @@ def delete_line(sketch_id: str, line_id: str) -> DeleteEntityResponse:
 def update_line(sketch_id: str, line_id: str, payload: LineUpdate) -> LineResponse:
     sketch = _get_sketch_or_404(sketch_id)
     line = _get_line_or_404(sketch, line_id)
+    _refuse_origin_geometry(sketch, [line_id], "changed")
     if payload.length is not None:
         try:
             line.set_length(sketch.points, payload.length)
@@ -981,6 +1006,7 @@ def trim_line(sketch_id: str, line_id: str, payload: LineTrimRequest) -> LineTri
     sketch = _get_sketch_or_404(sketch_id)
     _get_line_or_404(sketch, line_id)
     _get_point_or_404(sketch, payload.moved_point_id)
+    _refuse_origin_geometry(sketch, [line_id], "trimmed or extended")
     try:
         line, moved_point, created_new_point = sketch.trim_or_extend_line(line_id, payload.moved_point_id)
     except NoIntersectionFoundError as exc:
@@ -1010,6 +1036,7 @@ def split_trim_line(sketch_id: str, line_id: str, payload: LineSplitTrimRequest)
     (Polygon-owned edge, zero-length Line) stays the usual 400."""
     sketch = _get_sketch_or_404(sketch_id)
     _get_line_or_404(sketch, line_id)
+    _refuse_origin_geometry(sketch, [line_id], "split or trimmed")
     try:
         line1, line2 = sketch.split_trim_line(line_id, payload.click_x, payload.click_y)
     except NoIntersectionFoundError as exc:
@@ -1028,6 +1055,7 @@ def offset_line(sketch_id: str, line_id: str, payload: OffsetRequest) -> OffsetL
     distance) is a 400."""
     sketch = _get_sketch_or_404(sketch_id)
     _get_line_or_404(sketch, line_id)
+    _refuse_origin_geometry(sketch, [line_id], "offset")
     try:
         line = sketch.offset_line(line_id, payload.distance, construction=payload.construction)
     except (KeyError, ValueError) as exc:
@@ -1049,6 +1077,7 @@ def offset_chain(sketch_id: str, payload: OffsetChainRequest) -> OffsetChainResp
     non-Line/Arc entity id, a zero-length Line, a collapsing Arc radius,
     zero distance, or a join that collapsed an entity to a single Point."""
     sketch = _get_sketch_or_404(sketch_id)
+    _refuse_origin_geometry(sketch, payload.entity_ids, "offset")
     try:
         results = sketch.offset_chain(payload.entity_ids, payload.distance, construction=payload.construction)
     except KeyError as exc:
@@ -1725,6 +1754,7 @@ def create_constraint(sketch_id: str, payload: ConstraintCreate) -> ConstraintRe
     doubt (a lower bound), a conflict, or a constraint the solve moves geometry for. Not checked: a provisional dimension (a shape tool's placeholder, which
     the solver leaves out), and a create that carries `number` (an undo putting back a constraint the user deleted: the sketch had it before)."""
     sketch = _get_sketch_or_404(sketch_id)
+    _refuse_constraint_on_origin_geometry(sketch, payload)
     if _checks_redundancy(payload):
         # The add itself is tried on a scratch copy first: it raises the same 404 / 400 the real add would, and the copy is the "after" sketch.
         after = copy.deepcopy(sketch)
@@ -1738,6 +1768,21 @@ def create_constraint(sketch_id: str, payload: ConstraintCreate) -> ConstraintRe
     constraint = _add_constraint(sketch, payload)
     _restore_number(sketch, constraint.id, payload)
     return _constraint_response_with_label(sketch, constraint)
+
+
+def _refuse_constraint_on_origin_geometry(sketch: Sketch, payload: ConstraintCreate) -> None:
+    """An axis Line (docs/origin-scope.md 5.3) is usable in constraints as the infinite axis it stands for: Coincident / Point on Line, Collinear,
+    Parallel, Perpendicular, Angle, a point-line distance, Symmetric about it. What depends on its stored length or ends is refused
+    (`origin_geometry_locked`): Equal Length, a Midpoint on it, and anything naming a tip, which no client shows."""
+    tips = sketch.origin_geometry_point_ids - ({sketch.origin_point_id} if sketch.origin_point_id else set())
+    axis_lines = sketch.world_axis_line_ids
+    if not tips and not axis_lines:
+        return
+    values = [getattr(payload, name) for name in type(payload).model_fields]
+    named = [v for v in values if isinstance(v, str)] + [i for v in values if isinstance(v, list) for i in v if isinstance(i, str)]
+    _refuse_origin_geometry(sketch, [v for v in named if v in tips], "constrained there")
+    if isinstance(payload, (EqualLengthConstraintCreate, AtMidpointConstraintCreate)):
+        _refuse_origin_geometry(sketch, [v for v in named if v in axis_lines], "given a length or a midpoint")
 
 
 def _checks_redundancy(payload: ConstraintCreate) -> bool:
@@ -1967,7 +2012,7 @@ def _scale_sketch_for_first_dimension(
         return
 
     def is_fixed(point_id: str) -> bool:
-        return point_id == sketch.origin_point_id or sketch.is_point_locked(point_id)
+        return point_id in sketch.origin_geometry_point_ids or sketch.is_point_locked(point_id)
 
     if is_fixed(constraint.point_a_id) or is_fixed(constraint.point_b_id):
         _reseed_distance_constraint_free_point(sketch, constraint, new_distance)
@@ -2041,7 +2086,7 @@ def _reseed_distance_constraint_free_point(
         return
 
     def is_fixed(point_id: str) -> bool:
-        return point_id == sketch.origin_point_id or sketch.is_point_locked(point_id)
+        return point_id in sketch.origin_geometry_point_ids or sketch.is_point_locked(point_id)
 
     # Only a free end may be moved: a Point pinned to the part (an external reference, a Fix, the origin) stays exactly where it is, and when the pinned end is
     # `point_b` the free `point_a` is the one re-seeded (towards / away from it). Both pinned: nothing to move, the solve reports whether it holds.
@@ -2224,6 +2269,7 @@ def _apply_point_updates(sketch: Sketch, payload: SolveRequest | None) -> None:
         _get_point_or_404(sketch, update.id)
         if update.id == sketch.origin_point_id:
             raise HTTPException(status_code=400, detail="Cannot move the sketch's origin point")
+        _refuse_origin_geometry(sketch, [update.id], "moved")
         if sketch.is_point_locked(update.id):
             raise HTTPException(status_code=400, detail="Cannot move a point pinned to the part or fixed in place")
     for update in payload.point_updates:

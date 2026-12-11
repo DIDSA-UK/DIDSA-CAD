@@ -103,12 +103,19 @@ class SketchDto {
   final bool flip;
   final int rotationQuarterTurns;
 
+  /// docs/origin-scope.md 5.2 (O2): world axis (`'x'` / `'y'` / `'z'`) -> the id of the locked construction Line that stands for it, from
+  /// the origin Point to a pinned tip. Only the axes parallel to the sketch plane; empty for a bare `/sketch` Sketch and from a backend
+  /// older than `origin.sketch_axes`. The Lines and tips are in the ordinary lines / points: the sketcher draws each Line infinite and
+  /// never shows, picks or snaps to its tip.
+  final Map<String, String> worldAxisLines;
+
   SketchDto({
     required this.id,
     required this.plane,
     required this.originPointId,
     this.flip = false,
     this.rotationQuarterTurns = 0,
+    this.worldAxisLines = const {},
   });
 
   factory SketchDto.fromJson(Map<String, dynamic> json) => SketchDto(
@@ -117,6 +124,10 @@ class SketchDto {
         originPointId: json['origin_point_id'] as String,
         flip: json['flip'] as bool? ?? false,
         rotationQuarterTurns: (json['rotation_quarter_turns'] as num?)?.toInt() ?? 0,
+        worldAxisLines: {
+          for (final entry in ((json['world_axis_lines'] as Map<String, dynamic>?) ?? const {}).entries)
+            entry.key: entry.value as String,
+        },
       );
 }
 

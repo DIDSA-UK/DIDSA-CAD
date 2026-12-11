@@ -13,6 +13,7 @@ from app.sketch.store import all_sketches
 from tests.test_circle_centre_reference import _new_sketch
 from tests.test_reference_helpers import _convert, _plate, _plate_with_blind_hole, _face
 from tests.test_reference_identity import _feature, _json, client
+from tests.test_sketch_part_origin import user_points
 
 
 def _point(sketch_id: str, x: float, y: float) -> dict:
@@ -189,7 +190,7 @@ def test_a_blind_holes_axis_to_an_edge_is_a_reference_dimension_that_follows_the
     line = _json(_convert(part_id, sketch, "face", body_id=body_id, face_index=side, reference=True))["line"]
     dimension = _dim(sketch["sketch_id"], "distance", [("point", centre["id"]), ("line", line["id"])])
     assert dimension["value"] == pytest.approx(10.0)
-    for p in _json(client.get(f"/sketch/sketches/{hole['sketch_id']}/points")):
+    for p in user_points(hole["sketch_id"]):
         if abs(p["x"]) > 1e-9 or abs(p["y"]) > 1e-9:
             _json(client.patch(f"/sketch/sketches/{hole['sketch_id']}/points/{p['id']}", json={"x": p["x"] + 5.0, "y": p["y"]}))
     _feature(part_id, sketch["id"])

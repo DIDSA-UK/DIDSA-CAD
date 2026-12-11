@@ -40,6 +40,10 @@ class SketchResponse(BaseModel):
     origin_point_id: str
     flip: bool = False
     rotation_quarter_turns: int = 0
+    # docs/origin-scope.md 5.2 (O2): world axis ("x" / "y" / "z") -> the id of the locked construction Line standing for it (from the origin Point to a
+    # pinned tip; drawn infinite by the clients, the tip never shown). Only the axes parallel to the sketch plane; empty for a bare `/sketch` Sketch.
+    # The Lines and tips are in the ordinary lines / points. Additive: an older client draws them as short construction lines and cannot move them.
+    world_axis_lines: dict[str, str] = {}
 
 
 class MergePointsRequest(BaseModel):

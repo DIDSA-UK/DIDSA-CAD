@@ -113,7 +113,7 @@ def test_a_whole_sketch_converts_onto_a_parallel_plane_as_the_same_shapes():
     profiles = _json(client.get(f"/sketch/sketches/{target['sketch_id']}/profile"))
     assert profiles["status"] == "multiple_loops" and len(profiles["loops"]) == 2, profiles  # the outline and the circle
     # Everything made is pinned, the sketch solves, and nothing is lost.
-    assert all(p["is_locked"] for pid, p in points.items() if pid != all_sketches()[target["sketch_id"]].origin_point_id)
+    assert all(p["is_locked"] for pid, p in points.items() if pid not in all_sketches()[target["sketch_id"]].origin_geometry_point_ids)
     assert _json(client.post(f"/sketch/sketches/{target['sketch_id']}/solve-and-refresh"))["solve"]["converged"] is True
     assert not _feature(part_id, target["id"])["has_lost_reference"]
 

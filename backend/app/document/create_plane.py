@@ -807,7 +807,7 @@ def _follow_circle_centre(
     moved with the centre and scaled about it. A user's Fixed Circle or Arc on the centre (and what is left of a trimmed copy, which the owner decided
     stops following the edge, 2026-12-04) is moved with it and keeps its size. An entity only partly pinned (a Fixed line ending on a user circle's rim)
     is not moved: moving its pinned Point would drag the other entity's Fix with it. Every Point that is not pinned (a user Circle's rim, a user Arc's
-    ends, a line ending on them) is left where it is: the re-solve after the refresh (`_resolve_after_refresh`) carries it with the centre by its
+    ends, a line ending on them) is left where it is: the re-solve after the refresh (`resolve_after_refresh`) carries it with the centre by its
     constraints. Moving those Points here (as this did before part 5 of docs/bug-report-2026-12-03-sketch-dof-plan.md) dragged geometry that shares them
     out of its own constraints, and left a user Arc's ends behind. Rescaling every Circle on the centre set every rebuild's profile back to the edge's
     radius, whatever the sketch's dimensions said (bug report 2026-12-03: "Sketch circle lost diameter")."""
@@ -863,7 +863,7 @@ def _sync_provisional_radius_dimensions(sketch: Sketch, centre_point_ids: set[st
 _REFRESH_MOVE_TOLERANCE = 1e-9
 
 
-def _resolve_after_refresh(
+def resolve_after_refresh(
     sketch: Sketch, before: dict[str, tuple[float, float]], centre_moves: dict[str, tuple[tuple[float, float], tuple[float, float]]]
 ) -> bool:
     """Part 5 of docs/bug-report-2026-12-03-sketch-dof-plan.md: after a refresh moved anything, geometry tied to the moved Points by constraints must
@@ -921,6 +921,7 @@ def refresh_external_references(
     bodies: dict[str, TopoDS_Shape],
     excluded_feature_ids: frozenset[str] = frozenset(),
     history: "ReferenceHistory | None" = None,
+    basis: ResolvedPlane | None = None,
 ) -> list[str]:
     """Sketcher-roadmap Phase 4.3 v1, rebuilt by the reference-identity overhaul (docs/reference-identity-design.md): re-validates every one of
     `sketch`'s `external_references` against `bodies`' *current* topology and returns the ids of the Points whose reference is lost.
@@ -936,17 +937,27 @@ def refresh_external_references(
     Two kinds of reference: `"vertex"` (the Point sits on a Body vertex) and `"circle_centre"` (the Point sits at the centre of a circular Body edge; the Circle /
     Arc built on it follows its position and radius, and the reference is lost - `not_coplanar` - if the edge no longer lies in the Sketch's plane).
 
-    Every decision of this refresh (ok / followed / potentially_moved / lost, and why) is left on `sketch.external_reference_decisions`."""
+    Every decision of this refresh (ok / followed / potentially_moved / lost, and why) is left on `sketch.external_reference_decisions`.
+
+    First, on every sketch whatever it holds (docs/origin-scope.md 5.1, O2): the origin Point goes to the part origin projected onto the plane and the
+    world axis Lines are made, placed or retired (`sketch_part_origin.place_part_origin`); the re-solve at the end then carries what is tied to them.
+    `basis` is the sketch's frame when the caller has already worked it out (`basis_for_sketch`); otherwise it is worked out here. When it cannot be,
+    the origin geometry stays where it is and every external reference is lost (`sketch_plane_unresolved`)."""
+    from app.document.sketch_part_origin import place_part_origin
+
     lost_point_ids: list[str] = []
     decisions: dict[str, ReferenceDecision] = {}
     moved_centres: set[str] = set()
     centre_moves: dict[str, tuple[tuple[float, float], tuple[float, float]]] = {}
     moved_point_ids: set[str] = set()
-    before = {pid: (p.x, p.y) for pid, p in sketch.points.items()} if sketch.external_references or sketch.external_curves else {}
-    try:
-        basis = basis_for_sketch(part, sketch, bodies, excluded_feature_ids) if sketch.external_references or sketch.external_curves else None
-    except HTTPException:
-        basis = None
+    before = {pid: (p.x, p.y) for pid, p in sketch.points.items()}
+    if basis is None:
+        try:
+            basis = basis_for_sketch(part, sketch, bodies, excluded_feature_ids)
+        except HTTPException:
+            basis = None
+    if basis is not None:
+        place_part_origin(sketch, basis)
     for point_id, ref in list(sketch.external_references.items()):
         if basis is None:
             decision = ReferenceDecision(ReferenceStatus.LOST, None, reason="sketch_plane_unresolved")
@@ -982,8 +993,7 @@ def refresh_external_references(
     if sketch.external_curves:
         lost_point_ids.extend(_refresh_external_curves(part, sketch, basis, bodies, history, decisions))
     sketch.external_reference_decisions = decisions
-    if before:
-        _resolve_after_refresh(sketch, before, centre_moves)
+    resolve_after_refresh(sketch, before, centre_moves)
     return lost_point_ids
 
 

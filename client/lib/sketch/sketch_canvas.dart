@@ -10,6 +10,7 @@ import '../api/dimension_label_placement.dart';
 import '../api/sketch_api_client.dart';
 import '../viewport3d/controls_preferences.dart';
 import '../viewport3d/mouse_navigation.dart';
+import '../viewport3d/triad.dart' show triadColorX, triadColorY, triadColorZ;
 import '../viewport3d/keyboard_shortcuts.dart' show CadShortcut, withShortcut;
 import 'angle_rays.dart';
 import 'dimension_text.dart';
@@ -2697,6 +2698,49 @@ class _SketchPainter extends CustomPainter {
   /// in this block.
   static const double _dimensionStrokeWidth = _lineStrokeWidth * 0.75;
 
+  /// The colour a world axis Line is drawn in: the 3D triad's (X red, Y green, Z blue).
+  static Color worldAxisColor(String axis) => switch (axis) {
+        'x' => triadColorX,
+        'y' => triadColorY,
+        _ => triadColorZ,
+      };
+
+  /// docs/origin-scope.md D2 / 5.4: every world axis Line drawn edge to edge of the canvas at any zoom, thin and dashed in its axis colour
+  /// (selected / hovered: the usual highlight colours, a little thicker). The stored Line is a short segment from the origin Point to its tip;
+  /// only its direction is used here, and its tip is never drawn.
+  void _paintWorldAxisLines(
+    Canvas canvas,
+    Size size,
+    SketchSelection? hovered,
+    bool Function(SelectionKind kind, String id) isSelected,
+  ) {
+    for (final MapEntry(key: axis, value: lineId) in controller.worldAxisLines.entries) {
+      final line = controller.lines[lineId];
+      if (line == null) continue;
+      final start = controller.points[line.startPointId];
+      final end = controller.points[line.endPointId];
+      if (start == null || end == null) continue;
+      final a = transform.sketchToScreen(start.x, start.y);
+      final b = transform.sketchToScreen(end.x, end.y);
+      final length = (b - a).distance;
+      if (length < 1e-9) continue;
+      final direction = (b - a) / length;
+      // Far enough either way to cross the whole canvas wherever the origin is (on screen or not).
+      final centre = Offset(size.width / 2, size.height / 2);
+      final reach = (a - centre).distance + size.longestSide + 1;
+      final selected = isSelected(SelectionKind.line, lineId);
+      final isHovered = hovered?.kind == SelectionKind.line && hovered!.id == lineId;
+      final paint = Paint()
+        ..color = selected
+            ? _selectedColor
+            : isHovered
+                ? _hoverColor
+                : worldAxisColor(axis)
+        ..strokeWidth = selected || isHovered ? _lineStrokeWidthEmphasis : 1.0;
+      _drawDashedLine(canvas, a - direction * reach, a + direction * reach, paint);
+    }
+  }
+
   /// Draws [start]-to-[end] as a dashed segment - used for construction
   /// Lines. There's no dashed-stroke primitive on [Canvas]/[Paint], so this
   /// walks the segment in fixed-length on/off increments by hand.
@@ -4597,11 +4641,14 @@ class _SketchPainter extends CustomPainter {
         (kind == SelectionKind.line && constraintReferencedLineIds.contains(id)) ||
         (kind == SelectionKind.point && constraintReferencedPointIds.contains(id));
 
+    _paintWorldAxisLines(canvas, size, hovered, isSelected);
+
     final referencePaint = Paint()
       ..color = referenceHelperColor
       ..strokeWidth = _lineStrokeWidth * 0.8
       ..style = PaintingStyle.stroke;
     for (final line in controller.lines.values) {
+      if (controller.isWorldAxisLine(line.id)) continue; // drawn infinite by [_paintWorldAxisLines]
       final start = controller.points[line.startPointId];
       final end = controller.points[line.endPointId];
       if (start == null || end == null) continue;
@@ -5140,6 +5187,7 @@ class _SketchPainter extends CustomPainter {
     final revealedShapeCenterId = controller.revealedShapeCenterPointId;
     for (final point in controller.points.values) {
       if (point.id == originId) continue; // Drawn separately above, as a square marker.
+      if (controller.isAxisTip(point.id)) continue; // an axis Line's tip is never shown (docs/origin-scope.md 5.4)
       if (controller.isReferenceHelper(point.id)) {
         // the part's own corner / hole centre the sketch uses: lit quietly, no handle
         canvas.drawCircle(transform.sketchToScreen(point.x, point.y), _pointRadius * 0.9, Paint()..color = referenceHelperColor);

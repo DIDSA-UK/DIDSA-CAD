@@ -95,7 +95,8 @@ class SketchRibbon extends StatelessWidget {
     }
 
     final blockedReason =
-        selectionSet.length == 1 && selectionSet.first.kind == SelectionKind.point
+        selectionSet.length == 1 &&
+                (selectionSet.first.kind == SelectionKind.point || selectionSet.first.kind == SelectionKind.line)
             ? controller.selectedPointDeleteBlockedReason
             : null;
     final singlePatternOrMirrorIsMirror =
@@ -1012,6 +1013,9 @@ VoidCallback? sketchDeleteAction(BuildContext context, SketchController controll
   final single = selectionSet.length == 1 ? selectionSet.first : null;
   if (single?.kind == SelectionKind.mirrorInstance) return () => controller.deleteMirrorInstanceById(single!.id);
   if (single?.kind == SelectionKind.patternInstance) return () => controller.deletePatternInstanceById(single!.id);
-  if (single?.kind == SelectionKind.point && controller.selectedPointDeleteBlockedReason != null) return null;
+  if ((single?.kind == SelectionKind.point || single?.kind == SelectionKind.line) &&
+      controller.selectedPointDeleteBlockedReason != null) {
+    return null;
+  }
   return () => confirmAndDeleteSketchSelection(context, controller);
 }
