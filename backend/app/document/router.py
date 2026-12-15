@@ -4603,6 +4603,24 @@ def _mate_to_origin_mates(occurrence_id: str) -> list[Mate]:
     ]
 
 
+def _origin_planes_mated_to_root(part, occurrence_id: str) -> set[str]:
+    """The Origin planes ("XY", "XZ", "YZ") [occurrence_id] already has a COINCIDENT mate to the root's same plane for (either side
+    first), as Mate to origin makes them: it makes only the ones missing."""
+    found: set[str] = set()
+    for mate in part.mates:
+        if mate.type != MateType.COINCIDENT or len(mate.references) != 2:
+            continue
+        sides = {
+            (r.occurrence_id, getattr(r.plane_ref.fixed_plane, "value", r.plane_ref.fixed_plane))
+            for r in mate.references
+            if r.plane_ref is not None and r.plane_ref.fixed_plane is not None
+        }
+        for plane_id in REFERENCE_PLANE_IDS:
+            if sides == {(occurrence_id, plane_id), ("", plane_id)}:
+                found.add(plane_id)
+    return found
+
+
 @router.post("/parts/{part_id}/occurrences/{occurrence_id}/mate-to-origin", response_model=list[MateResponse], status_code=201)
 def mate_occurrence_to_origin(part_id: str, occurrence_id: str, response: Response) -> list[MateResponse]:
     """Mate to origin (`docs/origin-scope.md` section 8, owner decision D1): fully defines a top-level occurrence at the assembly
@@ -4611,13 +4629,17 @@ def mate_occurrence_to_origin(part_id: str, occurrence_id: str, response: Respon
     together with the occurrence's other mates. Atomic: a refusal stores nothing.
 
     Refusals: 404 for an unknown occurrence; 422 `occurrence_is_fixed` for a grounded one (the clients say "grounded: Float it first";
-    the first component stays grounded, D1); 422 `mate_solve_did_not_converge` when its other mates cannot be met at the origin. The
-    answer is the three new mates (XY, XZ, YZ)."""
+    the first component stays grounded, D1); 422 `mate_solve_did_not_converge` when its other mates cannot be met at the origin; 422
+    `already_mated_to_origin` when it already has all three (code review: a second run made three more). The answer is the new mates:
+    the three (XY, XZ, YZ), or only those it did not have yet."""
     part = get_part_or_404(part_id)
     occurrence = _get_occurrence_or_404(part, occurrence_id)
     if occurrence.fixed:
         raise _occurrence_is_fixed(occurrence_id)
-    mates = _mate_to_origin_mates(occurrence_id)
+    present = _origin_planes_mated_to_root(part, occurrence_id)
+    mates = [m for m in _mate_to_origin_mates(occurrence_id) if m.references[0].plane_ref.fixed_plane.value not in present]
+    if not mates:
+        raise HTTPException(status_code=422, detail={"type": "already_mated_to_origin", "occurrence_id": occurrence_id})
     for mate in mates:
         validate_mate_geometry(get_document(), part, mate)
     result, used = _solve_with_movement(get_document(), part, occurrence_id, "group", extra_mates=tuple(mates))

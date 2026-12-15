@@ -242,6 +242,27 @@ def test_mate_to_origin_survives_a_reopen():
     assert _is_identity(_transform(root_id, "occ-a"))
 
 
+def test_mate_to_origin_twice_is_refused_and_a_partial_one_is_completed():
+    """Code review: a second run made three more mates. Now it is refused while all three exist, and makes only the missing ones."""
+    driven = _part()
+    _box(driven)
+    root_id = _assembly({"occ-a": (driven, (40.0, 30.0, 5.0), (0.0, 0.0, 1.0), 30.0)})
+    assert _mate_to_origin(root_id).status_code == 201
+    again = _mate_to_origin(root_id)
+    assert again.status_code == 422, again.text
+    assert again.json()["detail"] == {"type": "already_mated_to_origin", "occurrence_id": "occ-a"}
+    mates = client.get(f"/document/parts/{root_id}/mates").json()
+    assert len(mates) == 3
+    xz = next(m for m in mates if m["references"][0]["plane_ref"]["fixed_plane"] == "XZ")
+    assert client.delete(f"/document/parts/{root_id}/mates/{xz['id']}").status_code in (200, 204)
+    completed = _mate_to_origin(root_id)
+    assert completed.status_code == 201, completed.text
+    assert [m["references"][0]["plane_ref"]["fixed_plane"] for m in completed.json()] == ["XZ"]
+    assert len(client.get(f"/document/parts/{root_id}/mates").json()) == 3
+    status = _status(root_id)["occ-a"]
+    assert (status["status"], status["dof"]) == ("fully_constrained", 0)
+
+
 def test_a_grounded_component_refuses_mate_to_origin_and_nothing_is_stored():
     driven = _part()
     _box(driven)

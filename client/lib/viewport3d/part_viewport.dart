@@ -6200,6 +6200,8 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         rayT: referenceHit.rayT,
       );
     }
+    // Origin O4 (code review): a picker that takes only the Origin planes (New Mate) leaves created Planes out.
+    if (!widget.selectionFilter.createPlane) return null;
     final createHit = hitTestCreatePlanes(localRay, widget.createPlanes);
     if (createHit == null) return null;
     return HoverHit(

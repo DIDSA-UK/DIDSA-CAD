@@ -124,6 +124,11 @@ class SelectionFilterState {
   final bool originPoint;
   final bool originAxis;
 
+  /// Origin O4 (code review): with [plane] on, whether a created Plane (`SelectionEntityKind.createPlane`) is hit too. Default `true`, so
+  /// [plane] keeps meaning both kinds; New Mate turns it off: it takes the Origin planes, and a created Plane is no mate side, so one in
+  /// front of a face must not take the face's pick.
+  final bool createPlane;
+
   const SelectionFilterState({
     required this.vertex,
     required this.edge,
@@ -143,6 +148,7 @@ class SelectionFilterState {
     this.curveFeature = false,
     this.originPoint = false,
     this.originAxis = false,
+    this.createPlane = true,
   });
 
   /// Matches hit-testing's behaviour from before this filter framework
@@ -174,6 +180,7 @@ class SelectionFilterState {
     bool? curveFeature,
     bool? originPoint,
     bool? originAxis,
+    bool? createPlane,
   }) {
     return SelectionFilterState(
       vertex: vertex ?? this.vertex,
@@ -194,6 +201,7 @@ class SelectionFilterState {
       curveFeature: curveFeature ?? this.curveFeature,
       originPoint: originPoint ?? this.originPoint,
       originAxis: originAxis ?? this.originAxis,
+      createPlane: createPlane ?? this.createPlane,
     );
   }
 
@@ -217,7 +225,8 @@ class SelectionFilterState {
       other.component == component &&
       other.curveFeature == curveFeature &&
       other.originPoint == originPoint &&
-      other.originAxis == originAxis;
+      other.originAxis == originAxis &&
+      other.createPlane == createPlane;
 
   @override
   int get hashCode => Object.hash(
@@ -240,6 +249,7 @@ class SelectionFilterState {
           curveFeature,
           originPoint,
           originAxis,
+          createPlane,
         ),
       );
 
@@ -251,5 +261,5 @@ class SelectionFilterState {
       'sketchSpline: $sketchSpline, '
       'sketchText: $sketchText, plane: $plane, '
       'sketchPatternMirrorInstance: $sketchPatternMirrorInstance, component: $component, '
-      'curveFeature: $curveFeature, originPoint: $originPoint, originAxis: $originAxis)';
+      'curveFeature: $curveFeature, originPoint: $originPoint, originAxis: $originAxis, createPlane: $createPlane)';
 }

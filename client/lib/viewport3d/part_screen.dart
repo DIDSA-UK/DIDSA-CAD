@@ -2010,8 +2010,12 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// [_selectionFilterBase].
   final OverrideStack<SelectionFilterState> _selectionFilterOverrides =
       OverrideStack<SelectionFilterState>();
-  SelectionFilterState get _selectionFilter =>
-      _selectionFilterOverrides.current ?? _selectionFilterBase;
+  SelectionFilterState get _selectionFilter {
+    final filter = _selectionFilterOverrides.current ?? _selectionFilterBase;
+    // Origin O4 (code review): a Width or Symmetric mate takes faces and Origin planes only, so the Origin point and axes are not hit
+    // (drawn over the faces, they would take their picks).
+    return filter == _mateSelectionFilter && _mateIsWidth ? _widthMateSelectionFilter : filter;
+  }
 
   void _setVertexFilter(bool value) {
     setState(() => _selectionFilterBase = _selectionFilterBase.copyWith(vertex: value));
@@ -5096,7 +5100,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       final result = await _api.measure(focusPartId, [ref(first), ref(second)]);
       if (!mounted || token != _widthPairToken) return;
       setState(() {
-        _widthError = result.facesParallel == false
+        // Origin O4 (code review): Measure says `faces_parallel: true` for two parallel planes and leaves it out otherwise (two planes at
+        // an angle, or a face that is not planar), never `false`: anything but true is not a pair a Width mate can take.
+        _widthError = result.facesParallel != true
             ? 'These two faces are not parallel - a Width mate needs a pair of parallel faces. Remove one (Back) and pick another.'
             : null;
       });
@@ -5333,10 +5339,26 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     sketchLine: false,
     sketchCircle: false,
     // Origin O4 (D5): the Origin point, axes and planes - the open part's (the assembly origin at the root) and, in 3D, the component in
-    // hand's ([PartViewport.inHandOriginEnabled]); a created Plane is not a mate side here ([_mateTakesEntity]).
+    // hand's ([PartViewport.inHandOriginEnabled]). A created Plane is not a mate side ([_mateTakesEntity]) and is not hit, so one in front
+    // of a face does not take its pick (code review).
     plane: true,
+    createPlane: false,
     originPoint: true,
     originAxis: true,
+  );
+
+  /// Origin O4 (code review): [_mateSelectionFilter] for a Width or Symmetric mate ([_selectionFilter]): faces and the Origin planes.
+  static const _widthMateSelectionFilter = SelectionFilterState(
+    vertex: true,
+    edge: true,
+    face: true,
+    body: false,
+    component: false,
+    sketchPoint: false,
+    sketchLine: false,
+    sketchCircle: false,
+    plane: true,
+    createPlane: false,
   );
 
   static const String _otherOccurrenceAxisMessage = 'The axis must be in this part';
@@ -28609,15 +28631,6 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     _treeController.refresh();
   }
 
-  /// Assembly testing bug fix: Fix/Float's real persistence call - mirrors
-  /// [_setOccurrenceHidden] exactly, PATCHing the backend's own `fixed`
-  /// field via [DocumentApiClient.updateOccurrenceFixed] and re-fetching the
-  /// tree so [_occurrences] agrees with the backend going forward. No mesh
-  /// re-fetch needed (unlike Hide/Show) - `fixed` never changes what's
-  /// visible, only what can subsequently move.
-  ///
-  /// A4: goes to the occurrence on its parent Part ([_ownerPartIdOf]), so a nested row PATCHes the sub-assembly's own occurrence. The row says
-  /// so at once and drops its old constraint state; any tree load still in flight is stale ([_applyLocalFixed]).
   /// Origin O4 (`docs/origin-scope.md` section 8, owner decision D1): Mate to origin - three coincident mates between [occurrence]'s Origin
   /// planes and its assembly's ([DocumentApiClient.mateToOrigin]), made and solved by the backend in one step on the level that places it.
   /// The menu offers it only on a floating, top-level, non-copy component; a refusal (grounded, or its other mates forbid it) changes
@@ -28648,9 +28661,19 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   static String _mateToOriginRefusalMessage(ApiException e) => switch (e.detailType) {
         'occurrence_is_fixed' => kGroundedMateToOriginReason,
         'mate_solve_did_not_converge' => "Mate to origin can't be met together with this component's other mates. Nothing was changed.",
+        'already_mated_to_origin' => 'This component is already mated to the origin.',
         _ => e.message,
       };
 
+  /// Assembly testing bug fix: Fix/Float's real persistence call - mirrors
+  /// [_setOccurrenceHidden] exactly, PATCHing the backend's own `fixed`
+  /// field via [DocumentApiClient.updateOccurrenceFixed] and re-fetching the
+  /// tree so [_occurrences] agrees with the backend going forward. No mesh
+  /// re-fetch needed (unlike Hide/Show) - `fixed` never changes what's
+  /// visible, only what can subsequently move.
+  ///
+  /// A4: goes to the occurrence on its parent Part ([_ownerPartIdOf]), so a nested row PATCHes the sub-assembly's own occurrence. The row says
+  /// so at once and drops its old constraint state; any tree load still in flight is stale ([_applyLocalFixed]).
   Future<void> _setOccurrenceFixed(OccurrenceDto occurrence, bool fixed, {List<String>? path}) async {
     final rowPath = path ?? _focusChildPath(occurrence.id);
     final ownerPartId = _ownerPartIdOf(rowPath);
@@ -31819,8 +31842,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       }
     }
     _treeModel.livePartShown = _treeLiveShown;
-    // Origin O4: New Mate's Origin picker is the Assembly lens's too, where the live part's own rows are not listed: every part row's Origin
-    // (the root's included, read-only rows as any other part's) is picked there.
+    // Origin O4: New Mate's Origin picker is the Assembly lens's too. The live part's own rows are not listed there (nor the root's Origin
+    // folder, which is listed only while live): the other parts' Origin rows are picked from the tree, the assembly origin in 3D.
     final picker = key == null
         ? null
         : _treeLiveShown
@@ -33278,7 +33301,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                   focusedOccurrencePath: _focusStack?.currentOccurrencePath ?? const [],
                   focusWorldTransformMatrix: _focusWorldTransformMatrix,
                   // Origin O4 (D5): New Mate draws and picks the Origin of the component in hand.
-                  inHandOriginEnabled: _mateActive,
+                  inHandOriginEnabled: _mateActive && !_mateIsWidth,
                   focusOccurrenceColorHex: _focusOccurrenceColorHex,
                   assemblyInstanceLooks: _instanceLooks,
                   primaryLook: _primaryLook,

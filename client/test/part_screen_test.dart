@@ -19222,6 +19222,44 @@ void main() {
           expect(probe.rowOf('plate#point:origin').pick, isNot(AssemblyPickState.pickable));
         });
 
+        testWidgets('code review: New Mate hits no created Plane; a Width mate neither the Origin point and axes nor the in-hand Origin',
+            (tester) async {
+          await openForMate(tester);
+          await startMate(tester, 'coincident');
+          var filter = viewport(tester).selectionFilter;
+          expect((filter.plane, filter.createPlane, filter.originPoint, filter.originAxis), (true, false, true, true));
+          tester.widget<MatePanel>(find.byType(MatePanel)).onMateTypeChanged('width');
+          await settle(tester);
+          filter = viewport(tester).selectionFilter;
+          expect((filter.face, filter.plane, filter.createPlane, filter.originPoint, filter.originAxis), (true, true, false, false, false));
+          expect(viewport(tester).inHandOriginEnabled, isFalse);
+        });
+
+        testWidgets('code review: a Width pair Measure does not call parallel is refused; an Origin plane is measured as one', (tester) async {
+          final backend = await openForMate(tester);
+          await startMate(tester, 'width');
+          backend.measureAnswer = {'distance': 0.0, 'angle_degrees': 90.0}; // the backend leaves faces_parallel out, never false
+          viewport(tester).onSelectionToggle!(
+              const SelectionEntityRef(kind: SelectionEntityKind.referencePlane, referencePlaneKind: ReferencePlaneKind.yz));
+          await settle(tester);
+          viewport(tester).onSelectionToggle!(
+              const SelectionEntityRef(kind: SelectionEntityKind.face, bodyId: 'body-plate', id: 2, occurrenceId: 'plate'));
+          await _pumpUntil(tester, () => backend.measureBodies.isNotEmpty);
+          await settle(tester);
+          expect(backend.measureBodies.last['refs'][0], {'occurrence_id': '', 'origin_item': 'YZ'});
+          expect(tester.widget<MatePanel>(find.byType(MatePanel)).widthError, contains('not parallel'));
+          // Back, and the same pair measured parallel: no error.
+          backend.measureAnswer = {'distance': 10.0, 'normal_distance': 10.0, 'faces_parallel': true};
+          viewport(tester).onSelectionToggle!(
+              const SelectionEntityRef(kind: SelectionEntityKind.face, bodyId: 'body-plate', id: 2, occurrenceId: 'plate'));
+          await settle(tester);
+          viewport(tester).onSelectionToggle!(
+              const SelectionEntityRef(kind: SelectionEntityKind.face, bodyId: 'body-plate', id: 2, occurrenceId: 'plate'));
+          await _pumpUntil(tester, () => backend.measureBodies.length >= 2);
+          await settle(tester);
+          expect(tester.widget<MatePanel>(find.byType(MatePanel)).widthError, isNull);
+        });
+
         testWidgets('D5: Measure takes another part\'s Origin rows: origin_item on that occurrence', (tester) async {
           final backend = await openForMate(tester);
           await tapStartCommand(tester, 'Measure', tab: 'evaluate');
@@ -19281,6 +19319,15 @@ void main() {
           await tester.tap(find.text('Mate to origin'), warnIfMissed: false);
           await settle(tester);
           expect(backend.mateToOriginRequests, isEmpty);
+        });
+
+        testWidgets('code review: Mate to origin again on a component already mated to the origin says so', (tester) async {
+          final backend = await openForMate(tester);
+          backend.mateToOriginRefusal = {'type': 'already_mated_to_origin', 'occurrence_id': 'plate'};
+          await _TreeProbe(tester).menuAction('plate', 'Mate to origin');
+          await _pumpUntil(tester, () => backend.mateToOriginRequests.isNotEmpty);
+          await settle(tester);
+          expect(find.textContaining('already mated to the origin'), findsOneWidget);
         });
 
         testWidgets('a refused Mate to origin says why and stores nothing', (tester) async {
