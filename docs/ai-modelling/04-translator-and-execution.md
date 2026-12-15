@@ -76,8 +76,23 @@ also accept `fixed_axis` (copied from `PatternDirectionStep`'s shape
 without checking `PatternAxisRef`, the real type it mirrors, has no such
 field) - would have crashed with an unhandled `TypeError` the moment a
 plan actually used it. Fixed by removing the option entirely (see
-`03-structured-plan-schema.md`'s own corresponding note) - `axis` must
-always be a `sketch_line_ref`.
+`03-structured-plan-schema.md`'s own corresponding note) - `axis` was
+always a `sketch_line_ref`.
+
+*Origin scope O3b* (`docs/origin-scope.md` section 9) undid that narrowing
+once the backend's `AxisRef` gained `fixed_axis`: `AxisStep` (Dart
+`AiAxisStep`) is the one shape for revolve's `axis`, pattern's directions and
+`axis`, and move_body's `rotation_axis`; the translator builds an
+`AxisRefDto` from it in one helper (`_axisRef`: an Origin axis as `fixed_axis`,
+a plan sketch line as the Sketch Line it became). A `create_plane`
+`three_points` entry `{"fixed_point": "origin"}` is posted as
+`PointRefDto(fixedPoint: 'origin')`; a plan mate side's `point_ref` carries
+`fixed_point` and its `axis_ref` (`AiMateAxisStep`, `fixed_axis` only) is
+posted as `MateEntityRefDto.axisRef`. `ai_plan_features.dart` asks for the
+backend's `origin.references` when a plan uses a fixed axis for a revolve,
+a circular pattern or a move_body, the origin in a mate or a plane, or a
+mate's `axis_ref`, so an imported zip against an older backend says so once.
+The old revolve `axis_ref` is refused at parse (`FormatException`), no alias.
 
 **Correction 4 — `gear_request` is detected, not executed; the "hand off
 to the existing Gear Design screens" half of this workstream's original

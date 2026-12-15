@@ -36,7 +36,7 @@ This same shape of gap is already documented, independently, in two other
 places in the schema itself - not a new observation, just an
 under-connected one:
 
-- `PatternDirectionStep`'s own docstring: "a Body edge doesn't exist at
+- `PatternDirectionStep`'s own docstring (now `AxisStep`'s, origin scope O3b): "a Body edge doesn't exist at
   plan-authoring time, the same problem Fillet/Chamfer's edges have, and
   no selector heuristic has been designed for a pattern direction."
 - `CreatePlaneStep`'s own docstring: the four `PlaneType` values needing a
@@ -122,8 +122,8 @@ class EdgeSelector(BaseModel):
 `sketch_point_ref`/`sketch_line_ref` name an earlier `sketch_point`/
 `sketch_line` step's `local_id` - one belonging to the same profile Sketch
 that `of`'s Body-producing step consumed (a referential-validity rule for
-`05-backend-plan-validation.md` to add, mirroring `revolve.axis_ref`'s
-existing "must resolve to a sketch_line step" check). Each resolves to
+`05-backend-plan-validation.md` to add, mirroring the "must resolve to a sketch_line step" check of an
+`AxisStep`'s `sketch_line_ref` (`revolve.axis_ref` before origin scope O3b)). Each resolves to
 exactly one edge, never a selector-of-many like the four heuristics.
 
 `chamfer`/`fillet`'s `edges` field shape is completely unchanged - this is
@@ -355,8 +355,9 @@ workstream, matching the standing allowance this doc already carried.
 ## Payoff beyond Fillet/Chamfer (real, not this workstream's job to wire up)
 
 Once the resolution mechanism above exists and is trusted,
-`PatternDirectionStep.sketch_line_ref`'s equivalent for a Body `edge_ref`
-and `PatternAxisStep`'s own currently-excluded `edge_ref`/`face_ref`
+`AxisStep.sketch_line_ref`'s equivalent for a Body `edge_ref` (`AxisStep`
+replaced `PatternDirectionStep` and `PatternAxisStep` in origin scope O3b)
+and its own currently-excluded `edge_ref`/`face_ref`
 options (both already flagged in their own docstrings as "the same
 problem Fillet/Chamfer's edges have") become straightforward extensions
 of the identical mechanism - as would, eventually, a `face_from_sketch_

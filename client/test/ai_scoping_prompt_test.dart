@@ -176,11 +176,48 @@ void main() {
     expect(prompt, contains('dimensionally wrong'));
   });
 
-  test('the worked examples cover a revolve (axis_ref + a construction line), not just extrude/gear', () {
+  test('the worked examples cover a revolve (axis + a construction line), not just extrude/gear', () {
     final prompt = buildAiScopingSystemPrompt();
     expect(prompt, contains('"kind": "revolve"'));
-    expect(prompt, contains('"axis_ref": "axis"'));
+    expect(prompt, contains('"axis": {"sketch_line_ref": "axis"}'));
     expect(prompt, contains('"construction": true'));
+  });
+
+  group('origin scope O3b: one axis shape (docs/origin-scope.md section 9)', () {
+    test('revolve, pattern and move_body describe the same axis, and the old axis_ref and "never a fixed_axis" are gone', () {
+      final prompt = buildAiScopingSystemPrompt();
+      expect(prompt, contains('- revolve: {local_id, kind:"revolve", sketch_feature_id, axis ({"sketch_line_ref":'));
+      expect(prompt, contains('{"fixed_axis":"x"|"y"|"z"}'));
+      expect(prompt, contains('a circular\n  pattern about Z: axis {"fixed_axis":"z"}'));
+      expect(prompt, contains('rotation_axis (an axis, as for a Circular Pattern'));
+      expect(prompt, isNot(contains('axis_ref')));
+      expect(prompt, isNot(contains('never a fixed_axis')));
+    });
+
+    test('an out-of-plane fixed axis is warned about for revolve', () {
+      expect(revolveVocabularyText, contains('a fixed_axis must lie in'));
+      expect(revolveVocabularyText, contains('x or y on XY'));
+    });
+
+    test('origin mates and origin plane points are not taught in any mode (the hand-off stays lean)', () {
+      for (final prompt in [
+        buildAiScopingSystemPrompt(),
+        buildAiScopingSystemPrompt(multiBodyPartMode: true),
+        buildAiScopingSystemPrompt(assemblyMode: true),
+        buildAiScopingSystemPrompt(assemblyMode: true, externalHandoff: true),
+      ]) {
+        expect(prompt, isNot(contains('fixed_point')));
+        expect(prompt, isNot(contains('"axis_ref"')));
+      }
+    });
+
+    test('the axis text did not grow the prompt (lengths before this change, each mode)', () {
+      // Measured before O3b: 61242 / 62662 / 65155 / 67772 chars.
+      expect(buildAiScopingSystemPrompt().length, lessThanOrEqualTo(61242));
+      expect(buildAiScopingSystemPrompt(multiBodyPartMode: true).length, lessThanOrEqualTo(62662));
+      expect(buildAiScopingSystemPrompt(assemblyMode: true).length, lessThanOrEqualTo(65155));
+      expect(buildAiScopingSystemPrompt(assemblyMode: true, externalHandoff: true).length, lessThanOrEqualTo(67772));
+    });
   });
 
   test('an existingPartSummary appends a worked existing:<id> example, not just the prose rules', () {

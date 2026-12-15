@@ -740,7 +740,7 @@ class PlanTranslator {
         final feature = await documentApi.createRevolveFeature(
           partId,
           sketchFeatureId: _resolveId(step.sketchFeatureId, ids),
-          axis: AxisRefDto(sketchLineRef: _entityRef(plan, ids, sketchIds, step.axisRef)),
+          axis: _axisRef(plan, ids, sketchIds, step.axis)!,
           angle: step.angle,
           mode: step.mode.wireValue,
           targetBodyIds: [for (final t in step.targetBodyIds) _resolveId(t, ids)],
@@ -817,15 +817,15 @@ class PlanTranslator {
           partId,
           sourceBodyIds: [for (final s in step.sourceBodyIds) _resolveId(s, ids)],
           patternType: step.patternType.wireValue,
-          direction1: _patternDirectionRef(plan, ids, sketchIds, step.direction1),
+          direction1: _axisRef(plan, ids, sketchIds, step.direction1),
           count1: step.count1,
           spacing1: step.spacing1,
           reverse1: step.reverse1,
-          direction2: _patternDirectionRef(plan, ids, sketchIds, step.direction2),
+          direction2: _axisRef(plan, ids, sketchIds, step.direction2),
           count2: step.count2,
           spacing2: step.spacing2,
           reverse2: step.reverse2,
-          axis: _patternAxisRef(plan, ids, sketchIds, step.axis),
+          axis: _axisRef(plan, ids, sketchIds, step.axis),
           countAngular: step.countAngular,
           angleTotal: step.angleTotal,
           reverseAngular: step.reverseAngular,
@@ -858,7 +858,10 @@ class PlanTranslator {
           pointRef = _entityRef(plan, ids, sketchIds, step.pointRef!);
         } else {
           pointRefs = [
-            for (final p in step.pointRefs) PointRefDto(sketchPointRef: _entityRef(plan, ids, sketchIds, p)),
+            for (final p in step.pointRefs)
+              p.isOrigin
+                  ? const PointRefDto(fixedPoint: 'origin')
+                  : PointRefDto(sketchPointRef: _entityRef(plan, ids, sketchIds, p.localId!)),
           ];
         }
         final feature = await documentApi.createCreatePlaneFeature(
@@ -929,9 +932,7 @@ class PlanTranslator {
           partId,
           bodyId: _resolveId(step.bodyId, ids),
           delta: step.delta,
-          rotationAxis: step.rotationAxis == null
-              ? null
-              : AxisRefDto(sketchLineRef: _entityRef(plan, ids, sketchIds, step.rotationAxis!.sketchLineRef)),
+          rotationAxis: _axisRef(plan, ids, sketchIds, step.rotationAxis),
           rotationAngleDegrees: step.rotationAngleDegrees,
           copy: step.makeCopy,
         );
@@ -1177,7 +1178,9 @@ class PlanTranslator {
                 sketchPointRef: step.pointRef!.sketchPointRef == null
                     ? null
                     : SketchEntityRefDto.fromJson(step.pointRef!.sketchPointRef!),
+                fixedPoint: step.pointRef!.fixedPoint,
               ),
+        axisRef: step.axisRef == null ? null : AxisRefDto(fixedAxis: step.axisRef!.fixedAxis.wireValue),
         midplane: step.midplane == null
             ? null
             : MidplaneRefDto(
@@ -1219,27 +1222,19 @@ class PlanTranslator {
   ) =>
       [for (final id in localIds) _entityRef(plan, ids, sketchIds, id)];
 
-  AxisRefDto? _patternDirectionRef(
+  /// Every plan axis (`AiAxisStep`: Revolve's axis, Pattern's directions and axis, Move Body's rotation axis): an Origin axis
+  /// as it is, a sketch line as the Sketch Line it became.
+  AxisRefDto? _axisRef(
     AiGenerationPlan plan,
     Map<String, String> ids,
     Map<String, String> sketchIds,
-    AiPatternDirectionStep? step,
+    AiAxisStep? step,
   ) {
     if (step == null) return null;
     return AxisRefDto(
       fixedAxis: step.fixedAxis?.wireValue,
       sketchLineRef: step.sketchLineRef == null ? null : _entityRef(plan, ids, sketchIds, step.sketchLineRef!),
     );
-  }
-
-  AxisRefDto? _patternAxisRef(
-    AiGenerationPlan plan,
-    Map<String, String> ids,
-    Map<String, String> sketchIds,
-    AiPatternAxisStep? step,
-  ) {
-    if (step == null) return null;
-    return AxisRefDto(sketchLineRef: _entityRef(plan, ids, sketchIds, step.sketchLineRef));
   }
 }
 

@@ -119,8 +119,7 @@ enum AiBooleanOperation {
       .firstWhere((e) => e.wireValue == value, orElse: () => throw FormatException('Unknown BooleanOperation: $value'));
 }
 
-/// `app.document.models.FixedAxis` - `PatternDirectionStep.fixed_axis`
-/// (`PatternAxisStep` has no `fixed_axis` field - see its own doc comment).
+/// `app.document.models.FixedAxis` - an Origin axis (`AxisStep.fixed_axis`, `MateAxisStep.fixed_axis`).
 enum AiFixedAxis {
   x('x'),
   y('y'),
@@ -248,17 +247,17 @@ class AiEdgeSelector {
       };
 }
 
-/// `PatternDirectionStep` (`ai_plan_schemas.py`) - `PatternStep.direction_1`/
-/// `direction_2`. Exactly one of [fixedAxis]/[sketchLineRef] should be set
-/// (a server-side rule, not enforced here - permissive parsing per this
-/// file's own doc comment).
-class AiPatternDirectionStep {
+/// `AxisStep` (`ai_plan_schemas.py`, origin scope O3b) - Revolve's `axis`, Pattern's `direction_1` / `direction_2` / `axis` and
+/// Move Body's `rotation_axis`. Exactly one of [fixedAxis] (an Origin axis, through (0, 0, 0)) / [sketchLineRef] (the `localId`
+/// of a `sketch_line` step) should be set (a server-side rule, not enforced here - permissive parsing per this file's own doc
+/// comment).
+class AiAxisStep {
   final AiFixedAxis? fixedAxis;
   final String? sketchLineRef;
 
-  const AiPatternDirectionStep({this.fixedAxis, this.sketchLineRef});
+  const AiAxisStep({this.fixedAxis, this.sketchLineRef});
 
-  factory AiPatternDirectionStep.fromJson(Map<String, dynamic> json) => AiPatternDirectionStep(
+  factory AiAxisStep.fromJson(Map<String, dynamic> json) => AiAxisStep(
         fixedAxis: json['fixed_axis'] == null ? null : AiFixedAxis.fromWire(json['fixed_axis'] as String),
         sketchLineRef: json['sketch_line_ref'] as String?,
       );
@@ -267,26 +266,6 @@ class AiPatternDirectionStep {
         if (fixedAxis != null) 'fixed_axis': fixedAxis!.wireValue,
         if (sketchLineRef != null) 'sketch_line_ref': sketchLineRef,
       };
-}
-
-/// `PatternAxisStep` (`ai_plan_schemas.py`) - `PatternStep.axis`. Unlike
-/// [AiPatternDirectionStep], no `fixedAxis` option - bug found while
-/// implementing workstream 4: `PatternAxisRef` (the real backend type this
-/// mirrors) resolves to a full world-space axis (an origin point *and* a
-/// direction, since a Circular Pattern rotates around a real pivot, not
-/// just along a direction) and has no `fixed_axis` field at all, unlike
-/// `PatternDirectionRef`'s plain direction. [sketchLineRef] is the only
-/// plan-authorable option as a result.
-class AiPatternAxisStep {
-  final String sketchLineRef;
-
-  const AiPatternAxisStep({required this.sketchLineRef});
-
-  factory AiPatternAxisStep.fromJson(Map<String, dynamic> json) => AiPatternAxisStep(
-        sketchLineRef: json['sketch_line_ref'] as String,
-      );
-
-  Map<String, dynamic> toJson() => {'sketch_line_ref': sketchLineRef};
 }
 
 /// `MirrorPlaneStep` (`ai_plan_schemas.py`) - `MirrorStep.mirror_plane`.
@@ -406,17 +385,35 @@ class AiPointRef {
   final AiSubShapeRef? vertexRef;
   final Map<String, dynamic>? sketchPointRef;
 
-  const AiPointRef({this.vertexRef, this.sketchPointRef});
+  /// `"origin"`: the part origin of that component (origin scope O3b).
+  final String? fixedPoint;
+
+  const AiPointRef({this.vertexRef, this.sketchPointRef, this.fixedPoint});
 
   factory AiPointRef.fromJson(Map<String, dynamic> json) => AiPointRef(
         vertexRef: json['vertex_ref'] == null ? null : AiSubShapeRef.fromJson(json['vertex_ref'] as Map<String, dynamic>),
         sketchPointRef: json['sketch_point_ref'] as Map<String, dynamic>?,
+        fixedPoint: json['fixed_point'] as String?,
       );
 
   Map<String, dynamic> toJson() => {
         if (vertexRef != null) 'vertex_ref': vertexRef!.toJson(),
         if (sketchPointRef != null) 'sketch_point_ref': sketchPointRef,
+        if (fixedPoint != null) 'fixed_point': fixedPoint,
       };
+}
+
+/// `MateAxisStep` (`ai_plan_schemas.py`, origin scope O3b) - `MateEntityRefStep.axis_ref`: an Origin axis of that component. Only
+/// `fixed_axis`: a plan has no edges or sketch lines of a placed component.
+class AiMateAxisStep {
+  final AiFixedAxis fixedAxis;
+
+  const AiMateAxisStep({required this.fixedAxis});
+
+  factory AiMateAxisStep.fromJson(Map<String, dynamic> json) =>
+      AiMateAxisStep(fixedAxis: AiFixedAxis.fromWire(json['fixed_axis'] as String));
+
+  Map<String, dynamic> toJson() => {'fixed_axis': fixedAxis.wireValue};
 }
 
 /// `AddComponentStep` (`ai_plan_schemas.py`, Phase 18 - `docs/assembly-
@@ -478,13 +475,16 @@ class AiMidplaneRef {
 /// `existing:<occurrence_id>`, or a bare plan-local `local_id` naming an
 /// [AiAddComponentStep] earlier in this same plan (Phase 18) - never any
 /// other step kind's `localId`. Exactly one of
-/// [subshapeRef]/[planeRef]/[pointRef]/[midplane] should be set (a server-side rule,
+/// [subshapeRef]/[planeRef]/[pointRef]/[axisRef]/[midplane] should be set (a server-side rule,
 /// not enforced here per this file's own permissive-parsing doc comment).
 class AiMateEntityRefStep {
   final String occurrenceId;
   final AiSubShapeRef? subshapeRef;
   final AiPlaneRef? planeRef;
   final AiPointRef? pointRef;
+
+  /// An Origin axis of that component (origin scope O3b).
+  final AiMateAxisStep? axisRef;
 
   /// A Width mate's side (coincident / distance / parallel mates only; see [AiMidplaneRef]).
   final AiMidplaneRef? midplane;
@@ -509,6 +509,7 @@ class AiMateEntityRefStep {
     this.subshapeRef,
     this.planeRef,
     this.pointRef,
+    this.axisRef,
     this.midplane,
     this.edgeSelector,
     this.faceSelector,
@@ -520,6 +521,7 @@ class AiMateEntityRefStep {
             json['subshape_ref'] == null ? null : AiSubShapeRef.fromJson(json['subshape_ref'] as Map<String, dynamic>),
         planeRef: json['plane_ref'] == null ? null : AiPlaneRef.fromJson(json['plane_ref'] as Map<String, dynamic>),
         pointRef: json['point_ref'] == null ? null : AiPointRef.fromJson(json['point_ref'] as Map<String, dynamic>),
+        axisRef: json['axis_ref'] == null ? null : AiMateAxisStep.fromJson(json['axis_ref'] as Map<String, dynamic>),
         midplane: json['midplane'] == null ? null : AiMidplaneRef.fromJson(json['midplane'] as Map<String, dynamic>),
         edgeSelector:
             json['edge_selector'] == null ? null : AiEdgeSelector.fromJson(json['edge_selector'] as Map<String, dynamic>),
@@ -531,6 +533,7 @@ class AiMateEntityRefStep {
         if (subshapeRef != null) 'subshape_ref': subshapeRef!.toJson(),
         if (planeRef != null) 'plane_ref': planeRef!.toJson(),
         if (pointRef != null) 'point_ref': pointRef!.toJson(),
+        if (axisRef != null) 'axis_ref': axisRef!.toJson(),
         if (midplane != null) 'midplane': midplane!.toJson(),
         if (edgeSelector != null) 'edge_selector': edgeSelector!.toJson(),
         if (faceSelector != null) 'face_selector': faceSelector,
@@ -1001,9 +1004,20 @@ class AiExtrudeStep extends AiPlanStep {
       };
 }
 
+AiAxisStep _revolveAxis(Map<String, dynamic> json) {
+  if (json.containsKey('axis_ref')) {
+    throw const FormatException('A revolve step takes "axis" ({"sketch_line_ref"} or {"fixed_axis"}); "axis_ref" is no longer accepted');
+  }
+  final axis = json['axis'];
+  if (axis is! Map<String, dynamic>) throw const FormatException('A revolve step needs "axis"');
+  return AiAxisStep.fromJson(axis);
+}
+
 class AiRevolveStep extends AiPlanStep {
   final String sketchFeatureId;
-  final String axisRef;
+
+  /// Origin scope O3b: an [AiAxisStep] (was the `axis_ref` string; an old plan with `axis_ref` and no `axis` does not parse, no alias).
+  final AiAxisStep axis;
   final double angle;
   final AiRevolveMode mode;
   final List<String> targetBodyIds;
@@ -1012,7 +1026,7 @@ class AiRevolveStep extends AiPlanStep {
   const AiRevolveStep({
     required super.localId,
     required this.sketchFeatureId,
-    required this.axisRef,
+    required this.axis,
     required this.angle,
     required this.mode,
     this.targetBodyIds = const [],
@@ -1022,7 +1036,7 @@ class AiRevolveStep extends AiPlanStep {
   factory AiRevolveStep.fromJson(Map<String, dynamic> json) => AiRevolveStep(
         localId: json['local_id'] as String,
         sketchFeatureId: json['sketch_feature_id'] as String,
-        axisRef: json['axis_ref'] as String,
+        axis: _revolveAxis(json),
         angle: _asDouble(json['angle']),
         mode: AiRevolveMode.fromWire(json['mode'] as String),
         targetBodyIds: _asStringList(json['target_body_ids']),
@@ -1034,7 +1048,7 @@ class AiRevolveStep extends AiPlanStep {
         'local_id': localId,
         'kind': kind,
         'sketch_feature_id': sketchFeatureId,
-        'axis_ref': axisRef,
+        'axis': axis.toJson(),
         'angle': angle,
         'mode': mode.wireValue,
         'target_body_ids': targetBodyIds,
@@ -1205,15 +1219,15 @@ class AiShellStep extends AiPlanStep {
 class AiPatternStep extends AiPlanStep {
   final List<String> sourceBodyIds;
   final AiPatternType patternType;
-  final AiPatternDirectionStep? direction1;
+  final AiAxisStep? direction1;
   final int count1;
   final double spacing1;
   final bool reverse1;
-  final AiPatternDirectionStep? direction2;
+  final AiAxisStep? direction2;
   final int count2;
   final double spacing2;
   final bool reverse2;
-  final AiPatternAxisStep? axis;
+  final AiAxisStep? axis;
   final int countAngular;
   final double angleTotal;
   final bool reverseAngular;
@@ -1246,15 +1260,15 @@ class AiPatternStep extends AiPlanStep {
         localId: json['local_id'] as String,
         sourceBodyIds: _asStringList(json['source_body_ids']),
         patternType: json['pattern_type'] == null ? AiPatternType.rectangular : AiPatternType.fromWire(json['pattern_type'] as String),
-        direction1: json['direction_1'] == null ? null : AiPatternDirectionStep.fromJson(json['direction_1'] as Map<String, dynamic>),
+        direction1: json['direction_1'] == null ? null : AiAxisStep.fromJson(json['direction_1'] as Map<String, dynamic>),
         count1: json['count_1'] == null ? 1 : _asInt(json['count_1']),
         spacing1: json['spacing_1'] == null ? 0.0 : _asDouble(json['spacing_1']),
         reverse1: json['reverse_1'] as bool? ?? false,
-        direction2: json['direction_2'] == null ? null : AiPatternDirectionStep.fromJson(json['direction_2'] as Map<String, dynamic>),
+        direction2: json['direction_2'] == null ? null : AiAxisStep.fromJson(json['direction_2'] as Map<String, dynamic>),
         count2: json['count_2'] == null ? 1 : _asInt(json['count_2']),
         spacing2: json['spacing_2'] == null ? 0.0 : _asDouble(json['spacing_2']),
         reverse2: json['reverse_2'] as bool? ?? false,
-        axis: json['axis'] == null ? null : AiPatternAxisStep.fromJson(json['axis'] as Map<String, dynamic>),
+        axis: json['axis'] == null ? null : AiAxisStep.fromJson(json['axis'] as Map<String, dynamic>),
         countAngular: json['count_angular'] == null ? 1 : _asInt(json['count_angular']),
         angleTotal: json['angle_total'] == null ? 360.0 : _asDouble(json['angle_total']),
         reverseAngular: json['reverse_angular'] as bool? ?? false,
@@ -1320,11 +1334,31 @@ class AiMirrorStep extends AiPlanStep {
       };
 }
 
+/// One `point_refs` entry of a three-points [AiCreatePlaneStep] (origin scope O3b): the `localId` of a `sketch_point` step, or
+/// the part origin (`{"fixed_point": "origin"}` on the wire).
+class AiCreatePlanePoint {
+  final String? localId;
+  final bool isOrigin;
+
+  const AiCreatePlanePoint.sketchPoint(String this.localId) : isOrigin = false;
+  const AiCreatePlanePoint.origin()
+      : localId = null,
+        isOrigin = true;
+
+  factory AiCreatePlanePoint.fromJson(Object? json) {
+    if (json is String) return AiCreatePlanePoint.sketchPoint(json);
+    if (json is Map && json['fixed_point'] == 'origin') return const AiCreatePlanePoint.origin();
+    throw FormatException('A create_plane point is a sketch_point local_id or {"fixed_point": "origin"}: $json');
+  }
+
+  Object toJson() => isOrigin ? {'fixed_point': 'origin'} : localId!;
+}
+
 class AiCreatePlaneStep extends AiPlanStep {
   final AiCreatePlaneType planeType;
   final String? lineRef;
   final String? pointRef;
-  final List<String> pointRefs;
+  final List<AiCreatePlanePoint> pointRefs;
 
   const AiCreatePlaneStep({
     required super.localId,
@@ -1339,7 +1373,7 @@ class AiCreatePlaneStep extends AiPlanStep {
         planeType: AiCreatePlaneType.fromWire(json['plane_type'] as String),
         lineRef: json['line_ref'] as String?,
         pointRef: json['point_ref'] as String?,
-        pointRefs: _asStringList(json['point_refs']),
+        pointRefs: [for (final p in (json['point_refs'] as List? ?? const [])) AiCreatePlanePoint.fromJson(p)],
       );
 
   @override
@@ -1349,7 +1383,7 @@ class AiCreatePlaneStep extends AiPlanStep {
         'plane_type': planeType.wireValue,
         if (lineRef != null) 'line_ref': lineRef,
         if (pointRef != null) 'point_ref': pointRef,
-        'point_refs': pointRefs,
+        'point_refs': [for (final p in pointRefs) p.toJson()],
       };
 }
 
@@ -1445,7 +1479,7 @@ class AiScaleBodyStep extends AiPlanStep {
 class AiMoveBodyStep extends AiPlanStep {
   final String bodyId;
   final List<double> delta;
-  final AiPatternAxisStep? rotationAxis;
+  final AiAxisStep? rotationAxis;
   final double rotationAngleDegrees;
   final bool makeCopy;
 
@@ -1466,7 +1500,7 @@ class AiMoveBodyStep extends AiPlanStep {
             : (json['delta'] as List).map((e) => (e as num).toDouble()).toList(),
         rotationAxis: json['rotation_axis'] == null
             ? null
-            : AiPatternAxisStep.fromJson(json['rotation_axis'] as Map<String, dynamic>),
+            : AiAxisStep.fromJson(json['rotation_axis'] as Map<String, dynamic>),
         rotationAngleDegrees: json['rotation_angle_degrees'] == null ? 0.0 : _asDouble(json['rotation_angle_degrees']),
         makeCopy: json['make_copy'] as bool? ?? false,
       );
@@ -1606,7 +1640,7 @@ class AiIsolateComponentStep extends AiPlanStep {
 }
 
 /// `ComponentPatternAxisSchema` (`app.document.schemas`) - [AiPatternComponentStep.axis].
-/// A free world-space origin + direction (unlike [AiPatternAxisStep], never
+/// A free world-space origin + direction (unlike [AiAxisStep], never
 /// resolved from Sketch geometry) - mirrored standalone here rather than
 /// imported from `document_api_client.dart`'s identically-shaped
 /// `ComponentPatternAxisDto`, matching this file's own "no dependency on

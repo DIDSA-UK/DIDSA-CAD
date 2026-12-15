@@ -12,13 +12,29 @@ const String kFeatureFaceSelectorNormal = 'ai_plan.face_selector.normal';
 /// A mate reference is a path into a placed sub-assembly (`outer/inner`).
 const String kFeatureMatePaths = 'ai_plan.mate_paths';
 
+/// Origin scope O3b: the backend's `origin.references` (`PointRef.fixed_point`, `AxisRef.fixed_axis` beyond a pattern direction, a mate's
+/// `axis_ref`, Revolve's `axis`): an origin point or axis in a mate, a fixed axis for a revolve, a circular pattern's axis or a
+/// move_body's rotation axis, the origin as a three-point plane's point.
+const String kFeatureOriginReferences = 'origin.references';
+
 /// The backend features [plan] depends on, as `/health` names them.
 Set<String> requiredApiFeatures(AiGenerationPlan plan) {
   final needed = <String>{};
+  for (final step in plan.steps) {
+    final usesOrigin = switch (step) {
+      AiRevolveStep() => step.axis.fixedAxis != null,
+      AiPatternStep() => step.axis?.fixedAxis != null,
+      AiMoveBodyStep() => step.rotationAxis?.fixedAxis != null,
+      AiCreatePlaneStep() => step.pointRefs.any((p) => p.isOrigin),
+      _ => false,
+    };
+    if (usesOrigin) needed.add(kFeatureOriginReferences);
+  }
   for (final step in plan.steps.whereType<AiMateStep>()) {
     for (final ref in step.references) {
       if (ref.faceSelector?['normal'] != null) needed.add(kFeatureFaceSelectorNormal);
       if (ref.occurrenceId.contains('/')) needed.add(kFeatureMatePaths);
+      if (ref.axisRef != null || ref.pointRef?.fixedPoint != null) needed.add(kFeatureOriginReferences);
     }
   }
   return needed;

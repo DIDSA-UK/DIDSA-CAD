@@ -2298,6 +2298,207 @@ void main() {
     });
   });
 
+  group('PlanTranslator.execute - the origin in plans (origin scope O3b)', () {
+    Map<String, dynamic> occurrenceJson(String id) => {
+          'id': id,
+          'external_ref': null,
+          'resolved_part_id': null,
+          'name_override': null,
+          'transform': {'translation': [0.0, 0.0, 0.0], 'rotation_axis': [0.0, 0.0, 1.0], 'rotation_angle_degrees': 0.0},
+          'suppressed': false,
+          'hidden': false,
+        };
+
+    /// A backend that accepts every step and records the body of each feature POST by endpoint path.
+    ({MockClient client, Map<String, Map<String, dynamic>> bodies}) recordingBackend(List<String> localIds) {
+      final bodies = <String, Map<String, dynamic>>{};
+      final mock = MockClient((request) async {
+        final path = request.url.path;
+        if (path == '/document/parts/part-1/ai-plan/validate') {
+          return jsonResponse({
+            'results': [for (final id in localIds) {'local_id': id, 'ok': true, 'warnings': [], 'error': null}],
+          });
+        }
+        if (request.method != 'POST') return http.Response('not found', 404);
+        if (path == '/document/parts/part-1/features/sketch') {
+          return jsonResponse({'type': 'sketch', 'id': 'feat-sk1', 'locked': false, 'sketch_id': 'sketch-1'});
+        }
+        if (path == '/sketch/sketches/sketch-1/points') {
+          final body = decodeBody(request);
+          return jsonResponse({'id': 'point-${body['x']}-${body['y']}', 'x': body['x'], 'y': body['y']});
+        }
+        if (path == '/sketch/sketches/sketch-1/lines') {
+          final body = decodeBody(request);
+          return jsonResponse({
+            'id': 'line-1',
+            'start_point_id': body['start_point_id'],
+            'end_point_id': body['end_point_id'],
+            'length': 15.0,
+            'construction': true,
+          });
+        }
+        if (path == '/document/parts/part-1/mates') {
+          final body = decodeBody(request);
+          bodies[path] = body;
+          return jsonResponse({
+            'id': 'mate-real-1',
+            'type': body['type'],
+            'references': body['references'],
+            'value': body['value'],
+            'flipped': body['flipped'],
+            'suppressed': false,
+          }, status: 201);
+        }
+        if (path.endsWith('/solve')) return jsonResponse(occurrenceJson('occ-a'));
+        final kind = {
+          '/document/parts/part-1/extrude-features': 'extrude',
+          '/document/parts/part-1/revolve-features': 'revolve',
+          '/document/parts/part-1/pattern-features': 'pattern',
+          '/document/parts/part-1/move-body-features': 'move_body',
+          '/document/parts/part-1/create-plane-features': 'create_plane',
+        }[path];
+        if (kind == null) return http.Response('not found', 404);
+        bodies[path] = decodeBody(request);
+        return jsonResponse({'type': kind, 'id': 'feat-$kind', 'locked': false});
+      });
+      return (client: mock, bodies: bodies);
+    }
+
+    Future<PlanTranslationResult> run(AiGenerationPlan plan, MockClient mock) => PlanTranslator(
+          documentApi: DocumentApiClient(httpClient: mock),
+          sketchApi: SketchApiClient(httpClient: mock),
+        ).execute(plan: plan, partId: 'part-1');
+
+    test('a plan revolving about Z posts axis {fixed_axis: z}, no sketch line', () async {
+      final backend = recordingBackend(['sk1', 'rv']);
+      final plan = AiGenerationPlan.fromJson({
+        'version': 1,
+        'steps': [
+          {'local_id': 'sk1', 'kind': 'sketch', 'plane': 'XZ'},
+          {'local_id': 'rv', 'kind': 'revolve', 'sketch_feature_id': 'sk1', 'axis': {'fixed_axis': 'z'}, 'angle': 360, 'mode': 'boss'},
+        ],
+      });
+      final result = await run(plan, backend.client);
+      expect(result.outcome, PlanTranslationOutcome.success);
+      expect(backend.bodies['/document/parts/part-1/revolve-features']!['axis'], {'fixed_axis': 'z'});
+      expect(backend.bodies['/document/parts/part-1/revolve-features'], isNot(contains('axis_ref')));
+    });
+
+    test('a revolve about a plan sketch line posts it as a Sketch Line ref', () async {
+      final backend = recordingBackend(['sk1', 'a1', 'a2', 'axl', 'rv']);
+      final plan = AiGenerationPlan.fromJson({
+        'version': 1,
+        'steps': [
+          {'local_id': 'sk1', 'kind': 'sketch', 'plane': 'XY'},
+          {'local_id': 'a1', 'kind': 'sketch_point', 'sketch_feature_id': 'sk1', 'x': 0, 'y': 0},
+          {'local_id': 'a2', 'kind': 'sketch_point', 'sketch_feature_id': 'sk1', 'x': 15, 'y': 0},
+          {'local_id': 'axl', 'kind': 'sketch_line', 'sketch_feature_id': 'sk1', 'start_point_id': 'a1', 'end_point_id': 'a2', 'construction': true},
+          {'local_id': 'rv', 'kind': 'revolve', 'sketch_feature_id': 'sk1', 'axis': {'sketch_line_ref': 'axl'}, 'angle': 360, 'mode': 'boss'},
+        ],
+      });
+      final result = await run(plan, backend.client);
+      expect(result.outcome, PlanTranslationOutcome.success, reason: result.errorMessage ?? '');
+      final axis = backend.bodies['/document/parts/part-1/revolve-features']!['axis'] as Map<String, dynamic>;
+      expect(axis.keys, ['sketch_line_ref']);
+      expect(axis['sketch_line_ref'], containsPair('entity_id', 'line-1'));
+    });
+
+    test('a circular pattern about Z posts its axis', () async {
+      final backend = recordingBackend(['sk1', 'f1', 'p1']);
+      final plan = AiGenerationPlan.fromJson({
+        'version': 1,
+        'steps': [
+          {'local_id': 'sk1', 'kind': 'sketch', 'plane': 'XY'},
+          {'local_id': 'f1', 'kind': 'extrude', 'sketch_feature_id': 'sk1', 'extrude_type': 'boss', 'start_distance': 0, 'end_distance': 10},
+          {'local_id': 'p1', 'kind': 'pattern', 'source_body_ids': ['f1'], 'pattern_type': 'circular', 'axis': {'fixed_axis': 'z'}, 'count_angular': 6},
+        ],
+      });
+      final result = await run(plan, backend.client);
+      expect(result.outcome, PlanTranslationOutcome.success, reason: result.errorMessage ?? '');
+      expect(backend.bodies['/document/parts/part-1/pattern-features']!['axis'], {'fixed_axis': 'z'});
+    });
+
+    test('a move_body rotation about a fixed axis posts it', () async {
+      final backend = recordingBackend(['sk1', 'f1', 'mv']);
+      final plan = AiGenerationPlan.fromJson({
+        'version': 1,
+        'steps': [
+          {'local_id': 'sk1', 'kind': 'sketch', 'plane': 'XY'},
+          {'local_id': 'f1', 'kind': 'extrude', 'sketch_feature_id': 'sk1', 'extrude_type': 'boss', 'start_distance': 0, 'end_distance': 10},
+          {'local_id': 'mv', 'kind': 'move_body', 'body_id': 'f1', 'rotation_axis': {'fixed_axis': 'y'}, 'rotation_angle_degrees': 45},
+        ],
+      });
+      final result = await run(plan, backend.client);
+      expect(result.outcome, PlanTranslationOutcome.success, reason: result.errorMessage ?? '');
+      expect(backend.bodies['/document/parts/part-1/move-body-features']!['rotation_axis'], {'fixed_axis': 'y'});
+    });
+
+    test('a three-point plane through the origin posts fixed_point for that entry only', () async {
+      final backend = recordingBackend(['sk1', 'q1', 'q2', 'pl']);
+      final plan = AiGenerationPlan.fromJson({
+        'version': 1,
+        'steps': [
+          {'local_id': 'sk1', 'kind': 'sketch', 'plane': 'XY'},
+          {'local_id': 'q1', 'kind': 'sketch_point', 'sketch_feature_id': 'sk1', 'x': 10, 'y': 0},
+          {'local_id': 'q2', 'kind': 'sketch_point', 'sketch_feature_id': 'sk1', 'x': 0, 'y': 10},
+          {'local_id': 'pl', 'kind': 'create_plane', 'plane_type': 'three_points', 'point_refs': [{'fixed_point': 'origin'}, 'q1', 'q2']},
+        ],
+      });
+      final result = await run(plan, backend.client);
+      expect(result.outcome, PlanTranslationOutcome.success, reason: result.errorMessage ?? '');
+      final refs = backend.bodies['/document/parts/part-1/create-plane-features']!['point_refs'] as List;
+      expect(refs[0], {'fixed_point': 'origin'});
+      expect(refs[1], containsPair('sketch_point_ref', isA<Map>()));
+      expect(refs[2], containsPair('sketch_point_ref', isA<Map>()));
+    });
+
+    test('a mate of a component\'s origin to the assembly\'s origin posts fixed_point on both sides', () async {
+      final backend = recordingBackend(['mate1']);
+      final plan = AiGenerationPlan.fromJson({
+        'version': 1,
+        'steps': [
+          {
+            'local_id': 'mate1',
+            'kind': 'mate',
+            'type': 'coincident',
+            'references': [
+              {'occurrence_id': 'existing:occ-a', 'point_ref': {'fixed_point': 'origin'}},
+              {'occurrence_id': '', 'point_ref': {'fixed_point': 'origin'}},
+            ],
+          },
+        ],
+      });
+      final result = await run(plan, backend.client);
+      expect(result.outcome, PlanTranslationOutcome.success, reason: result.errorMessage ?? '');
+      final refs = backend.bodies['/document/parts/part-1/mates']!['references'] as List;
+      expect(refs[0], {'occurrence_id': 'occ-a', 'point_ref': {'fixed_point': 'origin'}});
+      expect(refs[1], {'occurrence_id': '', 'point_ref': {'fixed_point': 'origin'}});
+    });
+
+    test('a concentric mate of two components\' Z axes posts axis_ref {fixed_axis: z}', () async {
+      final backend = recordingBackend(['mate1']);
+      final plan = AiGenerationPlan.fromJson({
+        'version': 1,
+        'steps': [
+          {
+            'local_id': 'mate1',
+            'kind': 'mate',
+            'type': 'concentric',
+            'references': [
+              {'occurrence_id': 'existing:occ-a', 'axis_ref': {'fixed_axis': 'z'}},
+              {'occurrence_id': 'existing:occ-b', 'axis_ref': {'fixed_axis': 'z'}},
+            ],
+          },
+        ],
+      });
+      final result = await run(plan, backend.client);
+      expect(result.outcome, PlanTranslationOutcome.success, reason: result.errorMessage ?? '');
+      final refs = backend.bodies['/document/parts/part-1/mates']!['references'] as List;
+      expect(refs[0]['axis_ref'], {'fixed_axis': 'z'});
+      expect(refs[1]['axis_ref'], {'fixed_axis': 'z'});
+    });
+  });
+
   group('PlanTranslator.undo', () {
     test('deletes every created Feature in reverse order via cascade delete', () async {
       final cascadeDeletedPaths = <String>[];
