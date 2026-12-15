@@ -42,6 +42,37 @@ void main() {
     expect(missingApiFeatures(p, null), isEmpty, reason: 'a failed /health call is not evidence of an old backend');
   });
 
+  test('origin scope O3b: an origin mate, a fixed revolve / circular-pattern / move_body axis, an origin plane point need origin.references', () {
+    Map<String, dynamic> mate(Map<String, dynamic> a, Map<String, dynamic> b) => {
+          'local_id': 'm1',
+          'kind': 'mate',
+          'type': 'coincident',
+          'references': [a, b],
+        };
+    AiGenerationPlan of(Map<String, dynamic> step) => AiGenerationPlan.fromJson({'version': 1, 'steps': [step]});
+    final origin = {'fixed_point': 'origin'};
+    final needing = <Map<String, dynamic>>[
+      mate({'occurrence_id': 'existing:a', 'point_ref': origin}, {'occurrence_id': '', 'point_ref': origin}),
+      mate({'occurrence_id': 'existing:a', 'axis_ref': {'fixed_axis': 'z'}}, {'occurrence_id': 'existing:b', 'axis_ref': {'fixed_axis': 'z'}}),
+      {'local_id': 'r', 'kind': 'revolve', 'sketch_feature_id': 's', 'axis': {'fixed_axis': 'x'}, 'angle': 360, 'mode': 'boss'},
+      {'local_id': 'p', 'kind': 'pattern', 'source_body_ids': ['f'], 'pattern_type': 'circular', 'axis': {'fixed_axis': 'z'}},
+      {'local_id': 'mv', 'kind': 'move_body', 'body_id': 'f', 'rotation_axis': {'fixed_axis': 'z'}},
+      {'local_id': 'pl', 'kind': 'create_plane', 'plane_type': 'three_points', 'point_refs': [origin, 'a', 'b']},
+    ];
+    for (final step in needing) {
+      expect(requiredApiFeatures(of(step)), {kFeatureOriginReferences}, reason: '$step');
+    }
+    final notNeeding = <Map<String, dynamic>>[
+      {'local_id': 'r', 'kind': 'revolve', 'sketch_feature_id': 's', 'axis': {'sketch_line_ref': 'l'}, 'angle': 360, 'mode': 'boss'},
+      {'local_id': 'p', 'kind': 'pattern', 'source_body_ids': ['f'], 'direction_1': {'fixed_axis': 'x'}},
+    ];
+    for (final step in notNeeding) {
+      expect(requiredApiFeatures(of(step)), isEmpty, reason: '$step');
+    }
+    expect(missingApiFeatures(of(needing.first), <String>{}), [kFeatureOriginReferences]);
+    expect(missingApiFeatures(of(needing.first), {kFeatureOriginReferences}), isEmpty);
+  });
+
   test('the message says the backend is older than the app and what it lacks', () {
     final message = backendTooOldMessage([kFeatureMatePaths]);
     expect(message, startsWith('The backend is older than this app: update it to build these mates'));

@@ -260,4 +260,32 @@ void main() {
     expect(summary.single, contains('Add Component'));
     expect(summary.single, contains('parts/bracket.DIDSAprt'));
   });
+
+  test('origin scope O3b: the summary names the Origin axis and the origin point a step uses', () {
+    final origin = {'fixed_point': 'origin'};
+    final plan = AiGenerationPlan.fromJson({
+      'version': 1,
+      'steps': [
+        {'local_id': 'rv', 'kind': 'revolve', 'sketch_feature_id': 'sk', 'axis': {'fixed_axis': 'z'}, 'angle': 360, 'mode': 'boss'},
+        {'local_id': 'pt', 'kind': 'pattern', 'source_body_ids': ['f'], 'pattern_type': 'circular', 'axis': {'fixed_axis': 'z'}, 'count_angular': 6},
+        {'local_id': 'mv', 'kind': 'move_body', 'body_id': 'f', 'rotation_axis': {'fixed_axis': 'x'}, 'rotation_angle_degrees': 45},
+        {'local_id': 'pl', 'kind': 'create_plane', 'plane_type': 'three_points', 'point_refs': [origin, 'a', 'b']},
+        {
+          'local_id': 'm1',
+          'kind': 'mate',
+          'type': 'coincident',
+          'references': [
+            {'occurrence_id': 'existing:a', 'point_ref': origin},
+            {'occurrence_id': '', 'axis_ref': {'fixed_axis': 'y'}},
+          ],
+        },
+      ],
+    });
+    final summary = summarizeAiPlan(plan);
+    expect(summary[0], 'Revolve 360° about Z axis (boss)');
+    expect(summary[1], contains('about Z axis'));
+    expect(summary[2], 'Move f about X axis');
+    expect(summary[3], 'Create Plane (three_points, through the origin)');
+    expect(summary[4], 'Mate (coincident) existing:a (origin point) ↔  (Y axis)');
+  });
 }

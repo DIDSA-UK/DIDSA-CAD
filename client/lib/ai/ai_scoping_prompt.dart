@@ -288,8 +288,8 @@ earlier local_id that happens to exist:
   sketch_slot step directly (name one of its own boundary Lines instead if
   you need to anchor a profile explicitly - usually you don't, since
   leaving profile_refs empty uses every outer profile of the Sketch).
-- "axis_ref" (revolve) must name a sketch_line step specifically - never
-  a sketch_circle/sketch_arc/etc.
+- an axis's "sketch_line_ref" must name a sketch_line step specifically -
+  never a sketch_circle/sketch_arc/etc.
 - "of" (fillet/chamfer), "body_of" (shell), "target_body_ids",
   "source_body_ids", and "tool_feature_id" must each name a step that
   produces a Body: extrude, revolve, sweep, loft, pattern, mirror, merge,
@@ -338,9 +338,11 @@ plan that references a kind that does not exist.{{OPTIONAL_DISABLED_TOOLS_BLOCK}
 /// `RevolveStep` vocabulary (`ai_tool_groups.dart`'s `'revolve'` group) -
 /// public so that file can reference it without duplicating the text.
 const String revolveVocabularyText = '''
-- revolve: {local_id, kind:"revolve", sketch_feature_id, axis_ref (a
-  sketch_line local_id), angle (0-360), mode:"boss"|"cut",
-  target_body_ids?, profile_refs?}''';
+- revolve: {local_id, kind:"revolve", sketch_feature_id, axis ({"sketch_line_ref":
+  <local_id>} or {"fixed_axis":"x"|"y"|"z"} - exactly one; a fixed_axis must lie in
+  the sketch's plane: x/y on XY, x/z on XZ, y/z on YZ, unoffset; else a
+  sketch_line), angle (0-360),
+  mode:"boss"|"cut", target_body_ids?, profile_refs?}''';
 
 /// `SweepStep` vocabulary (`ai_tool_groups.dart`'s `'sweep'` group).
 const String sweepVocabularyText = '''
@@ -440,8 +442,7 @@ const String directEditingBooleanVocabularyText = '''
 - move_body: {local_id, kind:"move_body", body_id, delta?, rotation_axis?,
   rotation_angle_degrees?, make_copy?} - translates body_id by delta (an
   [x, y, z] triple in mm) and/or rotates it rotation_angle_degrees around
-  rotation_axis ({"sketch_line_ref": <local_id>} - the same shape a
-  Circular Pattern's own axis already uses). make_copy (default false)
+  rotation_axis (an axis, as for a Circular Pattern's axis). make_copy (default false)
   modifies body_id in place; true mints a brand-new Body instead, leaving
   the original intact.
 
@@ -461,12 +462,10 @@ const String patternVocabularyText = '''
   spacing_1?, reverse_1?, direction_2?, count_2?, spacing_2?, reverse_2?,
   axis?, count_angular?, angle_total?, reverse_angular?, skip_indices?,
   merge:"keep_separate"|"fuse_into_one", tool_feature_id?}
-  direction_1/direction_2 are each either {"fixed_axis":"x"|"y"|"z"} or
-  {"sketch_line_ref": <local_id>} - exactly one of the two. axis (only
-  used for circular patterns) is different - a Circular pattern rotates
-  around a real pivot point, not just a direction, so it must always be
-  {"sketch_line_ref": <local_id>} - never a fixed_axis (there is no fixed-
-  world-axis option for this field at all).''';
+  direction_1/direction_2/axis (axis only for circular patterns) are each
+  {"fixed_axis":"x"|"y"|"z"} or {"sketch_line_ref": <local_id>} - exactly
+  one of the two; a fixed_axis passes through the origin (a circular
+  pattern about Z: axis {"fixed_axis":"z"}).''';
 
 /// `MirrorStep` vocabulary (`ai_tool_groups.dart`'s `'mirror'` group).
 const String mirrorVocabularyText = '''
@@ -1284,12 +1283,12 @@ Assistant (final message, nothing else in it):
     { "local_id": "r1", "kind": "sketch_rectangle", "sketch_feature_id": "sk1",
       "corner_point_ids": ["p1", "p2", "p3", "p4"] },
     { "local_id": "f1", "kind": "revolve", "sketch_feature_id": "sk1",
-      "axis_ref": "axis", "angle": 360, "mode": "boss" }
+      "axis": {"sketch_line_ref": "axis"}, "angle": 360, "mode": "boss" }
   ]
 }
 ```
 (the axis is its own sketch_line, marked "construction" since it is not
-part of the built profile - it exists purely to be named by axis_ref. The
+part of the built profile - it exists purely to be named by the axis. The
 cross-section rectangle sits entirely on one side of it, from y=6 to y=10
 (radius 6-10mm - never crossing or straddling the axis line, which would
 make the revolve invalid) - "6mm to 10mm from the axis" is what produces a

@@ -120,7 +120,7 @@ def _mixed_plan(with_extrude: bool = True) -> dict:
         {"local_id": "r3", "kind": "sketch_point", "sketch_feature_id": "skr", "x": 15, "y": 110},
         {"local_id": "r4", "kind": "sketch_point", "sketch_feature_id": "skr", "x": 0, "y": 110},
         {"local_id": "rr", "kind": "sketch_rectangle", "sketch_feature_id": "skr", "corner_point_ids": ["r1", "r2", "r3", "r4"]},
-        {"local_id": "rv", "kind": "revolve", "sketch_feature_id": "skr", "axis_ref": "axis", "angle": 360, "mode": "boss"},
+        {"local_id": "rv", "kind": "revolve", "sketch_feature_id": "skr", "axis": {"sketch_line_ref": "axis"}, "angle": 360, "mode": "boss"},
     ]
     return {"version": 1, "steps": steps}
 

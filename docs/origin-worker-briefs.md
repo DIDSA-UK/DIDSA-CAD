@@ -135,6 +135,8 @@ Common rules:
 
 ## O3b. AI plan: axes and the origin in plans
 
+**Done: DIDSA-CAD #468, merged 15 Dec 2026** (Progress row and "Built in O3b" in the scope). The brief below is kept as it was handed out.
+
 ```
 Implement O3b of DIDSA-CAD's docs/origin-scope.md (section 9): one AxisStep (fixed_axis | sketch_line_ref) for Revolve's axis (replacing
 RevolveStep.axis_ref), Pattern's directions and axis (replacing PatternDirectionStep and PatternAxisStep: a circular pattern about Z becomes
@@ -168,7 +170,7 @@ Common rules:
 Implement O4 of DIDSA-CAD's docs/origin-scope.md (section 8, the O4 rows of 11): the root part's Origin is the assembly origin; each
 occurrence's Origin (point, axes, planes) is pickable by the mate pickers in the tree (owner D5: the mate pickers set the picker flag O3a
 added, takesOtherPartsOrigin; Measure already takes any part's Origin rows since O3a) and in 3D (the Origin of the component in hand drawn at
-its placement while a mate picker is open, with O3a's origin_items.dart and its transform argument); MateEntityRefDto gains axisRef; mates take
+its placement while a mate picker is open, with O3a's origin_items.dart and its transform argument); MateEntityRefDto already has axisRef (O3b added it: fill it, do not add it again); mates take
 point_ref {fixed_point}, axis_ref {fixed_axis} and plane_ref {fixed_plane} on any occurrence and on the root (""); mate_suggest's AXIS kind;
 Width's sides may be origin planes; a Mate to origin action on a component that is not grounded (D1: the first component stays grounded, no
 auto-mate).
@@ -203,7 +205,7 @@ vectors.json v7 to tests/fixtures/assembly_tree_vectors.json and adopt it in occ
 keeps world_axis_lines and treats tips as the origin; sketch_view.gd draws the lines across the sheet window in the axis colours, the (0, 0)
 cross a grey frame mark; snap_resolver.gd snaps onto the lines, never to a tip); Revolve sends `axis`; fake_cad.gd returns the new fields.
 Then a small DIDSA-CAD PR removing the transition fields of scope 4.2 (and tools/origin_regen/) once a grep of both clients shows nothing sends
-or reads them; Revolve's axis_ref only, never Helix's (scope 10). Flutter still writes and reads some of them (section 7's handover lists
+or reads them; Revolve's axis_ref only, never Helix's (scope 10), and never the permanent MateEntityRef.axis_ref (backend, the plan's MateEntityRefStep.axis_ref, Flutter's AiMateEntityRefStep.axisRef and MateEntityRefDto.axisRef: see "Built in O3b" in scope 9). Flutter still writes and reads some of them (section 7's handover lists
 them: setVisibility's reference_planes, the hidden_reference_planes fallback, FeatureDto's Revolve axis_ref): remove those in the same PR.
 
 Read first: DIDSA-VR's CLAUDE.md (test registration, DIDSA_NO_LANDING, secrets_file_path), the scope's sections 1, 5.4 (with "Handed over by

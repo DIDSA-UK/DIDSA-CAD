@@ -674,13 +674,8 @@ def test_edge_from_sketch_point_works_against_a_sketch_rectangle_shorthand_profi
 
 
 def test_circular_pattern_axis_accepts_sketch_line_ref() -> None:
-    """Bug fix found while implementing workstream 4: `PatternAxisStep`
-    used to also accept `fixed_axis` (copied from `PatternDirectionStep`'s
-    shape without checking `AxisRef`, the real type it mirrors, has
-    no such field) - would have raised an unhandled `TypeError` the moment
-    a plan actually used it, rather than a structured validation error.
-    `sketch_line_ref` was always the one working option; this just
-    confirms it still resolves correctly now that it's the only one."""
+    """A Circular Pattern's axis as a plan-local sketch line (`AxisStep.sketch_line_ref`; before origin scope O3b this was the only
+    shape its step had, `PatternAxisStep`). The fixed-axis shape is tested below."""
     part = _create_part()
     steps = _rectangle_sketch_steps() + [
         {"local_id": "ax1", "kind": "sketch_point", "sketch_feature_id": "sk1", "x": 30, "y": -20},
@@ -1560,3 +1555,256 @@ def test_a_plan_mate_with_an_unknown_fixed_point_is_refused_cleanly() -> None:
         },
     )
     assert response.status_code == 422
+
+
+# --- Origin scope O3b (docs/origin-scope.md section 9): one AxisStep, the origin in plans ---------------------------------------
+
+
+def _profile_beside_the_x_axis_steps() -> list[dict]:
+    """A 15 x 4 rectangle on XY from y=6 to y=10: it lies on one side of the X axis, so it revolves about X (a tube)."""
+    return [
+        {"local_id": "sk1", "kind": "sketch", "plane": "XY"},
+        {"local_id": "p1", "kind": "sketch_point", "sketch_feature_id": "sk1", "x": 0, "y": 6},
+        {"local_id": "p2", "kind": "sketch_point", "sketch_feature_id": "sk1", "x": 15, "y": 6},
+        {"local_id": "p3", "kind": "sketch_point", "sketch_feature_id": "sk1", "x": 15, "y": 10},
+        {"local_id": "p4", "kind": "sketch_point", "sketch_feature_id": "sk1", "x": 0, "y": 10},
+        {"local_id": "r1", "kind": "sketch_rectangle", "sketch_feature_id": "sk1", "corner_point_ids": ["p1", "p2", "p3", "p4"]},
+    ]
+
+
+def _construction_axis_line_steps() -> list[dict]:
+    return [
+        {"local_id": "a1", "kind": "sketch_point", "sketch_feature_id": "sk1", "x": 0, "y": 0},
+        {"local_id": "a2", "kind": "sketch_point", "sketch_feature_id": "sk1", "x": 15, "y": 0},
+        {"local_id": "axl", "kind": "sketch_line", "sketch_feature_id": "sk1", "start_point_id": "a1", "end_point_id": "a2", "construction": True},
+    ]
+
+
+def _revolve_step(axis: dict, **extra) -> dict:
+    return {"local_id": "rv", "kind": "revolve", "sketch_feature_id": "sk1", "axis": axis, "angle": 360, "mode": "boss", **extra}
+
+
+def test_revolve_axis_takes_a_sketch_line_or_a_fixed_axis() -> None:
+    for axis, extra_steps in (
+        ({"sketch_line_ref": "axl"}, _construction_axis_line_steps()),
+        ({"fixed_axis": "x"}, []),
+    ):
+        part = _create_part()
+        steps = _profile_beside_the_x_axis_steps() + extra_steps + [_revolve_step(axis)]
+        results = _results_by_local_id(_validate(part["id"], steps))
+        assert results["rv"]["ok"] is True, (axis, results["rv"])
+
+
+def test_revolve_axis_needs_exactly_one_of_fixed_axis_and_sketch_line_ref() -> None:
+    for axis in ({}, {"fixed_axis": "x", "sketch_line_ref": "axl"}):
+        part = _create_part()
+        steps = _profile_beside_the_x_axis_steps() + _construction_axis_line_steps() + [_revolve_step(axis)]
+        results = _results_by_local_id(_validate(part["id"], steps))
+        assert results["rv"]["ok"] is False, axis
+        assert results["rv"]["error"]["type"] == "invalid_step_payload"
+        assert "exactly one of fixed_axis or sketch_line_ref" in results["rv"]["error"]["message"]
+
+
+def test_revolve_about_z_of_an_xy_sketch_is_refused_as_out_of_plane() -> None:
+    part = _create_part()
+    steps = _profile_beside_the_x_axis_steps() + [_revolve_step({"fixed_axis": "z"})]
+    results = _results_by_local_id(_validate(part["id"], steps))
+    assert results["rv"]["ok"] is False
+    assert results["rv"]["error"]["type"] == "invalid_axis_ref"
+    assert results["rv"]["error"]["reason"] == "axis_not_in_sketch_plane"
+
+
+def test_revolve_with_the_old_axis_ref_string_is_refused() -> None:
+    """No old plans (owner, 8 Dec 2026): `axis_ref` is not an alias, alone or next to `axis`."""
+    part = _create_part()
+    old = {"local_id": "rv", "kind": "revolve", "sketch_feature_id": "sk1", "axis_ref": "axl", "angle": 360, "mode": "boss"}
+    both = _revolve_step({"fixed_axis": "x"}, axis_ref="axl")
+    for step in (old, both):
+        response = client.post(
+            f"/document/parts/{part['id']}/ai-plan/validate",
+            json={"version": 1, "steps": _profile_beside_the_x_axis_steps() + _construction_axis_line_steps() + [step]},
+        )
+        assert response.status_code == 422, step
+
+
+def test_revolve_axis_sketch_line_must_be_a_sketch_line_step() -> None:
+    part = _create_part()
+    steps = _profile_beside_the_x_axis_steps() + [_revolve_step({"sketch_line_ref": "p1"})]
+    results = _results_by_local_id(_validate(part["id"], steps))
+    assert results["rv"]["ok"] is False
+
+
+def _boss_steps() -> list[dict]:
+    return _rectangle_sketch_steps() + [
+        {"local_id": "f1", "kind": "extrude", "sketch_feature_id": "sk1", "extrude_type": "boss", "start_distance": 0, "end_distance": 10}
+    ]
+
+
+def test_circular_pattern_about_a_fixed_axis() -> None:
+    """A Circular Pattern about Z: `PatternAxisStep` could not name it."""
+    part = _create_part()
+    steps = _boss_steps() + [
+        {
+            "local_id": "p9",
+            "kind": "pattern",
+            "source_body_ids": ["f1"],
+            "pattern_type": "circular",
+            "axis": {"fixed_axis": "z"},
+            "count_angular": 4,
+            "angle_total": 360,
+        }
+    ]
+    results = _results_by_local_id(_validate(part["id"], steps))
+    assert results["p9"]["ok"] is True, results["p9"]
+
+
+def test_pattern_axis_and_directions_need_exactly_one_of_the_two_fields() -> None:
+    for field, value in (
+        ("axis", {}),
+        ("axis", {"fixed_axis": "z", "sketch_line_ref": "axl"}),
+        ("direction_1", {}),
+        ("direction_2", {"fixed_axis": "x", "sketch_line_ref": "axl"}),
+    ):
+        part = _create_part()
+        pattern_type = "circular" if field == "axis" else "rectangular"
+        steps = _boss_steps() + _construction_axis_line_steps() + [
+            {"local_id": "p9", "kind": "pattern", "source_body_ids": ["f1"], "pattern_type": pattern_type, field: value}
+        ]
+        results = _results_by_local_id(_validate(part["id"], steps))
+        assert results["p9"]["ok"] is False, (field, value)
+        assert "exactly one of fixed_axis or sketch_line_ref" in results["p9"]["error"]["message"]
+
+
+def test_rectangular_pattern_directions_still_take_both_shapes() -> None:
+    part = _create_part()
+    steps = _boss_steps() + _construction_axis_line_steps() + [
+        {
+            "local_id": "p9",
+            "kind": "pattern",
+            "source_body_ids": ["f1"],
+            "pattern_type": "rectangular",
+            "direction_1": {"fixed_axis": "x"},
+            "count_1": 2,
+            "spacing_1": 80,
+            "direction_2": {"sketch_line_ref": "axl"},
+            "count_2": 2,
+            "spacing_2": 60,
+        }
+    ]
+    results = _results_by_local_id(_validate(part["id"], steps))
+    assert results["p9"]["ok"] is True, results["p9"]
+
+
+def test_move_body_rotation_axis_takes_a_fixed_axis() -> None:
+    part = _create_part()
+    steps = _boss_steps() + [
+        {"local_id": "mv", "kind": "move_body", "body_id": "f1", "rotation_axis": {"fixed_axis": "z"}, "rotation_angle_degrees": 90}
+    ]
+    results = _results_by_local_id(_validate(part["id"], steps))
+    assert results["mv"]["ok"] is True, results["mv"]
+
+
+def test_move_body_rotation_axis_needs_exactly_one_of_the_two_fields() -> None:
+    part = _create_part()
+    steps = _boss_steps() + [{"local_id": "mv", "kind": "move_body", "body_id": "f1", "rotation_axis": {}, "rotation_angle_degrees": 90}]
+    results = _results_by_local_id(_validate(part["id"], steps))
+    assert results["mv"]["ok"] is False
+    assert "exactly one of fixed_axis or sketch_line_ref" in results["mv"]["error"]["message"]
+
+
+def test_create_plane_three_points_may_include_the_origin() -> None:
+    part = _create_part()
+    steps = [
+        {"local_id": "sk1", "kind": "sketch", "plane": "XY"},
+        {"local_id": "q1", "kind": "sketch_point", "sketch_feature_id": "sk1", "x": 10, "y": 0},
+        {"local_id": "q2", "kind": "sketch_point", "sketch_feature_id": "sk1", "x": 0, "y": 10},
+        {"local_id": "pl", "kind": "create_plane", "plane_type": "three_points", "point_refs": [{"fixed_point": "origin"}, "q1", "q2"]},
+    ]
+    results = _results_by_local_id(_validate(part["id"], steps))
+    assert results["pl"]["ok"] is True, results["pl"]
+
+
+def test_create_plane_point_must_be_a_local_id_or_the_origin() -> None:
+    part = _create_part()
+    steps = [
+        {"local_id": "sk1", "kind": "sketch", "plane": "XY"},
+        {"local_id": "q1", "kind": "sketch_point", "sketch_feature_id": "sk1", "x": 10, "y": 0},
+        {"local_id": "q2", "kind": "sketch_point", "sketch_feature_id": "sk1", "x": 0, "y": 10},
+        {"local_id": "pl", "kind": "create_plane", "plane_type": "three_points", "point_refs": [{"fixed_point": "centre"}, "q1", "q2"]},
+    ]
+    response = client.post(f"/document/parts/{part['id']}/ai-plan/validate", json={"version": 1, "steps": steps})
+    assert response.status_code == 422
+
+
+def test_a_plan_mate_takes_a_fixed_axis_of_a_component() -> None:
+    from tests.test_ai_plan_assembly_steps import _setup_top_with_two_occurrences
+
+    top_id, occurrence_a, occurrence_b = _setup_top_with_two_occurrences()
+    steps = [
+        {
+            "local_id": "m1",
+            "kind": "mate",
+            "type": "concentric",
+            "references": [
+                {"occurrence_id": f"existing:{occurrence_a}", "axis_ref": {"fixed_axis": "z"}},
+                {"occurrence_id": f"existing:{occurrence_b}", "axis_ref": {"fixed_axis": "z"}},
+            ],
+        }
+    ]
+    results = _results_by_local_id(_validate(top_id, steps))
+    assert results["m1"]["ok"] is True, results["m1"]
+    assert get_part_or_404(top_id).mates == []
+
+
+def test_a_plan_mate_side_with_two_refs_or_a_non_fixed_axis_is_refused() -> None:
+    from tests.test_ai_plan_assembly_steps import _setup_top_with_two_occurrences
+
+    top_id, occurrence_a, _ = _setup_top_with_two_occurrences()
+    both = {"occurrence_id": f"existing:{occurrence_a}", "axis_ref": {"fixed_axis": "z"}, "point_ref": {"fixed_point": "origin"}}
+    results = _results_by_local_id(
+        _validate(
+            top_id,
+            [{"local_id": "m1", "kind": "mate", "type": "coincident", "references": [both, {"occurrence_id": "", "point_ref": {"fixed_point": "origin"}}]}],
+        )
+    )
+    assert results["m1"]["ok"] is False
+    assert "exactly one of" in results["m1"]["error"]["message"]
+    response = client.post(
+        f"/document/parts/{top_id}/ai-plan/validate",
+        json={
+            "version": 1,
+            "steps": [
+                {
+                    "local_id": "m2",
+                    "kind": "mate",
+                    "type": "concentric",
+                    "references": [
+                        {"occurrence_id": f"existing:{occurrence_a}", "axis_ref": {"sketch_line_ref": "x"}},
+                        {"occurrence_id": "", "axis_ref": {"fixed_axis": "z"}},
+                    ],
+                }
+            ],
+        },
+    )
+    assert response.status_code == 422
+
+
+def test_revolve_step_ignores_a_stray_key_but_not_the_old_axis_ref() -> None:
+    """Only `axis_ref` is refused on a revolve step; an unknown key of another name is ignored, as on every other step kind."""
+    part = _create_part()
+    steps = _profile_beside_the_x_axis_steps() + [_revolve_step({"fixed_axis": "x"}, comment="a note")]
+    results = _results_by_local_id(_validate(part["id"], steps))
+    assert results["rv"]["ok"] is True, results["rv"]
+
+
+def test_a_plan_mate_point_ref_with_two_kinds_fails_that_step_not_the_run() -> None:
+    from tests.test_ai_plan_assembly_steps import _setup_top_with_two_occurrences
+
+    top_id, occurrence_a, _ = _setup_top_with_two_occurrences()
+    bad = {"occurrence_id": f"existing:{occurrence_a}", "point_ref": {"fixed_point": "origin", "vertex_ref": {"body_id": "b", "shape_type": "vertex", "index": 0}}}
+    results = _results_by_local_id(
+        _validate(top_id, [{"local_id": "m1", "kind": "mate", "type": "coincident", "references": [bad, {"occurrence_id": "", "point_ref": {"fixed_point": "origin"}}]}])
+    )
+    assert results["m1"]["ok"] is False
+    assert results["m1"]["error"]["type"] == "invalid_step_payload"
+    assert "exactly one of vertex_ref" in results["m1"]["error"]["message"]

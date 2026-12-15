@@ -108,7 +108,7 @@ String _summarizeStep(AiGenerationPlan plan, AiPlanStep step) {
 
     case AiRevolveStep():
       final cutSuffix = step.mode == AiRevolveMode.cut ? _cutTargetSuffix(step.targetBodyIds) : '';
-      return 'Revolve ${_fmt(step.angle)}° (${step.mode.wireValue}$cutSuffix)';
+      return 'Revolve ${_fmt(step.angle)}°${_aboutAxis(step.axis)} (${step.mode.wireValue}$cutSuffix)';
 
     case AiSweepStep():
       final cutSuffix = step.mode == AiSweepMode.cut ? _cutTargetSuffix(step.targetBodyIds) : '';
@@ -126,7 +126,7 @@ String _summarizeStep(AiGenerationPlan plan, AiPlanStep step) {
 
     case AiPatternStep():
       if (step.patternType == AiPatternType.circular) {
-        return 'Pattern (circular) ${step.countAngular}× over ${_fmt(step.angleTotal)}°';
+        return 'Pattern (circular) ${step.countAngular}× over ${_fmt(step.angleTotal)}°${_aboutAxis(step.axis)}';
       }
       return 'Pattern (rectangular) ${step.count1}×${step.count2}, spacing ${_fmt(step.spacing1)}/${_fmt(step.spacing2)}mm';
 
@@ -134,7 +134,8 @@ String _summarizeStep(AiGenerationPlan plan, AiPlanStep step) {
       return 'Mirror across ${_mirrorPlaneLabel(step.mirrorPlane)}';
 
     case AiCreatePlaneStep():
-      return 'Create Plane (${step.planeType.wireValue})';
+      final throughOrigin = step.pointRefs.any((p) => p.isOrigin) ? ', through the origin' : '';
+      return 'Create Plane (${step.planeType.wireValue}$throughOrigin)';
 
     case AiGearRequestStep():
       if (step.parameters.isEmpty) return 'Gear request';
@@ -161,13 +162,13 @@ String _summarizeStep(AiGenerationPlan plan, AiPlanStep step) {
 
     case AiMoveBodyStep():
       final copySuffix = step.makeCopy ? ' (copy)' : '';
-      return 'Move$copySuffix ${step.bodyId}';
+      return 'Move$copySuffix ${step.bodyId}${_aboutAxis(step.rotationAxis)}';
 
     case AiAddComponentStep():
       return 'Add Component ${step.relativePath}';
 
     case AiMateStep():
-      return 'Mate (${step.type.wireValue}) ${step.references.map((r) => r.occurrenceId).join(' ↔ ')}';
+      return 'Mate (${step.type.wireValue}) ${step.references.map(_mateSideLabel).join(' ↔ ')}';
 
     case AiMoveComponentStep():
       return 'Move Component ${step.occurrenceId}';
@@ -194,6 +195,19 @@ String _summarizeStep(AiGenerationPlan plan, AiPlanStep step) {
 String _cutTargetSuffix(List<String> targetBodyIds) {
   if (targetBodyIds.isEmpty) return ', into ⚠ no body specified';
   return ', into ${targetBodyIds.join(', ')}';
+}
+
+/// " about X axis" for an Origin axis; nothing for a sketch line (it is named by its own step) or no axis.
+String _aboutAxis(AiAxisStep? axis) => axis?.fixedAxis == null ? '' : ' about ${axis!.fixedAxis!.wireValue.toUpperCase()} axis';
+
+/// A mate side: its occurrence, and the Origin item of it when the side is one ("origin point", "Z axis").
+String _mateSideLabel(AiMateEntityRefStep ref) {
+  final item = ref.pointRef?.fixedPoint != null
+      ? 'origin point'
+      : ref.axisRef != null
+          ? '${ref.axisRef!.fixedAxis.wireValue.toUpperCase()} axis'
+          : null;
+  return item == null ? ref.occurrenceId : '${ref.occurrenceId} ($item)';
 }
 
 String _selectorLabel(AiEdgeSelector edges) {

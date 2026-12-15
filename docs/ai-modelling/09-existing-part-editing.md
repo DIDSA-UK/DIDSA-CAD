@@ -34,7 +34,7 @@ widget.documentApi)`. When `existingPartId` is set, the screen:
 ## The `existing:` prefix convention (core mechanism)
 
 Every plan-step field that already holds a local_id string
-(`sketch_feature_id`, `target_body_ids`, `edges.of`, `axis_ref`,
+(`sketch_feature_id`, `target_body_ids`, `edges.of`, an axis's `sketch_line_ref`,
 `plane_feature_id`, etc.) may *also* hold a string of the form
 `existing:<real_id>`, naming a real backend Feature id instead of a
 plan-local one. **No Pydantic/Dart field-shape change anywhere** - every

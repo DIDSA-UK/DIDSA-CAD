@@ -64,25 +64,35 @@ here:
 - Features: `extrude`, `revolve`, `sweep`, `fillet`, `chamfer`, `pattern`,
   `mirror`, `create_plane` — field shapes mirror
   `app.document.schemas`' own `ExtrudeFeatureCreate`/etc. parameter lists,
-  **with one v1 scope narrowing**: `create_plane`, `pattern`'s
-  `direction_1`/`direction_2`/`axis`, and `mirror`'s `mirror_plane` all
+  **with one v1 scope narrowing**: `create_plane`, the one `AxisStep` (revolve's
+  `axis`, pattern's `direction_1`/`direction_2`/`axis`, move_body's `rotation_axis`), and `mirror`'s `mirror_plane` all
   drop whichever of their real ref options need a Body face/edge/vertex
   `SubShapeRef` (`face_ref`/`edge_ref`/`vertex_ref`) — the same "doesn't
   exist yet at plan-authoring time" problem Fillet/Chamfer's edges have,
   for which no selector heuristic has been designed outside the Fillet/
   Chamfer case. Only the plan-expressible options remain: `create_plane`
   is restricted to `NORMAL_TO_LINE_AT_POINT`/`THREE_POINTS` (the two
-  `PlaneType`s built from Sketch points/lines alone); Pattern's
-  `direction_1`/`direction_2` and Mirror's `mirror_plane` are restricted to
-  `fixed_axis`/`fixed_plane` or a `sketch_line_ref`/`plane_feature_id`.
-  Pattern's `axis` is narrower still, and for a different reason (bug
-  found while implementing workstream 4, not a v1 scope choice): the real
-  `PatternAxisRef` it mirrors resolves to a full world-space axis (an
-  origin point *and* a direction — a Circular Pattern rotates around a
-  real pivot, not just along a direction) and has **no** `fixed_axis`
-  option at all, unlike `PatternDirectionRef`'s plain direction — `axis`
-  must always be a `sketch_line_ref`. A real, deliberate scope narrowing
-  everywhere else, not an oversight.
+  `PlaneType`s built from Sketch points/lines alone); an axis is
+  `{"fixed_axis": "x"|"y"|"z"}` or `{"sketch_line_ref": <local_id>}`, exactly
+  one, and Mirror's `mirror_plane` is restricted to
+  `fixed_plane` or a `plane_feature_id`.
+  **Origin scope O3b** (`docs/origin-scope.md` section 9): every axis field
+  is one `AxisStep` mirroring the backend's `AxisRef` minus its `edge_ref` /
+  `face_ref`. It replaces `PatternDirectionStep` and `PatternAxisStep` (the
+  latter had no `fixed_axis`, because the old `PatternAxisRef` had none: a
+  circular pattern about Z was impossible and is now `{"fixed_axis": "z"}`)
+  and Revolve's `axis_ref` string, which becomes `axis: AxisStep`. A fixed axis
+  passes through the part origin. No old plans: a revolve step with `axis_ref`
+  is refused (a `model_validator` on `RevolveStep`; Flutter's parser throws), the
+  plan stays `"version": 1`. A revolve axis must lie in the sketch's plane
+  (`invalid_axis_ref`, reason `axis_not_in_sketch_plane`): about Z of a sketch
+  on XY is refused by the dry run. Beyond axes, the same section lets
+  `create_plane`'s `three_points` entries be `{"fixed_point": "origin"}` (a
+  `point_refs` entry is a `sketch_point` `local_id` or that object) and a
+  mate reference carry `point_ref: {"fixed_point": "origin"}` or
+  `axis_ref: {"fixed_axis": ...}` (`MateAxisStep`: a plan has no edges of a
+  placed component, so only the Origin axes). A real, deliberate scope
+  narrowing everywhere else, not an oversight.
 - Routing: `gear_request` — carries gear parameters (type, module, tooth
   count, etc.) rather than a Feature-tree step at all; the translator
   (workstream 4) intercepts this kind before normal execution and hands
@@ -127,9 +137,11 @@ same file every rule name below is drawn from):
   `sketch_slot` step directly (the real backend's own `select_profiles`
   only accepts a Line/Circle/Arc/Ellipse/Spline/Text anchor; a composite
   entity's own boundary Lines stand in for it instead).
-- `revolve.axis_ref` must resolve to a `sketch_line` step specifically
-  (never `sketch_circle`/`sketch_arc`/etc. — mirrors the real
-  `RevolveFeature.axis_ref`'s own "must be a Line" constraint).
+- An `AxisStep`'s `sketch_line_ref` (`revolve.axis`, pattern's `direction_1`/
+  `direction_2`/`axis`, move_body's `rotation_axis`) must resolve to a
+  `sketch_line` step specifically (never `sketch_circle`/`sketch_arc`/etc. —
+  the real backend's "must be a Line" constraint); exactly one of
+  `fixed_axis` / `sketch_line_ref` is set (`invalid_step_payload`).
 - `fillet.edges.of`/`chamfer.edges.of`/`target_body_ids`/
   `source_body_ids`/`tool_feature_id` entries must resolve to a step kind
   that actually produces a Body (`extrude`, `revolve`, `sweep`,
@@ -137,7 +149,8 @@ same file every rule name below is drawn from):
   `fillet`, or `chamfer` step.
 - `create_plane.line_ref`/Pattern-or-Mirror's own `sketch_line_ref` must
   resolve to a `sketch_line` step; `create_plane.point_ref`/`point_refs`
-  must resolve to `sketch_point` steps; `create_plane.plane_feature_id`/
+  must resolve to `sketch_point` steps (a `three_points` entry may instead be
+  `{"fixed_point": "origin"}`); `create_plane.plane_feature_id`/
   Mirror's own `mirror_plane.plane_feature_id`/`sketch.plane_feature_id`
   must resolve to a `create_plane` step.
 

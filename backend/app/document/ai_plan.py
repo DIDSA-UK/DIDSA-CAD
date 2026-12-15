@@ -66,6 +66,7 @@ from app.document.ai_plan_edges import (
 )
 from app.document.ai_plan_schemas import (
     AddComponentStep,
+    AxisStep,
     BooleanStep,
     ChamferStep,
     CreatePlaneStep,
@@ -88,9 +89,8 @@ from app.document.ai_plan_schemas import (
     MirrorStep,
     MoveBodyStep,
     MoveComponentStep,
-    PatternAxisStep,
+    OriginPointStep,
     PatternComponentStep,
-    PatternDirectionStep,
     PatternStep,
     PlanStep,
     RevolveStep,
@@ -129,6 +129,7 @@ from app.document.models import (
     ExtrudeType,
     Feature,
     FilletFeature,
+    FixedPoint,
     LoftFeature,
     LoftMode,
     LoftSection,
@@ -890,7 +891,7 @@ def _handle_extrude(v: _PlanValidator, step: ExtrudeStep) -> None:
 
 def _handle_revolve(v: _PlanValidator, step: RevolveStep) -> None:
     sk = v._lookup(step.sketch_feature_id, frozenset({"sketch"}), "sketch_feature_id")
-    axis = v._lookup(step.axis_ref, frozenset({"sketch_line"}), "axis_ref")
+    axis = _axis_ref(v, step.axis, "axis")
     target_body_ids = [v._lookup_body(t, "target_body_ids").feature_id for t in step.target_body_ids]
     if step.mode == RevolveMode.CUT and not target_body_ids:
         raise _StepError({"type": "invalid_step_payload", "message": "cut requires at least one target_body_ids entry"})
@@ -899,7 +900,7 @@ def _handle_revolve(v: _PlanValidator, step: RevolveStep) -> None:
     feature = RevolveFeature(
         id=str(uuid.uuid4()),
         sketch_feature_id=sk.feature_id,
-        axis=AxisRef(sketch_line_ref=v._entity_ref(axis, SketchEntityType.LINE)),
+        axis=axis,
         angle=step.angle,
         mode=step.mode,
         target_body_ids=target_body_ids,
@@ -1264,16 +1265,17 @@ def _mate_entity_ref_from_step(
     when one was given - `None` otherwise, letting `_handle_mate` build
     `StepResult.resolved_mate_references` without re-deriving which
     references actually used a selector."""
-    from app.document.router import _plane_ref_to_domain, _point_ref_to_domain, _subshape_ref_to_domain
+    from app.document.router import _plane_ref_to_domain, _point_ref_to_domain, _subshape_ref_to_domain, _validate_point_ref
 
     set_count = sum(
-        x is not None for x in (ref.subshape_ref, ref.plane_ref, ref.point_ref, ref.midplane, ref.face_selector)
+        x is not None
+        for x in (ref.subshape_ref, ref.plane_ref, ref.point_ref, ref.axis_ref, ref.midplane, ref.face_selector)
     )
     if set_count != 1:
         raise _StepError(
             {
                 "type": "invalid_step_payload",
-                "message": f"{field} requires exactly one of subshape_ref, plane_ref, point_ref, midplane or face_selector",
+                "message": f"{field} requires exactly one of subshape_ref, plane_ref, point_ref, axis_ref, midplane or face_selector",
             }
         )
     occurrence_id = ""
@@ -1302,11 +1304,19 @@ def _mate_entity_ref_from_step(
         subshape_ref = _resolve_mate_face_selector(target_part, ref.face_selector, field)
         resolved_subshape_ref = subshape_ref
 
+    point_ref = _point_ref_to_domain(ref.point_ref) if ref.point_ref else None
+    if point_ref is not None:
+        # The real create_mate route runs the same check: exactly one of vertex_ref / sketch_point_ref / fixed_point.
+        try:
+            _validate_point_ref(point_ref, f"{field}.point_ref")
+        except HTTPException as exc:
+            raise _StepError({"type": "invalid_step_payload", "message": str(exc.detail)})
     entity_ref = MateEntityRef(
         occurrence_id=occurrence_id,
         subshape_ref=_subshape_ref_to_domain(subshape_ref) if subshape_ref else None,
         plane_ref=_plane_ref_to_domain(ref.plane_ref) if ref.plane_ref else None,
-        point_ref=_point_ref_to_domain(ref.point_ref) if ref.point_ref else None,
+        point_ref=point_ref,
+        axis_ref=AxisRef(fixed_axis=ref.axis_ref.fixed_axis) if ref.axis_ref else None,
         midplane=_midplane_from_step(v, ref.midplane, f"{field}.midplane") if ref.midplane else None,
     )
     return entity_ref, resolved_subshape_ref
@@ -1613,20 +1623,16 @@ def _handle_shell(v: _PlanValidator, step: ShellStep) -> None:
 # --- Pattern / Mirror / Create Plane -------------------------------------
 
 
-def _direction_ref(v: _PlanValidator, step: PatternDirectionStep | None, field: str) -> AxisRef | None:
+def _axis_ref(v: _PlanValidator, step: AxisStep | None, field: str) -> AxisRef | None:
+    """The one translation of an `AxisStep` (Revolve's `axis`, Pattern's `direction_1` / `direction_2` / `axis`, Move Body's
+    `rotation_axis`): exactly one of `fixed_axis` / `sketch_line_ref`. Whether the axis suits the step (a Revolve's must lie in the
+    Sketch's plane) is the resolver's, run by each handler."""
     if step is None:
         return None
     if (step.fixed_axis is None) == (step.sketch_line_ref is None):
         raise _StepError({"type": "invalid_step_payload", "message": f"{field} requires exactly one of fixed_axis or sketch_line_ref"})
     if step.fixed_axis is not None:
         return AxisRef(fixed_axis=step.fixed_axis)
-    line = v._lookup(step.sketch_line_ref, frozenset({"sketch_line"}), field)
-    return AxisRef(sketch_line_ref=v._entity_ref(line, SketchEntityType.LINE))
-
-
-def _axis_ref(v: _PlanValidator, step: PatternAxisStep | None, field: str) -> AxisRef | None:
-    if step is None:
-        return None
     line = v._lookup(step.sketch_line_ref, frozenset({"sketch_line"}), field)
     return AxisRef(sketch_line_ref=v._entity_ref(line, SketchEntityType.LINE))
 
@@ -1638,11 +1644,11 @@ def _handle_pattern(v: _PlanValidator, step: PatternStep) -> None:
         id=str(uuid.uuid4()),
         source_body_ids=source_body_ids,
         pattern_type=step.pattern_type,
-        direction_1=_direction_ref(v, step.direction_1, "direction_1"),
+        direction_1=_axis_ref(v, step.direction_1, "direction_1"),
         count_1=step.count_1,
         spacing_1=step.spacing_1,
         reverse_1=step.reverse_1,
-        direction_2=_direction_ref(v, step.direction_2, "direction_2"),
+        direction_2=_axis_ref(v, step.direction_2, "direction_2"),
         count_2=step.count_2,
         spacing_2=step.spacing_2,
         reverse_2=step.reverse_2,
@@ -1698,8 +1704,11 @@ def _handle_create_plane(v: _PlanValidator, step: CreatePlaneStep) -> None:
     else:
         if len(step.point_refs) != 3:
             raise _StepError({"type": "invalid_step_payload", "message": "three_points requires exactly 3 point_refs"})
-        for local_id in step.point_refs:
-            point = v._lookup(local_id, frozenset({"sketch_point"}), "point_refs")
+        for entry in step.point_refs:
+            if isinstance(entry, OriginPointStep):
+                point_refs.append(PointRef(fixed_point=FixedPoint.ORIGIN))
+                continue
+            point = v._lookup(entry, frozenset({"sketch_point"}), "point_refs")
             point_refs.append(
                 PointRef(sketch_point_ref=SketchEntityRef(sketch_id=point.owning_sketch_id, entity_type=SketchEntityType.POINT, entity_id=point.point_id))
             )

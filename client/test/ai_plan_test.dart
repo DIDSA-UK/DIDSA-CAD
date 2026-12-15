@@ -326,6 +326,111 @@ void main() {
     expect(back.toJson(), mate.toJson());
   });
 
+  group('origin scope O3b: AxisStep and the origin (docs/origin-scope.md section 9)', () {
+    AiGenerationPlan planOf(List<Map<String, dynamic>> steps) => AiGenerationPlan.fromJson({'version': 1, 'steps': steps});
+
+    test('revolve, pattern directions and axis, and move_body parse one AxisStep and round-trip it', () {
+      final json = {
+        'version': 1,
+        'steps': [
+          {'local_id': 'rv', 'kind': 'revolve', 'sketch_feature_id': 'sk', 'axis': {'fixed_axis': 'z'}, 'angle': 360.0, 'mode': 'boss', 'target_body_ids': <String>[], 'profile_refs': <String>[]},
+          {
+            'local_id': 'pt',
+            'kind': 'pattern',
+            'source_body_ids': ['f1'],
+            'pattern_type': 'circular',
+            'direction_1': {'sketch_line_ref': 'ln'},
+            'count_1': 1,
+            'spacing_1': 0.0,
+            'reverse_1': false,
+            'direction_2': {'fixed_axis': 'y'},
+            'count_2': 1,
+            'spacing_2': 0.0,
+            'reverse_2': false,
+            'axis': {'fixed_axis': 'z'},
+            'count_angular': 6,
+            'angle_total': 360.0,
+            'reverse_angular': false,
+            'skip_indices': <int>[],
+            'merge': 'keep_separate',
+          },
+          {'local_id': 'mv', 'kind': 'move_body', 'body_id': 'f1', 'delta': [0.0, 0.0, 0.0], 'rotation_axis': {'sketch_line_ref': 'ln'}, 'rotation_angle_degrees': 30.0, 'make_copy': false},
+        ],
+      };
+      final plan = AiGenerationPlan.fromJson(json);
+      final revolve = plan.steps[0] as AiRevolveStep;
+      expect(revolve.axis.fixedAxis, AiFixedAxis.z);
+      expect(revolve.axis.sketchLineRef, isNull);
+      final pattern = plan.steps[1] as AiPatternStep;
+      expect(pattern.axis!.fixedAxis, AiFixedAxis.z);
+      expect(pattern.direction1!.sketchLineRef, 'ln');
+      expect(pattern.direction2!.fixedAxis, AiFixedAxis.y);
+      expect((plan.steps[2] as AiMoveBodyStep).rotationAxis!.sketchLineRef, 'ln');
+      final back = plan.toJson();
+      expect((back['steps'] as List)[0]['axis'], {'fixed_axis': 'z'});
+      expect((back['steps'] as List)[0], isNot(contains('axis_ref')));
+      expect((back['steps'] as List)[1]['axis'], {'fixed_axis': 'z'});
+      expect((back['steps'] as List)[2]['rotation_axis'], {'sketch_line_ref': 'ln'});
+    });
+
+    test('a revolve step with the old axis_ref string is refused, with or without axis (no alias)', () {
+      expect(
+        () => planOf([
+          {'local_id': 'rv', 'kind': 'revolve', 'sketch_feature_id': 'sk', 'axis_ref': 'ln', 'angle': 360, 'mode': 'boss'},
+        ]),
+        throwsFormatException,
+      );
+      expect(
+        () => planOf([
+          {'local_id': 'rv', 'kind': 'revolve', 'sketch_feature_id': 'sk', 'axis': {'fixed_axis': 'x'}, 'axis_ref': 'ln', 'angle': 360, 'mode': 'boss'},
+        ]),
+        throwsFormatException,
+      );
+      expect(
+        () => planOf([
+          {'local_id': 'rv', 'kind': 'revolve', 'sketch_feature_id': 'sk', 'angle': 360, 'mode': 'boss'},
+        ]),
+        throwsFormatException,
+      );
+    });
+
+    test('a mate side takes the origin point or an Origin axis and round-trips', () {
+      final plan = planOf([
+        {
+          'local_id': 'm1',
+          'kind': 'mate',
+          'type': 'coincident',
+          'references': [
+            {'occurrence_id': 'existing:a', 'point_ref': {'fixed_point': 'origin'}},
+            {'occurrence_id': '', 'axis_ref': {'fixed_axis': 'x'}},
+          ],
+        },
+      ]);
+      final refs = (plan.steps[0] as AiMateStep).references;
+      expect(refs[0].pointRef!.fixedPoint, 'origin');
+      expect(refs[1].axisRef!.fixedAxis, AiFixedAxis.x);
+      final back = ((plan.toJson()['steps'] as List)[0]['references'] as List);
+      expect(back[0]['point_ref'], {'fixed_point': 'origin'});
+      expect(back[1]['axis_ref'], {'fixed_axis': 'x'});
+    });
+
+    test('create_plane point_refs take a sketch_point id or the origin, and round-trip in order', () {
+      final plan = planOf([
+        {'local_id': 'pl', 'kind': 'create_plane', 'plane_type': 'three_points', 'point_refs': [{'fixed_point': 'origin'}, 'q1', 'q2']},
+      ]);
+      final step = plan.steps[0] as AiCreatePlaneStep;
+      expect(step.pointRefs.map((p) => p.isOrigin), [true, false, false]);
+      expect(step.pointRefs[1].localId, 'q1');
+      expect((plan.toJson()['steps'] as List)[0]['point_refs'], [{'fixed_point': 'origin'}, 'q1', 'q2']);
+      expect(
+        () => planOf([
+          {'local_id': 'pl', 'kind': 'create_plane', 'plane_type': 'three_points', 'point_refs': [{'fixed_point': 'centre'}, 'q1', 'q2']},
+        ]),
+        throwsFormatException,
+      );
+    });
+  });
+
   test('fillet edges.of still round-trips as required for a real fillet/chamfer step', () {
     // The same AiEdgeSelector type now serves both call sites - confirms
     // widening `of` to nullable didn't silently drop it for the call site

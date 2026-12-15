@@ -111,7 +111,7 @@ Four additions, split correctly across the locked/editable boundary this
 workstream established:
 
 - **Locked** (`_fewShotExamples`): a new worked revolve example (a
-  bushing, axis_ref pointing at a dedicated `construction: true`
+  bushing, `axis: {"sketch_line_ref": ...}` pointing at a dedicated `construction: true`
   sketch_line, profile offset from the axis so the revolve doesn't
   self-intersect) - the first example touching anything beyond
   extrude/gear_request. The original block+fillet example now also gives
@@ -142,3 +142,17 @@ all four additions plus the conditional (present only with an
 `existingPartSummary`) worked example - each asserting on wrap-safe
 substrings rather than exact multi-line text, so a future prose rewrap
 doesn't spuriously break the test.
+
+
+## Origin scope O3b: the axis text (docs/origin-scope.md section 9)
+
+The axis lines of the locked vocabulary were replaced, not added to: one rule line ("an axis's `sketch_line_ref` must name a
+sketch_line step"), revolve's `axis` (`{"sketch_line_ref"}` or `{"fixed_axis"}`, and that a fixed axis must lie in the sketch's
+plane: x/y on XY, x/z on XZ, y/z on YZ, unoffset, else a sketch_line: a fixed axis passes through the origin, and the backend refuses a revolve about an axis off the sketch plane), pattern's
+`direction_1`/`direction_2`/`axis` as one sentence ("a circular pattern about Z: axis `{"fixed_axis":"z"}`"; the paragraph saying a
+circular axis could never be a fixed axis is gone), move_body's `rotation_axis` ("an axis, as for a Circular Pattern's axis"),
+and Example 2's `"axis": {"sketch_line_ref": "axis"}`. Origin mates and origin points of a three-point plane are **not** taught in
+any prompt (in-app or external hand-off): the validator and translator accept them (a plan may still use them), the prompt stays lean.
+Length of the whole prompt, in characters, before and after: fresh Part 61242 -> 61231; with multi-body mode 62662 -> 62651;
+assembly mode in-app 65155 -> 65144; assembly mode external hand-off 67772 -> 67761 (each 11 shorter).
+`ai_scoping_prompt_test.dart` guards it (no mode may exceed the old length, and "fixed_point" / "axis_ref" stay out of the prompt).

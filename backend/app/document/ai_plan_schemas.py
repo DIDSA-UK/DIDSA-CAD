@@ -179,11 +179,31 @@ class ExtrudeStep(BaseModel):
     profile_refs: list[str] = []
 
 
+class AxisStep(BaseModel):
+    """Mirrors the backend's `AxisRef` (`docs/origin-scope.md` section 9), minus its `edge_ref` / `face_ref` options - a Body edge or
+    face doesn't exist at plan-authoring time, the same problem Fillet/Chamfer's edges have, and no selector heuristic has been
+    designed for an axis the way one has for Fillet/Chamfer's edges (see 03's own scope note). Exactly one of the two fields must be
+    set. One step for every axis field of a plan: Revolve's `axis`, Pattern's `direction_1` / `direction_2` / `axis` and Move Body's
+    `rotation_axis` (a direction-only use ignores where the axis passes). `fixed_axis` is an Origin axis, through (0, 0, 0)."""
+
+    fixed_axis: FixedAxis | None = None
+    sketch_line_ref: str | None = None  # local_id of a `sketch_line` step - must be a Line, never any other entity kind
+
+
 class RevolveStep(BaseModel):
+    # No old plans (owner, 8 Dec 2026): the Sketch-Line-only `axis_ref` string is refused, not aliased. Only that key is refused: a
+    # stray key of any other name is ignored here as on every other step kind.
+    @model_validator(mode="before")
+    @classmethod
+    def _refuse_old_axis_ref(cls, data):
+        if isinstance(data, dict) and "axis_ref" in data:
+            raise ValueError("revolve takes `axis` ({\"sketch_line_ref\": ...} or {\"fixed_axis\": ...}); `axis_ref` is no longer accepted")
+        return data
+
     local_id: str
     kind: Literal["revolve"] = "revolve"
     sketch_feature_id: str
-    axis_ref: str  # local_id of a `sketch_line` step - must be a Line, never any other entity kind
+    axis: AxisStep  # must lie in the Sketch's plane (the resolver refuses `axis_not_in_sketch_plane`)
     angle: float
     mode: RevolveMode
     target_body_ids: list[str] = []
@@ -324,52 +344,20 @@ class ShellStep(BaseModel):
     thickness_direction: ThicknessDirection = ThicknessDirection.OUTWARD
 
 
-class PatternDirectionStep(BaseModel):
-    """Mirrors the backend's `AxisRef` (`PatternDirectionRef` before origin scope O1), minus its `edge_ref` / `face_ref` options - a Body
-    edge doesn't exist at plan-authoring time, the same problem Fillet/
-    Chamfer's edges have, and no selector heuristic has been designed for
-    a pattern direction the way one has for Fillet/Chamfer's edges (see
-    03's own scope note). Exactly one of the two fields must be set."""
-
-    fixed_axis: FixedAxis | None = None
-    sketch_line_ref: str | None = None  # local_id of a `sketch_line` step
-
-
-class PatternAxisStep(BaseModel):
-    """Mirrors `PatternAxisRef`, minus its `edge_ref`/`face_ref` options -
-    same "doesn't exist at plan-authoring time" reasoning as
-    `PatternDirectionStep` above, but *not* a `fixed_axis` option like that
-    one: bug found while implementing workstream 4 - unlike
-    `PatternDirectionRef` (a plain direction, expressible as a bare world
-    axis), `PatternAxisRef` resolves to a full world-space axis (an origin
-    point *and* a direction - a Circular Pattern rotates around a real
-    pivot, not just along a direction) and genuinely has no `fixed_axis`
-    field at all on the real backend dataclass; the original version of
-    this class copied `PatternDirectionStep`'s shape without checking that
-    difference, and would have raised an unhandled `TypeError` (not even a
-    structured validation error) the moment a plan actually used it.
-    `sketch_line_ref` is `PatternAxisRef`'s only plan-authorable option as
-    a result - required, not optional, since it's the only field left.
-    Origin scope O1 replaced both backend types with `AxisRef`, which has a `fixed_axis`; O3b merges this step and
-    `PatternDirectionStep` into one `AxisStep` (`docs/origin-scope.md` section 9)."""
-
-    sketch_line_ref: str  # local_id of a `sketch_line` step
-
-
 class PatternStep(BaseModel):
     local_id: str
     kind: Literal["pattern"] = "pattern"
     source_body_ids: list[str]
     pattern_type: PatternType = PatternType.RECTANGULAR
-    direction_1: PatternDirectionStep | None = None
+    direction_1: AxisStep | None = None
     count_1: int = 1
     spacing_1: float = 0.0
     reverse_1: bool = False
-    direction_2: PatternDirectionStep | None = None
+    direction_2: AxisStep | None = None
     count_2: int = 1
     spacing_2: float = 0.0
     reverse_2: bool = False
-    axis: PatternAxisStep | None = None
+    axis: AxisStep | None = None
     count_angular: int = 1
     angle_total: float = 360.0
     reverse_angular: bool = False
@@ -380,7 +368,7 @@ class PatternStep(BaseModel):
 
 class MirrorPlaneStep(BaseModel):
     """Mirrors `PlaneRef`, minus its `face_ref` option - same "doesn't
-    exist yet at plan-authoring time" reasoning as `PatternDirectionStep`.
+    exist yet at plan-authoring time" reasoning as `AxisStep`.
     Exactly one of the two fields must be set."""
 
     fixed_plane: Plane | None = None
@@ -394,6 +382,14 @@ class MirrorStep(BaseModel):
     mirror_plane: MirrorPlaneStep
     merge: MergeMode = MergeMode.KEEP_SEPARATE
     tool_feature_id: str | None = None
+
+
+class OriginPointStep(BaseModel):
+    """The part origin as a plan point (`docs/origin-scope.md` section 9): a `create_plane` `three_points` entry."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    fixed_point: Literal["origin"]
 
 
 class CreatePlaneStep(BaseModel):
@@ -413,7 +409,8 @@ class CreatePlaneStep(BaseModel):
     plane_type: Literal[PlaneType.NORMAL_TO_LINE_AT_POINT, PlaneType.THREE_POINTS]
     line_ref: str | None = None  # local_id of a `sketch_line` step (NORMAL_TO_LINE_AT_POINT)
     point_ref: str | None = None  # local_id of a `sketch_point` step (NORMAL_TO_LINE_AT_POINT)
-    point_refs: list[str] = []  # exactly 3 local_ids of `sketch_point` steps (THREE_POINTS)
+    # THREE_POINTS: exactly 3 entries, each a `local_id` of a `sketch_point` step or `{"fixed_point": "origin"}` (the part origin).
+    point_refs: list[str | OriginPointStep] = []
 
 
 class GearRequestStep(BaseModel):
@@ -497,9 +494,8 @@ class MoveBodyStep(BaseModel):
     kind: Literal["move_body"] = "move_body"
     body_id: str
     delta: tuple[float, float, float] = (0.0, 0.0, 0.0)
-    # Reuses PatternAxisStep verbatim - identical shape/purpose to Pattern's
-    # own `axis` field (a plan-local sketch_line reference).
-    rotation_axis: PatternAxisStep | None = None
+    # Same `AxisStep` as Pattern's own `axis` field.
+    rotation_axis: AxisStep | None = None
     rotation_angle_degrees: float = 0.0
     make_copy: bool = False
 
@@ -567,6 +563,15 @@ class MateFaceSelector(BaseModel):
         return self
 
 
+class MateAxisStep(BaseModel):
+    """A mate side that is an Origin axis of that component (`MateEntityRef.axis_ref`, `docs/origin-scope.md` section 9): only
+    `fixed_axis` - a plan has no edges or sketch lines of a placed component."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    fixed_axis: FixedAxis
+
+
 class MateEntityRefStep(BaseModel):
     """Mirrors `MateEntityRefResponse` (`app.document.schemas`) - one side of
     a `MateStep`. `occurrence_id` is either `""` (this Part's own root
@@ -582,7 +587,9 @@ class MateEntityRefStep(BaseModel):
     plan-local id either, since that Part's Bodies aren't built by this plan
     at all (they're assumed to already exist, the same way an `existing:`
     Feature reference assumes the Part being edited already has one).
-    Exactly one of the four ref fields (`subshape_ref`/`plane_ref`/`point_ref`/`midplane`) must be set; `midplane` only for coincident / distance / parallel mates.
+    `point_ref` may be `{"fixed_point": "origin"}` and `axis_ref` is `{"fixed_axis": ...}` only (an Origin item of that component:
+    `docs/origin-scope.md` section 9).
+    Exactly one of the five ref fields (`subshape_ref`/`plane_ref`/`point_ref`/`axis_ref`/`midplane`) must be set (or `face_selector`); `midplane` only for coincident / distance / parallel mates.
 
     `edge_selector` (Phase 14, `docs/assembly-scope.md` §6 `[3]`): optional,
     only meaningful alongside `subshape_ref` (`shape_type == "edge"`) -
@@ -607,6 +614,7 @@ class MateEntityRefStep(BaseModel):
     subshape_ref: SubShapeRefSchema | None = None
     plane_ref: PlaneRefSchema | None = None
     point_ref: PointRefSchema | None = None
+    axis_ref: MateAxisStep | None = None
     midplane: MidplaneRefStep | None = None
     edge_selector: EdgeSelector | None = None
     face_selector: MateFaceSelector | None = None
@@ -634,7 +642,7 @@ class MoveComponentStep(BaseModel):
     `MoveBodyStep`'s template one level up - components instead of bodies -
     but its own placement shape mirrors `RigidTransform`/
     `OccurrenceTransformUpdate` directly rather than `MoveBodyStep`'s
-    delta+`PatternAxisStep`+`make_copy` shape: an Occurrence's placement is a
+    delta+`AxisStep`+`make_copy` shape: an Occurrence's placement is a
     whole-value replace with a free world-space rotation axis (`RigidTransform`'s
     own docstring - "not resolved from any geometry"), never a sketch-line-
     derived axis the way a Body's own rotation is, and there is no "make a

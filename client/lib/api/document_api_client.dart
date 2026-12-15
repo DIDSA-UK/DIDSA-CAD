@@ -2441,7 +2441,7 @@ class OccurrenceDto {
 }
 
 /// One side of a [MateDto] - see the backend `MateEntityRef`'s own
-/// docstring. Exactly one of [subshapeRef]/[planeRef]/[pointRef] is ever
+/// docstring. Exactly one of [subshapeRef]/[planeRef]/[pointRef]/[axisRef]/[midplane] is ever
 /// set.
 class MateEntityRefDto {
   final String occurrenceId;
@@ -2449,10 +2449,13 @@ class MateEntityRefDto {
   final PlaneRefDto? planeRef;
   final PointRefDto? pointRef;
 
-  /// A Width mate's side (`docs/width-mate-plan.md`): the mid-plane of two parallel faces. Exactly one of the four ref fields is set.
+  /// An axis (origin scope O3b: a plan mate names an Origin axis of a component; the backend's `MateEntityRef.axis_ref`).
+  final AxisRefDto? axisRef;
+
+  /// A Width mate's side (`docs/width-mate-plan.md`): the mid-plane of two parallel faces. Exactly one of the five ref fields is set.
   final MidplaneRefDto? midplane;
 
-  const MateEntityRefDto({required this.occurrenceId, this.subshapeRef, this.planeRef, this.pointRef, this.midplane});
+  const MateEntityRefDto({required this.occurrenceId, this.subshapeRef, this.planeRef, this.pointRef, this.axisRef, this.midplane});
 
   factory MateEntityRefDto.fromJson(Map<String, dynamic> json) => MateEntityRefDto(
         occurrenceId: json['occurrence_id'] as String,
@@ -2465,6 +2468,7 @@ class MateEntityRefDto {
         pointRef: json['point_ref'] == null
             ? null
             : PointRefDto.fromJson(json['point_ref'] as Map<String, dynamic>),
+        axisRef: json['axis_ref'] == null ? null : AxisRefDto.fromJson(json['axis_ref'] as Map<String, dynamic>),
         midplane: json['midplane'] == null
             ? null
             : MidplaneRefDto.fromJson(json['midplane'] as Map<String, dynamic>),
@@ -2480,6 +2484,7 @@ class MateEntityRefDto {
         if (subshapeRef != null) 'subshape_ref': subshapeRef!.toJson(),
         if (planeRef != null) 'plane_ref': planeRef!.toJson(),
         if (pointRef != null) 'point_ref': pointRef!.toJson(),
+        if (axisRef != null) 'axis_ref': axisRef!.toJson(),
         if (midplane != null) 'midplane': midplane!.toJson(),
       };
 }
