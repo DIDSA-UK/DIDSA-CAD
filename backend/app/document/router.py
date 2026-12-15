@@ -616,7 +616,17 @@ def _chamfer_edge_options_to_schema(
 
 
 def _measure_entity_ref_to_domain(schema: MeasureEntityRefSchema) -> MeasureEntityRef:
-    return MeasureEntityRef(occurrence_id=schema.occurrence_id, subshape_ref=_subshape_ref_to_domain(schema.subshape_ref))
+    """Exactly one of `subshape_ref` and `origin_item` (O3a, `docs/origin-scope.md` section 7): 422 `invalid_measure_selection`
+    (`reason: "subshape_ref_or_origin_item"`) otherwise."""
+    if (schema.subshape_ref is None) == (schema.origin_item is None):
+        raise HTTPException(
+            status_code=422, detail={"type": "invalid_measure_selection", "reason": "subshape_ref_or_origin_item"}
+        )
+    return MeasureEntityRef(
+        occurrence_id=schema.occurrence_id,
+        subshape_ref=_subshape_ref_to_domain(schema.subshape_ref) if schema.subshape_ref is not None else None,
+        origin_item=schema.origin_item,
+    )
 
 
 def _sketch_entity_ref_to_domain(schema: SketchEntityRefSchema) -> SketchEntityRef:
@@ -8114,6 +8124,7 @@ def _measurement_result_to_schema(result: MeasurementResult) -> MeasurementResul
         axis_distance=result.axis_distance,
         axes_parallel=result.axes_parallel,
         normal_distance=result.normal_distance,
+        angle_degrees=result.angle_degrees,
         faces_parallel=result.faces_parallel,
         body_volumes=result.body_volumes,
         body_masses=result.body_masses,

@@ -86,6 +86,9 @@ API_FEATURES = [
     # docs/origin-scope.md section 5 (O2): every sketch's origin Point sits at the part origin projected onto its plane, and the sketch response's
     # `world_axis_lines` names a locked construction Line for every world axis parallel to the plane.
     "origin.sketch_axes",
+    # docs/origin-scope.md section 7 (O3a): Measure takes `origin_item` (an Origin point, axis or plane) in place of a `subshape_ref`,
+    # measured analytically, and answers `angle_degrees` when one side is an Origin axis or plane.
+    "origin.measure",
 ]
 
 

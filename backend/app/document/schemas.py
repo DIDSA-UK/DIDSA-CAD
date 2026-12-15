@@ -354,7 +354,10 @@ class MeasureEntityRefSchema(BaseModel):
     `missing_reference` regardless of which face was actually picked."""
 
     occurrence_id: str = ""
-    subshape_ref: SubShapeRefSchema
+    # O3a (docs/origin-scope.md section 7): exactly one of the two. `origin_item` names an Origin item of the occurrence's Part (or
+    # of the open Part for `""`): "origin", "x" / "y" / "z", "XY" / "XZ" / "YZ". Checked by the router (422 `invalid_measure_selection`).
+    subshape_ref: SubShapeRefSchema | None = None
+    origin_item: Literal["origin", "x", "y", "z", "XY", "XZ", "YZ"] | None = None
 
 
 class MeasureRequest(BaseModel):
@@ -479,6 +482,9 @@ class MeasurementResultSchema(BaseModel):
     axes_parallel: bool | None = None
     normal_distance: float | None = None
     faces_parallel: bool | None = None
+    # O3a: the angle in degrees (0..90) between two lines, a line and a plane, or two planes, when one side is an Origin axis or
+    # plane (`docs/origin-scope.md` section 7); null otherwise.
+    angle_degrees: float | None = None
     # Volume (mm^3)/mass (g) of every distinct Body among the request's refs,
     # keyed by Body id - see `app.document.measure.MeasurementResult`'s own
     # doc comment for the exact population rules.
