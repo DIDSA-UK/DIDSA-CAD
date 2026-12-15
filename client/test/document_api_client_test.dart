@@ -3605,4 +3605,47 @@ void main() {
       expect(bodies.last.containsKey('origin_item_ids'), isFalse);
     });
   });
+  group('DocumentApiClient.mateToOrigin (Origin O4)', () {
+    test('POSTs to the occurrence\'s mate-to-origin route and reads the three mates', () async {
+      late http.Request seen;
+      final client = DocumentApiClient(
+        httpClient: MockClient((request) async {
+          seen = request;
+          return http.Response(
+            jsonEncode([
+              for (final plane in ['XY', 'XZ', 'YZ'])
+                {
+                  'id': 'm-$plane',
+                  'type': 'coincident',
+                  'references': [
+                    {'occurrence_id': 'occ-1', 'plane_ref': {'fixed_plane': plane}},
+                    {'occurrence_id': '', 'plane_ref': {'fixed_plane': plane}},
+                  ],
+                  'flipped': false,
+                  'suppressed': false,
+                },
+            ]),
+            201,
+          );
+        }),
+      );
+      final mates = await client.mateToOrigin('part-1', 'occ-1');
+      expect(seen.method, 'POST');
+      expect(seen.url.path, '/document/parts/part-1/occurrences/occ-1/mate-to-origin');
+      expect(mates.map((m) => m.references.first.planeRef!.fixedPlane), ['XY', 'XZ', 'YZ']);
+      expect(mates.every((m) => m.references.last.occurrenceId == ''), isTrue);
+    });
+
+    test('a structured refusal carries its detail type', () async {
+      final client = DocumentApiClient(
+        httpClient: MockClient((_) async => http.Response(jsonEncode({'detail': {'type': 'occurrence_is_fixed', 'occurrence_id': 'occ-1'}}), 422)),
+      );
+      await expectLater(
+        client.mateToOrigin('part-1', 'occ-1'),
+        throwsA(isA<ApiException>().having((e) => e.detailType, 'detailType', 'occurrence_is_fixed').having((e) => e.statusCode, 'statusCode', 422)),
+      );
+      final plain = DocumentApiClient(httpClient: MockClient((_) async => http.Response(jsonEncode({'detail': 'nope'}), 404)));
+      await expectLater(plain.mateToOrigin('part-1', 'x'), throwsA(isA<ApiException>().having((e) => e.detailType, 'detailType', isNull)));
+    });
+  });
 }

@@ -89,6 +89,9 @@ API_FEATURES = [
     # docs/origin-scope.md section 7 (O3a): Measure takes `origin_item` (an Origin point, axis or plane) in place of a `subshape_ref`,
     # measured analytically, and answers `angle_degrees` when one side is an Origin axis or plane.
     "origin.measure",
+    # docs/origin-scope.md section 8 (O4): `POST /document/parts/{id}/occurrences/{occ}/mate-to-origin` (three coincident Origin-plane mates,
+    # atomic), and mate_suggest's axis kind (an `axis_ref` against a round face, circle or axis suggests Concentric).
+    "origin.mates",
 ]
 
 

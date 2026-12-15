@@ -422,6 +422,14 @@ A change of the contract (spec rule: the spec, the reference, the vectors and bo
   it accepts redundant-but-consistent mates through its residual check). If it does not settle, use COINCIDENT origin points plus PARALLEL
   Z axes plus PARALLEL X axes and say why. Offered on a component that is not grounded; on a grounded one the action says "grounded: Float it
   first", as VR's mates tool does. The first component stays grounded (D1).
+  **Measured in O4 (15 Dec)** with `POST /document/parts/{id}/mates?occurrence_id=...&solve=group` and with the three mates in one solve, a
+  10 x 10 x 7 box part placed at six starting poses ((40, 30, 5) unturned and turned 30 degrees about Z, (-12, 7, 40) turned 170 degrees
+  about (1, 2, 3), (3, -8, 2) 120 degrees about (1, 1, 1), the origin turned 180 degrees about X, (5, 5, 5) 90 degrees about Y): every
+  solve converged, `constraint-status` reads `fully_constrained` with DOF 0, the three mates' statuses `ok`, no `X-Mate-Tolerance`, and the
+  placement is the identity. The fallback form (coincident origin points, parallel Z, parallel X) answers the same; not used. Built as
+  `POST /document/parts/{part_id}/occurrences/{occurrence_id}/mate-to-origin`: the three mates solved together (`solve=group`), stored
+  only when the solve converges (422 `mate_solve_did_not_converge` otherwise, nothing stored), 422 `occurrence_is_fixed` on a grounded
+  component; `API_FEATURES` `origin.mates`.
 - `mate_suggest.py` (`pick_kind` around 47): the `AXIS` kind (4.3); with a round face or circle, suggest CONCENTRIC.
 - `mate_status.py`, `mate_measure.py`, `occurrence_moves.py`, `pattern_dissolve.py`, `section.py`, `assembly.py`, `assembly_group.py`: they copy or
   read mate references; check each still carries an `axis_ref` (most go through `dataclasses.replace` or `_rebuild` and need nothing;
@@ -673,15 +681,17 @@ O5b (high effort for their size and the second repo's PR).
 - `ComponentPatternAxis` from an occurrence's axis.
 - Picking an origin by hand in VR's sketch frame (the 3d note of the sketch-origin plan; VR still has no orientation step).
 - Showing other parts' Origins in 3D outside a mate picker.
-- **Found in O2's review, not O2's to fix (on `main` before O2):** a Point merge can absorb a Sketch Point that a Mate names
+- ~~**Found in O2's review, not O2's to fix (on `main` before O2):** a Point merge can absorb a Sketch Point that a Mate names
   (`MateEntityRef.point_ref.sketch_point_ref`): `graph.points_referenced_by_features` walks features only, so the merge route does not anchor it
   and the mate is left naming a Point that is gone. O2's `sketch_ids_referenced_by_features` walks mates for the axis Lines but passes
   `include_mates=False` for the Points to keep merge as it was. Fix: drop that argument, and a test (a mate on a sketch Point, merge it into
-  another: refused). Fits O4 (mates).
-- **Found in O3a's review, not O3a's to fix (on `main` before O3a):** Mirror's plane pick (`_setMirrorPlane`), Pattern's direction and axis,
+  another: refused). Fits O4 (mates).~~ Fixed in O4: `points_referenced_by_features` walks the mates too.
+- ~~**Found in O3a's review, not O3a's to fix (on `main` before O3a):** Mirror's plane pick (`_setMirrorPlane`), Pattern's direction and axis,
   Move Body's rotation axis and Move Face's direction take a face or edge of another placed occurrence from 3D and send it as the live part's
   `face_ref` / `edge_ref` (the backend then answers `missing_reference`, or uses the wrong body when the ids match). Revolve refuses it since
-  O3a (`entity.occurrenceId.isEmpty`). Fix: the same check in each tool's pick, with a test each. Fits O4 (it already works the D5 rule).
+  O3a (`entity.occurrenceId.isEmpty`). Fix: the same check in each tool's pick, with a test each. Fits O4 (it already works the D5 rule).~~
+  Fixed in O4: one check (`_refusedOtherOccurrencePick`) in each of those picks, each with its own message; tested for Mirror's plane and Pattern's
+  direction (the others share the check and are not tested one by one).
 
 ## 15. Pointers not checked
 
@@ -691,7 +701,8 @@ Checked against the code: every file, symbol and line-number area named above, e
   (`refresh_sketch_after_frame_change`); a redefined plane refreshes at the next features listing, as external references do.
 - ~~The sketch routes that edit a Line.~~ Checked in O2: every edit route in `app/sketch/router.py` goes through `_refuse_origin_geometry`
   (see O2's Progress row).
-- What the assembly solver answers to three coincident origin-plane mates (section 8).
+- ~~What the assembly solver answers to three coincident origin-plane mates (section 8).~~ Measured in O4: DOF 0, converged, no conflict
+  (section 8).
 - DIDSA-VR `point_drag.gd` (not opened; its gating reads `free_point_ids` after P3, so pinned origin geometry should already be refused).
 - Which Flutter code labels lost-reference paths (4.3).
 - ~~The exact Flutter routes the Revolve DTO uses.~~ Checked in O3a: `createRevolveFeature` / `updateRevolveFeature` and the Revolve Surface

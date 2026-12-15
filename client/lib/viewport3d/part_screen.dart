@@ -3570,6 +3570,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       return;
     }
     if (_mateActive) {
+      if (!_mateTakesEntity(entity)) return;
       setState(() {
         final next = Set<SelectionEntityRef>.of(_selectedEntities);
         if (!next.remove(entity)) {
@@ -3669,11 +3670,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if ((_revolveActive || _revolveSurfaceActive) && _isRevolveAxisKind(entity.kind)) {
       // Origin O3a (code review, D5): a feature's axis is its own part's. An edge of another placed occurrence is no axis of this
       // part (its edge_ref would name a body of the wrong part): not taken, and the user is told why.
-      if (entity.occurrenceId.isEmpty) {
-        _setRevolveAxis(entity);
-      } else {
-        _showSnack('The axis must be in this part');
-      }
+      if (!_refusedOtherOccurrencePick(entity, _otherOccurrenceAxisMessage)) _setRevolveAxis(entity);
       return;
     }
     // Loft's own advanced "alignment_point"/"guide curve" sub-picks
@@ -3742,7 +3739,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         (entity.kind == SelectionEntityKind.face ||
             entity.kind == SelectionEntityKind.referencePlane ||
             entity.kind == SelectionEntityKind.createPlane)) {
-      _setMirrorPlane(entity);
+      // Origin O4 (section 14, found in O3a's review): another placed occurrence's face is no plane of this part.
+      if (!_refusedOtherOccurrencePick(entity, 'The mirror plane must be in this part')) _setMirrorPlane(entity);
       return;
     }
     // Pattern/Mirror scoping Phase 2/6: a Body tap during `pickingBodies`
@@ -3779,7 +3777,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         (entity.kind == SelectionEntityKind.edge ||
             entity.kind == SelectionEntityKind.sketchLine ||
             entity.kind == SelectionEntityKind.originAxis)) {
-      _setPatternDirectionFromEntity(entity);
+      // Origin O4 (section 14): as Revolve's axis, a direction is this part's own.
+      if (!_refusedOtherOccurrencePick(entity, 'The direction must be in this part')) _setPatternDirectionFromEntity(entity);
       return;
     }
     // Pattern/Mirror scoping Phase 4 (revised): an edge, face, or Sketch
@@ -3793,7 +3792,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
             entity.kind == SelectionEntityKind.face ||
             entity.kind == SelectionEntityKind.sketchLine ||
             entity.kind == SelectionEntityKind.originAxis)) {
-      _setPatternAxisFromEntity(entity);
+      if (!_refusedOtherOccurrencePick(entity, _otherOccurrenceAxisMessage)) _setPatternAxisFromEntity(entity);
       return;
     }
     // Direct Editing family, third entry: an edge, face, or Sketch Line tap
@@ -3811,7 +3810,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
             entity.kind == SelectionEntityKind.face ||
             entity.kind == SelectionEntityKind.sketchLine ||
             entity.kind == SelectionEntityKind.originAxis)) {
-      _setMoveBodyRotationAxis(entity);
+      if (!_refusedOtherOccurrencePick(entity, _otherOccurrenceAxisMessage)) _setMoveBodyRotationAxis(entity);
       return;
     }
     // Direct Editing family, fifth/last entry: an edge or Sketch Line tap
@@ -3831,7 +3830,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (_moveFaceActive &&
         _moveFaceMode == MoveFaceMode.direction &&
         (entity.kind == SelectionEntityKind.edge || entity.kind == SelectionEntityKind.sketchLine)) {
-      _setMoveFaceDirectionFromEntity(entity);
+      if (!_refusedOtherOccurrencePick(entity, 'The direction must be in this part')) _setMoveFaceDirectionFromEntity(entity);
       return;
     }
     // Origin O3a: the same for the Surface panel's World X / Y / Z direction.
@@ -5086,10 +5085,13 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       setState(() => _widthError = _matePickOutsideFocusMessage);
       return;
     }
-    MeasureEntityRefDto ref(SelectionEntityRef e) => MeasureEntityRefDto(
-          occurrenceId: _focusLevelOccurrenceId(e.occurrenceId),
-          subshapeRef: SubShapeRefDto(bodyId: e.bodyId, shapeType: 'face', index: e.id),
-        );
+    // Origin O4: an Origin plane is measured as one (`origin_item`), a face as its sub-shape.
+    MeasureEntityRefDto ref(SelectionEntityRef e) => WidthPick.isOriginPlane(e)
+        ? MeasureEntityRefDto(occurrenceId: _focusLevelOccurrenceId(e.occurrenceId), originItem: e.referencePlaneKind!.apiValue)
+        : MeasureEntityRefDto(
+            occurrenceId: _focusLevelOccurrenceId(e.occurrenceId),
+            subshapeRef: SubShapeRefDto(bodyId: e.bodyId, shapeType: 'face', index: e.id),
+          );
     try {
       final result = await _api.measure(focusPartId, [ref(first), ref(second)]);
       if (!mounted || token != _widthPairToken) return;
@@ -5330,8 +5332,36 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     sketchPoint: false,
     sketchLine: false,
     sketchCircle: false,
-    plane: false,
+    // Origin O4 (D5): the Origin point, axes and planes - the open part's (the assembly origin at the root) and, in 3D, the component in
+    // hand's ([PartViewport.inHandOriginEnabled]); a created Plane is not a mate side here ([_mateTakesEntity]).
+    plane: true,
+    originPoint: true,
+    originAxis: true,
   );
+
+  static const String _otherOccurrenceAxisMessage = 'The axis must be in this part';
+
+  /// Origin O3a / O4 (`docs/origin-scope.md` section 14, D5): a feature's axis, direction or plane is its own part's. A face or edge of
+  /// another placed occurrence ([SelectionEntityRef.occurrenceId] set) would be sent as this part's `edge_ref` / `face_ref` and name a
+  /// body of the wrong part, so it is not taken and [message] says why. True when refused.
+  bool _refusedOtherOccurrencePick(SelectionEntityRef entity, String message) {
+    if (entity.occurrenceId.isEmpty) return false;
+    _showSnack(message);
+    return true;
+  }
+
+  /// Origin O4: whether the mate being authored takes [entity]: a vertex, edge or face, or an Origin point, axis or plane (D5); a Width or
+  /// Symmetric mate takes faces and Origin planes ([WidthPick.rejection] says why not).
+  static bool _mateTakesEntity(SelectionEntityRef entity) => switch (entity.kind) {
+        SelectionEntityKind.vertex ||
+        SelectionEntityKind.edge ||
+        SelectionEntityKind.face ||
+        SelectionEntityKind.originPoint ||
+        SelectionEntityKind.originAxis =>
+          true,
+        SelectionEntityKind.referencePlane => entity.referencePlaneKind != null,
+        _ => false,
+      };
 
   // --- The Appearance tool (`docs/appearance-tool-scope.md` V3) -----------------------------------------------------
   // Looks come from the backend's `assembly-mesh` (each instance's resolved `appearance` / `face_appearances`, the rule the
@@ -5972,11 +6002,23 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// [occurrenceId] is the path to send, the focused level's ([_focusLevelOccurrenceId] of the pick's): the pick's own is root-based and
   /// only right with no focus, so it is required.
   static MateEntityRefDto _mateEntityRefFor(SelectionEntityRef entity, {required String occurrenceId}) {
+    // Origin O4 (`docs/origin-scope.md` section 8): an Origin item of the occurrence (or, for `""`, of the open part: the assembly origin
+    // at the root) - `point_ref {fixed_point}`, `axis_ref {fixed_axis}`, `plane_ref {fixed_plane}`.
+    switch (entity.kind) {
+      case SelectionEntityKind.originPoint:
+        return MateEntityRefDto(occurrenceId: occurrenceId, pointRef: const PointRefDto(fixedPoint: 'origin'));
+      case SelectionEntityKind.originAxis:
+        return MateEntityRefDto(occurrenceId: occurrenceId, axisRef: AxisRefDto.fixed(entity.originAxis));
+      case SelectionEntityKind.referencePlane when entity.referencePlaneKind != null:
+        return MateEntityRefDto(occurrenceId: occurrenceId, planeRef: PlaneRefDto(fixedPlane: entity.referencePlaneKind!.apiValue));
+      default:
+        break;
+    }
     final shapeType = switch (entity.kind) {
       SelectionEntityKind.face => 'face',
       SelectionEntityKind.edge => 'edge',
       SelectionEntityKind.vertex => 'vertex',
-      _ => throw ArgumentError('Mate only supports face/edge/vertex entities, got ${entity.kind}'),
+      _ => throw ArgumentError('Mate only supports face/edge/vertex entities and Origin items, got ${entity.kind}'),
     };
     return MateEntityRefDto(
       occurrenceId: occurrenceId,
@@ -27571,6 +27613,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       showNewFolder: _canHoldFolders(rowPath),
       // D5: Move up / Move down / Move to..., when the backend can move.
       showMoves: _movesOffered && _treeModel.nodeAtPath(rowPath) != null,
+      patternCopy: rowPath.last.contains('#pattern:'),
+      showMateToOrigin: _mateToOriginOffered,
     );
     if (mounted) setState(() => _componentContextMenuOpen = false);
     if (!mounted || action == null) return;
@@ -27632,6 +27676,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         });
       case ComponentContextMenuAction.mate:
         _openMate();
+      case ComponentContextMenuAction.mateToOrigin:
+        await _mateToOrigin(occurrence, path: rowPath);
       case ComponentContextMenuAction.pattern:
         _openComponentPattern();
       case ComponentContextMenuAction.rename:
@@ -27666,13 +27712,28 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// via [_selectedMateId]) and highlights the faces/edges/vertices it
   /// references by feeding them into [_selectedEntities], the same shared
   /// highlight set every other selection flow in this screen already
-  /// renders from. A `plane_ref`/`point_ref` side (never authored from this
-  /// app's own UI, only reachable via an AI-plan-authored Mate) has no
-  /// [SelectionEntityRef] equivalent and is silently skipped - highlighting
-  /// is a display nicety, not something worth failing the whole tap over.
+  /// renders from. Origin O4: an Origin side (`point_ref {fixed_point}`, `axis_ref {fixed_axis}`, `plane_ref {fixed_plane}`) is selected as
+  /// its Origin item; any other `plane_ref` / `point_ref` / `axis_ref` side has no [SelectionEntityRef] equivalent and is silently skipped -
+  /// highlighting is a display nicety, not something worth failing the whole tap over.
   void _onMateTap(MateDto mate) {
     final entities = <SelectionEntityRef>{};
     for (final ref in mate.references) {
+      // F9(b): a mate of the focused Part names its occurrences as that Part does (`c1`); the viewport's instances are root-based
+      // (`asm-1/c1`): the focused level's path first, then the tree root's ([_fullPath] alone adds only the root's, `[]` under Make Focus).
+      // `''` stays `''`: the focused Part's own geometry (and Origin), which the viewport also draws as its own.
+      String fullPath() => ref.occurrenceId.isEmpty ? '' : _fullPath([..._focusRelPath, ...ref.occurrenceId.split('/')]).join('/');
+      final plane = referencePlaneKindFromApiValue(ref.planeRef?.fixedPlane);
+      final origin = ref.pointRef?.fixedPoint != null
+          ? SelectionEntityRef(kind: SelectionEntityKind.originPoint, occurrenceId: fullPath())
+          : ref.axisRef?.fixedAxis != null
+              ? SelectionEntityRef(kind: SelectionEntityKind.originAxis, originAxis: ref.axisRef!.fixedAxis!, occurrenceId: fullPath())
+              : plane != null
+                  ? SelectionEntityRef(kind: SelectionEntityKind.referencePlane, referencePlaneKind: plane, occurrenceId: fullPath())
+                  : null;
+      if (origin != null) {
+        entities.add(origin);
+        continue;
+      }
       final sub = ref.subshapeRef;
       if (sub == null) continue;
       final kind = switch (sub.shapeType) {
@@ -27682,11 +27743,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         _ => null,
       };
       if (kind == null) continue;
-      // F9(b): a mate of the focused Part names its occurrences as that Part does (`c1`); the viewport's instances are root-based
-      // (`asm-1/c1`): the focused level's path first, then the tree root's ([_fullPath] alone adds only the root's, `[]` under Make Focus).
-      // `''` stays `''`: the focused Part's own geometry, which the viewport also draws as its own.
-      final full = ref.occurrenceId.isEmpty ? '' : _fullPath([..._focusRelPath, ...ref.occurrenceId.split('/')]).join('/');
-      entities.add(SelectionEntityRef(kind: kind, bodyId: sub.bodyId, id: sub.index, occurrenceId: full));
+      entities.add(SelectionEntityRef(kind: kind, bodyId: sub.bodyId, id: sub.index, occurrenceId: fullPath()));
     }
     setState(() {
       _selectedMateId = mate.id;
@@ -28561,6 +28618,39 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   ///
   /// A4: goes to the occurrence on its parent Part ([_ownerPartIdOf]), so a nested row PATCHes the sub-assembly's own occurrence. The row says
   /// so at once and drops its old constraint state; any tree load still in flight is stale ([_applyLocalFixed]).
+  /// Origin O4 (`docs/origin-scope.md` section 8, owner decision D1): Mate to origin - three coincident mates between [occurrence]'s Origin
+  /// planes and its assembly's ([DocumentApiClient.mateToOrigin]), made and solved by the backend in one step on the level that places it.
+  /// The menu offers it only on a floating, top-level, non-copy component; a refusal (grounded, or its other mates forbid it) changes
+  /// nothing and says why.
+  Future<void> _mateToOrigin(OccurrenceDto occurrence, {List<String>? path}) async {
+    final rowPath = path ?? _focusChildPath(occurrence.id);
+    final ownerPartId = _ownerPartIdOf(rowPath);
+    if (ownerPartId == null) return;
+    if (occurrence.fixed) {
+      _showSnack(kGroundedMateToOriginReason);
+      return;
+    }
+    String? refusal;
+    await _runGuarded(() async {
+      try {
+        await _api.mateToOrigin(ownerPartId, occurrence.id);
+      } on ApiException catch (e) {
+        refusal = _mateToOriginRefusalMessage(e);
+        return;
+      }
+      await _refreshAssemblyTree();
+      await _refreshAssemblyMesh();
+    });
+    if (mounted && refusal != null) setState(() => _errorMessage = refusal);
+  }
+
+  /// Origin O4: what a refused Mate to origin says ([DocumentApiClient.mateToOrigin]'s 422s; anything else keeps the backend's message).
+  static String _mateToOriginRefusalMessage(ApiException e) => switch (e.detailType) {
+        'occurrence_is_fixed' => kGroundedMateToOriginReason,
+        'mate_solve_did_not_converge' => "Mate to origin can't be met together with this component's other mates. Nothing was changed.",
+        _ => e.message,
+      };
+
   Future<void> _setOccurrenceFixed(OccurrenceDto occurrence, bool fixed, {List<String>? path}) async {
     final rowPath = path ?? _focusChildPath(occurrence.id);
     final ownerPartId = _ownerPartIdOf(rowPath);
@@ -29016,6 +29106,13 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     }
     final f = _apiFeatureSet;
     return f == null || f.contains('occurrence_moves');
+  }
+
+  /// Origin O4: Mate to origin is offered when `api_features` lists `origin.mates`, or when it could not be read (as [_movesOffered]).
+  bool get _mateToOriginOffered {
+    _movesOffered; // asks for the features once
+    final f = _apiFeatureSet;
+    return f == null || f.contains('origin.mates');
   }
 
   /// Why the component at [path] (from the tree's root) cannot be moved at all, or null: a pattern copy or source (spec 16:
@@ -31608,6 +31705,16 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// while no such tool is open. Measure, which may pick any part's Origin rows (D5), is no picker: its tree keeps selecting through this
   /// screen, and an Origin row's tap feeds it ([_onLiveTreeRowTap], [_onTreeRowTap]).
   AssemblyPicker? _treeOriginPicker() {
+    // Origin O4 (D5): New Mate takes any part's Origin rows - the point, the axes and the planes; a Width or Symmetric mate only planes.
+    // A pick is the occurrence's ([_onLiveTreeRowPick]: the row's owner), the open part's own is the assembly origin at the root.
+    if (_mateActive) {
+      return AssemblyPicker(
+        takesOtherPartsOrigin: true,
+        originKinds: _mateIsWidth
+            ? const {AssemblyRowKind.defaultPlane}
+            : const {AssemblyRowKind.originPoint, AssemblyRowKind.originAxis, AssemblyRowKind.defaultPlane},
+      );
+    }
     final takesAxis = _revolveActive ||
         _revolveSurfaceActive ||
         _surfaceActive ||
@@ -31712,7 +31819,15 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       }
     }
     _treeModel.livePartShown = _treeLiveShown;
-    final picker = key == null || !_treeLiveShown ? null : _treePicker();
+    // Origin O4: New Mate's Origin picker is the Assembly lens's too, where the live part's own rows are not listed: every part row's Origin
+    // (the root's included, read-only rows as any other part's) is picked there.
+    final picker = key == null
+        ? null
+        : _treeLiveShown
+            ? _treePicker()
+            : _mateActive
+                ? _treeOriginPicker()
+                : null;
     final signature = picker == null
         ? null
         : '${picker.banner}|${picker.multi}|${sorted(picker.pickable)}|${sorted(picker.picked)}|${picker.otherReason}|'
@@ -33162,6 +33277,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                   // from a genuine peer/parent (isOccurrencePathWithinFocus).
                   focusedOccurrencePath: _focusStack?.currentOccurrencePath ?? const [],
                   focusWorldTransformMatrix: _focusWorldTransformMatrix,
+                  // Origin O4 (D5): New Mate draws and picks the Origin of the component in hand.
+                  inHandOriginEnabled: _mateActive,
                   focusOccurrenceColorHex: _focusOccurrenceColorHex,
                   assemblyInstanceLooks: _instanceLooks,
                   primaryLook: _primaryLook,

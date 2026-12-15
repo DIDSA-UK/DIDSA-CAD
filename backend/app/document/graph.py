@@ -385,23 +385,24 @@ def sketch_feature_id_for_sketch(part: Part, sketch_id: str) -> str | None:
 
 
 def points_referenced_by_features(sketch_id: str) -> set[str]:
-    """The ids of the Points of Sketch `sketch_id` that a Part feature of the current document refers to (a Loft's `reference_point` / `alignment_point`, a
-    Create Plane's `PointRef.sketch_point_ref`...): such a Point can't be absorbed by a Point merge. The sketch layer can't see features (it never imports
+    """The ids of the Points of Sketch `sketch_id` that a Part feature or a Mate of the current document refers to (a Loft's `reference_point` /
+    `alignment_point`, a Create Plane's or a Mate's `PointRef.sketch_point_ref`...): such a Point can't be absorbed by a Point merge (a mate left naming
+    an absorbed Point would no longer resolve; found in O2's review, fixed in O4, docs/origin-scope.md section 14). The sketch layer can't see features (it never imports
     `app.document`), so its router asks here.
 
-    Walks every Part's features generically - any `SketchEntityRef` with `entity_type == POINT` and this `sketch_id`, at any depth of dataclass / list / tuple /
+    Walks every Part's features and mates generically - any `SketchEntityRef` with `entity_type == POINT` and this `sketch_id`, at any depth of dataclass / list / tuple /
     dict - rather than naming Loft and Create Plane, so a future feature that holds a Sketch Point is covered without touching this. A standalone Sketch
     (no document) gets the empty set."""
     from app.sketch.models import SketchEntityType
 
-    return sketch_ids_referenced_by_features(sketch_id, SketchEntityType.POINT, include_mates=False)
+    return sketch_ids_referenced_by_features(sketch_id, SketchEntityType.POINT)
 
 
-def sketch_ids_referenced_by_features(sketch_id: str, entity_type=None, *, include_mates: bool = True) -> set[str]:
+def sketch_ids_referenced_by_features(sketch_id: str, entity_type=None) -> set[str]:
     """The ids of the entities (or, with `entity_type`, only those of that type) of Sketch `sketch_id` that a Part feature of the current document
-    refers to through a `SketchEntityRef` at any depth, or, unless `include_mates` is False, a Mate does (its axis can be a Sketch Line). Used for a
+    refers to through a `SketchEntityRef` at any depth, or a Mate does (its axis can be a Sketch Line, its point a Sketch Point). Used for a
     world axis Line (docs/origin-scope.md 5.1): a Revolve about it, or a mate on it, keeps it when its axis stops being parallel to the plane.
-    `points_referenced_by_features` is the Points' case, features only as before O2. A standalone Sketch (no document) gets the empty set."""
+    `points_referenced_by_features` is the Points' case (Point merge). A standalone Sketch (no document) gets the empty set."""
     from dataclasses import fields, is_dataclass
 
     from app.document.store import get_document
@@ -425,8 +426,7 @@ def sketch_ids_referenced_by_features(sketch_id: str, entity_type=None, *, inclu
 
     for part in get_document().parts.values():
         walk(part.features)
-        if include_mates:
-            walk(part.mates)  # a mate's axis can be a Sketch Line (`AxisRef.sketch_line_ref`, docs/origin-scope.md 4.1)
+        walk(part.mates)  # a mate's axis can be a Sketch Line (`AxisRef.sketch_line_ref`), its point a Sketch Point (`PointRef.sketch_point_ref`)
     return found
 
 

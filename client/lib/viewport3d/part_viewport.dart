@@ -821,6 +821,11 @@ class PartViewport extends StatefulWidget {
   /// [hiddenReferencePlanes]). A hidden item is neither drawn ([OriginItemsPainter]) nor picked.
   final Set<String> hiddenOriginItems;
 
+  /// Origin O4 (`docs/origin-scope.md` section 8, owner decision D5): while a mate picker is open, the Origin (point and axes) of the
+  /// component in hand - the last placed component under the pointer, else the one the latest pick was on - is drawn at its placement and
+  /// can be picked; its items carry that component's occurrence path (as its faces do). Off: only the live or focused part's Origin.
+  final bool inHandOriginEnabled;
+
   /// Stage 11: which of [ViewportRenderMode]'s three display modes is
   /// currently active - controls whether [bodies]' filled faces are drawn
   /// at all ([ViewportRenderMode.showsFilledFaces]) and whether their real
@@ -1190,6 +1195,7 @@ class PartViewport extends StatefulWidget {
     this.skippedPreviewBodyIds = const {},
     this.hiddenReferencePlanes = const {},
     this.hiddenOriginItems = const {},
+    this.inHandOriginEnabled = false,
     this.renderMode = ViewportRenderMode.shaded,
     this.bgColourHex = ViewPreferences.defaultBgColourHex,
     this.bodyColourHex = ViewPreferences.defaultBodyColourHex,
@@ -2178,6 +2184,8 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   @override
   void didUpdateWidget(covariant PartViewport oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // Origin O4: a mate picker that closes drops the component in hand (the next one starts from its own picks).
+    if (!widget.inHandOriginEnabled) _inHandOriginPath = null;
     // The rotation pivot belongs to the model it was picked on: a different set of bodies (another part opened, a body
     // deleted) or entering a sketch drops it.
     if (_touchPivot != null &&
@@ -5744,11 +5752,13 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   HoverHit? _hitAt(Offset screenPosition) {
     final savedCursor = _cursorPosition;
     final savedHit = _hoverHit;
+    final savedInHand = _inHandOriginPath;
     _cursorPosition = screenPosition;
     _recomputeHover();
     final hit = _hoverHit;
     _cursorPosition = savedCursor;
     _hoverHit = savedHit;
+    _inHandOriginPath = savedInHand;
     return hit;
   }
 
@@ -5904,8 +5914,10 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     // Origin O3a: the Origin point and axes, picked in screen space over everything (they are drawn over the scene). A body vertex or
     // edge lying on them wins ([originPickLosesTie]).
     final originHit = _hoverHitTestOrigin(cursor, ray, camera);
+    // Origin O4: the Origin of the component in hand (while a mate picker is open), drawn and picked as the open part's is.
+    final inHandHit = _hoverHitTestInHandOrigin(cursor, ray, camera, componentEntityHit ?? componentHit);
     final candidates =
-        [meshHit, planeHit, componentHit, componentEntityHit, originHit].whereType<HoverHit>().toList();
+        [meshHit, planeHit, componentHit, componentEntityHit, originHit, inHandHit].whereType<HoverHit>().toList();
     if (candidates.isEmpty) {
       _hoverHit = null;
       return;
@@ -5940,15 +5952,19 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       final tierA = _hoverHitTier(a);
       final tierB = _hoverHitTier(b);
       if (tierA != tierB) return tierA < tierB ? a : b;
-      final originA = identical(a, originHit);
-      if (originA || identical(b, originHit)) {
+      bool isOrigin(HoverHit h) => identical(h, originHit) || identical(h, inHandHit);
+      final originA = isOrigin(a);
+      // Two Origins drawn over each other: the nearer on screen.
+      if (originA && isOrigin(b)) return (a.pixelDistance ?? 0) <= (b.pixelDistance ?? 0) ? a : b;
+      if (originA || isOrigin(b)) {
         final (origin, scene) = originA ? (a, b) : (b, a);
         final scenePoint = pointAtRayDistance(ray, scene.rayT);
         final perPixel = worldLengthPerPixelAt(camera, _viewportSize, scenePoint);
+        final originTransform = identical(origin, inHandHit) ? _inHandOrigin?.transform : widget.focusWorldTransformMatrix;
         final losesTie = originPickLosesTie(
           originRayT: origin.rayT,
           sceneRayT: scene.rayT,
-          sceneDistanceToItem: originItemDistanceTo(scenePoint, origin.entity, transform: widget.focusWorldTransformMatrix),
+          sceneDistanceToItem: originItemDistanceTo(scenePoint, origin.entity, transform: originTransform),
           pickToleranceWorld: perPixel == null ? 0 : perPixel * kOriginAxisPickDistancePx,
         );
         return losesTie ? scene : origin;
@@ -6120,6 +6136,52 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     return HoverHit(
       entity: hit.entity,
       rayT: originItemRayDistance(ray, hit.entity, transform: widget.focusWorldTransformMatrix),
+      pixelDistance: hit.pixelDistance,
+    );
+  }
+
+  /// Origin O4: the occurrence path of the component in hand ([PartViewport.inHandOriginEnabled]): the last placed component the pointer
+  /// was over. Null: none yet (the latest pick's component stands in, [_inHandOrigin]).
+  String? _inHandOriginPath;
+
+  /// Origin O4: the component in hand and its world placement, or null (no mate picker open, nothing in hand, or the component is not
+  /// selectable now: [inHandOriginPath]).
+  ({String path, vm.Matrix4 transform})? get _inHandOrigin {
+    if (!widget.inHandOriginEnabled || !_originPickable) return null;
+    final path = inHandOriginPath(held: _inHandOriginPath, selected: widget.selectedEntities, placeable: _selectableOccurrencePaths());
+    if (path == null) return null;
+    for (final instance in widget.assemblyInstances) {
+      if (instance.occurrencePath.join('/') == path) return (path: path, transform: matrix4FromRigidTransform(instance.worldTransform));
+    }
+    return null;
+  }
+
+  /// Origin O4: the in-hand Origin's point or axis under [cursor] ([hitTestInHandOrigin]). Moves the component in hand first
+  /// ([nextInHandOriginPath]): [overComponent] is the scene's hit on a placed component, if any.
+  HoverHit? _hoverHitTestInHandOrigin(Offset cursor, vm.Ray ray, Camera camera, HoverHit? overComponent) {
+    final filter = widget.selectionFilter;
+    if (!widget.inHandOriginEnabled || !_originPickable || (!filter.originPoint && !filter.originAxis)) return null;
+    final current = _inHandOrigin;
+    final kept = current == null ? null : _inHandOriginHitAt(current, cursor, ray, camera);
+    _inHandOriginPath = nextInHandOriginPath(
+      held: current?.path ?? _inHandOriginPath,
+      onHeldOrigin: kept != null,
+      over: overComponent?.entity.occurrenceId ?? '',
+    );
+    if (kept != null) return kept;
+    final next = _inHandOrigin;
+    return next == null || next.path == current?.path ? null : _inHandOriginHitAt(next, cursor, ray, camera);
+  }
+
+  HoverHit? _inHandOriginHitAt(({String path, vm.Matrix4 transform}) inHand, Offset cursor, vm.Ray ray, Camera camera) {
+    final filter = widget.selectionFilter;
+    final geometry = originScreenGeometry(camera, _viewportSize, transform: inHand.transform);
+    if (geometry == null) return null;
+    final hit = hitTestInHandOrigin(geometry, cursor, inHand.path, pickPoint: filter.originPoint, pickAxes: filter.originAxis);
+    if (hit == null) return null;
+    return HoverHit(
+      entity: hit.entity,
+      rayT: originItemRayDistance(ray, hit.entity, transform: inHand.transform),
       pixelDistance: hit.pixelDistance,
     );
   }
@@ -7866,6 +7928,8 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         // rather than drawn at a nonsense position.
         final originMarkerScreen =
             widget.originWorldPoint == null ? null : worldToScreen(_camera.cameraFor(size), size, widget.originWorldPoint!);
+        // Origin O4: the component in hand while a mate picker is open (null otherwise).
+        final inHandOrigin = _inHandOrigin;
         // The rotation pivot's marker: null when none is set or it is behind the camera.
         final pivotMarkerScreen =
             _touchPivot == null ? null : worldToScreen(_camera.cameraFor(size), size, _touchPivot!);
@@ -7988,6 +8052,21 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
                     hidden: widget.hiddenOriginItems,
                     hovered: widget.selectionMode && _hoverHit != null ? originItemIdsOf([_hoverHit!.entity]) : const {},
                     selected: originItemIdsOf(widget.selectedEntities),
+                  ),
+                ),
+              ),
+            // Origin O4: the component in hand's Origin at its placement while a mate picker is open (D5).
+            if (inHandOrigin != null)
+              IgnorePointer(
+                child: CustomPaint(
+                  key: const ValueKey('in-hand-origin-items'),
+                  size: size,
+                  painter: OriginItemsPainter(
+                    geometry: originScreenGeometry(_camera.cameraFor(size), size, transform: inHandOrigin.transform),
+                    hovered: widget.selectionMode && _hoverHit != null
+                        ? originItemIdsOf([_hoverHit!.entity], occurrenceId: inHandOrigin.path)
+                        : const {},
+                    selected: originItemIdsOf(widget.selectedEntities, occurrenceId: inHandOrigin.path),
                   ),
                 ),
               ),

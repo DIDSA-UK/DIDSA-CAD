@@ -12,7 +12,8 @@ import 'triad.dart';
 /// geometry: they sit at world zero (under Make Focus, the focused part's origin) and are drawn and picked in screen space at a constant size (an axis [kOriginAxisLengthPx]
 /// logical pixels long at most, the point [kOriginPointRadiusPx] in radius), in the triad's colours, over the scene. The three
 /// planes stay in `reference_planes.dart`. Like the planes, only the live part's Origin is drawn; another part's is reached through
-/// its tree rows.
+/// its tree rows, except (O4, section 8) the Origin of the component in hand while a mate picker is open ([inHandOriginPath]), drawn and
+/// picked at its placement.
 ///
 /// Pure (no GPU): [originScreenGeometry] and [hitTestOriginItems] are unit-testable with a plain camera; [OriginItemsPainter] only
 /// paints what they compute.
@@ -270,13 +271,51 @@ class OriginItemsPainter extends CustomPainter {
 }
 
 /// The Origin item ids ([kOriginAxisIds] and `"origin"`) among [entities], for [OriginItemsPainter]'s highlights. Only the drawn
-/// Origin's own (an empty `occurrenceId`): another part's item, picked from its tree row, is not this one.
-Set<String> originItemIdsOf(Iterable<SelectionEntityRef> entities) => {
+/// Origin's own: [occurrenceId] empty (the default) is the live or focused part's, whose items carry an empty id; another part's item,
+/// picked from its tree row, is not this one. Origin O4: the component in hand's Origin passes its occurrence path.
+Set<String> originItemIdsOf(Iterable<SelectionEntityRef> entities, {String occurrenceId = ''}) => {
       for (final e in entities)
-        if (e.occurrenceId.isNotEmpty)
+        if (e.occurrenceId != occurrenceId)
           ...const <String>{}
         else if (e.kind == SelectionEntityKind.originPoint)
           'origin'
         else if (e.kind == SelectionEntityKind.originAxis)
           e.originAxis,
     };
+
+/// Origin O4 (`docs/origin-scope.md` section 8, owner decision D5): which placed component's Origin is "in hand" while a mate picker is
+/// open - [held] (the last component the pointer was over, [nextInHandOriginPath]), else the component of the latest pick among
+/// [selected] (a set keeps the order the picks were made in). Null when that component is not in [placeable] (hidden, outside the
+/// focus, or the focused one, whose Origin is the live one already drawn) or there is none.
+String? inHandOriginPath({String? held, required Iterable<SelectionEntityRef> selected, required Set<String> placeable}) {
+  var path = held;
+  if (path == null) {
+    for (final e in selected) {
+      if (e.occurrenceId.isNotEmpty) path = e.occurrenceId;
+    }
+  }
+  return path != null && placeable.contains(path) ? path : null;
+}
+
+/// Origin O4: the component in hand after the pointer moved. The pointer on the in-hand Origin ([onHeldOrigin]) keeps it (its axes
+/// reach past the part, over other parts); otherwise a placed component under the pointer ([over], its occurrence path, empty for none)
+/// takes its place; over nothing the last one stays in hand.
+String? nextInHandOriginPath({String? held, required bool onHeldOrigin, String over = ''}) =>
+    onHeldOrigin || over.isEmpty ? held : over;
+
+/// Origin O4: [hitTestOriginItems] on the Origin of the component in hand ([geometry] placed by its world transform), the item's entity
+/// carrying [occurrenceId] (the component's root-based path, as its faces' picks do) so a mate sends that occurrence's Origin.
+OriginItemHit? hitTestInHandOrigin(
+  OriginScreenGeometry geometry,
+  Offset cursor,
+  String occurrenceId, {
+  bool pickPoint = true,
+  bool pickAxes = true,
+}) {
+  final hit = hitTestOriginItems(geometry, cursor, pickPoint: pickPoint, pickAxes: pickAxes);
+  if (hit == null) return null;
+  return OriginItemHit(
+    SelectionEntityRef(kind: hit.entity.kind, originAxis: hit.entity.originAxis, occurrenceId: occurrenceId),
+    hit.pixelDistance,
+  );
+}

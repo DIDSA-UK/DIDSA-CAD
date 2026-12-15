@@ -21,6 +21,11 @@ const String kRenameFileLabel = 'Rename file...';
 /// Why Move/Rotate and Pattern are off for a nested row (A4).
 const String kNestedComponentReason = 'Focus the sub-assembly first';
 
+/// Origin O4 (`docs/origin-scope.md` section 8): Mate to origin's label and why it is off.
+const String kMateToOriginLabel = 'Mate to origin';
+const String kGroundedMateToOriginReason = 'Grounded: Float it first';
+const String kPatternCopyMateToOriginReason = 'A pattern copy follows its source: mate the source';
+
 /// D4 / D5 labels (#18, #16).
 const String kMoveToFolderLabel = 'Move to folder...';
 const String kNewFolderLabel = 'New folder';
@@ -96,6 +101,9 @@ enum ComponentContextMenuAction {
   show,
   isolate,
   mate,
+
+  /// Origin O4 (`docs/origin-scope.md` section 8, D1): three coincident mates between the component's Origin planes and the assembly's.
+  mateToOrigin,
   pattern,
   fix,
   float,
@@ -178,6 +186,10 @@ Future<ComponentContextMenuAction?> showComponentContextMenu(
   bool showMoveToFolder = false,
   bool showNewFolder = false,
   bool showMoves = false,
+  // Origin O4: the row is a component pattern's copy (Mate to origin is off: the copy follows its source).
+  bool patternCopy = false,
+  // Origin O4: false leaves Mate to origin out (a backend without `origin.mates`).
+  bool showMateToOrigin = true,
 }) {
   return showContextMenu<ComponentContextMenuAction>(context, at: at, [
     if (showEditAlone)
@@ -249,6 +261,20 @@ Future<ComponentContextMenuAction?> showComponentContextMenu(
       label: 'Mate',
       icon: Icons.link,
     ),
+    // Origin O4 (D1): fully defines the component at the assembly origin. A grounded one is already placed (the first component is
+    // grounded, never auto-mated), and a nested one or a pattern copy is mated on its own level or through its source.
+    if (showMateToOrigin)
+      ActionSheetEntry(
+        action: ComponentContextMenuAction.mateToOrigin,
+        label: kMateToOriginLabel,
+        icon: Icons.my_location_outlined,
+        enabled: !fixed && !nested && !patternCopy,
+        disabledReason: nested
+            ? kNestedComponentReason
+            : patternCopy
+                ? kPatternCopyMateToOriginReason
+                : (fixed ? kGroundedMateToOriginReason : null),
+      ),
     ActionSheetEntry(
       action: ComponentContextMenuAction.pattern,
       label: 'Pattern',

@@ -4,6 +4,7 @@ import '../api/document_api_client.dart';
 
 import 'resizable_tool_panel.dart';
 import 'selection_hit_test.dart';
+import 'reference_planes.dart' show ReferencePlaneKindX;
 import 'svg_icon.dart';
 import 'width_pick.dart';
 import 'keyboard_shortcuts.dart';
@@ -764,6 +765,17 @@ class MatePanel extends StatelessWidget {
       };
 
   String _titleFor(SelectionEntityRef entity) {
+    // Origin O4: an Origin item names its owner (the component, or the open part's own Origin: the assembly's at the root) and the item.
+    final originItem = switch (entity.kind) {
+      SelectionEntityKind.originPoint => 'Origin point',
+      SelectionEntityKind.originAxis => '${entity.originAxis.toUpperCase()} axis',
+      SelectionEntityKind.referencePlane when entity.referencePlaneKind != null => '${entity.referencePlaneKind!.apiValue} plane',
+      _ => null,
+    };
+    if (originItem != null) {
+      final owner = entity.occurrenceId.isEmpty ? 'Origin' : '${bodyNames[entity.occurrenceId] ?? 'Component'} Origin';
+      return '$owner - $originItem';
+    }
     final bodyName = bodyNames[entity.bodyId] ?? 'Body';
     // A pick on a placed component reads as that component's name ("Gear (40 teeth)", else "Component 3"), the one the assembly tree
     // shows, so two picks on two parts are told apart (`bodyNames` also carries the occurrence names, keyed by occurrence id).

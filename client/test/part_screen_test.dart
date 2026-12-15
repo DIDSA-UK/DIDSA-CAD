@@ -181,6 +181,11 @@ class _FakeDocumentBackend {
   /// F9(b): every `POST .../parts/{id}/mates` and `.../occurrences/{id}/preview-mate-solve`: the Part it went to, its path, query and body.
   final List<({String part, String path, Map<String, String> query, Map<String, dynamic> body})> mateRequests = [];
 
+  /// Origin O4: every Mate to origin POST (the Part it went to, the occurrence), and the `detail` a non-grounded one is refused with (null:
+  /// the mates are made).
+  final List<({String part, String occurrence})> mateToOriginRequests = [];
+  Map<String, dynamic>? mateToOriginRefusal;
+
   /// X4: every `PATCH .../parts/{id}/mates/{mate}` (a mate's Edit): the Part, the mate, the query and the body.
   final List<({String part, String id, Map<String, String> query, Map<String, dynamic> body})> mateUpdates = [];
 
@@ -1438,6 +1443,44 @@ class _FakeDocumentBackend {
       previewMateSolveCount++;
       final answer = previewMateSolveAnswer;
       return answer == null ? http.Response('no preview', 404) : _json(answer, 200);
+    }
+    // Origin O4: Mate to origin (`POST .../occurrences/{id}/mate-to-origin`): a grounded occurrence is refused as the backend refuses it;
+    // otherwise its three coincident Origin-plane mates to the root's are stored and answered.
+    final mateToOriginMatch = RegExp(r'^/document/parts/([^/]+)/occurrences/([^/]+)/mate-to-origin$').firstMatch(path);
+    if (mateToOriginMatch != null && method == 'POST') {
+      final part = mateToOriginMatch.group(1)!;
+      final occurrenceId = mateToOriginMatch.group(2)!;
+      mateToOriginRequests.add((part: part, occurrence: occurrenceId));
+      final list = part == 'part-1' ? occurrences : (subOccurrences[part] ?? const <Map<String, dynamic>>[]);
+      final target = list.where((o) => o['id'] == occurrenceId).firstOrNull;
+      if (target == null) return http.Response('not found: occurrence', 404);
+      if (target['fixed'] == true) {
+        return _json({'detail': {'type': 'occurrence_is_fixed', 'occurrence_id': occurrenceId, 'message': 'grounded'}}, 422);
+      }
+      if (mateToOriginRefusal != null) return _json({'detail': mateToOriginRefusal}, 422);
+      final made = [
+        for (final plane in ['XY', 'XZ', 'YZ'])
+          {
+            'id': 'mate-${_nextMateId++}',
+            'type': 'coincident',
+            'references': [
+              {'occurrence_id': occurrenceId, 'plane_ref': {'fixed_plane': plane}},
+              {'occurrence_id': '', 'plane_ref': {'fixed_plane': plane}},
+            ],
+            'value': null,
+            'flipped': false,
+            'alignment': 'aligned',
+            'suppressed': false,
+            'allow_rotation': true,
+          },
+      ];
+      if (part == 'part-1') {
+        mates.addAll(made);
+      } else {
+        (subMates[part] ??= <Map<String, dynamic>>[]).addAll(made);
+      }
+      target['transform'] = {'translation': [0.0, 0.0, 0.0], 'rotation_axis': [0.0, 0.0, 1.0], 'rotation_angle_degrees': 0.0};
+      return _json(made, 201);
     }
     final matesGetMatch = RegExp(r'^/document/parts/([^/]+)/mates$').firstMatch(path);
     if (matesGetMatch != null && method == 'GET') {
@@ -3978,6 +4021,16 @@ void main() {
     // this test tears down.
     await tester.pump(const Duration(milliseconds: 600));
     expect(tester.takeException(), isNull);
+
+    // Origin O4 (scope section 14): an edge of another placed occurrence is no direction of this part; nothing is sent for it.
+    backend.lastPatternPatchBody = null;
+    tester.widget<PartViewport>(find.byType(PartViewport)).onSelectionToggle!(
+      const SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: 'body-1', id: 4, occurrenceId: 'asm-1'),
+    );
+    await tester.pump();
+    expect(find.text('The direction must be in this part'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 600));
+    expect((backend.lastPatternPatchBody?['direction_1'] as Map?)?['edge_ref'], isNull);
   });
 
   testWidgets('Bug fix: tapping a Merge row in the Feature tree opens it for editing', (tester) async {
@@ -5091,6 +5144,28 @@ void main() {
     expect(find.byKey(const ValueKey('mirror-scope-chip-feature-4')), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 700));
     expect(_lastCreate(backend, 'mirror')?['tool_feature_ids'], ['feature-4']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Origin O4 (scope section 14): a face of another placed occurrence is no mirror plane; the part\'s own face is', (tester) async {
+    final backend = await _pumpScopeScreen(tester);
+    backend.faceOwners['feature-2:5'] = 'feature-4';
+    await tapStartCommand(tester, 'Mirror');
+    await _tapFace(tester, 'feature-2', 5);
+    await tester.ensureVisible(find.byKey(const ValueKey('mirror-plane-field')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('mirror-plane-field')));
+    await tester.pump();
+    tester.widget<PartViewport>(find.byType(PartViewport)).onSelectionToggle!(
+      const SelectionEntityRef(kind: SelectionEntityKind.face, bodyId: 'feature-2', id: 2, occurrenceId: 'asm-1'),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('The mirror plane must be in this part'), findsOneWidget);
+    expect(tester.widget<MirrorPanel>(find.byType(MirrorPanel)).hasPlanePicked, isFalse);
+    await _tapFace(tester, 'feature-2', 2);
+    expect(tester.widget<MirrorPanel>(find.byType(MirrorPanel)).hasPlanePicked, isTrue);
+    await tester.pump(const Duration(milliseconds: 700));
     expect(tester.takeException(), isNull);
   });
 
@@ -19042,6 +19117,174 @@ void main() {
         expect(probe.rowOf('#axis:z').pick, AssemblyPickState.pickable);
         expect(backend.revolveBodies, isEmpty);
         expect(tester.takeException(), isNull);
+      });
+
+      // Origin O4 (docs/origin-scope.md section 8): the mate pickers and Measure take any part's Origin; Mate to origin.
+      group('Origin O4', () {
+        PartViewport viewport(WidgetTester tester) => tester.widget<PartViewport>(find.byType(PartViewport));
+        Iterable<Map<String, dynamic>> created(_FakeDocumentBackend backend) =>
+            backend.mateRequests.where((r) => r.path.endsWith('/mates')).map((r) => r.body);
+
+        /// A tap on the row [key] as the tree's own tap routes it (the floating tree is slid off the phone's screen while a tool is open):
+        /// a pickable row to the picker, a row the picker does not mark to the screen's row tap.
+        Future<void> pickRow(WidgetTester tester, String key) async {
+          final probe = _TreeProbe(tester);
+          final row = probe.rowOf(key);
+          expect(row.pick, isNot(AssemblyPickState.locked), reason: key);
+          if (row.pick == AssemblyPickState.pickable) {
+            probe.view.onRowPick!(row);
+          } else {
+            probe.view.onRowTap!(row);
+          }
+          await settle(tester);
+        }
+
+        Future<_FakeDocumentBackend> openForMate(WidgetTester tester, {bool fixedPlate = false}) async {
+          final backend = await openNested(tester, configure: (b) {
+            brackets(b, 1);
+            if (fixedPlate) b.occurrences.last['fixed'] = true;
+          });
+          return backend;
+        }
+
+        Future<void> startMate(WidgetTester tester, String type) async {
+          await tapStartCommand(tester, 'Mate');
+          await settle(tester);
+          tester.widget<MatePanel>(find.byType(MatePanel)).onMateTypeChanged(type);
+          await tester.pump();
+          _TreeProbe(tester).model.openAll(['plate', 'plate#origin']);
+          await settle(tester);
+        }
+
+        Future<void> confirm(WidgetTester tester, _FakeDocumentBackend backend) async {
+          tester.widget<MatePanel>(find.byType(MatePanel)).onConfirm!();
+          await _pumpUntil(tester, () => created(backend).isNotEmpty);
+          await settle(tester);
+        }
+
+        testWidgets('D5: New Mate takes another part\'s Origin rows and the root\'s; the mate names their occurrences', (tester) async {
+          final backend = await openForMate(tester);
+          await startMate(tester, 'coincident');
+          final probe = _TreeProbe(tester);
+          for (final key in ['plate#point:origin', 'plate#axis:z', 'plate#plane:xy']) {
+            expect(probe.rowOf(key).pick, AssemblyPickState.pickable, reason: key);
+          }
+          final filter = viewport(tester).selectionFilter;
+          expect(filter.originPoint && filter.originAxis && filter.plane, isTrue, reason: 'the 3D picks too');
+          expect(viewport(tester).inHandOriginEnabled, isTrue, reason: 'the in-hand component\'s Origin is drawn while the picker is open');
+          // The assembly origin (the root's own Origin, drawn at world zero) in 3D; the Assembly lens lists no live rows for it.
+          viewport(tester).onSelectionToggle!(
+              const SelectionEntityRef(kind: SelectionEntityKind.referencePlane, referencePlaneKind: ReferencePlaneKind.xy));
+          await settle(tester);
+          await pickRow(tester, 'plate#point:origin');
+          expect(viewport(tester).selectedEntities, [
+            const SelectionEntityRef(kind: SelectionEntityKind.referencePlane, referencePlaneKind: ReferencePlaneKind.xy),
+            const SelectionEntityRef(kind: SelectionEntityKind.originPoint, occurrenceId: 'plate'),
+          ]);
+          await confirm(tester, backend);
+          expect(created(backend).single['references'], [
+            {'occurrence_id': '', 'plane_ref': {'fixed_plane': 'XY'}},
+            {'occurrence_id': 'plate', 'point_ref': {'fixed_point': 'origin'}},
+          ]);
+          expect(tester.takeException(), isNull);
+        });
+
+        testWidgets('the in-hand component\'s Origin picked in 3D sends its occurrence id (an axis_ref concentric with the root\'s axis)',
+            (tester) async {
+          final backend = await openForMate(tester);
+          await startMate(tester, 'concentric');
+          viewport(tester).onSelectionToggle!(const SelectionEntityRef(kind: SelectionEntityKind.originAxis, originAxis: 'z'));
+          await settle(tester);
+          viewport(tester).onSelectionToggle!(
+              const SelectionEntityRef(kind: SelectionEntityKind.originAxis, originAxis: 'z', occurrenceId: 'plate'));
+          await settle(tester);
+          await confirm(tester, backend);
+          expect(created(backend).single['type'], 'concentric');
+          expect(created(backend).single['references'], [
+            {'occurrence_id': '', 'axis_ref': {'fixed_axis': 'z'}},
+            {'occurrence_id': 'plate', 'axis_ref': {'fixed_axis': 'z'}},
+          ]);
+        });
+
+        testWidgets('a Width mate takes Origin planes only: the point and axis rows are locked', (tester) async {
+          await openForMate(tester);
+          await startMate(tester, 'width');
+          final probe = _TreeProbe(tester);
+          expect(probe.rowOf('plate#plane:yz').pick, AssemblyPickState.pickable);
+          expect(probe.rowOf('plate#axis:z').pick, isNot(AssemblyPickState.pickable));
+          expect(probe.rowOf('plate#point:origin').pick, isNot(AssemblyPickState.pickable));
+        });
+
+        testWidgets('D5: Measure takes another part\'s Origin rows: origin_item on that occurrence', (tester) async {
+          final backend = await openForMate(tester);
+          await tapStartCommand(tester, 'Measure', tab: 'evaluate');
+          await settle(tester);
+          _TreeProbe(tester).model.openAll(['plate', 'plate#origin']);
+          await settle(tester);
+          await pickRow(tester, 'plate#axis:z');
+          viewport(tester).onSelectionToggle!(const SelectionEntityRef(kind: SelectionEntityKind.originAxis, originAxis: 'x'));
+          await settle(tester);
+          expect(backend.measureBodies.last['refs'], [
+            {'occurrence_id': 'plate', 'origin_item': 'z'},
+            {'occurrence_id': '', 'origin_item': 'x'},
+          ]);
+        });
+
+        testWidgets('D5: Extrude\'s sketch picker locks another part\'s Origin rows', (tester) async {
+          await openNested(tester, configure: (b) {
+            brackets(b, 1);
+            b.features.add({'type': 'sketch', 'id': 'feature-1', 'sketch_id': 'sketch-1', 'locked': false, 'produces': 'sketch'});
+          });
+          await switchLens(tester, 'Part');
+          await tapQuickButton(tester, 'quick-tree-fab');
+          await settle(tester);
+          final probe = _TreeProbe(tester);
+          probe.model.openAll(['plate', 'plate#origin', '#origin']);
+          await settle(tester);
+          await tapStartCommand(tester, 'Extrude');
+          await settle(tester);
+          expect(probe.model.picker, isNotNull);
+          for (final key in ['plate#point:origin', 'plate#axis:z', 'plate#plane:xy']) {
+            expect(probe.rowOf(key).pick, AssemblyPickState.locked, reason: key);
+          }
+          expect(tester.takeException(), isNull);
+        });
+
+        testWidgets('Mate to origin on a floating component makes its three Origin-plane mates', (tester) async {
+          final backend = await openForMate(tester);
+          await _TreeProbe(tester).menuAction('plate', 'Mate to origin');
+          await _pumpUntil(tester, () => backend.mates.length == 3);
+          await settle(tester);
+          expect(backend.mateToOriginRequests, [(part: 'part-1', occurrence: 'plate')]);
+          expect([for (final m in backend.mates) ((m['references'] as List).first as Map)['plane_ref']['fixed_plane']], ['XY', 'XZ', 'YZ']);
+          await _pumpUntil(tester, () => _TreeProbe(tester).mates.length == 3);
+          expect(tester.takeException(), isNull);
+        });
+
+        testWidgets('Mate to origin is disabled on a grounded component (D1: the first stays grounded)', (tester) async {
+          final backend = await openForMate(tester, fixedPlate: true);
+          _TreeProbe(tester).view.onRowContextMenu!(_TreeProbe(tester).rowOf('plate'), const Offset(300, 200));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          final entry = find.ancestor(of: find.text('Mate to origin'), matching: find.byType(PopupMenuItem<ComponentContextMenuAction>));
+          expect(entry, findsOneWidget);
+          expect(tester.widget<PopupMenuItem<ComponentContextMenuAction>>(entry).enabled, isFalse);
+          expect(find.ancestor(of: find.text('Mate to origin'), matching: find.byWidgetPredicate((w) => w is Tooltip && w.message == kGroundedMateToOriginReason)),
+              findsOneWidget, reason: 'the reason is the disabled row\'s tooltip');
+          await tester.tap(find.text('Mate to origin'), warnIfMissed: false);
+          await settle(tester);
+          expect(backend.mateToOriginRequests, isEmpty);
+        });
+
+        testWidgets('a refused Mate to origin says why and stores nothing', (tester) async {
+          final backend = await openForMate(tester);
+          backend.mateToOriginRefusal = {'type': 'mate_solve_did_not_converge', 'occurrence_id': 'plate', 'message': 'No placement'};
+          await _TreeProbe(tester).menuAction('plate', 'Mate to origin');
+          await _pumpUntil(tester, () => backend.mateToOriginRequests.isNotEmpty);
+          await settle(tester);
+          expect(backend.mates, isEmpty);
+          expect(find.textContaining("Mate to origin can't be met together with this component's other mates"), findsOneWidget);
+        });
       });
 
       testWidgets('a Part saved as bracket.didsa named "Mount plate" reads "bracket (Mount plate)"', (tester) async {
