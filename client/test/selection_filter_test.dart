@@ -68,7 +68,9 @@ void main() {
       // back to the constructor's.
       expect(
         next,
-        const SelectionFilterState(vertex: false, edge: false, face: false, body: true, curveFeature: true),
+        // Origin O3a: the Origin point and axes are on in `.defaults` too (off in the bare constructor).
+        const SelectionFilterState(
+            vertex: false, edge: false, face: false, body: true, curveFeature: true, originPoint: true, originAxis: true),
       );
     });
 
@@ -91,6 +93,17 @@ void main() {
       expect(next.edge, isTrue);
       expect(next.face, isTrue);
       expect(next.body, isFalse);
+    });
+
+    test('Origin O3a: originPoint / originAxis are on by default and can be set independently', () {
+      const state = SelectionFilterState.defaults;
+      expect((state.originPoint, state.originAxis), (true, true));
+      const bare = SelectionFilterState(vertex: true, edge: true, face: true, body: true);
+      expect((bare.originPoint, bare.originAxis), (false, false),
+          reason: 'a tool filter takes the Origin only when it names it');
+      final next = state.copyWith(originAxis: false);
+      expect((next.originPoint, next.originAxis, next.plane, next.vertex), (true, false, true, true));
+      expect(next == state, isFalse);
     });
 
     test('sketchPatternMirrorInstance can be set independently, leaving the rest untouched', () {

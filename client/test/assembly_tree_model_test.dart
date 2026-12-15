@@ -60,7 +60,7 @@ void main() {
   final cases = (_vectors['cases'] as List).cast<Map<String, dynamic>>();
 
   test('the vectors file is the version this model knows', () {
-    expect(_vectors['version'], 6);
+    expect(_vectors['version'], 7);
     expect([for (final s in AssemblyRowState.occurrenceStates) s.wire], _vectors['states']);
   });
 
@@ -85,8 +85,17 @@ void main() {
       model.openAll(['n1', 'n1#origin']);
       final rows = model.visibleRows();
       final i = rows.indexWhere((r) => r.key == 'n1');
-      expect([for (final r in rows.sublist(i + 1, i + 5)) r.key], ['n1#origin', 'n1#plane:xy', 'n1#plane:xz', 'n1#plane:yz']);
-      expect(rows.sublist(i + 1, i + 5).every((r) => !r.live && !r.hidden), isTrue, reason: 'read-only: not live, never hidden');
+      expect([for (final r in rows.sublist(i + 1, i + 9)) r.key], [
+        'n1#origin',
+        'n1#point:origin',
+        'n1#axis:x',
+        'n1#axis:y',
+        'n1#axis:z',
+        'n1#plane:xy',
+        'n1#plane:xz',
+        'n1#plane:yz',
+      ], reason: 'version 7: the point, the three axes, the three planes');
+      expect(rows.sublist(i + 1, i + 9).every((r) => !r.live && !r.hidden), isTrue, reason: 'read-only: not live, never hidden');
       expect(model.restoreOpenKeys(['n1#origin', 'sub#origin']), ['n1#origin']);
       model.selectedKey = 'n1#plane:xz';
       model.merge(_tree('file_first'));
@@ -118,6 +127,29 @@ void main() {
       model.setPicker(const AssemblyPicker(pickable: {}, otherReason: 'Pick a sketch of the part being edited'));
       final plane = model.visibleRows().firstWhere((r) => r.key == 'n1#plane:xy');
       expect(plane.pick, AssemblyPickState.locked);
+    });
+
+    test('Origin O3a, D5: a feature picker locks another part\'s Origin rows; a Measure / mate picker may pick them', () {
+      final model = AssemblyTreeModel(tree: _tree('file_first'));
+      model.setLivePart(AssemblyLivePart('m1'));
+      model.openAll(['n1', 'n1#origin', 'm1', 'm1#origin']);
+      AssemblyTreeRow row(String key) => model.visibleRows().firstWhere((r) => r.key == key);
+      // A feature picker that takes an axis (Revolve): the live part's axes are pickable, its point and planes untouched, another part's
+      // Origin rows locked with the reason.
+      model.setPicker(const AssemblyPicker(originKinds: {AssemblyRowKind.originAxis}));
+      expect(row('m1#axis:z').pick, AssemblyPickState.pickable);
+      expect(row('m1#point:origin').pick, AssemblyPickState.none);
+      expect(row('n1#axis:z').pick, AssemblyPickState.locked);
+      expect(row('n1#axis:z').pickReason, AssemblyPicker.otherPartsOriginReasonText);
+      expect(row('n1#point:origin').pick, AssemblyPickState.locked);
+      // Measure (and, in O4, a mate picker): any part's Origin rows of the kinds it takes.
+      model.setPicker(const AssemblyPicker(
+        originKinds: {AssemblyRowKind.originPoint, AssemblyRowKind.originAxis, AssemblyRowKind.defaultPlane},
+        takesOtherPartsOrigin: true,
+      ));
+      for (final key in ['n1#point:origin', 'n1#axis:y', 'n1#plane:xz', 'm1#axis:x']) {
+        expect(row(key).pick, AssemblyPickState.pickable, reason: key);
+      }
     });
   });
 
@@ -276,24 +308,29 @@ void main() {
       final model = AssemblyTreeModel(tree: _tree('rover'));
       model.setLivePart(AssemblyLivePart('mast/arm/head', features: const [
         AssemblyLiveFeature(id: 's1', label: 'Sketch 1', type: 'sketch'),
-      ], hiddenDefaultPlanes: const {'xz'}));
+      ], hiddenOriginItems: const {'xz'}));
       var keys = [for (final r in model.visibleRows()) r.key];
       expect(keys.contains('mast/arm/head'), isFalse, reason: 'the live row is under collapsed rows');
       model.openAll(['mast', 'mast/arm', 'mast/arm/head', 'mast/arm/head#origin']);
       final rows = model.visibleRows();
       keys = [for (final r in rows) r.key];
       final head = keys.indexOf('mast/arm/head');
-      expect(keys.sublist(head, head + 6), [
+      expect(keys.sublist(head, head + 10), [
         'mast/arm/head',
         'mast/arm/head#origin',
+        'mast/arm/head#point:origin',
+        'mast/arm/head#axis:x',
+        'mast/arm/head#axis:y',
+        'mast/arm/head#axis:z',
         'mast/arm/head#plane:xy',
         'mast/arm/head#plane:xz',
         'mast/arm/head#plane:yz',
         'mast/arm/head/lens',
       ]);
       final origin = rows[head + 1];
-      expect((origin.kind, origin.count, origin.depth, origin.live, origin.expandable), (AssemblyRowKind.originFolder, 3, rows[head].depth + 1, true, true));
-      expect(rows[head + 3].hidden, isTrue);
+      expect((origin.kind, origin.count, origin.depth, origin.live, origin.expandable), (AssemblyRowKind.originFolder, 7, rows[head].depth + 1, true, true));
+      expect([rows[head + 2].kind, rows[head + 3].kind], [AssemblyRowKind.originPoint, AssemblyRowKind.originAxis]);
+      expect(rows[head + 7].hidden, isTrue);
       expect(keys.contains('mast/arm/head#planes'), isFalse, reason: 'no plane features: no Planes folder');
       expect(model.multiSelectKeyOfRow('mast/arm/head#plane:xy'), isNull);
       // A stored `#planes` key from before version 4 opens nothing.
@@ -839,7 +876,7 @@ void main() {
       expect(rows['#bodies']!.kind.wire, 'bodies_folder');
       expect(rows['#bodies']!.kind, AssemblyRowKind.bodiesFolder);
       expect(rows['#bodies']!.live, isTrue);
-      expect(rows['#origin']!.count, 3);
+      expect(rows['#origin']!.count, 7);
       expect(rows['#origin']!.kind, AssemblyRowKind.originFolder);
       expect(rows['#planes']!.count, 1);
     });

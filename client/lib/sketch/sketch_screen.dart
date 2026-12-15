@@ -1836,6 +1836,8 @@ Stack(
         // _controller.points/originPointId here.
         originWorldPoint: orbitBasis.origin,
         hiddenReferencePlanes: kAllReferencePlanes,
+        // Origin O3a: the sketcher draws its own origin; the part Origin's point and axes stay hidden too.
+        hiddenOriginItems: const {'origin', 'x', 'y', 'z'},
         renderMode: _orbitRenderMode,
         bodyColourHex: _orbitBodyColourHex,
         bodyOpacity: _orbitBodyOpacity,

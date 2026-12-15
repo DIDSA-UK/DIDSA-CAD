@@ -193,6 +193,11 @@ class _SelectOtherPanelState extends State<SelectOtherPanel> {
       // `body.isCurve` branch) - reuses that same edge icon.
       case SelectionEntityKind.curveFeature:
         return const SvgIcon('assets/icons/viewport/selection_edge.svg');
+      // The origin (O3a): the point reads as a vertex, an axis as an edge (a line).
+      case SelectionEntityKind.originPoint:
+        return const SvgIcon('assets/icons/viewport/selection_vertex.svg');
+      case SelectionEntityKind.originAxis:
+        return const Icon(Icons.timeline);
     }
   }
 
@@ -231,10 +236,17 @@ class _SelectOtherPanelState extends State<SelectOtherPanel> {
         return 'Component';
       case SelectionEntityKind.curveFeature:
         return 'Curve';
+      case SelectionEntityKind.originPoint:
+        return 'Origin point';
+      case SelectionEntityKind.originAxis:
+        return 'Origin axis';
     }
   }
 
   String _titleFor(SelectionEntityRef entity) {
+    // The origin (O3a): named as the tree names them ("Origin point", "X axis").
+    if (entity.kind == SelectionEntityKind.originPoint) return 'Origin point';
+    if (entity.kind == SelectionEntityKind.originAxis) return '${entity.originAxis.toUpperCase()} axis';
     if (entity.kind == SelectionEntityKind.body) {
       final id = entity.bodyId;
       return widget.bodyNames[id] ?? 'Body ${id.length > 8 ? id.substring(0, 8) : id}';

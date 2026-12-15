@@ -150,6 +150,10 @@ void main() {
   for (final desktop in [false, true]) {
     testWidgets('${desktop ? 'desktop' : 'phone'}: every live row has an eye that hides or shows it, except the sketch being edited',
         (tester) async {
+      // Origin O3a: the Origin folder holds seven rows now; a taller window keeps every row this test reads on screen.
+      tester.view.physicalSize = const Size(1200, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final toggled = <String>[];
       await tester.pumpWidget(_host(_tree(toggled: toggled, openKeys: ['#origin', '#bodies', '#planes']), desktop: desktop));
       await tester.pump();

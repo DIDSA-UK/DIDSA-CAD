@@ -18,6 +18,7 @@ import 'assembly_context_strip.dart';
 import 'assembly_tree_pin.dart';
 import 'svg_icon.dart';
 import 'view_preferences.dart';
+import 'triad.dart' show triadColorX, triadColorY, triadColorZ;
 
 /// Row height (A3, `docs/assembly-tree-overhaul-scope.md` 9.6): fixed, so the list can scroll to any row without building the ones in between.
 const double kAssemblyTreeRowHeightDesktop = 30;
@@ -2175,6 +2176,8 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
       case AssemblyRowKind.surface:
       case AssemblyRowKind.curve:
         return live([hide, zoom, more]);
+      case AssemblyRowKind.originPoint:
+      case AssemblyRowKind.originAxis:
       case AssemblyRowKind.defaultPlane:
         return live([hide]);
       default:
@@ -2472,6 +2475,9 @@ class _TreeRowState extends State<_TreeRow> {
           Icons.folder_outlined,
         // Drawn with the feature SVGs ([_liveIcon], a read-only default plane too); these are never used.
         AssemblyRowKind.body || AssemblyRowKind.surface || AssemblyRowKind.curve || AssemblyRowKind.defaultPlane => Icons.tune,
+        // Version 7: the Origin point and axes ([_liveIcon] draws an axis in its triad colour).
+        AssemblyRowKind.originPoint => Icons.adjust,
+        AssemblyRowKind.originAxis => Icons.north_east,
         AssemblyRowKind.feature => Icons.tune,
         AssemblyRowKind.matesFolder => Icons.link,
         AssemblyRowKind.patternsFolder => Icons.grid_view,
@@ -2504,6 +2510,12 @@ class _TreeRowState extends State<_TreeRow> {
         return SvgIcon(assemblyTreeFeatureAsset('curve'), size: size, color: colour);
       case AssemblyRowKind.defaultPlane:
         return SvgIcon(assemblyTreeFeatureAsset('create_plane'), size: size, color: colour);
+      case AssemblyRowKind.originPoint:
+        return Icon(Icons.adjust, size: size, color: colour);
+      case AssemblyRowKind.originAxis:
+        // The axis in the triad's colour (X red, Y green, Z blue), as it is drawn in 3D.
+        final axisColour = switch (r.itemId) { 'x' => triadColorX, 'y' => triadColorY, 'z' => triadColorZ, _ => colour };
+        return Icon(Icons.north_east, size: size, color: axisColour);
       case AssemblyRowKind.feature:
         return SvgIcon(assemblyTreeFeatureAsset(r.type ?? ''), size: size, color: colour);
       default:
@@ -2609,8 +2621,8 @@ class _TreeRowState extends State<_TreeRow> {
                       ? Icon(Icons.circle_outlined, size: iconSize, color: scheme.primary)
                       : r.live
                           ? _liveIcon(r, iconSize, scheme.primary)
-                          // E1 (review): a read-only default plane (another part's Origin) keeps the plane glyph, in the read-only colour.
-                          : r.kind == AssemblyRowKind.defaultPlane
+                          // E1 (review): a read-only Origin item (another part's Origin) keeps its glyph, in the read-only colour.
+                          : r.kind.isOriginItem
                               ? _liveIcon(r, iconSize, toneColour ?? scheme.onSurfaceVariant)
                               : Icon(kindIcon, size: iconSize, color: toneColour ?? scheme.onSurfaceVariant),
         ),

@@ -151,6 +151,8 @@ class MeasurementPanel extends StatelessWidget {
 
     if (r.axisDistance != null) row('Axis distance', _fmtUnit(r.axisDistance!, 'mm'));
     if (r.normalDistance != null) row('Normal distance', _fmtUnit(r.normalDistance!, 'mm'));
+    // Origin O3a: the angle between two lines, two planes or a line and a plane when one is an Origin axis or plane.
+    if (r.angleDegrees != null) row('Angle', '${_fmt(r.angleDegrees!)}°');
     if (r.distance != null) row('Distance', _fmtUnit(r.distance!, 'mm'));
     if (r.delta != null) row('ΔX, ΔY, ΔZ', _fmtVecUnit(r.delta!, 'mm'));
 
@@ -158,7 +160,7 @@ class MeasurementPanel extends StatelessWidget {
     // 2 rows each when the two selected entities belong to different Bodies
     // (mass only for a Body with a material actually assigned; see
     // MeasurementResultDto.bodyMasses's own doc comment).
-    final distinctBodyIds = selectedEntities.map((e) => e.bodyId).toSet();
+    final distinctBodyIds = selectedEntities.map((e) => e.bodyId).where((id) => id.isNotEmpty).toSet();
     final multiBody = distinctBodyIds.length > 1;
     if (r.bodyVolumes != null) {
       for (final entry in r.bodyVolumes!.entries) {

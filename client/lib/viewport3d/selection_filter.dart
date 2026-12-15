@@ -117,6 +117,13 @@ class SelectionFilterState {
   /// this `true` in its own filter explicitly.
   final bool curveFeature;
 
+  /// The origin (`docs/origin-scope.md` section 7, O3a): gate `SelectionEntityKind.originPoint` / `originAxis`, the live part's Origin
+  /// point and axes drawn at world zero. Default `false`, as [curveFeature]: every picker's `const` filter names what it wants, so only a
+  /// picker that takes a point or an axis (Revolve's axis, a pattern direction or axis, Move Body / Move Face / Surface directions) opens
+  /// them; [defaults] (ambient Select: Measure, Create Plane's points) turns both on.
+  final bool originPoint;
+  final bool originAxis;
+
   const SelectionFilterState({
     required this.vertex,
     required this.edge,
@@ -134,6 +141,8 @@ class SelectionFilterState {
     this.sketchPatternMirrorInstance = false,
     this.component = true,
     this.curveFeature = false,
+    this.originPoint = false,
+    this.originAxis = false,
   });
 
   /// Matches hit-testing's behaviour from before this filter framework
@@ -144,7 +153,7 @@ class SelectionFilterState {
   /// rendered and pickable in the 3D viewport (Prompt C1). `plane` also
   /// starts on for the same reason.
   static const defaults =
-      SelectionFilterState(vertex: true, edge: true, face: true, body: false, curveFeature: true);
+      SelectionFilterState(vertex: true, edge: true, face: true, body: false, curveFeature: true, originPoint: true, originAxis: true);
 
   SelectionFilterState copyWith({
     bool? vertex,
@@ -163,6 +172,8 @@ class SelectionFilterState {
     bool? sketchPatternMirrorInstance,
     bool? component,
     bool? curveFeature,
+    bool? originPoint,
+    bool? originAxis,
   }) {
     return SelectionFilterState(
       vertex: vertex ?? this.vertex,
@@ -181,6 +192,8 @@ class SelectionFilterState {
       sketchPatternMirrorInstance: sketchPatternMirrorInstance ?? this.sketchPatternMirrorInstance,
       component: component ?? this.component,
       curveFeature: curveFeature ?? this.curveFeature,
+      originPoint: originPoint ?? this.originPoint,
+      originAxis: originAxis ?? this.originAxis,
     );
   }
 
@@ -202,7 +215,9 @@ class SelectionFilterState {
       other.plane == plane &&
       other.sketchPatternMirrorInstance == sketchPatternMirrorInstance &&
       other.component == component &&
-      other.curveFeature == curveFeature;
+      other.curveFeature == curveFeature &&
+      other.originPoint == originPoint &&
+      other.originAxis == originAxis;
 
   @override
   int get hashCode => Object.hash(
@@ -223,6 +238,8 @@ class SelectionFilterState {
           sketchPatternMirrorInstance,
           component,
           curveFeature,
+          originPoint,
+          originAxis,
         ),
       );
 
@@ -234,5 +251,5 @@ class SelectionFilterState {
       'sketchSpline: $sketchSpline, '
       'sketchText: $sketchText, plane: $plane, '
       'sketchPatternMirrorInstance: $sketchPatternMirrorInstance, component: $component, '
-      'curveFeature: $curveFeature)';
+      'curveFeature: $curveFeature, originPoint: $originPoint, originAxis: $originAxis)';
 }

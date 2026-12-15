@@ -72,17 +72,20 @@ enum AssemblyRowKind {
   pattern('pattern'),
 
   /// The live part's folders (spec section 13): they open like a group and never match a filter. [originFolder] is the live row's first
-  /// child (the three default planes); Planes holds only the plane features.
+  /// child (version 7: the origin point, the three axes and the three default planes); Planes holds only the plane features.
   originFolder('origin_folder'),
   bodiesFolder('bodies_folder'),
   planesFolder('planes_folder'),
   surfacesFolder('surfaces_folder'),
   curvesFolder('curves_folder'),
 
-  /// What the live part's folders hold: its bodies, surfaces and curves (from `GET /mesh`), and the three default planes.
+  /// What the live part's folders hold: its bodies, surfaces and curves (from `GET /mesh`), and the Origin's items (version 7: the origin
+  /// point `K#point:origin`, the axes `K#axis:x` / `y` / `z`, the three default planes `K#plane:xy`...).
   body('body'),
   surface('surface'),
   curve('curve'),
+  originPoint('origin_point'),
+  originAxis('origin_axis'),
   defaultPlane('default_plane'),
 
   /// The live part's rollback bar (spec section 13, version 5), key `K#rollback`: among the live part's features, directly before the first
@@ -97,6 +100,9 @@ enum AssemblyRowKind {
 
   /// A body, surface or curve row (the bar: Hide / Show, Zoom, More).
   bool get isLiveItem => this == body || this == surface || this == curve;
+
+  /// One of the seven rows in an Origin folder (version 7): the point, an axis or a default plane.
+  bool get isOriginItem => this == originPoint || this == originAxis || this == defaultPlane;
 }
 
 /// What a picker says about a row ([AssemblyPicker]).
@@ -291,8 +297,8 @@ class AssemblyLivePart {
   final List<AssemblyLiveItem> surfaces;
   final List<AssemblyLiveItem> curves;
 
-  /// Which of the three default planes (`xy`, `xz`, `yz`) are hidden.
-  final Set<String> hiddenDefaultPlanes;
+  /// Which of the Origin's seven items are hidden (version 7, the input `origin_items_hidden`): `origin`, `x`, `y`, `z`, `xy`, `xz`, `yz`.
+  final Set<String> hiddenOriginItems;
 
   AssemblyLivePart(
     this.key, {
@@ -300,26 +306,26 @@ class AssemblyLivePart {
     List<AssemblyLiveItem> bodies = const [],
     List<AssemblyLiveItem> surfaces = const [],
     List<AssemblyLiveItem> curves = const [],
-    Set<String> hiddenDefaultPlanes = const {},
+    Set<String> hiddenOriginItems = const {},
   })  : features = List.unmodifiable(features),
         bodies = List.unmodifiable(bodies),
         surfaces = List.unmodifiable(surfaces),
         curves = List.unmodifiable(curves),
-        hiddenDefaultPlanes = Set.unmodifiable(hiddenDefaultPlanes);
+        hiddenOriginItems = Set.unmodifiable(hiddenOriginItems);
 
   /// The vectors' `live` object.
   factory AssemblyLivePart.fromJson(Map<String, dynamic> j) {
     List<T> list<T>(String k, T Function(Map<String, dynamic>) f) =>
         [for (final e in (j[k] as List? ?? const [])) f(e as Map<String, dynamic>)];
-    final planes = (j['default_planes_hidden'] as Map<String, dynamic>?) ?? const {};
+    final hidden = (j['origin_items_hidden'] as Map<String, dynamic>?) ?? const {};
     return AssemblyLivePart(
       j['key'] as String,
       features: list('features', AssemblyLiveFeature.fromJson),
       bodies: list('bodies', AssemblyLiveItem.fromJson),
       surfaces: list('surfaces', AssemblyLiveItem.fromJson),
       curves: list('curves', AssemblyLiveItem.fromJson),
-      hiddenDefaultPlanes: {
-        for (final e in planes.entries)
+      hiddenOriginItems: {
+        for (final e in hidden.entries)
           if (e.value == true) e.key
       },
     );
@@ -335,6 +341,18 @@ class AssemblyLivePart {
 /// ([AssemblyTreeModel.setPicker]) every feature, body, surface, curve and default-plane row carries a pick state ([AssemblyTreeRow.pick]):
 /// pickable, picked, or locked with a reason ([AssemblyTreeRow.pickReason]). Folders and occurrence rows are not touched (a tree must still open).
 /// The sets hold [TreeMultiSelectKeys] (`feature:<id>`, `body:<id>`...), because a single-body feature's body id is its feature id.
+/// The Origin folder's items, in order (spec section 13, version 7): the id (as `origin_items_hidden` names it), the key suffix after the part
+/// row's key, the row kind and the label.
+const List<(String, String, AssemblyRowKind, String)> originItems = [
+  ('origin', '#point:origin', AssemblyRowKind.originPoint, 'Origin point'),
+  ('x', '#axis:x', AssemblyRowKind.originAxis, 'X axis'),
+  ('y', '#axis:y', AssemblyRowKind.originAxis, 'Y axis'),
+  ('z', '#axis:z', AssemblyRowKind.originAxis, 'Z axis'),
+  ('xy', '#plane:xy', AssemblyRowKind.defaultPlane, 'XY plane'),
+  ('xz', '#plane:xz', AssemblyRowKind.defaultPlane, 'XZ plane'),
+  ('yz', '#plane:yz', AssemblyRowKind.defaultPlane, 'YZ plane'),
+];
+
 class AssemblyPicker {
   /// The banner that replaces the selection bar while the picker is open; null for a lock with nothing to pick.
   final String? banner;
@@ -350,6 +368,17 @@ class AssemblyPicker {
   /// Why every other row of those kinds is locked; null leaves them untouched.
   final String? otherReason;
 
+  /// Owner decision D5 (spec section 13, version 7): the picker may pick any part's Origin rows - a mate picker or Measure. False (a
+  /// feature picker): another part's Origin rows are locked, as a read-only feature row is.
+  final bool takesOtherPartsOrigin;
+
+  /// Origin O3a: which kinds of Origin row the picker takes (the point, an axis, a plane): the live part's are pickable (and, with
+  /// [takesOtherPartsOrigin], every part's). Empty: none.
+  final Set<AssemblyRowKind> originKinds;
+
+  /// Why another part's Origin row is locked under a feature picker with no [otherReason] of its own (D5).
+  static const String otherPartsOriginReasonText = "A feature can only use its own part's Origin";
+
   const AssemblyPicker({
     this.banner,
     this.multi = false,
@@ -357,6 +386,8 @@ class AssemblyPicker {
     this.picked = const {},
     this.lockedReasons = const {},
     this.otherReason,
+    this.takesOtherPartsOrigin = false,
+    this.originKinds = const {},
   });
 
   /// The sketch picker of a pending Extrude: only the eligible sketches are pickable, one pick.
@@ -1123,8 +1154,8 @@ class AssemblyTreeModel {
 
     // Origin is always there, first (spec section 13, version 4); Planes holds only the plane features and is there only with some.
     refs['$k#origin'] = _LiveRef(k, null);
-    for (final id in const ['xy', 'xz', 'yz']) {
-      refs['$k#plane:$id'] = _LiveRef('$k#origin', null);
+    for (final (_, suffix, _, _) in originItems) {
+      refs['$k$suffix'] = _LiveRef('$k#origin', null);
     }
     items('bodies', 'body', l.bodies, TreeMultiSelectKeys.body);
     if (l.planeFeatures.isNotEmpty) refs['$k#planes'] = _LiveRef(k, null);
@@ -1149,8 +1180,17 @@ class AssemblyTreeModel {
   AssemblyTreeRow _withPick(AssemblyTreeRow r) {
     final p = _picker;
     if (p == null) return r;
-    // A default plane of another part (version 6, read-only) is locked as a read-only feature row is.
-    if (!(r.kind == AssemblyRowKind.feature || r.kind == AssemblyRowKind.defaultPlane || (r.live && !r.kind.isLiveFolder))) return r;
+    // An Origin row of another part (version 6, read-only) is locked as a read-only feature row is, unless the picker takes any part's
+    // Origin (owner decision D5, spec section 13: a mate picker, Measure).
+    if (!(r.kind == AssemblyRowKind.feature || r.kind.isOriginItem || (r.live && !r.kind.isLiveFolder))) return r;
+    if (r.kind.isOriginItem) {
+      final takes = p.originKinds.contains(r.kind);
+      if (r.live || p.takesOtherPartsOrigin) {
+        if (takes) return r.withPick(AssemblyPickState.pickable, null);
+        return p.otherReason == null ? r : r.withPick(AssemblyPickState.locked, p.otherReason);
+      }
+      return r.withPick(AssemblyPickState.locked, p.otherReason ?? AssemblyPicker.otherPartsOriginReasonText);
+    }
     final m = r.live ? _liveRefMap[r.key]?.ms : null;
     if (m != null) {
       if (p.picked.contains(m)) return r.withPick(AssemblyPickState.picked, null);
@@ -1624,9 +1664,8 @@ class AssemblyTreeModel {
     return n != null && _hasOrigin(n) ? n : null;
   }
 
-  /// Whether [key] is a default plane row under a part row's Origin (`<row key>#plane:xy` / `xz` / `yz`).
-  bool _partDefaultPlaneExists(String key) =>
-      const ['#plane:xy', '#plane:xz', '#plane:yz'].any((suffix) => _partOriginOwner(key, suffix) != null);
+  /// Whether [key] is an item row under a part row's Origin (version 7: `<row key>#point:origin`, `#axis:x`..., `#plane:xy`...).
+  bool _partOriginItemExists(String key) => originItems.any((item) => _partOriginOwner(key, item.$2) != null);
 
   /// The owning row's key when [key] is a Mates or Patterns folder that shows (spec section 14): `<row key>#mates` / `#patterns` of the root
   /// or of an occurrence whose level has mates / patterns; null otherwise.
@@ -1666,7 +1705,7 @@ class AssemblyTreeModel {
 
   bool _selectionExists(String key) {
     // A user folder stays selectable while it is a row, empty or not (only its open key goes when it empties).
-    if (key.isEmpty || _rowKeyExists(key) || _foldersByKey.containsKey(key) || _liveRefMap.containsKey(key) || _partDefaultPlaneExists(key)) return true;
+    if (key.isEmpty || _rowKeyExists(key) || _foldersByKey.containsKey(key) || _liveRefMap.containsKey(key) || _partOriginItemExists(key)) return true;
     // D6 (D1-3): the live part's rollback bar is selectable (its bar says Roll forward) while the part has a feature, as it is listed then.
     final live = _live;
     if (live != null && _liveDataValid && key == '${live.key}#rollback') return live.features.isNotEmpty;
@@ -2196,9 +2235,9 @@ class AssemblyTreeModel {
         itemId: it.id,
       );
 
-  /// Spec section 13 (version 4): the Origin folder, the live row's first child, above its child occurrences: the three default planes. Since
-  /// version 6 every open part row lists one too ([_hasOrigin]); away from the live part its rows are read-only (`live` false: no bar actions,
-  /// no eye; only the live part's default planes can be hidden).
+  /// Spec section 13 (version 4): the Origin folder, the live row's first child, above its child occurrences. Version 7: the origin point,
+  /// the three axes and the three default planes ([originItems]). Since version 6 every open part row lists one too ([_hasOrigin]); away from
+  /// the live part its rows are read-only (`live` false: no bar actions, no eye; only the live part's Origin items can be hidden).
   void _emitOrigin(String k, int depth, _Walk w) {
     final l = _liveIn(w) && _live!.key == k ? _live : null;
     final fkey = '$k#origin';
@@ -2213,15 +2252,14 @@ class AssemblyTreeModel {
         state: AssemblyRowState.none,
         expandable: true,
         open: open,
-        count: 3,
+        count: originItems.length,
       ),
       k,
     );
     if (!shown || !open) return;
-    const planes = [('xy', 'XY plane'), ('xz', 'XZ plane'), ('yz', 'YZ plane')];
-    for (final (id, plabel) in planes) {
-      final item = AssemblyLiveItem(id, plabel, hidden: l?.hiddenDefaultPlanes.contains(id) ?? false);
-      w.add(_liveItemRow('$k#plane:$id', AssemblyRowKind.defaultPlane, depth + 1, item, live: l != null), fkey);
+    for (final (id, suffix, kind, plabel) in originItems) {
+      final item = AssemblyLiveItem(id, plabel, hidden: l?.hiddenOriginItems.contains(id) ?? false);
+      w.add(_liveItemRow('$k$suffix', kind, depth + 1, item, live: l != null), fkey);
     }
   }
 

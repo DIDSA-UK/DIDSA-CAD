@@ -64,16 +64,15 @@ class PartToolbar extends StatelessWidget {
   /// (the Start button's bottom edge: see `PartScreen._startButtonBottomInset`). Include any bottom safe-area inset.
   final double bottomInset;
 
-  /// Stage 10b: whether all three reference planes are currently hidden -
-  /// mirrors [PartViewport]'s controlled `referencePlanesHidden`, the same
-  /// pattern [selectedPlane] already uses. Flips the toggle entry's
-  /// label/icon between "Hide"/"Show".
-  final bool referencePlanesHidden;
+  /// Stage 10b (Origin O3a: all seven Origin items): whether the whole
+  /// Origin is currently hidden. Flips the toggle entry's label/icon
+  /// between "Hide Origin"/"Show Origin".
+  final bool originHidden;
   final VoidCallback? onToggleReferencePlanes;
 
   /// Stage 11: the viewport's current display mode - mirrors
   /// [PartViewport]'s controlled `renderMode`, same pattern as
-  /// [referencePlanesHidden]. Renders one tappable entry per
+  /// [originHidden]. Renders one tappable entry per
   /// [ViewportRenderMode] value (not a single cycling toggle, since three
   /// states don't fit the "label names the next state" convention the
   /// Hide/Show entry above uses), with a check mark on whichever is active.
@@ -248,7 +247,7 @@ class PartToolbar extends StatelessWidget {
     this.anchor = PartToolbarAnchor.topLeft,
     this.topInset = 104,
     this.bottomInset = 16,
-    this.referencePlanesHidden = false,
+    this.originHidden = false,
     this.onToggleReferencePlanes,
     this.renderMode = ViewportRenderMode.shaded,
     this.onRenderModeChanged,
@@ -512,12 +511,12 @@ class PartToolbar extends StatelessWidget {
         const Divider(height: 1),
         ListTile(
           leading: SvgIcon(
-            referencePlanesHidden
+            originHidden
                 ? 'assets/icons/feature/parttoolbar_show_reference_planes.svg'
                 : 'assets/icons/feature/parttoolbar_hide_reference_planes.svg',
           ),
           title: Text(
-            referencePlanesHidden ? 'Show Reference Planes' : 'Hide Reference Planes',
+            originHidden ? 'Show Origin' : 'Hide Origin',
           ),
           onTap: onToggleReferencePlanes,
         ),

@@ -94,7 +94,7 @@ Future<ViewMenuAction?> showViewContextMenu(
   BuildContext context, {
   required Offset at,
   required bool isPerspective,
-  required bool referencePlanesHidden,
+  required bool originHidden,
 }) {
   return showContextMenu<ViewMenuAction>(context, at: at, [
     ActionSheetEntry(
@@ -117,8 +117,9 @@ Future<ViewMenuAction?> showViewContextMenu(
     ),
     ActionSheetEntry(
       action: ViewMenuAction.toggleReferencePlanes,
-      label: referencePlanesHidden ? 'Show Reference Planes' : 'Hide Reference Planes',
-      icon: referencePlanesHidden ? Icons.visibility : Icons.visibility_off,
+      // Origin O3a: all seven Origin items (the point, the axes, the planes).
+      label: originHidden ? 'Show Origin' : 'Hide Origin',
+      icon: originHidden ? Icons.visibility : Icons.visibility_off,
     ),
     const ActionSheetEntry(
       action: ViewMenuAction.resetView,

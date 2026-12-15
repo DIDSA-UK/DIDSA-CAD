@@ -35,6 +35,7 @@ import 'assembly_hover_link.dart';
 import 'assembly_instance_render.dart';
 import 'render_mode.dart';
 import 'scene_preferences.dart';
+import 'origin_items.dart';
 import 'screen_projection.dart';
 import 'section_gizmo.dart';
 import 'section_plane.dart';
@@ -816,6 +817,10 @@ class PartViewport extends StatefulWidget {
   /// Every default plane is hidden.
   bool get referencePlanesHidden => hiddenReferencePlanes.length >= ReferencePlaneKind.values.length;
 
+  /// Origin O3a: which of the Origin point and axes are hidden (`"origin"`, `"x"`, `"y"`, `"z"`; the planes are
+  /// [hiddenReferencePlanes]). A hidden item is neither drawn ([OriginItemsPainter]) nor picked.
+  final Set<String> hiddenOriginItems;
+
   /// Stage 11: which of [ViewportRenderMode]'s three display modes is
   /// currently active - controls whether [bodies]' filled faces are drawn
   /// at all ([ViewportRenderMode.showsFilledFaces]) and whether their real
@@ -1096,23 +1101,11 @@ class PartViewport extends StatefulWidget {
   /// with no separate camera-change plumbing needed.
   final SketchPlaneBasis? sketchOrientationBasis;
 
-  /// Bug fix ("XYZ triad hidden behind any open tool panel",
-  /// `docs/roadmap.md`): [_ScenePainter] normally draws the orientation
-  /// triad (`triad.dart`'s `paintTriad`) at a fixed screen-space bottom-left
-  /// offset - every tool panel/picker ribbon `PartScreen` overlays on top of
-  /// this widget (`PatternPanel`, `ExtrudePanel`, `FilletPanel`, ... - see
-  /// `PartScreen._anyToolPanelOpen`) sits in that same corner and covers it
-  /// completely. When true, [_ScenePainter] instead anchors the triad to the
-  /// world origin's own projected screen position (following the camera the
-  /// same way [buildReferencePlaneNode]'s real 3D-space geometry already
-  /// does, just computed in screen space here since the triad itself is a
-  /// fixed-size 2D overlay, not real scene geometry) - clamped back onto
-  /// screen if the origin projects near/past an edge, and falling back to
-  /// the fixed corner if the origin is behind the camera entirely (mirrors
-  /// [worldToScreen]'s own null-when-behind-camera contract). `false` (the
-  /// default) keeps the original always-fixed-corner behavior for every
-  /// caller that doesn't pass this.
-  final bool anchorTriadAtOrigin;
+  /// Whether [_ScenePainter] paints the orientation triad (`triad.dart`'s `paintTriad`) in its fixed bottom-left corner. Origin
+  /// O3a (owner decision D3, `docs/origin-scope.md`): every tool panel `PartScreen` overlays sits in that corner, so it passes
+  /// false while one is open (`PartScreen._anyToolPanelOpen`) and the triad is not painted; the Origin's own point and axes, drawn
+  /// at world zero, show the orientation there instead. (It used to follow the origin: `anchorTriadAtOrigin`, deleted.)
+  final bool showTriad;
 
   const PartViewport({
     super.key,
@@ -1196,6 +1189,7 @@ class PartViewport extends StatefulWidget {
     this.transientCoarsePreviewBodies = const [],
     this.skippedPreviewBodyIds = const {},
     this.hiddenReferencePlanes = const {},
+    this.hiddenOriginItems = const {},
     this.renderMode = ViewportRenderMode.shaded,
     this.bgColourHex = ViewPreferences.defaultBgColourHex,
     this.bodyColourHex = ViewPreferences.defaultBodyColourHex,
@@ -1241,7 +1235,7 @@ class PartViewport extends StatefulWidget {
     this.initialViewRotationQuarterTurns = 0,
     this.initialViewBasis,
     this.sketchOrientationBasis,
-    this.anchorTriadAtOrigin = false,
+    this.showTriad = true,
   });
 
   @override
@@ -5894,8 +5888,11 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         componentEntityHit.rayT > meshHit.rayT + kFaceOcclusionEpsilon) {
       componentEntityHit = null;
     }
+    // Origin O3a: the Origin point and axes, picked in screen space over everything (they are drawn over the scene); last, so a
+    // body vertex or edge exactly on them wins a tie.
+    final originHit = _hoverHitTestOrigin(cursor, ray, camera);
     final candidates =
-        [meshHit, planeHit, componentHit, componentEntityHit].whereType<HoverHit>().toList();
+        [meshHit, planeHit, componentHit, componentEntityHit, originHit].whereType<HoverHit>().toList();
     if (candidates.isEmpty) {
       _hoverHit = null;
       return;
@@ -5943,7 +5940,10 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// for why.
   static int _hoverHitTier(HoverHit hit) => switch (hit.entity.kind) {
         SelectionEntityKind.vertex => 0,
+        // Origin O3a: the Origin point ranks with a vertex, an Origin axis with an edge.
+        SelectionEntityKind.originPoint => 0,
         SelectionEntityKind.edge => 1,
+        SelectionEntityKind.originAxis => 1,
         // A curve-feature hit is produced via hitTestBodies'/hitTestAllCandidates'
         // own `bestEdge` slot (see their shared `body.isCurve` branch), so it
         // shares edge's own tier rather than falling into the coarser wildcard.
@@ -6071,6 +6071,29 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// data - see [_toLocalRay]'s own doc comment for the full reasoning).
   /// Both parameters are the exact same ray for every non-assembly/
   /// root-focused caller, so this is a no-op widening there.
+  /// Origin O3a: whether the Origin point and axes take part at all - not in the sketcher (its own origin is a sketch point) nor while
+  /// a draw cursor is in use.
+  bool get _originPickable => widget.sketchPlaneBasis == null && !widget.drawCursorMode;
+
+  /// Origin O3a: the Origin point or axis under [cursor] ([hitTestOriginItems]), gated on the selection filter's
+  /// [SelectionFilterState.originPoint] / [SelectionFilterState.originAxis] and [PartViewport.hiddenOriginItems]. Its
+  /// [HoverHit.rayT] is the item's depth along [ray] ([originItemRayDistance]).
+  HoverHit? _hoverHitTestOrigin(Offset cursor, vm.Ray ray, Camera camera) {
+    final filter = widget.selectionFilter;
+    if (!_originPickable || (!filter.originPoint && !filter.originAxis)) return null;
+    final geometry = originScreenGeometry(camera, _viewportSize);
+    if (geometry == null) return null;
+    final hit = hitTestOriginItems(
+      geometry,
+      cursor,
+      hidden: widget.hiddenOriginItems,
+      pickPoint: filter.originPoint,
+      pickAxes: filter.originAxis,
+    );
+    if (hit == null) return null;
+    return HoverHit(entity: hit.entity, rayT: originItemRayDistance(ray, hit.entity), pixelDistance: hit.pixelDistance);
+  }
+
   HoverHit? _hoverHitTestPlanes(vm.Ray worldRay, vm.Ray localRay) {
     if (!widget.selectionFilter.plane) return null;
     final referenceHit = hitTestReferencePlanes(worldRay, hidden: widget.hiddenReferencePlanes);
@@ -6193,7 +6216,9 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
             orthographicHalfHeight: _orthographicHalfHeightOf(camera),
             fovRadiansY: _perspectiveFovOf(camera),
           );
-    return meshHit != null || _hoverHitTestPlanes(ray, localRay) != null;
+    return meshHit != null ||
+        _hoverHitTestPlanes(ray, localRay) != null ||
+        _hoverHitTestOrigin(screenPosition, ray, camera) != null;
   }
 
   /// Starts the long-press timer when [downScreen] lands on genuinely empty
@@ -7363,6 +7388,8 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
           faceTriangles.addAll(_worldTrianglesForOccurrence(entity.occurrenceId));
         case SelectionEntityKind.referencePlane:
         case SelectionEntityKind.createPlane:
+        case SelectionEntityKind.originPoint:
+        case SelectionEntityKind.originAxis:
           // C5: a selected plane's highlight is its own quad rendering
           // straight from [widget.selectedEntities] (see
           // [_syncReferencePlaneNodes]/[_syncCreatePlaneNodes]'s own
@@ -7683,6 +7710,11 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
           width: kHighlightEdgeStrokeWidth,
           alwaysOnTop: alwaysOnTop,
         );
+      case SelectionEntityKind.originPoint:
+      case SelectionEntityKind.originAxis:
+        // Origin O3a: the origin overlay paints its own hover / selection
+        // highlight in screen space ([paintOriginItems]).
+        return null;
       case SelectionEntityKind.referencePlane:
         final plane = entity.referencePlaneKind;
         if (plane == null) return null;
@@ -7902,11 +7934,25 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
                       if (_selectedActiveSketchEdgesNode != null) _selectedActiveSketchEdgesNode!,
                       if (_selectedActiveSketchVerticesNode != null) _selectedActiveSketchVerticesNode!,
                     ],
-                    anchorTriadAtOrigin: widget.anchorTriadAtOrigin,
+                    showTriad: widget.showTriad,
                   ),
                 ),
               ),
             ),
+            // Origin O3a: the Origin point and axes at world zero, a screen-constant size, over the scene.
+            if (widget.sketchPlaneBasis == null && widget.hiddenOriginItems.length < 4)
+              IgnorePointer(
+                child: CustomPaint(
+                  key: const ValueKey('origin-items'),
+                  size: size,
+                  painter: OriginItemsPainter(
+                    geometry: originScreenGeometry(_camera.cameraFor(size), size),
+                    hidden: widget.hiddenOriginItems,
+                    hovered: widget.selectionMode && _hoverHit != null ? originItemIdsOf([_hoverHit!.entity]) : const {},
+                    selected: originItemIdsOf(widget.selectedEntities),
+                  ),
+                ),
+              ),
             if (pivotMarkerScreen != null)
               IgnorePointer(
                 child: CustomPaint(
@@ -8253,8 +8299,8 @@ class _ScenePainter extends CustomPainter {
   /// Runs with the canvas size right before [Scene.render]: per-frame, build-free updates (the batched edges' width).
   final void Function(Size canvasSize)? beforeRender;
 
-  /// See [PartViewport.anchorTriadAtOrigin]'s own doc comment.
-  final bool anchorTriadAtOrigin;
+  /// See [PartViewport.showTriad].
+  final bool showTriad;
 
   /// `paint` runs every frame, so this guards [paint]'s diagnostic logging to
   /// fire only once - the first call already proves `scene.render` (the
@@ -8267,13 +8313,12 @@ class _ScenePainter extends CustomPainter {
     required this.size,
     this.beforeRender,
     this.polylineCarryingNodes = const [],
-    this.anchorTriadAtOrigin = false,
+    this.showTriad = true,
   });
 
   /// Distance of the triad's center from each edge of the viewport - large
   /// enough that its arms (see [paintTriad]'s `armLength`) and axis labels
-  /// never clip against the corner. Also [triadCenterFor]'s own clamp
-  /// margin, so an origin-anchored triad never clips against an edge either.
+  /// never clip against the corner ([triadCornerFor]).
   static const double _triadMargin = 44;
 
   @override
@@ -8303,20 +8348,11 @@ class _ScenePainter extends CustomPainter {
     if (isFirstPaint) {
       debugPrint('[PartViewport] _ScenePainter.paint: first frame, scene.render() returned');
     }
-    // Bottom-left by default, per the project brief's own stated preference
-    // - drawn last so it stays on top of the rendered scene. Bug fix ("XYZ
-    // triad hidden behind any open tool panel"): [anchorTriadAtOrigin] (set
-    // while any tool panel/picker ribbon covers this corner - see
-    // `PartScreen._anyToolPanelOpen`) re-anchors to the world origin's own
-    // projected position instead, so the triad stays visible alongside the
-    // open panel rather than underneath it.
-    final triadCenter = triadCenterFor(
-      perspectiveCamera,
-      canvasSize,
-      anchorAtOrigin: anchorTriadAtOrigin,
-      margin: _triadMargin,
-    );
-    paintTriad(canvas, triadCenter, triadAxes(perspectiveCamera));
+    // Bottom-left, per the project brief's own stated preference - drawn last so it stays on top of the rendered scene. Not
+    // painted while a tool panel covers that corner ([showTriad], Origin O3a D3).
+    if (showTriad) {
+      paintTriad(canvas, triadCornerFor(canvasSize, margin: _triadMargin), triadAxes(perspectiveCamera));
+    }
   }
 
   @override

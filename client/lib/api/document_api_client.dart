@@ -63,9 +63,13 @@ class PartDto {
   /// three default reference planes are.
   final List<String> hiddenFeatureIds;
 
-  /// Which default planes are hidden: `"XY"`, `"XZ"`, `"YZ"`. An older backend that only sends the all-or-nothing
-  /// `reference_planes_hidden` bool reads as all three (see [hiddenReferencePlanesFromJson]).
-  final Set<String> hiddenReferencePlanes;
+  /// Origin O3a: which of the seven Origin items are hidden ([kOriginItemIds]: `"origin"`, `"x"`, `"y"`, `"z"`, `"XY"`, `"XZ"`,
+  /// `"YZ"`), from `hidden_origin_items`; an older backend's plane fields read as just the planes (see
+  /// [hiddenOriginItemsFromJson]).
+  final Set<String> hiddenOriginItems;
+
+  /// Which default planes are hidden: `"XY"`, `"XZ"`, `"YZ"` (the planes of [hiddenOriginItems]).
+  Set<String> get hiddenReferencePlanes => hiddenOriginItems.where(kReferencePlaneApiValues.contains).toSet();
 
   /// All three default planes are hidden.
   bool get referencePlanesHidden => hiddenReferencePlanes.length >= kReferencePlaneApiValues.length;
@@ -86,7 +90,7 @@ class PartDto {
     this.defaultMaterial,
     this.bodyMaterialAssignments = const {},
     this.hiddenFeatureIds = const [],
-    this.hiddenReferencePlanes = const {},
+    this.hiddenOriginItems = const {},
   });
 
   factory PartDto.fromJson(Map<String, dynamic> json) => PartDto(
@@ -109,12 +113,24 @@ class PartDto {
           (k, v) => MapEntry(k, MaterialAssignmentDto.fromJson(v as Map<String, dynamic>)),
         ),
         hiddenFeatureIds: (json['hidden_feature_ids'] as List? ?? const []).cast<String>(),
-        hiddenReferencePlanes: hiddenReferencePlanesFromJson(json),
+        hiddenOriginItems: hiddenOriginItemsFromJson(json),
       );
 }
 
 /// The three default planes' API values, in the order the build tree lists them.
 const List<String> kReferencePlaneApiValues = ['XY', 'XZ', 'YZ'];
+
+/// Origin O3a: the seven Origin items' API ids (`docs/origin-scope.md` section 3) - the point, the three axes, the three planes - in
+/// the order the tree lists them.
+const List<String> kOriginItemIds = ['origin', 'x', 'y', 'z', 'XY', 'XZ', 'YZ'];
+
+/// Reads which Origin items are hidden from a Part or visibility response: `hidden_origin_items` when present, otherwise (an
+/// older backend) just the planes [hiddenReferencePlanesFromJson] reads.
+Set<String> hiddenOriginItemsFromJson(Map<String, dynamic> json) {
+  final list = json['hidden_origin_items'];
+  if (list is List) return list.whereType<String>().where(kOriginItemIds.contains).toSet();
+  return hiddenReferencePlanesFromJson(json);
+}
 
 /// Reads which default planes are hidden from a Part or visibility response: the per-plane `hidden_reference_planes` list
 /// when present, otherwise the older `reference_planes_hidden` bool (true meaning all three), so a new client still works
@@ -131,16 +147,21 @@ Set<String> hiddenReferencePlanesFromJson(Map<String, dynamic> json) {
 /// it never patches it.
 class PartVisibilityDto {
   final Set<String> hiddenFeatureIds;
-  final Set<String> hiddenReferencePlanes;
 
-  const PartVisibilityDto({required this.hiddenFeatureIds, this.hiddenReferencePlanes = const {}});
+  /// Origin O3a: the hidden Origin items (as [PartDto.hiddenOriginItems]).
+  final Set<String> hiddenOriginItems;
+
+  const PartVisibilityDto({required this.hiddenFeatureIds, this.hiddenOriginItems = const {}});
+
+  /// The hidden default planes (the planes of [hiddenOriginItems]).
+  Set<String> get hiddenReferencePlanes => hiddenOriginItems.where(kReferencePlaneApiValues.contains).toSet();
 
   /// All three default planes are hidden.
   bool get referencePlanesHidden => hiddenReferencePlanes.length >= kReferencePlaneApiValues.length;
 
   factory PartVisibilityDto.fromJson(Map<String, dynamic> json) => PartVisibilityDto(
         hiddenFeatureIds: ((json['hidden_feature_ids'] as List? ?? const []).cast<String>()).toSet(),
-        hiddenReferencePlanes: hiddenReferencePlanesFromJson(json),
+        hiddenOriginItems: hiddenOriginItemsFromJson(json),
       );
 }
 
@@ -222,11 +243,21 @@ Map<String, dynamic> _chamferEdgeOptionsToJson(Map<int, ChamferEdgeOptionsDto> o
 /// cache) could never resolve, always a `missing_reference` 422.
 class MeasureEntityRefDto {
   final String occurrenceId;
-  final SubShapeRefDto subshapeRef;
 
-  const MeasureEntityRefDto({required this.occurrenceId, required this.subshapeRef});
+  /// A Body sub-shape, or null when [originItem] is given (exactly one of the two).
+  final SubShapeRefDto? subshapeRef;
 
-  Map<String, dynamic> toJson() => {'occurrence_id': occurrenceId, 'subshape_ref': subshapeRef.toJson()};
+  /// Origin O3a: an Origin item of the occurrence's Part ([kOriginItemIds]), placed by the occurrence's transform.
+  final String? originItem;
+
+  const MeasureEntityRefDto({required this.occurrenceId, this.subshapeRef, this.originItem})
+      : assert((subshapeRef == null) != (originItem == null), 'give subshapeRef or originItem');
+
+  Map<String, dynamic> toJson() => {
+        'occurrence_id': occurrenceId,
+        if (subshapeRef != null) 'subshape_ref': subshapeRef!.toJson(),
+        if (originItem != null) 'origin_item': originItem,
+      };
 }
 
 /// Measure tool: the wire counterpart to the backend's `AxisSchema` - a
@@ -272,6 +303,10 @@ class MeasurementResultDto {
   final bool? axesParallel;
   final double? normalDistance;
   final bool? facesParallel;
+
+  /// Origin O3a: the angle (degrees, 0-90) between two lines, two planes or a line and a plane, when one of them is an Origin
+  /// axis or plane.
+  final double? angleDegrees;
   // Volume (mm^3)/mass (g) of every distinct Body among the request's refs,
   // keyed by Body id - see the backend's `MeasurementResultSchema` for the
   // exact population rules (a Body with no material assigned is simply
@@ -297,6 +332,7 @@ class MeasurementResultDto {
     this.axesParallel,
     this.normalDistance,
     this.facesParallel,
+    this.angleDegrees,
     this.bodyVolumes,
     this.bodyMasses,
   });
@@ -326,6 +362,7 @@ class MeasurementResultDto {
         axesParallel: json['axes_parallel'] as bool?,
         normalDistance: (json['normal_distance'] as num?)?.toDouble(),
         facesParallel: json['faces_parallel'] as bool?,
+        angleDegrees: (json['angle_degrees'] as num?)?.toDouble(),
         bodyVolumes: _doubleMap(json['body_volumes']),
         bodyMasses: _doubleMap(json['body_masses']),
       );
@@ -552,9 +589,13 @@ class PointRefDto {
   final SubShapeRefDto? vertexRef;
   final SketchEntityRefDto? sketchPointRef;
 
-  const PointRefDto({this.vertexRef, this.sketchPointRef});
+  /// Origin O3a: `"origin"`, the part origin (`docs/origin-scope.md` section 4.2).
+  final String? fixedPoint;
+
+  const PointRefDto({this.vertexRef, this.sketchPointRef, this.fixedPoint});
 
   factory PointRefDto.fromJson(Map<String, dynamic> json) => PointRefDto(
+        fixedPoint: json['fixed_point'] as String?,
         vertexRef: json['vertex_ref'] == null
             ? null
             : SubShapeRefDto.fromJson(json['vertex_ref'] as Map<String, dynamic>),
@@ -566,6 +607,7 @@ class PointRefDto {
   Map<String, dynamic> toJson() => {
         if (vertexRef != null) 'vertex_ref': vertexRef!.toJson(),
         if (sketchPointRef != null) 'sketch_point_ref': sketchPointRef!.toJson(),
+        if (fixedPoint != null) 'fixed_point': fixedPoint,
       };
 }
 
@@ -709,60 +751,33 @@ class OffsetSourceRefDto {
       };
 }
 
-/// Pattern/Mirror scoping's Phase 2: the wire counterpart to the backend's
-/// `PatternDirectionRefSchema` - exactly one of [edgeRef]/[sketchLineRef]/
-/// [fixedAxis] should be supplied (a straight Body edge, a straight Sketch
-/// Line, or a fixed world X/Y/Z axis), matching [PlaneRefDto]'s own "one of
-/// three optional fields" convention.
-class PatternDirectionRefDto {
-  final SubShapeRefDto? edgeRef;
-  final SketchEntityRefDto? sketchLineRef;
+/// The origin (`docs/origin-scope.md` section 4.2, O3a): the wire counterpart to the backend's `AxisRefSchema`, which replaced
+/// `PatternDirectionRefSchema` and `PatternAxisRefSchema` (O1) and keeps their keys. Exactly one of [fixedAxis] (an Origin axis, `"x"` /
+/// `"y"` / `"z"`, through the part origin), [edgeRef] (a straight Body edge, its line; or a circular one, its axis), [faceRef] (a
+/// cylindrical Body face, its axis) or [sketchLineRef] (a Sketch Line). Used for every axis field: Revolve's `axis`, Pattern's directions
+/// and axis, Surface's and Move Face's direction, Move Body's rotation axis. A direction-only use (a pattern direction) reads the same
+/// reference and ignores where it passes; a circular edge is not a direction.
+class AxisRefDto {
   final String? fixedAxis;
-
-  const PatternDirectionRefDto({this.edgeRef, this.sketchLineRef, this.fixedAxis});
-
-  factory PatternDirectionRefDto.fromJson(Map<String, dynamic> json) => PatternDirectionRefDto(
-        edgeRef: json['edge_ref'] == null
-            ? null
-            : SubShapeRefDto.fromJson(json['edge_ref'] as Map<String, dynamic>),
-        sketchLineRef: json['sketch_line_ref'] == null
-            ? null
-            : SketchEntityRefDto.fromJson(json['sketch_line_ref'] as Map<String, dynamic>),
-        fixedAxis: json['fixed_axis'] as String?,
-      );
-
-  Map<String, dynamic> toJson() => {
-        if (edgeRef != null) 'edge_ref': edgeRef!.toJson(),
-        if (sketchLineRef != null) 'sketch_line_ref': sketchLineRef!.toJson(),
-        if (fixedAxis != null) 'fixed_axis': fixedAxis,
-      };
-}
-
-/// Pattern/Mirror scoping's Phase 4: the wire counterpart to the backend's
-/// `PatternAxisRefSchema` - exactly one of [edgeRef]/[faceRef]/
-/// [sketchLineRef] should be supplied (a circular Body edge, a cylindrical
-/// Body face, or a Sketch Line), matching [PatternDirectionRefDto]'s own
-/// "one of three optional fields" convention.
-class PatternAxisRefDto {
   final SubShapeRefDto? edgeRef;
   final SubShapeRefDto? faceRef;
   final SketchEntityRefDto? sketchLineRef;
 
-  const PatternAxisRefDto({this.edgeRef, this.faceRef, this.sketchLineRef});
+  const AxisRefDto({this.fixedAxis, this.edgeRef, this.faceRef, this.sketchLineRef});
 
-  factory PatternAxisRefDto.fromJson(Map<String, dynamic> json) => PatternAxisRefDto(
-        edgeRef: json['edge_ref'] == null
-            ? null
-            : SubShapeRefDto.fromJson(json['edge_ref'] as Map<String, dynamic>),
-        faceRef: json['face_ref'] == null
-            ? null
-            : SubShapeRefDto.fromJson(json['face_ref'] as Map<String, dynamic>),
-        sketchLineRef: json['sketch_line_ref'] == null
-            ? null
-            : SketchEntityRefDto.fromJson(json['sketch_line_ref'] as Map<String, dynamic>),
+  /// The Origin axis [axis] (`"x"`, `"y"` or `"z"`).
+  const AxisRefDto.fixed(String axis) : this(fixedAxis: axis);
+
+  factory AxisRefDto.fromJson(Map<String, dynamic> json) => AxisRefDto(
+        fixedAxis: json['fixed_axis'] as String?,
+        edgeRef: json['edge_ref'] == null ? null : SubShapeRefDto.fromJson(json['edge_ref'] as Map<String, dynamic>),
+        faceRef: json['face_ref'] == null ? null : SubShapeRefDto.fromJson(json['face_ref'] as Map<String, dynamic>),
+        sketchLineRef:
+            json['sketch_line_ref'] == null ? null : SketchEntityRefDto.fromJson(json['sketch_line_ref'] as Map<String, dynamic>),
       );
 
   Map<String, dynamic> toJson() => {
+        if (fixedAxis != null) 'fixed_axis': fixedAxis,
         if (edgeRef != null) 'edge_ref': edgeRef!.toJson(),
         if (faceRef != null) 'face_ref': faceRef!.toJson(),
         if (sketchLineRef != null) 'sketch_line_ref': sketchLineRef!.toJson(),
@@ -971,10 +986,9 @@ class FeatureDto {
   /// symmetric chamfer (and for every other Feature type).
   final Map<int, ChamferEdgeOptionsDto> edgeOptions;
 
-  /// Prompt F: only present on a `"revolve"` Feature - the Sketch Line
-  /// reference the Profile is revolved around. Not required to belong to
-  /// the same Sketch as [sketchFeatureId] (confirmed decision - see the
-  /// backend's `RevolveFeature` docstring).
+  /// Prompt F: only on a `"revolve"` / `"revolve_surface"` Feature whose axis
+  /// is a Sketch Line: that Line (from [axis], or an older backend's
+  /// `axis_ref`). Null for an axis of another kind (O3a): read [axis].
   final SketchEntityRefDto? axisRef;
 
   /// Prompt F: only present on a `"revolve"` Feature - the sweep angle in
@@ -1105,9 +1119,9 @@ class FeatureDto {
   /// Pattern/Mirror scoping's Phase 2 - only present on a `"pattern"`
   /// Feature: the first (required) repeat direction (a straight Body edge,
   /// a straight Sketch Line, or a fixed world axis - see
-  /// [PatternDirectionRefDto]), how many instances ([count1]) [spacing1]
+  /// [AxisRefDto]), how many instances ([count1]) [spacing1]
   /// apart, optionally flipped ([reverse1]).
-  final PatternDirectionRefDto? direction1;
+  final AxisRefDto? direction1;
   final int? count1;
   final double? spacing1;
   final bool reverse1;
@@ -1117,7 +1131,7 @@ class FeatureDto {
   /// `"pattern"` Feature: the optional second repeat direction for a 2D
   /// grid pattern, same shape as [direction1]/[count1]/[spacing1]/
   /// [reverse1].
-  final PatternDirectionRefDto? direction2;
+  final AxisRefDto? direction2;
   final int count2;
   final double spacing2;
   final bool reverse2;
@@ -1132,9 +1146,9 @@ class FeatureDto {
 
   /// Pattern/Mirror scoping's Phase 4 - only present (and only meaningful
   /// when [patternType] is `"circular"`) on a `"pattern"` Feature: the axis
-  /// to rotate around (a circular Body edge, a cylindrical Body face, or a
-  /// Sketch Line - see [PatternAxisRefDto]).
-  final PatternAxisRefDto? axis;
+  /// to rotate around (see [AxisRefDto]). O3a: also a `"revolve"` /
+  /// `"revolve_surface"` Feature's `axis` (the same wire key and type).
+  final AxisRefDto? axis;
   final int countAngular;
   final double angleTotal;
   final bool reverseAngular;
@@ -1181,7 +1195,7 @@ class FeatureDto {
 
   /// Present on a `"surface"` Feature - which direction it extrudes
   /// [sketchFeatureId]'s wire along (a Body edge, a Sketch Line, or a fixed
-  /// world axis - reuses [PatternDirectionRefDto] verbatim, same type
+  /// world axis - reuses [AxisRefDto] verbatim, same type
   /// [direction1]/[direction2] already use). Null (the default) extrudes
   /// normal to the backing Sketch's own host plane, matching an `"extrude"`
   /// Feature's own implicit direction. Also reused, unchanged, on a
@@ -1189,7 +1203,7 @@ class FeatureDto {
   /// [directionDistance] below) - both wire keys (`direction_ref`) are
   /// identical, and a [FeatureDto] instance is only ever one Feature type
   /// at a time, so no separate field is needed.
-  final PatternDirectionRefDto? directionRef;
+  final AxisRefDto? directionRef;
 
   /// Direct Editing family, fifth entry - only present on a `"move_face"`
   /// Feature using its direction-of-edge mode: the signed distance to move
@@ -1312,12 +1326,12 @@ class FeatureDto {
 
   /// Direct Editing family, third entry - only present on a `"move_body"`
   /// Feature: the axis rotated around (a Body edge, a cylindrical Body
-  /// face, or a Sketch Line - reuses [PatternAxisRefDto] verbatim, same
+  /// face, or a Sketch Line - reuses [AxisRefDto] verbatim, same
   /// type [axis] already uses for Circular Pattern). Null means no
   /// rotation - translate-only is the common case. Named distinctly from
   /// [axis] - that field's wire key is `axis` (Pattern's own), this one's
   /// is `rotation_axis`, an unrelated Feature type and wire key.
-  final PatternAxisRefDto? rotationAxis;
+  final AxisRefDto? rotationAxis;
 
   /// Direct Editing family, third entry - only present on a `"move_body"`
   /// Feature: the sweep angle in degrees rotated around [rotationAxis].
@@ -1554,7 +1568,9 @@ class FeatureDto {
         // line ref threw, so the create response and the whole feature list failed to parse.
         axisRef: json['axis_ref'] is Map<String, dynamic> && (json['axis_ref'] as Map<String, dynamic>).containsKey('sketch_id')
             ? SketchEntityRefDto.fromJson(json['axis_ref'] as Map<String, dynamic>)
-            : null,
+            : (json['axis'] is Map<String, dynamic> && (json['axis'] as Map<String, dynamic>)['sketch_line_ref'] is Map<String, dynamic>
+                ? SketchEntityRefDto.fromJson((json['axis'] as Map<String, dynamic>)['sketch_line_ref'] as Map<String, dynamic>)
+                : null),
         angle: (json['angle'] as num?)?.toDouble(),
         mode: json['mode'] as String?,
         profileRefs: (json['profile_refs'] as List?)
@@ -1596,20 +1612,20 @@ class FeatureDto {
             : PlaneRefDto.fromJson(json['mirror_plane'] as Map<String, dynamic>),
         direction1: json['direction_1'] == null
             ? null
-            : PatternDirectionRefDto.fromJson(json['direction_1'] as Map<String, dynamic>),
+            : AxisRefDto.fromJson(json['direction_1'] as Map<String, dynamic>),
         count1: json['count_1'] as int?,
         spacing1: (json['spacing_1'] as num?)?.toDouble(),
         reverse1: json['reverse_1'] as bool? ?? false,
         direction2: json['direction_2'] == null
             ? null
-            : PatternDirectionRefDto.fromJson(json['direction_2'] as Map<String, dynamic>),
+            : AxisRefDto.fromJson(json['direction_2'] as Map<String, dynamic>),
         count2: json['count_2'] as int? ?? 1,
         spacing2: (json['spacing_2'] as num?)?.toDouble() ?? 0.0,
         reverse2: json['reverse_2'] as bool? ?? false,
         patternType: json['pattern_type'] as String?,
         axis: json['axis'] == null
             ? null
-            : PatternAxisRefDto.fromJson(json['axis'] as Map<String, dynamic>),
+            : AxisRefDto.fromJson(json['axis'] as Map<String, dynamic>),
         countAngular: json['count_angular'] as int? ?? 1,
         angleTotal: (json['angle_total'] as num?)?.toDouble() ?? 360.0,
         reverseAngular: json['reverse_angular'] as bool? ?? false,
@@ -1622,7 +1638,7 @@ class FeatureDto {
         warnings: (json['warnings'] as List?)?.cast<String>() ?? const [],
         directionRef: json['direction_ref'] == null
             ? null
-            : PatternDirectionRefDto.fromJson(json['direction_ref'] as Map<String, dynamic>),
+            : AxisRefDto.fromJson(json['direction_ref'] as Map<String, dynamic>),
         bodyIds: (json['body_ids'] as List?)?.cast<String>() ?? const [],
         operation: json['operation'] as String?,
         curveType: json['curve_type'] as String?,
@@ -1667,7 +1683,7 @@ class FeatureDto {
         moveBodyCopy: json['make_copy'] as bool?,
         rotationAxis: json['rotation_axis'] == null
             ? null
-            : PatternAxisRefDto.fromJson(json['rotation_axis'] as Map<String, dynamic>),
+            : AxisRefDto.fromJson(json['rotation_axis'] as Map<String, dynamic>),
         rotationAngleDegrees: (json['rotation_angle_degrees'] as num?)?.toDouble(),
         // `type`-guarded, unlike every other field here: `create_plane`'s
         // own `faceRefs` (above, List<PlaneRefDto>) uses the identical wire
@@ -4008,7 +4024,8 @@ class DocumentApiClient {
   /// Hides ([hidden] true) or shows every target named: explicit [featureIds], whole [categories] (`plane`, `sketch`,
   /// `curve`, `body`, `surface`, resolved on the server from each Feature's `produces` when the call is made) and the
   /// default reference planes ([referencePlanes] for all three, [referencePlaneIds] for single ones: `"XY"`, `"XZ"`,
-  /// `"YZ"`). At least one target is needed. Returns the Part's whole state.
+  /// `"YZ"`), and Origin items ([originItemIds], any of [kOriginItemIds]; Origin O3a). At least one target is needed. Returns
+  /// the Part's whole state.
   Future<PartVisibilityDto> setVisibility(
     String partId, {
     required bool hidden,
@@ -4016,6 +4033,7 @@ class DocumentApiClient {
     List<String> categories = const [],
     bool referencePlanes = false,
     List<String> referencePlaneIds = const [],
+    List<String> originItemIds = const [],
   }) =>
       _send(
         () => _httpClient.patch(
@@ -4027,6 +4045,7 @@ class DocumentApiClient {
                 'categories': categories,
                 'reference_planes': referencePlanes,
                 if (referencePlaneIds.isNotEmpty) 'reference_plane_ids': referencePlaneIds,
+                if (originItemIds.isNotEmpty) 'origin_item_ids': originItemIds,
               }),
             ),
         (body) => PartVisibilityDto.fromJson(body as Map<String, dynamic>),
@@ -4229,7 +4248,7 @@ class DocumentApiClient {
     required String sketchFeatureId,
     required double startDistance,
     required double endDistance,
-    PatternDirectionRefDto? directionRef,
+    AxisRefDto? directionRef,
     List<SketchEntityRefDto> profileRefs = const [],
   }) =>
       _send(
@@ -4258,7 +4277,7 @@ class DocumentApiClient {
     String? sketchFeatureId,
     double? startDistance,
     double? endDistance,
-    PatternDirectionRefDto? directionRef,
+    AxisRefDto? directionRef,
     List<SketchEntityRefDto>? profileRefs,
   }) =>
       _send(
@@ -4627,7 +4646,7 @@ class DocumentApiClient {
     String partId, {
     required String bodyId,
     required List<double> delta,
-    PatternAxisRefDto? rotationAxis,
+    AxisRefDto? rotationAxis,
     double rotationAngleDegrees = 0.0,
     bool copy = false,
   }) =>
@@ -4662,7 +4681,7 @@ class DocumentApiClient {
     String featureId, {
     String? bodyId,
     List<double>? delta,
-    PatternAxisRefDto? rotationAxis,
+    AxisRefDto? rotationAxis,
     double? rotationAngleDegrees,
     bool? copy,
   }) =>
@@ -4791,7 +4810,7 @@ class DocumentApiClient {
     required List<SubShapeRefDto> faceRefs,
     double? offsetDistance,
     List<double>? delta,
-    PatternDirectionRefDto? directionRef,
+    AxisRefDto? directionRef,
     double? directionDistance,
   }) =>
       _send(
@@ -4828,7 +4847,7 @@ class DocumentApiClient {
     List<SubShapeRefDto>? faceRefs,
     double? offsetDistance,
     List<double>? delta,
-    PatternDirectionRefDto? directionRef,
+    AxisRefDto? directionRef,
     double? directionDistance,
   }) =>
       _send(
@@ -4986,15 +5005,15 @@ class DocumentApiClient {
     required List<String> sourceBodyIds,
     List<String> sourceFeatureIds = const [],
     String patternType = 'rectangular',
-    PatternDirectionRefDto? direction1,
+    AxisRefDto? direction1,
     int count1 = 1,
     double spacing1 = 0.0,
     bool reverse1 = false,
-    PatternDirectionRefDto? direction2,
+    AxisRefDto? direction2,
     int count2 = 1,
     double spacing2 = 0.0,
     bool reverse2 = false,
-    PatternAxisRefDto? axis,
+    AxisRefDto? axis,
     int countAngular = 1,
     double angleTotal = 360.0,
     bool reverseAngular = false,
@@ -5053,15 +5072,15 @@ class DocumentApiClient {
     required List<String> sourceBodyIds,
     List<String> sourceFeatureIds = const [],
     String patternType = 'rectangular',
-    PatternDirectionRefDto? direction1,
+    AxisRefDto? direction1,
     int count1 = 1,
     double spacing1 = 0.0,
     bool reverse1 = false,
-    PatternDirectionRefDto? direction2,
+    AxisRefDto? direction2,
     int count2 = 1,
     double spacing2 = 0.0,
     bool reverse2 = false,
-    PatternAxisRefDto? axis,
+    AxisRefDto? axis,
     int countAngular = 1,
     double angleTotal = 360.0,
     bool reverseAngular = false,
@@ -5116,15 +5135,15 @@ class DocumentApiClient {
     String featureId, {
     List<String>? sourceBodyIds,
     List<String>? sourceFeatureIds,
-    PatternDirectionRefDto? direction1,
+    AxisRefDto? direction1,
     int? count1,
     double? spacing1,
     bool? reverse1,
-    PatternDirectionRefDto? direction2,
+    AxisRefDto? direction2,
     int? count2,
     double? spacing2,
     bool? reverse2,
-    PatternAxisRefDto? axis,
+    AxisRefDto? axis,
     int? countAngular,
     double? angleTotal,
     bool? reverseAngular,
@@ -5171,15 +5190,16 @@ class DocumentApiClient {
       );
 
   /// Prompt F: creates a RevolveFeature from an existing SketchFeature's
-  /// closed Profile, revolved around [axisRef] (a Sketch Line, not required
-  /// to belong to the same Sketch as [sketchFeatureId]) by [angle] degrees -
+  /// closed Profile, revolved around [axis] by [angle] degrees (O3a: an
+  /// [AxisRefDto], sent as `axis`: a Sketch Line, an Origin axis, a straight
+  /// or circular Body edge or a cylindrical face, lying in the sketch's plane) -
   /// mirrors [createExtrudeFeature] exactly, including [targetBodyIds]'
   /// Boss/Cut semantics (Boss: empty starts a brand-new Body; Cut: must be
   /// non-empty).
   Future<FeatureDto> createRevolveFeature(
     String partId, {
     required String sketchFeatureId,
-    required SketchEntityRefDto axisRef,
+    required AxisRefDto axis,
     required double angle,
     required String mode,
     List<String> targetBodyIds = const [],
@@ -5193,7 +5213,7 @@ class DocumentApiClient {
               headers: _headers,
               body: jsonEncode({
                 'sketch_feature_id': sketchFeatureId,
-                'axis_ref': axisRef.toJson(),
+                'axis': axis.toJson(),
                 'angle': angle,
                 'mode': mode,
                 'target_body_ids': targetBodyIds,
@@ -5207,13 +5227,13 @@ class DocumentApiClient {
       );
 
   /// Partial update for an existing RevolveFeature - any subset of
-  /// [axisRef]/[angle]/[mode]/[targetBodyIds]/[profileRefs] may be supplied,
+  /// [axis]/[angle]/[mode]/[targetBodyIds]/[profileRefs] may be supplied,
   /// mirroring [updateExtrudeFeature]'s omitted-vs-current-value convention.
   /// Used for the live-preview debounced re-solve.
   Future<FeatureDto> updateRevolveFeature(
     String partId,
     String featureId, {
-    SketchEntityRefDto? axisRef,
+    AxisRefDto? axis,
     double? angle,
     String? mode,
     List<String>? targetBodyIds,
@@ -5228,7 +5248,7 @@ class DocumentApiClient {
               _uri('/document/parts/$partId/revolve-features/$featureId'),
               headers: _headers,
               body: jsonEncode({
-                if (axisRef != null) 'axis_ref': axisRef.toJson(),
+                if (axis != null) 'axis': axis.toJson(),
                 if (angle != null) 'angle': angle,
                 if (mode != null) 'mode': mode,
                 if (targetBodyIds != null) 'target_body_ids': targetBodyIds,
@@ -5483,7 +5503,7 @@ class DocumentApiClient {
   Future<FeatureDto> createRevolveSurfaceFeature(
     String partId, {
     required String sketchFeatureId,
-    required SketchEntityRefDto axisRef,
+    required AxisRefDto axis,
     required double angle,
     List<SketchEntityRefDto> profileRefs = const [],
   }) =>
@@ -5493,7 +5513,7 @@ class DocumentApiClient {
               headers: _headers,
               body: jsonEncode({
                 'sketch_feature_id': sketchFeatureId,
-                'axis_ref': axisRef.toJson(),
+                'axis': axis.toJson(),
                 'angle': angle,
                 'profile_refs': profileRefs.map((r) => r.toJson()).toList(),
               }),
@@ -5507,7 +5527,7 @@ class DocumentApiClient {
   Future<FeatureDto> updateRevolveSurfaceFeature(
     String partId,
     String featureId, {
-    SketchEntityRefDto? axisRef,
+    AxisRefDto? axis,
     double? angle,
     List<SketchEntityRefDto>? profileRefs,
   }) =>
@@ -5516,7 +5536,7 @@ class DocumentApiClient {
               _uri('/document/parts/$partId/revolve-surface-features/$featureId'),
               headers: _headers,
               body: jsonEncode({
-                if (axisRef != null) 'axis_ref': axisRef.toJson(),
+                if (axis != null) 'axis': axis.toJson(),
                 if (angle != null) 'angle': angle,
                 if (profileRefs != null)
                   'profile_refs': profileRefs.map((r) => r.toJson()).toList(),

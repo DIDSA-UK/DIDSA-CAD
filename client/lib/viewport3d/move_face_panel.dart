@@ -46,7 +46,7 @@ enum MoveFaceMode {
 ///   mirrors [ScaleBodyPanel]'s own single-field shape (this panel's
 ///   original v1 client scope).
 /// - **Direction**: a picked reference (a Body edge, a Sketch Line, or a
-///   fixed world X/Y/Z axis - reuses [PatternDirectionRefDto] verbatim,
+///   fixed world X/Y/Z axis - reuses [AxisRefDto] verbatim,
 ///   same type [PatternPanel]'s own Direction 1/2 already use) plus a
 ///   signed distance field and a Flip `IconButton` that negates the
 ///   distance in place - mirrors [ExtrudePanel]'s own flip-via-sign
