@@ -4997,7 +4997,7 @@ class SketchController extends ChangeNotifier {
     }
 
     // An axis Line is the whole axis: hit anywhere along it, past its stored ends (docs/origin-scope.md 5.4). Weighed after
-    // every other edge, so a user Line drawn on an axis wins a tie (`considerEdgeLike` keeps the first of two equal distances).
+    // every other edge, and only when clearly closer, so a user Line drawn on an axis wins a tie.
     final axisLineHits = <(String, double)>[];
     for (final line in lines.values) {
       if (_referenceIds.contains(line.id)) continue;
@@ -5110,7 +5110,12 @@ class SketchController extends ChangeNotifier {
     }
 
     for (final (id, distance) in axisLineHits) {
-      considerEdgeLike(SelectionKind.line, id, distance);
+      // A margin, not a plain `<`: the user Line's segment distance and the axis's infinite-line distance are different formulas and can
+      // differ in the last bits for the same tap on a Line drawn on the axis.
+      if (distance <= radius && distance < bestEdgeLikeDistance - _axisPickTieMargin) {
+        bestEdgeLikeDistance = distance;
+        bestEdgeLikeSelection = SketchSelection(kind: SelectionKind.line, id: id);
+      }
     }
     if (bestEdgeLikeSelection != null) {
       return bestEdgeLikeSelection;
@@ -9609,6 +9614,9 @@ class SketchController extends ChangeNotifier {
       _findLineDistanceConstraint(lineAId, lineBId) != null;
 
   /// The distance from (px, py) to the infinite line through a and b (a world axis Line, docs/origin-scope.md 5.4).
+  /// How much closer (in sketch units) an axis Line must be than another edge to win a pick (`_entityAt`).
+  static const double _axisPickTieMargin = 1e-9;
+
   double _distanceToInfiniteLine(double px, double py, double ax, double ay, double bx, double by) {
     final abx = bx - ax;
     final aby = by - ay;

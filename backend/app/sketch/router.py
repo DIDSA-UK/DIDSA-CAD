@@ -2471,8 +2471,10 @@ def update_pattern_instance(
     `Sketch.update_pattern_instance`'s own "omitted leaves unchanged"
     convention."""
     sketch = _get_sketch_or_404(sketch_id)
-    _refuse_origin_geometry(sketch, payload.source_entity_ids or [], "patterned or mirrored")  # an axis is infinite: no copy of it means anything
     _get_pattern_instance_or_404(sketch, instance_id)
+    # An axis is infinite: no copy of it means anything. Only the sources sent are checked, so an instance an older file holds with an axis source
+    # can still be edited (its axis copy is drawn as before).
+    _refuse_origin_geometry(sketch, payload.source_entity_ids or [], "patterned or mirrored")
     try:
         instance = sketch.update_pattern_instance(
             instance_id,
@@ -2541,8 +2543,10 @@ def update_mirror_instance(
     sketch_id: str, instance_id: str, payload: SketchMirrorInstanceUpdate
 ) -> SketchMirrorInstanceResponse:
     sketch = _get_sketch_or_404(sketch_id)
-    _refuse_origin_geometry(sketch, payload.source_entity_ids or [], "patterned or mirrored")  # an axis is infinite: no copy of it means anything
     _get_mirror_instance_or_404(sketch, instance_id)
+    # An axis is infinite: no copy of it means anything. Only the sources sent are checked, so an instance an older file holds with an axis source
+    # can still be edited (its axis copy is drawn as before).
+    _refuse_origin_geometry(sketch, payload.source_entity_ids or [], "patterned or mirrored")
     try:
         instance = sketch.update_mirror_instance(
             instance_id,

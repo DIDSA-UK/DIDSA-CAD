@@ -520,6 +520,28 @@ def test_an_axis_line_cannot_be_patterned_or_mirrored():
     assert not sketch.mirror_instances and not sketch.pattern_instances
 
 
+def test_an_instance_an_older_file_holds_with_an_axis_source_can_still_be_edited():
+    _, feature, sketch = _xy_sketch()
+    sid = feature["sketch_id"]
+    x_line = sketch.world_axis_lines["x"]
+    centre = _point(feature, 20.0, 20.0)
+    circle = _json(client.post(f"/sketch/sketches/{sid}/circles", json={"center_point_id": centre, "radius": 1.0, "angle": 0.0}))["id"]
+    instance = _json(
+        client.post(
+            f"/sketch/sketches/{sid}/pattern-instances",
+            json={"source_entity_ids": [circle], "direction_1": {"fixed_axis": "y"}, "count_1": 3, "spacing_1": 5.0},
+        )
+    )
+    sketch.pattern_instances[instance["id"]].source_entity_ids.append(x_line)  # as a file written before the routes refused it would hold it
+    edited = client.patch(f"/sketch/sketches/{sid}/pattern-instances/{instance['id']}", json={"count_1": 4})
+    assert edited.status_code == 200, edited.text[:300]
+    # Sending the axis as a source is still refused, and a missing instance is a 404 first.
+    resent = client.patch(f"/sketch/sketches/{sid}/pattern-instances/{instance['id']}", json={"source_entity_ids": [circle, x_line]})
+    assert resent.status_code == 422
+    missing = client.patch(f"/sketch/sketches/{sid}/mirror-instances/nope", json={"source_entity_ids": [x_line]})
+    assert missing.status_code == 404
+
+
 def test_new_geometry_landing_on_a_tip_gets_its_own_point():
     _, feature, sketch = _xy_sketch()
     sid = feature["sketch_id"]

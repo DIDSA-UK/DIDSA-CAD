@@ -3762,8 +3762,6 @@ class Sketch:
             entity = self.entities.get(entity_id)
             if entity is None:
                 raise KeyError(entity_id)
-            if entity_id in self.world_axis_line_ids:
-                raise ValueError(f"The {self.world_axis_of(entity_id).upper()} axis can't be patterned or mirrored: it is part of the sketch's origin")
             if not isinstance(entity, self._PATTERNABLE_ENTITY_TYPES):
                 raise ValueError(
                     f"Pattern/Mirror only supports Lines, Circles, Arcs, Ellipses and Ellipse Arcs, got {self.describe(entity_id)}"

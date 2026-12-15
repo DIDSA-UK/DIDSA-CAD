@@ -9945,8 +9945,10 @@ void main() {
 
       axisController.moveCursorToSketchPoint(30, 0);
       expect(axisController.hoveredEntity(20)?.id, userLineId);
-      axisController.moveCursorToSketchPoint(30, 0.01);
-      expect(axisController.hoveredEntity(20)?.id, userLineId);
+      for (final (x, y) in [(30.0, 0.01), (23.3, 0.07), (37.77, -0.013)]) {
+        axisController.moveCursorToSketchPoint(x, y);
+        expect(axisController.hoveredEntity(20)?.id, userLineId, reason: 'at ($x, $y)');
+      }
 
       axisController.moveCursorToSketchPoint(70, 0);
       expect(axisController.hoveredEntity(20)?.id, 'x-axis-line');
