@@ -2136,6 +2136,9 @@ class _TreeProbe {
     final entry = find.descendant(of: find.byType(PopupMenuItem<ComponentContextMenuAction>), matching: find.text(label));
     // The menu opens over 300 ms, and its last rows are not there to hit until it has: the longer the menu, the later.
     await tester.pump(const Duration(milliseconds: 100));
+    // Origin O4: the menu (Mate to origin added) is taller than the 600-px test window; its last rows scroll into view.
+    await tester.ensureVisible(entry);
+    await tester.pump();
     await tester.tap(entry);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
@@ -9971,6 +9974,8 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
 
+        await tester.ensureVisible(find.text('Rename'));
+        await tester.pump();
         await tester.tap(find.text('Rename'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
@@ -10028,6 +10033,8 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
 
+        await tester.ensureVisible(find.text('Rename'));
+        await tester.pump();
         await tester.tap(find.text('Rename'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
