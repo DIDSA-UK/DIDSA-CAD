@@ -203,7 +203,7 @@ Then a small DIDSA-CAD PR removing the transition fields of scope 4.2 (and tools
 or reads them; Revolve's axis_ref only, never Helix's (scope 10).
 
 Read first: DIDSA-VR's CLAUDE.md (test registration, DIDSA_NO_LANDING, secrets_file_path), the scope's sections 1, 5.4 (with "Handed over by
-O2 to O5a"), 6, 10 and 11.4, and the Progress rows of O1-O3b. O2 left 11 of VR's e2e tests red (they count or index a sketch's lines and read
+O2 to O5a"), 6, 10 and 11.4, and the Progress rows of O1-O3b. O2 left 12 of VR's e2e tests red (they count or index a sketch's lines and read
 an axis Line; the scope lists them): make them green by keeping the axis geometry apart, not by loosening the tests' checks. A user Line drawn
 on an axis wins a pick tie over it, as in Flutter. Tests: tests/occurrence_tree_model.gd on v7 (version 7, the per-kind counts), the tree tests that count Origin rows
 (tree_c8, tree_x11, design_table_build_tree, design_table_visibility_tree), a new sketch test (lines drawn, a tip never picked, a drag of an
