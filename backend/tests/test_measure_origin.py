@@ -194,6 +194,10 @@ def test_a_circle_edge_against_an_origin_axis_measures_from_its_centre():
     result = _ok(root, _origin("x"), _sub(rim, "occ-driven"))  # the centre (30, 0, 50 + centre_z); its axis line would meet X
     assert result["distance"] == pytest.approx(50.0 + centre_z)
     assert _close(result["point_a"], (30, 0, 0), 1e-6) and _close(result["point_b"], (30, 0, 50 + centre_z), 1e-6)
+    assert result["angle_degrees"] == pytest.approx(90.0) and result["axes_parallel"] is False
+    coaxial = _ok(cyl_part, _sub(rim), _origin("z"))  # the rim about the part's own Z axis (code review: its axis readings kept)
+    assert coaxial["axes_parallel"] is True and coaxial["axis_distance"] == pytest.approx(0.0, abs=1e-6)
+    assert coaxial["angle_degrees"] == pytest.approx(0.0, abs=1e-6) and coaxial["distance"] == pytest.approx(0.0, abs=1e-6)
 
 
 # --- The request ----------------------------------------------------------------------------------------------------------------------

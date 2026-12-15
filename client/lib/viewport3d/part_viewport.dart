@@ -2352,7 +2352,8 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     }
     if (widget.selectedPlane != oldWidget.selectedPlane ||
         !setEquals(widget.hiddenReferencePlanes, oldWidget.hiddenReferencePlanes) ||
-        widget.selectedEntities != oldWidget.selectedEntities) {
+        widget.selectedEntities != oldWidget.selectedEntities ||
+        widget.focusWorldTransformMatrix != oldWidget.focusWorldTransformMatrix) {
       setState(_syncReferencePlaneNodes);
     }
     if (widget.sketchGeometries != oldWidget.sketchGeometries ||
@@ -3630,10 +3631,15 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     for (final node in _planeNodes.values) {
       scene.remove(node);
     }
+    // Origin O3a (code review): under Make Focus the default planes are the focused part's, placed by the focus transform as its
+    // Origin point and axes ([originScreenGeometry]) and its created planes ([_syncCreatePlaneNodes]) are: Measure sends them as
+    // that part's `origin_item`.
+    final focusTransform = widget.focusWorldTransformMatrix;
     _planeNodes = {
       for (final plane in ReferencePlaneKind.values)
         if (!widget.hiddenReferencePlanes.contains(plane))
-          plane: buildReferencePlaneNode(plane, selected: _isPlaneSelected(plane)),
+          plane: buildReferencePlaneNode(plane, selected: _isPlaneSelected(plane))
+            ..localTransform = focusTransform == null ? plane.localTransform : focusTransform * plane.localTransform,
     };
     for (final node in _planeNodes.values) {
       scene.add(node);
@@ -5007,9 +5013,15 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     // ordinarily hit instead, mirroring how a curved-face tap already has
     // no effect for Create Plane's own `offsetFace` mode).
     if (widget.sectionPlacementActive && widget.onSectionPlacementTap != null) {
-      final referenceHit = hitTestReferencePlanes(ray, hidden: widget.hiddenReferencePlanes);
+      // Origin O3a (code review): the default planes are drawn in the focused part's frame under Make Focus; a section plane is world.
+      final referenceHit = hitTestReferencePlanes(localRay, hidden: widget.hiddenReferencePlanes);
       if (referenceHit != null) {
-        widget.onSectionPlacementTap!(vm.Vector3.zero(), _referencePlaneNormal(referenceHit.plane));
+        final focusTransform = widget.focusWorldTransformMatrix;
+        final normal = _referencePlaneNormal(referenceHit.plane);
+        widget.onSectionPlacementTap!(
+          focusTransform == null ? vm.Vector3.zero() : focusTransform.transformed3(vm.Vector3.zero()),
+          focusTransform == null ? normal : focusTransform.rotated3(normal).normalized(),
+        );
         return;
       }
       final createHit = hitTestCreatePlanes(localRay, widget.createPlanes);
@@ -5051,7 +5063,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       // ordinary meaning below, same as every other picking flow in this
       // app when a tap lands on empty space or an ineligible target.
     }
-    final hit = hitTestReferencePlanes(ray, hidden: widget.hiddenReferencePlanes);
+    final hit = hitTestReferencePlanes(localRay, hidden: widget.hiddenReferencePlanes); // the focused part's planes (Origin O3a)
     // Orbit mode on the part / assembly screens (not the sketcher, where a tap means sketch): a tap on the model sets
     // the rotation pivot there, unless a plane is nearer on the same ray, which keeps its own meaning.
     // F-2: a touch feature. With a mouse the click falls through to its ordinary meaning (plane tap, background tap).
@@ -5931,7 +5943,15 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       final originA = identical(a, originHit);
       if (originA || identical(b, originHit)) {
         final (origin, scene) = originA ? (a, b) : (b, a);
-        return originPickLosesTie(origin.rayT, scene.rayT) ? scene : origin;
+        final scenePoint = pointAtRayDistance(ray, scene.rayT);
+        final perPixel = worldLengthPerPixelAt(camera, _viewportSize, scenePoint);
+        final losesTie = originPickLosesTie(
+          originRayT: origin.rayT,
+          sceneRayT: scene.rayT,
+          sceneDistanceToItem: originItemDistanceTo(scenePoint, origin.entity, transform: widget.focusWorldTransformMatrix),
+          pickToleranceWorld: perPixel == null ? 0 : perPixel * kOriginAxisPickDistancePx,
+        );
+        return losesTie ? scene : origin;
       }
       return a.rayT <= b.rayT ? a : b;
     });
@@ -6106,7 +6126,9 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
 
   HoverHit? _hoverHitTestPlanes(vm.Ray worldRay, vm.Ray localRay) {
     if (!widget.selectionFilter.plane) return null;
-    final referenceHit = hitTestReferencePlanes(worldRay, hidden: widget.hiddenReferencePlanes);
+    // Origin O3a (code review): the default planes are the focused part's under Make Focus, so they are hit in its frame (the local
+    // ray's rayT is the world one's).
+    final referenceHit = hitTestReferencePlanes(localRay, hidden: widget.hiddenReferencePlanes);
     if (referenceHit != null) {
       return HoverHit(
         entity: SelectionEntityRef(
@@ -7729,7 +7751,12 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         final plane = entity.referencePlaneKind;
         // Origin O3a: another part's plane (its tree row, for Measure) is not the drawn one.
         if (plane == null || entity.occurrenceId.isNotEmpty) return null;
-        return _buildPlaneHighlightNode(plane.localTransform, referencePlaneSize / 2, color);
+        final focusTransform = widget.focusWorldTransformMatrix;
+        return _buildPlaneHighlightNode(
+          focusTransform == null ? plane.localTransform : focusTransform * plane.localTransform,
+          referencePlaneSize / 2,
+          color,
+        );
       case SelectionEntityKind.createPlane:
         final geometry = widget.createPlanes[entity.planeFeatureId];
         if (geometry == null) return null;

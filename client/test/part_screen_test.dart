@@ -15966,6 +15966,7 @@ void main() {
           await waitForPreview(tester);
           expect(viewport(tester).selectedEntities, isNot(contains(foreign)));
           expect(backend.revolveBodies.where((b) => b['axis'] != null), isEmpty, reason: 'nothing sent for it');
+          expect(find.text('The axis must be in this part'), findsOneWidget);
           toggle(const SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: 'feature-2', id: 3));
           await waitForPreview(tester);
           expect(backend.revolveBodies.last['axis'], {'edge_ref': {'body_id': 'feature-2', 'shape_type': 'edge', 'index': 3}});

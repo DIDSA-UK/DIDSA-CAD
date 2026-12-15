@@ -109,12 +109,25 @@ void main() {
     });
   });
 
-  test('code review: a body vertex or edge on an Origin item wins the tie unless the item is clearly nearer', () {
-    expect(originPickLosesTie(10.0, 10.0), isTrue);
-    expect(originPickLosesTie(9.8, 10.0), isTrue, reason: 'within 3% of the depth: float noise and the pick angle');
-    expect(originPickLosesTie(9.0, 10.0), isFalse, reason: 'clearly in front');
-    expect(originPickLosesTie(12.0, 10.0), isTrue);
-    expect(originPickLosesTie(0.1, 0.11), isTrue, reason: 'near the camera, at least kFaceOcclusionEpsilon');
+  test('code review: a body vertex or edge lying on an Origin item wins the tie; otherwise the nearer wins', () {
+    const x = SelectionEntityRef(kind: SelectionEntityKind.originAxis, originAxis: 'x');
+    // The camera looks down -Z from (0, 0, 10): one pixel is a few hundredths of a unit at the origin.
+    final perPixel = worldLengthPerPixelAt(camera, view, vm.Vector3(3, 0, 0))!;
+    expect(perPixel, closeTo(2 * 10 * 0.41421356 / 300, 1e-3), reason: '45 degrees across 300 px at depth 10');
+    final tolerance = perPixel * kOriginAxisPickDistancePx;
+    bool loses(vm.Vector3 scenePoint, double originRayT, double sceneRayT) => originPickLosesTie(
+          originRayT: originRayT,
+          sceneRayT: sceneRayT,
+          sceneDistanceToItem: originItemDistanceTo(scenePoint, x),
+          pickToleranceWorld: tolerance,
+        );
+    expect(loses(vm.Vector3(3, 0, 0), 9.99, 10.0), isTrue, reason: 'an edge on the X axis: the edge, whatever the noise');
+    expect(loses(vm.Vector3(3, 0, -5), 10.0, 15.0), isFalse, reason: 'an edge 5 behind the axis: the axis, drawn in front');
+    expect(loses(vm.Vector3(3, 0, 2), 10.0, 8.0), isTrue, reason: 'an edge in front of the axis');
+    // Under Make Focus the item is the focused part's: its X axis runs along world Y through (2, 1, 0).
+    final focus = vm.Matrix4.translation(vm.Vector3(2, 1, 0))..rotateZ(1.5707963267948966);
+    expect(originItemDistanceTo(vm.Vector3(2, 7, 0), x, transform: focus), closeTo(0, 1e-9));
+    expect(originItemDistanceTo(vm.Vector3(5, 1, 0), x, transform: focus), closeTo(3, 1e-9));
   });
 
   test('code review: originItemIdsOf leaves out another part\'s items (picked from its tree rows)', () {

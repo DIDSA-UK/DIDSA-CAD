@@ -99,13 +99,38 @@ OriginScreenGeometry? originScreenGeometry(Camera camera, Size viewSize, {vm.Mat
   return OriginScreenGeometry(centre: centre, axisTips: tips);
 }
 
-/// Code review: an Origin point or axis at depth [originRayT] against a scene hit of the same tier at [sceneRayT]. Their depths are
-/// measured differently (an axis's is the ray's closest approach to the infinite line, an edge's its own hit point), so a body edge
-/// lying along an Origin axis would otherwise win or lose by float noise and the pick angle. The scene hit wins unless the Origin item
-/// is nearer by more than a small margin: 3% of the depth (a few pick-tolerance pixels at that depth), at least
-/// [kFaceOcclusionEpsilon].
-bool originPickLosesTie(double originRayT, double sceneRayT) =>
-    originRayT >= sceneRayT - math.max(kFaceOcclusionEpsilon, 0.03 * sceneRayT);
+/// How far world point [point] is from the Origin item [entity] (the point, or the infinite axis line), placed by [transform].
+double originItemDistanceTo(vm.Vector3 point, SelectionEntityRef entity, {vm.Matrix4? transform}) {
+  final offset = point - originWorldPoint(transform);
+  if (entity.kind != SelectionEntityKind.originAxis) return offset.length;
+  final direction = originWorldAxisDirection(entity.originAxis, transform);
+  return (offset - direction * offset.dot(direction)).length;
+}
+
+/// The world length of one logical pixel at world point [point] for [camera] (perspective or orthographic); null when [point] is
+/// behind the camera.
+double? worldLengthPerPixelAt(Camera camera, Size viewSize, vm.Vector3 point) {
+  final at = worldToScreen(camera, viewSize, point);
+  final right = camera.forward.cross(camera.up).normalized();
+  final step = math.max(1e-6, (camera.position - point).length * 1e-3);
+  final across = worldToScreen(camera, viewSize, point + right * step);
+  if (at == null || across == null) return null;
+  final pixels = (across - at).distance;
+  return pixels <= 1e-12 ? null : step / pixels;
+}
+
+/// Code review: an Origin point or axis against a scene hit of the same tier (a body vertex or edge). Their depths are measured
+/// differently (an axis's is the ray's closest approach to the infinite line, an edge's its own hit point), so an edge lying along an
+/// Origin axis would otherwise win or lose by float noise and the pick angle. The scene hit wins when its point lies on the Origin item
+/// ([sceneDistanceToItem], [originItemDistanceTo], no farther than [pickToleranceWorld]: the axis pick distance in world units at that
+/// depth); otherwise the nearer along the ray wins, as any two candidates do.
+bool originPickLosesTie({
+  required double originRayT,
+  required double sceneRayT,
+  required double sceneDistanceToItem,
+  required double pickToleranceWorld,
+}) =>
+    sceneDistanceToItem <= pickToleranceWorld || originRayT >= sceneRayT;
 
 /// A pick of an Origin item, with how far the cursor was from what was drawn.
 class OriginItemHit {

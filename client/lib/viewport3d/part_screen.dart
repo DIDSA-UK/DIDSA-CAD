@@ -3668,8 +3668,12 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     // below, same as Extrude's own target-body picking.
     if ((_revolveActive || _revolveSurfaceActive) && _isRevolveAxisKind(entity.kind)) {
       // Origin O3a (code review, D5): a feature's axis is its own part's. An edge of another placed occurrence is no axis of this
-      // part (its edge_ref would name a body of the wrong part): ignored.
-      if (entity.occurrenceId.isEmpty) _setRevolveAxis(entity);
+      // part (its edge_ref would name a body of the wrong part): not taken, and the user is told why.
+      if (entity.occurrenceId.isEmpty) {
+        _setRevolveAxis(entity);
+      } else {
+        _showSnack('The axis must be in this part');
+      }
       return;
     }
     // Loft's own advanced "alignment_point"/"guide curve" sub-picks

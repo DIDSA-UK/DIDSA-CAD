@@ -397,9 +397,8 @@ def _measure_pair(
 # a circle's centre rule and every existing pair answer hold). Two Origin items are measured analytically, as infinite lines and planes,
 # and so is an Origin axis or plane against a picked point (a vertex, or a circle's centre as `_measure_pair` reads a circle). Against
 # any other picked sub-shape the picked side stays finite: `BRepExtrema_DistShapeShape` measures it against a large stand-in of the axis
-# or plane (`_FAR`), so the distance and its points are on the edge or face itself, and the angle and the axis / plane distance come
-# from the sub-shape's simple reading (a straight edge or a cylinder: its line; a planar face: its plane), as `_measure_pair` adds
-# them for two picked sub-shapes.
+# or plane (`_FAR`), so the distance and its points are on the edge or face itself. The angle and the axis / plane distance come from
+# the sub-shape's simple reading (a straight edge, a circle or a cylinder: its line; a planar face: its plane): `_direction_fields`.
 
 # Origin item ids (`app.document.models.ORIGIN_ITEM_IDS`) -> geometry in the Part's frame. The planes' normals are `plane_geometry`'s.
 _ORIGIN_AXES = {"x": (1.0, 0.0, 0.0), "y": (0.0, 1.0, 0.0), "z": (0.0, 0.0, 1.0)}
@@ -595,9 +594,11 @@ def _analytic_pair(a: _Geometry, b: _Geometry) -> MeasurementResult:
 
 
 def _direction_fields(origin_side: _Geometry, picked: _Geometry) -> dict:
-    """What the infinite readings add to a finite measurement of a picked sub-shape against an Origin axis or plane, as `_measure_pair`
-    adds them for two picked sub-shapes: the angle, and the axis-to-axis or plane-to-plane distance (a cylinder's axis, a planar
-    face's plane); `{}` when the sub-shape has no such reading (a body, a curved edge)."""
+    """What the infinite readings add to a measurement of a picked sub-shape against an Origin axis or plane: the angle, and the
+    axis-to-axis or plane-to-plane distance (a straight edge's, a circle's or a cylinder's axis; a planar face's plane). `_measure_pair`
+    gives two picked sub-shapes fewer of these (an `axis_distance` only for two cylinders, a `normal_distance` only for two parallel
+    planar faces, no angle); against an Origin item, the direction is the point of the pick. `{}` when the sub-shape has no such
+    reading (a vertex, a body, a curved edge)."""
     if origin_side.axis is not None:
         if picked.axis is not None:
             _, _, distance, parallel = _line_line(origin_side.axis, picked.axis)
@@ -623,7 +624,11 @@ def _measure_geometry_pair(a: _Geometry, b: _Geometry) -> MeasurementResult:
     origin_side = origin_line_or_plane[0]
     other = b if origin_side is a else a
     if other.origin_item is not None or other.point is not None:
-        return _analytic_pair(a, b)
+        result = _analytic_pair(a, b)
+        if other.origin_item is None:  # a picked point: a circle's centre keeps its axis's readings (concentric, parallel)
+            for name, value in _direction_fields(origin_side, other).items():
+                setattr(result, name, value)
+        return result
     # A picked edge, face or body against an Origin axis or plane: the finite sub-shape against a large stand-in line or plane.
     shape_a = a.shape if a is other else _stand_in_shape(a)
     shape_b = b.shape if b is other else _stand_in_shape(b)
