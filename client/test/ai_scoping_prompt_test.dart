@@ -196,7 +196,7 @@ void main() {
 
     test('an out-of-plane fixed axis is warned about for revolve', () {
       expect(revolveVocabularyText, contains('a fixed_axis must lie in'));
-      expect(revolveVocabularyText, contains('x or y on XY'));
+      expect(revolveVocabularyText, contains('x/y on XY'));
     });
 
     test('origin mates and origin plane points are not taught in any mode (the hand-off stays lean)', () {

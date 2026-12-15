@@ -340,7 +340,8 @@ plan that references a kind that does not exist.{{OPTIONAL_DISABLED_TOOLS_BLOCK}
 const String revolveVocabularyText = '''
 - revolve: {local_id, kind:"revolve", sketch_feature_id, axis ({"sketch_line_ref":
   <local_id>} or {"fixed_axis":"x"|"y"|"z"} - exactly one; a fixed_axis must lie in
-  the sketch's plane: x or y on XY, x or z on XZ, y or z on YZ), angle (0-360),
+  the sketch's plane: x/y on XY, x/z on XZ, y/z on YZ, unoffset; else a
+  sketch_line), angle (0-360),
   mode:"boss"|"cut", target_body_ids?, profile_refs?}''';
 
 /// `SweepStep` vocabulary (`ai_tool_groups.dart`'s `'sweep'` group).

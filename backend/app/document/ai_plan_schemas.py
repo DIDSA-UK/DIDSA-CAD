@@ -191,8 +191,14 @@ class AxisStep(BaseModel):
 
 
 class RevolveStep(BaseModel):
-    # No old plans (owner, 8 Dec 2026): the Sketch-Line-only `axis_ref` string is refused, not aliased.
-    model_config = ConfigDict(extra="forbid")
+    # No old plans (owner, 8 Dec 2026): the Sketch-Line-only `axis_ref` string is refused, not aliased. Only that key is refused: a
+    # stray key of any other name is ignored here as on every other step kind.
+    @model_validator(mode="before")
+    @classmethod
+    def _refuse_old_axis_ref(cls, data):
+        if isinstance(data, dict) and "axis_ref" in data:
+            raise ValueError("revolve takes `axis` ({\"sketch_line_ref\": ...} or {\"fixed_axis\": ...}); `axis_ref` is no longer accepted")
+        return data
 
     local_id: str
     kind: Literal["revolve"] = "revolve"

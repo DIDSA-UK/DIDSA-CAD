@@ -2701,7 +2701,11 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
     final AiGenerationPlan plan;
     try {
       plan = AiGenerationPlan.fromJson(Map<String, dynamic>.from(planJson));
-    } catch (_) {
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('That saved plan could not be opened (it may use a plan shape this version no longer reads): $e')),
+      );
       return;
     }
     final rawTranscript = selected.fields['transcript'];

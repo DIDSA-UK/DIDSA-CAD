@@ -81,7 +81,6 @@ from app.document.ai_plan_schemas import (
     LoftSectionStep,
     LoftStep,
     MateEntityRefStep,
-    OriginPointStep,
     MateFaceSelector,
     MidplaneRefStep,
     MateStep,
@@ -90,6 +89,7 @@ from app.document.ai_plan_schemas import (
     MirrorStep,
     MoveBodyStep,
     MoveComponentStep,
+    OriginPointStep,
     PatternComponentStep,
     PatternStep,
     PlanStep,
@@ -127,9 +127,9 @@ from app.document.models import (
     Document,
     ExtrudeFeature,
     ExtrudeType,
-    FixedPoint,
     Feature,
     FilletFeature,
+    FixedPoint,
     LoftFeature,
     LoftMode,
     LoftSection,
@@ -1265,7 +1265,7 @@ def _mate_entity_ref_from_step(
     when one was given - `None` otherwise, letting `_handle_mate` build
     `StepResult.resolved_mate_references` without re-deriving which
     references actually used a selector."""
-    from app.document.router import _plane_ref_to_domain, _point_ref_to_domain, _subshape_ref_to_domain
+    from app.document.router import _plane_ref_to_domain, _point_ref_to_domain, _subshape_ref_to_domain, _validate_point_ref
 
     set_count = sum(
         x is not None
@@ -1304,11 +1304,18 @@ def _mate_entity_ref_from_step(
         subshape_ref = _resolve_mate_face_selector(target_part, ref.face_selector, field)
         resolved_subshape_ref = subshape_ref
 
+    point_ref = _point_ref_to_domain(ref.point_ref) if ref.point_ref else None
+    if point_ref is not None:
+        # The real create_mate route runs the same check: exactly one of vertex_ref / sketch_point_ref / fixed_point.
+        try:
+            _validate_point_ref(point_ref, f"{field}.point_ref")
+        except HTTPException as exc:
+            raise _StepError({"type": "invalid_step_payload", "message": str(exc.detail)})
     entity_ref = MateEntityRef(
         occurrence_id=occurrence_id,
         subshape_ref=_subshape_ref_to_domain(subshape_ref) if subshape_ref else None,
         plane_ref=_plane_ref_to_domain(ref.plane_ref) if ref.plane_ref else None,
-        point_ref=_point_ref_to_domain(ref.point_ref) if ref.point_ref else None,
+        point_ref=point_ref,
         axis_ref=AxisRef(fixed_axis=ref.axis_ref.fixed_axis) if ref.axis_ref else None,
         midplane=_midplane_from_step(v, ref.midplane, f"{field}.midplane") if ref.midplane else None,
     )

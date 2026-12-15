@@ -83,7 +83,7 @@ here:
   circular pattern about Z was impossible and is now `{"fixed_axis": "z"}`)
   and Revolve's `axis_ref` string, which becomes `axis: AxisStep`. A fixed axis
   passes through the part origin. No old plans: a revolve step with `axis_ref`
-  is refused (`extra="forbid"` on `RevolveStep`; Flutter's parser throws), the
+  is refused (a `model_validator` on `RevolveStep`; Flutter's parser throws), the
   plan stays `"version": 1`. A revolve axis must lie in the sketch's plane
   (`invalid_axis_ref`, reason `axis_not_in_sketch_plane`): about Z of a sketch
   on XY is refused by the dry run. Beyond axes, the same section lets

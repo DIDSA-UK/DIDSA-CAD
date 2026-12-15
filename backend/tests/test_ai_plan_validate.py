@@ -1787,3 +1787,24 @@ def test_a_plan_mate_side_with_two_refs_or_a_non_fixed_axis_is_refused() -> None
         },
     )
     assert response.status_code == 422
+
+
+def test_revolve_step_ignores_a_stray_key_but_not_the_old_axis_ref() -> None:
+    """Only `axis_ref` is refused on a revolve step; an unknown key of another name is ignored, as on every other step kind."""
+    part = _create_part()
+    steps = _profile_beside_the_x_axis_steps() + [_revolve_step({"fixed_axis": "x"}, comment="a note")]
+    results = _results_by_local_id(_validate(part["id"], steps))
+    assert results["rv"]["ok"] is True, results["rv"]
+
+
+def test_a_plan_mate_point_ref_with_two_kinds_fails_that_step_not_the_run() -> None:
+    from tests.test_ai_plan_assembly_steps import _setup_top_with_two_occurrences
+
+    top_id, occurrence_a, _ = _setup_top_with_two_occurrences()
+    bad = {"occurrence_id": f"existing:{occurrence_a}", "point_ref": {"fixed_point": "origin", "vertex_ref": {"body_id": "b", "shape_type": "vertex", "index": 0}}}
+    results = _results_by_local_id(
+        _validate(top_id, [{"local_id": "m1", "kind": "mate", "type": "coincident", "references": [bad, {"occurrence_id": "", "point_ref": {"fixed_point": "origin"}}]}])
+    )
+    assert results["m1"]["ok"] is False
+    assert results["m1"]["error"]["type"] == "invalid_step_payload"
+    assert "exactly one of vertex_ref" in results["m1"]["error"]["message"]
