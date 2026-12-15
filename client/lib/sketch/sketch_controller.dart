@@ -4996,19 +4996,19 @@ class SketchController extends ChangeNotifier {
       }
     }
 
+    // An axis Line is the whole axis: hit anywhere along it, past its stored ends (docs/origin-scope.md 5.4). Weighed after
+    // every other edge, so a user Line drawn on an axis wins a tie (`considerEdgeLike` keeps the first of two equal distances).
+    final axisLineHits = <(String, double)>[];
     for (final line in lines.values) {
       if (_referenceIds.contains(line.id)) continue;
       final start = points[line.startPointId];
       final end = points[line.endPointId];
       if (start == null || end == null) continue;
-      considerEdgeLike(
-        SelectionKind.line,
-        line.id,
-        // An axis Line is the whole axis: hit anywhere along it, past its stored ends (docs/origin-scope.md 5.4).
-        isWorldAxisLine(line.id)
-            ? _distanceToInfiniteLine(x, y, start.x, start.y, end.x, end.y)
-            : _distanceToSegment(x, y, start.x, start.y, end.x, end.y),
-      );
+      if (isWorldAxisLine(line.id)) {
+        axisLineHits.add((line.id, _distanceToInfiniteLine(x, y, start.x, start.y, end.x, end.y)));
+        continue;
+      }
+      considerEdgeLike(SelectionKind.line, line.id, _distanceToSegment(x, y, start.x, start.y, end.x, end.y));
     }
 
     for (final circle in circles.values) {
@@ -5109,6 +5109,9 @@ class SketchController extends ChangeNotifier {
       }
     }
 
+    for (final (id, distance) in axisLineHits) {
+      considerEdgeLike(SelectionKind.line, id, distance);
+    }
     if (bestEdgeLikeSelection != null) {
       return bestEdgeLikeSelection;
     }

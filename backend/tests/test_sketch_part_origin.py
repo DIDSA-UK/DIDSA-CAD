@@ -470,6 +470,74 @@ def test_a_used_axis_the_redefined_plane_loses_is_kept_and_reported_lost():
     assert sketch.entities[old_x].end_point_id in sketch.origin_geometry_point_ids
 
 
+def test_a_used_lost_axis_keeps_its_direction_and_length_when_the_origin_moves():
+    part_id, extrude, plane, feature = _top_then_side()
+    sketch = _sketch(feature)
+    old_x = sketch.world_axis_lines["x"]
+    tip = sketch.entities[old_x].end_point_id
+    p = _point(feature, 20.0, 3.0)
+    _constraint(feature, {"type": "point_on_line", "point_id": p, "line_id": old_x})
+    before = tuple(t - o for t, o in zip(_xy(sketch, tip), _xy(sketch, sketch.origin_point_id)))
+    origin_before = _xy(sketch, sketch.origin_point_id)
+    _redefine_on_the_side(part_id, extrude, plane)
+    _feature(part_id, feature["id"])
+    assert not _close(_xy(sketch, sketch.origin_point_id), origin_before), "the side's projected origin is somewhere else"
+    after = tuple(t - o for t, o in zip(_xy(sketch, tip), _xy(sketch, sketch.origin_point_id)))
+    assert _close(after, before)
+
+
+def test_an_axis_a_mate_uses_is_kept_and_reported_lost():
+    from app.document.models import AxisRef, Mate, MateEntityRef, MateType
+    from app.sketch.models import SketchEntityRef, SketchEntityType
+
+    part_id, extrude, plane, feature = _top_then_side()
+    sketch = _sketch(feature)
+    old_x = sketch.world_axis_lines["x"]
+    ref = SketchEntityRef(sketch_id=sketch.id, entity_type=SketchEntityType.LINE, entity_id=old_x)
+    mate = Mate(id="axis-mate", type=next(iter(MateType)), references=[MateEntityRef(occurrence_id="o", axis_ref=AxisRef(sketch_line_ref=ref))])
+    part = get_part_or_404(part_id)
+    part.mates.append(mate)
+    try:
+        _redefine_on_the_side(part_id, extrude, plane)
+        listed = _feature(part_id, feature["id"])
+        assert old_x in sketch.entities and sketch.world_axis_lines["x"] == old_x
+        assert listed["lost_references"] == ["world_axis_lines.x"]
+    finally:
+        part.mates.remove(mate)
+
+
+def test_an_axis_line_cannot_be_patterned_or_mirrored():
+    _, feature, sketch = _xy_sketch()
+    sid = feature["sketch_id"]
+    x_line, y_line = sketch.world_axis_lines["x"], sketch.world_axis_lines["y"]
+    mirror = client.post(f"/sketch/sketches/{sid}/mirror-instances", json={"source_entity_ids": [x_line], "mirror_line_id": y_line})
+    assert mirror.status_code == 422 and mirror.json()["detail"]["type"] == "origin_geometry_locked", mirror.text[:300]
+    pattern = client.post(
+        f"/sketch/sketches/{sid}/pattern-instances",
+        json={"source_entity_ids": [y_line], "direction_1": {"fixed_axis": "x"}, "count_1": 3, "spacing_1": 5.0},
+    )
+    assert pattern.status_code == 422 and pattern.json()["detail"]["type"] == "origin_geometry_locked", pattern.text[:300]
+    assert not sketch.mirror_instances and not sketch.pattern_instances
+
+
+def test_new_geometry_landing_on_a_tip_gets_its_own_point():
+    _, feature, sketch = _xy_sketch()
+    sid = feature["sketch_id"]
+    tip = sketch.entities[sketch.world_axis_lines["x"]].end_point_id
+    # Offsetting a line at y = -4 by 4 mm puts its copy's end exactly on the X tip at (10, 0): a new Point, not the tip.
+    line = _line(feature, _point(feature, 5.0, -4.0), _point(feature, 10.0, -4.0))
+    offset = _json(client.post(f"/sketch/sketches/{sid}/lines/{line}/offset", json={"distance": 4.0}))
+    assert _close((offset["end_point"]["x"], offset["end_point"]["y"]), (AXIS_LINE_LENGTH, 0.0))
+    assert offset["end_point"]["id"] != tip
+    # Extending a vertical line at x = 10 down to the X axis also lands on the tip.
+    low, high = _point(feature, 10.0, 5.0), _point(feature, 10.0, 20.0)
+    vertical = _line(feature, low, high)
+    trimmed = _json(client.post(f"/sketch/sketches/{sid}/lines/{vertical}/trim", json={"moved_point_id": low}))
+    assert _close((trimmed["moved_point"]["x"], trimmed["moved_point"]["y"]), (AXIS_LINE_LENGTH, 0.0))
+    assert trimmed["moved_point"]["id"] != tip
+    assert tip not in {sketch.entities[vertical].start_point_id, sketch.entities[vertical].end_point_id}
+
+
 # --- the file, the health check, the pure step -------------------------------------------------------------------------------------
 
 

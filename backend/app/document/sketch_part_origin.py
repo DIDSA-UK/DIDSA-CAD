@@ -61,9 +61,10 @@ def lost_axes(sketch: Sketch, normal) -> list[str]:
 
 
 def axis_line_in_use(sketch: Sketch, line_id: str, referenced_by_features: set[str] | frozenset[str] = frozenset()) -> bool:
-    """Whether anything refers to axis Line `line_id` (or its tip): a constraint naming the tip (every constraint on the Line names both its ends; one on
-    the origin alone does not count), a 2D pattern or mirror about it, a reference dimension, or a Part feature (`referenced_by_features`: the ids of
-    this sketch that features name, `graph.sketch_ids_referenced_by_features`)."""
+    """Whether anything refers to axis Line `line_id` (or its tip): a constraint naming the tip (every constraint on the Line names both its ends; one
+    on the origin alone does not count), a 2D pattern or mirror about it or of it (the routes refuse an axis as a source; a file may still hold one),
+    a reference dimension, or a Part feature or Mate (`referenced_by_features`: the ids of this sketch that features or mates name,
+    `graph.sketch_ids_referenced_by_features`)."""
     line = sketch.entities.get(line_id)
     if not isinstance(line, Line):
         return False
@@ -73,9 +74,11 @@ def axis_line_in_use(sketch: Sketch, line_id: str, referenced_by_features: set[s
     if any(tip_id in constraint.point_ids() for constraint in sketch.constraints.values()):
         return True
     for instance in sketch.mirror_instances.values():
-        if instance.mirror_line_id == line_id:
+        if instance.mirror_line_id == line_id or line_id in instance.source_entity_ids:
             return True
     for instance in sketch.pattern_instances.values():
+        if line_id in instance.source_entity_ids:
+            return True
         for direction in (getattr(instance, "direction_1", None), getattr(instance, "direction_2", None)):
             if direction is not None and getattr(direction, "line_id", None) == line_id:
                 return True
@@ -97,12 +100,13 @@ def place_part_origin(sketch: Sketch, basis: ResolvedPlane, referenced_by_featur
     - Every world axis parallel to the plane (`ADD_TOLERANCE`) gets a construction Line from the origin Point to a tip `AXIS_LINE_LENGTH` along the axis's
       in-plane direction, made when missing; an existing Line's tip is moved there.
     - An axis Line whose axis is no longer parallel (`RETIRE_TOLERANCE`) is removed with its tip when nothing uses it (`axis_line_in_use`); when something
-      does, it stays where it is (its tip is not moved) and the axis is returned.
+      does, it is kept as it was (its tip moves with the origin Point, so the Line keeps its direction and length) and the axis is returned.
 
-    `referenced_by_features` is the set of this sketch's ids that Part features name; only needed to decide whether a Line may be retired, so it is asked
-    lazily (None: worked out from the document when needed)."""
+    `referenced_by_features` is the set of this sketch's ids that Part features or mates name; only needed to decide whether a Line may be retired, so
+    it is asked lazily (None: worked out from the document when needed)."""
     origin = sketch.origin_point()
     u0, v0 = projected_origin(basis)
+    shift = (u0 - origin.x, v0 - origin.y)
     origin.x, origin.y = u0, v0
     lost: list[str] = []
     for axis, direction in WORLD_AXES:
@@ -126,6 +130,9 @@ def place_part_origin(sketch: Sketch, basis: ResolvedPlane, referenced_by_featur
 
                 referenced_by_features = sketch_ids_referenced_by_features(sketch.id)
             if axis_line_in_use(sketch, line.id, referenced_by_features):
+                # Kept as it was: its tip goes with the origin Point it starts from, so the Line keeps its direction and length.
+                tip = sketch.points[line.end_point_id]
+                tip.x, tip.y = tip.x + shift[0] + 0.0, tip.y + shift[1] + 0.0
                 lost.append(axis)
                 continue
             del sketch.entities[line.id]

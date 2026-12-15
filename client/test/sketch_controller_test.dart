@@ -9933,6 +9933,25 @@ void main() {
       expect(onTip?.id, 'x-axis-line');
     });
 
+    test('a user Line drawn on the X axis wins the tie over the axis; past its ends the axis is hit', () async {
+      axisController.selectDrawTool(SketchTool.line);
+      axisController.moveCursorToSketchPoint(20, 0);
+      await axisController.handleCanvasTap(20, 0);
+      axisController.moveCursorToSketchPoint(40, 0);
+      await axisController.handleCanvasTap(40, 0);
+      axisController.finishChain();
+      axisController.exitToSelectMode();
+      final userLineId = axisController.lines.keys.firstWhere((id) => !axisController.isWorldAxisLine(id));
+
+      axisController.moveCursorToSketchPoint(30, 0);
+      expect(axisController.hoveredEntity(20)?.id, userLineId);
+      axisController.moveCursorToSketchPoint(30, 0.01);
+      expect(axisController.hoveredEntity(20)?.id, userLineId);
+
+      axisController.moveCursorToSketchPoint(70, 0);
+      expect(axisController.hoveredEntity(20)?.id, 'x-axis-line');
+    });
+
     test('a Point dropped on the X axis beyond its tip gets Point on Line, not a tie to the tip', () async {
       axisController.selectDrawTool(SketchTool.point);
       axisController.moveCursorToSketchPoint(25, 0);

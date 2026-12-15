@@ -3762,6 +3762,8 @@ class Sketch:
             entity = self.entities.get(entity_id)
             if entity is None:
                 raise KeyError(entity_id)
+            if entity_id in self.world_axis_line_ids:
+                raise ValueError(f"The {self.world_axis_of(entity_id).upper()} axis can't be patterned or mirrored: it is part of the sketch's origin")
             if not isinstance(entity, self._PATTERNABLE_ENTITY_TYPES):
                 raise ValueError(
                     f"Pattern/Mirror only supports Lines, Circles, Arcs, Ellipses and Ellipse Arcs, got {self.describe(entity_id)}"
@@ -4264,7 +4266,7 @@ class Sketch:
         self, x: float, y: float, *, exclude_ids: frozenset[str] = frozenset(), epsilon: float = 1e-6
     ) -> "Point | None":
         """The first existing Point within `epsilon` of `(x, y)` whose id
-        isn't in `exclude_ids`, or None.
+        isn't in `exclude_ids` and that is not an axis tip, or None.
 
         On-device feedback (a Line trimmed/extended to meet a Circle, then
         that Circle itself trimmed at the very same spot, formed a wedge
@@ -4287,8 +4289,10 @@ class Sketch:
         profile`) already treats any such pair as one graph node for loop
         detection, so no change was needed there at all.
         """
+        # An axis tip (docs/origin-scope.md 5.1) is never reused: it is pinned, hidden, and would tie the user's geometry to the axis Line's end.
+        tips = self.origin_geometry_point_ids - {self.origin_point_id}
         for point in self.points.values():
-            if point.id in exclude_ids:
+            if point.id in exclude_ids or point.id in tips:
                 continue
             if math.hypot(point.x - x, point.y - y) <= epsilon:
                 return point

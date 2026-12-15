@@ -394,14 +394,14 @@ def points_referenced_by_features(sketch_id: str) -> set[str]:
     (no document) gets the empty set."""
     from app.sketch.models import SketchEntityType
 
-    return sketch_ids_referenced_by_features(sketch_id, SketchEntityType.POINT)
+    return sketch_ids_referenced_by_features(sketch_id, SketchEntityType.POINT, include_mates=False)
 
 
-def sketch_ids_referenced_by_features(sketch_id: str, entity_type=None) -> set[str]:
+def sketch_ids_referenced_by_features(sketch_id: str, entity_type=None, *, include_mates: bool = True) -> set[str]:
     """The ids of the entities (or, with `entity_type`, only those of that type) of Sketch `sketch_id` that a Part feature of the current document
-    refers to through a `SketchEntityRef` at any depth (`points_referenced_by_features` is the Points' case). Also used for a world axis Line
-    (docs/origin-scope.md 5.1): a Revolve about it keeps it when its axis stops being parallel to the plane. A standalone Sketch (no document) gets
-    the empty set."""
+    refers to through a `SketchEntityRef` at any depth, or, unless `include_mates` is False, a Mate does (its axis can be a Sketch Line). Used for a
+    world axis Line (docs/origin-scope.md 5.1): a Revolve about it, or a mate on it, keeps it when its axis stops being parallel to the plane.
+    `points_referenced_by_features` is the Points' case, features only as before O2. A standalone Sketch (no document) gets the empty set."""
     from dataclasses import fields, is_dataclass
 
     from app.document.store import get_document
@@ -425,6 +425,8 @@ def sketch_ids_referenced_by_features(sketch_id: str, entity_type=None) -> set[s
 
     for part in get_document().parts.values():
         walk(part.features)
+        if include_mates:
+            walk(part.mates)  # a mate's axis can be a Sketch Line (`AxisRef.sketch_line_ref`, docs/origin-scope.md 4.1)
     return found
 
 

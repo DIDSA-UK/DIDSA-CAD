@@ -2439,6 +2439,7 @@ def create_pattern_instance(sketch_id: str, payload: SketchPatternInstanceCreate
     spacing) -> 400 - the same split every other create endpoint in this
     router uses."""
     sketch = _get_sketch_or_404(sketch_id)
+    _refuse_origin_geometry(sketch, payload.source_entity_ids or [], "patterned or mirrored")  # an axis is infinite: no copy of it means anything
     try:
         instance = sketch.add_pattern_instance(
             payload.source_entity_ids,
@@ -2470,6 +2471,7 @@ def update_pattern_instance(
     `Sketch.update_pattern_instance`'s own "omitted leaves unchanged"
     convention."""
     sketch = _get_sketch_or_404(sketch_id)
+    _refuse_origin_geometry(sketch, payload.source_entity_ids or [], "patterned or mirrored")  # an axis is infinite: no copy of it means anything
     _get_pattern_instance_or_404(sketch, instance_id)
     try:
         instance = sketch.update_pattern_instance(
@@ -2524,6 +2526,7 @@ def create_mirror_instance(sketch_id: str, payload: SketchMirrorInstanceCreate) 
     """Sketcher-roadmap Phase 7 (2D Mirror) - see `create_pattern_instance`'s
     own doc comment for the shared exception-translation shape."""
     sketch = _get_sketch_or_404(sketch_id)
+    _refuse_origin_geometry(sketch, payload.source_entity_ids or [], "patterned or mirrored")  # an axis is infinite: no copy of it means anything
     try:
         instance = sketch.add_mirror_instance(payload.source_entity_ids, payload.mirror_line_id)
     except KeyError as exc:
@@ -2538,6 +2541,7 @@ def update_mirror_instance(
     sketch_id: str, instance_id: str, payload: SketchMirrorInstanceUpdate
 ) -> SketchMirrorInstanceResponse:
     sketch = _get_sketch_or_404(sketch_id)
+    _refuse_origin_geometry(sketch, payload.source_entity_ids or [], "patterned or mirrored")  # an axis is infinite: no copy of it means anything
     _get_mirror_instance_or_404(sketch, instance_id)
     try:
         instance = sketch.update_mirror_instance(
