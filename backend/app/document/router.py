@@ -8165,6 +8165,10 @@ def face_owner_features(part_id: str, payload: FaceOwnerFeaturesRequest) -> Face
     document = get_document()
     rollback = frozenset(payload.rollback_excluded_feature_ids)
     by_part: dict[str, tuple[Part, list[int]]] = {}
+    for ref in payload.faces:
+        # O3a: the ref shape is Measure's, which may name an Origin item instead; a face's owner needs the face.
+        if ref.subshape_ref is None or ref.origin_item is not None:
+            raise HTTPException(status_code=422, detail={"type": "invalid_measure_selection", "reason": "subshape_ref_required"})
     for i, ref in enumerate(payload.faces):
         try:
             target_part, _transform = resolve_occurrence_target(document, part, ref.occurrence_id)
@@ -8213,9 +8217,16 @@ def component_pattern_direction_from_ref(
             detail={
                 "type": "invalid_direction_ref",
                 "occurrence_id": payload.ref.occurrence_id,
-                "body_id": payload.ref.subshape_ref.body_id,
-                "shape_type": payload.ref.subshape_ref.shape_type.value,
-                "index": payload.ref.subshape_ref.index,
+                # O3a: an Origin axis gives its direction; the Origin point or a plane names no direction.
+                **(
+                    {"origin_item": ref.origin_item}
+                    if ref.origin_item is not None
+                    else {
+                        "body_id": ref.subshape_ref.body_id,
+                        "shape_type": ref.subshape_ref.shape_type.value,
+                        "index": ref.subshape_ref.index,
+                    }
+                ),
             },
         )
     return ComponentPatternDirectionFromRefResponse(direction=result.axis_direction)

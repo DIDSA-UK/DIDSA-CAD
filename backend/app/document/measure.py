@@ -394,11 +394,12 @@ def _measure_pair(
 #
 # An Origin item is geometry, not a sub-shape: the point (0, 0, 0), an infinite axis through it, an infinite plane through it, each in
 # its Part's frame and placed by the occurrence's transform. The point is measured as a vertex is (it goes through `_measure_pair`, so
-# a circle's centre rule and every existing pair answer hold). An axis or a plane is measured analytically, as an infinite line or
-# plane: a finite OCCT edge or face would put a closest point past its end. Against a picked sub-shape, the sub-shape is read as the
-# simple geometry it is (a vertex or a circle's centre: a point; a straight or circular edge or a cylindrical face: a line; a planar
-# face: its plane, as `_point_to_plane_distance` already reads two parallel faces); anything else (a B-spline face, a body) is
-# measured by `BRepExtrema_DistShapeShape` against a large stand-in of the axis or plane (`_FAR`).
+# a circle's centre rule and every existing pair answer hold). Two Origin items are measured analytically, as infinite lines and planes,
+# and so is an Origin axis or plane against a picked point (a vertex, or a circle's centre as `_measure_pair` reads a circle). Against
+# any other picked sub-shape the picked side stays finite: `BRepExtrema_DistShapeShape` measures it against a large stand-in of the axis
+# or plane (`_FAR`), so the distance and its points are on the edge or face itself, and the angle and the axis / plane distance come
+# from the sub-shape's simple reading (a straight edge or a cylinder: its line; a planar face: its plane), as `_measure_pair` adds
+# them for two picked sub-shapes.
 
 # Origin item ids (`app.document.models.ORIGIN_ITEM_IDS`) -> geometry in the Part's frame. The planes' normals are `plane_geometry`'s.
 _ORIGIN_AXES = {"x": (1.0, 0.0, 0.0), "y": (0.0, 1.0, 0.0), "z": (0.0, 0.0, 1.0)}
@@ -469,15 +470,16 @@ def _origin_geometry(item: str, transform) -> _Geometry:
 
 
 def _subshape_geometry(ref: SubShapeRef, shape: TopoDS_Shape) -> _Geometry:
-    """A picked sub-shape with its simple readings (see the block comment): only what `single_shape_geometry` already reads."""
+    """A picked sub-shape with its simple readings (see the block comment): only what `single_shape_geometry` already reads. `point`
+    is set only where the sub-shape measures as a point: a vertex, or a circular edge's centre (as `_measure_pair` measures a circle)."""
     geometry = _Geometry(ref=ref, shape=shape)
     if ref.shape_type == SubShapeType.BODY:
         return geometry
     single = single_shape_geometry(ref, shape)
-    if single.point is not None:
+    if ref.shape_type == SubShapeType.VERTEX and single.point is not None:
         geometry.point = single.point
-    if single.center is not None:
-        geometry.point = single.center  # a circle: its centre, as `_measure_pair` measures from it
+    elif ref.shape_type == SubShapeType.EDGE and single.center is not None:
+        geometry.point = single.center
     if single.axis_origin is not None and single.axis_direction is not None:
         geometry.axis = (single.axis_origin, _unit(single.axis_direction))
     if single.normal is not None and single.point_on_face is not None:
@@ -558,13 +560,13 @@ def _plane_plane(a, b) -> tuple[tuple, tuple, float, bool, float]:
     return nearest, nearest, 0.0, False, angle
 
 
-def _analytic_pair(a: _Geometry, b: _Geometry) -> MeasurementResult | None:
-    """The pair when one side is an Origin axis or plane and the other has a simple reading of the kind the rules below need; `None`
-    when it has none (the caller falls back to the stand-in shapes). `point_a` is always on `a`."""
+def _analytic_pair(a: _Geometry, b: _Geometry) -> MeasurementResult:
+    """Two sides each infinite or a point: two Origin items, or an Origin axis or plane and a picked sub-shape that measures as a point
+    (a vertex or a circle's centre). One side is an Origin axis or plane. `point_a` is always on `a`."""
     def result(pa, pb, distance, **fields):
         return MeasurementResult(distance=distance, point_a=pa, point_b=pb, delta=_sub(pb, pa), **fields)
 
-    if a.axis is not None and a.origin_item is not None or a.plane is not None and a.origin_item is not None:
+    if a.origin_item is not None and (a.axis is not None or a.plane is not None):
         first, second, swapped = a, b, False
     else:
         first, second, swapped = b, a, True
@@ -572,47 +574,64 @@ def _analytic_pair(a: _Geometry, b: _Geometry) -> MeasurementResult | None:
     def ordered(pf, ps, distance, **fields):
         return result(ps, pf, distance, **fields) if swapped else result(pf, ps, distance, **fields)
 
-    if first.axis is not None:
-        if second.point is not None and second.axis is None or second.ref is not None and second.ref.shape_type == SubShapeType.VERTEX:
+    if second.point is not None:  # a vertex, the Origin point or a circle's centre
+        if first.axis is not None:
             foot, distance = _point_line(second.point, first.axis)
-            return ordered(foot, second.point, distance)
+        else:
+            foot, distance = _point_plane(second.point, first.plane)
+        return ordered(foot, second.point, distance)
+    if first.axis is not None:
         if second.axis is not None:
             pf, ps, distance, parallel = _line_line(first.axis, second.axis)
             return ordered(pf, ps, distance, axis_distance=distance, axes_parallel=parallel, angle_degrees=_angle_between_lines(first.axis[1], second.axis[1]))
-        if second.plane is not None:
-            pf, ps, distance, angle = _line_plane(first.axis, second.plane)
-            return ordered(pf, ps, distance, angle_degrees=angle)
-        return None
-    # first.plane
-    if second.point is not None:  # a vertex, the Origin point or a circle's centre
-        foot, distance = _point_plane(second.point, first.plane)
-        return ordered(foot, second.point, distance)
+        pf, ps, distance, angle = _line_plane(first.axis, second.plane)
+        return ordered(pf, ps, distance, angle_degrees=angle)
     if second.axis is not None:
         ps, pf, distance, angle = _line_plane(second.axis, first.plane)
         return ordered(pf, ps, distance, angle_degrees=angle)
-    if second.plane is not None:
-        pf, ps, distance, parallel, angle = _plane_plane(first.plane, second.plane)
-        fields = {"normal_distance": distance, "faces_parallel": True} if parallel else {}
-        return ordered(pf, ps, distance, angle_degrees=angle, **fields)
-    return None
+    pf, ps, distance, parallel, angle = _plane_plane(first.plane, second.plane)
+    fields = {"normal_distance": distance, "faces_parallel": True} if parallel else {}
+    return ordered(pf, ps, distance, angle_degrees=angle, **fields)
+
+
+def _direction_fields(origin_side: _Geometry, picked: _Geometry) -> dict:
+    """What the infinite readings add to a finite measurement of a picked sub-shape against an Origin axis or plane, as `_measure_pair`
+    adds them for two picked sub-shapes: the angle, and the axis-to-axis or plane-to-plane distance (a cylinder's axis, a planar
+    face's plane); `{}` when the sub-shape has no such reading (a body, a curved edge)."""
+    if origin_side.axis is not None:
+        if picked.axis is not None:
+            _, _, distance, parallel = _line_line(origin_side.axis, picked.axis)
+            return {"axis_distance": distance, "axes_parallel": parallel, "angle_degrees": _angle_between_lines(origin_side.axis[1], picked.axis[1])}
+        if picked.plane is not None:
+            return {"angle_degrees": _line_plane(origin_side.axis, picked.plane)[3]}
+        return {}
+    if picked.axis is not None:
+        return {"angle_degrees": _line_plane(picked.axis, origin_side.plane)[3]}
+    if picked.plane is not None:
+        _, _, distance, parallel, angle = _plane_plane(origin_side.plane, picked.plane)
+        return {"angle_degrees": angle, **({"normal_distance": distance, "faces_parallel": True} if parallel else {})}
+    return {}
 
 
 def _measure_geometry_pair(a: _Geometry, b: _Geometry) -> MeasurementResult:
-    """Two sides, at least one of them an Origin item. Points (the Origin point too) go through `_measure_pair`, as vertices."""
-    origin_line_or_plane = any(g.origin_item is not None and (g.axis is not None or g.plane is not None) for g in (a, b))
+    """Two sides, at least one of them an Origin item. Points (the Origin point too) go through `_measure_pair`, as vertices. An Origin
+    axis or plane is infinite, a picked sub-shape is not: the distance and its two points are to the picked edge or face itself (a point
+    past its end would be wrong), and the angle and axis / plane distances come from their infinite readings (`_direction_fields`)."""
+    origin_line_or_plane = [g for g in (a, b) if g.origin_item is not None and (g.axis is not None or g.plane is not None)]
     if not origin_line_or_plane:
         return _measure_pair(a.ref, a.shape, b.ref, b.shape)
-    analytic = _analytic_pair(a, b)
-    if analytic is not None:
-        return analytic
-    # A sub-shape with no simple reading against an Origin axis or plane: the stand-in shape.
-    shape_a = a.shape if a.shape is not None else _stand_in_shape(a)
-    shape_b = b.shape if b.shape is not None else _stand_in_shape(b)
+    origin_side = origin_line_or_plane[0]
+    other = b if origin_side is a else a
+    if other.origin_item is not None or other.point is not None:
+        return _analytic_pair(a, b)
+    # A picked edge, face or body against an Origin axis or plane: the finite sub-shape against a large stand-in line or plane.
+    shape_a = a.shape if a is other else _stand_in_shape(a)
+    shape_b = b.shape if b is other else _stand_in_shape(b)
     extrema = BRepExtrema_DistShapeShape(shape_a, shape_b)
     if not extrema.IsDone() or extrema.NbSolution() < 1:
-        raise _measure_failed([g.ref for g in (a, b) if g.ref is not None])
+        raise _measure_failed([other.ref])
     p1, p2 = _point(extrema.PointOnShape1(1)), _point(extrema.PointOnShape2(1))
-    return MeasurementResult(distance=extrema.Value(), point_a=p1, point_b=p2, delta=_sub(p2, p1))
+    return MeasurementResult(distance=extrema.Value(), point_a=p1, point_b=p2, delta=_sub(p2, p1), **_direction_fields(origin_side, other))
 
 
 def _single_origin_geometry(geometry: _Geometry) -> MeasurementResult:

@@ -3667,7 +3667,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     // [_setRevolveAxis]. A body tap falls through to the ordinary toggle
     // below, same as Extrude's own target-body picking.
     if ((_revolveActive || _revolveSurfaceActive) && _isRevolveAxisKind(entity.kind)) {
-      _setRevolveAxis(entity);
+      // Origin O3a (code review, D5): a feature's axis is its own part's. An edge of another placed occurrence is no axis of this
+      // part (its edge_ref would name a body of the wrong part): ignored.
+      if (entity.occurrenceId.isEmpty) _setRevolveAxis(entity);
       return;
     }
     // Loft's own advanced "alignment_point"/"guide curve" sub-picks
@@ -31628,7 +31630,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     }
   }
 
-  /// The occurrence an Origin row of another part belongs to: its key without the item's suffix (`m1/m2#axis:x` is `m1/m2`'s).
+  /// The occurrence an Origin row of another part belongs to: its key without the item's suffix (`m1/m2#axis:x` is `m1/m2`'s). Never
+  /// empty: the root lists its Origin rows only while it is the live row (spec section 7), and live rows are the live part's own.
   static String _originRowOwnerKey(AssemblyTreeRow row) {
     final i = row.key.lastIndexOf('#');
     return i < 0 ? row.key : row.key.substring(0, i);

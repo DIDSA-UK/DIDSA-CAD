@@ -15957,6 +15957,20 @@ void main() {
           expect(tester.takeException(), isNull);
         });
 
+        testWidgets('code review, D5: an edge of another placed occurrence is no Revolve axis; the part\'s own edge is', (tester) async {
+          final backend = await openPart(tester);
+          await openRevolve(tester);
+          final toggle = viewport(tester).onSelectionToggle!;
+          const foreign = SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: 'feature-2', id: 3, occurrenceId: 'asm-1');
+          toggle(foreign);
+          await waitForPreview(tester);
+          expect(viewport(tester).selectedEntities, isNot(contains(foreign)));
+          expect(backend.revolveBodies.where((b) => b['axis'] != null), isEmpty, reason: 'nothing sent for it');
+          toggle(const SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: 'feature-2', id: 3));
+          await waitForPreview(tester);
+          expect(backend.revolveBodies.last['axis'], {'edge_ref': {'body_id': 'feature-2', 'shape_type': 'edge', 'index': 3}});
+        });
+
         testWidgets('a Revolve about the Z axis picked from the tree sends axis {fixed_axis: z}', (tester) async {
           final backend = await openPart(tester);
           await openRevolve(tester);

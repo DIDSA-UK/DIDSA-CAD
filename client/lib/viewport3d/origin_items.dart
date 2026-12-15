@@ -9,7 +9,7 @@ import 'selection_hit_test.dart';
 import 'triad.dart';
 
 /// Origin O3a (`docs/origin-scope.md` section 7): the part Origin's point and three axes in the 3D viewport. They are not scene
-/// geometry: they sit at world zero and are drawn and picked in screen space at a constant size (an axis [kOriginAxisLengthPx]
+/// geometry: they sit at world zero (under Make Focus, the focused part's origin) and are drawn and picked in screen space at a constant size (an axis [kOriginAxisLengthPx]
 /// logical pixels long at most, the point [kOriginPointRadiusPx] in radius), in the triad's colours, over the scene. The three
 /// planes stay in `reference_planes.dart`. Like the planes, only the live part's Origin is drawn; another part's is reached through
 /// its tree rows.
@@ -58,20 +58,54 @@ class OriginScreenGeometry {
   const OriginScreenGeometry({required this.centre, required this.axisTips});
 }
 
-/// The Origin's screen geometry for [camera] and [viewSize]; null when world zero is behind the camera (nothing is drawn then).
-/// The axes point the way the triad's do ([triadAxes]: the camera's orientation only), so they keep a constant size however far
-/// the camera is.
-OriginScreenGeometry? originScreenGeometry(Camera camera, Size viewSize) {
-  final centre = worldToScreen(camera, viewSize, vm.Vector3.zero());
+/// Where the Origin sits in world space: world zero and the world axes, or, under Make Focus, the focused part's own Origin placed by
+/// [transform] (`PartViewport.focusWorldTransformMatrix`).
+vm.Vector3 originWorldPoint(vm.Matrix4? transform) => transform == null ? vm.Vector3.zero() : transform.transformed3(vm.Vector3.zero());
+
+vm.Vector3 originWorldAxisDirection(String axis, vm.Matrix4? transform) {
+  final local = originAxisDirection(axis);
+  return transform == null ? local : transform.rotated3(local).normalized();
+}
+
+/// The Origin's screen geometry for [camera] and [viewSize]; null when the Origin is behind the camera (nothing is drawn then).
+/// Each axis is drawn along the screen direction of the real axis through the Origin (a short step along it, projected, so it lines
+/// up with model edges along the axis in perspective too), scaled to [kOriginAxisLengthPx] for an axis across the view: an axis
+/// pointing at the camera shortens, as the triad's do, and the size stays constant however far the camera is. [transform] places
+/// the focused part's Origin ([originWorldPoint]).
+OriginScreenGeometry? originScreenGeometry(Camera camera, Size viewSize, {vm.Matrix4? transform}) {
+  final origin = originWorldPoint(transform);
+  final centre = worldToScreen(camera, viewSize, origin);
   if (centre == null) return null;
-  final directions = triadAxes(camera);
+  final forward = camera.forward;
+  final right = forward.cross(camera.up).normalized();
+  final up = right.cross(forward).normalized();
+  // A world step small against the camera's distance, so a step towards the camera stays in front of it.
+  final step = math.max(1e-6, (camera.position - origin).length * 1e-3);
+  final across = worldToScreen(camera, viewSize, origin + right * step);
+  final pixelsPerStep = across == null ? 0.0 : (across - centre).distance;
   final tips = <String, Offset>{};
-  for (var i = 0; i < kOriginAxisIds.length; i++) {
-    final step = directions[i].direction * kOriginAxisLengthPx;
-    if (step.distance >= _minAxisScreenLengthPx) tips[kOriginAxisIds[i]] = centre + step;
+  for (final axis in kOriginAxisIds) {
+    final direction = originWorldAxisDirection(axis, transform);
+    final along = pixelsPerStep > 1e-9 ? worldToScreen(camera, viewSize, origin + direction * step) : null;
+    final unit = along != null
+        ? (along - centre) / pixelsPerStep
+        : Offset(direction.dot(right), -direction.dot(up)); // the triad's orthographic reading, as a fallback
+    final screenStep = unit * kOriginAxisLengthPx;
+    if (screenStep.distance >= _minAxisScreenLengthPx) {
+      // A step the perspective lengthens (an axis leaning towards the camera, near it) is kept to the drawn length.
+      tips[axis] = centre + (screenStep.distance > kOriginAxisLengthPx ? screenStep / screenStep.distance * kOriginAxisLengthPx : screenStep);
+    }
   }
   return OriginScreenGeometry(centre: centre, axisTips: tips);
 }
+
+/// Code review: an Origin point or axis at depth [originRayT] against a scene hit of the same tier at [sceneRayT]. Their depths are
+/// measured differently (an axis's is the ray's closest approach to the infinite line, an edge's its own hit point), so a body edge
+/// lying along an Origin axis would otherwise win or lose by float noise and the pick angle. The scene hit wins unless the Origin item
+/// is nearer by more than a small margin: 3% of the depth (a few pick-tolerance pixels at that depth), at least
+/// [kFaceOcclusionEpsilon].
+bool originPickLosesTie(double originRayT, double sceneRayT) =>
+    originRayT >= sceneRayT - math.max(kFaceOcclusionEpsilon, 0.03 * sceneRayT);
 
 /// A pick of an Origin item, with how far the cursor was from what was drawn.
 class OriginItemHit {
@@ -118,14 +152,15 @@ OriginItemHit? hitTestOriginItems(
   return best;
 }
 
-/// How far along [ray] (a world distance, as [HoverHit.rayT]) the picked Origin item is: world zero for the point, the ray's
-/// closest approach to the (infinite) axis line for an axis. Lets an Origin pick compete with the scene's hits by depth.
-double originItemRayDistance(vm.Ray ray, SelectionEntityRef entity) {
+/// How far along [ray] (a world distance, as [HoverHit.rayT]) the picked Origin item is: the Origin for the point, the ray's closest
+/// approach to the (infinite) axis line for an axis. Lets an Origin pick compete with the scene's hits by depth. [transform] places the
+/// focused part's Origin ([originWorldPoint]).
+double originItemRayDistance(vm.Ray ray, SelectionEntityRef entity, {vm.Matrix4? transform}) {
   final direction = ray.direction.normalized();
-  final toOrigin = -ray.origin;
+  final toOrigin = originWorldPoint(transform) - ray.origin;
   if (entity.kind != SelectionEntityKind.originAxis) return math.max(0, toOrigin.dot(direction));
-  // Closest points of two lines: the ray (origin o, direction d) and the axis (through zero, direction a).
-  final a = originAxisDirection(entity.originAxis);
+  // Closest points of two lines: the ray (origin o, direction d) and the axis (through the Origin, direction a).
+  final a = originWorldAxisDirection(entity.originAxis, transform);
   final b = direction.dot(a);
   final denominator = 1 - b * b;
   if (denominator.abs() < 1e-9) return math.max(0, toOrigin.dot(direction));
@@ -209,10 +244,13 @@ class OriginItemsPainter extends CustomPainter {
   bool shouldRepaint(covariant OriginItemsPainter old) => true;
 }
 
-/// The Origin item ids ([kOriginAxisIds] and `"origin"`) among [entities], for [OriginItemsPainter]'s highlights.
+/// The Origin item ids ([kOriginAxisIds] and `"origin"`) among [entities], for [OriginItemsPainter]'s highlights. Only the drawn
+/// Origin's own (an empty `occurrenceId`): another part's item, picked from its tree row, is not this one.
 Set<String> originItemIdsOf(Iterable<SelectionEntityRef> entities) => {
       for (final e in entities)
-        if (e.kind == SelectionEntityKind.originPoint)
+        if (e.occurrenceId.isNotEmpty)
+          ...const <String>{}
+        else if (e.kind == SelectionEntityKind.originPoint)
           'origin'
         else if (e.kind == SelectionEntityKind.originAxis)
           e.originAxis,

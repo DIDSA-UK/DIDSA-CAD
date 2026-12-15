@@ -3609,7 +3609,8 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   bool _isPlaneSelected(ReferencePlaneKind plane) =>
       plane == widget.selectedPlane ||
       widget.selectedEntities.any(
-        (e) => e.kind == SelectionEntityKind.referencePlane && e.referencePlaneKind == plane,
+        // Origin O3a: another part's plane (picked from its tree row for Measure) is not the drawn one.
+        (e) => e.kind == SelectionEntityKind.referencePlane && e.referencePlaneKind == plane && e.occurrenceId.isEmpty,
       );
 
   /// C5: mirrors [_isPlaneSelected] for a created Plane's own Feature id.
@@ -5888,8 +5889,8 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         componentEntityHit.rayT > meshHit.rayT + kFaceOcclusionEpsilon) {
       componentEntityHit = null;
     }
-    // Origin O3a: the Origin point and axes, picked in screen space over everything (they are drawn over the scene); last, so a
-    // body vertex or edge exactly on them wins a tie.
+    // Origin O3a: the Origin point and axes, picked in screen space over everything (they are drawn over the scene). A body vertex or
+    // edge lying on them wins ([originPickLosesTie]).
     final originHit = _hoverHitTestOrigin(cursor, ray, camera);
     final candidates =
         [meshHit, planeHit, componentHit, componentEntityHit, originHit].whereType<HoverHit>().toList();
@@ -5927,6 +5928,11 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       final tierA = _hoverHitTier(a);
       final tierB = _hoverHitTier(b);
       if (tierA != tierB) return tierA < tierB ? a : b;
+      final originA = identical(a, originHit);
+      if (originA || identical(b, originHit)) {
+        final (origin, scene) = originA ? (a, b) : (b, a);
+        return originPickLosesTie(origin.rayT, scene.rayT) ? scene : origin;
+      }
       return a.rayT <= b.rayT ? a : b;
     });
   }
@@ -6081,7 +6087,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   HoverHit? _hoverHitTestOrigin(Offset cursor, vm.Ray ray, Camera camera) {
     final filter = widget.selectionFilter;
     if (!_originPickable || (!filter.originPoint && !filter.originAxis)) return null;
-    final geometry = originScreenGeometry(camera, _viewportSize);
+    final geometry = originScreenGeometry(camera, _viewportSize, transform: widget.focusWorldTransformMatrix);
     if (geometry == null) return null;
     final hit = hitTestOriginItems(
       geometry,
@@ -6091,7 +6097,11 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       pickAxes: filter.originAxis,
     );
     if (hit == null) return null;
-    return HoverHit(entity: hit.entity, rayT: originItemRayDistance(ray, hit.entity), pixelDistance: hit.pixelDistance);
+    return HoverHit(
+      entity: hit.entity,
+      rayT: originItemRayDistance(ray, hit.entity, transform: widget.focusWorldTransformMatrix),
+      pixelDistance: hit.pixelDistance,
+    );
   }
 
   HoverHit? _hoverHitTestPlanes(vm.Ray worldRay, vm.Ray localRay) {
@@ -7717,7 +7727,8 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         return null;
       case SelectionEntityKind.referencePlane:
         final plane = entity.referencePlaneKind;
-        if (plane == null) return null;
+        // Origin O3a: another part's plane (its tree row, for Measure) is not the drawn one.
+        if (plane == null || entity.occurrenceId.isNotEmpty) return null;
         return _buildPlaneHighlightNode(plane.localTransform, referencePlaneSize / 2, color);
       case SelectionEntityKind.createPlane:
         final geometry = widget.createPlanes[entity.planeFeatureId];
@@ -7946,7 +7957,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
                   key: const ValueKey('origin-items'),
                   size: size,
                   painter: OriginItemsPainter(
-                    geometry: originScreenGeometry(_camera.cameraFor(size), size),
+                    geometry: originScreenGeometry(_camera.cameraFor(size), size, transform: widget.focusWorldTransformMatrix),
                     hidden: widget.hiddenOriginItems,
                     hovered: widget.selectionMode && _hoverHit != null ? originItemIdsOf([_hoverHit!.entity]) : const {},
                     selected: originItemIdsOf(widget.selectedEntities),
