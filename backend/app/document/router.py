@@ -69,6 +69,7 @@ from app.document.rigid_sets import mate_rigid_sets
 from app.document.occurrence_paths import resolve_path
 from app.document.pattern_dissolve import PatternDissolveError, dissolve_component_pattern
 from app.document.models import (
+    ResolvedPlane,
     BRANCH_AUTO,
     BRANCH_USER,
     COUPLER_TYPES,
@@ -109,6 +110,7 @@ from app.document.subshape_identity import (
     refresh_mate_references,
     stamp_mate_references,
 )
+from app.document.sketch_part_origin import AXIS_NOT_PARALLEL, lost_axes as lost_world_axes, place_part_origin
 from app.document.create_plane import (
     _circle_centre_of_edge,
     _decide_external_reference,
@@ -118,6 +120,7 @@ from app.document.create_plane import (
     make_circle_centre_reference,
     make_external_vertex_reference,
     refresh_external_references,
+    resolve_after_refresh,
     oriented_anchor_basis,
     project_point_onto_basis_plane,
     resolve_create_plane,
@@ -1091,7 +1094,7 @@ def _fill_surface_feature_response(part: Part, feature: FillSurfaceFeature) -> F
     )
 
 
-def _sketch_reference_state(part: Part, feature: SketchFeature) -> dict:
+def _sketch_reference_state(part: Part, feature: SketchFeature, basis: ResolvedPlane | None = None) -> dict:
     """Sketcher-roadmap Phase 4.3 v1, widened by the reference-identity overhaul (docs/reference-identity-design.md): the state of `feature`'s own
     Sketch `external_references` against the Part's *current* Bodies, as the kwargs `SketchFeatureResponse` takes: `has_lost_reference` plus the Point
     ids that are lost, potentially moved and (informationally) re-followed, and a reason per flagged id. Same soft-fail-without-raising story as
@@ -1100,14 +1103,27 @@ def _sketch_reference_state(part: Part, feature: SketchFeature) -> dict:
     touching OCCT at all for the common case (a Sketch with no external references).
 
     Bug fix: resolves (and, via `refresh_external_references`, persists) each external reference against `excluded_feature_ids_after`'s own
-    causally-consistent snapshot rather than the Part's fully-built one - see that helper's own docstring for the full "why"."""
+    causally-consistent snapshot rather than the Part's fully-built one - see that helper's own docstring for the full "why".
+
+    docs/origin-scope.md 5.1 (O2): every Sketch, external references or not, is refreshed for its part origin (the origin Point and the world axis
+    Lines, `sketch_part_origin.place_part_origin`), with `basis` (the frame the response already worked out, `_resolved_sketch_basis`) so the plane is
+    not resolved twice. A Sketch with no external references needs no Bodies for that. An axis Line kept because something uses it after its axis
+    stopped being parallel is reported lost: `world_axis_lines.<axis>`, reason `axis_not_parallel`."""
     sketch = all_sketches().get(feature.sketch_id)
-    if sketch is None or not (sketch.external_references or sketch.external_curves):
+    if sketch is None:
         return {"has_lost_reference": False}
+    if basis is None:
+        basis = _resolved_sketch_basis(part, feature)
+    if not (sketch.external_references or sketch.external_curves):
+        if basis is not None:
+            before = {pid: (p.x, p.y) for pid, p in sketch.points.items()}
+            place_part_origin(sketch, basis)
+            resolve_after_refresh(sketch, before, {})
+        return _with_lost_world_axes(sketch, basis, {"has_lost_reference": False})
     try:
         excluded = excluded_feature_ids_after(part, feature.id)
         bodies = compute_part_bodies(part, excluded)
-        lost_point_ids = refresh_external_references(part, sketch, bodies, excluded, history=history_for_part(part, excluded))
+        lost_point_ids = refresh_external_references(part, sketch, bodies, excluded, history=history_for_part(part, excluded), basis=basis)
     except HTTPException:
         logger.warning("SketchFeature %s could not refresh its external references", feature.id)
         return {
@@ -1118,14 +1134,47 @@ def _sketch_reference_state(part: Part, feature: SketchFeature) -> dict:
     decisions = sketch.external_reference_decisions
     moved = [pid for pid, d in decisions.items() if d.status == ReferenceStatus.POTENTIALLY_MOVED]
     followed = [pid for pid, d in decisions.items() if d.status == ReferenceStatus.FOLLOWED]
-    return {
-        "has_lost_reference": bool(lost_point_ids),
-        "lost_reference_point_ids": lost_point_ids,
-        "moved_reference_point_ids": moved,
-        "followed_reference_point_ids": followed,
-        "reference_reasons": {
-            pid: decisions[pid].reason for pid in [*lost_point_ids, *moved, *followed] if pid in decisions and decisions[pid].reason
+    return _with_lost_world_axes(
+        sketch,
+        basis,
+        {
+            "has_lost_reference": bool(lost_point_ids),
+            "lost_reference_point_ids": lost_point_ids,
+            "moved_reference_point_ids": moved,
+            "followed_reference_point_ids": followed,
+            "reference_reasons": {
+                pid: decisions[pid].reason for pid in [*lost_point_ids, *moved, *followed] if pid in decisions and decisions[pid].reason
+            },
         },
+    )
+
+
+def refresh_sketch_after_frame_change(sketch_id: str) -> None:
+    """Runs `_sketch_reference_state` for the SketchFeature that owns Sketch `sketch_id` (a bare `/sketch` Sketch has none: nothing to do). The sketch
+    router calls it after a flip or a rotation (`PATCH /sketch/sketches/{id}/orientation`), so the Sketch read next has its origin Point and axis Lines
+    where the new frame puts them (docs/origin-scope.md 5.3), as the sketch-origin and sketch-alignment routes do through `_feature_response`."""
+    for part in get_document().parts.values():
+        feature_id = sketch_feature_id_for_sketch(part, sketch_id)
+        if feature_id is not None:
+            feature = part.get_feature(feature_id)
+            if isinstance(feature, SketchFeature):
+                _sketch_reference_state(part, feature)
+            return
+
+
+def _with_lost_world_axes(sketch, basis: ResolvedPlane | None, state: dict) -> dict:
+    """`state` (`_sketch_reference_state`'s kwargs) plus a lost reference `world_axis_lines.<axis>` (reason `axis_not_parallel`) for every axis Line
+    the Sketch keeps although its axis is no longer parallel to the plane (docs/origin-scope.md 5.1)."""
+    if basis is None:
+        return state
+    paths = [f"world_axis_lines.{axis}" for axis in lost_world_axes(sketch, basis.normal)]
+    if not paths:
+        return state
+    return {
+        **state,
+        "has_lost_reference": True,
+        "lost_references": [*state.get("lost_references", []), *paths],
+        "reference_reasons": {**state.get("reference_reasons", {}), **{path: AXIS_NOT_PARALLEL for path in paths}},
     }
 
 
@@ -1141,7 +1190,8 @@ def _feature_response(part: Part, feature: Feature) -> FeatureResponse:
     response = _feature_response_unflagged(part, feature)
     if state is not None:
         response.has_lost_reference = response.has_lost_reference or state.has_lost
-        response.lost_references = state.lost
+        # Keep what the response already reports (a Sketch's lost world axis Lines, `_sketch_reference_state`).
+        response.lost_references = [*state.lost, *(path for path in response.lost_references if path not in state.lost)]
         response.moved_references = state.moved
         response.followed_references = state.followed
         response.reference_reasons = {**response.reference_reasons, **state.reasons}
@@ -1199,9 +1249,8 @@ def _aligned_anchor_axes(part: Part, feature: SketchFeature) -> tuple[tuple, tup
         return None
 
 
-def _resolved_sketch_frame(part: Part, feature: SketchFeature) -> tuple[tuple, tuple, tuple, tuple] | None:
-    """`(origin, x_axis, y_axis, normal)` of the Sketch's whole frame in the world, as `basis_for_sketch` builds it (anchor -> alignment -> flip / turns -> origin); None
-    when it cannot be worked out (the response must never fail because of it)."""
+def _resolved_sketch_basis(part: Part, feature: SketchFeature) -> ResolvedPlane | None:
+    """The Sketch's whole frame (`basis_for_sketch`), or None when it cannot be worked out."""
     try:
         sketch = get_sketch_or_404(feature.sketch_id)
         if feature.plane_feature_id is None and feature.origin is None and feature.x_axis_ref is None:
@@ -1209,8 +1258,7 @@ def _resolved_sketch_frame(part: Part, feature: SketchFeature) -> tuple[tuple, t
         else:
             excluded = excluded_feature_ids_after(part, feature.id)
             bodies = compute_part_bodies(part, excluded)
-        basis = basis_for_sketch(part, sketch, bodies, excluded)
-        return (tuple(basis.origin), tuple(basis.x_axis), tuple(basis.y_axis), tuple(basis.normal))
+        return basis_for_sketch(part, sketch, bodies, excluded)
     except HTTPException:
         return None
 
@@ -1233,7 +1281,8 @@ def _resolved_sketch_origin(part: Part, feature: SketchFeature) -> tuple[float, 
 def _feature_response_unflagged(part: Part, feature: Feature) -> FeatureResponse:
     if isinstance(feature, SketchFeature):
         resolved_origin = _resolved_sketch_origin(part, feature)
-        frame = _resolved_sketch_frame(part, feature)
+        basis = _resolved_sketch_basis(part, feature)
+        frame = None if basis is None else (tuple(basis.origin), tuple(basis.x_axis), tuple(basis.y_axis), tuple(basis.normal))
         aligned = _aligned_anchor_axes(part, feature)
         return SketchFeatureResponse(
             id=feature.id,
@@ -1248,7 +1297,7 @@ def _feature_response_unflagged(part: Part, feature: Feature) -> FeatureResponse
             resolved_normal=frame[3] if frame else None,
             aligned_x_axis=aligned[0] if aligned else None,
             aligned_y_axis=aligned[1] if aligned else None,
-            **_sketch_reference_state(part, feature),
+            **_sketch_reference_state(part, feature, basis),
             locked=part.is_locked(feature.id),
             produces=feature.produces,
         )
@@ -5815,6 +5864,8 @@ def _external_reference_statuses(part: Part, feature: SketchFeature) -> list[Ext
         excluded = excluded_feature_ids_after(part, feature.id)
         bodies = compute_part_bodies(part, excluded)
         refresh_external_references(part, sketch, bodies, excluded, history=history_for_part(part, excluded))
+    else:
+        _sketch_reference_state(part, feature)  # no references to report, but the origin step still runs (docs/origin-scope.md 5.1)
     out = []
     for point_id, ref in sketch.external_references.items():
         decision = sketch.external_reference_decisions.get(point_id)

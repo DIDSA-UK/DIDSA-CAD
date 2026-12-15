@@ -172,7 +172,8 @@ point_ref {fixed_point}, axis_ref {fixed_axis} and plane_ref {fixed_plane} on an
 Width's sides may be origin planes; a Mate to origin action on a component that is not grounded (D1: the first component stays grounded, no
 auto-mate).
 
-Read first: the scope's sections 1, 2, 4.3 and 8, and its section 15 (the solver measurement only this session can make). The backend already accepts
+Read first: the scope's sections 1, 2, 4.3 and 8, and its section 15 (the solver measurement only this session can make). Also fix the bug O2's
+review found in section 14 (a Point merge can absorb a Sketch Point a Mate names), with a test. The backend already accepts
 a mate whose side is the root's own content (scope 8); first measure Mate to origin's recommended form (three coincident origin-plane
 mates) and record what the solver answers (DOF, converged, conflicts) before building it; fall back as section 8 says if it does not settle.
 Tests: backend (a coincident origin-origin mate places a part; an axis_ref concentric with a hole's face; Mate to origin gives DOF 0 and survives
@@ -201,8 +202,10 @@ cross a grey frame mark; snap_resolver.gd snaps onto the lines, never to a tip);
 Then a small DIDSA-CAD PR removing the transition fields of scope 4.2 (and tools/origin_regen/) once a grep of both clients shows nothing sends
 or reads them; Revolve's axis_ref only, never Helix's (scope 10).
 
-Read first: DIDSA-VR's CLAUDE.md (test registration, DIDSA_NO_LANDING, secrets_file_path), the scope's sections 1, 5.4, 6, 10 and 11.4, and the
-Progress rows of O1-O3b. Tests: tests/occurrence_tree_model.gd on v7 (version 7, the per-kind counts), the tree tests that count Origin rows
+Read first: DIDSA-VR's CLAUDE.md (test registration, DIDSA_NO_LANDING, secrets_file_path), the scope's sections 1, 5.4 (with "Handed over by
+O2 to O5a"), 6, 10 and 11.4, and the Progress rows of O1-O3b. O2 left 12 of VR's e2e tests red (they count or index a sketch's lines and read
+an axis Line; the scope lists them): make them green by keeping the axis geometry apart, not by loosening the tests' checks. A user Line drawn
+on an axis wins a pick tie over it, as in Flutter. Tests: tests/occurrence_tree_model.gd on v7 (version 7, the per-kind counts), the tree tests that count Origin rows
 (tree_c8, tree_x11, design_table_build_tree, design_table_visibility_tree), a new sketch test (lines drawn, a tip never picked, a drag of an
 axis line refused), the frame tests unchanged (sketch_origin, design_table_sketch_origin, design_table_sketch_frame: check none assumed the
 origin at (0, 0) on a face sketch); a live-backend e2e test: a sketch on a box's top face whose origin Point lands on the projected part origin

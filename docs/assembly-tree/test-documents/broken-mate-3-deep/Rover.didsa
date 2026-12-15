@@ -8,14 +8,14 @@
         "default_material": null,
         "description": null,
         "features": [],
-        "id": "00000000-0000-4000-8000-00000000003d",
+        "id": "00000000-0000-4000-8000-000000000056",
         "mates": [
           {
             "alignment": "anti_aligned",
             "allow_rotation": true,
             "branch_source": "auto",
             "flipped": false,
-            "id": "00000000-0000-4000-8000-000000000040",
+            "id": "00000000-0000-4000-8000-000000000059",
             "references": [
               {
                 "axis_ref": null,
@@ -23,7 +23,7 @@
                 "plane_ref": null,
                 "point_ref": null,
                 "subshape_ref": {
-                  "body_id": "00000000-0000-4000-8000-00000000000c",
+                  "body_id": "00000000-0000-4000-8000-000000000011",
                   "index": 5,
                   "shape_type": "face",
                   "signature": {
@@ -50,7 +50,7 @@
                 "plane_ref": null,
                 "point_ref": null,
                 "subshape_ref": {
-                  "body_id": "00000000-0000-4000-8000-000000000018",
+                  "body_id": "00000000-0000-4000-8000-000000000022",
                   "index": 4,
                   "shape_type": "face",
                   "signature": {
@@ -110,7 +110,7 @@
             "hidden": false,
             "id": "arm",
             "name_override": null,
-            "ref_part_id": "00000000-0000-4000-8000-00000000003e",
+            "ref_part_id": "00000000-0000-4000-8000-000000000057",
             "suppressed": false,
             "transform": {
               "rotation_angle_degrees": 0.0,
@@ -134,7 +134,7 @@
         "supplier_part_number": null
       }
     ],
-    "root_part_id": "00000000-0000-4000-8000-00000000003d"
+    "root_part_id": "00000000-0000-4000-8000-000000000056"
   },
   "schema_version": 2,
   "sketches": []

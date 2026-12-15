@@ -8,6 +8,7 @@ from app.document.reference_signature import BodyEdgeMeasurer
 from app.document.router import get_part_or_404
 from tests.test_circle_centre_reference import _convert_edge, _json, _new_sketch, client
 from tests.test_reference_identity import _polygon_extrude
+from tests.test_sketch_part_origin import user_lines
 
 
 def _plate_with_hole():
@@ -76,4 +77,4 @@ def test_converting_the_same_straight_edge_twice_gives_one_line():
     first = _convert_edge(part_id, sketch, body_id, edge, construction=True)["line"]
     second = _convert_edge(part_id, sketch, body_id, edge, construction=True)["line"]
     assert first["id"] == second["id"]
-    assert len(_json(client.get(f"/sketch/sketches/{sketch['sketch_id']}/lines"))) == 1
+    assert len(user_lines(sketch['sketch_id'])) == 1

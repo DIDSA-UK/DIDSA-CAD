@@ -83,6 +83,9 @@ API_FEATURES = [
     # The origin (docs/origin-scope.md section 4.2): PointRef.fixed_point "origin", AxisRef (fixed_axis | edge_ref | face_ref |
     # sketch_line_ref) for every axis field and a mate's axis_ref, Revolve `axis`, and the visibility's origin_item_ids.
     "origin.references",
+    # docs/origin-scope.md section 5 (O2): every sketch's origin Point sits at the part origin projected onto its plane, and the sketch response's
+    # `world_axis_lines` names a locked construction Line for every world axis parallel to the plane.
+    "origin.sketch_axes",
 ]
 
 

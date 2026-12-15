@@ -183,7 +183,7 @@ class _PySlvsBuilder:
         system: "slvs.System",
         workplane: int,
         points: dict[str, Point],
-        origin_point_id: str | None = None,
+        origin_point_ids: frozenset[str] = frozenset(),
         anchor_point_ids: frozenset[str] = frozenset(),
     ):
         self._system = system
@@ -201,8 +201,9 @@ class _PySlvsBuilder:
         # it) to the fixed group rather than the solve group achieves this
         # the same way the workplane's own origin/normal are fixed: a point
         # added to a group never passed to system.solve(group=...) keeps
-        # whatever initial value it was given, here always (0, 0).
-        self._origin_point_id = origin_point_id
+        # whatever initial value it was given. Since docs/origin-scope.md section 5 (O2) the origin sits at the part origin projected onto
+        # the plane, and the world axis Lines' tips are pinned with it: `origin_point_ids` is `Sketch.origin_geometry_point_ids`.
+        self._origin_point_ids = origin_point_ids
         # Stage: drag-solve semantics ("dragged Point stays put, others move
         # to accommodate"). A Point the client just dragged (or, for a
         # dragged Line, both its endpoints) is pinned into the fixed group
@@ -234,11 +235,11 @@ class _PySlvsBuilder:
         return touched
 
     def point2d(self, point_id: str) -> int:
-        if self._touched is not None and point_id != self._origin_point_id and point_id not in self._anchor_point_ids:
+        if self._touched is not None and point_id not in self._origin_point_ids and point_id not in self._anchor_point_ids:
             self._touched.add(point_id)
         if point_id not in self._point_handles:
             point = self._points[point_id]
-            is_pinned = point_id == self._origin_point_id or point_id in self._anchor_point_ids
+            is_pinned = point_id in self._origin_point_ids or point_id in self._anchor_point_ids
             group = _FIXED_GROUP if is_pinned else _SOLVE_GROUP
             pu = self._system.addParamV(point.x, group=group)
             pv = self._system.addParamV(point.y, group=group)
@@ -612,7 +613,7 @@ class _PySlvsBuilder:
         return self._system.addWhereDragged(point_handle, wrkpln=self._workplane, group=_SOLVE_GROUP)
 
     def fix_point(self, point_id: str) -> int | None:
-        if point_id == self._origin_point_id or point_id in self._anchor_point_ids or point_id in self._fixed_point_ids:
+        if point_id in self._origin_point_ids or point_id in self._anchor_point_ids or point_id in self._fixed_point_ids:
             return None
         self._fixed_point_ids.add(point_id)
         return self.where_dragged(self.point2d(point_id))
@@ -851,7 +852,7 @@ def _build_system(
         system,
         workplane,
         points,
-        origin_point_id=sketch.origin_point_id,
+        origin_point_ids=sketch.origin_geometry_point_ids,
         anchor_point_ids=anchor_point_ids,
     )
 
@@ -895,11 +896,10 @@ def _new_system() -> tuple["slvs.System", int]:
 
 
 def pinned_point_ids(sketch: Sketch, anchor_point_ids: frozenset[str] = frozenset()) -> frozenset[str]:
-    """The Points a solve with these anchors cannot move: the origin, `anchor_point_ids` (the solve passes the external references
+    """The Points a solve with these anchors cannot move: the origin and the axis Lines' tips, `anchor_point_ids` (the solve passes the external references
     among them) and every Point of a FixedConstraint the solve sends."""
     pinned = set(anchor_point_ids)
-    if sketch.origin_point_id is not None:
-        pinned.add(sketch.origin_point_id)
+    pinned.update(sketch.origin_geometry_point_ids)
     for constraint in sketch.constraints.values():
         if isinstance(constraint, FixedConstraint):
             pinned.update(constraint.fixed_point_ids)
@@ -1086,6 +1086,6 @@ def _solve_sketch_once(
         # or a Fixed Point, takes nothing, so it does not count), and a solve that did not converge (a measured dimension can fail at
         # code 0) has no meaningful count.
         dof_is_lower_bound=result_code != 0 or not converged or any(
-            point_id != sketch.origin_point_id and not sketch.is_point_locked(point_id) for point_id in anchor_point_ids
+            point_id not in sketch.origin_geometry_point_ids and not sketch.is_point_locked(point_id) for point_id in anchor_point_ids
         ),
     )

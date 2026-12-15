@@ -65,9 +65,9 @@ def test_slot_report_has_three_dof_length_angle_radius():
     (sketch,) = _file_sketches("Sketch_incorrectly_shows_fully_constrained_slot.didsa")
     result = _solved(sketch)
     assert (result.dof, result.dof_is_lower_bound) == (3, False)
-    # Everything but the origin and the centre on it moves (5 of 7 Points).
+    # Everything but the origin geometry (the origin and, since origin O2, the X and Y axis tips) and the centre on the origin moves (5 of 9 Points).
     assert sketch.origin_point_id not in result.free_point_ids
-    assert len(result.free_point_ids) == len(sketch.points) - 2
+    assert len(result.free_point_ids) == len(sketch.points) - len(sketch.origin_geometry_point_ids) - 1
 
 
 def test_lost_diameter_part_slot_sketch_has_three_dof_and_the_other_sketch_none():

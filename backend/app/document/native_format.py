@@ -855,6 +855,13 @@ def sketch_to_dict(sketch: Sketch) -> dict:
         "id": sketch.id,
         "plane": sketch.plane.value if sketch.plane is not None else None,
         "origin_point_id": sketch.origin_point_id,
+        # docs/origin-scope.md 5.2 (O2): world axis -> its locked construction Line. Written only when there are some (no version bump: a file without it
+        # loads as before, and the document layer makes the Lines the next time it refreshes the sketch).
+        **(
+            {"world_axis_lines": {axis: sketch.world_axis_lines[axis] for axis in sorted(sketch.world_axis_lines) if sketch.world_axis_lines[axis] in sketch.entities}}
+            if any(line_id in sketch.entities for line_id in sketch.world_axis_lines.values())
+            else {}
+        ),
         # Sketcher-roadmap Phase 5.
         "flip": sketch.flip,
         "rotation_quarter_turns": sketch.rotation_quarter_turns,
@@ -905,6 +912,10 @@ def sketch_from_dict(data: dict) -> Sketch:
     plane_value = data.get("plane")
     sketch = Sketch(id=_require(data, "id"), plane=Plane(plane_value) if plane_value is not None else None)
     sketch._origin_point_id = data.get("origin_point_id")
+    world_axis_lines = data.get("world_axis_lines") or {}
+    if not isinstance(world_axis_lines, dict) or any(axis not in ("x", "y", "z") or not isinstance(line_id, str) for axis, line_id in world_axis_lines.items()):
+        raise NativeFormatError("world_axis_lines must map 'x' / 'y' / 'z' to a Line id")
+    sketch.world_axis_lines = dict(world_axis_lines)
     # Sketcher-roadmap Phase 5 - defaulted (not _require'd), unlike most
     # other fields in this function: a native file saved before this
     # feature existed has no opinion on orientation, and the identity

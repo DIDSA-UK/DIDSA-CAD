@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from tests.conftest import TEST_API_KEY
+from tests.test_sketch_part_origin import user_points
 
 client = TestClient(app)
 client.headers.update({"X-API-Key": TEST_API_KEY})
@@ -159,7 +160,7 @@ def test_mutating_a_sketch_behind_a_locked_extrude_recomputes_the_extrude():
     # Locks the Sketch (and the Extrude after it).
     _create_sketch_feature(part["id"])
 
-    points = client.get(f"/sketch/sketches/{sketch_feature['sketch_id']}/points").json()
+    points = user_points(sketch_feature["sketch_id"])  # the origin and the axis tips do not move
     # Move every point to grow the square from 10x10 to 20x20, scaling from
     # the origin corner - same shape, bigger footprint.
     for point in points:
