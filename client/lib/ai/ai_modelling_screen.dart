@@ -2702,9 +2702,10 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
     try {
       plan = AiGenerationPlan.fromJson(Map<String, dynamic>.from(planJson));
     } catch (e) {
+      debugPrint('Saved plan not readable: $e');
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('That saved plan could not be opened (it may use a plan shape this version no longer reads): $e')),
+        const SnackBar(content: Text('That saved plan could not be opened (it may use a plan shape this version no longer reads).')),
       );
       return;
     }
