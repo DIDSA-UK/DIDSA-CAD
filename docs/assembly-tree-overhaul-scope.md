@@ -3051,6 +3051,11 @@ under every part row in the World, PARTS and Room trees (answer 2; the BUILD tab
 | E3 | merged 8 Dec | #447 | strongest | Picker banner Cancel on every part-screen picker (`onPickerCancel` → `_cancelActiveMode`, which now also reaches the Surface sketch, Thicken, Knit, Solid from Surfaces, Offset Surface and Pattern / Mirror source pickers, so Back and Esc do too); "No sketch with a closed profile in this part" (Surface-type pickers: "No sketch in this part"; Revolve: "... or an open line ...") with New sketch, once the picker's check has answered (`_treeSketchPickerChecked`, one flag for the one open sketch picker, with a check number so an earlier check does not answer); Edit Mate on the phone is X4's panel in the bottom tool frame (sheet at peek, Back cancels it); Rename file... opens at once ("Used N×" from the tree, export and folder read together, the folder listed once, files read in parallel, Rename waits); D7-1, D7-2, D7-3, D7-4 done, a test each |
 | E4 | open (green; review done) | DIDSA-VR #114 | mid-tier | VR on vectors v6 (184 cases, copied unchanged): file-first names, `Rover (Part 1)`, an Origin folder with three read-only planes under every part row in the World, Table PARTS and Room trees (`occurrence_tree_model.gd`, `occurrence_tree_view.gd`); a plane press selects nothing; the BUILD tab unchanged. `tree_e4` new; `tests/ci.sh` 7095, `ci_render.sh` 134, 0 failures. `/code-review high`: 0 important, 5 nits (below); medium: 1 nit, fixed |
 
+**Contract version 7 (outside these chunks):** taken by the origin work, O3a of [`origin-scope.md`](origin-scope.md) (DIDSA-CAD #467, merged
+15 Dec): the Origin folder holds the origin point and the three axes before the three planes (count 7), and the live input
+`default_planes_hidden` became `origin_items_hidden`. Flutter is on 7; VR stays on 6 until the origin plan's O5a. A follow-up chunk that changes
+the contract takes version 8.
+
 ### 15.3 Hand-off
 
 **Next: the owner's round-3 device checks.** Every check owed below is gathered with ids in one checklist, "Assembly tree: device checks round 3",

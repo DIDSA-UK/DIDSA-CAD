@@ -166,19 +166,22 @@ Common rules:
 
 ```
 Implement O4 of DIDSA-CAD's docs/origin-scope.md (section 8, the O4 rows of 11): the root part's Origin is the assembly origin; each
-occurrence's Origin (point, axes, planes) is pickable by the mate pickers and Measure in the tree (owner D5: the mate pickers and Measure set
-the picker flag O3a added) and in 3D (the Origin of the component in hand drawn at its placement while a mate picker is open); mates take
+occurrence's Origin (point, axes, planes) is pickable by the mate pickers in the tree (owner D5: the mate pickers set the picker flag O3a
+added, takesOtherPartsOrigin; Measure already takes any part's Origin rows since O3a) and in 3D (the Origin of the component in hand drawn at
+its placement while a mate picker is open, with O3a's origin_items.dart and its transform argument); MateEntityRefDto gains axisRef; mates take
 point_ref {fixed_point}, axis_ref {fixed_axis} and plane_ref {fixed_plane} on any occurrence and on the root (""); mate_suggest's AXIS kind;
 Width's sides may be origin planes; a Mate to origin action on a component that is not grounded (D1: the first component stays grounded, no
 auto-mate).
 
-Read first: the scope's sections 1, 2, 4.3 and 8, and its section 15 (the solver measurement only this session can make). Also fix the bug O2's
-review found in section 14 (a Point merge can absorb a Sketch Point a Mate names), with a test. The backend already accepts
+Read first: the scope's sections 1, 2, 4.3 and 8, "Built in O3a ... handed over" at the end of section 7, O3a's Progress row, and section 15
+(the solver measurement only this session can make). Also fix the two bugs section 14 hands to O4, each with a test: O2's (a Point merge can
+absorb a Sketch Point a Mate names) and O3a's (Mirror's plane, Pattern's direction and axis, Move Body's and Move Face's 3D picks take another
+occurrence's face or edge; refuse it as Revolve does). The backend already accepts
 a mate whose side is the root's own content (scope 8); first measure Mate to origin's recommended form (three coincident origin-plane
 mates) and record what the solver answers (DOF, converged, conflicts) before building it; fall back as section 8 says if it does not settle.
 Tests: backend (a coincident origin-origin mate places a part; an axis_ref concentric with a hole's face; Mate to origin gives DOF 0 and survives
-a reopen; a grounded component refuses it); part_screen_test (another part's Origin rows pickable in New Mate and Measure, locked in Extrude's
-sketch picker; Mate to origin makes the mates).
+a reopen; a grounded component refuses it); part_screen_test (another part's Origin rows pickable in New Mate, locked in Extrude's sketch
+picker (Measure's are tested since O3a); the in-hand component's Origin picked in 3D sends its occurrence id; Mate to origin makes the mates).
 
 Setup: from DIDSA-VR's root, tools/setup_test_env.sh backend and tools/setup_test_env.sh flutter (one piece
 per run), then source /opt/tools/env.sh.
@@ -200,10 +203,12 @@ vectors.json v7 to tests/fixtures/assembly_tree_vectors.json and adopt it in occ
 keeps world_axis_lines and treats tips as the origin; sketch_view.gd draws the lines across the sheet window in the axis colours, the (0, 0)
 cross a grey frame mark; snap_resolver.gd snaps onto the lines, never to a tip); Revolve sends `axis`; fake_cad.gd returns the new fields.
 Then a small DIDSA-CAD PR removing the transition fields of scope 4.2 (and tools/origin_regen/) once a grep of both clients shows nothing sends
-or reads them; Revolve's axis_ref only, never Helix's (scope 10).
+or reads them; Revolve's axis_ref only, never Helix's (scope 10). Flutter still writes and reads some of them (section 7's handover lists
+them: setVisibility's reference_planes, the hidden_reference_planes fallback, FeatureDto's Revolve axis_ref): remove those in the same PR.
 
 Read first: DIDSA-VR's CLAUDE.md (test registration, DIDSA_NO_LANDING, secrets_file_path), the scope's sections 1, 5.4 (with "Handed over by
-O2 to O5a"), 6, 10 and 11.4, and the Progress rows of O1-O3b. O2 left 12 of VR's e2e tests red (they count or index a sketch's lines and read
+O2 to O5a"), 6, 7's closing "Built in O3a ... handed over" (tree v7 as built, and the Flutter transition reads and writes the cleanup removes),
+10 and 11.4, and the Progress rows of O1-O3b. O2 left 12 of VR's e2e tests red (they count or index a sketch's lines and read
 an axis Line; the scope lists them): make them green by keeping the axis geometry apart, not by loosening the tests' checks. A user Line drawn
 on an axis wins a pick tie over it, as in Flutter. Tests: tests/occurrence_tree_model.gd on v7 (version 7, the per-kind counts), the tree tests that count Origin rows
 (tree_c8, tree_x11, design_table_build_tree, design_table_visibility_tree), a new sketch test (lines drawn, a tip never picked, a drag of an
@@ -233,7 +238,9 @@ tool; mates_tool.gd builds point_ref {fixed_point}, axis_ref {fixed_axis}, plane
 tree's Origin rows are pickable while the mates tool picks (owner D5); measure_tool.gd sends origin_item for an origin pick; Mate to origin in
 VR's component menu, in the form O4 built (D1: the first component stays grounded).
 
-Read first: DIDSA-VR's CLAUDE.md, the scope's sections 1, 8 and 10, and O4's and O5a's Progress rows. Tests: headless picks of the point and
+Read first: DIDSA-VR's CLAUDE.md, the scope's sections 1, 8 and 10, section 7's closing "Built in O3a ... handed over" (Measure as built: what
+origin_item answers against a picked sub-shape, angle_degrees; a feature takes only its own part's axis), and O3a's, O4's and O5a's Progress
+rows. Tests: headless picks of the point and
 each axis (ray to item), a revolve about Z from a picked axis, a mate of an occurrence's origin to the root's through the fake backend, the
 tree rows pickable only under the mates tool; a live-backend e2e test of Mate to origin (DOF 0) in tests/e2e_ci_list.txt.
 

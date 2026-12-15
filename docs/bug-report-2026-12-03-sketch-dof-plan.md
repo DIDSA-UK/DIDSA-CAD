@@ -169,7 +169,7 @@ bugs in each client. Part 4 is the UX work that makes it fast and clean. Part O 
 | 4 No redundancy | DIDSA-CAD + DIDSA-VR | 1, 2, 3 merged | **4a-4c done, merged** (P4-I: #461, DIDSA-VR #119); **4d, 4e and the deletion step done** (P4-II: #462, DIDSA-VR #120; see Progress): converged means `result_code == 0` |
 | 5 Refresh re-solves | DIDSA-CAD | - (any time) | **Done** (see Progress) |
 | 6 Freedom from the solver (added 9 Dec) | DIDSA-CAD (`backend/third_party/py-slvs/` + `freedom.py`) | 4 merged | **Done, merged** (P6, #463; see Progress): the probes are **replaced for code 0** by py-slvs's own count and free flags (`1.0.6+didsa.2`), and kept as the fallback; the owner rebuilds the Pi 5's backend image |
-| O Origin | both | - | **O0 done (8 Dec):** owner decisions D1-D6 and the scope in [`origin-scope.md`](origin-scope.md); **O1 done** (DIDSA-CAD #465, DIDSA-VR #121; see the Progress table at the end of [`origin-scope.md`](origin-scope.md)): native files are version 2, the owner's own files and the Pi server need the new version together; O2-O5b follow it (briefs: [`origin-worker-briefs.md`](origin-worker-briefs.md)) |
+| O Origin | both | - | **O0 done (8 Dec):** owner decisions D1-D6 and the scope in [`origin-scope.md`](origin-scope.md); **O1 done** (DIDSA-CAD #465, DIDSA-VR #121; see the Progress table at the end of [`origin-scope.md`](origin-scope.md)): native files are version 2, the owner's own files and the Pi server need the new version together; **O2 done** (DIDSA-CAD #466, DIDSA-VR #122: the sketch's projected origin and axis lines; VR's e2e red until O5a); **O3a done** (DIDSA-CAD #467: tree contract v7, the Origin point and axes in Flutter's 3D, its pickers and Measure); O3b-O5b follow (briefs: [`origin-worker-briefs.md`](origin-worker-briefs.md)) |
 
 ### How to run each session
 
@@ -613,7 +613,8 @@ small changes in many places rather than a deep change in one.
 
 **Sequencing with the tree work (8 Dec):** the assembly-tree overhaul (`docs/assembly-tree-overhaul-scope.md` section 15) is still
 landing chunks that edit `part_screen.dart`, `assembly_tree_view.dart` and the contract. O3 and O5 change the same files and the
-contract version, so start them when no tree chunk is open, and take the next free contract version (7 unless another chunk took it).
+contract version, so start them when no tree chunk is open, and take the next free contract version (7 unless another chunk took it). **O3a took version 7** (DIDSA-CAD #467, merged 15 Dec): the next tree chunk or
+O session that changes the contract takes 8; VR adopts 7 in O5a.
 
 Already settled by the tree work (owner, 5 Dec): an Origin folder at the top of every part row, read-only away from the live part.
 
