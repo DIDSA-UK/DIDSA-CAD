@@ -580,8 +580,9 @@ def test_a_sketch_origin_at_the_part_origin_is_its_projection():
 # --- Mates -------------------------------------------------------------------------------------------------------------------------------
 
 
-def _assembly(driven_part_id: str, translation=(40.0, 30.0, 5.0)) -> str:
-    """A root Part placing `driven_part_id` once (`occ-driven`, not grounded) at `translation`."""
+def _assembly(driven_part_id: str, translation=(40.0, 30.0, 5.0), rotation_angle_degrees: float = 0.0) -> str:
+    """A root Part placing `driven_part_id` once (`occ-driven`, not grounded) at `translation`, turned about +Z by
+    `rotation_angle_degrees` (test_measure_origin.py)."""
     root_id = _part()
     root = client.get("/document/export/native", params={"part_id": root_id}).json()
     driven = client.get("/document/export/native", params={"part_id": driven_part_id}).json()
@@ -592,7 +593,7 @@ def _assembly(driven_part_id: str, translation=(40.0, 30.0, 5.0)) -> str:
             "external_ref": f"parts/{driven_part_id}.didsa",
             "resolved_part_id": driven_part_id,
             "name_override": None,
-            "transform": {"translation": list(translation), "rotation_axis": [0.0, 0.0, 1.0], "rotation_angle_degrees": 0.0},
+            "transform": {"translation": list(translation), "rotation_axis": [0.0, 0.0, 1.0], "rotation_angle_degrees": rotation_angle_degrees},
             "suppressed": False,
             "hidden": False,
         }

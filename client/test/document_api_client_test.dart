@@ -2021,9 +2021,9 @@ void main() {
               headers: {'content-type': 'application/json'});
         }),
       );
-      const axis = SketchEntityRefDto(sketchId: 's', entityType: 'line', entityId: 'l');
-      final solid = await client.createRevolveFeature('p', sketchFeatureId: 'sf', axisRef: axis, angle: 360, mode: 'boss');
-      final thin = await client.createRevolveFeature('p', sketchFeatureId: 'sf', axisRef: axis, angle: 360, mode: 'boss',
+      const axis = AxisRefDto(sketchLineRef: SketchEntityRefDto(sketchId: 's', entityType: 'line', entityId: 'l'));
+      final solid = await client.createRevolveFeature('p', sketchFeatureId: 'sf', axis: axis, angle: 360, mode: 'boss');
+      final thin = await client.createRevolveFeature('p', sketchFeatureId: 'sf', axis: axis, angle: 360, mode: 'boss',
           thickness: 2.0, thicknessDirection: 'symmetric');
       expect(jsonDecode(requests[0].body).containsKey('thickness'), isFalse);
       expect(jsonDecode(requests[0].body).containsKey('thickness_direction'), isFalse);
@@ -3518,6 +3518,91 @@ void main() {
         client('{"not": "a list"}').getPartMesh('part-1'),
         throwsA(isA<ApiException>().having((e) => e.message, 'message', DocumentApiClient.unreadableAnswerMessage)),
       );
+    });
+  });
+
+  group('Origin O3a (docs/origin-scope.md sections 4.2 and 7)', () {
+    test('a Revolve sends and reads its axis as `axis` (an Origin axis is `fixed_axis`)', () async {
+      final bodies = <Map<String, dynamic>>[];
+      final client = DocumentApiClient(
+        httpClient: MockClient((request) async {
+          bodies.add(jsonDecode(request.body) as Map<String, dynamic>);
+          return http.Response(
+              jsonEncode({
+                'type': 'revolve',
+                'id': 'r1',
+                'sketch_feature_id': 'sf',
+                'axis': {'fixed_axis': 'z'},
+                'axis_ref': null,
+                'angle': 360.0,
+                'mode': 'boss',
+                'locked': false,
+                'produces': 'body',
+              }),
+              request.method == 'POST' ? 201 : 200,
+              headers: {'content-type': 'application/json'});
+        }),
+      );
+      final created = await client.createRevolveFeature('p', sketchFeatureId: 'sf', axis: const AxisRefDto.fixed('z'), angle: 360, mode: 'boss');
+      expect(bodies.single['axis'], {'fixed_axis': 'z'});
+      expect(bodies.single.containsKey('axis_ref'), isFalse);
+      expect(created.axis?.fixedAxis, 'z');
+      expect(created.axisRef, isNull);
+      await client.updateRevolveSurfaceFeature('p', 'r1', axis: AxisRefDto(edgeRef: const SubShapeRefDto(bodyId: 'b', shapeType: 'edge', index: 3)));
+      expect(bodies.last['axis'], {'edge_ref': {'body_id': 'b', 'shape_type': 'edge', 'index': 3}});
+    });
+
+    test('an older answer with only axis_ref still reads its Sketch Line', () {
+      final dto = FeatureDto.fromJson({
+        'type': 'revolve',
+        'id': 'r1',
+        'sketch_feature_id': 'sf',
+        'axis': {'sketch_line_ref': {'sketch_id': 's', 'entity_type': 'line', 'entity_id': 'l'}},
+        'angle': 90.0,
+        'locked': false,
+        'produces': 'body',
+      });
+      expect(dto.axisRef?.entityId, 'l');
+      expect(dto.axis?.sketchLineRef?.sketchId, 's');
+    });
+
+    test('PointRefDto carries fixed_point; MeasureEntityRefDto sends origin_item or subshape_ref; the angle is read', () {
+      expect(const PointRefDto(fixedPoint: 'origin').toJson(), {'fixed_point': 'origin'});
+      expect(PointRefDto.fromJson({'fixed_point': 'origin'}).fixedPoint, 'origin');
+      expect(const MeasureEntityRefDto(occurrenceId: '', originItem: 'XY').toJson(), {'occurrence_id': '', 'origin_item': 'XY'});
+      expect(
+        const MeasureEntityRefDto(occurrenceId: 'o1', subshapeRef: SubShapeRefDto(bodyId: 'b', shapeType: 'face', index: 1)).toJson(),
+        {'occurrence_id': 'o1', 'subshape_ref': {'body_id': 'b', 'shape_type': 'face', 'index': 1}},
+      );
+      expect(MeasurementResultDto.fromJson({'distance': 5.0, 'angle_degrees': 90.0}).angleDegrees, 90.0);
+      expect(MeasurementResultDto.fromJson({'distance': 5.0}).angleDegrees, isNull);
+    });
+
+    test('Part and visibility answers read hidden_origin_items; an older answer reads its planes; setVisibility sends origin_item_ids', () async {
+      final part = PartDto.fromJson({
+        'id': 'p',
+        'name': 'P',
+        'feature_ids': [],
+        'hidden_origin_items': ['origin', 'y', 'XZ', 'bogus'],
+        'hidden_reference_planes': ['XZ'],
+      });
+      expect(part.hiddenOriginItems, {'origin', 'y', 'XZ'});
+      expect(part.hiddenReferencePlanes, {'XZ'});
+      expect(PartDto.fromJson({'id': 'p', 'name': 'P', 'feature_ids': [], 'reference_planes_hidden': true}).hiddenOriginItems,
+          {'XY', 'XZ', 'YZ'});
+      final bodies = <Map<String, dynamic>>[];
+      final client = DocumentApiClient(
+        httpClient: MockClient((request) async {
+          bodies.add(jsonDecode(request.body) as Map<String, dynamic>);
+          return http.Response(jsonEncode({'hidden_feature_ids': [], 'hidden_origin_items': ['x']}), 200,
+              headers: {'content-type': 'application/json'});
+        }),
+      );
+      final state = await client.setVisibility('p', hidden: true, originItemIds: ['x']);
+      expect(bodies.single['origin_item_ids'], ['x']);
+      expect(state.hiddenOriginItems, {'x'});
+      await client.setVisibility('p', hidden: true, featureIds: ['f']);
+      expect(bodies.last.containsKey('origin_item_ids'), isFalse);
     });
   });
 }

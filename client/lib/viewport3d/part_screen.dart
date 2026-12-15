@@ -1511,15 +1511,24 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// `CreatePlaneFeature` instead of one of the three fixed planes.
   String? _selectedCreatePlaneFeatureId;
 
-  /// Which of the three default reference planes are hidden: a cache of the Part's saved per-plane state (see
-  /// [_seedVisibility]). The build tree's XY / XZ / YZ rows toggle one each; the chip, the toolbar entry and the View
-  /// menu toggle all three.
-  Set<ReferencePlaneKind> _hiddenReferencePlanes = {};
+  /// Origin O3a: which of the seven Origin items are hidden ([kOriginItemIds]: the point, the three axes, the three planes) - a
+  /// cache of the Part's saved state (see [_seedVisibility]). Each Origin row of the tree toggles one; the chip, the toolbar
+  /// entry and the View menu's Show / Hide Origin toggle all seven.
+  Set<String> _hiddenOriginItems = {};
 
-  /// Stage 10b's "all three hidden". False when only some are: the toggles then hide all.
-  bool get _referencePlanesHidden => _hiddenReferencePlanes.length >= ReferencePlaneKind.values.length;
+  /// The hidden default planes (the planes of [_hiddenOriginItems]).
+  Set<ReferencePlaneKind> get _hiddenReferencePlanes => _planeKinds(_hiddenOriginItems);
 
-  /// Planes are shown whatever [_referencePlanesHidden] says while a flow
+  /// The hidden Origin point and axes (`"origin"`, `"x"`, `"y"`, `"z"`), what [PartViewport.hiddenOriginItems] takes.
+  Set<String> get _hiddenOriginPointAndAxes => {
+        for (final id in _hiddenOriginItems)
+          if (referencePlaneKindFromApiValue(id) == null) id,
+      };
+
+  /// All seven Origin items hidden. False when only some are: the toggles then hide all.
+  bool get _originHidden => _hiddenOriginItems.length >= kOriginItemIds.length;
+
+  /// Planes are shown whatever [_hiddenOriginItems] says (for the planes) while a flow
   /// needs one to be tapped: picking the plane for a New Sketch (and its
   /// orientation step), and the Mirror flow's plane pick. They go back to
   /// the user's own setting when the flow ends - nothing is stored, so there
@@ -2118,7 +2127,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   // ---- Hide / Show as saved Part state (`docs/touch-viewport-ux-plan.md` section 6.1) ----
   //
   // The backend keeps each Part's hidden Features and whether its default reference planes are hidden, and saves them in the
-  // file. [_hiddenFeatureIdsByPart] and [_referencePlanesHidden] are a cache of that: filled from the Part when it loads and
+  // file. [_hiddenFeatureIdsByPart] and [_hiddenOriginItems] are a cache of that: filled from the Part when it loads and
   // replaced by every `PATCH .../visibility` response. Every hide / show goes through [_setFeaturesHidden] (or the category
   // and reference-plane counterparts below), which applies the change to the cache at once, so a tap feels instant, and
   // sends it; a failed call puts the backend's state back and shows the error.
@@ -2127,7 +2136,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   void _seedVisibility(PartDto part) {
     _visibilitySeededParts.add(part.id);
     _hiddenFeatureIdsByPart[part.id] = {...part.hiddenFeatureIds};
-    if (_part == null || part.id == _part!.id) _hiddenReferencePlanes = _planeKinds(part.hiddenReferencePlanes);
+    if (_part == null || part.id == _part!.id) _hiddenOriginItems = {...part.hiddenOriginItems};
   }
 
   static Set<ReferencePlaneKind> _planeKinds(Iterable<String> apiValues) =>
@@ -2189,31 +2198,32 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     }
   }
 
-  /// Hides or shows the default reference planes (the root Part's flag).
-  void _setReferencePlanesHidden(bool hidden) {
-    setState(() => _hiddenReferencePlanes = hidden ? {...kAllReferencePlanes} : {});
+  /// Origin O3a: Show / Hide Origin - hides or shows all seven Origin items.
+  void _setOriginHidden(bool hidden) {
+    setState(() => _hiddenOriginItems = hidden ? {...kOriginItemIds} : {});
     final rootId = _part?.id;
     if (rootId == null) return;
     for (final target in _visibilityTargetPartIds()) {
-      unawaited(_sendVisibility(target, hidden: hidden, referencePlanes: true));
+      unawaited(_sendVisibility(target, hidden: hidden, originItemIds: kOriginItemIds));
     }
   }
 
-  /// Hides or shows one default plane (a build tree row's eye).
-  void _setReferencePlaneHidden(ReferencePlaneKind plane, bool hidden) {
+  /// Hides or shows one Origin item ([id], one of [kOriginItemIds]): an Origin row's eye in the tree.
+  void _setOriginItemHidden(String id, bool hidden) {
     setState(() {
-      _hiddenReferencePlanes = {
-        for (final p in _hiddenReferencePlanes)
-          if (p != plane) p,
-        if (hidden) plane,
+      _hiddenOriginItems = {
+        for (final item in _hiddenOriginItems)
+          if (item != id) item,
+        if (hidden) id,
       };
     });
     final rootId = _part?.id;
     if (rootId == null) return;
     for (final target in _visibilityTargetPartIds()) {
-      unawaited(_sendVisibility(target, hidden: hidden, referencePlaneIds: [plane.apiValue]));
+      unawaited(_sendVisibility(target, hidden: hidden, originItemIds: [id]));
     }
   }
+
 
   /// The Parts the Visibility panel acts on: the focused Part, plus every Part of the composed assembly in Assembly lens.
   Set<String> _visibilityTargetPartIds() {
@@ -2230,8 +2240,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     required bool hidden,
     List<String> featureIds = const [],
     List<String> categories = const [],
-    bool referencePlanes = false,
-    List<String> referencePlaneIds = const [],
+    List<String> originItemIds = const [],
   }) {
     _visibilityPendingByPart[partId] = (_visibilityPendingByPart[partId] ?? 0) + 1;
     final run = _visibilityQueue.then((_) async {
@@ -2241,8 +2250,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
           hidden: hidden,
           featureIds: featureIds,
           categories: categories,
-          referencePlanes: referencePlanes,
-          referencePlaneIds: referencePlaneIds,
+          originItemIds: originItemIds,
         );
         // Only the last call for a Part is authoritative: an earlier response would undo what a later tap already
         // showed.
@@ -2266,7 +2274,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
 
   void _applyVisibility(String partId, PartVisibilityDto state) {
     _hiddenFeatureIdsByPart[partId] = {...state.hiddenFeatureIds};
-    if (partId == _part?.id) _hiddenReferencePlanes = _planeKinds(state.hiddenReferencePlanes);
+    if (partId == _part?.id) _hiddenOriginItems = {...state.hiddenOriginItems};
     _refreshVisibilityDisplay();
   }
 
@@ -2404,7 +2412,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
 
   /// Whether anything is hidden: the badge on the quick column's Visibility button, so hidden geometry is never a surprise.
   bool get _anythingHidden =>
-      _hiddenReferencePlanes.isNotEmpty || _features.any((f) => _hiddenFeatureIds.contains(f.id) && f.produces != 'none');
+      _hiddenOriginItems.isNotEmpty || _features.any((f) => _hiddenFeatureIds.contains(f.id) && f.produces != 'none');
 
   List<VisibilityChipData> _visibilityChips() {
     VisibilityChipData chip(String id, String label, String noun, Widget icon, String category) {
@@ -2426,19 +2434,19 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     return [
       VisibilityChipData(
         id: 'reference-planes',
-        label: 'Ref planes',
+        label: 'Origin',
         icon: SvgIcon(
-          _referencePlanesHidden
+          _originHidden
               ? 'assets/icons/feature/parttoolbar_show_reference_planes.svg'
               : 'assets/icons/feature/parttoolbar_hide_reference_planes.svg',
         ),
-        // "Hidden" only when all three are; some hidden is "partial", and a tap then hides the rest.
-        state: _referencePlanesHidden
+        // Origin O3a: "hidden" only when all seven Origin items are; some hidden is "partial", and a tap then hides the rest.
+        state: _originHidden
             ? VisibilityChipState.hidden
-            : (_hiddenReferencePlanes.isEmpty ? VisibilityChipState.shown : VisibilityChipState.partial),
+            : (_hiddenOriginItems.isEmpty ? VisibilityChipState.shown : VisibilityChipState.partial),
         locked: _referencePlanesForcedVisible && _hiddenReferencePlanes.isNotEmpty,
-        tooltip: _referencePlanesHidden ? 'Show the reference planes' : 'Hide the reference planes',
-        onTap: () => _setReferencePlanesHidden(!_referencePlanesHidden),
+        tooltip: _originHidden ? 'Show the origin' : 'Hide the origin',
+        onTap: () => _setOriginHidden(!_originHidden),
       ),
       chip('plane', 'Planes', 'created planes', const Icon(Icons.layers_outlined), 'plane'),
       chip('sketch', 'Sketches', 'sketches', const Icon(Icons.draw_outlined), 'sketch'),
@@ -3234,9 +3242,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// path, the Profile picker, "New Sketch" plane selection) is a `Stack`
   /// overlay sitting on top of the full-canvas [PartViewport] at the same
   /// fixed bottom-left corner `triad.dart`'s `paintTriad` draws the
-  /// orientation triad at, per [PartViewport.anchorTriadAtOrigin]'s own doc
-  /// comment - so any of them covers it completely. Passed straight through
-  /// as that flag; deliberately reuses each panel/picker's own already-
+  /// orientation triad at, so any of them covers it completely - the triad
+  /// is then not painted at all ([PartViewport.showTriad], Origin O3a D3); deliberately reuses each panel/picker's own already-
   /// established `*Active`/mode condition rather than re-deriving a new one.
   bool get _anyToolPanelOpen =>
       _extrudeActive ||
@@ -3543,6 +3550,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     // same "special case ahead of the generic toggle" convention every
     // other tool branch below already uses.
     if (_measureActive) {
+      if (_measureOriginItemFor(entity) == null && !_isMeasurableSubShape(entity.kind)) return;
       setState(() {
         final next = Set<SelectionEntityRef>.of(_selectedEntities);
         if (!next.remove(entity)) {
@@ -3658,8 +3666,14 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     // replaced rather than accumulated the way target-body picks are - see
     // [_setRevolveAxis]. A body tap falls through to the ordinary toggle
     // below, same as Extrude's own target-body picking.
-    if ((_revolveActive || _revolveSurfaceActive) && entity.kind == SelectionEntityKind.sketchLine) {
-      _setRevolveAxis(entity);
+    if ((_revolveActive || _revolveSurfaceActive) && _isRevolveAxisKind(entity.kind)) {
+      // Origin O3a (code review, D5): a feature's axis is its own part's. An edge of another placed occurrence is no axis of this
+      // part (its edge_ref would name a body of the wrong part): not taken, and the user is told why.
+      if (entity.occurrenceId.isEmpty) {
+        _setRevolveAxis(entity);
+      } else {
+        _showSnack('The axis must be in this part');
+      }
       return;
     }
     // Loft's own advanced "alignment_point"/"guide curve" sub-picks
@@ -3762,7 +3776,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     // directly below.
     if (_patternStep == _PatternStep.configuring &&
         _patternMode == PatternMode.rectangular &&
-        (entity.kind == SelectionEntityKind.edge || entity.kind == SelectionEntityKind.sketchLine)) {
+        (entity.kind == SelectionEntityKind.edge ||
+            entity.kind == SelectionEntityKind.sketchLine ||
+            entity.kind == SelectionEntityKind.originAxis)) {
       _setPatternDirectionFromEntity(entity);
       return;
     }
@@ -3775,14 +3791,15 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         _patternMode == PatternMode.circular &&
         (entity.kind == SelectionEntityKind.edge ||
             entity.kind == SelectionEntityKind.face ||
-            entity.kind == SelectionEntityKind.sketchLine)) {
+            entity.kind == SelectionEntityKind.sketchLine ||
+            entity.kind == SelectionEntityKind.originAxis)) {
       _setPatternAxisFromEntity(entity);
       return;
     }
     // Direct Editing family, third entry: an edge, face, or Sketch Line tap
     // while [MoveBodyPanel] is open sets (or clears, if it's the already-
     // picked one) the optional rotation axis - mirrors the Circular Pattern
-    // axis case directly above exactly (same [PatternAxisRefDto] type, same
+    // axis case directly above exactly (same [AxisRefDto] type, same
     // replace-not-accumulate shape). [_moveBodyBodyId] is already fixed by
     // this point (set at panel-open time, never re-picked - see
     // [_moveBodySelectionFilter]'s own doc comment for why `body` hit-
@@ -3792,7 +3809,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (_moveBodyActive &&
         (entity.kind == SelectionEntityKind.edge ||
             entity.kind == SelectionEntityKind.face ||
-            entity.kind == SelectionEntityKind.sketchLine)) {
+            entity.kind == SelectionEntityKind.sketchLine ||
+            entity.kind == SelectionEntityKind.originAxis)) {
       _setMoveBodyRotationAxis(entity);
       return;
     }
@@ -3805,10 +3823,20 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     // identical reason: a direction, unlike an axis, has no legitimate
     // cylindrical-face source; a *face* tap in Direction mode is the next
     // branch down instead).
+    // Origin O3a: an Origin axis pick sets the same value as the panel's X / Y / Z buttons.
+    if (_moveFaceActive && _moveFaceMode == MoveFaceMode.direction && entity.kind == SelectionEntityKind.originAxis) {
+      _setMoveFaceDirectionFixedAxis(entity.originAxis);
+      return;
+    }
     if (_moveFaceActive &&
         _moveFaceMode == MoveFaceMode.direction &&
         (entity.kind == SelectionEntityKind.edge || entity.kind == SelectionEntityKind.sketchLine)) {
       _setMoveFaceDirectionFromEntity(entity);
+      return;
+    }
+    // Origin O3a: the same for the Surface panel's World X / Y / Z direction.
+    if (_surfaceSketchFeature != null && entity.kind == SelectionEntityKind.originAxis) {
+      _setSurfaceFixedAxisFromPick(entity.originAxis);
       return;
     }
     // Phase 2 surfacing package, last of the four: a face tap while
@@ -4000,7 +4028,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     setState(() {
       final next = Set<SelectionEntityRef>.of(_selectedEntities);
       final alreadyPicked = next.contains(axisEntity);
-      next.removeWhere((e) => e.kind == SelectionEntityKind.sketchLine);
+      next.removeWhere((e) => _isRevolveAxisKind(e.kind));
       if (!alreadyPicked) next.add(axisEntity);
       _selectedEntities = next;
     });
@@ -4771,7 +4799,11 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     sketchPoint: false,
     sketchLine: false,
     sketchCircle: false,
-    plane: false,
+    // Origin O3a: the Origin point, axes and planes (sent as `origin_item`); a created Plane is not measured
+    // ([_toggleSelectedEntity] ignores it while Measure is open).
+    plane: true,
+    originPoint: true,
+    originAxis: true,
   );
 
   void _toggleSectionPanel() {
@@ -4817,6 +4849,20 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     });
   }
 
+  /// Origin O3a: what Measure sends as `origin_item` for an Origin pick (`"origin"`, an axis, a plane's `"XY"`...), else null.
+  static String? _measureOriginItemFor(SelectionEntityRef entity) => switch (entity.kind) {
+        SelectionEntityKind.originPoint => 'origin',
+        SelectionEntityKind.originAxis => entity.originAxis,
+        SelectionEntityKind.referencePlane => entity.referencePlaneKind?.apiValue,
+        _ => null,
+      };
+
+  static bool _isMeasurableSubShape(SelectionEntityKind kind) =>
+      kind == SelectionEntityKind.vertex ||
+      kind == SelectionEntityKind.edge ||
+      kind == SelectionEntityKind.face ||
+      kind == SelectionEntityKind.body;
+
   static String _subShapeTypeFor(SelectionEntityKind kind) => switch (kind) {
         SelectionEntityKind.vertex => 'vertex',
         SelectionEntityKind.edge => 'edge',
@@ -4849,10 +4895,17 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final measurePartId = allOnFocus ? _focusPartId : part.id;
     final refs = [
       for (final entity in _selectedEntities)
-        MeasureEntityRefDto(
-          occurrenceId: allOnFocus || entity.occurrenceId.isNotEmpty ? entity.occurrenceId : focusPath.join('/'),
-          subshapeRef: SubShapeRefDto(bodyId: entity.bodyId, shapeType: _subShapeTypeFor(entity.kind), index: entity.id),
-        ),
+        if (_measureOriginItemFor(entity) case final originItem?)
+          // Origin O3a: an Origin item of the occurrence's Part (the focused Part's for an empty occurrence id).
+          MeasureEntityRefDto(
+            occurrenceId: allOnFocus || entity.occurrenceId.isNotEmpty ? entity.occurrenceId : focusPath.join('/'),
+            originItem: originItem,
+          )
+        else
+          MeasureEntityRefDto(
+            occurrenceId: allOnFocus || entity.occurrenceId.isNotEmpty ? entity.occurrenceId : focusPath.join('/'),
+            subshapeRef: SubShapeRefDto(bodyId: entity.bodyId, shapeType: _subShapeTypeFor(entity.kind), index: entity.id),
+          ),
     ];
     final token = ++_measureRequestToken;
     setState(() => _measurementLoading = true);
@@ -7221,9 +7274,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// The rotation axis's current pick, as the wire DTO - mirrors
   /// [_patternAxis]. Kept in sync with [_moveBodyRotationAxisEntity] by
   /// [_setMoveBodyRotationAxis] via [_patternAxisRefDtoFor] (a generic
-  /// `PatternAxisRefDto` conversion, not Pattern-specific despite the
+  /// `AxisRefDto` conversion, not Pattern-specific despite the
   /// name - reused verbatim).
-  PatternAxisRefDto? _moveBodyRotationAxis;
+  AxisRefDto? _moveBodyRotationAxis;
 
   /// The current rotation angle in degrees, kept live so
   /// [_scheduleMoveBodyPreview] always has the latest even mid-debounce -
@@ -7238,7 +7291,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     String bodyId,
     (double, double, double) delta,
     bool copy,
-    PatternAxisRefDto? rotationAxis,
+    AxisRefDto? rotationAxis,
     double rotationAngleDegrees,
   })? _moveBodyEditSnapshot;
 
@@ -7272,6 +7325,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     sketchEllipse: false,
     sketchSpline: false,
     plane: false,
+    // Origin O3a: an Origin axis (sent as `fixed_axis`).
+    originAxis: true,
   );
 
   /// Locks [_selectionFilterOverrides] to Bodies only for
@@ -7474,7 +7529,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
 
   /// Direction mode's reference, as the wire DTO - mirrors
   /// [_patternDirection1].
-  PatternDirectionRefDto? _moveFaceDirection;
+  AxisRefDto? _moveFaceDirection;
 
   /// Direction mode's signed distance along [_moveFaceDirection] - mirrors
   /// [_moveFaceOffset]'s own live-value role.
@@ -7504,7 +7559,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     List<SubShapeRefDto> faceRefs,
     MoveFaceMode mode,
     double offsetDistance,
-    PatternDirectionRefDto? direction,
+    AxisRefDto? direction,
     double directionDistance,
   })? _moveFaceEditSnapshot;
 
@@ -7548,6 +7603,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     sketchEllipse: false,
     sketchSpline: false,
     plane: false,
+    // Origin O3a: an Origin axis (sent as `fixed_axis`).
+    originAxis: true,
   );
 
   // --- Boolean family, Subtract/Common ----------------------------------------
@@ -7837,20 +7894,20 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   PatternMode _patternMode = PatternMode.rectangular;
 
   /// Direction 1 (required) and Direction 2 (optional, for a 2D grid) -
-  /// each independently either an edge-tap-derived [PatternDirectionRefDto]
+  /// each independently either an edge-tap-derived [AxisRefDto]
   /// or an X/Y/Z-button-derived one. The `*EdgeEntity` fields track which
   /// [SelectionEntityRef] (if any) a direction's current value came from,
   /// purely for [_selectedEntities] highlight bookkeeping - null whenever
   /// that direction is unset or came from a fixed-axis button instead of a
   /// viewport pick.
-  PatternDirectionRefDto? _patternDirection1;
+  AxisRefDto? _patternDirection1;
   SelectionEntityRef? _patternDirection1EdgeEntity;
   int _patternCount1 = 2;
   double _patternSpacing1 = 10.0;
   bool _patternReverse1 = false;
 
   bool _patternHasSecondDirection = false;
-  PatternDirectionRefDto? _patternDirection2;
+  AxisRefDto? _patternDirection2;
   SelectionEntityRef? _patternDirection2EdgeEntity;
   int _patternCount2 = 1;
   double _patternSpacing2 = 0.0;
@@ -7868,7 +7925,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// [_patternAxisEntity] tracks which [SelectionEntityRef] (if any) it
   /// came from, purely for [_selectedEntities] highlight bookkeeping - both
   /// null whenever no axis is picked yet.
-  PatternAxisRefDto? _patternAxis;
+  AxisRefDto? _patternAxis;
   SelectionEntityRef? _patternAxisEntity;
   int _patternCountAngular = 2;
   double _patternAngleTotal = 360.0;
@@ -7915,15 +7972,15 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// exists.
   ({
     List<String> sourceBodyIds,
-    PatternDirectionRefDto? direction1,
+    AxisRefDto? direction1,
     int count1,
     double spacing1,
     bool reverse1,
-    PatternDirectionRefDto? direction2,
+    AxisRefDto? direction2,
     int count2,
     double spacing2,
     bool reverse2,
-    PatternAxisRefDto? axis,
+    AxisRefDto? axis,
     int countAngular,
     double angleTotal,
     bool reverseAngular,
@@ -7963,6 +8020,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     sketchEllipse: false,
     sketchSpline: false,
     plane: false,
+    // Origin O3a: an Origin axis (sent as `fixed_axis`).
+    originAxis: true,
   );
 
   /// Locks [_selectionFilterOverrides] to Body edges, Body faces, and
@@ -7991,6 +8050,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     sketchEllipse: false,
     sketchSpline: false,
     plane: false,
+    // Origin O3a: an Origin axis (sent as `fixed_axis`).
+    originAxis: true,
   );
 
   // --- Prompt E: Chamfer state --------------------------------------------
@@ -8100,7 +8161,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   ({
     RevolveMode mode,
     double angle,
-    SketchEntityRefDto axisRef,
+    AxisRefDto axisRef,
     List<String> targetBodyIds,
     List<SketchEntityRefDto> profileRefs,
     double? thickness,
@@ -8141,7 +8202,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// itself already uses.
   static const _revolveSelectionFilter = SelectionFilterState(
     vertex: false,
-    edge: false,
+    // Origin O3a: the axis may also be a straight or circular Body edge or an Origin axis ([_isRevolveAxisKind]).
+    edge: true,
     face: false,
     body: true,
     sketchPoint: false,
@@ -8152,6 +8214,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     // stays off even though sketchLine (axis picking) is on.
     sketchCircle: false,
     plane: false,
+    originAxis: true,
   );
 
   // --- Prompt G: profile picking -------------------------------------------
@@ -14732,7 +14795,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         (bodyId, _) => newBodyIds.contains(bodyId) && !_pinnedCoarseFeatureIds.contains(baseFeatureId(bodyId)),
       );
       if (justGotFirstBody) {
-        _hiddenReferencePlanes = {...kAllReferencePlanes};
+        // Only the planes: the Origin point and axes are small and stay.
+        _hiddenOriginItems = {..._hiddenOriginItems, ...kReferencePlaneApiValues};
         _hasAutoHiddenReferencePlanes = true;
       }
     });
@@ -14804,15 +14868,15 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     required List<String> sourceBodyIds,
     List<String> sourceFeatureIds = const [],
     String patternType = 'rectangular',
-    PatternDirectionRefDto? direction1,
+    AxisRefDto? direction1,
     int count1 = 1,
     double spacing1 = 0.0,
     bool reverse1 = false,
-    PatternDirectionRefDto? direction2,
+    AxisRefDto? direction2,
     int count2 = 1,
     double spacing2 = 0.0,
     bool reverse2 = false,
-    PatternAxisRefDto? axis,
+    AxisRefDto? axis,
     int countAngular = 1,
     double angleTotal = 360.0,
     bool reverseAngular = false,
@@ -16054,7 +16118,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       context,
       at: at,
       isPerspective: _isPerspective,
-      referencePlanesHidden: _referencePlanesHidden,
+      originHidden: _originHidden,
     );
     if (!mounted || action == null) return;
     switch (action) {
@@ -18037,7 +18101,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (part == null || sketchFeature == null) return;
 
     final directionRef =
-        fixedAxis == null ? null : PatternDirectionRefDto(fixedAxis: fixedAxis);
+        fixedAxis == null ? null : AxisRefDto(fixedAxis: fixedAxis);
     final existingId = _previewSurfaceFeatureId;
     if (existingId == null) {
       final created = await _api.createSurfaceFeature(
@@ -18058,6 +18122,19 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       );
     }
     await _refreshMesh();
+  }
+
+  /// Origin O3a: bumped when an Origin axis pick sets [_surfaceFixedAxis], so [SurfacePanel] (which keeps its fields itself)
+  /// starts again from the current values and shows the new axis.
+  int _surfacePanelGeneration = 0;
+
+  /// Origin O3a: an Origin axis picked (in 3D or from the tree) while [SurfacePanel] is open sets its World X / Y / Z direction.
+  void _setSurfaceFixedAxisFromPick(String axis) {
+    setState(() {
+      _surfaceFixedAxis = axis;
+      _surfacePanelGeneration++;
+    });
+    _scheduleSurfacePreview();
   }
 
   /// [SurfacePanel.onChanged] - mirrors [_onExtrudeValuesChanged].
@@ -18154,7 +18231,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
             endDistance: editSnapshot.endDistance,
             directionRef: editSnapshot.fixedAxis == null
                 ? null
-                : PatternDirectionRefDto(fixedAxis: editSnapshot.fixedAxis),
+                : AxisRefDto(fixedAxis: editSnapshot.fixedAxis),
           );
           await _refreshFeatures();
         });
@@ -18268,9 +18345,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     setState(() => _planeSelectionModeStack.pop());
   }
 
-  /// Toggles [_referencePlanesHidden] (Stage 10b) - the toolbar's
-  /// "Hide/Show Reference Planes" entry.
-  void _onToggleReferencePlanes() => _setReferencePlanesHidden(!_referencePlanesHidden);
+  /// Toggles [_originHidden] (Stage 10b; Origin O3a: all seven items) - the toolbar's
+  /// "Hide/Show Origin" entry.
+  void _onToggleReferencePlanes() => _setOriginHidden(!_originHidden);
 
   /// Stage 11: the toolbar's render-mode entries - sets [_renderMode]
   /// directly to whichever entry was tapped (unlike
@@ -20197,21 +20274,66 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// manual-loop-with-early-return style.
   SelectionEntityRef? get _revolveAxisEntity {
     for (final entity in _selectedEntities) {
-      if (entity.kind == SelectionEntityKind.sketchLine) return entity;
+      if (_isRevolveAxisKind(entity.kind)) return entity;
     }
     return null;
+  }
+
+  /// Origin O3a (`docs/origin-scope.md` section 7): what a Revolve (or Revolve surface) axis may be - a Sketch Line, an Origin axis,
+  /// or a straight or circular Body edge (the backend's `AxisRef` tells those two apart).
+  static bool _isRevolveAxisKind(SelectionEntityKind kind) =>
+      kind == SelectionEntityKind.sketchLine || kind == SelectionEntityKind.originAxis || kind == SelectionEntityKind.edge;
+
+  /// Origin O3a: a picked axis entity as the wire [AxisRefDto] (`fixed_axis` for an Origin axis, `edge_ref` for a Body edge,
+  /// `sketch_line_ref` for a Sketch Line); null when the Sketch can no longer be resolved (defensive only).
+  AxisRefDto? _axisRefDtoForAxisEntity(SelectionEntityRef entity) {
+    switch (entity.kind) {
+      case SelectionEntityKind.originAxis:
+        return AxisRefDto.fixed(entity.originAxis);
+      case SelectionEntityKind.edge:
+        return AxisRefDto(edgeRef: SubShapeRefDto(bodyId: entity.bodyId, shapeType: 'edge', index: entity.id));
+      case SelectionEntityKind.face:
+        return AxisRefDto(faceRef: SubShapeRefDto(bodyId: entity.bodyId, shapeType: 'face', index: entity.id));
+      default:
+        final sketchId = _sketchIdForFeatureId(entity.sketchFeatureId);
+        if (sketchId == null) return null;
+        return AxisRefDto(
+          sketchLineRef: SketchEntityRefDto(sketchId: sketchId, entityType: 'line', entityId: entity.sketchEntityId),
+        );
+    }
+  }
+
+  /// Origin O3a: the inverse of [_axisRefDtoForAxisEntity], for prefilling an edit session's selection from a stored axis; null when
+  /// it names a Sketch this Part no longer wraps (defensive only).
+  SelectionEntityRef? _axisEntityForAxisRef(AxisRefDto axis) {
+    final fixed = axis.fixedAxis;
+    if (fixed != null) return SelectionEntityRef(kind: SelectionEntityKind.originAxis, originAxis: fixed);
+    final edge = axis.edgeRef;
+    if (edge != null) return SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: edge.bodyId, id: edge.index);
+    final face = axis.faceRef;
+    if (face != null) return SelectionEntityRef(kind: SelectionEntityKind.face, bodyId: face.bodyId, id: face.index);
+    final line = axis.sketchLineRef;
+    if (line == null) return null;
+    final sketchFeatureId = _sketchFeatureIdForSketchId(line.sketchId);
+    if (sketchFeatureId == null) return null;
+    return SelectionEntityRef(kind: SelectionEntityKind.sketchLine, sketchFeatureId: sketchFeatureId, sketchEntityId: line.entityId);
+  }
+
+  /// Origin O3a: a stored Revolve (or Revolve surface) axis, read from `axis` or (older servers) the transition field `axis_ref`.
+  static AxisRefDto? _storedRevolveAxis(FeatureDto feature) {
+    final axis = feature.axis;
+    if (axis != null) return axis;
+    final line = feature.axisRef;
+    return line == null ? null : AxisRefDto(sketchLineRef: line);
   }
 
   /// [_revolveAxisEntity] converted to the wire [SketchEntityRefDto] -
   /// mirrors [_pointRefDtoFor]'s own sketchPoint branch, resolving the real
   /// Sketch id via [_sketchIdForFeatureId]. Null whenever no axis is picked
   /// yet, or (defensive only) its Sketch can no longer be resolved.
-  SketchEntityRefDto? _currentRevolveAxisRef() {
+  AxisRefDto? _currentRevolveAxisRef() {
     final entity = _revolveAxisEntity;
-    if (entity == null) return null;
-    final sketchId = _sketchIdForFeatureId(entity.sketchFeatureId);
-    if (sketchId == null) return null;
-    return SketchEntityRefDto(sketchId: sketchId, entityType: 'line', entityId: entity.sketchEntityId);
+    return entity == null ? null : _axisRefDtoForAxisEntity(entity);
   }
 
   /// Mirrors [_currentTargetBodyIds] exactly - every `body`-kind entity in
@@ -20261,14 +20383,14 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   bool _openRevolvePanelForEdit(FeatureDto feature) {
     final sketchFeatureId = feature.sketchFeatureId;
     final sketchFeature = sketchFeatureId == null ? null : _featureById(sketchFeatureId);
-    final axisRef = feature.axisRef;
+    final axisRef = _storedRevolveAxis(feature);
     if (sketchFeature == null || axisRef == null) return false;
 
     final mode = RevolveMode.fromApiValue(feature.mode ?? 'boss');
     final angle = feature.angle ?? 180.0;
     final targetBodyIds = feature.targetBodyIds;
     final profileRefs = feature.profileRefs;
-    final axisSketchFeatureId = _sketchFeatureIdForSketchId(axisRef.sketchId);
+    final axisEntity = _axisEntityForAxisRef(axisRef);
 
     setState(() {
       _revolveSketchFeature = sketchFeature;
@@ -20292,12 +20414,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _revolveProfileRefs = profileRefs;
       _entitiesBeforeRevolve = _selectedEntities;
       _selectedEntities = {
-        if (axisSketchFeatureId != null)
-          SelectionEntityRef(
-            kind: SelectionEntityKind.sketchLine,
-            sketchFeatureId: axisSketchFeatureId,
-            sketchEntityId: axisRef.entityId,
-          ),
+        if (axisEntity != null) axisEntity,
         for (final bodyId in targetBodyIds)
           SelectionEntityRef(kind: SelectionEntityKind.body, bodyId: bodyId),
       };
@@ -20329,7 +20446,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   Future<void> _ensureRevolveFeatureExists(
     RevolveMode mode,
     double angle,
-    SketchEntityRefDto axisRef,
+    AxisRefDto axisRef,
     List<String> targetBodyIds,
     List<SketchEntityRefDto> profileRefs,
   ) async {
@@ -20343,7 +20460,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       final created = await _api.createRevolveFeature(
         _focusPartId,
         sketchFeatureId: sketchFeature.id,
-        axisRef: axisRef,
+        axis: axisRef,
         angle: angle,
         mode: mode.apiValue,
         targetBodyIds: targetBodyIds,
@@ -20356,7 +20473,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       await _api.updateRevolveFeature(
         _focusPartId,
         existingId,
-        axisRef: axisRef,
+        axis: axisRef,
         angle: angle,
         mode: mode.apiValue,
         targetBodyIds: targetBodyIds,
@@ -20478,7 +20595,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
           await _api.updateRevolveFeature(
             _focusPartId,
             previewId,
-            axisRef: editSnapshot.axisRef,
+            axis: editSnapshot.axisRef,
             angle: editSnapshot.angle,
             mode: editSnapshot.mode.apiValue,
             targetBodyIds: editSnapshot.targetBodyIds,
@@ -20508,7 +20625,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// status since Revolve's banner has two things to report rather than
   /// Extrude's one.
   String _revolvePickerBannerText() {
-    final axisText = _revolveAxisEntity == null ? 'Select an axis line' : 'Axis selected';
+    final axisText = _revolveAxisEntity == null ? 'Select an axis' : 'Axis selected';
     final count = _currentRevolveTargetBodyIds().length;
     final bodyText = _revolveMode == RevolveMode.cut
         ? (count == 0 ? 'select a target body' : '$count target body/bodies selected')
@@ -20791,7 +20908,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   String? _editingRevolveSurfaceFeatureId;
 
   /// Mirrors [_revolveEditSnapshot], minus `mode`/`targetBodyIds`.
-  ({double angle, SketchEntityRefDto axisRef, List<SketchEntityRefDto> profileRefs})?
+  ({double angle, AxisRefDto axisRef, List<SketchEntityRefDto> profileRefs})?
       _revolveSurfaceEditSnapshot;
 
   double _revolveSurfaceAngle = 180.0;
@@ -20812,13 +20929,15 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// is ever needed here.
   static const _revolveSurfaceSelectionFilter = SelectionFilterState(
     vertex: false,
-    edge: false,
+    // Origin O3a: a Body edge or an Origin axis is an axis too ([_isRevolveAxisKind]).
+    edge: true,
     face: false,
     body: false,
     sketchPoint: false,
     sketchLine: true,
     sketchCircle: false,
     plane: false,
+    originAxis: true,
   );
 
   /// The "Add" FAB's Revolve Surface entry - mirrors [_surfaceSelectedFeature]
@@ -20893,12 +21012,12 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   bool _openRevolveSurfacePanelForEdit(FeatureDto feature) {
     final sketchFeatureId = feature.sketchFeatureId;
     final sketchFeature = sketchFeatureId == null ? null : _featureById(sketchFeatureId);
-    final axisRef = feature.axisRef;
+    final axisRef = _storedRevolveAxis(feature);
     if (sketchFeature == null || axisRef == null) return false;
 
     final angle = feature.angle ?? 180.0;
     final profileRefs = feature.profileRefs;
-    final axisSketchFeatureId = _sketchFeatureIdForSketchId(axisRef.sketchId);
+    final axisEntity = _axisEntityForAxisRef(axisRef);
 
     setState(() {
       _revolveSurfaceSketchFeature = sketchFeature;
@@ -20909,14 +21028,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _revolveSurfaceAngle = angle;
       _revolveSurfaceProfileRefs = profileRefs;
       _entitiesBeforeRevolveSurface = _selectedEntities;
-      _selectedEntities = {
-        if (axisSketchFeatureId != null)
-          SelectionEntityRef(
-            kind: SelectionEntityKind.sketchLine,
-            sketchFeatureId: axisSketchFeatureId,
-            sketchEntityId: axisRef.entityId,
-          ),
-      };
+      _selectedEntities = {if (axisEntity != null) axisEntity};
       _selectionMode = true;
       _selectionFilterOverrides.push(_revolveSurfaceSelectionFilter);
     });
@@ -20929,24 +21041,21 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// shape is kept for symmetry).
   SelectionEntityRef? get _revolveSurfaceAxisEntity {
     for (final entity in _selectedEntities) {
-      if (entity.kind == SelectionEntityKind.sketchLine) return entity;
+      if (_isRevolveAxisKind(entity.kind)) return entity;
     }
     return null;
   }
 
   /// Mirrors [_currentRevolveAxisRef] exactly.
-  SketchEntityRefDto? _currentRevolveSurfaceAxisRef() {
+  AxisRefDto? _currentRevolveSurfaceAxisRef() {
     final entity = _revolveSurfaceAxisEntity;
-    if (entity == null) return null;
-    final sketchId = _sketchIdForFeatureId(entity.sketchFeatureId);
-    if (sketchId == null) return null;
-    return SketchEntityRefDto(sketchId: sketchId, entityType: 'line', entityId: entity.sketchEntityId);
+    return entity == null ? null : _axisRefDtoForAxisEntity(entity);
   }
 
   /// Mirrors [_ensureRevolveFeatureExists], minus `mode`/`targetBodyIds`.
   Future<void> _ensureRevolveSurfaceFeatureExists(
     double angle,
-    SketchEntityRefDto axisRef,
+    AxisRefDto axisRef,
     List<SketchEntityRefDto> profileRefs,
   ) async {
     final part = _part;
@@ -20958,7 +21067,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       final created = await _api.createRevolveSurfaceFeature(
         _focusPartId,
         sketchFeatureId: sketchFeature.id,
-        axisRef: axisRef,
+        axis: axisRef,
         angle: angle,
         profileRefs: profileRefs,
       );
@@ -20967,7 +21076,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       await _api.updateRevolveSurfaceFeature(
         _focusPartId,
         existingId,
-        axisRef: axisRef,
+        axis: axisRef,
         angle: angle,
         profileRefs: profileRefs,
       );
@@ -21063,7 +21172,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
           await _api.updateRevolveSurfaceFeature(
             _focusPartId,
             previewId,
-            axisRef: editSnapshot.axisRef,
+            axis: editSnapshot.axisRef,
             angle: editSnapshot.angle,
             profileRefs: editSnapshot.profileRefs,
           );
@@ -21086,7 +21195,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
 
   /// Mirrors [_revolvePickerBannerText], minus the target-body half.
   String _revolveSurfacePickerBannerText() =>
-      _revolveSurfaceAxisEntity == null ? 'Select an axis line' : 'Axis selected';
+      _revolveSurfaceAxisEntity == null ? 'Select an axis' : 'Axis selected';
 
   // --- Phase 1 surfacing package: Swept Surface --------------------------
   // Mirrors the (undocumented-as-its-own-section, folded into the Sweep
@@ -21345,8 +21454,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     // Points) - checked first, same precedence `selection_actions.dart`'s
     // `contextActionsFor` already gives this combo over the single-line-
     // plus-point/single-face checks below.
-    if (vertices.length + points.length == 3 && _selectedEntities.length == 3) {
-      _openCreatePlanePanel(mode: CreatePlaneMode.threePoints, pointEntities: [...vertices, ...points]);
+    // Origin O3a: the Origin point counts as one of the three.
+    final originPoints = _selectedEntities.where((e) => e.kind == SelectionEntityKind.originPoint).toList();
+    if (vertices.length + points.length + originPoints.length == 3 && _selectedEntities.length == 3) {
+      _openCreatePlanePanel(mode: CreatePlaneMode.threePoints, pointEntities: [...vertices, ...points, ...originPoints]);
       return;
     }
     if (planeLikes.length == 1 && _selectedEntities.length == 1) {
@@ -21468,6 +21579,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// since [_onCreatePlaneTapped]'s own pool for this mode is exactly those
   /// two kinds.
   PointRefDto? _pointRefDtoFor(SelectionEntityRef entity) {
+    // Origin O3a: the part origin.
+    if (entity.kind == SelectionEntityKind.originPoint) return const PointRefDto(fixedPoint: 'origin');
     if (entity.kind == SelectionEntityKind.vertex) {
       return PointRefDto(
         vertexRef: SubShapeRefDto(bodyId: entity.bodyId, shapeType: 'vertex', index: entity.id),
@@ -23492,7 +23605,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     String bodyId,
     (double, double, double) delta,
     bool copy,
-    PatternAxisRefDto? rotationAxis,
+    AxisRefDto? rotationAxis,
     double rotationAngleDegrees,
   ) async {
     final part = _part;
@@ -24332,7 +24445,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       if (_moveFaceDirectionEntity != null) next.remove(_moveFaceDirectionEntity);
       _selectedEntities = next;
       _moveFaceDirectionEntity = null;
-      _moveFaceDirection = PatternDirectionRefDto(fixedAxis: axis);
+      _moveFaceDirection = AxisRefDto(fixedAxis: axis);
     });
     _scheduleMoveFacePreview();
   }
@@ -24402,7 +24515,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     List<SubShapeRefDto> faceRefs,
     MoveFaceMode mode,
     double offsetDistance,
-    PatternDirectionRefDto? direction,
+    AxisRefDto? direction,
     double directionDistance,
   ) async {
     final part = _part;
@@ -25457,14 +25570,14 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     return true;
   }
 
-  /// The [SelectionEntityRef] a stored [PatternDirectionRefDto] came from,
+  /// The [SelectionEntityRef] a stored [AxisRefDto] came from,
   /// if (and only if) it's an `edge_ref`/`sketch_line_ref`-based direction -
   /// null for a `fixed_axis` one, which has nothing to highlight in the
   /// viewport, or (defensive only) a `sketch_line_ref` whose owning Sketch
   /// Feature can no longer be resolved. Reverse of the plain construction
   /// [_patternDirectionRefDtoFor] does, for [_openPatternPanelForEdit]'s
   /// own live re-pick session.
-  SelectionEntityRef? _patternEdgeEntityFor(PatternDirectionRefDto dto) {
+  SelectionEntityRef? _patternEdgeEntityFor(AxisRefDto dto) {
     final edgeRef = dto.edgeRef;
     if (edgeRef != null) {
       return SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: edgeRef.bodyId, id: edgeRef.index);
@@ -25485,7 +25598,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// A short human-readable summary of [dto]'s current pick, for
   /// [PatternPanel.direction1Summary]/[direction2Summary] - null whenever
   /// [dto] itself is (nothing picked yet).
-  String? _patternDirectionSummary(PatternDirectionRefDto? dto) {
+  String? _patternDirectionSummary(AxisRefDto? dto) {
     if (dto == null) return null;
     final fixedAxis = dto.fixedAxis;
     if (fixedAxis != null) return '${fixedAxis.toUpperCase()} axis';
@@ -25494,12 +25607,12 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     return null;
   }
 
-  /// The [SelectionEntityRef] a stored [PatternAxisRefDto] came from -
+  /// The [SelectionEntityRef] a stored [AxisRefDto] came from -
   /// reverse of [_patternAxisRefDtoFor], for [_openPatternPanelForEdit]'s
   /// own live re-pick session. Null only defensively, for a
   /// `sketch_line_ref` whose owning Sketch Feature can no longer be
   /// resolved.
-  SelectionEntityRef? _patternAxisEntityFor(PatternAxisRefDto dto) {
+  SelectionEntityRef? _patternAxisEntityFor(AxisRefDto dto) {
     final edgeRef = dto.edgeRef;
     if (edgeRef != null) {
       return SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: edgeRef.bodyId, id: edgeRef.index);
@@ -25524,7 +25637,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// A short human-readable summary of [dto]'s current axis pick, for
   /// [PatternPanel.axisSummary] - null whenever [dto] itself is (nothing
   /// picked yet).
-  String? _patternAxisSummary(PatternAxisRefDto? dto) {
+  String? _patternAxisSummary(AxisRefDto? dto) {
     if (dto == null) return null;
     if (dto.edgeRef != null) return 'Edge selected';
     if (dto.faceRef != null) return 'Cylindrical face selected';
@@ -25593,7 +25706,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     _schedulePatternPreview();
   }
 
-  /// [entity] converted to the wire [PatternAxisRefDto] it represents - an
+  /// [entity] converted to the wire [AxisRefDto] it represents - an
   /// `edge_ref` for a Body edge (circular or straight - the backend's own
   /// `_axis_from_ref` distinguishes those, not this client), a `face_ref`
   /// for a Body face, or a `sketch_line_ref` (resolving the real Sketch id
@@ -25601,21 +25714,22 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// identical conversion) for a Sketch Line - null for [entity] itself
   /// null, or (defensive only) a Sketch Line whose owning Sketch id can no
   /// longer be resolved.
-  PatternAxisRefDto? _patternAxisRefDtoFor(SelectionEntityRef? entity) {
+  AxisRefDto? _patternAxisRefDtoFor(SelectionEntityRef? entity) {
     if (entity == null) return null;
+    if (entity.kind == SelectionEntityKind.originAxis) return AxisRefDto.fixed(entity.originAxis);
     if (entity.kind == SelectionEntityKind.face) {
-      return PatternAxisRefDto(
+      return AxisRefDto(
         faceRef: SubShapeRefDto(bodyId: entity.bodyId, shapeType: 'face', index: entity.id),
       );
     }
     if (entity.kind == SelectionEntityKind.sketchLine) {
       final sketchId = _sketchIdForFeatureId(entity.sketchFeatureId);
       if (sketchId == null) return null;
-      return PatternAxisRefDto(
+      return AxisRefDto(
         sketchLineRef: SketchEntityRefDto(sketchId: sketchId, entityType: 'line', entityId: entity.sketchEntityId),
       );
     }
-    return PatternAxisRefDto(
+    return AxisRefDto(
       edgeRef: SubShapeRefDto(bodyId: entity.bodyId, shapeType: 'edge', index: entity.id),
     );
   }
@@ -25785,22 +25899,23 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     _schedulePatternPreview();
   }
 
-  /// [entity] converted to the wire [PatternDirectionRefDto] it represents -
+  /// [entity] converted to the wire [AxisRefDto] it represents -
   /// an `edge_ref` for a Body edge, a `sketch_line_ref` (resolving the real
   /// Sketch id via [_sketchIdForFeatureId], mirroring
   /// [_currentRevolveAxisRef]'s identical conversion) for a Sketch Line -
   /// null for [entity] itself null, or (defensive only) a Sketch Line whose
   /// owning Sketch id can no longer be resolved.
-  PatternDirectionRefDto? _patternDirectionRefDtoFor(SelectionEntityRef? entity) {
+  AxisRefDto? _patternDirectionRefDtoFor(SelectionEntityRef? entity) {
     if (entity == null) return null;
+    if (entity.kind == SelectionEntityKind.originAxis) return AxisRefDto.fixed(entity.originAxis);
     if (entity.kind == SelectionEntityKind.sketchLine) {
       final sketchId = _sketchIdForFeatureId(entity.sketchFeatureId);
       if (sketchId == null) return null;
-      return PatternDirectionRefDto(
+      return AxisRefDto(
         sketchLineRef: SketchEntityRefDto(sketchId: sketchId, entityType: 'line', entityId: entity.sketchEntityId),
       );
     }
-    return PatternDirectionRefDto(
+    return AxisRefDto(
       edgeRef: SubShapeRefDto(bodyId: entity.bodyId, shapeType: 'edge', index: entity.id),
     );
   }
@@ -25815,11 +25930,11 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       if (slot == 1) {
         if (_patternDirection1EdgeEntity != null) next.remove(_patternDirection1EdgeEntity);
         _patternDirection1EdgeEntity = null;
-        _patternDirection1 = PatternDirectionRefDto(fixedAxis: axis);
+        _patternDirection1 = AxisRefDto(fixedAxis: axis);
       } else {
         if (_patternDirection2EdgeEntity != null) next.remove(_patternDirection2EdgeEntity);
         _patternDirection2EdgeEntity = null;
-        _patternDirection2 = PatternDirectionRefDto(fixedAxis: axis);
+        _patternDirection2 = AxisRefDto(fixedAxis: axis);
       }
       _selectedEntities = next;
     });
@@ -27163,8 +27278,17 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       case AssemblyRowKind.curvesFolder:
       case AssemblyRowKind.body:
       case AssemblyRowKind.surface:
-      case AssemblyRowKind.curve:
+      case AssemblyRowKind.originPoint:
+      case AssemblyRowKind.originAxis:
       case AssemblyRowKind.defaultPlane:
+        // Origin O3a, D5: Measure may take another part's Origin items (placed by that occurrence); otherwise they are read-only.
+        final entity = _measureActive ? _originEntityOfRow(row, occurrenceId: _originRowOwnerKey(row)) : null;
+        if (entity != null) {
+          _toggleSelectedEntity(entity);
+        } else {
+          setState(() {});
+        }
+      case AssemblyRowKind.curve:
         // Nothing to select: the view marked the row, this screen's selection stays what it was.
         setState(() {});
     }
@@ -27227,6 +27351,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       case AssemblyRowKind.body:
       case AssemblyRowKind.surface:
       case AssemblyRowKind.curve:
+      case AssemblyRowKind.originPoint:
+      case AssemblyRowKind.originAxis:
       case AssemblyRowKind.defaultPlane:
         break;
     }
@@ -27261,6 +27387,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       case AssemblyRowKind.body:
       case AssemblyRowKind.surface:
       case AssemblyRowKind.curve:
+      case AssemblyRowKind.originPoint:
+      case AssemblyRowKind.originAxis:
       case AssemblyRowKind.defaultPlane:
         break;
     }
@@ -31471,7 +31599,46 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         otherReason: 'This feature cannot be picked here',
       );
     }
-    return null;
+    return _treeOriginPicker();
+  }
+
+  /// Origin O3a: while an open feature tool takes an Origin axis (Revolve and Revolve surface, Surface, Move Body, Move Face's direction, a
+  /// Pattern's direction or axis), the tree is a picker of the Origin rows: the live part's axes are pickable and feed the tool as a 3D pick
+  /// does ([_onLiveTreeRowPick]); another part's Origin rows are locked (owner decision D5: a feature can only reference its own part). Null
+  /// while no such tool is open. Measure, which may pick any part's Origin rows (D5), is no picker: its tree keeps selecting through this
+  /// screen, and an Origin row's tap feeds it ([_onLiveTreeRowTap], [_onTreeRowTap]).
+  AssemblyPicker? _treeOriginPicker() {
+    final takesAxis = _revolveActive ||
+        _revolveSurfaceActive ||
+        _surfaceActive ||
+        _moveBodyActive ||
+        (_moveFaceActive && _moveFaceMode == MoveFaceMode.direction) ||
+        _patternStep == _PatternStep.configuring;
+    return takesAxis ? const AssemblyPicker(originKinds: {AssemblyRowKind.originAxis}) : null;
+  }
+
+  /// Origin O3a: the selection an Origin row stands for - its point, axis or default plane - with [occurrenceId] the occurrence of the part it
+  /// belongs to (empty for the live part's own). Null for any other row.
+  static SelectionEntityRef? _originEntityOfRow(AssemblyTreeRow row, {String occurrenceId = ''}) {
+    switch (row.kind) {
+      case AssemblyRowKind.originPoint:
+        return SelectionEntityRef(kind: SelectionEntityKind.originPoint, occurrenceId: occurrenceId);
+      case AssemblyRowKind.originAxis:
+        final axis = row.itemId;
+        return axis == null ? null : SelectionEntityRef(kind: SelectionEntityKind.originAxis, originAxis: axis, occurrenceId: occurrenceId);
+      case AssemblyRowKind.defaultPlane:
+        final plane = _planeOfRow(row);
+        return plane == null ? null : SelectionEntityRef(kind: SelectionEntityKind.referencePlane, referencePlaneKind: plane, occurrenceId: occurrenceId);
+      default:
+        return null;
+    }
+  }
+
+  /// The occurrence an Origin row of another part belongs to: its key without the item's suffix (`m1/m2#axis:x` is `m1/m2`'s). Never
+  /// empty: the root lists its Origin rows only while it is the live row (spec section 7), and live rows are the live part's own.
+  static String _originRowOwnerKey(AssemblyTreeRow row) {
+    final i = row.key.lastIndexOf('#');
+    return i < 0 ? row.key : row.key.substring(0, i);
   }
 
   String? _treePickerSignature;
@@ -31548,7 +31715,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final picker = key == null || !_treeLiveShown ? null : _treePicker();
     final signature = picker == null
         ? null
-        : '${picker.banner}|${picker.multi}|${sorted(picker.pickable)}|${sorted(picker.picked)}|${picker.otherReason}';
+        : '${picker.banner}|${picker.multi}|${sorted(picker.pickable)}|${sorted(picker.picked)}|${picker.otherReason}|'
+            '${sorted(picker.originKinds.map((k) => k.wire))}|${picker.takesOtherPartsOrigin}';
     if (signature != _treePickerSignature || (picker == null) != (_treeModel.picker == null)) {
       _treePickerSignature = signature;
       _treeModel.setPicker(picker);
@@ -31567,7 +31735,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       sorted(_hiddenFeatureIds),
       sorted(_rollbackExcludedFeatureIds),
       sorted(_pendingDetailFeatureIds),
-      sorted(_hiddenReferencePlanes.map((p) => p.apiValue)),
+      sorted(_hiddenOriginItems),
     ];
   }
 
@@ -31612,7 +31780,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       bodies: [for (final id in bodyNames.keys.where(bodyIds.contains)) item(id, bodyNames)],
       surfaces: [for (final id in surfaceNames.keys.where(surfaceIds.contains)) item(id, surfaceNames)],
       curves: [for (final id in curveNames.keys.where(curveIds.contains)) item(id, curveNames)],
-      hiddenDefaultPlanes: {for (final p in _hiddenReferencePlanes) p.apiValue.toLowerCase()},
+      hiddenOriginItems: {for (final id in _hiddenOriginItems) id.toLowerCase()},
     );
   }
 
@@ -31727,10 +31895,21 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         _selectLiveRow(row, {SelectionEntityRef(kind: SelectionEntityKind.body, bodyId: row.itemId!)});
       case AssemblyRowKind.curve:
         _selectLiveRow(row, {SelectionEntityRef(kind: SelectionEntityKind.curveFeature, bodyId: row.itemId!)});
+      case AssemblyRowKind.defaultPlane when _measureActive:
+      case AssemblyRowKind.originPoint when _measureActive:
+      case AssemblyRowKind.originAxis when _measureActive:
+        // Origin O3a: Measure takes the Origin's items from the tree as from 3D.
+        final entity = _originEntityOfRow(row);
+        if (entity != null) _toggleSelectedEntity(entity);
       case AssemblyRowKind.defaultPlane:
         final plane = _planeOfRow(row);
         _selectLiveRow(row, <SelectionEntityRef>{});
         if (plane != null) _onPlaneTap(plane);
+      case AssemblyRowKind.originPoint:
+      case AssemblyRowKind.originAxis:
+        // Origin O3a: selects the point or axis (highlighted in 3D), as a pick of it there does.
+        final entity = _originEntityOfRow(row);
+        if (entity != null) _selectLiveRow(row, {entity});
       default:
         // A folder: the view opened or closed it.
         setState(() {});
@@ -31759,9 +31938,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// Long-press on a live row: a feature, body, surface or curve starts the build multi-select (as the old panel's rows did); a default
   /// plane offers Hide / Show.
   void _onLiveTreeRowLongPress(AssemblyTreeRow row) {
-    if (row.kind == AssemblyRowKind.defaultPlane) {
-      final plane = _planeOfRow(row);
-      if (plane != null) unawaited(_defaultPlaneMenu(plane));
+    if (row.kind.isOriginItem) {
+      final id = _originItemIdOfRow(row);
+      if (id != null) unawaited(_originItemMenu(id));
       return;
     }
     final key = _treeModel.multiSelectKeyOfRow(row.key);
@@ -31781,9 +31960,11 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         if (id != null) unawaited(_onSurfaceLongPress(id, at: at));
       case AssemblyRowKind.curve:
         if (id != null) unawaited(_onCurveContextMenu(id, at));
+      case AssemblyRowKind.originPoint:
+      case AssemblyRowKind.originAxis:
       case AssemblyRowKind.defaultPlane:
-        final plane = _planeOfRow(row);
-        if (plane != null) unawaited(_defaultPlaneMenu(plane, at: at));
+        final id = _originItemIdOfRow(row);
+        if (id != null) unawaited(_originItemMenu(id, at: at));
       default:
         break;
     }
@@ -31820,9 +32001,12 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       case AssemblyRowKind.curve:
         final f = row.itemId == null ? null : _featureById(baseFeatureId(row.itemId!));
         if (f != null) await _toggleFeatureVisibility(f);
+      case AssemblyRowKind.originPoint:
+      case AssemblyRowKind.originAxis:
       case AssemblyRowKind.defaultPlane:
-        final plane = _planeOfRow(row);
-        if (plane != null) _setReferencePlaneHidden(plane, !_hiddenReferencePlanes.contains(plane));
+        // Origin O3a: each Origin row's eye hides that one item.
+        final id = _originItemIdOfRow(row);
+        if (id != null) _setOriginItemHidden(id, !_hiddenOriginItems.contains(id));
       default:
         break;
     }
@@ -32373,6 +32557,12 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
 
   /// A row the tree's picker takes (a sketch for a pending Extrude, a source for Mirror / Pattern, a surface, a loft section...).
   void _onLiveTreeRowPick(AssemblyTreeRow row) {
+    // Origin O3a: a live Origin row feeds the open tool as a pick of it in 3D does (another part's, D5, only for a mate picker: O4).
+    if (row.kind.isOriginItem) {
+      final entity = _originEntityOfRow(row, occurrenceId: row.live ? '' : _originRowOwnerKey(row));
+      if (entity != null) _toggleSelectedEntity(entity);
+      return;
+    }
     // A surface row stands for the feature that made it.
     final f = row.kind == AssemblyRowKind.surface && row.itemId != null ? _featureById(baseFeatureId(row.itemId!)) : _featureOfRow(row);
     if (f == null) return;
@@ -32383,13 +32573,20 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     }
   }
 
-  /// A default plane's menu (its long-press and right click): Hide / Show only. The default planes are not features: no delete.
-  Future<void> _defaultPlaneMenu(ReferencePlaneKind plane, {Offset? at}) async {
-    final hidden = _hiddenReferencePlanes.contains(plane);
+  /// The API id ([kOriginItemIds]: `"origin"`, `"x"`..., `"XY"`...) of a live Origin row's item, else null.
+  static String? _originItemIdOfRow(AssemblyTreeRow row) => switch (row.kind) {
+        AssemblyRowKind.defaultPlane => _planeOfRow(row)?.apiValue,
+        AssemblyRowKind.originPoint || AssemblyRowKind.originAxis => row.itemId,
+        _ => null,
+      };
+
+  /// An Origin item's menu (its long-press and right click): Hide / Show only. The Origin items are not features: no delete.
+  Future<void> _originItemMenu(String id, {Offset? at}) async {
+    final hidden = _hiddenOriginItems.contains(id);
     final action = await showContextMenu<bool>(context, at: at, [
       ActionSheetEntry<bool>(action: true, label: hidden ? 'Show' : 'Hide', icon: hidden ? Icons.visibility : Icons.visibility_off),
     ]);
-    if (action == true && mounted) _setReferencePlaneHidden(plane, !hidden);
+    if (action == true && mounted) _setOriginItemHidden(id, !hidden);
   }
 
   /// The overlay tree's width as a fraction of the screen, once the person dragged its handle (null: the default width).
@@ -33074,15 +33271,16 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                   // On-device UX feedback on the guided "New > Mirror" flow:
                   // reference planes are temporarily forced visible for the
                   // `pickingPlane` step, regardless of the user's own
-                  // [_referencePlanesHidden] preference - they're usually
+                  // [_hiddenOriginItems] preference - they're usually
                   // auto-hidden as soon as the first Body exists (see
                   // [_hasAutoHiddenReferencePlanes]), but a fixed-plane
                   // mirror pick needs them shown to be pickable at all. Only
                   // this render call site is overridden - [PartToolbar]'s
-                  // own `referencePlanesHidden:` (below) is left alone so its
+                  // own `originHidden:` (below) is left alone so its
                   // toggle switch keeps reflecting the user's real
                   // underlying preference throughout.
                   hiddenReferencePlanes: _referencePlanesForcedVisible ? const {} : _hiddenReferencePlanes,
+                  hiddenOriginItems: _hiddenOriginPointAndAxes,
                   renderMode: _renderMode,
                   bgColourHex: _bgColourHex,
                   appearanceOverride: _appearanceOverride,
@@ -33131,7 +33329,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                   // PartViewport's own build rather than an external
                   // overlay here.
                   sketchOrientationBasis: _confirmingSketchOrientation ? _pendingOrientationBasis : null,
-                  anchorTriadAtOrigin: _anyToolPanelOpen,
+                  showTriad: !_anyToolPanelOpen,
                   // The phone layout's Fit lives in the Start button's quick column; the desktop layout keeps the
                   // button in the viewport's corner.
                   showResetViewButton: _desktopLayout && !_chromeHidden,
@@ -33304,7 +33502,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                         topInset: 104,
                         bottomInset: _startButtonBottomInset,
                         lens: _lens,
-                        referencePlanesHidden: _referencePlanesHidden,
+                        originHidden: _originHidden,
                         onToggleReferencePlanes: _onToggleReferencePlanes,
                         renderMode: _renderMode,
                         onRenderModeChanged: _onRenderModeChanged,
@@ -33395,7 +33593,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                     // key reasoning exactly, above.
                     key: const ValueKey('surface-panel-slot'),
                     child: SurfacePanel(
-                      key: ValueKey(_editingSurfaceFeatureId ?? _surfaceSketchFeature!.id),
+                      key: ValueKey((_editingSurfaceFeatureId ?? _surfaceSketchFeature!.id, _surfacePanelGeneration)),
                       title: _editingSurfaceFeatureId != null ? 'Edit Surface' : 'Surface',
                       initialStartDistance: _surfaceStartDistance,
                       initialEndDistance: _surfaceEndDistance,

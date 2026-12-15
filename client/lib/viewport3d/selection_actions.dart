@@ -210,7 +210,9 @@ List<SelectionContextAction> contextActionsFor(
   // offers nothing" - and before the generic hasVertex-alone bucket further
   // down, for the same reason the single/two-face checks below take
   // precedence over their own generic buckets.
-  if (sketchPoints.length + vertices.length == 3 && selection.length == 3) {
+  // Origin O3a: the Origin point is a point here too (sent as `fixed_point: "origin"`).
+  final originPoints = selection.where((s) => s.kind == SelectionEntityKind.originPoint).length;
+  if (sketchPoints.length + vertices.length + originPoints == 3 && selection.length == 3) {
     return const [SelectionContextAction('Create Plane (Three Points)', enabled: true)];
   }
 

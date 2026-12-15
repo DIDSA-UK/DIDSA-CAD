@@ -740,7 +740,7 @@ class PlanTranslator {
         final feature = await documentApi.createRevolveFeature(
           partId,
           sketchFeatureId: _resolveId(step.sketchFeatureId, ids),
-          axisRef: _entityRef(plan, ids, sketchIds, step.axisRef),
+          axis: AxisRefDto(sketchLineRef: _entityRef(plan, ids, sketchIds, step.axisRef)),
           angle: step.angle,
           mode: step.mode.wireValue,
           targetBodyIds: [for (final t in step.targetBodyIds) _resolveId(t, ids)],
@@ -931,7 +931,7 @@ class PlanTranslator {
           delta: step.delta,
           rotationAxis: step.rotationAxis == null
               ? null
-              : PatternAxisRefDto(sketchLineRef: _entityRef(plan, ids, sketchIds, step.rotationAxis!.sketchLineRef)),
+              : AxisRefDto(sketchLineRef: _entityRef(plan, ids, sketchIds, step.rotationAxis!.sketchLineRef)),
           rotationAngleDegrees: step.rotationAngleDegrees,
           copy: step.makeCopy,
         );
@@ -1219,27 +1219,27 @@ class PlanTranslator {
   ) =>
       [for (final id in localIds) _entityRef(plan, ids, sketchIds, id)];
 
-  PatternDirectionRefDto? _patternDirectionRef(
+  AxisRefDto? _patternDirectionRef(
     AiGenerationPlan plan,
     Map<String, String> ids,
     Map<String, String> sketchIds,
     AiPatternDirectionStep? step,
   ) {
     if (step == null) return null;
-    return PatternDirectionRefDto(
+    return AxisRefDto(
       fixedAxis: step.fixedAxis?.wireValue,
       sketchLineRef: step.sketchLineRef == null ? null : _entityRef(plan, ids, sketchIds, step.sketchLineRef!),
     );
   }
 
-  PatternAxisRefDto? _patternAxisRef(
+  AxisRefDto? _patternAxisRef(
     AiGenerationPlan plan,
     Map<String, String> ids,
     Map<String, String> sketchIds,
     AiPatternAxisStep? step,
   ) {
     if (step == null) return null;
-    return PatternAxisRefDto(sketchLineRef: _entityRef(plan, ids, sketchIds, step.sketchLineRef));
+    return AxisRefDto(sketchLineRef: _entityRef(plan, ids, sketchIds, step.sketchLineRef));
   }
 }
 

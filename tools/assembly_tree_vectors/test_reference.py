@@ -297,7 +297,7 @@ class VersionTwo(unittest.TestCase):
     """Spec sections 11 to 13 (B1). Hand-written from the spec, like the rest."""
 
     def test_version_and_the_36_version_1_cases_come_first(self):
-        self.assertEqual(VECTORS["version"], 6)
+        self.assertEqual(VECTORS["version"], 7)
         first = VECTORS["cases"][:36]
         self.assertTrue(all(c["kind"] in ("rows", "reveal") for c in first))
         self.assertEqual(sum(c["kind"] == "reveal" for c in first), 6)
@@ -453,20 +453,20 @@ class VersionTwo(unittest.TestCase):
         rows = case("live_part_alone_collapsed")["expected"]
         self.assertEqual(
             [(r["key"], r["kind"], r["depth"], r["count"]) for r in rows][:4],
-            [("", "root", 0, None), ("#origin", "origin_folder", 1, 3), ("#bodies", "bodies_folder", 1, 2), ("#planes", "planes_folder", 1, 1)],
+            [("", "root", 0, None), ("#origin", "origin_folder", 1, 7), ("#bodies", "bodies_folder", 1, 2), ("#planes", "planes_folder", 1, 1)],
         )
         self.assertNotIn("#surfaces", [r["key"] for r in rows])  # empty: not listed
         self.assertTrue(all(r["open"] is False for r in rows if r["kind"].endswith("_folder")))
         self.assertEqual([r["key"] for r in rows][5:], ["#feature:f1", "#feature:f2", "#feature:f3", "#feature:f4", "#feature:f5", "#rollback"])  # the bar: version 5
         empty = [r["key"] for r in case("live_part_alone_empty_folders")["expected"]]
-        self.assertEqual(empty[:5], ["", "#origin", "#plane:xy", "#plane:xz", "#plane:yz"])  # Origin always; no plane features: no Planes folder
+        self.assertEqual(empty[:9], ["", "#origin", "#point:origin", "#axis:x", "#axis:y", "#axis:z", "#plane:xy", "#plane:xz", "#plane:yz"])  # Origin always; no plane features: no Planes folder
         self.assertNotIn("#planes", empty)
 
     def test_folder_contents_and_keys(self):
         keys = [r["key"] for r in case("live_part_alone_folders_open")["expected"]]
         self.assertEqual(
-            keys[:12],
-            ["", "#origin", "#plane:xy", "#plane:xz", "#plane:yz", "#bodies", "#body:b1", "#body:b2", "#planes", "#plane:feature:f3", "#curves", "#curve:c1"],
+            keys[:16],
+            ["", "#origin", "#point:origin", "#axis:x", "#axis:y", "#axis:z", "#plane:xy", "#plane:xz", "#plane:yz", "#bodies", "#body:b1", "#body:b2", "#planes", "#plane:feature:f3", "#curves", "#curve:c1"],
         )
         rows = {r["key"]: r for r in case("live_part_alone_folders_open")["expected"]}
         self.assertEqual((rows["#plane:xz"]["kind"], rows["#plane:xz"]["state"], rows["#plane:xz"]["hidden"]), ("default_plane", "hidden", True))
@@ -532,7 +532,7 @@ class VersionTwo(unittest.TestCase):
 
     def test_every_row_kind_and_token_is_in_the_vectors(self):
         kinds = {r["kind"] for c in VECTORS["cases"] if c["kind"] in ("live_part", "live_part_filter") for r in rows_of(c)}
-        self.assertEqual(kinds, {"root", "assembly", "part", "missing", "group", "feature", "mates_folder", "patterns_folder", "origin_folder", "bodies_folder", "planes_folder", "surfaces_folder", "curves_folder", "body", "surface", "curve", "default_plane", "rollback_bar"})
+        self.assertEqual(kinds, {"root", "assembly", "part", "missing", "group", "feature", "mates_folder", "patterns_folder", "origin_folder", "bodies_folder", "planes_folder", "surfaces_folder", "curves_folder", "body", "surface", "curve", "origin_point", "origin_axis", "default_plane", "rollback_bar"})  # version 7: the point and axes
         tokens = {w for c in cases_of("filter", "live_part_filter", "level_folders_filter") for w in c["query"].lower().split() if w.startswith(":")}
         self.assertTrue(set(ref.TOKENS) <= tokens, set(ref.TOKENS) - tokens)
 
@@ -709,9 +709,9 @@ class VersionFour(unittest.TestCase):
     def test_the_origin_folder_is_the_first_child_of_the_live_row(self):
         for name in ("live_part_alone_collapsed", "live_part_alone_empty_folders", "live_origin_no_plane_features"):
             rows = case(name)["expected"]
-            self.assertEqual((rows[1]["key"], rows[1]["kind"], rows[1]["label"], rows[1]["count"], rows[1]["depth"]), ("#origin", "origin_folder", "Origin", 3, 1), name)
+            self.assertEqual((rows[1]["key"], rows[1]["kind"], rows[1]["label"], rows[1]["count"], rows[1]["depth"]), ("#origin", "origin_folder", "Origin", 7, 1), name)  # version 7: seven items
         keys = [r["key"] for r in case("live_origin_first_with_children_and_mates")["expected"]]
-        self.assertEqual(keys[:6], ["", "#origin", "#plane:xy", "#plane:xz", "#plane:yz", "base"])  # above the child occurrences; keys unchanged
+        self.assertEqual(keys[:10], ["", "#origin", "#point:origin", "#axis:x", "#axis:y", "#axis:z", "#plane:xy", "#plane:xz", "#plane:yz", "base"])  # above the child occurrences; keys unchanged
         rows = {r["key"]: r for r in case("live_origin_first_with_children_and_mates")["expected"]}
         self.assertEqual((rows["#plane:xy"]["kind"], rows["#plane:xy"]["depth"], rows["#plane:xy"]["hidden"]), ("default_plane", 2, True))
         self.assertNotIn("#planes", rows)  # no plane features: no Planes folder
@@ -722,7 +722,7 @@ class VersionFour(unittest.TestCase):
     def test_planes_holds_only_the_plane_features(self):
         rows = case("live_origin_and_planes_open")["expected"]
         keys = [r["key"] for r in rows]
-        self.assertEqual(keys[:8], ["", "#origin", "#plane:xy", "#plane:xz", "#plane:yz", "#bodies", "#body:ob1", "#planes"])
+        self.assertEqual(keys[:12], ["", "#origin", "#point:origin", "#axis:x", "#axis:y", "#axis:z", "#plane:xy", "#plane:xz", "#plane:yz", "#bodies", "#body:ob1", "#planes"])
         planes = rows[keys.index("#planes")]
         self.assertEqual((planes["count"], planes["kind"]), (2, "planes_folder"))
         self.assertEqual(keys[keys.index("#planes") + 1 : keys.index("#planes") + 3], ["#plane:feature:o3", "#plane:feature:o4"])
@@ -730,7 +730,7 @@ class VersionFour(unittest.TestCase):
     def test_origin_and_the_filter(self):
         rows = rows_of(case("live_filter_hidden_default_plane"))
         self.assertEqual([(r["key"], r["match"], r["open"]) for r in rows], [("", False, True), ("#origin", False, True), ("#plane:xy", True, False)])
-        self.assertEqual(keys_of("live_filter_origin_label_never_matches"), [""])
+        self.assertEqual(keys_of("live_filter_origin_label_never_matches"), ["", "#origin", "#point:origin"])  # version 7: the point's label
         matched = [r["key"] for r in rows_of(case("live_filter_plane_feature_in_planes")) if r["match"]]
         self.assertEqual(matched, ["#plane:xy", "#plane:xz", "#plane:yz", "#plane:feature:o3", "#plane:feature:o4", "#feature:o3", "#feature:o4"])
 
@@ -819,7 +819,7 @@ class VersionFive(unittest.TestCase):
 
     def test_folders_under_the_live_root(self):
         keys = keys_of("folders_root_under_live_part")
-        self.assertEqual(keys[:6], ["", "#origin", "#plane:xy", "#plane:xz", "#plane:yz", "frame"])
+        self.assertEqual(keys[:10], ["", "#origin", "#point:origin", "#axis:x", "#axis:y", "#axis:z", "#plane:xy", "#plane:xz", "#plane:yz", "frame"])
         self.assertEqual(keys[-1], "#rollback")
 
     def test_the_rollback_bar(self):
@@ -880,9 +880,10 @@ class VersionSix(unittest.TestCase):
         new_part = node("n", feature_count=0)
         rows = ref.visible_rows({**node("", None), "kind": "assembly", "part_id": "r", "part_name": "R", "path": [], "children": [new_part], "mates": None, "patterns": None, "folders": []}, {"n", "n#origin"})
         self.assertEqual([(r["key"], r["kind"], r["depth"]) for r in rows[1:]], [
-            ("n", "part", 1), ("n#origin", "origin_folder", 2), ("n#plane:xy", "default_plane", 3), ("n#plane:xz", "default_plane", 3), ("n#plane:yz", "default_plane", 3)])
+            ("n", "part", 1), ("n#origin", "origin_folder", 2), ("n#point:origin", "origin_point", 3), ("n#axis:x", "origin_axis", 3), ("n#axis:y", "origin_axis", 3),
+            ("n#axis:z", "origin_axis", 3), ("n#plane:xy", "default_plane", 3), ("n#plane:xz", "default_plane", 3), ("n#plane:yz", "default_plane", 3)])
         self.assertTrue(rows[1]["expandable"])  # no features: it can open now
-        self.assertEqual((rows[2]["count"], rows[2]["state"], rows[2]["bubble"]), (3, "none", None))
+        self.assertEqual((rows[2]["count"], rows[2]["state"], rows[2]["bubble"]), (7, "none", None))  # version 7: seven items
         self.assertFalse(any(r["hidden"] for r in rows))  # only the live part's planes can be hidden
 
     def test_origin_first_then_features_and_none_on_assemblies_or_missing_rows(self):
@@ -890,7 +891,7 @@ class VersionSix(unittest.TestCase):
         self.assertEqual(keys[keys.index("m1") : keys.index("m1") + 4], ["m1", "m1#origin", "m1#feature:fb1", "m1#feature:fb2"])
         self.assertEqual(keys[keys.index("m2") : keys.index("m2") + 2], ["m2", "m2#origin"])  # features not fetched: Origin alone
         self.assertNotIn("sub#origin", keys)  # an assembly row (not live) has none
-        self.assertEqual(keys_of("origin_two_levels_down")[-7:-1], ["sub/fp", "sub/fp#origin", "sub/fp#plane:xy", "sub/fp#plane:xz", "sub/fp#plane:yz", "gone"])
+        self.assertEqual(keys_of("origin_two_levels_down")[-11:-1], ["sub/fp", "sub/fp#origin", "sub/fp#point:origin", "sub/fp#axis:x", "sub/fp#axis:y", "sub/fp#axis:z", "sub/fp#plane:xy", "sub/fp#plane:xz", "sub/fp#plane:yz", "gone"])
 
     def test_the_live_and_another_placement(self):
         rows = {r["key"]: r for r in case("origin_live_and_not_live")["expected"]}
@@ -903,8 +904,55 @@ class VersionSix(unittest.TestCase):
         matched = [r["key"] for r in rows_of(case("origin_filter_default_plane_everywhere")) if r["match"]]
         self.assertIn("sub/fp#plane:xy", matched)
         self.assertTrue(all(k.endswith("#plane:xy") for k in matched))
-        self.assertEqual(keys_of("origin_filter_folder_never_matches"), [""])
+        point = rows_of(case("origin_filter_folder_never_matches"))
+        self.assertTrue(all(r["kind"] == "origin_point" for r in point if r["match"]))  # version 7: `origin` finds the point, never the folder
+        self.assertIn("sub/fp#point:origin", [r["key"] for r in point if r["match"]])
         self.assertEqual(case("origin_restore_part_rows")["expected"], ["m2#origin", "n1", "n1#origin"])
+
+
+class VersionSeven(unittest.TestCase):
+    """Spec sections 7, 8, 11, 12 and 13 as version 7 changes them (O3a, docs/origin-scope.md section 6). Hand-written from the spec."""
+
+    ORIGIN = ["#point:origin", "#axis:x", "#axis:y", "#axis:z", "#plane:xy", "#plane:xz", "#plane:yz"]
+
+    def test_the_origin_folder_holds_seven_items_in_order(self):
+        rows = rows_of(case("origin_items_not_live"))
+        keys = [r["key"] for r in rows]
+        at = keys.index("sub/fp#origin")
+        self.assertEqual(rows[at]["count"], 7)
+        self.assertEqual(
+            [(r["key"], r["kind"], r["label"], r["depth"]) for r in rows[at + 1 : at + 8]],
+            [("sub/fp" + k, kind, label, rows[at]["depth"] + 1) for k, kind, label in zip(self.ORIGIN, ["origin_point"] + ["origin_axis"] * 3 + ["default_plane"] * 3, ["Origin point", "X axis", "Y axis", "Z axis", "XY plane", "XZ plane", "YZ plane"])],
+        )
+        for r in rows[at + 1 : at + 8]:
+            self.assertEqual((r["state"], r["hidden"], r["bubble"], r["expandable"], r["open"], r["count"], r["path"]), ("none", False, None, False, False, None, None))
+
+    def test_only_the_live_parts_items_can_be_hidden(self):
+        rows = {r["key"]: r for r in rows_of(case("origin_items_live_some_hidden"))}
+        hidden = {k for k, r in rows.items() if r["hidden"]}
+        self.assertEqual(hidden, {"m1#point:origin", "m1#axis:y", "m1#plane:yz"})
+        self.assertEqual(rows["m1#axis:y"]["state"], "hidden")
+        self.assertEqual(rows["m1#axis:x"]["state"], "none")  # a key `origin_items_hidden` does not carry is false
+        self.assertEqual({rows["m2" + k]["type"] for k in self.ORIGIN}, {None})
+        self.assertTrue(rows_of(case("origin_items_live_root_axis_hidden"))[5]["hidden"])  # `#axis:z`, fifth under the root's Origin
+        self.assertEqual(rows_of(case("origin_items_live_root_axis_hidden"))[5]["key"], "#axis:z")
+
+    def test_the_filter_over_the_new_rows(self):
+        matched = [r["key"] for r in rows_of(case("origin_filter_axis_everywhere")) if r["match"]]
+        self.assertIn("sub/fp#axis:z", matched)
+        self.assertTrue(all("#axis:" in k for k in matched))
+        self.assertEqual(len(matched) % 3, 0)
+        self.assertEqual([r["key"] for r in rows_of(case("origin_filter_z_axis_live")) if r["match"]], ["#axis:z"])
+        hidden = [r["key"] for r in rows_of(case("origin_filter_hidden_origin_items")) if r["match"]]
+        self.assertEqual([k for k in hidden if "#origin" not in k and ("#point:" in k or "#axis:" in k or "#plane:" in k)], ["m1#point:origin", "m1#axis:y", "m1#plane:yz"])
+        self.assertTrue(all(r["kind"] != "origin_folder" for c in cases_of("filter", "live_part_filter") for r in rows_of(c) if r["match"]))
+
+    def test_item_keys_are_never_open_keys(self):
+        self.assertEqual(case("origin_restore_drops_item_keys")["expected"], ["m1#origin"])
+
+    def test_new_prefixes_cannot_collide(self):
+        self.assertEqual([suffix for _, suffix, _, _ in ref.ORIGIN_ITEMS], self.ORIGIN)
+        self.assertFalse(any(s.startswith("#origin") for s in self.ORIGIN))  # the folder is `K#origin`; no item key starts `K#origin:`
 
 
 if __name__ == "__main__":

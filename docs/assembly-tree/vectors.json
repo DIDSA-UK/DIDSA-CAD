@@ -1014,7 +1014,7 @@
     },
     {
      "bubble": null,
-     "count": 3,
+     "count": 7,
      "depth": 5,
      "expandable": true,
      "hidden": false,
@@ -1286,7 +1286,7 @@
     },
     {
      "bubble": null,
-     "count": 3,
+     "count": 7,
      "depth": 2,
      "expandable": true,
      "hidden": false,
@@ -10397,7 +10397,7 @@
     },
     {
      "bubble": null,
-     "count": 3,
+     "count": 7,
      "depth": 1,
      "expandable": true,
      "hidden": false,
@@ -10569,11 +10569,6 @@
       "label": "Curve 1"
      }
     ],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": true,
-     "yz": false
-    },
     "features": [
      {
       "id": "f1",
@@ -10603,6 +10598,15 @@
      }
     ],
     "key": "",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": true,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "live_part_alone_collapsed",
@@ -10630,7 +10634,7 @@
     },
     {
      "bubble": null,
-     "count": 3,
+     "count": 7,
      "depth": 1,
      "expandable": true,
      "hidden": false,
@@ -10638,6 +10642,66 @@
      "kind": "origin_folder",
      "label": "Origin",
      "open": true,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#point:origin",
+     "kind": "origin_point",
+     "label": "Origin point",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#axis:x",
+     "kind": "origin_axis",
+     "label": "X axis",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#axis:y",
+     "kind": "origin_axis",
+     "label": "Y axis",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#axis:z",
+     "kind": "origin_axis",
+     "label": "Z axis",
+     "open": false,
      "path": null,
      "state": "none",
      "suppressed": false,
@@ -10907,11 +10971,6 @@
       "label": "Curve 1"
      }
     ],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": true,
-     "yz": false
-    },
     "features": [
      {
       "id": "f1",
@@ -10941,6 +11000,15 @@
      }
     ],
     "key": "",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": true,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "live_part_alone_folders_open",
@@ -10973,7 +11041,7 @@
     },
     {
      "bubble": null,
-     "count": 3,
+     "count": 7,
      "depth": 1,
      "expandable": true,
      "hidden": false,
@@ -10981,6 +11049,66 @@
      "kind": "origin_folder",
      "label": "Origin",
      "open": true,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#point:origin",
+     "kind": "origin_point",
+     "label": "Origin point",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#axis:x",
+     "kind": "origin_axis",
+     "label": "X axis",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#axis:y",
+     "kind": "origin_axis",
+     "label": "Y axis",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#axis:z",
+     "kind": "origin_axis",
+     "label": "Z axis",
+     "open": false,
      "path": null,
      "state": "none",
      "suppressed": false,
@@ -11083,11 +11211,6 @@
    "live": {
     "bodies": [],
     "curves": [],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": false,
-     "yz": false
-    },
     "features": [
      {
       "id": "f1",
@@ -11101,6 +11224,15 @@
      }
     ],
     "key": "",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": false,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "live_part_alone_empty_folders",
@@ -11131,7 +11263,7 @@
     },
     {
      "bubble": null,
-     "count": 3,
+     "count": 7,
      "depth": 1,
      "expandable": true,
      "hidden": false,
@@ -11316,11 +11448,6 @@
    "live": {
     "bodies": [],
     "curves": [],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": false,
-     "yz": false
-    },
     "features": [
      {
       "id": "s_lost",
@@ -11388,6 +11515,15 @@
      }
     ],
     "key": "",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": false,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "live_part_every_feature_state",
@@ -11415,7 +11551,7 @@
     },
     {
      "bubble": null,
-     "count": 3,
+     "count": 7,
      "depth": 1,
      "expandable": true,
      "hidden": false,
@@ -11423,6 +11559,66 @@
      "kind": "origin_folder",
      "label": "Origin",
      "open": true,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#point:origin",
+     "kind": "origin_point",
+     "label": "Origin point",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#axis:x",
+     "kind": "origin_axis",
+     "label": "X axis",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#axis:y",
+     "kind": "origin_axis",
+     "label": "Y axis",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#axis:z",
+     "kind": "origin_axis",
+     "label": "Z axis",
+     "open": false,
      "path": null,
      "state": "none",
      "suppressed": false,
@@ -11555,11 +11751,6 @@
    "live": {
     "bodies": [],
     "curves": [],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": false,
-     "yz": false
-    },
     "features": [
      {
       "id": "xy",
@@ -11573,6 +11764,15 @@
      }
     ],
     "key": "",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": false,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "live_part_plane_feature_named_xy",
@@ -11790,11 +11990,6 @@
      }
     ],
     "curves": [],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": false,
-     "yz": false
-    },
     "features": [
      {
       "id": "h1",
@@ -11815,6 +12010,15 @@
      }
     ],
     "key": "mast/arm/head",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": false,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": [
      {
       "hidden": true,
@@ -11996,7 +12200,7 @@
     },
     {
      "bubble": null,
-     "count": 3,
+     "count": 7,
      "depth": 4,
      "expandable": true,
      "hidden": false,
@@ -12031,7 +12235,7 @@
     },
     {
      "bubble": null,
-     "count": 3,
+     "count": 7,
      "depth": 5,
      "expandable": true,
      "hidden": false,
@@ -12371,11 +12575,6 @@
      }
     ],
     "curves": [],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": false,
-     "yz": false
-    },
     "features": [
      {
       "id": "h1",
@@ -12396,6 +12595,15 @@
      }
     ],
     "key": "mast/arm/head",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": false,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": [
      {
       "hidden": true,
@@ -12582,7 +12790,7 @@
     },
     {
      "bubble": null,
-     "count": 3,
+     "count": 7,
      "depth": 4,
      "expandable": true,
      "hidden": false,
@@ -12590,6 +12798,66 @@
      "kind": "origin_folder",
      "label": "Origin",
      "open": true,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 5,
+     "expandable": false,
+     "hidden": false,
+     "key": "mast/arm/head#point:origin",
+     "kind": "origin_point",
+     "label": "Origin point",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 5,
+     "expandable": false,
+     "hidden": false,
+     "key": "mast/arm/head#axis:x",
+     "kind": "origin_axis",
+     "label": "X axis",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 5,
+     "expandable": false,
+     "hidden": false,
+     "key": "mast/arm/head#axis:y",
+     "kind": "origin_axis",
+     "label": "Y axis",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 5,
+     "expandable": false,
+     "hidden": false,
+     "key": "mast/arm/head#axis:z",
+     "kind": "origin_axis",
+     "label": "Z axis",
+     "open": false,
      "path": null,
      "state": "none",
      "suppressed": false,
@@ -12957,11 +13225,6 @@
      }
     ],
     "curves": [],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": false,
-     "yz": false
-    },
     "features": [
      {
       "id": "h1",
@@ -12982,6 +13245,15 @@
      }
     ],
     "key": "mast/arm/head",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": false,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": [
      {
       "hidden": true,
@@ -13190,7 +13462,7 @@
     },
     {
      "bubble": null,
-     "count": 3,
+     "count": 7,
      "depth": 5,
      "expandable": true,
      "hidden": false,
@@ -13440,11 +13712,6 @@
      }
     ],
     "curves": [],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": false,
-     "yz": false
-    },
     "features": [
      {
       "id": "l1",
@@ -13458,6 +13725,15 @@
      }
     ],
     "key": "mast/arm/head/lens",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": false,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "live_part_leaf_four_deep",
@@ -13490,7 +13766,7 @@
     },
     {
      "bubble": null,
-     "count": 3,
+     "count": 7,
      "depth": 1,
      "expandable": true,
      "hidden": false,
@@ -13522,7 +13798,7 @@
     },
     {
      "bubble": null,
-     "count": 3,
+     "count": 7,
      "depth": 2,
      "expandable": true,
      "hidden": false,
@@ -13793,11 +14069,6 @@
       "label": "Curve 1"
      }
     ],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": true,
-     "yz": false
-    },
     "features": [
      {
       "id": "f1",
@@ -13811,6 +14082,15 @@
      }
     ],
     "key": "",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": true,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "live_part_at_root_of_assembly",
@@ -14104,11 +14384,6 @@
       "label": "Curve 1"
      }
     ],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": true,
-     "yz": false
-    },
     "features": [
      {
       "id": "f1",
@@ -14138,6 +14413,15 @@
      }
     ],
     "key": "gone/part",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": true,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "live_part_key_names_no_row",
@@ -14365,11 +14649,6 @@
       "label": "Curve 1"
      }
     ],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": true,
-     "yz": false
-    },
     "features": [
      {
       "id": "f1",
@@ -14399,6 +14678,15 @@
      }
     ],
     "key": "batt",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": true,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "live_part_on_missing_row",
@@ -14555,11 +14843,6 @@
      }
     ],
     "curves": [],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": false,
-     "yz": false
-    },
     "features": [
      {
       "id": "h1",
@@ -14580,6 +14863,15 @@
      }
     ],
     "key": "mast/arm/head",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": false,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": [
      {
       "hidden": true,
@@ -14720,11 +15012,6 @@
      }
     ],
     "curves": [],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": false,
-     "yz": false
-    },
     "features": [
      {
       "id": "h1",
@@ -14745,6 +15032,15 @@
      }
     ],
     "key": "mast/arm/head",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": false,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": [
      {
       "hidden": true,
@@ -14883,11 +15179,6 @@
      }
     ],
     "curves": [],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": false,
-     "yz": false
-    },
     "features": [
      {
       "id": "h1",
@@ -14908,6 +15199,15 @@
      }
     ],
     "key": "mast/arm/head",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": false,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": [
      {
       "hidden": true,
@@ -14944,7 +15244,7 @@
      },
      {
       "bubble": null,
-      "count": 3,
+      "count": 7,
       "depth": 1,
       "expandable": true,
       "hidden": false,
@@ -15000,11 +15300,6 @@
       "label": "Curve 1"
      }
     ],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": true,
-     "yz": false
-    },
     "features": [
      {
       "id": "f1",
@@ -15034,6 +15329,15 @@
      }
     ],
     "key": "",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": true,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "live_filter_default_plane",
@@ -15136,11 +15440,6 @@
       "label": "Curve 1"
      }
     ],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": true,
-     "yz": false
-    },
     "features": [
      {
       "id": "f1",
@@ -15170,6 +15469,15 @@
      }
     ],
     "key": "",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": true,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "live_filter_plane_feature_twice",
@@ -15224,11 +15532,6 @@
       "label": "Curve 1"
      }
     ],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": true,
-     "yz": false
-    },
     "features": [
      {
       "id": "f1",
@@ -15258,6 +15561,15 @@
      }
     ],
     "key": "",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": true,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "live_filter_folder_label_never_matches",
@@ -15344,11 +15656,6 @@
       "label": "Curve 1"
      }
     ],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": true,
-     "yz": false
-    },
     "features": [
      {
       "id": "f1",
@@ -15378,6 +15685,15 @@
      }
     ],
     "key": "",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": true,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "live_filter_sketches",
@@ -15544,11 +15860,6 @@
       "label": "Curve 1"
      }
     ],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": true,
-     "yz": false
-    },
     "features": [
      {
       "id": "f1",
@@ -15578,6 +15889,15 @@
      }
     ],
     "key": "",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": true,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "live_filter_features",
@@ -15608,7 +15928,7 @@
      },
      {
       "bubble": null,
-      "count": 3,
+      "count": 7,
       "depth": 1,
       "expandable": true,
       "hidden": false,
@@ -15712,11 +16032,6 @@
       "label": "Curve 1"
      }
     ],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": true,
-     "yz": false
-    },
     "features": [
      {
       "id": "f1",
@@ -15746,6 +16061,15 @@
      }
     ],
     "key": "",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": true,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "live_filter_hidden",
@@ -15799,11 +16123,6 @@
    "live": {
     "bodies": [],
     "curves": [],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": false,
-     "yz": false
-    },
     "features": [
      {
       "id": "s_lost",
@@ -15871,6 +16190,15 @@
      }
     ],
     "key": "",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": false,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "live_filter_hidden_beneath_a_worse_state",
@@ -15940,11 +16268,6 @@
    "live": {
     "bodies": [],
     "curves": [],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": false,
-     "yz": false
-    },
     "features": [
      {
       "id": "s_lost",
@@ -16012,6 +16335,15 @@
      }
     ],
     "key": "",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": false,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "live_filter_every_state_errors",
@@ -16082,11 +16414,6 @@
       "label": "Curve 1"
      }
     ],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": true,
-     "yz": false
-    },
     "features": [
      {
       "id": "f1",
@@ -16116,6 +16443,15 @@
      }
     ],
     "key": "",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": true,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "live_filter_term_and_token",
@@ -16202,11 +16538,6 @@
       "label": "Curve 1"
      }
     ],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": true,
-     "yz": false
-    },
     "features": [
      {
       "id": "f1",
@@ -16236,6 +16567,15 @@
      }
     ],
     "key": "",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": true,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "live_filter_open_keys_ignored",
@@ -16269,7 +16609,7 @@
      },
      {
       "bubble": null,
-      "count": 3,
+      "count": 7,
       "depth": 1,
       "expandable": true,
       "hidden": false,
@@ -16278,6 +16618,70 @@
       "label": "Origin",
       "match": false,
       "open": true,
+      "path": null,
+      "state": "none",
+      "suppressed": false,
+      "type": null
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 2,
+      "expandable": false,
+      "hidden": false,
+      "key": "#point:origin",
+      "kind": "origin_point",
+      "label": "Origin point",
+      "match": false,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false,
+      "type": null
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 2,
+      "expandable": false,
+      "hidden": false,
+      "key": "#axis:x",
+      "kind": "origin_axis",
+      "label": "X axis",
+      "match": false,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false,
+      "type": null
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 2,
+      "expandable": false,
+      "hidden": false,
+      "key": "#axis:y",
+      "kind": "origin_axis",
+      "label": "Y axis",
+      "match": false,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false,
+      "type": null
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 2,
+      "expandable": false,
+      "hidden": false,
+      "key": "#axis:z",
+      "kind": "origin_axis",
+      "label": "Z axis",
+      "match": false,
+      "open": false,
       "path": null,
       "state": "none",
       "suppressed": false,
@@ -16517,11 +16921,6 @@
       "label": "Curve 1"
      }
     ],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": true,
-     "yz": false
-    },
     "features": [
      {
       "id": "f1",
@@ -16551,6 +16950,15 @@
      }
     ],
     "key": "",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": true,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "live_filter_empty_query",
@@ -16582,11 +16990,6 @@
      }
     ],
     "curves": [],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": false,
-     "yz": false
-    },
     "features": [
      {
       "id": "h1",
@@ -16607,6 +17010,15 @@
      }
     ],
     "key": "mast/arm/head",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": false,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": [
      {
       "hidden": true,
@@ -18824,7 +19236,7 @@
     },
     {
      "bubble": null,
-     "count": 3,
+     "count": 7,
      "depth": 4,
      "expandable": true,
      "hidden": false,
@@ -19061,11 +19473,6 @@
      }
     ],
     "curves": [],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": false,
-     "yz": false
-    },
     "features": [
      {
       "id": "t1",
@@ -19079,6 +19486,15 @@
      }
     ],
     "key": "tower/mid/top",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": false,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "live_part_assembly_with_mates",
@@ -23322,7 +23738,7 @@
     },
     {
      "bubble": null,
-     "count": 3,
+     "count": 7,
      "depth": 1,
      "expandable": true,
      "hidden": false,
@@ -23330,6 +23746,66 @@
      "kind": "origin_folder",
      "label": "Origin",
      "open": true,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#point:origin",
+     "kind": "origin_point",
+     "label": "Origin point",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#axis:x",
+     "kind": "origin_axis",
+     "label": "X axis",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#axis:y",
+     "kind": "origin_axis",
+     "label": "Y axis",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#axis:z",
+     "kind": "origin_axis",
+     "label": "Z axis",
+     "open": false,
      "path": null,
      "state": "none",
      "suppressed": false,
@@ -23470,11 +23946,6 @@
      }
     ],
     "curves": [],
-    "default_planes_hidden": {
-     "xy": true,
-     "xz": false,
-     "yz": false
-    },
     "features": [
      {
       "id": "o1",
@@ -23488,6 +23959,15 @@
      }
     ],
     "key": "",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": true,
+     "xz": false,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "root_name_live_root",
@@ -23517,7 +23997,7 @@
     },
     {
      "bubble": null,
-     "count": 3,
+     "count": 7,
      "depth": 1,
      "expandable": true,
      "hidden": false,
@@ -23525,6 +24005,66 @@
      "kind": "origin_folder",
      "label": "Origin",
      "open": true,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#point:origin",
+     "kind": "origin_point",
+     "label": "Origin point",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#axis:x",
+     "kind": "origin_axis",
+     "label": "X axis",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#axis:y",
+     "kind": "origin_axis",
+     "label": "Y axis",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#axis:z",
+     "kind": "origin_axis",
+     "label": "Z axis",
+     "open": false,
      "path": null,
      "state": "none",
      "suppressed": false,
@@ -23806,11 +24346,6 @@
      }
     ],
     "curves": [],
-    "default_planes_hidden": {
-     "xy": true,
-     "xz": false,
-     "yz": false
-    },
     "features": [
      {
       "id": "o1",
@@ -23824,6 +24359,15 @@
      }
     ],
     "key": "",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": true,
+     "xz": false,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "live_origin_first_with_children_and_mates",
@@ -23854,7 +24398,7 @@
     },
     {
      "bubble": null,
-     "count": 3,
+     "count": 7,
      "depth": 1,
      "expandable": true,
      "hidden": false,
@@ -23862,6 +24406,66 @@
      "kind": "origin_folder",
      "label": "Origin",
      "open": true,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#point:origin",
+     "kind": "origin_point",
+     "label": "Origin point",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#axis:x",
+     "kind": "origin_axis",
+     "label": "X axis",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#axis:y",
+     "kind": "origin_axis",
+     "label": "Y axis",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#axis:z",
+     "kind": "origin_axis",
+     "label": "Z axis",
+     "open": false,
      "path": null,
      "state": "none",
      "suppressed": false,
@@ -24000,11 +24604,6 @@
      }
     ],
     "curves": [],
-    "default_planes_hidden": {
-     "xy": true,
-     "xz": false,
-     "yz": false
-    },
     "features": [
      {
       "id": "o1",
@@ -24018,6 +24617,15 @@
      }
     ],
     "key": "",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": true,
+     "xz": false,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "live_origin_no_plane_features",
@@ -24048,7 +24656,7 @@
     },
     {
      "bubble": null,
-     "count": 3,
+     "count": 7,
      "depth": 1,
      "expandable": true,
      "hidden": false,
@@ -24056,6 +24664,66 @@
      "kind": "origin_folder",
      "label": "Origin",
      "open": true,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#point:origin",
+     "kind": "origin_point",
+     "label": "Origin point",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#axis:x",
+     "kind": "origin_axis",
+     "label": "X axis",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#axis:y",
+     "kind": "origin_axis",
+     "label": "Y axis",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#axis:z",
+     "kind": "origin_axis",
+     "label": "Z axis",
+     "open": false,
      "path": null,
      "state": "none",
      "suppressed": false,
@@ -24269,11 +24937,6 @@
      }
     ],
     "curves": [],
-    "default_planes_hidden": {
-     "xy": true,
-     "xz": false,
-     "yz": false
-    },
     "features": [
      {
       "id": "o1",
@@ -24298,6 +24961,15 @@
      }
     ],
     "key": "",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": true,
+     "xz": false,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "live_origin_and_planes_open",
@@ -24477,7 +25149,7 @@
     },
     {
      "bubble": null,
-     "count": 3,
+     "count": 7,
      "depth": 4,
      "expandable": true,
      "hidden": false,
@@ -24777,11 +25449,6 @@
      }
     ],
     "curves": [],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": false,
-     "yz": false
-    },
     "features": [
      {
       "id": "h1",
@@ -24802,6 +25469,15 @@
      }
     ],
     "key": "mast/arm/head",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": false,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": [
      {
       "hidden": true,
@@ -24841,7 +25517,7 @@
      },
      {
       "bubble": null,
-      "count": 3,
+      "count": 7,
       "depth": 1,
       "expandable": true,
       "hidden": false,
@@ -24886,11 +25562,6 @@
      }
     ],
     "curves": [],
-    "default_planes_hidden": {
-     "xy": true,
-     "xz": false,
-     "yz": false
-    },
     "features": [
      {
       "id": "o1",
@@ -24904,6 +25575,15 @@
      }
     ],
     "key": "",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": true,
+     "xz": false,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "live_filter_hidden_default_plane",
@@ -24931,6 +25611,38 @@
       "state": "none",
       "suppressed": false,
       "type": null
+     },
+     {
+      "bubble": null,
+      "count": 7,
+      "depth": 1,
+      "expandable": true,
+      "hidden": false,
+      "key": "#origin",
+      "kind": "origin_folder",
+      "label": "Origin",
+      "match": false,
+      "open": true,
+      "path": null,
+      "state": "none",
+      "suppressed": false,
+      "type": null
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 2,
+      "expandable": false,
+      "hidden": false,
+      "key": "#point:origin",
+      "kind": "origin_point",
+      "label": "Origin point",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false,
+      "type": null
      }
     ],
     "unknown": []
@@ -24947,11 +25659,6 @@
      }
     ],
     "curves": [],
-    "default_planes_hidden": {
-     "xy": true,
-     "xz": false,
-     "yz": false
-    },
     "features": [
      {
       "id": "o1",
@@ -24965,6 +25672,15 @@
      }
     ],
     "key": "",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": true,
+     "xz": false,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "live_filter_origin_label_never_matches",
@@ -24972,7 +25688,7 @@
    "query": "origin",
    "tree": "single_part",
    "unsaved_part_ids": [],
-   "why": "Origin is a folder: `origin` finds no row."
+   "why": "Origin is a folder and never matches itself; version 7: `origin` finds the Origin point row by its label (listed under Origin, open)."
   },
   {
    "expected": {
@@ -24995,7 +25711,7 @@
      },
      {
       "bubble": null,
-      "count": 3,
+      "count": 7,
       "depth": 1,
       "expandable": true,
       "hidden": false,
@@ -25152,11 +25868,6 @@
      }
     ],
     "curves": [],
-    "default_planes_hidden": {
-     "xy": true,
-     "xz": false,
-     "yz": false
-    },
     "features": [
      {
       "id": "o1",
@@ -25181,6 +25892,15 @@
      }
     ],
     "key": "",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": true,
+     "xz": false,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "live_filter_plane_feature_in_planes",
@@ -25207,11 +25927,6 @@
      }
     ],
     "curves": [],
-    "default_planes_hidden": {
-     "xy": true,
-     "xz": false,
-     "yz": false
-    },
     "features": [
      {
       "id": "o1",
@@ -25225,6 +25940,15 @@
      }
     ],
     "key": "",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": true,
+     "xz": false,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "live_restore_old_planes_key_default_planes_only",
@@ -25254,11 +25978,6 @@
      }
     ],
     "curves": [],
-    "default_planes_hidden": {
-     "xy": true,
-     "xz": false,
-     "yz": false
-    },
     "features": [
      {
       "id": "o1",
@@ -25283,6 +26002,15 @@
      }
     ],
     "key": "",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": true,
+     "xz": false,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "live_restore_planes_key_with_plane_features",
@@ -25310,11 +26038,6 @@
      }
     ],
     "curves": [],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": false,
-     "yz": false
-    },
     "features": [
      {
       "id": "h1",
@@ -25335,6 +26058,15 @@
      }
     ],
     "key": "mast/arm/head",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": false,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": [
      {
       "hidden": true,
@@ -27388,7 +28120,7 @@
     },
     {
      "bubble": null,
-     "count": 3,
+     "count": 7,
      "depth": 1,
      "expandable": true,
      "hidden": false,
@@ -27396,6 +28128,66 @@
      "kind": "origin_folder",
      "label": "Origin",
      "open": true,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#point:origin",
+     "kind": "origin_point",
+     "label": "Origin point",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#axis:x",
+     "kind": "origin_axis",
+     "label": "X axis",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#axis:y",
+     "kind": "origin_axis",
+     "label": "Y axis",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#axis:z",
+     "kind": "origin_axis",
+     "label": "Z axis",
+     "open": false,
      "path": null,
      "state": "none",
      "suppressed": false,
@@ -27703,11 +28495,6 @@
      }
     ],
     "curves": [],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": false,
-     "yz": false
-    },
     "features": [
      {
       "id": "s1",
@@ -27721,6 +28508,15 @@
      }
     ],
     "key": "",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": false,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "folders_root_under_live_part",
@@ -28399,7 +29195,7 @@
     },
     {
      "bubble": null,
-     "count": 3,
+     "count": 7,
      "depth": 1,
      "expandable": true,
      "hidden": false,
@@ -28524,11 +29320,6 @@
    "live": {
     "bodies": [],
     "curves": [],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": false,
-     "yz": false
-    },
     "features": [
      {
       "id": "r1",
@@ -28557,6 +29348,15 @@
      }
     ],
     "key": "",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": false,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "rollback_bar_at_the_end",
@@ -28584,7 +29384,7 @@
     },
     {
      "bubble": null,
-     "count": 3,
+     "count": 7,
      "depth": 1,
      "expandable": true,
      "hidden": false,
@@ -28724,11 +29524,6 @@
    "live": {
     "bodies": [],
     "curves": [],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": false,
-     "yz": false
-    },
     "features": [
      {
       "id": "r1",
@@ -28760,6 +29555,15 @@
      }
     ],
     "key": "",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": false,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "rollback_bar_before_first_rolled_back",
@@ -28789,7 +29593,7 @@
     },
     {
      "bubble": null,
-     "count": 3,
+     "count": 7,
      "depth": 1,
      "expandable": true,
      "hidden": false,
@@ -28914,11 +29718,6 @@
    "live": {
     "bodies": [],
     "curves": [],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": false,
-     "yz": false
-    },
     "features": [
      {
       "id": "r1",
@@ -28952,6 +29751,15 @@
      }
     ],
     "key": "",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": false,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "rollback_bar_all_rolled_back",
@@ -28979,7 +29787,7 @@
     },
     {
      "bubble": null,
-     "count": 3,
+     "count": 7,
      "depth": 1,
      "expandable": true,
      "hidden": false,
@@ -28999,13 +29807,17 @@
    "live": {
     "bodies": [],
     "curves": [],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": false,
-     "yz": false
-    },
     "features": [],
     "key": "",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": false,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "rollback_bar_no_features",
@@ -29181,7 +29993,7 @@
     },
     {
      "bubble": null,
-     "count": 3,
+     "count": 7,
      "depth": 4,
      "expandable": true,
      "hidden": false,
@@ -29481,11 +30293,6 @@
      }
     ],
     "curves": [],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": false,
-     "yz": false
-    },
     "features": [
      {
       "id": "h1",
@@ -29508,6 +30315,15 @@
      }
     ],
     "key": "mast/arm/head",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": false,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": [
      {
       "hidden": true,
@@ -29586,11 +30402,6 @@
    "live": {
     "bodies": [],
     "curves": [],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": false,
-     "yz": false
-    },
     "features": [
      {
       "id": "r1",
@@ -29622,6 +30433,15 @@
      }
     ],
     "key": "",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": false,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "rollback_bar_filter_on",
@@ -29652,7 +30472,7 @@
      },
      {
       "bubble": null,
-      "count": 3,
+      "count": 7,
       "depth": 1,
       "expandable": true,
       "hidden": false,
@@ -29787,11 +30607,6 @@
    "live": {
     "bodies": [],
     "curves": [],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": false,
-     "yz": false
-    },
     "features": [
      {
       "id": "r1",
@@ -29823,6 +30638,15 @@
      }
     ],
     "key": "",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": false,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "rollback_bar_filter_empty_query",
@@ -29842,11 +30666,6 @@
    "live": {
     "bodies": [],
     "curves": [],
-    "default_planes_hidden": {
-     "xy": false,
-     "xz": false,
-     "yz": false
-    },
     "features": [
      {
       "id": "r1",
@@ -29878,6 +30697,15 @@
      }
     ],
     "key": "",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": false,
+     "xz": false,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "rollback_bar_never_an_open_key",
@@ -30895,7 +31723,7 @@
     },
     {
      "bubble": null,
-     "count": 3,
+     "count": 7,
      "depth": 2,
      "expandable": true,
      "hidden": false,
@@ -30953,7 +31781,7 @@
     },
     {
      "bubble": null,
-     "count": 3,
+     "count": 7,
      "depth": 2,
      "expandable": true,
      "hidden": false,
@@ -31323,7 +32151,7 @@
     },
     {
      "bubble": null,
-     "count": 3,
+     "count": 7,
      "depth": 2,
      "expandable": true,
      "hidden": false,
@@ -31331,6 +32159,62 @@
      "kind": "origin_folder",
      "label": "Origin",
      "open": true,
+     "path": null,
+     "state": "none",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 3,
+     "expandable": false,
+     "hidden": false,
+     "key": "n1#point:origin",
+     "kind": "origin_point",
+     "label": "Origin point",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 3,
+     "expandable": false,
+     "hidden": false,
+     "key": "n1#axis:x",
+     "kind": "origin_axis",
+     "label": "X axis",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 3,
+     "expandable": false,
+     "hidden": false,
+     "key": "n1#axis:y",
+     "kind": "origin_axis",
+     "label": "Y axis",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 3,
+     "expandable": false,
+     "hidden": false,
+     "key": "n1#axis:z",
+     "kind": "origin_axis",
+     "label": "Z axis",
+     "open": false,
      "path": null,
      "state": "none",
      "suppressed": false
@@ -31629,7 +32513,7 @@
     },
     {
      "bubble": null,
-     "count": 3,
+     "count": 7,
      "depth": 3,
      "expandable": true,
      "hidden": false,
@@ -31637,6 +32521,62 @@
      "kind": "origin_folder",
      "label": "Origin",
      "open": true,
+     "path": null,
+     "state": "none",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 4,
+     "expandable": false,
+     "hidden": false,
+     "key": "sub/fp#point:origin",
+     "kind": "origin_point",
+     "label": "Origin point",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 4,
+     "expandable": false,
+     "hidden": false,
+     "key": "sub/fp#axis:x",
+     "kind": "origin_axis",
+     "label": "X axis",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 4,
+     "expandable": false,
+     "hidden": false,
+     "key": "sub/fp#axis:y",
+     "kind": "origin_axis",
+     "label": "Y axis",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 4,
+     "expandable": false,
+     "hidden": false,
+     "key": "sub/fp#axis:z",
+     "kind": "origin_axis",
+     "label": "Z axis",
+     "open": false,
      "path": null,
      "state": "none",
      "suppressed": false
@@ -31763,7 +32703,7 @@
     },
     {
      "bubble": null,
-     "count": 3,
+     "count": 7,
      "depth": 2,
      "expandable": true,
      "hidden": false,
@@ -31771,6 +32711,66 @@
      "kind": "origin_folder",
      "label": "Origin",
      "open": true,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 3,
+     "expandable": false,
+     "hidden": false,
+     "key": "m1#point:origin",
+     "kind": "origin_point",
+     "label": "Origin point",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 3,
+     "expandable": false,
+     "hidden": false,
+     "key": "m1#axis:x",
+     "kind": "origin_axis",
+     "label": "X axis",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 3,
+     "expandable": false,
+     "hidden": false,
+     "key": "m1#axis:y",
+     "kind": "origin_axis",
+     "label": "Y axis",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 3,
+     "expandable": false,
+     "hidden": false,
+     "key": "m1#axis:z",
+     "kind": "origin_axis",
+     "label": "Z axis",
+     "open": false,
      "path": null,
      "state": "none",
      "suppressed": false,
@@ -31885,7 +32885,7 @@
     },
     {
      "bubble": null,
-     "count": 3,
+     "count": 7,
      "depth": 2,
      "expandable": true,
      "hidden": false,
@@ -31893,6 +32893,66 @@
      "kind": "origin_folder",
      "label": "Origin",
      "open": true,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 3,
+     "expandable": false,
+     "hidden": false,
+     "key": "m2#point:origin",
+     "kind": "origin_point",
+     "label": "Origin point",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 3,
+     "expandable": false,
+     "hidden": false,
+     "key": "m2#axis:x",
+     "kind": "origin_axis",
+     "label": "X axis",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 3,
+     "expandable": false,
+     "hidden": false,
+     "key": "m2#axis:y",
+     "kind": "origin_axis",
+     "label": "Y axis",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 3,
+     "expandable": false,
+     "hidden": false,
+     "key": "m2#axis:z",
+     "kind": "origin_axis",
+     "label": "Z axis",
+     "open": false,
      "path": null,
      "state": "none",
      "suppressed": false,
@@ -32116,11 +33176,6 @@
    "live": {
     "bodies": [],
     "curves": [],
-    "default_planes_hidden": {
-     "xy": true,
-     "xz": false,
-     "yz": false
-    },
     "features": [
      {
       "id": "fb1",
@@ -32134,6 +33189,15 @@
      }
     ],
     "key": "m1",
+    "origin_items_hidden": {
+     "origin": false,
+     "x": false,
+     "xy": true,
+     "xz": false,
+     "y": false,
+     "yz": false,
+     "z": false
+    },
     "surfaces": []
    },
    "name": "origin_live_and_not_live",
@@ -32145,7 +33209,7 @@
    ],
    "tree": "file_first",
    "unsaved_part_ids": [],
-   "why": "The bracket live at `m1` and also placed at `m2`: the live row's Origin carries `default_planes_hidden` and every row a `type`; the other placement's Origin and planes are the same rows (types null), never hidden, and its features are section 7's (none fetched here)."
+   "why": "The bracket live at `m1` and also placed at `m2`: the live row's Origin carries `origin_items_hidden` and every row a `type`; the other placement's Origin and planes are the same rows (types null), never hidden, and its features are section 7's (none fetched here)."
   },
   {
    "expected": {
@@ -32184,7 +33248,7 @@
      },
      {
       "bubble": null,
-      "count": 3,
+      "count": 7,
       "depth": 2,
       "expandable": true,
       "hidden": false,
@@ -32231,7 +33295,7 @@
      },
      {
       "bubble": null,
-      "count": 3,
+      "count": 7,
       "depth": 2,
       "expandable": true,
       "hidden": false,
@@ -32278,7 +33342,7 @@
      },
      {
       "bubble": null,
-      "count": 3,
+      "count": 7,
       "depth": 2,
       "expandable": true,
       "hidden": false,
@@ -32325,7 +33389,7 @@
      },
      {
       "bubble": null,
-      "count": 3,
+      "count": 7,
       "depth": 2,
       "expandable": true,
       "hidden": false,
@@ -32372,7 +33436,7 @@
      },
      {
       "bubble": null,
-      "count": 3,
+      "count": 7,
       "depth": 2,
       "expandable": true,
       "hidden": false,
@@ -32434,7 +33498,7 @@
      },
      {
       "bubble": null,
-      "count": 3,
+      "count": 7,
       "depth": 3,
       "expandable": true,
       "hidden": false,
@@ -32481,7 +33545,7 @@
      },
      {
       "bubble": null,
-      "count": 3,
+      "count": 7,
       "depth": 3,
       "expandable": true,
       "hidden": false,
@@ -32528,7 +33592,7 @@
      },
      {
       "bubble": null,
-      "count": 3,
+      "count": 7,
       "depth": 3,
       "expandable": true,
       "hidden": false,
@@ -32575,7 +33639,7 @@
      },
      {
       "bubble": null,
-      "count": 3,
+      "count": 7,
       "depth": 3,
       "expandable": true,
       "hidden": false,
@@ -32622,7 +33686,7 @@
      },
      {
       "bubble": null,
-      "count": 3,
+      "count": 7,
       "depth": 2,
       "expandable": true,
       "hidden": false,
@@ -32669,7 +33733,7 @@
      },
      {
       "bubble": null,
-      "count": 3,
+      "count": 7,
       "depth": 2,
       "expandable": true,
       "hidden": false,
@@ -32716,7 +33780,7 @@
      },
      {
       "bubble": null,
-      "count": 3,
+      "count": 7,
       "depth": 2,
       "expandable": true,
       "hidden": false,
@@ -32781,7 +33845,7 @@
      },
      {
       "bubble": null,
-      "count": 3,
+      "count": 7,
       "depth": 3,
       "expandable": true,
       "hidden": false,
@@ -32839,6 +33903,650 @@
       "path": [],
       "state": "none",
       "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 1,
+      "expandable": true,
+      "hidden": false,
+      "key": "m1",
+      "kind": "part",
+      "label": "bracket (Mount plate) <1>",
+      "match": false,
+      "open": true,
+      "path": [
+       "m1"
+      ],
+      "state": "fully_constrained",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": 7,
+      "depth": 2,
+      "expandable": true,
+      "hidden": false,
+      "key": "m1#origin",
+      "kind": "origin_folder",
+      "label": "Origin",
+      "match": false,
+      "open": true,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 3,
+      "expandable": false,
+      "hidden": false,
+      "key": "m1#point:origin",
+      "kind": "origin_point",
+      "label": "Origin point",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 1,
+      "expandable": true,
+      "hidden": false,
+      "key": "m2",
+      "kind": "part",
+      "label": "bracket (Mount plate) <2>",
+      "match": false,
+      "open": true,
+      "path": [
+       "m2"
+      ],
+      "state": "fully_constrained",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": 7,
+      "depth": 2,
+      "expandable": true,
+      "hidden": false,
+      "key": "m2#origin",
+      "kind": "origin_folder",
+      "label": "Origin",
+      "match": false,
+      "open": true,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 3,
+      "expandable": false,
+      "hidden": false,
+      "key": "m2#point:origin",
+      "kind": "origin_point",
+      "label": "Origin point",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 1,
+      "expandable": true,
+      "hidden": false,
+      "key": "m3",
+      "kind": "part",
+      "label": "Left plate",
+      "match": false,
+      "open": true,
+      "path": [
+       "m3"
+      ],
+      "state": "fully_constrained",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": 7,
+      "depth": 2,
+      "expandable": true,
+      "hidden": false,
+      "key": "m3#origin",
+      "kind": "origin_folder",
+      "label": "Origin",
+      "match": false,
+      "open": true,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 3,
+      "expandable": false,
+      "hidden": false,
+      "key": "m3#point:origin",
+      "kind": "origin_point",
+      "label": "Origin point",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 1,
+      "expandable": true,
+      "hidden": false,
+      "key": "c1",
+      "kind": "part",
+      "label": "Cover",
+      "match": false,
+      "open": true,
+      "path": [
+       "c1"
+      ],
+      "state": "fully_constrained",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": 7,
+      "depth": 2,
+      "expandable": true,
+      "hidden": false,
+      "key": "c1#origin",
+      "kind": "origin_folder",
+      "label": "Origin",
+      "match": false,
+      "open": true,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 3,
+      "expandable": false,
+      "hidden": false,
+      "key": "c1#point:origin",
+      "kind": "origin_point",
+      "label": "Origin point",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 1,
+      "expandable": true,
+      "hidden": false,
+      "key": "g1",
+      "kind": "part",
+      "label": "Gusset",
+      "match": false,
+      "open": true,
+      "path": [
+       "g1"
+      ],
+      "state": "fully_constrained",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": 7,
+      "depth": 2,
+      "expandable": true,
+      "hidden": false,
+      "key": "g1#origin",
+      "kind": "origin_folder",
+      "label": "Origin",
+      "match": false,
+      "open": true,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 3,
+      "expandable": false,
+      "hidden": false,
+      "key": "g1#point:origin",
+      "kind": "origin_point",
+      "label": "Origin point",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": 4,
+      "depth": 1,
+      "expandable": true,
+      "hidden": false,
+      "key": "#group:w1",
+      "kind": "group",
+      "label": "washer (Spacer washer) x4",
+      "match": false,
+      "open": true,
+      "path": null,
+      "state": "fully_constrained",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 2,
+      "expandable": true,
+      "hidden": false,
+      "key": "w1",
+      "kind": "part",
+      "label": "washer (Spacer washer) <1>",
+      "match": false,
+      "open": true,
+      "path": [
+       "w1"
+      ],
+      "state": "fully_constrained",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": 7,
+      "depth": 3,
+      "expandable": true,
+      "hidden": false,
+      "key": "w1#origin",
+      "kind": "origin_folder",
+      "label": "Origin",
+      "match": false,
+      "open": true,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 4,
+      "expandable": false,
+      "hidden": false,
+      "key": "w1#point:origin",
+      "kind": "origin_point",
+      "label": "Origin point",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 2,
+      "expandable": true,
+      "hidden": false,
+      "key": "w2",
+      "kind": "part",
+      "label": "washer (Spacer washer) <2>",
+      "match": false,
+      "open": true,
+      "path": [
+       "w2"
+      ],
+      "state": "fully_constrained",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": 7,
+      "depth": 3,
+      "expandable": true,
+      "hidden": false,
+      "key": "w2#origin",
+      "kind": "origin_folder",
+      "label": "Origin",
+      "match": false,
+      "open": true,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 4,
+      "expandable": false,
+      "hidden": false,
+      "key": "w2#point:origin",
+      "kind": "origin_point",
+      "label": "Origin point",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 2,
+      "expandable": true,
+      "hidden": false,
+      "key": "w3",
+      "kind": "part",
+      "label": "washer (Spacer washer) <3>",
+      "match": false,
+      "open": true,
+      "path": [
+       "w3"
+      ],
+      "state": "fully_constrained",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": 7,
+      "depth": 3,
+      "expandable": true,
+      "hidden": false,
+      "key": "w3#origin",
+      "kind": "origin_folder",
+      "label": "Origin",
+      "match": false,
+      "open": true,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 4,
+      "expandable": false,
+      "hidden": false,
+      "key": "w3#point:origin",
+      "kind": "origin_point",
+      "label": "Origin point",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 2,
+      "expandable": true,
+      "hidden": false,
+      "key": "w4",
+      "kind": "part",
+      "label": "washer (Spacer washer) <4>",
+      "match": false,
+      "open": true,
+      "path": [
+       "w4"
+      ],
+      "state": "fully_constrained",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": 7,
+      "depth": 3,
+      "expandable": true,
+      "hidden": false,
+      "key": "w4#origin",
+      "kind": "origin_folder",
+      "label": "Origin",
+      "match": false,
+      "open": true,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 4,
+      "expandable": false,
+      "hidden": false,
+      "key": "w4#point:origin",
+      "kind": "origin_point",
+      "label": "Origin point",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 1,
+      "expandable": true,
+      "hidden": false,
+      "key": "x1",
+      "kind": "part",
+      "label": "shim_b (Shim) <1>",
+      "match": false,
+      "open": true,
+      "path": [
+       "x1"
+      ],
+      "state": "fully_constrained",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": 7,
+      "depth": 2,
+      "expandable": true,
+      "hidden": false,
+      "key": "x1#origin",
+      "kind": "origin_folder",
+      "label": "Origin",
+      "match": false,
+      "open": true,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 3,
+      "expandable": false,
+      "hidden": false,
+      "key": "x1#point:origin",
+      "kind": "origin_point",
+      "label": "Origin point",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 1,
+      "expandable": true,
+      "hidden": false,
+      "key": "x2",
+      "kind": "part",
+      "label": "shim_b (Shim) <2>",
+      "match": false,
+      "open": true,
+      "path": [
+       "x2"
+      ],
+      "state": "fully_constrained",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": 7,
+      "depth": 2,
+      "expandable": true,
+      "hidden": false,
+      "key": "x2#origin",
+      "kind": "origin_folder",
+      "label": "Origin",
+      "match": false,
+      "open": true,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 3,
+      "expandable": false,
+      "hidden": false,
+      "key": "x2#point:origin",
+      "kind": "origin_point",
+      "label": "Origin point",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 1,
+      "expandable": true,
+      "hidden": false,
+      "key": "n1",
+      "kind": "part",
+      "label": "Part 2",
+      "match": false,
+      "open": true,
+      "path": [
+       "n1"
+      ],
+      "state": "under_constrained",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": 7,
+      "depth": 2,
+      "expandable": true,
+      "hidden": false,
+      "key": "n1#origin",
+      "kind": "origin_folder",
+      "label": "Origin",
+      "match": false,
+      "open": true,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 3,
+      "expandable": false,
+      "hidden": false,
+      "key": "n1#point:origin",
+      "kind": "origin_point",
+      "label": "Origin point",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 1,
+      "expandable": true,
+      "hidden": false,
+      "key": "sub",
+      "kind": "assembly",
+      "label": "frame_asm (Frame)",
+      "match": false,
+      "open": true,
+      "path": [
+       "sub"
+      ],
+      "state": "fixed",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 2,
+      "expandable": true,
+      "hidden": false,
+      "key": "sub/fp",
+      "kind": "part",
+      "label": "bracket (Mount plate)",
+      "match": false,
+      "open": true,
+      "path": [
+       "sub",
+       "fp"
+      ],
+      "state": "fully_constrained",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": 7,
+      "depth": 3,
+      "expandable": true,
+      "hidden": false,
+      "key": "sub/fp#origin",
+      "kind": "origin_folder",
+      "label": "Origin",
+      "match": false,
+      "open": true,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 4,
+      "expandable": false,
+      "hidden": false,
+      "key": "sub/fp#point:origin",
+      "kind": "origin_point",
+      "label": "Origin point",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
      }
     ],
     "unknown": []
@@ -32851,7 +34559,7 @@
    "query": "origin",
    "tree": "file_first",
    "unsaved_part_ids": [],
-   "why": "Origin is a folder under any part row: `origin` finds nothing."
+   "why": "Origin is a folder under any part row and never matches itself; version 7: `origin` finds the Origin point row of every part row (each listed with its Origin open and the point alone)."
   },
   {
    "expected": [
@@ -32873,6 +34581,2572 @@
    ],
    "tree": "file_first",
    "why": "A part row's Origin key is an open key (kept); an assembly's (`sub#origin`, not live) and a missing file's are dropped; a part row with no features (`n1`) is kept now that it can open."
+  },
+  {
+   "expected": [
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 0,
+     "expandable": false,
+     "hidden": false,
+     "key": "",
+     "kind": "root",
+     "label": "Part 1",
+     "open": true,
+     "path": [],
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "m1",
+     "kind": "part",
+     "label": "bracket (Mount plate) <1>",
+     "open": true,
+     "path": [
+      "m1"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": 7,
+     "depth": 2,
+     "expandable": true,
+     "hidden": false,
+     "key": "m1#origin",
+     "kind": "origin_folder",
+     "label": "Origin",
+     "open": true,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 3,
+     "expandable": false,
+     "hidden": true,
+     "key": "m1#point:origin",
+     "kind": "origin_point",
+     "label": "Origin point",
+     "open": false,
+     "path": null,
+     "state": "hidden",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 3,
+     "expandable": false,
+     "hidden": false,
+     "key": "m1#axis:x",
+     "kind": "origin_axis",
+     "label": "X axis",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 3,
+     "expandable": false,
+     "hidden": true,
+     "key": "m1#axis:y",
+     "kind": "origin_axis",
+     "label": "Y axis",
+     "open": false,
+     "path": null,
+     "state": "hidden",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 3,
+     "expandable": false,
+     "hidden": false,
+     "key": "m1#axis:z",
+     "kind": "origin_axis",
+     "label": "Z axis",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 3,
+     "expandable": false,
+     "hidden": false,
+     "key": "m1#plane:xy",
+     "kind": "default_plane",
+     "label": "XY plane",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 3,
+     "expandable": false,
+     "hidden": false,
+     "key": "m1#plane:xz",
+     "kind": "default_plane",
+     "label": "XZ plane",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 3,
+     "expandable": false,
+     "hidden": true,
+     "key": "m1#plane:yz",
+     "kind": "default_plane",
+     "label": "YZ plane",
+     "open": false,
+     "path": null,
+     "state": "hidden",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "m1#feature:fb1",
+     "kind": "feature",
+     "label": "Sketch 1",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": "sketch"
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "m1#feature:fb2",
+     "kind": "feature",
+     "label": "Extrude 1",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": "extrude"
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "m1#rollback",
+     "kind": "rollback_bar",
+     "label": "Rollback",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "m2",
+     "kind": "part",
+     "label": "bracket (Mount plate) <2>",
+     "open": true,
+     "path": [
+      "m2"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": 7,
+     "depth": 2,
+     "expandable": true,
+     "hidden": false,
+     "key": "m2#origin",
+     "kind": "origin_folder",
+     "label": "Origin",
+     "open": true,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 3,
+     "expandable": false,
+     "hidden": false,
+     "key": "m2#point:origin",
+     "kind": "origin_point",
+     "label": "Origin point",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 3,
+     "expandable": false,
+     "hidden": false,
+     "key": "m2#axis:x",
+     "kind": "origin_axis",
+     "label": "X axis",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 3,
+     "expandable": false,
+     "hidden": false,
+     "key": "m2#axis:y",
+     "kind": "origin_axis",
+     "label": "Y axis",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 3,
+     "expandable": false,
+     "hidden": false,
+     "key": "m2#axis:z",
+     "kind": "origin_axis",
+     "label": "Z axis",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 3,
+     "expandable": false,
+     "hidden": false,
+     "key": "m2#plane:xy",
+     "kind": "default_plane",
+     "label": "XY plane",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 3,
+     "expandable": false,
+     "hidden": false,
+     "key": "m2#plane:xz",
+     "kind": "default_plane",
+     "label": "XZ plane",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 3,
+     "expandable": false,
+     "hidden": false,
+     "key": "m2#plane:yz",
+     "kind": "default_plane",
+     "label": "YZ plane",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "m3",
+     "kind": "part",
+     "label": "Left plate",
+     "open": false,
+     "path": [
+      "m3"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "c1",
+     "kind": "part",
+     "label": "Cover",
+     "open": false,
+     "path": [
+      "c1"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "g1",
+     "kind": "part",
+     "label": "Gusset",
+     "open": false,
+     "path": [
+      "g1"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": 4,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "#group:w1",
+     "kind": "group",
+     "label": "washer (Spacer washer) x4",
+     "open": false,
+     "path": null,
+     "state": "fully_constrained",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "x1",
+     "kind": "part",
+     "label": "shim_b (Shim) <1>",
+     "open": false,
+     "path": [
+      "x1"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "x2",
+     "kind": "part",
+     "label": "shim_b (Shim) <2>",
+     "open": false,
+     "path": [
+      "x2"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "n1",
+     "kind": "part",
+     "label": "Part 2",
+     "open": false,
+     "path": [
+      "n1"
+     ],
+     "state": "under_constrained",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "sub",
+     "kind": "assembly",
+     "label": "frame_asm (Frame)",
+     "open": false,
+     "path": [
+      "sub"
+     ],
+     "state": "fixed",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": false,
+     "hidden": false,
+     "key": "gone",
+     "kind": "missing",
+     "label": "spacer",
+     "open": false,
+     "path": [
+      "gone"
+     ],
+     "state": "missing",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": 2,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "#mates",
+     "kind": "mates_folder",
+     "label": "Mates",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    }
+   ],
+   "features": {},
+   "grouping": true,
+   "kind": "live_part",
+   "live": {
+    "bodies": [],
+    "curves": [],
+    "features": [
+     {
+      "id": "fb1",
+      "label": "Sketch 1",
+      "type": "sketch"
+     },
+     {
+      "id": "fb2",
+      "label": "Extrude 1",
+      "type": "extrude"
+     }
+    ],
+    "key": "m1",
+    "origin_items_hidden": {
+     "origin": true,
+     "y": true,
+     "yz": true
+    },
+    "surfaces": []
+   },
+   "name": "origin_items_live_some_hidden",
+   "open": [
+    "m1",
+    "m1#origin",
+    "m2",
+    "m2#origin"
+   ],
+   "tree": "file_first",
+   "unsaved_part_ids": [],
+   "why": "Version 7: the live part's Origin open lists seven rows in this order: `origin_point` \"Origin point\" (`m1#point:origin`), `origin_axis` \"X axis\" / \"Y axis\" / \"Z axis\" (`m1#axis:x` / `y` / `z`), then the three default planes; `count` 7. `origin_items_hidden` hides the point, the Y axis and the YZ plane (state `hidden`); a key it does not carry is false. The bracket's other placement (`m2`) lists the same seven rows, never hidden, types null."
+  },
+  {
+   "expected": [
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 0,
+     "expandable": false,
+     "hidden": false,
+     "key": "",
+     "kind": "root",
+     "label": "Part 1",
+     "open": true,
+     "path": [],
+     "state": "none",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "m1",
+     "kind": "part",
+     "label": "bracket (Mount plate) <1>",
+     "open": false,
+     "path": [
+      "m1"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "m2",
+     "kind": "part",
+     "label": "bracket (Mount plate) <2>",
+     "open": false,
+     "path": [
+      "m2"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "m3",
+     "kind": "part",
+     "label": "Left plate",
+     "open": false,
+     "path": [
+      "m3"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "c1",
+     "kind": "part",
+     "label": "Cover",
+     "open": false,
+     "path": [
+      "c1"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "g1",
+     "kind": "part",
+     "label": "Gusset",
+     "open": false,
+     "path": [
+      "g1"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": 4,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "#group:w1",
+     "kind": "group",
+     "label": "washer (Spacer washer) x4",
+     "open": false,
+     "path": null,
+     "state": "fully_constrained",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "x1",
+     "kind": "part",
+     "label": "shim_b (Shim) <1>",
+     "open": false,
+     "path": [
+      "x1"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "x2",
+     "kind": "part",
+     "label": "shim_b (Shim) <2>",
+     "open": false,
+     "path": [
+      "x2"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "n1",
+     "kind": "part",
+     "label": "Part 2",
+     "open": false,
+     "path": [
+      "n1"
+     ],
+     "state": "under_constrained",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "sub",
+     "kind": "assembly",
+     "label": "frame_asm (Frame)",
+     "open": true,
+     "path": [
+      "sub"
+     ],
+     "state": "fixed",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": true,
+     "hidden": false,
+     "key": "sub/fp",
+     "kind": "part",
+     "label": "bracket (Mount plate)",
+     "open": true,
+     "path": [
+      "sub",
+      "fp"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": 7,
+     "depth": 3,
+     "expandable": true,
+     "hidden": false,
+     "key": "sub/fp#origin",
+     "kind": "origin_folder",
+     "label": "Origin",
+     "open": true,
+     "path": null,
+     "state": "none",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 4,
+     "expandable": false,
+     "hidden": false,
+     "key": "sub/fp#point:origin",
+     "kind": "origin_point",
+     "label": "Origin point",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 4,
+     "expandable": false,
+     "hidden": false,
+     "key": "sub/fp#axis:x",
+     "kind": "origin_axis",
+     "label": "X axis",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 4,
+     "expandable": false,
+     "hidden": false,
+     "key": "sub/fp#axis:y",
+     "kind": "origin_axis",
+     "label": "Y axis",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 4,
+     "expandable": false,
+     "hidden": false,
+     "key": "sub/fp#axis:z",
+     "kind": "origin_axis",
+     "label": "Z axis",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 4,
+     "expandable": false,
+     "hidden": false,
+     "key": "sub/fp#plane:xy",
+     "kind": "default_plane",
+     "label": "XY plane",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 4,
+     "expandable": false,
+     "hidden": false,
+     "key": "sub/fp#plane:xz",
+     "kind": "default_plane",
+     "label": "XZ plane",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 4,
+     "expandable": false,
+     "hidden": false,
+     "key": "sub/fp#plane:yz",
+     "kind": "default_plane",
+     "label": "YZ plane",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": false,
+     "hidden": false,
+     "key": "gone",
+     "kind": "missing",
+     "label": "spacer",
+     "open": false,
+     "path": [
+      "gone"
+     ],
+     "state": "missing",
+     "suppressed": false
+    },
+    {
+     "bubble": null,
+     "count": 2,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "#mates",
+     "kind": "mates_folder",
+     "label": "Mates",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false
+    }
+   ],
+   "features": {},
+   "grouping": true,
+   "kind": "root_name",
+   "name": "origin_items_not_live",
+   "open": [
+    "sub",
+    "sub/fp",
+    "sub/fp#origin"
+   ],
+   "tree": "file_first",
+   "unsaved_part_ids": [],
+   "why": "Version 7: with no live part an open part row's Origin lists the point, the three axes and the three planes, none hidden, no `type` (`sub/fp#point:origin`, `sub/fp#axis:x`...: the keys follow the part row's key)."
+  },
+  {
+   "expected": [
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 0,
+     "expandable": false,
+     "hidden": false,
+     "key": "",
+     "kind": "root",
+     "label": "Crane",
+     "open": true,
+     "path": [],
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": 7,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "#origin",
+     "kind": "origin_folder",
+     "label": "Origin",
+     "open": true,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#point:origin",
+     "kind": "origin_point",
+     "label": "Origin point",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#axis:x",
+     "kind": "origin_axis",
+     "label": "X axis",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#axis:y",
+     "kind": "origin_axis",
+     "label": "Y axis",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": true,
+     "key": "#axis:z",
+     "kind": "origin_axis",
+     "label": "Z axis",
+     "open": false,
+     "path": null,
+     "state": "hidden",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#plane:xy",
+     "kind": "default_plane",
+     "label": "XY plane",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#plane:xz",
+     "kind": "default_plane",
+     "label": "XZ plane",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 2,
+     "expandable": false,
+     "hidden": false,
+     "key": "#plane:yz",
+     "kind": "default_plane",
+     "label": "YZ plane",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "base",
+     "kind": "part",
+     "label": "base_p (Base)",
+     "open": false,
+     "path": [
+      "base"
+     ],
+     "state": "fixed",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": {
+      "count": 2,
+      "level": "warning"
+     },
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "boom_l",
+     "kind": "assembly",
+     "label": "boom <1>",
+     "open": false,
+     "path": [
+      "boom_l"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": {
+      "count": 2,
+      "level": "warning"
+     },
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "boom_r",
+     "kind": "assembly",
+     "label": "boom <2>",
+     "open": false,
+     "path": [
+      "boom_r"
+     ],
+     "state": "under_constrained",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": {
+      "count": 3,
+      "level": "error"
+     },
+     "count": null,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "tower",
+     "kind": "assembly",
+     "label": "tower",
+     "open": false,
+     "path": [
+      "tower"
+     ],
+     "state": "fully_constrained",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": 3,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "#mates",
+     "kind": "mates_folder",
+     "label": "Mates",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": 1,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "#patterns",
+     "kind": "patterns_folder",
+     "label": "Patterns",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": 1,
+     "depth": 1,
+     "expandable": true,
+     "hidden": false,
+     "key": "#bodies",
+     "kind": "bodies_folder",
+     "label": "Bodies",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": false,
+     "hidden": false,
+     "key": "#feature:o1",
+     "kind": "feature",
+     "label": "Sketch 1",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": "sketch"
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": false,
+     "hidden": false,
+     "key": "#feature:o2",
+     "kind": "feature",
+     "label": "Extrude 1",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": "extrude"
+    },
+    {
+     "bubble": null,
+     "count": null,
+     "depth": 1,
+     "expandable": false,
+     "hidden": false,
+     "key": "#rollback",
+     "kind": "rollback_bar",
+     "label": "Rollback",
+     "open": false,
+     "path": null,
+     "state": "none",
+     "suppressed": false,
+     "type": null
+    }
+   ],
+   "features": {},
+   "grouping": true,
+   "kind": "live_part",
+   "live": {
+    "bodies": [
+     {
+      "hidden": false,
+      "id": "ob1",
+      "label": "Body 1"
+     }
+    ],
+    "curves": [],
+    "features": [
+     {
+      "id": "o1",
+      "label": "Sketch 1",
+      "type": "sketch"
+     },
+     {
+      "id": "o2",
+      "label": "Extrude 1",
+      "type": "extrude"
+     }
+    ],
+    "key": "",
+    "origin_items_hidden": {
+     "x": false,
+     "z": true
+    },
+    "surfaces": []
+   },
+   "name": "origin_items_live_root_axis_hidden",
+   "open": [
+    "#origin"
+   ],
+   "tree": "levels",
+   "unsaved_part_ids": [],
+   "why": "A live root with the Z axis hidden: `#axis:z` reads hidden; its Origin still comes first, above the occurrences."
+  },
+  {
+   "expected": {
+    "rows": [
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 0,
+      "expandable": false,
+      "hidden": false,
+      "key": "",
+      "kind": "root",
+      "label": "Part 1",
+      "match": false,
+      "open": true,
+      "path": [],
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 1,
+      "expandable": true,
+      "hidden": false,
+      "key": "m1",
+      "kind": "part",
+      "label": "bracket (Mount plate) <1>",
+      "match": false,
+      "open": true,
+      "path": [
+       "m1"
+      ],
+      "state": "fully_constrained",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": 7,
+      "depth": 2,
+      "expandable": true,
+      "hidden": false,
+      "key": "m1#origin",
+      "kind": "origin_folder",
+      "label": "Origin",
+      "match": false,
+      "open": true,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 3,
+      "expandable": false,
+      "hidden": false,
+      "key": "m1#axis:x",
+      "kind": "origin_axis",
+      "label": "X axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 3,
+      "expandable": false,
+      "hidden": false,
+      "key": "m1#axis:y",
+      "kind": "origin_axis",
+      "label": "Y axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 3,
+      "expandable": false,
+      "hidden": false,
+      "key": "m1#axis:z",
+      "kind": "origin_axis",
+      "label": "Z axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 1,
+      "expandable": true,
+      "hidden": false,
+      "key": "m2",
+      "kind": "part",
+      "label": "bracket (Mount plate) <2>",
+      "match": false,
+      "open": true,
+      "path": [
+       "m2"
+      ],
+      "state": "fully_constrained",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": 7,
+      "depth": 2,
+      "expandable": true,
+      "hidden": false,
+      "key": "m2#origin",
+      "kind": "origin_folder",
+      "label": "Origin",
+      "match": false,
+      "open": true,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 3,
+      "expandable": false,
+      "hidden": false,
+      "key": "m2#axis:x",
+      "kind": "origin_axis",
+      "label": "X axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 3,
+      "expandable": false,
+      "hidden": false,
+      "key": "m2#axis:y",
+      "kind": "origin_axis",
+      "label": "Y axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 3,
+      "expandable": false,
+      "hidden": false,
+      "key": "m2#axis:z",
+      "kind": "origin_axis",
+      "label": "Z axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 1,
+      "expandable": true,
+      "hidden": false,
+      "key": "m3",
+      "kind": "part",
+      "label": "Left plate",
+      "match": false,
+      "open": true,
+      "path": [
+       "m3"
+      ],
+      "state": "fully_constrained",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": 7,
+      "depth": 2,
+      "expandable": true,
+      "hidden": false,
+      "key": "m3#origin",
+      "kind": "origin_folder",
+      "label": "Origin",
+      "match": false,
+      "open": true,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 3,
+      "expandable": false,
+      "hidden": false,
+      "key": "m3#axis:x",
+      "kind": "origin_axis",
+      "label": "X axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 3,
+      "expandable": false,
+      "hidden": false,
+      "key": "m3#axis:y",
+      "kind": "origin_axis",
+      "label": "Y axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 3,
+      "expandable": false,
+      "hidden": false,
+      "key": "m3#axis:z",
+      "kind": "origin_axis",
+      "label": "Z axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 1,
+      "expandable": true,
+      "hidden": false,
+      "key": "c1",
+      "kind": "part",
+      "label": "Cover",
+      "match": false,
+      "open": true,
+      "path": [
+       "c1"
+      ],
+      "state": "fully_constrained",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": 7,
+      "depth": 2,
+      "expandable": true,
+      "hidden": false,
+      "key": "c1#origin",
+      "kind": "origin_folder",
+      "label": "Origin",
+      "match": false,
+      "open": true,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 3,
+      "expandable": false,
+      "hidden": false,
+      "key": "c1#axis:x",
+      "kind": "origin_axis",
+      "label": "X axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 3,
+      "expandable": false,
+      "hidden": false,
+      "key": "c1#axis:y",
+      "kind": "origin_axis",
+      "label": "Y axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 3,
+      "expandable": false,
+      "hidden": false,
+      "key": "c1#axis:z",
+      "kind": "origin_axis",
+      "label": "Z axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 1,
+      "expandable": true,
+      "hidden": false,
+      "key": "g1",
+      "kind": "part",
+      "label": "Gusset",
+      "match": false,
+      "open": true,
+      "path": [
+       "g1"
+      ],
+      "state": "fully_constrained",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": 7,
+      "depth": 2,
+      "expandable": true,
+      "hidden": false,
+      "key": "g1#origin",
+      "kind": "origin_folder",
+      "label": "Origin",
+      "match": false,
+      "open": true,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 3,
+      "expandable": false,
+      "hidden": false,
+      "key": "g1#axis:x",
+      "kind": "origin_axis",
+      "label": "X axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 3,
+      "expandable": false,
+      "hidden": false,
+      "key": "g1#axis:y",
+      "kind": "origin_axis",
+      "label": "Y axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 3,
+      "expandable": false,
+      "hidden": false,
+      "key": "g1#axis:z",
+      "kind": "origin_axis",
+      "label": "Z axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": 4,
+      "depth": 1,
+      "expandable": true,
+      "hidden": false,
+      "key": "#group:w1",
+      "kind": "group",
+      "label": "washer (Spacer washer) x4",
+      "match": false,
+      "open": true,
+      "path": null,
+      "state": "fully_constrained",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 2,
+      "expandable": true,
+      "hidden": false,
+      "key": "w1",
+      "kind": "part",
+      "label": "washer (Spacer washer) <1>",
+      "match": false,
+      "open": true,
+      "path": [
+       "w1"
+      ],
+      "state": "fully_constrained",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": 7,
+      "depth": 3,
+      "expandable": true,
+      "hidden": false,
+      "key": "w1#origin",
+      "kind": "origin_folder",
+      "label": "Origin",
+      "match": false,
+      "open": true,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 4,
+      "expandable": false,
+      "hidden": false,
+      "key": "w1#axis:x",
+      "kind": "origin_axis",
+      "label": "X axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 4,
+      "expandable": false,
+      "hidden": false,
+      "key": "w1#axis:y",
+      "kind": "origin_axis",
+      "label": "Y axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 4,
+      "expandable": false,
+      "hidden": false,
+      "key": "w1#axis:z",
+      "kind": "origin_axis",
+      "label": "Z axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 2,
+      "expandable": true,
+      "hidden": false,
+      "key": "w2",
+      "kind": "part",
+      "label": "washer (Spacer washer) <2>",
+      "match": false,
+      "open": true,
+      "path": [
+       "w2"
+      ],
+      "state": "fully_constrained",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": 7,
+      "depth": 3,
+      "expandable": true,
+      "hidden": false,
+      "key": "w2#origin",
+      "kind": "origin_folder",
+      "label": "Origin",
+      "match": false,
+      "open": true,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 4,
+      "expandable": false,
+      "hidden": false,
+      "key": "w2#axis:x",
+      "kind": "origin_axis",
+      "label": "X axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 4,
+      "expandable": false,
+      "hidden": false,
+      "key": "w2#axis:y",
+      "kind": "origin_axis",
+      "label": "Y axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 4,
+      "expandable": false,
+      "hidden": false,
+      "key": "w2#axis:z",
+      "kind": "origin_axis",
+      "label": "Z axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 2,
+      "expandable": true,
+      "hidden": false,
+      "key": "w3",
+      "kind": "part",
+      "label": "washer (Spacer washer) <3>",
+      "match": false,
+      "open": true,
+      "path": [
+       "w3"
+      ],
+      "state": "fully_constrained",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": 7,
+      "depth": 3,
+      "expandable": true,
+      "hidden": false,
+      "key": "w3#origin",
+      "kind": "origin_folder",
+      "label": "Origin",
+      "match": false,
+      "open": true,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 4,
+      "expandable": false,
+      "hidden": false,
+      "key": "w3#axis:x",
+      "kind": "origin_axis",
+      "label": "X axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 4,
+      "expandable": false,
+      "hidden": false,
+      "key": "w3#axis:y",
+      "kind": "origin_axis",
+      "label": "Y axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 4,
+      "expandable": false,
+      "hidden": false,
+      "key": "w3#axis:z",
+      "kind": "origin_axis",
+      "label": "Z axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 2,
+      "expandable": true,
+      "hidden": false,
+      "key": "w4",
+      "kind": "part",
+      "label": "washer (Spacer washer) <4>",
+      "match": false,
+      "open": true,
+      "path": [
+       "w4"
+      ],
+      "state": "fully_constrained",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": 7,
+      "depth": 3,
+      "expandable": true,
+      "hidden": false,
+      "key": "w4#origin",
+      "kind": "origin_folder",
+      "label": "Origin",
+      "match": false,
+      "open": true,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 4,
+      "expandable": false,
+      "hidden": false,
+      "key": "w4#axis:x",
+      "kind": "origin_axis",
+      "label": "X axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 4,
+      "expandable": false,
+      "hidden": false,
+      "key": "w4#axis:y",
+      "kind": "origin_axis",
+      "label": "Y axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 4,
+      "expandable": false,
+      "hidden": false,
+      "key": "w4#axis:z",
+      "kind": "origin_axis",
+      "label": "Z axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 1,
+      "expandable": true,
+      "hidden": false,
+      "key": "x1",
+      "kind": "part",
+      "label": "shim_b (Shim) <1>",
+      "match": false,
+      "open": true,
+      "path": [
+       "x1"
+      ],
+      "state": "fully_constrained",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": 7,
+      "depth": 2,
+      "expandable": true,
+      "hidden": false,
+      "key": "x1#origin",
+      "kind": "origin_folder",
+      "label": "Origin",
+      "match": false,
+      "open": true,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 3,
+      "expandable": false,
+      "hidden": false,
+      "key": "x1#axis:x",
+      "kind": "origin_axis",
+      "label": "X axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 3,
+      "expandable": false,
+      "hidden": false,
+      "key": "x1#axis:y",
+      "kind": "origin_axis",
+      "label": "Y axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 3,
+      "expandable": false,
+      "hidden": false,
+      "key": "x1#axis:z",
+      "kind": "origin_axis",
+      "label": "Z axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 1,
+      "expandable": true,
+      "hidden": false,
+      "key": "x2",
+      "kind": "part",
+      "label": "shim_b (Shim) <2>",
+      "match": false,
+      "open": true,
+      "path": [
+       "x2"
+      ],
+      "state": "fully_constrained",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": 7,
+      "depth": 2,
+      "expandable": true,
+      "hidden": false,
+      "key": "x2#origin",
+      "kind": "origin_folder",
+      "label": "Origin",
+      "match": false,
+      "open": true,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 3,
+      "expandable": false,
+      "hidden": false,
+      "key": "x2#axis:x",
+      "kind": "origin_axis",
+      "label": "X axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 3,
+      "expandable": false,
+      "hidden": false,
+      "key": "x2#axis:y",
+      "kind": "origin_axis",
+      "label": "Y axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 3,
+      "expandable": false,
+      "hidden": false,
+      "key": "x2#axis:z",
+      "kind": "origin_axis",
+      "label": "Z axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 1,
+      "expandable": true,
+      "hidden": false,
+      "key": "n1",
+      "kind": "part",
+      "label": "Part 2",
+      "match": false,
+      "open": true,
+      "path": [
+       "n1"
+      ],
+      "state": "under_constrained",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": 7,
+      "depth": 2,
+      "expandable": true,
+      "hidden": false,
+      "key": "n1#origin",
+      "kind": "origin_folder",
+      "label": "Origin",
+      "match": false,
+      "open": true,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 3,
+      "expandable": false,
+      "hidden": false,
+      "key": "n1#axis:x",
+      "kind": "origin_axis",
+      "label": "X axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 3,
+      "expandable": false,
+      "hidden": false,
+      "key": "n1#axis:y",
+      "kind": "origin_axis",
+      "label": "Y axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 3,
+      "expandable": false,
+      "hidden": false,
+      "key": "n1#axis:z",
+      "kind": "origin_axis",
+      "label": "Z axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 1,
+      "expandable": true,
+      "hidden": false,
+      "key": "sub",
+      "kind": "assembly",
+      "label": "frame_asm (Frame)",
+      "match": false,
+      "open": true,
+      "path": [
+       "sub"
+      ],
+      "state": "fixed",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 2,
+      "expandable": true,
+      "hidden": false,
+      "key": "sub/fp",
+      "kind": "part",
+      "label": "bracket (Mount plate)",
+      "match": false,
+      "open": true,
+      "path": [
+       "sub",
+       "fp"
+      ],
+      "state": "fully_constrained",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": 7,
+      "depth": 3,
+      "expandable": true,
+      "hidden": false,
+      "key": "sub/fp#origin",
+      "kind": "origin_folder",
+      "label": "Origin",
+      "match": false,
+      "open": true,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 4,
+      "expandable": false,
+      "hidden": false,
+      "key": "sub/fp#axis:x",
+      "kind": "origin_axis",
+      "label": "X axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 4,
+      "expandable": false,
+      "hidden": false,
+      "key": "sub/fp#axis:y",
+      "kind": "origin_axis",
+      "label": "Y axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 4,
+      "expandable": false,
+      "hidden": false,
+      "key": "sub/fp#axis:z",
+      "kind": "origin_axis",
+      "label": "Z axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "none",
+      "suppressed": false
+     }
+    ],
+    "unknown": []
+   },
+   "features": {},
+   "grouping": true,
+   "kind": "filter",
+   "name": "origin_filter_axis_everywhere",
+   "open": [],
+   "query": "axis",
+   "tree": "file_first",
+   "unsaved_part_ids": [],
+   "why": "`axis` lists the three axes of every part row (a group's members too), each part row open with its Origin open; assembly rows only as ancestors; the missing file has no Origin."
+  },
+  {
+   "expected": {
+    "rows": [
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 0,
+      "expandable": false,
+      "hidden": false,
+      "key": "",
+      "kind": "root",
+      "label": "Bracket",
+      "match": false,
+      "open": true,
+      "path": [],
+      "state": "none",
+      "suppressed": false,
+      "type": null
+     },
+     {
+      "bubble": null,
+      "count": 7,
+      "depth": 1,
+      "expandable": true,
+      "hidden": false,
+      "key": "#origin",
+      "kind": "origin_folder",
+      "label": "Origin",
+      "match": false,
+      "open": true,
+      "path": null,
+      "state": "none",
+      "suppressed": false,
+      "type": null
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 2,
+      "expandable": false,
+      "hidden": true,
+      "key": "#axis:z",
+      "kind": "origin_axis",
+      "label": "Z axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "hidden",
+      "suppressed": false,
+      "type": null
+     }
+    ],
+    "unknown": []
+   },
+   "features": {},
+   "grouping": true,
+   "kind": "live_part_filter",
+   "live": {
+    "bodies": [
+     {
+      "hidden": false,
+      "id": "ob1",
+      "label": "Body 1"
+     }
+    ],
+    "curves": [],
+    "features": [
+     {
+      "id": "o1",
+      "label": "Sketch 1",
+      "type": "sketch"
+     },
+     {
+      "id": "o2",
+      "label": "Extrude 1",
+      "type": "extrude"
+     }
+    ],
+    "key": "",
+    "origin_items_hidden": {
+     "x": false,
+     "z": true
+    },
+    "surfaces": []
+   },
+   "name": "origin_filter_z_axis_live",
+   "open": [],
+   "query": "z axis",
+   "tree": "single_part",
+   "unsaved_part_ids": [],
+   "why": "`z axis` on a live part: only the Z axis row matches (both terms; the planes hold a `z` but not `axis`, and `x axis` would match all three axes: \"axis\" holds an `x`), under Origin, open; it is hidden here."
+  },
+  {
+   "expected": {
+    "rows": [
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 0,
+      "expandable": false,
+      "hidden": false,
+      "key": "",
+      "kind": "root",
+      "label": "Part 1",
+      "match": false,
+      "open": true,
+      "path": [],
+      "state": "none",
+      "suppressed": false,
+      "type": null
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 1,
+      "expandable": true,
+      "hidden": false,
+      "key": "m1",
+      "kind": "part",
+      "label": "bracket (Mount plate) <1>",
+      "match": false,
+      "open": true,
+      "path": [
+       "m1"
+      ],
+      "state": "fully_constrained",
+      "suppressed": false,
+      "type": null
+     },
+     {
+      "bubble": null,
+      "count": 7,
+      "depth": 2,
+      "expandable": true,
+      "hidden": false,
+      "key": "m1#origin",
+      "kind": "origin_folder",
+      "label": "Origin",
+      "match": false,
+      "open": true,
+      "path": null,
+      "state": "none",
+      "suppressed": false,
+      "type": null
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 3,
+      "expandable": false,
+      "hidden": true,
+      "key": "m1#point:origin",
+      "kind": "origin_point",
+      "label": "Origin point",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "hidden",
+      "suppressed": false,
+      "type": null
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 3,
+      "expandable": false,
+      "hidden": true,
+      "key": "m1#axis:y",
+      "kind": "origin_axis",
+      "label": "Y axis",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "hidden",
+      "suppressed": false,
+      "type": null
+     },
+     {
+      "bubble": null,
+      "count": null,
+      "depth": 3,
+      "expandable": false,
+      "hidden": true,
+      "key": "m1#plane:yz",
+      "kind": "default_plane",
+      "label": "YZ plane",
+      "match": true,
+      "open": false,
+      "path": null,
+      "state": "hidden",
+      "suppressed": false,
+      "type": null
+     }
+    ],
+    "unknown": []
+   },
+   "features": {},
+   "grouping": true,
+   "kind": "live_part_filter",
+   "live": {
+    "bodies": [],
+    "curves": [],
+    "features": [
+     {
+      "id": "fb1",
+      "label": "Sketch 1",
+      "type": "sketch"
+     },
+     {
+      "id": "fb2",
+      "label": "Extrude 1",
+      "type": "extrude"
+     }
+    ],
+    "key": "m1",
+    "origin_items_hidden": {
+     "origin": true,
+     "y": true,
+     "yz": true
+    },
+    "surfaces": []
+   },
+   "name": "origin_filter_hidden_origin_items",
+   "open": [],
+   "query": ":hidden",
+   "tree": "file_first",
+   "unsaved_part_ids": [],
+   "why": "`:hidden` over the live part's Origin: the hidden point, Y axis and YZ plane match; the other placement's rows are never hidden."
+  },
+  {
+   "expected": [
+    "m1#origin"
+   ],
+   "grouping": true,
+   "kind": "live_part_restore",
+   "limit": 2000,
+   "live": {
+    "bodies": [],
+    "curves": [],
+    "features": [
+     {
+      "id": "fb1",
+      "label": "Sketch 1",
+      "type": "sketch"
+     },
+     {
+      "id": "fb2",
+      "label": "Extrude 1",
+      "type": "extrude"
+     }
+    ],
+    "key": "m1",
+    "origin_items_hidden": {
+     "origin": true,
+     "y": true,
+     "yz": true
+    },
+    "surfaces": []
+   },
+   "name": "origin_restore_drops_item_keys",
+   "stored": [
+    "m1#point:origin",
+    "m1#axis:x",
+    "#axis:z",
+    "m1#origin",
+    "m1#plane:xy"
+   ],
+   "tree": "file_first",
+   "why": "The origin point's and the axes' keys (`m1#point:origin`, `m1#axis:x`, `#axis:z`) are never open keys, like a default plane's: dropped; the Origin folder's key is kept."
   }
  ],
  "states": [
@@ -41954,5 +46228,5 @@
    "truncated_nodes": true
   }
  },
- "version": 6
+ "version": 7
 }

@@ -322,10 +322,14 @@ class MeasureEntityRef:
     only, always resolved against the URL's own `part_id` - a face picked on
     a placed Occurrence (a *different* Part's own body cache, at a
     different world placement) could never resolve, always a
-    `missing_reference` 422 regardless of which face was actually picked."""
+    `missing_reference` 422 regardless of which face was actually picked.
+
+    O3a (`docs/origin-scope.md` section 7): exactly one of `subshape_ref` and `origin_item` (one of `ORIGIN_ITEM_IDS`: the Origin's
+    point, an axis or a plane of the occurrence's Part, placed by its transform). The router checks it."""
 
     occurrence_id: str
-    subshape_ref: SubShapeRef
+    subshape_ref: SubShapeRef | None = None
+    origin_item: str | None = None
 
 
 class PlaneType(str, Enum):

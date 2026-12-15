@@ -121,6 +121,15 @@ enum SelectionEntityKind {
   /// alone is the whole identity" convention above; [id] is always `0` and
   /// carries no meaning, the same way it does for [body].
   curveFeature,
+
+  /// The origin (`docs/origin-scope.md` section 7, O3a): the live part's Origin point, drawn at world zero at a screen-constant size and
+  /// hit-tested in screen space ([hitTestOriginItems]). No field carries its identity (there is one per part); a pick on another part's
+  /// Origin (O4) would carry [SelectionEntityRef.occurrenceId].
+  originPoint,
+
+  /// One of the live part's three Origin axes ([SelectionEntityRef.originAxis] is `"x"`, `"y"` or `"z"`): an infinite line through world
+  /// zero, drawn as a short segment at a screen-constant length and hit along that segment.
+  originAxis,
 }
 
 /// Identifies one selectable mesh entity - a [SelectionEntityKind] plus the
@@ -195,6 +204,10 @@ class SelectionEntityRef {
   /// only adds *which placed instance* those ids are scoped within.
   final String occurrenceId;
 
+  /// O3a: which Origin axis (`"x"`, `"y"` or `"z"`, the backend's `FixedAxis` value) for a [SelectionEntityKind.originAxis] entity; empty
+  /// for every other kind.
+  final String originAxis;
+
   const SelectionEntityRef({
     required this.kind,
     this.bodyId = '',
@@ -204,6 +217,7 @@ class SelectionEntityRef {
     this.referencePlaneKind,
     this.planeFeatureId = '',
     this.occurrenceId = '',
+    this.originAxis = '',
   });
 
   @override
@@ -216,7 +230,8 @@ class SelectionEntityRef {
       other.sketchEntityId == sketchEntityId &&
       other.referencePlaneKind == referencePlaneKind &&
       other.planeFeatureId == planeFeatureId &&
-      other.occurrenceId == occurrenceId;
+      other.occurrenceId == occurrenceId &&
+      other.originAxis == originAxis;
 
   @override
   int get hashCode => Object.hash(
@@ -228,6 +243,7 @@ class SelectionEntityRef {
         referencePlaneKind,
         planeFeatureId,
         occurrenceId,
+        originAxis,
       );
 
   @override
@@ -245,6 +261,8 @@ class SelectionEntityRef {
         SelectionEntityKind.referencePlane => 'SelectionEntityRef($kind, $referencePlaneKind)',
         SelectionEntityKind.createPlane => 'SelectionEntityRef($kind, planeFeatureId: $planeFeatureId)',
         SelectionEntityKind.component => 'SelectionEntityRef($kind, occurrenceId: $occurrenceId)',
+        SelectionEntityKind.originPoint => 'SelectionEntityRef($kind)',
+        SelectionEntityKind.originAxis => 'SelectionEntityRef($kind, $originAxis)',
         // Phase 6a: a vertex/edge/face/body hit against placed-instance
         // geometry (see [hitTestComponentInstanceEntities]) carries a
         // non-empty [occurrenceId] alongside its ordinary [bodyId]/[id] -

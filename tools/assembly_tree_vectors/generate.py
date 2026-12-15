@@ -29,6 +29,10 @@ The file is self-contained, so DIDSA-VR copies it as-is (`tests/fixtures/assembl
   it differs (`bracket (Mount plate)`, `bracket (Mount plate) <2>`; the root `Rover (Part 1)`), and every `part` row can open onto an
   Origin folder (its three default planes) before its features. No new kind: the new cases are `root_name` (plain rows), `filter`,
   `restore` and `live_part` cases over the `file_first` tree. `--changed` lists the version 5 cases whose expectation moved.
+- Version 7 (spec sections 7, 8, 11, 12 and 13): the Origin folder holds seven rows, the origin point (`origin_point`, `K#point:origin`),
+  the three axes (`origin_axis`, `K#axis:x` / `y` / `z`) and the three default planes, `count` 7; the live input `default_planes_hidden`
+  is renamed `origin_items_hidden` (`{origin, x, y, z, xy, xz, yz}`, a missing key false). No new kind. `--changed` lists the version 6
+  cases whose expectation moved.
 - Version 3 adds (spec section 14): `kind: "level_folders"` (the rows inputs plus `items`, folder key -> mate / pattern items),
   `"level_folders_filter"` (plus `query`), `"level_folders_restore"`, `"mate_names"` (`mates`: one level's `/mates` entries;
   `expected`: the labels) and `"pattern_names"` (`patterns`: one level's `/component-patterns` entries). Earlier cases keep their
@@ -63,7 +67,7 @@ OUT = REPO / "docs" / "assembly-tree" / "vectors.json"
 # The backend's copy of a few models as native documents, with the trees the reference builds for them (no status): the
 # endpoint must answer exactly these (backend/tests/test_assembly_tree.py). The CI image holds backend/ only, hence a copy.
 BACKEND_OUT = REPO / "backend" / "tests" / "data" / "assembly_tree_rollup_vectors.json"
-VERSION = 6  # vectors.json: 2 added the filter, restore and live-part cases (spec sections 11-13); 3 adds a folder per assembly level (spec section 14); 4 names the root row after the document and puts the default planes in an Origin folder first (spec sections 3 and 13); 5 adds user folders (spec section 15) and the rollback bar row (section 13); 6 names a row by its file first with the Part's name in round brackets, and opens every part row onto its Origin folder (spec sections 3, 7 and 13)
+VERSION = 7  # vectors.json: 2 added the filter, restore and live-part cases (spec sections 11-13); 3 adds a folder per assembly level (spec section 14); 4 names the root row after the document and puts the default planes in an Origin folder first (spec sections 3 and 13); 5 adds user folders (spec section 15) and the rollback bar row (section 13); 6 names a row by its file first with the Part's name in round brackets, and opens every part row onto its Origin folder (spec sections 3, 7 and 13); 7 puts the origin point and the three axes in the Origin folder beside the default planes, and renames the live input `default_planes_hidden` to `origin_items_hidden` (spec sections 7, 8, 11, 12, 13)
 BACKEND_VERSION = 2  # 2: every node carries `folders`, and one model has user folders (`tree_folders` in the native document)
 
 
@@ -656,7 +660,7 @@ def lf(id_, label, type_, **flags):
     return {"id": id_, "label": label, "type": type_, **flags}
 
 
-PLANES_SHOWN = {"xy": False, "xz": False, "yz": False}
+ORIGIN_SHOWN = {"origin": False, "x": False, "y": False, "z": False, "xy": False, "xz": False, "yz": False}
 # A part opened on its own: build order sketch, extrude, plane, sketch, fillet; one body.
 LIVE_ALONE = {
     "key": "",
@@ -670,9 +674,9 @@ LIVE_ALONE = {
     "bodies": [{"id": "b1", "label": "Body 1", "hidden": False}, {"id": "b2", "label": "Bracket tab", "hidden": True}],
     "surfaces": [],
     "curves": [{"id": "c1", "label": "Curve 1", "hidden": False}],
-    "default_planes_hidden": {"xy": False, "xz": True, "yz": False},
+    "origin_items_hidden": {**ORIGIN_SHOWN, "xz": True},
 }
-LIVE_EMPTY = {"key": "", "features": [lf("f1", "Sketch 1", "sketch"), lf("f2", "Extrude 1", "extrude")], "bodies": [], "surfaces": [], "curves": [], "default_planes_hidden": PLANES_SHOWN}
+LIVE_EMPTY = {"key": "", "features": [lf("f1", "Sketch 1", "sketch"), lf("f2", "Extrude 1", "extrude")], "bodies": [], "surfaces": [], "curves": [], "origin_items_hidden": ORIGIN_SHOWN}
 # Every feature state, and two or three on one feature (the most severe wins).
 LIVE_STATES = {
     "key": "",
@@ -691,7 +695,7 @@ LIVE_STATES = {
     "bodies": [],
     "surfaces": [],
     "curves": [],
-    "default_planes_hidden": PLANES_SHOWN,
+    "origin_items_hidden": ORIGIN_SHOWN,
 }
 # The live part three levels down in the rover (mast / arm / head places a lens and a missing cable).
 LIVE_HEAD = {
@@ -704,11 +708,11 @@ LIVE_HEAD = {
     "bodies": [{"id": "hb1", "label": "Head body", "hidden": False}],
     "surfaces": [{"id": "hs1", "label": "Skin", "hidden": True}],
     "curves": [],
-    "default_planes_hidden": PLANES_SHOWN,
+    "origin_items_hidden": ORIGIN_SHOWN,
 }
-LIVE_LENS = {"key": "mast/arm/head/lens", "features": [lf("l1", "Sketch 1", "sketch"), lf("l2", "Revolve 1", "revolve")], "bodies": [{"id": "lb1", "label": "Lens body", "hidden": False}], "surfaces": [], "curves": [], "default_planes_hidden": PLANES_SHOWN}
+LIVE_LENS = {"key": "mast/arm/head/lens", "features": [lf("l1", "Sketch 1", "sketch"), lf("l2", "Revolve 1", "revolve")], "bodies": [{"id": "lb1", "label": "Lens body", "hidden": False}], "surfaces": [], "curves": [], "origin_items_hidden": ORIGIN_SHOWN}
 # A hand-written file can carry a plane feature whose id is xy: plane features are keyed #plane:feature:<id>, so no clash.
-LIVE_XY = {"key": "", "features": [lf("xy", "Plane XY copy", "create_plane"), lf("f2", "Sketch 1", "sketch")], "bodies": [], "surfaces": [], "curves": [], "default_planes_hidden": PLANES_SHOWN}
+LIVE_XY = {"key": "", "features": [lf("xy", "Plane XY copy", "create_plane"), lf("f2", "Sketch 1", "sketch")], "bodies": [], "surfaces": [], "curves": [], "origin_items_hidden": ORIGIN_SHOWN}
 FEATURES_FETCHED = {"mast/arm/head/lens": FEATURES_LENS["mast/arm/head/lens"], "chassis": [{"id": "g1", "label": "Sketch 1"}, {"id": "g2", "label": "Boss 1"}]}
 
 CASES += [
@@ -817,7 +821,7 @@ LIVE_TOP = {
     "bodies": [{"id": "tb1", "label": "Top body", "hidden": False}],
     "surfaces": [],
     "curves": [],
-    "default_planes_hidden": PLANES_SHOWN,
+    "origin_items_hidden": ORIGIN_SHOWN,
 }
 TOP_OPEN = ["tower", "tower/mid", "tower/mid/top"]
 NAMES_LISTING = [
@@ -941,7 +945,7 @@ def named(case, document_name):
     return {**case, **({} if document_name is None else {"document_name": document_name}), **({"kind": "root_name"} if case["kind"] == "rows" else {})}
 
 
-LIVE_ORIGIN_ROOT = {"key": "", "features": [lf("o1", "Sketch 1", "sketch"), lf("o2", "Extrude 1", "extrude")], "bodies": [{"id": "ob1", "label": "Body 1", "hidden": False}], "surfaces": [], "curves": [], "default_planes_hidden": {"xy": True, "xz": False, "yz": False}}
+LIVE_ORIGIN_ROOT = {"key": "", "features": [lf("o1", "Sketch 1", "sketch"), lf("o2", "Extrude 1", "extrude")], "bodies": [{"id": "ob1", "label": "Body 1", "hidden": False}], "surfaces": [], "curves": [], "origin_items_hidden": {**ORIGIN_SHOWN, "xy": True}}
 LIVE_ORIGIN_ROOT_PLANES = {**LIVE_ORIGIN_ROOT, "features": LIVE_ORIGIN_ROOT["features"] + [lf("o3", "Plane 1", "create_plane"), lf("o4", "Plane 2", "create_plane", hidden=True)]}
 
 CASES += [
@@ -962,7 +966,7 @@ CASES += [
     live_case("live_origin_and_planes_open", "Plane features: the Planes folder (Bodies, Planes, in that order) holds only them, under `#plane:feature:<id>`; the default planes are in Origin above.", "single_part", LIVE_ORIGIN_ROOT_PLANES, ["#origin", "#planes", "#bodies"]),
     live_case("live_origin_collapsed_three_levels_down", "Three levels down, the live row open and its folders collapsed: Origin is the first row under the live row, above its child occurrences (lens, the missing cable).", "rover", LIVE_HEAD, ["mast", "mast/arm", "mast/arm/head"]),
     filter_case("live_filter_hidden_default_plane", "`:hidden` on a hidden default plane: Origin is listed open above it with the live row, and nothing else of the live part (no Planes folder).", "single_part", ":hidden", live=LIVE_ORIGIN_ROOT),
-    filter_case("live_filter_origin_label_never_matches", "Origin is a folder: `origin` finds no row.", "single_part", "origin", live=LIVE_ORIGIN_ROOT),
+    filter_case("live_filter_origin_label_never_matches", "Origin is a folder and never matches itself; version 7: `origin` finds the Origin point row by its label (listed under Origin, open).", "single_part", "origin", live=LIVE_ORIGIN_ROOT),
     filter_case("live_filter_plane_feature_in_planes", "A plane feature matches in the Planes folder and in the build order; a default plane (here `xy`) in Origin: `plane` finds the three default planes and both plane features.", "single_part", "plane", live=LIVE_ORIGIN_ROOT_PLANES),
     restore_case("live_restore_old_planes_key_default_planes_only", "A stored `#planes` key from before version 4, when Planes held only the default planes: the folder is not listed now (no plane features), so the key opens nothing and is dropped; `#origin` is kept.", "single_part", ["#planes", "#origin", "#bodies"], live=LIVE_ORIGIN_ROOT),
     restore_case("live_restore_planes_key_with_plane_features", "The same stored keys when the part has plane features: Planes shows, so its key is kept (it now opens only the plane features).", "single_part", ["#planes", "#origin", "#bodies"], live=LIVE_ORIGIN_ROOT_PLANES),
@@ -984,10 +988,10 @@ def folder_reveal_case(name, why, tree, path, grouping=True):
     return {**reveal_case(name, why, tree, path, grouping), "kind": "user_folders_reveal"}
 
 
-LIVE_SHELF = {"key": "", "features": [lf("s1", "Sketch 1", "sketch"), lf("s2", "Extrude 1", "extrude")], "bodies": [{"id": "sb1", "label": "Body 1", "hidden": False}], "surfaces": [], "curves": [], "default_planes_hidden": PLANES_SHOWN}
+LIVE_SHELF = {"key": "", "features": [lf("s1", "Sketch 1", "sketch"), lf("s2", "Extrude 1", "extrude")], "bodies": [{"id": "sb1", "label": "Body 1", "hidden": False}], "surfaces": [], "curves": [], "origin_items_hidden": ORIGIN_SHOWN}
 # The rollback bar: build order sketch, extrude, plane, sketch, fillet.
 BAR_FEATURES = [lf("r1", "Sketch 1", "sketch"), lf("r2", "Extrude 1", "extrude"), lf("r3", "Plane 1", "create_plane"), lf("r4", "Sketch 2", "sketch"), lf("r5", "Fillet 1", "fillet")]
-LIVE_BAR_NONE = {"key": "", "features": BAR_FEATURES, "bodies": [], "surfaces": [], "curves": [], "default_planes_hidden": PLANES_SHOWN}
+LIVE_BAR_NONE = {"key": "", "features": BAR_FEATURES, "bodies": [], "surfaces": [], "curves": [], "origin_items_hidden": ORIGIN_SHOWN}
 LIVE_BAR_MIDDLE = {**LIVE_BAR_NONE, "features": BAR_FEATURES[:2] + [{**f, "rolled_back": True} for f in BAR_FEATURES[2:]]}
 LIVE_BAR_ALL = {**LIVE_BAR_NONE, "features": [{**f, "rolled_back": True} for f in BAR_FEATURES]}
 LIVE_NO_FEATURES = {**LIVE_BAR_NONE, "features": []}
@@ -1077,7 +1081,7 @@ CASES += [
 
 # ---- version 6: file-first names (spec section 3), an Origin folder under every part row (spec sections 7 and 13) ---------------
 FEATURES_BRACKET = {"m1": [{"id": "fb1", "label": "Sketch 1"}, {"id": "fb2", "label": "Extrude 1"}]}
-LIVE_M1 = {"key": "m1", "features": [lf("fb1", "Sketch 1", "sketch"), lf("fb2", "Extrude 1", "extrude")], "bodies": [], "surfaces": [], "curves": [], "default_planes_hidden": {"xy": True, "xz": False, "yz": False}}
+LIVE_M1 = {"key": "m1", "features": [lf("fb1", "Sketch 1", "sketch"), lf("fb2", "Extrude 1", "extrude")], "bodies": [], "surfaces": [], "curves": [], "origin_items_hidden": {**ORIGIN_SHOWN, "xy": True}}
 
 CASES += [
     # --- names
@@ -1112,7 +1116,7 @@ CASES += [
     named(rows_case("origin_two_levels_down", "A part placed inside a sub-assembly: its Origin key is `<its key>#origin` (`sub/fp#origin`).", "file_first", ["sub", "sub/fp", "sub/fp#origin"]), None),
     live_case(
         "origin_live_and_not_live",
-        "The bracket live at `m1` and also placed at `m2`: the live row's Origin carries `default_planes_hidden` and every row a `type`; the other "
+        "The bracket live at `m1` and also placed at `m2`: the live row's Origin carries `origin_items_hidden` and every row a `type`; the other "
         "placement's Origin and planes are the same rows (types null), never hidden, and its features are section 7's (none fetched here).",
         "file_first",
         LIVE_M1,
@@ -1125,13 +1129,75 @@ CASES += [
         "file_first",
         "xy",
     ),
-    filter_case("origin_filter_folder_never_matches", "Origin is a folder under any part row: `origin` finds nothing.", "file_first", "origin"),
+    filter_case("origin_filter_folder_never_matches", "Origin is a folder under any part row and never matches itself; version 7: `origin` finds the Origin point row of every part row (each listed with its Origin open and the point alone).", "file_first", "origin"),
     restore_case(
         "origin_restore_part_rows",
         "A part row's Origin key is an open key (kept); an assembly's (`sub#origin`, not live) and a missing file's are dropped; a part row with no "
         "features (`n1`) is kept now that it can open.",
         "file_first",
         ["sub#origin", "m2#origin", "gone#origin", "n1", "n1#origin", "gone"],
+    ),
+]
+
+
+# ---- version 7: the Origin folder holds the origin point, the three axes and the three default planes (spec sections 7, 8, 13) ---
+LIVE_M1_ORIGIN = {**LIVE_M1, "origin_items_hidden": {"origin": True, "y": True, "yz": True}}  # a missing key is false
+LIVE_ROOT_AXES = {**LIVE_ORIGIN_ROOT, "origin_items_hidden": {"x": False, "z": True}}
+
+CASES += [
+    live_case(
+        "origin_items_live_some_hidden",
+        "Version 7: the live part's Origin open lists seven rows in this order: `origin_point` \"Origin point\" (`m1#point:origin`), `origin_axis` "
+        "\"X axis\" / \"Y axis\" / \"Z axis\" (`m1#axis:x` / `y` / `z`), then the three default planes; `count` 7. `origin_items_hidden` hides the "
+        "point, the Y axis and the YZ plane (state `hidden`); a key it does not carry is false. The bracket's other placement (`m2`) lists the same "
+        "seven rows, never hidden, types null.",
+        "file_first",
+        LIVE_M1_ORIGIN,
+        ["m1", "m1#origin", "m2", "m2#origin"],
+    ),
+    named(rows_case(
+        "origin_items_not_live",
+        "Version 7: with no live part an open part row's Origin lists the point, the three axes and the three planes, none hidden, no `type` "
+        "(`sub/fp#point:origin`, `sub/fp#axis:x`...: the keys follow the part row's key).",
+        "file_first",
+        ["sub", "sub/fp", "sub/fp#origin"],
+    ), None),
+    live_case(
+        "origin_items_live_root_axis_hidden",
+        "A live root with the Z axis hidden: `#axis:z` reads hidden; its Origin still comes first, above the occurrences.",
+        "levels",
+        LIVE_ROOT_AXES,
+        ["#origin"],
+    ),
+    filter_case(
+        "origin_filter_axis_everywhere",
+        "`axis` lists the three axes of every part row (a group's members too), each part row open with its Origin open; assembly rows only "
+        "as ancestors; the missing file has no Origin.",
+        "file_first",
+        "axis",
+    ),
+    filter_case(
+        "origin_filter_z_axis_live",
+        "`z axis` on a live part: only the Z axis row matches (both terms; the planes hold a `z` but not `axis`, and `x axis` would match all "
+        "three axes: \"axis\" holds an `x`), under Origin, open; it is hidden here.",
+        "single_part",
+        "z axis",
+        live=LIVE_ROOT_AXES,
+    ),
+    filter_case(
+        "origin_filter_hidden_origin_items",
+        "`:hidden` over the live part's Origin: the hidden point, Y axis and YZ plane match; the other placement's rows are never hidden.",
+        "file_first",
+        ":hidden",
+        live=LIVE_M1_ORIGIN,
+    ),
+    restore_case(
+        "origin_restore_drops_item_keys",
+        "The origin point's and the axes' keys (`m1#point:origin`, `m1#axis:x`, `#axis:z`) are never open keys, like a default plane's: dropped; "
+        "the Origin folder's key is kept.",
+        "file_first",
+        ["m1#point:origin", "m1#axis:x", "#axis:z", "m1#origin", "m1#plane:xy"],
+        live=LIVE_M1_ORIGIN,
     ),
 ]
 

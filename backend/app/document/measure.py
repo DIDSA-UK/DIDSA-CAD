@@ -15,22 +15,23 @@ this codebase - see this module's own docstrings on `_measure_pair`/
 `_axis_to_axis_distance` for why those two are safe additions.
 """
 
+import math
 from dataclasses import dataclass
 
 from fastapi import HTTPException
 from OCC.Core.BRep import BRep_Tool
 from OCC.Core.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
-from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeVertex
 from OCC.Core.BRepExtrema import BRepExtrema_DistShapeShape
 from OCC.Core.BRepGProp import brepgprop
 from OCC.Core.GeomAbs import GeomAbs_Circle, GeomAbs_Cylinder, GeomAbs_Line, GeomAbs_Plane
-from OCC.Core.gp import gp_Ax1, gp_Pnt, gp_Vec
+from OCC.Core.gp import gp_Ax1, gp_Dir, gp_Lin, gp_Pln, gp_Pnt, gp_Vec
 from OCC.Core.GProp import GProp_GProps
 from OCC.Core.TopAbs import TopAbs_REVERSED
 from OCC.Core.TopoDS import TopoDS_Face, TopoDS_Shape, topods
 
 from app.document.face_normal import plane_axis_points_inward
-from app.document.assembly import resolve_occurrence_target
+from app.document.assembly import apply_transform_to_direction, apply_transform_to_point, resolve_occurrence_target
 from app.document.extrude import apply_rigid_transform_to_shape, compute_part_bodies, resolve_subshape_from_bodies
 from app.document.models import Document, MeasureEntityRef, Part, SubShapeRef, SubShapeType
 
@@ -75,6 +76,8 @@ class MeasurementResult:
     axes_parallel: bool | None = None
     normal_distance: float | None = None
     faces_parallel: bool | None = None
+    # O3a: degrees (0..90) between two lines, a line and a plane, or two planes, set only when one side is an Origin axis or plane.
+    angle_degrees: float | None = None
     # Volume/mass of every *distinct* Body among the 1-2 refs, keyed by Body
     # id - populated regardless of whether a ref's own shape_type is BODY
     # (selecting a face still reports its owning Body's volume/mass), so a
@@ -387,6 +390,263 @@ def _measure_pair(
     return result
 
 
+# --- Origin items (O3a, docs/origin-scope.md section 7) -------------------------------------------------------------------
+#
+# An Origin item is geometry, not a sub-shape: the point (0, 0, 0), an infinite axis through it, an infinite plane through it, each in
+# its Part's frame and placed by the occurrence's transform. The point is measured as a vertex is (it goes through `_measure_pair`, so
+# a circle's centre rule and every existing pair answer hold). Two Origin items are measured analytically, as infinite lines and planes,
+# and so is an Origin axis or plane against a picked point (a vertex, or a circle's centre as `_measure_pair` reads a circle). Against
+# any other picked sub-shape the picked side stays finite: `BRepExtrema_DistShapeShape` measures it against a large stand-in of the axis
+# or plane (`_FAR`), so the distance and its points are on the edge or face itself. The angle and the axis / plane distance come from
+# the sub-shape's simple reading (a straight edge, a circle or a cylinder: its line; a planar face: its plane): `_direction_fields`.
+
+# Origin item ids (`app.document.models.ORIGIN_ITEM_IDS`) -> geometry in the Part's frame. The planes' normals are `plane_geometry`'s.
+_ORIGIN_AXES = {"x": (1.0, 0.0, 0.0), "y": (0.0, 1.0, 0.0), "z": (0.0, 0.0, 1.0)}
+_ORIGIN_PLANE_NORMALS = {"XY": (0.0, 0.0, 1.0), "XZ": (0.0, 1.0, 0.0), "YZ": (1.0, 0.0, 0.0)}
+# Half size (mm) of the stand-in edge / face used only for a sub-shape with no simple geometry: 100 m, far past any part here.
+_FAR = 1.0e5
+
+
+@dataclass
+class _Geometry:
+    """One resolved side of a measurement. `ref` / `shape` for a picked sub-shape; `origin_item` for an Origin item. `point`, `axis`
+    (origin, unit direction) and `plane` (origin, unit normal) are the simple readings, in world space, `None` when not one."""
+
+    ref: SubShapeRef | None = None
+    shape: TopoDS_Shape | None = None
+    origin_item: str | None = None
+    point: tuple[float, float, float] | None = None
+    axis: tuple[tuple[float, float, float], tuple[float, float, float]] | None = None
+    plane: tuple[tuple[float, float, float], tuple[float, float, float]] | None = None
+
+
+def _sub(a, b):
+    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+
+
+def _add(a, b):
+    return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
+
+
+def _scale(a, k):
+    return (a[0] * k, a[1] * k, a[2] * k)
+
+
+def _dot(a, b):
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def _cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def _norm(a):
+    return math.sqrt(_dot(a, a))
+
+
+def _unit(a):
+    n = _norm(a)
+    return _scale(a, 1.0 / n) if n > 0 else a
+
+
+def _origin_geometry(item: str, transform) -> _Geometry:
+    """An Origin item placed by `transform` (`None`: the open Part's own frame)."""
+    origin = (0.0, 0.0, 0.0) if transform is None else tuple(apply_transform_to_point(transform, (0.0, 0.0, 0.0)))
+
+    def placed(direction):
+        return _unit(direction if transform is None else tuple(apply_transform_to_direction(transform, direction)))
+
+    geometry = _Geometry(origin_item=item)
+    if item in _ORIGIN_AXES:
+        geometry.axis = (origin, placed(_ORIGIN_AXES[item]))
+    elif item in _ORIGIN_PLANE_NORMALS:
+        geometry.plane = (origin, placed(_ORIGIN_PLANE_NORMALS[item]))
+    else:  # "origin" (the router allows only the seven ids)
+        geometry.point = origin
+        geometry.ref = SubShapeRef(body_id="", shape_type=SubShapeType.VERTEX, index=0)
+        geometry.shape = BRepBuilderAPI_MakeVertex(gp_Pnt(*origin)).Shape()
+    return geometry
+
+
+def _subshape_geometry(ref: SubShapeRef, shape: TopoDS_Shape) -> _Geometry:
+    """A picked sub-shape with its simple readings (see the block comment): only what `single_shape_geometry` already reads. `point`
+    is set only where the sub-shape measures as a point: a vertex, or a circular edge's centre (as `_measure_pair` measures a circle)."""
+    geometry = _Geometry(ref=ref, shape=shape)
+    if ref.shape_type == SubShapeType.BODY:
+        return geometry
+    single = single_shape_geometry(ref, shape)
+    if ref.shape_type == SubShapeType.VERTEX and single.point is not None:
+        geometry.point = single.point
+    elif ref.shape_type == SubShapeType.EDGE and single.center is not None:
+        geometry.point = single.center
+    if single.axis_origin is not None and single.axis_direction is not None:
+        geometry.axis = (single.axis_origin, _unit(single.axis_direction))
+    if single.normal is not None and single.point_on_face is not None:
+        geometry.plane = (single.point_on_face, _unit(single.normal))
+    return geometry
+
+
+def _stand_in_shape(geometry: _Geometry) -> TopoDS_Shape:
+    """The shape `BRepExtrema_DistShapeShape` measures for an Origin axis or plane against a sub-shape with no simple reading."""
+    if geometry.axis is not None:
+        origin, direction = geometry.axis
+        return BRepBuilderAPI_MakeEdge(gp_Lin(gp_Pnt(*origin), gp_Dir(*direction)), -_FAR, _FAR).Edge()
+    origin, normal = geometry.plane
+    return BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(*origin), gp_Dir(*normal)), -_FAR, _FAR, -_FAR, _FAR).Face()
+
+
+def _parallel(a, b) -> bool:
+    return _norm(_cross(a, b)) <= _AXIS_ANGULAR_TOLERANCE
+
+
+def _angle_between_lines(a, b) -> float:
+    return math.degrees(math.acos(min(1.0, abs(_dot(a, b)))))
+
+
+def _point_line(point, axis):
+    """(closest point on the line, distance)."""
+    origin, direction = axis
+    foot = _add(origin, _scale(direction, _dot(_sub(point, origin), direction)))
+    return foot, _norm(_sub(point, foot))
+
+
+def _point_plane(point, plane):
+    origin, normal = plane
+    signed = _dot(_sub(point, origin), normal)
+    return _sub(point, _scale(normal, signed)), abs(signed)
+
+
+def _line_line(a, b) -> tuple[tuple, tuple, float, bool]:
+    """(closest point on `a`, on `b`, distance, parallel), infinite lines; the distance is `_axis_to_axis_distance`'s."""
+    (pa, da), (pb, db) = a, b
+    distance, parallel = _axis_to_axis_distance(gp_Ax1(gp_Pnt(*pa), gp_Dir(*da)), gp_Ax1(gp_Pnt(*pb), gp_Dir(*db)))
+    if parallel:
+        foot, _ = _point_line(pa, b)
+        return pa, foot, distance, True
+    w = _sub(pa, pb)
+    b_, d_, e_ = _dot(da, db), _dot(da, w), _dot(db, w)
+    denominator = 1.0 - b_ * b_
+    s = (b_ * e_ - d_) / denominator
+    t = (e_ - b_ * d_) / denominator
+    return _add(pa, _scale(da, s)), _add(pb, _scale(db, t)), distance, False
+
+
+def _line_plane(axis, plane) -> tuple[tuple, tuple, float, float]:
+    """(point on the line, on the plane, distance, angle in degrees): parallel, the gap; else where the line crosses the plane."""
+    (pl, dl), (pp, n) = axis, plane
+    sine = abs(_dot(dl, n))
+    angle = math.degrees(math.asin(min(1.0, sine)))
+    if sine <= _AXIS_ANGULAR_TOLERANCE:
+        foot, distance = _point_plane(pl, plane)
+        return pl, foot, distance, 0.0
+    t = _dot(_sub(pp, pl), n) / _dot(dl, n)
+    crossing = _add(pl, _scale(dl, t))
+    return crossing, crossing, 0.0, angle
+
+
+def _plane_plane(a, b) -> tuple[tuple, tuple, float, bool, float]:
+    """(point on `a`, on `b`, distance, parallel, angle in degrees): parallel, the gap from `a`'s origin; else a point of the line
+    where they cross (the one nearest `a`'s origin)."""
+    (pa, na), (pb, nb) = a, b
+    if _parallel(na, nb):
+        foot, distance = _point_plane(pa, b)
+        return pa, foot, distance, True, 0.0
+    angle = _angle_between_lines(na, nb)
+    u = _cross(na, nb)
+    da, db = _dot(na, pa), _dot(nb, pb)
+    on_both = _scale(_add(_scale(_cross(nb, u), da), _scale(_cross(u, na), db)), 1.0 / _dot(u, u))
+    nearest, _ = _point_line(pa, (on_both, _unit(u)))
+    return nearest, nearest, 0.0, False, angle
+
+
+def _analytic_pair(a: _Geometry, b: _Geometry) -> MeasurementResult:
+    """Two sides each infinite or a point: two Origin items, or an Origin axis or plane and a picked sub-shape that measures as a point
+    (a vertex or a circle's centre). One side is an Origin axis or plane. `point_a` is always on `a`."""
+    def result(pa, pb, distance, **fields):
+        return MeasurementResult(distance=distance, point_a=pa, point_b=pb, delta=_sub(pb, pa), **fields)
+
+    if a.origin_item is not None and (a.axis is not None or a.plane is not None):
+        first, second, swapped = a, b, False
+    else:
+        first, second, swapped = b, a, True
+
+    def ordered(pf, ps, distance, **fields):
+        return result(ps, pf, distance, **fields) if swapped else result(pf, ps, distance, **fields)
+
+    if second.point is not None:  # a vertex, the Origin point or a circle's centre
+        if first.axis is not None:
+            foot, distance = _point_line(second.point, first.axis)
+        else:
+            foot, distance = _point_plane(second.point, first.plane)
+        return ordered(foot, second.point, distance)
+    if first.axis is not None:
+        if second.axis is not None:
+            pf, ps, distance, parallel = _line_line(first.axis, second.axis)
+            return ordered(pf, ps, distance, axis_distance=distance, axes_parallel=parallel, angle_degrees=_angle_between_lines(first.axis[1], second.axis[1]))
+        pf, ps, distance, angle = _line_plane(first.axis, second.plane)
+        return ordered(pf, ps, distance, angle_degrees=angle)
+    if second.axis is not None:
+        ps, pf, distance, angle = _line_plane(second.axis, first.plane)
+        return ordered(pf, ps, distance, angle_degrees=angle)
+    pf, ps, distance, parallel, angle = _plane_plane(first.plane, second.plane)
+    fields = {"normal_distance": distance, "faces_parallel": True} if parallel else {}
+    return ordered(pf, ps, distance, angle_degrees=angle, **fields)
+
+
+def _direction_fields(origin_side: _Geometry, picked: _Geometry) -> dict:
+    """What the infinite readings add to a measurement of a picked sub-shape against an Origin axis or plane: the angle, and the
+    axis-to-axis or plane-to-plane distance (a straight edge's, a circle's or a cylinder's axis; a planar face's plane). `_measure_pair`
+    gives two picked sub-shapes fewer of these (an `axis_distance` only for two cylinders, a `normal_distance` only for two parallel
+    planar faces, no angle); against an Origin item, the direction is the point of the pick. `{}` when the sub-shape has no such
+    reading (a vertex, a body, a curved edge)."""
+    if origin_side.axis is not None:
+        if picked.axis is not None:
+            _, _, distance, parallel = _line_line(origin_side.axis, picked.axis)
+            return {"axis_distance": distance, "axes_parallel": parallel, "angle_degrees": _angle_between_lines(origin_side.axis[1], picked.axis[1])}
+        if picked.plane is not None:
+            return {"angle_degrees": _line_plane(origin_side.axis, picked.plane)[3]}
+        return {}
+    if picked.axis is not None:
+        return {"angle_degrees": _line_plane(picked.axis, origin_side.plane)[3]}
+    if picked.plane is not None:
+        _, _, distance, parallel, angle = _plane_plane(origin_side.plane, picked.plane)
+        return {"angle_degrees": angle, **({"normal_distance": distance, "faces_parallel": True} if parallel else {})}
+    return {}
+
+
+def _measure_geometry_pair(a: _Geometry, b: _Geometry) -> MeasurementResult:
+    """Two sides, at least one of them an Origin item. Points (the Origin point too) go through `_measure_pair`, as vertices. An Origin
+    axis or plane is infinite, a picked sub-shape is not: the distance and its two points are to the picked edge or face itself (a point
+    past its end would be wrong), and the angle and axis / plane distances come from their infinite readings (`_direction_fields`)."""
+    origin_line_or_plane = [g for g in (a, b) if g.origin_item is not None and (g.axis is not None or g.plane is not None)]
+    if not origin_line_or_plane:
+        return _measure_pair(a.ref, a.shape, b.ref, b.shape)
+    origin_side = origin_line_or_plane[0]
+    other = b if origin_side is a else a
+    if other.origin_item is not None or other.point is not None:
+        result = _analytic_pair(a, b)
+        if other.origin_item is None:  # a picked point: a circle's centre keeps its axis's readings (concentric, parallel)
+            for name, value in _direction_fields(origin_side, other).items():
+                setattr(result, name, value)
+        return result
+    # A picked edge, face or body against an Origin axis or plane: the finite sub-shape against a large stand-in line or plane.
+    shape_a = a.shape if a is other else _stand_in_shape(a)
+    shape_b = b.shape if b is other else _stand_in_shape(b)
+    extrema = BRepExtrema_DistShapeShape(shape_a, shape_b)
+    if not extrema.IsDone() or extrema.NbSolution() < 1:
+        raise _measure_failed([other.ref])
+    p1, p2 = _point(extrema.PointOnShape1(1)), _point(extrema.PointOnShape2(1))
+    return MeasurementResult(distance=extrema.Value(), point_a=p1, point_b=p2, delta=_sub(p2, p1), **_direction_fields(origin_side, other))
+
+
+def _single_origin_geometry(geometry: _Geometry) -> MeasurementResult:
+    if geometry.axis is not None:
+        return MeasurementResult(axis_origin=geometry.axis[0], axis_direction=geometry.axis[1])
+    if geometry.plane is not None:
+        return MeasurementResult(normal=geometry.plane[1], point_on_face=geometry.plane[0])
+    return MeasurementResult(point=geometry.point)
+
+
 def _mass_grams(volume_mm3: float, density_g_cm3: float) -> float:
     """`volume_mm3 * density_g_cm3 * 0.001` - 1 cm^3 == 1000 mm^3, so
     density in g/cm^3 is 0.001 g/mm^3. The one mass formula used everywhere
@@ -466,13 +726,17 @@ def measure(
     content) still see a mutually consistent state, exactly like the
     pre-existing single-Part behavior."""
     bodies_by_part_id: dict[str, tuple[Part, dict[str, TopoDS_Shape]]] = {}
-    resolved: list[tuple[SubShapeRef, TopoDS_Shape]] = []
+    resolved: list[_Geometry] = []
     ref_target_part_ids: list[str] = []
     for ref in refs:
         try:
             target_part, transform = resolve_occurrence_target(document, part, ref.occurrence_id)
         except KeyError:
             raise _missing_occurrence(ref.occurrence_id) from None
+        ref_target_part_ids.append(target_part.id)
+        if ref.origin_item is not None:
+            resolved.append(_origin_geometry(ref.origin_item, transform))  # geometry only: no bodies to build
+            continue
         cached = bodies_by_part_id.get(target_part.id)
         if cached is None:
             part_excluded_feature_ids = excluded_feature_ids if target_part is part else frozenset()
@@ -482,13 +746,16 @@ def measure(
             _, target_bodies = cached
         local_shape = resolve_subshape_from_bodies(target_bodies, ref.subshape_ref)
         shape = local_shape if transform is None else apply_rigid_transform_to_shape(local_shape, transform)
-        resolved.append((ref.subshape_ref, shape))
-        ref_target_part_ids.append(target_part.id)
+        resolved.append(_Geometry(ref=ref.subshape_ref, shape=shape))
 
     if len(resolved) == 1:
-        result = single_shape_geometry(resolved[0][0], resolved[0][1])
+        only = resolved[0]
+        result = _single_origin_geometry(only) if only.origin_item is not None else single_shape_geometry(only.ref, only.shape)
+    elif all(g.origin_item is None for g in resolved):
+        result = _measure_pair(resolved[0].ref, resolved[0].shape, resolved[1].ref, resolved[1].shape)
     else:
-        result = _measure_pair(resolved[0][0], resolved[0][1], resolved[1][0], resolved[1][1])
+        a, b = (g if g.origin_item is not None else _subshape_geometry(g.ref, g.shape) for g in resolved)
+        result = _measure_geometry_pair(a, b)
 
     # Also always computes `body_volumes`/`body_masses` for every *distinct*
     # Body among `refs` (regardless of whether any ref's own shape_type is
@@ -500,7 +767,8 @@ def measure(
     body_masses: dict[str, float] = {}
     body_ids_by_part_id: dict[str, set[str]] = {}
     for ref, target_part_id in zip(refs, ref_target_part_ids):
-        body_ids_by_part_id.setdefault(target_part_id, set()).add(ref.subshape_ref.body_id)
+        if ref.subshape_ref is not None:  # an Origin item belongs to no Body
+            body_ids_by_part_id.setdefault(target_part_id, set()).add(ref.subshape_ref.body_id)
     for target_part_id, body_ids in body_ids_by_part_id.items():
         target_part, target_bodies = bodies_by_part_id[target_part_id]
         volumes, masses = _body_volumes_and_masses(target_part, target_bodies, body_ids)

@@ -342,6 +342,15 @@ def rollback_key(node_key: str) -> str:
 
 FEATURE_STATES = ["lost_reference", "moved_reference", "pending_detail", "rolled_back", "hidden", "none"]
 DEFAULT_PLANES = [("xy", "XY plane"), ("xz", "XZ plane"), ("yz", "YZ plane")]
+# Version 7: the Origin folder holds the seven origin items, in this order (Fusion's): (hidden-map id, key suffix, kind, label).
+# The ids are the backend's `ORIGIN_ITEM_IDS` lower-cased (`origin`, `x` / `y` / `z`, `xy` / `xz` / `yz`), the keys of `origin_items_hidden`.
+ORIGIN_ITEMS = [
+    ("origin", "#point:origin", "origin_point", "Origin point"),
+    ("x", "#axis:x", "origin_axis", "X axis"),
+    ("y", "#axis:y", "origin_axis", "Y axis"),
+    ("z", "#axis:z", "origin_axis", "Z axis"),
+    *[(plane_id, f"#plane:{plane_id}", "default_plane", label) for plane_id, label in DEFAULT_PLANES],
+]
 FOLDERS = [("bodies", "Bodies", "body"), ("planes", "Planes", None), ("surfaces", "Surfaces", "surface"), ("curves", "Curves", "curve")]
 
 
@@ -540,15 +549,16 @@ def visible_rows(
 
     def emit_origin(node_key: str, depth: int) -> None:
         """Section 13: the Origin folder, the live row's first child (above its child occurrences), and since version 6 the first
-        child of every open part row: the three default planes. Only the live part's can be hidden (`default_planes_hidden`)."""
-        hidden = live.get("default_planes_hidden", {}) if live is not None and node_key == live_key else {}
+        child of every open part row. Version 7: it holds the origin point, the three axes and the three default planes. Only the
+        live part's can be hidden (`origin_items_hidden`)."""
+        hidden = live.get("origin_items_hidden", {}) if live is not None and node_key == live_key else {}
         fkey = folder_key(node_key, "origin")
         opened = is_open_key(fkey)
-        if not add(_row(fkey, "origin_folder", depth, "Origin", expandable=True, is_open=opened, count=len(DEFAULT_PLANES)), node_key) or not opened:
+        if not add(_row(fkey, "origin_folder", depth, "Origin", expandable=True, is_open=opened, count=len(ORIGIN_ITEMS)), node_key) or not opened:
             return
-        for plane_id, plane_label in DEFAULT_PLANES:
-            h = bool(hidden.get(plane_id, False))
-            add(_row(f"{node_key}#plane:{plane_id}", "default_plane", depth + 1, plane_label, state="hidden" if h else "none", hidden=h), fkey)
+        for item_id, suffix, kind, label in ORIGIN_ITEMS:
+            h = bool(hidden.get(item_id, False))
+            add(_row(node_key + suffix, kind, depth + 1, label, state="hidden" if h else "none", hidden=h), fkey)
 
     def emit_live(node_key: str, depth: int) -> None:
         """Section 13: the folders, then the features in build order (the Origin folder came first, `emit_origin`)."""

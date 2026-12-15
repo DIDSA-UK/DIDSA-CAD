@@ -133,7 +133,23 @@ class _FakeDocumentBackend {
 
   Set<String> _hiddenPlanes(String partId) =>
       hiddenPlanesByPart[partId] ?? ((referencePlanesHiddenByPart[partId] ?? false) ? {'XY', 'XZ', 'YZ'} : <String>{});
+
+  /// Origin O3a: the hidden Origin items an `origin_item_ids` PATCH sets ("origin", "x", "y", "z", "XY", "XZ", "YZ"); with no entry,
+  /// just the planes above.
+  final Map<String, Set<String>> hiddenOriginByPart = {};
+
+  Set<String> _hiddenOrigin(String partId) => {
+        ...(hiddenOriginByPart[partId] ?? const <String>{}).where((id) => !const {'XY', 'XZ', 'YZ'}.contains(id)),
+        ..._hiddenPlanes(partId),
+      };
   final List<Map<String, dynamic>> visibilityRequests = [];
+
+  /// Origin O3a: every revolve-features POST / PATCH body, create-plane-features POST body and measure POST body, in order; what
+  /// measure answers.
+  final List<Map<String, dynamic>> revolveBodies = [];
+  final List<Map<String, dynamic>> createPlaneBodies = [];
+  final List<Map<String, dynamic>> measureBodies = [];
+  Map<String, dynamic> measureAnswer = {'distance': 0.0};
   bool failVisibility = false;
 
   /// The most recent `POST .../import/native` body (what the Open flows send the backend).
@@ -251,6 +267,10 @@ class _FakeDocumentBackend {
 
   Map<String, dynamic> _visibilityFields(String partId) => {
         'hidden_feature_ids': (hiddenByPart[partId] ?? <String>{}).toList()..sort(),
+        'hidden_origin_items': [
+          for (final id in kOriginItemIds)
+            if (_hiddenOrigin(partId).contains(id)) id,
+        ],
         'hidden_reference_planes': _hiddenPlanes(partId).toList()..sort(),
         'reference_planes_hidden': _hiddenPlanes(partId).length == 3,
       };
@@ -774,7 +794,10 @@ class _FakeDocumentBackend {
       final categories = ((body['categories'] as List?) ?? const []).cast<String>();
       final planes = body['reference_planes'] == true;
       final planeIds = ((body['reference_plane_ids'] as List?) ?? const []).cast<String>();
-      if (ids.isEmpty && categories.isEmpty && !planes && planeIds.isEmpty) return http.Response(jsonEncode({'detail': 'no target'}), 422);
+      final originIds = ((body['origin_item_ids'] as List?) ?? const []).cast<String>();
+      if (ids.isEmpty && categories.isEmpty && !planes && planeIds.isEmpty && originIds.isEmpty) {
+        return http.Response(jsonEncode({'detail': 'no target'}), 422);
+      }
       final known = features.map((f) => f['id']).toSet();
       if (partId == 'part-1' && ids.any((id) => !known.contains(id))) {
         return http.Response(jsonEncode({'detail': 'Unknown feature ids'}), 422);
@@ -796,6 +819,12 @@ class _FakeDocumentBackend {
         final current = {..._hiddenPlanes(partId)};
         hidden ? current.addAll(planeIds) : current.removeAll(planeIds);
         hiddenPlanesByPart[partId] = current;
+      }
+      if (originIds.isNotEmpty) {
+        final current = {..._hiddenOrigin(partId)};
+        hidden ? current.addAll(originIds) : current.removeAll(originIds);
+        hiddenOriginByPart[partId] = current;
+        hiddenPlanesByPart[partId] = current.intersection(const {'XY', 'XZ', 'YZ'});
       }
       return _json(_visibilityFields(partId), 200);
     }
@@ -1148,6 +1177,49 @@ class _FakeDocumentBackend {
       };
       features.add(feature);
       return _json(feature, 201);
+    }
+
+    // Origin O3a: Revolve, Create Plane and Measure, as far as the Origin tests need.
+    if (path == '/document/parts/part-1/revolve-features' && method == 'POST') {
+      revolveBodies.add(body);
+      final feature = {
+        'type': 'revolve',
+        'id': 'feature-${_nextFeatureId++}',
+        'sketch_feature_id': body['sketch_feature_id'],
+        'axis': body['axis'],
+        'angle': body['angle'],
+        'mode': body['mode'] ?? 'boss',
+        'locked': false,
+        'produces': 'body',
+      };
+      features.add(feature);
+      return _json(feature, 201);
+    }
+    final revolvePatch = RegExp(r'^/document/parts/part-1/revolve-features/([^/]+)$').firstMatch(path);
+    if (revolvePatch != null && method == 'PATCH') {
+      revolveBodies.add(body);
+      final feature = features.firstWhere((f) => f['id'] == revolvePatch.group(1), orElse: () => {});
+      if (feature.isEmpty) return http.Response('not found: feature', 404);
+      if (body.containsKey('axis')) feature['axis'] = body['axis'];
+      if (body.containsKey('angle')) feature['angle'] = body['angle'];
+      return _json(feature, 200);
+    }
+    if (path == '/document/parts/part-1/create-plane-features' && method == 'POST') {
+      createPlaneBodies.add(body);
+      final feature = {
+        'type': 'create_plane',
+        'id': 'feature-${_nextFeatureId++}',
+        'plane_type': body['plane_type'],
+        'point_refs': body['point_refs'],
+        'locked': false,
+        'produces': 'plane',
+      };
+      features.add(feature);
+      return _json(feature, 201);
+    }
+    if (path == '/document/parts/part-1/measure' && method == 'POST') {
+      measureBodies.add(body);
+      return _json(measureAnswer, 200);
     }
 
     if (path == '/document/parts/part-1/extrude-features' && method == 'POST') {
@@ -2333,9 +2405,9 @@ void main() {
       await tester.tap(find.text('View'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
-      await tester.ensureVisible(find.text('Hide Reference Planes'));
+      await tester.ensureVisible(find.text('Hide Origin'));
       await tester.pump();
-      await tester.tap(find.text('Hide Reference Planes'));
+      await tester.tap(find.text('Hide Origin'));
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('toolbar-close')));
       await tester.pump();
@@ -2374,7 +2446,7 @@ void main() {
     });
   });
 
-  testWidgets('the toolbar\'s Hide Reference Planes entry toggles its own label between Hide/Show', (
+  testWidgets('the toolbar\'s Hide Origin entry toggles its own label between Hide/Show', (
     tester,
   ) async {
     final documentApi = DocumentApiClient(
@@ -2402,7 +2474,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
 
-    expect(find.text('Hide Reference Planes'), findsOneWidget);
+    expect(find.text('Hide Origin'), findsOneWidget);
     expect(tester.widget<PartViewport>(find.byType(PartViewport)).referencePlanesHidden, isFalse);
 
     // The toolbar's own max height is now capped to a third of the
@@ -2411,23 +2483,23 @@ void main() {
     // even though it's still in the tree - ensureVisible scrolls the
     // ancestor SingleChildScrollView first, same as any other test
     // targeting content that may not already be on-screen.
-    await tester.ensureVisible(find.text('Hide Reference Planes'));
+    await tester.ensureVisible(find.text('Hide Origin'));
     await tester.pump();
-    await tester.tap(find.text('Hide Reference Planes'));
+    await tester.tap(find.text('Hide Origin'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
 
-    expect(find.text('Show Reference Planes'), findsOneWidget);
+    expect(find.text('Show Origin'), findsOneWidget);
     expect(tester.widget<PartViewport>(find.byType(PartViewport)).referencePlanesHidden, isTrue);
     expect(tester.takeException(), isNull);
 
-    await tester.ensureVisible(find.text('Show Reference Planes'));
+    await tester.ensureVisible(find.text('Show Origin'));
     await tester.pump();
-    await tester.tap(find.text('Show Reference Planes'));
+    await tester.tap(find.text('Show Origin'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
 
-    expect(find.text('Hide Reference Planes'), findsOneWidget);
+    expect(find.text('Hide Origin'), findsOneWidget);
     expect(tester.widget<PartViewport>(find.byType(PartViewport)).referencePlanesHidden, isFalse);
     expect(tester.takeException(), isNull);
   });
@@ -3154,8 +3226,9 @@ void main() {
       await openPanel(tester);
       await tapChip(tester, 'reference-planes');
       await settleRequests(tester);
-      expect(backend.visibilityRequests.single, containsPair('reference_planes', true));
-      expect(backend.referencePlanesHiddenByPart['part-1'], isTrue);
+      // Origin O3a: the Origin chip hides all seven Origin items.
+      expect(backend.visibilityRequests.single, containsPair('origin_item_ids', ['origin', 'x', 'y', 'z', 'XY', 'XZ', 'YZ']));
+      expect(backend.hiddenPlanesByPart['part-1'], {'XY', 'XZ', 'YZ'});
       expect(tester.widget<PartViewport>(find.byType(PartViewport)).referencePlanesHidden, isTrue);
       expect(chipData(tester, 'reference-planes').state, VisibilityChipState.hidden);
     });
@@ -3179,7 +3252,7 @@ void main() {
       await _settleSheet(tester);
       await tester.tap(find.widgetWithText(ListTile, 'Hide'));
       await settleRequests(tester);
-      expect(backend.visibilityRequests.single, containsPair('reference_plane_ids', ['XZ']));
+      expect(backend.visibilityRequests.single, containsPair('origin_item_ids', ['XZ']));
       expect(backend.visibilityRequests.single, containsPair('hidden', true));
       expect(hiddenPlanes(tester), {ReferencePlaneKind.xz});
       await tester.tap(find.byTooltip('Close')); // the tree's own X
@@ -3190,7 +3263,7 @@ void main() {
       // The chip with some hidden hides all three, then showing one from the tree leaves it not "hidden".
       await tapChip(tester, 'reference-planes');
       await settleRequests(tester);
-      expect(backend.visibilityRequests.last, containsPair('reference_planes', true));
+      expect(backend.visibilityRequests.last, containsPair('origin_item_ids', ['origin', 'x', 'y', 'z', 'XY', 'XZ', 'YZ']));
       expect(backend.visibilityRequests.last, containsPair('hidden', true));
       expect(hiddenPlanes(tester), kAllReferencePlanes);
       expect(chipData(tester, 'reference-planes').state, VisibilityChipState.hidden);
@@ -3208,7 +3281,7 @@ void main() {
       await _settleSheet(tester);
       await tester.tap(find.widgetWithText(ListTile, 'Show'));
       await settleRequests(tester);
-      expect(backend.visibilityRequests.last, containsPair('reference_plane_ids', ['YZ']));
+      expect(backend.visibilityRequests.last, containsPair('origin_item_ids', ['YZ']));
       expect(backend.visibilityRequests.last, containsPair('hidden', false));
       expect(hiddenPlanes(tester), {ReferencePlaneKind.xy, ReferencePlaneKind.xz});
     });
@@ -3216,7 +3289,8 @@ void main() {
     testWidgets('what the backend holds when the Part loads is what the screen shows', (tester) async {
       final backend = _FakeDocumentBackend(seedFeatures: twoSketches)
         ..hiddenByPart['part-1'] = {'feature-1'}
-        ..referencePlanesHiddenByPart['part-1'] = true;
+        ..referencePlanesHiddenByPart['part-1'] = true
+        ..hiddenOriginByPart['part-1'] = {'origin', 'x', 'y', 'z'};
       // An existing Part opened: its Hide / Show state comes with it from the backend.
       await pumpScreen(tester, backend, initialPartId: 'part-1');
       expect(tester.widget<PartViewport>(find.byType(PartViewport)).referencePlanesHidden, isTrue);
@@ -5642,10 +5716,10 @@ void main() {
   });
 
   testWidgets(
-    'Bug fix ("XYZ triad hidden behind any open tool panel", docs/roadmap.md): '
-    'PartViewport.anchorTriadAtOrigin is false with no tool panel open, true while the New '
+    'Origin O3a D3: the triad is not painted under a tool panel - PartViewport.showTriad is '
+    'true with no tool panel open, false while the New '
     'Sketch plane picker or an Extrude panel is open (two different tools, not just '
-    'Pattern/Mirror), and false again once that session ends',
+    'Pattern/Mirror), and true again once that session ends',
     (tester) async {
       final backend = _FakeDocumentBackend(
         seedFeatures: [
@@ -5665,10 +5739,10 @@ void main() {
       );
       await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
 
-      bool anchored() => tester.widget<PartViewport>(find.byType(PartViewport)).anchorTriadAtOrigin;
+      bool hidden() => !tester.widget<PartViewport>(find.byType(PartViewport)).showTriad;
 
       // Baseline: nothing open yet.
-      expect(anchored(), isFalse);
+      expect(hidden(), isFalse);
 
       // Tool 1: the "New Sketch" plane picker (a PickerRibbon-backed mode,
       // not a full ResizableToolPanel, but still a Stack overlay covering
@@ -5676,12 +5750,12 @@ void main() {
       await tapStartCommand(tester, 'New Sketch');
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
-      expect(anchored(), isTrue);
+      expect(hidden(), isTrue);
 
       tester.widget<PartViewport>(find.byType(PartViewport)).onBackgroundTap();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
-      expect(anchored(), isFalse);
+      expect(hidden(), isFalse);
 
       // Tool 2: ExtrudePanel, via the same long-press "Extrude" flow the
       // sibling test below exercises in full.
@@ -5700,13 +5774,13 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
       expect(find.byType(ExtrudePanel), findsOneWidget);
-      expect(anchored(), isTrue);
+      expect(hidden(), isTrue);
 
       await tester.ensureVisible(find.text('Cancel'));
       await tester.tap(find.text('Cancel'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
-      expect(anchored(), isFalse);
+      expect(hidden(), isFalse);
       expect(tester.takeException(), isNull);
     },
   );
@@ -15855,6 +15929,159 @@ void main() {
 
       PartViewport viewport(WidgetTester tester) => tester.widget<PartViewport>(find.byType(PartViewport));
 
+      // Origin O3a (docs/origin-scope.md section 7): the Origin point and axes as picks of the feature tools and Measure, and their rows.
+      group('Origin O3a', () {
+        Future<void> openRevolve(WidgetTester tester) async {
+          await _tapTreeRow(tester, 'Sketch 1');
+          await settle(tester);
+          await tapStartCommand(tester, 'Revolve');
+          await _pumpUntil(tester, () => find.textContaining('Select an axis').evaluate().isNotEmpty);
+          await settle(tester);
+        }
+
+        Future<void> waitForPreview(WidgetTester tester) async {
+          await tester.pump(const Duration(milliseconds: 600)); // the Revolve panel's debounced preview
+          await settle(tester);
+        }
+
+        testWidgets('a Revolve about the Z axis picked in 3D sends axis {fixed_axis: z}', (tester) async {
+          final backend = await openPart(tester);
+          await openRevolve(tester);
+          expect(viewport(tester).selectionFilter.originAxis, isTrue, reason: 'the Revolve axis pick takes an Origin axis');
+          viewport(tester).onSelectionToggle!(const SelectionEntityRef(kind: SelectionEntityKind.originAxis, originAxis: 'z'));
+          await waitForPreview(tester);
+          expect(backend.revolveBodies, isNotEmpty);
+          expect(backend.revolveBodies.last['axis'], {'fixed_axis': 'z'});
+          expect(backend.revolveBodies.last.containsKey('axis_ref'), isFalse);
+          expect(find.textContaining('Axis selected'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        });
+
+        testWidgets('code review, D5: an edge of another placed occurrence is no Revolve axis; the part\'s own edge is', (tester) async {
+          final backend = await openPart(tester);
+          await openRevolve(tester);
+          final toggle = viewport(tester).onSelectionToggle!;
+          const foreign = SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: 'feature-2', id: 3, occurrenceId: 'asm-1');
+          toggle(foreign);
+          await waitForPreview(tester);
+          expect(viewport(tester).selectedEntities, isNot(contains(foreign)));
+          expect(backend.revolveBodies.where((b) => b['axis'] != null), isEmpty, reason: 'nothing sent for it');
+          expect(find.text('The axis must be in this part'), findsOneWidget);
+          toggle(const SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: 'feature-2', id: 3));
+          await waitForPreview(tester);
+          expect(backend.revolveBodies.last['axis'], {'edge_ref': {'body_id': 'feature-2', 'shape_type': 'edge', 'index': 3}});
+        });
+
+        testWidgets('a Revolve about the Z axis picked from the tree sends axis {fixed_axis: z}', (tester) async {
+          final backend = await openPart(tester);
+          await openRevolve(tester);
+          final probe = _TreeProbe(tester);
+          probe.model.openAll(['#origin']);
+          await settle(tester);
+          final z = probe.rowOf('#axis:z');
+          expect(z.pick, AssemblyPickState.pickable, reason: 'the tree is a picker of the live part\'s axes while Revolve is open');
+          expect(probe.rowOf('#point:origin').pick, AssemblyPickState.none, reason: 'a point is no axis');
+          probe.view.onRowPick!(z);
+          await waitForPreview(tester);
+          expect(backend.revolveBodies.last['axis'], {'fixed_axis': 'z'});
+          expect(viewport(tester).selectedEntities,
+              contains(const SelectionEntityRef(kind: SelectionEntityKind.originAxis, originAxis: 'z')),
+              reason: 'the picked axis is highlighted in 3D');
+          expect(tester.takeException(), isNull);
+        });
+
+        testWidgets('a three-point plane through the origin sends {fixed_point: origin}', (tester) async {
+          final backend = await openPart(tester, openTree: false);
+          await toggleSelectionMode(tester);
+          final toggle = viewport(tester).onSelectionToggle!;
+          toggle(const SelectionEntityRef(kind: SelectionEntityKind.originPoint));
+          toggle(const SelectionEntityRef(kind: SelectionEntityKind.vertex, bodyId: 'feature-2', id: 1));
+          toggle(const SelectionEntityRef(kind: SelectionEntityKind.vertex, bodyId: 'feature-2', id: 2));
+          await settle(tester);
+          await tester.tap(find.text('Create Plane (Three Points)'));
+          await settle(tester);
+          await settle(tester);
+          expect(backend.createPlaneBodies, isNotEmpty);
+          final body = backend.createPlaneBodies.last;
+          expect(body['plane_type'], 'three_points');
+          expect(body['point_refs'], [
+            {'vertex_ref': {'body_id': 'feature-2', 'shape_type': 'vertex', 'index': 1}},
+            {'vertex_ref': {'body_id': 'feature-2', 'shape_type': 'vertex', 'index': 2}},
+            {'fixed_point': 'origin'},
+          ]);
+        });
+
+        testWidgets('hiding the Y axis from its row hides that one item', (tester) async {
+          final backend = await openPart(tester);
+          await _tapTreeRow(tester, 'Origin');
+          final origin = _TreeProbe(tester).rowOf('#origin');
+          expect(origin.count, 7, reason: 'version 7: the point, three axes, three planes');
+          await _tapTreeRow(tester, 'Y axis');
+          await settle(tester);
+          expect(_TreeProbe(tester).model.selectedKey, '#axis:y');
+          expect(viewport(tester).selectedEntities, {const SelectionEntityRef(kind: SelectionEntityKind.originAxis, originAxis: 'y')});
+          expect(find.byKey(const ValueKey('tree-bar-edit')), findsNothing, reason: 'an Origin item is no feature');
+          await tester.tap(find.byKey(const ValueKey('tree-bar-hide')));
+          await settle(tester);
+          await settle(tester);
+          expect(backend.visibilityRequests.last, containsPair('origin_item_ids', ['y']));
+          expect(backend.visibilityRequests.last, containsPair('hidden', true));
+          expect(viewport(tester).hiddenOriginItems, {'y'});
+          expect(_TreeProbe(tester).rowOf('#axis:y').hidden, isTrue);
+          expect(_TreeProbe(tester).rowOf('#axis:x').hidden, isFalse);
+          expect(_TreeProbe(tester).rowOf('#point:origin').hidden, isFalse);
+        });
+
+        testWidgets('Show / Hide Origin hides all seven items', (tester) async {
+          final backend = await openPart(tester, openTree: false);
+          await openToolbar(tester);
+          await tester.tap(find.text('View'));
+          await settle(tester);
+          await tester.ensureVisible(find.text('Hide Origin'));
+          await tester.pump();
+          await tester.tap(find.text('Hide Origin'));
+          await settle(tester);
+          await settle(tester);
+          expect(backend.visibilityRequests.last, containsPair('origin_item_ids', ['origin', 'x', 'y', 'z', 'XY', 'XZ', 'YZ']));
+          expect(viewport(tester).hiddenOriginItems, {'origin', 'x', 'y', 'z'});
+          expect(viewport(tester).referencePlanesHidden, isTrue);
+        });
+
+        testWidgets('Measure: point to plane and axis to axis send origin_item and show the backend\'s numbers', (tester) async {
+          final backend = await openPart(tester);
+          await tapStartCommand(tester, 'Measure', tab: 'evaluate');
+          await settle(tester);
+          expect(viewport(tester).selectionFilter.originPoint && viewport(tester).selectionFilter.originAxis, isTrue);
+          // The origin point (3D) to the XY plane (its tree row): test_measure_origin's numbers for a point 5 off a plane.
+          backend.measureAnswer = {'distance': 5.0, 'point_a': [0.0, 0.0, 0.0], 'point_b': [0.0, 0.0, 5.0], 'delta': [0.0, 0.0, 5.0]};
+          final toggle = viewport(tester).onSelectionToggle!;
+          toggle(const SelectionEntityRef(kind: SelectionEntityKind.originPoint));
+          toggle(const SelectionEntityRef(kind: SelectionEntityKind.referencePlane, referencePlaneKind: ReferencePlaneKind.xy));
+          await settle(tester);
+          expect(backend.measureBodies.last['refs'], [
+            {'occurrence_id': '', 'origin_item': 'origin'},
+            {'occurrence_id': '', 'origin_item': 'XY'},
+          ]);
+          expect(find.text('5 mm'), findsWidgets);
+          // Two crossing Origin axes: distance 0, at 90 degrees.
+          backend.measureAnswer = {'distance': 0.0, 'angle_degrees': 90.0, 'point_a': [0.0, 0.0, 0.0], 'point_b': [0.0, 0.0, 0.0], 'delta': [0.0, 0.0, 0.0]};
+          toggle(const SelectionEntityRef(kind: SelectionEntityKind.originAxis, originAxis: 'x'));
+          toggle(const SelectionEntityRef(kind: SelectionEntityKind.originAxis, originAxis: 'z'));
+          await settle(tester);
+          expect(backend.measureBodies.last['refs'], [
+            {'occurrence_id': '', 'origin_item': 'x'},
+            {'occurrence_id': '', 'origin_item': 'z'},
+          ]);
+          expect(find.text('Angle'), findsOneWidget);
+          expect(find.text('90°'), findsOneWidget);
+          // A created plane is not measured: its pick is ignored.
+          toggle(const SelectionEntityRef(kind: SelectionEntityKind.createPlane, planeFeatureId: 'feature-3'));
+          await settle(tester);
+          expect(viewport(tester).selectedEntities.length, 2);
+          expect(tester.takeException(), isNull);
+        });
+      });
+
       testWidgets('a part opened alone: the part is the live root, its folders then its features in build order', (tester) async {
         await openPart(tester);
         final probe = _TreeProbe(tester);
@@ -15866,11 +16093,12 @@ void main() {
         expect(rows['#bodies']!.open, isFalse, reason: 'folders start collapsed');
         expect(rows['#feature:feature-2']!.label, 'Extrude 1');
         expect(rows['#feature:feature-2']!.type, 'extrude');
+        // Origin O3a: Planes first, so the folder is still on screen once the Origin's seven rows open above it.
+        await _tapTreeRow(tester, 'Planes');
         await _tapTreeRow(tester, 'Bodies');
         await _tapTreeRow(tester, 'Origin');
-        await _tapTreeRow(tester, 'Planes');
         expect(rowKeys(tester), [
-          '', '#origin', '#plane:xy', '#plane:xz', '#plane:yz', '#bodies', '#body:feature-2', '#planes', '#plane:feature:feature-3',
+          '', '#origin', '#point:origin', '#axis:x', '#axis:y', '#axis:z', '#plane:xy', '#plane:xz', '#plane:yz', '#bodies', '#body:feature-2', '#planes', '#plane:feature:feature-3',
           '#feature:feature-1', '#feature:feature-2', '#feature:feature-3', '#rollback',
         ]);
         expect(find.descendant(of: find.byType(AssemblyTreeView), matching: find.text('Body 1')), findsOneWidget);
@@ -15880,11 +16108,11 @@ void main() {
         await openPart(tester);
         await _tapTreeRow(tester, 'Origin');
         final origin = _TreeProbe(tester).model.visibleRows().firstWhere((r) => r.key == '#origin');
-        expect((origin.kind, origin.count, origin.open), (AssemblyRowKind.originFolder, 3, true));
+        expect((origin.kind, origin.count, origin.open), (AssemblyRowKind.originFolder, 7, true));
         expect(find.descendant(of: find.byKey(const ValueKey('tree-row:#origin')), matching: find.byIcon(Icons.open_with)), findsOneWidget);
         expect(find.descendant(of: find.byKey(const ValueKey('tree-row:#planes')), matching: find.byIcon(Icons.folder_outlined)), findsOneWidget,
             reason: 'the other folders keep the folder glyph');
-        expect(find.descendant(of: find.byKey(const ValueKey('tree-row:#origin')), matching: find.text('3')), findsOneWidget);
+        expect(find.descendant(of: find.byKey(const ValueKey('tree-row:#origin')), matching: find.text('7')), findsOneWidget);
         await _tapTreeRow(tester, 'XY plane');
         await settle(tester);
         expect(_TreeProbe(tester).model.selectedKey, '#plane:xy');
@@ -16451,7 +16679,7 @@ void main() {
         await tester.tap(find.widgetWithText(ListTile, 'Show'));
         await settle(tester);
         await settle(tester);
-        expect(backend.visibilityRequests.last, containsPair('reference_plane_ids', ['XZ']));
+        expect(backend.visibilityRequests.last, containsPair('origin_item_ids', ['XZ']));
         expect(backend.visibilityRequests.last, containsPair('hidden', false));
         expect(_TreeProbe(tester).model.visibleRows().firstWhere((r) => r.key == '#plane:xz').hidden, isFalse);
 
@@ -16554,10 +16782,11 @@ void main() {
       testWidgets('open live folders come back when the document is opened again, in either lens', (tester) async {
         SharedPreferences.setMockInitialValues({});
         await openPart(tester, filePath: '/docs/p.didsa');
-        await _tapTreeRow(tester, 'Origin');
-        await _tapTreeRow(tester, 'Bodies');
+        // Origin O3a: Planes first, so the folder is still on screen once the Origin's seven rows open above it.
         await _tapTreeRow(tester, 'Planes');
-        expect(await tester.runAsync(() => AssemblyTreeOpenStore.read('file:/docs/p.didsa')), ['#origin', '#bodies', '#planes']);
+        await _tapTreeRow(tester, 'Bodies');
+        await _tapTreeRow(tester, 'Origin');
+        expect(await tester.runAsync(() => AssemblyTreeOpenStore.read('file:/docs/p.didsa')), ['#planes', '#bodies', '#origin']);
         await tester.pumpWidget(const SizedBox());
         await tester.pump();
 
@@ -18785,6 +19014,35 @@ void main() {
       }
 
       String labelOf(WidgetTester tester, String key) => _TreeProbe(tester).model.visibleRows().firstWhere((r) => r.key == key).label;
+
+      testWidgets('Origin O3a, D5: a feature picker (Revolve\'s axis) locks another part\'s Origin rows; the live part\'s axes stay pickable',
+          (tester) async {
+        final backend = await openNested(tester, configure: (b) {
+          brackets(b, 1);
+          b.features.add({'type': 'sketch', 'id': 'feature-1', 'sketch_id': 'sketch-1', 'locked': false, 'produces': 'sketch'});
+        });
+        await switchLens(tester, 'Part');
+        await tapQuickButton(tester, 'quick-tree-fab');
+        await settle(tester);
+        final probe = _TreeProbe(tester);
+        probe.model.openAll(['plate', 'plate#origin', '#origin']);
+        await settle(tester);
+        expect(probe.rowOf('plate#axis:z').pick, AssemblyPickState.none, reason: 'no picker yet');
+        await probe.tapRow('#feature:feature-1');
+        await settle(tester);
+        await tapStartCommand(tester, 'Revolve');
+        await _pumpUntil(tester, () => find.textContaining('Select an axis').evaluate().isNotEmpty);
+        await settle(tester);
+        final locked = probe.rowOf('plate#axis:z');
+        expect(locked.pick, AssemblyPickState.locked);
+        expect(locked.pickReason, AssemblyPicker.otherPartsOriginReasonText);
+        for (final key in ['plate#point:origin', 'plate#plane:xy']) {
+          expect(probe.rowOf(key).pick, AssemblyPickState.locked, reason: key);
+        }
+        expect(probe.rowOf('#axis:z').pick, AssemblyPickState.pickable);
+        expect(backend.revolveBodies, isEmpty);
+        expect(tester.takeException(), isNull);
+      });
 
       testWidgets('a Part saved as bracket.didsa named "Mount plate" reads "bracket (Mount plate)"', (tester) async {
         await openNested(tester, layout: desktop(), configure: (b) => brackets(b, 1));
