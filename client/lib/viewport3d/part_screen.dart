@@ -5349,8 +5349,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
 
   /// Origin O4 (code review): [_mateSelectionFilter] for a Width or Symmetric mate ([_selectionFilter]): faces and the Origin planes.
   static const _widthMateSelectionFilter = SelectionFilterState(
-    vertex: true,
-    edge: true,
+    // Medium review: no vertex or edge either (a Width side is a face or an Origin plane; one at a face's border took its pick).
+    vertex: false,
+    edge: false,
     face: true,
     body: false,
     component: false,

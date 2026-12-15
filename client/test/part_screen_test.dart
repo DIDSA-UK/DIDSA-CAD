@@ -19232,6 +19232,7 @@ void main() {
           await settle(tester);
           filter = viewport(tester).selectionFilter;
           expect((filter.face, filter.plane, filter.createPlane, filter.originPoint, filter.originAxis), (true, true, false, false, false));
+          expect((filter.vertex, filter.edge), (false, false), reason: 'medium review: a Width side is a face or an Origin plane');
           expect(viewport(tester).inHandOriginEnabled, isFalse);
         });
 

@@ -4605,10 +4605,12 @@ def _mate_to_origin_mates(occurrence_id: str) -> list[Mate]:
 
 def _origin_planes_mated_to_root(part, occurrence_id: str) -> set[str]:
     """The Origin planes ("XY", "XZ", "YZ") [occurrence_id] already has a COINCIDENT mate to the root's same plane for (either side
-    first), as Mate to origin makes them: it makes only the ones missing."""
+    first), as Mate to origin makes them: aligned and not suppressed (medium review: a suppressed one holds nothing, and an anti-aligned
+    or Closest one - a Closest coincident plane pair solves face to face, anti-aligned - beside two aligned ones would be a reflection).
+    It makes only the ones missing; beside such a mate its own aligned one cannot be met, and the solve refuses it, storing nothing."""
     found: set[str] = set()
     for mate in part.mates:
-        if mate.type != MateType.COINCIDENT or len(mate.references) != 2:
+        if mate.type != MateType.COINCIDENT or len(mate.references) != 2 or mate.suppressed or mate.alignment != MATE_ALIGNED:
             continue
         sides = {
             (r.occurrence_id, getattr(r.plane_ref.fixed_plane, "value", r.plane_ref.fixed_plane))

@@ -78,11 +78,10 @@ class SelectionFilterState {
 
   /// On-device feedback: gates both `SelectionEntityKind.referencePlane` and
   /// `.createPlane` hover/hit-testing (see `part_viewport.dart`'s
-  /// `_hoverHitTestPlanes`) - a single field for both plane kinds, not a
-  /// separate pair the way `vertex`/`edge`/`face` each get their own,
-  /// since no picking mode so far has needed to tell them apart (C5's own
-  /// `contextActionsFor` already treats them as one interchangeable
-  /// "plane-like" category). Added after C5 shipped planes as a selectable
+  /// `_hoverHitTestPlanes`). Origin O4: a created Plane also needs
+  /// [createPlane] (on by default), which New Mate turns off - the one
+  /// picking mode so far that tells the two apart (C5's own
+  /// `contextActionsFor` treats them as one "plane-like" category). Added after C5 shipped planes as a selectable
   /// kind with no filter field at all - every picking mode up to and
   /// including the "Add" FAB's Fillet entry, `PartScreen._filletSelectionFilter`,
   /// needs a real way to turn planes off, not just the mesh/sketch kinds

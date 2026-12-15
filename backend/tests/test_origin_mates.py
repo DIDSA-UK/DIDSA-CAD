@@ -263,6 +263,36 @@ def test_mate_to_origin_twice_is_refused_and_a_partial_one_is_completed():
     assert (status["status"], status["dof"]) == ("fully_constrained", 0)
 
 
+def test_a_suppressed_or_unaligned_origin_mate_does_not_count_as_made():
+    """Medium review: a suppressed origin mate holds nothing, and a hand-made one that is not aligned is not Mate to origin's."""
+    driven = _part()
+    _box(driven)
+    root_id = _assembly({"occ-a": (driven, (40.0, 30.0, 5.0), (0.0, 0.0, 1.0), 0.0)})
+    assert _mate_to_origin(root_id).status_code == 201
+    for mate in client.get(f"/document/parts/{root_id}/mates").json():
+        assert client.patch(f"/document/parts/{root_id}/mates/{mate['id']}", json={"suppressed": True}).status_code == 200
+    again = _mate_to_origin(root_id)
+    assert again.status_code == 201, again.text
+    assert len(again.json()) == 3
+
+    # A hand-made anti-aligned XY does not count (it is not Mate to origin's): Mate to origin adds its own aligned XY, which cannot be met beside it, and stores nothing.
+    other = _part()
+    _box(other)
+    root_c = _assembly({"occ-a": (other, (0.0, 0.0, 0.0), (0.0, 0.0, 1.0), 0.0)})
+    anti = _mate(
+        root_c,
+        "coincident",
+        _origin("occ-a", plane_ref={"fixed_plane": "XY"}),
+        _origin("", plane_ref={"fixed_plane": "XY"}),
+        alignment="anti_aligned",
+    )
+    assert anti.status_code == 201, anti.text
+    refused = _mate_to_origin(root_c)
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"]["type"] == "mate_solve_did_not_converge"
+    assert len(client.get(f"/document/parts/{root_c}/mates").json()) == 1
+
+
 def test_a_grounded_component_refuses_mate_to_origin_and_nothing_is_stored():
     driven = _part()
     _box(driven)
