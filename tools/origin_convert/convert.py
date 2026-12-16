@@ -286,7 +286,7 @@ def convert_text(text: str, label: str, kept: list[str]) -> tuple[str | None, st
     if text.endswith("\n"):
         out += "\n"
     if "\r\n" in text:
-        out = out.replace("\n", "\r\n") # (a file written on Windows keeps its line ends; a newline inside a JSON string is escaped, so only the layout changes)
+        out = out.replace("\n", "\r\n") # (a file written on Windows keeps its line ends, all of them CRLF if it has any CRLF; a newline inside a JSON string is escaped, so only the layout changes)
     if version == TARGET_VERSION and out == text:
         return None, "already version 2"
     count = len(kept) - before
@@ -357,14 +357,16 @@ def run(paths: list[Path], out: Path | None, in_place: bool, dry_run: bool = Fal
                         destination.write_text(new_text, encoding="utf-8", newline="")
                 elif new_text is not None:
                     temporary = source.with_name(source.name + ".converting")
+                    made_backup = False
                     try:
                         temporary.write_text(new_text, encoding="utf-8", newline="")
+                        made_backup = True  # (the run refused above when a backup was already there: one found now is this call's, whole or half-written)
                         shutil.copy2(source, backup)
                         os.replace(temporary, source)
                     except Exception:
                         temporary.unlink(missing_ok=True) # (nothing half-done is left: a rerun is not stopped by a stale backup or temporary)
-                        if backup.exists() and backup.read_bytes() == source.read_bytes():
-                            backup.unlink()
+                        if made_backup:
+                            backup.unlink(missing_ok=True)
                         raise
             results.append(Result(source, "unchanged" if new_text is None else "converted", detail, destination, kept))
         except Exception as error:  # noqa: BLE001 - report every file that cannot be converted, and go on with the rest

@@ -307,6 +307,23 @@ def test_a_failed_in_place_write_leaves_no_backup_to_stop_a_rerun(project, monke
     assert [r.status for r in convert.run([target], None, in_place=True)] == ["converted"]  # the rerun is not stopped
 
 
+def test_a_backup_copy_that_fails_half_way_leaves_nothing_behind(project, monkeypatch):
+    target = project / "loose" / "SHORT_RAIL_001.DIDSAprt"
+    before = target.read_bytes()
+
+    def half_copy(source, destination, **_kwargs):
+        Path(destination).write_bytes(Path(source).read_bytes()[:10])  # a disk that fills up part-way
+        raise OSError("disk full")
+
+    monkeypatch.setattr(convert.shutil, "copy2", half_copy)
+    results = convert.run([target], None, in_place=True)
+    assert [r.status for r in results] == ["failed"]
+    assert target.read_bytes() == before
+    assert not target.with_name(target.name + ".v1").exists()
+    monkeypatch.undo()
+    assert [r.status for r in convert.run([target], None, in_place=True)] == ["converted"]
+
+
 def test_keep_the_shape(project, tmp_path):
     """Section 12: a constraint naming the old origin Point of a sketch whose part origin projects elsewhere is moved to a new Fixed Point at the
     old place, so the sketch keeps its shape. In `Frame_A.didsa` the part origin projects to (30, 0) in one sketch and nothing names the old
