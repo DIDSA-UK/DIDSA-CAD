@@ -59,13 +59,12 @@ class PartDto {
   final MaterialAssignmentDto? defaultMaterial;
   final Map<String, MaterialAssignmentDto> bodyMaterialAssignments;
 
-  /// Hide / Show, saved with the Part (`PATCH /parts/{id}/visibility`): the Features the user has hidden, and whether the
-  /// three default reference planes are.
+  /// Hide / Show, saved with the Part (`PATCH /parts/{id}/visibility`): the Features the user has hidden (the Origin items are
+  /// [hiddenOriginItems]).
   final List<String> hiddenFeatureIds;
 
   /// Origin O3a: which of the seven Origin items are hidden ([kOriginItemIds]: `"origin"`, `"x"`, `"y"`, `"z"`, `"XY"`, `"XZ"`,
-  /// `"YZ"`), from `hidden_origin_items`; an older backend's plane fields read as just the planes (see
-  /// [hiddenOriginItemsFromJson]).
+  /// `"YZ"`), from `hidden_origin_items` (see [hiddenOriginItemsFromJson]).
   final Set<String> hiddenOriginItems;
 
   /// Which default planes are hidden: `"XY"`, `"XZ"`, `"YZ"` (the planes of [hiddenOriginItems]).
@@ -124,23 +123,11 @@ const List<String> kReferencePlaneApiValues = ['XY', 'XZ', 'YZ'];
 /// the order the tree lists them.
 const List<String> kOriginItemIds = ['origin', 'x', 'y', 'z', 'XY', 'XZ', 'YZ'];
 
-/// Reads which Origin items are hidden from a Part or visibility response: `hidden_origin_items` when present, otherwise (an
-/// older backend) just the planes [hiddenReferencePlanesFromJson] reads.
+/// Reads which Origin items are hidden from a Part or visibility response: `hidden_origin_items` (none hidden when absent).
 Set<String> hiddenOriginItemsFromJson(Map<String, dynamic> json) {
   final list = json['hidden_origin_items'];
   if (list is List) return list.whereType<String>().where(kOriginItemIds.contains).toSet();
-  return hiddenReferencePlanesFromJson(json);
-}
-
-/// Reads which default planes are hidden from a Part or visibility response: the per-plane `hidden_reference_planes` list
-/// when present, otherwise the older `reference_planes_hidden` bool (true meaning all three), so a new client still works
-/// against an old backend.
-Set<String> hiddenReferencePlanesFromJson(Map<String, dynamic> json) {
-  final list = json['hidden_reference_planes'];
-  if (list is List) {
-    return list.whereType<String>().where(kReferencePlaneApiValues.contains).toSet();
-  }
-  return json['reference_planes_hidden'] == true ? {...kReferencePlaneApiValues} : <String>{};
+  return <String>{};
 }
 
 /// `PATCH /parts/{part_id}/visibility` response: a Part's whole Hide / Show state. The client replaces its copy with this,
@@ -987,8 +974,7 @@ class FeatureDto {
   final Map<int, ChamferEdgeOptionsDto> edgeOptions;
 
   /// Prompt F: only on a `"revolve"` / `"revolve_surface"` Feature whose axis
-  /// is a Sketch Line: that Line (from [axis], or an older backend's
-  /// `axis_ref`). Null for an axis of another kind (O3a): read [axis].
+  /// is a Sketch Line: that Line (from [axis]). Null for an axis of another kind (O3a): read [axis].
   final SketchEntityRefDto? axisRef;
 
   /// Prompt F: only present on a `"revolve"` Feature - the sweep angle in
@@ -1563,14 +1549,11 @@ class FeatureDto {
               (k, v) => MapEntry(int.parse(k), ChamferEdgeOptionsDto.fromJson(v as Map<String, dynamic>)),
             ) ??
             const {},
-        // A Revolve's axis is a Sketch line ref; a Helix curve feature's `axis_ref` is a plane ref
-        // (`fixed_plane` / `face_ref` / `plane_feature_id`) and has no `sketch_id` - reading it as a
-        // line ref threw, so the create response and the whole feature list failed to parse.
-        axisRef: json['axis_ref'] is Map<String, dynamic> && (json['axis_ref'] as Map<String, dynamic>).containsKey('sketch_id')
-            ? SketchEntityRefDto.fromJson(json['axis_ref'] as Map<String, dynamic>)
-            : (json['axis'] is Map<String, dynamic> && (json['axis'] as Map<String, dynamic>)['sketch_line_ref'] is Map<String, dynamic>
-                ? SketchEntityRefDto.fromJson((json['axis'] as Map<String, dynamic>)['sketch_line_ref'] as Map<String, dynamic>)
-                : null),
+        // A Revolve's axis is `axis` (an axis reference); its Sketch Line, when it is one. (A Helix curve feature's `axis_ref` is a
+        // plane ref and is `helixAxisRef`'s, not read here.)
+        axisRef: json['axis'] is Map<String, dynamic> && (json['axis'] as Map<String, dynamic>)['sketch_line_ref'] is Map<String, dynamic>
+            ? SketchEntityRefDto.fromJson((json['axis'] as Map<String, dynamic>)['sketch_line_ref'] as Map<String, dynamic>)
+            : null,
         angle: (json['angle'] as num?)?.toDouble(),
         mode: json['mode'] as String?,
         profileRefs: (json['profile_refs'] as List?)
@@ -4039,17 +4022,14 @@ class DocumentApiClient {
       );
 
   /// Hides ([hidden] true) or shows every target named: explicit [featureIds], whole [categories] (`plane`, `sketch`,
-  /// `curve`, `body`, `surface`, resolved on the server from each Feature's `produces` when the call is made) and the
-  /// default reference planes ([referencePlanes] for all three, [referencePlaneIds] for single ones: `"XY"`, `"XZ"`,
-  /// `"YZ"`), and Origin items ([originItemIds], any of [kOriginItemIds]; Origin O3a). At least one target is needed. Returns
+  /// `curve`, `body`, `surface`, resolved on the server from each Feature's `produces` when the call is made) and
+  /// Origin items ([originItemIds], any of [kOriginItemIds]; Origin O3a). At least one target is needed. Returns
   /// the Part's whole state.
   Future<PartVisibilityDto> setVisibility(
     String partId, {
     required bool hidden,
     List<String> featureIds = const [],
     List<String> categories = const [],
-    bool referencePlanes = false,
-    List<String> referencePlaneIds = const [],
     List<String> originItemIds = const [],
   }) =>
       _send(
@@ -4060,8 +4040,6 @@ class DocumentApiClient {
                 'hidden': hidden,
                 'feature_ids': featureIds,
                 'categories': categories,
-                'reference_planes': referencePlanes,
-                if (referencePlaneIds.isNotEmpty) 'reference_plane_ids': referencePlaneIds,
                 if (originItemIds.isNotEmpty) 'origin_item_ids': originItemIds,
               }),
             ),

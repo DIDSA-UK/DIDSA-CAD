@@ -2009,7 +2009,7 @@ void main() {
                 'type': 'revolve',
                 'id': 'r1',
                 'sketch_feature_id': 'sf',
-                'axis_ref': {'sketch_id': 's', 'entity_type': 'line', 'entity_id': 'l'},
+                'axis': {'sketch_line_ref': {'sketch_id': 's', 'entity_type': 'line', 'entity_id': 'l'}},
                 'angle': 360.0,
                 'mode': 'boss',
                 'thickness': 2.0,
@@ -3383,29 +3383,29 @@ void main() {
   });
 
   group('Hide / Show as Part state', () {
-    test('PartDto reads hidden_feature_ids and reference_planes_hidden, defaulting to nothing hidden', () {
+    test('PartDto reads hidden_feature_ids and hidden_origin_items, defaulting to nothing hidden', () {
       final withState = PartDto.fromJson({
         'id': 'p',
         'name': 'P',
         'feature_ids': <String>[],
         'hidden_feature_ids': ['f1', 'f2'],
-        'reference_planes_hidden': true,
+        'hidden_origin_items': ['XY', 'XZ', 'YZ'],
       });
       expect(withState.hiddenFeatureIds, ['f1', 'f2']);
       expect(withState.referencePlanesHidden, isTrue);
 
-      final oldBackend = PartDto.fromJson({'id': 'p', 'name': 'P', 'feature_ids': <String>[]});
-      expect(oldBackend.hiddenFeatureIds, isEmpty);
-      expect(oldBackend.referencePlanesHidden, isFalse);
+      final none = PartDto.fromJson({'id': 'p', 'name': 'P', 'feature_ids': <String>[]});
+      expect(none.hiddenFeatureIds, isEmpty);
+      expect(none.referencePlanesHidden, isFalse);
+      expect(none.hiddenOriginItems, isEmpty);
     });
 
-    test('PartDto reads the per-plane list, and falls back to the old bool (true = all three)', () {
+    test('PartDto reads the Origin items; planes derive from them; the removed plane fields are not read', () {
       final one = PartDto.fromJson({
         'id': 'p',
         'name': 'P',
         'feature_ids': <String>[],
-        'hidden_reference_planes': ['XZ'],
-        'reference_planes_hidden': false,
+        'hidden_origin_items': ['XZ'],
       });
       expect(one.hiddenReferencePlanes, {'XZ'});
       expect(one.referencePlanesHidden, isFalse);
@@ -3414,43 +3414,24 @@ void main() {
         'id': 'p',
         'name': 'P',
         'feature_ids': <String>[],
-        'hidden_reference_planes': ['YZ', 'XY', 'XZ', 'bogus'],
+        'hidden_origin_items': ['YZ', 'XY', 'XZ', 'bogus', 'x'],
       });
       expect(list.hiddenReferencePlanes, {'XY', 'XZ', 'YZ'});
       expect(list.referencePlanesHidden, isTrue);
 
-      final oldBool = PartDto.fromJson({
+      final removedFields = PartDto.fromJson({
         'id': 'p',
         'name': 'P',
         'feature_ids': <String>[],
         'reference_planes_hidden': true,
+        'hidden_reference_planes': ['XY'],
       });
-      expect(oldBool.hiddenReferencePlanes, {'XY', 'XZ', 'YZ'});
-      expect(PartVisibilityDto.fromJson({'reference_planes_hidden': true}).hiddenReferencePlanes, {'XY', 'XZ', 'YZ'});
+      expect(removedFields.hiddenOriginItems, isEmpty);
+      expect(PartVisibilityDto.fromJson({'reference_planes_hidden': true}).hiddenOriginItems, isEmpty);
       expect(PartVisibilityDto.fromJson({'hidden_feature_ids': []}).hiddenReferencePlanes, isEmpty);
     });
 
-    test('setVisibility sends reference_plane_ids only when given', () async {
-      final bodies = <Map<String, dynamic>>[];
-      final client = DocumentApiClient(
-        httpClient: MockClient((request) async {
-          bodies.add(jsonDecode(request.body) as Map<String, dynamic>);
-          return http.Response(
-            jsonEncode({'hidden_feature_ids': [], 'hidden_reference_planes': ['XZ'], 'reference_planes_hidden': false}),
-            200,
-            headers: {'content-type': 'application/json'},
-          );
-        }),
-      );
-      final state = await client.setVisibility('part-1', hidden: true, referencePlaneIds: ['XZ']);
-      expect(bodies.single['reference_plane_ids'], ['XZ']);
-      expect(bodies.single['reference_planes'], false);
-      expect(state.hiddenReferencePlanes, {'XZ'});
-      await client.setVisibility('part-1', hidden: true, referencePlanes: true);
-      expect(bodies.last.containsKey('reference_plane_ids'), isFalse);
-    });
-
-    test('setVisibility PATCHes the visibility route and returns the Part\'s whole state', () async {
+    test('setVisibility PATCHes the visibility route with the targets given and returns the Part\'s whole state', () async {
       http.Request? captured;
       final client = DocumentApiClient(
         httpClient: MockClient((request) async {
@@ -3458,7 +3439,7 @@ void main() {
           return http.Response(
             jsonEncode({
               'hidden_feature_ids': ['f1'],
-              'reference_planes_hidden': true,
+              'hidden_origin_items': ['XY', 'XZ', 'YZ'],
             }),
             200,
             headers: {'content-type': 'application/json'},
@@ -3471,7 +3452,7 @@ void main() {
         hidden: true,
         featureIds: ['f1'],
         categories: ['sketch'],
-        referencePlanes: true,
+        originItemIds: ['XY', 'XZ', 'YZ'],
       );
 
       expect(captured!.method, 'PATCH');
@@ -3480,7 +3461,7 @@ void main() {
         'hidden': true,
         'feature_ids': ['f1'],
         'categories': ['sketch'],
-        'reference_planes': true,
+        'origin_item_ids': ['XY', 'XZ', 'YZ'],
       });
       expect(state.hiddenFeatureIds, {'f1'});
       expect(state.referencePlanesHidden, isTrue);
@@ -3533,7 +3514,6 @@ void main() {
                 'id': 'r1',
                 'sketch_feature_id': 'sf',
                 'axis': {'fixed_axis': 'z'},
-                'axis_ref': null,
                 'angle': 360.0,
                 'mode': 'boss',
                 'locked': false,
@@ -3552,7 +3532,7 @@ void main() {
       expect(bodies.last['axis'], {'edge_ref': {'body_id': 'b', 'shape_type': 'edge', 'index': 3}});
     });
 
-    test('an older answer with only axis_ref still reads its Sketch Line', () {
+    test('a Revolve answer reads its Sketch Line from `axis.sketch_line_ref`', () {
       final dto = FeatureDto.fromJson({
         'type': 'revolve',
         'id': 'r1',
@@ -3578,18 +3558,15 @@ void main() {
       expect(MeasurementResultDto.fromJson({'distance': 5.0}).angleDegrees, isNull);
     });
 
-    test('Part and visibility answers read hidden_origin_items; an older answer reads its planes; setVisibility sends origin_item_ids', () async {
+    test('Part and visibility answers read hidden_origin_items only; setVisibility sends origin_item_ids', () async {
       final part = PartDto.fromJson({
         'id': 'p',
         'name': 'P',
         'feature_ids': [],
         'hidden_origin_items': ['origin', 'y', 'XZ', 'bogus'],
-        'hidden_reference_planes': ['XZ'],
       });
       expect(part.hiddenOriginItems, {'origin', 'y', 'XZ'});
       expect(part.hiddenReferencePlanes, {'XZ'});
-      expect(PartDto.fromJson({'id': 'p', 'name': 'P', 'feature_ids': [], 'reference_planes_hidden': true}).hiddenOriginItems,
-          {'XY', 'XZ', 'YZ'});
       final bodies = <Map<String, dynamic>>[];
       final client = DocumentApiClient(
         httpClient: MockClient((request) async {

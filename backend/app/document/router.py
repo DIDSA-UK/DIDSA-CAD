@@ -573,13 +573,8 @@ def _part_response(part: Part) -> PartResponse:
 
 
 def _origin_visibility_fields(part: Part) -> dict:
-    """A Part's hidden Origin items (`docs/origin-scope.md` section 4.2), in `ORIGIN_ITEM_IDS` order, and the transition fields derived
-    from them (its planes, and whether all three are hidden; removed by O5a's cleanup)."""
-    return {
-        "hidden_origin_items": [item for item in ORIGIN_ITEM_IDS if item in part.hidden_origin_items],
-        "hidden_reference_planes": sorted(part.hidden_reference_planes),
-        "reference_planes_hidden": part.reference_planes_hidden,
-    }
+    """A Part's hidden Origin items (`docs/origin-scope.md` section 4.2), in `ORIGIN_ITEM_IDS` order."""
+    return {"hidden_origin_items": [item for item in ORIGIN_ITEM_IDS if item in part.hidden_origin_items]}
 
 
 def _subshape_ref_to_domain(schema: SubShapeRefSchema) -> SubShapeRef:
@@ -941,26 +936,14 @@ def _axis_ref_to_schema(ref: AxisRef) -> AxisRefSchema:
     )
 
 
-def _revolve_axis_from_payload(axis: AxisRefSchema | None, axis_ref: SketchEntityRefSchema | None) -> AxisRef | None:
-    """A Revolve body's axis (`docs/origin-scope.md` section 4.2): `axis`, or the older `axis_ref` (a Sketch Line; transition field)
-    stored as `AxisRef(sketch_line_ref=...)`. The schema allows at most one; None when neither is given (an update keeping the axis).
-    Validated like every `AxisRef` (`_validate_axis_ref`)."""
-    if axis is not None:
-        ref = _axis_ref_to_domain(axis)
-    elif axis_ref is not None:
-        ref = AxisRef(sketch_line_ref=_sketch_entity_ref_to_domain(axis_ref))
-    else:
+def _revolve_axis_from_payload(axis: AxisRefSchema | None) -> AxisRef | None:
+    """A Revolve body's axis (`docs/origin-scope.md` section 4.2), validated like every `AxisRef` (`_validate_axis_ref`); None when none is
+    given (an update keeping the axis)."""
+    if axis is None:
         return None
+    ref = _axis_ref_to_domain(axis)
     _validate_axis_ref(ref, "axis", direction_only=False)
     return ref
-
-
-def _revolve_axis_response_fields(axis: AxisRef) -> dict:
-    """`axis`, and the transition field `axis_ref`: the Sketch Line when the axis is one, else null (removed by O5a's cleanup)."""
-    return {
-        "axis": _axis_ref_to_schema(axis),
-        "axis_ref": _sketch_entity_ref_to_schema(axis.sketch_line_ref) if axis.sketch_line_ref is not None else None,
-    }
 
 
 def _create_plane_feature_response(part: Part, feature: CreatePlaneFeature) -> CreatePlaneFeatureResponse:
@@ -1353,7 +1336,7 @@ def _feature_response_unflagged(part: Part, feature: Feature) -> FeatureResponse
         return RevolveSurfaceFeatureResponse(
             id=feature.id,
             sketch_feature_id=feature.sketch_feature_id,
-            **_revolve_axis_response_fields(feature.axis),
+            axis=_axis_ref_to_schema(feature.axis),
             angle=feature.angle,
             profile_refs=[_sketch_entity_ref_to_schema(ref) for ref in feature.profile_refs],
             locked=part.is_locked(feature.id),
@@ -1432,7 +1415,7 @@ def _feature_response_unflagged(part: Part, feature: Feature) -> FeatureResponse
         return RevolveFeatureResponse(
             id=feature.id,
             sketch_feature_id=feature.sketch_feature_id,
-            **_revolve_axis_response_fields(feature.axis),
+            axis=_axis_ref_to_schema(feature.axis),
             angle=feature.angle,
             mode=feature.mode,
             locked=part.is_locked(feature.id),
@@ -3840,22 +3823,12 @@ def set_part_visibility(part_id: str, payload: PartVisibilityUpdate) -> PartVisi
     """Hide / Show as saved Part state (`docs/touch-viewport-ux-plan.md` section 6.1). Hides (`hidden=true`) or shows
     (`hidden=false`) every target named: explicit `feature_ids`, whole `categories` (every Feature whose `produces`, resolved
     through `resolve_feature_produces` so a Mirror / Pattern of a Surface counts as a surface, matches at call time), and the
-    Origin items (`origin_item_ids`; the older `reference_planes` for all three planes and `reference_plane_ids` for single ones are
-    kept for the transition, `docs/origin-scope.md` section 4.2). At least one target is required and an unknown Feature id is a 422, not ignored; nothing is
+    Origin items (`origin_item_ids`, `docs/origin-scope.md` section 4.2). At least one target is required and an unknown Feature id is a 422, not ignored; nothing is
     changed on a 422. Purely cosmetic: it never changes what is computed, only what the mesh routes flag `hidden`. Returns
     the Part's whole state so the client replaces its copy."""
     part = get_part_or_404(part_id)
-    if not (
-        payload.feature_ids
-        or payload.categories
-        or payload.origin_item_ids
-        or payload.reference_planes
-        or payload.reference_plane_ids
-    ):
-        raise HTTPException(
-            status_code=422,
-            detail="At least one of feature_ids, categories, origin_item_ids, reference_planes or reference_plane_ids is required",
-        )
+    if not (payload.feature_ids or payload.categories or payload.origin_item_ids):
+        raise HTTPException(status_code=422, detail="At least one of feature_ids, categories or origin_item_ids is required")
     known_ids = {f.id for f in part.features}
     unknown = sorted(set(payload.feature_ids) - known_ids)
     if unknown:
@@ -3868,10 +3841,7 @@ def set_part_visibility(part_id: str, payload: PartVisibilityUpdate) -> PartVisi
         part.hidden_feature_ids |= targets
     else:
         part.hidden_feature_ids -= targets
-    # Origin items: `origin_item_ids`, plus the transition fields' planes (`reference_planes` all three, `reference_plane_ids`).
-    origin_targets = set(payload.origin_item_ids) | set(payload.reference_plane_ids)
-    if payload.reference_planes:
-        origin_targets |= set(REFERENCE_PLANE_IDS)
+    origin_targets = set(payload.origin_item_ids)
     if payload.hidden:
         part.hidden_origin_items |= origin_targets
     else:
@@ -7276,7 +7246,7 @@ def create_revolve_surface_feature(
     feature = RevolveSurfaceFeature(
         id=str(uuid.uuid4()),
         sketch_feature_id=payload.sketch_feature_id,
-        axis=_revolve_axis_from_payload(payload.axis, payload.axis_ref),
+        axis=_revolve_axis_from_payload(payload.axis),
         angle=payload.angle,
         profile_refs=[_sketch_entity_ref_to_domain(ref) for ref in payload.profile_refs],
     )
@@ -7303,8 +7273,8 @@ def update_revolve_surface_feature(
     part = get_part_or_404(part_id)
     feature = _get_revolve_surface_feature_or_404(part, feature_id)
 
-    # `axis` or the older `axis_ref` (transition field); neither keeps the axis.
-    new_axis = _revolve_axis_from_payload(payload.axis, payload.axis_ref) or feature.axis
+    # No `axis` keeps the axis.
+    new_axis = _revolve_axis_from_payload(payload.axis) or feature.axis
     new_angle = payload.angle if payload.angle is not None else feature.angle
     new_profile_refs = (
         [_sketch_entity_ref_to_domain(ref) for ref in payload.profile_refs]
@@ -8531,7 +8501,7 @@ def create_revolve_feature(part_id: str, payload: RevolveFeatureCreate) -> Revol
     feature = RevolveFeature(
         id=str(uuid.uuid4()),
         sketch_feature_id=payload.sketch_feature_id,
-        axis=_revolve_axis_from_payload(payload.axis, payload.axis_ref),
+        axis=_revolve_axis_from_payload(payload.axis),
         angle=payload.angle,
         mode=payload.mode,
         target_body_ids=list(payload.target_body_ids),
@@ -8570,8 +8540,8 @@ def update_revolve_feature(
     part = get_part_or_404(part_id)
     feature = _get_revolve_feature_or_404(part, feature_id)
 
-    # `axis` or the older `axis_ref` (transition field); neither keeps the axis.
-    new_axis = _revolve_axis_from_payload(payload.axis, payload.axis_ref) or feature.axis
+    # No `axis` keeps the axis.
+    new_axis = _revolve_axis_from_payload(payload.axis) or feature.axis
     new_angle = payload.angle if payload.angle is not None else feature.angle
     new_mode = payload.mode if payload.mode is not None else feature.mode
     new_target_body_ids = (

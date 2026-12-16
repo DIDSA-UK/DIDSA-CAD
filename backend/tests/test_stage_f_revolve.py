@@ -95,7 +95,7 @@ def _create_revolve(
         f"/document/parts/{part_id}/revolve-features",
         json={
             "sketch_feature_id": sketch_feature_id,
-            "axis_ref": axis_ref,
+            "axis": {"sketch_line_ref": axis_ref},
             "angle": angle,
             "mode": mode,
             "target_body_ids": target_body_ids or [],
@@ -302,7 +302,7 @@ def test_patch_re_validates_the_merged_candidate_and_rejects_an_invalid_axis_ref
     bad_axis = {"sketch_id": sketch_feature["sketch_id"], "entity_type": "line", "entity_id": "gone"}
     patch_response = client.patch(
         f"/document/parts/{part['id']}/revolve-features/{created['id']}",
-        json={"axis_ref": bad_axis},
+        json={"axis": {"sketch_line_ref": bad_axis}},
     )
     assert patch_response.status_code == 422
     assert patch_response.json()["detail"]["type"] == "invalid_axis_ref"
@@ -310,7 +310,7 @@ def test_patch_re_validates_the_merged_candidate_and_rejects_an_invalid_axis_ref
     # A rejected PATCH must never leave the Feature half-updated.
     features = client.get(f"/document/parts/{part['id']}/features").json()
     revolve_entry = next(f for f in features if f["id"] == created["id"])
-    assert revolve_entry["axis_ref"]["entity_id"] == axis["entity_id"]
+    assert revolve_entry["axis"]["sketch_line_ref"]["entity_id"] == axis["entity_id"]
 
 
 def test_patch_can_edit_an_earlier_revolve_via_rollback_style_editing():

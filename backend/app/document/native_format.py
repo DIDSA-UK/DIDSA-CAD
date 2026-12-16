@@ -203,7 +203,7 @@ from app.sketch.reference_signature import (
 # a Surface's and a Move Face's `direction_ref`, a Move Body's `rotation_axis`, a mate reference's `axis_ref`); a Revolve's and a
 # Revolve surface's axis is `axis` (an `AxisRef`, required) instead of `axis_ref` (a Sketch Line); `PointRef.fixed_point`; a Part's
 # `hidden_origin_items` instead of `hidden_reference_planes` / `reference_planes_hidden`. No migration (owner decision, 3 Dec 2026):
-# version 1 files are refused, and the repos' files were regenerated (`tools/origin_regen/`).
+# version 1 files are refused, and the repos' files were regenerated (by `tools/origin_regen/`, removed in O5a's cleanup: see git history).
 SCHEMA_VERSION = 2
 
 _CONSTRAINT_CLASSES: dict[str, type[Constraint]] = {

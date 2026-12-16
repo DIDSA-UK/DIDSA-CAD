@@ -3421,7 +3421,7 @@ class Part:
     # mesh routes only flag a hidden Body. Saved in the file (`native_format._part_to_dict`).
     hidden_feature_ids: set[str] = field(default_factory=set)
     # Which Origin items are hidden, each one of `ORIGIN_ITEM_IDS` (`docs/origin-scope.md` section 4.1); empty = all seven
-    # shown. Replaced `hidden_reference_planes` (the three planes only).
+    # shown.
     hidden_origin_items: set[str] = field(default_factory=set)
     # User folders of this Part's own level in the assembly tree (spec section 15): display only, in the folder order. Saved in the
     # file under `tree_folders`, left out when empty (`native_format._part_to_dict`).
@@ -3432,16 +3432,6 @@ class Part:
         for folder in self.tree_folders:
             if occurrence_id in folder.occurrence_ids:
                 folder.occurrence_ids = [oid for oid in folder.occurrence_ids if oid != occurrence_id]
-
-    @property
-    def hidden_reference_planes(self) -> set[str]:
-        """The hidden default planes: the wire's transition field, derived (removed by O5a's cleanup, `docs/origin-scope.md` 4.2)."""
-        return self.hidden_origin_items & set(REFERENCE_PLANE_IDS)
-
-    @property
-    def reference_planes_hidden(self) -> bool:
-        """All three default planes hidden: the pre-per-plane bool, kept derived for older clients (transition only)."""
-        return self.hidden_origin_items >= set(REFERENCE_PLANE_IDS)
 
     def resolve_material(self, body_id: str) -> MaterialAssignment | None:
         """The material that applies to `body_id`: its own override if one

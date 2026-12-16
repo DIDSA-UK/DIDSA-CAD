@@ -122,26 +122,15 @@ class _FakeDocumentBackend {
   /// `_features` happens to already contain what the test expects.
   int featuresGetCount = 0;
 
-  /// Hide / Show as Part state (`PATCH .../visibility`): each Part's hidden Feature ids and reference-planes flag, every
-  /// request body in order, and a switch that makes the route fail.
+  /// Hide / Show as Part state (`PATCH .../visibility`): each Part's hidden Feature ids, every request body in order, and a switch
+  /// that makes the route fail.
   final Map<String, Set<String>> hiddenByPart = {};
-  final Map<String, bool> referencePlanesHiddenByPart = {};
 
-  /// Per-plane hidden state ("XY" / "XZ" / "YZ") a `reference_plane_ids` PATCH sets; when a Part has no entry the old
-  /// [referencePlanesHiddenByPart] bool stands for all three.
-  final Map<String, Set<String>> hiddenPlanesByPart = {};
-
-  Set<String> _hiddenPlanes(String partId) =>
-      hiddenPlanesByPart[partId] ?? ((referencePlanesHiddenByPart[partId] ?? false) ? {'XY', 'XZ', 'YZ'} : <String>{});
-
-  /// Origin O3a: the hidden Origin items an `origin_item_ids` PATCH sets ("origin", "x", "y", "z", "XY", "XZ", "YZ"); with no entry,
-  /// just the planes above.
+  /// The hidden Origin items an `origin_item_ids` PATCH sets ("origin", "x", "y", "z", "XY", "XZ", "YZ"); the three planes are the
+  /// default planes.
   final Map<String, Set<String>> hiddenOriginByPart = {};
 
-  Set<String> _hiddenOrigin(String partId) => {
-        ...(hiddenOriginByPart[partId] ?? const <String>{}).where((id) => !const {'XY', 'XZ', 'YZ'}.contains(id)),
-        ..._hiddenPlanes(partId),
-      };
+  Set<String> _hiddenOrigin(String partId) => hiddenOriginByPart[partId] ?? const <String>{};
   final List<Map<String, dynamic>> visibilityRequests = [];
 
   /// Origin O3a: every revolve-features POST / PATCH body, create-plane-features POST body and measure POST body, in order; what
@@ -276,8 +265,6 @@ class _FakeDocumentBackend {
           for (final id in kOriginItemIds)
             if (_hiddenOrigin(partId).contains(id)) id,
         ],
-        'hidden_reference_planes': _hiddenPlanes(partId).toList()..sort(),
-        'reference_planes_hidden': _hiddenPlanes(partId).length == 3,
       };
 
   /// Every Curve feature PATCH body, in order (the Helix edit test).
@@ -797,10 +784,8 @@ class _FakeDocumentBackend {
       final partId = visibilityMatch.group(1)!;
       final ids = ((body['feature_ids'] as List?) ?? const []).cast<String>();
       final categories = ((body['categories'] as List?) ?? const []).cast<String>();
-      final planes = body['reference_planes'] == true;
-      final planeIds = ((body['reference_plane_ids'] as List?) ?? const []).cast<String>();
       final originIds = ((body['origin_item_ids'] as List?) ?? const []).cast<String>();
-      if (ids.isEmpty && categories.isEmpty && !planes && planeIds.isEmpty && originIds.isEmpty) {
+      if (ids.isEmpty && categories.isEmpty && originIds.isEmpty) {
         return http.Response(jsonEncode({'detail': 'no target'}), 422);
       }
       final known = features.map((f) => f['id']).toSet();
@@ -816,20 +801,10 @@ class _FakeDocumentBackend {
       };
       final set = hiddenByPart.putIfAbsent(partId, () => <String>{});
       hidden ? set.addAll(targets) : set.removeAll(targets);
-      if (planes) {
-        referencePlanesHiddenByPart[partId] = hidden;
-        hiddenPlanesByPart.remove(partId);
-      }
-      if (planeIds.isNotEmpty) {
-        final current = {..._hiddenPlanes(partId)};
-        hidden ? current.addAll(planeIds) : current.removeAll(planeIds);
-        hiddenPlanesByPart[partId] = current;
-      }
       if (originIds.isNotEmpty) {
         final current = {..._hiddenOrigin(partId)};
         hidden ? current.addAll(originIds) : current.removeAll(originIds);
         hiddenOriginByPart[partId] = current;
-        hiddenPlanesByPart[partId] = current.intersection(const {'XY', 'XZ', 'YZ'});
       }
       return _json(_visibilityFields(partId), 200);
     }
@@ -3208,7 +3183,6 @@ void main() {
           'hidden': true,
           'feature_ids': <String>[],
           'categories': ['sketch'],
-          'reference_planes': false,
         },
       ]);
       expect(backend.hiddenByPart['part-1'], {'feature-1', 'feature-2'});
@@ -3274,7 +3248,7 @@ void main() {
       await settleRequests(tester);
       // Origin O3a: the Origin chip hides all seven Origin items.
       expect(backend.visibilityRequests.single, containsPair('origin_item_ids', ['origin', 'x', 'y', 'z', 'XY', 'XZ', 'YZ']));
-      expect(backend.hiddenPlanesByPart['part-1'], {'XY', 'XZ', 'YZ'});
+      expect(backend.hiddenOriginByPart['part-1']!.intersection({'XY', 'XZ', 'YZ'}), {'XY', 'XZ', 'YZ'});
       expect(tester.widget<PartViewport>(find.byType(PartViewport)).referencePlanesHidden, isTrue);
       expect(chipData(tester, 'reference-planes').state, VisibilityChipState.hidden);
     });
@@ -3316,7 +3290,7 @@ void main() {
     });
 
     testWidgets('showing one plane from the tree after hiding all three un-hides only that one', (tester) async {
-      final backend = _FakeDocumentBackend(seedFeatures: twoSketches)..referencePlanesHiddenByPart['part-1'] = true;
+      final backend = _FakeDocumentBackend(seedFeatures: twoSketches)..hiddenOriginByPart['part-1'] = {'XY', 'XZ', 'YZ'};
       await pumpScreen(tester, backend, initialPartId: 'part-1');
       expect(hiddenPlanes(tester), kAllReferencePlanes);
       await tapQuickButton(tester, 'quick-tree-fab');
@@ -3335,8 +3309,7 @@ void main() {
     testWidgets('what the backend holds when the Part loads is what the screen shows', (tester) async {
       final backend = _FakeDocumentBackend(seedFeatures: twoSketches)
         ..hiddenByPart['part-1'] = {'feature-1'}
-        ..referencePlanesHiddenByPart['part-1'] = true
-        ..hiddenOriginByPart['part-1'] = {'origin', 'x', 'y', 'z'};
+        ..hiddenOriginByPart['part-1'] = {'origin', 'x', 'y', 'z', 'XY', 'XZ', 'YZ'};
       // An existing Part opened: its Hide / Show state comes with it from the backend.
       await pumpScreen(tester, backend, initialPartId: 'part-1');
       expect(tester.widget<PartViewport>(find.byType(PartViewport)).referencePlanesHidden, isTrue);
