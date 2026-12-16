@@ -1,5 +1,6 @@
 import '../api/document_api_client.dart';
 import '../assembly/occurrence_visibility.dart';
+import 'reference_planes.dart';
 import 'selection_hit_test.dart';
 
 /// The UI-only mate type of a Width mate (`docs/width-mate-plan.md`): the panel offers it next to the real types; what is
@@ -70,10 +71,17 @@ class WidthPick {
       ? const ['Face 1', 'Face 2', 'Mirror plane']
       : const ['Gap face 1', 'Gap face 2', 'Tab face 1', 'Tab face 2'])[index];
 
-  /// Why [entity] cannot be the next pick, or `null` when it can. Faces only; the part(s) of the tab pair must differ from the part(s)
-  /// of the gap pair. A pair may span two parts (the Width mate then involves 3 or 4 parts).
+  /// Origin O4 (`docs/origin-scope.md` section 8): whether [entity] is an Origin plane (a part's XY / XZ / YZ, or the assembly's for an
+  /// empty occurrence id), which a Width or Symmetric mate takes as it takes a planar face.
+  static bool isOriginPlane(SelectionEntityRef entity) =>
+      entity.kind == SelectionEntityKind.referencePlane && entity.referencePlaneKind != null;
+
+  /// Why [entity] cannot be the next pick, or `null` when it can. Faces and Origin planes only; the part(s) of the tab pair must differ
+  /// from the part(s) of the gap pair. A pair may span two parts (the Width mate then involves 3 or 4 parts).
   String? rejection(SelectionEntityRef entity) {
-    if (entity.kind != SelectionEntityKind.face) return '${symmetric ? 'A Symmetric' : 'A Width'} mate is made from faces';
+    if (entity.kind != SelectionEntityKind.face && !isOriginPlane(entity)) {
+      return '${symmetric ? 'A Symmetric' : 'A Width'} mate is made from faces and Origin planes';
+    }
     if (isComplete) return 'Already ${symmetric ? 'three' : 'four'} faces - remove one first';
     if (picks.contains(entity)) return null; // a toggle-off, handled by [toggle]
     // Either pair may be made of two parts (two loose bars, a plate of two parts); the part(s) to centre just must not be a part of
@@ -117,24 +125,32 @@ class WidthPick {
     MateEntityRefDto side(SelectionEntityRef a, SelectionEntityRef b) => MateEntityRefDto(
           occurrenceId: _levelId(a.occurrenceId),
           midplane: MidplaneRefDto(
-            a: PlaneRefDto(faceRef: SubShapeRefDto(bodyId: a.bodyId, shapeType: 'face', index: a.id)),
-            b: PlaneRefDto(faceRef: SubShapeRefDto(bodyId: b.bodyId, shapeType: 'face', index: b.id)),
+            a: planeRefOf(a),
+            b: planeRefOf(b),
             bOccurrenceId: _levelId(b.occurrenceId) == _levelId(a.occurrenceId) ? null : _levelId(b.occurrenceId),
           ),
         );
     if (symmetric) {
-      // The mirror plane is an ordinary face reference on its own occurrence.
+      // The mirror plane is an ordinary face (or Origin plane) reference on its own occurrence.
       final mirror = picks[2];
+      final occurrenceId = _levelId(mirror.occurrenceId);
       return [
         side(picks[0], picks[1]),
-        MateEntityRefDto(
-          occurrenceId: _levelId(mirror.occurrenceId),
-          subshapeRef: SubShapeRefDto(bodyId: mirror.bodyId, shapeType: 'face', index: mirror.id),
-        ),
+        isOriginPlane(mirror)
+            ? MateEntityRefDto(occurrenceId: occurrenceId, planeRef: planeRefOf(mirror))
+            : MateEntityRefDto(
+                occurrenceId: occurrenceId,
+                subshapeRef: SubShapeRefDto(bodyId: mirror.bodyId, shapeType: 'face', index: mirror.id),
+              ),
       ];
     }
     return [side(picks[0], picks[1]), side(picks[2], picks[3])];
   }
+
+  /// A pick as a plane reference: a face's `face_ref`, an Origin plane's `fixed_plane` (O4).
+  static PlaneRefDto planeRefOf(SelectionEntityRef pick) => isOriginPlane(pick)
+      ? PlaneRefDto(fixedPlane: pick.referencePlaneKind!.apiValue)
+      : PlaneRefDto(faceRef: SubShapeRefDto(bodyId: pick.bodyId, shapeType: 'face', index: pick.id));
 
   /// The mate type that is sent: a centred Width is a `coincident`; with an offset from the centre it is a `distance`.
   static String wireType(double? offset) => offset == null || offset == 0 ? 'coincident' : 'distance';

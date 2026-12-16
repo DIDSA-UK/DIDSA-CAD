@@ -151,4 +151,44 @@ void main() {
       {'origin', 'z'},
     );
   });
+  group('the component in hand (O4)', () {
+    const a = SelectionEntityRef(kind: SelectionEntityKind.face, bodyId: 'b', id: 1, occurrenceId: 'plate');
+    const b = SelectionEntityRef(kind: SelectionEntityKind.face, bodyId: 'b', id: 2, occurrenceId: 'frame/bar');
+    const own = SelectionEntityRef(kind: SelectionEntityKind.face, bodyId: 'b', id: 3);
+
+    test('the held component stays; with none held the last pick on a placed component is taken; the root\'s own is not one', () {
+      final placeable = {'plate', 'frame/bar'};
+      expect(inHandOriginPath(held: 'plate', selected: const [b], placeable: placeable), 'plate');
+      expect(inHandOriginPath(selected: const [a, b, own], placeable: placeable), 'frame/bar');
+      expect(inHandOriginPath(selected: const [own], placeable: placeable), isNull);
+      expect(inHandOriginPath(selected: const [], placeable: placeable), isNull);
+    });
+
+    test('a component no longer placed (deleted, or out of the focus) is not in hand', () {
+      expect(inHandOriginPath(held: 'gone', selected: const [], placeable: {'plate'}), isNull);
+      expect(inHandOriginPath(selected: const [a], placeable: {'frame/bar'}), isNull);
+    });
+
+    test('the pointer on the held Origin keeps it; over another component that one is taken; over nothing the last stays', () {
+      expect(nextInHandOriginPath(held: 'plate', onHeldOrigin: true, over: 'frame/bar'), 'plate');
+      expect(nextInHandOriginPath(held: 'plate', onHeldOrigin: false, over: 'frame/bar'), 'frame/bar');
+      expect(nextInHandOriginPath(held: 'plate', onHeldOrigin: false), 'plate');
+      expect(nextInHandOriginPath(onHeldOrigin: false), isNull);
+    });
+
+    test('an in-hand pick is drawn at the placement and carries the occurrence\'s path', () {
+      final placed = vm.Matrix4.translation(vm.Vector3(2, 1, 0));
+      final g = originScreenGeometry(camera, view, transform: placed)!;
+      expect(g.centre, worldToScreen(camera, view, vm.Vector3(2, 1, 0)));
+      final point = hitTestInHandOrigin(g, g.centre, 'frame/bar')!;
+      expect((point.entity.kind, point.entity.occurrenceId), (SelectionEntityKind.originPoint, 'frame/bar'));
+      final tip = g.axisTips['x']!;
+      final axis = hitTestInHandOrigin(g, Offset.lerp(g.centre, tip, 0.5)!, 'frame/bar')!;
+      expect((axis.entity.kind, axis.entity.originAxis, axis.entity.occurrenceId), (SelectionEntityKind.originAxis, 'x', 'frame/bar'));
+      expect(hitTestInHandOrigin(g, g.centre + const Offset(150, 120), 'frame/bar'), isNull);
+      expect(hitTestInHandOrigin(g, g.centre, 'frame/bar', pickPoint: false)!.entity.kind, SelectionEntityKind.originAxis);
+      expect(originItemIdsOf([point.entity, axis.entity]), isEmpty, reason: 'the live part\'s Origin highlight ignores it');
+      expect(originItemIdsOf([point.entity, axis.entity], occurrenceId: 'frame/bar'), {'origin', 'x'});
+    });
+  });
 }

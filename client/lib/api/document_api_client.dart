@@ -3903,7 +3903,7 @@ class DocumentApiClient {
       // rather than polling forever against a job the server has already
       // forgotten.
       throw ApiException('Server returned ${response.statusCode}: ${_detailOf(response)}',
-          statusCode: response.statusCode);
+          statusCode: response.statusCode, detailType: _detailTypeOf(response));
     }
     return decodeOrUnreadable(response.body, onSuccess, name: 'DocumentApiClient', statusCode: response.statusCode);
   }
@@ -3931,6 +3931,18 @@ class DocumentApiClient {
           statusCode: response.statusCode);
     }
     return response;
+  }
+
+  /// A structured refusal's `detail.type` (`occurrence_is_fixed`, `mate_solve_did_not_converge`, ...), or null (Origin O4: Mate to origin
+  /// tells its refusals apart by it).
+  static String? _detailTypeOf(http.Response response) {
+    try {
+      final decoded = jsonDecode(response.body);
+      final detail = decoded is Map<String, dynamic> ? decoded['detail'] : null;
+      return detail is Map<String, dynamic> && detail['type'] is String ? detail['type'] as String : null;
+    } on FormatException {
+      return null;
+    }
   }
 
   String _detailOf(http.Response response) {
@@ -6604,6 +6616,18 @@ class DocumentApiClient {
               }),
             ),
         (body) => MateDto.fromJson(body as Map<String, dynamic>),
+      );
+
+  /// Mate to origin (`docs/origin-scope.md` section 8, owner decision D1): `POST /document/parts/{part_id}/occurrences/{occurrence_id}/
+  /// mate-to-origin` makes three coincident mates between the occurrence's Origin planes (XY, XZ, YZ) and the assembly's, solves them as
+  /// one group and stores them with the solved poses, or nothing (422: `occurrence_is_fixed` for a grounded component,
+  /// `mate_solve_did_not_converge` when its other mates forbid it). Answers the three mates. Needs `origin.mates` in `/health`.
+  Future<List<MateDto>> mateToOrigin(String partId, String occurrenceId) => _send(
+        () => _httpClient.post(
+              _uri('/document/parts/$partId/occurrences/$occurrenceId/mate-to-origin'),
+              headers: _headers,
+            ),
+        (body) => [for (final m in body as List) MateDto.fromJson(m as Map<String, dynamic>)],
       );
 
   /// `PATCH /document/parts/{part_id}/mates/{mate_id}` - `value`/`flipped`/

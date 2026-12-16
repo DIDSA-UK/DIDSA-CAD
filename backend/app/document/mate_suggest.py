@@ -6,15 +6,17 @@ can still change it.
 
 | first pick | second pick | suggested_type |
 |---|---|---|
-| round face or circular edge | round face or circular edge | `concentric` |
+| round face, circular edge or axis | round face, circular edge or axis | `concentric` |
 | circular edge (on a flat face) | circular edge (on a flat face) | `peg_in_hole`: Concentric on the two edges plus Coincident on the two flat faces they lie on, one action |
 | flat face (or a plane) | flat face (or a plane) | `coincident` |
 | flat face | round face or circular edge | none (Tangent is not a mate type) |
-| anything else (a corner, a straight edge, a Width mid-plane, ...) | | none |
+| anything else (a corner, a point, a straight edge, a Width mid-plane, ...) | | none |
 
 "Round face" is a cylindrical face (the only round surface a mate can use). A circular edge counts as round on its own; two circular
 edges are a peg in a hole only when each lies on a flat face (the hole's rim on the plate's top, the peg's shoulder), otherwise they
-are a plain Concentric. Nothing here moves anything: the suggestion is only a starting type.
+are a plain Concentric. An "axis" is a mate reference's `axis_ref` (an Origin axis, a Sketch Line, a straight or circular edge or a
+cylinder named as an axis: `docs/origin-scope.md` 4.3, the `AXIS` kind O4 added); it is suggested as a round face is. An origin point
+(`point_ref.fixed_point`) is a point, so `other`. Nothing here moves anything: the suggestion is only a starting type.
 """
 
 from __future__ import annotations
@@ -39,17 +41,20 @@ SUGGEST_CONCENTRIC = "concentric"
 SUGGEST_PEG_IN_HOLE = "peg_in_hole"
 
 # What one pick is, for the rule above.
-FLAT, ROUND, CIRCLE, OTHER = "flat", "round", "circle", "other"
+FLAT, ROUND, CIRCLE, AXIS, OTHER = "flat", "round", "circle", "axis", "other"
 
 _PARALLEL_TOL = 1e-6  # |cos| off 1 for "the face's normal is the circle's axis"
 _ON_PLANE_TOL = 1e-6  # mm: the circle's centre on the face's plane
 
 
 def pick_kind(document: Document, part: Part, ref: MateEntityRef) -> str:
-    """`flat` (a planar face or a plane), `round` (a cylindrical face), `circle` (a circular edge) or `other` (a corner, a straight
-    edge, a point, a Width mid-plane, a surface no mate can use). Raises the resolver's 4xx for a reference that does not resolve."""
+    """`flat` (a planar face or a plane), `round` (a cylindrical face), `circle` (a circular edge), `axis` (an `axis_ref`) or `other`
+    (a corner, a straight edge, a point, a Width mid-plane, a surface no mate can use). Raises the resolver's 4xx for a reference that
+    does not resolve."""
     if ref.plane_ref is not None:
         return FLAT
+    if ref.axis_ref is not None:
+        return AXIS
     if ref.subshape_ref is None:
         return OTHER
     shape = _resolve(document, part, ref)
@@ -66,7 +71,7 @@ def suggest_type(first: str, second: str, peg_faces_found: bool = False) -> str 
     kinds = {first, second}
     if first == CIRCLE and second == CIRCLE:
         return SUGGEST_PEG_IN_HOLE if peg_faces_found else SUGGEST_CONCENTRIC
-    if kinds <= {ROUND, CIRCLE}:
+    if kinds <= {ROUND, CIRCLE, AXIS}:
         return SUGGEST_CONCENTRIC
     if kinds == {FLAT}:
         return SUGGEST_COINCIDENT

@@ -115,7 +115,7 @@ def _check_refusals(sketch: Sketch, ids: list[str], anchored_ids: set[str] | fro
         raise MergeRefused("origin", "The axes can't be merged. Use Point on Line to put a point on one.", tips)
     anchored = [pid for pid in ids if pid in anchored_ids]
     if len(anchored) >= 2:
-        raise MergeRefused("two_anchored", "Two of these points are pinned (to the part, a Fix or a feature), so they can't become one.", anchored)
+        raise MergeRefused("two_anchored", "Two of these points are pinned (to the part, a Fix, a feature or a mate), so they can't become one.", anchored)
     chosen = set(ids)
     for entity in sketch.entities.values():
         shared = [pid for pid in dict.fromkeys(sketch._entity_defining_point_ids(entity)) if pid in chosen]

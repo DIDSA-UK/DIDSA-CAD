@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:didsa_cad_client/api/document_api_client.dart';
 import 'package:didsa_cad_client/viewport3d/assembly_tree_helpers.dart';
 import 'package:didsa_cad_client/viewport3d/mate_panel.dart';
+import 'package:didsa_cad_client/viewport3d/reference_planes.dart';
 import 'package:didsa_cad_client/viewport3d/selection_hit_test.dart';
 import 'package:didsa_cad_client/viewport3d/width_pick.dart';
 
@@ -243,6 +244,48 @@ void main() {
       expect(find.textContaining('Mirror plane'), findsOneWidget);
       expect(find.textContaining('Tab face'), findsNothing);
       expect(find.byKey(const ValueKey('width-offset')), findsNothing);
+    });
+  });
+
+  group('Origin planes (O4)', () {
+    SelectionEntityRef plane(String occurrence, ReferencePlaneKind kind) =>
+        SelectionEntityRef(kind: SelectionEntityKind.referencePlane, referencePlaneKind: kind, occurrenceId: occurrence);
+
+    test('an Origin plane is a side like a face; an Origin axis or point is not', () {
+      expect(WidthPick.isOriginPlane(plane('', ReferencePlaneKind.yz)), isTrue);
+      expect(WidthPick.isOriginPlane(face('plate', 0)), isFalse);
+      final axis = const WidthPick().toggle(const SelectionEntityRef(kind: SelectionEntityKind.originAxis, originAxis: 'z'));
+      expect(axis.$2, contains('faces and Origin planes'));
+      final point = const WidthPick().toggle(const SelectionEntityRef(kind: SelectionEntityKind.originPoint));
+      expect(point.$2, contains('faces and Origin planes'));
+    });
+
+    test('a gap side on the root\'s YZ plane and a face is sent as fixed_plane on "" and face_ref', () {
+      final refs = picked([plane('', ReferencePlaneKind.yz), face('wall', 3), face('block', 0), face('block', 1)]).references();
+      expect(refs[0].occurrenceId, '');
+      expect(refs[0].midplane!.a.fixedPlane, 'YZ');
+      expect(refs[0].midplane!.a.faceRef, isNull);
+      expect(refs[0].midplane!.b.faceRef!.index, 3);
+      expect(refs[0].midplane!.bOccurrenceId, 'wall');
+      expect(refs[0].toJson()['midplane']['a'], {'fixed_plane': 'YZ'});
+    });
+
+    test('Symmetric: an Origin plane as the mirror plane is a plane_ref on its occurrence', () {
+      var pick = const WidthPick([], true);
+      for (final f in [face('left', 1), face('right', 0), plane('centre', ReferencePlaneKind.xz)]) {
+        final (next, why) = pick.toggle(f);
+        expect(why, isNull, reason: '$f');
+        pick = next;
+      }
+      final refs = pick.references();
+      expect(refs[1].occurrenceId, 'centre');
+      expect(refs[1].subshapeRef, isNull);
+      expect(refs[1].planeRef!.fixedPlane, 'XZ');
+    });
+
+    test('an Origin plane of a gap part cannot be the part to centre', () {
+      final pick = picked([face('frame', 1), face('frame', 2)]);
+      expect(pick.toggle(plane('frame', ReferencePlaneKind.xy)).$2, contains('different part'));
     });
   });
 

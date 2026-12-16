@@ -885,7 +885,7 @@ def list_points(sketch_id: str) -> list[PointResponse]:
 )
 def merge_sketch_points(sketch_id: str, payload: MergePointsRequest) -> MergePointsResponse:
     """Merges two or more Points into one (see `app.sketch.point_merge`). `point_ids` are in selection order. Which Point is kept: a pinned one (a Fix, an
-    external reference, or one a Part feature references), then the one with the most constraints, then the first listed; the others are absorbed, their
+    external reference, or one a Part feature or a Mate references), then the one with the most constraints, then the first listed; the others are absorbed, their
     references move to the kept Point, and the Sketch is solved. Atomic: a refusal (400, `detail` = `{"type": "merge_refused", "reason", "message", "ids"}`)
     changes nothing. `before` is the Sketch before the merge as a JSON string, for `PUT .../state` (undo)."""
     from app.document.graph import points_referenced_by_features

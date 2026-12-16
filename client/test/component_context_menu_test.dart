@@ -11,6 +11,9 @@ void main() {
     required bool isFocused,
     required bool hidden,
     bool fixed = false,
+    bool nested = false,
+    bool patternCopy = false,
+    bool showMateToOrigin = true,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -22,6 +25,9 @@ void main() {
                 isFocused: isFocused,
                 hidden: hidden,
                 fixed: fixed,
+                nested: nested,
+                patternCopy: patternCopy,
+                showMateToOrigin: showMateToOrigin,
               ),
               child: const Text('open'),
             ),
@@ -39,6 +45,35 @@ void main() {
   }
 
   group('showComponentContextMenu', () {
+    // Origin O4: Mate to origin (D1: on a component that is not grounded).
+    ListTile mateToOrigin(WidgetTester tester) =>
+        tester.widget<ListTile>(find.ancestor(of: find.text(kMateToOriginLabel), matching: find.byType(ListTile)));
+
+    testWidgets('Mate to origin on a floating component resolves mateToOrigin', (tester) async {
+      await openMenu(tester, isFocused: false, hidden: false);
+      expect(mateToOrigin(tester).enabled, isTrue);
+      await tester.ensureVisible(find.text(kMateToOriginLabel));
+      await tester.tap(find.text(kMateToOriginLabel));
+      await tester.pumpAndSettle();
+      expect(await pendingResult, ComponentContextMenuAction.mateToOrigin);
+    });
+
+    testWidgets('Mate to origin is disabled with its reason: grounded, nested, a pattern copy; left out without the feature', (tester) async {
+      for (final (fixed, nested, copy, reason) in [
+        (true, false, false, kGroundedMateToOriginReason),
+        (false, true, false, kNestedComponentReason),
+        (false, false, true, kPatternCopyMateToOriginReason),
+      ]) {
+        await openMenu(tester, isFocused: false, hidden: false, fixed: fixed, nested: nested, patternCopy: copy);
+        expect(mateToOrigin(tester).enabled, isFalse, reason: reason);
+        expect(find.text(reason), findsWidgets);
+        await tester.tapAt(const Offset(5, 5));
+        await tester.pumpAndSettle();
+      }
+      await openMenu(tester, isFocused: false, hidden: false, showMateToOrigin: false);
+      expect(find.text(kMateToOriginLabel), findsNothing);
+    });
+
     testWidgets('Edit Alone is the first entry (above Make Focus) and resolves editAlone', (tester) async {
       await openMenu(tester, isFocused: false, hidden: false);
       expect(find.text(kEditAloneLabel), findsOneWidget);

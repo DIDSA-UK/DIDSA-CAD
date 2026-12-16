@@ -78,11 +78,10 @@ class SelectionFilterState {
 
   /// On-device feedback: gates both `SelectionEntityKind.referencePlane` and
   /// `.createPlane` hover/hit-testing (see `part_viewport.dart`'s
-  /// `_hoverHitTestPlanes`) - a single field for both plane kinds, not a
-  /// separate pair the way `vertex`/`edge`/`face` each get their own,
-  /// since no picking mode so far has needed to tell them apart (C5's own
-  /// `contextActionsFor` already treats them as one interchangeable
-  /// "plane-like" category). Added after C5 shipped planes as a selectable
+  /// `_hoverHitTestPlanes`). Origin O4: a created Plane also needs
+  /// [createPlane] (on by default), which New Mate turns off - the one
+  /// picking mode so far that tells the two apart (C5's own
+  /// `contextActionsFor` treats them as one "plane-like" category). Added after C5 shipped planes as a selectable
   /// kind with no filter field at all - every picking mode up to and
   /// including the "Add" FAB's Fillet entry, `PartScreen._filletSelectionFilter`,
   /// needs a real way to turn planes off, not just the mesh/sketch kinds
@@ -124,6 +123,11 @@ class SelectionFilterState {
   final bool originPoint;
   final bool originAxis;
 
+  /// Origin O4 (code review): with [plane] on, whether a created Plane (`SelectionEntityKind.createPlane`) is hit too. Default `true`, so
+  /// [plane] keeps meaning both kinds; New Mate turns it off: it takes the Origin planes, and a created Plane is no mate side, so one in
+  /// front of a face must not take the face's pick.
+  final bool createPlane;
+
   const SelectionFilterState({
     required this.vertex,
     required this.edge,
@@ -143,6 +147,7 @@ class SelectionFilterState {
     this.curveFeature = false,
     this.originPoint = false,
     this.originAxis = false,
+    this.createPlane = true,
   });
 
   /// Matches hit-testing's behaviour from before this filter framework
@@ -174,6 +179,7 @@ class SelectionFilterState {
     bool? curveFeature,
     bool? originPoint,
     bool? originAxis,
+    bool? createPlane,
   }) {
     return SelectionFilterState(
       vertex: vertex ?? this.vertex,
@@ -194,6 +200,7 @@ class SelectionFilterState {
       curveFeature: curveFeature ?? this.curveFeature,
       originPoint: originPoint ?? this.originPoint,
       originAxis: originAxis ?? this.originAxis,
+      createPlane: createPlane ?? this.createPlane,
     );
   }
 
@@ -217,7 +224,8 @@ class SelectionFilterState {
       other.component == component &&
       other.curveFeature == curveFeature &&
       other.originPoint == originPoint &&
-      other.originAxis == originAxis;
+      other.originAxis == originAxis &&
+      other.createPlane == createPlane;
 
   @override
   int get hashCode => Object.hash(
@@ -240,6 +248,7 @@ class SelectionFilterState {
           curveFeature,
           originPoint,
           originAxis,
+          createPlane,
         ),
       );
 
@@ -251,5 +260,5 @@ class SelectionFilterState {
       'sketchSpline: $sketchSpline, '
       'sketchText: $sketchText, plane: $plane, '
       'sketchPatternMirrorInstance: $sketchPatternMirrorInstance, component: $component, '
-      'curveFeature: $curveFeature, originPoint: $originPoint, originAxis: $originAxis)';
+      'curveFeature: $curveFeature, originPoint: $originPoint, originAxis: $originAxis, createPlane: $createPlane)';
 }
