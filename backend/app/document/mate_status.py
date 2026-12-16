@@ -90,7 +90,7 @@ def _geometry_status(document: Document, part: Part, mate: Mate, cache: dict[str
 def placement_confirms(document: Document, part: Part, mate: Mate, cache: dict[str, dict] | None = None) -> bool:
     """Whether the mate's references, resolved as they stand (an unsigned one at the face its index names), are the right ones for the STORED poses: the plan's N-3
     test for adopting an old file's unsigned reference. A mate reads `ok` / `near` there (suppressed or not: the geometry is judged, not the flag); a coupler's and
-    a limit's faces are the kind they need (an axis on each side; a straight edge for a rack; the value a limit measures exists). Never raises."""
+    a limit's faces are the kind they need (an axis on each side; a straight edge or an axis for a rack; the value a limit measures exists). Never raises."""
     if len(mate.references) != 2:
         return False
     try:
@@ -101,10 +101,10 @@ def placement_confirms(document: Document, part: Part, mate: Mate, cache: dict[s
         if any(g.axis_origin is None or g.direction is None for g in (first, second)):
             return False
         if mate.type == MateType.RACK_PINION:
-            from app.document.coupler import _is_straight_edge
+            from app.document.coupler import _is_rack_line
 
             try:
-                return _is_straight_edge(document, part, mate.references[1])
+                return _is_rack_line(document, part, mate.references[1])
             except (HTTPException, KeyError, ValueError):
                 return False
         return True

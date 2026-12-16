@@ -12,7 +12,7 @@ A side that does not move (a fixed occurrence, the root part's own geometry) has
 references in stored order; a coupler is never swapped. Rows (one each; k = +1 / -1, `Mate.secondary_flip` True / False):
 
 * gear:          d_theta_B - k r d_theta_A                                     (radians)
-* rack_pinion:   d_s_B - k (p / 2 pi) d_theta_A                                (mm), d_s_B along B's edge direction
+* rack_pinion:   d_s_B - k (p / 2 pi) d_theta_A                                (mm), d_s_B along B's line (a straight edge, or an axis)
 * screw:         (d_s_B - d_s_A) - k (L / 2 pi) (d_theta_B - d_theta_A)        (mm), all along / about A's axis
 
 All pure numpy except the create-time defaults and validation (`prepare_coupler`), which need the document.
@@ -130,13 +130,22 @@ def _single_tooth_feature(document: Document, part: Part, occurrence_id: str):
     return found[0] if len(found) == 1 else None
 
 
-def _is_straight_edge(document: Document, part: Part, ref) -> bool:
+def _is_rack_line(document: Document, part: Part, ref) -> bool:
+    """Whether `ref` is a line a rack can travel along: a straight Edge, or an axis (`MateEntityRef.axis_ref`: an Origin axis through the
+    occurrence's placement, a Sketch Line, an Edge's or a cylinder's axis), resolved the way the solver does (`assembly_solver._resolve_local_geometry`).
+    This is the one place the rack's line is read by kind: the rows, the group solve and the constraint model take the direction from the
+    resolved geometry (`axis_origin`, `direction`), whatever gave it. Raises what resolving a dangling reference raises."""
     from app.document.assembly_solver import _target_part_and_transform
 
+    target, _ = _target_part_and_transform(document, part, ref.occurrence_id)
+    if ref.axis_ref is not None:
+        from app.document.origin_refs import resolve_axis_ref
+
+        resolve_axis_ref(target, compute_part_bodies(target), ref.axis_ref, frozenset())
+        return True
     sub = ref.subshape_ref
     if sub is None or sub.shape_type != SubShapeType.EDGE:
         return False
-    target, _ = _target_part_and_transform(document, part, ref.occurrence_id)
     shape = resolve_subshape_from_bodies(compute_part_bodies(target), sub)
     return BRepAdaptor_Curve(topods.Edge(shape)).GetType() == GeomAbs_Line
 
@@ -206,8 +215,8 @@ def prepare_coupler(document: Document, part: Part, mate: Mate, flip_given: bool
         raise _unprocessable("invalid_coupler_value", f"The value of a {mate.type.value} mate must be a number above zero, got {mate.value!r}")
     if mate.type == MateType.SCREW and mate.value is None:
         raise _unprocessable("screw_lead_required", "A screw mate needs its lead (mm per turn)")
-    if mate.type == MateType.RACK_PINION and not _is_straight_edge(document, part, mate.references[1]):
-        raise _unprocessable("rack_reference_not_straight_edge", "The rack's side of a rack and pinion mate must be a straight edge")
+    if mate.type == MateType.RACK_PINION and not _is_rack_line(document, part, mate.references[1]):
+        raise _unprocessable("rack_reference_not_straight_edge", "The rack's side of a rack and pinion mate must be a straight edge or an axis")
     first, second = mate_world_geometries(document, part, mate)  # raises for a dangling reference
     for ref, geometry in zip(mate.references, (first, second)):
         if geometry.axis_origin is None or geometry.direction is None:
