@@ -86,7 +86,7 @@ def _create_standalone_axis_line(part_id: str, *, x: float, y0: float, y1: float
 def _create_revolve_surface(
     part_id: str, sketch_feature_id: str, axis_ref: dict, *, angle: float = 180.0, profile_refs=None
 ):
-    payload = {"sketch_feature_id": sketch_feature_id, "axis_ref": axis_ref, "angle": angle}
+    payload = {"sketch_feature_id": sketch_feature_id, "axis": {"sketch_line_ref": axis_ref}, "angle": angle}
     if profile_refs is not None:
         payload["profile_refs"] = profile_refs
     return client.post(f"/document/parts/{part_id}/revolve-surface-features", json=payload)

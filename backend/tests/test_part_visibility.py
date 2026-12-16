@@ -98,7 +98,7 @@ def test_new_part_has_nothing_hidden():
     part = _create_part()
     response = client.get(f"/document/parts/{part['id']}").json()
     assert response["hidden_feature_ids"] == []
-    assert response["reference_planes_hidden"] is False
+    assert response["hidden_origin_items"] == []
 
 
 def test_hide_and_show_explicit_feature_ids():
@@ -108,8 +108,6 @@ def test_hide_and_show_explicit_feature_ids():
     assert response.json() == {
         "hidden_feature_ids": sorted([s["sketch_1"], s["extrude"]]),
         "hidden_origin_items": [],
-        "hidden_reference_planes": [],
-        "reference_planes_hidden": False,
     }
     # PartResponse carries the same state.
     assert client.get(f"/document/parts/{s['part_id']}").json()["hidden_feature_ids"] == sorted(
@@ -138,17 +136,25 @@ def test_categories_resolve_from_produces_at_call_time():
     assert sketch_3["id"] not in client.get(f"/document/parts/{s['part_id']}").json()["hidden_feature_ids"]
 
 
-def test_reference_planes_flag():
+def test_the_three_planes_as_origin_items():
     s = _scene()
-    response = _patch(s["part_id"], hidden=True, reference_planes=True)
-    assert response.json() == {
-        "hidden_feature_ids": [],
-        "hidden_origin_items": ["XY", "XZ", "YZ"],
-        "hidden_reference_planes": ["XY", "XZ", "YZ"],
-        "reference_planes_hidden": True,
-    }
-    assert client.get(f"/document/parts/{s['part_id']}").json()["reference_planes_hidden"] is True
-    assert _patch(s["part_id"], hidden=False, reference_planes=True).json()["reference_planes_hidden"] is False
+    response = _patch(s["part_id"], hidden=True, origin_item_ids=["XY", "XZ", "YZ"])
+    assert response.json() == {"hidden_feature_ids": [], "hidden_origin_items": ["XY", "XZ", "YZ"]}
+    assert client.get(f"/document/parts/{s['part_id']}").json()["hidden_origin_items"] == ["XY", "XZ", "YZ"]
+    assert _patch(s["part_id"], hidden=False, origin_item_ids=["XY", "XZ", "YZ"]).json()["hidden_origin_items"] == []
+
+
+def test_the_removed_plane_fields_are_not_targets_and_not_answered():
+    # O5a's cleanup (`docs/origin-scope.md` 4.2): `reference_planes` and `reference_plane_ids` were transition fields; they are ignored
+    # (so a request with only them has no target: 422) and the answers no longer carry `hidden_reference_planes` / `reference_planes_hidden`.
+    s = _scene()
+    assert _patch(s["part_id"], hidden=True, reference_planes=True).status_code == 422
+    assert _patch(s["part_id"], hidden=True, reference_plane_ids=["XZ"]).status_code == 422
+    part = client.get(f"/document/parts/{s['part_id']}").json()
+    assert part["hidden_origin_items"] == []
+    assert "hidden_reference_planes" not in part and "reference_planes_hidden" not in part
+    answer = _patch(s["part_id"], hidden=True, origin_item_ids=["XZ"]).json()
+    assert "hidden_reference_planes" not in answer and "reference_planes_hidden" not in answer
 
 
 def test_invalid_requests_are_422_and_change_nothing():
@@ -194,7 +200,7 @@ def test_assembly_mesh_reports_the_stored_set():
 
 def test_native_round_trip_keeps_both_fields_and_writes_the_legacy_top_level_key():
     s = _scene()
-    _patch(s["part_id"], hidden=True, feature_ids=[s["sketch_1"]], reference_planes=True)
+    _patch(s["part_id"], hidden=True, feature_ids=[s["sketch_1"]], origin_item_ids=["XY", "XZ", "YZ"])
     exported = client.get("/document/export/native", params={"part_id": s["part_id"]}).json()
     part_data = exported["document"]["parts"][0]
     assert part_data["hidden_feature_ids"] == [s["sketch_1"]]
@@ -205,7 +211,7 @@ def test_native_round_trip_keeps_both_fields_and_writes_the_legacy_top_level_key
     assert client.post("/document/import/native", json=exported).status_code == 200
     part = client.get(f"/document/parts/{s['part_id']}").json()
     assert part["hidden_feature_ids"] == [s["sketch_1"]]
-    assert part["reference_planes_hidden"] is True
+    assert part["hidden_origin_items"] == ["XY", "XZ", "YZ"]
 
 
 def test_a_part_with_nothing_hidden_exports_no_visibility_keys():
@@ -224,7 +230,7 @@ def test_a_file_with_only_the_legacy_key_moves_it_into_the_root_part():
     assert client.post("/document/import/native", json=legacy).status_code == 200
     part = client.get(f"/document/parts/{s['part_id']}").json()
     assert part["hidden_feature_ids"] == [s["sketch_2"]]  # a stale id is dropped
-    assert part["reference_planes_hidden"] is False
+    assert part["hidden_origin_items"] == []
 
 
 def test_per_part_state_wins_over_the_legacy_key():
@@ -240,42 +246,36 @@ def test_per_part_state_wins_over_the_legacy_key():
 
 
 def _planes(part_id: str) -> dict:
-    part = client.get(f"/document/parts/{part_id}").json()
-    return {"ids": part["hidden_reference_planes"], "all": part["reference_planes_hidden"]}
+    hidden = client.get(f"/document/parts/{part_id}").json()["hidden_origin_items"]
+    ids = [item for item in hidden if item in ("XY", "XZ", "YZ")]
+    return {"ids": ids, "all": len(ids) == 3}
 
 
 def test_a_single_reference_plane_can_be_hidden_and_shown():
     part_id = _create_part()["id"]
-    response = _patch(part_id, hidden=True, reference_plane_ids=["XZ"])
+    response = _patch(part_id, hidden=True, origin_item_ids=["XZ"])
     assert response.status_code == 200
-    assert response.json()["hidden_reference_planes"] == ["XZ"]
-    assert response.json()["reference_planes_hidden"] is False  # not all three
+    assert response.json()["hidden_origin_items"] == ["XZ"]
     assert _planes(part_id) == {"ids": ["XZ"], "all": False}
-    _patch(part_id, hidden=True, reference_plane_ids=["YZ", "XZ"])
+    _patch(part_id, hidden=True, origin_item_ids=["YZ", "XZ"])
     assert _planes(part_id) == {"ids": ["XZ", "YZ"], "all": False}
-    _patch(part_id, hidden=True, reference_plane_ids=["XY"])
+    _patch(part_id, hidden=True, origin_item_ids=["XY"])
     assert _planes(part_id) == {"ids": ["XY", "XZ", "YZ"], "all": True}
-    _patch(part_id, hidden=False, reference_plane_ids=["XZ"])
+    _patch(part_id, hidden=False, origin_item_ids=["XZ"])
     assert _planes(part_id) == {"ids": ["XY", "YZ"], "all": False}
 
 
-def test_reference_planes_true_still_means_all_three_and_combines_with_ids():
+def test_an_unknown_origin_item_id_is_422_and_an_item_alone_is_a_valid_target():
     part_id = _create_part()["id"]
-    assert _patch(part_id, hidden=True, reference_planes=True).json()["hidden_reference_planes"] == ["XY", "XZ", "YZ"]
-    assert _patch(part_id, hidden=False, reference_plane_ids=["XY"]).json()["hidden_reference_planes"] == ["XZ", "YZ"]
-    assert _patch(part_id, hidden=False, reference_planes=True).json()["hidden_reference_planes"] == []
-
-
-def test_an_unknown_plane_id_is_422_and_a_plane_id_alone_is_a_valid_target():
-    part_id = _create_part()["id"]
-    assert _patch(part_id, hidden=True, reference_plane_ids=["AB"]).status_code == 422
+    assert _patch(part_id, hidden=True, origin_item_ids=["AB"]).status_code == 422
     assert _patch(part_id, hidden=True).status_code == 422
     assert _planes(part_id) == {"ids": [], "all": False}
+    assert _patch(part_id, hidden=True, origin_item_ids=["origin"]).json()["hidden_origin_items"] == ["origin"]
 
 
 def test_native_round_trip_keeps_a_single_hidden_plane():
     part_id = _create_part()["id"]
-    _patch(part_id, hidden=True, reference_plane_ids=["XZ"])
+    _patch(part_id, hidden=True, origin_item_ids=["XZ"])
     exported = client.get("/document/export/native", params={"part_id": part_id}).json()
     part_data = exported["document"]["parts"][0]
     assert part_data["hidden_origin_items"] == ["XZ"]

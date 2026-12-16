@@ -425,7 +425,7 @@ def test_a_revolve_about_the_z_axis_builds_with_no_sketch_line(revolve_scene):
     assert response.status_code == 201, response.text
     body = response.json()
     assert body["axis"] == _axis(fixed_axis="z")
-    assert body["axis_ref"] is None  # the transition field: only a Sketch Line
+    assert "axis_ref" not in body  # the transition field is gone (O5a's cleanup)
     _ring_ok(revolve_scene, body["id"])
     assert _bbox(revolve_scene["part_id"], body["id"])[0] == pytest.approx((-10.0, 10.0), abs=0.05)
 
@@ -443,29 +443,33 @@ def test_a_revolve_axis_of_each_other_kind(revolve_scene, kind):
     _ring_ok(revolve_scene, response.json()["id"], centre_x=10.0 if kind == "edge" else 0.0)
 
 
-def test_a_revolve_given_the_old_axis_ref_is_stored_as_a_sketch_line_axis(revolve_scene):
+def test_a_revolve_given_only_the_old_axis_ref_is_422(revolve_scene):
+    # O5a's cleanup (`docs/origin-scope.md` 4.2): `axis_ref` is no longer read, so a body with only it has no axis.
     response = _revolve(revolve_scene, axis_ref=revolve_scene["axis_line"])
+    assert response.status_code == 422, response.text
+    assert any("axis" in str(e.get("loc")) for e in response.json()["detail"])
+    assert _revolve(revolve_scene).status_code == 422
+
+
+def test_a_sketch_line_axis_is_answered_as_axis_only(revolve_scene):
+    response = _revolve(revolve_scene, axis=_axis(sketch_line_ref=revolve_scene["axis_line"]))
     assert response.status_code == 201, response.text
     assert response.json()["axis"] == _axis(sketch_line_ref=revolve_scene["axis_line"])
-    assert response.json()["axis_ref"] == revolve_scene["axis_line"]
+    assert "axis_ref" not in response.json()
 
 
-def test_a_revolve_create_given_both_or_neither_is_422(revolve_scene):
-    assert _revolve(revolve_scene).status_code == 422
-    assert _revolve(revolve_scene, axis=_axis(fixed_axis="z"), axis_ref=revolve_scene["axis_line"]).status_code == 422
-
-
-def test_a_revolve_update_given_neither_keeps_the_axis_and_both_is_422(revolve_scene):
+def test_a_revolve_update_given_no_axis_keeps_it_and_an_old_axis_ref_is_ignored(revolve_scene):
     created = _revolve(revolve_scene, axis=_axis(fixed_axis="z")).json()
     url = f"/document/parts/{revolve_scene['part_id']}/revolve-features/{created['id']}"
     kept = client.patch(url, json={"angle": 180.0})
     assert kept.status_code == 200, kept.text
     assert kept.json()["axis"] == _axis(fixed_axis="z") and kept.json()["angle"] == 180.0
-    assert client.patch(url, json={"axis": _axis(fixed_axis="z"), "axis_ref": revolve_scene["axis_line"]}).status_code == 422
-    changed = client.patch(url, json={"axis_ref": revolve_scene["axis_line"]})
+    ignored = client.patch(url, json={"axis_ref": revolve_scene["axis_line"]})
+    assert ignored.status_code == 200 and ignored.json()["axis"] == _axis(fixed_axis="z")
+    changed = client.patch(url, json={"axis": _axis(sketch_line_ref=revolve_scene["axis_line"])})
     assert changed.status_code == 200 and changed.json()["axis"] == _axis(sketch_line_ref=revolve_scene["axis_line"])
     back = client.patch(url, json={"axis": _axis(edge_ref=revolve_scene["z_edge_in_plane"])})
-    assert back.status_code == 200 and back.json()["axis_ref"] is None
+    assert back.status_code == 200 and back.json()["axis"] == _axis(edge_ref=revolve_scene["z_edge_in_plane"])
 
 
 def test_a_revolve_axis_not_in_the_sketch_plane_is_refused(revolve_scene):
@@ -488,32 +492,31 @@ def test_a_sketch_line_from_another_sketch_must_lie_in_the_profile_plane(revolve
     along_y = _line_ref(other["sketch_id"], _line(other["sketch_id"], (0.0, 0.0), (0.0, 10.0))["id"])
     refused = _detail(_revolve(revolve_scene, axis=_axis(sketch_line_ref=along_y)))
     assert refused["type"] == "invalid_axis_ref" and refused["reason"] == "axis_not_in_sketch_plane"
-    assert _detail(_revolve(revolve_scene, axis_ref=along_y))["reason"] == "axis_not_in_sketch_plane"
     assert _revolve(revolve_scene, axis=_axis(sketch_line_ref=along_x)).status_code == 201
 
 
-def test_a_revolve_surface_takes_axis_or_axis_ref_and_the_in_plane_rule(revolve_scene):
+def test_a_revolve_surface_takes_axis_and_the_in_plane_rule(revolve_scene):
     part_id = revolve_scene["part_id"]
     chain = _sketch(part_id, "XZ")
     _line(chain["sketch_id"], (5.0, 1.0), (8.0, 10.0))
     url = f"/document/parts/{part_id}/revolve-surface-features"
     base = {"sketch_feature_id": chain["id"], "angle": 360.0}
     assert client.post(url, json=base).status_code == 422
-    assert client.post(url, json={**base, "axis": _axis(fixed_axis="z"), "axis_ref": revolve_scene["axis_line"]}).status_code == 422
+    assert client.post(url, json={**base, "axis_ref": revolve_scene["axis_line"]}).status_code == 422  # the old field is not read
     assert _detail(client.post(url, json={**base, "axis": _axis(fixed_axis="y")}))["reason"] == "axis_not_in_sketch_plane"
     created = client.post(url, json={**base, "axis": _axis(fixed_axis="z")})
     assert created.status_code == 201, created.text
-    assert created.json()["axis"] == _axis(fixed_axis="z") and created.json()["axis_ref"] is None
-    old = client.post(url, json={**base, "axis_ref": revolve_scene["axis_line"]})
-    assert old.status_code == 201 and old.json()["axis_ref"] == revolve_scene["axis_line"]
+    assert created.json()["axis"] == _axis(fixed_axis="z") and "axis_ref" not in created.json()
+    line = client.post(url, json={**base, "axis": _axis(sketch_line_ref=revolve_scene["axis_line"])})
+    assert line.status_code == 201 and line.json()["axis"] == _axis(sketch_line_ref=revolve_scene["axis_line"])
     feature_url = f"{url}/{created.json()['id']}"
     assert client.patch(feature_url, json={"angle": 90.0}).json()["axis"] == _axis(fixed_axis="z")
     assert _detail(client.patch(feature_url, json={"axis": _axis(fixed_axis="y")}))["reason"] == "axis_not_in_sketch_plane"
 
 
-def test_a_revolve_axis_ref_that_is_not_a_line_keeps_its_error(revolve_scene):
+def test_a_revolve_sketch_line_axis_that_is_not_a_line_keeps_its_error(revolve_scene):
     point = {**revolve_scene["axis_line"], "entity_type": "point"}
-    detail = _detail(_revolve(revolve_scene, axis_ref=point))
+    detail = _detail(_revolve(revolve_scene, axis=_axis(sketch_line_ref=point)))
     assert detail["type"] == "invalid_axis_ref" and detail["sketch_id"] == point["sketch_id"]
 
 
@@ -672,8 +675,6 @@ def test_visibility_takes_origin_item_ids_in_the_origin_order():
     assert response.json() == {
         "hidden_feature_ids": [],
         "hidden_origin_items": ["origin", "z", "YZ"],
-        "hidden_reference_planes": ["YZ"],
-        "reference_planes_hidden": False,
     }
     part = client.get(f"/document/parts/{part_id}").json()
     assert part["hidden_origin_items"] == ["origin", "z", "YZ"]
@@ -683,15 +684,17 @@ def test_visibility_takes_origin_item_ids_in_the_origin_order():
     assert _visibility(part_id, hidden=True, origin_item_ids=[]).status_code == 422
 
 
-def test_visibility_keeps_the_old_plane_fields_and_applies_the_union():
+def test_visibility_no_longer_takes_the_old_plane_fields():
+    # O5a's cleanup (`docs/origin-scope.md` 4.2): `reference_planes` / `reference_plane_ids` are not read and the answers do not carry
+    # `hidden_reference_planes` / `reference_planes_hidden`; only `origin_item_ids` names planes now.
     part_id = _part()
-    response = _visibility(part_id, hidden=True, reference_planes=True, origin_item_ids=["x"])
+    assert _visibility(part_id, hidden=True, reference_planes=True).status_code == 422
+    assert _visibility(part_id, hidden=True, reference_plane_ids=["XZ"]).status_code == 422
+    response = _visibility(part_id, hidden=True, reference_planes=True, origin_item_ids=["x", "XY", "XZ", "YZ"])
     assert response.json()["hidden_origin_items"] == ["x", "XY", "XZ", "YZ"]
-    assert response.json()["reference_planes_hidden"] is True
-    response = _visibility(part_id, hidden=False, reference_plane_ids=["XZ"], origin_item_ids=["x"])
+    assert "reference_planes_hidden" not in response.json() and "hidden_reference_planes" not in response.json()
+    response = _visibility(part_id, hidden=False, reference_plane_ids=["XZ"], origin_item_ids=["x", "XZ"])
     assert response.json()["hidden_origin_items"] == ["XY", "YZ"]
-    assert response.json()["hidden_reference_planes"] == ["XY", "YZ"]
-    assert response.json()["reference_planes_hidden"] is False
     exported = client.get("/document/export/native", params={"part_id": part_id}).json()
     assert exported["document"]["parts"][0]["hidden_origin_items"] == ["XY", "YZ"]
 
@@ -764,7 +767,6 @@ def test_every_changed_field_survives_the_native_round_trip():
         assert read == original
     assert [m.references for m in round_tripped.mates] == [m.references for m in part.mates]
     assert round_tripped.hidden_origin_items == part.hidden_origin_items
-    assert round_tripped.hidden_reference_planes == {"YZ"}
 
 
 def test_version_1_and_a_revolve_without_axis_are_refused():

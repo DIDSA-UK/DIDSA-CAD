@@ -215,7 +215,7 @@ def test_revolve_profile_refs_narrows_a_multi_profile_sketch():
         f"/document/parts/{part['id']}/revolve-features",
         json={
             "sketch_feature_id": sketch_feature["id"],
-            "axis_ref": axis,
+            "axis": {"sketch_line_ref": axis},
             "angle": 180.0,
             "mode": "boss",
             "target_body_ids": [],

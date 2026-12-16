@@ -122,25 +122,18 @@ class PartResponse(BaseModel):
     hidden_feature_ids: list[str] = []
     # The hidden Origin items (`docs/origin-scope.md` section 4.2), in `ORIGIN_ITEM_IDS` order; empty = all seven shown.
     hidden_origin_items: list[str] = []
-    # Transition fields (removed by O5a's cleanup), derived from `hidden_origin_items`: its planes (sorted, from "XY" / "XZ" / "YZ"),
-    # and whether all three are hidden.
-    hidden_reference_planes: list[str] = []
-    reference_planes_hidden: bool = False
 
 
 class PartVisibilityUpdate(BaseModel):
     """`PATCH /parts/{part_id}/visibility`: hides (`hidden=True`) or shows (`hidden=False`) every named target. `feature_ids`
     are explicit Features, `categories` are resolved on the server from each Feature's `produces` at call time, and
-    `origin_item_ids` names Origin items (the point, the axes, the planes: `docs/origin-scope.md` section 3). The older
-    `reference_planes` (all three default planes) and `reference_plane_ids` (single planes) are kept for the transition (removed by
-    O5a's cleanup); every one given is applied (the union). Each list is optional but at least one target is required."""
+    `origin_item_ids` names Origin items (the point, the axes, the planes: `docs/origin-scope.md` section 3). Each list is optional but at
+    least one target is required."""
 
     hidden: bool
     feature_ids: list[str] = []
     categories: list[Literal["plane", "sketch", "curve", "body", "surface"]] = []
     origin_item_ids: list[Literal["origin", "x", "y", "z", "XY", "XZ", "YZ"]] = []
-    reference_planes: bool = False
-    reference_plane_ids: list[Literal["XY", "XZ", "YZ"]] = []
 
 
 class PartVisibilityResponse(BaseModel):
@@ -148,9 +141,6 @@ class PartVisibilityResponse(BaseModel):
 
     hidden_feature_ids: list[str]
     hidden_origin_items: list[str]
-    # Transition fields, derived from `hidden_origin_items` (as `PartResponse`).
-    hidden_reference_planes: list[str]
-    reference_planes_hidden: bool
 
 
 class MassPropertiesResponse(BaseModel):
@@ -745,18 +735,6 @@ class AxisRefSchema(BaseModel):
     fixed_axis: FixedAxis | None = None
 
 
-def _exactly_one_revolve_axis(model: BaseModel, required: bool) -> BaseModel:
-    """A Revolve body's axis (`docs/origin-scope.md` section 4.2): `axis` (an `AxisRefSchema`), or the old `axis_ref` (a Sketch Line,
-    the transition field, removed by O5a's cleanup). Create and preview take exactly one; update takes at most one (neither keeps
-    the axis). A 422 otherwise."""
-    given = sum(getattr(model, name) is not None for name in ("axis", "axis_ref"))
-    if given > 1:
-        raise ValueError("give axis or axis_ref, not both")
-    if required and given == 0:
-        raise ValueError("axis (or the older axis_ref) is required")
-    return model
-
-
 class SketchOriginSchema(BaseModel):
     """The wire counterpart to `app.document.models.SketchOrigin`: exactly one of `point_ref` (a Body vertex or a Sketch Point of an EARLIER Sketch) or
     `circle_centre_ref` (a circular Body edge, whose centre is used). Validated by `app.document.router._validate_sketch_origin`."""
@@ -1173,16 +1151,15 @@ class RevolveFeatureCreate(BaseModel):
     `sketch_feature_id`/`target_body_ids` Boss-vs-Cut shape, same 422-if-Cut-
     is-empty check in `app.document.router._validate_target_body_ids`,
     generalized to accept a Body from either an ExtrudeFeature or a
-    RevolveFeature), substituting `axis_ref`/`angle` for
-    `start_distance`/`end_distance`. `axis_ref`'s Sketch is not required to
+    RevolveFeature), substituting `axis`/`angle` for
+    `start_distance`/`end_distance`. A Sketch Line `axis`'s Sketch is not required to
     be the same Sketch as `sketch_feature_id`'s (confirmed explicitly - see
     `app.document.models.RevolveFeature`'s own docstring). Prompt G:
     `profile_refs` mirrors `ExtrudeFeatureCreate.profile_refs` exactly."""
 
     sketch_feature_id: str
-    # The axis: `axis`, or the older `axis_ref` (a Sketch Line; transition field), exactly one (`_exactly_one_revolve_axis`).
-    axis: AxisRefSchema | None = None
-    axis_ref: SketchEntityRefSchema | None = None
+    # The axis (`docs/origin-scope.md` section 4.2): any `AxisRef`; the old `axis_ref` (a Sketch Line) is no longer read.
+    axis: AxisRefSchema
     angle: float
     mode: RevolveMode
     target_body_ids: list[str] = []
@@ -1190,10 +1167,6 @@ class RevolveFeatureCreate(BaseModel):
     # Thin revolve: see `app.document.models.RevolveFeature.thickness`.
     thickness: float | None = None
     thickness_direction: ThicknessDirection = ThicknessDirection.OUTWARD
-
-    @model_validator(mode="after")
-    def _one_axis(self):
-        return _exactly_one_revolve_axis(self, required=True)
 
 
 class RevolveFeatureUpdate(BaseModel):
@@ -1203,9 +1176,8 @@ class RevolveFeatureUpdate(BaseModel):
     Sketch), only the axis/angle/mode/targets/profile selection of whichever
     Sketch this Feature already revolves."""
 
-    # At most one of `axis` / the older `axis_ref` (transition field); neither keeps the axis.
+    # Omitted keeps the axis.
     axis: AxisRefSchema | None = None
-    axis_ref: SketchEntityRefSchema | None = None
     angle: float | None = None
     mode: RevolveMode | None = None
     target_body_ids: list[str] | None = None
@@ -1214,18 +1186,12 @@ class RevolveFeatureUpdate(BaseModel):
     thickness: float | None = None
     thickness_direction: ThicknessDirection | None = None
 
-    @model_validator(mode="after")
-    def _one_axis(self):
-        return _exactly_one_revolve_axis(self, required=False)
-
 
 class RevolveFeatureResponse(FeatureResponseBase):
     type: Literal["revolve"] = "revolve"
     id: str
     sketch_feature_id: str
     axis: AxisRefSchema
-    # Transition field (`docs/origin-scope.md` section 4.2, removed by O5a's cleanup): the axis when it is a Sketch Line, else null.
-    axis_ref: SketchEntityRefSchema | None = None
     angle: float
     mode: RevolveMode
     locked: bool
@@ -1771,27 +1737,17 @@ class RevolveSurfaceFeatureCreate(BaseModel):
     valid, mirroring `SurfaceFeatureCreate`'s own tolerance."""
 
     sketch_feature_id: str
-    # As `RevolveFeatureCreate`: `axis`, or the older `axis_ref` (transition field), exactly one.
-    axis: AxisRefSchema | None = None
-    axis_ref: SketchEntityRefSchema | None = None
+    # As `RevolveFeatureCreate`: `axis`, any `AxisRef`.
+    axis: AxisRefSchema
     angle: float
     profile_refs: list[SketchEntityRefSchema] = []
 
-    @model_validator(mode="after")
-    def _one_axis(self):
-        return _exactly_one_revolve_axis(self, required=True)
-
 
 class RevolveSurfaceFeatureUpdate(BaseModel):
-    # At most one of `axis` / the older `axis_ref` (transition field); neither keeps the axis.
+    # Omitted keeps the axis.
     axis: AxisRefSchema | None = None
-    axis_ref: SketchEntityRefSchema | None = None
     angle: float | None = None
     profile_refs: list[SketchEntityRefSchema] | None = None
-
-    @model_validator(mode="after")
-    def _one_axis(self):
-        return _exactly_one_revolve_axis(self, required=False)
 
 
 class RevolveSurfaceFeatureResponse(FeatureResponseBase):
@@ -1799,8 +1755,6 @@ class RevolveSurfaceFeatureResponse(FeatureResponseBase):
     id: str
     sketch_feature_id: str
     axis: AxisRefSchema
-    # Transition field: the axis when it is a Sketch Line, else null (as `RevolveFeatureResponse.axis_ref`).
-    axis_ref: SketchEntityRefSchema | None = None
     angle: float
     profile_refs: list[SketchEntityRefSchema] = []
     locked: bool

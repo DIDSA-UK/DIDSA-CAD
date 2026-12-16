@@ -75,7 +75,7 @@ def _y_axis(part_id: str) -> dict:
 
 
 def _revolve(part_id: str, sketch_feature_id: str, axis: dict, **extra):
-    body = {"sketch_feature_id": sketch_feature_id, "axis_ref": axis, "angle": 360.0, "mode": "boss", "target_body_ids": []}
+    body = {"sketch_feature_id": sketch_feature_id, "axis": {"sketch_line_ref": axis}, "angle": 360.0, "mode": "boss", "target_body_ids": []}
     body.update(extra)
     return client.post(f"/document/parts/{part_id}/revolve-features", json=body)
 
