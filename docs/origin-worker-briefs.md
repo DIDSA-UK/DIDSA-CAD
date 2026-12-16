@@ -250,6 +250,15 @@ rows. Tests: headless picks of the point and
 each axis (ray to item), a revolve about Z from a picked axis, a mate of an occurrence's origin to the root's through the fake backend, the
 tree rows pickable only under the mates tool; a live-backend e2e test of Mate to origin (DOF 0) in tests/e2e_ci_list.txt.
 
+Also in O5b (left open by O1's review and O5a; each needs a test):
+- A dimension to an axis Line in the sketch (point-to-axis distance first; angle to an axis if the backend takes it, check before building):
+  `sketch_session.gd` `_ghosts_for` returns none for an axis Line today. The backend allows distances and angles against an axis Line (scope 5.3);
+  Flutter does it. Draw it against the infinite line, never the tip.
+- Features made elsewhere with the new reference kinds (O1's review): `pattern_tool.gd` reads only `sketch_line_ref`, so Edit on a Circular Pattern
+  about a fixed, edge or face axis opens with no axis; a rectangular pattern's edge or face direction is not loaded; a Move Face along an edge
+  or a face axis is summarised "along a line"; a mate reference that is an `axis_ref` is neither highlighted nor listed as skipped (`mates_tool.gd`).
+- Not O5b's, by design: the Z axis in a sketch (it is the sheet's normal, so there is no line; in 3D it is an Origin item and is picked there).
+
 Setup: from DIDSA-VR's root, tools/setup_test_env.sh (Godot, render, backend), then source /opt/tools/env.sh. For the e2e test, run a local
 backend from DIDSA-CAD main with tools/start_backend.sh.
 
