@@ -4336,3 +4336,17 @@ the app build (screenshots in `docs/assembly-tree/d6-screenshots/` are test rend
   chance-held Horizontal 76 ms → 21 ms. Two counts are compared only when one method gave both (the review found a refusal from mixed methods).
 - **Verified:** whole backend suite on `e63cc33`, `-n 8` and `-n 1`: 4169 passed, 1 skipped, 0 failed each; CI green on amd64 and arm64.
 - **Not verified:** the Pi 5 (rebuild and timings); the Docker image was built by CI only. Nothing on a device or headset. See the plan's Progress row 6 for what ran, and part 6's on-device checklist.
+
+## 2026-12-16 — Bug report of 16 Dec: Fillet, Split, Edit Alone, Select Other, concave edges (`docs/bug-report-2026-12-16-plan.md`, branch `claude/epic-cannon-g6ctic`)
+
+- **Fixed:**
+  - **Fillet / Chamfer:** a result that is not a valid solid, from a valid Body, is refused as `fillet_failed` / `chamfer_failed`. The owner's r=8.5 gave an invalid solid that OCCT called done.
+  - **Split by a Sketch curve, or by a Surface:** the block is swept to both sides of the Sketch plane, so a Body below the plane is cut. An open-chain Surface now splits along its sheet; it was refused as `missing_reference`. **Behaviour change:** a closed-profile Surface splits inside versus outside its tube, with no cut at the Sketch plane.
+  - **Edit Alone:** feature deletes go to the focused Part (a 404 before), and the edited occurrence's old edges are no longer drawn next to the new ones.
+  - **Select Other** is drawn above every tool panel.
+  - **Concave edges:** a face never hides an edge on its own boundary, so inside edges are pickable.
+- **Open, planned:** W1 linked offset, W2 Edit Alone follow-ups, W3 a Thicken that overlaps itself (in the plan).
+- **Tests:**
+  - New: `test_fillet_invalid_result.py`, two Split tests, the Edit Alone delete widget test, two hit-test tests. The widget test and the concave-edge test fail on the old code.
+  - Four Split tests that encoded the old one-sided cut were rewritten.
+- **Not verified:** anything on a device; the owner's files were run through the backend only (converted to version 2 first).
