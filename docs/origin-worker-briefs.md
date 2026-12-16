@@ -15,7 +15,8 @@ session must read it.
 | 2 | **O3b** AI plan: axes and the origin in plans | DIDSA-CAD, DIDSA-VR (env script) | O1 merged | Sonnet, medium |
 | 3 | **O4** Assemblies: origins in mates, Mate to origin | DIDSA-CAD, DIDSA-VR (env script) | O3a merged | Opus, high |
 | 4 | **O5a** VR: contract v7, sketch axis lines, new wire; DIDSA-CAD transition cleanup (**done 16 Dec: DIDSA-VR #123, DIDSA-CAD #470, merged**) | DIDSA-VR, DIDSA-CAD | O2, O3a, O3b merged | Sonnet, high |
-| 5 | **O5b** VR: origin in 3D, picks, mates, Mate to origin | DIDSA-VR, DIDSA-CAD | O4, O5a merged | Sonnet, high |
+| 5 | **O5b** VR: origin in 3D, picks, mates, Mate to origin (**done 16 Dec: DIDSA-VR #125, DIDSA-CAD #472, merged**) | DIDSA-VR, DIDSA-CAD | O4, O5a merged | Sonnet, high |
+| 6 | **O6** (recommended, not scheduled) VR follow-ups: the gaps found after O5b, plus one small backend change | DIDSA-VR, DIDSA-CAD | O5b merged; after the owner has tried O5b on the headset | Sonnet, high |
 
 **Why these models.** Opus where the session designs against code the scope cannot settle line by line: O1 changes a schema across about
 30 backend files and regenerates every native file in two repos; O2 changes the solver's pinned set and the refresh, and must keep part 1's
@@ -237,6 +238,8 @@ Common rules:
 
 ## O5b. VR: the origin in 3D, picks, mates, Mate to origin
 
+**Done 16 Dec (DIDSA-VR #125, DIDSA-CAD #472, both merged, VR first; the brief below is as it was given).** What O6 inherits is in `origin-scope.md` section 10, "Handed over by O5b", and the O5b row of its Progress table; the gaps are in section 14, "Gaps found after O5b". VR: 7280 headless, 134 render, 73 e2e tests (1146 lines), no failures; nothing was run on a headset. Two things the brief did not say: Mate to origin ended up in the World tree's bar only (the other bars have no room), and `PATCH /move-body-features` reads a null as "keep", so a turn is cleared with an angle of 0.
+
 ```
 Implement O5b of DIDSA-CAD's docs/origin-scope.md in DIDSA-VR (section 10 "O5b"): origin_axes.gd's point and axes become pickable (hit-tested
 by hand as plane_markers.gd does its planes); a pick feeds the revolve axis, the pattern direction and axis, Move Face / Move Body and the mates
@@ -269,4 +272,38 @@ Common rules:
   repo"; see the plan). Check each finding's file is in your diff. Apply fixes in one commit, then /code-review medium on that commit.
 - Add a Progress row in DIDSA-CAD docs/origin-scope.md (a small docs PR); update DIDSA-VR docs/status.md and docs/backend-api-notes.md.
 - Say what you could not verify (picking feel, reach). Never write "works on the headset".
+```
+
+## O6. VR follow-ups: the gaps found after O5b (recommended, not scheduled)
+
+Start when the owner has tried O5b on the headset: the reach, the flicker and the look of the lit axes decide some of the items below, and tuning them
+once is cheaper than twice. Items 1 to 4 are VR; item 5 is the one small backend change. Take them in order and stop when the owner's report says
+the rest is not wanted.
+
+```
+Implement O6 of DIDSA-CAD's docs/origin-scope.md in DIDSA-VR and DIDSA-CAD (section 14, "Gaps found after O5b"; section 10, "Handed over by O5b").
+Read first: DIDSA-VR's CLAUDE.md, section 10's "Handed over by O5b", the O5b row of the Progress table, DIDSA-VR docs/status.md's O5b entry, and the
+owner's headset notes if there are any (ask for them; if none, say so and tune nothing by guess).
+
+1. Origin planes in 3D (VR). Draw and hit-test the three planes of the assembly's Origin and of the component under the laser while the Mates tool
+   or Measure picks (world_origin.gd, origin_pick.gd; plane_markers.gd is the model for the squares). A pick is plane_ref {fixed_plane} with the
+   occurrence's id ("" for the root), as the tree rows already send. Test: ray to plane item, the pick through the fake backend, the plane lit
+   when a stored mate names it. Decide with the owner what a plane's reach is (a flat square is easy to hit; keep it behind a nearer face).
+2. Mate to origin's reach (VR). A tablet-side or overflow way to reach it from the PARTS tab and a room's tree, and from the tool wheel; say in words
+   why a nested component and a pattern copy are refused. Keep the render tests' bar-width checks green (they are what caught the extra label).
+3. The in-world Origin's visibility (VR). Ask the owner whether the "Origin, axes" and "Ref. planes" switches should hide the pickable items in 3D
+   (D5 lets a picker reach any part's Origin, so the default is: the switches do not hide what a picker is looking for, and the status line says so).
+   Give a pattern copy's own Origin a 3D hover. Read API_FEATURES origin.mates and hide Mate to origin when it is false.
+4. Small fixes (VR). Refuse a manual mate of a grounded component to the assembly's own Origin up front, with Mate to origin's wording; an in-world
+   dimension for Measure to the assembly's Origin if a hit spot can be chosen (else leave it on the tablet and say so). A render test that draws the
+   Origin in 3D and the sketch's axis lines (Xvfb + Mesa), so the look is at least looked at in a picture. Time the per-frame hit test over a large
+   assembly (benchmark in spikes/, numbers in the PR, not a pass/fail).
+5. Backend (DIDSA-CAD). PATCH /move-body-features: use payload.model_fields_set for rotation_axis (an explicit null clears it) and rotation_angle_degrees,
+   as the mates routes do; test: set a turn, patch null, the row answers no axis and a zero angle; omitted still keeps. Then VR's move_body_tool.gd
+   patch_body sends the null again (or keep the 0 angle: both are right). Check Flutter's Move Body edit and Circular Pattern Edit read the new
+   reference kinds back; report, do not fix, anything that is not.
+
+Common rules: as the other briefs. Branch from DIDSA-VR main and DIDSA-CAD main; ci.sh, ci_render.sh and ci_e2e.sh against a local backend with the
+counts reported; a PR per repo; /code-review high with an explicit target, fixes in one commit, then /code-review medium on that commit; a Progress row in
+docs/origin-scope.md; DIDSA-VR docs/status.md and docs/backend-api-notes.md. Say what you could not verify. Never write "works on the headset".
 ```
