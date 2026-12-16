@@ -8,6 +8,7 @@ cannot import this module back at its own module level.
 """
 
 from fastapi import HTTPException
+from OCC.Core.BRepCheck import BRepCheck_Analyzer
 from OCC.Core.BRepFilletAPI import BRepFilletAPI_MakeFillet
 from OCC.Core.TopoDS import TopoDS_Shape
 
@@ -91,8 +92,23 @@ def resolve_fillet_from_bodies(
     _build_fillet(fillet_maker, body_id)
     if not fillet_maker.IsDone():
         raise _fillet_failed(body_id)
+    result = fillet_maker.Shape()
+    if broke_a_valid_body(bodies[body_id], result):
+        raise _fillet_failed(body_id)
     note_operation(fillet_maker)
-    return body_id, fillet_maker.Shape()
+    return body_id, result
+
+
+def broke_a_valid_body(before: TopoDS_Shape, after: TopoDS_Shape) -> bool:
+    """True when `after` is not a valid solid although `before` was. `BRepFilletAPI_MakeFillet` / `MakeChamfer` can report
+    `IsDone()` and still return a broken shape when the blends of several picked edges run into each other: a radius just too
+    big for a sharp corner (the owner's L bracket at r=8.5: every edge fillets alone, all together give an invalid solid
+    about 10 cm3 too big, while r=9 is refused as `IsDone() == False`). Such a result is a geometric failure, the same as
+    `IsDone() == False`. A body that was already invalid (some imported files) is not judged: refusing it would break
+    models that work today. Shared with `app.document.chamfer`."""
+    if after.IsNull():
+        return True
+    return not BRepCheck_Analyzer(after).IsValid() and BRepCheck_Analyzer(before).IsValid()
 
 
 def resolve_fillet(
