@@ -19590,15 +19590,15 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// `deletedFeatureIds` is used to skip ids that are already gone rather
   /// than sending a delete that would 404.
   Future<void> _buildMultiSelectDelete() async {
-    final part = _part;
-    if (part == null) return;
+    if (_part == null) return;
+    final partId = _focusPartId; // see _cascadeDeleteFeature
     final primaryIds = _buildMultiSelectFeatureIds;
     if (primaryIds.isEmpty) return;
 
     List<List<String>> previews;
     setState(() => _multiSelectBusy = true);
     try {
-      previews = await Future.wait(primaryIds.map((id) => _api.previewCascadeDelete(part.id, id)));
+      previews = await Future.wait(primaryIds.map((id) => _api.previewCascadeDelete(partId, id)));
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -19653,7 +19653,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         if (deleted.contains(id)) continue;
         attempted++;
         try {
-          final result = await _api.cascadeDeleteFeature(part.id, id);
+          final result = await _api.cascadeDeleteFeature(partId, id);
           deleted
             ..add(id)
             ..addAll(result.deletedFeatureIds);
@@ -26828,12 +26828,15 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// [DocumentApiClient.previewCascadeDelete] asks the backend for the
   /// exact same computation the delete itself performs, instead.
   Future<void> _cascadeDeleteFeature(FeatureDto feature) async {
-    final part = _part;
-    if (part == null || _busy) return;
+    if (_part == null || _busy) return;
+    // The Part whose features are listed: the focused Part in Make Focus / Edit Alone, not the root assembly (bug report
+    // 2026-12-16: a sketch made under Edit Alone could not be deleted, 404 "Feature not found" from the root). Taken once, so a
+    // focus change while the dialog is open cannot send the preview and the delete to two Parts.
+    final partId = _focusPartId;
 
     List<String> toDeleteIds;
     try {
-      toDeleteIds = await _api.previewCascadeDelete(part.id, feature.id);
+      toDeleteIds = await _api.previewCascadeDelete(partId, feature.id);
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _errorMessage = e.message);
@@ -26849,7 +26852,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (!confirmed || !mounted) return;
 
     await _runGuarded(() async {
-      await _api.cascadeDeleteFeature(part.id, feature.id);
+      await _api.cascadeDeleteFeature(partId, feature.id);
       await _refreshAfterFeatureDelete();
     });
   }
@@ -33491,8 +33494,6 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                   anythingHidden: _anythingHidden,
                   onTurntableChanged: (on) => setState(() => _turntableOn = on),
                 ),
-                // E2: on the phone sheet layout it is drawn above the tree sheet instead (below).
-                if (_selectOtherCandidates != null && !_treeSheetMode) _selectOtherSlot(),
                 // On-device feedback ("move the select/orbit fab to the top
                 // right group of fabs under 'centre view'"): a sibling of
                 // [PartViewport] here, not a widget passed into it - that
@@ -33626,8 +33627,6 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                 Positioned.fill(
                   child: _buildTreePanel(docked: false),
                 ),
-                // E2 (general comment): Select Other's bottom panel is above the tree sheet (the sheet is at peek meanwhile), not under it.
-                if (_selectOtherCandidates != null && _treeSheetMode) _selectOtherSlot(),
                 // Feature 1 (tree multi-select): replaces the Part-lens
                 // SelectionListDrawer (and, in Assembly lens,
                 // ComponentSelectionToolbar) above for the lifetime of a
@@ -35091,6 +35090,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                 // row via its `tooltip` param instead (null once Direction 1/
                 // the axis is picked).
                 // Presentation mode: the presenter button and its menu, above everything else, always there.
+                // Select Other is drawn above every tool panel and picker ribbon (bug report 2026-12-16: opened while the Fillet panel
+                // was up, the list was under it and could not be used), and above the tree sheet (E2: the sheet is at peek meanwhile).
+                // It is short-lived (a pick, X, Esc or a tap on the viewport closes it), so covering a panel's Confirm meanwhile is fine.
+                if (_selectOtherCandidates != null) _selectOtherSlot(),
                 if (_presenting) _buildPresenterOverlay(),
                 // Top centre (out of the FAB columns): Edit Alone's pill, then the View override reminder.
                 if (((_editAlone != null && !_editAloneRowInTree) || _appearanceOverrideOn) && !_chromeHidden)

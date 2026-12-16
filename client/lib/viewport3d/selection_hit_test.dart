@@ -1343,6 +1343,7 @@ HoverHit? hitTestBodies({
   HoverHit? bestEdge;
   HoverHit? bestFace;
   String? bestFaceBodyId;
+  MeshDto? bestFaceMesh;
 
   for (final body in bodies) {
     final mesh = body.mesh;
@@ -1416,6 +1417,7 @@ HoverHit? hitTestBodies({
       if (hit != null && (bestFace == null || hit.rayT < bestFace.rayT)) {
         bestFace = hit;
         bestFaceBodyId = body.bodyId;
+        bestFaceMesh = mesh;
       }
     }
   }
@@ -1644,7 +1646,22 @@ HoverHit? hitTestBodies({
       }
     }
 
-    bool isExemptFromFaceOcclusion(HoverHit hit) => isActiveSketchEntity(hit) || isSketchOnlyFilterKind(hit);
+    // Bug fix (bug report 2026-12-16: "very difficult to select internal edges, e.g. the inside edge of an L bracket"): a face never
+    // hides an edge on its own boundary. At a concave edge both faces rise towards the camera, so a cursor a few pixels off the edge
+    // meets one of them well in front of the edge (about the pixel offset times the world size of a pixel), far more than
+    // [kFaceOcclusionEpsilon]: the face won and Fillet's face convenience picked its whole loop instead. A convex edge never had
+    // this, its faces fall away from the camera. An edge really hidden behind another face is still dropped (that face does not
+    // bound it).
+    bool boundsTheNearestFace(HoverHit hit) {
+      if (hit.entity.kind != SelectionEntityKind.edge || hit.entity.bodyId != bestFaceBodyId) return false;
+      final loops = bestFaceMesh?.faceEdgeIds;
+      final faceId = bestFace!.entity.id;
+      if (loops == null || faceId < 0 || faceId >= loops.length) return false;
+      return loops[faceId].contains(hit.entity.id);
+    }
+
+    bool isExemptFromFaceOcclusion(HoverHit hit) =>
+        isActiveSketchEntity(hit) || isSketchOnlyFilterKind(hit) || boundsTheNearestFace(hit);
 
     if (bestVertex != null &&
         !isExemptFromFaceOcclusion(bestVertex) &&

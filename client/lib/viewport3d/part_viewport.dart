@@ -3245,6 +3245,10 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       final sectionSig = sectionSignature(widget.sectionPlanes);
       for (final instance in widget.assemblyInstances) {
         if ((instance.occurrencePath.isEmpty && focusedPath.isEmpty) || instance.hidden) continue;
+        // The focused instance's edges come from [_syncEdgesNode] (its live bodies), as its faces do in [_syncAssemblyInstanceNodes]:
+        // drawing them again from the assembly mesh, fetched when the focus began, showed the old outline next to every edit made
+        // under Edit Alone / Make Focus (bug report 2026-12-16).
+        if (focusedPath.isNotEmpty && pathEquals(instance.occurrencePath, focusedPath)) continue;
         if (widget.soloFocus && !soloFocusShowsInstance(instance.occurrencePath, focusedPath)) continue;
         final transform = matrix4FromRigidTransform(instance.worldTransform);
         final occurrenceKey = instance.occurrencePath.join('/');
