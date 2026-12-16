@@ -69,6 +69,56 @@ void main() {
     expect(lostReferenceReason(fillet(const [])), 'open to re-select');
   });
 
+  test('a sketch that lost an axis line names the axis and the cause, not "open to re-attach"', () {
+    FeatureDto sketch({List<String> points = const [], List<String> lost = const [], Map<String, String> reasons = const {}}) =>
+        FeatureDto.fromJson({
+          'type': 'sketch',
+          'id': 's1',
+          'sketch_id': 'sk1',
+          'locked': false,
+          'produces': 'none',
+          'has_lost_reference': true,
+          'lost_reference_point_ids': points,
+          'lost_references': lost,
+          'reference_reasons': reasons,
+        });
+    const notParallel = {
+      'world_axis_lines.x': 'axis_not_parallel',
+      'world_axis_lines.y': 'axis_not_parallel',
+      'world_axis_lines.z': 'axis_not_parallel',
+    };
+    expect(lostReferenceReason(sketch(lost: ['world_axis_lines.x'], reasons: notParallel)),
+        'X axis no longer in the sketch plane: remove what uses it');
+    expect(lostReferenceReason(sketch(lost: ['world_axis_lines.z'], reasons: notParallel)),
+        'Z axis no longer in the sketch plane: remove what uses it');
+    // in X, Y, Z order whatever order the backend listed them in
+    expect(lostReferenceReason(sketch(lost: ['world_axis_lines.y', 'world_axis_lines.x'], reasons: notParallel)),
+        'X and Y axes no longer in the sketch plane: remove what uses them');
+    expect(lostReferenceReason(sketch(lost: ['world_axis_lines.z', 'world_axis_lines.y', 'world_axis_lines.x'], reasons: notParallel)),
+        'X, Y and Z axes no longer in the sketch plane: remove what uses them');
+    // lost points as well: both are said
+    expect(lostReferenceReason(sketch(points: ['a', 'b'], lost: ['world_axis_lines.x'], reasons: notParallel)),
+        '2 lost - open to re-attach; X axis no longer in the sketch plane: remove what uses it');
+    expect(lostReferenceReason(sketch(points: ['a'], lost: ['world_axis_lines.y'], reasons: notParallel)),
+        'open to re-attach; Y axis no longer in the sketch plane: remove what uses it');
+    // another reason code (none is sent today) is not called "not in the plane"
+    expect(lostReferenceReason(sketch(lost: ['world_axis_lines.x'], reasons: {'world_axis_lines.x': 'something_new'})),
+        'X axis lost: remove what uses it');
+    // a lost alignment or origin is not an axis: the old words stay
+    expect(lostReferenceReason(sketch(lost: ['x_axis_ref.edge_ref'], reasons: {'x_axis_ref.edge_ref': 'alignment_unresolved'})), 'open to re-attach');
+    expect(lostWorldAxisNames(sketch(lost: ['x_axis_ref.edge_ref'])), isEmpty);
+    // a fillet that happens to name such a path is not a sketch
+    expect(lostReferenceReason(FeatureDto.fromJson({
+          'type': 'fillet',
+          'id': 'f1',
+          'locked': false,
+          'produces': 'body',
+          'radius': 2.0,
+          'has_lost_reference': true,
+          'lost_references': ['edge_refs[0]'],
+        })), 'open to re-select');
+  });
+
   test('an import and a Fill Surface have no edit panel; pin to coarse is for the coarse-eligible types only', () {
     expect(featureTypeHasEditPanel('import'), isFalse);
     expect(featureTypeHasEditPanel('fill_surface'), isFalse);

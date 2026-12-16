@@ -123,6 +123,7 @@ import 'loft_surface_panel.dart';
 import 'merge_panel.dart';
 import 'mate_context_menu.dart';
 import 'mate_reference_state.dart';
+import 'mate_to_own_origin.dart';
 import 'pattern_context_menu.dart';
 import 'mate_panel.dart';
 import 'mate_pick_point.dart';
@@ -6081,6 +6082,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final focusPartId = _focusStack?.current ?? part?.id;
     // The outside-focus message goes with the picks that caused it.
     if (_mateError == _matePickOutsideFocusMessage && !_matePickOutsideFocus) _mateError = null;
+    if (_mateError == kGroundedMateToOwnOriginMessage) _mateError = null; // (asked again when Confirm is pressed)
     if (part == null || focusPartId == null || !_matePicksComplete || _matePickOutsideFocus) {
       setState(() {
         if (part != null && _matePicksComplete && _matePickOutsideFocus) _mateError = _matePickOutsideFocusMessage;
@@ -6192,6 +6194,15 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       return;
     }
     final references = _mateWireReferences();
+    // Origin O7: a grounded component against the open part's own Origin would be stored and never solved: refuse it here, with a remedy that exists.
+    final groundedRefusal = groundedMateToOwnOriginRefusal(references, (id) {
+      final index = _occurrences.indexWhere((o) => o.id == id);
+      return index != -1 && _occurrences[index].fixed;
+    });
+    if (groundedRefusal != null) {
+      setState(() => _mateError = groundedRefusal);
+      return;
+    }
     setState(() {
       _mateSaving = true;
       _mateError = null;
@@ -23695,6 +23706,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         bodyId: bodyId,
         delta: [dx, dy, dz],
         rotationAxis: rotationAxis,
+        // Deselecting the axis (tap the pick again) must remove it on the server too: an omitted key keeps it.
+        clearRotationAxis: rotationAxis == null,
         rotationAngleDegrees: rotationAngleDegrees,
         copy: copy,
       );
@@ -23741,12 +23754,11 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// Deletes the just-created preview MoveBodyFeature (new-move flow, if
   /// any) or PATCHes [_moveBodyEditSnapshot]'s stashed original `body_id`/
   /// `delta`/`copy`/`rotation_axis`/`rotation_angle_degrees` back (edit
-  /// flow) - mirrors [_cancelScaleBody]'s structure exactly. One known gap,
-  /// same root cause [updateMoveBodyFeature]'s own doc comment already
-  /// flags: if the *original* Feature had no rotation axis at all and the
-  /// session picked one before Cancel, this restore PATCH cannot clear it
-  /// back to "no rotation" (only setting [editSnapshot.rotationAngleDegrees]
-  /// back to its original value, which is what actually matters visually).
+  /// flow) - mirrors [_cancelScaleBody]'s structure exactly. If the *original*
+  /// Feature had no rotation axis and the session picked one before Cancel,
+  /// the restore PATCH clears it with an explicit null (O7; a backend from
+  /// before that change keeps the axis and only the angle goes back, which is
+  /// what mattered visually).
   Future<void> _cancelMoveBody() async {
     _moveBodyDebounce?.cancel();
     final part = _part;
@@ -23780,6 +23792,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
             bodyId: editSnapshot.bodyId,
             delta: [dx, dy, dz],
             rotationAxis: editSnapshot.rotationAxis,
+            clearRotationAxis: editSnapshot.rotationAxis == null,
             rotationAngleDegrees: editSnapshot.rotationAngleDegrees,
             copy: editSnapshot.copy,
           );

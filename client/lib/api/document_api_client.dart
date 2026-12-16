@@ -4666,17 +4666,19 @@ class DocumentApiClient {
   /// Partial update for an existing MoveBodyFeature - mirrors
   /// [updateScaleBodyFeature]'s own shape exactly. Omitting a field (null)
   /// keeps its current value, per the backend's own "omitted keeps current"
-  /// convention - so clearing an already-picked [rotationAxis] back to "no
-  /// rotation" isn't expressible via this method alone (matches every other
-  /// "clear a picked reference" gap this client already has elsewhere;
-  /// [rotationAngleDegrees] can still be set to `0.0` explicitly, which is
-  /// what actually matters for "no visible rotation").
+  /// convention. The turn is the exception (O7, `docs/origin-scope.md`
+  /// section 14): [clearRotationAxis] sends an explicit `"rotation_axis": null`,
+  /// which the backend now reads as "remove the axis" (an older backend read
+  /// every null as "keep", so against one it changes nothing, as before).
+  /// A turn is removed with an angle too: `rotation_angle_degrees` 0.0 is
+  /// what [rotationAngleDegrees] sends, and an axis-less feature does not turn.
   Future<FeatureDto> updateMoveBodyFeature(
     String partId,
     String featureId, {
     String? bodyId,
     List<double>? delta,
     AxisRefDto? rotationAxis,
+    bool clearRotationAxis = false,
     double? rotationAngleDegrees,
     bool? copy,
   }) =>
@@ -4688,6 +4690,7 @@ class DocumentApiClient {
                 if (bodyId != null) 'body_id': bodyId,
                 if (delta != null) 'delta': delta,
                 if (rotationAxis != null) 'rotation_axis': rotationAxis.toJson(),
+                if (rotationAxis == null && clearRotationAxis) 'rotation_axis': null,
                 if (rotationAngleDegrees != null) 'rotation_angle_degrees': rotationAngleDegrees,
                 if (copy != null) 'make_copy': copy,
               }),

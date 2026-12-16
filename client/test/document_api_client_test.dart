@@ -3625,4 +3625,57 @@ void main() {
       await expectLater(plain.mateToOrigin('part-1', 'x'), throwsA(isA<ApiException>().having((e) => e.detailType, 'detailType', isNull)));
     });
   });
+  group('O7: DocumentApiClient updateMoveBodyFeature clears the turn with an explicit null', () {
+    Future<Map<String, dynamic>> sentBody(Future<void> Function(DocumentApiClient client) call) async {
+      Map<String, dynamic> captured = {};
+      final client = DocumentApiClient(
+        httpClient: MockClient((request) async {
+          expect(request.method, 'PATCH');
+          expect(request.url.path, '/document/parts/part-1/move-body-features/mb-1');
+          captured = jsonDecode(request.body) as Map<String, dynamic>;
+          return http.Response(
+            jsonEncode({
+              'type': 'move_body',
+              'id': 'mb-1',
+              'locked': false,
+              'produces': 'body',
+              'body_id': 'b1',
+              'delta': [0.0, 0.0, 0.0],
+              'rotation_axis': null,
+              'rotation_angle_degrees': 0.0,
+              'make_copy': false,
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }),
+      );
+      await call(client);
+      return captured;
+    }
+
+    test('an omitted axis stays out of the body (the backend keeps it)', () async {
+      final body = await sentBody((c) async {
+        await c.updateMoveBodyFeature('part-1', 'mb-1', delta: const [1.0, 0.0, 0.0], rotationAngleDegrees: 45.0);
+      });
+      expect(body.containsKey('rotation_axis'), isFalse);
+      expect(body['rotation_angle_degrees'], 45.0);
+    });
+
+    test('clearRotationAxis sends rotation_axis: null (the backend removes it)', () async {
+      final body = await sentBody((c) async {
+        await c.updateMoveBodyFeature('part-1', 'mb-1', delta: const [1.0, 0.0, 0.0], clearRotationAxis: true, rotationAngleDegrees: 0.0);
+      });
+      expect(body.containsKey('rotation_axis'), isTrue);
+      expect(body['rotation_axis'], isNull);
+      expect(body['rotation_angle_degrees'], 0.0);
+    });
+
+    test('a picked axis is sent as it is, even beside clearRotationAxis', () async {
+      final body = await sentBody((c) async {
+        await c.updateMoveBodyFeature('part-1', 'mb-1', rotationAxis: const AxisRefDto(fixedAxis: 'z'), clearRotationAxis: true);
+      });
+      expect(body['rotation_axis'], containsPair('fixed_axis', 'z'));
+    });
+  });
 }
