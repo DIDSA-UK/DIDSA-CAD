@@ -91,9 +91,9 @@ def to_version_2(data: dict) -> dict:
                 rebuilt.setdefault("axis", _axis_dict({"sketch_line_ref": line}))
                 feature.clear()
                 feature.update(rebuilt)
-            for field in _AXIS_FIELDS.get(kind, ()):
-                if isinstance(feature.get(field), dict):
-                    feature[field] = _axis_dict(feature[field])
+            for axis_key in _AXIS_FIELDS.get(kind, ()):
+                if isinstance(feature.get(axis_key), dict):
+                    feature[axis_key] = _axis_dict(feature[axis_key])
         if "hidden_origin_items" not in part:
             planes = part.pop("hidden_reference_planes", None)
             all_hidden = part.pop("reference_planes_hidden", False) is True
@@ -103,16 +103,6 @@ def to_version_2(data: dict) -> dict:
             if hidden:
                 part["hidden_origin_items"] = hidden
     return data
-
-
-def _layout(text: str) -> dict:
-    """`json.dumps` arguments that reproduce the file's own layout: compact, or its indent. Keys keep the file's order (new axis keys go in
-    `_AXIS_KEYS` order); a key-sorted file is not detected or re-sorted."""
-    lines = text.split("\n", 2)
-    if len(lines) < 2 or not lines[1].strip():
-        return {"separators": (",", ":"), "ensure_ascii": False}
-    indent = len(lines[1]) - len(lines[1].lstrip(" "))
-    return {"indent": indent, "ensure_ascii": False}
 
 
 # Below this a coordinate counts as unchanged (the refresh's re-solve leaves round-off on Points it did not mean to move).
@@ -295,6 +285,8 @@ def convert_text(text: str, label: str, kept: list[str]) -> tuple[str | None, st
     out = json.dumps(data, **_layout(text))
     if text.endswith("\n"):
         out += "\n"
+    if "\r\n" in text:
+        out = out.replace("\n", "\r\n") # (a file written on Windows keeps its line ends; a newline inside a JSON string is escaped, so only the layout changes)
     if version == TARGET_VERSION and out == text:
         return None, "already version 2"
     count = len(kept) - before
@@ -342,11 +334,12 @@ def run(paths: list[Path], out: Path | None, in_place: bool, dry_run: bool = Fal
     results: list[Result] = []
     for source in files:
         kept: list[str] = []
-        destination = out / source.relative_to(root) if out is not None and root is not None else None
+        destination = None
         try:
+            destination = out / source.relative_to(root) if out is not None and root is not None else None
             if not source.name.lower().endswith(NATIVE_SUFFIXES):
                 raise ConvertError("not a native file name (.didsa, .DIDSAprt or .didsa.json)")
-            text = source.read_text(encoding="utf-8")
+            text = source.read_bytes().decode("utf-8") # (bytes, not read_text: line ends are kept as they are)
             new_text, detail = convert_text(text, str(source), kept)
             if destination is not None and destination.exists():
                 raise ConvertError(f"{destination} already exists; not overwritten")
@@ -363,10 +356,16 @@ def run(paths: list[Path], out: Path | None, in_place: bool, dry_run: bool = Fal
                     else:
                         destination.write_text(new_text, encoding="utf-8", newline="")
                 elif new_text is not None:
-                    shutil.copy2(source, backup)
                     temporary = source.with_name(source.name + ".converting")
-                    temporary.write_text(new_text, encoding="utf-8", newline="")
-                    os.replace(temporary, source)
+                    try:
+                        temporary.write_text(new_text, encoding="utf-8", newline="")
+                        shutil.copy2(source, backup)
+                        os.replace(temporary, source)
+                    except Exception:
+                        temporary.unlink(missing_ok=True) # (nothing half-done is left: a rerun is not stopped by a stale backup or temporary)
+                        if backup.exists() and backup.read_bytes() == source.read_bytes():
+                            backup.unlink()
+                        raise
             results.append(Result(source, "unchanged" if new_text is None else "converted", detail, destination, kept))
         except Exception as error:  # noqa: BLE001 - report every file that cannot be converted, and go on with the rest
             results.append(Result(source, "failed", error.args[0] if isinstance(error, ConvertError) else _reason(error), destination))

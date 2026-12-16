@@ -137,15 +137,15 @@ def _is_rack_line(document: Document, part: Part, ref) -> bool:
     resolved geometry (`axis_origin`, `direction`), whatever gave it. Raises what resolving a dangling reference raises."""
     from app.document.assembly_solver import _target_part_and_transform
 
+    sub = ref.subshape_ref
+    if ref.axis_ref is None and (sub is None or sub.shape_type != SubShapeType.EDGE):
+        return False  # (neither: said before the occurrence is looked up)
     target, _ = _target_part_and_transform(document, part, ref.occurrence_id)
     if ref.axis_ref is not None:
         from app.document.origin_refs import resolve_axis_ref
 
         resolve_axis_ref(target, compute_part_bodies(target), ref.axis_ref, frozenset())
         return True
-    sub = ref.subshape_ref
-    if sub is None or sub.shape_type != SubShapeType.EDGE:
-        return False
     shape = resolve_subshape_from_bodies(compute_part_bodies(target), sub)
     return BRepAdaptor_Curve(topods.Edge(shape)).GetType() == GeomAbs_Line
 

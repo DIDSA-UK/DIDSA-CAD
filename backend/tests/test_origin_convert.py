@@ -268,6 +268,45 @@ def test_a_file_named_on_the_command_line_must_have_a_native_name(tmp_path):
     assert [r.status for r in results] == ["failed"] and "not a native file name" in results[0].detail
 
 
+def test_a_file_with_windows_line_ends_keeps_them(project, tmp_path):
+    source = project / "loose" / "SHORT_RAIL_001.DIDSAprt"
+    text = json.dumps(_load(source), indent=2, ensure_ascii=False)
+    source.write_bytes(text.replace("\n", "\r\n").encode("utf-8"))
+    results = convert.run([source], tmp_path / "out", in_place=False)
+    assert [r.status for r in results] == ["converted"]
+    written = results[0].destination.read_bytes()
+    assert b"\r\n" in written and b"\n" not in written.replace(b"\r\n", b"")  # every line end is still CRLF
+    assert import_native(json.loads(written))
+
+
+def test_a_source_that_resolves_outside_the_given_folders_is_reported_and_the_run_goes_on(project, tmp_path, tmp_path_factory):
+    elsewhere = tmp_path_factory.mktemp("elsewhere")  # (not under the common parent of what is given: `relative_to` cannot place it)
+    shutil.copy2(project / "loose" / "SHORT_RAIL_001.DIDSAprt", elsewhere / "Linked.DIDSAprt")
+    (project / "loose" / "Linked.DIDSAprt").symlink_to(elsewhere / "Linked.DIDSAprt")
+    results = convert.run([project], tmp_path / "out", in_place=False)
+    by_name = {r.source.name: r for r in results}
+    assert by_name["Linked.DIDSAprt"].status == "failed"
+    assert by_name["Linked.DIDSAprt"].detail  # a reason is given
+    assert sorted(r.status for r in results if r.source.name != "Linked.DIDSAprt") == ["converted"] * 6  # the rest were converted
+
+
+def test_a_failed_in_place_write_leaves_no_backup_to_stop_a_rerun(project, monkeypatch):
+    target = project / "loose" / "SHORT_RAIL_001.DIDSAprt"
+    before = target.read_bytes()
+
+    def broken_replace(*_args, **_kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(convert.os, "replace", broken_replace)
+    results = convert.run([target], None, in_place=True)
+    assert [r.status for r in results] == ["failed"]
+    assert target.read_bytes() == before
+    assert not target.with_name(target.name + ".v1").exists()
+    assert not target.with_name(target.name + ".converting").exists()
+    monkeypatch.undo()
+    assert [r.status for r in convert.run([target], None, in_place=True)] == ["converted"]  # the rerun is not stopped
+
+
 def test_keep_the_shape(project, tmp_path):
     """Section 12: a constraint naming the old origin Point of a sketch whose part origin projects elsewhere is moved to a new Fixed Point at the
     old place, so the sketch keeps its shape. In `Frame_A.didsa` the part origin projects to (30, 0) in one sketch and nothing names the old

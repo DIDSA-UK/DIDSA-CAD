@@ -4,8 +4,8 @@ import 'component_context_menu.dart' show kGroundedMateToOriginReason;
 
 /// Origin O7 (`docs/origin-scope.md` section 14): a mate of a grounded component to the open part's own Origin (the assembly's, at the root).
 /// Neither side can move: the component is grounded and the part's own content never moves, so the backend stores the mate and solves nothing.
-/// The old message ("Float it first, or mate the other part to it") offered a remedy that does not exist for the part's own Origin, so the New Mate
-/// tool refuses it before sending, in Mate to origin's words ([kGroundedMateToOriginReason]).
+/// The old message ("Float it first, or mate the other part to it") offered a second remedy, mating the other part to it, that does not exist for the
+/// part's own Origin; "Float it first" does. So the New Mate tool refuses it before sending, in Mate to origin's words ([kGroundedMateToOriginReason]).
 const String kGroundedMateToOwnOriginMessage = "Can't mate a grounded component to the Origin. $kGroundedMateToOriginReason.";
 
 /// Whether [ref] is one of the open part's own Origin items: its occurrence id is `""` (the part's own content) and it names `point_ref {fixed_point}`,
