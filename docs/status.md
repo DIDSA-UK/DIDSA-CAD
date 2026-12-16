@@ -4345,11 +4345,11 @@ the app build (screenshots in `docs/assembly-tree/d6-screenshots/` are test rend
   - **Edit Alone:** feature deletes go to the focused Part (a 404 before), and the edited occurrence's old edges are no longer drawn next to the new ones.
   - **Select Other** is drawn above every tool panel.
   - **Concave edges:** an edge on the nearest face's boundary is judged by its own sight line, so inside edges are pickable while a bounding edge really behind its face stays hidden.
-- **Reviewed** (`/code-review high`): the four findings on these changes are fixed (above); four in older code are W5, unverified.
+- **Reviewed:** `/code-review high`: the four findings on these changes are fixed (above); four in older code are W5, unverified. `/code-review medium` on the fix commit: three more fixed (an unchanged Split PATCH is not refused, so Cancel restores; a shell Body's pieces count; a fillet that lost its solid is refused). A closed but self-intersecting fillet is still not caught (cost).
 - **Owner's answers:** no save bug under Edit Alone (the sketch was never saved); Split should give Bodies the user keeps or deletes (W4).
 - **Open, planned, with worker briefs in the plan:** W1 linked offset (W1a backend, W1b Flutter, W1c VR), W2 Edit Alone follow-ups, W3 a Thicken that overlaps itself, W4 Split keep/discard, W5 review findings in older code.
 - **Tests:**
-  - New: `test_fillet_invalid_result.py`, five Split tests, the Edit Alone delete widget test, three hit-test tests. The widget test, the concave-edge test, the slanted-Split test and the hidden-bounding-edge test each fail on the code before their fix.
+  - New: `test_fillet_invalid_result.py`, seven Split tests, the Edit Alone delete widget test, three hit-test tests. The widget test, the concave-edge test, the slanted-Split test and the hidden-bounding-edge test each fail on the code before their fix.
   - Six Split tests that encoded the old one-sided cut, or used a tool that only cut through the Sketch-plane cap, were corrected.
-  - Backend suite 4341 passed, 1 skipped; Flutter hit-test and viewport tests pass, `flutter analyze` clean on the changed files.
+  - Backend suite 4344 passed, 1 skipped; Flutter hit-test and viewport tests pass, `flutter analyze` clean on the changed files.
 - **Not verified:** anything on a device; the owner's files were run through the backend only (converted to version 2 first).

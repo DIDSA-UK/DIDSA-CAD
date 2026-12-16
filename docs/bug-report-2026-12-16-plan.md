@@ -61,6 +61,14 @@ Code pointers were checked against `main` at `f217645` (CAD) / `f208c7b` (VR). L
 strict BRepCheck on rebuild (now the narrow free-edge check). The other four are in code this branch did not touch; they are listed,
 unverified, in **W5**.
 
+`/code-review medium` on that fix commit raised three more, all fixed with tests:
+- A PATCH that changes nothing (the Split panel's Cancel puts the stored Split back) is no longer refused as `split_no_cut`, so a Split a
+  rebuild left not cutting can still be restored. Any real change is still checked.
+- "Empty piece" means no face, not no solid, so a shell or face Body (some imports) still splits.
+- A Fillet / Chamfer result that lost its solid (a loose compound of faces, which the free-edge check cannot load) is refused. Known and
+  accepted: a closed but self-intersecting result is not caught; that needs `BRepAlgoAPI_Check`, too costly on every rebuild (see W3 for
+  the cost measurement, which applies here too).
+
 ## Owner's answers (16 Dec 2026)
 
 - **Report 3, the sketch still there after reopening:** "That sounds right": the sketch was never saved after the failed delete. No save

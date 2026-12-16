@@ -124,3 +124,22 @@ def test_a_filleted_cylinder_is_not_mistaken_for_an_open_shell():
     refs = [SubShapeRef(body_id=_BODY, shape_type=SubShapeType.EDGE, index=i) for i in circles]
     _body_id, result = resolve_fillet_from_bodies({_BODY: cylinder}, FilletFeature(id="f", edge_refs=refs, radius=2.0))
     assert BRepCheck_Analyzer(result).IsValid()
+
+
+def test_a_result_that_lost_its_solid_is_refused(bracket):
+    """A loose compound of faces has no shell for the free-edge check to load: losing the solid is refused on its own."""
+    from OCC.Core.BRep import BRep_Builder
+    from OCC.Core.TopAbs import TopAbs_FACE
+    from OCC.Core.TopExp import TopExp_Explorer
+    from OCC.Core.TopoDS import TopoDS_Compound
+
+    shape, _refs = bracket
+    loose = TopoDS_Compound()
+    builder = BRep_Builder()
+    builder.MakeCompound(loose)
+    explorer = TopExp_Explorer(shape, TopAbs_FACE)
+    while explorer.More():
+        builder.Add(loose, explorer.Current())
+        explorer.Next()
+    assert opened_a_closed_body(shape, loose)
+

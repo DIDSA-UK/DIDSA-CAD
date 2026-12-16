@@ -78,7 +78,7 @@ from OCC.Core.BRepBuilderAPI import (
 )
 from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakePrism
 from OCC.Core.gp import gp_Dir, gp_Trsf, gp_Vec
-from OCC.Core.TopAbs import TopAbs_SOLID
+from OCC.Core.TopAbs import TopAbs_FACE
 from OCC.Core.TopExp import TopExp_Explorer
 from OCC.Core.TopoDS import TopoDS_Compound, TopoDS_Shape
 
@@ -568,7 +568,7 @@ def resolve_split_pieces(
 
 
 def resolve_split(
-    part: Part, feature: SplitFeature, excluded_feature_ids: frozenset[str] = frozenset()
+    part: Part, feature: SplitFeature, excluded_feature_ids: frozenset[str] = frozenset(), *, require_cut: bool = True
 ) -> tuple[TopoDS_Shape, TopoDS_Shape]:
     """Fresh entry point for the router's create/update eager-resolve-to-
     validate calls, mirroring `app.document.mirror.resolve_mirror`'s own
@@ -582,10 +582,11 @@ def resolve_split(
     result = resolve_split_pieces(part, bodies, feature, all_excluded)
     if result is None:
         raise HTTPException(status_code=422, detail={"type": "missing_reference", "feature_id": feature.id})
-    if any(not _has_solid(piece) for piece in result):
+    if require_cut and any(_is_empty(piece) for piece in result):
         # The tool does not cross the Body: one piece is the whole Body, the other empty. Said when the Split is made or edited, so the
         # user is not left with a Split that changed nothing (`compute_part_bodies` still tolerates it on a rebuild: an upstream edit can
-        # move the Body off the tool, and refusing there would drop every later feature).
+        # move the Body off the tool, and refusing there would drop every later feature). `require_cut=False` is for a PATCH that
+        # changes nothing (the Split panel's Cancel puts the stored Split back), so a Split left in that state can still be restored.
         raise HTTPException(
             status_code=422,
             detail={
@@ -598,5 +599,6 @@ def resolve_split(
     return result
 
 
-def _has_solid(shape: TopoDS_Shape) -> bool:
-    return TopExp_Explorer(shape, TopAbs_SOLID).More()
+def _is_empty(shape: TopoDS_Shape) -> bool:
+    """No face at all: a piece the tool left nothing in. Faces, not solids, so a shell or face Body (some imports) still splits."""
+    return not TopExp_Explorer(shape, TopAbs_FACE).More()

@@ -494,6 +494,48 @@ def test_a_split_whose_tool_misses_the_body_is_refused_when_made():
     assert _body_ids(part["id"]) == [target_id]
 
 
+def test_a_split_that_no_longer_cuts_can_still_be_put_back_unchanged():
+    """Review of the 2026-12-16 fix: a rebuild keeps a Split whose Body has moved off its tool, and the Split panel's Cancel PATCHes the
+    stored Split back. That PATCH changes nothing, so it is not refused as `split_no_cut`; a PATCH that changes the target still is."""
+    part = _create_part()
+    target_id = _make_box(part["id"], start_z=-5.0, end_z=5.0)
+    split = _create_split(part["id"], target_id, {"plane_ref": {"fixed_plane": "XY"}})
+    assert split.status_code == 201
+
+    # Move the Body off the XY plane (z in 5..15) the way an upstream edit would.
+    moved = client.patch(
+        f"/document/parts/{part['id']}/extrude-features/{target_id}", json={"start_distance": 5.0, "end_distance": 15.0}
+    )
+    assert moved.status_code == 200, moved.json()
+
+    unchanged = client.patch(
+        f"/document/parts/{part['id']}/split-features/{split.json()['id']}",
+        json={"target_body_id": target_id, "tool": {"plane_ref": {"fixed_plane": "XY"}}},
+    )
+    assert unchanged.status_code == 200, unchanged.json()
+
+    other_id = _make_box(part["id"], x0=50.0, start_z=5.0, end_z=15.0)
+    retargeted = client.patch(
+        f"/document/parts/{part['id']}/split-features/{split.json()['id']}", json={"target_body_id": other_id}
+    )
+    assert retargeted.status_code == 422
+    assert retargeted.json()["detail"]["type"] == "split_no_cut"
+
+
+def test_a_piece_with_faces_but_no_solid_is_not_empty():
+    """Review of the 2026-12-16 fix: a shell or face Body (some imports) splits into pieces with faces and no solid; they count."""
+    from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox
+    from OCC.Core.TopAbs import TopAbs_SHELL
+    from OCC.Core.TopExp import TopExp_Explorer
+    from OCC.Core.TopoDS import TopoDS_Compound
+
+    from app.document.split import _is_empty
+
+    shell = TopExp_Explorer(BRepPrimAPI_MakeBox(10.0, 10.0, 10.0).Shape(), TopAbs_SHELL).Current()
+    assert not _is_empty(shell)
+    assert _is_empty(TopoDS_Compound())
+
+
 def test_a_sweep_direction_in_the_sketch_plane_gives_no_block():
     """`_along_direction` is None for a direction lying in the Sketch plane (a sweep that never leaves the plane has no depth)."""
     from OCC.Core.gp import gp_Dir
