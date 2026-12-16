@@ -1,4 +1,4 @@
-# Worker briefs: the origin (Part O, O1-O5)
+# Worker briefs: the origin (Part O, O1-O7)
 
 > **After O5a (16 Dec):** `tools/origin_regen/` and the transition fields named below were removed by the O5a cleanup (DIDSA-CAD #470). A branch that still carries version 1 files recovers the script with `git show b2a01e5:tools/origin_regen/regen.py`. This file is the briefs as they were written.
 
@@ -16,7 +16,8 @@ session must read it.
 | 3 | **O4** Assemblies: origins in mates, Mate to origin | DIDSA-CAD, DIDSA-VR (env script) | O3a merged | Opus, high |
 | 4 | **O5a** VR: contract v7, sketch axis lines, new wire; DIDSA-CAD transition cleanup (**done 16 Dec: DIDSA-VR #123, DIDSA-CAD #470, merged**) | DIDSA-VR, DIDSA-CAD | O2, O3a, O3b merged | Sonnet, high |
 | 5 | **O5b** VR: origin in 3D, picks, mates, Mate to origin (**done 16 Dec: DIDSA-VR #125, DIDSA-CAD #472, merged**) | DIDSA-VR, DIDSA-CAD | O4, O5a merged | Sonnet, high |
-| 6 | **O6** (recommended, not scheduled) VR follow-ups: the gaps found after O5b, plus one small backend change | DIDSA-VR, DIDSA-CAD | O5b merged; after the owner has tried O5b on the headset | Sonnet, high |
+| 6 | **O6** (recommended, not scheduled) VR follow-ups: the gaps found after O5b (its backend change and two VR items moved to O7) | DIDSA-VR | O5b merged; after the owner has tried O5b on the headset | Sonnet, high |
+| 6 | **O7** Origin follow-ups: a converter for the owner's version-1 files, the roadmap, and the cheap fixes (backend, Flutter, VR) | DIDSA-CAD, DIDSA-VR | now (independent of O6) | Sonnet, high |
 
 **Why these models.** Opus where the session designs against code the scope cannot settle line by line: O1 changes a schema across about
 30 backend files and regenerates every native file in two repos; O2 changes the solver's pinned set and the refresh, and must keep part 1's
@@ -277,11 +278,12 @@ Common rules:
 ## O6. VR follow-ups: the gaps found after O5b (recommended, not scheduled)
 
 Start when the owner has tried O5b on the headset: the reach, the flicker and the look of the lit axes decide some of the items below, and tuning them
-once is cheaper than twice. Items 1 to 4 are VR; item 5 is the one small backend change. Take them in order and stop when the owner's report says
+once is cheaper than twice. Items 1 to 4 are VR. **Moved to O7 (16 Dec):** the backend's Move Body null (old item 5), reading `origin.mates` (item 3) and refusing a
+manual mate of a grounded component to the assembly's Origin (item 4). Take them in order and stop when the owner's report says
 the rest is not wanted.
 
 ```
-Implement O6 of DIDSA-CAD's docs/origin-scope.md in DIDSA-VR and DIDSA-CAD (section 14, "Gaps found after O5b"; section 10, "Handed over by O5b").
+Implement O6 of DIDSA-CAD's docs/origin-scope.md in DIDSA-VR (section 14, "Gaps found after O5b"; section 10, "Handed over by O5b").
 Read first: DIDSA-VR's CLAUDE.md, section 10's "Handed over by O5b", the O5b row of the Progress table, DIDSA-VR docs/status.md's O5b entry, and the
 owner's headset notes if there are any (ask for them; if none, say so and tune nothing by guess).
 
@@ -293,17 +295,156 @@ owner's headset notes if there are any (ask for them; if none, say so and tune n
    why a nested component and a pattern copy are refused. Keep the render tests' bar-width checks green (they are what caught the extra label).
 3. The in-world Origin's visibility (VR). Ask the owner whether the "Origin, axes" and "Ref. planes" switches should hide the pickable items in 3D
    (D5 lets a picker reach any part's Origin, so the default is: the switches do not hide what a picker is looking for, and the status line says so).
-   Give a pattern copy's own Origin a 3D hover. Read API_FEATURES origin.mates and hide Mate to origin when it is false.
-4. Small fixes (VR). Refuse a manual mate of a grounded component to the assembly's own Origin up front, with Mate to origin's wording; an in-world
-   dimension for Measure to the assembly's Origin if a hit spot can be chosen (else leave it on the tablet and say so). A render test that draws the
+   Give a pattern copy's own Origin a 3D hover.
+4. Small fixes (VR). An in-world dimension for Measure to the assembly's Origin if a hit spot can be chosen (else leave it on the tablet
+   and say so). A render test that draws the
    Origin in 3D and the sketch's axis lines (Xvfb + Mesa), so the look is at least looked at in a picture. Time the per-frame hit test over a large
    assembly (benchmark in spikes/, numbers in the PR, not a pass/fail).
-5. Backend (DIDSA-CAD). PATCH /move-body-features: use payload.model_fields_set for rotation_axis (an explicit null clears it) and rotation_angle_degrees,
-   as the mates routes do; test: set a turn, patch null, the row answers no axis and a zero angle; omitted still keeps. Then VR's move_body_tool.gd
-   patch_body sends the null again (or keep the 0 angle: both are right). Check Flutter's Move Body edit and Circular Pattern Edit read the new
-   reference kinds back; report, do not fix, anything that is not.
 
-Common rules: as the other briefs. Branch from DIDSA-VR main and DIDSA-CAD main; ci.sh, ci_render.sh and ci_e2e.sh against a local backend with the
-counts reported; a PR per repo; /code-review high with an explicit target, fixes in one commit, then /code-review medium on that commit; a Progress row in
+Common rules: as the other briefs. Branch from DIDSA-VR main; ci.sh, ci_render.sh and ci_e2e.sh against a local backend with the
+counts reported; a PR; /code-review high with an explicit target, fixes in one commit, then /code-review medium on that commit; a Progress row in
 docs/origin-scope.md; DIDSA-VR docs/status.md and docs/backend-api-notes.md. Say what you could not verify. Never write "works on the headset".
 ```
+
+## O7. Origin follow-ups: the do-now list and the cheap items (after the O1-O5b assessment, 16 Dec)
+
+From the assessment of O1-O5b (all accepted as built). It takes the do-now items (a converter for the owner's own version-1 files, the
+roadmap) and the cheap items: one Flutter label, three backend fixes and two VR items moved here from O6. O6 keeps the rest. Independent of
+O6: start it now.
+
+```
+Implement "O7: origin follow-ups" in DIDSA-CAD and DIDSA-VR. This is the do-now list and the cheap items from the assessment of
+O1-O5b (DIDSA-CAD docs/origin-scope.md: the Progress table, section 14 "Gaps found after O5b", section 15). Every item is small. If one turns
+out bigger than described (it needs a new route, a new tree-contract version, or more than about a day), stop that item, write it into
+docs/roadmap.md with what you found, and go on with the rest.
+
+1. A converter for the owner's own files (do now). Native format 2 refuses version-1 files, and tools/origin_regen/ was deleted in the
+   O5a cleanup (DIDSA-CAD #470). Recover it with `git show b2a01e5:tools/origin_regen/regen.py` into tools/origin_convert/convert.py and make
+   it a one-off converter for arbitrary files:
+   - It takes paths (files or folders: *.didsa, *.DIDSAprt, *.didsa.json) and writes the converted files to --out <folder>. It never
+     overwrites in place unless given --in-place, and then keeps a .v1 copy beside each file. It keeps the relative layout, so an assembly's
+     relative_path links still work.
+   - Both passes, as regen.py does them: the version-1 -> 2 key rewrite, then the O2 pass (import, list features, splice the refreshed
+     sketches back) with the keep-the-shape step (scope section 12). --kept lists the sketches where that step was used.
+   - A file already at version 2 gets only the O2 pass, and only if it lacks world_axis_lines.
+   - It reports each file as converted, unchanged, or failed with the reason. It is not a loader path: the backend still refuses version 1.
+   - Tests in backend/tests/test_origin_convert.py. Use version-1 inputs taken from pre-O1 main (commit 8184422), e.g.
+     `git show 8184422:backend/tests/data/table_top_frame/Frame_A.didsa`, plus one assembly folder with its parts. Commit them as test data
+     under backend/tests/data/origin_convert_v1/. Check: each converted file imports; a converted assembly opens its parts; --in-place keeps
+     the .v1 copy; a version-2 file is left alone; a malformed file is reported, not fatal.
+   - docs/backend-setup.md gets a section "Upgrading to native format 2 (origin, Dec 2026)". In order: back up the server's store; convert
+     its files (find where the project store and the backend keep native files on the Pi and name the folders); update the server; update
+     the Flutter build; update the VR APK; open one converted file in each. Also cover VR's cloud mirror folder in Documents and session
+     snapshots. Do not run anything against a real server or device.
+
+2. The roadmap (do now). Copy every unbuilt item of scope section 14 into docs/roadmap.md as an "Origin follow-ups" section: the "Not in
+   scope" list and what this session leaves of "Gaps found after O5b". Mark the items this session builds as done in section 14 (the three
+   moved from O6 are already out of the O6 brief in docs/origin-worker-briefs.md). Section 14 then points at the roadmap. In section 15, strike DIDSA-VR point_drag.gd: it was
+   checked after O5a and refuses the axis lines and treats the tips as pinned (point_drag.gd around 64 and 144).
+
+3. Flutter: a sketch with a lost axis line. If a used axis stops being parallel, the backend reports world_axis_lines.<axis> with reason
+   axis_not_parallel (backend/app/document/router.py around 1105 and 1160). Check what reaches FeatureDto (lostReferences,
+   lostReferencePointIds, hasLostReference). Today lostReferenceReason (client/lib/viewport3d/feature_tree_helpers.dart around 198) counts
+   points only, so the row reads "open to re-attach" with nothing to re-attach. Name the axis and the cause instead, e.g. "X axis no longer
+   in the sketch plane: remove what uses it". Test it in feature_tree_helpers' tests. Strike section 15's "lost-reference paths" item.
+
+4. Backend: a rack coupler's rack side may be an axis. coupler._is_straight_edge (backend/app/document/coupler.py around 133) takes only
+   a subshape_ref edge, so a rack side given MateEntityRef.axis_ref (an Origin axis, through the occurrence's placement) is refused (O1's
+   review handed this to O4, which did not pick it up). Accept an axis_ref wherever the rack's line is read, resolving it the way
+   assembly_solver._resolve_local_geometry already does. Add a test where a rack travels along a component's Origin X and the pinion turns.
+   If the travel direction is read in more than coupler.py, list where; if it is more than a check and one resolution, use the stop rule.
+
+5. Backend: the flaky planetary jobs test. backend/tests/test_planetary_gear_jobs.py failed on timing under `pytest -n 8` in O1, O2 and
+   O3a, and passes alone. Find which tests and why (fixed sleeps, wall-clock bounds, a shared process pool). Make them wait on the state
+   they check, with a generous upper bound. Do not loosen what they assert, and never skip or mark them. Show it: two full `-n 8` runs
+   with no failure in that file.
+
+6. Backend: clearing a Move Body's turn (moved from O6). PATCH /parts/{part_id}/move-body-features/{feature_id} (router.py around 9148)
+   reads a null rotation_axis / rotation_angle_degrees as "keep". Use payload.model_fields_set for these two fields, as the mates routes do,
+   so an explicit null clears and an omitted field keeps. Test both. Pattern's axis behaves the same: leave it, and note it in the roadmap.
+   Then check Flutter's Move Body edit (does it clear a turn?) and Flutter's Circular Pattern edit (does it read back an edge or face axis?).
+   Fix either if it is small; otherwise record it in the roadmap.
+
+7. DIDSA-VR: read API_FEATURES origin.mates (moved from O6). Hide the World tree bar's Mate to origin button when the backend does not
+   list it, as VR does for other features (scripts/design_table/cad_api.gd around 61-79 reads api_features; mates_tool.gd around 1842-1866
+   has Mate to origin). Test it with fake_cad.gd answering without the feature.
+
+8. Refuse a manual mate of a grounded component to the assembly's own Origin up front (moved from O6). In VR today it is stored but not
+   solved, and the message ("Float it first, or mate the other part to it") offers a remedy that does not exist for the root. Refuse it
+   before sending, in the words Mate to origin uses (origin_pick.gd's mate_to_origin_refusal). Check Flutter's New Mate for the same case
+   (a grounded occurrence against occurrence_id "" Origin items) and do the same there if it lets it through. A test in each client that
+   changes.
+
+Read first: DIDSA-VR's CLAUDE.md, then in DIDSA-CAD's docs/origin-scope.md sections 8, 12, 14 and 15 and the Progress table, the O6 brief in
+docs/origin-worker-briefs.md, and docs/backend-setup.md.
+
+Setup: from DIDSA-VR's root, tools/setup_test_env.sh with no argument (every piece), then source /opt/tools/env.sh.
+
+Common rules:
+- Branch from main in each repo you change. One PR per repo. DIDSA-CAD merges first (its changes are additive; VR's do not depend on them).
+- Run the whole backend suite, flutter analyze + flutter test, DIDSA-VR tests/ci.sh, and tests/ci_e2e.sh against a local backend from your
+  DIDSA-CAD branch. Report the counts. New test files are registered (VR: tests/run_all.sh, tests/README.md, tests/e2e_ci_list.txt for
+  live-backend tests).
+- Review each PR with /code-review high, giving an explicit target (repo path and PR number; "do not review the other repo"). Check each
+  finding's file is in your diff. Apply the fixes in one commit, then run /code-review medium on that commit.
+- Add an O7 row to the Progress table in DIDSA-CAD docs/origin-scope.md, and update the plan's Part O row
+  (docs/bug-report-2026-12-03-sketch-dof-plan.md).
+- Never commit secrets.cfg, export_presets.cfg or anything under models/. Never skip or disable a test.
+- Say what you could not verify: nothing on a headset or device, and nothing run against the owner's real files or the Pi server.
+```
+
+## AI Modelling test prompts (hand-run by the owner, after O3b)
+
+Not a session: prompts to paste into the AI Modelling screen to see whether a real model uses what O1-O4 added (a revolve about a world axis,
+a circular pattern about Z, mates). Run each in-app; optionally run the complex one through "Share with external AI" too and import the zip.
+No live model was run by any session, so these are the first check of the shorter prompt.
+
+**1. Simple (part, Multi-body Part mode)**
+
+```
+A flanged bush. Bore 20 mm, outside diameter 30 mm, overall length 25 mm, with a flange 45 mm across and 5 mm thick at the bottom.
+Its axis is the Z axis and its bottom face sits on the XY plane. Model it as one revolved profile.
+```
+
+Check:
+- The plan's revolve uses `"axis": {"fixed_axis": "z"}` on a sketch on XZ or YZ, with no construction axis line.
+- A refusal with the reason `axis_not_in_sketch_plane` means the model put the profile on XY: note whether it recovered on its own.
+- Measure from the Origin's Z axis to the bore face (10 mm) and to the outside face (15 mm).
+
+**2. Medium (part, Multi-body Part mode)**
+
+```
+A pipe flange centred on the Z axis, its back face on the XY plane. Disc 150 mm diameter and 18 mm thick, with a raised hub 80 mm diameter
+standing 25 mm above the disc's front face. A 60 mm bore goes right through. Eight 18 mm bolt holes through the disc, evenly spaced on a
+120 mm pitch circle, the first one on the +X side. 2 mm chamfer on the disc's outer front edge.
+```
+
+Check:
+- The circular pattern uses `"axis": {"fixed_axis": "z"}` (before O1 this needed a sketch line).
+- There are 8 holes, the first on +X.
+- Measure from the Origin's Z axis to a hole's cylindrical face: 51 mm (the 60 mm pitch radius minus the 9 mm hole radius).
+- The chamfer is on the disc's outer front edge.
+
+**3. Complex (mated assembly, Assembly mode)**
+
+```
+A shaft on two pillow blocks, as an assembly of separate parts.
+- Base plate: 300 x 100 x 12 mm, four 11 mm holes for the blocks.
+- Pillow block (the same part used twice): a 60 x 40 x 50 mm high block with a 25 mm bore along its 40 mm length, centred 35 mm above its
+  base, and two 11 mm vertical bolt holes 44 mm apart through its base. The blocks sit on the plate, 200 mm apart centre to centre.
+- Shaft: 25 mm diameter, 320 mm long, through both bores, sticking out 40 mm past the right-hand block.
+- Pulley: 100 mm diameter, 30 mm wide, 25 mm bore, with a 50 mm hub that stands out 10 mm on one side. It sits on the shaft's right-hand end,
+  flush with the shaft's end face.
+- Collar: 40 mm diameter, 15 mm wide, 25 mm bore, on the shaft against the left-hand block's outer face.
+Mate everything so the plate is fixed, the blocks are held on the plate with their bolt holes over the plate's holes, and the shaft,
+pulley and collar can only spin together about the shaft's axis.
+```
+
+Check:
+- 5 part files and 1 assembly; the pillow block is saved once and placed twice.
+- The shaft, pulley and collar are revolves about a world axis or extrudes, with no `axis_not_in_sketch_plane` failures.
+- The bores are concentric with the shaft; the pulley is flush with the shaft end.
+- The mates report lists `intended_motion` for the spinning group, and nothing else is under-constrained.
+- Mate to origin on the base plate: if it is the first (grounded) component it is refused, "Grounded: Float it first" (D1).
+- Optionally, the same prompt through "Share with external AI", then Import plan with the zip: the external hand-off builds with the new
+  axis shapes.
