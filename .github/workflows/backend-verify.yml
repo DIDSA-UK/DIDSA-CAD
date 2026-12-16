@@ -93,6 +93,8 @@ jobs:
             *)
               CMD='python -m pytest tests/ -v -m "not gears" -n auto --dist=worksteal' ;;
           esac
+          # tools/origin_convert is mounted where the tests look for it (the image holds backend/ only): tests/test_origin_convert.py runs the converter.
           docker run --rm --platform ${{ matrix.platform }} \
+            -v "$PWD/tools/origin_convert:/tools/origin_convert:ro" \
             didsa-cad-backend:test \
             bash -c "$CMD"
