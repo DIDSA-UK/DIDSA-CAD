@@ -369,18 +369,21 @@ def test_split_by_a_body_face_plane_ref():
 
 
 def test_split_by_a_surface_feature_produces_two_independent_pieces():
-    """A 20x20x10 target box straddling y=0 (y in [-10, 10], x in [0, 20],
-    z in [0, 10]), split by a Surface built from a big rectangle sketched
-    on the fixed XZ plane (normal +Y, anchored at y=0) - the surface's own
-    profile is drawn generously past the target box's own x/z extent (see
-    `app.document.split`'s own top-level docstring on why the Surface-tool
-    case needs that). Piece #0 (Common, +Y side) should span y in [0, 10];
-    piece #1 (Cut, -Y side) should span y in [-10, 0]."""
+    """A 20x20x10 target box (x in [0, 20], y in [-10, 10], z in [0, 10]),
+    split by a Surface built from a 40 mm square sketched on the fixed XZ
+    plane (normal +Y; local x is world -x, local y is world z) and extruded
+    y in [-5, 5]. A closed-profile Surface is the swept walls of the square
+    (a tube), so the box splits into what is inside the tube and what is
+    outside it, at the tube's x=10 wall. The tube is extended past the
+    Surface's own -5..5 span to both sides of the Sketch plane, so both
+    pieces keep the box's whole y in [-10, 10] (bug report 2026-12-16:
+    the block used to go only from the Sketch plane towards +Y, which also
+    cut the box at y=0)."""
     part = _create_part()
     target_id = _make_box(part["id"], x0=0.0, y0=-10.0, size=20.0, start_z=0.0, end_z=10.0)
 
     surface_sketch = _create_sketch_feature(part["id"], plane="XZ")
-    _add_square(surface_sketch["sketch_id"], -30.0, -10.0, 40.0)
+    _add_square(surface_sketch["sketch_id"], -10.0, -10.0, 40.0)  # world x in [-30, 10], z in [-10, 30]
     surface = _create_surface_feature(part["id"], surface_sketch["id"])
 
     response = _create_split(part["id"], target_id, {"surface_feature_id": surface["id"]})
@@ -390,29 +393,160 @@ def test_split_by_a_surface_feature_produces_two_independent_pieces():
     assert f"{target_id}#0" in body_ids
     assert f"{target_id}#1" in body_ids
 
-    _x, y_range_0, _z = _bbox_ranges(part["id"], f"{target_id}#0")
-    _x, y_range_1, _z = _bbox_ranges(part["id"], f"{target_id}#1")
-    assert y_range_0 == (0.0, 10.0)
-    assert y_range_1 == (-10.0, 0.0)
+    x_range_0, y_range_0, z_range_0 = _bbox_ranges(part["id"], f"{target_id}#0")
+    x_range_1, y_range_1, z_range_1 = _bbox_ranges(part["id"], f"{target_id}#1")
+    assert x_range_0 == pytest.approx((0.0, 10.0), abs=1e-4)  # inside the tube (Common)
+    assert x_range_1 == pytest.approx((10.0, 20.0), abs=1e-4)
+    assert y_range_0 == y_range_1 == pytest.approx((-10.0, 10.0), abs=1e-4)
+    assert z_range_0 == z_range_1 == pytest.approx((0.0, 10.0), abs=1e-4)
 
 
-def test_split_by_a_surface_feature_with_an_open_chain_sketch_is_rejected_as_missing_reference():
-    """An open-chain Surface has no closed profile to build a solid
-    cutting block from - see `app.document.split._surface_block`'s own
-    docstring."""
+def test_split_by_a_surface_feature_with_an_open_chain_sketch_cuts_along_the_sheet():
+    """An open Surface (here an extruded Line, the usual cutting sheet) splits like a picked Sketch curve, swept along the Surface's
+    own direction and extended past it (bug report 2026-12-16: it was refused as `missing_reference`). The Line is world x=5 on the
+    XZ plane and the Surface spans y in [-5, 5], but the 10 mm box reaches y=10: both pieces keep the whole y in [0, 10]."""
     part = _create_part()
     target_id = _make_box(part["id"])
 
     surface_sketch = _create_sketch_feature(part["id"], plane="XZ")
-    p1 = _add_point(surface_sketch["sketch_id"], -20.0, -20.0)
-    p2 = _add_point(surface_sketch["sketch_id"], 20.0, 20.0)
+    p1 = _add_point(surface_sketch["sketch_id"], -5.0, -20.0)
+    p2 = _add_point(surface_sketch["sketch_id"], -5.0, 20.0)
     _add_line(surface_sketch["sketch_id"], p1["id"], p2["id"])
     surface = _create_surface_feature(part["id"], surface_sketch["id"])
 
     response = _create_split(part["id"], target_id, {"surface_feature_id": surface["id"]})
 
+    assert response.status_code == 201
+    ranges = [_bbox_ranges(part["id"], f"{target_id}#{i}") for i in (0, 1)]
+    assert sorted(x for x, _y, _z in ranges) == [pytest.approx((0.0, 5.0), abs=1e-4), pytest.approx((5.0, 10.0), abs=1e-4)]
+    for _x, y_range, z_range in ranges:
+        assert y_range == pytest.approx((0.0, 10.0), abs=1e-4)
+        assert z_range == pytest.approx((0.0, 10.0), abs=1e-4)
+
+
+def test_split_by_a_sketch_line_cuts_a_body_that_lies_wholly_below_the_sketch_plane():
+    """The owner's file (bug report 2026-12-16, "Split fails on body using surface or sketch"): a Line on the XY plane, and a Body
+    entirely at negative z. The cutting block used to run only from the Sketch plane towards +Z, so it never reached the Body and
+    the Split left it whole. The Line is world x=5, much shorter than the box."""
+    part = _create_part()
+    target_id = _make_box(part["id"], start_z=-20.0, end_z=-10.0)
+
+    line_sketch = _create_sketch_feature(part["id"], plane="XY")
+    p1 = _add_point(line_sketch["sketch_id"], 5.0, 4.0)
+    p2 = _add_point(line_sketch["sketch_id"], 5.0, 6.0)
+    line = _add_line(line_sketch["sketch_id"], p1["id"], p2["id"])
+
+    response = _create_split(part["id"], target_id, _sketch_line_ref(line_sketch["sketch_id"], "line", line["id"]))
+
+    assert response.status_code == 201
+    ranges = [_bbox_ranges(part["id"], f"{target_id}#{i}") for i in (0, 1)]
+    assert sorted(x for x, _y, _z in ranges) == [pytest.approx((0.0, 5.0), abs=1e-4), pytest.approx((5.0, 10.0), abs=1e-4)]
+    for _x, y_range, z_range in ranges:
+        assert y_range == pytest.approx((0.0, 10.0), abs=1e-4)
+        assert z_range == pytest.approx((-20.0, -10.0), abs=1e-4)
+
+
+def test_an_open_surface_swept_on_a_slant_along_its_own_line_is_extended_where_the_sweep_reaches_the_body():
+    """Review of the 2026-12-16 fix: the open chain is extended past the Body's extent measured in the Sketch plane. With a sweep that
+    leans along the line, the sheet slides along the line as it leaves the plane, so the Body's corners must be carried onto the
+    plane ALONG the sweep before measuring, not straight down. Here the Line is x=5, y in [-1, 1] on the XY plane, swept along
+    (0, 1, 1): the sheet is the plane x=5 but, 200 mm up where the box (x in [0, 10], y in [0, 20], z in [200, 210]) is, it only
+    covers y near 200 unless the Line is extended to about y=-210. Straight-down projection left the box whole."""
+    part = _create_part()
+    target_id = _make_box(part["id"], x0=0.0, y0=0.0, size=10.0, start_z=200.0, end_z=210.0)
+
+    direction_sketch = _create_sketch_feature(part["id"], plane="YZ")  # local x is world +y, local y is world +z
+    d1 = _add_point(direction_sketch["sketch_id"], 0.0, 0.0)
+    d2 = _add_point(direction_sketch["sketch_id"], 1.0, 1.0)  # world (0, 1, 1)
+    direction_line = _add_line(direction_sketch["sketch_id"], d1["id"], d2["id"])
+
+    surface_sketch = _create_sketch_feature(part["id"], plane="XY")
+    p1 = _add_point(surface_sketch["sketch_id"], 5.0, -1.0)
+    p2 = _add_point(surface_sketch["sketch_id"], 5.0, 1.0)
+    _add_line(surface_sketch["sketch_id"], p1["id"], p2["id"])
+    surface = _create_surface_feature(
+        part["id"],
+        surface_sketch["id"],
+        direction_ref=_sketch_line_ref(direction_sketch["sketch_id"], "line", direction_line["id"]),
+    )
+
+    response = _create_split(part["id"], target_id, {"surface_feature_id": surface["id"]})
+
+    assert response.status_code == 201, response.json()
+    ranges = [_bbox_ranges(part["id"], f"{target_id}#{i}") for i in (0, 1)]
+    assert sorted(x for x, _y, _z in ranges) == [pytest.approx((0.0, 5.0), abs=1e-3), pytest.approx((5.0, 10.0), abs=1e-3)]
+    for _x, y_range, z_range in ranges:
+        assert y_range == pytest.approx((0.0, 10.0), abs=1e-3)
+        assert z_range == pytest.approx((200.0, 210.0), abs=1e-3)
+
+
+def test_a_split_whose_tool_misses_the_body_is_refused_when_made():
+    """Review of the 2026-12-16 fix: a tool that does not cross the Body would leave one piece empty and the other the whole Body. That
+    is said when the Split is made (`split_no_cut`), not saved as a Split that changes nothing."""
+    part = _create_part()
+    target_id = _make_box(part["id"], start_z=5.0, end_z=15.0)
+
+    response = _create_split(part["id"], target_id, {"plane_ref": {"fixed_plane": "XY"}})
+
     assert response.status_code == 422
-    assert response.json()["detail"]["type"] == "missing_reference"
+    assert response.json()["detail"]["type"] == "split_no_cut"
+    assert response.json()["detail"]["body_id"] == target_id
+    assert _body_ids(part["id"]) == [target_id]
+
+
+def test_a_split_that_no_longer_cuts_can_still_be_put_back_unchanged():
+    """Review of the 2026-12-16 fix: a rebuild keeps a Split whose Body has moved off its tool, and the Split panel's Cancel PATCHes the
+    stored Split back. That PATCH changes nothing, so it is not refused as `split_no_cut`; a PATCH that changes the target still is."""
+    part = _create_part()
+    target_id = _make_box(part["id"], start_z=-5.0, end_z=5.0)
+    split = _create_split(part["id"], target_id, {"plane_ref": {"fixed_plane": "XY"}})
+    assert split.status_code == 201
+
+    # Move the Body off the XY plane (z in 5..15) the way an upstream edit would.
+    moved = client.patch(
+        f"/document/parts/{part['id']}/extrude-features/{target_id}", json={"start_distance": 5.0, "end_distance": 15.0}
+    )
+    assert moved.status_code == 200, moved.json()
+
+    unchanged = client.patch(
+        f"/document/parts/{part['id']}/split-features/{split.json()['id']}",
+        json={"target_body_id": target_id, "tool": {"plane_ref": {"fixed_plane": "XY"}}},
+    )
+    assert unchanged.status_code == 200, unchanged.json()
+
+    other_id = _make_box(part["id"], x0=50.0, start_z=5.0, end_z=15.0)
+    retargeted = client.patch(
+        f"/document/parts/{part['id']}/split-features/{split.json()['id']}", json={"target_body_id": other_id}
+    )
+    assert retargeted.status_code == 422
+    assert retargeted.json()["detail"]["type"] == "split_no_cut"
+
+
+def test_a_piece_with_faces_but_no_solid_is_not_empty():
+    """Review of the 2026-12-16 fix: a shell or face Body (some imports) splits into pieces with faces and no solid; they count."""
+    from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox
+    from OCC.Core.TopAbs import TopAbs_SHELL
+    from OCC.Core.TopExp import TopExp_Explorer
+    from OCC.Core.TopoDS import TopoDS_Compound
+
+    from app.document.split import _is_empty
+
+    shell = TopExp_Explorer(BRepPrimAPI_MakeBox(10.0, 10.0, 10.0).Shape(), TopAbs_SHELL).Current()
+    assert not _is_empty(shell)
+    assert _is_empty(TopoDS_Compound())
+
+
+def test_a_sweep_direction_in_the_sketch_plane_gives_no_block():
+    """`_along_direction` is None for a direction lying in the Sketch plane (a sweep that never leaves the plane has no depth)."""
+    from OCC.Core.gp import gp_Dir
+
+    from app.document.models import Plane
+    from app.document.plane_geometry import sketch_basis_for_plane
+    from app.document.split import _along_direction
+
+    basis = sketch_basis_for_plane(Plane.XY)
+    assert _along_direction(basis, gp_Dir(1.0, 0.0, 0.0)) is None
+    assert _along_direction(basis, gp_Dir(1.0, 0.0, 1.0)) == pytest.approx(2**-0.5)
 
 
 # --- Split by a raw Sketch line/curve (no backing SurfaceFeature) --------------
@@ -432,16 +566,18 @@ def test_split_by_a_sketch_line_produces_two_independent_pieces_with_no_surface_
     plane (normal +Y, anchored at y=0) - deliberately much smaller than the
     target box's own footprint (unlike the Surface-tool test's own
     generously-oversized square), to exercise `_sketch_line_block`'s own
-    "cover the target regardless of the curve's own extent" contract. Since
-    the Line is straight, this must produce exactly the same split as the
-    fixed-XY-plane test: piece #0 (Common, +Y side) spans y in [0, 10];
-    piece #1 (Cut, -Y side) spans y in [-10, 0]."""
+    "cover the target regardless of the curve's own extent" contract. The
+    Line is world x=10 (XZ: local x is world -x), z 4..6, so the box splits
+    at x=10 into two 10x20x10 halves that both keep the whole y and z range:
+    the cutting sheet stands across the Sketch plane, on both sides of it
+    (before the 2026-12-16 bug report it ran only towards +Y, so this test
+    used to expect a cut at the Sketch plane y=0 instead)."""
     part = _create_part()
     target_id = _make_box(part["id"], x0=0.0, y0=-10.0, size=20.0, start_z=0.0, end_z=10.0)
 
     line_sketch = _create_sketch_feature(part["id"], plane="XZ")
-    p1 = _add_point(line_sketch["sketch_id"], 1.0, 0.0)
-    p2 = _add_point(line_sketch["sketch_id"], 3.0, 2.0)
+    p1 = _add_point(line_sketch["sketch_id"], -10.0, 4.0)
+    p2 = _add_point(line_sketch["sketch_id"], -10.0, 6.0)
     line = _add_line(line_sketch["sketch_id"], p1["id"], p2["id"])
     features_before = _feature_types(part["id"])
 
@@ -456,17 +592,14 @@ def test_split_by_a_sketch_line_produces_two_independent_pieces_with_no_surface_
 
     x_range_0, y_range_0, z_range_0 = _bbox_ranges(part["id"], f"{target_id}#0")
     x_range_1, y_range_1, z_range_1 = _bbox_ranges(part["id"], f"{target_id}#1")
-    assert y_range_0 == pytest.approx((0.0, 10.0), abs=1e-4)
-    assert y_range_1 == pytest.approx((-10.0, 0.0), abs=1e-4)
-    # Both pieces must still span the target box's own full x/z extent -
+    assert sorted([x_range_0, x_range_1]) == [pytest.approx((0.0, 10.0), abs=1e-4), pytest.approx((10.0, 20.0), abs=1e-4)]
+    # Both pieces must still span the target box's own full y/z extent -
     # the Line itself is much smaller than the box, so this is really a
     # check that `_sketch_line_block`'s own closure comfortably covers the
     # target regardless of the curve's own (in this case tiny) extent,
     # rather than only covering a footprint as wide as the Line itself.
-    assert x_range_0 == pytest.approx((0.0, 20.0), abs=1e-4)
-    assert x_range_1 == pytest.approx((0.0, 20.0), abs=1e-4)
-    assert z_range_0 == pytest.approx((0.0, 10.0), abs=1e-4)
-    assert z_range_1 == pytest.approx((0.0, 10.0), abs=1e-4)
+    assert y_range_0 == y_range_1 == pytest.approx((-10.0, 10.0), abs=1e-4)
+    assert z_range_0 == z_range_1 == pytest.approx((0.0, 10.0), abs=1e-4)
 
     features_after = _feature_types(part["id"])
     assert "surface" not in features_after
@@ -649,7 +782,7 @@ def test_split_by_surface_round_trips_through_native_export_import():
         part = _create_part()
         target_id = _make_box(part["id"], x0=0.0, y0=-10.0, size=20.0, start_z=0.0, end_z=10.0)
         surface_sketch = _create_sketch_feature(part["id"], plane="XZ")
-        _add_square(surface_sketch["sketch_id"], -30.0, -10.0, 40.0)
+        _add_square(surface_sketch["sketch_id"], -10.0, -10.0, 40.0)  # world x in [-30, 10]: its x=10 wall crosses the box
         surface = _create_surface_feature(part["id"], surface_sketch["id"])
         split = _create_split(part["id"], target_id, {"surface_feature_id": surface["id"]}).json()
 
@@ -679,8 +812,8 @@ def test_split_by_sketch_line_round_trips_through_native_export_import():
         part = _create_part()
         target_id = _make_box(part["id"], x0=0.0, y0=-10.0, size=20.0, start_z=0.0, end_z=10.0)
         line_sketch = _create_sketch_feature(part["id"], plane="XZ")
-        p1 = _add_point(line_sketch["sketch_id"], 1.0, 0.0)
-        p2 = _add_point(line_sketch["sketch_id"], 3.0, 2.0)
+        p1 = _add_point(line_sketch["sketch_id"], -1.0, 0.0)  # world (1, 0, 0) to (3, 0, 2): the line x = z + 1 crosses the box
+        p2 = _add_point(line_sketch["sketch_id"], -3.0, 2.0)
         line = _add_line(line_sketch["sketch_id"], p1["id"], p2["id"])
         tool = _sketch_line_ref(line_sketch["sketch_id"], "line", line["id"])
         split = _create_split(part["id"], target_id, tool).json()
@@ -747,7 +880,7 @@ def test_deleting_the_referenced_surface_feature_cascade_deletes_the_split_featu
     part = _create_part()
     target_id = _make_box(part["id"], x0=0.0, y0=-10.0, size=20.0, start_z=0.0, end_z=10.0)
     surface_sketch = _create_sketch_feature(part["id"], plane="XZ")
-    _add_square(surface_sketch["sketch_id"], -30.0, -10.0, 40.0)
+    _add_square(surface_sketch["sketch_id"], -10.0, -10.0, 40.0)  # world x in [-30, 10]: its x=10 wall crosses the box
     surface = _create_surface_feature(part["id"], surface_sketch["id"])
     split = _create_split(part["id"], target_id, {"surface_feature_id": surface["id"]}).json()
 
@@ -768,8 +901,8 @@ def test_deleting_the_referenced_sketchs_owning_sketch_feature_cascade_deletes_t
     part = _create_part()
     target_id = _make_box(part["id"], x0=0.0, y0=-10.0, size=20.0, start_z=0.0, end_z=10.0)
     line_sketch = _create_sketch_feature(part["id"], plane="XZ")
-    p1 = _add_point(line_sketch["sketch_id"], 1.0, 0.0)
-    p2 = _add_point(line_sketch["sketch_id"], 3.0, 2.0)
+    p1 = _add_point(line_sketch["sketch_id"], -1.0, 0.0)  # world (1, 0, 0) to (3, 0, 2): the line x = z + 1 crosses the box
+    p2 = _add_point(line_sketch["sketch_id"], -3.0, 2.0)
     line = _add_line(line_sketch["sketch_id"], p1["id"], p2["id"])
     split = _create_split(
         part["id"], target_id, _sketch_line_ref(line_sketch["sketch_id"], "line", line["id"])
@@ -798,7 +931,7 @@ def test_update_split_feature_switches_from_plane_to_surface_tool():
     split = _create_split(part["id"], target_id, {"plane_ref": {"fixed_plane": "XZ"}}).json()
 
     surface_sketch = _create_sketch_feature(part["id"], plane="XZ")
-    _add_square(surface_sketch["sketch_id"], -30.0, -10.0, 40.0)
+    _add_square(surface_sketch["sketch_id"], -10.0, -10.0, 40.0)  # a tube with a wall at world x=10, through the box
     surface = _create_surface_feature(part["id"], surface_sketch["id"])
 
     response = client.patch(
@@ -823,8 +956,8 @@ def test_update_split_feature_switches_from_plane_to_sketch_line_tool():
     split = _create_split(part["id"], target_id, {"plane_ref": {"fixed_plane": "XZ"}}).json()
 
     line_sketch = _create_sketch_feature(part["id"], plane="XZ")
-    p1 = _add_point(line_sketch["sketch_id"], 1.0, 0.0)
-    p2 = _add_point(line_sketch["sketch_id"], 3.0, 2.0)
+    p1 = _add_point(line_sketch["sketch_id"], -10.0, 4.0)  # world x=10, through the box
+    p2 = _add_point(line_sketch["sketch_id"], -10.0, 6.0)
     line = _add_line(line_sketch["sketch_id"], p1["id"], p2["id"])
     tool = _sketch_line_ref(line_sketch["sketch_id"], "line", line["id"])
 

@@ -12680,14 +12680,17 @@ void main() {
       }
     }
 
-    /// occ-1 is a part, occ-2 a sub-assembly holding occ-3 (a part), occ-4 is unresolved.
-    Future<_FakeDocumentBackend> open(WidgetTester tester) async {
+    /// occ-1 is a part, occ-2 a sub-assembly holding occ-3 (a part), occ-4 is unresolved. [intercept] answers a request before the
+    /// fake does (null: the fake answers).
+    Future<_FakeDocumentBackend> open(WidgetTester tester, {Future<http.Response?> Function(http.Request)? intercept}) async {
       final backend = _FakeDocumentBackend(
         seedOccurrences: [occurrence('occ-1'), occurrence('occ-2'), occurrence('occ-4', partId: null)],
       )..subOccurrences = {
           'occ-2-part': [occurrence('occ-3')],
         };
-      final documentApi = DocumentApiClient(httpClient: MockClient((request) async => backend.handle(request)));
+      final documentApi = DocumentApiClient(
+        httpClient: MockClient((request) async => await intercept?.call(request) ?? backend.handle(request)),
+      );
       final sketchBackend = _FakeSketchBackend();
       await tester.pumpWidget(
         MaterialApp(
@@ -12718,6 +12721,46 @@ void main() {
 
     final pill = find.byKey(const ValueKey('edit-alone-pill'));
     final done = find.byKey(const ValueKey('edit-alone-done'));
+
+    testWidgets('bug report 2026-12-16: a feature of the part edited alone is deleted from that part, not the root', (tester) async {
+      // The root (part-1) does not hold the sketch: a preview or delete sent there 404s, as the real backend did.
+      final cascadeCalls = <String>[];
+      late _FakeDocumentBackend backend;
+      backend = await open(tester, intercept: (request) async {
+        final match = RegExp(r'^/document/parts/([^/]+)/features/([^/]+)/cascade(-preview)?$').firstMatch(request.url.path);
+        if (match == null) return null;
+        cascadeCalls.add('${request.method} ${match.group(1)} ${match.group(2)}');
+        if (match.group(1) != 'occ-1-part') return http.Response('{"detail": "Feature not found"}', 404);
+        if (match.group(3) != null) {
+          return http.Response(jsonEncode({'feature_ids': ['occ1-sketch']}), 200, headers: {'content-type': 'application/json'});
+        }
+        backend.extraPartFeatures['occ-1-part'] = [];
+        return http.Response(jsonEncode({'deleted_feature_ids': ['occ1-sketch'], 'deleted_sketch_ids': ['occ1-sketch-s']}), 200,
+            headers: {'content-type': 'application/json'});
+      });
+      backend.extraPartFeatures['occ-1-part'] = [
+        {'type': 'sketch', 'id': 'occ1-sketch', 'sketch_id': 'occ1-sketch-s', 'locked': false},
+      ];
+      await menuAction(tester, 'occ-1', 'Edit Alone');
+      await _pumpUntil(tester, () => find.text('Sketch 1').evaluate().isNotEmpty);
+
+      // The row's own menu, as a right click opens it (the floating tree is off screen while closed, so it is called, not tapped).
+      final tree = _TreeProbe(tester);
+      tree.view.onRowContextMenu!(tree.rowOf('#feature:occ1-sketch'), const Offset(300, 200));
+      await settle(tester);
+      final deleteEntry = find.widgetWithText(PopupMenuItem<FeatureContextMenuAction>, 'Delete');
+      await tester.ensureVisible(deleteEntry);
+      await tester.pump();
+      await tester.tap(deleteEntry);
+      await tester.pump();
+      await _pumpUntil(tester, () => find.byType(AlertDialog).evaluate().isNotEmpty);
+      await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Delete')));
+      await settle(tester);
+
+      expect(cascadeCalls, ['GET occ-1-part occ1-sketch', 'DELETE occ-1-part occ1-sketch']);
+      expect(find.text('Sketch 1'), findsNothing, reason: 'the tree is refreshed from the edited part');
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('the menu lists Edit Alone first, above Make Focus', (tester) async {
       await open(tester);

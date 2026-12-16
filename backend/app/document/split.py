@@ -35,8 +35,10 @@ Three cutting-tool kinds (`SplitToolRef` - see its own docstring):
   bounding box alone would not reliably cover a tilted plane's own cross-
   section of that box.
 - `surface_feature_id`: an existing, already-created `SurfaceFeature`'s own
-  backing Sketch profile (closed profiles only - see `_surface_block`'s own
-  docstring), swept far enough past the target Body's bounding box, along
+  backing Sketch profile (a closed profile, or a single open chain closed
+  the way `sketch_line_ref` below closes its curve - see `_surface_block`'s
+  own docstring), swept to both sides of its Sketch plane far enough past
+  the target Body's bounding box, along
   the same direction that Feature's own `direction_ref` (or Sketch-normal
   default) resolves to. Unlike the Plane case, this can only extend the
   tool along its own sweep direction, not laterally - the profile's own
@@ -72,9 +74,12 @@ from OCC.Core.BRepBuilderAPI import (
     BRepBuilderAPI_MakeFace,
     BRepBuilderAPI_MakePolygon,
     BRepBuilderAPI_MakeWire,
+    BRepBuilderAPI_Transform,
 )
 from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakePrism
-from OCC.Core.gp import gp_Dir, gp_Vec
+from OCC.Core.gp import gp_Dir, gp_Trsf, gp_Vec
+from OCC.Core.TopAbs import TopAbs_FACE
+from OCC.Core.TopExp import TopExp_Explorer
 from OCC.Core.TopoDS import TopoDS_Compound, TopoDS_Shape
 
 from app.document.reference_history import note_operation
@@ -93,7 +98,7 @@ from app.document.models import Part, ResolvedPlane, SketchFeature, SplitFeature
 from app.document.origin_refs import axis_ref_direction
 from app.document.plane_geometry import signed_distance_to_plane, world_point_to_basis
 from app.sketch.models import Arc, EllipseArc, Line, Sketch, SketchEntity, SketchEntityRef, SketchEntityType, Spline
-from app.sketch.profile import OpenChain, ProfileStatus, detect_profile
+from app.sketch.profile import OpenChain, OpenChainStatus, ProfileStatus, detect_open_chain, detect_profile
 from app.sketch.store import get_sketch_or_404, resolve_sketch_entity
 
 logger = logging.getLogger(__name__)
@@ -180,17 +185,18 @@ def _surface_block(
     excluded_feature_ids: frozenset[str],
 ) -> TopoDS_Shape | None:
     """The Surface-tool counterpart of `_plane_block` - `None` if `surface_
-    feature`'s own backing Sketch currently has no closed profile (an
-    open-chain Surface has no well-defined face to bound a solid block
-    with - see `SurfaceFeature`'s own docstring for the open-chain case
-    this deliberately doesn't support as a Split tool), mirroring `app.
+    feature`'s own backing Sketch currently has neither a closed profile
+    nor a single open chain (an open-chain Surface, the usual cutting sheet,
+    is built by `_open_chain_block`, swept along the Surface's direction),
+    mirroring `app.
     document.surface.resolve_surface_from_bodies`'s own "stale/edited-away
     profile should skip, not error" tolerance.
 
     Builds each of `surface_feature`'s own selected profile(s) as a real
     face (`app.document.extrude.face_for_profile`, holes and all - the same
     helper `app.document.revolve` reuses for its own face-with-holes need),
-    then prisms it far enough past `target_shape`'s own bounding box along
+    then prisms it to both sides of the Sketch plane, far enough past
+    `target_shape`'s own bounding box (`_two_sided_prism`), along
     `surface_feature`'s own resolved direction (its own `direction_ref`, or
     Sketch-normal default) - unlike `_plane_block`, the profile's own
     in-plane shape is used exactly as drawn (see this module's own
@@ -213,20 +219,6 @@ def _surface_block(
         # reach it, same tolerance `_plane_block`'s own caller already
         # gives `resolve_plane_ref`.
         return None
-    result = detect_profile(sketch)
-    if result.status not in EXTRUDABLE_STATUSES:
-        logger.warning(
-            "Skipping Split tool SurfaceFeature %s: its backing Sketch has no closed profile "
-            "(status=%s) to build a cutting block from",
-            surface_feature.id,
-            result.status.value,
-        )
-        return None
-
-    expanded_sketch = sketch.expand_pattern_and_mirror_instances()
-    candidates = [result.profile] if result.status == ProfileStatus.CLOSED_LOOP else result.loops
-    profiles = select_profiles(candidates, surface_feature.profile_refs)
-
     try:
         direction: gp_Dir = (
             basis_normal(basis)
@@ -237,18 +229,32 @@ def _surface_block(
         # A dangling edge_ref/sketch_line_ref `direction_ref` - same
         # tolerance as the `resolve_sketch_basis` call above.
         return None
-    corners, diagonal = _bbox_corners_and_diagonal(target_shape)
-    margin = diagonal + _MARGIN_PADDING
-    ox, oy, oz = basis.origin
-    dx, dy, dz = direction.X(), direction.Y(), direction.Z()
-    ws = [(cx - ox) * dx + (cy - oy) * dy + (cz - oz) * dz for cx, cy, cz in corners]
-    depth = max(max(ws), 0.0) + margin
-    vector = gp_Vec(dx * depth, dy * depth, dz * depth)
 
+    expanded_sketch = sketch.expand_pattern_and_mirror_instances()
+    result = detect_profile(sketch)
+    if result.status not in EXTRUDABLE_STATUSES:
+        # An open Surface (an extruded Line, Arc or chain: the usual cutting sheet) splits like a picked Sketch curve, swept along the
+        # Surface's own direction (bug report 2026-12-16: it used to be refused here, and the Split came back as `missing_reference`).
+        open_result = detect_open_chain(sketch)
+        if open_result.status == OpenChainStatus.SINGLE_CHAIN:
+            return _open_chain_block(expanded_sketch, open_result.chain, basis, direction, target_shape)
+        logger.warning(
+            "Skipping Split tool SurfaceFeature %s: its backing Sketch has no closed profile "
+            "(status=%s) or single open chain (status=%s) to build a cutting block from",
+            surface_feature.id,
+            result.status.value,
+            open_result.status.value,
+        )
+        return None
+
+    candidates = [result.profile] if result.status == ProfileStatus.CLOSED_LOOP else result.loops
+    profiles = select_profiles(candidates, surface_feature.profile_refs)
     blocks = [
-        BRepPrimAPI_MakePrism(face_for_profile(expanded_sketch, profile, basis), vector).Shape()
+        _two_sided_prism(face_for_profile(expanded_sketch, profile, basis), basis, direction, target_shape)
         for profile in profiles
     ]
+    if any(block is None for block in blocks):
+        return None
     if len(blocks) == 1:
         return blocks[0]
     builder = BRep_Builder()
@@ -349,7 +355,8 @@ def _sketch_line_block(
     never does.
 
     The resulting planar face sits exactly on the Sketch's own plane (like
-    the curve itself), then prisms along that plane's own normal - see
+    the curve itself), then prisms to both sides of that plane along its
+    own normal (`_open_chain_block`, `_two_sided_prism`) - see
     `SplitToolRef.sketch_line_ref`'s own docstring for why there is no
     direction override for this tool kind. `None` if `ref`'s own Sketch/
     entity can no longer be resolved, or resolves to something other than a
@@ -376,6 +383,49 @@ def _sketch_line_block(
 
     start_id, end_id = entity.endpoint_point_ids()
     chain = OpenChain(sketch_id=sketch.id, point_ids=[start_id, end_id], line_ids=[ref.entity_id])
+    return _open_chain_block(sketch, chain, basis, basis_normal(basis), target_shape)
+
+
+def _along_direction(basis: ResolvedPlane, direction: gp_Dir) -> float | None:
+    """`direction . normal` of `basis`, or None when `direction` lies in the Sketch plane (a Surface swept within its own plane has no
+    sheet to cut with)."""
+    normal = basis_normal(basis)
+    dot = direction.X() * normal.X() + direction.Y() * normal.Y() + direction.Z() * normal.Z()
+    return None if abs(dot) < 1e-6 else dot
+
+
+def _two_sided_prism(
+    face: TopoDS_Shape, basis: ResolvedPlane, direction: gp_Dir, target_shape: TopoDS_Shape
+) -> TopoDS_Shape | None:
+    """`face` (lying on `basis`'s plane) swept along `direction` to BOTH sides of the plane, far enough to clear `target_shape`
+    either way. A cutting curve or Surface profile stands for a sheet that is extended past the Body, so it must cut a Body on
+    either side of the Sketch plane. Sweeping only towards `+direction` (as before the 2026-12-16 bug report) left a Body that lies
+    below its Sketch plane (the owner's thickened ruled surface, under an XY Sketch line) wholly in one piece."""
+    along = _along_direction(basis, direction)
+    if along is None:
+        return None
+    corners, diagonal = _bbox_corners_and_diagonal(target_shape)
+    # A tilted Surface direction (`direction_ref`) reaches normal distance h only after h / |direction . normal| along itself.
+    heights = [abs(signed_distance_to_plane(basis, corner)) for corner in corners]
+    depth = (max(heights) + diagonal + _MARGIN_PADDING) / abs(along)
+    dx, dy, dz = direction.X(), direction.Y(), direction.Z()
+    shift = gp_Trsf()
+    shift.SetTranslation(gp_Vec(-dx * depth, -dy * depth, -dz * depth))
+    start_face = BRepBuilderAPI_Transform(face, shift, True).Shape()
+    return BRepPrimAPI_MakePrism(start_face, gp_Vec(2 * dx * depth, 2 * dy * depth, 2 * dz * depth)).Shape()
+
+
+def _open_chain_block(
+    sketch: Sketch, chain: OpenChain, basis: ResolvedPlane, direction: gp_Dir, target_shape: TopoDS_Shape
+) -> TopoDS_Shape | None:
+    """The cutting block for an open chain of `sketch` (one picked curve, or an open Surface's chain): the chain closed into a loop
+    the way `_sketch_line_block`'s docstring describes (each open end continued along the chain's start->end chord past the
+    combined extent of the target Body and the chain, then capped on the `+v` side), swept to both sides of the Sketch plane
+    along `direction` (`_two_sided_prism`). `None` if a member of the chain is not a connectable curve."""
+    entities = [sketch.entities.get(entity_id) for entity_id in chain.line_ids]
+    if not entities or not all(isinstance(entity, (Line, Arc, EllipseArc, Spline)) for entity in entities):
+        return None
+    start_id, end_id = chain.point_ids[0], chain.point_ids[-1]
     open_wire = wire_for_open_chain(sketch, chain, basis)
     start, end = sketch.points[start_id], sketch.points[end_id]
 
@@ -397,9 +447,19 @@ def _sketch_line_block(
     def from_uv(u: float, v: float) -> tuple[float, float]:
         return (start.x + u * e_u[0] + v * e_v[0], start.y + u * e_u[1] + v * e_v[1])
 
+    along = _along_direction(basis, direction)
+    if along is None:
+        return None
     corners, target_diagonal = _bbox_corners_and_diagonal(target_shape)
-    target_local = [world_point_to_basis(basis, corner) for corner in corners]
-    extent_local = _curve_extent_points_local(sketch, entity)
+    # The Body's corners are carried onto the Sketch plane ALONG the sweep direction (not straight down the normal), so the loop
+    # covers the Body's shadow along the direction a tilted Surface is swept in.
+    dx, dy, dz = direction.X(), direction.Y(), direction.Z()
+    on_plane = []
+    for cx, cy, cz in corners:
+        t = signed_distance_to_plane(basis, (cx, cy, cz)) / along
+        on_plane.append((cx - dx * t, cy - dy * t, cz - dz * t))
+    target_local = [world_point_to_basis(basis, corner) for corner in on_plane]
+    extent_local = [point for entity in entities for point in _curve_extent_points_local(sketch, entity)]
     all_uv = [to_uv(x, y) for x, y in (*target_local, *extent_local)]
     margin = target_diagonal + _MARGIN_PADDING
     min_u = min(u for u, _v in all_uv) - margin
@@ -439,21 +499,7 @@ def _sketch_line_block(
         ).Edge()
     )
     face = BRepBuilderAPI_MakeFace(wire_maker.Wire()).Face()
-
-    # Depth along the plane's own normal - identical technique to `_surface_
-    # block`'s own depth calc (project the target's bounding-box corners
-    # onto the normal axis through the plane's own origin, take the largest
-    # positive value plus margin): the curve/loop above already sits
-    # exactly on the plane (w=0), so only the `+normal` side needs to clear
-    # the target Body, exactly like `_plane_block`'s own single-sided box.
-    normal = basis_normal(basis)
-    ox, oy, oz = basis.origin
-    nx, ny, nz = normal.X(), normal.Y(), normal.Z()
-    depth_margin = target_diagonal + _MARGIN_PADDING
-    ws = [(cx - ox) * nx + (cy - oy) * ny + (cz - oz) * nz for cx, cy, cz in corners]
-    depth = max(max(ws), 0.0) + depth_margin
-    vector = gp_Vec(nx * depth, ny * depth, nz * depth)
-    return BRepPrimAPI_MakePrism(face, vector).Shape()
+    return _two_sided_prism(face, basis, direction, target_shape)
 
 
 def _split_tool_block(
@@ -522,7 +568,7 @@ def resolve_split_pieces(
 
 
 def resolve_split(
-    part: Part, feature: SplitFeature, excluded_feature_ids: frozenset[str] = frozenset()
+    part: Part, feature: SplitFeature, excluded_feature_ids: frozenset[str] = frozenset(), *, require_cut: bool = True
 ) -> tuple[TopoDS_Shape, TopoDS_Shape]:
     """Fresh entry point for the router's create/update eager-resolve-to-
     validate calls, mirroring `app.document.mirror.resolve_mirror`'s own
@@ -536,4 +582,23 @@ def resolve_split(
     result = resolve_split_pieces(part, bodies, feature, all_excluded)
     if result is None:
         raise HTTPException(status_code=422, detail={"type": "missing_reference", "feature_id": feature.id})
+    if require_cut and any(_is_empty(piece) for piece in result):
+        # The tool does not cross the Body: one piece is the whole Body, the other empty. Said when the Split is made or edited, so the
+        # user is not left with a Split that changed nothing (`compute_part_bodies` still tolerates it on a rebuild: an upstream edit can
+        # move the Body off the tool, and refusing there would drop every later feature). `require_cut=False` is for a PATCH that
+        # changes nothing (the Split panel's Cancel puts the stored Split back), so a Split left in that state can still be restored.
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "type": "split_no_cut",
+                "feature_id": feature.id,
+                "body_id": feature.target_body_id,
+                "detail": "The cutting tool does not cross the body, so nothing would be split.",
+            },
+        )
     return result
+
+
+def _is_empty(shape: TopoDS_Shape) -> bool:
+    """No face at all: a piece the tool left nothing in. Faces, not solids, so a shell or face Body (some imports) still splits."""
+    return not TopExp_Explorer(shape, TopAbs_FACE).More()

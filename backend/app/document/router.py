@@ -9411,7 +9411,9 @@ def update_split_feature(
     _validate_split_tool_ref(part, new_tool)
 
     candidate = SplitFeature(id=feature.id, target_body_id=new_target_body_id, tool=new_tool)
-    resolve_split(part, candidate)  # raises on an unresolvable reference
+    # A PATCH that changes nothing (the Split panel's Cancel puts the stored Split back) is not refused for no longer cutting.
+    unchanged = (candidate.target_body_id, candidate.tool) == (feature.target_body_id, feature.tool)
+    resolve_split(part, candidate, require_cut=not unchanged)  # raises on an unresolvable reference
 
     feature.target_body_id = candidate.target_body_id
     feature.tool = candidate.tool

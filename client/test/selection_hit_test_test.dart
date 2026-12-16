@@ -1116,6 +1116,101 @@ void main() {
     });
   });
 
+  group('bug report 2026-12-16: a concave edge (inside of an L) is not hidden by the faces it bounds', () {
+    // A V-groove seen from the camera at the origin looking down +Z: the groove's floor edge (id 4) runs along Y at x=0.06, z=10,
+    // and its two faces rise towards the camera (to z=8 at x=-2 and x=2.06). The ray meets face 0 at z~9.94, about 0.06 in front of
+    // the edge - three times kFaceOcclusionEpsilon - while the edge is ~4.3 px off the cursor (0.06 / 0.0138 world units per px at z=10).
+    BodyMeshDto groove({List<List<int>> faceEdgeIds = const [[4], [4]]}) => BodyMeshDto(
+          bodyId: 'groove',
+          source: 'computed',
+          mesh: MeshDto(
+            vertices: const [
+              [0.06, -1, 10],
+              [0.06, 1, 10],
+              [-2, 1, 8],
+              [-2, -1, 8],
+              [2.06, 1, 8],
+              [2.06, -1, 8],
+            ],
+            normals: const [],
+            triangleIndices: const [
+              [0, 1, 2],
+              [0, 2, 3],
+              [0, 4, 1],
+              [0, 5, 4],
+            ],
+            faceIds: const [0, 0, 1, 1],
+            faceEdgeIds: faceEdgeIds,
+            topologyVertices: const [],
+            topologyVertexIds: const [],
+            edges: const [0.06, -1, 10, 0.06, 1, 10],
+            edgeIds: const [4],
+          ),
+        );
+
+    test('the groove edge is picked, not the face in front of it (Fillet\'s filter: edge and face)', () {
+      final hit = hitTestBodies(
+        ray: straightDownZ,
+        viewportSize: viewportSize,
+        bodies: [groove()],
+        filter: const SelectionFilterState(vertex: false, edge: true, face: true, body: false),
+        facesOccludeOtherHits: true,
+      );
+      expect(hit?.entity.kind, SelectionEntityKind.edge);
+      expect(hit?.entity.id, 4);
+      expect(hit?.entity.bodyId, 'groove');
+    });
+
+    test('an edge the nearest face bounds but which is behind it stays hidden (the back of a cylinder\'s bottom circle)', () {
+      // Review of the fix: a curved face can both bound an edge and hide it (a cylinder's side face and the far half of its bottom
+      // circle). Here face 0 is a sheet at z=5 over the cursor and also lists edge 4 (at z=10, behind it) on its boundary: the edge's
+      // own sight line still meets the sheet first, so the face wins.
+      final hit = hitTestBodies(
+        ray: straightDownZ,
+        viewportSize: viewportSize,
+        bodies: [
+          BodyMeshDto(
+            bodyId: 'wrap',
+            source: 'computed',
+            mesh: MeshDto(
+              vertices: const [
+                [-1, -1, 5],
+                [1, -1, 5],
+                [0, 1, 5],
+              ],
+              normals: const [],
+              triangleIndices: const [
+                [0, 1, 2],
+              ],
+              faceIds: const [0],
+              faceEdgeIds: const [
+                [4],
+              ],
+              topologyVertices: const [],
+              topologyVertexIds: const [],
+              edges: const [0.06, -1, 10, 0.06, 1, 10],
+              edgeIds: const [4],
+            ),
+          ),
+        ],
+        filter: const SelectionFilterState(vertex: false, edge: true, face: true, body: false),
+        facesOccludeOtherHits: true,
+      );
+      expect(hit?.entity.kind, SelectionEntityKind.face);
+    });
+
+    test('an edge the nearest face does not bound is still hidden by it (no regression)', () {
+      final hit = hitTestBodies(
+        ray: straightDownZ,
+        viewportSize: viewportSize,
+        bodies: [groove(faceEdgeIds: const [[9], [9]])],
+        filter: const SelectionFilterState(vertex: false, edge: true, face: true, body: false),
+        facesOccludeOtherHits: true,
+      );
+      expect(hit?.entity.kind, SelectionEntityKind.face);
+    });
+  });
+
   group('Bug fix (on-device feedback: "when editing a sketch, the entities in that sketch should be '
       'visible, selectable... it shouldn\'t be obscured or restricted by bodies"): activeSketchFeatureId', () {
     // Mirrors occludingBody() above: a face at z=5, with a Sketch Point (not
