@@ -4340,13 +4340,16 @@ the app build (screenshots in `docs/assembly-tree/d6-screenshots/` are test rend
 ## 2026-12-16 — Bug report of 16 Dec: Fillet, Split, Edit Alone, Select Other, concave edges (`docs/bug-report-2026-12-16-plan.md`, branch `claude/epic-cannon-g6ctic`)
 
 - **Fixed:**
-  - **Fillet / Chamfer:** a result that is not a valid solid, from a valid Body, is refused as `fillet_failed` / `chamfer_failed`. The owner's r=8.5 gave an invalid solid that OCCT called done.
-  - **Split by a Sketch curve, or by a Surface:** the block is swept to both sides of the Sketch plane, so a Body below the plane is cut. An open-chain Surface now splits along its sheet; it was refused as `missing_reference`. **Behaviour change:** a closed-profile Surface splits inside versus outside its tube, with no cut at the Sketch plane.
+  - **Fillet / Chamfer:** a result whose shell is open (free edges), from a closed Body, is refused as `fillet_failed` / `chamfer_failed`. The owner's r=8.5 gave an open shell that OCCT called done. Narrow on purpose (not BRepCheck), because it also runs on every rebuild.
+  - **Split by a Sketch curve, or by a Surface:** the block is swept to both sides of the Sketch plane, so a Body below the plane is cut. An open-chain Surface now splits along its sheet; it was refused as `missing_reference`. A tilted Surface direction is sized along the slant. A tool that does not cross the Body is refused when the Split is made or edited (`split_no_cut`). **Behaviour change:** a closed-profile Surface splits inside versus outside its tube, with no cut at the Sketch plane.
   - **Edit Alone:** feature deletes go to the focused Part (a 404 before), and the edited occurrence's old edges are no longer drawn next to the new ones.
   - **Select Other** is drawn above every tool panel.
-  - **Concave edges:** a face never hides an edge on its own boundary, so inside edges are pickable.
-- **Open, planned:** W1 linked offset, W2 Edit Alone follow-ups, W3 a Thicken that overlaps itself (in the plan).
+  - **Concave edges:** an edge on the nearest face's boundary is judged by its own sight line, so inside edges are pickable while a bounding edge really behind its face stays hidden.
+- **Reviewed** (`/code-review high`): the four findings on these changes are fixed (above); four in older code are W5, unverified.
+- **Owner's answers:** no save bug under Edit Alone (the sketch was never saved); Split should give Bodies the user keeps or deletes (W4).
+- **Open, planned, with worker briefs in the plan:** W1 linked offset (W1a backend, W1b Flutter, W1c VR), W2 Edit Alone follow-ups, W3 a Thicken that overlaps itself, W4 Split keep/discard, W5 review findings in older code.
 - **Tests:**
-  - New: `test_fillet_invalid_result.py`, two Split tests, the Edit Alone delete widget test, two hit-test tests. The widget test and the concave-edge test fail on the old code.
-  - Four Split tests that encoded the old one-sided cut were rewritten.
+  - New: `test_fillet_invalid_result.py`, five Split tests, the Edit Alone delete widget test, three hit-test tests. The widget test, the concave-edge test, the slanted-Split test and the hidden-bounding-edge test each fail on the code before their fix.
+  - Six Split tests that encoded the old one-sided cut, or used a tool that only cut through the Sketch-plane cap, were corrected.
+  - Backend suite 4341 passed, 1 skipped; Flutter hit-test and viewport tests pass, `flutter analyze` clean on the changed files.
 - **Not verified:** anything on a device; the owner's files were run through the backend only (converted to version 2 first).

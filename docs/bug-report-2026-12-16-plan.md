@@ -11,27 +11,35 @@ Code pointers were checked against `main` at `f217645` (CAD) / `f208c7b` (VR). L
 | # | Report | Root cause | Where it went |
 |---|---|---|---|
 | 1 | Fillet r=8.5 gives bad geometry | OCCT `BRepFilletAPI_MakeFillet` reports `IsDone()` but returns an invalid solid when the blends of several edges run into each other at the boss's sharp (~37°) corner; every edge fillets alone. r=8.4 is fine, r=9 is refused by OCCT itself | **Fixed** (branch `claude/epic-cannon-g6ctic`) |
-| 2 | Split fails on a body, by a Sketch line or a Surface | (a) the cutting block was swept only from the Sketch plane towards +normal, so a Body below the plane (the owner's) was never reached; (b) an open-chain Surface (an extruded Line, the usual cutting sheet) was refused, reported as `missing_reference` | **Fixed** |
+| 2 | Split fails on a body, by a Sketch line or a Surface | (a) the cutting block was swept only from the Sketch plane towards +normal, so a Body below the plane (the owner's) was never reached; (b) an open-chain Surface (an extruded Line, the usual cutting sheet) was refused, reported as `missing_reference` | **Fixed**; keep/discard pieces in the panel: **W4** |
 | 3 | Edit Alone: deleting a feature gives 404 "Feature not found"; the sketch stays in the tree | `_cascadeDeleteFeature` and `_buildMultiSelectDelete` sent the **root** Part's id (`_part.id`); create and list use the focused Part (`_focusPartId`) | **Fixed**; siblings: **W2** |
 | 4 | Edit Alone: the old model is still visible next to the edited one | the edited occurrence's **edges** were drawn twice: live (`_syncEdgesNode`) and from the assembly mesh fetched when Edit Alone began (`_syncAssemblyInstanceEdgesNode` lacked the exact-path skip its faces loop has) | **Fixed**; the stale assembly mesh itself: **W2** |
 | 5 | Offset geometry should stay tied to its source by one editable dimension | not built: Offset is a frozen copy today | **W1** (design below) |
 | 6a | Fillet: the Select Other list is behind the Fillet panel | the Select Other slot sat in the viewport `Stack` before every tool panel slot | **Fixed** (all tool panels, not only Fillet) |
-| 6b | Fillet: inside (concave) edges are very hard to pick | `hitTestBodies` drops an edge whose ray depth is more than `kFaceOcclusionEpsilon` (0.02, fixed) behind the nearest face. At a concave edge both faces rise towards the camera, so a cursor a few px off the edge meets a face well in front of it | **Fixed**: a face never hides an edge on its own boundary (`faceEdgeIds`) |
+| 6b | Fillet: inside (concave) edges are very hard to pick | `hitTestBodies` drops an edge whose ray depth is more than `kFaceOcclusionEpsilon` (0.02, fixed) behind the nearest face. At a concave edge both faces rise towards the camera, so a cursor a few px off the edge meets a face well in front of it | **Fixed**: an edge on the nearest face's boundary is judged by its own sight line |
 | 7 | (found while reproducing 2) the owner's Thicken of a ruled surface overlaps itself | the polyline section's kinks: offset faces overlap; `BRepCheck_Analyzer` says valid, `BRepAlgoAPI_Check` says not | **W3** (investigate) |
 
 ## What was fixed (this branch)
 
-- **Fillet / Chamfer** (`backend/app/document/fillet.py` `broke_a_valid_body`, used by `chamfer.py` too): a result that is not a valid
-  solid, from a Body that was valid, is refused as `fillet_failed` / `chamfer_failed`, like `IsDone() == False`. A Body that was already
-  invalid (some imports) is not judged, so models that work today keep working. Owner's file: r=8.5 and 8.6 are now refused and the Body is
-  left unfilleted (as r=9 already was); r ≤ 8.4 unchanged. Tests: `tests/test_fillet_invalid_result.py` (the owner's outline rebuilt in OCCT).
+- **Fillet / Chamfer** (`backend/app/document/fillet.py` `opened_a_closed_body`, used by `chamfer.py` too): a result whose shell has
+  free edges (it is open), from a Body whose shell was closed, is refused as `fillet_failed` / `chamfer_failed`, like `IsDone() == False`.
+  That is exactly the failure in the owner's file (3 free edges at r=8.5). The check is deliberately narrow (`ShapeAnalysis_Shell`, about
+  1 ms, not the strict `BRepCheck_Analyzer`): OCCT fillets often carry small tolerance faults that BRepCheck flags but that mesh and draw
+  fine, and the check also runs on every rebuild, where a refusal drops the feature. A Body that was already open is not judged. Owner's
+  file: r=8.5 and 8.6 are now refused and the Body is left unfilleted (as r=9 already was); r ≤ 8.4 unchanged. Tests:
+  `tests/test_fillet_invalid_result.py` (the owner's outline rebuilt in OCCT; a filleted cylinder, whose seam must not count as open).
 - **Split** (`backend/app/document/split.py`): `_open_chain_block` closes an open chain into a loop (the existing `_sketch_line_block`
   construction, now for a chain of any Line/Arc/EllipseArc/Spline) and `_two_sided_prism` sweeps every curve or Surface block to **both
   sides** of its Sketch plane. An open-chain Surface splits along its sheet, in its own direction. A closed-profile Surface is the swept walls
   (a tube), so it now splits inside versus outside the tube. **Behaviour change**: it used to also cut at the Sketch plane, a cap the
-  Surface does not have. Four tests in `test_stage_s_split.py` encoded the old behaviour (one used a Line that never crossed its box; it passed
-  only through the Sketch-plane cut) and were rewritten, plus two new ones (the owner's case: a Body wholly below an XY Line; an open Surface).
-  The owner's file now splits into two valid pieces.
+  Surface does not have (see W4 for saved documents). A tilted Surface direction (`direction_ref`) is handled: the sweep depth is the
+  Body's height off the plane divided by `direction · normal`, and the Body's corners are carried onto the plane along the sweep before the
+  chain is extended. A Split whose tool does not cross the Body is refused when it is made or edited (422 `split_no_cut`, with a
+  readable `detail`), instead of being saved as a Split that changes nothing; a rebuild still tolerates it (an upstream edit can move the
+  Body off the tool, and refusing there would drop every later feature). Tests in `test_stage_s_split.py`: the owner's case (a Body wholly
+  below an XY Line), an open Surface, a slanted sweep 200 mm off the plane (fails on the first version of this fix), a tool that misses.
+  Six older tests encoded the one-sided behaviour or used a tool that only cut through the Sketch-plane cap; they were corrected. The
+  owner's file now splits into two pieces.
 - **Edit Alone delete** (`client/lib/viewport3d/part_screen.dart`): both delete paths take `_focusPartId` once and send the preview and
   delete there. Widget test: `part_screen_test.dart`, "Edit Alone" group (fails on the old code).
 - **Edit Alone duplicate outline** (`client/lib/viewport3d/part_viewport.dart` `_syncAssemblyInstanceEdgesNode`): the focused instance is
@@ -39,9 +47,29 @@ Code pointers were checked against `main` at `f217645` (CAD) / `f208c7b` (VR). L
   read `widget.bodies` in the Part's own frame, so dropping the placed copy would re-centre Edit Alone on the Part's local origin.
 - **Select Other above tool panels** (`part_screen.dart`): one slot, after every tool panel and picker ribbon, before the presenter overlay.
   On a phone it covers the bottom of an open tool sheet while it is up (it closes on a pick, X, Esc or a tap on the viewport).
-- **Concave edges** (`client/lib/viewport3d/selection_hit_test.dart` `hitTestBodies`): an edge on the nearest face's boundary is exempt
-  from face occlusion. An edge hidden behind another face is still dropped. Tests in `selection_hit_test_test.dart` (the first fails on the old code).
-  `hitTestComponentInstanceEntities` (assembly instances) has its own occlusion and is **not** changed: see W2.
+- **Concave edges** (`client/lib/viewport3d/selection_hit_test.dart` `hitTestBodies`): an edge on the nearest face's boundary that the
+  cursor ray finds behind that face gets a second look along its **own** sight line (eye to the edge's point nearest the cursor; along the
+  view direction in orthographic). If no face is met well before that point, the edge is in view and stays a candidate. A bounding edge
+  that really is out of sight (the back half of a cylinder's bottom circle, behind the side face) and any edge behind another face are
+  still dropped. Tests in `selection_hit_test_test.dart` (the groove test fails on the original code; the hidden-bounding-edge test fails on
+  the first version of this fix). `hitTestComponentInstanceEntities` (assembly instances) has its own occlusion and is **not** changed: see W2.
+
+### Review of these fixes
+
+`/code-review high` on the branch raised eight findings. Four were on this branch's changes and are fixed above: the curved-face edge
+(sight line), closed-profile Surface Splits that no longer cut (`split_no_cut`; saved documents: W4), the tilted Surface direction, and the
+strict BRepCheck on rebuild (now the narrow free-edge check). The other four are in code this branch did not touch; they are listed,
+unverified, in **W5**.
+
+## Owner's answers (16 Dec 2026)
+
+- **Report 3, the sketch still there after reopening:** "That sounds right": the sketch was never saved after the failed delete. No save
+  bug to chase.
+- **Report 7 (VR browser):** the relay runs on the owner's laptop in Docker Desktop. "Crash" means the VR browser window freezes and stops
+  responding. Carried into the VR plan.
+- **Report 2, what Split should do:** "split a body into multiple bodies that can then be kept or deleted as chosen by user". The backend
+  already gives every piece its own Body (`<target>#0`, `#1`, …, any number of pieces) and a piece can be removed with Delete Body. Making
+  the choice part of the Split panel is **W4**.
 
 ## W1. Linked offset (the Offset tool keeps its geometry tied to the source)
 
@@ -110,8 +138,9 @@ L-chain, an arc in a slot shape, with the source then dragged.
   Under Make Focus, other placements of the edited Part ("used 2 x") and its nested children show the old geometry until you leave.
   Refresh it, debounced, after a committed feature change on a focused Part. `_refreshAfterFeatureDelete` and the confirm paths that end in
   `_refreshFeatures` are the place.
-- **`hitTestComponentInstanceEntities`** has its own occlusion. Port the "a face never hides its own boundary edge" rule there, so concave
-  edges of a placed component are as easy to pick as the root's.
+- **`hitTestComponentInstanceEntities`** has its own occlusion. Port the concave-edge rule there (a bounding edge of the nearest face is
+  judged by its own sight line: `isInSightAlongItsOwnLine` in `hitTestBodies`), so concave edges of a placed component are as easy to pick
+  as the root's. Instance meshes are placed by a transform: test the sight line in the same frame as the edge.
 - **Bounds:** `_assemblyInstanceBounds` keeps the focused instance's stale copy. Fix this only together with moving `widget.bodies` into
   world space in `reframeCameraIfStillFollowing` and `_syncZoomBounds`.
 
@@ -122,10 +151,173 @@ The owner's Thicken (a ruled surface between an arc and a 4-line polyline, 1 mm)
 whole. Decide whether Thicken should warn about this (a `self_intersecting` flag on the feature's mesh response) or refuse it. Refusing would
 break the owner's model, so warning is the likely answer. Check the cost of `BRepAlgoAPI_Check` on a large part first.
 
-## Questions for the owner
+## W4. Split: choose which pieces to keep (Flutter + a little backend)
 
-- **Report 3:** "opening the part in a new session showed the sketch actually wasn't there". The delete never reached the component (it
-  404'd on the root), so most likely the sketch was never saved to the component's file. Did you save (Save / Save All) before reopening?
-  If you did, that is a save bug under Edit Alone and needs its own look.
-- **Report 2, closed-profile Surfaces:** a Split by a Surface made from a closed sketch now cuts inside versus outside the tube. It used to
-  also cut at the sketch plane. Is that what you expect?
+The owner wants Split to give several Bodies that the user then keeps or deletes. The data side is there: `resolve_split_pieces` gives
+`(Common, Cut)` and `_register_solids` registers every solid of each as its own Body (`<target>#0..#N`), so a tool that crosses the Body
+twice gives three or more Bodies. What is missing is the choice in the Split flow.
+
+1. **Panel.** In the Split panel's `confirming` step, once the preview is up, list the pieces (`<target>#i`, with volume from
+   `/mesh` or the mass-properties route if cheap) with a **Keep** check per piece, all on by default; hovering a row highlights the piece.
+   On OK, for each unchecked piece add a `DeleteBodyFeature` (`POST /parts/{id}/delete-body-features`) after the Split, as one undo step
+   with the Split. No new feature type: the Split and the Delete Bodies stay editable and visible in the tree.
+2. **Edit.** Reopening the Split shows the same list; a piece whose Delete Body exists is unchecked. Changing the tool can change the
+   number of pieces: drop Delete Bodies whose Body no longer exists, and warn.
+3. **Saved documents with a closed-profile Surface Split** (from the review): those cut at the Sketch plane before this branch and may no
+   longer cut at all (one piece is the whole Body, the other empty). On load, nothing warns. Add a rebuild warning for a Split with an
+   empty piece (the mesh response's existing per-feature warning path, if there is one; else a log line and a tree badge), so the owner
+   sees which Splits to re-pick. Do not reintroduce the one-sided sweep.
+4. **VR** has no Split tool today; nothing to do there.
+
+Tests: widget tests for the list, the default, OK with one piece unchecked (one Delete Body request after the Split), edit round trip;
+backend test that a tool crossing the Body twice gives three Bodies.
+
+## W5. Review findings in existing code (not this branch's changes; verify each before fixing)
+
+From `/code-review high` on this branch. Each needs a reproduction (a widget test that fails) before any fix. Line numbers are from the
+review and drift.
+
+1. **Measure ignores taps on a face behind a created Plane** (`part_screen.dart` `_measureSelectionFilter`, about L4797). It sets
+   `plane: true` and `createPlane` defaults to true, so a created Plane in front of a face wins the hit and `_toggleSelectedEntity` drops
+   it. Suggested fix: `createPlane: false`, as `_mateSelectionFilter` does.
+2. **Revolve: a tap meant for a target Body can replace the axis** (`_revolveSelectionFilter` has `edge: true`, about L8279). An edge
+   outranks a Body, and every edge tap goes to `_setRevolveAxis`. Suggested fix: take an edge as the axis only while no axis is picked, or
+   only in an explicit axis step.
+3. **Origin rows picked from the tree send a tree-relative occurrence path** (`_originRowOwnerKey` callers, about L31786, L27366, L32717).
+   Under Edit Alone the tree is rooted at the edited assembly, so Measure / New Mate send `c2` instead of `asm-1/c2`. `_onMateTap` already
+   adds `_fullPath`; do the same.
+4. **Editing a Revolve whose axis is a cylindrical face loses the axis** (`_isRevolveAxisKind`, about L20350). `_axisEntityForAxisRef`
+   makes a face entity, which `_isRevolveAxisKind` does not accept, and the Revolve filters have `face: false`. Suggested fix: accept
+   `SelectionEntityKind.face` as an axis kind (and allow picking a cylindrical face as the axis), or map it to something the edit session
+   can keep.
+
+## Worker session briefs
+
+Each brief below is a complete prompt for one session. The order that avoids conflicts: **W1a** first (it changes the sketch model the
+others read), then **W1b** and **W1c**; **W2**, **W4** and **W5** all touch `part_screen.dart`, so run them one after another, not side by
+side; **W3** can run any time. Every session starts from `main` once branch `claude/epic-cannon-g6ctic` is merged (until then, from that
+branch). After each session: its PR gets `/code-review high`, and the commit that fixes the review gets `/code-review medium`.
+
+Size, to choose the model by: **W1a large** (new solver equations, DOF counting, dissolve rules across many routes: the strongest
+available model); **W1b medium-large** (a 30k-line screen, undo/redo, labels); **W2, W4 medium**; **W1c, W3, W5 small-medium**.
+
+### Brief W1a: linked offset, backend
+
+```
+Repo DIDSA-UK/DIDSA-CAD (FastAPI + OCCT backend, py-slvs sketch solver). Read CLAUDE.md, docs/status.md, and
+docs/bug-report-2026-12-16-plan.md section W1 (the design; follow it, and write down any place you depart from it and why).
+
+Task: make the sketch Offset tool's result stay linked to its source by ONE editable signed distance, and dissolve into plain geometry
+when the user trims, splits, extends or deletes a member or a source entity, deletes the group's dimension, or picks "Dissolve offset".
+
+Do:
+1. Model: SketchOffsetGroup {id, source_entity_ids, offset_entity_ids, distance (signed), side} on Sketch.offset_groups; native format
+   read/write (a new key; files without it read as no groups; bump nothing else). Offset entities stay ordinary Lines/Arcs/Circles.
+2. Make the existing offset routes (search offset_chain, offset_arc, offset_circle) create a group when the request says linked=true
+   (default true).
+3. Solver (backend/app/sketch/solver.py): add the group's equations at solve time (W1 item 2: point-line distance on both ends of a
+   line; an ephemeral perpendicular for a free chain end; r_off = r_src + s*d for arcs/circles with the shared centre; arc ends on the
+   ray from the centre). The group's distance is one dimension in the DOF count and the label list.
+4. Routes: PATCH /sketches/{id}/offset-groups/{gid} {distance} re-solves; DELETE dissolves; every trim/split/extend/delete route that
+   touches a member or source calls one dissolve helper first.
+5. Tests (backend/tests, new file): a 4-line closed chain, an open L chain (free ends), an arc in a slot shape, a circle. For each:
+   DOF count before/after, change the distance and check every member moved, drag/move the source and check the offset followed,
+   each dissolve trigger leaves geometry in place with no group, native round trip keeps the group, an old file loads.
+Do not touch the Flutter or VR clients (W1b/W1c do). Run the whole backend suite. Update docs/status.md. Commit on your branch, push,
+open a PR. Say in the PR what you could not verify.
+```
+
+### Brief W1b: linked offset, Flutter
+
+```
+Repo DIDSA-UK/DIDSA-CAD, Flutter client in client/. Requires W1a merged (Sketch.offset_groups and the offset-group routes). Read
+CLAUDE.md, docs/status.md, docs/bug-report-2026-12-16-plan.md section W1 item 4, and the W1a PR description.
+
+Task: the client side of the linked offset.
+- DTOs: read/write offset_groups on the sketch DTO; API calls for PATCH/DELETE offset-groups.
+- client/lib/sketch/sketch_offset_bar.dart: a "Linked" switch, on by default, remembered between uses; send linked=true/false.
+- Draw the group's distance as ONE dimension label at the first offset entity; double-tap edits it (same editor as other dimensions);
+  a negative value flips the side.
+- "Dissolve offset" in the label's and each member's context menu.
+- Undo/redo (sketch_controller.dart snapshot) carries the group; undoing a dissolve brings the link back.
+- Trim/split/extend/delete of a member: the backend dissolves; the client must refresh and drop the label without an error.
+Widget tests for each of the above (tests live in client/test). Run flutter analyze and the whole flutter test suite. Update
+docs/status.md. Commit, push, open a PR; say what you could not verify (feel, on-device use).
+```
+
+### Brief W1c: linked offset, VR keeps the link
+
+```
+Repo DIDSA-UK/DIDSA-VR (Godot 4.7, GDScript). Requires W1a merged in DIDSA-CAD. Read CLAUDE.md, docs/status.md,
+docs/backend-api-notes.md, tests/README.md, and DIDSA-CAD docs/bug-report-2026-12-16-plan.md section W1 item 6.
+
+Task: the design table (scripts/design_table/, its Offset tool and cad_api.gd) must keep a sketch's offset_groups through every
+read/modify/write it does (nothing it sends may drop them), and show the group's distance as one dimension label that can be edited
+with the existing dimension editor (PATCH offset-groups). No new VR offset UI beyond that.
+Tests: a headless test that a sketch with a group survives the VR client's round trip, and an e2e test against a local backend
+(tools/start_backend.sh) that edits the distance. Add them to tests/run_all.sh, tests/README.md and, for e2e, tests/e2e_ci_list.txt.
+Run tests/ci.sh. Update docs/status.md. Commit, push, open a PR; do not claim anything works on the headset.
+```
+
+### Brief W2: Edit Alone / Make Focus follow-ups
+
+```
+Repo DIDSA-UK/DIDSA-CAD, Flutter client. Read CLAUDE.md, docs/status.md, docs/bug-report-2026-12-16-plan.md sections "What was fixed"
+(Edit Alone items) and W2.
+
+Background: under Edit Alone / Make Focus the screen shows a component Part (_focusPartId) inside the root (_part). Two delete paths sent
+_part.id and got 404; they were fixed to use _focusPartId. Do the rest of W2:
+1. Audit every API call in client/lib/viewport3d/part_screen.dart that sends _part.id or _part!.id while a focus can be active. For each,
+   decide whether the focused Part is meant; fix those that are, starting with _assignMaterialToBody (also replaces _part with the
+   response), the pattern / bevel-pair / planetary coarse previews, getJobStatus/cancelJob, _openPartProperties. Write a widget test per
+   fix in part_screen_test.dart's "Edit Alone" group (its open(intercept:) helper records requests).
+2. Refresh _assemblyMesh (debounced) after a committed feature change on a focused Part, so other placements of the same Part update.
+3. Port the concave-edge rule (hitTestBodies: isInSightAlongItsOwnLine) to hitTestComponentInstanceEntities, in the instance's frame,
+   with tests like the "bug report 2026-12-16" group in client/test/selection_hit_test_test.dart.
+4. Leave _assemblyInstanceBounds alone unless you also move widget.bodies to world space in reframeCameraIfStillFollowing and
+   _syncZoomBounds; if you do neither, say so.
+Run flutter analyze and the whole flutter test suite. Update docs/status.md. Commit, push, open a PR.
+```
+
+### Brief W3: Thicken that overlaps itself
+
+```
+Repo DIDSA-UK/DIDSA-CAD, backend. Read CLAUDE.md, docs/status.md, docs/bug-report-2026-12-16-plan.md section W3.
+
+Investigate first, then implement the smallest useful change. A Thicken (1 mm) of a ruled surface between an arc and a 4-line polyline
+gives a solid that BRepCheck_Analyzer calls valid but BRepAlgoAPI_Check(shape, True, True) does not; splitting it gives pieces whose
+volumes sum to more than the whole. Rebuild such a surface in a test (no owner file is needed: an arc and a kinked polyline, ruled,
+thickened 1 mm outward). Measure BRepAlgoAPI_Check's cost on it and on a large part from the test fixtures. If affordable, add a
+`self_intersecting` warning to the Thicken result the client already receives (look for an existing per-feature warning field before
+adding one) rather than refusing the feature, so the owner's model still loads. Tests for the warning and for a clean Thicken without it.
+Run the backend suite. Update docs/status.md. Commit, push, open a PR with the measurements.
+```
+
+### Brief W4: Split keeps or discards pieces
+
+```
+Repo DIDSA-UK/DIDSA-CAD (backend + Flutter client). Read CLAUDE.md, docs/status.md, docs/bug-report-2026-12-16-plan.md sections
+"What was fixed" (Split) and W4.
+
+The owner: "Split should split a body into multiple bodies that can then be kept or deleted as chosen by user." The backend already
+registers every solid of a Split as its own Body (<target>#0..#N; backend/app/document/split.py, _register_solids) and has
+DeleteBodyFeature. Build the choice into the Split flow (part_screen.dart, _SplitStep.confirming):
+- list the pieces with a Keep check each (default all kept), hover highlights the piece;
+- OK adds a DeleteBodyFeature per unchecked piece after the Split, undone together with the Split;
+- editing the Split shows the same choices; pieces that vanished after a tool change drop their Delete Body, with a warning;
+- a rebuild warning for a saved Split whose tool no longer crosses its Body (one piece empty), so the user can re-pick it.
+Tests: backend (a tool crossing a Body twice gives three Bodies), widget tests for the list, OK, edit round trip, undo. Run the backend
+suite, flutter analyze and the flutter suite. Update docs/status.md. Commit, push, open a PR.
+```
+
+### Brief W5: review findings in existing client code
+
+```
+Repo DIDSA-UK/DIDSA-CAD, Flutter client. Read CLAUDE.md, docs/status.md, docs/bug-report-2026-12-16-plan.md section W5.
+
+Four findings from a code review, in code nobody has changed recently. For EACH: first write a widget test in client/test that shows
+the bug (it must fail); if you cannot make it fail, report it as not reproduced and change nothing for it. Then fix it as narrowly as
+the plan suggests and make the test pass. Findings: (1) Measure ignores a face behind a created Plane; (2) Revolve edge tap replaces
+the axis; (3) origin tree rows send tree-relative occurrence paths under Edit Alone; (4) a Revolve with a face_ref axis loses it on edit.
+Run flutter analyze and the whole flutter suite. Update docs/status.md. Commit, push, open a PR listing which were reproduced.
+```
