@@ -166,7 +166,23 @@ def _pid_alive(pid: int) -> bool:
         os.kill(pid, 0)
     except (ProcessLookupError, PermissionError):
         return False
-    return True
+    # A killed worker nobody has joined yet is a zombie: `kill(pid, 0)` still succeeds, but it is dead (Linux; elsewhere a missing /proc entry means "no zombie to tell apart").
+    try:
+        with open(f"/proc/{pid}/stat") as stat:
+            return stat.read().rpartition(")")[2].split()[0] != "Z"
+    except OSError:
+        return True
+
+
+def _wait_for(condition, timeout_s: float, interval_s: float = 0.02) -> bool:
+    """Polls `condition` until it holds or `timeout_s` runs out; returns whether it held. The bound is an upper bound on a loaded machine (an `-n 8` run on a few cores), not the expected wait."""
+    deadline = time.monotonic() + timeout_s
+    while True:
+        if condition():
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(interval_s)
 
 
 def test_cancel_during_an_active_pool_kills_workers_and_never_persists():
@@ -186,15 +202,15 @@ def test_cancel_during_an_active_pool_kills_workers_and_never_persists():
 
     record = submit_planetary_job(part.id, part, feature)
 
-    deadline = time.monotonic() + 60.0
-    executor = None
-    while time.monotonic() < deadline:
+    # The pool's workers are registered one by one as the pool starts them (`ProcessPoolExecutor._processes` fills while the spawn loop runs, slowly on a loaded
+    # machine), so wait for the state this test needs, a pool with at least two workers (or the job ending, which the assertions below then report), not for the
+    # first worker.
+    def _pool_is_up() -> bool:
         executor = record.cancellation._executor
-        if executor is not None and getattr(executor, "_processes", None):
-            break
-        if record.status is not JobStatus.RUNNING:
-            break
-        time.sleep(0.02)
+        return (executor is not None and len(getattr(executor, "_processes", None) or {}) >= 2) or record.status is not JobStatus.RUNNING
+
+    _wait_for(_pool_is_up, 180.0)
+    executor = record.cancellation._executor
 
     assert executor is not None, "no ProcessPoolExecutor was ever registered - cancellation tracking never engaged"
     live_pids = list(executor._processes.keys())
@@ -208,13 +224,12 @@ def test_cancel_during_an_active_pool_kills_workers_and_never_persists():
     cancelled_something = record.cancellation.cancel()
     assert cancelled_something is True, "cancel() found no live pool to kill - the timing assumption above was wrong"
 
-    deadline = time.monotonic() + 60.0
-    while record.status is JobStatus.RUNNING and time.monotonic() < deadline:
-        time.sleep(0.05)
+    _wait_for(lambda: record.status is not JobStatus.RUNNING, 180.0, 0.05)
     assert record.status is JobStatus.CANCELLED, f"job settled on {record.status!r}, not cancelled"
 
+    # (the job thread joins the killed workers as its pool shuts down; wait for that rather than reading it at the instant the status changed)
     for pid in live_pids:
-        assert not _pid_alive(pid), f"worker pid {pid} is still alive after cancel()"
+        assert _wait_for(lambda: not _pid_alive(pid), 60.0, 0.05), f"worker pid {pid} is still alive after cancel()"
 
     assert part.features == [], "the Feature must never be added to the Part when cancelled before it persists"
 

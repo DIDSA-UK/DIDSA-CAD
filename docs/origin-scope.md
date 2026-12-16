@@ -689,24 +689,31 @@ files of two repos), O2 (the solver's pinned set, the refresh's re-solve, the ca
 `part_screen.dart`), O4 (the assembly solver's answer to Mate to origin). Sonnet where the backend is settled and the client follows it: O3b, O5a,
 O5b (high effort for their size and the second repo's PR).
 
-## 14. Not in scope (recommended for `docs/roadmap.md`)
+## 14. Not in scope, and the gaps found after O5b
 
+**The unbuilt items now live in `docs/roadmap.md`, section "Origin follow-ups"** (copied there when O7 closed, 16 Dec). This section keeps the list as it was written;
+what O7 built is struck through, and nothing else here is maintained any more.
+
+**Not in scope (all unbuilt, see the roadmap):**
 - A **plane at an angle about an axis** (`PlaneType`): the obvious next use of `AxisRef`; new work, not a consumer.
 - **Helix about an `AxisRef`**: it needs a start direction too; an origin plane already gives a helix about Z.
 - `NORMAL_TO_EDGE_THROUGH_VERTEX` / `PARALLEL_TO_FACE_THROUGH_VERTEX` taking an `AxisRef` / `PointRef` (they take a Body edge and vertex).
 - `ComponentPatternAxis` from an occurrence's axis.
 - Picking an origin by hand in VR's sketch frame (the 3d note of the sketch-origin plan; VR still has no orientation step).
 - Showing other parts' Origins in 3D outside a mate picker.
-**Gaps found after O5b (16 Dec, written when O5b was merged; none blocks the origin work, each is a recommended follow-up, grouped as the O6 brief):**
-- **Origin planes in VR's 3D.** The assembly's and a component's Origin planes are picked only from the tree's rows; nothing draws or hit-tests them in the world (the design table's `plane_markers.gd` does, for its own part). A mate to a plane is the most common Origin mate, so a laser pick would be the natural next step. Needs a hit spot on a plane that is infinite: draw the three squares at the assembly's scale and test the ray against each.
-- **Mate to origin's reach.** Only the World tree's bar has it. Not in the tool wheel, not in the table's PARTS tab or a room's tree (their bars have no room for another label; a "more" overflow or a tablet-side button would give it room), refused for a nested component (O4's route takes top-level occurrences) and a pattern copy. The plan said "component menu"; VR has no such menu, the bar is its equivalent.
-- **The in-world Origin's visibility.** It is drawn only while the Mates tool or Measure picks, for the assembly and the component under the laser. It ignores the "Origin, axes" and "Ref. planes" switches (a hidden item can still be picked in 3D; the tree rows follow the switches), shows no other part's Origin (this section's earlier item), and a pattern copy's own Origin has no 3D hover (its tree row works). Decide whether the switches should apply to the pickers; D5 says the pickers may reach any part's Origin.
-- **`API_FEATURES` `origin.mates` is not read** by VR: against an older backend the button stays and the 404 is said in words. Hide the button, as the other API features do.
-- **A manual mate of a grounded component to the assembly's Origin** is stored but not solved, and the message ("Float it first, or mate the other part to it") offers a remedy that does not exist for the root. Mate to origin refuses it up front (D1); the manual pick should too.
-- **Measure to the assembly's own Origin** has no in-world dimension (no hit spot); the value shows on the tablet only.
-- **Verification, not code.** Nothing of O5b has been tried on a headset: the laser's reach on a thin axis (0.02 m is a guess), whether a component's Origin flickers as the laser moves between parts, the assembly's Origin at the world's centre being in the way, the tree rows under the mates tool, the look of the lit axes. No render test draws the Origin in 3D or the sketch's axis lines (the render tests only guard the bars), and the per-frame hit test over the placed parts is not timed on a Quest. Live sessions (`docs/live-sessions-scope.md`): the lit Origin axes and Mate to origin send nothing to observers, and nobody has looked at what an observer should see.
-- **Backend: clearing a Move Body's turn.** `PATCH /move-body-features/{id}` reads a `null` `rotation_axis` / `rotation_angle_degrees` as "keep" (the file's own "None means keep" rule; Pattern's `axis` is the same), so a rotation can be set to 0 degrees but its axis cannot be removed. Harmless (an angle of 0 resolves to no rotation, which is what VR sends), but the row keeps naming an axis; use `payload.model_fields_set` for these two fields as the mates routes do, with a test. Small; fits O6's backend half.
-- **Flutter parity to check, not known to be missing:** whether Flutter's Move Body edit clears a turn the way VR now does, and whether its Circular Pattern Edit reads back an edge or face axis (VR's did not before O5b).
+
+**Gaps found after O5b (16 Dec, written when O5b was merged; none blocks the origin work):**
+- **Origin planes in VR's 3D.** (unbuilt: roadmap) The assembly's and a component's Origin planes are picked only from the tree's rows; nothing draws or hit-tests them in the world (the design table's `plane_markers.gd` does, for its own part). A mate to a plane is the most common Origin mate, so a laser pick would be the natural next step.
+- **Mate to origin's reach.** (unbuilt: roadmap) Only the World tree's bar has it. Not in the tool wheel, not in the table's PARTS tab or a room's tree, refused for a nested component and a pattern copy.
+- **The in-world Origin's visibility.** (unbuilt: roadmap) Drawn only while the Mates tool or Measure picks; it ignores the "Origin, axes" and "Ref. planes" switches; a pattern copy's own Origin has no 3D hover.
+- ~~**`API_FEATURES` `origin.mates` is not read** by VR.~~ Built in O7: the World tree's bar hides Mate to origin when `/health` answers without `origin.mates`.
+- ~~**A manual mate of a grounded component to the assembly's Origin** is stored but not solved.~~ Built in O7: VR's `create_mate` and Flutter's New Mate refuse it up front, in Mate to origin's words.
+- **Measure to the assembly's own Origin** has no in-world dimension (no hit spot). (unbuilt: roadmap)
+- **Verification, not code.** (open: roadmap) Nothing of O5b has been tried on a headset; no render test draws the Origin in 3D or the sketch's axis lines; live-session observers.
+- ~~**Backend: clearing a Move Body's turn.**~~ Built in O7: `PATCH /move-body-features/{id}` reads an explicit `null` `rotation_axis` / `rotation_angle_degrees` as clear and an omitted one as keep (`model_fields_set`), with tests. Pattern's `axis` still reads `null` as keep (roadmap).
+- ~~**Flutter parity to check.**~~ Checked in O7: Flutter's Move Body edit could not clear an axis (it omitted the key) and now sends `null` when the axis is deselected; its Circular Pattern edit reads back an edge, a face and a sketch-line axis (an Origin `fixed_axis` is carried and not highlighted: roadmap).
+
+Also built in O7 and not in this list: `tools/origin_convert/convert.py` for the owner's version-1 files (section 12, `docs/backend-setup.md` "Upgrading to native format 2"), a rack-and-pinion mate whose rack runs along an axis, Flutter's lost-axis label, and the flaky `test_planetary_gear_jobs.py`.
 
 - ~~**Found in O2's review, not O2's to fix (on `main` before O2):** a Point merge can absorb a Sketch Point that a Mate names
   (`MateEntityRef.point_ref.sketch_point_ref`): `graph.points_referenced_by_features` walks features only, so the merge route does not anchor it
@@ -730,8 +737,8 @@ Checked against the code: every file, symbol and line-number area named above, e
   (see O2's Progress row).
 - ~~What the assembly solver answers to three coincident origin-plane mates (section 8).~~ Measured in O4: DOF 0, converged, no conflict
   (section 8).
-- DIDSA-VR `point_drag.gd` (not opened; its gating reads `free_point_ids` after P3, so pinned origin geometry should already be refused).
-- Which Flutter code labels lost-reference paths (4.3).
+- ~~DIDSA-VR `point_drag.gd` (not opened; its gating reads `free_point_ids` after P3, so pinned origin geometry should already be refused).~~ Checked after O5a: it refuses an axis Line (`is_axis_line`, about line 144) and treats the axis tips as pinned (about line 64); nothing to change.
+- ~~Which Flutter code labels lost-reference paths (4.3).~~ Checked in O3a and finished in O7: `lostReferenceReason` in `feature_tree_helpers.dart`; a sketch that lost an axis Line now names the axis and the cause.
 - ~~The exact Flutter routes the Revolve DTO uses.~~ Checked in O3a: `createRevolveFeature` / `updateRevolveFeature` and the Revolve Surface
   pair; the panel's debounced preview creates the feature and then PATCHes it (no separate preview route). VR's revolve tool beyond
   `part_features.gd`: not checked (O5a).
