@@ -9153,26 +9153,27 @@ def update_move_body_feature(
     """Same validate-before-mutate discipline as `update_scale_body_
     feature`: the merged (existing-plus-payload) values are checked against
     a scratch Feature sharing the real one's id before anything on the
-    real, stored Feature is touched. `rotation_axis`/`make_copy` follow this
-    file's own established "payload value if not None, else current" rule
-    (see `update_pattern_feature`'s own `axis` field for the identical
-    can-legitimately-be-None-but-omitted-still-means-keep-current
-    convention already accepted in this codebase)."""
+    real, stored Feature is touched. `body_id`/`delta`/`make_copy` follow
+    this file's "payload value if not None, else current" rule. The turn
+    follows the mates routes' rule instead (`payload.model_fields_set`): an
+    omitted `rotation_axis` / `rotation_angle_degrees` keeps the current
+    value and an explicit `null` clears it (no axis; an angle of 0, the
+    field's default), so a turn can be removed (O7). `update_pattern_feature`'s
+    `axis` still reads a `null` as keep."""
     part = get_part_or_404(part_id)
     feature = _get_move_body_feature_or_404(part, feature_id)
+    fields = payload.model_fields_set
 
     new_body_id = payload.body_id if payload.body_id is not None else feature.body_id
     new_delta = payload.delta if payload.delta is not None else feature.delta
-    new_rotation_axis = (
-        _axis_ref_to_domain(payload.rotation_axis)
-        if payload.rotation_axis is not None
-        else feature.rotation_axis
-    )
-    new_rotation_angle_degrees = (
-        payload.rotation_angle_degrees
-        if payload.rotation_angle_degrees is not None
-        else feature.rotation_angle_degrees
-    )
+    if "rotation_axis" in fields:
+        new_rotation_axis = _axis_ref_to_domain(payload.rotation_axis) if payload.rotation_axis is not None else None
+    else:
+        new_rotation_axis = feature.rotation_axis
+    if "rotation_angle_degrees" in fields:
+        new_rotation_angle_degrees = payload.rotation_angle_degrees if payload.rotation_angle_degrees is not None else 0.0
+    else:
+        new_rotation_angle_degrees = feature.rotation_angle_degrees
     new_make_copy = payload.make_copy if payload.make_copy is not None else feature.make_copy
     _validate_move_body_payload(part, new_body_id, new_rotation_axis)
 

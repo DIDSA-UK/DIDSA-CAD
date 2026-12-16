@@ -195,14 +195,43 @@ bool featureTypeHasEditPanel(String type) => switch (type) {
     };
 
 /// What a lost reference says on a feature's row (its tooltip and the bar), from the old panel's subtitle: a sketch's points are re-attached, any
-/// other feature's references re-selected.
+/// other feature's references re-selected. A sketch can also lose a world axis Line (`lostReferences` `world_axis_lines.x`, reason `axis_not_parallel`:
+/// the sketch plane was changed so the axis is no longer in it, but a constraint still uses its Line): there is nothing to re-attach, so the row names
+/// the axis and the cause ([lostWorldAxisText], docs/origin-scope.md 5.1).
 String lostReferenceReason(FeatureDto f) {
   if (f.type == 'sketch') {
-    final n = f.lostReferencePointIds.length;
-    return n > 1 ? '$n lost - open to re-attach' : 'open to re-attach';
+    final points = f.lostReferencePointIds.length;
+    final axes = lostWorldAxisNames(f);
+    final parts = <String>[
+      if (points > 0 || axes.isEmpty) points > 1 ? '$points lost - open to re-attach' : 'open to re-attach',
+      if (axes.isNotEmpty) lostWorldAxisText(f, axes),
+    ];
+    return parts.join('; ');
   }
   final n = f.lostReferences.length;
   return n > 1 ? '$n lost - open to re-select' : 'open to re-select';
+}
+
+const String _worldAxisPathPrefix = 'world_axis_lines.';
+
+/// The world axes ("X", "Y", "Z", in that order) whose Line a sketch keeps although the axis is no longer in its plane.
+List<String> lostWorldAxisNames(FeatureDto f) {
+  final found = {
+    for (final path in f.lostReferences)
+      if (path.startsWith(_worldAxisPathPrefix)) path.substring(_worldAxisPathPrefix.length).toUpperCase(),
+  };
+  return [for (final axis in const ['X', 'Y', 'Z']) if (found.contains(axis)) axis];
+}
+
+/// "X axis no longer in the sketch plane: remove what uses it" (a Line the sketch still uses, so it cannot be dropped for you). [axes] is
+/// [lostWorldAxisNames]'s answer; a reason other than `axis_not_parallel` (none is sent today) reads "lost".
+String lostWorldAxisText(FeatureDto f, List<String> axes) {
+  final many = axes.length > 1;
+  final names = many ? '${axes.sublist(0, axes.length - 1).join(', ')} and ${axes.last}' : axes.single;
+  final cause = axes.every((axis) => f.referenceReasons['$_worldAxisPathPrefix${axis.toLowerCase()}'] == 'axis_not_parallel')
+      ? 'no longer in the sketch plane'
+      : 'lost';
+  return '$names ${many ? 'axes' : 'axis'} $cause: remove what ${many ? 'uses them' : 'uses it'}';
 }
 
 /// Bug report 2026-11-18 part C3: what the sketcher's locked tree is told while the sketcher is in Convert Entities. Handed down with

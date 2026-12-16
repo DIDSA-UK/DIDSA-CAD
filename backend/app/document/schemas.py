@@ -1547,8 +1547,12 @@ class MoveBodyFeatureUpdate(BaseModel):
 
     body_id: str | None = None
     delta: tuple[float, float, float] | None = None
-    rotation_axis: AxisRefSchema | None = None
-    rotation_angle_degrees: float | None = None
+    rotation_axis: AxisRefSchema | None = Field(
+        default=None, description="Omitted keeps the turn's axis; an explicit null clears it (the body is then not turned)."
+    )
+    rotation_angle_degrees: float | None = Field(
+        default=None, description="Omitted keeps the angle; an explicit null resets it to 0 (the body is then not turned)."
+    )
     make_copy: bool | None = None
 
 

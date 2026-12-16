@@ -202,6 +202,94 @@ def test_update_move_body_changes_the_delta():
     assert z_range == (0.0, 10.0)
 
 
+def _turned_move_body(part_id: str, body_id: str) -> dict:
+    """A Move Body that turns its box 90 degrees about the world Z axis (the box at x 0..10, y 0..10 ends at x -10..0) and moves it 3 along y."""
+    response = _create_move_body(
+        part_id, body_id, delta=[0.0, 3.0, 0.0], rotation_axis={"fixed_axis": "z"}, rotation_angle_degrees=90.0
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def _approx_ranges(part_id: str, body_id: str, expected: list[tuple[float, float]]) -> None:
+    for got, want in zip(_bbox_ranges(part_id, body_id), expected):
+        assert abs(got[0] - want[0]) < 1e-6 and abs(got[1] - want[1]) < 1e-6, (got, want)
+
+
+def test_update_move_body_keeps_the_turn_when_the_fields_are_omitted():
+    """O7: an omitted `rotation_axis` / `rotation_angle_degrees` keeps the turn (and `null` on the other fields still means keep)."""
+    part = _create_part()
+    body_id = _make_box(part["id"], x0=0.0)
+    feature = _turned_move_body(part["id"], body_id)
+    _approx_ranges(part["id"], body_id, [(-10.0, 0.0), (3.0, 13.0), (0.0, 10.0)])
+
+    response = client.patch(
+        f"/document/parts/{part['id']}/move-body-features/{feature['id']}",
+        json={"delta": [0.0, 5.0, 0.0], "make_copy": None},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["rotation_axis"]["fixed_axis"] == "z" and response.json()["rotation_angle_degrees"] == 90.0
+    assert response.json()["make_copy"] is False
+    _approx_ranges(part["id"], body_id, [(-10.0, 0.0), (5.0, 15.0), (0.0, 10.0)])
+
+
+def test_update_move_body_clears_the_turn_with_explicit_nulls():
+    """O7: an explicit `null` clears: no axis, and an angle of 0 (the field is not nullable). The body is no longer turned, still moved."""
+    part = _create_part()
+    body_id = _make_box(part["id"], x0=0.0)
+    feature = _turned_move_body(part["id"], body_id)
+
+    response = client.patch(
+        f"/document/parts/{part['id']}/move-body-features/{feature['id']}",
+        json={"rotation_axis": None, "rotation_angle_degrees": None},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["rotation_axis"] is None and response.json()["rotation_angle_degrees"] == 0.0
+    assert response.json()["delta"] == [0.0, 3.0, 0.0]
+    _approx_ranges(part["id"], body_id, [(0.0, 10.0), (3.0, 13.0), (0.0, 10.0)])
+    stored = next(f for f in client.get(f"/document/parts/{part['id']}/features").json() if f["id"] == feature["id"])
+    assert stored["rotation_axis"] is None and stored["rotation_angle_degrees"] == 0.0
+
+
+def test_update_move_body_clears_the_axis_or_the_angle_alone():
+    part = _create_part()
+    body_id = _make_box(part["id"], x0=0.0)
+    feature = _turned_move_body(part["id"], body_id)
+    url = f"/document/parts/{part['id']}/move-body-features/{feature['id']}"
+
+    only_axis = client.patch(url, json={"rotation_axis": None})
+    assert only_axis.status_code == 200, only_axis.text
+    assert only_axis.json()["rotation_axis"] is None and only_axis.json()["rotation_angle_degrees"] == 90.0  # no axis: no turn, the angle is kept
+    _approx_ranges(part["id"], body_id, [(0.0, 10.0), (3.0, 13.0), (0.0, 10.0)])
+
+    # the angle is still there: giving the axis back turns the body again
+    again = client.patch(url, json={"rotation_axis": {"fixed_axis": "z"}})
+    assert again.status_code == 200 and again.json()["rotation_angle_degrees"] == 90.0
+    _approx_ranges(part["id"], body_id, [(-10.0, 0.0), (3.0, 13.0), (0.0, 10.0)])
+
+    only_angle = client.patch(url, json={"rotation_angle_degrees": None})
+    assert only_angle.status_code == 200, only_angle.text
+    assert only_angle.json()["rotation_angle_degrees"] == 0.0 and only_angle.json()["rotation_axis"]["fixed_axis"] == "z"  # the axis stays, inert
+    _approx_ranges(part["id"], body_id, [(0.0, 10.0), (3.0, 13.0), (0.0, 10.0)])
+
+
+def test_update_move_body_still_sets_a_turn():
+    part = _create_part()
+    body_id = _make_box(part["id"], x0=0.0)
+    feature = _create_move_body(part["id"], body_id, delta=[0.0, 3.0, 0.0]).json()
+    assert feature["rotation_axis"] is None and feature["rotation_angle_degrees"] == 0.0
+
+    response = client.patch(
+        f"/document/parts/{part['id']}/move-body-features/{feature['id']}",
+        json={"rotation_axis": {"fixed_axis": "z"}, "rotation_angle_degrees": 90.0},
+    )
+
+    assert response.status_code == 200, response.text
+    _approx_ranges(part["id"], body_id, [(-10.0, 0.0), (3.0, 13.0), (0.0, 10.0)])
+
+
 # --- Copy mode -----------------------------------------------------------------
 
 

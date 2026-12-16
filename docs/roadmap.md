@@ -953,3 +953,46 @@ phases close. Each names where it was left out. None is scoped; each needs a sho
 - Crumbs that act in the VR room tree's "in Rover > Mast" line (Phase C, 12.8 answer 9: read-only for now), and a room tree
   for nested rooms beyond what the Room scope gives (C7).
 - Referencing other placed parts' geometry from a sketch made in context (X8 draws them, view only: 13.8 answer 7).
+
+## Origin follow-ups (added 2026-12-16, from the O1-O5b assessment and O7)
+
+What the origin work (`docs/origin-scope.md`, O1 to O5b) left out, copied from its section 14 when O7 closed (DIDSA-CAD #474, DIDSA-VR #126, merged 16 Dec) so that the list lives here. O7 built the cheap items
+(the converter, the Flutter lost-axis label, a rack on an axis, the flaky planetary jobs test, clearing a Move Body's turn, VR's `origin.mates` and grounded-to-Origin
+refusals); what follows was not built. None of it blocks anything; none is scoped beyond the sentence given.
+
+**Not in scope of the origin work (new features, not consumers of it):**
+- A **plane at an angle about an axis** (`PlaneType`): the obvious next use of `AxisRef`.
+- **Helix about an `AxisRef`**: it needs a start direction too; an origin plane already gives a helix about Z.
+- `NORMAL_TO_EDGE_THROUGH_VERTEX` / `PARALLEL_TO_FACE_THROUGH_VERTEX` taking an `AxisRef` / `PointRef` (they take a Body edge and vertex).
+- `ComponentPatternAxis` from an occurrence's axis.
+- Picking an origin by hand in VR's sketch frame (the 3d note of the sketch-origin plan; VR still has no orientation step).
+- Showing other parts' Origins in 3D outside a mate picker (VR).
+
+**DIDSA-VR gaps found after O5b (the O6 brief in `docs/origin-worker-briefs.md`; after the owner has tried O5b on the headset):**
+- **Origin planes in VR's 3D.** The assembly's and a component's Origin planes are picked only from the tree's rows; nothing draws or hit-tests them in the world
+  (the design table's `plane_markers.gd` does, for its own part). A mate to a plane is the most common Origin mate. Needs a hit spot on an infinite plane: draw the three squares at
+  the assembly's scale and test the ray against each.
+- **Mate to origin's reach.** Only the World tree's bar has it: not the tool wheel, the table's PARTS tab or a room's tree (their bars have no room for another label; a "more" overflow
+  or a tablet-side button would give it room); refused for a nested component (O4's route takes top-level occurrences) and for a pattern copy.
+- **The in-world Origin's visibility.** Drawn only while the Mates tool or Measure picks, for the assembly and the component under the laser; it ignores the "Origin, axes" and
+  "Ref. planes" switches (a hidden item can still be picked in 3D, the tree rows follow the switches), and a pattern copy's own Origin has no 3D hover (its tree row works). Decide
+  whether the switches apply to the pickers; D5 says the pickers may reach any part's Origin.
+- **Measure to the assembly's own Origin** has no in-world dimension (no hit spot); the value shows on the tablet only.
+- **Live sessions:** the lit Origin axes and Mate to origin send nothing to observers, and nobody has looked at what an observer should see.
+- **VR's Move Body "No turn"** sends `rotation_angle_degrees: 0.0` (the axis stays, inert). Since O7 the backend clears a turn on an explicit `null` for both fields, so VR could send
+  `null` for both and drop the axis from the row. Harmless as it is.
+
+**Verification, not code (nothing of O5b or O7 has been tried on a headset or a device):** the laser's reach on a thin axis (0.02 m is a guess), whether a component's Origin
+flickers as the laser moves between parts, the assembly's Origin at the world's centre being in the way, the tree rows under the mates tool, the look of the lit axes; the converter
+and the backend-setup upgrade steps against the owner's real files and the Pi server; the backend-setup Docker line. No render test draws the Origin in 3D or the sketch's axis lines
+(the render tests only guard the bars), and the per-frame hit test over the placed parts is not timed on a Quest.
+
+**Found while building O7:**
+- **Pattern's `axis` still reads `null` as "keep"** on `PATCH .../pattern-features/{id}` (the Move Body fields now use `model_fields_set`). Clearing a Pattern's axis is possible only by
+  changing it; the same fix and test would do it.
+- **Flutter's Circular Pattern edit** reads back an edge, a face and a sketch-line axis (`_patternAxisEntityFor`), but a `fixed_axis` (an Origin axis) is carried through the edit
+  and not highlighted, and `_patternAxisSummary` has no text for it (the panel falls back to "Axis selected"). Read from the code; no widget test covers the pick.
+- **Flutter's Move Body panel** has no button that clears a turn; deselecting the axis (tapping the pick again) used to leave the stored axis on the server and now clears it
+  (`updateMoveBodyFeature(clearRotationAxis: true)`).
+- **The converter** (`tools/origin_convert/convert.py`) is a one-off for the owner's version-1 files; once they are converted it can be deleted with its test and the
+  `backend/tests/data/origin_convert_v1/` copies.

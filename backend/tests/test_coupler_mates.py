@@ -231,8 +231,9 @@ def _box_with_edge(name, size, depth):
     return part, _find_straight_edge(part["id"], part["body_id"], (1, 0, 0))
 
 
-def rack_scene():
-    """A pinion on a hole plate and a rack block that can only slide along x (flat on the plate, side face on a fixed guide); rack and pinion mate, 10 mm per turn."""
+def rack_scene(origin_axis: str | None = None):
+    """A pinion on a hole plate and a rack block that can only slide along x (flat on the plate, side face on a fixed guide); rack and pinion mate, 10 mm per turn.
+    The rack's side of the mate is one of the block's straight edges, or (`origin_axis`) the block's own Origin axis `"x"` / `"y"` / `"z"` (O7)."""
     plate = _plate_with_hole("PinionPlate")
     shaft = _make_cylinder_part("PinionShaft", radius=4.0, depth=20.0)
     guide = _make_box_part("Guide", size=10.0, depth=10.0)
@@ -244,7 +245,8 @@ def rack_scene():
     _mate(root, "coincident", "rack", _face(rack, (0, 1, 0)), "guide", _face(guide, (0, -1, 0)))
     fix(root, "plate")
     fix(root, "guide")
-    made = _post_mate(root, "rack_pinion", _ref("pinion", _cyl(shaft)), _ref("rack", {"subshape_ref": {"body_id": rack["body_id"], "shape_type": "edge", "index": edge}}), value=10.0)
+    side = {"axis_ref": {"fixed_axis": origin_axis}} if origin_axis else {"subshape_ref": {"body_id": rack["body_id"], "shape_type": "edge", "index": edge}}
+    made = _post_mate(root, "rack_pinion", _ref("pinion", _cyl(shaft)), _ref("rack", side), value=10.0)
     assert made.status_code == 201, made.text
     return root, made
 
@@ -273,6 +275,51 @@ def test_rack_and_pinion_and_the_reverse_switch():
     again = _motion(root, "pinion", {"transform": _wish(stored["pinion"], 180.0)})
     rack_pose = next(m for m in again["members"] if m["occurrence_id"] == "rack")
     assert math.copysign(1.0, rack_pose["transform"]["translation"][0] - stored["rack"]["translation"][0]) == -direction
+
+
+def _rack_both_ways(root) -> tuple[float, float, dict]:
+    """(the rack's travel in x for half a turn of the pinion, the pinion's turn when the rack is pushed that far, the rack's other travel), from the stored poses."""
+    stored = _occs(root)
+    body = _motion(root, "pinion", {"transform": _wish(stored["pinion"], 180.0)})
+    assert body["converged"], body
+    moved = {m["occurrence_id"]: np.array(m["transform"]["translation"]) - np.array(stored[m["occurrence_id"]]["translation"]) for m in body["members"]}
+    assert np.allclose(moved["rack"][1:], 0, atol=1e-6)  # nowhere but along x
+    travel = float(moved["rack"][0])
+    pushed = dict(stored["rack"])
+    pushed["translation"] = [stored["rack"]["translation"][0] + travel, *stored["rack"]["translation"][1:]]
+    body = _motion(root, "rack", {"transform": pushed})
+    assert body["converged"], body
+    pinion = next(m["transform"] for m in body["members"] if m["occurrence_id"] == "pinion")
+    return travel, _spin_z(pinion), stored
+
+
+def test_a_rack_travels_along_a_components_origin_x_and_the_pinion_turns():
+    """O7: the rack's side may be an axis (`MateEntityRef.axis_ref`), here the rack block's own Origin X through its placement. The pinion and the rack
+    then move together exactly as they do when the side is the block's straight edge."""
+    edge_travel, edge_turn, _ = _rack_both_ways(rack_scene()[0])
+
+    root, made = rack_scene(origin_axis="x")
+    assert made.json()["references"][1]["axis_ref"]["fixed_axis"] == "x" and made.json()["references"][1]["subshape_ref"] is None
+    stored = _occs(root)
+    travel, turn, _ = _rack_both_ways(root)
+    assert abs(abs(travel) - 5.0) < 1e-3  # half a turn of a 10 mm/turn pinion slides the rack 5 mm along x
+    assert 179.0 < abs(turn) <= 180.0  # and pushing the rack 5 mm turns the pinion half a turn (a driven rack lands within the drag solve's tolerance)
+    assert abs(travel - edge_travel) < 1e-6 and abs(turn - edge_turn) < 1e-6  # the same as with the edge
+    # a coupler never pulls anything, and the sense switch works as with an edge
+    assert _occs(root) == stored
+    assert client.patch(f"/document/parts/{root}/mates/{made.json()['id']}", json={"secondary_flip": not made.json()["secondary_flip"]}).status_code == 200
+    flipped_travel, _, _ = _rack_both_ways(root)
+    assert math.copysign(1.0, flipped_travel) == -math.copysign(1.0, travel)
+
+
+def test_a_rack_axis_must_resolve_and_a_cylinder_face_is_still_refused():
+    root, _made = rack_scene()
+    shaft_cyl = _ref("pinion", {"axis_ref": {"fixed_axis": "z"}})
+    # an axis through the occurrence resolves, a dangling one (a sketch line that is not there) is refused like any other reference
+    gone = _post_mate(root, "rack_pinion", shaft_cyl, _ref("rack", {"axis_ref": {"sketch_line_ref": {"sketch_id": "nope", "entity_type": "line", "entity_id": "nope"}}}), value=10.0)
+    assert gone.status_code in (404, 422), gone.text
+    r = _post_mate(root, "rack_pinion", shaft_cyl, _ref("rack", {"subshape_ref": {"body_id": "x", "shape_type": "face", "index": 0}}), value=10.0)
+    assert r.status_code == 422 and r.json()["detail"]["type"] == "rack_reference_not_straight_edge"
 
 
 def test_screw_nut_climbs_its_lead():
