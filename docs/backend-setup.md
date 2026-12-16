@@ -96,3 +96,90 @@ micromamba create -n didsa -f backend/environment.yml
 installs the same wheel on Linux x86_64 or aarch64. There is no wheel for macOS or native Windows: there the environment is made
 without py-slvs (use Docker, or build one).
 `backend/third_party/py-slvs/build_wheel.sh` builds one from source on any machine with a C++ compiler (its README says how).
+
+## Upgrading to native format 2 (origin, Dec 2026)
+
+The origin work (`docs/origin-scope.md`) changed the native file format: files are now **version 2**, and the backend, the flat app and the VR app
+all refuse version 1. Files saved by an older build do not open until they are converted, and the server and both apps must be updated together.
+Nothing here is automatic and none of it has been run against a real server or device: it is the order to follow, with the commands to adapt.
+
+The converter is `tools/origin_convert/convert.py` (its docstring says what it does). It takes files or folders (`*.didsa`, `*.DIDSAprt`,
+`*.didsa.json`), writes converted copies to `--out <folder>` and never overwrites in place unless given `--in-place` (which keeps a `.v1` copy beside
+each file it changes). It keeps the folder layout, so an assembly's relative links to its parts still work. Every file is reported as `converted`,
+`unchanged` (already version 2) or `failed` with the reason; a failed file is left as it was and the run goes on, then exits 1. `--dry-run` writes
+nothing; `--kept` lists the sketches whose shape was kept (a constraint on the old sketch origin now sits on a new fixed point where the origin was).
+It needs the backend's Python (the `didsa` conda environment above, or the backend image) and a checkout of this repository **at the new version**.
+
+**Where native files live.** The backend itself keeps none: it holds the open document in memory and has no volume (the server restarts clean), so
+there is nothing on it to convert or back up. The **project store** keeps the server's projects: in the folder the compose file mounts at `/data`
+in the `project-store` container, `${PROJECT_STORE_ROOT:-./project-store-data}` on the host (`.env` or the environment sets it; `docker compose -f
+docker-compose.example.yml config` prints the resolved path). In it, `<root>/<Project>/path/File.didsa` are the current files as plain files, and
+`<root>/.didsa-store/` holds every kept version (SQLite plus blobs), which is how the store remembers the old bytes. The session hub keeps nothing on
+disk. Each device also has its own copies: the flat app's project folders, and on the headset the folders in step 5.
+
+1. **Back up the store, after every device has synced.** On each device with a server project open, let it sync (VR and the flat app both have **Sync now**), so nothing is queued, then stop opening projects until the update is done. A save queued from an old build would
+   upload a version-1 file after the conversion. Then, on the Pi (or whichever machine runs the store), with the store stopped so nothing is half
+   written:
+
+   ```
+   STORE=/path/to/project-store-data        # the folder found above
+   docker compose -f docker-compose.example.yml stop project-store
+   sudo tar czf ~/didsa-store-backup-$(date +%F).tgz -C "$(dirname "$STORE")" "$(basename "$STORE")"
+   ```
+
+   The archive includes `.didsa-store/`. Keep it until a converted file has been opened in each app (step 6). Copy it off the Pi; the store is the only
+   server copy.
+
+2. **Convert the store's files, into a staging folder, then copy them back.** Update the checkout first (`git pull`, so `tools/origin_convert/`
+   exists), then convert with `--out`, not `--in-place` (the `.v1` copies would become files of the project and sync to every device):
+
+   ```
+   micromamba run -n didsa python tools/origin_convert/convert.py "$STORE" --out ~/didsa-converted --kept | tee ~/didsa-convert-report.txt
+   ```
+
+   The folders are searched for the three native names, dot-folders (`.didsa-store`) are skipped, and the layout is kept under the folder's own name:
+   `~/didsa-converted/project-store-data/<Project>/...`. Read the report: every file should be `converted` or `unchanged`. A `failed` file is not
+   converted and not copied; the reason is on its line (the commonest are a file that is not JSON, a `schema_version` of 3 or more written by a newer
+   app, and a document the backend cannot read). Fix or leave those, and rerun for them alone. Files that need no change are copied across too, so
+   the staging folder holds the whole project. Then, with the store still stopped, copy the converted files over the store's plain files:
+
+   ```
+   rsync -a ~/didsa-converted/project-store-data/ "$STORE"/
+   docker compose -f docker-compose.example.yml start project-store
+   ```
+
+   The store's next scan sees each changed file (size and mtime, then its hash) and records it as a **new version** (`outside`); the version-1 bytes
+   stay in the store's history (the last 20 versions and 30 days) as well as in the backup. Do not copy `.v1` files or anything into `.didsa-store/` by
+   hand. From here an old build cannot open these files, so do steps 3 to 5 straight away.
+
+   On a machine with Docker and no conda environment (the Windows PC, or the Pi without one), run the same script in the backend image with this
+   checkout mounted, in place of the `micromamba run` line (not tried):
+
+   ```
+   docker compose -f docker-compose.example.yml run --rm --no-deps -v "$PWD":/repo:ro -v "$STORE":/projects:ro -v ~/didsa-converted:/converted \
+       cad-backend python /repo/tools/origin_convert/convert.py /projects --out /converted --kept
+   ```
+
+   (`/converted` must be writable by the container's user; the layout is then `~/didsa-converted/projects/<Project>/...`.)
+
+3. **Update the server.** On the Pi or the PC: `git pull`, then `docker compose -f docker-compose.example.yml up -d --build cad-backend` (the steps above
+   under "Updating"; on the phone, **Pull & start**). The store container does not need a rebuild. Check `GET /health` answers and, in the logs, no
+   `ERROR: py-slvs ...` line.
+4. **Update the flat app** to a build of the same commit (the app composes an assembly from its files and refuses a part of another version, naming
+   both). Its own project folders on each device hold files too: convert any that are not server projects the same way (`--out` to a new folder, then
+   put them back), or open them after step 6 and find them refused.
+5. **Update the VR app** to the APK built from DIDSA-VR at the same commit (`docs/android-build.md` in that repo; the demo assemblies in the APK are
+   already version 2). Files on the headset, which only a PC with the converter can convert:
+   - **The cloud mirror**, `Documents/DIDSA-Cloud/<server host>/<project>/`. Leave it alone if it was in sync at step 1: it is a copy of the store, and the
+     next sync (on opening the project, every 20 s while one is open, or **Sync now**) replaces each clean file with the store's converted version. A file
+     edited by hand and never synced is a local change; it would clash with the converted file (the choices are *Keep mine*, *Take theirs*, *Save mine
+     as a copy*), and *Keep mine* would put a version-1 file back on the server. Take theirs, or convert your copy first.
+   - **The project folder**, `Documents/DIDSA` by default (or the folder set in Settings), and **session snapshots**: a Save in VR writes a whole-session
+     snapshot, `<name>-vr-<date>.didsa`, into the open server project's mirror, else the project folder, else the app's own storage (`user://models`).
+     Snapshots from builds before this update are version 1 like any other file. Copy the folder to a PC (USB, or `adb pull /sdcard/Documents/DIDSA`),
+     run the converter on the copy (`--out`), put the converted files back, and keep the originals until step 6. The app's own storage cannot be reached
+     this way; it is only used when the headset has no Documents folder.
+   - **Live sessions** (`docs/live-sessions-scope.md`) keep no files: the hub holds poses and the room, the presenter's open file is the one to convert.
+6. **Open one converted file in each**: a part and an assembly (with its parts) from the server project in the flat app and on the headset; then a
+   sketch that was on a face, which is where the origin point moved (a sketch listed by `--kept` kept its shape and now has a fixed point where its old
+   origin was). Only then delete the backup and the staging folders. If a file does not open, the backup and the store's history still hold the old bytes.
