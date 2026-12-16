@@ -145,11 +145,13 @@ def test_the_three_planes_as_origin_items():
 
 
 def test_the_removed_plane_fields_are_not_targets_and_not_answered():
-    # O5a's cleanup (`docs/origin-scope.md` 4.2): `reference_planes` and `reference_plane_ids` were transition fields; they are ignored
-    # (so a request with only them has no target: 422) and the answers no longer carry `hidden_reference_planes` / `reference_planes_hidden`.
+    # O5a's cleanup (`docs/origin-scope.md` 4.2): `reference_planes` and `reference_plane_ids` were transition fields; a body that names one is a 422
+    # that says what replaced it (alone or next to a real target) and the answers no longer carry `hidden_reference_planes` / `reference_planes_hidden`.
     s = _scene()
     assert _patch(s["part_id"], hidden=True, reference_planes=True).status_code == 422
     assert _patch(s["part_id"], hidden=True, reference_plane_ids=["XZ"]).status_code == 422
+    stale = _patch(s["part_id"], hidden=True, feature_ids=[s["sketch_1"]], reference_planes=False)
+    assert stale.status_code == 422 and "origin_item_ids" in stale.text
     part = client.get(f"/document/parts/{s['part_id']}").json()
     assert part["hidden_origin_items"] == []
     assert "hidden_reference_planes" not in part and "reference_planes_hidden" not in part
@@ -164,7 +166,7 @@ def test_invalid_requests_are_422_and_change_nothing():
     assert unknown.status_code == 422
     assert _patch(s["part_id"], hidden=True, categories=["nonsense"]).status_code == 422
     assert client.get(f"/document/parts/{s['part_id']}").json()["hidden_feature_ids"] == []
-    assert client.patch("/document/parts/no-such-part/visibility", json={"hidden": True, "reference_planes": True}).status_code == 404
+    assert client.patch("/document/parts/no-such-part/visibility", json={"hidden": True, "origin_item_ids": ["XY"]}).status_code == 404
 
 
 def test_deleting_a_feature_drops_it_from_the_hidden_set():

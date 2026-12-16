@@ -1,5 +1,7 @@
 # Worker briefs: the origin (Part O, O1-O5)
 
+> **After O5a (16 Dec):** `tools/origin_regen/` and the transition fields named below were removed by the O5a cleanup (DIDSA-CAD #470). A branch that still carries version 1 files recovers the script with `git show b2a01e5:tools/origin_regen/regen.py`. This file is the briefs as they were written.
+
 Kick-off prompts for the implementation sessions of [`origin-scope.md`](origin-scope.md) (the "scope" below), Part O of
 [`bug-report-2026-12-03-sketch-dof-plan.md`](bug-report-2026-12-03-sketch-dof-plan.md) (the "plan"). Paste one brief per session. Each brief
 is short on purpose: the scope holds the schema, the owner's decisions (D1-D6, 8 Dec 2026), the consumer lists and the file list, and the

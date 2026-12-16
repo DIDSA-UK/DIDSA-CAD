@@ -447,8 +447,10 @@ def test_a_revolve_given_only_the_old_axis_ref_is_422(revolve_scene):
     # O5a's cleanup (`docs/origin-scope.md` 4.2): `axis_ref` is no longer read, so a body with only it has no axis.
     response = _revolve(revolve_scene, axis_ref=revolve_scene["axis_line"])
     assert response.status_code == 422, response.text
-    assert any("axis" in str(e.get("loc")) for e in response.json()["detail"])
+    assert "`axis_ref` was removed" in response.text and "send `axis`" in response.text  # it says what replaced it
     assert _revolve(revolve_scene).status_code == 422
+    # ...and next to an `axis` it is refused too, not quietly dropped
+    assert _revolve(revolve_scene, axis=_axis(fixed_axis="z"), axis_ref=revolve_scene["axis_line"]).status_code == 422
 
 
 def test_a_sketch_line_axis_is_answered_as_axis_only(revolve_scene):
@@ -458,14 +460,15 @@ def test_a_sketch_line_axis_is_answered_as_axis_only(revolve_scene):
     assert "axis_ref" not in response.json()
 
 
-def test_a_revolve_update_given_no_axis_keeps_it_and_an_old_axis_ref_is_ignored(revolve_scene):
+def test_a_revolve_update_given_no_axis_keeps_it_and_an_old_axis_ref_is_refused(revolve_scene):
     created = _revolve(revolve_scene, axis=_axis(fixed_axis="z")).json()
     url = f"/document/parts/{revolve_scene['part_id']}/revolve-features/{created['id']}"
     kept = client.patch(url, json={"angle": 180.0})
     assert kept.status_code == 200, kept.text
     assert kept.json()["axis"] == _axis(fixed_axis="z") and kept.json()["angle"] == 180.0
-    ignored = client.patch(url, json={"axis_ref": revolve_scene["axis_line"]})
-    assert ignored.status_code == 200 and ignored.json()["axis"] == _axis(fixed_axis="z")
+    refused = client.patch(url, json={"axis_ref": revolve_scene["axis_line"]})
+    assert refused.status_code == 422 and "`axis_ref` was removed" in refused.text
+    assert client.get(f"/document/parts/{revolve_scene['part_id']}/features").json()[-1]["axis"] == _axis(fixed_axis="z")  # nothing changed
     changed = client.patch(url, json={"axis": _axis(sketch_line_ref=revolve_scene["axis_line"])})
     assert changed.status_code == 200 and changed.json()["axis"] == _axis(sketch_line_ref=revolve_scene["axis_line"])
     back = client.patch(url, json={"axis": _axis(edge_ref=revolve_scene["z_edge_in_plane"])})
@@ -688,12 +691,16 @@ def test_visibility_no_longer_takes_the_old_plane_fields():
     # O5a's cleanup (`docs/origin-scope.md` 4.2): `reference_planes` / `reference_plane_ids` are not read and the answers do not carry
     # `hidden_reference_planes` / `reference_planes_hidden`; only `origin_item_ids` names planes now.
     part_id = _part()
+    # (a 422 that names the field, alone or next to a real target, not a 200 that quietly ignores it)
     assert _visibility(part_id, hidden=True, reference_planes=True).status_code == 422
     assert _visibility(part_id, hidden=True, reference_plane_ids=["XZ"]).status_code == 422
-    response = _visibility(part_id, hidden=True, reference_planes=True, origin_item_ids=["x", "XY", "XZ", "YZ"])
+    refused = _visibility(part_id, hidden=True, reference_planes=False, origin_item_ids=["x"])
+    assert refused.status_code == 422 and "`reference_planes` was removed" in refused.text
+    assert client.get(f"/document/parts/{part_id}").json()["hidden_origin_items"] == []  # nothing changed
+    response = _visibility(part_id, hidden=True, origin_item_ids=["x", "XY", "XZ", "YZ"])
     assert response.json()["hidden_origin_items"] == ["x", "XY", "XZ", "YZ"]
     assert "reference_planes_hidden" not in response.json() and "hidden_reference_planes" not in response.json()
-    response = _visibility(part_id, hidden=False, reference_plane_ids=["XZ"], origin_item_ids=["x", "XZ"])
+    response = _visibility(part_id, hidden=False, origin_item_ids=["x", "XZ"])
     assert response.json()["hidden_origin_items"] == ["XY", "YZ"]
     exported = client.get("/document/export/native", params={"part_id": part_id}).json()
     assert exported["document"]["parts"][0]["hidden_origin_items"] == ["XY", "YZ"]

@@ -124,6 +124,23 @@ class PartResponse(BaseModel):
     hidden_origin_items: list[str] = []
 
 
+def _refuse_removed_fields(data, removed: dict[str, str]):
+    """O5a's cleanup (`docs/origin-scope.md` 4.2): a body that still names a removed transition field is a 422 that says what replaced it,
+    not a 200 that quietly ignores the field (a client built before the cleanup would otherwise think it hid the planes or moved the axis)."""
+    if isinstance(data, dict):
+        for name, instead in removed.items():
+            if name in data:
+                raise ValueError(f"`{name}` was removed: {instead}")
+    return data
+
+
+_REMOVED_REVOLVE_FIELDS = {"axis_ref": "send `axis` ({\"sketch_line_ref\": ...} or {\"fixed_axis\": ...} ...)"}
+_REMOVED_VISIBILITY_FIELDS = {
+    "reference_planes": "name the planes in `origin_item_ids` (\"XY\", \"XZ\", \"YZ\")",
+    "reference_plane_ids": "name the planes in `origin_item_ids` (\"XY\", \"XZ\", \"YZ\")",
+}
+
+
 class PartVisibilityUpdate(BaseModel):
     """`PATCH /parts/{part_id}/visibility`: hides (`hidden=True`) or shows (`hidden=False`) every named target. `feature_ids`
     are explicit Features, `categories` are resolved on the server from each Feature's `produces` at call time, and
@@ -134,6 +151,11 @@ class PartVisibilityUpdate(BaseModel):
     feature_ids: list[str] = []
     categories: list[Literal["plane", "sketch", "curve", "body", "surface"]] = []
     origin_item_ids: list[Literal["origin", "x", "y", "z", "XY", "XZ", "YZ"]] = []
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_removed_fields(cls, data):
+        return _refuse_removed_fields(data, _REMOVED_VISIBILITY_FIELDS)
 
 
 class PartVisibilityResponse(BaseModel):
@@ -1168,6 +1190,11 @@ class RevolveFeatureCreate(BaseModel):
     thickness: float | None = None
     thickness_direction: ThicknessDirection = ThicknessDirection.OUTWARD
 
+    @model_validator(mode="before")
+    @classmethod
+    def _no_removed_fields(cls, data):
+        return _refuse_removed_fields(data, _REMOVED_REVOLVE_FIELDS)
+
 
 class RevolveFeatureUpdate(BaseModel):
     """Partial update for live-preview re-solves, same omitted-vs-current-
@@ -1185,6 +1212,11 @@ class RevolveFeatureUpdate(BaseModel):
     # `thickness` distinguishes omitted (keep) from an explicit null (back to a solid revolve), like ExtrudeFeatureUpdate.
     thickness: float | None = None
     thickness_direction: ThicknessDirection | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_removed_fields(cls, data):
+        return _refuse_removed_fields(data, _REMOVED_REVOLVE_FIELDS)
 
 
 class RevolveFeatureResponse(FeatureResponseBase):
@@ -1742,12 +1774,22 @@ class RevolveSurfaceFeatureCreate(BaseModel):
     angle: float
     profile_refs: list[SketchEntityRefSchema] = []
 
+    @model_validator(mode="before")
+    @classmethod
+    def _no_removed_fields(cls, data):
+        return _refuse_removed_fields(data, _REMOVED_REVOLVE_FIELDS)
+
 
 class RevolveSurfaceFeatureUpdate(BaseModel):
     # Omitted keeps the axis.
     axis: AxisRefSchema | None = None
     angle: float | None = None
     profile_refs: list[SketchEntityRefSchema] | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_removed_fields(cls, data):
+        return _refuse_removed_fields(data, _REMOVED_REVOLVE_FIELDS)
 
 
 class RevolveSurfaceFeatureResponse(FeatureResponseBase):
