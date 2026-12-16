@@ -24,7 +24,7 @@ from app.sketch.constraints import (
     FixedConstraint,
     TangentConstraint,
 )
-from app.sketch.models import Arc, Point, Sketch
+from app.sketch.models import Arc, Circle, Line, Point, Sketch
 
 _RESIDUAL_TOLERANCE = 1e-4
 # The least move `constraints_not_holding` counts as a constraint not holding: the scale of 4a's "nothing moved" (`redundancy._MOVED_MM`).
@@ -98,14 +98,187 @@ def arc_entity_replaced_constraint_ids(sketch: Sketch) -> frozenset[str]:
 
 def _solver_constraints(sketch: Sketch):
     """The constraints sent to py-slvs: all but the provisional dimensions (see `DistanceConstraint.provisional`) and those a solver
-    entity already states (`arc_entity_replaced_constraint_ids`)."""
-    replaced = arc_entity_replaced_constraint_ids(sketch)
+    entity already states (`arc_entity_replaced_constraint_ids`), then one `OffsetGroupSolverForm` per whole linked offset group (W1)."""
+    groups = [OffsetGroupSolverForm(sketch, group) for group in sketch.live_offset_groups()]
+    replaced = arc_entity_replaced_constraint_ids(sketch) | {cid for form in groups for cid in form.replaced_constraint_ids}
     for constraint in sketch.constraints.values():
         if isinstance(constraint, DistanceConstraint) and constraint.provisional:
             continue
         if constraint.id in replaced:
             continue
         yield _solver_form(sketch, constraint)
+    yield from groups
+
+
+class OffsetGroupSolverForm:
+    """A linked offset group (`SketchOffsetGroup`, bug report 2026-12-16 W1) as py-slvs is given it: the group's equations, built at solve time
+    from the record, never stored as constraints, so the group has exactly one value (`distance`). It stands where a constraint stands in
+    `_build_system` (an `id`, `point_ids`, `add_to_solver`), so the freedom analysis, the failed-list narrowing and the DOF count all see it as
+    one more dimension. Per member, with `sd = side * distance` its own signed offset:
+
+    - **Line:** each end Point at `point_line_distance = sd` from the source Line (py-slvs's sign: `-sd`, see `_signed_point_line_distance`).
+      Both ends together imply parallel, so no Parallel is added. A free end (no other member meets it) also sits at the foot of the source
+      end: no distance along the source Line between the two (`_PySlvsBuilder.foot_on_line`). The plan asked for a Perpendicular between the
+      source Line and a solver-only segment from the source end to the offset end; py-slvs did not converge on that one (code 2 on an L whose
+      end was pulled 5 mm along its own direction, even with the source held), while this states the same foot and does.
+    - **Arc / Circle:** the centre Point is the source's own (shared when the offset was made). Radius: `r_off = r_src + sd`, one equation
+      (`_PySlvsBuilder.concentric_radius_offset`), stated at the Arc's start / the Circle's radius Point; the Arc's own end-radius
+      EqualRadius carries it to the end. A free Arc end sits on the ray from the centre through the source's matching end (`point_on_line`).
+    - **A corner two members share:** held by the two members' own equations (two Line distances, a Line distance and a radius, two radii).
+      Where they meet smoothly (`SketchOffsetGroup.tangent_point_ids`) those cross at a touch, not a crossing, which py-slvs reports as
+      redundant; there one member places the corner as a free end would (an Arc's ray, preferred; else the first Line's foot) and
+      the other states nothing there (a Line drops that end's distance; an Arc drops its radius equation, which the corner then implies).
+      Smooth corners between Arcs are walked in order (`_plan`): along a path every Arc but the first gives its radius up once. Around a
+      closed loop made only of smoothly joined Arcs (a four-centre oval) every Arc would give it up and the Arcs' own end-radius ties would
+      be one too many (py-slvs result 5): the first Arc states its radius again at the corner that closes the loop, and its own stored
+      end-radius EqualRadius is left out of the solve (`replaced_constraint_ids`, as `arc_entity_replaced_constraint_ids` does), since the
+      loop implies it.
+    """
+
+    type = "offset_group"
+
+    def __init__(self, sketch: Sketch, group):
+        self.id = group.id
+        self._sketch = sketch
+        self._group = group
+        self._plan()
+
+    def point_ids(self) -> list[str]:
+        ids: list[str] = []
+        for entity_id in [*self._group.source_entity_ids, *self._group.offset_entity_ids]:
+            entity = self._sketch.entities[entity_id]
+            if isinstance(entity, Line):
+                own = (entity.start_point_id, entity.end_point_id)
+            elif isinstance(entity, Arc):
+                own = (entity.center_point_id, entity.start_point_id, entity.end_point_id)
+            else:  # Circle
+                own = (entity.center_point_id, entity.radius_point_id)
+            for point_id in own:
+                if point_id not in ids:
+                    ids.append(point_id)
+        return ids
+
+    def _plan(self) -> None:
+        """Which member places each end Point, and what the other members leave out there (see the class docstring)."""
+        sketch, group = self._sketch, self._group
+        offsets = [sketch.entities[entity_id] for entity_id in group.offset_entity_ids]
+        sources = [sketch.entities[entity_id] for entity_id in group.source_entity_ids]
+        smooth = set(group.tangent_point_ids)
+        self.free_ends: set[tuple[int, str]] = set()  # (member, "start" | "end"): placed as a free end
+        self.skip_line_distance: set[tuple[int, str]] = set()
+        skip_radius: set[int] = set()
+        # member -> (source rim Point, member rim Point) its radius equation is stated at: an Arc's start unless a closing corner moves it.
+        radius_at: dict[int, tuple[str, str]] = {}
+        self.replaced_constraint_ids: set[str] = set()
+        # Smooth corners between two Arcs: edges of a graph whose nodes are the Arcs (each Arc has two ends, so its parts are paths or loops).
+        arc_corners: dict[int, list[tuple[str, tuple[int, str, str], tuple[int, str, str]]]] = {}
+        for point_id, ends in sketch.offset_group_corners(group).items():
+            if len(ends) == 1:
+                index, which, _ = ends[0]
+                self.free_ends.add((index, which))
+                continue
+            if len(ends) != 2 or point_id not in smooth:
+                continue  # a corner both members' own equations hold
+            (index_a, which_a, _), (index_b, which_b, _) = ends
+            a_is_arc, b_is_arc = isinstance(offsets[index_a], Arc), isinstance(offsets[index_b], Arc)
+            if a_is_arc and b_is_arc:
+                corner = (point_id, ends[0], ends[1])
+                arc_corners.setdefault(index_a, []).append(corner)
+                arc_corners.setdefault(index_b, []).append(corner)
+            elif a_is_arc or b_is_arc:
+                arc_end = (index_a, which_a) if a_is_arc else (index_b, which_b)
+                line_end = (index_b, which_b) if a_is_arc else (index_a, which_a)
+                self.free_ends.add(arc_end)
+                self.skip_line_distance.add(line_end)
+            else:
+                self.free_ends.add((index_a, which_a))
+                self.skip_line_distance.add((index_b, which_b))
+
+        # Two Arcs at a smooth corner: one places the corner on its ray (it drives), the other gives its radius equation up (the corner
+        # implies it). Walking each path from one end, every Arc but the first gives it up once. Walking a loop from one Arc, every Arc gives
+        # it up once, so the first states it again at the corner that closes the loop and its own end-radius tie is left out.
+        done: set[str] = set()
+        for start in sorted(arc_corners):
+            if any(corner[0] in done for corner in arc_corners[start]):
+                continue  # already walked from another Arc of this part
+            # A path is walked from an Arc with one smooth corner (a loop has none: it is walked from `start`); find this part's Arcs first.
+            seen_nodes, frontier = {start}, [start]
+            while frontier:
+                current = frontier.pop()
+                for point_id, end_a, end_b in arc_corners[current]:
+                    other = end_b[0] if end_a[0] == current else end_a[0]
+                    if other not in seen_nodes:
+                        seen_nodes.add(other)
+                        frontier.append(other)
+            path_ends = [index for index in sorted(seen_nodes) if len(arc_corners[index]) == 1]
+            node = path_ends[0] if path_ends else start
+            first = node
+            while True:
+                step = next((corner for corner in arc_corners[node] if corner[0] not in done), None)
+                if step is None:
+                    break
+                point_id, end_a, end_b = step
+                done.add(point_id)
+                (driver_end, other_end) = (end_a, end_b) if end_a[0] == node else (end_b, end_a)
+                self.free_ends.add((driver_end[0], driver_end[1]))
+                if other_end[0] == first:
+                    # The corner that closes a loop: the first Arc states its radius here; its own end-radius tie is implied by the loop.
+                    radius_at[first] = (other_end[2], point_id)
+                    own = sketch.constraints.get(offsets[first].end_radius_constraint_id)
+                    if own is not None:
+                        self.replaced_constraint_ids.add(own.id)
+                    break
+                skip_radius.add(other_end[0])
+                node = other_end[0]
+
+        self.radius_at: dict[int, tuple[str, str]] = {}
+        for index, (source, offset) in enumerate(zip(sources, offsets)):
+            if isinstance(offset, Arc) and index not in skip_radius:
+                self.radius_at[index] = radius_at.get(index, (source.start_point_id, offset.start_point_id))
+            elif isinstance(offset, Circle):
+                self.radius_at[index] = (source.radius_point_id, offset.radius_point_id)
+
+    def add_to_solver(self, builder: "_PySlvsBuilder") -> int | None:
+        sketch, group = self._sketch, self._group
+        sources = [sketch.entities[entity_id] for entity_id in group.source_entity_ids]
+        offsets = [sketch.entities[entity_id] for entity_id in group.offset_entity_ids]
+        free_ends, skip_line_distance = self.free_ends, self.skip_line_distance
+
+        first_handle: int | None = None
+
+        def keep(handle: int) -> None:
+            nonlocal first_handle
+            if first_handle is None:
+                first_handle = handle
+
+        for index, (source, offset) in enumerate(zip(sources, offsets)):
+            signed = group.member_distance(index)
+            if isinstance(offset, Line):
+                source_line = builder.line_segment(builder.point2d(source.start_point_id), builder.point2d(source.end_point_id))
+                for which, offset_end, source_end in (
+                    ("start", offset.start_point_id, source.start_point_id),
+                    ("end", offset.end_point_id, source.end_point_id),
+                ):
+                    if (index, which) not in skip_line_distance:
+                        # py-slvs puts a Point at value v on the right of start-to-end; a positive offset is to the left.
+                        keep(builder.point_line_distance(builder.point2d(offset_end), source_line, -signed))
+                    if (index, which) in free_ends:
+                        keep(builder.foot_on_line(source_end, offset_end, source_line))
+            elif isinstance(offset, Arc):
+                if index in self.radius_at:
+                    source_rim, offset_rim = self.radius_at[index]
+                    keep(builder.concentric_radius_offset(source.center_point_id, source_rim, offset_rim, signed))
+                for which, offset_end, source_end in (
+                    ("start", offset.start_point_id, source.start_point_id),
+                    ("end", offset.end_point_id, source.end_point_id),
+                ):
+                    if (index, which) in free_ends:
+                        ray = builder.line_segment(builder.point2d(source.center_point_id), builder.point2d(source_end))
+                        keep(builder.point_on_line(builder.point2d(offset_end), ray))
+            else:  # Circle
+                source_rim, offset_rim = self.radius_at[index]
+                keep(builder.concentric_radius_offset(source.center_point_id, source_rim, offset_rim, signed))
+        return first_handle
 
 
 def _solver_form(sketch: Sketch, constraint: Constraint) -> Constraint:
@@ -603,6 +776,32 @@ class _PySlvsBuilder:
         # Both sides of the circle are on the centre's side of the line while the line does not cut it: the value is signed alike.
         return self.point_line_distance(helper, line, side_sign * abs(value))
 
+    def foot_on_line(self, line_point_id: str, point_id: str, line_handle: int) -> int:
+        """`point_id` level with `line_point_id` along the line `line_handle`: zero projected distance between them, so `point_id` lies on the
+        perpendicular to the line through `line_point_id` (a linked offset's free Line end at the foot of its source end, W1)."""
+        return self._system.addPointsProjectDistance(
+            0.0, self.point2d(line_point_id), self.point2d(point_id), line_handle, group=_SOLVE_GROUP
+        )
+
+    def concentric_radius_offset(self, center_id: str, source_rim_id: str, offset_rim_id: str, value: float) -> int:
+        """`r(offset) = r(source) + value` for two circles about one centre Point (a linked offset's Arc / Circle, W1), `value` signed. A
+        solver-only point H on the ray from the centre through the offset rim Point, at the source's radius (point on line + equal length,
+        two equations for its two unknowns), then the signed distance from H to the offset rim along that ray (`addPointsProjectDistance`,
+        which solves `proj(rim - H) = -v`). H is seeded on the rim's side of the centre, the solution there."""
+        cx, cy = self.seed_xy(center_id)
+        sx, sy = self.seed_xy(source_rim_id)
+        ox, oy = self.seed_xy(offset_rim_id)
+        source_radius = math.hypot(sx - cx, sy - cy)
+        length = math.hypot(ox - cx, oy - cy)
+        ux, uy = ((ox - cx) / length, (oy - cy) / length) if length > 1e-12 else (1.0, 0.0)
+        helper = self.ephemeral_point2d_at(cx + source_radius * ux, cy + source_radius * uy)
+        center = self.point2d(center_id)
+        rim = self.point2d(offset_rim_id)
+        ray = self.line_segment(center, rim)
+        self.point_on_line(helper, ray)
+        self.equal_length(self.line_segment(center, helper), self.line_segment(center, self.point2d(source_rim_id)))
+        return self._system.addPointsProjectDistance(-value, helper, rim, ray, group=_SOLVE_GROUP)
+
     def equal_line_arc_length(self, arc_handle: int, length: float) -> int:
         helper = self._system.addLineSegment(
             self._fixed_ref_point(0.0, 0.0), self._fixed_ref_point(length, 0.0), group=_FIXED_GROUP
@@ -829,6 +1028,7 @@ def _failed_ids_in_conflicting_groups(
             scratch_point.x, scratch_point.y = start_positions[point_id]
             scratch.points[point_id] = scratch_point
         scratch.constraints = {c: constraint for c, constraint in sketch.constraints.items() if c in members}
+        scratch.offset_groups = {g: group for g, group in sketch.offset_groups.items() if g in members}
         if not _solve_sketch_once(scratch, anchor_point_ids, narrow_failed=False, find_failed=False).converged:
             conflicting.add(index)
 
@@ -863,6 +1063,8 @@ def _build_system(
     # confirmed (see DistanceConstraint.provisional's own doc comment); see `_solver_constraints` for the other ones left out.
     for constraint in _solver_constraints(sketch):
         if not isinstance(constraint, FixedConstraint) and all(point_id in pinned for point_id in constraint.point_ids()):
+            if isinstance(constraint, OffsetGroupSolverForm):
+                continue  # nothing of the group can move (every Point pinned): no unknown to state it on, and no stored constraint to check
             builder.pinned_constraint_ids.append(constraint.id)
             continue
         builder.record_points()
@@ -1057,10 +1259,11 @@ def _solve_sketch_once(
 
     blamed_constraint_ids: list[str] = []
     if not converged:
-        newest_constraint = list(sketch.constraints.values())[-1]
-        blamed_constraint_ids = [newest_constraint.id]
+        # The newest constraint, or (a sketch whose only equations are linked offset groups) the newest group.
+        newest_ids = list(sketch.constraints) or [group.id for group in sketch.live_offset_groups()]
+        blamed_constraint_ids = newest_ids[-1:]
 
-    if not sketch.constraints:
+    if not sketch.constraints and not sketch.live_offset_groups():
         detail = "No constraints to solve."
     elif converged:
         detail = "Solve converged."

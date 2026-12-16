@@ -4353,3 +4353,37 @@ the app build (screenshots in `docs/assembly-tree/d6-screenshots/` are test rend
   - Six Split tests that encoded the old one-sided cut, or used a tool that only cut through the Sketch-plane cap, were corrected.
   - Backend suite 4344 passed, 1 skipped; Flutter hit-test and viewport tests pass, `flutter analyze` clean on the changed files.
 - **Not verified:** anything on a device; the owner's files were run through the backend only (converted to version 2 first).
+
+## 2026-12-16 — W1a: linked offset, backend (`docs/bug-report-2026-12-16-plan.md`, W1 and "W1a as built")
+
+- **Built:** the Offset tool's result stays tied to its source by one signed distance. `SketchOffsetGroup` on `Sketch.offset_groups`
+  (native key `offset_groups`, additive: a file without it has no groups). The members stay ordinary Lines / Arcs / Circles.
+  - **Making:** the four offset routes (`.../lines/{id}/offset`, `.../arcs/{id}/offset`, `.../circles/{id}/offset`, `.../offset-chain`)
+    take `linked` (default **true**) and return `offset_group`.
+  - **Solving:** `solver.OffsetGroupSolverForm` adds the group's equations at solve time. The group counts as one dimension in the DOF
+    count and is numbered `D`n.
+  - **Routes:** `GET .../offset-groups`, `GET / PATCH / DELETE .../offset-groups/{id}`, and `offset_groups` on `solve-and-refresh`. The PATCH
+    moves the members to the new distance and holds the sources.
+  - **Dissolving:** every trim / split / extend / delete route dissolves a group that has the entity as a member or source (a refused trim
+    keeps it). Undo (the export / `PUT .../state` snapshot) brings the group back.
+- **Departures from the plan, each with its reason, are in the plan's "W1a as built":**
+  - `side` is per member;
+  - smooth corners are recorded (`tangent_point_ids`), because stating them as a crossing is singular in py-slvs;
+  - a free Line end uses a zero projected distance, because py-slvs did not converge on the planned Perpendicular;
+  - the distance PATCH reseeds the members and anchors the sources.
+- **Also fixed:** `offset_chain` on a Slot (or any Line meeting an Arc tangentially) could take the wrong side for the Arcs, and join them to
+  the Lines where they crossed. This changes the unlinked offset too.
+- **Tests:** `tests/test_sketch_linked_offset.py` (74):
+  - Shapes: a 4-line closed chain, an open L, a Slot, a Circle; also a rounded rectangle, a Line meeting an Arc at an angle, three Arcs
+    tangent inside each other, a four-centre oval (a closed loop of Arcs only), and an S-bend.
+  - For each: DOF of the frozen copy against the linked offset; the distance changed (larger, flipped, smaller) with every member moved
+    and the source still; the source dragged (with and without the freedom analysis) and the offset following.
+  - Every dissolve trigger leaves the geometry in place with no group.
+  - Native round trip, undo of a dissolve, and an older file.
+  - The Slot `offset_chain` regression.
+  - Whole backend suite locally (`-n 4`): 4410 passed, 1 skipped; `test_planetary_gear_jobs.py` on its own (as CI runs it): 8 passed.
+- **Behaviour change for the clients until W1b / W1c:** neither client sends `linked`, so every offset the Flutter app or VR makes is now
+  linked. Neither shows the group's dimension or a Dissolve entry yet; a trim or delete still dissolves. VR may drop the group on its own
+  round trip (W1c).
+- **Not verified:** any client against these routes, or anything on a device or headset. A member Arc / Circle whose own (provisional)
+  radius dimension the user confirms conflicts with the group; W1b decides what that should do.

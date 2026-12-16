@@ -1143,6 +1143,43 @@ class SketchMirrorInstance:
     mirror_line_id: str
 
 
+@dataclass
+class SketchOffsetGroup:
+    """Bug report 2026-12-16, W1 (linked offset): the Offset tool's result kept tied to its source by ONE signed distance.
+
+    The members (`offset_entity_ids`) are ordinary, stored Lines / Arcs / Circles: selectable, dimensionable, trimmable. Unlike a Pattern / Mirror
+    instance nothing here is derived on read. The group only adds equations at solve time (`app.sketch.solver.OffsetGroupSolverForm`): it is not a
+    stored constraint, so there is exactly one value, `distance`.
+
+    `source_entity_ids[i]` is the entity `offset_entity_ids[i]` was offset from (the two lists are aligned, one source per member). `distance` is
+    the value the user typed into the Offset tool, signed as that tool reads it, and the value the group's dimension shows and edits.
+    `side[i]` (+1 / -1) is how member i's own offset relates to `distance`: member i lies `side[i] * distance` away from its source, measured
+    the way `Sketch.offset_line` / `offset_arc` / `offset_circle` sign a single offset (to the left of a Line's start-to-end direction;
+    outward, a larger radius, for an Arc / Circle). It is +1 except for a chain Arc whose sign `Sketch.offset_chain` flipped to meet its Line
+    neighbour. Changing the sign of `distance` moves every member to the other side.
+
+    Dissolving the group (a trim / split / extend / delete of a member or a source, deleting the group's dimension, or the explicit Dissolve
+    offset) drops this record and nothing else: the geometry stays where it is, with no constraints added (`Sketch.dissolve_offset_group`)."""
+
+    id: str
+    source_entity_ids: list[str]
+    offset_entity_ids: list[str]
+    distance: float
+    side: list[int]
+    # The offset Points where two members meet smoothly: their sources met tangentially there (a Line and an Arc, two Arcs) or in line (two
+    # Lines), measured once when the group was made (`Sketch.link_offset_group`). The solver places such a corner from one member only (an
+    # Arc's radial ray, else the first Line's perpendicular), because the two offset curves touch there instead of crossing, and stating the
+    # corner as their crossing is singular (py-slvs reports a redundant system). Not in the plan's record; see `docs/status.md` (W1a).
+    tangent_point_ids: list[str] = field(default_factory=list)
+
+    def entity_ids(self) -> set[str]:
+        return set(self.source_entity_ids) | set(self.offset_entity_ids)
+
+    def member_distance(self, index: int) -> float:
+        """Member `index`'s own signed offset from its source (`side[index] * distance`)."""
+        return self.side[index] * self.distance
+
+
 class NoIntersectionFoundError(ValueError):
     """Sketcher-roadmap Phase 11: `Sketch.trim_or_extend_line` raises this
     specifically (a `ValueError` subclass, so any existing bare `except
@@ -1303,6 +1340,9 @@ class Sketch:
     # reused. Kept and filled by `app.sketch.numbering`; persisted (additive: an older file has none and is numbered on load in its stored order).
     numbers: dict[str, int] = field(default_factory=dict)
     number_counters: dict[str, int] = field(default_factory=dict)
+    # Bug report 2026-12-16, W1: linked offsets, see `SketchOffsetGroup`. Group id -> group. Persisted (additive: an older file has none). A group
+    # that is no longer whole (`offset_group_is_whole`) is ignored by the solver and dropped by `prune_offset_groups`.
+    offset_groups: dict[str, SketchOffsetGroup] = field(default_factory=dict)
 
     def live_label_shows(self) -> dict[str, str]:
         """`label_shows` for the constraints that still exist."""
@@ -3644,7 +3684,29 @@ class Sketch:
                             count += 1
                     return count
 
-                if _line_neighbor_join_count(alternate) > _line_neighbor_join_count(primary):
+                def _line_neighbor_meet_count(candidate: dict) -> int:
+                    # Bug report 2026-12-16 W1a: at a corner where the source Line and Arc are tangent (a Slot, a rounded rectangle), the
+                    # right side's raw Arc end *is* the raw Line end (both are the corner moved along the shared normal), while the wrong
+                    # side's Arc still crosses the Line and was counted as a join just the same (a Slot offset +2 came out with the Lines
+                    # inside and the Arcs outside, joined where they crossed). Counted first; the join count decides only a tie.
+                    count = 0
+                    tolerance = 1e-6 * (1.0 + abs(distance))
+                    for point_id, end_key in ((entity.start_point_id, "start_xy"), (entity.end_point_id, "end_xy")):
+                        neighbors = point_to_line_end.get(point_id, [])
+                        if len(neighbors) != 1:
+                            continue
+                        line_id, line_end_key = neighbors[0]
+                        ax, ay = candidate[end_key]
+                        lx, ly = raw[line_id][line_end_key]
+                        if math.hypot(ax - lx, ay - ly) <= tolerance:
+                            count += 1
+                    return count
+
+                meets_alternate, meets_primary = _line_neighbor_meet_count(alternate), _line_neighbor_meet_count(primary)
+                if meets_alternate != meets_primary:
+                    if meets_alternate > meets_primary:
+                        chosen = alternate
+                elif _line_neighbor_join_count(alternate) > _line_neighbor_join_count(primary):
                     chosen = alternate
 
             raw[entity_id] = chosen
@@ -3688,6 +3750,202 @@ class Sketch:
                     )
                 )
         return results
+
+    # --- Bug report 2026-12-16, W1: linked offset groups -------------------------------------------------------------------------------------
+
+    def link_offset_group(self, source_entity_ids: list[str], offset_entity_ids: list[str], distance: float) -> SketchOffsetGroup:
+        """Ties the members an Offset call just made (`offset_entity_ids`, aligned with the `source_entity_ids` they came from) to their sources
+        by one signed `distance`: the record the offset routes add when the request says `linked`. Each member's `side` is read from where it
+        actually is (a chain Arc may have been flipped to meet its Line neighbour, see `offset_chain`), so the group holds exactly the shape the
+        call made. Raises ValueError when the lists do not pair up as a Line with a Line, an Arc with an Arc about the same centre Point, or a
+        Circle with a Circle about the same centre Point, or when `distance` is 0."""
+        if distance == 0 or not math.isfinite(distance):
+            raise ValueError("Offset distance must be non-zero")
+        if not offset_entity_ids or len(source_entity_ids) != len(offset_entity_ids):
+            raise ValueError("A linked offset needs one source for every offset entity")
+        sides: list[int] = []
+        for source_id, offset_id in zip(source_entity_ids, offset_entity_ids):
+            measured = self._offset_member_signed_distance(source_id, offset_id)
+            if measured is None:
+                raise ValueError(f"{self.describe(offset_id)} is not an offset of {self.describe(source_id)}")
+            sides.append(1 if measured * distance > 0 else -1)
+        group = SketchOffsetGroup(
+            id=str(uuid.uuid4()),
+            source_entity_ids=list(source_entity_ids),
+            offset_entity_ids=list(offset_entity_ids),
+            distance=float(distance),
+            side=sides,
+        )
+        group.tangent_point_ids = [
+            point_id
+            for point_id, ends in self.offset_group_corners(group).items()
+            if len(ends) == 2 and self._offset_sources_meet_smoothly(group, ends[0], ends[1])
+        ]
+        self.offset_groups[group.id] = group
+        return group
+
+    def offset_group_corners(self, group: SketchOffsetGroup) -> dict[str, list[tuple[int, str, str]]]:
+        """Each end Point of the group's Line / Arc members -> `(member index, "start" | "end", the source's matching end Point id)` for every
+        member that ends there. One entry: a free end; two: a corner the members share."""
+        corners: dict[str, list[tuple[int, str, str]]] = {}
+        for index, (source_id, offset_id) in enumerate(zip(group.source_entity_ids, group.offset_entity_ids)):
+            source = self.entities.get(source_id)
+            offset = self.entities.get(offset_id)
+            if not isinstance(offset, (Line, Arc)) or not isinstance(source, (Line, Arc)):
+                continue
+            corners.setdefault(offset.start_point_id, []).append((index, "start", source.start_point_id))
+            corners.setdefault(offset.end_point_id, []).append((index, "end", source.end_point_id))
+        return corners
+
+    _SMOOTH_SINE = 1e-6
+
+    def _offset_sources_meet_smoothly(self, group: SketchOffsetGroup, end_a: tuple[int, str, str], end_b: tuple[int, str, str]) -> bool:
+        """Whether two members that share an offset corner continue smoothly there: their sources meet tangentially (a Line and an Arc, two
+        Arcs) or in line (two Lines) at the source corner, AND both members move that corner the same way (each member's own offset normal
+        times its own signed distance agree, to `_SMOOTH_SINE`). Two Arcs touching at an S-bend, both offset outward from their own centres,
+        are tangent but move the corner apart: their offsets cross there, an ordinary corner."""
+        (index_a, _, corner_a), (index_b, _, _) = end_a, end_b
+        corner = self.points.get(corner_a)
+        if corner is None:
+            return False
+
+        def displacement(index: int) -> tuple[float, float] | None:
+            source = self.entities[group.source_entity_ids[index]]
+            if isinstance(source, Line):
+                a, b = self.points[source.start_point_id], self.points[source.end_point_id]
+                dx, dy = -(b.y - a.y), b.x - a.x  # the left normal: a positive offset's way
+            else:
+                centre = self.points[source.center_point_id]
+                dx, dy = corner.x - centre.x, corner.y - centre.y  # outward: a positive offset's way
+            length = math.hypot(dx, dy)
+            if length <= 1e-12:
+                return None
+            sign = 1.0 if group.member_distance(index) > 0 else -1.0
+            return (sign * dx / length, sign * dy / length)
+
+        u, v = displacement(index_a), displacement(index_b)
+        if u is None or v is None:
+            return False
+        return math.hypot(u[0] - v[0], u[1] - v[1]) < self._SMOOTH_SINE
+
+    def _offset_member_signed_distance(self, source_id: str, offset_id: str) -> float | None:
+        """How far `offset_id` lies from `source_id`, signed as a single offset is (left of a Line, outward for an Arc / Circle); None when the
+        pair is not a valid offset pair (`offset_group_is_whole`'s per-member test)."""
+        source = self.entities.get(source_id)
+        offset = self.entities.get(offset_id)
+        if isinstance(source, Line) and isinstance(offset, Line):
+            ids = (source.start_point_id, source.end_point_id, offset.start_point_id, offset.end_point_id)
+            if any(point_id not in self.points for point_id in ids):
+                return None
+            start, end = self.points[source.start_point_id], self.points[source.end_point_id]
+            a, b = self.points[offset.start_point_id], self.points[offset.end_point_id]
+            middle = Point(id="", x=(a.x + b.x) / 2, y=(a.y + b.y) / 2)
+            # `_signed_point_line_distance` is negative on the left (the cross-product convention py-slvs uses).
+            return -_signed_point_line_distance(middle, start, end)
+        if isinstance(source, Arc) and isinstance(offset, Arc):
+            if source.center_point_id != offset.center_point_id:
+                return None
+            ids = (source.center_point_id, source.start_point_id, offset.start_point_id)
+            if any(point_id not in self.points for point_id in ids):
+                return None
+            return offset.radius(self.points) - source.radius(self.points)
+        if isinstance(source, Circle) and isinstance(offset, Circle):
+            if source.center_point_id != offset.center_point_id:
+                return None
+            ids = (source.center_point_id, source.radius_point_id, offset.radius_point_id)
+            if any(point_id not in self.points for point_id in ids):
+                return None
+            return offset.radius(self.points) - source.radius(self.points)
+        return None
+
+    def set_offset_group_distance(self, group_id: str, distance: float) -> SketchOffsetGroup:
+        """A new signed `distance` for a group (its dimension edited, `PATCH .../offset-groups/{id}`), with the members moved to it first, the
+        way a dimension edit reseeds before its solve (py-slvs follows a small change; a sign flip moves the members through their sources,
+        which Newton from the old shape would not find). Each member end Point is scaled about its source's matching end by new / old (exact
+        for a Line's free end, an Arc's free end, a corner of two Lines and a smooth corner; close for a corner where a Line crosses an Arc);
+        a Circle's radius Point is put on its ray at the new radius. The caller solves. Raises KeyError for an unknown group, ValueError for a
+        distance of 0 or one that would collapse an Arc / Circle."""
+        group = self.offset_groups[group_id]
+        if distance == 0 or not math.isfinite(distance):
+            raise ValueError("Offset distance must be non-zero")
+        for index, (source_id, offset_id) in enumerate(zip(group.source_entity_ids, group.offset_entity_ids)):
+            source = self.entities.get(source_id)
+            if isinstance(source, (Arc, Circle)) and source.radius(self.points) + group.side[index] * distance <= 0:
+                raise ValueError(f"Offset distance would collapse or invert the radius of {self.describe(offset_id)}")
+        ratio = distance / group.distance if group.distance else 1.0
+        moved: set[str] = set()
+        for point_id, ends in self.offset_group_corners(group).items():
+            if point_id in moved or self.is_point_locked(point_id) or self.is_origin_geometry(point_id):
+                continue
+            source_end = self.points.get(ends[0][2])
+            point = self.points[point_id]
+            if source_end is None:
+                continue
+            point.x = source_end.x + (point.x - source_end.x) * ratio
+            point.y = source_end.y + (point.y - source_end.y) * ratio
+            moved.add(point_id)
+        for index, (source_id, offset_id) in enumerate(zip(group.source_entity_ids, group.offset_entity_ids)):
+            source, offset = self.entities.get(source_id), self.entities.get(offset_id)
+            if not (isinstance(source, Circle) and isinstance(offset, Circle)) or self.is_point_locked(offset.radius_point_id):
+                continue
+            centre, rim = self.points[offset.center_point_id], self.points[offset.radius_point_id]
+            length = math.hypot(rim.x - centre.x, rim.y - centre.y)
+            ux, uy = ((rim.x - centre.x) / length, (rim.y - centre.y) / length) if length > 1e-12 else (1.0, 0.0)
+            radius = source.radius(self.points) + group.side[index] * distance
+            rim.x, rim.y = centre.x + ux * radius, centre.y + uy * radius
+        group.distance = float(distance)
+        return group
+
+    def offset_group_source_point_ids(self, group: SketchOffsetGroup) -> frozenset[str]:
+        """The Points of a group's sources that no member uses (a member shares an Arc / Circle centre): what a distance edit holds still, so
+        the members move to the new distance and the sources stay."""
+        source_points: set[str] = set()
+        member_points: set[str] = set()
+        for ids, into in ((group.source_entity_ids, source_points), (group.offset_entity_ids, member_points)):
+            for entity_id in ids:
+                entity = self.entities.get(entity_id)
+                if entity is not None:
+                    into.update(self._entity_defining_point_ids(entity))
+        return frozenset(source_points - member_points)
+
+    def offset_group_is_whole(self, group: SketchOffsetGroup) -> bool:
+        """Whether every member and source still exists and still pairs up (same kind, an Arc / Circle still about its source's centre Point).
+        A group that is not whole is ignored by the solver and dropped by `prune_offset_groups`: the safety net for any path that removes an
+        entity without calling `dissolve_offset_groups_touching` first."""
+        if not group.offset_entity_ids or len(group.source_entity_ids) != len(group.offset_entity_ids) or len(group.side) != len(group.offset_entity_ids):
+            return False
+        if set(group.source_entity_ids) & set(group.offset_entity_ids):
+            return False
+        return all(
+            self._offset_member_signed_distance(source_id, offset_id) is not None
+            for source_id, offset_id in zip(group.source_entity_ids, group.offset_entity_ids)
+        )
+
+    def live_offset_groups(self) -> list[SketchOffsetGroup]:
+        """The groups the solver states: the whole ones (`offset_group_is_whole`)."""
+        return [group for group in self.offset_groups.values() if self.offset_group_is_whole(group)]
+
+    def dissolve_offset_group(self, group_id: str) -> bool:
+        """Drops the group record and nothing else: its members stay exactly where they are, as plain Lines / Arcs / Circles with no constraint
+        added. False when there is no such group."""
+        return self.offset_groups.pop(group_id, None) is not None
+
+    def prune_offset_groups(self) -> list[str]:
+        """Dissolves every group that is no longer whole; returns their ids."""
+        gone = [group_id for group_id, group in self.offset_groups.items() if not self.offset_group_is_whole(group)]
+        for group_id in gone:
+            self.dissolve_offset_group(group_id)
+        return gone
+
+    def dissolve_offset_groups_touching(self, entity_ids: Iterable[str]) -> list[str]:
+        """THE dissolve helper (W1 item 3): every route that trims, splits, extends or deletes an entity calls this first with the entity ids it
+        is about to change. Each group that has one of them as a member or as a source is dissolved (the whole group, not only that member: the
+        simple, predictable choice the plan recommends), and so is any group that is no longer whole. Returns the dissolved group ids."""
+        touched = set(entity_ids)
+        gone = [group_id for group_id, group in self.offset_groups.items() if group.entity_ids() & touched]
+        for group_id in gone:
+            self.dissolve_offset_group(group_id)
+        return gone + self.prune_offset_groups()
 
     @staticmethod
     def _offset_chain_join(

@@ -238,6 +238,29 @@ class OffsetRequest(BaseModel):
 
     distance: float
     construction: bool = False
+    # Bug report 2026-12-16 W1: keep the result tied to its source by one signed distance (a `SketchOffsetGroup`, returned as `offset_group`).
+    # False makes the frozen copy offsets always made before. Default True: an older client that sends nothing gets the linked offset.
+    linked: bool = True
+
+
+class OffsetGroupResponse(BaseModel):
+    """Bug report 2026-12-16 W1: a linked offset group (`app.sketch.models.SketchOffsetGroup`). `number` is its dimension's `D` number (it
+    shares the dimensions' counter); `distance` is the signed value the dimension shows and `PATCH .../offset-groups/{id}` sets; `side[i]` and
+    `source_entity_ids[i]` belong to `offset_entity_ids[i]`. `tangent_point_ids`: the offset corners where the members meet smoothly."""
+
+    id: str
+    number: int | None = None
+    source_entity_ids: list[str]
+    offset_entity_ids: list[str]
+    distance: float
+    side: list[int]
+    tangent_point_ids: list[str] = []
+
+
+class OffsetGroupUpdate(BaseModel):
+    """`PATCH .../offset-groups/{id}`: the group's new signed distance (not 0; a sign change moves every member to the other side)."""
+
+    distance: float
 
 
 class OffsetLineResponse(BaseModel):
@@ -250,6 +273,7 @@ class OffsetLineResponse(BaseModel):
     line: LineResponse
     start_point: PointResponse
     end_point: PointResponse
+    offset_group: OffsetGroupResponse | None = None  # W1: the linked offset's group (None when `linked` was False)
 
 
 class OffsetChainRequest(BaseModel):
@@ -267,6 +291,7 @@ class OffsetChainRequest(BaseModel):
     entity_ids: list[str]
     distance: float
     construction: bool = False
+    linked: bool = True  # see OffsetRequest.linked
 
 # `OffsetChainResponse` (referencing `LineResponse`/`ArcResponse`) lives
 # further down this file, right after `OffsetArcResponse` - same forward-
@@ -413,6 +438,7 @@ class OffsetCircleResponse(BaseModel):
 
     circle: CircleResponse
     radius_point: PointResponse
+    offset_group: OffsetGroupResponse | None = None  # see OffsetLineResponse.offset_group
 
 
 class OffsetArcResponse(BaseModel):
@@ -423,6 +449,7 @@ class OffsetArcResponse(BaseModel):
     arc: ArcResponse
     start_point: PointResponse
     end_point: PointResponse
+    offset_group: OffsetGroupResponse | None = None  # see OffsetLineResponse.offset_group
 
 
 class OffsetChainResponse(BaseModel):
@@ -436,6 +463,7 @@ class OffsetChainResponse(BaseModel):
     lines: list[LineResponse] = []
     arcs: list[ArcResponse] = []
     points: list[PointResponse] = []
+    offset_group: OffsetGroupResponse | None = None  # see OffsetLineResponse.offset_group
 
 
 class ArcUpdate(BaseModel):
@@ -1597,6 +1625,8 @@ class SketchStateResponse(BaseModel):
     profile: ProfileDetectionResponse
     # DIDSA-VR plan, phase 3: the persistent reference (driven) dimensions with their current values. Additive: an older client ignores it.
     reference_dimensions: list[ReferenceDimensionResponse] = []
+    # Bug report 2026-12-16 W1: the linked offset groups, each one dimension. Additive: an older client ignores it.
+    offset_groups: list[OffsetGroupResponse] = []
 
 
 # --- Sketcher-roadmap Phase 7: 2D Pattern/Mirror ---------------------------

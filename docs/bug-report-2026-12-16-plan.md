@@ -132,6 +132,46 @@ Phases: **W1a** backend (model, equations, routes, native format, dissolve hooks
 **W1b** Flutter; **W1c** VR read/keep + label. The doc session should first confirm the solver behaviour on a 4-line closed chain, an open
 L-chain, an arc in a slot shape, with the source then dragged.
 
+### W1a as built (backend, 16 Dec 2026): where it departs from the design above, and why
+
+What W1b / W1c read: `Sketch.offset_groups` (native key `offset_groups`, written only when there are some); `linked` on the four offset
+requests (default true) and `offset_group` on their responses; `offset_groups` on `POST .../solve-and-refresh`; `GET .../offset-groups`,
+`GET / PATCH / DELETE .../offset-groups/{id}`. The PATCH body is `{distance}` (signed, not 0) and answers like a constraint value PATCH (the
+solve result). DELETE is both "delete the group's dimension" and "Dissolve offset". The group is numbered as a dimension (`D`n, the shared
+counter). Departures, each for a reason found while building it:
+
+1. **`side` is one sign per member, not one for the group.** `offset_chain` already flips an Arc's sign when that is what meets its Line
+   neighbour, so one group can hold Lines at `+d` and Arcs at `-d` (a Slot does). `side[i]` is read from the geometry the call made.
+2. **One more field, `tangent_point_ids`:** the offset corners where two members continue smoothly (a Slot's or a rounded rectangle's
+   corners; two Arcs tangent inside each other). There the two offset curves touch instead of crossing, and stating the corner as their
+   crossing (a Line distance and a radius) is singular: py-slvs reports a redundant system. At such a corner one member places it as a free
+   end would (an Arc's radial ray, preferred; else the first Line) and the other states nothing there. Measured once, when the group is made:
+   measuring it at each solve would flip in the middle of a drag (a dragged Slot is not tangent until it is solved). Two Arcs that touch at
+   an S-bend, each offset outward from its own centre, are *not* smooth (the offsets cross), so "smooth" means the sources are tangent **and**
+   both members move the corner the same way. Smooth corners between two Arcs are walked in order: along a path every Arc but the first gives
+   its radius equation up; around a closed loop of Arcs only (a four-centre oval, which first came out redundant, result 5) the first Arc
+   states its radius again at the closing corner and its own stored end-radius tie is left out of the solve, as
+   `arc_entity_replaced_constraint_ids` already does for an Arc with an arc length.
+3. **A free Line end:** zero projected distance from the source end along the source Line, not a Perpendicular with a solver-only segment.
+   py-slvs did not converge on the Perpendicular (result 2 on an L whose end was pulled 5 mm along its own direction, even with the source
+   held); the projected distance states the same foot and converges.
+4. **The radius equation** (`_PySlvsBuilder.concentric_radius_offset`): a solver-only point on the ray from the centre through the member's rim
+   Point, at the source radius, then a signed projected distance from it to the rim. Arc ends on the ray use the segment centre → source end
+   (two existing Points), so no ephemeral line was needed.
+5. **The distance PATCH moves the members first and holds the sources.** Without that the solver shared the change between the offset and its
+   (free) source. Each member end is scaled about its source end by new / old (a sign flip passes through the source, which Newton from the
+   old shape would not find), then the solve anchors the sources' own Points (`solve_sketch` drops the anchors and retries if it must).
+6. **Dissolving:** a trim / split / extend of a member dissolves the whole group (the recommended option). A trim the backend refuses (422,
+   nothing to trim to) changed nothing, so the link is kept. Deleting a composite shape (Slot, Rectangle, Polygon) whose own Lines / Arcs are
+   sources dissolves too. A group whose entities have gone by any other path is ignored by the solver and dropped on the next read.
+7. **A fix to `offset_chain` itself** (also for the unlinked offset): at a corner where a Line meets an Arc tangentially, the Arc now takes the
+   side whose raw end meets the Line's raw end. The wrong side's Arc still crossed the Line and counted as a join, so a Slot offset by +2 came
+   out with its Lines inside and its Arcs outside, joined where they crossed (not an offset at all).
+
+Known limits, not built: a member Arc / Circle whose own radius dimension the user confirms conflicts with the group (the solve
+does not converge; W1b decides whether that should dissolve); the group's label has no saved placement (no `PUT .../label` for groups yet);
+Ellipses and Splines stay unlinked, as planned.
+
 ## W2. Edit Alone / Make Focus follow-ups (Flutter)
 
 - **Other root-id calls under focus.** In `part_screen.dart`, check each of these for `_part.id` where the focused Part is meant:

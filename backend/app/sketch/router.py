@@ -139,6 +139,8 @@ from app.sketch.schemas import (
     LineUpdate,
     OffsetArcResponse,
     OffsetChainRequest,
+    OffsetGroupResponse,
+    OffsetGroupUpdate,
     OffsetChainResponse,
     OffsetCircleResponse,
     OffsetLineResponse,
@@ -760,6 +762,67 @@ def _refuse_origin_geometry(sketch: Sketch, item_ids, what: str) -> None:
         )
 
 
+def _offset_group_response(sketch: Sketch, group) -> OffsetGroupResponse:
+    return OffsetGroupResponse(
+        id=group.id,
+        number=sketch.number_of(group.id),
+        source_entity_ids=list(group.source_entity_ids),
+        offset_entity_ids=list(group.offset_entity_ids),
+        distance=group.distance,
+        side=list(group.side),
+        tangent_point_ids=list(group.tangent_point_ids),
+    )
+
+
+def _offset_group_responses(sketch: Sketch) -> list[OffsetGroupResponse]:
+    sketch.prune_offset_groups()  # a group a member or source of which has gone (any path) is dissolved
+    return [_offset_group_response(sketch, group) for group in sketch.offset_groups.values()]
+
+
+def _link_offset(sketch: Sketch, source_ids: list[str], offset_ids: list[str], distance: float, linked: bool) -> OffsetGroupResponse | None:
+    """W1: the group an offset route adds when the request says `linked` (the default). The geometry is already made, so a result the group
+    cannot pair up (it never should) is not an error: it is returned unlinked (`offset_group` None), as a frozen copy."""
+    if not linked:
+        return None
+    try:
+        group = sketch.link_offset_group(source_ids, offset_ids, distance)
+    except ValueError:
+        return None
+    return _offset_group_response(sketch, group)
+
+
+def _entity_and_nested_ids(sketch: Sketch, entity_id: str) -> set[str]:
+    """`entity_id` and the entities a composite shape (Polygon, Slot, Rectangle, ...) records on itself (any of its fields naming an entity of
+    this sketch): what deleting the shape removes, for `dissolve_offset_groups_touching`."""
+    ids = {entity_id}
+    entity = sketch.entities.get(entity_id)
+    if entity is None:
+        return ids
+    for f in dataclasses.fields(entity):
+        value = getattr(entity, f.name)
+        for item in value if isinstance(value, list) else [value]:
+            if isinstance(item, str) and item != entity_id and item in sketch.entities:
+                ids.add(item)
+    return ids
+
+
+def _dissolve_offsets_touching(sketch: Sketch, *entity_ids: str) -> dict:
+    """W1 item 3: the one call every trim / split / extend / delete route makes before it changes an entity. Dissolves (drops the record, keeps
+    the geometry where it is) each linked offset group that has the entity, or a shape's own entities, as a member or a source. Returns the
+    dissolved groups, so a route whose edit is then refused (nothing changed) can put them back (`_undissolve`)."""
+    ids: set[str] = set()
+    for entity_id in entity_ids:
+        ids |= _entity_and_nested_ids(sketch, entity_id)
+    before = dict(sketch.offset_groups)
+    gone = sketch.dissolve_offset_groups_touching(ids)
+    return {group_id: before[group_id] for group_id in gone}
+
+
+def _undissolve(sketch: Sketch, dissolved: dict) -> None:
+    """The edit `_dissolve_offsets_touching` was called for was refused and changed nothing: the link stays."""
+    sketch.offset_groups.update(dissolved)
+
+
 @router.post("/sketches", response_model=SketchResponse, status_code=201)
 def create_sketch(payload: SketchCreate) -> SketchResponse:
     sketch = _create_sketch(payload.plane, flip=payload.flip, rotation_quarter_turns=payload.rotation_quarter_turns)
@@ -976,6 +1039,7 @@ def delete_line(sketch_id: str, line_id: str) -> DeleteEntityResponse:
     sketch = _get_sketch_or_404(sketch_id)
     _get_line_or_404(sketch, line_id)
     _refuse_origin_geometry(sketch, [line_id], "deleted")
+    _dissolve_offsets_touching(sketch, line_id)
     pruned_point_ids = sketch.delete_line(line_id)
     return DeleteEntityResponse(pruned_point_ids=pruned_point_ids)
 
@@ -1007,11 +1071,14 @@ def trim_line(sketch_id: str, line_id: str, payload: LineTrimRequest) -> LineTri
     _get_line_or_404(sketch, line_id)
     _get_point_or_404(sketch, payload.moved_point_id)
     _refuse_origin_geometry(sketch, [line_id], "trimmed or extended")
+    dissolved = _dissolve_offsets_touching(sketch, line_id)
     try:
         line, moved_point, created_new_point = sketch.trim_or_extend_line(line_id, payload.moved_point_id)
     except NoIntersectionFoundError as exc:
+        _undissolve(sketch, dissolved)
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except (KeyError, ValueError) as exc:
+        _undissolve(sketch, dissolved)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return LineTrimResponse(
         line=_line_response(sketch, line),
@@ -1037,11 +1104,14 @@ def split_trim_line(sketch_id: str, line_id: str, payload: LineSplitTrimRequest)
     sketch = _get_sketch_or_404(sketch_id)
     _get_line_or_404(sketch, line_id)
     _refuse_origin_geometry(sketch, [line_id], "split or trimmed")
+    dissolved = _dissolve_offsets_touching(sketch, line_id)
     try:
         line1, line2 = sketch.split_trim_line(line_id, payload.click_x, payload.click_y)
     except NoIntersectionFoundError as exc:
+        _undissolve(sketch, dissolved)
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except (KeyError, ValueError) as exc:
+        _undissolve(sketch, dissolved)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return LineSplitTrimResponse(line1=_line_response(sketch, line1), line2=_line_response(sketch, line2))
 
@@ -1060,10 +1130,12 @@ def offset_line(sketch_id: str, line_id: str, payload: OffsetRequest) -> OffsetL
         line = sketch.offset_line(line_id, payload.distance, construction=payload.construction)
     except (KeyError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    group = _link_offset(sketch, [line_id], [line.id], payload.distance, payload.linked)
     return OffsetLineResponse(
         line=_line_response(sketch, line),
         start_point=_point_response(sketch, sketch.points[line.start_point_id]),
         end_point=_point_response(sketch, sketch.points[line.end_point_id]),
+        offset_group=group,
     )
 
 
@@ -1102,7 +1174,9 @@ def offset_chain(sketch_id: str, payload: OffsetChainRequest) -> OffsetChainResp
                 continue
             seen_point_ids.add(point_id)
             points.append(_point_response(sketch, sketch.points[point_id]))
-    return OffsetChainResponse(lines=lines, arcs=arcs, points=points)
+    # `offset_chain` returns one result per requested id, in the request's order (a repeated id is offset once).
+    group = _link_offset(sketch, list(dict.fromkeys(payload.entity_ids)), [entity.id for entity in results], payload.distance, payload.linked)
+    return OffsetChainResponse(lines=lines, arcs=arcs, points=points, offset_group=group)
 
 
 @router.post("/sketches/{sketch_id}/circles", response_model=CircleResponse, status_code=201)
@@ -1149,6 +1223,7 @@ def update_circle(sketch_id: str, circle_id: str, payload: CircleUpdate) -> Circ
 def delete_circle(sketch_id: str, circle_id: str) -> DeleteEntityResponse:
     sketch = _get_sketch_or_404(sketch_id)
     _get_circle_or_404(sketch, circle_id)
+    _dissolve_offsets_touching(sketch, circle_id)
     pruned_point_ids = sketch.delete_circle(circle_id)
     return DeleteEntityResponse(pruned_point_ids=pruned_point_ids)
 
@@ -1163,11 +1238,14 @@ def trim_circle(sketch_id: str, circle_id: str, payload: CircleTrimRequest) -> C
     expected outcome, not a client error)."""
     sketch = _get_sketch_or_404(sketch_id)
     _get_circle_or_404(sketch, circle_id)
+    dissolved = _dissolve_offsets_touching(sketch, circle_id)
     try:
         arc, pruned_point_ids = sketch.trim_circle(circle_id, payload.click_x, payload.click_y)
     except NoIntersectionFoundError as exc:
+        _undissolve(sketch, dissolved)
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except (KeyError, ValueError) as exc:
+        _undissolve(sketch, dissolved)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return CircleTrimResponse(arc=_arc_response(sketch, arc), pruned_point_ids=pruned_point_ids)
 
@@ -1185,9 +1263,11 @@ def offset_circle(sketch_id: str, circle_id: str, payload: OffsetRequest) -> Off
         circle = sketch.offset_circle(circle_id, payload.distance, construction=payload.construction)
     except (KeyError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    group = _link_offset(sketch, [circle_id], [circle.id], payload.distance, payload.linked)
     return OffsetCircleResponse(
         circle=_circle_response(sketch, circle),
         radius_point=_point_response(sketch, sketch.points[circle.radius_point_id]),
+        offset_group=group,
     )
 
 
@@ -1235,6 +1315,7 @@ def update_arc(sketch_id: str, arc_id: str, payload: ArcUpdate) -> ArcResponse:
 def delete_arc(sketch_id: str, arc_id: str) -> DeleteEntityResponse:
     sketch = _get_sketch_or_404(sketch_id)
     _get_arc_or_404(sketch, arc_id)
+    _dissolve_offsets_touching(sketch, arc_id)
     pruned_point_ids = sketch.delete_arc(arc_id)
     return DeleteEntityResponse(pruned_point_ids=pruned_point_ids)
 
@@ -1250,11 +1331,14 @@ def trim_arc(sketch_id: str, arc_id: str, payload: ArcTrimRequest) -> ArcTrimRes
     sketch = _get_sketch_or_404(sketch_id)
     _get_arc_or_404(sketch, arc_id)
     _get_point_or_404(sketch, payload.moved_point_id)
+    dissolved = _dissolve_offsets_touching(sketch, arc_id)
     try:
         arc, moved_point, created_new_point = sketch.trim_or_extend_arc(arc_id, payload.moved_point_id)
     except NoIntersectionFoundError as exc:
+        _undissolve(sketch, dissolved)
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except (KeyError, ValueError) as exc:
+        _undissolve(sketch, dissolved)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return ArcTrimResponse(
         arc=_arc_response(sketch, arc),
@@ -1274,10 +1358,12 @@ def offset_arc(sketch_id: str, arc_id: str, payload: OffsetRequest) -> OffsetArc
         arc = sketch.offset_arc(arc_id, payload.distance, construction=payload.construction)
     except (KeyError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    group = _link_offset(sketch, [arc_id], [arc.id], payload.distance, payload.linked)
     return OffsetArcResponse(
         arc=_arc_response(sketch, arc),
         start_point=_point_response(sketch, sketch.points[arc.start_point_id]),
         end_point=_point_response(sketch, sketch.points[arc.end_point_id]),
+        offset_group=group,
     )
 
 
@@ -1444,6 +1530,7 @@ def update_polygon(sketch_id: str, polygon_id: str, payload: PolygonUpdate) -> P
 def delete_polygon(sketch_id: str, polygon_id: str) -> DeleteEntityResponse:
     sketch = _get_sketch_or_404(sketch_id)
     _get_polygon_or_404(sketch, polygon_id)
+    _dissolve_offsets_touching(sketch, polygon_id)
     pruned_point_ids = sketch.delete_polygon(polygon_id)
     return DeleteEntityResponse(pruned_point_ids=pruned_point_ids)
 
@@ -1505,6 +1592,7 @@ def update_slot(sketch_id: str, slot_id: str, payload: SlotUpdate) -> SlotRespon
 def delete_slot(sketch_id: str, slot_id: str) -> DeleteEntityResponse:
     sketch = _get_sketch_or_404(sketch_id)
     _get_slot_or_404(sketch, slot_id)
+    _dissolve_offsets_touching(sketch, slot_id)
     pruned_point_ids = sketch.delete_slot(slot_id)
     return DeleteEntityResponse(pruned_point_ids=pruned_point_ids)
 
@@ -1560,6 +1648,7 @@ def update_rectangle(sketch_id: str, rectangle_id: str, payload: RectangleUpdate
 def delete_rectangle(sketch_id: str, rectangle_id: str) -> DeleteEntityResponse:
     sketch = _get_sketch_or_404(sketch_id)
     _get_rectangle_or_404(sketch, rectangle_id)
+    _dissolve_offsets_touching(sketch, rectangle_id)
     pruned_point_ids = sketch.delete_rectangle(rectangle_id)
     return DeleteEntityResponse(pruned_point_ids=pruned_point_ids)
 
@@ -2307,7 +2396,55 @@ def solve_and_refresh(sketch_id: str, payload: SolveRequest | None = None) -> Sk
         constraints=[_constraint_response_with_label(sketch, constraint) for constraint in sketch.constraints.values()],
         profile=_profile_detection_response(sketch),
         reference_dimensions=_reference_dimension_responses(sketch),
+        offset_groups=_offset_group_responses(sketch),
     )
+
+
+# --- Bug report 2026-12-16 W1: linked offset groups ----------------------------------------------------------
+
+
+def _get_offset_group_or_404(sketch: Sketch, group_id: str):
+    sketch.prune_offset_groups()
+    group = sketch.offset_groups.get(group_id)
+    if group is None:
+        raise HTTPException(status_code=404, detail="Offset group not found")
+    return group
+
+
+@router.get("/sketches/{sketch_id}/offset-groups", response_model=list[OffsetGroupResponse])
+def list_offset_groups(sketch_id: str) -> list[OffsetGroupResponse]:
+    return _offset_group_responses(_get_sketch_or_404(sketch_id))
+
+
+@router.get("/sketches/{sketch_id}/offset-groups/{group_id}", response_model=OffsetGroupResponse)
+def get_offset_group(sketch_id: str, group_id: str) -> OffsetGroupResponse:
+    sketch = _get_sketch_or_404(sketch_id)
+    return _offset_group_response(sketch, _get_offset_group_or_404(sketch, group_id))
+
+
+@router.patch("/sketches/{sketch_id}/offset-groups/{group_id}", response_model=SolveResultResponse)
+def update_offset_group(sketch_id: str, group_id: str, payload: OffsetGroupUpdate) -> SolveResultResponse:
+    """The group's dimension edited: a new signed distance (a sign change moves every member to the other side of its source). The members are
+    moved to it first (`Sketch.set_offset_group_distance`), then the sketch is solved with the sources' own Points held, so the offset moves and
+    the source stays (`solve_sketch` drops the hold and solves again if the sketch cannot be solved with it). 400 for 0 or a distance that would
+    collapse an Arc / Circle; the response is the solve's, like a constraint value PATCH."""
+    sketch = _get_sketch_or_404(sketch_id)
+    group = _get_offset_group_or_404(sketch, group_id)
+    try:
+        sketch.set_offset_group_distance(group.id, payload.distance)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    result = solve_sketch(sketch, anchor_point_ids=sketch.offset_group_source_point_ids(group))
+    return _solve_result_response(result)
+
+
+@router.delete("/sketches/{sketch_id}/offset-groups/{group_id}", status_code=204)
+def dissolve_offset_group(sketch_id: str, group_id: str) -> None:
+    """Deleting the group's dimension, or the explicit Dissolve offset: the group is dropped and its members stay exactly where they are, as
+    plain Lines / Arcs / Circles with no constraint added."""
+    sketch = _get_sketch_or_404(sketch_id)
+    _get_offset_group_or_404(sketch, group_id)
+    sketch.dissolve_offset_group(group_id)
 
 
 # --- DIDSA-VR plan, phase 3: reference (driven) dimensions that persist --------------------------------------
