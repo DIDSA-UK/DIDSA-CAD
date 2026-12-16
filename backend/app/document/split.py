@@ -78,6 +78,8 @@ from OCC.Core.BRepBuilderAPI import (
 )
 from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakePrism
 from OCC.Core.gp import gp_Dir, gp_Trsf, gp_Vec
+from OCC.Core.TopAbs import TopAbs_SOLID
+from OCC.Core.TopExp import TopExp_Explorer
 from OCC.Core.TopoDS import TopoDS_Compound, TopoDS_Shape
 
 from app.document.reference_history import note_operation
@@ -251,6 +253,8 @@ def _surface_block(
         _two_sided_prism(face_for_profile(expanded_sketch, profile, basis), basis, direction, target_shape)
         for profile in profiles
     ]
+    if any(block is None for block in blocks):
+        return None
     if len(blocks) == 1:
         return blocks[0]
     builder = BRep_Builder()
@@ -382,16 +386,29 @@ def _sketch_line_block(
     return _open_chain_block(sketch, chain, basis, basis_normal(basis), target_shape)
 
 
-def _two_sided_prism(face: TopoDS_Shape, basis: ResolvedPlane, direction: gp_Dir, target_shape: TopoDS_Shape) -> TopoDS_Shape:
+def _along_direction(basis: ResolvedPlane, direction: gp_Dir) -> float | None:
+    """`direction . normal` of `basis`, or None when `direction` lies in the Sketch plane (a Surface swept within its own plane has no
+    sheet to cut with)."""
+    normal = basis_normal(basis)
+    dot = direction.X() * normal.X() + direction.Y() * normal.Y() + direction.Z() * normal.Z()
+    return None if abs(dot) < 1e-6 else dot
+
+
+def _two_sided_prism(
+    face: TopoDS_Shape, basis: ResolvedPlane, direction: gp_Dir, target_shape: TopoDS_Shape
+) -> TopoDS_Shape | None:
     """`face` (lying on `basis`'s plane) swept along `direction` to BOTH sides of the plane, far enough to clear `target_shape`
     either way. A cutting curve or Surface profile stands for a sheet that is extended past the Body, so it must cut a Body on
     either side of the Sketch plane. Sweeping only towards `+direction` (as before the 2026-12-16 bug report) left a Body that lies
     below its Sketch plane (the owner's thickened ruled surface, under an XY Sketch line) wholly in one piece."""
+    along = _along_direction(basis, direction)
+    if along is None:
+        return None
     corners, diagonal = _bbox_corners_and_diagonal(target_shape)
-    ox, oy, oz = basis.origin
+    # A tilted Surface direction (`direction_ref`) reaches normal distance h only after h / |direction . normal| along itself.
+    heights = [abs(signed_distance_to_plane(basis, corner)) for corner in corners]
+    depth = (max(heights) + diagonal + _MARGIN_PADDING) / abs(along)
     dx, dy, dz = direction.X(), direction.Y(), direction.Z()
-    ws = [(cx - ox) * dx + (cy - oy) * dy + (cz - oz) * dz for cx, cy, cz in corners]
-    depth = max(abs(w) for w in ws) + diagonal + _MARGIN_PADDING
     shift = gp_Trsf()
     shift.SetTranslation(gp_Vec(-dx * depth, -dy * depth, -dz * depth))
     start_face = BRepBuilderAPI_Transform(face, shift, True).Shape()
@@ -430,8 +447,18 @@ def _open_chain_block(
     def from_uv(u: float, v: float) -> tuple[float, float]:
         return (start.x + u * e_u[0] + v * e_v[0], start.y + u * e_u[1] + v * e_v[1])
 
+    along = _along_direction(basis, direction)
+    if along is None:
+        return None
     corners, target_diagonal = _bbox_corners_and_diagonal(target_shape)
-    target_local = [world_point_to_basis(basis, corner) for corner in corners]
+    # The Body's corners are carried onto the Sketch plane ALONG the sweep direction (not straight down the normal), so the loop
+    # covers the Body's shadow along the direction a tilted Surface is swept in.
+    dx, dy, dz = direction.X(), direction.Y(), direction.Z()
+    on_plane = []
+    for cx, cy, cz in corners:
+        t = signed_distance_to_plane(basis, (cx, cy, cz)) / along
+        on_plane.append((cx - dx * t, cy - dy * t, cz - dz * t))
+    target_local = [world_point_to_basis(basis, corner) for corner in on_plane]
     extent_local = [point for entity in entities for point in _curve_extent_points_local(sketch, entity)]
     all_uv = [to_uv(x, y) for x, y in (*target_local, *extent_local)]
     margin = target_diagonal + _MARGIN_PADDING
@@ -555,4 +582,21 @@ def resolve_split(
     result = resolve_split_pieces(part, bodies, feature, all_excluded)
     if result is None:
         raise HTTPException(status_code=422, detail={"type": "missing_reference", "feature_id": feature.id})
+    if any(not _has_solid(piece) for piece in result):
+        # The tool does not cross the Body: one piece is the whole Body, the other empty. Said when the Split is made or edited, so the
+        # user is not left with a Split that changed nothing (`compute_part_bodies` still tolerates it on a rebuild: an upstream edit can
+        # move the Body off the tool, and refusing there would drop every later feature).
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "type": "split_no_cut",
+                "feature_id": feature.id,
+                "body_id": feature.target_body_id,
+                "detail": "The cutting tool does not cross the body, so nothing would be split.",
+            },
+        )
     return result
+
+
+def _has_solid(shape: TopoDS_Shape) -> bool:
+    return TopExp_Explorer(shape, TopAbs_SOLID).More()

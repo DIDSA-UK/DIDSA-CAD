@@ -492,6 +492,17 @@ HoverHit? hitTestVertices(
   vm.Vector3 segStart,
   vm.Vector3 segEnd,
 ) {
+  final closest = _closestRaySegment(rayOrigin, rayDirection, segStart, segEnd);
+  return closest == null ? null : (closest.$1, closest.$2);
+}
+
+/// [_closestRaySegmentDistance], with the point on the segment it measured to as well.
+(double, double, vm.Vector3)? _closestRaySegment(
+  vm.Vector3 rayOrigin,
+  vm.Vector3 rayDirection,
+  vm.Vector3 segStart,
+  vm.Vector3 segEnd,
+) {
   final d1 = rayDirection;
   final d2 = segEnd - segStart;
   final r = rayOrigin - segStart;
@@ -522,7 +533,7 @@ HoverHit? hitTestVertices(
   if (rayT <= 0) return null;
 
   final closestOnRay = rayOrigin + d1 * rayT;
-  return (rayT, (segPoint - closestOnRay).length);
+  return (rayT, (segPoint - closestOnRay).length, segPoint);
 }
 
 /// Nearest of [segments] (ids parallel in [ids], one id per segment - see
@@ -1646,12 +1657,14 @@ HoverHit? hitTestBodies({
       }
     }
 
-    // Bug fix (bug report 2026-12-16: "very difficult to select internal edges, e.g. the inside edge of an L bracket"): a face never
-    // hides an edge on its own boundary. At a concave edge both faces rise towards the camera, so a cursor a few pixels off the edge
-    // meets one of them well in front of the edge (about the pixel offset times the world size of a pixel), far more than
-    // [kFaceOcclusionEpsilon]: the face won and Fillet's face convenience picked its whole loop instead. A convex edge never had
-    // this, its faces fall away from the camera. An edge really hidden behind another face is still dropped (that face does not
-    // bound it).
+    // Bug fix (bug report 2026-12-16: "very difficult to select internal edges, e.g. the inside edge of an L bracket"): at a concave
+    // edge both faces rise towards the camera, so a cursor a few pixels off the edge meets one of them well in front of the edge
+    // (about the pixel offset times the world size of a pixel), far more than [kFaceOcclusionEpsilon]: the face won and Fillet's
+    // face convenience picked its whole loop instead. A convex edge never had this, its faces fall away from the camera. So an edge
+    // of the nearest face is judged by its OWN sight line instead of the cursor's: the ray from the eye to the edge's point nearest
+    // the cursor. If no face is met well before that point, the edge is in view and stays a candidate. Only edges bounding the
+    // nearest face get this second look (any other edge behind it is hidden by it, as before), and a bounding edge that is really
+    // out of sight (the back half of a cylinder's bottom circle, behind the cylinder's own side face) is still dropped.
     bool boundsTheNearestFace(HoverHit hit) {
       if (hit.entity.kind != SelectionEntityKind.edge || hit.entity.bodyId != bestFaceBodyId) return false;
       final loops = bestFaceMesh?.faceEdgeIds;
@@ -1660,8 +1673,40 @@ HoverHit? hitTestBodies({
       return loops[faceId].contains(hit.entity.id);
     }
 
+    bool isInSightAlongItsOwnLine(HoverHit hit) {
+      final mesh = bestFaceMesh!;
+      final cursorDirection = ray.direction.normalized();
+      final segments = edgeSegmentsFromMesh(mesh);
+      vm.Vector3? point;
+      double? pointDistance;
+      for (var i = 0; i < segments.length && i < mesh.edgeIds.length; i++) {
+        if (mesh.edgeIds[i] != hit.entity.id) continue;
+        final closest = _closestRaySegment(ray.origin, cursorDirection, segments[i].$1, segments[i].$2);
+        if (closest == null) continue;
+        if (pointDistance == null || closest.$2 < pointDistance) {
+          pointDistance = closest.$2;
+          point = closest.$3;
+        }
+      }
+      if (point == null) return false;
+      // Under orthographic projection every sight line runs along the camera's own direction; in perspective it starts at the eye.
+      final sightDirection = orthographicHalfHeight != null ? cursorDirection : (point - ray.origin).normalized();
+      final sightOrigin =
+          orthographicHalfHeight != null ? point - sightDirection * (point - ray.origin).dot(sightDirection) : ray.origin;
+      final reach = (point - sightOrigin).length - kFaceOcclusionEpsilon;
+      for (final body in bodies) {
+        for (final (v0, v1, v2) in trianglesFromMesh(body.mesh)) {
+          final t = _rayTriangleIntersectionT(sightOrigin, sightDirection, v0, v1, v2);
+          if (t != null && t < reach) return false;
+        }
+      }
+      return true;
+    }
+
+    bool isUnhiddenEdgeOfTheNearestFace(HoverHit hit) => boundsTheNearestFace(hit) && isInSightAlongItsOwnLine(hit);
+
     bool isExemptFromFaceOcclusion(HoverHit hit) =>
-        isActiveSketchEntity(hit) || isSketchOnlyFilterKind(hit) || boundsTheNearestFace(hit);
+        isActiveSketchEntity(hit) || isSketchOnlyFilterKind(hit) || isUnhiddenEdgeOfTheNearestFace(hit);
 
     if (bestVertex != null &&
         !isExemptFromFaceOcclusion(bestVertex) &&

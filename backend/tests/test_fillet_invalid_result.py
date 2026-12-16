@@ -3,8 +3,8 @@
 The owner's file (bug report of 2026-12-16, "when fillet 8.5 bad geometry"): a 189 x 123 x 10 plate with a 25 mm boss whose outline has
 a sharp (about 37 degree) corner; all 20 of the boss's root and upright edges filleted. Every edge fillets alone at 8.5, and r=9 is
 refused (`IsDone() == False`), but at r=8.5 and 8.6 `BRepFilletAPI_MakeFillet` said done and returned an invalid solid about 10 cm3
-too big, which the client drew as broken geometry. `app.document.fillet.broke_a_valid_body` now refuses it as `fillet_failed`, like
-r=9. The body is built here straight from OCCT (the same outline and heights), so the test needs no file and no origin conversion.
+too big, which the client drew as broken geometry. `app.document.fillet.opened_a_closed_body` now refuses it as `fillet_failed`, like
+r=9 (the result has 3 free edges: its shell is open). The body is built here straight from OCCT (the same outline and heights), so the test needs no file and no origin conversion.
 """
 
 import pytest
@@ -22,7 +22,7 @@ from OCC.Core.TopoDS import topods
 from OCC.Core.gp import gp_Pnt, gp_Vec
 
 from app.document.chamfer import resolve_chamfer_from_bodies
-from app.document.fillet import broke_a_valid_body, resolve_fillet_from_bodies
+from app.document.fillet import opened_a_closed_body, resolve_fillet_from_bodies
 from app.document.models import ChamferFeature, FilletFeature, SubShapeRef, SubShapeType
 
 # The boss outline in world (x, z), from the owner's file, in order round the loop.
@@ -106,16 +106,21 @@ def test_a_chamfer_that_fits_still_chamfers(bracket):
     assert BRepCheck_Analyzer(result).IsValid()
 
 
-def test_a_body_that_was_already_invalid_is_not_judged(bracket, monkeypatch):
-    """Some imported files are invalid to begin with and fillet today: an invalid result from an invalid body is kept."""
+def test_a_body_that_was_already_open_is_not_judged(bracket, monkeypatch):
+    """Some imported files are open to begin with and fillet today: an open result from an open body is kept."""
     shape, _refs = bracket
+    monkeypatch.setattr("app.document.fillet._has_free_edges", lambda _shape: True)
+    assert not opened_a_closed_body(shape, shape)
 
-    class _SaysInvalid:
-        def __init__(self, _shape):
-            pass
 
-        def IsValid(self) -> bool:
-            return False
+def test_a_filleted_cylinder_is_not_mistaken_for_an_open_shell():
+    """A cylinder's seam edge bounds one face twice: it must not read as a free edge, or every round part's fillet would be refused."""
+    from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeCylinder
 
-    monkeypatch.setattr("app.document.fillet.BRepCheck_Analyzer", _SaysInvalid)
-    assert not broke_a_valid_body(shape, shape)
+    cylinder = BRepPrimAPI_MakeCylinder(10.0, 20.0).Shape()
+    edges = TopTools_IndexedMapOfShape()
+    topexp.MapShapes(cylinder, TopAbs_EDGE, edges)
+    circles = [i - 1 for i in range(1, edges.Size() + 1) if abs(_edge_midpoint(edges.FindKey(i))[2] - 20.0) < 1e-6]
+    refs = [SubShapeRef(body_id=_BODY, shape_type=SubShapeType.EDGE, index=i) for i in circles]
+    _body_id, result = resolve_fillet_from_bodies({_BODY: cylinder}, FilletFeature(id="f", edge_refs=refs, radius=2.0))
+    assert BRepCheck_Analyzer(result).IsValid()

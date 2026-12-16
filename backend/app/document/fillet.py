@@ -8,8 +8,8 @@ cannot import this module back at its own module level.
 """
 
 from fastapi import HTTPException
-from OCC.Core.BRepCheck import BRepCheck_Analyzer
 from OCC.Core.BRepFilletAPI import BRepFilletAPI_MakeFillet
+from OCC.Core.ShapeAnalysis import ShapeAnalysis_Shell
 from OCC.Core.TopoDS import TopoDS_Shape
 
 from app.document.extrude import compute_part_bodies, resolve_subshape_from_bodies
@@ -93,22 +93,33 @@ def resolve_fillet_from_bodies(
     if not fillet_maker.IsDone():
         raise _fillet_failed(body_id)
     result = fillet_maker.Shape()
-    if broke_a_valid_body(bodies[body_id], result):
+    if opened_a_closed_body(bodies[body_id], result):
         raise _fillet_failed(body_id)
     note_operation(fillet_maker)
     return body_id, result
 
 
-def broke_a_valid_body(before: TopoDS_Shape, after: TopoDS_Shape) -> bool:
-    """True when `after` is not a valid solid although `before` was. `BRepFilletAPI_MakeFillet` / `MakeChamfer` can report
-    `IsDone()` and still return a broken shape when the blends of several picked edges run into each other: a radius just too
-    big for a sharp corner (the owner's L bracket at r=8.5: every edge fillets alone, all together give an invalid solid
-    about 10 cm3 too big, while r=9 is refused as `IsDone() == False`). Such a result is a geometric failure, the same as
-    `IsDone() == False`. A body that was already invalid (some imported files) is not judged: refusing it would break
-    models that work today. Shared with `app.document.chamfer`."""
+def _has_free_edges(shape: TopoDS_Shape) -> bool:
+    """True when some edge of `shape` bounds only one face, so its shell is open (a seam, used twice by one face, is not free)."""
+    analysis = ShapeAnalysis_Shell()
+    analysis.LoadShells(shape)
+    analysis.CheckOrientedShells(shape, True)
+    return analysis.HasFreeEdges()
+
+
+def opened_a_closed_body(before: TopoDS_Shape, after: TopoDS_Shape) -> bool:
+    """True when `after` has a hole in its shell (free edges) although `before` had none, or is null.
+
+    `BRepFilletAPI_MakeFillet` / `MakeChamfer` can report `IsDone()` and still return an open shell when the blends of several picked
+    edges run into each other: a radius just too big for a sharp corner (bug report 2026-12-16, the owner's L bracket at r=8.5: every
+    edge fillets alone; all together give a solid with 3 free edges, drawn as broken geometry, while r=9 is refused as `IsDone() ==
+    False`). That result is a geometric failure, the same as `IsDone() == False`. Deliberately narrow (not `BRepCheck_Analyzer`, whose
+    tolerance complaints a fillet can raise while still meshing fine, so a saved fillet would vanish on rebuild): a closed solid must
+    have no free edges. A Body that was already open (some imports) is not judged. Shared with `app.document.chamfer`."""
     if after.IsNull():
         return True
-    return not BRepCheck_Analyzer(after).IsValid() and BRepCheck_Analyzer(before).IsValid()
+    return _has_free_edges(after) and not _has_free_edges(before)
+
 
 
 def resolve_fillet(

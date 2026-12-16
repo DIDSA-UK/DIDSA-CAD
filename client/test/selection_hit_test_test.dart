@@ -1161,6 +1161,44 @@ void main() {
       expect(hit?.entity.bodyId, 'groove');
     });
 
+    test('an edge the nearest face bounds but which is behind it stays hidden (the back of a cylinder\'s bottom circle)', () {
+      // Review of the fix: a curved face can both bound an edge and hide it (a cylinder's side face and the far half of its bottom
+      // circle). Here face 0 is a sheet at z=5 over the cursor and also lists edge 4 (at z=10, behind it) on its boundary: the edge's
+      // own sight line still meets the sheet first, so the face wins.
+      final hit = hitTestBodies(
+        ray: straightDownZ,
+        viewportSize: viewportSize,
+        bodies: [
+          BodyMeshDto(
+            bodyId: 'wrap',
+            source: 'computed',
+            mesh: MeshDto(
+              vertices: const [
+                [-1, -1, 5],
+                [1, -1, 5],
+                [0, 1, 5],
+              ],
+              normals: const [],
+              triangleIndices: const [
+                [0, 1, 2],
+              ],
+              faceIds: const [0],
+              faceEdgeIds: const [
+                [4],
+              ],
+              topologyVertices: const [],
+              topologyVertexIds: const [],
+              edges: const [0.06, -1, 10, 0.06, 1, 10],
+              edgeIds: const [4],
+            ),
+          ),
+        ],
+        filter: const SelectionFilterState(vertex: false, edge: true, face: true, body: false),
+        facesOccludeOtherHits: true,
+      );
+      expect(hit?.entity.kind, SelectionEntityKind.face);
+    });
+
     test('an edge the nearest face does not bound is still hidden by it (no regression)', () {
       final hit = hitTestBodies(
         ray: straightDownZ,
