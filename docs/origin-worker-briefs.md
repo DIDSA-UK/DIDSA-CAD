@@ -14,7 +14,7 @@ session must read it.
 | 2 | **O3a** Flutter 3D origin, tree contract v7, pickers, Measure, triad | DIDSA-CAD, DIDSA-VR (env script) | O1 merged, no tree chunk open | Opus, high |
 | 2 | **O3b** AI plan: axes and the origin in plans | DIDSA-CAD, DIDSA-VR (env script) | O1 merged | Sonnet, medium |
 | 3 | **O4** Assemblies: origins in mates, Mate to origin | DIDSA-CAD, DIDSA-VR (env script) | O3a merged | Opus, high |
-| 4 | **O5a** VR: contract v7, sketch axis lines, new wire; DIDSA-CAD transition cleanup | DIDSA-VR, DIDSA-CAD | O2, O3a, O3b merged | Sonnet, high |
+| 4 | **O5a** VR: contract v7, sketch axis lines, new wire; DIDSA-CAD transition cleanup (**done 16 Dec: DIDSA-VR #123, DIDSA-CAD #470, merged**) | DIDSA-VR, DIDSA-CAD | O2, O3a, O3b merged | Sonnet, high |
 | 5 | **O5b** VR: origin in 3D, picks, mates, Mate to origin | DIDSA-VR, DIDSA-CAD | O4, O5a merged | Sonnet, high |
 
 **Why these models.** Opus where the session designs against code the scope cannot settle line by line: O1 changes a schema across about
@@ -199,6 +199,8 @@ Common rules:
 ```
 
 ## O5a. VR: contract v7, sketch axis lines, the new wire; then the transition cleanup
+
+**Done 16 Dec (DIDSA-VR #123, DIDSA-CAD #470, both merged; the brief below is as it was given).** What O5b inherits is in `origin-scope.md` section 10, "Handed over by O5a to O5b", and the O5a row of its Progress table. The 12 red e2e tests are green, the transition fields and `tools/origin_regen/` are gone.
 
 ```
 Implement O5a of DIDSA-CAD's docs/origin-scope.md in DIDSA-VR (section 10 "O5a", section 5.4's VR impact, the O5a rows of 11.4): copy
