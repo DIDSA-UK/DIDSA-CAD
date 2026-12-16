@@ -956,7 +956,7 @@ phases close. Each names where it was left out. None is scoped; each needs a sho
 
 ## Origin follow-ups (added 2026-12-16, from the O1-O5b assessment and O7)
 
-What the origin work (`docs/origin-scope.md`, O1 to O5b) left out, copied from its section 14 when O7 closed so that the list lives here. O7 built the cheap items
+What the origin work (`docs/origin-scope.md`, O1 to O5b) left out, copied from its section 14 when O7 closed (DIDSA-CAD #474, DIDSA-VR #126, merged 16 Dec) so that the list lives here. O7 built the cheap items
 (the converter, the Flutter lost-axis label, a rack on an axis, the flaky planetary jobs test, clearing a Move Body's turn, VR's `origin.mates` and grounded-to-Origin
 refusals); what follows was not built. None of it blocks anything; none is scoped beyond the sentence given.
 

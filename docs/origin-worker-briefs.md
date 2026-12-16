@@ -17,7 +17,7 @@ session must read it.
 | 4 | **O5a** VR: contract v7, sketch axis lines, new wire; DIDSA-CAD transition cleanup (**done 16 Dec: DIDSA-VR #123, DIDSA-CAD #470, merged**) | DIDSA-VR, DIDSA-CAD | O2, O3a, O3b merged | Sonnet, high |
 | 5 | **O5b** VR: origin in 3D, picks, mates, Mate to origin (**done 16 Dec: DIDSA-VR #125, DIDSA-CAD #472, merged**) | DIDSA-VR, DIDSA-CAD | O4, O5a merged | Sonnet, high |
 | 6 | **O6** (recommended, not scheduled) VR follow-ups: the gaps found after O5b (its backend change and two VR items moved to O7) | DIDSA-VR | O5b merged; after the owner has tried O5b on the headset | Sonnet, high |
-| 6 | **O7** Origin follow-ups: a converter for the owner's version-1 files, the roadmap, and the cheap fixes (backend, Flutter, VR) | DIDSA-CAD, DIDSA-VR | now (independent of O6) | Sonnet, high |
+| 6 | **O7** Origin follow-ups: a converter for the owner's version-1 files, the roadmap, and the cheap fixes (backend, Flutter, VR) (**done 16 Dec: DIDSA-CAD #474, DIDSA-VR #126, merged**) | DIDSA-CAD, DIDSA-VR | now (independent of O6) | Sonnet, high |
 
 **Why these models.** Opus where the session designs against code the scope cannot settle line by line: O1 changes a schema across about
 30 backend files and regenerates every native file in two repos; O2 changes the solver's pinned set and the refresh, and must keep part 1's
@@ -278,7 +278,7 @@ Common rules:
 ## O6. VR follow-ups: the gaps found after O5b (recommended, not scheduled)
 
 Start when the owner has tried O5b on the headset: the reach, the flicker and the look of the lit axes decide some of the items below, and tuning them
-once is cheaper than twice. Items 1 to 4 are VR. **Moved to O7 (16 Dec):** the backend's Move Body null (old item 5), reading `origin.mates` (item 3) and refusing a
+once is cheaper than twice. Items 1 to 4 are VR. **Moved to O7 and done there (16 Dec, DIDSA-CAD #474, DIDSA-VR #126):** the backend's Move Body null (old item 5), reading `origin.mates` (item 3) and refusing a
 manual mate of a grounded component to the assembly's Origin (item 4). Take them in order and stop when the owner's report says
 the rest is not wanted.
 
