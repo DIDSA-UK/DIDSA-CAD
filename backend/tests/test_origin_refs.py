@@ -523,6 +523,22 @@ def test_a_revolve_sketch_line_axis_that_is_not_a_line_keeps_its_error(revolve_s
     assert detail["type"] == "invalid_axis_ref" and detail["sketch_id"] == point["sketch_id"]
 
 
+def test_a_revolve_surface_refuses_a_stale_axis_ref_too_and_tolerates_a_null_one(revolve_scene):
+    part_id = revolve_scene["part_id"]
+    chain = _sketch(part_id, "XZ")
+    _line(chain["sketch_id"], (5.0, 1.0), (8.0, 10.0))
+    url = f"/document/parts/{part_id}/revolve-surface-features"
+    base = {"sketch_feature_id": chain["id"], "angle": 360.0, "axis": _axis(fixed_axis="z")}
+    refused = client.post(url, json={**base, "axis_ref": revolve_scene["axis_line"]})
+    assert refused.status_code == 422 and "`axis_ref` was removed" in refused.text
+    created = client.post(url, json={**base, "axis_ref": None})  # an older build's empty field: nothing to ignore
+    assert created.status_code == 201, created.text
+    feature_url = f"{url}/{created.json()['id']}"
+    stale = client.patch(feature_url, json={"axis_ref": revolve_scene["axis_line"]})
+    assert stale.status_code == 422 and "`axis_ref` was removed" in stale.text
+    assert client.patch(feature_url, json={"angle": 90.0, "axis_ref": None}).status_code == 200
+
+
 # --- PointRef.fixed_point ----------------------------------------------------------------------------------------------------------------
 
 
@@ -694,9 +710,13 @@ def test_visibility_no_longer_takes_the_old_plane_fields():
     # (a 422 that names the field, alone or next to a real target, not a 200 that quietly ignores it)
     assert _visibility(part_id, hidden=True, reference_planes=True).status_code == 422
     assert _visibility(part_id, hidden=True, reference_plane_ids=["XZ"]).status_code == 422
-    refused = _visibility(part_id, hidden=True, reference_planes=False, origin_item_ids=["x"])
+    refused = _visibility(part_id, hidden=True, reference_planes=True, origin_item_ids=["x"])
     assert refused.status_code == 422 and "`reference_planes` was removed" in refused.text
     assert client.get(f"/document/parts/{part_id}").json()["hidden_origin_items"] == []  # nothing changed
+    # a field that says nothing (what a build before the cleanup sent on every request) is tolerated
+    tolerated = _visibility(part_id, hidden=True, reference_planes=False, reference_plane_ids=[], origin_item_ids=["x"])
+    assert tolerated.status_code == 200 and tolerated.json()["hidden_origin_items"] == ["x"]
+    assert _visibility(part_id, hidden=False, reference_planes=False, origin_item_ids=["x"]).json()["hidden_origin_items"] == []
     response = _visibility(part_id, hidden=True, origin_item_ids=["x", "XY", "XZ", "YZ"])
     assert response.json()["hidden_origin_items"] == ["x", "XY", "XZ", "YZ"]
     assert "reference_planes_hidden" not in response.json() and "hidden_reference_planes" not in response.json()

@@ -150,8 +150,11 @@ def test_the_removed_plane_fields_are_not_targets_and_not_answered():
     s = _scene()
     assert _patch(s["part_id"], hidden=True, reference_planes=True).status_code == 422
     assert _patch(s["part_id"], hidden=True, reference_plane_ids=["XZ"]).status_code == 422
-    stale = _patch(s["part_id"], hidden=True, feature_ids=[s["sketch_1"]], reference_planes=False)
+    stale = _patch(s["part_id"], hidden=True, feature_ids=[s["sketch_1"]], reference_planes=True)
     assert stale.status_code == 422 and "origin_item_ids" in stale.text
+    # a field that says nothing (what a build before the cleanup sent on every request) is tolerated
+    tolerated = _patch(s["part_id"], hidden=False, feature_ids=[s["sketch_1"]], reference_planes=False, reference_plane_ids=[])
+    assert tolerated.status_code == 200, tolerated.text
     part = client.get(f"/document/parts/{s['part_id']}").json()
     assert part["hidden_origin_items"] == []
     assert "hidden_reference_planes" not in part and "reference_planes_hidden" not in part

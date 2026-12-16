@@ -125,11 +125,12 @@ class PartResponse(BaseModel):
 
 
 def _refuse_removed_fields(data, removed: dict[str, str]):
-    """O5a's cleanup (`docs/origin-scope.md` 4.2): a body that still names a removed transition field is a 422 that says what replaced it,
-    not a 200 that quietly ignores the field (a client built before the cleanup would otherwise think it hid the planes or moved the axis)."""
+    """O5a's cleanup (`docs/origin-scope.md` 4.2): a body that still gives a removed transition field a value is a 422 that says what replaced it,
+    not a 200 that quietly ignores the field (a client built before the cleanup would otherwise think it hid the planes or moved the axis). A
+    field that says nothing (`null`, `false`, an empty list: what an older client sent on every request) is tolerated, since ignoring it loses nothing."""
     if isinstance(data, dict):
         for name, instead in removed.items():
-            if name in data:
+            if data.get(name) not in (None, False, [], {}):
                 raise ValueError(f"`{name}` was removed: {instead}")
     return data
 
