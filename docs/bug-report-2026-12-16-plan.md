@@ -17,7 +17,7 @@ Code pointers were checked against `main` at `f217645` (CAD) / `f208c7b` (VR). L
 | 5 | Offset geometry should stay tied to its source by one editable dimension | not built: Offset is a frozen copy today | **W1**: backend W1a merged (#476), Flutter W1b merged (#477); VR W1c open |
 | 6a | Fillet: the Select Other list is behind the Fillet panel | the Select Other slot sat in the viewport `Stack` before every tool panel slot | **Fixed** (all tool panels, not only Fillet) |
 | 6b | Fillet: inside (concave) edges are very hard to pick | `hitTestBodies` drops an edge whose ray depth is more than `kFaceOcclusionEpsilon` (0.02, fixed) behind the nearest face. At a concave edge both faces rise towards the camera, so a cursor a few px off the edge meets a face well in front of it | **Fixed**: an edge on the nearest face's boundary is judged by its own sight line |
-| 7 | (found while reproducing 2) the owner's Thicken of a ruled surface overlaps itself | the polyline section's kinks: offset faces overlap; `BRepCheck_Analyzer` says valid, `BRepAlgoAPI_Check` says not | **W3** (investigate) |
+| 7 | (found while reproducing 2) the owner's Thicken of a ruled surface overlaps itself | the polyline section's kinks: offset faces overlap; `BRepCheck_Analyzer` says valid, `BRepAlgoAPI_Check` says not | **W3** (built: a `self_intersecting` warning, see "W3 as built") |
 
 ## What was fixed (this branch)
 
@@ -300,6 +300,14 @@ The owner's Thicken (a ruled surface between an arc and a 4-line polyline, 1 mm)
 `BRepAlgoAPI_Check(shape, True, True)` does not. Splitting it by a plain box gives pieces that sum to 3482 mm³ against 3400 mm³ for the
 whole. Decide whether Thicken should warn about this (a `self_intersecting` flag on the feature's mesh response) or refuse it. Refusing would
 break the owner's model, so warning is the likely answer. Check the cost of `BRepAlgoAPI_Check` on a large part first.
+
+### W3 as built
+
+Reproduced in a test (arc plus kinked four-line polyline, ruled, thickened 1 mm): `BRepCheck_Analyzer` valid, `BRepAlgoAPI_Check(shape, False, True)`
+not. `BRepAlgoAPI_Check` costs 1.2 to 1.8 s on it, 0.3 / 1.3 / 4.9 s on gears of 82 / 242 / 602 faces, 2 ms on a box. Decided: **warn**, not refuse.
+`ThickenFeatureResponse.warnings` (the existing per-feature field) carries `"self_intersecting: ..."`, read back from the warnings cache (so it runs once per real rebuild, never in a validation or rollback compute); skipped above 250 faces, which
+bounds the face-count cost, not the time. Numbers and the limits (owner's file not run, no client UI yet) are in `docs/status.md`,
+"W3: Thicken that overlaps itself". A client that shows `warnings` for a Thicken is the remaining work.
 
 ## W4. Split: choose which pieces to keep (Flutter + a little backend)
 
