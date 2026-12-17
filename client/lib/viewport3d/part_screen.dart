@@ -13848,12 +13848,12 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final partId = _focusPartId;
     var applied = false;
     // The first read of a Part's features (entering a focus, opening a document) is not a change to it: the assembly mesh is fetched for
-    // those by their own callers.
-    var wasRead = false;
+    // those by their own callers. A later read of the same Part is a refresh after something changed (a commit, an undo, a sync).
+    var readBefore = false;
     await _featuresCall.run(() => _api.listFeatures(partId), (List<FeatureDto> features) {
       if (!mounted || partId != _focusPartIdOrNull) return;
       applied = true;
-      wasRead = _featuresPartId == partId;
+      readBefore = _featuresPartId == partId;
       setState(() {
         _features = features;
         _featuresPartId = partId;
@@ -13864,7 +13864,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (!applied) return;
     // D6 (#17): the rollback bar remembered for this document comes back once the Part's features are in hand.
     unawaited(_restoreBarPoint(partId));
-    if (wasRead) _scheduleFocusAssemblyMeshRefresh();
+    if (readBefore) _scheduleFocusAssemblyMeshRefresh();
     // Bug fix (bug report: "when orbiting a part, it sometimes orbits about
     // the wrong point"): this is the app's one real "a committed change just
     // landed" choke point (every feature create/update/delete confirm and
@@ -13884,8 +13884,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   static const Duration _focusAssemblyMeshDelay = Duration(milliseconds: 600);
 
   void _scheduleFocusAssemblyMeshRefresh() {
-    // Only while the screen shows a component Part inside the root and an assembly mesh is on screen to go stale.
-    if (_assemblyMesh == null || !(_focusStack?.isFocused ?? false)) return;
+    // Only while the screen shows a component Part inside the root. Not gated on [_assemblyMesh]: a commit made while the fetch made on
+    // entering is still out (or failed) would otherwise never be followed by another; [_refreshAssemblyMesh] knows if there is nothing to fetch.
+    if (!(_focusStack?.isFocused ?? false)) return;
     _focusAssemblyMeshTimer?.cancel();
     _focusAssemblyMeshTimer = Timer(_focusAssemblyMeshDelay, () async {
       _focusAssemblyMeshTimer = null;
@@ -14249,6 +14250,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     _treeController.refresh();
   }
 
+  /// Counts [_refreshAssemblyMesh] calls: an answer is applied only while it is the latest.
+  int _assemblyMeshGeneration = 0;
+
   /// Assembly support Phase 4 (`docs/assembly-scope.md` §3): fetches
   /// [PartViewport.assemblyGeometry]/[assemblyInstances]'s own data - Phase
   /// 2's `GET /parts/{part_id}/assembly-mesh`, walked from this screen's own
@@ -14283,12 +14287,15 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final part = _part;
     final atRoot = _focusStack == null || !_focusStack!.isFocused;
     if (part == null || (atRoot && _occurrences.isEmpty)) {
+      _assemblyMeshGeneration++; // an answer still on its way is for a state that is gone
       if (_assemblyMesh != null && mounted) setState(() => _assemblyMesh = null);
       return;
     }
     // Polygon Resolution applies to everything in the viewport, child Occurrences included.
+    final generation = ++_assemblyMeshGeneration;
     final mesh = await _api.getAssemblyMesh(part.id, meshQuality: _meshQuality);
-    if (!mounted) return;
+    // A slower, earlier answer must not land over a later one (two commits a moment apart, or a commit and leaving the focus).
+    if (!mounted || generation != _assemblyMeshGeneration) return;
     setState(() {
       _assemblyMesh = mesh;
       _liveLooks = null;
@@ -19263,6 +19270,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final partId = _focusPartId;
     final result = await showMaterialPickerSheet(context, isBodyOverride: true);
     if (!mounted || result == null) return;
+    // Nothing on this screen reads `bodyMaterialAssignments` from [_part] (the Part Properties screen re-reads the Part itself), so an answer
+    // that is not the root's needs no state here.
     await _runGuarded(() async {
       final updated = await _api.setBodyMaterial(partId, bodyId, result.assignment);
       if (mounted && _part?.id == updated.id) setState(() => _part = updated);

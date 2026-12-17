@@ -2338,8 +2338,13 @@ HoverHit? hitTestComponentInstanceEntities({
           inSight = _edgeIsInSightAlongItsOwnLine(
             ray: ray,
             orthographicHalfHeight: orthographicHalfHeight,
+            // Only the picked edge's segments are carried into the ray's frame (the helper reads no other).
             segments: [
-              for (final seg in edgeSegmentsFromMesh(faceMesh)) (faceTransform.transformed3(seg.$1), faceTransform.transformed3(seg.$2)),
+              for (final (i, seg) in edgeSegmentsFromMesh(faceMesh).indexed)
+                if (i < faceMesh.edgeIds.length && faceMesh.edgeIds[i] == edge.entity.id)
+                  (faceTransform.transformed3(seg.$1), faceTransform.transformed3(seg.$2))
+                else
+                  (vm.Vector3.zero(), vm.Vector3.zero()),
             ],
             segmentEdgeIds: faceMesh.edgeIds,
             edgeId: edge.entity.id,

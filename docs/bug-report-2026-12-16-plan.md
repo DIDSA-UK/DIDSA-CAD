@@ -12,8 +12,8 @@ Code pointers were checked against `main` at `f217645` (CAD) / `f208c7b` (VR). L
 |---|---|---|---|
 | 1 | Fillet r=8.5 gives bad geometry | OCCT `BRepFilletAPI_MakeFillet` reports `IsDone()` but returns an invalid solid when the blends of several edges run into each other at the boss's sharp (~37°) corner; every edge fillets alone. r=8.4 is fine, r=9 is refused by OCCT itself | **Fixed** (branch `claude/epic-cannon-g6ctic`) |
 | 2 | Split fails on a body, by a Sketch line or a Surface | (a) the cutting block was swept only from the Sketch plane towards +normal, so a Body below the plane (the owner's) was never reached; (b) an open-chain Surface (an extruded Line, the usual cutting sheet) was refused, reported as `missing_reference` | **Fixed**; keep/discard pieces in the panel: **W4** |
-| 3 | Edit Alone: deleting a feature gives 404 "Feature not found"; the sketch stays in the tree | `_cascadeDeleteFeature` and `_buildMultiSelectDelete` sent the **root** Part's id (`_part.id`); create and list use the focused Part (`_focusPartId`) | **Fixed**; siblings: **W2** |
-| 4 | Edit Alone: the old model is still visible next to the edited one | the edited occurrence's **edges** were drawn twice: live (`_syncEdgesNode`) and from the assembly mesh fetched when Edit Alone began (`_syncAssemblyInstanceEdgesNode` lacked the exact-path skip its faces loop has) | **Fixed**; the stale assembly mesh itself: **W2** |
+| 3 | Edit Alone: deleting a feature gives 404 "Feature not found"; the sketch stays in the tree | `_cascadeDeleteFeature` and `_buildMultiSelectDelete` sent the **root** Part's id (`_part.id`); create and list use the focused Part (`_focusPartId`) | **Fixed**; siblings: **W2** (done, PR #478) |
+| 4 | Edit Alone: the old model is still visible next to the edited one | the edited occurrence's **edges** were drawn twice: live (`_syncEdgesNode`) and from the assembly mesh fetched when Edit Alone began (`_syncAssemblyInstanceEdgesNode` lacked the exact-path skip its faces loop has) | **Fixed**; the stale assembly mesh itself: **W2** (done, PR #478) |
 | 5 | Offset geometry should stay tied to its source by one editable dimension | not built: Offset is a frozen copy today | **W1**: backend W1a merged (#476), Flutter W1b merged (#477); VR W1c open |
 | 6a | Fillet: the Select Other list is behind the Fillet panel | the Select Other slot sat in the viewport `Stack` before every tool panel slot | **Fixed** (all tool panels, not only Fillet) |
 | 6b | Fillet: inside (concave) edges are very hard to pick | `hitTestBodies` drops an edge whose ray depth is more than `kFaceOcclusionEpsilon` (0.02, fixed) behind the nearest face. At a concave edge both faces rise towards the camera, so a cursor a few px off the edge meets a face well in front of it | **Fixed**: an edge on the nearest face's boundary is judged by its own sight line |
@@ -52,7 +52,7 @@ Code pointers were checked against `main` at `f217645` (CAD) / `f208c7b` (VR). L
   view direction in orthographic). If no face is met well before that point, the edge is in view and stays a candidate. A bounding edge
   that really is out of sight (the back half of a cylinder's bottom circle, behind the side face) and any edge behind another face are
   still dropped. Tests in `selection_hit_test_test.dart` (the groove test fails on the original code; the hidden-bounding-edge test fails on
-  the first version of this fix). `hitTestComponentInstanceEntities` (assembly instances) has its own occlusion and is **not** changed: see W2.
+  the first version of this fix). `hitTestComponentInstanceEntities` (assembly instances) has its own occlusion; it got the same rule in W2 (PR #478).
 
 ### Review of these fixes
 
@@ -235,7 +235,7 @@ renderers. **Dissolve offset** in the right-click menu (label or a member) and a
 Not decided here (left as W1a recorded it): a member Arc / Circle whose own radius dimension the user confirms still conflicts with the group;
 the client still offers that Radius / Diameter. Ribbon's single-entity "Offset" dialog uses the remembered Linked value but shows no switch.
 
-## W2. Edit Alone / Make Focus follow-ups (Flutter)
+## W2. Edit Alone / Make Focus follow-ups (Flutter; done, PR #478, see "W2 as built")
 
 - **Other root-id calls under focus.** In `part_screen.dart`, check each of these for `_part.id` where the focused Part is meant:
   - `_assignMaterialToBody`. It also replaces `_part` with the response, so fix both.
@@ -254,6 +254,45 @@ the client still offers that Radius / Diameter. Ribbon's single-entity "Offset" 
   as the root's. Instance meshes are placed by a transform: test the sight line in the same frame as the edge.
 - **Bounds:** `_assemblyInstanceBounds` keeps the focused instance's stale copy. Fix this only together with moving `widget.bodies` into
   world space in `reframeCameraIfStillFollowing` and `_syncZoomBounds`.
+
+### W2 as built (Flutter, 17 Dec 2026, merged 17 Dec in PR #478)
+
+**Audit of the root id under focus** (`part_screen.dart`; every API call that sent `_part.id`, `_part!.id` or a local copy of it):
+
+| Call | Decision |
+|---|---|
+| `_assignMaterialToBody` | **Focused Part** (fixed). Its answer replaces `_part` only when it is the root. Nothing reads `bodyMaterialAssignments` from `_part`, so nothing else is needed. |
+| `_openPartProperties` | **Focused Part** (fixed): the screen is the properties of the Part on screen. The focused Part is fetched first; `_part` is refreshed only when it is the root. |
+| `_openGearScreenForEdit` (gear, rack, bevel, planetary) | **Focused Part** (fixed; not in the brief). The feature belongs to the focused Part, so the design screen's read and PATCH 404ed on the root. The three screens now get `widget.documentApi` (null in the app: they still build their own client, as D6 requires; a test's fake otherwise). |
+| `_showPatternCreateCoarsePreview`, `_showLoftCreateCoarsePreview` | **Focused Part** (fixed). The real create already went to `_focusPartId`; the stand-in's error is swallowed, so it silently never showed. The Loft one has **no test** (its flow needs two sketches picked). |
+| `_showJobCoarsePreview` (bevel pair, planetary), `_pollJob`, `_cancelActiveJob` | **Root, kept on purpose.** A job is started only by the Bevel / Gear Chain design screens, on a Part they have just made, and `_checkForPendingJob` tracks it only when that Part is this screen's root (nothing focused yet). Comments in the code say so. |
+| `_refreshAssemblyMesh`, `_ensureAppearanceModel`, scenes, `_treeDocumentName`, saves | Root: they are the document's. |
+| `_refreshSectionPreview` | **Not changed, undecided.** One request names the root and carries the focused Part's bodies (bare ids) next to root-relative instance paths; fixing it needs a decision on which frame the section planes and results are in (the planes are per Part, results of an occurrence are world-placed). |
+| `_exportPart`, `AiModellingScreen(existingPartId: _part!.id)` | Not changed, undecided: Export is of the document; the AI screen's existing Part may be meant to be the focused one. Ask the owner. |
+
+**Stale assembly mesh.** `_refreshFeatures` (where every committed create / edit / delete lands) calls `_scheduleFocusAssemblyMeshRefresh`
+when a focus is active and the Part's features were read before (the first read of a Part is not a change: entering a focus fetches the
+mesh itself). One refresh after 600 ms without another commit. `_refreshAssemblyMesh` drops an answer that a later call has overtaken
+(`_assemblyMeshGeneration`), so a slow fetch cannot land over a newer one. The focused instance's own copy stays skipped in the viewport.
+
+**Concave edges of placed components.** `hitTestComponentInstanceEntities` applies the `hitTestBodies` rule through one shared helper
+(`_edgeIsInSightAlongItsOwnLine`): an edge more than `kFaceOcclusionEpsilon` behind the nearest face stays a candidate when it bounds that
+face (same instance and Body), that face is the nearest drawn one, and no drawn triangle of any instance is met before the edge's point
+nearest the cursor. The test runs in world space: the edge's segments and every drawn triangle are carried there by their instance's
+transform, which is the ray's frame (so a rotated or translated placement works, in perspective and orthographic).
+
+**Bounds (item 4): not done.** `_assemblyInstanceBounds` still keeps the focused instance's stale copy, and `widget.bodies` is not moved to
+world space in `reframeCameraIfStillFollowing` or `_syncZoomBounds`; the two go together and neither was started.
+
+**Tests.** "Edit Alone" group in `part_screen_test.dart`: Assign Material, Part Properties, gear edit, Pattern coarse stand-in and the
+assembly mesh refresh (once, after a pause), each failing on the code before. `selection_hit_test_test.dart`, "a concave edge of a placed
+component": translated, rotated and orthographic instances pick the edge (these three fail on the old code); a face that does not list the
+edge, a bounding edge really out of sight and a nearer instance's face still hide it.
+
+**Review.** `/code-review high` on #478: five nits, no bug. Fixed: an out-of-order assembly mesh answer (generation counter); no refresh
+when the mesh fetch made on entering was still out; the concave-edge branch carried every segment of the face's mesh (now only the picked
+edge's); a comment that nothing reads a Body's material from `_part`; a clearer name for "read before". Left: the branch still carries
+every drawn triangle of every instance when it runs (only for an edge behind the nearest face that bounds it, so rarely, but on hover).
 
 ## W3. Thicken that overlaps itself (backend, investigate first)
 
