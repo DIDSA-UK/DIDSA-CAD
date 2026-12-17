@@ -1287,6 +1287,43 @@ HoverHit? hitTestMeshEntities({
 /// needed here too.
 const double kFaceOcclusionEpsilon = 0.02;
 
+/// Whether the edge [edgeId] is in view along ITS OWN line of sight, not the cursor ray's (bug report 2026-12-16, the concave edge: see
+/// [hitTestBodies]). [segments] are the edge polylines' segments, [segmentEdgeIds] the edge id of each, and [occluderTriangles] every
+/// drawn triangle, all in the frame of [ray] (world space; a placed instance's own are carried there first). The line of sight runs from
+/// the eye to the edge's point nearest the cursor (in orthographic, along the view direction); the edge is in sight when no triangle is
+/// met on it more than [kFaceOcclusionEpsilon] before that point.
+bool _edgeIsInSightAlongItsOwnLine({
+  required vm.Ray ray,
+  required double? orthographicHalfHeight,
+  required List<(vm.Vector3, vm.Vector3)> segments,
+  required List<int> segmentEdgeIds,
+  required int edgeId,
+  required Iterable<(vm.Vector3, vm.Vector3, vm.Vector3)> occluderTriangles,
+}) {
+  final cursorDirection = ray.direction.normalized();
+  vm.Vector3? point;
+  double? pointDistance;
+  for (var i = 0; i < segments.length && i < segmentEdgeIds.length; i++) {
+    if (segmentEdgeIds[i] != edgeId) continue;
+    final closest = _closestRaySegment(ray.origin, cursorDirection, segments[i].$1, segments[i].$2);
+    if (closest == null) continue;
+    if (pointDistance == null || closest.$2 < pointDistance) {
+      pointDistance = closest.$2;
+      point = closest.$3;
+    }
+  }
+  if (point == null) return false;
+  // Under orthographic projection every sight line runs along the camera's own direction; in perspective it starts at the eye.
+  final sightDirection = orthographicHalfHeight != null ? cursorDirection : (point - ray.origin).normalized();
+  final sightOrigin = orthographicHalfHeight != null ? point - sightDirection * (point - ray.origin).dot(sightDirection) : ray.origin;
+  final reach = (point - sightOrigin).length - kFaceOcclusionEpsilon;
+  for (final (v0, v1, v2) in occluderTriangles) {
+    final t = _rayTriangleIntersectionT(sightOrigin, sightDirection, v0, v1, v2);
+    if (t != null && t < reach) return false;
+  }
+  return true;
+}
+
 HoverHit? hitTestBodies({
   required vm.Ray ray,
   required Size viewportSize,
@@ -1675,32 +1712,18 @@ HoverHit? hitTestBodies({
 
     bool isInSightAlongItsOwnLine(HoverHit hit) {
       final mesh = bestFaceMesh!;
-      final cursorDirection = ray.direction.normalized();
-      final segments = edgeSegmentsFromMesh(mesh);
-      vm.Vector3? point;
-      double? pointDistance;
-      for (var i = 0; i < segments.length && i < mesh.edgeIds.length; i++) {
-        if (mesh.edgeIds[i] != hit.entity.id) continue;
-        final closest = _closestRaySegment(ray.origin, cursorDirection, segments[i].$1, segments[i].$2);
-        if (closest == null) continue;
-        if (pointDistance == null || closest.$2 < pointDistance) {
-          pointDistance = closest.$2;
-          point = closest.$3;
-        }
-      }
-      if (point == null) return false;
-      // Under orthographic projection every sight line runs along the camera's own direction; in perspective it starts at the eye.
-      final sightDirection = orthographicHalfHeight != null ? cursorDirection : (point - ray.origin).normalized();
-      final sightOrigin =
-          orthographicHalfHeight != null ? point - sightDirection * (point - ray.origin).dot(sightDirection) : ray.origin;
-      final reach = (point - sightOrigin).length - kFaceOcclusionEpsilon;
-      for (final body in bodies) {
-        for (final (v0, v1, v2) in trianglesFromMesh(body.mesh)) {
-          final t = _rayTriangleIntersectionT(sightOrigin, sightDirection, v0, v1, v2);
-          if (t != null && t < reach) return false;
-        }
-      }
-      return true;
+      return _edgeIsInSightAlongItsOwnLine(
+        ray: ray,
+        orthographicHalfHeight: orthographicHalfHeight,
+        segments: edgeSegmentsFromMesh(mesh),
+        segmentEdgeIds: mesh.edgeIds,
+        edgeId: hit.entity.id,
+        occluderTriangles: () sync* {
+          for (final body in bodies) {
+            yield* trianglesFromMesh(body.mesh);
+          }
+        }(),
+      );
     }
 
     bool isUnhiddenEdgeOfTheNearestFace(HoverHit hit) => boundsTheNearestFace(hit) && isInSightAlongItsOwnLine(hit);
@@ -2160,6 +2183,10 @@ HoverHit? hitTestComponentInstanceEntities({
   HoverHit? bestFace;
   String? bestFaceOccurrenceKey;
   String? bestFaceBodyId;
+  MeshDto? bestFaceMesh;
+  vm.Matrix4? bestFaceTransform;
+  // Every drawn mesh with the transform that places it: what hides an edge from its own line of sight (see below).
+  final drawnMeshes = <(MeshDto, vm.Matrix4)>[];
   // Depth of the nearest drawn face over EVERY rendered instance - selectable
   // or not - used only as an occluder. [bestFace] below is selectable-only, so
   // without this a dimmed/non-selectable part in front would not block a pick
@@ -2176,6 +2203,7 @@ HoverHit? hitTestComponentInstanceEntities({
       if (partGeometry.partId != instance.partId) continue;
       for (final body in partGeometry.bodies) {
         final mesh = body.mesh;
+        if (facesOccludeOtherHits) drawnMeshes.add((mesh, transform));
         if (facesOccludeOtherHits && (!selectable || !(filter.face || filter.body))) {
           // Occluder-only pass (a non-selectable instance, or a filter with no
           // face/body kind): only the nearest face depth is needed.
@@ -2266,6 +2294,8 @@ HoverHit? hitTestComponentInstanceEntities({
             bestFace = hit;
             bestFaceOccurrenceKey = occurrenceKey;
             bestFaceBodyId = body.bodyId;
+            bestFaceMesh = mesh;
+            bestFaceTransform = transform;
           }
           if (facesOccludeOtherHits && hit != null && (nearestOccluderRayT == null || hit.rayT < nearestOccluderRayT)) {
             nearestOccluderRayT = hit.rayT;
@@ -2286,7 +2316,50 @@ HoverHit? hitTestComponentInstanceEntities({
   if (facesOccludeOtherHits && nearestOccluderRayT != null) {
     final limit = nearestOccluderRayT + kFaceOcclusionEpsilon;
     if (bestVertex != null && bestVertex.rayT > limit) bestVertex = null;
-    if (bestEdge != null && bestEdge.rayT > limit) bestEdge = null;
+    if (bestEdge != null && bestEdge.rayT > limit) {
+      // Bug report 2026-12-16 (the concave edge, as [hitTestBodies]): an edge on the nearest face's boundary is judged by its OWN sight
+      // line, not the cursor's. The face must be the nearest drawn one (a nearer face of another instance still hides the edge), in the
+      // same instance and Body as the edge, and list it in its boundary. The edge's segments and every drawn triangle are carried into
+      // the ray's frame by their instance's transform, so the test runs where the ray does.
+      final face = bestFace;
+      final faceMesh = bestFaceMesh;
+      final faceTransform = bestFaceTransform;
+      final edge = bestEdge;
+      var inSight = false;
+      if (face != null &&
+          faceMesh != null &&
+          faceTransform != null &&
+          face.rayT <= limit &&
+          edge.entity.occurrenceId == bestFaceOccurrenceKey &&
+          edge.entity.bodyId == bestFaceBodyId) {
+        final loops = faceMesh.faceEdgeIds;
+        final faceId = face.entity.id;
+        if (faceId >= 0 && faceId < loops.length && loops[faceId].contains(edge.entity.id)) {
+          inSight = _edgeIsInSightAlongItsOwnLine(
+            ray: ray,
+            orthographicHalfHeight: orthographicHalfHeight,
+            // Only the picked edge's segments are carried into the ray's frame (the helper reads no other).
+            segments: [
+              for (final (i, seg) in edgeSegmentsFromMesh(faceMesh).indexed)
+                if (i < faceMesh.edgeIds.length && faceMesh.edgeIds[i] == edge.entity.id)
+                  (faceTransform.transformed3(seg.$1), faceTransform.transformed3(seg.$2))
+                else
+                  (vm.Vector3.zero(), vm.Vector3.zero()),
+            ],
+            segmentEdgeIds: faceMesh.edgeIds,
+            edgeId: edge.entity.id,
+            occluderTriangles: () sync* {
+              for (final (mesh, transform) in drawnMeshes) {
+                for (final t in trianglesFromMesh(mesh)) {
+                  yield (transform.transformed3(t.$1), transform.transformed3(t.$2), transform.transformed3(t.$3));
+                }
+              }
+            }(),
+          );
+        }
+      }
+      if (!inSight) bestEdge = null;
+    }
     if (bestFace != null && bestFace.rayT > limit) bestFace = null;
   }
 

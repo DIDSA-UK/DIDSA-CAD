@@ -4436,3 +4436,15 @@ the app build (screenshots in `docs/assembly-tree/d6-screenshots/` are test rend
   client still offers it. The Orbit View right-click fallback is checked by reading only.
 - **Merged 17 Dec** (#477). Next: W1c (VR), whose brief needs W1a; until it lands, VR makes linked offsets without showing the group and may
   drop it on its own round trip.
+
+## 2026-12-17 — W2: Edit Alone / Make Focus follow-ups, Flutter (`docs/bug-report-2026-12-16-plan.md`, W2 and "W2 as built", PR #478, merged 17 Dec)
+
+- **Fixed:**
+  - **Root id sent where the focused Part is meant** (404 or the wrong Part): Assign Material (and its answer no longer replaces the root as `_part`), Part Properties, the gear / rack / bevel / planetary edit screens, and the Pattern and Loft coarse stand-ins. The bevel-pair / planetary job previews, `getJobStatus` and `cancelJob` stay on the root on purpose (a job is only started on a just-made root Part); the plan's table gives each call's decision.
+  - **Stale assembly mesh under focus:** a committed change on a focused Part refreshes `_assemblyMesh` once, 600 ms after the last one, so the other placements ("used 2 x") and nested components update. A slower, older answer can no longer land over a newer one.
+  - **Concave edges of placed components** are as easy to pick as the root's: `hitTestComponentInstanceEntities` uses the `hitTestBodies` sight-line rule through a shared helper, in world space with each instance's transform.
+- **Not done:** `_assemblyInstanceBounds` is untouched, and `widget.bodies` is not moved to world space in `reframeCameraIfStillFollowing` / `_syncZoomBounds` (the two go together). Open and undecided: `_refreshSectionPreview` under focus (mixed frames in one request), `_exportPart` and `AiModellingScreen(existingPartId)` (root now; the owner decides).
+- **Tests:** five widget tests in the "Edit Alone" group and six hit-test tests (three that fail on the old code, three guards); each widget test and the three hit-tests fail on the code before. The Loft stand-in fix has no test. `flutter analyze` clean; whole `flutter test` suite after the review fixes: 5360 passed, 68 skipped.
+- **Review:** `/code-review high` on #478: five nits, no bug; four fixed (out-of-order mesh answer, refresh gated on a mesh that may still be in flight, per-hover segment work, a comment), one left (every drawn triangle is carried when the new branch runs).
+- **Not verified:** anything on a device (the feel of picking a concave edge, the refresh pause with a large assembly); the real backend (the widget tests use the in-memory fake, so the routes the fixes now name, e.g. `PUT .../bodies/{id}/material` on a component Part, are checked only as paths).
+- **Merged 17 Dec** (#478). Next: W4 (Split keep / discard) and W5 (review findings in older code) both touch `part_screen.dart`; run them one after another.

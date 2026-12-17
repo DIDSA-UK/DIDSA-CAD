@@ -10,6 +10,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:didsa_cad_client/gear/gear_design_screen.dart';
+import 'package:didsa_cad_client/materials/part_properties_screen.dart';
 import 'package:didsa_cad_client/api/document_api_client.dart';
 import 'package:didsa_cad_client/api/sketch_api_client.dart';
 import 'package:didsa_cad_client/appearance/appearance_panel.dart';
@@ -12759,6 +12761,197 @@ void main() {
 
       expect(cascadeCalls, ['GET occ-1-part occ1-sketch', 'DELETE occ-1-part occ1-sketch']);
       expect(find.text('Sketch 1'), findsNothing, reason: 'the tree is refreshed from the edited part');
+      expect(tester.takeException(), isNull);
+    });
+
+    // W2 of the bug-report plan: every other call that named the root where the focused Part is meant. Each test fails on the code before it.
+    http.Response ok(Object? body) => http.Response(jsonEncode(body), 200, headers: {'content-type': 'application/json'});
+
+    /// The edited part (occ-1's) holds one boss, `occ1-extrude`, whose Body is `occ1-extrude`.
+    void seedBoss(_FakeDocumentBackend backend) {
+      backend.extraPartFeatures['occ-1-part'] = [
+        {'type': 'sketch', 'id': 'occ1-sketch', 'sketch_id': 'occ1-sketch-s', 'locked': true},
+        {'type': 'extrude', 'id': 'occ1-extrude', 'sketch_feature_id': 'occ1-sketch', 'extrude_type': 'boss', 'start_distance': 0.0,
+         'end_distance': 10.0, 'locked': false},
+      ];
+    }
+
+    Future<http.Response?> bossMesh(http.Request request) async {
+      if (request.method == 'GET' && request.url.path == '/document/parts/occ-1-part/mesh') {
+        return ok([
+          {'body_id': 'occ1-extrude', 'source': 'computed', 'mesh': _FakeDocumentBackend._placeholderMesh},
+        ]);
+      }
+      return null;
+    }
+
+    testWidgets('bug report 2026-12-16 (W2): Assign Material sets the Body on the part edited alone, and its answer is not made the root', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final puts = <String>[];
+      late _FakeDocumentBackend backend;
+      backend = await open(tester, intercept: (request) async {
+        if (request.method == 'PUT' && request.url.path.endsWith('/material')) {
+          puts.add(request.url.path);
+          // The real backend answers with the Part the Body is in: here the edited one, which is not the document's root.
+          return ok({'id': 'occ-1-part', 'name': 'Edited Part', 'feature_ids': <String>[]});
+        }
+        return bossMesh(request);
+      });
+      seedBoss(backend);
+      await menuAction(tester, 'occ-1', 'Edit Alone');
+      await _pumpUntil(tester, () => find.text('Sketch 1').evaluate().isNotEmpty);
+
+      final tree = _TreeProbe(tester);
+      tree.model.setOpen('#bodies', true);
+      await settle(tester);
+      tree.view.onRowContextMenu!(tree.rowOf('#body:occ1-extrude'), const Offset(300, 200));
+      await settle(tester);
+      await tester.tap(find.text('Assign Material'));
+      await settle(tester);
+      await tester.tap(find.text('ABS'));
+      await settle(tester);
+
+      expect(puts, ['/document/parts/occ-1-part/bodies/occ1-extrude/material']);
+      // Done: back at the root, which is still the document's own (the answer was the edited Part, not the root).
+      await tester.tap(done);
+      await settle(tester);
+      expect(find.text('Part 1'), findsWidgets, reason: 'the root was not replaced by the edited part');
+      expect(find.text('Edited Part'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('bug report 2026-12-16 (W2): Part Properties under Edit Alone is the edited part\'s', (tester) async {
+      final reads = <String>[];
+      final backend = await open(tester, intercept: (request) async {
+        final path = request.url.path;
+        if (request.method == 'GET' && path == '/document/parts/occ-1-part') {
+          return ok({'id': 'occ-1-part', 'name': 'Edited Part', 'feature_ids': <String>[]});
+        }
+        if (request.method == 'GET' && path.endsWith('/mass-properties')) {
+          reads.add(path);
+          return ok({'bodies': <Object>[], 'total_volume_mm3': 0.0, 'total_mass_g': 0.0});
+        }
+        return null;
+      });
+      seedBoss(backend);
+      await menuAction(tester, 'occ-1', 'Edit Alone');
+      await _pumpUntil(tester, () => find.text('Sketch 1').evaluate().isNotEmpty);
+      await tapStartCommand(tester, 'Properties', tab: 'evaluate');
+      await settle(tester);
+
+      expect(find.byType(PartPropertiesScreen), findsOneWidget);
+      expect(reads, ['/document/parts/occ-1-part/mass-properties']);
+      expect(find.descendant(of: find.byType(PartPropertiesScreen), matching: find.text('Edited Part')), findsWidgets,
+          reason: 'the screen was opened on the root Part');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('bug report 2026-12-16 (W2): a gear feature of the part edited alone is reopened on that part', (tester) async {
+      final gearRequests = <String>[];
+      final backend = await open(tester, intercept: (request) async {
+        if (request.url.path.contains('gear-features')) {
+          gearRequests.add('${request.method} ${request.url.path}');
+          return http.Response('{"detail": "stop here"}', 404);
+        }
+        return null;
+      });
+      backend.extraPartFeatures['occ-1-part'] = [
+        {'type': 'gear', 'id': 'occ1-gear', 'locked': false},
+      ];
+      await menuAction(tester, 'occ-1', 'Edit Alone');
+      await _pumpUntil(tester, () => find.text('Gear 1').evaluate().isNotEmpty || find.textContaining('Gear').evaluate().isNotEmpty);
+
+      final tree = _TreeProbe(tester);
+      tree.view.onRowContextMenu!(tree.rowOf('#feature:occ1-gear'), const Offset(300, 200));
+      await settle(tester);
+      await tester.tap(find.text('Edit').first);
+      await settle(tester);
+
+      expect(find.byType(GearDesignScreen), findsOneWidget);
+      expect(gearRequests, isNotEmpty);
+      expect(gearRequests.every((r) => r.contains('/parts/occ-1-part/')), isTrue, reason: 'asked of the root instead: $gearRequests');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('bug report 2026-12-16 (W2): the Pattern\'s coarse stand-in is asked of the part edited alone', (tester) async {
+      final coarse = <String>[];
+      final created = <String>[];
+      late _FakeDocumentBackend backend;
+      backend = await open(tester, intercept: (request) async {
+        final path = request.url.path;
+        if (request.method == 'POST' && path.endsWith('/pattern-features/coarse-preview')) {
+          coarse.add(path);
+          return ok(<Object>[]);
+        }
+        if (request.method == 'POST' && path.endsWith('/pattern-features')) {
+          created.add(path);
+          // As the fake does for the root: the new feature, so the live preview carries on.
+          return ok({'type': 'pattern', 'id': 'occ1-pattern', 'locked': false, ...jsonDecode(request.body) as Map<String, dynamic>});
+        }
+        return bossMesh(request);
+      });
+      seedBoss(backend);
+      await menuAction(tester, 'occ-1', 'Edit Alone');
+      await _pumpUntil(tester, () => find.text('Sketch 1').evaluate().isNotEmpty);
+
+      await tapStartCommand(tester, 'Pattern');
+      await tester.ensureVisible(find.byKey(const ValueKey('pattern-tab-body')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('pattern-tab-body')));
+      await tester.pump();
+      tester.widget<PartViewport>(find.byType(PartViewport)).onSelectionToggle!(
+            const SelectionEntityRef(kind: SelectionEntityKind.face, bodyId: 'occ1-extrude', id: 5),
+          );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.ensureVisible(find.text('X').first);
+      await tester.tap(find.text('X').first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 700));
+
+      expect(created, ['/document/parts/occ-1-part/pattern-features']);
+      expect(coarse, ['/document/parts/occ-1-part/pattern-features/coarse-preview']);
+      expect(backend.patternMirrorRequests.where((r) => r.path.contains('/part-1/')), isEmpty, reason: 'the root was asked');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('bug report 2026-12-16 (W2): a committed change on the part edited alone refreshes the assembly mesh, once, after a pause', (tester) async {
+      var assemblyMeshReads = 0;
+      late _FakeDocumentBackend backend;
+      backend = await open(tester, intercept: (request) async {
+        final path = request.url.path;
+        if (request.method == 'GET' && path == '/document/parts/part-1/assembly-mesh') assemblyMeshReads++;
+        final match = RegExp(r'^/document/parts/([^/]+)/features/([^/]+)/cascade(-preview)?$').firstMatch(path);
+        if (match == null) return null;
+        if (match.group(3) != null) return ok({'feature_ids': ['occ1-sketch']});
+        backend.extraPartFeatures['occ-1-part'] = [];
+        return ok({'deleted_feature_ids': ['occ1-sketch'], 'deleted_sketch_ids': ['occ1-sketch-s']});
+      });
+      backend.extraPartFeatures['occ-1-part'] = [
+        {'type': 'sketch', 'id': 'occ1-sketch', 'sketch_id': 'occ1-sketch-s', 'locked': false},
+      ];
+      await menuAction(tester, 'occ-1', 'Edit Alone');
+      await _pumpUntil(tester, () => find.text('Sketch 1').evaluate().isNotEmpty);
+      await tester.pump(const Duration(seconds: 2)); // whatever entering the focus fetched has landed
+      final afterEntering = assemblyMeshReads;
+      expect(afterEntering, greaterThan(0));
+
+      final tree = _TreeProbe(tester);
+      tree.view.onRowContextMenu!(tree.rowOf('#feature:occ1-sketch'), const Offset(300, 200));
+      await settle(tester);
+      final deleteEntry = find.widgetWithText(PopupMenuItem<FeatureContextMenuAction>, 'Delete');
+      await tester.ensureVisible(deleteEntry);
+      await tester.pump();
+      await tester.tap(deleteEntry);
+      await tester.pump();
+      await _pumpUntil(tester, () => find.byType(AlertDialog).evaluate().isNotEmpty);
+      await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Delete')));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(assemblyMeshReads, afterEntering, reason: 'debounced: not at the moment of the change');
+      await tester.pump(const Duration(seconds: 2));
+      expect(assemblyMeshReads, afterEntering + 1, reason: 'the other placements are fetched once after the change');
+      await tester.pump(const Duration(seconds: 2));
+      expect(assemblyMeshReads, afterEntering + 1);
       expect(tester.takeException(), isNull);
     });
 
