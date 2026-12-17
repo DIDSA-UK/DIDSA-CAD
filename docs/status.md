@@ -4475,3 +4475,11 @@ the app build (screenshots in `docs/assembly-tree/d6-screenshots/` are test rend
   `bevel_pair` modules were not run (they do not touch Thicken).
 - **Not done:** the Flutter client does not show the warning yet (it ignores the new field); the VR client likewise. A Thicken above the cap
   is unchecked. `BRepAlgoAPI_Check` was not run on the owner's file.
+- **Review:** `/code-review high` on #479: one important (the check also ran in validation and rollback computes whose answer is dropped) and four nits. Fixed: the check runs
+  only in a real rebuild, once; responses read the cache; the cap's comment and these notes say it bounds face count, not time; two tests added.
+  `/code-review medium` on the fix: one important left as a **known limit**, three nits left. The limit: a Thicken that overlaps itself pays 1.2 to 1.8 s (the repro) on every
+  rebuild of it or of anything upstream (a sketch edit, then a mesh read), on the request thread; a clean Thicken pays about 45 ms. Bounding that needs the check off the
+  request thread or lazy, which is a larger change; do it if the owner finds an edit slow. Nits left: a native OCCT fault in the check is not catchable by `except Exception`;
+  the response helper swallows an `HTTPException` as `warnings: []` (the convention of the other warning responses); the PATCH-thickness assertion alone would pass on a
+  stale cache (the PATCH-to-a-clean-surface test covers invalidation).
+- **Merged 17 Dec** (#479). Next: W4 (Split keep / discard) and W5; W1c (VR linked offset) is open.
