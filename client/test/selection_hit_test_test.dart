@@ -2087,4 +2087,183 @@ void main() {
       expect(hit, isNull);
     });
   });
+
+  group('bug report 2026-12-16: a concave edge of a placed component is not hidden by the faces it bounds', () {
+    // hitTestBodies' V-groove (its group above), as a Part of its own placed by a transform: the edge (id 4) runs along Y at world
+    // x=0.06, z=10 and its two faces rise towards the camera at the origin, so the ray meets face 0 at z~9.94, three times
+    // kFaceOcclusionEpsilon in front of the edge, with the edge ~4.3 px off the cursor. [local] carries a world point into the Part's
+    // own frame, the inverse of the placement; the instance's worldTransform puts it back.
+    AssemblyBodyGeometryDto groove(String partId, List<double> Function(List<double> world) local,
+        {List<List<int>> faceEdgeIds = const [[4], [4]]}) {
+      List<List<double>> all(List<List<double>> world) => [for (final w in world) local(w)];
+      final v = all(const [
+        [0.06, -1, 10],
+        [0.06, 1, 10],
+        [-2, 1, 8],
+        [-2, -1, 8],
+        [2.06, 1, 8],
+        [2.06, -1, 8],
+      ]);
+      final e = all(const [
+        [0.06, -1, 10],
+        [0.06, 1, 10],
+      ]);
+      return AssemblyBodyGeometryDto(partId: partId, bodies: [
+        BodyMeshDto(
+          bodyId: 'groove',
+          source: 'computed',
+          mesh: MeshDto(
+            vertices: v,
+            normals: const [],
+            triangleIndices: const [
+              [0, 1, 2],
+              [0, 2, 3],
+              [0, 4, 1],
+              [0, 5, 4],
+            ],
+            faceIds: const [0, 0, 1, 1],
+            faceEdgeIds: faceEdgeIds,
+            topologyVertices: const [],
+            topologyVertexIds: const [],
+            edges: [...e[0], ...e[1]],
+            edgeIds: const [4],
+          ),
+        ),
+      ]);
+    }
+
+    // A sheet at world z=5 over the cursor, as its own Part.
+    AssemblyBodyGeometryDto sheet(String partId, {List<List<int>> faceEdgeIds = const []}) => AssemblyBodyGeometryDto(partId: partId, bodies: [
+          BodyMeshDto(
+            bodyId: 'sheet',
+            source: 'computed',
+            mesh: MeshDto(
+              vertices: const [
+                [-1, -1, 5],
+                [1, -1, 5],
+                [0, 1, 5],
+              ],
+              normals: const [],
+              triangleIndices: const [
+                [0, 1, 2],
+              ],
+              faceIds: const [0],
+              faceEdgeIds: faceEdgeIds,
+              topologyVertices: const [],
+              topologyVertexIds: const [],
+              edges: const [],
+              edgeIds: const [],
+            ),
+          ),
+        ]);
+
+    List<double> shifted(List<double> w) => [w[0] - 5, w[1], w[2] - 3]; // the placement below translates by (5, 0, 3)
+    final shiftedBy = RigidTransformDto(translation: [5, 0, 3], rotationAxis: [0, 0, 0], rotationAngleDegrees: 0);
+    // 90 degrees about Z takes a local (x, y, z) to the world (-y, x, z), so a world point is local (y, -x, z).
+    List<double> turned(List<double> w) => [w[1], -w[0], w[2]];
+    final turnedBy = RigidTransformDto(translation: [0, 0, 0], rotationAxis: [0, 0, 1], rotationAngleDegrees: 90);
+    const edgeAndFace = SelectionFilterState(vertex: false, edge: true, face: true, body: false);
+
+    HoverHit? pick(List<AssemblyOccurrenceInstanceDto> instances, List<AssemblyBodyGeometryDto> geometry,
+        {Set<String>? selectable, double? orthographicHalfHeight}) =>
+        hitTestComponentInstanceEntities(
+          ray: straightDownZ,
+          viewportSize: viewportSize,
+          instances: instances,
+          geometry: geometry,
+          selectableOccurrencePaths: selectable ?? {for (final i in instances) i.occurrencePath.join('/')},
+          filter: edgeAndFace,
+          facesOccludeOtherHits: true,
+          orthographicHalfHeight: orthographicHalfHeight,
+        );
+
+    test('the groove edge of a translated instance is picked, not the face in front of it', () {
+      final hit = pick(
+        [AssemblyOccurrenceInstanceDto(occurrencePath: const ['occ-1'], partId: 'g', worldTransform: shiftedBy)],
+        [groove('g', shifted)],
+      );
+      expect(hit?.entity.kind, SelectionEntityKind.edge);
+      expect(hit?.entity.id, 4);
+      expect(hit?.entity.bodyId, 'groove');
+      expect(hit?.entity.occurrenceId, 'occ-1');
+    });
+
+    test('the same in a rotated instance: the sight line is tested in the frame of the edge, not the Part\'s own', () {
+      final hit = pick(
+        [AssemblyOccurrenceInstanceDto(occurrencePath: const ['occ-1'], partId: 'g', worldTransform: turnedBy)],
+        [groove('g', turned)],
+      );
+      expect(hit?.entity.kind, SelectionEntityKind.edge);
+      expect(hit?.entity.occurrenceId, 'occ-1');
+    });
+
+    test('the same under an orthographic camera', () {
+      final hit = pick(
+        [AssemblyOccurrenceInstanceDto(occurrencePath: const ['occ-1'], partId: 'g', worldTransform: shiftedBy)],
+        [groove('g', shifted)],
+        orthographicHalfHeight: 50,
+      );
+      expect(hit?.entity.kind, SelectionEntityKind.edge);
+      expect(hit?.entity.id, 4);
+    });
+
+    test('an edge the nearest face does not bound is still hidden by it (no regression)', () {
+      final hit = pick(
+        [AssemblyOccurrenceInstanceDto(occurrencePath: const ['occ-1'], partId: 'g', worldTransform: shiftedBy)],
+        [groove('g', shifted, faceEdgeIds: const [[9], [9]])],
+      );
+      expect(hit?.entity.kind, SelectionEntityKind.face);
+    });
+
+    test('an edge that bounds the nearest face but is really out of sight stays hidden', () {
+      // The sheet bounds edge 4 (as a cylinder's side face bounds the far half of its bottom circle) and sits over it: the edge's own
+      // sight line meets the sheet first.
+      final hit = pick(
+        [AssemblyOccurrenceInstanceDto(occurrencePath: const ['occ-1'], partId: 'w', worldTransform: shiftedBy)],
+        [
+          AssemblyBodyGeometryDto(partId: 'w', bodies: [
+            BodyMeshDto(
+              bodyId: 'wrap',
+              source: 'computed',
+              mesh: MeshDto(
+                vertices: const [
+                  [-6, -1, 2],
+                  [-4, -1, 2],
+                  [-5, 1, 2],
+                ],
+                normals: const [],
+                triangleIndices: const [
+                  [0, 1, 2],
+                ],
+                faceIds: const [0],
+                faceEdgeIds: const [
+                  [4],
+                ],
+                topologyVertices: const [],
+                topologyVertexIds: const [],
+                edges: const [-4.94, -1, 7, -4.94, 1, 7],
+                edgeIds: const [4],
+              ),
+            ),
+          ]),
+        ],
+      );
+      expect(hit?.entity.kind, SelectionEntityKind.face);
+    });
+
+    test('a face of another instance in front of the edge still hides it', () {
+      // The groove edge is in view of its own faces, but a sheet of a second instance lies between it and the eye.
+      final hit = pick(
+        [
+          AssemblyOccurrenceInstanceDto(occurrencePath: const ['groove'], partId: 'g', worldTransform: shiftedBy),
+          AssemblyOccurrenceInstanceDto(
+              occurrencePath: const ['sheet'], partId: 's', worldTransform: RigidTransformDto(translation: [0, 0, 0], rotationAxis: [0, 0, 0], rotationAngleDegrees: 0)),
+        ],
+        [groove('g', shifted), sheet('s')],
+        selectable: const {'groove'},
+      );
+      expect(hit, isNull, reason: 'the sheet is not selectable and covers the groove: nothing behind it is offered');
+    });
+  });
+
 }

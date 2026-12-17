@@ -13670,6 +13670,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     _extrudeDebounce?.cancel();
     _surfaceDebounce?.cancel();
     _sectionPreviewDebounce?.cancel();
+    _focusAssemblyMeshTimer?.cancel();
     _busyOverlayTimer?.cancel();
     _serverSyncTimer?.cancel();
     _statusUnlisten?.call();
@@ -13846,9 +13847,13 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (part == null) return;
     final partId = _focusPartId;
     var applied = false;
+    // The first read of a Part's features (entering a focus, opening a document) is not a change to it: the assembly mesh is fetched for
+    // those by their own callers.
+    var wasRead = false;
     await _featuresCall.run(() => _api.listFeatures(partId), (List<FeatureDto> features) {
       if (!mounted || partId != _focusPartIdOrNull) return;
       applied = true;
+      wasRead = _featuresPartId == partId;
       setState(() {
         _features = features;
         _featuresPartId = partId;
@@ -13859,6 +13864,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (!applied) return;
     // D6 (#17): the rollback bar remembered for this document comes back once the Part's features are in hand.
     unawaited(_restoreBarPoint(partId));
+    if (wasRead) _scheduleFocusAssemblyMeshRefresh();
     // Bug fix (bug report: "when orbiting a part, it sometimes orbits about
     // the wrong point"): this is the app's one real "a committed change just
     // landed" choke point (every feature create/update/delete confirm and
@@ -13867,6 +13873,32 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     // own doc comment for why re-centring belongs here and not in the
     // continuous mesh-sync path.
     _viewportKey.currentState?.reframeCameraIfStillFollowing();
+  }
+
+  /// Bug report 2026-12-16 (W2): under Edit Alone / Make Focus [_assemblyMesh] was fetched when the focus began and never again, so the
+  /// other placements of the edited Part ("used 2 x") and its nested components kept the old geometry until the focus ended. A committed
+  /// change ([_refreshFeatures] is where every create / edit / delete lands) asks for it again, once the edits stop for
+  /// [_focusAssemblyMeshDelay]: the fetch is the whole assembly's mesh, too heavy for every confirm of a quick run of them.
+  Timer? _focusAssemblyMeshTimer;
+
+  static const Duration _focusAssemblyMeshDelay = Duration(milliseconds: 600);
+
+  void _scheduleFocusAssemblyMeshRefresh() {
+    // Only while the screen shows a component Part inside the root and an assembly mesh is on screen to go stale.
+    if (_assemblyMesh == null || !(_focusStack?.isFocused ?? false)) return;
+    _focusAssemblyMeshTimer?.cancel();
+    _focusAssemblyMeshTimer = Timer(_focusAssemblyMeshDelay, () async {
+      _focusAssemblyMeshTimer = null;
+      // The focus may have ended in the meantime: leaving it fetches the mesh itself.
+      if (!mounted || !(_focusStack?.isFocused ?? false)) return;
+      try {
+        await _refreshAssemblyMesh();
+      } on ApiException catch (e) {
+        debugPrint('focus assembly mesh refresh failed: ${e.message}'); // Best effort: the old picture stays.
+      } catch (e, st) {
+        debugPrint('focus assembly mesh refresh failed: $e\n$st');
+      }
+    });
   }
 
   /// Assembly support Phase 3: fetches [_focusStack]'s currently-primary
@@ -14961,12 +14993,14 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     MergeMode merge = MergeMode.keepSeparate,
     List<String> toolFeatureIds = const [],
   }) async {
-    final part = _part;
-    if (part == null) return;
+    if (_part == null) return;
+    // Edit Alone / Make Focus: the Pattern is created on the focused Part ([_focusPartId]), so its stand-in is previewed there; the root
+    // may not hold the source Bodies (a 404 here is swallowed, and the stand-in would silently never show).
+    final partId = _focusPartId;
     List<BodyMeshDto> coarse;
     try {
       coarse = await _api.previewPatternFeatureCoarse(
-        part.id,
+        partId,
         sourceBodyIds: sourceBodyIds,
         sourceFeatureIds: sourceFeatureIds,
         patternType: patternType,
@@ -15007,12 +15041,13 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     double? thickness,
     List<List<SketchEntityRefDto>> guideCurves = const [],
   }) async {
-    final part = _part;
-    if (part == null) return;
+    if (_part == null) return;
+    // As [_showPatternCreateCoarsePreview]: the focused Part is the one the Loft is created on.
+    final partId = _focusPartId;
     List<BodyMeshDto> coarse;
     try {
       coarse = await _api.previewLoftFeatureCoarse(
-        part.id,
+        partId,
         sections: sections,
         mode: mode,
         ruled: ruled,
@@ -15078,6 +15113,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// hold (which may have already changed, or belong to a screen that
   /// isn't even mounted any more, by the time this resolves).
   Future<void> _showJobCoarsePreview(PendingFeatureJob pending) async {
+    // The root on purpose, not [_focusPartId]: a job is only ever started by the Bevel / Gear Chain design screens, on a Part they have
+    // just created, and [_checkForPendingJob] tracks it only when that Part is this screen's root (nothing is focused yet).
     final part = _part;
     if (part == null) return;
     List<BodyMeshDto> coarse;
@@ -15105,7 +15142,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// retried next tick.
   Future<void> _pollJob() async {
     final job = _activeJob;
-    final part = _part;
+    final part = _part; // The root on purpose: see [_showJobCoarsePreview].
     if (job == null || part == null) return;
     JobStatusDto status;
     try {
@@ -15213,7 +15250,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// the orphaned-build state this whole mechanism exists to avoid.
   Future<void> _cancelActiveJob() async {
     final job = _activeJob;
-    final part = _part;
+    final part = _part; // The root on purpose: see [_showJobCoarsePreview].
     if (job == null || part == null) return;
     try {
       await _api.cancelJob(part.id, job.jobId);
@@ -18866,7 +18903,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// same "harmless no-op when nothing changed" reasoning [_openSketch]'s
   /// own post-navigation refresh already relies on.
   Future<void> _openGearScreenForEdit(FeatureDto feature) async {
-    final partId = _part?.id;
+    // The feature belongs to the focused Part (Edit Alone / Make Focus): the design screen reads and patches it there.
+    final partId = _focusPartIdOrNull;
     if (partId == null) return;
     // D6 (#17): these screens build their own client (no insert_before), so what they make would be appended past the rolled-back features.
     // Roll forward first, as an edit of a later feature does; the bar does not come back on its own.
@@ -18880,6 +18918,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         await Navigator.of(context).push(
           MaterialPageRoute(
             builder: (_) => GearDesignScreen(
+              documentApi: widget.documentApi, // null in the app (the screen makes its own client, see above); a test's fake
               initialKind: feature.type == 'rack' ? GearDesignKind.rack : GearDesignKind.external,
               editingPartId: partId,
               editingFeatureId: feature.id,
@@ -18891,6 +18930,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         await Navigator.of(context).push(
           MaterialPageRoute(
             builder: (_) => BevelDesignScreen(
+              documentApi: widget.documentApi, // null in the app (the screen makes its own client, see above); a test's fake
               initialMode: feature.type == 'bevel_pair' ? BevelMultiKind.pair : BevelMultiKind.gear,
               editingPartId: partId,
               editingFeatureId: feature.id,
@@ -18902,6 +18942,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         await Navigator.of(context).push(
           MaterialPageRoute(
             builder: (_) => GearChainDesignScreen(
+              documentApi: widget.documentApi, // null in the app (the screen makes its own client, see above); a test's fake
               initialMode: feature.type == 'planetary_gear' ? GearMultiKind.planetary : GearMultiKind.chain,
               editingPartId: partId,
               editingFeatureId: feature.id,
@@ -19184,11 +19225,21 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// Part - see `PartPropertiesScreen`'s own doc comment for why this is a
   /// File-menu entry rather than a Settings-page one.
   Future<void> _openPartProperties() async {
-    final part = _part;
-    if (part == null) return;
+    final root = _part;
+    if (root == null) return;
     setState(() => _toolbarOpen = false);
+    // Edit Alone / Make Focus: the Part on screen is the focused one, so its properties (part number, material, mass) are what is shown and
+    // saved; `_part` stays the root. At the root they are the same Part.
+    final partId = _focusPartId;
+    PartDto? part = partId == root.id ? root : null;
+    if (part == null) {
+      await _runGuarded(() async {
+        part = await _api.getPart(partId);
+      }, marksDirty: false);
+      if (!mounted || part == null) return;
+    }
     await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => PartPropertiesScreen(api: _api, part: part)),
+      MaterialPageRoute(builder: (_) => PartPropertiesScreen(api: _api, part: part!)),
     );
     // PartPropertiesScreen may have changed Part Properties/material
     // assignment via its own direct API calls - refetch rather than
@@ -19196,8 +19247,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     // user backs out mid-edit after a save already went through.
     if (!mounted) return;
     await _runGuarded(() async {
-      final refreshed = await _api.getPart(part.id);
-      if (mounted) setState(() => _part = refreshed);
+      final refreshed = await _api.getPart(partId);
+      if (mounted && _part?.id == refreshed.id) setState(() => _part = refreshed);
     });
   }
 
@@ -19206,13 +19257,15 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// the backend's dedicated endpoint - see `PartDto.bodyMaterialAssignments`/
   /// `DocumentApiClient.setBodyMaterial`.
   Future<void> _assignMaterialToBody(String bodyId) async {
-    final part = _part;
-    if (part == null) return;
+    if (_part == null) return;
+    // The Body is one of the focused Part's (Edit Alone / Make Focus), so it is set there; the answer is that Part, and replaces `_part`
+    // only when that is the root (a component's Part in `_part` would make it the document's root).
+    final partId = _focusPartId;
     final result = await showMaterialPickerSheet(context, isBodyOverride: true);
     if (!mounted || result == null) return;
     await _runGuarded(() async {
-      final updated = await _api.setBodyMaterial(part.id, bodyId, result.assignment);
-      if (mounted) setState(() => _part = updated);
+      final updated = await _api.setBodyMaterial(partId, bodyId, result.assignment);
+      if (mounted && _part?.id == updated.id) setState(() => _part = updated);
     });
   }
 
