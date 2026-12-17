@@ -1525,7 +1525,7 @@ def _feature_response_unflagged(part: Part, feature: Feature) -> FeatureResponse
         try:
             compute_part_bodies(part)
             split_warnings = cached_feature_warnings(part, feature.id)
-        except HTTPException:
+        except Exception:  # noqa: BLE001 - a warning read must never fail the Split's own response
             logger.warning("SplitFeature %s could not be resolved for its response", feature.id)
             split_warnings = []
         return SplitFeatureResponse(

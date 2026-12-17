@@ -1096,8 +1096,10 @@ class _FakeDocumentBackend {
       if (index == -1) {
         return http.Response('not found: feature', 404);
       }
+      // The real backend deletes dependants, not everything after: nothing depends on a Delete Body.
+      final reach = features[index]['type'] == 'delete_body' ? [features[index]] : features.sublist(index);
       return _json({
-        'feature_ids': features.sublist(index).map((f) => f['id']).toList(),
+        'feature_ids': reach.map((f) => f['id']).toList(),
       }, 200);
     }
 
@@ -1108,8 +1110,13 @@ class _FakeDocumentBackend {
       if (index == -1) {
         return http.Response('not found: feature', 404);
       }
-      final deleted = features.sublist(index);
-      features.removeRange(index, features.length);
+      final isDeleteBody = features[index]['type'] == 'delete_body'; // nothing depends on a Delete Body
+      final deleted = isDeleteBody ? [features[index]] : features.sublist(index);
+      if (isDeleteBody) {
+        features.removeAt(index);
+      } else {
+        features.removeRange(index, features.length);
+      }
       // Mirror the real backend: the new last Feature (if any survive)
       // becomes unlocked again.
       if (features.isNotEmpty) {
@@ -20037,7 +20044,7 @@ void main() {
     testWidgets('a Split that no longer crosses its Body shows the backend warning in the panel', (tester) async {
       await openSplitEdit(
         tester,
-        warnings: ['split_no_cut: the cutting tool no longer crosses the body, so nothing is split. Edit the Split and pick the tool again.'],
+        warnings: ['split_no_cut: the cutting tool no longer crosses the body, so nothing is split. Delete this Split and make it again with a tool that crosses the body.'],
         meshBodies: [pieceMeshes().first..['body_id'] = 'feature-2'],
       );
 
@@ -20045,6 +20052,56 @@ void main() {
       expect(find.textContaining('split_no_cut'), findsNothing);
       // One piece only: nothing to choose between, so its check cannot be turned off.
       expect(tester.widget<CheckboxListTile>(tile('feature-2')).onChanged, isNull);
+    });
+
+    testWidgets('a Delete Body that also names another Body keeps that Body when its piece is ticked again (review of #481)', (tester) async {
+      final backend = _FakeDocumentBackend(seedFeatures: seed(deleted: [])..add({
+          'type': 'delete_body',
+          'id': 'feature-4',
+          'body_ids': ['feature-2#1', 'other-body'],
+          'locked': false,
+          'produces': 'body',
+        }))
+        ..meshBodies = pieceMeshes();
+      final sketchBackend = _FakeSketchBackend();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PartScreen(
+            documentApi: DocumentApiClient(httpClient: MockClient((request) async => backend.handle(request))),
+            sketchApiFactory: () => SketchApiClient(httpClient: MockClient((r) async => sketchBackend.handle(r))),
+          ),
+        ),
+      );
+      await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
+      await tapQuickButton(tester, 'quick-tree-fab');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await _editFromTree(tester, 'Split 1');
+      await _pumpUntil(tester, () => find.text('Edit Split').evaluate().isNotEmpty);
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(kept(tester, 'feature-2#1'), isFalse);
+      await toggle(tester, 'feature-2#1');
+      await press(tester, 'Confirm');
+
+      // The Delete Body stays, for the other Body only: it is cut down, not deleted.
+      expect(backend.deleteBodyRequests.map((r) => r.method), ['PATCH']);
+      expect(backend.deleteBodyRequests.single.body['body_ids'], ['other-body']);
+      expect(backend.features.where((f) => f['type'] == 'delete_body').single['body_ids'], ['other-body']);
+    });
+
+    testWidgets('a create that fails after a Delete Body was to be removed leaves that Delete Body in place (review of #481)', (tester) async {
+      final backend = await openSplitEdit(tester, deleted: ['feature-2#2']);
+      backend.failDeleteBodyCreate = true;
+
+      await toggle(tester, 'feature-2#2'); // ticked again: its Delete Body is to go
+      await toggle(tester, 'feature-2#0'); // unticked: a new Delete Body is to be made, and refused
+      await press(tester, 'Confirm');
+
+      expect(find.text('Edit Split'), findsOneWidget);
+      expect(backend.features.where((f) => f['type'] == 'delete_body').map((f) => f['body_ids']).toList(), [
+        ['feature-2#2'],
+      ]);
     });
 
     testWidgets('hovering a piece row lights that piece in the viewport and leaving clears it', (tester) async {

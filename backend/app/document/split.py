@@ -601,7 +601,7 @@ def resolve_split(
 
 SPLIT_NO_CUT_WARNING = (
     "split_no_cut: the cutting tool no longer crosses the body, so nothing is split. "
-    "Edit the Split and pick the tool again."
+    "Delete this Split and make it again with a tool that crosses the body."
 )
 
 

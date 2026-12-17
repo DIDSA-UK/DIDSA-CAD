@@ -25300,13 +25300,13 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     // longer makes (its tool changed) is dropped when this is confirmed, and said so here.
     final present = {
       for (final b in _bodies)
-        if (b.bodyId.startsWith('$targetBodyId#') && !b.isSurface) b.bodyId,
+        if (_isSplitPieceId(targetBodyId, b.bodyId) && !b.isSurface) b.bodyId,
     };
     final discarded = <String>{};
     final notices = <String>[];
     for (final owned in _splitOwnedDeleteBodies(feature.id, targetBodyId)) {
       for (final id in owned.bodyIds) {
-        if (!id.startsWith('$targetBodyId#')) continue;
+        if (!_isSplitPieceId(targetBodyId, id)) continue;
         if (present.contains(id)) {
           discarded.add(id);
         } else {
@@ -25345,21 +25345,21 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// mirrors [_confirmMerge]'s shape exactly.
   Future<void> _confirmSplit() async {
     // W4: the pieces the user unticked become Delete Body features after the Split (see [_reconcileSplitDeleteBodies]). If one cannot be
-    // made, those already made are taken back and the panel stays open, so the Split and its Delete Bodies are all there or none are.
+    // made or changed, what was already done is taken back (new ones deleted, edited ones restored) and the panel stays open.
     final partId = _focusPartId;
     final splitId = _previewSplitFeatureId;
     final target = _splitTargetBodyId;
     if (splitId != null && target != null) {
-      final created = <String>[];
+      final undo = <Future<void> Function()>[];
       var done = false;
       await _runGuarded(() async {
         try {
-          await _reconcileSplitDeleteBodies(partId, splitId, target, _splitDiscardedPieceIds, created);
+          await _reconcileSplitDeleteBodies(partId, splitId, target, _splitDiscardedPieceIds, undo);
           done = true;
         } catch (_) {
-          for (final id in created.reversed) {
+          for (final back in undo.reversed) {
             try {
-              await _api.deleteFeature(partId, id);
+              await back();
             } catch (_) {
               // Best effort: the refresh below shows whatever is left.
             }
@@ -25475,13 +25475,17 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
 
   // --- W4: choosing which pieces of a Split to keep ----------------------------
 
+  /// Whether [id] names a piece of a Split of [target]: exactly `<target>#<digits>`. A deeper id (`<target>#0#1`, a piece of a later Split of
+  /// piece 0) is a piece of that other Split, not of this one.
+  static bool _isSplitPieceId(String target, String id) => RegExp('^${RegExp.escape(target)}#\\d+\$').hasMatch(id);
+
   /// Every Body the Split made from [_splitTargetBodyId]: `<target>#0..#N`, or the bare target id when only one piece has any material
   /// (a tool that does not cross the Body). In `#` order, so the rows keep a stable order.
   List<BodyMeshDto> get _splitPieceMeshes {
     final target = _splitTargetBodyId;
     if (target == null || _previewSplitFeatureId == null) return const [];
-    int indexOf(String id) => int.tryParse(id.substring(target.length + 1)) ?? 1 << 30;
-    final pieces = _bodies.where((b) => b.bodyId.startsWith('$target#') && !b.isSurface).toList()
+    int indexOf(String id) => int.parse(id.substring(target.length + 1));
+    final pieces = _bodies.where((b) => _isSplitPieceId(target, b.bodyId) && !b.isSurface).toList()
       ..sort((a, b) => indexOf(a.bodyId).compareTo(indexOf(b.bodyId)));
     if (pieces.isNotEmpty) return pieces;
     return _bodies.where((b) => b.bodyId == target && !b.isSurface).toList();
@@ -25500,10 +25504,22 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     return (six / 6).abs();
   }
 
-  List<SplitPiece> get _splitPieces => [
-        for (final (i, b) in _splitPieceMeshes.indexed)
-          SplitPiece(bodyId: b.bodyId, label: _bodyNames[b.bodyId] ?? 'Piece ${i + 1}', volume: _meshVolume(b.mesh)),
-      ];
+  /// The rows for `SplitPanel`. A volume walks every triangle, and the panel rebuilds on every hover and tick, so the rows are kept while
+  /// the mesh list and the Split are the same ones.
+  List<SplitPiece> get _splitPieces {
+    final cached = _splitPiecesCache;
+    if (cached != null && identical(cached.bodies, _bodies) && cached.target == _splitTargetBodyId && cached.names == _bodyNames.length) {
+      return cached.pieces;
+    }
+    final pieces = [
+      for (final (i, b) in _splitPieceMeshes.indexed)
+        SplitPiece(bodyId: b.bodyId, label: _bodyNames[b.bodyId] ?? 'Piece ${i + 1}', volume: _meshVolume(b.mesh)),
+    ];
+    _splitPiecesCache = (bodies: _bodies, target: _splitTargetBodyId, names: _bodyNames.length, pieces: pieces);
+    return pieces;
+  }
+
+  ({List<BodyMeshDto> bodies, String? target, int names, List<SplitPiece> pieces})? _splitPiecesCache;
 
   /// The Split's own `warnings` (the backend's `split_no_cut`: its tool no longer crosses the Body, so one piece is empty), as lines for
   /// the panel, with `split_no_cut: ` taken off the front.
@@ -25520,7 +25536,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (splitIndex < 0) return const [];
     return [
       for (final f in _features.skip(splitIndex + 1))
-        if (f.type == 'delete_body' && f.bodyIds.any((id) => id.startsWith('$target#'))) f,
+        if (f.type == 'delete_body' && f.bodyIds.any((id) => _isSplitPieceId(target, id))) f,
     ];
   }
 
@@ -25537,23 +25553,31 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     setState(() => _splitPieceHighlight = next);
   }
 
-  /// Makes the Delete Bodies after the Split [splitId] say exactly [discarded] (a set of piece ids): one new Delete Body for the pieces
-  /// not yet deleted, a Delete Body that names a piece now kept or gone cut down or removed. The ids of the Delete Bodies it creates go
-  /// into [created] as it goes, so a failure part way can take them back.
+  /// Makes the Delete Bodies after the Split [splitId] say exactly [discarded] (a set of piece ids): one new Delete Body for each piece not
+  /// yet deleted, and a Delete Body that names a piece now kept or gone cut down (or removed when nothing is left of it). Ids in a Delete
+  /// Body that are not pieces of this Split (a multi-select delete made it) are never touched.
+  ///
+  /// Everything that can be refused is checked first, the new Delete Bodies are made next, and the edits to existing ones come last. Each
+  /// change pushes its own reversal onto [undo], so [_confirmSplit] can put things back if a later step fails.
   Future<void> _reconcileSplitDeleteBodies(
     String partId,
     String splitId,
     String target,
     Set<String> discarded,
-    List<String> created,
+    List<Future<void> Function()> undo,
   ) async {
     final covered = <String>{};
     final present = {for (final b in _splitPieceMeshes) b.bodyId};
+    final patches = <(FeatureDto, List<String>)>[];
+    final removals = <FeatureDto>[];
     for (final owned in _splitOwnedDeleteBodies(splitId, target)) {
-      final remaining = [for (final id in owned.bodyIds) if (discarded.contains(id) && present.contains(id)) id];
-      if (remaining.length == owned.bodyIds.length) {
-        covered.addAll(remaining);
-      } else if (remaining.isEmpty) {
+      final remaining = [
+        for (final id in owned.bodyIds)
+          if (!_isSplitPieceId(target, id) || (discarded.contains(id) && present.contains(id))) id,
+      ];
+      covered.addAll(remaining.where((id) => _isSplitPieceId(target, id)));
+      if (remaining.length == owned.bodyIds.length) continue;
+      if (remaining.isEmpty) {
         // The cascade removes the Delete Body (nothing normally depends on one); anything else it would take is the user's to decide.
         final victims = await _api.previewCascadeDelete(partId, owned.id);
         if (victims.any((id) => id != owned.id)) {
@@ -25562,17 +25586,24 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
             statusCode: 409,
           );
         }
-        await _api.cascadeDeleteFeature(partId, owned.id);
+        removals.add(owned);
       } else {
-        await _api.updateDeleteBodyFeature(partId, owned.id, bodyIds: remaining);
-        covered.addAll(remaining);
+        patches.add((owned, remaining));
       }
     }
     final missing = [for (final id in discarded) if (!covered.contains(id) && present.contains(id)) id];
     // One Delete Body per piece, so the tree shows each choice on its own and unticking one later changes one row.
     for (final id in missing) {
       final feature = await _api.createDeleteBodyFeature(partId, bodyIds: [id]);
-      created.add(feature.id);
+      undo.add(() => _api.deleteFeature(partId, feature.id));
+    }
+    for (final (owned, remaining) in patches) {
+      await _api.updateDeleteBodyFeature(partId, owned.id, bodyIds: remaining);
+      undo.add(() => _api.updateDeleteBodyFeature(partId, owned.id, bodyIds: owned.bodyIds));
+    }
+    for (final owned in removals) {
+      await _api.cascadeDeleteFeature(partId, owned.id);
+      undo.add(() => _api.createDeleteBodyFeature(partId, bodyIds: owned.bodyIds));
     }
   }
 

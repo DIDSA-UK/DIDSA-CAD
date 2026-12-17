@@ -4508,4 +4508,11 @@ the app build (screenshots in `docs/assembly-tree/d6-screenshots/` are test rend
 - **Not verified:** anything on a device (the feel of the list on a phone, the hover on touch); the real backend end to end from the client (the widget tests use the
   in-memory fake, so the Delete Body routes are checked as paths and bodies only); the owner's file; a Split of a Body that is itself a piece of an earlier Split
   (`<target>#0#1`) is covered by the prefix rule but not by a test.
+- **Review:** `/code-review high` on #481: two important, four nits. Fixed: (1) a Delete Body that names a piece **and** another Body (a multi-select delete)
+  was rewritten from the panel's choices alone, so editing the Split could bring the other Body back; the panel now only changes the piece ids (a piece id is exactly
+  `<target>#<digits>`), keeps the rest, and removes the feature only when nothing is left; (2) on an edit, a failed create left earlier deletes and edits
+  applied; now what can be refused is checked first, new Delete Bodies are made first, edits and removals last, and each step's reversal runs if a later one fails
+  (an undone removal makes a new Delete Body with the same Bodies, so its id changes). Nits fixed: the `split_no_cut` text no longer says to "pick the tool again"
+  (the edit panel has no tool picker: the user must delete the Split and make it again); nested ids (`X#0#1`) are not pieces of the first Split; the piece rows
+  and volumes are cached while the mesh list is the same one; the Split response's warning read catches any exception. Two widget tests added (+14 in the group).
 
