@@ -929,6 +929,46 @@ The chunk, as Revolve's open-chain path did it:
 
 Raised at the E3 review (`docs/assembly-tree-overhaul-scope.md` section 15). Not started; needs a short scope first.
 
+## Candidate: cheap, local and lazy validity checks (added 2026-12-17, from W3)
+
+**Problem.** OCCT builds some solids that `BRepCheck_Analyzer` calls valid but that overlap themselves, and every boolean on them (Split, Combine,
+volume) is then wrong. W3 (#479) reproduced it: a Thicken of a ruled surface between an arc and a kinked polyline, 1 mm. The one check that sees it,
+`BRepAlgoAPI_Check(shape, False, True)` (self-intersection only), is too costly to run freely: the repro (few faces) takes 1.2 to 1.8 s, spur gears 0.3 s
+at 82 faces, 1.3 s at 242, 4.9 s at 602, a box 2 ms, a clean planar Thicken 45 ms. It has no time limit and cannot be cancelled. Today it runs once per real rebuild
+of a Thicken (and of anything upstream), on the request thread, capped at 250 faces (`thicken.py`, `SELF_INTERSECTION_CHECK_MAX_FACES`). That cap bounds face count,
+not time. Full numbers and the review's "known limit": `docs/status.md`, "W3: Thicken that overlaps itself".
+
+**Idea.** Keep OCCT for all geometry. Change only when and where validity is checked, so a rebuild stays responsive and the full check is a confirmation, not a gate:
+1. **Local / targeted:** test only where an overlap can occur. For an offset (Thicken, Offset Surface, Shell, Fillet's neighbours), that is where the offset distance
+   exceeds the local radius of curvature or a kink is sharper than the distance. A cheap analytic or sampled test (curvature of each face against the distance, or
+   `BRepExtrema` / `BRepAlgoAPI_Check` on only the faces near a flagged edge) could clear most shapes with no full check and point at the exact region.
+2. **Cheap gate first:** run the cheap test, and run the full check only on a suspect shape.
+3. **Lazy / off the request thread:** do not check during an interactive edit (a sketch dimension drag); check when the model settles, on demand, or in a worker with a
+   timeout, and attach the warning when it arrives (the response then carries "not checked yet" as a state, which today's `warnings: list[str]` cannot say).
+4. **Reuse:** a result keyed on the solid's inputs (feature parameters and upstream state) so an unrelated rebuild does not repeat it.
+
+**Investigation (a spike; measure before building).**
+1. Reproduce: `backend/tests/test_thicken_feature.py`, `_arc_and_kinked_polyline_ruled_surface` (the repro) and `probe`-style timing for the gears; add a few more
+   offset failures (a tight concave curve, a Shell with a thickness over the radius, an Offset Surface) so the test set is not one shape. Get the owner's file if they
+   will share it (`BRepAlgoAPI_Check` was never run on it).
+2. Find what the cheap test needs: for the repro, do the 14 `BOPAlgo_SelfIntersect` faults all sit at the polyline's kinks? Does a local per-face-pair test
+   (`BOPAlgo_ArgumentAnalyzer` on a sub-compound, or `BRepExtrema_DistShapeShape` between non-adjacent offset faces) find the same faults, and how fast? What is the
+   false-negative rate against the full check on the test set?
+3. Try the settings the check supports and nothing here has tried: `SetRunParallel`, a fuzzy value, `SetNonDestructive`; and whether `BOPAlgo_CheckerSI` directly is
+   faster than `BRepAlgoAPI_Check`. Note the third-party failure mode in the W3 review: a native OCCT fault is not catchable by `except Exception`, so a worker or
+   subprocess with a timeout is the only real bound.
+4. Look at how the other call sites do it and whether one helper can serve all: `backend/app/document/fillet.py` (`opened_a_closed_body`), `loft.py`
+   (`_mid_section_warnings`, a hand-made mid-section check, because the OCCT checks missed a twisted loft), `bevel.py`, `thicken.py`.
+5. Decide the response contract: `warnings: list[str]` plus a "check pending" state (or a second field), what the client shows, and whether a lazy check needs a job
+   (`backend/app/document/jobs.py` already runs long work as jobs).
+6. Write the result down: which of local / gate / lazy / reuse to build, the measured gain, what it still misses, and the cost of being wrong (a warning that is
+   missing on a bad solid). Do not change `thicken.py` until the spike says what to keep.
+
+**Out of scope.** Repairing an overlapping offset (a different kernel problem); refusing the feature (W3 chose to warn so a saved model still loads); client UI for
+the warning (neither the Flutter nor the VR client reads `ThickenFeatureResponse.warnings` yet; that is a separate small item).
+
+Not started. Medium; a spike first, with numbers, then a short scope.
+
 ## Assembly tree: left for later (added 2026-12-02)
 
 Features the assembly tree overhaul (`docs/assembly-tree-overhaul-scope.md`) chose not to build, so they are not lost when its
