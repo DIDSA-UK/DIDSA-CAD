@@ -4421,7 +4421,8 @@ the app build (screenshots in `docs/assembly-tree/d6-screenshots/` are test rend
   two-Line chain at its first member in both renderers, named `Offset D7`; a Circle member's label; a double-click on the flat canvas label
   opening the editor, a size keeping the side, a minus flipping it, and undo; the label not draggable; Dissolve from the label's menu with
   undo bringing the link back; from a member's menu and the ribbon chip (a source alone does not offer it); deleting the label; a member trimmed
-  and a member deleted (label gone, no error); an older backend. `flutter analyze` clean. Whole `flutter test` suite: the first run failed only three older offset tests whose "no request path contains `/offset`" now also caught the new `GET ./offset-groups` on open; narrowed to POSTs (see the PR for the final count).
+  and a member deleted (label gone, no error); an older backend. `flutter analyze` clean. Whole `flutter test` suite: 5340 passed, 68 skipped. (The first run failed only three older offset tests whose
+  "no request path contains `/offset`" also caught the new `GET .../offset-groups` on open; they now check POSTs.)
 - **Not verified:** feel and on-device use (touch, a phone keyboard's minus key, the Orbit View tap on the label: Orbit View needs Impeller,
   which the test sandbox lacks, so only its overlay item is checked, not a real tap); the real backend (the tests use an in-memory fake of
   W1a's routes); redo (none exists). Still open from W1a: a member Arc / Circle's own confirmed radius dimension conflicts with the group; the
