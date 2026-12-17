@@ -4508,6 +4508,7 @@ the app build (screenshots in `docs/assembly-tree/d6-screenshots/` are test rend
 - **Not verified:** anything on a device (the feel of the list on a phone, the hover on touch); the real backend end to end from the client (the widget tests use the
   in-memory fake, so the Delete Body routes are checked as paths and bodies only); the owner's file; a Split of a Body that is itself a piece of an earlier Split
   (`<target>#0#1`) is covered by the prefix rule but not by a test.
+- **Merged 17 Dec** (#481).
 - **Review:** `/code-review high` on #481: two important, four nits. Fixed: (1) a Delete Body that names a piece **and** another Body (a multi-select delete)
   was rewritten from the panel's choices alone, so editing the Split could bring the other Body back; the panel now only changes the piece ids (a piece id is exactly
   `<target>#<digits>`), keeps the rest, and removes the feature only when nothing is left; (2) on an edit, a failed create left earlier deletes and edits
@@ -4515,4 +4516,11 @@ the app build (screenshots in `docs/assembly-tree/d6-screenshots/` are test rend
   (an undone removal makes a new Delete Body with the same Bodies, so its id changes). Nits fixed: the `split_no_cut` text no longer says to "pick the tool again"
   (the edit panel has no tool picker: the user must delete the Split and make it again); nested ids (`X#0#1`) are not pieces of the first Split; the piece rows
   and volumes are cached while the mesh list is the same one; the Split response's warning read catches any exception. Two widget tests added (+14 in the group).
+  `/code-review medium` on the fix commit: three important, four nits. **Not changed, with reasons:** "no undo of the Delete Bodies with the Split" (the client has no
+  Part-feature undo at all; the all-or-nothing OK, the no-op Cancel and the cascade delete are what was built, said above); "edit may see a mesh without the deleted pieces"
+  (`_openFeatureForEdit` awaits the rollback mesh of everything after the Split before the panel opens, so the pieces are there; checked by reading, and by the widget tests only
+  through the fake, which does not model rollback); "bundled W2/W3 work" (a stale base in that review: the PR diff against `main` is these files only). **Known limit:** when a later step fails and
+  an earlier removal of a Delete Body is taken back, the new Delete Body is appended at the end of the history with a new id (the client has no insert-before for it), so the history can be
+  reordered by that failure; the Bodies it names are the same. Nits fixed: the piece-id test is a plain string check (no RegExp per call), the row cache key includes the Split and the
+  names, and the backend's Delete-Body dependency uses the exact `<target>#<digits>` form too.
 

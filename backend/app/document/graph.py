@@ -29,6 +29,7 @@ in the list" (see `transitive_dependents`'s own docstring)."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 
@@ -922,8 +923,9 @@ def _split_piece_dependencies(part: Part, feature: DeleteBodyFeature) -> set[str
     for other in part.features:
         if other.id == feature.id:
             break
+        # Exactly `<target>#<digits>`: a deeper id (`<target>#0#1`) is a piece of a later Split of piece 0, which has its own edge.
         if isinstance(other, SplitFeature) and any(
-            bid.startswith(f"{other.target_body_id}#") for bid in feature.body_ids
+            re.fullmatch(rf"{re.escape(other.target_body_id)}#\d+", bid) for bid in feature.body_ids
         ):
             found.add(other.id)
     return found

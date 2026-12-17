@@ -5,7 +5,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart' show listEquals, setEquals;
+import 'package:flutter/foundation.dart' show listEquals, mapEquals, setEquals;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:path/path.dart' as p;
@@ -25477,7 +25477,14 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
 
   /// Whether [id] names a piece of a Split of [target]: exactly `<target>#<digits>`. A deeper id (`<target>#0#1`, a piece of a later Split of
   /// piece 0) is a piece of that other Split, not of this one.
-  static bool _isSplitPieceId(String target, String id) => RegExp('^${RegExp.escape(target)}#\\d+\$').hasMatch(id);
+  static bool _isSplitPieceId(String target, String id) {
+    if (id.length <= target.length + 1 || !id.startsWith(target) || id.codeUnitAt(target.length) != 0x23) return false;
+    for (var i = target.length + 1; i < id.length; i++) {
+      final c = id.codeUnitAt(i);
+      if (c < 0x30 || c > 0x39) return false;
+    }
+    return true;
+  }
 
   /// Every Body the Split made from [_splitTargetBodyId]: `<target>#0..#N`, or the bare target id when only one piece has any material
   /// (a tool that does not cross the Body). In `#` order, so the rows keep a stable order.
@@ -25507,19 +25514,26 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// The rows for `SplitPanel`. A volume walks every triangle, and the panel rebuilds on every hover and tick, so the rows are kept while
   /// the mesh list and the Split are the same ones.
   List<SplitPiece> get _splitPieces {
+    final names = _bodyNames;
     final cached = _splitPiecesCache;
-    if (cached != null && identical(cached.bodies, _bodies) && cached.target == _splitTargetBodyId && cached.names == _bodyNames.length) {
+    if (cached != null &&
+        identical(cached.bodies, _bodies) &&
+        cached.target == _splitTargetBodyId &&
+        cached.splitId == _previewSplitFeatureId &&
+        mapEquals(cached.names, names)) {
       return cached.pieces;
     }
     final pieces = [
       for (final (i, b) in _splitPieceMeshes.indexed)
-        SplitPiece(bodyId: b.bodyId, label: _bodyNames[b.bodyId] ?? 'Piece ${i + 1}', volume: _meshVolume(b.mesh)),
+        SplitPiece(bodyId: b.bodyId, label: names[b.bodyId] ?? 'Piece ${i + 1}', volume: _meshVolume(b.mesh)),
     ];
-    _splitPiecesCache = (bodies: _bodies, target: _splitTargetBodyId, names: _bodyNames.length, pieces: pieces);
+    _splitPiecesCache =
+        (bodies: _bodies, target: _splitTargetBodyId, splitId: _previewSplitFeatureId, names: names, pieces: pieces);
     return pieces;
   }
 
-  ({List<BodyMeshDto> bodies, String? target, int names, List<SplitPiece> pieces})? _splitPiecesCache;
+  ({List<BodyMeshDto> bodies, String? target, String? splitId, Map<String, String> names, List<SplitPiece> pieces})?
+      _splitPiecesCache;
 
   /// The Split's own `warnings` (the backend's `split_no_cut`: its tool no longer crosses the Body, so one piece is empty), as lines for
   /// the panel, with `split_no_cut: ` taken off the front.
