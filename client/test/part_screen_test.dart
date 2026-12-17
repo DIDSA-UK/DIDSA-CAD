@@ -41,6 +41,7 @@ import 'package:didsa_cad_client/viewport3d/view_preferences.dart';
 import 'package:didsa_cad_client/viewport3d/assembly_context_strip.dart';
 import 'package:didsa_cad_client/viewport3d/create_plane_panel.dart';
 import 'package:didsa_cad_client/viewport3d/extrude_panel.dart';
+import 'package:didsa_cad_client/viewport3d/revolve_panel.dart';
 import 'package:didsa_cad_client/viewport3d/keyboard_shortcuts.dart';
 import 'package:didsa_cad_client/viewport3d/sketch_feature_tree.dart';
 import 'package:didsa_cad_client/viewport3d/feature_picker_sheet.dart' show FeaturePickerAction, kFeatureGroups;
@@ -16416,6 +16417,80 @@ void main() {
         });
       });
 
+      // W5 (docs/bug-report-2026-12-16-plan.md): review findings in existing code, each shown by a test that failed first.
+      group('W5: review findings 1, 2 and 4', () {
+        Future<void> openRevolve(WidgetTester tester) async {
+          await _tapTreeRow(tester, 'Sketch 1');
+          await settle(tester);
+          await tapStartCommand(tester, 'Revolve');
+          await _pumpUntil(tester, () => find.textContaining('Select an axis').evaluate().isNotEmpty);
+          await settle(tester);
+        }
+
+        Future<void> waitForPreview(WidgetTester tester) async {
+          await tester.pump(const Duration(milliseconds: 600)); // the Revolve panel's debounced preview
+          await settle(tester);
+        }
+
+        testWidgets('1: Measure hits no created Plane, so a face behind one can be measured (as New Mate does)', (tester) async {
+          await openPart(tester);
+          await tapStartCommand(tester, 'Measure', tab: 'evaluate');
+          await settle(tester);
+          final filter = viewport(tester).selectionFilter;
+          expect(filter.face, isTrue);
+          expect(filter.createPlane, isFalse, reason: 'a created Plane is not measured ([_toggleSelectedEntity] drops it), so it must not win the hit');
+          expect((filter.plane, filter.originPoint, filter.originAxis), (true, true, true), reason: 'the Origin items stay measurable');
+        });
+
+        testWidgets('2: with an axis picked, an edge tap does not replace it; tapping the picked edge again still clears it', (tester) async {
+          final backend = await openPart(tester);
+          await openRevolve(tester);
+          final toggle = viewport(tester).onSelectionToggle!;
+          toggle(const SelectionEntityRef(kind: SelectionEntityKind.originAxis, originAxis: 'z'));
+          await waitForPreview(tester);
+          expect(backend.revolveBodies.last['axis'], {'fixed_axis': 'z'});
+          // A tap meant for a target Body that lands on one of its edges (an edge outranks a Body).
+          toggle(const SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: 'feature-2', id: 3));
+          await waitForPreview(tester);
+          expect(backend.revolveBodies.last['axis'], {'fixed_axis': 'z'}, reason: 'the axis is still the Z axis');
+          expect(viewport(tester).selectedEntities,
+              {const SelectionEntityRef(kind: SelectionEntityKind.originAxis, originAxis: 'z')});
+          expect(find.textContaining('Axis selected'), findsOneWidget);
+          // No axis yet: an edge is the axis, and the same edge again clears it.
+          toggle(const SelectionEntityRef(kind: SelectionEntityKind.originAxis, originAxis: 'z')); // clears
+          await waitForPreview(tester);
+          expect(find.textContaining('Select an axis'), findsWidgets);
+          toggle(const SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: 'feature-2', id: 3));
+          await waitForPreview(tester);
+          expect(backend.revolveBodies.last['axis'], {'edge_ref': {'body_id': 'feature-2', 'shape_type': 'edge', 'index': 3}});
+          toggle(const SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: 'feature-2', id: 3));
+          await waitForPreview(tester);
+          expect(find.textContaining('Select an axis'), findsWidgets);
+          expect(tester.takeException(), isNull);
+        });
+
+        testWidgets('4: editing a Revolve whose axis is a face_ref keeps the axis', (tester) async {
+          final backend = await openPart(tester, features: [
+            {...partFeatures[0], 'locked': false},
+            {
+              'type': 'revolve', 'id': 'feature-2', 'sketch_feature_id': 'feature-1', 'mode': 'boss', 'angle': 90.0, 'locked': false,
+              'produces': 'body', 'axis': {'face_ref': {'body_id': 'feature-2', 'shape_type': 'face', 'index': 4}},
+            },
+          ]);
+          await _editFromTree(tester, 'Revolve 1');
+          await _pumpUntil(tester, () => find.byType(RevolvePanel).evaluate().isNotEmpty);
+          await settle(tester);
+          expect(find.textContaining('Axis selected'), findsOneWidget, reason: 'the stored face axis is the pick');
+          expect(find.textContaining('Select an axis'), findsNothing);
+          // The panel sends the stored axis again with an edited value.
+          tester.widget<RevolvePanel>(find.byType(RevolvePanel)).onChanged(RevolveMode.boss, 45.0, null, ThicknessDirection.inward);
+          await waitForPreview(tester);
+          expect(backend.revolveBodies, isNotEmpty);
+          expect(backend.revolveBodies.last['axis'], {'face_ref': {'body_id': 'feature-2', 'shape_type': 'face', 'index': 4}});
+          expect(tester.takeException(), isNull);
+        });
+      });
+
       testWidgets('a part opened alone: the part is the live root, its folders then its features in build order', (tester) async {
         await openPart(tester);
         final probe = _TreeProbe(tester);
@@ -19526,6 +19601,44 @@ void main() {
             {'occurrence_id': 'plate', 'origin_item': 'z'},
             {'occurrence_id': '', 'origin_item': 'x'},
           ]);
+        });
+
+        // W5 finding 3: under Edit Alone the tree is rooted at the edited assembly, so a row key is relative to it (`c2`); the picks, as every
+        // other pick, carry the occurrence path from the document root (`asm-1/c2`).
+        testWidgets('W5: under Edit Alone, Measure takes another part\'s Origin row by its path from the document root',
+            (tester) async {
+          final backend = await openNested(tester);
+          await _TreeProbe(tester).menuAction('asm-1', 'Edit Alone');
+          await _pumpUntil(tester, () => _TreeProbe(tester).model.tree?.partId == 'sub');
+          await settle(tester);
+          await tapStartCommand(tester, 'Measure', tab: 'evaluate');
+          await settle(tester);
+          _TreeProbe(tester).model.openAll(['c2', 'c2#origin']);
+          await settle(tester);
+          await pickRow(tester, 'c2#axis:z');
+          expect(viewport(tester).selectedEntities,
+              {const SelectionEntityRef(kind: SelectionEntityKind.originAxis, originAxis: 'z', occurrenceId: 'asm-1/c2')});
+          viewport(tester).onSelectionToggle!(const SelectionEntityRef(kind: SelectionEntityKind.originAxis, originAxis: 'x'));
+          await _pumpUntil(tester, () => backend.measureBodies.isNotEmpty);
+          expect((backend.measureBodies.last['refs'] as List).first, {'occurrence_id': 'asm-1/c2', 'origin_item': 'z'});
+          expect(tester.takeException(), isNull);
+        });
+
+        testWidgets('W5: under Edit Alone, New Mate takes another part\'s Origin row by its path from the document root', (tester) async {
+          await openNested(tester);
+          await _TreeProbe(tester).menuAction('asm-1', 'Edit Alone');
+          await _pumpUntil(tester, () => _TreeProbe(tester).model.tree?.partId == 'sub');
+          await settle(tester);
+          await tapStartCommand(tester, 'Mate');
+          await settle(tester);
+          tester.widget<MatePanel>(find.byType(MatePanel)).onMateTypeChanged('concentric');
+          await tester.pump();
+          _TreeProbe(tester).model.openAll(['c2', 'c2#origin']);
+          await settle(tester);
+          await pickRow(tester, 'c2#axis:z');
+          expect(viewport(tester).selectedEntities,
+              {const SelectionEntityRef(kind: SelectionEntityKind.originAxis, originAxis: 'z', occurrenceId: 'asm-1/c2')});
+          expect(tester.takeException(), isNull);
         });
 
         testWidgets('D5: Extrude\'s sketch picker locks another part\'s Origin rows', (tester) async {

@@ -340,7 +340,7 @@ Items 1 to 3 are built; item 4 (VR) has nothing to do. Details and the tests are
   and a backend dependency (`graph._split_piece_dependencies`) makes deleting the Split delete its Delete Bodies.
 - **Rebuild warning:** `SplitFeatureResponse.warnings` with `split_no_cut: ...`; shown in the panel when the Split is opened. No tree badge yet.
 
-## W5. Review findings in existing code (not this branch's changes; verify each before fixing)
+## W5. Review findings in existing code (Flutter; done, see "W5 as built")
 
 From `/code-review high` on this branch. Each needs a reproduction (a widget test that fails) before any fix. Line numbers are from the
 review and drift.
@@ -358,6 +358,22 @@ review and drift.
    makes a face entity, which `_isRevolveAxisKind` does not accept, and the Revolve filters have `face: false`. Suggested fix: accept
    `SelectionEntityKind.face` as an axis kind (and allow picking a cylindrical face as the axis), or map it to something the edit session
    can keep.
+
+### W5 as built
+
+All four findings were reproduced by a widget test that failed before the fix (`part_screen_test.dart`, groups "W5: review findings 1, 2 and 4" and "Origin O4",
++5 tests), then fixed as the plan suggests, in `part_screen.dart`:
+
+1. **Measure** now has `createPlane: false` in `_measureSelectionFilter`. The test reads the filter the viewport gets (as the New Mate test does): a real hit
+   test needs the GPU scene, which the headless suite does not have.
+2. **Revolve edge tap:** an edge is taken as the axis only while none is picked, or when it is the picked one (a second tap clears it, as before). With an axis picked,
+   an edge tap changes nothing (it is not turned into a Body pick). A Sketch Line or an Origin axis tapped later still replaces the axis.
+3. **Origin rows under Edit Alone:** `_originRowOwnerOccurrence` adds `_fullPath` to the row's owner key; both callers (Measure's row tap, `_onLiveTreeRowPick`) use it.
+   The tests check the pick (`asm-1/c2`) and Measure's `refs`; the New Mate test stops at the pick, since the send path (`_focusLevelOccurrenceId`) already
+   handled a root-based path.
+4. **Revolve with a `face_ref` axis:** `_isRevolveAxisKind` accepts `SelectionEntityKind.face`, so an edit keeps the stored axis (banner, preview and Confirm send
+   it). **Not done:** picking a cylindrical face as a new axis (the Revolve filters still have `face: false`); a face that reaches `_toggleSelectedEntity` another way
+   (box select, Select Other) now becomes the axis, and a planar one is refused by the backend as any bad axis is.
 
 ## Worker session briefs
 

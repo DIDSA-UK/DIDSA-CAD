@@ -3675,6 +3675,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if ((_revolveActive || _revolveSurfaceActive) && _isRevolveAxisKind(entity.kind)) {
       // Origin O3a (code review, D5): a feature's axis is its own part's. An edge of another placed occurrence is no axis of this
       // part (its edge_ref would name a body of the wrong part): not taken, and the user is told why.
+      // W5: an edge outranks a Body in the hit test, so with an axis already picked an edge tap is as likely meant for a target Body: it
+      // replaces nothing. It is the axis only while none is picked, and tapping the picked edge again still clears it.
+      final axis = _revolveAxisEntity;
+      if (entity.kind == SelectionEntityKind.edge && axis != null && axis != entity) return;
       if (!_refusedOtherOccurrencePick(entity, _otherOccurrenceAxisMessage)) _setRevolveAxis(entity);
       return;
     }
@@ -4804,8 +4808,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     sketchLine: false,
     sketchCircle: false,
     // Origin O3a: the Origin point, axes and planes (sent as `origin_item`); a created Plane is not measured
-    // ([_toggleSelectedEntity] ignores it while Measure is open).
+    // ([_toggleSelectedEntity] ignores it while Measure is open), so it is not hit either: one in front of a face would take its tap (W5).
     plane: true,
+    createPlane: false,
     originPoint: true,
     originAxis: true,
   );
@@ -20428,9 +20433,13 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   }
 
   /// Origin O3a (`docs/origin-scope.md` section 7): what a Revolve (or Revolve surface) axis may be - a Sketch Line, an Origin axis,
-  /// or a straight or circular Body edge (the backend's `AxisRef` tells those two apart).
+  /// or a straight or circular Body edge (the backend's `AxisRef` tells those two apart). W5: and a cylindrical face (`face_ref`), which
+  /// the filters do not let a tap pick but a stored one is: an edit prefills it ([_axisEntityForAxisRef]) and must keep it.
   static bool _isRevolveAxisKind(SelectionEntityKind kind) =>
-      kind == SelectionEntityKind.sketchLine || kind == SelectionEntityKind.originAxis || kind == SelectionEntityKind.edge;
+      kind == SelectionEntityKind.sketchLine ||
+      kind == SelectionEntityKind.originAxis ||
+      kind == SelectionEntityKind.edge ||
+      kind == SelectionEntityKind.face;
 
   /// Origin O3a: a picked axis entity as the wire [AxisRefDto] (`fixed_axis` for an Origin axis, `edge_ref` for a Body edge,
   /// `sketch_line_ref` for a Sketch Line); null when the Sketch can no longer be resolved (defensive only).
@@ -27645,7 +27654,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       case AssemblyRowKind.originAxis:
       case AssemblyRowKind.defaultPlane:
         // Origin O3a, D5: Measure may take another part's Origin items (placed by that occurrence); otherwise they are read-only.
-        final entity = _measureActive ? _originEntityOfRow(row, occurrenceId: _originRowOwnerKey(row)) : null;
+        final entity = _measureActive ? _originEntityOfRow(row, occurrenceId: _originRowOwnerOccurrence(row)) : null;
         if (entity != null) {
           _toggleSelectedEntity(entity);
         } else {
@@ -32070,6 +32079,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     return i < 0 ? row.key : row.key.substring(0, i);
   }
 
+  /// W5: [_originRowOwnerKey] as the occurrence path the picks carry, from the document root: a row key is relative to the tree's root, which
+  /// under Edit Alone is the edited assembly (`c2` is `asm-1/c2`), as [_onTreeOccurrenceTap] and every other pick from the tree add it.
+  String _originRowOwnerOccurrence(AssemblyTreeRow row) => _fullPath(_originRowOwnerKey(row).split('/')).join('/');
+
   String? _treePickerSignature;
 
   /// E3: what the banner says once the open sketch picker's check has answered and no sketch of the part can be used (general comment 3:
@@ -32996,7 +33009,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   void _onLiveTreeRowPick(AssemblyTreeRow row) {
     // Origin O3a: a live Origin row feeds the open tool as a pick of it in 3D does (another part's, D5, only for a mate picker: O4).
     if (row.kind.isOriginItem) {
-      final entity = _originEntityOfRow(row, occurrenceId: row.live ? '' : _originRowOwnerKey(row));
+      final entity = _originEntityOfRow(row, occurrenceId: row.live ? '' : _originRowOwnerOccurrence(row));
       if (entity != null) _toggleSelectedEntity(entity);
       return;
     }
