@@ -1359,13 +1359,7 @@ def _feature_response_unflagged(part: Part, feature: Feature) -> FeatureResponse
             produces=feature.produces,
         )
     if isinstance(feature, ThickenFeature):
-        return ThickenFeatureResponse(
-            id=feature.id,
-            surface_feature_id=feature.surface_feature_id,
-            thickness=feature.thickness,
-            locked=part.is_locked(feature.id),
-            produces=feature.produces,
-        )
+        return _thicken_feature_response(part, feature)
     if isinstance(feature, KnitSurfaceFeature):
         return KnitSurfaceFeatureResponse(
             id=feature.id,
@@ -1874,6 +1868,28 @@ def _loft_feature_response(part: Part, feature: LoftFeature, warnings: list[str]
         thickness=feature.thickness,
         thin_from_closed_profile=feature.thin_from_closed_profile,
         guide_curves=[[_sketch_or_edge_ref_to_schema(ref) for ref in guide] for guide in feature.guide_curves],
+        locked=part.is_locked(feature.id),
+        produces=feature.produces,
+        warnings=warnings,
+    )
+
+
+def _thicken_feature_response(
+    part: Part, feature: ThickenFeature, warnings: list[str] | None = None
+) -> ThickenFeatureResponse:
+    """Same "warnings known at create/update time, otherwise read back from
+    `cached_feature_warnings`" convention as `_loft_surface_feature_response`."""
+    if warnings is None:
+        try:
+            compute_part_bodies(part)
+            warnings = cached_feature_warnings(part, feature.id)
+        except HTTPException:
+            logger.warning("ThickenFeature %s could not be resolved for its response", feature.id)
+            warnings = []
+    return ThickenFeatureResponse(
+        id=feature.id,
+        surface_feature_id=feature.surface_feature_id,
+        thickness=feature.thickness,
         locked=part.is_locked(feature.id),
         produces=feature.produces,
         warnings=warnings,
@@ -7599,9 +7615,9 @@ def create_thicken_feature(part_id: str, payload: ThickenFeatureCreate) -> Thick
         surface_feature_id=payload.surface_feature_id,
         thickness=payload.thickness,
     )
-    resolve_thicken(part, feature)  # raises on an unresolvable reference or failed thicken
+    _, warnings = resolve_thicken(part, feature)  # raises on an unresolvable reference or failed thicken
     part.add_feature(feature)
-    return _feature_response(part, feature)
+    return _thicken_feature_response(part, feature, warnings)
 
 
 def _get_thicken_feature_or_404(part: Part, feature_id: str) -> ThickenFeature:
@@ -7632,11 +7648,11 @@ def update_thicken_feature(
     candidate = ThickenFeature(
         id=feature.id, surface_feature_id=new_surface_feature_id, thickness=new_thickness
     )
-    resolve_thicken(part, candidate)  # raises on an unresolvable reference or failed thicken
+    _, warnings = resolve_thicken(part, candidate)  # raises on an unresolvable reference or failed thicken
 
     feature.surface_feature_id = candidate.surface_feature_id
     feature.thickness = candidate.thickness
-    return _feature_response(part, feature)
+    return _thicken_feature_response(part, feature, warnings)
 
 
 @router.post(

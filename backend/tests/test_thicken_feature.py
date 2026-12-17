@@ -8,6 +8,8 @@ A `ThickenFeature` resolves eagerly at create/update time (same "always
 raise, never return None" contract `LoftFeature` follows) - there is no
 lazy-tolerant path to test the way `SurfaceFeature` itself has."""
 
+import math
+
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -249,3 +251,80 @@ def test_deleting_the_backing_surface_feature_cascade_deletes_the_thicken_featur
 
     assert response.status_code == 200
     assert set(response.json()["deleted_feature_ids"]) == {surface["id"], thicken["id"]}
+
+
+# --- self_intersecting warning (bug-report 2026-12-16, W3) ------------------------
+
+
+def _arc_and_kinked_polyline_ruled_surface(part_id: str) -> dict:
+    """The owner's shape, rebuilt: a ruled surface between a quarter arc (XY) and a
+    kinked open polyline of four lines (XZ). Thickened by 1 mm it overlaps itself:
+    `BRepCheck_Analyzer` passes it, `BRepAlgoAPI_Check(shape, False, True)` does not."""
+    arc_sketch = _create_sketch_feature(part_id, "XY")
+    centre = _add_point(arc_sketch["sketch_id"], 0.0, 0.0)
+    start = _add_point(arc_sketch["sketch_id"], 5.0, 0.0)
+    response = client.post(
+        f"/sketch/sketches/{arc_sketch['sketch_id']}/arcs",
+        json={"center_point_id": centre["id"], "start_point_id": start["id"], "end_angle": math.pi / 2},
+    )
+    assert response.status_code == 201
+    line_sketch = _create_sketch_feature(part_id, "XZ")
+    points = [_add_point(line_sketch["sketch_id"], x, y) for x, y in [(0, 10), (5, 10), (5, 15), (0, 15), (-3, 12)]]
+    for a, b in zip(points, points[1:]):
+        _add_line(line_sketch["sketch_id"], a["id"], b["id"])
+    response = client.post(
+        f"/document/parts/{part_id}/ruled-surface-features",
+        json={"sections": [{"sketch_feature_id": arc_sketch["id"]}, {"sketch_feature_id": line_sketch["id"]}]},
+    )
+    assert response.status_code == 201, response.json()
+    return response.json()
+
+
+def _feature_from_list(part_id: str, feature_id: str) -> dict:
+    response = client.get(f"/document/parts/{part_id}/features")
+    assert response.status_code == 200
+    return next(f for f in response.json() if f["id"] == feature_id)
+
+
+def test_thicken_of_a_ruled_arc_and_kinked_polyline_warns_self_intersecting_but_still_builds():
+    part = _create_part()
+    surface = _arc_and_kinked_polyline_ruled_surface(part["id"])
+
+    response = _create_thicken(part["id"], surface["id"], 1.0)
+
+    assert response.status_code == 201, response.json()
+    created = response.json()
+    assert len(created["warnings"]) == 1 and created["warnings"][0].startswith("self_intersecting")
+    # The feature is kept: it still produces a solid Body.
+    assert _body(_get_bodies(part["id"]), created["id"])["is_surface"] is False
+    # A plain re-read (served from the warnings cache) carries the same warning.
+    assert _feature_from_list(part["id"], created["id"])["warnings"] == created["warnings"]
+    # And so does an edit that keeps the overlap.
+    patched = client.patch(
+        f"/document/parts/{part['id']}/thicken-features/{created['id']}", json={"thickness": 1.1}
+    )
+    assert patched.status_code == 200
+    assert patched.json()["warnings"][0].startswith("self_intersecting")
+
+
+def test_clean_thicken_has_no_warnings():
+    part = _create_part()
+    sketch = _create_square_sketch_feature(part["id"])
+    surface = _create_planar_surface(part["id"], sketch["id"])
+
+    created = _create_thicken(part["id"], surface["id"], 2.0).json()
+
+    assert created["warnings"] == []
+    assert _feature_from_list(part["id"], created["id"])["warnings"] == []
+
+
+def test_self_intersection_check_is_skipped_above_the_face_cap(monkeypatch):
+    from app.document import thicken
+
+    monkeypatch.setattr(thicken, "SELF_INTERSECTION_CHECK_MAX_FACES", 1)
+    part = _create_part()
+    surface = _arc_and_kinked_polyline_ruled_surface(part["id"])
+
+    created = _create_thicken(part["id"], surface["id"], 1.0).json()
+
+    assert created["warnings"] == []

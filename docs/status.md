@@ -4347,7 +4347,7 @@ the app build (screenshots in `docs/assembly-tree/d6-screenshots/` are test rend
   - **Concave edges:** an edge on the nearest face's boundary is judged by its own sight line, so inside edges are pickable while a bounding edge really behind its face stays hidden.
 - **Reviewed:** `/code-review high`: the four findings on these changes are fixed (above); four in older code are W5, unverified. `/code-review medium` on the fix commit: three more fixed (an unchanged Split PATCH is not refused, so Cancel restores; a shell Body's pieces count; a fillet that lost its solid is refused). A closed but self-intersecting fillet is still not caught (cost).
 - **Owner's answers:** no save bug under Edit Alone (the sketch was never saved); Split should give Bodies the user keeps or deletes (W4).
-- **Open, planned, with worker briefs in the plan:** W1 linked offset (W1a backend, merged in #476; W1b Flutter and W1c VR open), W2 Edit Alone follow-ups, W3 a Thicken that overlaps itself, W4 Split keep/discard, W5 review findings in older code.
+- **Open, planned, with worker briefs in the plan:** W1 linked offset (W1a backend, merged in #476; W1b Flutter and W1c VR open), W2 Edit Alone follow-ups (merged, #478), W3 a Thicken that overlaps itself (built, below), W4 Split keep/discard, W5 review findings in older code.
 - **Tests:**
   - New: `test_fillet_invalid_result.py`, seven Split tests, the Edit Alone delete widget test, three hit-test tests. The widget test, the concave-edge test, the slanted-Split test and the hidden-bounding-edge test each fail on the code before their fix.
   - Six Split tests that encoded the old one-sided cut, or used a tool that only cut through the Sketch-plane cap, were corrected.
@@ -4448,3 +4448,27 @@ the app build (screenshots in `docs/assembly-tree/d6-screenshots/` are test rend
 - **Review:** `/code-review high` on #478: five nits, no bug; four fixed (out-of-order mesh answer, refresh gated on a mesh that may still be in flight, per-hover segment work, a comment), one left (every drawn triangle is carried when the new branch runs).
 - **Not verified:** anything on a device (the feel of picking a concave edge, the refresh pause with a large assembly); the real backend (the widget tests use the in-memory fake, so the routes the fixes now name, e.g. `PUT .../bodies/{id}/material` on a component Part, are checked only as paths).
 - **Merged 17 Dec** (#478). Next: W4 (Split keep / discard) and W5 (review findings in older code) both touch `part_screen.dart`; run them one after another.
+
+## 2026-12-17 — W3: Thicken that overlaps itself, backend (`docs/bug-report-2026-12-16-plan.md`, W3 and "W3 as built")
+
+- **Reproduced without the owner's file:** a Ruled Surface between a quarter arc (XY) and a kinked open polyline of four lines (XZ), Thicken
+  1 mm either side. `BRepCheck_Analyzer` says valid; `BRepAlgoAPI_Check(shape, False, True)` (self-intersection) says no, 14 `BOPAlgo_SelfIntersect`
+  faults. All four polylines tried failed it, both signs of thickness. A box and a Thicken of a planar square pass. The small-edge test
+  (`(True, False)`) also fails on these (8 `TooSmallEdge`); that is a different finding and is not reported. Booleans on the solid give wrong
+  pieces (a box covering its upper part: Common 0, Cut 329.8, whole 229.1), which is the owner's "pieces sum to more than the whole" in kind;
+  the owner's 3482 / 3400 mm³ are not reproduced (a different surface).
+- **Cost of the self-intersection check** (`(False, True)`; the small-edge test is 20 to 50 times cheaper): the repro 1.2 to 1.8 s; spur gears (the
+  largest real parts in the fixtures) 82 faces 0.3 s, 242 faces 1.3 s, 602 faces 4.9 s; a box 2 ms; a planar Thicken 45 ms. About 8 ms a face and
+  worse than linear, so it is not run on every rebuild of anything.
+- **Decision: warn, do not refuse** (refusing breaks the owner's model). `ThickenFeatureResponse.warnings: list[str]` (the field Loft, Loft Surface and the
+  gears already have; no new field type), holding `"self_intersecting: ..."` when the solid fails the check. `resolve_thicken` /
+  `resolve_thicken_from_bodies` return `(solid, warnings)`; the create and PATCH routes answer with them; a plain GET `.../features` reads
+  them from `cached_feature_warnings`, recorded in `_apply_feature_to_bodies`, so the check runs only when the Thicken or something upstream is
+  recomputed (the existing warnings cache), and not in a rollback preview. On create the check runs twice (validation, then the first
+  rebuild).
+- **Cost guard:** the check is skipped, with no warning, above `thicken.SELF_INTERSECTION_CHECK_MAX_FACES` = 250 faces (about 1.3 s). A larger Thicken is never checked.
+  A checker exception gives no warning and never fails the Thicken.
+- **Tests** (`test_thicken_feature.py`, +3): the warning on create, in a list read, after a PATCH, with the Body still built; a clean Thicken has `[]`;
+  the face cap skips the check. Backend suite (`-m "not gears"`): 3955 passed, 1 skipped.
+- **Not done:** the Flutter client does not show the warning yet (it ignores the new field); the VR client likewise. A Thicken above the cap
+  is unchecked. `BRepAlgoAPI_Check` was not run on the owner's file.

@@ -2606,6 +2606,10 @@ class ThickenFeatureResponse(FeatureResponseBase):
     locked: bool
     # B1: always BODY for a ThickenFeature.
     produces: Produces
+    # Non-blocking: "self_intersecting: ..." when the thickened solid overlaps itself
+    # (app.document.thicken.self_intersection_warnings). Same convention as
+    # LoftFeatureResponse.warnings.
+    warnings: list[str] = []
 
 
 class KnitSurfaceFeatureCreate(BaseModel):

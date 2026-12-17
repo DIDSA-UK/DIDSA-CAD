@@ -15,12 +15,55 @@ this project, this module needs a real on-device/CI pass before being
 trusted - this repo's dev sandbox has never had `pythonocc-core` installed."""
 
 from fastapi import HTTPException
+from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Check
+from OCC.Core.TopAbs import TopAbs_FACE
+from OCC.Core.TopExp import TopExp_Explorer
 from OCC.Core.TopoDS import TopoDS_Shape
 
 from app.document.extrude import compute_part_bodies
 from app.document.graph import resolve_feature_produces
 from app.document.loft import thicken_shell_to_solid
 from app.document.models import Part, Produces, ThickenFeature
+
+
+# `BRepAlgoAPI_Check(solid, False, True)` (the self-intersection test alone) costs
+# roughly 8 ms a face and grows faster than linearly (measured on gears: 82
+# faces 0.3 s, 242 faces 1.3 s, 602 faces 4.9 s), and it runs again whenever the
+# Thicken or anything upstream of it is recomputed. A thickened surface is
+# normally small; above this many faces the check is skipped (no warning)
+# rather than stall a rebuild. See docs/status.md, "Thicken self-intersection".
+SELF_INTERSECTION_CHECK_MAX_FACES = 250
+
+SELF_INTERSECTING_WARNING = (
+    "self_intersecting: the thickened solid overlaps itself (the offset faces cross near a sharp "
+    "corner or a tight curve). It is kept, but Split, Combine and volume results on it can be wrong. "
+    "Try a smaller thickness or a smoother surface."
+)
+
+
+def _face_count(shape: TopoDS_Shape) -> int:
+    explorer = TopExp_Explorer(shape, TopAbs_FACE)
+    count = 0
+    while explorer.More():
+        count += 1
+        explorer.Next()
+    return count
+
+
+def self_intersection_warnings(solid: TopoDS_Shape) -> list[str]:
+    """`[SELF_INTERSECTING_WARNING]` when OCCT's boolean-operation checker finds
+    the solid crossing itself, else `[]`. `BRepCheck_Analyzer` passes such a
+    solid (a ruled surface over an arc and a kinked polyline, thickened by 1 mm),
+    so it is not enough. Only the self-intersection test is run (`bTestSE=False,
+    bTestSI=True`): the small-edge test also fails on these shapes but is a
+    different, harmless finding. Skipped above `SELF_INTERSECTION_CHECK_MAX_FACES`
+    faces (cost). Best effort: a checker error gives no warning."""
+    if _face_count(solid) > SELF_INTERSECTION_CHECK_MAX_FACES:
+        return []
+    try:
+        return [] if BRepAlgoAPI_Check(solid, False, True).IsValid() else [SELF_INTERSECTING_WARNING]
+    except Exception:  # noqa: BLE001 - OCCT raises RuntimeError subclasses; a failed check must never fail the Thicken
+        return []
 
 
 def _invalid_surface_feature_ref(surface_feature_id: str, detail: str) -> HTTPException:
@@ -77,22 +120,24 @@ def resolve_thicken_from_bodies(
     part: Part,
     bodies_so_far: dict[str, TopoDS_Shape],
     excluded_feature_ids: frozenset[str],
-) -> TopoDS_Shape:
-    """The raw thickened solid for `feature` - a Thicken has exactly one
+) -> tuple[TopoDS_Shape, list[str]]:
+    """The raw thickened solid for `feature`, plus its non-blocking warnings
+    (`self_intersection_warnings`) - a Thicken has exactly one
     required input, no legitimate "temporarily nothing to build" state to
     tolerate (mirrors `app.document.loft.resolve_loft_from_bodies`'s own
     "always raise" reasoning), so this always either returns a real solid
     or raises."""
     shell = resolve_surface_feature_shape(part, feature.surface_feature_id, bodies_so_far)
     try:
-        return thicken_shell_to_solid(shell, feature.thickness)
+        solid = thicken_shell_to_solid(shell, feature.thickness)
     except ValueError as exc:
         raise _thicken_failed(str(exc)) from None
+    return solid, self_intersection_warnings(solid)
 
 
 def resolve_thicken(
     part: Part, feature: ThickenFeature, excluded_feature_ids: frozenset[str] = frozenset()
-) -> TopoDS_Shape:
+) -> tuple[TopoDS_Shape, list[str]]:
     """Fresh entry point for the router's create/update validation - mirrors
     `app.document.loft.resolve_loft`'s own self-exclusion convention
     exactly (computes `bodies` as if `feature` weren't in `part.features`
