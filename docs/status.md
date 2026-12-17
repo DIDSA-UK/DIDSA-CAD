@@ -4483,3 +4483,44 @@ the app build (screenshots in `docs/assembly-tree/d6-screenshots/` are test rend
   the response helper swallows an `HTTPException` as `warnings: []` (the convention of the other warning responses); the PATCH-thickness assertion alone would pass on a
   stale cache (the PATCH-to-a-clean-surface test covers invalidation).
 - **Merged 17 Dec** (#479). Next: W4 (Split keep / discard) and W5; W1c (VR linked offset) is open.
+
+## 2026-12-17 — W4: Split keeps or discards pieces, Flutter + a little backend (`docs/bug-report-2026-12-16-plan.md`, W4 and "W4 as built")
+
+- **What the user gets:** the Split panel (new and Edit) lists the pieces the Split made (`<target>#0..#N`, named as the tree names them, with a volume
+  worked out from the mesh), each with a **Keep** check, all kept by default. Hovering a row lights that piece in the viewport (a finger down on the
+  row does the same). **OK** adds one `DeleteBodyFeature` per unticked piece, after the Split. Editing the Split shows the same list with the
+  already-deleted pieces unticked; ticking one again removes its Delete Body; unticking another adds one. A Delete Body whose piece the Split no
+  longer makes (its tool changed) is dropped on OK, and the panel says so when it opens. A Split with one piece only has nothing to choose, so its check is off.
+- **"Undone together with the Split":** the client has no undo stack for Part features (only for assembly moves), so this is built as all-or-nothing and
+  as cascade. Delete Bodies are made only at OK, so **Cancel** (new or edit) leaves none; if one cannot be made the ones already made are deleted again
+  and the panel stays open. Deleting the Split from the tree takes its Delete Bodies with it: `graph._split_piece_dependencies` makes a Delete Body of
+  `<target>#i` depend on the earlier Split of `<target>` (before, `base_feature_id` pointed it at the Extrude only, so the cascade left it naming a
+  Body that was gone). That also keeps the Split first in the rebuild order.
+- **Rebuild warning:** a saved Split whose tool no longer crosses its Body (one piece has no face) is kept, as before, but `SplitFeatureResponse.warnings`
+  now carries `"split_no_cut: ..."` (read back from the warnings cache like a Thicken's; the check is two face explorers, run in a real rebuild only). The
+  panel shows it when the Split is opened for edit. **Not done:** no badge on the tree row, and the warning is not shown until the Split is opened.
+- **Tests:** backend (`test_stage_s_split.py`, +4): a tool crossing a 100 mm box at two walls gives three Bodies (and Delete Body removes one);
+  deleting the Split cascade-deletes the Delete Body of a piece but not one of another Body; `split_no_cut` appears in a list read and a single GET after the Body
+  is moved off the tool and clears when it is moved back. Flutter (`part_screen_test.dart`, group "Split: keep or delete the pieces", +12): the list,
+  the default, volumes, OK with nothing / one piece unticked, edit round trip (nothing changed sends nothing; tick one again removes its Delete Body),
+  a vanished piece's Delete Body dropped with a warning, the backend warning shown, hover lights and clears, Cancel (edit and new) makes no Delete Body, a failed
+  create keeps the panel open with none left behind, a whole new-Split flow. Backend `-m "not gears"` 3960 passed, 1 skipped; `flutter analyze` clean; whole `flutter test` suite 5372 passed, 68 skipped.
+- **Not verified:** anything on a device (the feel of the list on a phone, the hover on touch); the real backend end to end from the client (the widget tests use the
+  in-memory fake, so the Delete Body routes are checked as paths and bodies only); the owner's file; a Split of a Body that is itself a piece of an earlier Split
+  (`<target>#0#1`) is covered by the prefix rule but not by a test.
+- **Merged 17 Dec** (#481).
+- **Review:** `/code-review high` on #481: two important, four nits. Fixed: (1) a Delete Body that names a piece **and** another Body (a multi-select delete)
+  was rewritten from the panel's choices alone, so editing the Split could bring the other Body back; the panel now only changes the piece ids (a piece id is exactly
+  `<target>#<digits>`), keeps the rest, and removes the feature only when nothing is left; (2) on an edit, a failed create left earlier deletes and edits
+  applied; now what can be refused is checked first, new Delete Bodies are made first, edits and removals last, and each step's reversal runs if a later one fails
+  (an undone removal makes a new Delete Body with the same Bodies, so its id changes). Nits fixed: the `split_no_cut` text no longer says to "pick the tool again"
+  (the edit panel has no tool picker: the user must delete the Split and make it again); nested ids (`X#0#1`) are not pieces of the first Split; the piece rows
+  and volumes are cached while the mesh list is the same one; the Split response's warning read catches any exception. Two widget tests added (+14 in the group).
+  `/code-review medium` on the fix commit: three important, four nits. **Not changed, with reasons:** "no undo of the Delete Bodies with the Split" (the client has no
+  Part-feature undo at all; the all-or-nothing OK, the no-op Cancel and the cascade delete are what was built, said above); "edit may see a mesh without the deleted pieces"
+  (`_openFeatureForEdit` awaits the rollback mesh of everything after the Split before the panel opens, so the pieces are there; checked by reading, and by the widget tests only
+  through the fake, which does not model rollback); "bundled W2/W3 work" (a stale base in that review: the PR diff against `main` is these files only). **Known limit:** when a later step fails and
+  an earlier removal of a Delete Body is taken back, the new Delete Body is appended at the end of the history with a new id (the client has no insert-before for it), so the history can be
+  reordered by that failure; the Bodies it names are the same. Nits fixed: the piece-id test is a plain string check (no RegExp per call), the row cache key includes the Split and the
+  names, and the backend's Delete-Body dependency uses the exact `<target>#<digits>` form too.
+

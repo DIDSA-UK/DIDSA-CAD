@@ -599,6 +599,17 @@ def resolve_split(
     return result
 
 
+SPLIT_NO_CUT_WARNING = (
+    "split_no_cut: the cutting tool no longer crosses the body, so nothing is split. "
+    "Delete this Split and make it again with a tool that crosses the body."
+)
+
+
+def split_piece_is_empty(shape: TopoDS_Shape) -> bool:
+    """Public name of [_is_empty] for the rebuild's `split_no_cut` warning."""
+    return _is_empty(shape)
+
+
 def _is_empty(shape: TopoDS_Shape) -> bool:
     """No face at all: a piece the tool left nothing in. Faces, not solids, so a shell or face Body (some imports) still splits."""
     return not TopExp_Explorer(shape, TopAbs_FACE).More()

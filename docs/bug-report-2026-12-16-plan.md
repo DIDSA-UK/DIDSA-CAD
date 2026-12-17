@@ -11,7 +11,7 @@ Code pointers were checked against `main` at `f217645` (CAD) / `f208c7b` (VR). L
 | # | Report | Root cause | Where it went |
 |---|---|---|---|
 | 1 | Fillet r=8.5 gives bad geometry | OCCT `BRepFilletAPI_MakeFillet` reports `IsDone()` but returns an invalid solid when the blends of several edges run into each other at the boss's sharp (~37°) corner; every edge fillets alone. r=8.4 is fine, r=9 is refused by OCCT itself | **Fixed** (branch `claude/epic-cannon-g6ctic`) |
-| 2 | Split fails on a body, by a Sketch line or a Surface | (a) the cutting block was swept only from the Sketch plane towards +normal, so a Body below the plane (the owner's) was never reached; (b) an open-chain Surface (an extruded Line, the usual cutting sheet) was refused, reported as `missing_reference` | **Fixed**; keep/discard pieces in the panel: **W4** |
+| 2 | Split fails on a body, by a Sketch line or a Surface | (a) the cutting block was swept only from the Sketch plane towards +normal, so a Body below the plane (the owner's) was never reached; (b) an open-chain Surface (an extruded Line, the usual cutting sheet) was refused, reported as `missing_reference` | **Fixed**; keep/discard pieces in the panel: **W4** (built, see "W4 as built") |
 | 3 | Edit Alone: deleting a feature gives 404 "Feature not found"; the sketch stays in the tree | `_cascadeDeleteFeature` and `_buildMultiSelectDelete` sent the **root** Part's id (`_part.id`); create and list use the focused Part (`_focusPartId`) | **Fixed**; siblings: **W2** (done, PR #478) |
 | 4 | Edit Alone: the old model is still visible next to the edited one | the edited occurrence's **edges** were drawn twice: live (`_syncEdgesNode`) and from the assembly mesh fetched when Edit Alone began (`_syncAssemblyInstanceEdgesNode` lacked the exact-path skip its faces loop has) | **Fixed**; the stale assembly mesh itself: **W2** (done, PR #478) |
 | 5 | Offset geometry should stay tied to its source by one editable dimension | not built: Offset is a frozen copy today | **W1**: backend W1a merged (#476), Flutter W1b merged (#477); VR W1c open |
@@ -329,6 +329,16 @@ twice gives three or more Bodies. What is missing is the choice in the Split flo
 
 Tests: widget tests for the list, the default, OK with one piece unchecked (one Delete Body request after the Split), edit round trip;
 backend test that a tool crossing the Body twice gives three Bodies.
+
+### W4 as built
+
+Items 1 to 3 are built; item 4 (VR) has nothing to do. Details and the tests are in `docs/status.md`, "W4: Split keeps or discards pieces".
+- **Panel** (`split_panel.dart`, `part_screen.dart`): pieces from the mesh (`<target>#i`, or the bare target when one piece has material), a Keep check
+  each, a volume from the mesh triangles (not the mass-properties route), hover or a finger down lights the piece through `highlightOverride`.
+  OK reconciles the Delete Bodies (`_reconcileSplitDeleteBodies`): one per unticked piece, cut down or removed for pieces now kept or gone.
+- **Undo** is not an undo step (the client has none for Part features): Delete Bodies are made only at OK and taken back if one fails, Cancel makes none,
+  and a backend dependency (`graph._split_piece_dependencies`) makes deleting the Split delete its Delete Bodies.
+- **Rebuild warning:** `SplitFeatureResponse.warnings` with `split_no_cut: ...`; shown in the panel when the Split is opened. No tree badge yet.
 
 ## W5. Review findings in existing code (not this branch's changes; verify each before fixing)
 
