@@ -4461,14 +4461,17 @@ the app build (screenshots in `docs/assembly-tree/d6-screenshots/` are test rend
   largest real parts in the fixtures) 82 faces 0.3 s, 242 faces 1.3 s, 602 faces 4.9 s; a box 2 ms; a planar Thicken 45 ms. About 8 ms a face and
   worse than linear, so it is not run on every rebuild of anything.
 - **Decision: warn, do not refuse** (refusing breaks the owner's model). `ThickenFeatureResponse.warnings: list[str]` (the field Loft, Loft Surface and the
-  gears already have; no new field type), holding `"self_intersecting: ..."` when the solid fails the check. `resolve_thicken` /
-  `resolve_thicken_from_bodies` return `(solid, warnings)`; the create and PATCH routes answer with them; a plain GET `.../features` reads
-  them from `cached_feature_warnings`, recorded in `_apply_feature_to_bodies`, so the check runs only when the Thicken or something upstream is
-  recomputed (the existing warnings cache), and not in a rollback preview. On create the check runs twice (validation, then the first
-  rebuild).
-- **Cost guard:** the check is skipped, with no warning, above `thicken.SELF_INTERSECTION_CHECK_MAX_FACES` = 250 faces (about 1.3 s). A larger Thicken is never checked.
-  A checker exception gives no warning and never fails the Thicken.
-- **Tests** (`test_thicken_feature.py`, +3): the warning on create, in a list read, after a PATCH, with the Body still built; a clean Thicken has `[]`;
-  the face cap skips the check. Backend suite (`-m "not gears"`): 3955 passed, 1 skipped.
+  gears already have; no new field type), holding `"self_intersecting: ..."` when the solid fails the check. `resolve_thicken_from_bodies` returns
+  `(solid, warnings)`; the check runs only with `check_self_intersection`, which `_apply_feature_to_bodies` sets when `excluded_feature_ids` is
+  empty, i.e. in a real rebuild whose answer is recorded in `cached_feature_warnings`. A validation compute (create / PATCH, `resolve_thicken`) or a
+  rollback preview runs none. The create, PATCH and GET responses all read the warnings back from that cache, so the check runs once per real
+  recomputation of the Thicken or of anything upstream of it (the existing warnings cache invalidation).
+- **Cost guard:** the check is skipped, with no warning, above `thicken.SELF_INTERSECTION_CHECK_MAX_FACES` = 250 faces. That bounds the face-count
+  cost only, not the time: the repro has few faces and takes 1.2 to 1.8 s, so a few-face Thicken with heavy overlap can cost more than the
+  cap's figure. A checker exception gives no warning and never fails the Thicken. No time limit or worker.
+- **Tests** (`test_thicken_feature.py`, +5): the warning on create, in a list read, after a PATCH, with the Body still built; a clean Thicken has `[]`;
+  the face cap skips the check; a PATCH to a clean surface clears it (no stale cache entry); a validation compute runs no check. Backend suite
+  (`-m "not gears"`) 3957 passed, 1 skipped after the review fix (3955 before it); gears without `bevel_pair` 426 passed; the
+  `bevel_pair` modules were not run (they do not touch Thicken).
 - **Not done:** the Flutter client does not show the warning yet (it ignores the new field); the VR client likewise. A Thicken above the cap
   is unchecked. `BRepAlgoAPI_Check` was not run on the owner's file.

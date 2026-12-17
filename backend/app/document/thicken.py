@@ -29,9 +29,10 @@ from app.document.models import Part, Produces, ThickenFeature
 # `BRepAlgoAPI_Check(solid, False, True)` (the self-intersection test alone) costs
 # roughly 8 ms a face and grows faster than linearly (measured on gears: 82
 # faces 0.3 s, 242 faces 1.3 s, 602 faces 4.9 s), and it runs again whenever the
-# Thicken or anything upstream of it is recomputed. A thickened surface is
-# normally small; above this many faces the check is skipped (no warning)
-# rather than stall a rebuild. See docs/status.md, "Thicken self-intersection".
+# Thicken or anything upstream of it is recomputed. Above this many faces the
+# check is skipped (no warning). This is a bound on the face-count cost only, not
+# a time limit: a few-face solid whose offset faces overlap heavily can cost as
+# much as a 242-face one (the repro takes 1.2 to 1.8 s). See docs/status.md, W3.
 SELF_INTERSECTION_CHECK_MAX_FACES = 250
 
 SELF_INTERSECTING_WARNING = (
@@ -120,9 +121,13 @@ def resolve_thicken_from_bodies(
     part: Part,
     bodies_so_far: dict[str, TopoDS_Shape],
     excluded_feature_ids: frozenset[str],
+    check_self_intersection: bool = False,
 ) -> tuple[TopoDS_Shape, list[str]]:
     """The raw thickened solid for `feature`, plus its non-blocking warnings
-    (`self_intersection_warnings`) - a Thicken has exactly one
+    (`self_intersection_warnings`, only when `check_self_intersection`: the
+    caller passes it when the result will be recorded, i.e. a real rebuild with no
+    excluded features, so a rollback preview or a validation compute never pays
+    for a check whose answer is dropped) - a Thicken has exactly one
     required input, no legitimate "temporarily nothing to build" state to
     tolerate (mirrors `app.document.loft.resolve_loft_from_bodies`'s own
     "always raise" reasoning), so this always either returns a real solid
@@ -132,16 +137,19 @@ def resolve_thicken_from_bodies(
         solid = thicken_shell_to_solid(shell, feature.thickness)
     except ValueError as exc:
         raise _thicken_failed(str(exc)) from None
-    return solid, self_intersection_warnings(solid)
+    return solid, (self_intersection_warnings(solid) if check_self_intersection else [])
 
 
 def resolve_thicken(
     part: Part, feature: ThickenFeature, excluded_feature_ids: frozenset[str] = frozenset()
-) -> tuple[TopoDS_Shape, list[str]]:
+) -> TopoDS_Shape:
     """Fresh entry point for the router's create/update validation - mirrors
     `app.document.loft.resolve_loft`'s own self-exclusion convention
     exactly (computes `bodies` as if `feature` weren't in `part.features`
     yet)."""
     all_excluded = excluded_feature_ids | {feature.id}
     bodies = compute_part_bodies(part, all_excluded)
-    return resolve_thicken_from_bodies(feature, part, bodies, all_excluded)
+    # Validation only: no self-intersection check here (its answer would be
+    # dropped); the response reads it from the real rebuild's warnings cache.
+    solid, _ = resolve_thicken_from_bodies(feature, part, bodies, all_excluded)
+    return solid

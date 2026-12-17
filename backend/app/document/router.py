@@ -1874,18 +1874,17 @@ def _loft_feature_response(part: Part, feature: LoftFeature, warnings: list[str]
     )
 
 
-def _thicken_feature_response(
-    part: Part, feature: ThickenFeature, warnings: list[str] | None = None
-) -> ThickenFeatureResponse:
-    """Same "warnings known at create/update time, otherwise read back from
-    `cached_feature_warnings`" convention as `_loft_surface_feature_response`."""
-    if warnings is None:
-        try:
-            compute_part_bodies(part)
-            warnings = cached_feature_warnings(part, feature.id)
-        except HTTPException:
-            logger.warning("ThickenFeature %s could not be resolved for its response", feature.id)
-            warnings = []
+def _thicken_feature_response(part: Part, feature: ThickenFeature) -> ThickenFeatureResponse:
+    """The warnings are always read back from `cached_feature_warnings` after the
+    ordinary cached `compute_part_bodies` (a Thicken's check runs once, in the
+    real rebuild, never in a validation compute), so a create, a PATCH and a GET
+    answer the same."""
+    try:
+        compute_part_bodies(part)
+        warnings = cached_feature_warnings(part, feature.id)
+    except HTTPException:
+        logger.warning("ThickenFeature %s could not be resolved for its response", feature.id)
+        warnings = []
     return ThickenFeatureResponse(
         id=feature.id,
         surface_feature_id=feature.surface_feature_id,
@@ -7615,9 +7614,9 @@ def create_thicken_feature(part_id: str, payload: ThickenFeatureCreate) -> Thick
         surface_feature_id=payload.surface_feature_id,
         thickness=payload.thickness,
     )
-    _, warnings = resolve_thicken(part, feature)  # raises on an unresolvable reference or failed thicken
+    resolve_thicken(part, feature)  # raises on an unresolvable reference or failed thicken
     part.add_feature(feature)
-    return _thicken_feature_response(part, feature, warnings)
+    return _thicken_feature_response(part, feature)  # the first real rebuild records the warnings
 
 
 def _get_thicken_feature_or_404(part: Part, feature_id: str) -> ThickenFeature:
@@ -7648,11 +7647,11 @@ def update_thicken_feature(
     candidate = ThickenFeature(
         id=feature.id, surface_feature_id=new_surface_feature_id, thickness=new_thickness
     )
-    _, warnings = resolve_thicken(part, candidate)  # raises on an unresolvable reference or failed thicken
+    resolve_thicken(part, candidate)  # raises on an unresolvable reference or failed thicken
 
     feature.surface_feature_id = candidate.surface_feature_id
     feature.thickness = candidate.thickness
-    return _thicken_feature_response(part, feature, warnings)
+    return _thicken_feature_response(part, feature)  # the rebuild this change triggers records the warnings
 
 
 @router.post(

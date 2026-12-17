@@ -2319,7 +2319,9 @@ def _apply_feature_to_bodies_impl(
         from app.document.thicken import resolve_thicken_from_bodies
 
         try:
-            solid, warnings = resolve_thicken_from_bodies(feature, part, bodies, excluded_feature_ids)
+            solid, warnings = resolve_thicken_from_bodies(
+                feature, part, bodies, excluded_feature_ids, check_self_intersection=not excluded_feature_ids
+            )
         except HTTPException:
             logger.warning("Skipping ThickenFeature %s: could not be resolved", feature.id)
             _record_feature_warnings(part, feature.id, [], excluded_feature_ids)

@@ -328,3 +328,42 @@ def test_self_intersection_check_is_skipped_above_the_face_cap(monkeypatch):
     created = _create_thicken(part["id"], surface["id"], 1.0).json()
 
     assert created["warnings"] == []
+
+
+def test_self_intersecting_warning_is_replaced_when_the_thicken_is_edited_to_a_clean_surface():
+    """No stale cache entry: a PATCH to a clean surface clears the warning on the
+    response and on a later list read."""
+    part = _create_part()
+    bad = _arc_and_kinked_polyline_ruled_surface(part["id"])
+    created = _create_thicken(part["id"], bad["id"], 1.0).json()
+    assert created["warnings"]
+    clean = _create_planar_surface(part["id"], _create_square_sketch_feature(part["id"])["id"])
+
+    patched = client.patch(
+        f"/document/parts/{part['id']}/thicken-features/{created['id']}",
+        json={"surface_feature_id": clean["id"]},
+    )
+
+    assert patched.status_code == 200, patched.json()
+    assert patched.json()["warnings"] == []
+    assert _feature_from_list(part["id"], created["id"])["warnings"] == []
+
+
+def test_self_intersection_check_does_not_run_in_a_validation_compute(monkeypatch):
+    """A rollback preview / validation compute (`excluded_feature_ids` non-empty)
+    would drop the answer, so it must not pay for it."""
+    from app.document import thicken
+
+    calls = []
+    real = thicken.BRepAlgoAPI_Check
+    monkeypatch.setattr(thicken, "BRepAlgoAPI_Check", lambda *a: calls.append(a) or real(*a))
+    part = _create_part()
+    surface = _arc_and_kinked_polyline_ruled_surface(part["id"])
+    feature = _create_thicken(part["id"], surface["id"], 1.0).json()
+    assert len(calls) == 1  # one real rebuild; the create's validation compute ran none
+
+    from app.document.router import get_part_or_404
+
+    live_part = get_part_or_404(part["id"])
+    thicken.resolve_thicken(live_part, live_part.get_feature(feature["id"]))
+    assert len(calls) == 1

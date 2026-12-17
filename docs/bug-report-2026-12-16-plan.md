@@ -305,8 +305,8 @@ break the owner's model, so warning is the likely answer. Check the cost of `BRe
 
 Reproduced in a test (arc plus kinked four-line polyline, ruled, thickened 1 mm): `BRepCheck_Analyzer` valid, `BRepAlgoAPI_Check(shape, False, True)`
 not. `BRepAlgoAPI_Check` costs 1.2 to 1.8 s on it, 0.3 / 1.3 / 4.9 s on gears of 82 / 242 / 602 faces, 2 ms on a box. Decided: **warn**, not refuse.
-`ThickenFeatureResponse.warnings` (the existing per-feature field) carries `"self_intersecting: ..."`, set on create / PATCH and read back from the
-warnings cache on a GET; the check is skipped above 250 faces. Numbers and the limits (owner's file not run, no client UI yet) are in `docs/status.md`,
+`ThickenFeatureResponse.warnings` (the existing per-feature field) carries `"self_intersecting: ..."`, read back from the warnings cache (so it runs once per real rebuild, never in a validation or rollback compute); skipped above 250 faces, which
+bounds the face-count cost, not the time. Numbers and the limits (owner's file not run, no client UI yet) are in `docs/status.md`,
 "W3: Thicken that overlaps itself". A client that shows `warnings` for a Thicken is the remaining work.
 
 ## W4. Split: choose which pieces to keep (Flutter + a little backend)
