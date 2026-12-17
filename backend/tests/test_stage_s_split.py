@@ -401,6 +401,87 @@ def test_split_by_a_surface_feature_produces_two_independent_pieces():
     assert z_range_0 == z_range_1 == pytest.approx((0.0, 10.0), abs=1e-4)
 
 
+def test_a_tool_crossing_the_body_twice_gives_three_bodies():
+    """W4 (bug report 2026-12-16): a 100 mm box (x in [0, 100]) split by the tube of a 40 mm square (walls at x=30 and x=70). The Common piece
+    (inside the tube) is one Body; the Cut piece is two disconnected solids, so three Bodies come out, `<target>#0..#2`, each of which
+    Delete Body can remove on its own."""
+    part = _create_part()
+    target_id = _make_box(part["id"], x0=0.0, y0=-50.0, size=100.0, start_z=0.0, end_z=10.0)
+    surface_sketch = _create_sketch_feature(part["id"], plane="XZ")
+    _add_square(surface_sketch["sketch_id"], -70.0, -10.0, 40.0)  # world x in [30, 70], z in [-10, 30]
+    surface = _create_surface_feature(part["id"], surface_sketch["id"])
+
+    response = _create_split(part["id"], target_id, {"surface_feature_id": surface["id"]})
+
+    assert response.status_code == 201, response.json()
+    pieces = sorted(bid for bid in _body_ids(part["id"]) if bid.startswith(target_id))  # the Surface is a Body too
+    assert pieces == [f"{target_id}#0", f"{target_id}#1", f"{target_id}#2"]
+    x_ranges = sorted(_bbox_ranges(part["id"], f"{target_id}#{i}")[0] for i in range(3))
+    assert x_ranges == [
+        pytest.approx((0.0, 30.0), abs=1e-3),
+        pytest.approx((30.0, 70.0), abs=1e-3),
+        pytest.approx((70.0, 100.0), abs=1e-3),
+    ]
+
+    # Delete Body removes one piece and leaves the other two.
+    deleted = client.post(
+        f"/document/parts/{part['id']}/delete-body-features", json={"body_ids": [f"{target_id}#1"]}
+    )
+    assert deleted.status_code == 201, deleted.json()
+    assert sorted(bid for bid in _body_ids(part["id"]) if bid.startswith(target_id)) == [f"{target_id}#0", f"{target_id}#2"]
+
+
+def test_deleting_a_split_cascade_deletes_the_delete_bodies_of_its_pieces():
+    """W4: a Delete Body of a piece (`<target>#1`) depends on the Split that made the piece, not only on the Feature that made the target,
+    so deleting the Split takes the Delete Body with it (the panel's undo of "Split and discard"). A Delete Body of another Body stays."""
+    part = _create_part()
+    target_id = _make_box(part["id"], start_z=-5.0, end_z=5.0)
+    other_id = _make_box(part["id"], x0=50.0)
+    split = _create_split(part["id"], target_id, {"plane_ref": {"fixed_plane": "XY"}})
+    assert split.status_code == 201
+    piece_delete = client.post(
+        f"/document/parts/{part['id']}/delete-body-features", json={"body_ids": [f"{target_id}#1"]}
+    )
+    other_delete = client.post(f"/document/parts/{part['id']}/delete-body-features", json={"body_ids": [other_id]})
+    assert piece_delete.status_code == 201 and other_delete.status_code == 201
+
+    deleted = client.delete(f"/document/parts/{part['id']}/features/{split.json()['id']}/cascade")
+    assert deleted.status_code in (200, 204), deleted.text
+    remaining = _remaining_feature_ids(part["id"])
+    assert split.json()["id"] not in remaining
+    assert piece_delete.json()["id"] not in remaining
+    assert other_delete.json()["id"] in remaining
+
+
+def test_a_split_that_no_longer_cuts_carries_a_split_no_cut_warning():
+    """W4: a rebuild keeps a Split whose Body has moved off its tool (one piece empty) but says so in the Split's `warnings`, so the client
+    can show which Split to re-pick. A Split that cuts has none."""
+    part = _create_part()
+    target_id = _make_box(part["id"], start_z=-5.0, end_z=5.0)
+    split = _create_split(part["id"], target_id, {"plane_ref": {"fixed_plane": "XY"}})
+    assert split.status_code == 201
+    assert split.json()["warnings"] == []
+
+    moved = client.patch(
+        f"/document/parts/{part['id']}/extrude-features/{target_id}", json={"start_distance": 5.0, "end_distance": 15.0}
+    )
+    assert moved.status_code == 200, moved.json()
+
+    listed = client.get(f"/document/parts/{part['id']}/features").json()
+    split_entry = next(f for f in listed if f["id"] == split.json()["id"])
+    assert len(split_entry["warnings"]) == 1
+    assert split_entry["warnings"][0].startswith("split_no_cut")
+    single = client.get(f"/document/parts/{part['id']}/features/{split.json()['id']}").json()
+    assert single["warnings"] == split_entry["warnings"]
+
+    back = client.patch(
+        f"/document/parts/{part['id']}/extrude-features/{target_id}", json={"start_distance": -5.0, "end_distance": 5.0}
+    )
+    assert back.status_code == 200, back.json()
+    listed = client.get(f"/document/parts/{part['id']}/features").json()
+    assert next(f for f in listed if f["id"] == split.json()["id"])["warnings"] == []
+
+
 def test_split_by_a_surface_feature_with_an_open_chain_sketch_cuts_along_the_sheet():
     """An open Surface (here an extruded Line, the usual cutting sheet) splits like a picked Sketch curve, swept along the Surface's
     own direction and extended past it (bug report 2026-12-16: it was refused as `missing_reference`). The Line is world x=5 on the

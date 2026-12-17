@@ -109,6 +109,12 @@ class _FakeDocumentBackend {
   /// M1: makes `POST .../mates` answer 422.
   bool failMateCreate = false;
 
+  /// W4: runs after `POST .../split-features` stores the Split (a test swaps [meshBodies] for the pieces there), every Delete Body
+  /// create / edit in order, and a switch that makes the create answer 422.
+  void Function()? onSplitCreated;
+  final List<({String method, String? id, Map<String, dynamic> body})> deleteBodyRequests = [];
+  bool failDeleteBodyCreate = false;
+
   /// E3 (D7-4): makes `GET /document/parts/{id}` answer 500.
   bool failPartGet = false;
 
@@ -1158,7 +1164,37 @@ class _FakeDocumentBackend {
         'locked': false,
       };
       features.add(feature);
+      onSplitCreated?.call();
       return _json(feature, 201);
+    }
+
+    // W4: Delete Body, as far as the Split panel's piece choices need (create, edit, and the requests in order).
+    if (path == '/document/parts/part-1/delete-body-features' && method == 'POST') {
+      deleteBodyRequests.add((method: 'POST', id: null, body: body));
+      for (final feature in features) {
+        feature['locked'] = true;
+      }
+      final feature = {
+        'type': 'delete_body',
+        'id': 'feature-${_nextFeatureId++}',
+        'body_ids': body['body_ids'],
+        'locked': false,
+        'produces': 'body',
+      };
+      features.add(feature);
+      if (failDeleteBodyCreate) {
+        features.removeLast();
+        return http.Response(jsonEncode({'detail': 'delete refused'}), 422);
+      }
+      return _json(feature, 201);
+    }
+    final deleteBodyPatch = RegExp(r'^/document/parts/part-1/delete-body-features/([^/]+)$').firstMatch(path);
+    if (deleteBodyPatch != null && method == 'PATCH') {
+      deleteBodyRequests.add((method: 'PATCH', id: deleteBodyPatch.group(1), body: body));
+      final feature = features.firstWhere((f) => f['id'] == deleteBodyPatch.group(1), orElse: () => {});
+      if (feature.isEmpty) return http.Response('not found: feature', 404);
+      if (body.containsKey('body_ids')) feature['body_ids'] = body['body_ids'];
+      return _json(feature, 200);
     }
 
     // Origin O3a: Revolve, Create Plane and Measure, as far as the Origin tests need.
@@ -19820,6 +19856,313 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
         expect(find.byKey(const ValueKey('tree-viewport-hover:asm-2')), findsNothing);
       });
+    });
+  });
+
+  group('Split: keep or delete the pieces (W4, bug report 2026-12-16)', () {
+    // A closed cube mesh of side [side] (volume side^3), so a piece row can show a volume.
+    Map<String, dynamic> cube(double side) => {
+          'vertices': [
+            for (final z in [0.0, side])
+              for (final y in [0.0, side])
+                for (final x in [0.0, side]) [x, y, z],
+          ],
+          'normals': [for (var i = 0; i < 8; i++) [0.0, 0.0, 1.0]],
+          'triangle_indices': [
+            [0, 2, 1], [1, 2, 3], [4, 5, 6], [5, 7, 6], [0, 1, 4], [1, 5, 4],
+            [2, 6, 3], [3, 6, 7], [0, 4, 2], [2, 4, 6], [1, 3, 5], [3, 7, 5],
+          ],
+          'face_ids': [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5],
+        };
+
+    List<Map<String, dynamic>> pieceMeshes() => [
+          {'body_id': 'feature-2#0', 'source': 'computed', 'mesh': cube(10)},
+          {'body_id': 'feature-2#1', 'source': 'computed', 'mesh': cube(20)},
+          {'body_id': 'feature-2#2', 'source': 'computed', 'mesh': cube(30)},
+        ];
+
+    List<Map<String, dynamic>> seed({List<String> deleted = const [], List<String> warnings = const []}) => [
+          {'type': 'sketch', 'id': 'feature-1', 'sketch_id': 'sketch-1', 'locked': true, 'produces': 'sketch'},
+          {'type': 'extrude', 'id': 'feature-2', 'sketch_feature_id': 'feature-1', 'extrude_type': 'boss', 'start_distance': 0.0,
+           'end_distance': 10.0, 'locked': true, 'produces': 'body'},
+          {
+            'type': 'split',
+            'id': 'feature-3',
+            'target_body_id': 'feature-2',
+            'tool': {'plane_ref': {'fixed_plane': 'XY'}},
+            'locked': deleted.isNotEmpty,
+            'produces': 'body',
+            'warnings': warnings,
+          },
+          for (final (i, id) in deleted.indexed)
+            {'type': 'delete_body', 'id': 'feature-${4 + i}', 'body_ids': [id], 'locked': i < deleted.length - 1, 'produces': 'body'},
+        ];
+
+    Future<_FakeDocumentBackend> openSplitEdit(
+      WidgetTester tester, {
+      List<String> deleted = const [],
+      List<String> warnings = const [],
+      List<Map<String, dynamic>>? meshBodies,
+    }) async {
+      final backend = _FakeDocumentBackend(seedFeatures: seed(deleted: deleted, warnings: warnings))
+        ..meshBodies = meshBodies ?? pieceMeshes();
+      final sketchBackend = _FakeSketchBackend();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PartScreen(
+            documentApi: DocumentApiClient(httpClient: MockClient((request) async => backend.handle(request))),
+            sketchApiFactory: () => SketchApiClient(httpClient: MockClient((r) async => sketchBackend.handle(r))),
+          ),
+        ),
+      );
+      await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
+      await tapQuickButton(tester, 'quick-tree-fab');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await _editFromTree(tester, 'Split 1');
+      await _pumpUntil(tester, () => find.text('Edit Split').evaluate().isNotEmpty);
+      await tester.pump(const Duration(milliseconds: 250));
+      return backend;
+    }
+
+    /// Taps a panel button and lets the guarded requests and the rollback settle.
+    Future<void> press(WidgetTester tester, String label) async {
+      await tester.ensureVisible(find.text(label));
+      await tester.tap(find.text(label));
+      for (var i = 0; i < 30; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    Finder tile(String bodyId) => find.byKey(ValueKey('split-piece-$bodyId'));
+
+    /// Ticks or unticks a piece row (the list scrolls, so a lower row is brought into view first).
+    Future<void> toggle(WidgetTester tester, String bodyId) async {
+      await tester.ensureVisible(tile(bodyId));
+      await tester.pump();
+      await tester.tap(tile(bodyId));
+      await tester.pump();
+    }
+
+    bool kept(WidgetTester tester, String bodyId) => tester.widget<CheckboxListTile>(tile(bodyId)).value!;
+
+    testWidgets('editing a Split lists every piece with a Keep check, all kept by default, with volumes', (tester) async {
+      await openSplitEdit(tester);
+
+      expect(find.text('Edit Split'), findsOneWidget);
+      for (final id in ['feature-2#0', 'feature-2#1', 'feature-2#2']) {
+        expect(tile(id), findsOneWidget);
+        expect(kept(tester, id), isTrue, reason: id);
+      }
+      // 10^3 = 1000 mm3 = 1.0 cm3, 20^3 = 8.0 cm3, 30^3 = 27.0 cm3.
+      expect(find.textContaining('1.0 cm\u00b3'), findsOneWidget);
+      expect(find.textContaining('8.0 cm\u00b3'), findsOneWidget);
+      expect(find.textContaining('27.0 cm\u00b3'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('OK with nothing unticked adds no Delete Body', (tester) async {
+      final backend = await openSplitEdit(tester);
+
+      await press(tester, 'Confirm');
+
+      expect(backend.deleteBodyRequests, isEmpty);
+      expect(find.text('Edit Split'), findsNothing);
+    });
+
+    testWidgets('OK with one piece unticked adds one Delete Body for it, after the Split', (tester) async {
+      final backend = await openSplitEdit(tester);
+
+      await toggle(tester, 'feature-2#1');
+      await tester.pump();
+      expect(kept(tester, 'feature-2#1'), isFalse);
+      expect(kept(tester, 'feature-2#0'), isTrue);
+
+      await press(tester, 'Confirm');
+
+      expect(backend.deleteBodyRequests, hasLength(1));
+      expect(backend.deleteBodyRequests.single.method, 'POST');
+      expect(backend.deleteBodyRequests.single.body['body_ids'], ['feature-2#1']);
+      expect(backend.features.map((f) => f['type']).toList(), ['sketch', 'extrude', 'split', 'delete_body']);
+      expect(find.text('Edit Split'), findsNothing);
+    });
+
+    testWidgets('a Delete Body already in the history shows its piece unticked, and ticking it again removes the Delete Body', (tester) async {
+      final backend = await openSplitEdit(tester, deleted: ['feature-2#2']);
+
+      expect(kept(tester, 'feature-2#2'), isFalse);
+      expect(kept(tester, 'feature-2#0'), isTrue);
+      expect(kept(tester, 'feature-2#1'), isTrue);
+
+      // Round trip with no change: nothing is sent.
+      await press(tester, 'Confirm');
+      expect(backend.deleteBodyRequests, isEmpty);
+      expect(backend.features.map((f) => f['type']).toList(), ['sketch', 'extrude', 'split', 'delete_body']);
+    });
+
+    testWidgets('ticking a deleted piece again removes its Delete Body; unticking another adds one', (tester) async {
+      final backend = await openSplitEdit(tester, deleted: ['feature-2#2']);
+
+      await toggle(tester, 'feature-2#2');
+      await toggle(tester, 'feature-2#0');
+      await tester.pump();
+      await press(tester, 'Confirm');
+
+      expect(backend.deleteBodyRequests.map((r) => r.method), ['POST']);
+      expect(backend.deleteBodyRequests.single.body['body_ids'], ['feature-2#0']);
+      final deleteBodies = backend.features.where((f) => f['type'] == 'delete_body').toList();
+      expect(deleteBodies.map((f) => f['body_ids']).toList(), [
+        ['feature-2#0'],
+      ]);
+    });
+
+    testWidgets('a Delete Body whose piece the Split no longer makes is dropped, with a warning', (tester) async {
+      // The tool now cuts the Body into two pieces; the Delete Body names piece #2.
+      final backend = await openSplitEdit(
+        tester,
+        deleted: ['feature-2#2'],
+        meshBodies: pieceMeshes().take(2).toList(),
+      );
+
+      expect(tile('feature-2#2'), findsNothing);
+      expect(find.byKey(const ValueKey('split-notice')), findsOneWidget);
+      expect(find.textContaining('piece 3'), findsOneWidget);
+
+      await press(tester, 'Confirm');
+
+      expect(backend.features.where((f) => f['type'] == 'delete_body'), isEmpty);
+      expect(backend.deleteBodyRequests, isEmpty);
+    });
+
+    testWidgets('a Split that no longer crosses its Body shows the backend warning in the panel', (tester) async {
+      await openSplitEdit(
+        tester,
+        warnings: ['split_no_cut: the cutting tool no longer crosses the body, so nothing is split. Edit the Split and pick the tool again.'],
+        meshBodies: [pieceMeshes().first..['body_id'] = 'feature-2'],
+      );
+
+      expect(find.textContaining('no longer crosses the body'), findsOneWidget);
+      expect(find.textContaining('split_no_cut'), findsNothing);
+      // One piece only: nothing to choose between, so its check cannot be turned off.
+      expect(tester.widget<CheckboxListTile>(tile('feature-2')).onChanged, isNull);
+    });
+
+    testWidgets('hovering a piece row lights that piece in the viewport and leaving clears it', (tester) async {
+      await openSplitEdit(tester);
+
+      PartViewport viewport() => tester.widget<PartViewport>(find.byType(PartViewport));
+      expect(viewport().highlightOverride, isNull);
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(tile('feature-2#1')));
+      await tester.pump();
+      expect(viewport().highlightOverride?.kind, SelectionEntityKind.body);
+      expect(viewport().highlightOverride?.bodyId, 'feature-2#1');
+
+      await mouse.moveTo(Offset.zero);
+      await tester.pump();
+      expect(viewport().highlightOverride, isNull);
+    });
+
+    testWidgets('Cancel leaves the Delete Bodies alone, whatever was unticked', (tester) async {
+      final backend = await openSplitEdit(tester);
+
+      await toggle(tester, 'feature-2#0');
+      await tester.pump();
+      await press(tester, 'Cancel');
+
+      expect(backend.deleteBodyRequests, isEmpty);
+      expect(backend.features.where((f) => f['type'] == 'delete_body'), isEmpty);
+      expect(find.text('Edit Split'), findsNothing);
+    });
+
+    testWidgets('a Delete Body that cannot be made keeps the panel open and leaves none behind', (tester) async {
+      final backend = await openSplitEdit(tester);
+      backend.failDeleteBodyCreate = true;
+
+      await toggle(tester, 'feature-2#1');
+      await tester.pump();
+      await press(tester, 'Confirm');
+
+      expect(find.text('Edit Split'), findsOneWidget);
+      expect(backend.features.where((f) => f['type'] == 'delete_body'), isEmpty);
+      // The choice is still there to try again.
+      expect(kept(tester, 'feature-2#1'), isFalse);
+    });
+
+    testWidgets('a new Split: pick the tool, untick a piece, OK adds the Delete Body; the pieces come from the new Split', (tester) async {
+      final backend = _FakeDocumentBackend(
+        seedFeatures: [
+          {'type': 'sketch', 'id': 'feature-1', 'sketch_id': 'sketch-1', 'locked': true, 'produces': 'sketch'},
+          {'type': 'extrude', 'id': 'feature-2', 'sketch_feature_id': 'feature-1', 'extrude_type': 'boss', 'start_distance': 0.0,
+           'end_distance': 10.0, 'locked': false, 'produces': 'body'},
+        ],
+      )..meshBodies = [
+          {'body_id': 'feature-2', 'source': 'computed', 'mesh': cube(30)},
+        ];
+      backend.onSplitCreated = () => backend.meshBodies = pieceMeshes();
+      final sketchBackend = _FakeSketchBackend();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PartScreen(
+            documentApi: DocumentApiClient(httpClient: MockClient((request) async => backend.handle(request))),
+            sketchApiFactory: () => SketchApiClient(httpClient: MockClient((r) async => sketchBackend.handle(r))),
+          ),
+        ),
+      );
+      await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
+
+      await _openFromLongPress(tester, 'Extrude 1', 'Split');
+      await _tapFace(tester, 'feature-2', 0);
+      await _pumpUntil(tester, () => find.text('Split').evaluate().isNotEmpty && tile('feature-2#0').evaluate().isNotEmpty);
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(tile('feature-2#0'), findsOneWidget);
+      expect(kept(tester, 'feature-2#0'), isTrue);
+      expect(kept(tester, 'feature-2#2'), isTrue);
+
+      await toggle(tester, 'feature-2#2');
+      await tester.pump();
+      await press(tester, 'Confirm');
+
+      expect(backend.deleteBodyRequests, hasLength(1));
+      expect(backend.deleteBodyRequests.single.body['body_ids'], ['feature-2#2']);
+      expect(backend.features.map((f) => f['type']).toList(), ['sketch', 'extrude', 'split', 'delete_body']);
+    });
+
+    testWidgets('a new Split: Cancel deletes the Split and makes no Delete Body (all or nothing)', (tester) async {
+      final backend = _FakeDocumentBackend(
+        seedFeatures: [
+          {'type': 'sketch', 'id': 'feature-1', 'sketch_id': 'sketch-1', 'locked': true, 'produces': 'sketch'},
+          {'type': 'extrude', 'id': 'feature-2', 'sketch_feature_id': 'feature-1', 'extrude_type': 'boss', 'start_distance': 0.0,
+           'end_distance': 10.0, 'locked': false, 'produces': 'body'},
+        ],
+      )..meshBodies = [
+          {'body_id': 'feature-2', 'source': 'computed', 'mesh': cube(30)},
+        ];
+      backend.onSplitCreated = () => backend.meshBodies = pieceMeshes();
+      final sketchBackend = _FakeSketchBackend();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PartScreen(
+            documentApi: DocumentApiClient(httpClient: MockClient((request) async => backend.handle(request))),
+            sketchApiFactory: () => SketchApiClient(httpClient: MockClient((r) async => sketchBackend.handle(r))),
+          ),
+        ),
+      );
+      await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
+
+      await _openFromLongPress(tester, 'Extrude 1', 'Split');
+      await _tapFace(tester, 'feature-2', 0);
+      await _pumpUntil(tester, () => tile('feature-2#0').evaluate().isNotEmpty);
+      await toggle(tester, 'feature-2#1');
+      await tester.pump();
+      await press(tester, 'Cancel');
+
+      expect(backend.deleteBodyRequests, isEmpty);
+      expect(backend.features.map((f) => f['type']).toList(), ['sketch', 'extrude']);
     });
   });
 

@@ -4483,3 +4483,29 @@ the app build (screenshots in `docs/assembly-tree/d6-screenshots/` are test rend
   the response helper swallows an `HTTPException` as `warnings: []` (the convention of the other warning responses); the PATCH-thickness assertion alone would pass on a
   stale cache (the PATCH-to-a-clean-surface test covers invalidation).
 - **Merged 17 Dec** (#479). Next: W4 (Split keep / discard) and W5; W1c (VR linked offset) is open.
+
+## 2026-12-17 — W4: Split keeps or discards pieces, Flutter + a little backend (`docs/bug-report-2026-12-16-plan.md`, W4 and "W4 as built")
+
+- **What the user gets:** the Split panel (new and Edit) lists the pieces the Split made (`<target>#0..#N`, named as the tree names them, with a volume
+  worked out from the mesh), each with a **Keep** check, all kept by default. Hovering a row lights that piece in the viewport (a finger down on the
+  row does the same). **OK** adds one `DeleteBodyFeature` per unticked piece, after the Split. Editing the Split shows the same list with the
+  already-deleted pieces unticked; ticking one again removes its Delete Body; unticking another adds one. A Delete Body whose piece the Split no
+  longer makes (its tool changed) is dropped on OK, and the panel says so when it opens. A Split with one piece only has nothing to choose, so its check is off.
+- **"Undone together with the Split":** the client has no undo stack for Part features (only for assembly moves), so this is built as all-or-nothing and
+  as cascade. Delete Bodies are made only at OK, so **Cancel** (new or edit) leaves none; if one cannot be made the ones already made are deleted again
+  and the panel stays open. Deleting the Split from the tree takes its Delete Bodies with it: `graph._split_piece_dependencies` makes a Delete Body of
+  `<target>#i` depend on the earlier Split of `<target>` (before, `base_feature_id` pointed it at the Extrude only, so the cascade left it naming a
+  Body that was gone). That also keeps the Split first in the rebuild order.
+- **Rebuild warning:** a saved Split whose tool no longer crosses its Body (one piece has no face) is kept, as before, but `SplitFeatureResponse.warnings`
+  now carries `"split_no_cut: ..."` (read back from the warnings cache like a Thicken's; the check is two face explorers, run in a real rebuild only). The
+  panel shows it when the Split is opened for edit. **Not done:** no badge on the tree row, and the warning is not shown until the Split is opened.
+- **Tests:** backend (`test_stage_s_split.py`, +4): a tool crossing a 100 mm box at two walls gives three Bodies (and Delete Body removes one);
+  deleting the Split cascade-deletes the Delete Body of a piece but not one of another Body; `split_no_cut` appears in a list read and a single GET after the Body
+  is moved off the tool and clears when it is moved back. Flutter (`part_screen_test.dart`, group "Split: keep or delete the pieces", +12): the list,
+  the default, volumes, OK with nothing / one piece unticked, edit round trip (nothing changed sends nothing; tick one again removes its Delete Body),
+  a vanished piece's Delete Body dropped with a warning, the backend warning shown, hover lights and clears, Cancel (edit and new) makes no Delete Body, a failed
+  create keeps the panel open with none left behind, a whole new-Split flow. Backend `-m "not gears"` 3960 passed, 1 skipped; `flutter analyze` clean; whole `flutter test` suite 5372 passed, 68 skipped.
+- **Not verified:** anything on a device (the feel of the list on a phone, the hover on touch); the real backend end to end from the client (the widget tests use the
+  in-memory fake, so the Delete Body routes are checked as paths and bodies only); the owner's file; a Split of a Body that is itself a piece of an earlier Split
+  (`<target>#0#1`) is covered by the prefix rule but not by a test.
+

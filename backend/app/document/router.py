@@ -1521,12 +1521,20 @@ def _feature_response_unflagged(part: Part, feature: Feature) -> FeatureResponse
             produces=feature.produces,
         )
     if isinstance(feature, SplitFeature):
+        # `split_no_cut`, read back from the cached rebuild like a Thicken's (see `_thicken_feature_response`).
+        try:
+            compute_part_bodies(part)
+            split_warnings = cached_feature_warnings(part, feature.id)
+        except HTTPException:
+            logger.warning("SplitFeature %s could not be resolved for its response", feature.id)
+            split_warnings = []
         return SplitFeatureResponse(
             id=feature.id,
             target_body_id=feature.target_body_id,
             tool=_split_tool_ref_to_schema(feature.tool),
             locked=part.is_locked(feature.id),
             produces=feature.produces,
+            warnings=split_warnings,
         )
     if isinstance(feature, PatternFeature):
         return PatternFeatureResponse(

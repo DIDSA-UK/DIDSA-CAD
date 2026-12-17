@@ -1516,6 +1516,10 @@ class SplitFeatureResponse(FeatureResponseBase):
     # B1: see SketchFeatureResponse.produces above - always BODY for a
     # SplitFeature.
     produces: Produces
+    # Non-blocking: "split_no_cut: ..." when the tool no longer crosses the Body (one piece is
+    # empty), e.g. after an upstream edit moved the Body off it. Same convention as
+    # ThickenFeatureResponse.warnings.
+    warnings: list[str] = []
 
 
 class MoveBodyFeatureCreate(BaseModel):

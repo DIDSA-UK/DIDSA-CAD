@@ -2576,8 +2576,15 @@ def _apply_feature_to_bodies_impl(
 
         result = resolve_split_pieces(part, bodies, feature, excluded_feature_ids)
         if result is None:
+            _record_feature_warnings(part, feature.id, [], excluded_feature_ids)
             return
         piece_a, piece_b = result
+        # A tool that no longer crosses the Body (an upstream edit moved it) leaves one piece empty: the Split is kept (refusing here would
+        # drop every later feature) but says so, so the client can show the user which Split to re-pick.
+        from app.document.split import SPLIT_NO_CUT_WARNING, split_piece_is_empty
+
+        no_cut = split_piece_is_empty(piece_a) or split_piece_is_empty(piece_b)
+        _record_feature_warnings(part, feature.id, [SPLIT_NO_CUT_WARNING] if no_cut else [], excluded_feature_ids)
         target_id = feature.target_body_id
         del bodies[target_id]
         combined = TopoDS_Compound()

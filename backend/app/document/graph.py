@@ -706,7 +706,9 @@ def build_feature_graph(part: Part) -> list[GraphNode]:
             # that created a Body a DeleteBodyFeature removes must cascade-
             # delete the DeleteBodyFeature too, same reasoning as every
             # other reference kind in this function.
-            depends_on = tuple({base_feature_id(bid) for bid in feature.body_ids})
+            depends_on = tuple(
+                {base_feature_id(bid) for bid in feature.body_ids} | _split_piece_dependencies(part, feature)
+            )
         elif isinstance(feature, ScaleBodyFeature):
             # Direct Editing family, second entry: a `ScaleBodyFeature`
             # modifies exactly one Body in place (Fillet/Chamfer's own
@@ -908,6 +910,23 @@ def _plane_ref_dependency(ref: PlaneRef) -> str | None:
     if ref.plane_feature_id is not None:
         return ref.plane_feature_id
     return None
+
+
+def _split_piece_dependencies(part: Part, feature: DeleteBodyFeature) -> set[str]:
+    """W4: the ids of the `SplitFeature`s that made a piece `feature` deletes. A piece is named `<target>#<i>` (see
+    `_register_solids`), and `base_feature_id` maps that to the Feature that made the target, not the Split, so on its own a Delete
+    Body of a piece would survive the cascade-delete of its Split (and be left naming a Body that no longer exists). A Split before
+    `feature` whose target id prefixes a `#`-suffixed id is therefore a dependency too, so deleting the Split deletes the Delete
+    Bodies that chose among its pieces, and the topological order keeps the Split first."""
+    found: set[str] = set()
+    for other in part.features:
+        if other.id == feature.id:
+            break
+        if isinstance(other, SplitFeature) and any(
+            bid.startswith(f"{other.target_body_id}#") for bid in feature.body_ids
+        ):
+            found.add(other.id)
+    return found
 
 
 def _split_dependencies(part: Part, feature: SplitFeature) -> tuple[str, ...]:
