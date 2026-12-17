@@ -169,9 +169,13 @@ counter). Departures, each for a reason found while building it:
    out with its Lines inside and its Arcs outside, joined where they crossed (not an offset at all).
 
 8. **After `/code-review high` (17 Dec 2026), five fixes:**
-   - Smooth corners are measured again on every solve (`Sketch.remeasure_offset_corners`, before and after; a change re-solves once from the
-     same start). Two Lines drawn in line by chance and then pulled apart no longer keep the smooth-corner equations, and an L brought into
-     line gets them.
+   - Smooth corners are measured again after every solve (`Sketch.remeasure_offset_corners`); a change re-solves once from the same start.
+     Two Lines drawn in line by chance and then pulled apart no longer keep the smooth-corner equations, and an L brought into line gets
+     them. After `/code-review medium` on that fix: not measured before the solve (a reseeded radius read a held tangent as broken); the
+     second solve is kept only if it converges or the first did not, else the first one's positions, corners and result are put back; its
+     own corners are not measured again (no flip-flop); a corner already recorded smooth is let go only past 1e-4 (`_SMOOTH_KEEP`), not
+     the 1e-6 that makes a new one, so solver noise on a held Tangent does not flip it. Cost: a sketch already in conflict pays a second
+     solve when its corners differ where the failed solve left them.
    - A linked offset makes its own Points (`reuse_points=False` on `offset_line` / `offset_arc` / `offset_chain`; the members still share the
      Points made in the same call). Before, offsetting the same Line twice put two groups on the same Points (the sketch stopped converging),
      and an offset landing on other geometry took its Points over (a distance edit then moved that geometry). The frozen copy still reuses.

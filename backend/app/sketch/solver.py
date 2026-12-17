@@ -891,19 +891,25 @@ def solve_sketch(
     """
 
     locked_point_ids = frozenset(sketch.external_references)
-    # A linked offset's smooth corners (W1) are a property of where its sources are, which a solve can change: measured where the Points
-    # start, and again where the solve left them; a change there means the solve stated the wrong equations at that corner, so it is solved
-    # once more with the corners as they now are.
-    sketch.remeasure_offset_corners()
-    for attempt in range(2):
-        start = {point_id: (point.x, point.y) for point_id, point in sketch.points.items()}
-        result = _solve_sketch_once(sketch, anchor_point_ids | locked_point_ids, find_failed=find_failed)
-        if anchor_point_ids and not result.converged:
-            result = _solve_sketch_once(sketch, locked_point_ids, find_failed=find_failed)
-        if not sketch.remeasure_offset_corners() or attempt == 1:
-            break
-        for point_id, (x, y) in start.items():  # solve again from where this one started, not from a solution of the wrong equations
-            sketch.points[point_id].x, sketch.points[point_id].y = x, y
+    # A linked offset's smooth corners (W1) are a property of where its sources are, which a solve can change: two Lines in line by chance
+    # pulled apart, an L dragged into line. They are measured again where the solve left the Points (not where they start: positions moved
+    # before a solve, a reseeded radius say, are not a solution and can read a held tangent as broken). A change means the solve stated the
+    # wrong equations at that corner (a converged one), or failed on them (a crossing stated at a touch is singular), so it is solved once
+    # more from the same start with the corners as they now are. The second result is kept if it converges or the first did not; otherwise
+    # the first one's positions, corners and result are put back. The second solve's own corners are not measured again (a corner flipping
+    # back and forth would never settle): the group keeps the set the kept solve was made with. The cost: a sketch already in conflict pays
+    # a second solve when the corners differ where its failed solve left them.
+    start = {point_id: (point.x, point.y) for point_id, point in sketch.points.items()}
+    result = _solve_sketch_anchored(sketch, anchor_point_ids, locked_point_ids, find_failed)
+    corners_solved = sketch.offset_groups
+    if sketch.remeasure_offset_corners():
+        first = (result, {point_id: (point.x, point.y) for point_id, point in sketch.points.items()})
+        _restore_positions(sketch, start)
+        result = _solve_sketch_anchored(sketch, anchor_point_ids, locked_point_ids, find_failed)
+        if first[0].converged and not result.converged:
+            result, positions = first
+            _restore_positions(sketch, positions)
+            sketch.offset_groups = corners_solved
     if result.converged:
         _fix_circle_cardinal_point_signs(sketch)
     if freedom:
@@ -918,6 +924,21 @@ def solve_sketch(
         else:
             result.free_point_ids = sorted(unpinned_point_ids(sketch))
     return result
+
+
+def _solve_sketch_anchored(
+    sketch: Sketch, anchor_point_ids: frozenset[str], locked_point_ids: frozenset[str], find_failed: bool
+) -> SolveResult:
+    """`solve_sketch`'s solve: with the anchors, then without them (the locked Points always held) if that did not converge."""
+    result = _solve_sketch_once(sketch, anchor_point_ids | locked_point_ids, find_failed=find_failed)
+    if anchor_point_ids and not result.converged:
+        result = _solve_sketch_once(sketch, locked_point_ids, find_failed=find_failed)
+    return result
+
+
+def _restore_positions(sketch: Sketch, positions: dict[str, tuple[float, float]]) -> None:
+    for point_id, (x, y) in positions.items():
+        sketch.points[point_id].x, sketch.points[point_id].y = x, y
 
 
 def _fix_circle_cardinal_point_signs(sketch: Sketch) -> None:

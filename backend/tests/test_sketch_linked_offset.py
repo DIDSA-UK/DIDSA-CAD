@@ -846,3 +846,22 @@ def test_a_reference_helper_that_is_a_linked_offset_source_is_kept():
         assert group.id in sketch.offset_groups
     finally:
         delete_sketch(sketch.id)
+
+
+def test_a_recorded_smooth_corner_is_not_dropped_on_solver_noise():
+    """`/code-review medium` on the fixes: a corner recorded smooth stays smooth while its sources are off line by less than `_SMOOTH_KEEP`
+    (a held Tangent / Collinear, to the solver's own convergence), and a new corner needs the strict `_SMOOTH_SINE`."""
+    sketch = Sketch(id=str(uuid.uuid4()), plane=Plane.XY)
+    a, b, c = sketch.add_point(0.0, 0.0), sketch.add_point(20.0, 0.0), sketch.add_point(40.0, 0.0)
+    source_ids = [sketch.add_line(a.id, b.id).id, sketch.add_line(b.id, c.id).id]
+    add_sketch(sketch)
+    try:
+        group_id = _offset(sketch, source_ids, 2.0)["offset_group"]["id"]
+        assert len(sketch.offset_groups[group_id].tangent_point_ids) == 1
+        c.y = 20.0 * 1e-5  # about 1e-5 rad off line: past _SMOOTH_SINE, inside _SMOOTH_KEEP
+        assert not sketch.remeasure_offset_corners()
+        sketch.offset_groups[group_id].tangent_point_ids = []
+        assert not sketch.remeasure_offset_corners()  # not recorded: the strict test, and this is not smooth by it
+        assert sketch.offset_groups[group_id].tangent_point_ids == []
+    finally:
+        delete_sketch(sketch.id)

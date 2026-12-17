@@ -4390,4 +4390,6 @@ the app build (screenshots in `docs/assembly-tree/d6-screenshots/` are test rend
 - **Review (17 Dec):** `/code-review high` on PR #476 found five bugs, each reproduced by a failing test first, then fixed (plan, "W1a as
   built" item 8): smooth corners re-measured on every solve; a linked offset never reuses Points it did not make; a linked offset stops the
   first-dimension rescale; a fully held group is checked, and its distance PATCH refused; a reference helper used as a source is kept.
-  Tests: 84 in the file; whole suite 4420 passed, 1 skipped, gear jobs 8 passed.
+  `/code-review medium` on that commit found four problems in the smooth-corner re-solve (stale corners after the second solve, a failed
+  second solve replacing a converged first, re-measuring on a failed or unsolved state, a too-tight tolerance for a recorded corner); fixed
+  as the plan's item 8 describes. Tests: 85 in the file; whole suite 4421 passed, 1 skipped.

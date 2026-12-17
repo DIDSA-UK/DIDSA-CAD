@@ -3794,12 +3794,16 @@ class Sketch:
         self.offset_groups[group.id] = group
         return group
 
-    def offset_group_smooth_corner_ids(self, group: SketchOffsetGroup) -> list[str]:
-        """The corners of `group` whose members meet smoothly where the Points are now (`_offset_sources_meet_smoothly`)."""
+    def offset_group_smooth_corner_ids(self, group: SketchOffsetGroup, *, recorded: bool = False) -> list[str]:
+        """The corners of `group` whose members meet smoothly where the Points are now (`_offset_sources_meet_smoothly`). `recorded`: a corner
+        already in `group.tangent_point_ids` stays smooth up to the looser `_SMOOTH_KEEP` (solver noise on a held Tangent must not flip it)."""
         return [
             point_id
             for point_id, ends in self.offset_group_corners(group).items()
-            if len(ends) == 2 and self._offset_sources_meet_smoothly(group, ends[0], ends[1])
+            if len(ends) == 2
+            and self._offset_sources_meet_smoothly(
+                group, ends[0], ends[1], tolerance=self._SMOOTH_KEEP if recorded and point_id in group.tangent_point_ids else self._SMOOTH_SINE
+            )
         ]
 
     def remeasure_offset_corners(self) -> bool:
@@ -3810,7 +3814,7 @@ class Sketch:
         groups of the sketch it was copied from."""
         changed: dict[str, SketchOffsetGroup] = {}
         for group in self.live_offset_groups():
-            smooth = self.offset_group_smooth_corner_ids(group)
+            smooth = self.offset_group_smooth_corner_ids(group, recorded=True)
             if smooth != group.tangent_point_ids:
                 changed[group.id] = replace(group, tangent_point_ids=smooth)
         if changed:
@@ -3831,8 +3835,14 @@ class Sketch:
         return corners
 
     _SMOOTH_SINE = 1e-6
+    # A corner already recorded smooth is let go only past this: a solve holds a Tangent / Collinear to its own convergence, not to 1e-6 of a
+    # unit normal, and a corner flipping on noise would change the group's equations from one solve to the next. A chance-smooth corner pulled
+    # apart by less is still solved as smooth (its second member's distance is then off by at most `|d| * _SMOOTH_KEEP`).
+    _SMOOTH_KEEP = 1e-4
 
-    def _offset_sources_meet_smoothly(self, group: SketchOffsetGroup, end_a: tuple[int, str, str], end_b: tuple[int, str, str]) -> bool:
+    def _offset_sources_meet_smoothly(
+        self, group: SketchOffsetGroup, end_a: tuple[int, str, str], end_b: tuple[int, str, str], *, tolerance: float | None = None
+    ) -> bool:
         """Whether two members that share an offset corner continue smoothly there: their sources meet tangentially (a Line and an Arc, two
         Arcs) or in line (two Lines) at the source corner, AND both members move that corner the same way (each member's own offset normal
         times its own signed distance agree, to `_SMOOTH_SINE`). Two Arcs touching at an S-bend, both offset outward from their own centres,
@@ -3859,7 +3869,7 @@ class Sketch:
         u, v = displacement(index_a), displacement(index_b)
         if u is None or v is None:
             return False
-        return math.hypot(u[0] - v[0], u[1] - v[1]) < self._SMOOTH_SINE
+        return math.hypot(u[0] - v[0], u[1] - v[1]) < (self._SMOOTH_SINE if tolerance is None else tolerance)
 
     def _offset_member_signed_distance(self, source_id: str, offset_id: str) -> float | None:
         """How far `offset_id` lies from `source_id`, signed as a single offset is (left of a Line, outward for an Arc / Circle); None when the
