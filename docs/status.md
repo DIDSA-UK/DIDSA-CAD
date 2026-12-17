@@ -4524,3 +4524,14 @@ the app build (screenshots in `docs/assembly-tree/d6-screenshots/` are test rend
   reordered by that failure; the Bodies it names are the same. Nits fixed: the piece-id test is a plain string check (no RegExp per call), the row cache key includes the Split and the
   names, and the backend's Delete-Body dependency uses the exact `<target>#<digits>` form too.
 
+
+## 2026-12-17 — W5: four review findings in existing client code (`docs/bug-report-2026-12-16-plan.md`, W5 and "W5 as built", PR #482, merged 17 Dec)
+
+From `/code-review high`, in code nobody had changed recently. Each got a widget test that **failed first**; all four were reproduced, so all four were fixed (all in `part_screen.dart`).
+
+- **1. Measure ignored a face behind a created Plane:** `_measureSelectionFilter` now has `createPlane: false` (as `_mateSelectionFilter`). The test reads the filter the viewport gets.
+- **2. A Revolve edge tap replaced the axis:** an edge is the axis only while none is picked, or when it is the picked one (tapping it again clears it). With an axis picked, an edge tap changes nothing. A Sketch Line or an Origin axis still replaces the axis.
+- **3. Origin tree rows sent tree-relative paths under Edit Alone:** `_originRowOwnerOccurrence` adds `_fullPath` to the row's owner key; Measure's row tap and `_onLiveTreeRowPick` (New Mate) both use it. `c2` is now `asm-1/c2`.
+- **4. A Revolve with a `face_ref` axis lost it on edit:** `_isRevolveAxisKind` accepts `SelectionEntityKind.face`; the edit keeps the axis (banner, preview, Confirm).
+- **Tests:** `part_screen_test.dart` +5 (group "W5: review findings 1, 2 and 4"; two in "Origin O4"). `flutter analyze` clean; whole `flutter test` 5379 passed, 68 skipped.
+- **Not done / not verified:** picking a cylindrical face as a *new* Revolve axis (the filters keep `face: false`); a face reaching `_toggleSelectedEntity` by box select or Select Other now becomes the axis during a Revolve, and the backend refuses a planar one. Finding 1 is checked through the filter, not a real hit test (that needs the GPU scene). The New Mate test for finding 3 stops at the pick (the send path already took root-based paths). Nothing was tried on a device.
