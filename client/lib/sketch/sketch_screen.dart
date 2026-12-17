@@ -1875,6 +1875,7 @@ Stack(
         onSelectClick: (click) => _controller.selectClick = click,
         // Desktop input D4: a right click without a drag.
         onContextMenuRequested: (hit, at) => unawaited(_onOrbitContextMenu(hit, at)),
+        onConstraintOverlayContextMenu: (labelId, at) => unawaited(_onOrbitLabelContextMenu(labelId, at)),
         // Desktop input D5: a middle click ends the chain being drawn, as Enter does.
         onMouseMiddleClick: () {
           if (_controller.mode == SketchMode.draw) _controller.finishChain();
@@ -1918,6 +1919,17 @@ Stack(
   /// entity under it is selected by the same rule as in the 2D canvas (a
   /// click replaces unless it is already selected) and gets the entity menu;
   /// anything else gets the empty-canvas menu with the 3D view's own fit.
+  /// W1b review: a right click on a dimension's label in Orbit View selects that label (a linked offset's too) and opens the entity menu, where
+  /// Delete and, for a linked offset, Dissolve offset are.
+  Future<void> _onOrbitLabelContextMenu(String labelId, Offset at) async {
+    if (_controller.cancelDimensionStep()) return;
+    if (!_controller.selectLabelForContextMenu(labelId)) {
+      await _onOrbitContextMenu(null, at);
+      return;
+    }
+    await showSketchEntityContextMenu(context, _controller, at: at);
+  }
+
   Future<void> _onOrbitContextMenu(HoverHit? hit, Offset at) async {
     // A right click while a dimension is being placed cancels it (back one step) instead of opening a menu.
     if (_controller.cancelDimensionStep()) return;

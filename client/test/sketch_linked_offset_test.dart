@@ -636,4 +636,106 @@ void main() {
       expect(controller.offsetGroups, isEmpty);
     });
   });
+
+  group('review fixes (/code-review high on #477)', () {
+    testWidgets("a real right click on the label opens the entity menu with Dissolve offset, as the screen wires it", (tester) async {
+      final (controller, backend) = await _open();
+      final groupId = await _offsetSrc(controller);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 400,
+                height: 400,
+                child: Builder(
+                  builder: (context) => SketchCanvas(
+                    controller: controller,
+                    // As `sketch_screen.dart` wires the flat canvas.
+                    onContextMenuRequested: (hit, at) => hit == null
+                        ? showSketchBackgroundContextMenu(context, controller, at: at)
+                        : showSketchEntityContextMenu(context, controller, at: at),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      final at = _labelCentre(controller, groupId);
+      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
+      await gesture.addPointer(location: at);
+      await gesture.down(at);
+      await gesture.up();
+      await _settle(tester);
+      expect(controller.selectionSet.single.id, groupId);
+      expect(find.text('Dissolve offset'), findsOneWidget);
+      await tester.tap(find.text('Dissolve offset'));
+      await _settle(tester);
+      expect(backend.log, contains('DELETE /sketch/sketches/sk/offset-groups/$groupId'));
+      expect(controller.offsetGroups, isEmpty);
+    });
+
+    test('undoing a trim of a member brings the link back', () async {
+      final (controller, backend) = await _open();
+      final groupId = await _offsetSrc(controller);
+      final memberId = controller.offsetGroups[groupId]!.offsetEntityIds.single;
+      final member = backend.lines[memberId]!;
+      final endBefore = Map.of(backend.points[member['end_point_id']]!);
+      controller.enterTrimMode();
+      controller.moveCursorToSketchPoint(2, 3);
+      await controller.handleCanvasTap(2, 3, 0.5);
+      expect(controller.offsetGroups, isEmpty);
+      await controller.undo();
+      expect(controller.errorMessage, isNull);
+      expect(backend.log.where((r) => r == 'PUT /sketch/sketches/sk/state'), hasLength(1));
+      expect(controller.offsetGroups.keys, [groupId]);
+      expect(controller.offsetGroupLabels, hasLength(1));
+      expect(backend.points[member['end_point_id']], endBefore, reason: 'the trimmed end is back where it was');
+    });
+
+    test('undoing a delete of a member brings the link back', () async {
+      final (controller, backend) = await _open();
+      final groupId = await _offsetSrc(controller);
+      final memberId = controller.offsetGroups[groupId]!.offsetEntityIds.single;
+      controller.selectEntity(SketchSelection(kind: SelectionKind.line, id: memberId));
+      await controller.deleteSelected();
+      expect(controller.offsetGroups, isEmpty);
+      await controller.undo();
+      expect(controller.errorMessage, isNull);
+      expect(controller.offsetGroups.keys, [groupId]);
+      expect(controller.lines.containsKey(memberId), isTrue);
+      expect(controller.offsetGroupLabels, hasLength(1));
+    });
+
+    test('a trim or delete that dissolves nothing keeps its own undo (no snapshot)', () async {
+      final (controller, backend) = await _open();
+      await _offsetSrc(controller);
+      controller.selectEntity(const SketchSelection(kind: SelectionKind.line, id: 'src2'));
+      await controller.deleteSelected();
+      expect(controller.offsetGroups, hasLength(1));
+      final restoresBefore = backend.log.where((r) => r.startsWith('PUT')).length;
+      await controller.undo();
+      expect(backend.log.where((r) => r.startsWith('PUT')).length, restoresBefore, reason: 'the delete\'s own undo ran, not a restore');
+    });
+
+    test('undoing a distance edit whose group has gone since puts the members back, not nothing', () async {
+      final (controller, backend) = await _open();
+      final groupId = await _offsetSrc(controller);
+      final memberId = controller.offsetGroups[groupId]!.offsetEntityIds.single;
+      final startId = backend.lines[memberId]!['start_point_id'] as String;
+      await controller.updateOffsetGroupDistance(groupId, 8);
+      expect(backend.points[startId]!['y'], 8.0);
+      // The group goes by a path whose undo is not this one (here: straight on the server), and the client refreshes.
+      backend.groups.clear();
+      await controller.resolve();
+      expect(controller.offsetGroups, isEmpty);
+      await controller.undo();
+      expect(controller.errorMessage, isNull);
+      expect(backend.points[startId]!['y'], 3.0, reason: 'the members are back at the old distance');
+      expect(controller.offsetGroups.keys, [groupId], reason: 'the snapshot from before the edit had the link');
+    });
+  });
 }

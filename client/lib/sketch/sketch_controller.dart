@@ -2169,12 +2169,18 @@ class SketchController extends ChangeNotifier {
     final oldDistance = group.distance;
     final newDistance = resolveDimensionSign(typed, oldDistance);
     await _runGuarded(() async {
+      // W1b review: the members' old places, for an undo that finds the group gone (dissolved since by a route whose own undo could not
+      // re-make it): a PATCH has nothing to act on then, and returning quietly would leave the members at the new distance.
+      final before = jsonEncode(await _api.exportSketch(sketchId));
       await _api.updateOffsetGroupDistance(sketchId, groupId, newDistance);
       _offsetGroups = {..._offsetGroups, groupId: group.withDistance(newDistance)};
       _pushUndo(() async {
-        // The group may have been dissolved since (an undo further back brings it back first): nothing to put back then.
-        if (!_offsetGroups.containsKey(groupId)) return;
-        await _api.updateOffsetGroupDistance(sketchId, groupId, oldDistance);
+        if (_offsetGroups.containsKey(groupId)) {
+          await _api.updateOffsetGroupDistance(sketchId, groupId, oldDistance);
+        } else {
+          await _api.restoreSketchState(sketchId, before);
+          await _reloadLocalSketch();
+        }
       });
       await _solveAndTrackDof();
     });
@@ -2200,6 +2206,34 @@ class SketchController extends ChangeNotifier {
     _offsetGroups = {for (final entry in _offsetGroups.entries) if (entry.key != groupId) entry.key: entry.value};
     _pushUndo(() async {
       await _api.restoreSketchState(sketchId, before);
+      await _reloadLocalSketch();
+    });
+  }
+
+  /// W1b review: [body] is an edit whose backend route may dissolve linked offsets (a trim, split or extend of a member or source; a delete).
+  /// Its own undo entries re-make geometry but cannot re-make a group (there is no such route), so when the edit did dissolve one, they are
+  /// swapped for one snapshot restore (`GET .../export` before, `PUT .../state` on undo, as Dissolve offset's undo) and the link comes back.
+  /// An edit that dissolved nothing keeps its own entries. Costs one export per such edit, and only in a sketch that has linked offsets.
+  Future<void> _undoRestoresDissolvedOffsets(Future<void> Function() body) async {
+    final sketchId = _sketchId;
+    if (sketchId == null || _busy || _offsetGroups.isEmpty) return body();
+    String? before;
+    try {
+      before = jsonEncode(await _api.exportSketch(sketchId));
+    } on ApiException {
+      before = null; // the edit still runs; its undo is the old one
+    }
+    final groupsBefore = _offsetGroups.keys.toSet();
+    final marker = _undoStack.isEmpty ? null : _undoStack.last;
+    await body();
+    final snapshot = before;
+    if (snapshot == null || groupsBefore.every(_offsetGroups.containsKey)) return;
+    final firstNew = marker == null ? 0 : _undoStack.lastIndexOf(marker) + 1;
+    if (marker != null && firstNew == 0) return; // the marker was pushed out of the capped stack: leave the entries as they are
+    if (firstNew >= _undoStack.length) return; // the edit was refused and pushed nothing
+    _undoStack.removeRange(firstNew, _undoStack.length);
+    _pushUndo(() async {
+      await _api.restoreSketchState(sketchId, snapshot);
       await _reloadLocalSketch();
     });
   }
@@ -5417,6 +5451,20 @@ class SketchController extends ChangeNotifier {
   /// menu for several selected entities acts on all of them). Returns the
   /// entity, or null over empty canvas, in a draw tool, or on the origin
   /// (which is never selectable).
+  /// W1b review: a right click on a dimension's label (a constraint's, or a linked offset's): selects it as a click would (replacing the
+  /// selection unless it is already in it) so the entity menu acts on it. False for an id that is neither (a reference dimension's label).
+  bool selectLabelForContextMenu(String labelId) {
+    if (!constraints.containsKey(labelId) && !isOffsetGroupId(labelId)) return false;
+    final hit = SketchSelection(kind: SelectionKind.constraint, id: labelId);
+    if (!_selectionSet.any((s) => s.sameAs(hit))) {
+      final saved = selectClick;
+      selectClick = SelectClick.replace;
+      selectEntity(hit);
+      selectClick = saved;
+    }
+    return true;
+  }
+
   SketchSelection? selectUnderCursorForContextMenu([double? pixelsPerUnit]) {
     final hit = hoveredEntity(pixelsPerUnit);
     if (hit == null) return null;
@@ -10867,7 +10915,9 @@ class SketchController extends ChangeNotifier {
   /// see [computeDeleteCascade]'s own doc comment on
   /// `collapsedPolygons`/`collapsedSlots`/`collapsedRectangles` for the
   /// exact split.
-  Future<void> deleteSelected() async {
+  Future<void> deleteSelected() => _undoRestoresDissolvedOffsets(_deleteSelectedBody);
+
+  Future<void> _deleteSelectedBody() async {
     if (_selectionSet.isEmpty || _busy || _sketchId == null) return;
     // W1: deleting a linked offset's dimension dissolves the offset (the geometry stays, unlinked); the rest of the selection is deleted as usual.
     final groupLabels = [
@@ -14525,7 +14575,9 @@ class SketchController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _handleTrimTap(double hitRadius) async {
+  Future<void> _handleTrimTap(double hitRadius) => _undoRestoresDissolvedOffsets(() => _handleTrimTapBody(hitRadius));
+
+  Future<void> _handleTrimTapBody(double hitRadius) async {
     if (_busy || _sketchId == null) return;
     final hit = _entityAt(cursorX, cursorY, hitRadius);
     if (hit == null) return;
