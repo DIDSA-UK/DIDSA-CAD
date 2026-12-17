@@ -3390,7 +3390,7 @@ class Sketch:
         del self.entities[text_id]
         return self._prune_orphaned_points(candidates)
 
-    def offset_line(self, line_id: str, distance: float, *, construction: bool = False) -> Line:
+    def offset_line(self, line_id: str, distance: float, *, construction: bool = False, reuse_points: bool = True) -> Line:
         """Sketcher-roadmap Phase 9 v1 (Offset Entities): a new Line parallel
         to `line_id`, `distance` away, sharing none of its Points (a frozen
         copy, same "real, independently editable" shape as `trim_circle`'s
@@ -3435,8 +3435,9 @@ class Sketch:
             raise ValueError("Cannot offset a zero-length Line")
         offset_x = -dy / length * distance
         offset_y = dx / length * distance
-        new_start = self.add_or_reuse_point(start.x + offset_x, start.y + offset_y)
-        new_end = self.add_or_reuse_point(end.x + offset_x, end.y + offset_y)
+        place = self.add_or_reuse_point if reuse_points else self.add_point
+        new_start = place(start.x + offset_x, start.y + offset_y)
+        new_end = place(end.x + offset_x, end.y + offset_y)
         return self.add_line(new_start.id, new_end.id, construction=construction)
 
     def offset_circle(self, circle_id: str, distance: float, *, construction: bool = False) -> Circle:
@@ -3468,7 +3469,7 @@ class Sketch:
             circle.center_point_id, radius=new_radius, angle=angle, construction=construction
         )
 
-    def offset_arc(self, arc_id: str, distance: float, *, construction: bool = False) -> Arc:
+    def offset_arc(self, arc_id: str, distance: float, *, construction: bool = False, reuse_points: bool = True) -> Arc:
         """Offset Entities' Arc-shaped sibling to `offset_circle` - a new,
         concentric Arc (same center Point) at `radius + distance`, sweeping
         the exact same start/end angles as the original (so the offset
@@ -3492,7 +3493,7 @@ class Sketch:
             raise ValueError("Offset distance would collapse or invert the Arc's radius")
         start_angle = math.atan2(start.y - center.y, start.x - center.x)
         end_angle = math.atan2(end.y - center.y, end.x - center.x)
-        new_start = self.add_or_reuse_point(
+        new_start = (self.add_or_reuse_point if reuse_points else self.add_point)(
             center.x + new_radius * math.cos(start_angle), center.y + new_radius * math.sin(start_angle)
         )
         return self.add_arc(
@@ -3500,7 +3501,7 @@ class Sketch:
         )
 
     def offset_chain(
-        self, entity_ids: list[str], distance: float, *, construction: bool = False
+        self, entity_ids: list[str], distance: float, *, construction: bool = False, reuse_points: bool = True
     ) -> list["Line | Arc"]:
         """Offset Entities v2 (on-device feedback: "offset should allow the
         selection of multiple entities and should operate intuitively. eg
@@ -3733,12 +3734,25 @@ class Sketch:
             resolved[entity_a][end_a] = joined
             resolved[entity_b][end_b] = joined
 
+        # `reuse_points=False` (a linked offset, W1): the members still share the Points this call makes at their joins, but never take over a
+        # Point already in the sketch (another offset's, or geometry that happens to lie there), which would tie it into the group's equations.
+        made_here: list[Point] = []
+
+        def place(x: float, y: float) -> Point:
+            if reuse_points:
+                return self.add_or_reuse_point(x, y)
+            for point in made_here:
+                if abs(point.x - x) <= 1e-6 and abs(point.y - y) <= 1e-6:
+                    return point
+            made_here.append(self.add_point(x, y))
+            return made_here[-1]
+
         results: list[Line | Arc] = []
         for entity_id, entity in entities.items():
             r = raw[entity_id]
             res = resolved[entity_id]
-            start_point = self.add_or_reuse_point(*res["start_xy"])
-            end_point = self.add_or_reuse_point(*res["end_xy"])
+            start_point = place(*res["start_xy"])
+            end_point = place(*res["end_xy"])
             if start_point.id == end_point.id:
                 raise ValueError(f"Offset collapsed {self.describe(entity_id)} to a single point")
             if r["kind"] == "line":
@@ -3776,13 +3790,32 @@ class Sketch:
             distance=float(distance),
             side=sides,
         )
-        group.tangent_point_ids = [
+        group.tangent_point_ids = self.offset_group_smooth_corner_ids(group)
+        self.offset_groups[group.id] = group
+        return group
+
+    def offset_group_smooth_corner_ids(self, group: SketchOffsetGroup) -> list[str]:
+        """The corners of `group` whose members meet smoothly where the Points are now (`_offset_sources_meet_smoothly`)."""
+        return [
             point_id
             for point_id, ends in self.offset_group_corners(group).items()
             if len(ends) == 2 and self._offset_sources_meet_smoothly(group, ends[0], ends[1])
         ]
-        self.offset_groups[group.id] = group
-        return group
+
+    def remeasure_offset_corners(self) -> bool:
+        """Measures every live group's smooth corners again where the Points are now, and records any change (`tangent_point_ids`): a corner
+        that was smooth only by chance (two Lines drawn in line, nothing holding them so) stops being smooth once they are pulled apart, and an
+        ordinary corner becomes smooth once its sources are brought into line. `solve_sketch` calls it before and after solving. True when a
+        group changed. A changed group is replaced by a copy in a new dict, so a scratch copy of the sketch (`copy.copy`) never changes the
+        groups of the sketch it was copied from."""
+        changed: dict[str, SketchOffsetGroup] = {}
+        for group in self.live_offset_groups():
+            smooth = self.offset_group_smooth_corner_ids(group)
+            if smooth != group.tangent_point_ids:
+                changed[group.id] = replace(group, tangent_point_ids=smooth)
+        if changed:
+            self.offset_groups = {group_id: changed.get(group_id, group) for group_id, group in self.offset_groups.items()}
+        return bool(changed)
 
     def offset_group_corners(self, group: SketchOffsetGroup) -> dict[str, list[tuple[int, str, str]]]:
         """Each end Point of the group's Line / Arc members -> `(member index, "start" | "end", the source's matching end Point id)` for every
@@ -4767,6 +4800,8 @@ class Sketch:
         return removed_entities, removed_points
 
     def _reference_helper_in_use(self, helper, own_points: set[str]) -> bool:
+        if any(helper.id in group.source_entity_ids for group in self.live_offset_groups()):
+            return True  # the source of a linked offset (W1): the group holds its members to it
         for constraint in self.constraints.values():
             constraint_points = set(constraint.point_ids())
             if constraint_points & own_points and not constraint_points <= own_points:

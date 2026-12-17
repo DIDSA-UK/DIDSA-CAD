@@ -683,3 +683,166 @@ def test_offset_chain_keeps_a_slot_one_shape(distance, radius, side_y):
         else:
             for point_id in (entity.start_point_id, entity.end_point_id):
                 assert abs(sketch.points[point_id].y) == pytest.approx(side_y)
+
+
+# --- 7. /code-review high findings on PR #476 -------------------------------------------------------------------------------------------
+
+
+def test_a_chance_smooth_corner_pulled_apart_is_measured_again():
+    """Two Lines in line, with no Collinear between them: the shared offset corner is smooth when the group is made. Pull the middle Point
+    up: the corner is an ordinary crossing now, and both members must be at the distance from their own sources (an early version kept the
+    first member's foot there and left the second member off its distance)."""
+    sketch = Sketch(id=str(uuid.uuid4()), plane=Plane.XY)
+    a, b, c = sketch.add_point(0.0, 0.0), sketch.add_point(20.0, 0.0), sketch.add_point(40.0, 0.0)
+    source_ids = [sketch.add_line(a.id, b.id).id, sketch.add_line(b.id, c.id).id]
+    add_sketch(sketch)
+    try:
+        group = sketch.offset_groups[_offset(sketch, source_ids, 2.0)["offset_group"]["id"]]
+        assert len(group.tangent_point_ids) == 1
+        result = _solve(sketch, point_updates=[{"id": b.id, "x": 20.0, "y": 5.0}], anchor_point_ids=[a.id, b.id, c.id])
+        assert result["converged"]
+        group = sketch.offset_groups[group.id]  # re-measured: a copy with the new corners
+        assert group.tangent_point_ids == []
+        _assert_offset_holds(sketch, group)
+    finally:
+        delete_sketch(sketch.id)
+
+
+def test_an_ordinary_corner_made_smooth_later_is_measured_again():
+    """The reverse: an L offset with an ordinary corner, then its two sources made collinear (the end dragged into line). The two offset Lines
+    now touch at the corner instead of crossing; the group records the corner as smooth and the sketch still solves."""
+    sketch, source_ids = _new_sketch("open_l_chain")
+    try:
+        group = sketch.offset_groups[_offset(sketch, source_ids, 2.0)["offset_group"]["id"]]
+        assert group.tangent_point_ids == []
+        end = sketch.entities[source_ids[1]].end_point_id
+        corner = sketch.entities[source_ids[1]].start_point_id
+        start = sketch.entities[source_ids[0]].start_point_id
+        result = _solve(sketch, point_updates=[{"id": end, "x": 50.0, "y": 0.0}], anchor_point_ids=[start, corner, end])
+        assert result["converged"], result
+        group = sketch.offset_groups[group.id]
+        assert len(group.tangent_point_ids) == 1
+        _assert_offset_holds(sketch, group)
+    finally:
+        delete_sketch(sketch.id)
+
+
+def test_the_first_real_dimension_does_not_rescale_a_sketch_with_a_linked_offset():
+    """The group's distance is a typed size: a sketch that has one is not freehand any more, so its first real dimension moves only its own
+    Point (an early version scaled the whole sketch, offset included, but left the group's distance as it was)."""
+    sketch, source_ids = _new_sketch("closed_chain")
+    try:
+        group = sketch.offset_groups[_offset(sketch, source_ids, -3.0)["offset_group"]["id"]]
+        line = sketch.entities[source_ids[0]]  # (0,0) -> (40,0)
+        bystander = _cutter(sketch, 100.0, 100.0, 110.0, 100.0)  # unconnected: a whole-sketch rescale would move it
+        response = client.post(
+            f"/sketch/sketches/{sketch.id}/constraints",
+            json={"type": "distance", "point_a_id": line.start_point_id, "point_b_id": line.end_point_id, "distance": 400.0},
+        )
+        assert response.status_code == 201, response.text
+        assert _solve(sketch)["converged"]
+        assert _xy(sketch, bystander.start_point_id) == pytest.approx((100.0, 100.0), abs=TOL)
+        assert _xy(sketch, bystander.end_point_id) == pytest.approx((110.0, 100.0), abs=TOL)
+        assert math.dist(_xy(sketch, line.start_point_id), _xy(sketch, line.end_point_id)) == pytest.approx(400.0, abs=TOL)
+        _assert_offset_holds(sketch, group, -3.0)
+    finally:
+        delete_sketch(sketch.id)
+
+
+@pytest.mark.parametrize("route", ["line", "chain", "arc"])
+def test_a_linked_offset_never_takes_over_a_point_it_did_not_make(route):
+    """Offset the same Line (or Arc) twice by the same distance: the second result lands on the first one's Points. Each linked offset gets
+    its own Points (an early version reused them, so two groups stated the same equations and the sketch stopped converging)."""
+    sketch = Sketch(id=str(uuid.uuid4()), plane=Plane.XY)
+    if route == "arc":
+        centre, start = sketch.add_point(0.0, 0.0), sketch.add_point(10.0, 0.0)
+        source_id = sketch.add_arc(centre.id, start.id, end_angle=math.pi / 2).id
+    else:
+        source_id = _l_chain(sketch)[0]
+    add_sketch(sketch)
+    try:
+        bodies = []
+        for _ in range(2):
+            if route == "chain":
+                response = client.post(f"/sketch/sketches/{sketch.id}/offset-chain", json={"entity_ids": [source_id], "distance": 2.0})
+            else:
+                response = client.post(f"/sketch/sketches/{sketch.id}/{route}s/{source_id}/offset", json={"distance": 2.0})
+            assert response.status_code == 201, response.text
+            bodies.append(response.json())
+        first, second = (sketch.offset_groups[body["offset_group"]["id"]] for body in bodies)
+        assert not (_member_point_ids(sketch, first) & _member_point_ids(sketch, second))
+        result = _solve(sketch)
+        assert result["converged"] and result["result_code"] == 0
+    finally:
+        delete_sketch(sketch.id)
+
+
+def test_a_linked_offset_does_not_take_over_other_geometry_at_the_same_place():
+    """An inner Line offset exactly onto an existing outer Line: the offset gets new Points, so a distance edit moves only the offset."""
+    sketch = Sketch(id=str(uuid.uuid4()), plane=Plane.XY)
+    inner = _l_chain(sketch)[0]  # (0,0) -> (30,0)
+    outer = sketch.add_line(sketch.add_point(0.0, 2.0).id, sketch.add_point(30.0, 2.0).id)
+    add_sketch(sketch)
+    try:
+        group = sketch.offset_groups[client.post(f"/sketch/sketches/{sketch.id}/lines/{inner}/offset", json={"distance": 2.0}).json()["offset_group"]["id"]]
+        assert client.patch(f"/sketch/sketches/{sketch.id}/offset-groups/{group.id}", json={"distance": 5.0}).json()["converged"]
+        assert _xy(sketch, outer.start_point_id) == pytest.approx((0.0, 2.0))
+        assert _xy(sketch, outer.end_point_id) == pytest.approx((30.0, 2.0))
+        _assert_offset_holds(sketch, group, 5.0)
+    finally:
+        delete_sketch(sketch.id)
+
+
+def test_a_distance_edit_on_an_offset_that_cannot_move_is_refused():
+    """Every Point of the group held (the source by Fixes, the offset's ends by Fixes): the new distance could never show, so the PATCH is a
+    400 and the group keeps its distance (an early version answered converged and kept the new value the geometry did not have)."""
+    sketch, source_ids = _new_sketch("open_l_chain")
+    try:
+        body = client.post(f"/sketch/sketches/{sketch.id}/lines/{source_ids[0]}/offset", json={"distance": 2.0}).json()
+        group = sketch.offset_groups[body["offset_group"]["id"]]
+        line = sketch.entities[source_ids[0]]
+        member = sketch.entities[group.offset_entity_ids[0]]
+        for point_id in (line.start_point_id, line.end_point_id, member.start_point_id, member.end_point_id):
+            sketch.add_fixed_constraint(point_id)
+        assert _solve(sketch)["converged"]
+        response = client.patch(f"/sketch/sketches/{sketch.id}/offset-groups/{group.id}", json={"distance": 8.0})
+        assert response.status_code == 400
+        assert group.distance == 2.0
+    finally:
+        delete_sketch(sketch.id)
+
+
+def test_a_held_offset_whose_distance_does_not_hold_is_not_converged():
+    """The same group held in place, with its stored distance not what the geometry shows (an old file, an edit made elsewhere): the solve
+    says so instead of skipping the group."""
+    sketch, source_ids = _new_sketch("open_l_chain")
+    try:
+        body = client.post(f"/sketch/sketches/{sketch.id}/lines/{source_ids[0]}/offset", json={"distance": 2.0}).json()
+        group = sketch.offset_groups[body["offset_group"]["id"]]
+        line = sketch.entities[source_ids[0]]
+        member = sketch.entities[group.offset_entity_ids[0]]
+        for point_id in (line.start_point_id, line.end_point_id, member.start_point_id, member.end_point_id):
+            sketch.add_fixed_constraint(point_id)
+        group.distance = 8.0
+        result = _solve(sketch)
+        assert not result["converged"]
+        assert group.id in result["solver_reported_failed_constraint_ids"]
+    finally:
+        delete_sketch(sketch.id)
+
+
+def test_a_reference_helper_that_is_a_linked_offset_source_is_kept():
+    """A converted Body edge (a reference helper, `reference_ids`) offset linked: it is in use while the group is, so the pruning that runs
+    after a delete keeps it (an early version removed it and the group dissolved with no edit to it)."""
+    sketch, source_ids = _new_sketch("open_l_chain")
+    try:
+        helper = sketch.entities[source_ids[0]]
+        sketch.reference_ids |= {helper.id, helper.start_point_id}
+        sketch.delete_line(source_ids[1])  # leaves the helper sharing no Point with any other entity
+        group = sketch.offset_groups[client.post(f"/sketch/sketches/{sketch.id}/lines/{helper.id}/offset", json={"distance": 2.0}).json()["offset_group"]["id"]]
+        unrelated = _cutter(sketch, 100.0, 100.0, 110.0, 100.0)
+        _delete_entity(sketch, unrelated.id)  # runs the pruning
+        assert helper.id in sketch.entities
+        assert group.id in sketch.offset_groups
+    finally:
+        delete_sketch(sketch.id)

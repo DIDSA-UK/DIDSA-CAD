@@ -4387,3 +4387,7 @@ the app build (screenshots in `docs/assembly-tree/d6-screenshots/` are test rend
   round trip (W1c).
 - **Not verified:** any client against these routes, or anything on a device or headset. A member Arc / Circle whose own (provisional)
   radius dimension the user confirms conflicts with the group; W1b decides what that should do.
+- **Review (17 Dec):** `/code-review high` on PR #476 found five bugs, each reproduced by a failing test first, then fixed (plan, "W1a as
+  built" item 8): smooth corners re-measured on every solve; a linked offset never reuses Points it did not make; a linked offset stops the
+  first-dimension rescale; a fully held group is checked, and its distance PATCH refused; a reference helper used as a source is kept.
+  Tests: 84 in the file; whole suite 4420 passed, 1 skipped, gear jobs 8 passed.

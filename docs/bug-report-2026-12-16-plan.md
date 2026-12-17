@@ -168,6 +168,18 @@ counter). Departures, each for a reason found while building it:
    side whose raw end meets the Line's raw end. The wrong side's Arc still crossed the Line and counted as a join, so a Slot offset by +2 came
    out with its Lines inside and its Arcs outside, joined where they crossed (not an offset at all).
 
+8. **After `/code-review high` (17 Dec 2026), five fixes:**
+   - Smooth corners are measured again on every solve (`Sketch.remeasure_offset_corners`, before and after; a change re-solves once from the
+     same start). Two Lines drawn in line by chance and then pulled apart no longer keep the smooth-corner equations, and an L brought into
+     line gets them.
+   - A linked offset makes its own Points (`reuse_points=False` on `offset_line` / `offset_arc` / `offset_chain`; the members still share the
+     Points made in the same call). Before, offsetting the same Line twice put two groups on the same Points (the sketch stopped converging),
+     and an offset landing on other geometry took its Points over (a distance edit then moved that geometry). The frozen copy still reuses.
+   - A linked offset counts as a dimension for "the first dimension scales the whole freehand sketch": a sketch with one is not rescaled.
+   - A group whose every Point is held is checked where it is, like any pinned constraint (it was skipped, so a solve said converged with
+     the distance not holding), and its distance PATCH is a 400.
+   - A converted Body edge (reference helper) that is the source of a live group counts as in use, so the pruning after a delete keeps it.
+
 Known limits, not built: a member Arc / Circle whose own radius dimension the user confirms conflicts with the group (the solve
 does not converge; W1b decides whether that should dissolve); the group's label has no saved placement (no `PUT .../label` for groups yet);
 Ellipses and Splines stay unlinked, as planned.

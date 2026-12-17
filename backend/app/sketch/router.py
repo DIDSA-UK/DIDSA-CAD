@@ -200,7 +200,7 @@ from app.sketch.schemas import (
 )
 from app.session_context import bind_session_id
 from app.sketch.redundancy import check_redundancy
-from app.sketch.solver import SolveResult, solve_sketch
+from app.sketch.solver import OffsetGroupSolverForm, SolveResult, pinned_point_ids, solve_sketch
 from app.sketch.store import add_sketch as _add_sketch
 from app.sketch import reference_dimensions
 from app.sketch.store import all_sketches
@@ -1127,7 +1127,7 @@ def offset_line(sketch_id: str, line_id: str, payload: OffsetRequest) -> OffsetL
     _get_line_or_404(sketch, line_id)
     _refuse_origin_geometry(sketch, [line_id], "offset")
     try:
-        line = sketch.offset_line(line_id, payload.distance, construction=payload.construction)
+        line = sketch.offset_line(line_id, payload.distance, construction=payload.construction, reuse_points=not payload.linked)
     except (KeyError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     group = _link_offset(sketch, [line_id], [line.id], payload.distance, payload.linked)
@@ -1151,7 +1151,7 @@ def offset_chain(sketch_id: str, payload: OffsetChainRequest) -> OffsetChainResp
     sketch = _get_sketch_or_404(sketch_id)
     _refuse_origin_geometry(sketch, payload.entity_ids, "offset")
     try:
-        results = sketch.offset_chain(payload.entity_ids, payload.distance, construction=payload.construction)
+        results = sketch.offset_chain(payload.entity_ids, payload.distance, construction=payload.construction, reuse_points=not payload.linked)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="Something it uses is no longer in the sketch") from exc
     except ValueError as exc:
@@ -1355,7 +1355,7 @@ def offset_arc(sketch_id: str, arc_id: str, payload: OffsetRequest) -> OffsetArc
     sketch = _get_sketch_or_404(sketch_id)
     _get_arc_or_404(sketch, arc_id)
     try:
-        arc = sketch.offset_arc(arc_id, payload.distance, construction=payload.construction)
+        arc = sketch.offset_arc(arc_id, payload.distance, construction=payload.construction, reuse_points=not payload.linked)
     except (KeyError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     group = _link_offset(sketch, [arc_id], [arc.id], payload.distance, payload.linked)
@@ -1903,7 +1903,7 @@ def _add_constraint(sketch: Sketch, payload: ConstraintCreate) -> Constraint:
             # Same "first dimension in the sketch" rule applies: see
             # `_scale_sketch_for_first_dimension`'s own doc comment.
             if not payload.provisional:
-                has_other_dimension = any(
+                has_other_dimension = bool(sketch.live_offset_groups()) or any(
                     cid != constraint.id and _is_length_dimension(other)
                     for cid, other in sketch.constraints.items()
                 )
@@ -2261,7 +2261,8 @@ def update_constraint_value(
     constraint = _get_constraint_or_404(sketch, constraint_id)
     if isinstance(constraint, DistanceConstraint):
         value = _clamp_ellipse_arc_axis_value(sketch, constraint_id, payload.value)
-        has_other_dimension = any(
+        # A linked offset's distance (W1) is a typed size too: a sketch with one is no longer freehand.
+        has_other_dimension = bool(sketch.live_offset_groups()) or any(
             cid != constraint_id and _is_length_dimension(other) for cid, other in sketch.constraints.items()
         )
         # An Ellipse / EllipseArc axis is one of two independent sizes of the same entity: "the first dimension sizes
@@ -2430,6 +2431,11 @@ def update_offset_group(sketch_id: str, group_id: str, payload: OffsetGroupUpdat
     collapse an Arc / Circle; the response is the solve's, like a constraint value PATCH."""
     sketch = _get_sketch_or_404(sketch_id)
     group = _get_offset_group_or_404(sketch, group_id)
+    # Every Point of the group held (Fixes, the origin, Body vertices): no solve could show a new distance, so it is refused rather than stored
+    # with geometry that does not have it.
+    held = pinned_point_ids(sketch, frozenset(sketch.external_references))
+    if sketch.offset_group_is_whole(group) and set(OffsetGroupSolverForm(sketch, group).point_ids()) <= held:
+        raise HTTPException(status_code=400, detail="Every Point of this offset is fixed: free one to change its distance")
     try:
         sketch.set_offset_group_distance(group.id, payload.distance)
     except ValueError as exc:

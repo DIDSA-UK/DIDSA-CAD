@@ -891,9 +891,19 @@ def solve_sketch(
     """
 
     locked_point_ids = frozenset(sketch.external_references)
-    result = _solve_sketch_once(sketch, anchor_point_ids | locked_point_ids, find_failed=find_failed)
-    if anchor_point_ids and not result.converged:
-        result = _solve_sketch_once(sketch, locked_point_ids, find_failed=find_failed)
+    # A linked offset's smooth corners (W1) are a property of where its sources are, which a solve can change: measured where the Points
+    # start, and again where the solve left them; a change there means the solve stated the wrong equations at that corner, so it is solved
+    # once more with the corners as they now are.
+    sketch.remeasure_offset_corners()
+    for attempt in range(2):
+        start = {point_id: (point.x, point.y) for point_id, point in sketch.points.items()}
+        result = _solve_sketch_once(sketch, anchor_point_ids | locked_point_ids, find_failed=find_failed)
+        if anchor_point_ids and not result.converged:
+            result = _solve_sketch_once(sketch, locked_point_ids, find_failed=find_failed)
+        if not sketch.remeasure_offset_corners() or attempt == 1:
+            break
+        for point_id, (x, y) in start.items():  # solve again from where this one started, not from a solution of the wrong equations
+            sketch.points[point_id].x, sketch.points[point_id].y = x, y
     if result.converged:
         _fix_circle_cardinal_point_signs(sketch)
     if freedom:
@@ -1063,8 +1073,7 @@ def _build_system(
     # confirmed (see DistanceConstraint.provisional's own doc comment); see `_solver_constraints` for the other ones left out.
     for constraint in _solver_constraints(sketch):
         if not isinstance(constraint, FixedConstraint) and all(point_id in pinned for point_id in constraint.point_ids()):
-            if isinstance(constraint, OffsetGroupSolverForm):
-                continue  # nothing of the group can move (every Point pinned): no unknown to state it on, and no stored constraint to check
+            # A linked offset group too: nothing of it can move, and it is checked where the pins hold it like any other.
             builder.pinned_constraint_ids.append(constraint.id)
             continue
         builder.record_points()
@@ -1124,14 +1133,17 @@ def constraints_not_holding(sketch: Sketch, constraint_ids: list[str]) -> list[s
         return []
     violated = []
     for constraint_id in constraint_ids:
-        own_points = [sketch.points[point_id] for point_id in sketch.constraints[constraint_id].point_ids() if point_id in sketch.points]
+        # A linked offset group's id (W1) names no stored constraint: its solver form is built from the record.
+        group = sketch.offset_groups.get(constraint_id)
+        form = OffsetGroupSolverForm(sketch, group) if group is not None else _solver_form(sketch, sketch.constraints[constraint_id])
+        own_points = [sketch.points[point_id] for point_id in form.point_ids() if point_id in sketch.points]
         xs = [point.x for point in own_points]
         ys = [point.y for point in own_points]
         diagonal = math.hypot(max(xs) - min(xs), max(ys) - min(ys)) if own_points else 0.0
         tolerance = max(diagonal * _RESIDUAL_TOLERANCE, _HOLDS_FLOOR_MM)
         system, workplane = _new_system()
         builder = _PySlvsBuilder(system, workplane, sketch.points)
-        _solver_form(sketch, sketch.constraints[constraint_id]).add_to_solver(builder)
+        form.add_to_solver(builder)
         code = system.solve(group=_SOLVE_GROUP, reportFailed=False)
         solved = read_solved_positions(system, builder)
         holds = code in (0, 4, 5) and all(
