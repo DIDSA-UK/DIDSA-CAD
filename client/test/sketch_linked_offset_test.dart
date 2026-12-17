@@ -42,6 +42,10 @@ class _FakeBackend {
   /// An older backend: no offset-group routes (404) and no `offset_groups` on a solve.
   bool olderBackend = false;
 
+  /// Runs while a `GET .../export` is being answered (the client is waiting on it), and whether that export fails.
+  void Function()? onExport;
+  bool exportFails = false;
+
   _FakeBackend() {
     points['origin'] = {'id': 'origin', 'x': 0.0, 'y': 0.0};
     points['s0'] = {'id': 's0', 'x': -4.0, 'y': 0.0};
@@ -153,7 +157,11 @@ class _FakeBackend {
     if (method == 'GET' && path == '$base/offset-groups') {
       return olderBackend ? http.Response('{"detail":"Not Found"}', 404) : _json(groups.values.toList());
     }
-    if (method == 'GET' && path == '$base/export') return _json(_snapshot());
+    if (method == 'GET' && path == '$base/export') {
+      onExport?.call();
+      if (exportFails) return http.Response('{"detail":"boom"}', 500);
+      return _json(_snapshot());
+    }
     if (method == 'PUT' && path == '$base/state') {
       points = (body['points'] as Map).cast<String, Map<String, dynamic>>();
       lines = (body['lines'] as Map).cast<String, Map<String, dynamic>>();
@@ -736,6 +744,92 @@ void main() {
       expect(controller.errorMessage, isNull);
       expect(backend.points[startId]!['y'], 3.0, reason: 'the members are back at the old distance');
       expect(controller.offsetGroups.keys, [groupId], reason: 'the snapshot from before the edit had the link');
+    });
+  });
+
+  group('review fixes (/code-review medium on the fix commit)', () {
+    test('a trim acts where the user tapped, even if the cursor moves while the snapshot is fetched; nothing else runs meanwhile', () async {
+      final (controller, backend) = await _open();
+      final groupId = await _offsetSrc(controller);
+      final memberId = controller.offsetGroups[groupId]!.offsetEntityIds.single;
+      controller.enterTrimMode();
+      controller.moveCursorToSketchPoint(2, 3);
+      bool? busyDuringExport;
+      backend.onExport = () {
+        busyDuringExport = controller.busy;
+        controller.moveCursorToSketchPoint(30, 30); // hover moves on, onto empty canvas
+      };
+      await controller.handleCanvasTap(2, 3, 0.5);
+      expect(busyDuringExport, isTrue, reason: 'no other action (another tap, an undo) can run while the snapshot is fetched');
+      expect(backend.log, contains('POST /sketch/sketches/sk/lines/$memberId/trim'));
+      expect(controller.offsetGroups, isEmpty);
+    });
+
+    test('Delete deletes what was selected when it was pressed, even if the selection changes while the snapshot is fetched', () async {
+      final (controller, backend) = await _open();
+      final groupId = await _offsetSrc(controller);
+      final memberId = controller.offsetGroups[groupId]!.offsetEntityIds.single;
+      controller.selectEntity(SketchSelection(kind: SelectionKind.line, id: memberId));
+      backend.onExport = () {
+        controller.closeRibbon();
+        controller.selectEntity(const SketchSelection(kind: SelectionKind.line, id: 'src2'));
+      };
+      await controller.deleteSelected();
+      expect(backend.log, contains('DELETE /sketch/sketches/sk/lines/$memberId'));
+      expect(backend.log, isNot(contains('DELETE /sketch/sketches/sk/lines/src2')));
+    });
+
+    test('a distance edit goes ahead when the snapshot cannot be fetched', () async {
+      final (controller, backend) = await _open();
+      final groupId = await _offsetSrc(controller);
+      backend.exportFails = true;
+      await controller.updateOffsetGroupDistance(groupId, 6);
+      expect(controller.errorMessage, isNull);
+      expect(backend.groupPatches.last, {'distance': 6.0});
+    });
+
+    testWidgets('a right click on a relation glyph, or on a label while labels are hidden, means the geometry under it', (tester) async {
+      final (controller, _) = await _open();
+      final groupId = await _offsetSrc(controller);
+      controller.constraints['h'] = const HorizontalConstraintDto(id: 'h', lineId: 'src', pointAId: 's0', pointBId: 's1');
+      final hits = <SketchSelection?>[];
+      Future<void> pump({required bool labels}) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: 400,
+                  height: 400,
+                  child: SketchCanvas(controller: controller, constraintLabelsVisible: labels, onContextMenuRequested: (hit, _) => hits.add(hit)),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+      }
+
+      Future<void> rightClick(Offset at) async {
+        final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
+        await gesture.addPointer(location: at);
+        await gesture.down(at);
+        await gesture.up();
+        await gesture.removePointer();
+        await tester.pump();
+      }
+
+      await pump(labels: true);
+      final glyph = dimensionLabelCenterScreen(controller, _transform, 'h')!;
+      await rightClick(glyph);
+      expect(hits.last?.kind, isNot(SelectionKind.constraint), reason: 'the H glyph is not taken for the menu');
+
+      controller.closeRibbon();
+      await pump(labels: false);
+      await rightClick(_labelCentre(controller, groupId));
+      expect(hits.last?.id, isNot(groupId), reason: 'a hidden label is not taken');
+      expect(controller.selectionSet.where((s) => s.id == groupId), isEmpty);
     });
   });
 }

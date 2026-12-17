@@ -4396,7 +4396,7 @@ the app build (screenshots in `docs/assembly-tree/d6-screenshots/` are test rend
 - **Merged 17 Dec** (#476). CI green on the last commit (backend core, gears and bevel_pair, amd64 and arm64). Next: W1b (Flutter) and W1c
   (VR), whose briefs need W1a merged; until they land, both clients make linked offsets without showing the group (above).
 
-## 2026-12-17 — W1b: linked offset, Flutter (`docs/bug-report-2026-12-16-plan.md`, W1 item 4 and "W1b as built", branch `claude/vigilant-pascal-bwvyti`)
+## 2026-12-17 — W1b: linked offset, Flutter (`docs/bug-report-2026-12-16-plan.md`, W1 item 4 and "W1b as built", PR #477, merged 17 Dec)
 
 - **Built:**
   - **DTOs and routes:** `OffsetGroupDto` (`offset_groups` on `solve-and-refresh` and `GET .../offset-groups`; `offset_group` on the four
@@ -4408,22 +4408,31 @@ the app build (screenshots in `docs/assembly-tree/d6-screenshots/` are test rend
     selects it and opens the ribbon's value editor; the value is a size, a leading minus flips the side (PATCH with the other sign).
   - **Dissolve offset** in the right-click menu of the label and of each member, and as a ribbon chip for touch. Deleting the label also
     dissolves (DELETE on the group).
-  - **Undo:** a distance edit PATCHes the old value back; a dissolve is undone from a snapshot (`export`, then `PUT .../state` and a reload), so
-    the link comes back. The sketcher has no redo, and none was added.
+  - **Undo:** a distance edit PATCHes the old value back. A dissolve, and a trim / split / extend / delete that dissolved a group, is undone
+    from a snapshot (`export`, then `PUT .../state` and a reload), so the link comes back. The sketcher has no redo, and none was added.
+  - **Right-click on a label** (a dimension's or an offset's), in the flat canvas and Orbit View, selects it and opens the entity menu.
   - **Backend dissolves** (trim / split / extend / delete of a member): every refresh re-reads the groups, so the label and a selected label go
     with no error. An older backend without the routes still opens a sketch.
   - The ribbon's dimension value field now asks for a signed keyboard (needed to type the minus that flips a side; it applies to every
     dimension, whose editor already read a minus that way).
 - **Departures from item 4, with reasons:** plan, "W1b as built" (double-tap is the existing select-and-edit path; the label is not draggable;
   snapshot undo; no redo).
-- **Tests:** `client/test/sketch_linked_offset_test.dart` (14): the DTO round trip and an older solve answer; the PATCH / DELETE / `linked`
+- **Tests:** `client/test/sketch_linked_offset_test.dart` (23, nine of them from the reviews below): the DTO round trip and an older solve answer; the PATCH / DELETE / `linked`
   requests; the switch on by default and linked, off making a plain copy and staying off for the next use and the next run; one label for a
   two-Line chain at its first member in both renderers, named `Offset D7`; a Circle member's label; a double-click on the flat canvas label
   opening the editor, a size keeping the side, a minus flipping it, and undo; the label not draggable; Dissolve from the label's menu with
   undo bringing the link back; from a member's menu and the ribbon chip (a source alone does not offer it); deleting the label; a member trimmed
-  and a member deleted (label gone, no error); an older backend. `flutter analyze` clean. Whole `flutter test` suite: 5340 passed, 68 skipped. (The first run failed only three older offset tests whose
-  "no request path contains `/offset`" also caught the new `GET .../offset-groups` on open; they now check POSTs.)
+  and a member deleted (label gone, no error); an older backend. `flutter analyze` clean. Whole `flutter test` suite after the review fixes:
+  5349 passed, 68 skipped. (The first run failed only three older offset tests whose "no request path contains `/offset`" also caught the new
+  `GET .../offset-groups` on open; they now check POSTs.)
+- **Reviews:** `/code-review high` on #477 found three bugs: right-click on the label never reached its menu; undoing a trim / delete that
+  dissolved a group lost the link; undoing a distance edit after its group had gone did nothing. `/code-review medium` on the fix commit
+  found six in the fix: input read after the snapshot wait (cursor, selection), other actions running during it, an edit refused when the
+  snapshot failed, relation glyphs and hidden labels taken by the right-click, no geometry fallback in Orbit View. All fixed; each but the
+  Orbit View one was reproduced by a test that fails on the code before its fix (plan, "W1b as built" item 8).
 - **Not verified:** feel and on-device use (touch, a phone keyboard's minus key, the Orbit View tap on the label: Orbit View needs Impeller,
   which the test sandbox lacks, so only its overlay item is checked, not a real tap); the real backend (the tests use an in-memory fake of
   W1a's routes); redo (none exists). Still open from W1a: a member Arc / Circle's own confirmed radius dimension conflicts with the group; the
-  client still offers it. Next: W1c (VR).
+  client still offers it. The Orbit View right-click fallback is checked by reading only.
+- **Merged 17 Dec** (#477). Next: W1c (VR), whose brief needs W1a; until it lands, VR makes linked offsets without showing the group and may
+  drop it on its own round trip.

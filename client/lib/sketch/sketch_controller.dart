@@ -2171,15 +2171,22 @@ class SketchController extends ChangeNotifier {
     await _runGuarded(() async {
       // W1b review: the members' old places, for an undo that finds the group gone (dissolved since by a route whose own undo could not
       // re-make it): a PATCH has nothing to act on then, and returning quietly would leave the members at the new distance.
-      final before = jsonEncode(await _api.exportSketch(sketchId));
+      String? before;
+      try {
+        before = jsonEncode(await _api.exportSketch(sketchId));
+      } on ApiException {
+        before = null; // the edit still goes ahead; only the rare undo below needs it
+      }
       await _api.updateOffsetGroupDistance(sketchId, groupId, newDistance);
       _offsetGroups = {..._offsetGroups, groupId: group.withDistance(newDistance)};
       _pushUndo(() async {
         if (_offsetGroups.containsKey(groupId)) {
           await _api.updateOffsetGroupDistance(sketchId, groupId, oldDistance);
-        } else {
+        } else if (before != null) {
           await _api.restoreSketchState(sketchId, before);
           await _reloadLocalSketch();
+        } else {
+          throw ApiException('This offset was dissolved since, so its old distance cannot be put back.');
         }
       });
       await _solveAndTrackDof();
@@ -2214,15 +2221,23 @@ class SketchController extends ChangeNotifier {
   /// Its own undo entries re-make geometry but cannot re-make a group (there is no such route), so when the edit did dissolve one, they are
   /// swapped for one snapshot restore (`GET .../export` before, `PUT .../state` on undo, as Dissolve offset's undo) and the link comes back.
   /// An edit that dissolved nothing keeps its own entries. Costs one export per such edit, and only in a sketch that has linked offsets.
-  Future<void> _undoRestoresDissolvedOffsets(Future<void> Function() body) async {
+  ///
+  /// The controller is held busy while the snapshot is fetched (`/code-review medium`), so no other action, undo or selection-driven edit runs
+  /// in between and the undo stack's tail is this edit's own; [restoreInputs] puts back what the edit reads (the cursor, the selection) as they
+  /// were when the user acted, since hover keeps moving the cursor meanwhile.
+  Future<void> _undoRestoresDissolvedOffsets(Future<void> Function() body, {void Function()? restoreInputs}) async {
     final sketchId = _sketchId;
     if (sketchId == null || _busy || _offsetGroups.isEmpty) return body();
     String? before;
+    _busy = true;
     try {
       before = jsonEncode(await _api.exportSketch(sketchId));
     } on ApiException {
       before = null; // the edit still runs; its undo is the old one
+    } finally {
+      _busy = false;
     }
+    restoreInputs?.call();
     final groupsBefore = _offsetGroups.keys.toSet();
     final marker = _undoStack.isEmpty ? null : _undoStack.last;
     await body();
@@ -5453,8 +5468,10 @@ class SketchController extends ChangeNotifier {
   /// (which is never selectable).
   /// W1b review: a right click on a dimension's label (a constraint's, or a linked offset's): selects it as a click would (replacing the
   /// selection unless it is already in it) so the entity menu acts on it. False for an id that is neither (a reference dimension's label).
+  /// Only a dimension (a constraint with a value) or a linked offset's label: a relation glyph (H, V, parallel, Fix) sits on the geometry it
+  /// relates, and a right click there means that geometry (`/code-review medium`).
   bool selectLabelForContextMenu(String labelId) {
-    if (!constraints.containsKey(labelId) && !isOffsetGroupId(labelId)) return false;
+    if (!isOffsetGroupId(labelId) && !_isDimensionConstraint(constraints[labelId])) return false;
     final hit = SketchSelection(kind: SelectionKind.constraint, id: labelId);
     if (!_selectionSet.any((s) => s.sameAs(hit))) {
       final saved = selectClick;
@@ -5464,6 +5481,14 @@ class SketchController extends ChangeNotifier {
     }
     return true;
   }
+
+  static bool _isDimensionConstraint(ConstraintDto? c) =>
+      c != null &&
+      (c is DistanceConstraintDto ||
+          c is AngleConstraintDto ||
+          c is LineDistanceConstraintDto ||
+          c is PointLineDistanceConstraintDto ||
+          isLaidOutDimension(c));
 
   SketchSelection? selectUnderCursorForContextMenu([double? pixelsPerUnit]) {
     final hit = hoveredEntity(pixelsPerUnit);
@@ -10915,7 +10940,15 @@ class SketchController extends ChangeNotifier {
   /// see [computeDeleteCascade]'s own doc comment on
   /// `collapsedPolygons`/`collapsedSlots`/`collapsedRectangles` for the
   /// exact split.
-  Future<void> deleteSelected() => _undoRestoresDissolvedOffsets(_deleteSelectedBody);
+  Future<void> deleteSelected() {
+    final selection = List.of(_selectionSet);
+    return _undoRestoresDissolvedOffsets(
+      _deleteSelectedBody,
+      restoreInputs: () => _selectionSet
+        ..clear()
+        ..addAll(selection),
+    );
+  }
 
   Future<void> _deleteSelectedBody() async {
     if (_selectionSet.isEmpty || _busy || _sketchId == null) return;
@@ -14575,7 +14608,22 @@ class SketchController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _handleTrimTap(double hitRadius) => _undoRestoresDissolvedOffsets(() => _handleTrimTapBody(hitRadius));
+  Future<void> _handleTrimTap(double hitRadius) {
+    // Only a tap on a group's member or source can dissolve one (a corner pick never does): no snapshot, and no wait, for any other.
+    final hit = _trimCornerMode ? null : _entityAt(cursorX, cursorY, hitRadius);
+    if (hit == null || !_isOffsetGroupMemberOrSource(hit.id)) return _handleTrimTapBody(hitRadius);
+    final x = cursorX, y = cursorY;
+    return _undoRestoresDissolvedOffsets(
+      () => _handleTrimTapBody(hitRadius),
+      restoreInputs: () {
+        cursorX = x;
+        cursorY = y;
+      },
+    );
+  }
+
+  bool _isOffsetGroupMemberOrSource(String entityId) =>
+      _offsetGroups.values.any((g) => g.offsetEntityIds.contains(entityId) || g.sourceEntityIds.contains(entityId));
 
   Future<void> _handleTrimTapBody(double hitRadius) async {
     if (_busy || _sketchId == null) return;

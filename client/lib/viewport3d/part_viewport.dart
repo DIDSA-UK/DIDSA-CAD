@@ -930,8 +930,9 @@ class PartViewport extends StatefulWidget {
   final void Function(HoverHit? hit, Offset globalPosition)? onContextMenuRequested;
 
   /// A right click on one of [constraintOverlayItems]' labels (a dimension, or a linked offset's label: W1b review): its id and where the menu
-  /// goes. Checked ahead of [onContextMenuRequested], whose hit-test sees geometry only; null leaves labels to that path as before.
-  final void Function(String constraintId, Offset globalPosition)? onConstraintOverlayContextMenu;
+  /// goes. Checked ahead of [onContextMenuRequested], whose hit-test sees geometry only. Returns whether it took the click; false (a label it
+  /// does not handle, such as a relation glyph) falls back to [onContextMenuRequested] with the geometry under the pointer.
+  final bool Function(String constraintId, Offset globalPosition)? onConstraintOverlayContextMenu;
 
   /// Desktop input D5: fired when a mouse middle click ends without a drag - in a sketch tool it ends the chain being drawn, as Enter does.
   final VoidCallback? onMouseMiddleClick;
@@ -5736,9 +5737,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     if (event is! PointerUpEvent) return;
     if (isClick) {
       final labelId = widget.onConstraintOverlayContextMenu == null ? null : _constraintOverlayItemAtScreen(event.localPosition);
-      if (labelId != null) {
-        widget.onConstraintOverlayContextMenu!(labelId, event.position);
-      } else {
+      if (labelId == null || !widget.onConstraintOverlayContextMenu!(labelId, event.position)) {
         widget.onContextMenuRequested?.call(_hitAt(event.localPosition), event.position);
       }
     }

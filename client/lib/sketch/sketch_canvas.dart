@@ -995,7 +995,7 @@ class SketchCanvasState extends State<SketchCanvas> with TickerProviderStateMixi
     controller.moveCursorAbsoluteScreen(event.localPosition, transform);
     // W1b review: a right click on a dimension's label (a linked offset's too) selects that label and asks for the entity menu - where Delete
     // and, for a linked offset, Dissolve offset are. The entity hit-test below sees geometry only.
-    if (controller.mode == SketchMode.select) {
+    if (controller.mode == SketchMode.select && widget.constraintLabelsVisible) {
       final labelId = dimensionLabelAt(controller, transform, event.localPosition, _ghostHitRadiusPixels);
       if (labelId != null && controller.selectLabelForContextMenu(labelId)) {
         callback(SketchSelection(kind: SelectionKind.constraint, id: labelId), event.position);
