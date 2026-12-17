@@ -69,6 +69,8 @@ class SketchRibbon extends StatelessWidget {
     final selectionSet = controller.selectionSet;
     if (selectionSet.isEmpty) return 'Sketch';
     if (selectionSet.length > 1) return '${selectionSet.length} selected';
+    // W1: a linked offset's dimension.
+    if (selectionSet.first.kind == SelectionKind.constraint && controller.isOffsetGroupId(selectionSet.first.id)) return 'Offset distance selected';
     return switch (selectionSet.first.kind) {
       SelectionKind.point => 'Point selected',
       SelectionKind.line => 'Line selected',
@@ -196,6 +198,14 @@ class SketchRibbon extends StatelessWidget {
       // table is, so it's offered here as its own always-available toggle
       // pair instead - same "both can show at once for a mixed selection"
       // shape as Make-Construction/Make-Solid above.
+      // Bug report 2026-12-16 W1: the touch path to "Dissolve offset" (the right-click menu has it too), on the group's label or any member.
+      if (controller.selectedOffsetGroupId case final groupId?)
+        _RibbonActionChip(
+          svgAsset: 'assets/icons/ribbon/ribbon_offset.svg',
+          label: 'Dissolve offset',
+          tooltip: 'Keep the geometry where it is and drop its link to the source',
+          onTap: controller.busy ? null : () => controller.dissolveOffsetGroup(groupId),
+        ),
       if (fixToggles.showFix)
         _RibbonActionChip(
           svgAsset: _svgAssetFor(ConstraintOptionType.fix),
@@ -886,7 +896,8 @@ class _ConstraintValueEditorState extends State<_ConstraintValueEditor> {
           Expanded(
             child: TextField(
               controller: _textController,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              // Signed: a leading minus flips a dimension's side ([resolveDimensionSign]); for a linked offset it moves the members across (W1).
+              keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
               decoration: InputDecoration(
                 isDense: true,
                 suffixText: suffix,

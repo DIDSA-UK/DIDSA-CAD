@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert' show jsonEncode;
 import 'dart:io' show Platform;
 import 'dart:math' as math;
 
@@ -14,6 +15,7 @@ import 'dof_analysis.dart';
 import 'angle_rays.dart';
 import 'label_drag_resolver.dart';
 import 'marquee_selection.dart';
+import 'offset_preferences.dart';
 import 'projector/sketch_drag_stats.dart';
 import 'projector/sketch_projector.dart';
 import 'pattern_mirror_expansion.dart';
@@ -2030,6 +2032,244 @@ class SketchController extends ChangeNotifier {
   List<ReferenceDimensionDto> _referenceDimensions = const [];
   List<ReferenceDimensionDto> get referenceDimensions => List.unmodifiable(_referenceDimensions);
 
+  // --- Bug report 2026-12-16 W1: linked offset groups ---------------------------------------------------------------------------------------
+
+  /// The sketch's linked offsets as the backend last said (every solve brings them fresh, so a group the backend dissolved - a member trimmed, split,
+  /// extended or deleted - is gone after the next refresh, with its label). Keyed by group id, in the backend's order.
+  Map<String, OffsetGroupDto> _offsetGroups = const {};
+  Map<String, OffsetGroupDto> get offsetGroups => Map.unmodifiable(_offsetGroups);
+
+  /// Whether [id] names a linked offset group: its dimension label is selected as a [SelectionKind.constraint] with the group's own id (the backend's
+  /// ids never collide), so it rides the same tap, ribbon value editor and Delete paths as every other dimension.
+  bool isOffsetGroupId(String id) => _offsetGroups.containsKey(id);
+
+  /// The linked offset group [entityId] is a member of (an offset entity, not a source), or null.
+  OffsetGroupDto? offsetGroupOfMember(String entityId) {
+    for (final group in _offsetGroups.values) {
+      if (group.offsetEntityIds.contains(entityId)) return group;
+    }
+    return null;
+  }
+
+  /// The one group "Dissolve offset" acts on for the current selection: exactly one thing selected, and it is a group's dimension label or one of a
+  /// group's members. Null otherwise.
+  String? get selectedOffsetGroupId {
+    if (_selectionSet.length != 1) return null;
+    final single = _selectionSet.first;
+    if (single.kind == SelectionKind.constraint) return isOffsetGroupId(single.id) ? single.id : null;
+    if (single.kind == SelectionKind.line || single.kind == SelectionKind.arc || single.kind == SelectionKind.circle) {
+      return offsetGroupOfMember(single.id)?.id;
+    }
+    return null;
+  }
+
+  void _setOffsetGroups(Iterable<OffsetGroupDto> groups) {
+    _offsetGroups = {for (final group in groups) group.id: group};
+    // A group the backend dissolved takes its selected label with it (nothing left to edit or delete).
+    final before = _selectionSet.length;
+    _selectionSet.removeWhere(
+        (s) => s.kind == SelectionKind.constraint && _knownOffsetGroupLabelIds.contains(s.id) && !_offsetGroups.containsKey(s.id));
+    if (_selectionSet.length != before && _selectionSet.isEmpty) _ribbonVisible = false;
+    _knownOffsetGroupLabelIds
+      ..clear()
+      ..addAll(_offsetGroups.keys);
+  }
+
+  /// Every group id this controller has shown a label for since the last refresh - lets [_setOffsetGroups] drop a selected label whose group has gone
+  /// without touching a selected id it never knew (a constraint the test doubles do not list, say).
+  final Set<String> _knownOffsetGroupLabelIds = {};
+
+  /// The group's ONE dimension label, laid out at its first member: from the member to the source, measured where the member is, in sketch units.
+  /// A Line member: from the member's midpoint to its foot on the source Line (the source's infinite extension). An Arc: along the radial ray through
+  /// the member's mid-sweep, from the source radius to the member's. A Circle: the same along the ray through the member's radius Point. The text is
+  /// the distance's size; the side is the geometry's (a typed minus sign flips it - see [updateOffsetGroupDistance]). Null when the member or its
+  /// source is not known here.
+  ({String id, String text, (double, double) anchorA, (double, double) anchorB})? offsetGroupLabel(OffsetGroupDto group) {
+    if (group.offsetEntityIds.isEmpty || group.sourceEntityIds.isEmpty) return null;
+    final memberId = group.offsetEntityIds.first;
+    final sourceId = group.sourceEntityIds.first;
+    final text = dimensionValueText(group.distance.abs());
+    final memberLine = lines[memberId];
+    if (memberLine != null) {
+      final a = points[memberLine.startPointId], b = points[memberLine.endPointId];
+      final sourceLine = lines[sourceId];
+      if (a == null || b == null || sourceLine == null) return null;
+      final s0 = points[sourceLine.startPointId], s1 = points[sourceLine.endPointId];
+      if (s0 == null || s1 == null) return null;
+      final mid = ((a.x + b.x) / 2, (a.y + b.y) / 2);
+      final dx = s1.x - s0.x, dy = s1.y - s0.y;
+      final lengthSq = dx * dx + dy * dy;
+      if (lengthSq < 1e-18) return null;
+      final t = ((mid.$1 - s0.x) * dx + (mid.$2 - s0.y) * dy) / lengthSq;
+      return (id: group.id, text: text, anchorA: mid, anchorB: (s0.x + t * dx, s0.y + t * dy));
+    }
+    final String centerId;
+    final (double, double)? rimDirectionFrom;
+    final double? sourceRadius;
+    final memberArc = arcs[memberId];
+    final memberCircle = circles[memberId];
+    if (memberArc != null) {
+      centerId = memberArc.centerPointId;
+      final c = points[centerId], start = points[memberArc.startPointId], end = points[memberArc.endPointId];
+      if (c == null || start == null || end == null) return null;
+      final a0 = math.atan2(start.y - c.y, start.x - c.x);
+      final sweep = normalizeSketchAngle(math.atan2(end.y - c.y, end.x - c.x) - a0);
+      final mid = a0 + sweep / 2;
+      final radius = math.sqrt(math.pow(start.x - c.x, 2) + math.pow(start.y - c.y, 2));
+      rimDirectionFrom = (c.x + math.cos(mid) * radius, c.y + math.sin(mid) * radius);
+    } else if (memberCircle != null) {
+      centerId = memberCircle.centerPointId;
+      final rim = points[memberCircle.radiusPointId];
+      if (rim == null) return null;
+      rimDirectionFrom = (rim.x, rim.y);
+    } else {
+      return null;
+    }
+    final center = points[centerId];
+    if (center == null) return null;
+    final sourceArc = arcs[sourceId];
+    final sourceCircle = circles[sourceId];
+    final sourceRimId = sourceArc?.startPointId ?? sourceCircle?.radiusPointId;
+    final sourceCenter = points[sourceArc?.centerPointId ?? sourceCircle?.centerPointId ?? ''];
+    final sourceRim = sourceRimId == null ? null : points[sourceRimId];
+    if (sourceRim == null || sourceCenter == null) return null;
+    sourceRadius = math.sqrt(math.pow(sourceRim.x - sourceCenter.x, 2) + math.pow(sourceRim.y - sourceCenter.y, 2));
+    final rx = rimDirectionFrom.$1 - center.x, ry = rimDirectionFrom.$2 - center.y;
+    final memberRadius = math.sqrt(rx * rx + ry * ry);
+    if (memberRadius < 1e-12) return null;
+    final ux = rx / memberRadius, uy = ry / memberRadius;
+    return (
+      id: group.id,
+      text: text,
+      anchorA: rimDirectionFrom,
+      anchorB: (center.x + ux * sourceRadius, center.y + uy * sourceRadius),
+    );
+  }
+
+  /// [offsetGroupLabel] for every group that can be laid out, in the backend's order: both renderers draw these (`SketchCanvas` in 2D, the
+  /// [constraintOverlayItems] in Orbit View).
+  List<({String id, String text, (double, double) anchorA, (double, double) anchorB})> get offsetGroupLabels => [
+        for (final group in _offsetGroups.values)
+          if (offsetGroupLabel(group) case final label?) label,
+      ];
+
+  /// The selected group's distance, for the ribbon's value editor: its size, as the label shows it (a typed minus sign flips the side).
+  double? get _selectedOffsetGroupValue {
+    if (_selectionSet.length != 1 || _selectionSet.first.kind != SelectionKind.constraint) return null;
+    return _offsetGroups[_selectionSet.first.id]?.distance.abs();
+  }
+
+  /// Edits a linked offset's distance: [typed] is a size, as every dimension's editor takes it, so it keeps the side the members are on, and a leading
+  /// minus moves them to the other side of their sources ([resolveDimensionSign]). The backend moves the members, holds the sources and solves. One
+  /// undo step (the old signed distance PATCHed back).
+  Future<void> updateOffsetGroupDistance(String groupId, double typed) async {
+    final group = _offsetGroups[groupId];
+    if (group == null || _busy || _sketchId == null || typed == 0) return;
+    final sketchId = _sketchId!;
+    final oldDistance = group.distance;
+    final newDistance = resolveDimensionSign(typed, oldDistance);
+    await _runGuarded(() async {
+      // W1b review: the members' old places, for an undo that finds the group gone (dissolved since by a route whose own undo could not
+      // re-make it): a PATCH has nothing to act on then, and returning quietly would leave the members at the new distance.
+      String? before;
+      try {
+        before = jsonEncode(await _api.exportSketch(sketchId));
+      } on ApiException {
+        before = null; // the edit still goes ahead; only the rare undo below needs it
+      }
+      await _api.updateOffsetGroupDistance(sketchId, groupId, newDistance);
+      _offsetGroups = {..._offsetGroups, groupId: group.withDistance(newDistance)};
+      _pushUndo(() async {
+        if (_offsetGroups.containsKey(groupId)) {
+          await _api.updateOffsetGroupDistance(sketchId, groupId, oldDistance);
+        } else if (before != null) {
+          await _api.restoreSketchState(sketchId, before);
+          await _reloadLocalSketch();
+        } else {
+          throw ApiException('This offset was dissolved since, so its old distance cannot be put back.');
+        }
+      });
+      await _solveAndTrackDof();
+    });
+  }
+
+  /// "Dissolve offset": the link is dropped and the members stay exactly where they are, as plain geometry. Undo puts the whole sketch back from a
+  /// snapshot taken just before (`GET .../export`, then `PUT .../state` - the Point merge's undo), so the link comes back: there is no route that
+  /// re-makes a group. Clears a selected label of this group.
+  Future<void> dissolveOffsetGroup(String groupId) async {
+    if (_busy || _sketchId == null || !_offsetGroups.containsKey(groupId)) return;
+    final sketchId = _sketchId!;
+    await _runGuarded(() async {
+      await _dissolveOffsetGroupWithUndo(sketchId, groupId);
+      _selectionSet.removeWhere((s) => s.kind == SelectionKind.constraint && s.id == groupId);
+      if (_selectionSet.isEmpty) _ribbonVisible = false;
+      await _solveAndTrackDof();
+    });
+  }
+
+  Future<void> _dissolveOffsetGroupWithUndo(String sketchId, String groupId) async {
+    final before = jsonEncode(await _api.exportSketch(sketchId));
+    await _api.dissolveOffsetGroup(sketchId, groupId);
+    _offsetGroups = {for (final entry in _offsetGroups.entries) if (entry.key != groupId) entry.key: entry.value};
+    _pushUndo(() async {
+      await _api.restoreSketchState(sketchId, before);
+      await _reloadLocalSketch();
+    });
+  }
+
+  /// W1b review: [body] is an edit whose backend route may dissolve linked offsets (a trim, split or extend of a member or source; a delete).
+  /// Its own undo entries re-make geometry but cannot re-make a group (there is no such route), so when the edit did dissolve one, they are
+  /// swapped for one snapshot restore (`GET .../export` before, `PUT .../state` on undo, as Dissolve offset's undo) and the link comes back.
+  /// An edit that dissolved nothing keeps its own entries. Costs one export per such edit, and only in a sketch that has linked offsets.
+  ///
+  /// The controller is held busy while the snapshot is fetched (`/code-review medium`), so no other action, undo or selection-driven edit runs
+  /// in between and the undo stack's tail is this edit's own; [restoreInputs] puts back what the edit reads (the cursor, the selection) as they
+  /// were when the user acted, since hover keeps moving the cursor meanwhile.
+  Future<void> _undoRestoresDissolvedOffsets(Future<void> Function() body, {void Function()? restoreInputs}) async {
+    final sketchId = _sketchId;
+    if (sketchId == null || _busy || _offsetGroups.isEmpty) return body();
+    String? before;
+    _busy = true;
+    try {
+      before = jsonEncode(await _api.exportSketch(sketchId));
+    } on ApiException {
+      before = null; // the edit still runs; its undo is the old one
+    } finally {
+      _busy = false;
+    }
+    restoreInputs?.call();
+    final groupsBefore = _offsetGroups.keys.toSet();
+    final marker = _undoStack.isEmpty ? null : _undoStack.last;
+    await body();
+    final snapshot = before;
+    if (snapshot == null || groupsBefore.every(_offsetGroups.containsKey)) return;
+    final firstNew = marker == null ? 0 : _undoStack.lastIndexOf(marker) + 1;
+    if (marker != null && firstNew == 0) return; // the marker was pushed out of the capped stack: leave the entries as they are
+    if (firstNew >= _undoStack.length) return; // the edit was refused and pushed nothing
+    _undoStack.removeRange(firstNew, _undoStack.length);
+    _pushUndo(() async {
+      await _api.restoreSketchState(sketchId, snapshot);
+      await _reloadLocalSketch();
+    });
+  }
+
+  /// Keeps a group an offset route just made (the next solve lists it too).
+  void _noteOffsetGroup(OffsetGroupDto? group) {
+    if (group == null) return;
+    _offsetGroups = {..._offsetGroups, group.id: group};
+    _knownOffsetGroupLabelIds.add(group.id);
+  }
+
+  /// Whether the Offset tool makes linked offsets: [OffsetPreferences.linked], remembered between uses (the value bar's "Linked" switch sets it).
+  bool get offsetLinked => OffsetPreferences.linked;
+
+  Future<void> setOffsetLinked(bool value) async {
+    if (value == OffsetPreferences.linked) return;
+    final saving = OffsetPreferences.setLinked(value);
+    notifyListeners();
+    await saving;
+  }
+
   static const Map<SelectionKind, String> _referenceDimensionTypes = {
     SelectionKind.point: 'point',
     SelectionKind.line: 'line',
@@ -3178,6 +3418,8 @@ class SketchController extends ChangeNotifier {
       ..clear()
       ..addAll(result.points.where((p) => p.isLocked).map((p) => p.id));
     _referenceDimensions = result.referenceDimensions;
+    // W1: a group the backend dissolved (a member or source trimmed, split, extended or deleted) is simply not listed any more: its label goes.
+    _setOffsetGroups(result.offsetGroups);
     // A helper the backend cleaned up (nothing depended on it any more) takes its shape out of the local picture too.
     _referenceIds.removeWhere((id) =>
         points.containsKey(id) == false &&
@@ -5224,6 +5466,30 @@ class SketchController extends ChangeNotifier {
   /// menu for several selected entities acts on all of them). Returns the
   /// entity, or null over empty canvas, in a draw tool, or on the origin
   /// (which is never selectable).
+  /// W1b review: a right click on a dimension's label (a constraint's, or a linked offset's): selects it as a click would (replacing the
+  /// selection unless it is already in it) so the entity menu acts on it. False for an id that is neither (a reference dimension's label).
+  /// Only a dimension (a constraint with a value) or a linked offset's label: a relation glyph (H, V, parallel, Fix) sits on the geometry it
+  /// relates, and a right click there means that geometry (`/code-review medium`).
+  bool selectLabelForContextMenu(String labelId) {
+    if (!isOffsetGroupId(labelId) && !_isDimensionConstraint(constraints[labelId])) return false;
+    final hit = SketchSelection(kind: SelectionKind.constraint, id: labelId);
+    if (!_selectionSet.any((s) => s.sameAs(hit))) {
+      final saved = selectClick;
+      selectClick = SelectClick.replace;
+      selectEntity(hit);
+      selectClick = saved;
+    }
+    return true;
+  }
+
+  static bool _isDimensionConstraint(ConstraintDto? c) =>
+      c != null &&
+      (c is DistanceConstraintDto ||
+          c is AngleConstraintDto ||
+          c is LineDistanceConstraintDto ||
+          c is PointLineDistanceConstraintDto ||
+          isLaidOutDimension(c));
+
   SketchSelection? selectUnderCursorForContextMenu([double? pixelsPerUnit]) {
     final hit = hoveredEntity(pixelsPerUnit);
     if (hit == null) return null;
@@ -9096,6 +9362,8 @@ class SketchController extends ChangeNotifier {
   /// `AnimatedBuilder` rebuilds, which only happens on [notifyListeners].
   bool beginLabelDrag(String constraintId, {(double, double)? grabOffset}) {
     if (_draggingPointId != null || _draggingLineId != null) return false;
+    // W1: a linked offset's label has no saved placement on the backend yet, so it is not dragged (it stays at its first member).
+    if (isOffsetGroupId(constraintId)) return false;
     _draggingLabelId = constraintId;
     _labelGrabOffset = grabOffset ?? (0.0, 0.0);
     notifyListeners();
@@ -10384,6 +10652,7 @@ class SketchController extends ChangeNotifier {
       case SelectionKind.text:
         return 'Text $number';
       case SelectionKind.constraint:
+        if (isOffsetGroupId(selection.id)) return 'Offset D$number';
         final constraint = constraints[selection.id];
         if (constraint == null) return null;
         final relation = constraintRelationName(constraint);
@@ -10416,6 +10685,7 @@ class SketchController extends ChangeNotifier {
       case SelectionKind.text:
         return 'Text ${texts.keys.toList().indexOf(selection.id) + 1}';
       case SelectionKind.constraint:
+        if (isOffsetGroupId(selection.id)) return 'Offset ${_offsetGroups.keys.toList().indexOf(selection.id) + 1}';
         return 'Constraint ${constraints.keys.toList().indexOf(selection.id) + 1}';
       case SelectionKind.patternInstance:
         return 'Pattern ${patternInstances.keys.toList().indexOf(selection.id) + 1}';
@@ -10670,8 +10940,37 @@ class SketchController extends ChangeNotifier {
   /// see [computeDeleteCascade]'s own doc comment on
   /// `collapsedPolygons`/`collapsedSlots`/`collapsedRectangles` for the
   /// exact split.
-  Future<void> deleteSelected() async {
+  Future<void> deleteSelected() {
+    final selection = List.of(_selectionSet);
+    return _undoRestoresDissolvedOffsets(
+      _deleteSelectedBody,
+      restoreInputs: () => _selectionSet
+        ..clear()
+        ..addAll(selection),
+    );
+  }
+
+  Future<void> _deleteSelectedBody() async {
     if (_selectionSet.isEmpty || _busy || _sketchId == null) return;
+    // W1: deleting a linked offset's dimension dissolves the offset (the geometry stays, unlinked); the rest of the selection is deleted as usual.
+    final groupLabels = [
+      for (final s in _selectionSet)
+        if (s.kind == SelectionKind.constraint && isOffsetGroupId(s.id)) s.id,
+    ];
+    if (groupLabels.isNotEmpty) {
+      final sketchId = _sketchId!;
+      await _runGuarded(() async {
+        for (final groupId in groupLabels) {
+          await _dissolveOffsetGroupWithUndo(sketchId, groupId);
+        }
+        _selectionSet.removeWhere((s) => s.kind == SelectionKind.constraint && groupLabels.contains(s.id));
+        if (_selectionSet.isEmpty) {
+          _ribbonVisible = false;
+          await _solveAndTrackDof();
+        }
+      });
+      if (_selectionSet.isEmpty || errorMessage != null) return;
+    }
     final cascade = computeDeleteCascade(_selectionSet);
     final toDelete = <SketchSelection>[
       for (final id in cascade.points) SketchSelection(kind: SelectionKind.point, id: id),
@@ -11566,11 +11865,12 @@ class SketchController extends ChangeNotifier {
       return null;
     }
     final constraint = constraints[_selectionSet.first.id];
+    if (constraint == null) return _selectedOffsetGroupValue;
     if (constraint is DistanceConstraintDto) return constraint.distance;
     if (constraint is AngleConstraintDto) return constraint.angleDegrees;
     if (constraint is LineDistanceConstraintDto) return constraint.distance;
     if (constraint is PointLineDistanceConstraintDto) return constraint.distance;
-    if (constraint != null && isLaidOutDimension(constraint)) return storedDimensionValue(constraint);
+    if (isLaidOutDimension(constraint)) return storedDimensionValue(constraint);
     return null;
   }
 
@@ -11669,6 +11969,16 @@ class SketchController extends ChangeNotifier {
     if (_selectionSet.length != 1 || _busy || _sketchId == null) return;
     final current = _selectionSet.first;
     if (current.kind != SelectionKind.constraint) return;
+    if (isOffsetGroupId(current.id)) {
+      // W1: the linked offset's own dimension (its own route; a typed minus sign flips the side), then the same deselect as any other value edit.
+      await updateOffsetGroupDistance(current.id, value);
+      if (errorMessage == null) {
+        _selectionSet.clear();
+        _ribbonVisible = false;
+        notifyListeners();
+      }
+      return;
+    }
 
     final oldValue = selectedConstraintValue;
     // The label shows the magnitude only, so the typed number is a magnitude
@@ -12342,6 +12652,7 @@ class SketchController extends ChangeNotifier {
     constraints.clear();
     _structuralConstraintIds.clear();
     _lockedPointIds.clear();
+    _offsetGroups = const {};
     if (_originPointId != null) points[_originPointId!] = SketchPointView(id: _originPointId!, x: 0, y: 0);
     await _loadExistingContent(sketchId);
   }
@@ -14297,7 +14608,24 @@ class SketchController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _handleTrimTap(double hitRadius) async {
+  Future<void> _handleTrimTap(double hitRadius) {
+    // Only a tap on a group's member or source can dissolve one (a corner pick never does): no snapshot, and no wait, for any other.
+    final hit = _trimCornerMode ? null : _entityAt(cursorX, cursorY, hitRadius);
+    if (hit == null || !_isOffsetGroupMemberOrSource(hit.id)) return _handleTrimTapBody(hitRadius);
+    final x = cursorX, y = cursorY;
+    return _undoRestoresDissolvedOffsets(
+      () => _handleTrimTapBody(hitRadius),
+      restoreInputs: () {
+        cursorX = x;
+        cursorY = y;
+      },
+    );
+  }
+
+  bool _isOffsetGroupMemberOrSource(String entityId) =>
+      _offsetGroups.values.any((g) => g.offsetEntityIds.contains(entityId) || g.sourceEntityIds.contains(entityId));
+
+  Future<void> _handleTrimTapBody(double hitRadius) async {
     if (_busy || _sketchId == null) return;
     final hit = _entityAt(cursorX, cursorY, hitRadius);
     if (hit == null) return;
@@ -15591,10 +15919,13 @@ class SketchController extends ChangeNotifier {
   /// created" shape as [pickConvertEntityEdge]'s own undo (lines before
   /// points, and only points the backend didn't reuse via
   /// `add_or_reuse_point`).
-  Future<void> offsetLine(String lineId, double distance) async {
+  ///
+  /// W1: [linked] (default [offsetLinked], the remembered switch) keeps the new Line tied to its source by one editable distance; the group the
+  /// backend made is kept and its label drawn. Undo deletes the new geometry, which dissolves the group with it.
+  Future<void> offsetLine(String lineId, double distance, {bool? linked}) async {
     if (_busy || _sketchId == null) return;
     await _runGuarded(() async {
-      final result = await _api.offsetLine(_sketchId!, lineId, distance);
+      final result = await _api.offsetLine(_sketchId!, lineId, distance, linked: linked ?? offsetLinked);
       final newPointIds = <String>[];
       for (final p in [result.startPoint, result.endPoint]) {
         if (points.containsKey(p.id)) continue;
@@ -15617,7 +15948,15 @@ class SketchController extends ChangeNotifier {
           points.remove(pointId);
         }
       });
+      await _afterLinkedOffset(result.offsetGroup);
     });
+  }
+
+  /// W1: keeps the group a linked offset made and solves, so the DOF count (the group is one dimension) and the label are current at once.
+  Future<void> _afterLinkedOffset(OffsetGroupDto? group) async {
+    if (group == null) return;
+    _noteOffsetGroup(group);
+    await _solveAndTrackDof();
   }
 
   /// Offset Entities' Circle-shaped sibling to [offsetLine] - creates a
@@ -15625,10 +15964,10 @@ class SketchController extends ChangeNotifier {
   /// offset_circle`'s own doc comment for why that's unambiguous) at
   /// `radius + distance`. The center Point is always reused unchanged, so
   /// undo only ever needs to consider the new radius Point.
-  Future<void> offsetCircle(String circleId, double distance) async {
+  Future<void> offsetCircle(String circleId, double distance, {bool? linked}) async {
     if (_busy || _sketchId == null) return;
     await _runGuarded(() async {
-      final result = await _api.offsetCircle(_sketchId!, circleId, distance);
+      final result = await _api.offsetCircle(_sketchId!, circleId, distance, linked: linked ?? offsetLinked);
       final radiusPoint = result.radiusPoint;
       final isNewPoint = !points.containsKey(radiusPoint.id);
       if (isNewPoint) {
@@ -15651,16 +15990,17 @@ class SketchController extends ChangeNotifier {
           points.remove(radiusPoint.id);
         }
       });
+      await _afterLinkedOffset(result.offsetGroup);
     });
   }
 
   /// Offset Entities' Arc-shaped sibling to [offsetCircle] - creates a
   /// new, concentric Arc (same center Point, same sweep) at
   /// `radius + distance` - see `Sketch.offset_arc`.
-  Future<void> offsetArc(String arcId, double distance) async {
+  Future<void> offsetArc(String arcId, double distance, {bool? linked}) async {
     if (_busy || _sketchId == null) return;
     await _runGuarded(() async {
-      final result = await _api.offsetArc(_sketchId!, arcId, distance);
+      final result = await _api.offsetArc(_sketchId!, arcId, distance, linked: linked ?? offsetLinked);
       final newPointIds = <String>[];
       for (final p in [result.startPoint, result.endPoint]) {
         if (points.containsKey(p.id)) continue;
@@ -15684,6 +16024,7 @@ class SketchController extends ChangeNotifier {
           points.remove(pointId);
         }
       });
+      await _afterLinkedOffset(result.offsetGroup);
     });
   }
 
@@ -15698,10 +16039,10 @@ class SketchController extends ChangeNotifier {
   /// undo step for the whole set" - same shape as every other offset/
   /// convert method here, just fanned out over a list of mixed Line/Arc
   /// results instead of exactly one.
-  Future<void> offsetChain(List<String> entityIds, double distance) async {
+  Future<void> offsetChain(List<String> entityIds, double distance, {bool? linked}) async {
     if (_busy || _sketchId == null || entityIds.isEmpty) return;
     await _runGuarded(() async {
-      final result = await _api.offsetChain(_sketchId!, entityIds, distance);
+      final result = await _api.offsetChain(_sketchId!, entityIds, distance, linked: linked ?? offsetLinked);
       final newPointIds = <String>[];
       for (final p in result.points) {
         if (points.containsKey(p.id)) continue;
@@ -15745,6 +16086,7 @@ class SketchController extends ChangeNotifier {
           points.remove(pointId);
         }
       });
+      await _afterLinkedOffset(result.offsetGroup);
     });
   }
 
@@ -17169,9 +17511,20 @@ class SketchController extends ChangeNotifier {
     await refreshReferenceStatuses();
   }
 
+  /// W1: the sketch's linked offsets; none from a backend older than the route (it answers 404 or 405), so a sketch still opens there.
+  Future<List<OffsetGroupDto>> _listOffsetGroupsOrNone(String sketchId) async {
+    try {
+      return await _api.listOffsetGroups(sketchId);
+    } on ApiException catch (e) {
+      if (e.statusCode == 404 || e.statusCode == 405) return const [];
+      rethrow;
+    }
+  }
+
   Future<void> _loadExistingContent(String sketchId) async {
     _referenceIds.clear();
     _referenceDimensions = await _api.listReferenceDimensions(sketchId);
+    _setOffsetGroups(await _listOffsetGroupsOrNone(sketchId));
     for (final point in await _api.listPoints(sketchId)) {
       points[point.id] = SketchPointView(id: point.id, x: point.x, y: point.y);
       if (point.isLocked) _lockedPointIds.add(point.id);
@@ -19760,6 +20113,17 @@ class SketchController extends ChangeNotifier {
           anchorA: label.anchorA,
           anchorB: label.anchorB,
           text: label.text,
+        ),
+      // W1: each linked offset's ONE dimension, at its first member, under the group's own id (so a tap selects it like any dimension).
+      for (final label in offsetGroupLabels)
+        ConstraintLinearDimensionItem(
+          constraintId: label.id,
+          selected: selectionSet.any((s) => s.kind == SelectionKind.constraint && s.id == label.id),
+          pointA: label.anchorA,
+          pointB: label.anchorB,
+          orientation: null,
+          text: label.text,
+          labelOffset: Offset.zero,
         ),
     ];
     for (final entry in constraints.entries) {

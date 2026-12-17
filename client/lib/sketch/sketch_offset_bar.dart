@@ -182,6 +182,23 @@ class _OffsetValueBarContentState extends State<_OffsetValueBarContent> {
                 tooltip: 'Reverse direction',
                 icon: const Icon(Icons.flip),
               ),
+              // Bug report 2026-12-16 W1: Linked keeps the offset tied to its source by one editable distance (on by default, remembered
+              // between uses); off makes the plain copy the tool always made. In this row so the panel keeps its height and its buttons in view.
+              const SizedBox(width: 8),
+              Tooltip(
+                message: 'Linked: the offset follows its source and keeps one editable distance',
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('Linked'),
+                    Switch(
+                      key: const Key('offset-linked-switch'),
+                      value: widget.controller.offsetLinked,
+                      onChanged: (value) => unawaited(widget.controller.setOffsetLinked(value)),
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 12),

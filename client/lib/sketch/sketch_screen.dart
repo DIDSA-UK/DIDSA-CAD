@@ -48,6 +48,7 @@ import 'sketch_construction_method_bar.dart';
 import 'sketch_controller.dart';
 import 'sketch_convert_bar.dart';
 import 'sketch_dimension_bar.dart';
+import 'offset_preferences.dart';
 import 'sketch_offset_bar.dart';
 import 'sketch_pattern_bar.dart';
 import 'sketch_context_menu.dart';
@@ -680,6 +681,8 @@ class _SketchScreenState extends State<SketchScreen> {
   Future<void> _loadInitialOrbitViewPreference() async {
     await ViewPreferences.load();
     await ControlsPreferences.load();
+    // W1: the Offset tool's remembered Linked switch.
+    await OffsetPreferences.load();
     if (!mounted || _orbitViewActive || widget.standalone) return;
     if (_effectiveOrbitBasis != null) {
       _enterOrbitView();
@@ -1872,6 +1875,7 @@ Stack(
         onSelectClick: (click) => _controller.selectClick = click,
         // Desktop input D4: a right click without a drag.
         onContextMenuRequested: (hit, at) => unawaited(_onOrbitContextMenu(hit, at)),
+        onConstraintOverlayContextMenu: _onOrbitLabelContextMenu,
         // Desktop input D5: a middle click ends the chain being drawn, as Enter does.
         onMouseMiddleClick: () {
           if (_controller.mode == SketchMode.draw) _controller.finishChain();
@@ -1915,6 +1919,18 @@ Stack(
   /// entity under it is selected by the same rule as in the 2D canvas (a
   /// click replaces unless it is already selected) and gets the entity menu;
   /// anything else gets the empty-canvas menu with the 3D view's own fit.
+  /// W1b review: a right click on a dimension's label in Orbit View selects that label (a linked offset's too) and opens the entity menu, where
+  /// Delete and, for a linked offset, Dissolve offset are.
+  /// False (a label that is not a dimension's: a relation glyph, a reference dimension) lets the viewport fall back to the geometry under the
+  /// pointer ([_onOrbitContextMenu]), as before.
+  bool _onOrbitLabelContextMenu(String labelId, Offset at) {
+    // Outside Select (a dimension being placed, say) the right click keeps its old meaning there: [_onOrbitContextMenu] cancels the step.
+    if (_controller.mode != SketchMode.select) return false;
+    if (!_controller.selectLabelForContextMenu(labelId)) return false;
+    unawaited(showSketchEntityContextMenu(context, _controller, at: at));
+    return true;
+  }
+
   Future<void> _onOrbitContextMenu(HoverHit? hit, Offset at) async {
     // A right click while a dimension is being placed cancels it (back one step) instead of opening a menu.
     if (_controller.cancelDimensionStep()) return;
@@ -2552,9 +2568,10 @@ Stack(
     // the ordinary mesh hit-test. Mirrors `sketch_canvas.dart`'s own
     // `_dispatchTap`, which always checks `_constraintIdAt` first while
     // `mode == SketchMode.select`, ahead of its own ordinary entity pick.
+    // W1: a linked offset's dimension label carries its group's id; it selects (and so edits, in the ribbon) like any other dimension.
     if (_controller.mode == SketchMode.select &&
         hitId != null &&
-        _controller.constraints.containsKey(hitId)) {
+        (_controller.constraints.containsKey(hitId) || _controller.isOffsetGroupId(hitId))) {
       _controller.selectConstraint(hitId);
       return true;
     }

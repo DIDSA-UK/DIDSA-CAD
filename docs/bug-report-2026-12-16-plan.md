@@ -14,7 +14,7 @@ Code pointers were checked against `main` at `f217645` (CAD) / `f208c7b` (VR). L
 | 2 | Split fails on a body, by a Sketch line or a Surface | (a) the cutting block was swept only from the Sketch plane towards +normal, so a Body below the plane (the owner's) was never reached; (b) an open-chain Surface (an extruded Line, the usual cutting sheet) was refused, reported as `missing_reference` | **Fixed**; keep/discard pieces in the panel: **W4** |
 | 3 | Edit Alone: deleting a feature gives 404 "Feature not found"; the sketch stays in the tree | `_cascadeDeleteFeature` and `_buildMultiSelectDelete` sent the **root** Part's id (`_part.id`); create and list use the focused Part (`_focusPartId`) | **Fixed**; siblings: **W2** |
 | 4 | Edit Alone: the old model is still visible next to the edited one | the edited occurrence's **edges** were drawn twice: live (`_syncEdgesNode`) and from the assembly mesh fetched when Edit Alone began (`_syncAssemblyInstanceEdgesNode` lacked the exact-path skip its faces loop has) | **Fixed**; the stale assembly mesh itself: **W2** |
-| 5 | Offset geometry should stay tied to its source by one editable dimension | not built: Offset is a frozen copy today | **W1** (design below) |
+| 5 | Offset geometry should stay tied to its source by one editable dimension | not built: Offset is a frozen copy today | **W1**: backend W1a merged (#476), Flutter W1b merged (#477); VR W1c open |
 | 6a | Fillet: the Select Other list is behind the Fillet panel | the Select Other slot sat in the viewport `Stack` before every tool panel slot | **Fixed** (all tool panels, not only Fillet) |
 | 6b | Fillet: inside (concave) edges are very hard to pick | `hitTestBodies` drops an edge whose ray depth is more than `kFaceOcclusionEpsilon` (0.02, fixed) behind the nearest face. At a concave edge both faces rise towards the camera, so a cursor a few px off the edge meets a face well in front of it | **Fixed**: an edge on the nearest face's boundary is judged by its own sight line |
 | 7 | (found while reproducing 2) the owner's Thicken of a ruled surface overlaps itself | the polyline section's kinks: offset faces overlap; `BRepCheck_Analyzer` says valid, `BRepAlgoAPI_Check` says not | **W3** (investigate) |
@@ -129,7 +129,7 @@ The common shape: one group, one signed dimension, the link kept until the user 
    must not drop them) and show the dimension. A VR parity pass is a later phase.
 
 Phases: **W1a** backend (done: PR #476, merged 17 Dec) (model, equations, routes, native format, dissolve hooks, tests incl. DOF counts and a chain with a free end);
-**W1b** Flutter; **W1c** VR read/keep + label. The doc session should first confirm the solver behaviour on a 4-line closed chain, an open
+**W1b** Flutter (done: PR #477, merged 17 Dec; see "W1b as built"); **W1c** VR read/keep + label. The doc session should first confirm the solver behaviour on a 4-line closed chain, an open
 L-chain, an arc in a slot shape, with the source then dragged.
 
 ### W1a as built (backend, 16 Dec 2026, merged 17 Dec in PR #476): where it departs from the design above, and why
@@ -187,6 +187,53 @@ counter). Departures, each for a reason found while building it:
 Known limits, not built: a member Arc / Circle whose own radius dimension the user confirms conflicts with the group (the solve
 does not converge; W1b decides whether that should dissolve); the group's label has no saved placement (no `PUT .../label` for groups yet);
 Ellipses and Splines stay unlinked, as planned.
+
+### W1b as built (Flutter, 17 Dec 2026, merged 17 Dec in PR #477): where it departs from item 4, and why
+
+What was built: `OffsetGroupDto` (read from `offset_groups` on `solve-and-refresh`, `GET .../offset-groups`, and `offset_group` on the four
+offset answers; `toJson` writes the backend's shape back), `SketchApiClient.updateOffsetGroupDistance` / `dissolveOffsetGroup` /
+`listOffsetGroups`, and `linked` on the four offset calls. A **Linked** switch on the Offset value bar, on by default, remembered across uses
+and runs (`OffsetPreferences`, shared_preferences key `sketch_offset_linked`). One dimension label per group at its first member, in both
+renderers. **Dissolve offset** in the right-click menu (label or a member) and as a ribbon chip (touch). Departures:
+
+1. **"Double-tap edits it" is the same path every dimension already takes:** a tap on the label selects it and the ribbon's value editor
+   opens; a second tap keeps it selected (the touch rule adds, never toggles), so a double-tap opens the same editor. There is no separate
+   double-tap gesture for any dimension in the sketcher, and none was added for this one. The test double-clicks the label on the flat canvas.
+2. **The label shows the size; a leading minus flips the side.** The editor takes a size, like every dimension (`resolveDimensionSign`), so
+   typing `5` keeps the members' side and `-5` sends the other sign. The ribbon's value field now asks for a signed numeric keyboard (it did
+   not, so a phone could not type the minus that already flipped other dimensions).
+3. **Undo of a dissolve is a whole-sketch snapshot** (`GET .../export` before the DELETE, `PUT .../state` on undo, then a full reload), the
+   Point merge's pattern: there is no route that re-makes a group. The same snapshot undoes a trim / split / extend / delete that dissolved a
+   group (item 8). Undo of a distance edit PATCHes the old signed distance back (or restores the snapshot taken before it, if the group has
+   gone since). **There is
+   no redo in the sketcher** (`sketch_controller.dart` has a `// TODO: redo`); nothing was added for redo.
+4. **Deleting the label dissolves the offset** (DELETE on the group, never a constraint delete), as the plan's dissolve triggers say. A mixed
+   selection dissolves the groups and then deletes the rest as before.
+5. **The group's label is not draggable** (no saved placement on the backend yet, W1a known limit): a grab on it falls through to the
+   geometry under it.
+6. **Trim / split / extend / delete of a member:** those routes already end in `solve-and-refresh`, which no longer lists the dissolved group,
+   so its label (and a selected label) goes with no error. Their undo brings the link back (item 8).
+7. **An older backend** (no `.../offset-groups`, 404 or 405) still opens a sketch, with no groups.
+8. **Reviews on #477.** `/code-review high` found three bugs; each was reproduced by a failing test first, then fixed:
+   - A right-click on the label opened the empty-canvas menu: both right-click paths hit-tested geometry only. Now the flat canvas and
+     Orbit View (`PartViewport.onConstraintOverlayContextMenu`) select a dimension's or offset's label and open the entity menu.
+   - Undoing a trim, split, extend or delete that dissolved a group re-made the geometry, not the link. A trim tap on a member or source,
+     and any Delete in a sketch with linked offsets, now take a snapshot first. When the edit did dissolve a group, its undo entries become
+     one snapshot restore; otherwise its own undo is kept. Cost: one `GET .../export` per such edit.
+   - Undoing a distance edit whose group had gone since did nothing, silently. It now restores the snapshot taken before the edit.
+
+   `/code-review medium` on that fix found six more. Five were reproduced by a failing test first, then fixed; the Orbit View one cannot be
+   tested here (Impeller) and is covered by reading only:
+   - The controller is held busy while the snapshot is fetched, so no other action or undo runs in between.
+   - The trim's cursor and the Delete's selection are put back as they were when the user acted, because hover kept moving the cursor
+     meanwhile.
+   - A distance edit goes ahead when the snapshot cannot be fetched.
+   - A right-click label is taken only if it is a dimension's or an offset's, and on the flat canvas only while labels are shown. A relation
+     glyph (H, V, ...) or a hidden label means the geometry under it.
+   - In Orbit View, a label the menu does not take falls back to the geometry under the pointer.
+
+Not decided here (left as W1a recorded it): a member Arc / Circle whose own radius dimension the user confirms still conflicts with the group;
+the client still offers that Radius / Diameter. Ribbon's single-entity "Offset" dialog uses the remembered Linked value but shows no switch.
 
 ## W2. Edit Alone / Make Focus follow-ups (Flutter)
 
