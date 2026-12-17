@@ -129,7 +129,7 @@ The common shape: one group, one signed dimension, the link kept until the user 
    must not drop them) and show the dimension. A VR parity pass is a later phase.
 
 Phases: **W1a** backend (done: PR #476, merged 17 Dec) (model, equations, routes, native format, dissolve hooks, tests incl. DOF counts and a chain with a free end);
-**W1b** Flutter; **W1c** VR read/keep + label. The doc session should first confirm the solver behaviour on a 4-line closed chain, an open
+**W1b** Flutter (built 17 Dec, branch `claude/vigilant-pascal-bwvyti`; see "W1b as built"); **W1c** VR read/keep + label. The doc session should first confirm the solver behaviour on a 4-line closed chain, an open
 L-chain, an arc in a slot shape, with the source then dragged.
 
 ### W1a as built (backend, 16 Dec 2026, merged 17 Dec in PR #476): where it departs from the design above, and why
@@ -187,6 +187,34 @@ counter). Departures, each for a reason found while building it:
 Known limits, not built: a member Arc / Circle whose own radius dimension the user confirms conflicts with the group (the solve
 does not converge; W1b decides whether that should dissolve); the group's label has no saved placement (no `PUT .../label` for groups yet);
 Ellipses and Splines stay unlinked, as planned.
+
+### W1b as built (Flutter, 17 Dec 2026, branch `claude/vigilant-pascal-bwvyti`): where it departs from item 4, and why
+
+What was built: `OffsetGroupDto` (read from `offset_groups` on `solve-and-refresh`, `GET .../offset-groups`, and `offset_group` on the four
+offset answers; `toJson` writes the backend's shape back), `SketchApiClient.updateOffsetGroupDistance` / `dissolveOffsetGroup` /
+`listOffsetGroups`, and `linked` on the four offset calls. A **Linked** switch on the Offset value bar, on by default, remembered across uses
+and runs (`OffsetPreferences`, shared_preferences key `sketch_offset_linked`). One dimension label per group at its first member, in both
+renderers. **Dissolve offset** in the right-click menu (label or a member) and as a ribbon chip (touch). Departures:
+
+1. **"Double-tap edits it" is the same path every dimension already takes:** a tap on the label selects it and the ribbon's value editor
+   opens; a second tap keeps it selected (the touch rule adds, never toggles), so a double-tap opens the same editor. There is no separate
+   double-tap gesture for any dimension in the sketcher, and none was added for this one. The test double-clicks the label on the flat canvas.
+2. **The label shows the size; a leading minus flips the side.** The editor takes a size, like every dimension (`resolveDimensionSign`), so
+   typing `5` keeps the members' side and `-5` sends the other sign. The ribbon's value field now asks for a signed numeric keyboard (it did
+   not, so a phone could not type the minus that already flipped other dimensions).
+3. **Undo of a dissolve is a whole-sketch snapshot** (`GET .../export` before the DELETE, `PUT .../state` on undo, then a full reload), the
+   Point merge's pattern: there is no route that re-makes a group. Undo of a distance edit PATCHes the old signed distance back. **There is
+   no redo in the sketcher** (`sketch_controller.dart` has a `// TODO: redo`); nothing was added for redo.
+4. **Deleting the label dissolves the offset** (DELETE on the group, never a constraint delete), as the plan's dissolve triggers say. A mixed
+   selection dissolves the groups and then deletes the rest as before.
+5. **The group's label is not draggable** (no saved placement on the backend yet, W1a known limit): a grab on it falls through to the
+   geometry under it.
+6. **Trim / split / extend / delete of a member:** nothing new on the client beyond reading the groups on every refresh: those routes already
+   end in `solve-and-refresh`, which no longer lists the dissolved group, so its label (and a selected label) goes with no error.
+7. **An older backend** (no `.../offset-groups`, 404 or 405) still opens a sketch, with no groups.
+
+Not decided here (left as W1a recorded it): a member Arc / Circle whose own radius dimension the user confirms still conflicts with the group;
+the client still offers that Radius / Diameter. Ribbon's single-entity "Offset" dialog uses the remembered Linked value but shows no switch.
 
 ## W2. Edit Alone / Make Focus follow-ups (Flutter)
 

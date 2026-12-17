@@ -212,6 +212,21 @@ class ExternalEdgeReferenceDto {
       );
 }
 
+/// The backend's `OffsetLineResponse`: the same `line` / `start_point` / `end_point` as [ExternalEdgeReferenceDto], plus W1's `offset_group` (the
+/// linked offset's group; null for an unlinked offset). See [SketchApiClient.offsetLine].
+class OffsetLineResultDto extends ExternalEdgeReferenceDto {
+  final OffsetGroupDto? offsetGroup;
+
+  OffsetLineResultDto({required super.line, required super.startPoint, required super.endPoint, this.offsetGroup});
+
+  factory OffsetLineResultDto.fromJson(Map<String, dynamic> json) => OffsetLineResultDto(
+        line: LineDto.fromJson(json['line'] as Map<String, dynamic>),
+        startPoint: PointDto.fromJson(json['start_point'] as Map<String, dynamic>),
+        endPoint: PointDto.fromJson(json['end_point'] as Map<String, dynamic>),
+        offsetGroup: _offsetGroupOf(json),
+      );
+}
+
 /// Reference-identity overhaul (`docs/reference-identity-design.md`): the wire counterpart to the backend's `ExternalReferenceStatus` - one external-
 /// reference Point's health. [status] is `ok`, `followed` (re-found at a new vertex automatically), `potentially_moved` (bound on weaker evidence - confirm
 /// or re-attach) or `lost` (not found / consumed / ambiguous - re-attach). [candidates] lists the vertex indices an ambiguous lost reference could be.
@@ -439,11 +454,15 @@ class OffsetCircleResultDto {
   final CircleDto circle;
   final PointDto radiusPoint;
 
-  OffsetCircleResultDto({required this.circle, required this.radiusPoint});
+  /// W1: the linked offset's group (null for an unlinked offset).
+  final OffsetGroupDto? offsetGroup;
+
+  OffsetCircleResultDto({required this.circle, required this.radiusPoint, this.offsetGroup});
 
   factory OffsetCircleResultDto.fromJson(Map<String, dynamic> json) => OffsetCircleResultDto(
         circle: CircleDto.fromJson(json['circle'] as Map<String, dynamic>),
         radiusPoint: PointDto.fromJson(json['radius_point'] as Map<String, dynamic>),
+        offsetGroup: _offsetGroupOf(json),
       );
 }
 
@@ -454,12 +473,16 @@ class OffsetArcResultDto {
   final PointDto startPoint;
   final PointDto endPoint;
 
-  OffsetArcResultDto({required this.arc, required this.startPoint, required this.endPoint});
+  /// W1: the linked offset's group (null for an unlinked offset).
+  final OffsetGroupDto? offsetGroup;
+
+  OffsetArcResultDto({required this.arc, required this.startPoint, required this.endPoint, this.offsetGroup});
 
   factory OffsetArcResultDto.fromJson(Map<String, dynamic> json) => OffsetArcResultDto(
         arc: ArcDto.fromJson(json['arc'] as Map<String, dynamic>),
         startPoint: PointDto.fromJson(json['start_point'] as Map<String, dynamic>),
         endPoint: PointDto.fromJson(json['end_point'] as Map<String, dynamic>),
+        offsetGroup: _offsetGroupOf(json),
       );
 }
 
@@ -475,7 +498,10 @@ class OffsetChainResultDto {
   final List<ArcDto> arcs;
   final List<PointDto> points;
 
-  OffsetChainResultDto({this.lines = const [], this.arcs = const [], this.points = const []});
+  /// W1: the linked offset's group (null for an unlinked offset).
+  final OffsetGroupDto? offsetGroup;
+
+  OffsetChainResultDto({this.lines = const [], this.arcs = const [], this.points = const [], this.offsetGroup});
 
   factory OffsetChainResultDto.fromJson(Map<String, dynamic> json) => OffsetChainResultDto(
         lines: [
@@ -490,6 +516,7 @@ class OffsetChainResultDto {
           for (final point in (json['points'] as List<dynamic>? ?? const []))
             PointDto.fromJson(point as Map<String, dynamic>),
         ],
+        offsetGroup: _offsetGroupOf(json),
       );
 }
 
@@ -2068,6 +2095,89 @@ class ReferenceDimensionDto {
       );
 }
 
+/// Bug report 2026-12-16 W1 (linked offset): the wire counterpart to the backend's `OffsetGroupResponse` - one Offset whose members stay tied to their
+/// sources by one signed [distance]. [sourceEntityIds] and [offsetEntityIds] are aligned (one source per member); [side] holds one sign per member (a
+/// Slot's Arcs can sit at `-d` while its Lines sit at `+d`). [number] is the group's dimension number (`D`n, the dimensions' shared counter). The members
+/// are ordinary Lines / Arcs / Circles; this record is all that links them.
+class OffsetGroupDto {
+  final String id;
+  final int? number;
+  final List<String> sourceEntityIds;
+  final List<String> offsetEntityIds;
+  final double distance;
+  final List<int> side;
+  final List<String> tangentPointIds;
+
+  const OffsetGroupDto({
+    required this.id,
+    this.number,
+    required this.sourceEntityIds,
+    required this.offsetEntityIds,
+    required this.distance,
+    this.side = const [],
+    this.tangentPointIds = const [],
+  });
+
+  factory OffsetGroupDto.fromJson(Map<String, dynamic> json) => OffsetGroupDto(
+        id: json['id'] as String,
+        number: (json['number'] as num?)?.toInt(),
+        sourceEntityIds: (json['source_entity_ids'] as List<dynamic>).cast<String>(),
+        offsetEntityIds: (json['offset_entity_ids'] as List<dynamic>).cast<String>(),
+        distance: (json['distance'] as num).toDouble(),
+        side: [for (final s in (json['side'] as List<dynamic>? ?? const [])) (s as num).toInt()],
+        tangentPointIds: (json['tangent_point_ids'] as List<dynamic>? ?? const []).cast<String>(),
+      );
+
+  /// The backend's own shape (and the native file's `offset_groups` entry), so a group can be written back as it was read.
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        if (number != null) 'number': number,
+        'source_entity_ids': sourceEntityIds,
+        'offset_entity_ids': offsetEntityIds,
+        'distance': distance,
+        'side': side,
+        'tangent_point_ids': tangentPointIds,
+      };
+
+  OffsetGroupDto withDistance(double value) => OffsetGroupDto(
+        id: id,
+        number: number,
+        sourceEntityIds: sourceEntityIds,
+        offsetEntityIds: offsetEntityIds,
+        distance: value,
+        side: side,
+        tangentPointIds: tangentPointIds,
+      );
+
+  @override
+  bool operator ==(Object other) =>
+      other is OffsetGroupDto &&
+      other.id == id &&
+      other.number == number &&
+      other.distance == distance &&
+      _listEquals(other.sourceEntityIds, sourceEntityIds) &&
+      _listEquals(other.offsetEntityIds, offsetEntityIds) &&
+      _listEquals(other.side, side) &&
+      _listEquals(other.tangentPointIds, tangentPointIds);
+
+  @override
+  int get hashCode => Object.hash(id, number, distance, Object.hashAll(offsetEntityIds));
+
+  static bool _listEquals<T>(List<T> a, List<T> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+}
+
+/// The `offset_group` of an offset route's answer: null when the request was not linked (or from an older backend, which never sends one).
+OffsetGroupDto? _offsetGroupOf(Map<String, dynamic> json) {
+  final group = json['offset_group'];
+  return group is Map<String, dynamic> ? OffsetGroupDto.fromJson(group) : null;
+}
+
 class SketchStateDto {
   final SolveResultDto solve;
   final List<PointDto> points;
@@ -2077,12 +2187,16 @@ class SketchStateDto {
   /// The sketch's reference dimensions with their current values (empty from an older backend).
   final List<ReferenceDimensionDto> referenceDimensions;
 
+  /// W1: the sketch's linked offset groups, each one dimension (empty from an older backend).
+  final List<OffsetGroupDto> offsetGroups;
+
   SketchStateDto({
     required this.solve,
     required this.points,
     required this.constraints,
     required this.profile,
     this.referenceDimensions = const [],
+    this.offsetGroups = const [],
   });
 
   factory SketchStateDto.fromJson(Map<String, dynamic> json) => SketchStateDto(
@@ -2096,6 +2210,9 @@ class SketchStateDto {
         profile: ProfileDetectionDto.fromJson(json['profile'] as Map<String, dynamic>),
         referenceDimensions: (json['reference_dimensions'] as List<dynamic>? ?? const [])
             .map((d) => ReferenceDimensionDto.fromJson(d as Map<String, dynamic>))
+            .toList(),
+        offsetGroups: (json['offset_groups'] as List<dynamic>? ?? const [])
+            .map((g) => OffsetGroupDto.fromJson(g as Map<String, dynamic>))
             .toList(),
       );
 }
@@ -3227,23 +3344,23 @@ class SketchApiClient {
   /// right) and v1's single-entity (no corner-join) scope. Reuses
   /// [ExternalEdgeReferenceDto] for the response - `OffsetLineResponse`'s
   /// wire shape (`line`/`start_point`/`end_point`) is identical.
-  Future<ExternalEdgeReferenceDto> offsetLine(String sketchId, String lineId, double distance) => _send(
+  Future<OffsetLineResultDto> offsetLine(String sketchId, String lineId, double distance, {bool linked = true}) => _send(
         () => _httpClient.post(
               _uri('/sketch/sketches/$sketchId/lines/$lineId/offset'),
               headers: _headers,
-              body: jsonEncode({'distance': distance}),
+              body: jsonEncode({'distance': distance, 'linked': linked}),
             ),
-        (body) => ExternalEdgeReferenceDto.fromJson(body as Map<String, dynamic>),
+        (body) => OffsetLineResultDto.fromJson(body as Map<String, dynamic>),
       );
 
   /// Offset Entities' Circle-shaped sibling to [offsetLine] - a new,
   /// concentric Circle (same center Point) at `radius + distance`. See the
   /// backend's `Sketch.offset_circle`.
-  Future<OffsetCircleResultDto> offsetCircle(String sketchId, String circleId, double distance) => _send(
+  Future<OffsetCircleResultDto> offsetCircle(String sketchId, String circleId, double distance, {bool linked = true}) => _send(
         () => _httpClient.post(
               _uri('/sketch/sketches/$sketchId/circles/$circleId/offset'),
               headers: _headers,
-              body: jsonEncode({'distance': distance}),
+              body: jsonEncode({'distance': distance, 'linked': linked}),
             ),
         (body) => OffsetCircleResultDto.fromJson(body as Map<String, dynamic>),
       );
@@ -3251,11 +3368,11 @@ class SketchApiClient {
   /// Offset Entities' Arc-shaped sibling to [offsetCircle] - a new,
   /// concentric Arc at `radius + distance`, same sweep. See the backend's
   /// `Sketch.offset_arc`.
-  Future<OffsetArcResultDto> offsetArc(String sketchId, String arcId, double distance) => _send(
+  Future<OffsetArcResultDto> offsetArc(String sketchId, String arcId, double distance, {bool linked = true}) => _send(
         () => _httpClient.post(
               _uri('/sketch/sketches/$sketchId/arcs/$arcId/offset'),
               headers: _headers,
-              body: jsonEncode({'distance': distance}),
+              body: jsonEncode({'distance': distance, 'linked': linked}),
             ),
         (body) => OffsetArcResultDto.fromJson(body as Map<String, dynamic>),
       );
@@ -3267,13 +3384,38 @@ class SketchApiClient {
   /// mix of Line/Arc ids (not Circle - see the backend's `Sketch.
   /// offset_chain` for why). See that method's own doc comment for the
   /// corner-join algorithm and its v1 limits.
-  Future<OffsetChainResultDto> offsetChain(String sketchId, List<String> entityIds, double distance) => _send(
+  Future<OffsetChainResultDto> offsetChain(String sketchId, List<String> entityIds, double distance, {bool linked = true}) =>
+      _send(
         () => _httpClient.post(
               _uri('/sketch/sketches/$sketchId/offset-chain'),
               headers: _headers,
-              body: jsonEncode({'entity_ids': entityIds, 'distance': distance}),
+              body: jsonEncode({'entity_ids': entityIds, 'distance': distance, 'linked': linked}),
             ),
         (body) => OffsetChainResultDto.fromJson(body as Map<String, dynamic>),
+      );
+
+  /// W1 (linked offset): every linked offset group of the sketch (`GET .../offset-groups`).
+  Future<List<OffsetGroupDto>> listOffsetGroups(String sketchId) => _send(
+        () => _httpClient.get(_uri('/sketch/sketches/$sketchId/offset-groups'), headers: _headers),
+        (body) => [for (final g in body as List<dynamic>) OffsetGroupDto.fromJson(g as Map<String, dynamic>)],
+      );
+
+  /// W1: sets a linked offset's signed [distance] (`PATCH .../offset-groups/{id}`; not 0, and a sign change moves every member to the other side of
+  /// its source). The backend moves the members, holds the sources and solves; the answer is the solve result, as for a constraint value PATCH.
+  Future<SolveResultDto> updateOffsetGroupDistance(String sketchId, String groupId, double distance) => _send(
+        () => _httpClient.patch(
+              _uri('/sketch/sketches/$sketchId/offset-groups/$groupId'),
+              headers: _headers,
+              body: jsonEncode({'distance': distance}),
+            ),
+        (body) => SolveResultDto.fromJson(body as Map<String, dynamic>),
+      );
+
+  /// W1: dissolves a linked offset (`DELETE .../offset-groups/{id}`): the link is dropped and the members stay exactly where they are, as plain
+  /// geometry with no constraint added. Also what deleting the group's dimension does.
+  Future<void> dissolveOffsetGroup(String sketchId, String groupId) => _send(
+        () => _httpClient.delete(_uri('/sketch/sketches/$sketchId/offset-groups/$groupId'), headers: _headers),
+        (_) {},
       );
 
   /// Returns the ids of any of [circleId]'s own defining Points (center,

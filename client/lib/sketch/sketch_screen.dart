@@ -48,6 +48,7 @@ import 'sketch_construction_method_bar.dart';
 import 'sketch_controller.dart';
 import 'sketch_convert_bar.dart';
 import 'sketch_dimension_bar.dart';
+import 'offset_preferences.dart';
 import 'sketch_offset_bar.dart';
 import 'sketch_pattern_bar.dart';
 import 'sketch_context_menu.dart';
@@ -680,6 +681,8 @@ class _SketchScreenState extends State<SketchScreen> {
   Future<void> _loadInitialOrbitViewPreference() async {
     await ViewPreferences.load();
     await ControlsPreferences.load();
+    // W1: the Offset tool's remembered Linked switch.
+    await OffsetPreferences.load();
     if (!mounted || _orbitViewActive || widget.standalone) return;
     if (_effectiveOrbitBasis != null) {
       _enterOrbitView();
@@ -2552,9 +2555,10 @@ Stack(
     // the ordinary mesh hit-test. Mirrors `sketch_canvas.dart`'s own
     // `_dispatchTap`, which always checks `_constraintIdAt` first while
     // `mode == SketchMode.select`, ahead of its own ordinary entity pick.
+    // W1: a linked offset's dimension label carries its group's id; it selects (and so edits, in the ribbon) like any other dimension.
     if (_controller.mode == SketchMode.select &&
         hitId != null &&
-        _controller.constraints.containsKey(hitId)) {
+        (_controller.constraints.containsKey(hitId) || _controller.isOffsetGroupId(hitId))) {
       _controller.selectConstraint(hitId);
       return true;
     }

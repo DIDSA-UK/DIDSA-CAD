@@ -16066,7 +16066,8 @@ void main() {
       expect(freshController.selectionSet, hasLength(1));
       expect(freshController.selectionSet.single.kind, SelectionKind.line);
       expect(freshController.selectionSet.single.id, 'line-a');
-      expect(freshBackend.requestLog.any((r) => r.contains('/offset')), isFalse);
+      // W1b: opening a sketch now lists its linked offsets (GET .../offset-groups); no offset was made.
+      expect(freshBackend.requestLog.any((r) => r.startsWith('POST') && r.contains('/offset')), isFalse);
     });
 
     test('tapping the same Line again removes it from selectionSet (P54)', () async {
@@ -16216,7 +16217,8 @@ void main() {
       expect(targets.any((s) => s.kind == SelectionKind.line && s.id == 'line-a'), isTrue);
       expect(targets.any((s) => s.kind == SelectionKind.line && s.id == 'line-b'), isTrue);
       expect(freshController.selectionSet, isEmpty);
-      expect(freshBackend.requestLog.any((r) => r.contains('/offset')), isFalse);
+      // W1b: opening a sketch now lists its linked offsets (GET .../offset-groups); no offset was made.
+      expect(freshBackend.requestLog.any((r) => r.startsWith('POST') && r.contains('/offset')), isFalse);
     });
 
     test('cancelOffsetPreview clears offsetPreviewTargets and notifies listeners', () async {
@@ -16302,7 +16304,8 @@ void main() {
       await freshController.confirmOffsetPreview();
 
       expect(freshController.offsetPreviewTargets, isNull); // still cleared, just no API call
-      expect(freshBackend.requestLog.any((r) => r.contains('/offset')), isFalse);
+      // W1b: opening a sketch now lists its linked offsets (GET .../offset-groups); no offset was made.
+      expect(freshBackend.requestLog.any((r) => r.startsWith('POST') && r.contains('/offset')), isFalse);
     });
 
     test('offsetChain applies the joined corner to local state with undo support', () async {

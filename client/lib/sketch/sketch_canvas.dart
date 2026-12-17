@@ -2345,6 +2345,26 @@ Offset? dimensionLabelCenterScreen(SketchController controller, ViewTransform tr
   );
 }
 
+/// Bug report 2026-12-16 W1: a linked offset's ONE dimension on the flat canvas, from [SketchController.offsetGroupLabel]'s two sketch points: the
+/// measured points ([a], [b]), the dimension line ([p1]-[p2]) set off by the default distance as every linear dimension's is, and the label's
+/// centre. Shared by the painter and [dimensionLabelAt] so a tap always finds the label where it is drawn. No saved placement: the backend keeps
+/// none for a group yet (plan, "W1a as built", known limits).
+({Offset a, Offset b, Offset p1, Offset p2, Offset labelCenter})? offsetGroupLabelScreenGeometry(
+  ViewTransform transform,
+  (double, double) anchorA,
+  (double, double) anchorB,
+) {
+  final a = transform.sketchToScreen(anchorA.$1, anchorA.$2);
+  final b = transform.sketchToScreen(anchorB.$1, anchorB.$2);
+  final delta = b - a;
+  if (delta.distance < 1e-6) return (a: a, b: b, p1: a, p2: b, labelCenter: a);
+  final normal = _canonicalPerpendicular(delta);
+  final offsetVec = normal * _dimensionOffsetDistance(normal, Offset.zero);
+  final p1 = a + offsetVec;
+  final p2 = b + offsetVec;
+  return (a: a, b: b, p1: p1, p2: p2, labelCenter: _dimensionLabelPlacement(p1, p2, Offset.zero).labelCenter);
+}
+
 /// The id of whichever currently-rendered Constraint's label [canvasPos]
 /// landed within [radius] of, or null if it missed all of them - see
 /// [_constraintLabelCenter]'s own doc comment on how [SketchController.
@@ -2371,6 +2391,16 @@ String? dimensionLabelAt(
     final distance = (canvasPos - actual).distance;
     if (distance <= radius && distance < bestDistance) {
       best = entry.key;
+      bestDistance = distance;
+    }
+  }
+  // W1: a linked offset's label answers with its group's id.
+  for (final label in controller.offsetGroupLabels) {
+    final geometry = offsetGroupLabelScreenGeometry(transform, label.anchorA, label.anchorB);
+    if (geometry == null) continue;
+    final distance = (canvasPos - geometry.labelCenter).distance;
+    if (distance <= radius && distance < bestDistance) {
+      best = label.id;
       bestDistance = distance;
     }
   }
@@ -2909,6 +2939,28 @@ class _SketchPainter extends CustomPainter {
       final b = transform.sketchToScreen(label.anchorB.$1, label.anchorB.$2);
       canvas.drawLine(a, b, Paint()..color = quiet..strokeWidth = _lineStrokeWidth * 0.5);
       _drawDimensionLabel(canvas, (a + b) / 2, label.text, quiet, plainBlackText: true);
+    }
+  }
+
+  /// Bug report 2026-12-16 W1: each linked offset's ONE dimension, at its first member (see [offsetGroupLabelScreenGeometry]); selected like any
+  /// other dimension.
+  void _paintOffsetGroupDimensions(Canvas canvas) {
+    final selectionSet = controller.selectionSet;
+    for (final label in controller.offsetGroupLabels) {
+      final geometry = offsetGroupLabelScreenGeometry(transform, label.anchorA, label.anchorB);
+      if (geometry == null) continue;
+      final selected = selectionSet.any((s) => s.kind == SelectionKind.constraint && s.id == label.id);
+      final color = selected ? _selectedColor : _dimensionLineColor;
+      final dimPaint = Paint()
+        ..color = color
+        ..strokeWidth = _dimensionStrokeWidth;
+      if ((geometry.b - geometry.a).distance >= 1e-6) {
+        _drawExtensionLine(canvas, geometry.a, geometry.p1, dimPaint);
+        _drawExtensionLine(canvas, geometry.b, geometry.p2, dimPaint);
+        canvas.drawLine(geometry.p1, geometry.p2, dimPaint);
+        _drawDimensionArrows(canvas, geometry.p1, geometry.p2, color);
+      }
+      _drawDimensionLabel(canvas, geometry.labelCenter, label.text, color, plainBlackText: true);
     }
   }
 
@@ -5254,6 +5306,7 @@ class _SketchPainter extends CustomPainter {
     _paintPolygonGuideCircles(canvas);
     if (labelsVisible) {
       _paintDimensionOverlays(canvas);
+      _paintOffsetGroupDimensions(canvas);
       _paintReferenceDimensions(canvas);
     }
     _paintGhosts(canvas);

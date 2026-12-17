@@ -25,6 +25,8 @@ Future<void> showSketchEntityContextMenu(BuildContext context, SketchController 
   final construction = controller.availableConstructionToggles;
   final fix = controller.availableFixToggles;
   final deleteAction = sketchDeleteAction(context, controller);
+  // W1: a linked offset's label, or one of its members, offers to dissolve the link.
+  final offsetGroupId = controller.selectedOffsetGroupId;
   final deleteReason = single?.kind == SelectionKind.point || single?.kind == SelectionKind.line
       ? controller.selectedPointDeleteBlockedReason
       : null;
@@ -38,6 +40,13 @@ Future<void> showSketchEntityContextMenu(BuildContext context, SketchController 
             : controller.startEditingPatternInstance(single.id),
         label: single!.kind == SelectionKind.mirrorInstance ? 'Edit Mirror' : 'Edit Pattern',
         leading: const SvgIcon('assets/icons/feature/feature_pattern.svg'),
+        enabled: !busy,
+      ),
+    if (offsetGroupId != null)
+      ActionSheetEntry(
+        action: () => unawaited(controller.dissolveOffsetGroup(offsetGroupId)),
+        label: 'Dissolve offset',
+        leading: const SvgIcon('assets/icons/ribbon/ribbon_offset.svg'),
         enabled: !busy,
       ),
     if (construction.showMakeConstruction)
