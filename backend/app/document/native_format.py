@@ -19,6 +19,7 @@ dict; the client is the one that writes/reads the actual file to/from disk.
 
 import base64
 import dataclasses
+import math
 import types
 import uuid
 
@@ -171,6 +172,7 @@ from app.sketch.models import (
     SketchEntityType,
     SketchFixedAxis,
     SketchMirrorInstance,
+    SketchOffsetGroup,
     SketchPatternDirection,
     SketchPatternInstance,
     Slot,
@@ -904,7 +906,38 @@ def sketch_to_dict(sketch: Sketch) -> dict:
         # Sketcher-roadmap Phase 7 (2D Pattern/Mirror).
         "pattern_instances": [_pattern_instance_to_dict(i) for i in sketch.pattern_instances.values()],
         "mirror_instances": [_mirror_instance_to_dict(i) for i in sketch.mirror_instances.values()],
+        # Bug report 2026-12-16 W1: linked offset groups. Written only when there are some (a group no longer whole is left out); a file without
+        # the key reads as no groups.
+        **({"offset_groups": [_offset_group_to_dict(g) for g in sketch.live_offset_groups()]} if sketch.live_offset_groups() else {}),
     }
+
+
+def _offset_group_to_dict(group: SketchOffsetGroup) -> dict:
+    return {
+        "id": group.id,
+        "source_entity_ids": list(group.source_entity_ids),
+        "offset_entity_ids": list(group.offset_entity_ids),
+        "distance": group.distance,
+        "side": list(group.side),
+        **({"tangent_point_ids": list(group.tangent_point_ids)} if group.tangent_point_ids else {}),
+    }
+
+
+def _offset_group_from_dict(data: dict) -> SketchOffsetGroup:
+    try:
+        group = SketchOffsetGroup(
+            id=str(data["id"]),
+            source_entity_ids=[str(i) for i in data["source_entity_ids"]],
+            offset_entity_ids=[str(i) for i in data["offset_entity_ids"]],
+            distance=float(data["distance"]),
+            side=[1 if int(side) >= 0 else -1 for side in data["side"]],
+            tangent_point_ids=[str(i) for i in data.get("tangent_point_ids", [])],
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        raise NativeFormatError(f"malformed offset group: {exc}") from exc
+    if not math.isfinite(group.distance) or group.distance == 0:
+        raise NativeFormatError("an offset group's distance must be a non-zero number")
+    return group
 
 
 def sketch_from_dict(data: dict) -> Sketch:
@@ -985,6 +1018,12 @@ def sketch_from_dict(data: dict) -> Sketch:
     for instance_data in data.get("mirror_instances", []):
         instance = _mirror_instance_from_dict(instance_data)
         sketch.mirror_instances[instance.id] = instance
+    # Bug report 2026-12-16 W1: linked offset groups (additive: an older file has none). A group whose entities are not all there is dropped,
+    # which is what dissolving it means (the geometry is stored on its own).
+    for group_data in data.get("offset_groups", []):
+        group = _offset_group_from_dict(group_data)
+        sketch.offset_groups[group.id] = group
+    sketch.prune_offset_groups()
     sketch.ensure_numbers()
     return sketch
 

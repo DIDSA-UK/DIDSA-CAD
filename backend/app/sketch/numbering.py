@@ -94,7 +94,8 @@ def _structural_constraint_ids(sketch) -> set[str]:
 
 
 def _walk(sketch):
-    """`(id, counter key, label)` for everything that is numbered, in stored order: points, entities, constraints, reference dimensions."""
+    """`(id, counter key, label)` for everything that is numbered, in stored order: points, entities, constraints, linked offset groups, reference
+    dimensions."""
     origin_points = sketch.origin_geometry_point_ids  # the origin and the axis Lines' tips (docs/origin-scope.md 5.3): never numbered
     axis_lines = sketch.world_axis_line_ids
     structural = _structural_constraint_ids(sketch)
@@ -120,6 +121,8 @@ def _walk(sketch):
             yield constraint_id, DIMENSION_KEY, "D"
         else:
             yield constraint_id, constraint.type, _RELATION_LABELS.get(constraint.type, constraint.type.replace("_", " ").capitalize())
+    for group_id in getattr(sketch, "offset_groups", {}):
+        yield group_id, DIMENSION_KEY, "D"  # a linked offset's one distance (W1): a dimension like any other, sharing the `D` counter
     for dimension_id in sketch.reference_dimensions:
         yield dimension_id, DIMENSION_KEY, "(D"
 
