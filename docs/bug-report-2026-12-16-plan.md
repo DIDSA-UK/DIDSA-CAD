@@ -128,11 +128,11 @@ The common shape: one group, one signed dimension, the link kept until the user 
 6. **VR:** the design table has an Offset tool (`design_table_trim_offset`). It must at least read and keep `offset_groups` (a round trip
    must not drop them) and show the dimension. A VR parity pass is a later phase.
 
-Phases: **W1a** backend (model, equations, routes, native format, dissolve hooks, tests incl. DOF counts and a chain with a free end);
+Phases: **W1a** backend (done: PR #476, merged 17 Dec) (model, equations, routes, native format, dissolve hooks, tests incl. DOF counts and a chain with a free end);
 **W1b** Flutter; **W1c** VR read/keep + label. The doc session should first confirm the solver behaviour on a 4-line closed chain, an open
 L-chain, an arc in a slot shape, with the source then dragged.
 
-### W1a as built (backend, 16 Dec 2026): where it departs from the design above, and why
+### W1a as built (backend, 16 Dec 2026, merged 17 Dec in PR #476): where it departs from the design above, and why
 
 What W1b / W1c read: `Sketch.offset_groups` (native key `offset_groups`, written only when there are some); `linked` on the four offset
 requests (default true) and `offset_group` on their responses; `offset_groups` on `POST .../solve-and-refresh`; `GET .../offset-groups`,

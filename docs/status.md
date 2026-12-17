@@ -4347,14 +4347,14 @@ the app build (screenshots in `docs/assembly-tree/d6-screenshots/` are test rend
   - **Concave edges:** an edge on the nearest face's boundary is judged by its own sight line, so inside edges are pickable while a bounding edge really behind its face stays hidden.
 - **Reviewed:** `/code-review high`: the four findings on these changes are fixed (above); four in older code are W5, unverified. `/code-review medium` on the fix commit: three more fixed (an unchanged Split PATCH is not refused, so Cancel restores; a shell Body's pieces count; a fillet that lost its solid is refused). A closed but self-intersecting fillet is still not caught (cost).
 - **Owner's answers:** no save bug under Edit Alone (the sketch was never saved); Split should give Bodies the user keeps or deletes (W4).
-- **Open, planned, with worker briefs in the plan:** W1 linked offset (W1a backend, W1b Flutter, W1c VR), W2 Edit Alone follow-ups, W3 a Thicken that overlaps itself, W4 Split keep/discard, W5 review findings in older code.
+- **Open, planned, with worker briefs in the plan:** W1 linked offset (W1a backend, merged in #476; W1b Flutter and W1c VR open), W2 Edit Alone follow-ups, W3 a Thicken that overlaps itself, W4 Split keep/discard, W5 review findings in older code.
 - **Tests:**
   - New: `test_fillet_invalid_result.py`, seven Split tests, the Edit Alone delete widget test, three hit-test tests. The widget test, the concave-edge test, the slanted-Split test and the hidden-bounding-edge test each fail on the code before their fix.
   - Six Split tests that encoded the old one-sided cut, or used a tool that only cut through the Sketch-plane cap, were corrected.
   - Backend suite 4344 passed, 1 skipped; Flutter hit-test and viewport tests pass, `flutter analyze` clean on the changed files.
 - **Not verified:** anything on a device; the owner's files were run through the backend only (converted to version 2 first).
 
-## 2026-12-16 — W1a: linked offset, backend (`docs/bug-report-2026-12-16-plan.md`, W1 and "W1a as built")
+## 2026-12-16 — W1a: linked offset, backend (`docs/bug-report-2026-12-16-plan.md`, W1 and "W1a as built", PR #476, merged 17 Dec)
 
 - **Built:** the Offset tool's result stays tied to its source by one signed distance. `SketchOffsetGroup` on `Sketch.offset_groups`
   (native key `offset_groups`, additive: a file without it has no groups). The members stay ordinary Lines / Arcs / Circles.
@@ -4393,3 +4393,5 @@ the app build (screenshots in `docs/assembly-tree/d6-screenshots/` are test rend
   `/code-review medium` on that commit found four problems in the smooth-corner re-solve (stale corners after the second solve, a failed
   second solve replacing a converged first, re-measuring on a failed or unsolved state, a too-tight tolerance for a recorded corner); fixed
   as the plan's item 8 describes. Tests: 85 in the file; whole suite 4421 passed, 1 skipped.
+- **Merged 17 Dec** (#476). CI green on the last commit (backend core, gears and bevel_pair, amd64 and arm64). Next: W1b (Flutter) and W1c
+  (VR), whose briefs need W1a merged; until they land, both clients make linked offsets without showing the group (above).
