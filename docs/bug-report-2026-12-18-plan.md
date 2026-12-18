@@ -257,6 +257,8 @@ choice), and one `part_screen_test` showing Save All goes through it.
 - Tests: the menu entry opens the screen; changing the store address with no server project open takes effect for File > Open >
   Cloud storage without a restart; with queued saves it is refused.
 
+**W4 as built (18 Dec 2026):** `viewport3d/session_settings_screen.dart` (new) is reached from File > Settings… (touch list before Exit via `PartToolbar.onSettings`; desktop `menu-file` and the end of `menu-options`). Cloud storage is read live by `RemoteStorageService` (from `ApiConfig` on every call), so no restart is needed; with a server project open the row asks first, and is refused while `statusOf(root).value.toSend > 0` (the refusal is at the row, not inside `StorageScreen`). "Project folder" is not in this screen (W6's "Save all as copies…" is in File). The stale "File > Exit, then Storage" message is now `StorageScreen` in `_onServerProjectsPressed` and `_onCopyToServerPressed`. Not verified: no device; how it reads on a phone.
+
 ## W5. VR: save only the open project (VR, small, optional)
 
 `scripts/project_save.gd` `save()` writes every Part in `session.parts`, giving new ones `<name>.didsa`. Add the same
@@ -264,6 +266,8 @@ reachability rule as W1 (root plus Parts reachable through occurrences' `resolve
 the result (`"outside"`) and in `ProjectSave.summary`, and do not write them. Test in the existing `project_save` headless test
 (a session with an unreachable Part writes no file for it). Low priority: the VR client's own sessions come from a full-replace
 import. This only matters when the shared backend document gained Parts from another client.
+
+**W5 as built (18 Dec 2026, DIDSA-VR branch `claude/funny-wright-52byaa`):** `ProjectSave.save()` writes only the Parts reachable from the root; the others are in the result's `outside` and `summary()` counts them. No headset run.
 
 ## W6. Save all as copies (Pack and Go) and the two kinds of Save As (Flutter UX)
 

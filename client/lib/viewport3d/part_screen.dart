@@ -162,6 +162,8 @@ import 'revolve_surface_panel.dart';
 import 'keyboard_shortcuts.dart';
 import 'controls_preferences.dart';
 import 'controls_settings_screen.dart';
+import 'session_settings_screen.dart';
+import '../home/storage_screen.dart';
 import 'mouse_navigation.dart' show SelectClick, selectionAfterClick;
 import 'move_body_panel.dart';
 import 'move_face_panel.dart';
@@ -17613,12 +17615,31 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   }
 
   /// File > Open… > Cloud storage: choose a project on the store, then a file in it, and open it like any project file.
+  /// Cloud storage is not set up: the Storage screen opens here, without leaving the project (bug report 2026-12-18, W4).
+  /// The user presses the same menu entry again afterwards.
+  Future<void> _openStorageSetup() =>
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const StorageScreen()));
+
+  /// File > Settings… (bug report 2026-12-18, W4): [SessionSettingsScreen], over the open project.
+  Future<void> _openSessionSettings() async {
+    setState(() => _toolbarOpen = false);
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => SessionSettingsScreen(
+        remote: _remote,
+        projectRoot: _projectRoot,
+        storageService: _storageService,
+        onOpenScene: _openSceneSettingsDialog,
+        onConnectHeadset: _openHeadsetPairing,
+      ),
+    ));
+  }
+
   Future<void> _onServerProjectsPressed() async {
     setState(() => _toolbarOpen = false);
     final remote = _remote;
     if (remote == null) return;
     if (!remote.isConfigured) {
-      setState(() => _errorMessage = 'Set up cloud storage first: File > Exit, then Storage on the home screen.');
+      unawaited(_openStorageSetup());
       return;
     }
     final project = await showServerProjectsDialog(context, remote);
@@ -17684,7 +17705,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final remote = _remote;
     if (remote == null) return;
     if (!remote.isConfigured) {
-      setState(() => _errorMessage = 'Set up cloud storage first: File > Exit, then Storage on the home screen.');
+      unawaited(_openStorageSetup());
       return;
     }
     final local = _projectRoot ?? await _ensureProjectRoot();
@@ -31607,6 +31628,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
             item('Part properties…', idle(_openPartProperties)),
             item('Connect a headset…', idle(_openHeadsetPairing)),
             const Divider(height: 1),
+            item('Settings…', idle(_openSessionSettings)),
             item('Exit', idle(_exitToConnectionScreen)),
           ],
           child: const Text('File'),
@@ -31634,6 +31656,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
               () => unawaited(showCadShortcutSheet(context, _shortcutBindings.keys)),
               keys: '?',
             ),
+            const Divider(height: 1),
+            item('Settings…', idle(_openSessionSettings)),
           ],
           child: const Text('Options'),
         ),
@@ -34267,6 +34291,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                         onOpen: _onOpenPressed,
                         onSaveAll: _onSaveAllPressed,
                         onSaveAllAsCopies: _onSaveAllAsCopiesPressed,
+                        onSettings: _openSessionSettings,
                         onCopyToServer: _remote == null ? null : _onCopyToServerPressed,
                         onStartNew: _startNewPart,
                         onExportPart: _exportPart,

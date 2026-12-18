@@ -136,6 +136,9 @@ class PartToolbar extends StatelessWidget {
   /// File > Save all as copies… (bug report 2026-12-18, W6): the whole assembly copied under new names and ids, to a folder.
   final VoidCallback? onSaveAllAsCopies;
 
+  /// File > Settings… (bug report 2026-12-18, W4): the settings screens, without leaving the project. Null hides the entry.
+  final VoidCallback? onSettings;
+
   /// File > Copy this project to cloud storage…
   /// (`docs/shared-storage-scope.md` section 7). Null hides the entry (a screen with no project store service).
   final VoidCallback? onCopyToServer;
@@ -262,6 +265,7 @@ class PartToolbar extends StatelessWidget {
     this.hasUnsavedChanges = false,
     this.onSaveAll,
     this.onSaveAllAsCopies,
+    this.onSettings,
     this.onCopyToServer,
     this.onExportPart,
     this.onImportGeometry,
@@ -472,6 +476,13 @@ class PartToolbar extends StatelessWidget {
           title: const Text('Connect a VR headset…'),
           onTap: onConnectHeadset,
         ),
+        if (onSettings != null)
+          ListTile(
+            key: const ValueKey('file-settings'),
+            leading: const Icon(Icons.settings_outlined),
+            title: const Text('Settings…'),
+            onTap: onSettings,
+          ),
         ListTile(
           leading: const SvgIcon('assets/icons/feature/parttoolbar_exit.svg'),
           title: const Text('Exit'),
