@@ -205,16 +205,16 @@ class _PendingImage {
   const _PendingImage({required this.bytes, required this.mimeType, required this.fileName});
 }
 
-/// Multi-part/assembly overhaul, Phase D: one part cycle's own successful
-/// outcome - what the later assembly-authoring step (Phase E, gated on
-/// Phase D2 - not attempted by this phase) will need to reference each
-/// part by its real, now-on-disk `relativePath`.
 /// One file-name field on the plan panel: follows its computed default until the user edits it (bug report 2026-12-18, W3).
 class _FileNameEntry {
   final TextEditingController controller = TextEditingController();
   bool edited = false;
 }
 
+/// Multi-part/assembly overhaul, Phase D: one part cycle's own successful
+/// outcome - what the later assembly-authoring step (Phase E, gated on
+/// Phase D2 - not attempted by this phase) will need to reference each
+/// part by its real, now-on-disk `relativePath`.
 class _SavedAssemblyPart {
   final String name;
   final String relativePath;
@@ -545,7 +545,7 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
     if (storage == null || root == null) return;
     try {
       final files = await storage.listNativeFiles(root);
-      if (!mounted) return;
+      if (!mounted || _projectRoot != root) return;
       setState(() {
         _existingAssemblyFileOptions = files..sort();
         _recomputeFileNames();
@@ -561,7 +561,7 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
     if (storage == null || root == null) return;
     try {
       final summary = await summarizeAvailableComponentFilesForPrompt(storage, root);
-      if (!mounted) return;
+      if (!mounted || _projectRoot != root) return;
       setState(() => _availableComponentFilesSummary = summary);
     } catch (_) {
       // Best-effort, same degrade as `_refreshExistingPartContext`'s own
@@ -1421,7 +1421,9 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
     if (root == null) return;
     try {
       final saved = (await SharedPreferences.getInstance()).getStringList(_affixesKey(root));
+      // Never replace what the user has typed meanwhile.
       if (!mounted || saved == null || saved.length != 2 || _projectRoot != root) return;
+      if (_filePrefixController.text.isNotEmpty || _fileSuffixController.text.isNotEmpty) return;
       setState(() {
         _filePrefixController.text = saved[0];
         _fileSuffixController.text = saved[1];
@@ -1456,6 +1458,9 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
       _existingAssemblyFileOptions = [];
       _assemblyTargetRelativePath = null;
       _availableComponentFilesSummary = '';
+      // The affixes belong to a folder: the new one starts empty unless it remembers some.
+      _filePrefixController.clear();
+      _fileSuffixController.clear();
       _recomputeFileNames();
     });
     await _loadExistingAssemblyFileOptions();
@@ -1662,8 +1667,7 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
     return showRelativePathPromptDialog(
       context,
       title: title,
-      initialValue: confirmed ??
-          nextAvailablePartName(
+      initialValue: (confirmed != null && (!taken || overwriteIntended)) ? confirmed : nextAvailablePartName(
             existing,
             typePrefix: fallbackTypePrefix,
             fileNamePrefix: _filePrefixController.text,
@@ -3645,6 +3649,7 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
   /// save-gate itself uses one step later.
   Widget _buildManifestConfirm(BuildContext context) {
     final manifest = _partManifest!;
+    _problems = _fileNameProblems();
     return Padding(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -3708,7 +3713,7 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
                       child: _buildFileNameField(
                         key: Key('aiModellingManifestSubFile_$i'),
                         entry: _subFileEntries[i],
-                        errorText: _fileNameProblems().subs[i],
+                        errorText: _problems.subs[i],
                       ),
                     ),
                   ],
@@ -3798,8 +3803,11 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
     );
   }
 
+  // The file-name problems of the current build, computed once in `_buildManifestConfirm` for its rows.
+  ({List<String?> parts, List<String?> subs, String? assembly}) _problems = (parts: const [], subs: const [], assembly: null);
+
   bool get _fileNamesValid {
-    final problems = _fileNameProblems();
+    final problems = _problems;
     return !problems.parts.any((m) => m != null) && !problems.subs.any((m) => m != null) && problems.assembly == null;
   }
 
@@ -3852,8 +3860,9 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
     return TextFormField(
       key: key,
       controller: entry.controller,
-      onChanged: (_) => setState(() {
-        entry.edited = true;
+      onChanged: (value) => setState(() {
+        // Clearing the field hands it back to its default.
+        entry.edited = value.trim().isNotEmpty;
         _recomputeFileNames();
       }),
       decoration: InputDecoration(labelText: 'File name', suffixText: kNativeFileExtension, errorText: errorText),
@@ -3882,7 +3891,7 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
           child: _buildFileNameField(
             key: const Key('aiModellingManifestAssemblyFile'),
             entry: _assemblyFileEntry,
-            errorText: _fileNameProblems().assembly,
+            errorText: _problems.assembly,
           ),
         ),
       ],
@@ -3920,7 +3929,7 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
                         _buildFileNameField(
                           key: Key('aiModellingManifestFile_$index'),
                           entry: _partFileEntries[index],
-                          errorText: _fileNameProblems().parts[index],
+                          errorText: _problems.parts[index],
                         ),
                       const SizedBox(height: 4),
                       Text(entry.summary, style: TextStyle(color: AiPalette.of(context).muted, fontSize: 12)),
