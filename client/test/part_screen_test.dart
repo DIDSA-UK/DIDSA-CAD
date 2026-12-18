@@ -9695,6 +9695,29 @@ void main() {
       expect(jsonDecode(utf8.decode(storage.files['Part 1.didsa']!))['document']['parts'][0]['name'], 'Edited here');
     });
 
+    // Review of W2: one row on Overwrite and another on Keep theirs. The Overwrite file is written, the other is left alone.
+    testWidgets('a mix of Overwrite and Keep theirs: only the Overwrite file is written', (tester) async {
+      final (backend, storage) = await savedOnce(tester);
+      // Make the component's Part unsaved too: focus it and change something (a guarded action marks the focused Part).
+      await _TreeProbe(tester).menuAction(backend.occurrences.first['id'] as String, 'Make Focus');
+      await tapStartCommand(tester, 'Create Component');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      storage.files['Component 1.didsa'] = Uint8List.fromList(utf8.encode('{"changed":"outside too"}'));
+      storage.modified['Component 1.didsa'] = DateTime(2026, 6, 1);
+      await _openSaveAllDialog(tester);
+      final changedRows = find.text('changed on disk');
+      expect(changedRows, findsNWidgets(2));
+      await tester.tap(find.byKey(const ValueKey('save-all-overwrite-part-1')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('save-all-save')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(jsonDecode(utf8.decode(storage.files['Part 1.didsa']!))['document']['parts'][0]['name'], 'Edited here');
+      expect(utf8.decode(storage.files['Component 1.didsa']!), '{"changed":"outside too"}');
+    });
+
     testWidgets('Cancel writes nothing at all', (tester) async {
       final (_, storage) = await savedOnce(tester);
       final writesBefore = Map.of(storage.writeCounts);

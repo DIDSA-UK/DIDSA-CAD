@@ -41,7 +41,12 @@ class SaveAllPart {
 
 /// What the user confirmed: the file for each Part to write, and the files they chose to keep as they are on disk.
 class SaveAllDialogResult {
-  const SaveAllDialogResult({required this.pathByPartId, required this.skippedChangedPaths, required this.renamedPartIds});
+  const SaveAllDialogResult({
+    required this.pathByPartId,
+    required this.skippedChangedPaths,
+    required this.renamedPartIds,
+    this.overwritePaths = const {},
+  });
 
   /// The file per Part id, for the rows to write: new, changed, and changed-on-disk set to Overwrite. Unchanged rows and Keep
   /// theirs rows are not in it.
@@ -50,31 +55,36 @@ class SaveAllDialogResult {
   /// The paths of changed-on-disk rows left on Keep theirs: not written.
   final Set<String> skippedChangedPaths;
 
+  /// The paths of changed-on-disk rows set to Overwrite: the only changed files that may be replaced.
+  final Set<String> overwritePaths;
+
   /// The Part ids (of [pathByPartId]) that came in as a shared-file clash and were given a name here.
   final Set<String> renamedPartIds;
 }
 
 /// "Save all in FOLDER": one row per project Part with its file name and status. [existingFiles] is the folder's listing, used
-/// to say that a typed name replaces a file there. Returns null when cancelled.
+/// to say that a typed name replaces a file there ([listingFailed]: it could not be read, so the dialog says so). Returns null when cancelled.
 Future<SaveAllDialogResult?> showSaveAllDialog(
   BuildContext context, {
   required String folderName,
   required List<SaveAllPart> parts,
   Iterable<String> existingFiles = const [],
+  bool listingFailed = false,
 }) {
   return showDialog<SaveAllDialogResult>(
     context: context,
     barrierDismissible: false,
-    builder: (context) => _SaveAllDialog(folderName: folderName, parts: parts, existingFiles: existingFiles.toList()),
+    builder: (context) => _SaveAllDialog(folderName: folderName, parts: parts, existingFiles: existingFiles.toList(), listingFailed: listingFailed),
   );
 }
 
 class _SaveAllDialog extends StatefulWidget {
-  const _SaveAllDialog({required this.folderName, required this.parts, required this.existingFiles});
+  const _SaveAllDialog({required this.folderName, required this.parts, required this.existingFiles, required this.listingFailed});
 
   final String folderName;
   final List<SaveAllPart> parts;
   final List<String> existingFiles;
+  final bool listingFailed;
 
   @override
   State<_SaveAllDialog> createState() => _SaveAllDialogState();
@@ -109,15 +119,20 @@ class _SaveAllDialogState extends State<_SaveAllDialog> {
     return withDefaultExtension('${_folderOf(part)}${controller.text.trim()}');
   }
 
-  String? _errorOf(SaveAllPart part) {
+  Map<String, String?> _errors() {
+    final paths = {for (final part in widget.parts) part.partId: _pathOf(part)};
+    return {for (final part in widget.parts) part.partId: _errorOf(part, paths)};
+  }
+
+  String? _errorOf(SaveAllPart part, Map<String, String> paths) {
     final controller = _names[part.partId];
     if (controller == null) return null;
     final invalid = validateProjectRelativePath(controller.text);
     if (invalid != null) return invalid;
-    final path = _pathOf(part);
+    final path = paths[part.partId]!;
     for (final other in widget.parts) {
       if (other.partId == part.partId) continue;
-      final taken = findNativeNameCollision(path, [_pathOf(other)]);
+      final taken = findNativeNameCollision(path, [paths[other.partId]!]);
       if (taken != null) return 'Another file in this save is already $taken';
     }
     return null;
@@ -140,21 +155,24 @@ class _SaveAllDialogState extends State<_SaveAllDialog> {
     final paths = <String, String>{};
     final skipped = <String>{};
     final renamed = <String>{};
+    final overwrite = <String>{};
     for (final part in widget.parts) {
       if (_isWritten(part)) {
+        if (part.status == SaveAllStatus.changedOnDisk) overwrite.add(part.relativePath);
         paths[part.partId] = _pathOf(part);
         if (part.sharesFileWith != null) renamed.add(part.partId);
       } else if (part.status == SaveAllStatus.changedOnDisk) {
         skipped.add(part.relativePath);
       }
     }
-    Navigator.of(context).pop(SaveAllDialogResult(pathByPartId: paths, skippedChangedPaths: skipped, renamedPartIds: renamed));
+    Navigator.of(context).pop(SaveAllDialogResult(pathByPartId: paths, skippedChangedPaths: skipped, renamedPartIds: renamed, overwritePaths: overwrite));
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final anyError = widget.parts.any((part) => _errorOf(part) != null);
+    final errors = _errors();
+    final anyError = errors.values.any((e) => e != null);
     final writeCount = widget.parts.where(_isWritten).length;
     final unchangedCount = widget.parts.where((part) => part.status == SaveAllStatus.unchanged).length;
     final keptCount = widget.parts.where((part) => part.status == SaveAllStatus.changedOnDisk && !_isWritten(part)).length;
@@ -170,7 +188,7 @@ class _SaveAllDialogState extends State<_SaveAllDialog> {
             Flexible(
               child: ListView(
                 shrinkWrap: true,
-                children: [for (final part in widget.parts) _row(context, part)],
+                children: [for (final part in widget.parts) _row(context, part, errors[part.partId])],
               ),
             ),
             const SizedBox(height: 8),
@@ -178,6 +196,7 @@ class _SaveAllDialogState extends State<_SaveAllDialog> {
               [
                 if (unchangedCount > 0) '$unchangedCount unchanged, not written',
                 if (keptCount > 0) '$keptCount kept as on disk',
+                if (widget.listingFailed) 'The folder could not be listed: a name already in use will be replaced',
               ].join('. '),
               key: const ValueKey('save-all-summary'),
               style: theme.textTheme.bodySmall,
@@ -196,10 +215,9 @@ class _SaveAllDialogState extends State<_SaveAllDialog> {
     );
   }
 
-  Widget _row(BuildContext context, SaveAllPart part) {
+  Widget _row(BuildContext context, SaveAllPart part, String? error) {
     final theme = Theme.of(context);
     final id = part.partId;
-    final error = _errorOf(part);
     final controller = _names[id];
     final file = part.relativePath.split('/').last;
     return Padding(

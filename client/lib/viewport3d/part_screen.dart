@@ -17178,16 +17178,19 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         .toSet();
     if (!mounted) return;
     List<String> folderListing;
+    var listingFailed = false;
     try {
       folderListing = await _storageService.listNativeFiles(root);
     } on StorageException {
       folderListing = const [];
+      listingFailed = true;
     }
     if (!mounted) return;
     final chosen = await showSaveAllDialog(
       context,
       folderName: root.displayName,
       existingFiles: folderListing,
+      listingFailed: listingFailed,
       parts: [
         for (final entry in partNames.entries)
           SaveAllPart(
@@ -17237,8 +17240,11 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
           // The files not being written are listed by the dialog with the rest. Decision S0-8: a file left as it is on disk
           // (Keep theirs) is skipped; one set to Overwrite is written.
           knownPathsByPartId: fixedPaths,
-          onChangedOnDisk: (changed) async =>
-              chosen.skippedChangedPaths.isNotEmpty ? ChangedOnDiskChoice.skipChanged : ChangedOnDiskChoice.overwrite,
+          // Only a file the dialog set to Overwrite may be replaced. One that changed after the dialog was built is not
+          // asked about again: nothing is written (Cancel), so an outside edit is never lost silently.
+          onChangedOnDisk: (changed) async => changed.every(chosen.overwritePaths.contains)
+              ? ChangedOnDiskChoice.overwrite
+              : ChangedOnDiskChoice.cancel,
           commitMessage: 'Save All',
         );
       } on SyncConflictException {
