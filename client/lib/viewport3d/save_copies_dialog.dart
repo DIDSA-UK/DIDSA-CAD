@@ -7,6 +7,7 @@ import '../assembly/save_copies.dart';
 import '../storage/native_file_listing.dart';
 import '../storage/project_root.dart';
 import '../storage/storage_service.dart';
+import 'after_copy_choice.dart';
 
 /// Bug report 2026-12-18 (W6): the dialog of File > "Save all as copies…" (the start of a Pack and Go), and the choice of what
 /// happens after a copy that Save As of the root shares with it.
@@ -31,42 +32,6 @@ class SaveCopiesResult {
 
   /// True: open the copy's root. False (the default): keep working on the original.
   final bool openCopy;
-}
-
-/// "After copying": Open the copy / Keep working on the original. Shared by the copy dialog and Save As of the root.
-class AfterCopyChoice extends StatelessWidget {
-  const AfterCopyChoice({super.key, required this.openCopy, required this.onChanged});
-
-  final bool openCopy;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('After copying', style: Theme.of(context).textTheme.labelMedium),
-        const SizedBox(height: 4),
-        Wrap(
-          spacing: 8,
-          children: [
-            ChoiceChip(
-              key: const ValueKey('after-copy-open'),
-              label: const Text('Open the copy'),
-              selected: openCopy,
-              onSelected: (_) => onChanged(true),
-            ),
-            ChoiceChip(
-              key: const ValueKey('after-copy-keep'),
-              label: const Text('Keep working on the original'),
-              selected: !openCopy,
-              onSelected: (_) => onChanged(false),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
 }
 
 /// [initialRoot] is the project's folder (null: the session has none yet, or it is a server project, and a folder must be chosen).
@@ -110,6 +75,7 @@ class _SaveCopiesDialogState extends State<_SaveCopiesDialog> {
   bool _listingFailed = false;
   int _listingToken = 0;
   bool _openCopy = false;
+  String? _folderNote;
 
   @override
   void initState() {
@@ -166,15 +132,20 @@ class _SaveCopiesDialogState extends State<_SaveCopiesDialog> {
     try {
       final picked = await widget.storageService.pickOrCreateProjectRoot();
       if (!mounted) return;
-      if (picked is ServerProjectRoot) return; // Copies are written to a local folder.
+      if (picked is ServerProjectRoot) {
+        setState(() => _folderNote = 'Copies are written to a folder on this device: that folder was not used.');
+        return;
+      }
       setState(() {
+        _folderNote = null;
         _destination = picked;
         _existing = const [];
         _listingFailed = false;
       });
       unawaited(_loadListing());
-    } on StorageException {
-      // Cancelled: the folder stays as it was.
+    } on StorageException catch (e) {
+      // A cancelled pick is signalled the same way: the folder stays as it was, and the reason is shown.
+      if (mounted) setState(() => _folderNote = e.message);
     }
   }
 
@@ -274,6 +245,7 @@ class _SaveCopiesDialogState extends State<_SaveCopiesDialog> {
               ),
             ),
             const SizedBox(height: 8),
+            if (_folderNote != null) Text(_folderNote!, key: const ValueKey('save-copies-folder-note'), style: theme.textTheme.bodySmall),
             if (_listingFailed)
               Text('The folder could not be listed: a name already in use will be replaced', style: theme.textTheme.bodySmall),
             AfterCopyChoice(openCopy: _openCopy, onChanged: (value) => setState(() => _openCopy = value)),

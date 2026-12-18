@@ -3,10 +3,10 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../assembly/relative_path.dart';
-import 'save_copies_dialog.dart';
 import '../storage/native_file_listing.dart';
 import '../storage/project_root.dart';
 import '../storage/storage_service.dart';
+import 'after_copy_choice.dart';
 
 class _BrowseItem {
   final String name;

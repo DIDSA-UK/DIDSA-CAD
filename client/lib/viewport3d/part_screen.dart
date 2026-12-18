@@ -13086,7 +13086,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     // every other file's `external_ref` to it).
     // Bug report 2026-12-18 (W1): the same name in ANOTHER folder is a copy, not a Save (comparing the path alone wrote the
     // whole session into the new folder as if it were the project's own).
-    if (newPath == currentPath && sameFolder) {
+    // Keeping the original means a copy: the same name in the same folder is refused below rather than saved over the original.
+    if (newPath == currentPath && sameFolder && !(focusPartId == _part?.id && !openCopy)) {
       await _saveFocusedPart();
       return;
     }
@@ -13179,7 +13180,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// Bug report 2026-12-18 (W6): writes a copy of the whole tree in [snapshot] (an `exportNative` of the session) to [destination]
   /// under [newPathByPartId] (old Part id -> file), every Part with a new identity and every reference between the files following
   /// it, in one pass. The copy is imported into the session to be written (children first) and the files are named in [written] as
-  /// they land. Returns null when all of it was written, else what went wrong; then the session already holds [snapshot] again.
+  /// they land. Returns null when all of it was written, else what went wrong. Either way the session holds [snapshot] again.
   Future<String?> _writeTreeCopy({
     required Map<String, dynamic> snapshot,
     required String rootId,
@@ -13208,20 +13209,20 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         await _assemblyDocumentClient.savePart(destination, newId, path, extras: oldId == rootId ? _rootClientExtras() : null);
         written.add(path);
       }
-    } on StorageException catch (e) {
-      failure = e.message;
-    } on ApiException catch (e) {
-      failure = e.message;
+    } catch (e) {
+      failure = e is StorageException ? e.message : (e is ApiException ? e.message : '$e');
     }
-    if (failure == null) return null;
+    // Always put the original back, written in full or not: a copy that is then opened reads its files from disk, and a failed open
+    // must not leave this screen on a backend that no longer has its ids.
     String? restoreFailure;
     try {
       await _api.importNative(snapshot);
-    } on ApiException catch (e) {
-      restoreFailure = e.message;
+    } catch (e) {
+      restoreFailure = e is ApiException ? e.message : '$e';
     }
-    return 'Failed to copy: $failure. ${written.isEmpty ? 'Nothing was written.' : 'Already written: ${written.join(', ')}.'}'
-        '${restoreFailure == null ? '' : ' The open model could not be restored ($restoreFailure): reopen it from its files.'}';
+    final restoreNote = restoreFailure == null ? '' : ' The open model could not be restored ($restoreFailure): reopen it from its files.';
+    if (failure == null) return restoreFailure == null ? null : 'The copies were written (${written.join(', ')}).$restoreNote';
+    return 'Failed to copy: $failure. ${written.isEmpty ? 'Nothing was written.' : 'Already written: ${written.join(', ')}.'}$restoreNote';
   }
 
   /// File > "Save all as copies…" (bug report 2026-12-18, W6): the dialog, then [_writeTreeCopy], then the copy opened or the
@@ -13265,7 +13266,6 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         newPathByPartId: choice.newPathByPartId,
         written: written,
       );
-      if (failure == null && !choice.openCopy) failure = await _restoreSnapshot(snapshot, written);
     }, marksDirty: false);
     if (!mounted) return;
     if (failure != null) {
@@ -13281,16 +13281,6 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Saved ${written.length} copies in ${choice.destination.displayName}')),
     );
-  }
-
-  /// Puts [snapshot] back as the session after a copy that was written in full (the original is kept). Null when it was; else what to say.
-  Future<String?> _restoreSnapshot(Map<String, dynamic> snapshot, List<String> written) async {
-    try {
-      await _api.importNative(snapshot);
-      return null;
-    } on ApiException catch (e) {
-      return 'The copies were written (${written.join(', ')}), but the open model could not be restored (${e.message}): reopen it from its files.';
-    }
   }
 
   Map<String, String> _partNamesIn(Map<String, dynamic> snapshot) => {
@@ -13334,7 +13324,6 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     String? failure;
     await _runGuarded(() async {
       failure = await _writeTreeCopy(snapshot: snapshot, rootId: rootId, destination: destination, newPathByPartId: paths, written: written);
-      failure ??= await _restoreSnapshot(snapshot, written);
     }, marksDirty: false);
     if (!mounted) return;
     if (failure != null) {

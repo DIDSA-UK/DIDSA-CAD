@@ -9804,7 +9804,7 @@ void main() {
     });
 
     testWidgets('"Open the copy" asks for the copy of the root to be opened', (tester) async {
-      final (_, storage, opened) = await threePartAssembly(tester);
+      final (backend, storage, opened) = await threePartAssembly(tester);
       await openCopiesDialog(tester);
       await chooseOtherFolder(tester, storage);
       await tester.tap(find.byKey(const ValueKey('after-copy-open')));
@@ -9815,6 +9815,8 @@ void main() {
       expect(opened.length, 1);
       expect(opened.single.$1, '/fake/other');
       expect(opened.single.$2, storage.writes.last.path);
+      // The session is the original again even though the copy is opened: a failed open leaves it usable.
+      expect(backend.lastImportBody!['document']['root_part_id'], 'part-1');
     });
 
     testWidgets('Save As of the root, keeping the original, writes the whole tree as a copy', (tester) async {
@@ -9844,6 +9846,27 @@ void main() {
         expect(storage.files[entry.key], entry.value);
       }
       expect(partIdsOf(backend.lastImportBody!), oldIds);
+    });
+
+    testWidgets('Save As of the root, keeping the original, refuses the root\'s own file name', (tester) async {
+      final (_, storage, opened) = await threePartAssembly(tester);
+      final before = {for (final path in storage.files.keys) path: storage.files[path]!};
+      storage.writes.clear();
+      ScaffoldMessenger.of(tester.element(find.byType(Scaffold).first)).clearSnackBars();
+      await tester.pump();
+      await _fileMenuTap(tester, 'Save As…');
+      await tester.tap(find.byKey(const ValueKey('after-copy-keep')));
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Save As')); // the default name is the root's own file
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(storage.writes, isEmpty);
+      expect(opened, isEmpty);
+      expect(find.textContaining('a copy cannot replace it'), findsOneWidget);
+      for (final entry in before.entries) {
+        expect(storage.files[entry.key], entry.value);
+      }
     });
 
     testWidgets('Save As of the root still opens the copy by default', (tester) async {
