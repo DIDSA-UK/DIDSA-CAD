@@ -284,7 +284,8 @@ class AssemblyDocumentClient {
   /// Never lets one Part's own [StorageException] (a revoked SAF grant,
   /// disk full) abort the rest - every other Part still gets its own write
   /// attempt, and every failure is collected onto the returned
-  /// [SaveAllResult] rather than thrown.
+  /// [SaveAllResult] rather than thrown. The one exception: two Parts mapped to the same file throw a [StorageException] before
+  /// anything is imported or written (`findSharedFile`).
   Future<SaveAllResult> saveAll(
     ProjectRoot root,
     Map<String, dynamic> fullSessionExport,
@@ -293,6 +294,23 @@ class AssemblyDocumentClient {
     Future<ChangedOnDiskChoice> Function(List<String> changed)? onChangedOnDisk,
     String? commitMessage,
   }) async {
+    // Bug report 2026-12-18 (W1): two Parts on one file is refused before anything is written (the later write replaced the
+    // earlier one: an older Part overwrote the open assembly's file).
+    final shared = findSharedFile(relativePathByPartId);
+    if (shared != null) {
+      String nameOf(String partId) {
+        final document = fullSessionExport['document'];
+        for (final part in (document is Map ? document['parts'] as List? : null) ?? const []) {
+          if (part is Map && part['id'] == partId && part['name'] is String) return part['name'] as String;
+        }
+        return partId;
+      }
+
+      throw StorageException(
+        '"${nameOf(shared.firstPartId)}" and "${nameOf(shared.secondPartId)}" would both be saved as ${shared.relativePath}. '
+        'Nothing was written: give one of them another name.',
+      );
+    }
     final stamped = stampExternalRefs(
       documentPayload: fullSessionExport,
       relativePathByPartId: relativePathByPartId,

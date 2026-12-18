@@ -91,7 +91,11 @@ Future<String?> showRelativePathPromptDialog(
   bool skippable = false,
   ValueChanged<ProjectRoot>? onRootChanged,
   String confirmText = 'Save',
+  Iterable<String> reservedPaths = const [],
 }) async {
+  // [reservedPaths] (bug report 2026-12-18, W1): files other Parts are already being saved as in the same run (Save All). A name
+  // that would be one of them is refused, not just warned about: the later write would replace the earlier Part's file.
+  //
   // [confirmText] names the confirm button after the action ("Save",
   // "Save As", ...). The dialog also shows which folder it will write into,
   // so a remembered folder reused silently is visible and "Change Folder"
@@ -104,7 +108,14 @@ Future<String?> showRelativePathPromptDialog(
   // switching root mid-flow would be unsafe.
   var currentRoot = root;
   String value = initialValue;
-  String? validationError = validateProjectRelativePath(value);
+  String? validate(String text) {
+    final invalid = validateProjectRelativePath(text);
+    if (invalid != null) return invalid;
+    final taken = findNativeNameCollision(withDefaultExtension(text), reservedPaths);
+    return taken == null ? null : 'Another part in this save is already $taken';
+  }
+
+  String? validationError = validate(value);
   // Bug fix (the dialog jittered while typing): the collision check ran on every keystroke and flashed a progress bar, and the
   // warning row came and went, so the dialog changed height each time. Now debounced, stale answers are dropped, and the
   // warning sits in a fixed-height slot.
@@ -166,7 +177,7 @@ Future<String?> showRelativePathPromptDialog(
               onChanged: (text) {
                 setDialogState(() {
                   value = text;
-                  validationError = validateProjectRelativePath(value);
+                  validationError = validate(value);
                   if (validationError != null) collidingFile = null;
                 });
                 scheduleCollisionCheck(setDialogState);

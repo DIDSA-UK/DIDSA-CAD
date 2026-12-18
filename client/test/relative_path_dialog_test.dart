@@ -309,6 +309,7 @@ void main() {
       WidgetTester tester,
       StorageService storageService, {
       ValueChanged<ProjectRoot>? onRootChanged,
+      List<String> reservedPaths = const [],
     }) async {
       pendingResult = null;
       await tester.pumpWidget(
@@ -324,6 +325,7 @@ void main() {
                     storageService: storageService,
                     root: root,
                     onRootChanged: onRootChanged,
+                    reservedPaths: reservedPaths,
                   );
                 },
                 child: const Text('open'),
@@ -395,6 +397,22 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.textContaining('already exists'), findsNothing);
+    });
+
+    // Bug report 2026-12-18 (W1): Save All let two Parts take one file name; the later write replaced the earlier Part's file.
+    testWidgets('a name another Part in the same save already has is refused, not just warned about', (tester) async {
+      await openSaveDialog(tester, _FakeStorageService(), reservedPaths: ['Part.DIDSAprt', 'other.didsa']);
+
+      expect(find.text('Another part in this save is already Part.DIDSAprt'), findsOneWidget);
+      expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Save')).onPressed, isNull);
+
+      await tester.enterText(find.byType(TextFormField), 'part 2');
+      await tester.pump(const Duration(milliseconds: 350)); // The disk check is debounced.
+      await tester.pumpAndSettle(); // The error text fades out.
+      expect(find.textContaining('Another part in this save'), findsNothing);
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+      expect(await pendingResult, 'part 2.didsa');
     });
   });
 }

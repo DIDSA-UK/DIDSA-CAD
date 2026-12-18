@@ -227,6 +227,38 @@ Future<http.Response> Function(http.Request) _fullOrchestrationHandler() {
   };
 }
 
+/// The backend session at "Open Assembly" when an earlier Assembly-mode run is still in it (bug report 2026-12-18): that run's
+/// "Assembly" (`old-asm`, placing `old-part`) and its first part as the root, then this run's parts and assembly.
+const Map<String, dynamic> _sessionWithAnEarlierRun = {
+  'schema_version': 2,
+  'hidden_feature_ids': ['old-feature'],
+  'document': {
+    'id': 'doc-session',
+    'root_part_id': 'old-part',
+    'parts': [
+      {'id': 'old-part', 'name': 'Mounting Plate', 'occurrences': []},
+      {
+        'id': 'old-asm',
+        'name': 'Assembly',
+        'occurrences': [
+          {'id': 'occ-old', 'resolved_part_id': 'old-part'},
+        ],
+      },
+      {'id': 'part-1', 'name': 'Mounting Plate', 'occurrences': []},
+      {'id': 'part-2', 'name': 'Support Tube', 'occurrences': []},
+      {
+        'id': 'part-3',
+        'name': 'Assembly',
+        'occurrences': [
+          {'id': 'occ-1', 'resolved_part_id': 'part-1'},
+          {'id': 'occ-2', 'resolved_part_id': 'part-2'},
+        ],
+      },
+    ],
+  },
+  'sketches': [],
+};
+
 /// Multi-part/assembly overhaul, Phases D+E
 /// (`docs/ai-modelling/13-multi-part-assembly-overhaul.md`): the N
 /// sequential single-Part orchestration cycle - manifest detection, the
@@ -296,7 +328,22 @@ void main() {
   testWidgets(
     'confirming generates and saves every part, then Phase E builds, saves and opens the assembly',
     (tester) async {
-      final client = DocumentApiClient(httpClient: MockClient(_fullOrchestrationHandler()));
+      // Bug report 2026-12-18 (W1): by "Open Assembly" the backend session also holds an earlier run (its own "Assembly" and part)
+      // and its root is that earlier part, as Assembly mode leaves it. Open Assembly must import this run's tree only.
+      var staleSession = false;
+      final imported = <Map<String, dynamic>>[];
+      final handler = _fullOrchestrationHandler();
+      final client = DocumentApiClient(
+        httpClient: MockClient((request) async {
+          if (staleSession && request.url.path == '/document/export/native' && request.url.queryParameters['part_id'] == null) {
+            return http.Response(jsonEncode(_sessionWithAnEarlierRun), 200);
+          }
+          if (staleSession && request.url.path == '/document/import/native') {
+            imported.add(jsonDecode(request.body) as Map<String, dynamic>);
+          }
+          return handler(request);
+        }),
+      );
       final sketchClient = SketchApiClient(httpClient: MockClient(_fullOrchestrationHandler()));
       final storage = _FakeStorageService();
       const root = DesktopProjectRoot('/tmp/project');
@@ -373,8 +420,16 @@ void main() {
       // build the pushed route and inspect its constructor params, without
       // needing to also mock every endpoint the new screen's own
       // `_loadPart` would otherwise call.
+      staleSession = true;
       await tester.tap(find.byKey(const Key('aiModellingOpenAssembly')));
       await tester.pump();
+      await tester.pump();
+
+      expect(imported, hasLength(1));
+      final importedDocument = imported.single['document'] as Map<String, dynamic>;
+      expect(importedDocument['root_part_id'], 'part-3');
+      expect([for (final part in importedDocument['parts'] as List) (part as Map)['id']], unorderedEquals(['part-1', 'part-2', 'part-3']));
+      expect(imported.single.containsKey('hidden_feature_ids'), isFalse);
 
       // `skipOffstage: false` - one bare `pump()` builds the pushed route
       // but doesn't run its page-transition animation to completion, so the
@@ -392,6 +447,111 @@ void main() {
       });
     },
   );
+
+  // Review of W1 (bug report 2026-12-18): Open Assembly trims the session before it opens.
+  group('Open Assembly trims safely', () {
+    Future<List<Map<String, dynamic>>> runToReady(WidgetTester tester, Map<String, dynamic> Function() sessionAtOpen, void Function() onOpen) async {
+      var opening = false;
+      final imported = <Map<String, dynamic>>[];
+      final handler = _fullOrchestrationHandler();
+      final client = DocumentApiClient(
+        httpClient: MockClient((request) async {
+          if (opening && request.url.path == '/document/export/native' && request.url.queryParameters['part_id'] == null) {
+            return http.Response(jsonEncode(sessionAtOpen()), 200);
+          }
+          if (opening && request.url.path == '/document/import/native') {
+            imported.add(jsonDecode(request.body) as Map<String, dynamic>);
+          }
+          return handler(request);
+        }),
+      );
+      var turnCount = 0;
+      final provider = _FakeAiProvider((_, __) async {
+        turnCount++;
+        return AiTurnResult(
+          assistantText: switch (turnCount) {
+            1 => _manifestText,
+            2 || 3 => _onePartPlanText,
+            _ => _assemblyPlanText,
+          },
+        );
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AiModellingScreen(
+            provider: provider,
+            documentApi: client,
+            sketchApi: SketchApiClient(httpClient: MockClient(_fullOrchestrationHandler())),
+            storageService: _FakeStorageService(),
+            projectRoot: const DesktopProjectRoot('/tmp/project'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Assembly'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('aiModellingInput')), 'A plate and a tube');
+      await tester.tap(find.byKey(const Key('aiModellingSend')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('aiModellingManifestConfirm')));
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 3; i++) {
+        await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('Assembly ready'), findsOneWidget);
+      opening = true;
+      onOpen();
+      return imported;
+    }
+
+    testWidgets('an assembly no longer in the session is not opened, and the session is not emptied', (tester) async {
+      final imported = await runToReady(
+        tester,
+        () => {
+          'schema_version': 2,
+          'document': {
+            'id': 'doc',
+            'root_part_id': 'reopened',
+            'parts': [
+              {'id': 'reopened', 'name': 'Assembly', 'occurrences': []},
+            ],
+          },
+          'sketches': [],
+        },
+        () {},
+      );
+      await tester.tap(find.byKey(const Key('aiModellingOpenAssembly')));
+      await tester.pump();
+      await tester.pump();
+
+      expect(imported, isEmpty);
+      expect(find.byType(PartScreen, skipOffstage: false), findsNothing);
+      expect(find.textContaining('no longer open in the session'), findsOneWidget);
+    });
+
+    testWidgets('an export it cannot read still opens the assembly, untrimmed', (tester) async {
+      final imported = await runToReady(tester, () => {'schema_version': 2, 'document': 'unexpected'}, () {});
+      await tester.tap(find.byKey(const Key('aiModellingOpenAssembly')));
+      await tester.pump();
+      await tester.pump();
+
+      expect(imported, isEmpty);
+      expect(find.byType(PartScreen, skipOffstage: false), findsOneWidget);
+    });
+
+    testWidgets('a second tap while it trims does not trim or open again', (tester) async {
+      final imported = await runToReady(tester, () => _sessionWithAnEarlierRun, () {});
+      await tester.tap(find.byKey(const Key('aiModellingOpenAssembly')));
+      await tester.tap(find.byKey(const Key('aiModellingOpenAssembly')), warnIfMissed: false);
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+
+      expect(imported, hasLength(1));
+      expect(find.byType(PartScreen, skipOffstage: false), findsOneWidget);
+    });
+  });
 
   testWidgets('a validation failure on one part stops the whole run with a visible error, dismiss enabled',
       (tester) async {
@@ -850,6 +1010,53 @@ I found one distinct part.
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('aiModellingManifestAssemblyTarget')), findsNothing);
+  });
+
+  // Bug report 2026-12-18: on a phone the assembly-target dropdown overflowed (it sized itself to its widest item, a long
+  // 'Insert into "…"' path). A RenderFlex overflow is reported as a test failure, so pumping the panel narrow is the check.
+  testWidgets('the assembly-target dropdown fits a phone-width panel with a long file name', (tester) async {
+    tester.view.physicalSize = const Size(360, 1600); // tall: only the width is under test
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = DocumentApiClient(
+      httpClient: MockClient((request) async {
+        if (request.url.path == '/document/parts' && request.method == 'POST') {
+          return http.Response(jsonEncode({'id': 'part-1', 'name': 'part', 'feature_ids': []}), 201);
+        }
+        return http.Response('not found', 404);
+      }),
+    );
+    final storage = _FakeStorageService();
+    const root = DesktopProjectRoot('/tmp/project');
+    const longName = 'subassemblies/A_VERY_LONG_TOP_LEVEL_ASSEMBLY_FILE_NAME_FOR_THE_TEST.didsa';
+    storage.writtenFiles[longName] = Uint8List.fromList(utf8.encode('{}'));
+
+    var turnCount = 0;
+    final provider = _FakeAiProvider((_, __) async {
+      turnCount++;
+      return AiTurnResult(assistantText: turnCount == 1 ? _manifestText : _onePartPlanText);
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AiModellingScreen(provider: provider, documentApi: client, storageService: storage, projectRoot: root),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Assembly'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('aiModellingInput')), 'A plate and a tube');
+    await tester.tap(find.byKey(const Key('aiModellingSend')));
+    await tester.pumpAndSettle();
+
+    final dropdownFinder = find.byKey(const Key('aiModellingManifestAssemblyTarget'));
+    expect(dropdownFinder, findsOneWidget);
+    await tester.tap(dropdownFinder);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Insert into "$longName"').last);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(tester.getSize(dropdownFinder).width, lessThanOrEqualTo(360));
   });
 }
 

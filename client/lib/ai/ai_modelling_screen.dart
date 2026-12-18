@@ -14,6 +14,7 @@ import 'package:speech_to_text/speech_to_text.dart';
 import '../api/document_api_client.dart';
 import '../api/sketch_api_client.dart' show ApiException, SketchApiClient;
 import '../assembly/assembly_document_client.dart';
+import '../assembly/save_all.dart' show onlyProjectParts, projectPartIds;
 import '../assembly/assembly_graph_composer.dart' show AssemblyGraphCycleException;
 import '../assembly/assembly_lens.dart';
 import '../gear/gear_preset_store.dart';
@@ -328,6 +329,10 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
   // Set once "Confirm & Generate All" is pressed - drives which panel
   // `build()` shows in place of `_buildChat`/`_buildReviewAndGenerate`.
   bool _orchestrating = false;
+
+  /// "Open Assembly" is tidying the backend session (two requests) before it opens: the button is off meanwhile, so a second tap
+  /// cannot start a second trim and push a second screen.
+  bool _openingAssembly = false;
   int _currentPartIndex = 0;
   List<_SavedAssemblyPart> _savedAssemblyParts = [];
   // An imported zip's sub-assemblies, saved so far in manifest order (`_runImportedSubAssemblyCycle`). The assembly
@@ -2470,11 +2475,55 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
   /// (the assembly's own path included) so a subsequent "Save All" on the
   /// new screen already knows where each of them lives, instead of prompting
   /// again for files this same run just wrote.
-  void _openAssembly() {
+  ///
+  /// Bug report 2026-12-18 (W1): first the backend session is cut down to this assembly's own tree, with the assembly as its
+  /// root (`onlyProjectParts`). Assembly mode adds to the session run after run, so it still held every earlier run's Parts
+  /// (one named "Assembly" per run) and a root that was the first of them: Save All then offered those Parts too, and one saved
+  /// under the assembly's file name replaced it; a headset paired to the session got the old root. Ids do not change, so the
+  /// paths below stay right. Parts this screen still refers to (a stopped run's retry Part, the Undo banner's Part, a multi-body
+  /// result that may not be saved) are kept too, outside the tree: Save never writes them. If the trim fails the assembly still
+  /// opens (Save and Save All only write the open assembly's tree anyway). An assembly that is no longer in the session (it was
+  /// reopened from its file under new ids meanwhile) is not opened: the trim would have emptied the session.
+  Future<void> _openAssembly() async {
     final assemblyPartId = _assemblyPartId;
     final assemblyPath = _assemblyRelativePath;
     final root = widget.projectRoot;
-    if (assemblyPartId == null || assemblyPath == null || root == null || !mounted) return;
+    if (assemblyPartId == null || assemblyPath == null || root == null || !mounted || _openingAssembly) return;
+    setState(() => _openingAssembly = true);
+    try {
+      final session = await _documentApi.exportNative();
+      final document = session['document'];
+      final inSession = <String>{
+        for (final part in (document is Map && document['parts'] is List ? document['parts'] as List : const []))
+          if (part is Map && part['id'] is String) part['id'] as String,
+      };
+      // No Parts read at all: an export this screen does not understand. Open without the trim rather than refuse.
+      if (inSession.isEmpty) throw const FormatException('the session export lists no Parts');
+      if (!inSession.contains(assemblyPartId)) {
+        if (mounted) {
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            SnackBar(content: Text('This assembly is no longer open in the session. Open $assemblyPath with File > Open.')),
+          );
+        }
+        return;
+      }
+      final keep = {
+        ...projectPartIds(session, assemblyPartId),
+        for (final id in [widget.existingPartId, _pendingRetryPartId, _lastRunPartId, _generatedPartId])
+          if (id != null && inSession.contains(id)) id,
+      };
+      await _documentApi.importNative(onlyProjectParts(session, keep, rootPartId: assemblyPartId));
+    } catch (e) {
+      // Any failure (the backend, the network, a payload of another shape): the assembly still opens, untidied.
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text('Opening the assembly without tidying the session first: ${e is ApiException ? e.message : e}')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _openingAssembly = false);
+    }
+    if (!mounted) return;
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => PartScreen(
@@ -3463,10 +3512,19 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
               key: const Key('aiModellingManifestAssemblyTarget'),
               initialValue: _assemblyTargetRelativePath,
               decoration: const InputDecoration(labelText: 'Assembly'),
+              // Bug report 2026-12-18: the button sized itself to its widest item, so a long 'Insert into "…"' path overflowed
+              // the panel on a phone. Expanded to the field's width, each label ellipsised.
+              isExpanded: true,
               items: [
-                const DropdownMenuItem<String?>(value: null, child: Text('Create a new assembly file')),
+                const DropdownMenuItem<String?>(
+                  value: null,
+                  child: Text('Create a new assembly file', overflow: TextOverflow.ellipsis),
+                ),
                 for (final path in _existingAssemblyFileOptions)
-                  DropdownMenuItem<String?>(value: path, child: Text('Insert into "$path"')),
+                  DropdownMenuItem<String?>(
+                    value: path,
+                    child: Text('Insert into "$path"', overflow: TextOverflow.ellipsis),
+                  ),
               ],
               onChanged: (value) => setState(() => _assemblyTargetRelativePath = value),
             ),
@@ -3480,15 +3538,19 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
             ),
           ),
           const SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+          // Bug report 2026-12-18: an OverflowBar, not a Row, so on a narrow phone (or with large system text) the buttons stack
+          // instead of overflowing.
+          OverflowBar(
+            alignment: MainAxisAlignment.end,
+            overflowAlignment: OverflowBarAlignment.end,
+            spacing: 8,
+            overflowSpacing: 4,
             children: [
               TextButton(
                 key: const Key('aiModellingManifestCancel'),
                 onPressed: _cancelPartManifest,
                 child: const Text('Back to chat'),
               ),
-              const SizedBox(width: 8),
               if (_manifestCorrectionsController.text.trim().isNotEmpty)
                 FilledButton(
                   key: const Key('aiModellingManifestSendCorrections'),
@@ -3706,7 +3768,7 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
                 alignment: Alignment.centerRight,
                 child: FilledButton.icon(
                   key: const Key('aiModellingOpenAssembly'),
-                  onPressed: _openAssembly,
+                  onPressed: _openingAssembly ? null : () => unawaited(_openAssembly()),
                   icon: const Icon(Icons.open_in_new),
                   label: const Text('Open Assembly'),
                 ),

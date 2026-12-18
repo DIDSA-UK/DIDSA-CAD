@@ -4535,3 +4535,36 @@ From `/code-review high`, in code nobody had changed recently. Each got a widget
 - **4. A Revolve with a `face_ref` axis lost it on edit:** `_isRevolveAxisKind` accepts `SelectionEntityKind.face`; the edit keeps the axis (banner, preview, Confirm).
 - **Tests:** `part_screen_test.dart` +5 (group "W5: review findings 1, 2 and 4"; two in "Origin O4"). `flutter analyze` clean; whole `flutter test` 5379 passed, 68 skipped.
 - **Not done / not verified:** picking a cylindrical face as a *new* Revolve axis (the filters keep `face: false`); a face reaching `_toggleSelectedEntity` by box select or Select Other now becomes the axis during a Revolve, and the backend refuses a planar one. Finding 1 is checked through the filter, not a real hit test (that needs the GPU scene). The New Mate test for finding 3 stops at the pick (the send path already took root-based paths). Nothing was tried on a device.
+
+
+## 2026-12-18 — Bug report of 18 Dec: a saved assembly with an older Part's geometry; save, AI naming and settings UX (`docs/bug-report-2026-12-18-plan.md`)
+
+- **Root cause (from reading the code, not reproduced end to end):** Save and Save All write every Part in the backend session, not only the open assembly's
+  tree. AI Modelling's Assembly mode never resets the session, so earlier runs' Parts (one named "Assembly" per run) stay there unseen. Save All prompts for
+  them, and nothing stops two Parts getting one file name in a single Save All: the last write wins. Save As > Change Folder with the same file name is
+  treated as a plain Save (the folder is not compared), and cancelling after Change Folder leaves the session pointed at the new folder. The backend's root is
+  the first Part added since the last reset, so a headset paired afterwards gets the wrong root. Plan: W1 (the fix), W2 (Save All: this assembly in
+  place, one dialog), W3 (AI: name once with an optional file-name prefix/suffix, folder on the plan screen), W4 (File > Settings mid-project), W5 (VR:
+  save only the open project, optional), W6 (Save all as copies / Pack and Go; Save As: open the copy or keep the original). The owner's answers are in
+  the plan: they cancelled after Change Folder, then Save All asked about unexpected generic names and wrote too many files.
+- **Fixed on this branch:** the AI plan screen's "Assembly" dropdown overflowed on a phone (`isExpanded`, ellipsised items) and its button row is an
+  `OverflowBar`. Test in `ai_modelling_screen_orchestration_test.dart` (fails on the old code); all `test/ai_*_test.dart` pass. Not looked at on a device.
+
+## 2026-12-18 — W1: Save writes only the open assembly (`docs/bug-report-2026-12-18-plan.md`, "W1 as built")
+
+- Save, Save All and Save As write only the root and the Parts it places (`projectPartIds`); other Parts in the backend session (earlier AI Modelling runs)
+  are never prompted for, auto-named or written. Save All refuses two Parts on one file before writing anything (`findSharedFile`), and its name prompt
+  refuses a name another Part already has in the same run (`reservedPaths`).
+- Save As: Change Folder no longer moves the session until a write succeeds (Change Folder then Cancel left it pointed at the new folder); the same name
+  in another folder is a copy, not a plain Save.
+- AI Modelling's Open Assembly first trims the backend session to the assembly's tree, with the assembly as root (`onlyProjectParts`), so the backend's
+  root (what a paired headset reads) is the assembly.
+- Tests (each failed first): `assembly_document_client_test.dart` +5, `relative_path_dialog_test.dart` +1, `part_screen_test.dart` +3 (group "W1 (bug report
+  2026-12-18)"), the AI end-to-end test checks the trimmed import. Not tested: Save As of the root to another folder under the same name (its reopen hangs
+  in widget tests). Nothing run on a device or with a real AI provider. Not done: resetting the document when an Assembly-mode run starts (see the plan).
+- **Review of W1** (`/code-review high`, PR #483): five findings, all fixed (plan, "Review of W1"). Open Assembly keeps the Parts the AI screen still refers
+  to, never empties a session whose assembly was reopened meanwhile, and cannot run twice at once; plain Save drops out-of-tree Parts from the unsaved
+  marks; Save All asks for a new name when two Parts already share a file. +4 tests, each failing first.
+- **Review of the fix commit** (`/code-review medium`): six findings, all fixed (plan, "Review of the fix commit"). The clash prompt never renames the root;
+  a Part outside the tree that already has its own file and unsaved edits is still written in place (`_savablePartIds`); no filtering when the root is not in
+  the export; Open Assembly opens untrimmed on any error or an unreadable export; a clash rename is kept only once its file is written. +1 test, one changed.
