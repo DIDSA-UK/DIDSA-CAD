@@ -4535,3 +4535,15 @@ From `/code-review high`, in code nobody had changed recently. Each got a widget
 - **4. A Revolve with a `face_ref` axis lost it on edit:** `_isRevolveAxisKind` accepts `SelectionEntityKind.face`; the edit keeps the axis (banner, preview, Confirm).
 - **Tests:** `part_screen_test.dart` +5 (group "W5: review findings 1, 2 and 4"; two in "Origin O4"). `flutter analyze` clean; whole `flutter test` 5379 passed, 68 skipped.
 - **Not done / not verified:** picking a cylindrical face as a *new* Revolve axis (the filters keep `face: false`); a face reaching `_toggleSelectedEntity` by box select or Select Other now becomes the axis during a Revolve, and the backend refuses a planar one. Finding 1 is checked through the filter, not a real hit test (that needs the GPU scene). The New Mate test for finding 3 stops at the pick (the send path already took root-based paths). Nothing was tried on a device.
+
+
+## 2026-12-18 — Bug report of 18 Dec: a saved assembly with an older Part's geometry; save, AI naming and settings UX (`docs/bug-report-2026-12-18-plan.md`)
+
+- **Root cause (from reading the code, not reproduced end to end):** Save and Save All write every Part in the backend session, not only the open assembly's
+  tree. AI Modelling's Assembly mode never resets the session, so earlier runs' Parts (one named "Assembly" per run) stay there unseen. Save All prompts for
+  them, and nothing stops two Parts getting one file name in a single Save All: the last write wins. Save As > Change Folder with the same file name is
+  treated as a plain Save (the folder is not compared), and cancelling after Change Folder leaves the session pointed at the new folder. The backend's root is
+  the first Part added since the last reset, so a headset paired afterwards gets the wrong root. Plan: W1 (the fix), W2 (one Save All dialog with Change
+  folder), W3 (AI: name once, folder on the plan screen), W4 (File > Settings mid-project), W5 (VR: save only the open project, optional).
+- **Fixed on this branch:** the AI plan screen's "Assembly" dropdown overflowed on a phone (`isExpanded`, ellipsised items) and its button row is an
+  `OverflowBar`. Test in `ai_modelling_screen_orchestration_test.dart` (fails on the old code); all `test/ai_*_test.dart` pass. Not looked at on a device.

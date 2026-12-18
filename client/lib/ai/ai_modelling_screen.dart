@@ -3463,10 +3463,19 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
               key: const Key('aiModellingManifestAssemblyTarget'),
               initialValue: _assemblyTargetRelativePath,
               decoration: const InputDecoration(labelText: 'Assembly'),
+              // Bug report 2026-12-18: the button sized itself to its widest item, so a long 'Insert into "…"' path overflowed
+              // the panel on a phone. Expanded to the field's width, each label ellipsised.
+              isExpanded: true,
               items: [
-                const DropdownMenuItem<String?>(value: null, child: Text('Create a new assembly file')),
+                const DropdownMenuItem<String?>(
+                  value: null,
+                  child: Text('Create a new assembly file', overflow: TextOverflow.ellipsis),
+                ),
                 for (final path in _existingAssemblyFileOptions)
-                  DropdownMenuItem<String?>(value: path, child: Text('Insert into "$path"')),
+                  DropdownMenuItem<String?>(
+                    value: path,
+                    child: Text('Insert into "$path"', overflow: TextOverflow.ellipsis),
+                  ),
               ],
               onChanged: (value) => setState(() => _assemblyTargetRelativePath = value),
             ),
@@ -3480,15 +3489,19 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
             ),
           ),
           const SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+          // Bug report 2026-12-18: an OverflowBar, not a Row, so on a narrow phone (or with large system text) the buttons stack
+          // instead of overflowing.
+          OverflowBar(
+            alignment: MainAxisAlignment.end,
+            overflowAlignment: OverflowBarAlignment.end,
+            spacing: 8,
+            overflowSpacing: 4,
             children: [
               TextButton(
                 key: const Key('aiModellingManifestCancel'),
                 onPressed: _cancelPartManifest,
                 child: const Text('Back to chat'),
               ),
-              const SizedBox(width: 8),
               if (_manifestCorrectionsController.text.trim().isNotEmpty)
                 FilledButton(
                   key: const Key('aiModellingManifestSendCorrections'),

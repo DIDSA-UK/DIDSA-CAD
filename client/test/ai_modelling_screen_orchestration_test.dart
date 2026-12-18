@@ -851,6 +851,53 @@ I found one distinct part.
 
     expect(find.byKey(const Key('aiModellingManifestAssemblyTarget')), findsNothing);
   });
+
+  // Bug report 2026-12-18: on a phone the assembly-target dropdown overflowed (it sized itself to its widest item, a long
+  // 'Insert into "…"' path). A RenderFlex overflow is reported as a test failure, so pumping the panel narrow is the check.
+  testWidgets('the assembly-target dropdown fits a phone-width panel with a long file name', (tester) async {
+    tester.view.physicalSize = const Size(360, 1600); // tall: only the width is under test
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = DocumentApiClient(
+      httpClient: MockClient((request) async {
+        if (request.url.path == '/document/parts' && request.method == 'POST') {
+          return http.Response(jsonEncode({'id': 'part-1', 'name': 'part', 'feature_ids': []}), 201);
+        }
+        return http.Response('not found', 404);
+      }),
+    );
+    final storage = _FakeStorageService();
+    const root = DesktopProjectRoot('/tmp/project');
+    const longName = 'subassemblies/A_VERY_LONG_TOP_LEVEL_ASSEMBLY_FILE_NAME_FOR_THE_TEST.didsa';
+    storage.writtenFiles[longName] = Uint8List.fromList(utf8.encode('{}'));
+
+    var turnCount = 0;
+    final provider = _FakeAiProvider((_, __) async {
+      turnCount++;
+      return AiTurnResult(assistantText: turnCount == 1 ? _manifestText : _onePartPlanText);
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AiModellingScreen(provider: provider, documentApi: client, storageService: storage, projectRoot: root),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Assembly'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('aiModellingInput')), 'A plate and a tube');
+    await tester.tap(find.byKey(const Key('aiModellingSend')));
+    await tester.pumpAndSettle();
+
+    final dropdownFinder = find.byKey(const Key('aiModellingManifestAssemblyTarget'));
+    expect(dropdownFinder, findsOneWidget);
+    await tester.tap(dropdownFinder);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Insert into "$longName"').last);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(tester.getSize(dropdownFinder).width, lessThanOrEqualTo(360));
+  });
 }
 
 const _matesPlanText = '''
