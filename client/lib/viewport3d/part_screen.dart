@@ -153,6 +153,7 @@ import 'solid_from_surfaces_panel.dart';
 import 'thicken_panel.dart';
 import 'reference_planes.dart';
 import 'relative_path_dialog.dart';
+import 'save_all_dialog.dart';
 import 'render_mode.dart';
 import 'revolve_panel.dart';
 import 'revolve_surface_panel.dart';
@@ -17135,63 +17136,85 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     // Modelling runs): Save All asked for names for them and wrote them, and one given the assembly's file name replaced it.
     final inProject = _savablePartIds(exported);
     bool belongs(String partId) => inProject == null || inProject.contains(partId);
-    var relativePathByPartId = Map.of(_relativePathByPartId);
-    for (final partRaw in parts) {
-      if (partRaw is! Map) continue;
-      final partId = partRaw['id'] as String?;
-      final partName = partRaw['name'] as String? ?? 'Component';
-      if (partId == null || !belongs(partId) || relativePathByPartId.containsKey(partId)) continue;
-      final path = await showRelativePathPromptDialog(
-        context,
-        title: 'Save "$partName" as…',
-        initialValue: partName,
-        storageService: _storageService,
-        root: root,
-        reservedPaths: [
-          for (final entry in relativePathByPartId.entries)
-            if (belongs(entry.key)) entry.value,
-        ],
-      );
+    final partNames = <String, String>{
+      for (final partRaw in parts)
+        if (partRaw is Map && partRaw['id'] is String && belongs(partRaw['id'] as String))
+          partRaw['id'] as String: partRaw['name'] as String? ?? 'Component',
+    };
+    final rootId = _part?.id;
+    // Parts with a file that was written: Save All keeps that file. Two Parts on one file (paths carried in from elsewhere): the
+    // one that is not the root is given another name in the dialog, or `saveAll` would refuse every time. The root keeps its file
+    // (renaming it would leave the other Part in the assembly's file, the very failure of this bug report).
+    final fixedPaths = <String, String>{
+      for (final entry in _relativePathByPartId.entries)
+        if (partNames.containsKey(entry.key) && !_neverWrittenPartIds.contains(entry.key)) entry.key: entry.value,
+    };
+    final clashWith = <String, String>{};
+    for (var shared = findSharedFile(fixedPaths); shared != null; shared = findSharedFile(fixedPaths)) {
+      final clashingId = shared.secondPartId == rootId ? shared.firstPartId : shared.secondPartId;
+      final otherId = clashingId == shared.firstPartId ? shared.secondPartId : shared.firstPartId;
+      clashWith[clashingId] = partNames[otherId] ?? 'another part';
+      fixedPaths.remove(clashingId);
+    }
+    // Rows with no file yet: a name assigned but never written is kept when free, else the Part's name made unique against the
+    // folder and the other rows (the rule [_autoAssignPath] applies to Create Component).
+    final newPaths = <String, String>{};
+    Map<String, String> takenSoFar() => {...fixedPaths, ...newPaths};
+    for (final id in partNames.keys) {
+      final assigned = _relativePathByPartId[id];
+      if (fixedPaths.containsKey(id) || clashWith.containsKey(id) || assigned == null) continue;
+      if (findNativeNameCollision(assigned, takenSoFar().values) == null) newPaths[id] = assigned;
+    }
+    for (final entry in partNames.entries) {
+      if (fixedPaths.containsKey(entry.key) || newPaths.containsKey(entry.key)) continue;
+      newPaths[entry.key] = await _autoAssignPath(root, entry.value, takenSoFar());
       if (!mounted) return;
-      if (path == null) continue; // Left un-pathed; Save All skips it below.
-      relativePathByPartId = {...relativePathByPartId, partId: path};
+    }
+    final unsaved = _unsavedPartIds;
+    final changedOnDisk = (await _assemblyDocumentClient.changedOnDisk(
+      root,
+      [for (final entry in fixedPaths.entries) if (unsaved.contains(entry.key)) entry.value],
+    ))
+        .toSet();
+    if (!mounted) return;
+    List<String> folderListing;
+    try {
+      folderListing = await _storageService.listNativeFiles(root);
+    } on StorageException {
+      folderListing = const [];
     }
     if (!mounted) return;
-    setState(() => _relativePathByPartId = relativePathByPartId);
-    var toSave = {
-      for (final entry in relativePathByPartId.entries)
-        if (belongs(entry.key)) entry.key: entry.value,
+    final chosen = await showSaveAllDialog(
+      context,
+      folderName: root.displayName,
+      existingFiles: folderListing,
+      parts: [
+        for (final entry in partNames.entries)
+          SaveAllPart(
+            partId: entry.key,
+            name: entry.value,
+            relativePath: fixedPaths[entry.key] ?? newPaths[entry.key]!,
+            sharesFileWith: clashWith[entry.key],
+            status: !fixedPaths.containsKey(entry.key)
+                ? SaveAllStatus.newFile
+                : !unsaved.contains(entry.key)
+                    ? SaveAllStatus.unchanged
+                    : changedOnDisk.contains(fixedPaths[entry.key])
+                        ? SaveAllStatus.changedOnDisk
+                        : SaveAllStatus.changed,
+          ),
+      ],
+    );
+    if (chosen == null || !mounted) return;
+    // A name given to a Part with no file yet is the session's now; one given to a Part that shared another's file only once written.
+    final recordedNew = {
+      for (final entry in chosen.pathByPartId.entries)
+        if (!fixedPaths.containsKey(entry.key) && !chosen.renamedPartIds.contains(entry.key)) entry.key: entry.value,
     };
-    // Two project Parts already on one file (paths carried in from elsewhere): one is asked for another name here, or `saveAll`
-    // would refuse every time with no way to fix it. Never the root: it keeps its file (renaming it would leave the other Part
-    // in the assembly's file, the very failure of this bug report). A new name is the session's only once its file is written.
-    final renamedByClash = <String, String>{};
-    for (var shared = findSharedFile(toSave); shared != null; shared = findSharedFile(toSave)) {
-      final clashingId = shared.secondPartId == _part?.id ? shared.firstPartId : shared.secondPartId;
-      final sharedPath = shared.relativePath;
-      String partName = 'Component';
-      for (final partRaw in parts) {
-        if (partRaw is Map && partRaw['id'] == clashingId && partRaw['name'] is String) partName = partRaw['name'] as String;
-      }
-      final path = await showRelativePathPromptDialog(
-        context,
-        title: 'Save "$partName" as…',
-        initialValue: stripNativeExtension(sharedPath.split('/').last),
-        storageService: _storageService,
-        root: root,
-        reservedPaths: [
-          for (final entry in toSave.entries)
-            if (entry.key != clashingId) entry.value,
-        ],
-      );
-      if (!mounted) return;
-      if (path == null) {
-        setState(() => _errorMessage = '"$partName" has the same file as another part ($sharedPath). Nothing was saved.');
-        return;
-      }
-      toSave = {...toSave, clashingId: path};
-      renamedByClash[clashingId] = path;
-    }
+    final relativePathByPartId = {..._relativePathByPartId, ...recordedNew};
+    if (recordedNew.isNotEmpty) setState(() => _relativePathByPartId = relativePathByPartId);
+    final toSave = chosen.pathByPartId;
+    final renamedByClash = {for (final id in chosen.renamedPartIds) id: toSave[id]!};
     if (toSave.isEmpty) return;
     void keepRenamesThatWereWritten(Iterable<String> writtenPaths) {
       final written = writtenPaths.toSet();
@@ -17211,9 +17234,11 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
           exported,
           toSave,
           extrasByPartId: {if (_part != null) _part!.id: _rootClientExtras()},
-          // Decision S0-8: a local file that changed on disk since it was read is not overwritten without asking.
-          onChangedOnDisk: (changed) =>
-              mounted ? showChangedOnDiskDialog(context, changed) : Future.value(ChangedOnDiskChoice.cancel),
+          // The files not being written are listed by the dialog with the rest. Decision S0-8: a file left as it is on disk
+          // (Keep theirs) is skipped; one set to Overwrite is written.
+          knownPathsByPartId: fixedPaths,
+          onChangedOnDisk: (changed) async =>
+              chosen.skippedChangedPaths.isNotEmpty ? ChangedOnDiskChoice.skipChanged : ChangedOnDiskChoice.overwrite,
           commitMessage: 'Save All',
         );
       } on SyncConflictException {
@@ -17254,7 +17279,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       // unsaved work on disk, so [_isDirty] staying `true` is the safe
       // choice, matching [_isDirty]'s own "never a false negative" doc
       // comment.
-      final skipped = saveResult.skippedRelativePaths;
+      final skipped = {...saveResult.skippedRelativePaths, ...chosen.skippedChangedPaths};
       // Files the user chose to leave as they are on disk are still unsaved work.
       if (skipped.isEmpty) setState(() => _isDirty = false);
       final queued = saveResult.queuedRelativePaths.isNotEmpty ? _queuedNote(root) : null;
@@ -17265,8 +17290,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
             content: Text(
               queued ??
                   (skipped.isEmpty
-                      ? 'Saved ${saveResult.savedRelativePaths.length} file(s)'
-                      : 'Saved ${saveResult.savedRelativePaths.length} file(s); left ${skipped.length} that changed on disk'),
+                      ? 'Saved ${saveResult.savedRelativePaths.length} file(s) in ${root.displayName}'
+                      : 'Saved ${saveResult.savedRelativePaths.length} file(s) in ${root.displayName}; left ${skipped.length} that changed on disk'),
             ),
           ),
         );

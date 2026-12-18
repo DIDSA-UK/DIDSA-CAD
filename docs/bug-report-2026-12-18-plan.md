@@ -211,6 +211,8 @@ one dialog (`client/lib/viewport3d/save_all_dialog.dart`, new):
 Tests: widget tests for the dialog (rows, unchanged rows not written, duplicate names disable Save, a changed-on-disk row's
 choice), and one `part_screen_test` showing Save All goes through it.
 
+**Built (18 Dec 2026).** Departures: no "Save all as copies…" link yet (W6); `saveAll` gained `knownPathsByPartId` so unchanged Parts' files are still stamped into references; a Part that shares a file with another (not the root) is a *new* row asking for another name; the dialog opens even when every row is unchanged (Save is then off).
+
 ## W3. AI Assembly mode: name once, choose the folder up front (Flutter UX)
 
 1. **Folder on the plan screen.** The AI screen keeps its own `_projectRoot` (seeded from `widget.projectRoot`; all 10
