@@ -52,7 +52,8 @@ import '../assembly/references_sheet.dart';
 import '../assembly/relative_path.dart';
 import '../assembly/rename_file.dart';
 import '../assembly/remint_identity.dart';
-import '../assembly/save_all.dart' show ChangedOnDiskChoice, findSharedFile, projectPartIds, stampExternalRefs;
+import '../assembly/save_all.dart' show ChangedOnDiskChoice, findSharedFile, onlyProjectParts, projectPartIds, stampExternalRefs;
+import '../assembly/save_copies.dart';
 import 'assembly_component_selection_drawer.dart';
 import 'component_context_menu.dart';
 import 'component_gizmo.dart';
@@ -154,6 +155,7 @@ import 'thicken_panel.dart';
 import 'reference_planes.dart';
 import 'relative_path_dialog.dart';
 import 'save_all_dialog.dart';
+import 'save_copies_dialog.dart';
 import 'render_mode.dart';
 import 'revolve_panel.dart';
 import 'revolve_surface_panel.dart';
@@ -496,6 +498,11 @@ class PartScreen extends StatefulWidget {
   /// through a `pushReplacement` alongside it. Empty by default.
   final Map<String, String> initialRelativePathByPartId;
 
+  /// For the tests (bug report 2026-12-18, W6): stands in for `_openComposedProject` when a copy is opened (the real one composes the
+  /// project from disk, which hangs in a widget test). Null in the app.
+  @visibleForTesting
+  final Future<void> Function(ProjectRoot root, String relativePath)? debugOpenComposedProject;
+
   /// Finding moved files (`docs/moved-files-scope.md`): the references the open that built this screen found in new places
   /// or could not resolve (`OpenedAssembly.references`). Any found by id make the session unsaved from the start (the
   /// corrected path is written by the next Save); the banner and the Review sheet list them.
@@ -526,6 +533,7 @@ class PartScreen extends StatefulWidget {
     this.assemblyDocumentClient,
     this.initialProjectRoot,
     this.initialRelativePathByPartId = const {},
+    this.debugOpenComposedProject,
     this.initialReferenceReports = const [],
     this.initialLens = AssemblyLens.part,
   });
@@ -13051,6 +13059,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (!mounted) return;
 
     final currentPath = _relativePathByPartId[focusPartId];
+    // Bug report 2026-12-18 (W6): Save As of the root offers "Open the copy" (what it always did) or "Keep working on the original".
+    var openCopy = true;
     final newPath = await showRelativePathPromptDialog(
       context,
       title: 'Save "$partName" as…',
@@ -13062,6 +13072,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       // project folder at once, so Change Folder then Cancel left the session pointed at the new folder while every path and
       // stamp still described the old one (the next Save All wrote into the new folder).
       onRootChanged: (newRoot) => root = newRoot,
+      onOpenCopyChanged: focusPartId == _part?.id ? (value) => openCopy = value : null,
     );
     if (newPath == null || !mounted) return;
     final sameFolder = root.persistedKey == initialRoot.persistedKey;
@@ -13075,7 +13086,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     // every other file's `external_ref` to it).
     // Bug report 2026-12-18 (W1): the same name in ANOTHER folder is a copy, not a Save (comparing the path alone wrote the
     // whole session into the new folder as if it were the project's own).
-    if (newPath == currentPath && sameFolder) {
+    // Keeping the original means a copy: the same name in the same folder is refused below rather than saved over the original.
+    if (newPath == currentPath && sameFolder && !(focusPartId == _part?.id && !openCopy)) {
       await _saveFocusedPart();
       return;
     }
@@ -13096,6 +13108,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     //    pointing at the original; repointing the Occurrence at the copy
     //    (SolidWorks "replace component") is a possible follow-up.
     final isRootPart = focusPartId == _part?.id;
+    if (isRootPart && !openCopy) {
+      await _saveRootCopyKeepingOriginal(root, newPath, sameFolder: sameFolder);
+      return;
+    }
     // A component made in place (Create Component) has an auto-assigned path
     // but no file behind it yet. Saving it under a chosen name is the first
     // save of that component - it takes the name, not "a copy next to a
@@ -13158,6 +13174,164 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     });
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(sameFolder ? 'Saved a copy as $newPath' : 'Saved a copy as $newPath in ${root.displayName}')),
+    );
+  }
+
+  /// Bug report 2026-12-18 (W6): writes a copy of the whole tree in [snapshot] (an `exportNative` of the session) to [destination]
+  /// under [newPathByPartId] (old Part id -> file), every Part with a new identity and every reference between the files following
+  /// it, in one pass. The copy is imported into the session to be written (children first) and the files are named in [written] as
+  /// they land. Returns null when all of it was written, else what went wrong. Either way the session holds [snapshot] again.
+  Future<String?> _writeTreeCopy({
+    required Map<String, dynamic> snapshot,
+    required String rootId,
+    required ProjectRoot destination,
+    required Map<String, String> newPathByPartId,
+    required List<String> written,
+  }) async {
+    final tree = onlyProjectParts(snapshot, projectPartIds(snapshot, rootId), rootPartId: rootId);
+    final stamped = stampExternalRefs(documentPayload: tree, relativePathByPartId: newPathByPartId);
+    final copy = remintNativeIdentityWithMap(stamped);
+    final placed = <String, List<String>>{
+      for (final partRaw in (((tree['document'] as Map?)?['parts'] as List?) ?? const []))
+        if (partRaw is Map && partRaw['id'] is String)
+          partRaw['id'] as String: [
+            for (final occurrence in (partRaw['occurrences'] as List?) ?? const [])
+              if (occurrence is Map && occurrence['resolved_part_id'] is String) occurrence['resolved_part_id'] as String,
+          ],
+    };
+    String? failure;
+    try {
+      await _api.importNative(copy.payload);
+      for (final oldId in childrenFirstPartIds(placed, rootId)) {
+        final newId = copy.idMap[oldId];
+        final path = newPathByPartId[oldId];
+        if (newId == null || path == null) throw StorageException('No file name for a part of this assembly');
+        await _assemblyDocumentClient.savePart(destination, newId, path, extras: oldId == rootId ? _rootClientExtras() : null);
+        written.add(path);
+      }
+    } catch (e) {
+      failure = e is StorageException ? e.message : (e is ApiException ? e.message : '$e');
+    }
+    // Always put the original back, written in full or not: a copy that is then opened reads its files from disk, and a failed open
+    // must not leave this screen on a backend that no longer has its ids.
+    String? restoreFailure;
+    try {
+      await _api.importNative(snapshot);
+    } catch (e) {
+      restoreFailure = e is ApiException ? e.message : '$e';
+    }
+    final restoreNote = restoreFailure == null ? '' : ' The open model could not be restored ($restoreFailure): reopen it from its files.';
+    if (failure == null) return restoreFailure == null ? null : 'The copies were written (${written.join(', ')}).$restoreNote';
+    return 'Failed to copy: $failure. ${written.isEmpty ? 'Nothing was written.' : 'Already written: ${written.join(', ')}.'}$restoreNote';
+  }
+
+  /// File > "Save all as copies…" (bug report 2026-12-18, W6): the dialog, then [_writeTreeCopy], then the copy opened or the
+  /// original kept (the session as it was: same ids, same unsaved marks, same project folder and paths).
+  Future<void> _onSaveAllAsCopiesPressed() async {
+    setState(() => _toolbarOpen = false);
+    final rootId = _part?.id;
+    if (rootId == null) return;
+    final current = _projectRoot;
+    if (current != null && !await _applyPendingFileRenames(current)) return;
+    if (!mounted) return;
+
+    Map<String, dynamic>? exported;
+    await _runGuarded(() async {
+      exported = await _api.exportNative();
+    }, marksDirty: false);
+    final snapshot = exported;
+    if (snapshot == null || !mounted) return;
+
+    final ids = projectPartIds(snapshot, rootId);
+    final names = _partNamesIn(snapshot);
+    final rows = [
+      for (final id in [rootId, ...ids.where((id) => id != rootId)])
+        SaveCopiesPart(partId: id, name: names[id] ?? 'Component', originalPath: _relativePathByPartId[id]),
+    ];
+    final choice = await showSaveCopiesDialog(
+      context,
+      storageService: _storageService,
+      initialRoot: current is ServerProjectRoot ? null : current,
+      parts: rows,
+    );
+    if (choice == null || !mounted) return;
+
+    final written = <String>[];
+    String? failure;
+    await _runGuarded(() async {
+      failure = await _writeTreeCopy(
+        snapshot: snapshot,
+        rootId: rootId,
+        destination: choice.destination,
+        newPathByPartId: choice.newPathByPartId,
+        written: written,
+      );
+    }, marksDirty: false);
+    if (!mounted) return;
+    if (failure != null) {
+      setState(() => _errorMessage = failure);
+      return;
+    }
+    final newRootPath = choice.newPathByPartId[rootId]!;
+    if (choice.openCopy) {
+      _carryTreeRowsTo(_projectTreeKey(choice.destination.persistedKey, newRootPath));
+      await _openComposedProject(choice.destination, newRootPath);
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Saved ${written.length} copies in ${choice.destination.displayName}')),
+    );
+  }
+
+  Map<String, String> _partNamesIn(Map<String, dynamic> snapshot) => {
+        for (final partRaw in (((snapshot['document'] as Map?)?['parts'] as List?) ?? const []))
+          if (partRaw is Map && partRaw['id'] is String) partRaw['id'] as String: partRaw['name'] as String? ?? 'Component',
+      };
+
+  /// Save As of the root with "Keep working on the original" (bug report 2026-12-18, W6): the root's copy goes to [newPath] in [destination]
+  /// and every component's copy beside it under an automatic name ([automaticCopyPaths]), all with new ids; the session is left as it was.
+  Future<void> _saveRootCopyKeepingOriginal(ProjectRoot destination, String newPath, {required bool sameFolder}) async {
+    final rootId = _part?.id;
+    if (rootId == null) return;
+    Map<String, dynamic>? exported;
+    await _runGuarded(() async {
+      exported = await _api.exportNative();
+    }, marksDirty: false);
+    final snapshot = exported;
+    if (snapshot == null || !mounted) return;
+    final ids = projectPartIds(snapshot, rootId);
+    final originals = {for (final id in ids) id: _relativePathByPartId[id]};
+    // In the folder of the originals a copy may not take the name of any of them, the root's own included.
+    if (sameFolder && originals.values.any((path) => path != null && nativeBaseNameKey(path) == nativeBaseNameKey(newPath))) {
+      setState(() => _errorMessage = '$newPath is a file of this project: a copy cannot replace it. Choose another name.');
+      return;
+    }
+    var existing = <String>[];
+    try {
+      existing = await _storageService.listNativeFiles(destination);
+    } on StorageException {
+      // The folder could not be listed: the names are still unique among the copies and the originals.
+    }
+    final paths = automaticCopyPaths(
+      rootPartId: rootId,
+      rootNewPath: newPath,
+      originalPathByPartId: originals,
+      partNameById: _partNamesIn(snapshot),
+      existingFiles: existing,
+      sameFolder: sameFolder,
+    );
+    final written = <String>[];
+    String? failure;
+    await _runGuarded(() async {
+      failure = await _writeTreeCopy(snapshot: snapshot, rootId: rootId, destination: destination, newPathByPartId: paths, written: written);
+    }, marksDirty: false);
+    if (!mounted) return;
+    if (failure != null) {
+      setState(() => _errorMessage = failure);
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(sameFolder ? 'Saved a copy as $newPath' : 'Saved a copy as $newPath in ${destination.displayName}')),
     );
   }
 
@@ -13459,6 +13633,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// seeded with `initialRelativePathByPartId` so a later Save/Save All
   /// already knows where each Part it composed in lives.
   Future<void> _openComposedProject(ProjectRoot root, String relativePath) async {
+    final testOpener = widget.debugOpenComposedProject;
+    if (testOpener != null) return testOpener(root, relativePath);
     // A server project: the base version of every file is the one read now (`RemoteStorageService.beginSession`).
     if (root is ServerProjectRoot) _remote?.beginSession(root);
     OpenedAssembly? opened;
@@ -31422,6 +31598,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
             item('Save', idle(_saveNativeFile), keys: 'Ctrl+S'),
             item('Save As…', idle(_saveAsNativeFile), keys: 'Ctrl+Shift+S'),
             item('Save All', idle(_onSaveAllPressed)),
+            item('Save all as copies…', idle(_onSaveAllAsCopiesPressed)),
             if (_remote != null) item('Copy this project to cloud storage…', idle(_onCopyToServerPressed)),
             const Divider(height: 1),
             item('Export…', idle(_exportPart)),
@@ -34089,6 +34266,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                         hasUnsavedChanges: _isDirty,
                         onOpen: _onOpenPressed,
                         onSaveAll: _onSaveAllPressed,
+                        onSaveAllAsCopies: _onSaveAllAsCopiesPressed,
                         onCopyToServer: _remote == null ? null : _onCopyToServerPressed,
                         onStartNew: _startNewPart,
                         onExportPart: _exportPart,

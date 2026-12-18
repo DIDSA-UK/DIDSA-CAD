@@ -297,6 +297,8 @@ open** (you carry on in the original). And copying the whole assembly to another
    `_projectRoot` and the dirty state unchanged; "open the copy" opens the new root; prefix/suffix names; a failed write restores
    the session.
 
+**Built (18 Dec 2026).** Items 1 and 2 (`save_copies_dialog.dart`, `PartScreen._writeTreeCopy`, `_onSaveAllAsCopiesPressed`, `_saveRootCopyKeepingOriginal`). Departures: W3's `nextAvailablePartName` counts a sequence, so the copy names are prefix + original base name + suffix (`copyRelativePath`); Save As of the root starts on "Open the copy" (today's behaviour); components get automatic names there; no link in W2's dialog (no hook); "Open the copy" only tested as a request. Not run on a device.
+
 ## Owner's answers (18 Dec 2026)
 
 1. After Change Folder in Save As they **pressed Cancel** (Save All has no folder choice, so this was the way to change folder).

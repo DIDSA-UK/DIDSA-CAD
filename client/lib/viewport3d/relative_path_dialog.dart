@@ -6,6 +6,7 @@ import '../assembly/relative_path.dart';
 import '../storage/native_file_listing.dart';
 import '../storage/project_root.dart';
 import '../storage/storage_service.dart';
+import 'after_copy_choice.dart';
 
 class _BrowseItem {
   final String name;
@@ -92,7 +93,11 @@ Future<String?> showRelativePathPromptDialog(
   ValueChanged<ProjectRoot>? onRootChanged,
   String confirmText = 'Save',
   Iterable<String> reservedPaths = const [],
+  ValueChanged<bool>? onOpenCopyChanged,
 }) async {
+  // [onOpenCopyChanged] (bug report 2026-12-18, W6): when given, the dialog offers "After copying: Open the copy / Keep working on
+  // the original" (Save As of the root), starting on Open (what Save As always did), and reports the choice here as it changes.
+  var openCopy = true;
   // [reservedPaths] (bug report 2026-12-18, W1): files other Parts are already being saved as in the same run (Save All). A name
   // that would be one of them is refused, not just warned about: the later write would replace the earlier Part's file.
   //
@@ -183,6 +188,17 @@ Future<String?> showRelativePathPromptDialog(
                 scheduleCollisionCheck(setDialogState);
               },
             ),
+            if (onOpenCopyChanged != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: AfterCopyChoice(
+                  openCopy: openCopy,
+                  onChanged: (value) {
+                    setDialogState(() => openCopy = value);
+                    onOpenCopyChanged(value);
+                  },
+                ),
+              ),
             SizedBox(
               height: 44,
               child: Padding(

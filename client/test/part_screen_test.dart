@@ -9639,6 +9639,249 @@ void main() {
     });
   });
 
+  group('W6 (bug report 2026-12-18): Save all as copies and the two kinds of Save As', () {
+    /// A root with two components, the first saved (so the project has files) and the second not.
+    Future<(_FakeDocumentBackend, _FolderRecordingStorage, List<(String, String)>)> threePartAssembly(WidgetTester tester) async {
+      final backend = _FakeDocumentBackend();
+      final storage = _FolderRecordingStorage();
+      final sketchBackend = _FakeSketchBackend();
+      final opened = <(String, String)>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PartScreen(
+            documentApi: DocumentApiClient(httpClient: MockClient((request) async => backend.handle(request))),
+            sketchApiFactory: () => SketchApiClient(httpClient: MockClient((r) async => sketchBackend.handle(r))),
+            storageService: storage,
+            debugOpenComposedProject: (root, path) async => opened.add(((root as DesktopProjectRoot).path, path)),
+          ),
+        ),
+      );
+      await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
+      await switchLens(tester, 'Assembly');
+      Future<void> createComponent() async {
+        await tapStartCommand(tester, 'Create Component');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+      }
+
+      await createComponent();
+      await _fileMenuTap(tester, 'Save All'); // the project folder is picked here; both files exist
+      await createComponent(); // unsaved: still on its automatic name
+      return (backend, storage, opened);
+    }
+
+    Future<void> openCopiesDialog(WidgetTester tester) async {
+      await _fileMenuTap(tester, 'Save all as copies…');
+      await _pumpUntil(tester, () => find.byKey(const ValueKey('save-copies-dialog')).evaluate().isNotEmpty);
+    }
+
+    Future<void> chooseOtherFolder(WidgetTester tester, _FolderRecordingStorage storage) async {
+      storage.pickOrCreateProjectRootCallCount = 1; // the base fake offers /fake/other from the second pick on
+      await tester.tap(find.byKey(const ValueKey('save-copies-change-folder')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Folder: other'), findsOneWidget);
+    }
+
+    Future<void> confirmCopies(WidgetTester tester) async {
+      await tester.tap(find.byKey(const ValueKey('save-copies-confirm')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+
+    /// What the session exports now (the fake's own route).
+    Map<String, dynamic> exportOf(_FakeDocumentBackend backend) =>
+        jsonDecode(backend.handle(http.Request('GET', Uri.parse('http://localhost/document/export/native'))).body) as Map<String, dynamic>;
+
+    Map<String, dynamic> fileJson(_FakeStorageService storage, String path) => jsonDecode(utf8.decode(storage.files[path]!)) as Map<String, dynamic>;
+
+    Set<String> partIdsOf(Map<String, dynamic> file) => {
+          for (final part in (file['document']['parts'] as List)) (part as Map)['id'] as String,
+        };
+
+    testWidgets('copies to another folder with all-new ids, and leaves the session as it was', (tester) async {
+      final (backend, storage, _) = await threePartAssembly(tester);
+      final originals = Set.of(storage.files.keys);
+      final oldIds = partIdsOf(exportOf(backend));
+      expect(oldIds.length, 3);
+      // The real backend exports each placement with the id of the Part its file holds; the fake's own leave it out.
+      for (final occurrence in backend.occurrences) {
+        occurrence['ref_part_id'] = occurrence['resolved_part_id'];
+      }
+      storage.writes.clear();
+      storage.modified.clear(); // the fake keeps one set of files for every folder: a copy must not look like a change on disk
+
+      await openCopiesDialog(tester);
+      // The list builds only the rows in view: the button counts them all.
+      expect(find.text('Copy 3 files'), findsOneWidget);
+      await chooseOtherFolder(tester, storage);
+      await confirmCopies(tester);
+
+      expect(storage.writes.map((w) => w.folder).toSet(), {'/fake/other'});
+      expect(storage.writes.length, 3);
+      final copyPaths = storage.writes.map((w) => w.path).toList();
+      expect(originals, contains(copyPaths.last), reason: 'the root is written last, after the files it references');
+      final files = {for (final path in copyPaths) path: fileJson(storage, path)};
+      final copyIds = {for (final file in files.values) ...partIdsOf(file)};
+      expect(copyIds.intersection(oldIds), isEmpty, reason: 'every Part has a new identity');
+      // The root's occurrences point at the copied children: their new ids and the new paths.
+      final rootFile = files.values.firstWhere((file) => (file['document']['parts'] as List).any((p) => (p as Map)['id'] == file['document']['root_part_id'] && (p['occurrences'] as List).isNotEmpty));
+      final rootPart = (rootFile['document']['parts'] as List).firstWhere((p) => (p as Map)['id'] == rootFile['document']['root_part_id']) as Map;
+      expect((rootPart['occurrences'] as List), isNotEmpty);
+      for (final occurrence in rootPart['occurrences'] as List) {
+        final path = (occurrence as Map)['external_ref'] as String;
+        expect(copyPaths, contains(path));
+        expect(occurrence['ref_part_id'], files[path]!['document']['root_part_id']);
+        expect(oldIds, isNot(contains(occurrence['ref_part_id'])));
+      }
+
+      // The session is the original again: the last import is the snapshot (the old ids), nothing else changed.
+      expect(partIdsOf(backend.lastImportBody!), oldIds);
+      expect(backend.lastImportBody!['document']['root_part_id'], 'part-1');
+      storage.writes.clear();
+      await _fileMenuTap(tester, 'Save All');
+      expect(storage.writes, isNotEmpty);
+      expect(storage.writes.map((w) => w.folder).toSet(), {'/fake/project'});
+    });
+
+    testWidgets('prefix and suffix name the copies; copies in the same folder leave the originals alone', (tester) async {
+      final (_, storage, _) = await threePartAssembly(tester);
+      final originals = {for (final path in storage.files.keys) path: storage.files[path]!};
+      storage.writes.clear();
+
+      await openCopiesDialog(tester);
+      await tester.enterText(find.byKey(const ValueKey('save-copies-prefix')), 'P1-');
+      await tester.enterText(find.byKey(const ValueKey('save-copies-suffix')), '-rev2');
+      await tester.pump();
+      await confirmCopies(tester);
+
+      // The root, the saved component and the one with no file yet (its automatic name).
+      final expected = {for (final base in [...originals.keys.map(stripNativeExtension), 'Component 2']) 'P1-$base-rev2.didsa'};
+      expect(storage.writes.map((w) => w.path).toSet(), expected);
+      expect(storage.writes.map((w) => w.folder).toSet(), {'/fake/project'});
+      for (final entry in originals.entries) {
+        expect(storage.files[entry.key], entry.value, reason: '${entry.key} is an original: not touched');
+      }
+    });
+
+    testWidgets('a name equal to an original file is refused in the same folder', (tester) async {
+      final (_, storage, _) = await threePartAssembly(tester);
+      final originalBases = storage.files.keys.map(stripNativeExtension).toList();
+
+      await openCopiesDialog(tester);
+      // No prefix or suffix: every default is the original itself.
+      expect(find.text('This is an original file: a copy cannot replace it'), findsWidgets);
+      expect(tester.widget<FilledButton>(find.byKey(const ValueKey('save-copies-confirm'))).onPressed, isNull);
+
+      await tester.enterText(find.byKey(const ValueKey('save-copies-suffix')), '-b');
+      await tester.pump();
+      expect(tester.widget<FilledButton>(find.byKey(const ValueKey('save-copies-confirm'))).onPressed, isNotNull);
+      // A row typed over another Part's original is refused again.
+      final rowFields = find.byWidgetPredicate((w) => w.key is ValueKey && '${(w.key as ValueKey).value}'.startsWith('save-copies-file-'));
+      await tester.enterText(rowFields.first, originalBases.first);
+      await tester.pump();
+      expect(tester.widget<FilledButton>(find.byKey(const ValueKey('save-copies-confirm'))).onPressed, isNull);
+      expect(find.text('This is an original file: a copy cannot replace it'), findsOneWidget);
+    });
+
+    testWidgets('a failed write puts the snapshot back and says what was written', (tester) async {
+      final (backend, storage, _) = await threePartAssembly(tester);
+      final oldIds = partIdsOf(exportOf(backend));
+      storage.writes.clear();
+      await openCopiesDialog(tester);
+      await tester.enterText(find.byKey(const ValueKey('save-copies-prefix')), 'Z-');
+      await tester.pump();
+      // The root is written last.
+      final rootRow = find.byKey(const ValueKey('save-copies-file-part-1'));
+      final rootBase = (tester.widget<TextField>(rootRow).controller!.text);
+      storage.failOnWrite.add('$rootBase.didsa');
+      await confirmCopies(tester);
+
+      expect(find.textContaining('Failed to copy: Permission denied'), findsOneWidget);
+      expect(find.textContaining('Already written:'), findsOneWidget);
+      expect(partIdsOf(backend.lastImportBody!), oldIds);
+      expect(backend.lastImportBody!['document']['root_part_id'], 'part-1');
+    });
+
+    testWidgets('"Open the copy" asks for the copy of the root to be opened', (tester) async {
+      final (backend, storage, opened) = await threePartAssembly(tester);
+      await openCopiesDialog(tester);
+      await chooseOtherFolder(tester, storage);
+      await tester.tap(find.byKey(const ValueKey('after-copy-open')));
+      await tester.pump();
+      await confirmCopies(tester);
+
+      // Opening goes through openAssembly, which hangs in a widget test: only the request is checked.
+      expect(opened.length, 1);
+      expect(opened.single.$1, '/fake/other');
+      expect(opened.single.$2, storage.writes.last.path);
+      // The session is the original again even though the copy is opened: a failed open leaves it usable.
+      expect(backend.lastImportBody!['document']['root_part_id'], 'part-1');
+    });
+
+    testWidgets('Save As of the root, keeping the original, writes the whole tree as a copy', (tester) async {
+      final (backend, storage, opened) = await threePartAssembly(tester);
+      final originals = {for (final path in storage.files.keys) path: storage.files[path]!};
+      final oldIds = partIdsOf(exportOf(backend));
+      storage.writes.clear();
+
+      // The Save All snackbar is still up and would queue this one behind it.
+      ScaffoldMessenger.of(tester.element(find.byType(Scaffold).first)).clearSnackBars();
+      await tester.pump();
+      await _fileMenuTap(tester, 'Save As…');
+      await tester.tap(find.byKey(const ValueKey('after-copy-keep')));
+      await tester.pump();
+      await tester.enterText(find.byType(TextFormField), 'Renamed');
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Save As'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(find.text('Saved a copy as Renamed.didsa'), findsOneWidget);
+      expect(opened, isEmpty);
+      expect(storage.writes.length, 3);
+      expect(storage.writes.last.path, 'Renamed.didsa');
+      expect(storage.writes.where((w) => w.path != 'Renamed.didsa').every((w) => w.path.endsWith('_copy.didsa')), isTrue);
+      for (final entry in originals.entries) {
+        expect(storage.files[entry.key], entry.value);
+      }
+      expect(partIdsOf(backend.lastImportBody!), oldIds);
+    });
+
+    testWidgets('Save As of the root, keeping the original, refuses the root\'s own file name', (tester) async {
+      final (_, storage, opened) = await threePartAssembly(tester);
+      final before = {for (final path in storage.files.keys) path: storage.files[path]!};
+      storage.writes.clear();
+      ScaffoldMessenger.of(tester.element(find.byType(Scaffold).first)).clearSnackBars();
+      await tester.pump();
+      await _fileMenuTap(tester, 'Save As…');
+      await tester.tap(find.byKey(const ValueKey('after-copy-keep')));
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Save As')); // the default name is the root's own file
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(storage.writes, isEmpty);
+      expect(opened, isEmpty);
+      expect(find.textContaining('a copy cannot replace it'), findsOneWidget);
+      for (final entry in before.entries) {
+        expect(storage.files[entry.key], entry.value);
+      }
+    });
+
+    testWidgets('Save As of the root still opens the copy by default', (tester) async {
+      final (_, _, opened) = await threePartAssembly(tester);
+      await _fileMenuTap(tester, 'Save As…');
+      await tester.enterText(find.byType(TextFormField), 'Renamed');
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Save As'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(opened.map((o) => o.$2), ['Renamed.didsa']);
+    });
+  });
+
   group('Shared storage S0-8: Save All on a local folder asks before overwriting a file changed on disk', () {
     Future<(_FakeDocumentBackend, _FakeStorageService)> savedOnce(WidgetTester tester) async {
       final backend = _FakeDocumentBackend();
