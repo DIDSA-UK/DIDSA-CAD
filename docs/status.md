@@ -4543,7 +4543,9 @@ From `/code-review high`, in code nobody had changed recently. Each got a widget
   tree. AI Modelling's Assembly mode never resets the session, so earlier runs' Parts (one named "Assembly" per run) stay there unseen. Save All prompts for
   them, and nothing stops two Parts getting one file name in a single Save All: the last write wins. Save As > Change Folder with the same file name is
   treated as a plain Save (the folder is not compared), and cancelling after Change Folder leaves the session pointed at the new folder. The backend's root is
-  the first Part added since the last reset, so a headset paired afterwards gets the wrong root. Plan: W1 (the fix), W2 (one Save All dialog with Change
-  folder), W3 (AI: name once, folder on the plan screen), W4 (File > Settings mid-project), W5 (VR: save only the open project, optional).
+  the first Part added since the last reset, so a headset paired afterwards gets the wrong root. Plan: W1 (the fix), W2 (Save All: this assembly in
+  place, one dialog), W3 (AI: name once with an optional file-name prefix/suffix, folder on the plan screen), W4 (File > Settings mid-project), W5 (VR:
+  save only the open project, optional), W6 (Save all as copies / Pack and Go; Save As: open the copy or keep the original). The owner's answers are in
+  the plan: they cancelled after Change Folder, then Save All asked about unexpected generic names and wrote too many files.
 - **Fixed on this branch:** the AI plan screen's "Assembly" dropdown overflowed on a phone (`isExpanded`, ellipsised items) and its button row is an
   `OverflowBar`. Test in `ai_modelling_screen_orchestration_test.dart` (fails on the old code); all `test/ai_*_test.dart` pass. Not looked at on a device.

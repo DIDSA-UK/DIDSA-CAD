@@ -6,17 +6,17 @@ pointers were checked against `main` at `40fe8b4` (CAD) / `6b6c31b` (VR). Line n
 
 **What is and is not verified.** The root cause below comes from reading the code. It was **not** reproduced end to end (that
 needs an AI provider and the real app). Every step in the chain was checked in the source, and each one is cheap to confirm with a
-widget test (W1 says which). The owner's answers to the questions at the end would tell us which of the two routes in step 4 was
-taken. The fix covers both.
+widget test (W1 says which). The owner's answers (end of this file) point to steps 4 and 5: Change Folder in Save As, then
+**Cancel**, then Save All, which asked about unexpected, mostly generic names and wrote more files than expected.
 
 ## Summary
 
 | # | Report | Root cause | Where it went |
 |---|---|---|---|
 | 1 | A saved file reopened with the geometry of an older Part | Save / Save All write **every Part in the backend session**, not only the open assembly's Parts. AI Modelling's Assembly mode never resets the session, so Parts from earlier runs are still there, unseen. Save All then asks for a file name for each of them, under titles that look like the open assembly's own Parts (every AI assembly Part is named "Assembly"). Nothing stops two Parts getting the same file in one Save All: the last write wins | **W1** |
-| 2 | Each AI part's name is asked for twice (plan screen, then once per part as it is saved) | The plan screen's name sets only the Part's name. The file-name prompt proposes `PREFIX_NNN` from the type prefix and always opens. The assembly is always named "Assembly" and never offered on the plan screen | **W3** |
+| 2 | Each AI part's name is asked for twice (plan screen, then once per part as it is saved) | The plan screen's name sets only the Part's name. The file-name prompt proposes `PREFIX_NNN` from the type prefix and always opens. The assembly is always named "Assembly" and never offered on the plan screen | **W3** (`PREFIX_NNN` kept, with an optional project prefix and suffix) |
 | 3 | Pixel overflow on the AI plan screen's "Assembly" field ("Create a new assembly file") | The dropdown sized itself to its widest item (`Insert into "<path>"`). The action-button row overflows on a phone too | **Fixed** (this branch) |
-| 4 | Save All should offer Change Folder; so should the AI plan screen | Save All asks per Part with no folder choice; the AI screen's folder is fixed by whoever opened it | **W2** (Save All), **W3** (AI) |
+| 4 | Save All should offer Change Folder; so should the AI plan screen | Save All asks per Part with no folder choice; the AI screen's folder is fixed by whoever opened it | **W2** (Save All, in place), **W6** (Save all as copies to another folder; Save As: copy and open, or copy and continue), **W3** (AI) |
 | 5 | Settings you may want mid-project (cloud storage server, ...) are only on the home screen | Neither File menu has a Settings entry; the cloud-storage message says "File > Exit, then Storage on the home screen" | **W4** |
 | 6 | (found here) The VR client's save also writes every Part in the session | Same rule as 1, but the collision cannot happen there (`project_save.gd` `auto_path` makes names unique) | **W5** (small, optional) |
 
@@ -98,7 +98,7 @@ clash, so this only matters for tidiness (W5).
    - `_saveFocusedPart`: the `names` / auto-path / targets loops take only project Parts, plus the focused Part, which is always
      in the tree;
    - `_saveFocusedPartAs` (root branch): write only project Parts' entries of `_relativePathByPartId`.
-   Parts outside the tree are never written by Save. W2 gives Save All an explicit, off-by-default way to include them.
+   Parts outside the tree are never written or offered by any save (owner's answer 4).
 4. **No two Parts on one file.** Two parts:
    - The Save All prompt (until W2) and `_autoAssignPath` treat paths already given in this run as taken. Compare them with
      `nativeBaseNameKey` / `findNativeNameCollision`, as the disk check does.
@@ -120,28 +120,26 @@ clash, so this only matters for tidiness (W5).
    - `projectPartIds`: nested sub-assembly, a cycle, an occurrence with no `resolved_part_id`;
    - AI: after a run, `_openAssembly` imports the saved assembly (the fake document API sees `importNative` with that root).
 
-## W2. One Save All dialog, with Change Folder (Flutter UX)
+## W2. Save All: save this assembly in place, in one dialog (Flutter UX)
 
-Today Save All is a prompt per un-named Part, with no folder choice and nothing saying what will be written. Replace that with
+Owner's answer 4: Save All and "save everything somewhere else" are two different functions. **Save All** overwrites the open
+assembly's own files (the root and every Part it places, at any depth) to keep unsaved changes. Moving or copying to another
+folder is **W6**. Today Save All is a prompt per un-named Part, with no indication of what will be written. Replace that with
 one dialog (`client/lib/viewport3d/save_all_dialog.dart`, new):
 
-- **Header:** "Save all to: <folder display name>" plus **Change folder…**, which uses the same picker as the Save As dialog's
-  Change Folder. Changing the folder means every row will be written there; on success the session's project folder becomes it,
-  and the stamps are re-seeded. Part ids are **kept** (question 2 below).
-- **One row per project Part** (W1 `projectPartIds`): the Part's name, an editable file name, and a status: *new* (no file
-  yet), *changed*, *unchanged*, *changed on disk* (fold `changedOnDisk` / S0-8 into the row instead of asking afterwards, with
-  Overwrite / Keep theirs per row). A Part with no file gets a proposed name from its own name, unique against the disk **and**
-  the other rows. Duplicate or invalid names show red on the row and disable Save.
-- **"Not in this assembly (N)"**, collapsed and unchecked by default. Parts in the session that the root does not place,
-  explained in one line ("made earlier in this session; not part of <root name>"). Ticking one gives it a row.
+- **Header:** "Save all in <folder display name>". There is no Change folder here; the dialog has a "Save all as copies…" link
+  that opens W6. A session with no project folder yet asks for one first, as today (`_ensureProjectRoot`).
+- **One row per project Part** (W1 `projectPartIds`, nothing else): the Part's name, its file name, and a status: *new* (no
+  file yet), *changed*, *unchanged*, *changed on disk*. Fold `changedOnDisk` / S0-8 into the row instead of asking afterwards,
+  with Overwrite / Keep theirs per row. Only *new* rows have an editable file name; a proposed name comes from the Part's name,
+  unique against the disk **and** the other rows. Duplicate or invalid names show red on the row and disable Save. *Unchanged*
+  rows are listed but not written ("N unchanged").
 - **Buttons:** Cancel · Save N files. The summary snackbar names the folder.
-- Server projects: the same dialog. Today's Change Folder (`RoutingStorageService.pickOrCreateProjectRoot`) only picks a
-  **local** folder. Keep it that way; moving into a server project is File > Copy this project to cloud storage…, and the dialog
-  can name that as the way.
+- **Server projects:** the same dialog.
 - The plain Save path (`_saveFocusedPart`) stays silent, as designed. It only gains W1's tree filter.
 
-Tests: widget tests for the dialog (rows, duplicate names disable Save, the stale section starts unchecked, Change folder
-re-checks clashes against the new folder), and one `part_screen_test` showing Save All goes through it.
+Tests: widget tests for the dialog (rows, unchanged rows not written, duplicate names disable Save, a changed-on-disk row's
+choice), and one `part_screen_test` showing Save All goes through it.
 
 ## W3. AI Assembly mode: name once, choose the folder up front (Flutter UX)
 
@@ -149,17 +147,22 @@ re-checks clashes against the new folder), and one `part_screen_test` showing Sa
    `widget.projectRoot` reads switch to it). The plan panel's first line: "Saving to: <folder>" plus **Change folder…**. A change
    reloads `_existingAssemblyFileOptions` and the existing-files summary sent to the model, and re-checks every proposed file
    name below. `_openAssembly` uses the new root.
-2. **File names on the plan screen.** Each part row gets a **File name** field next to Name / Type prefix. The default comes from
-   the Name ("Base plate" → `Base plate.didsa`); while the user has not edited it, it follows the Name. Names are unique against
-   the folder and the other rows (question 3 offers `PREFIX_NNN` instead). Add rows for the **top-level assembly** (Name and File
-   name; the Part is created with that name, not "Assembly") and for each **sub-assembly** (today shown as read-only text).
-   Invalid or duplicate names disable Confirm.
+2. **File names on the plan screen.** Owner's answer 3: keep the `PREFIX_NNN` style (`nextAvailablePartName`), and add two
+   optional fields at the top of the plan panel, **File name prefix** and **File name suffix**, for project information
+   (e.g. `P1234-` and `-A` give `P1234-PLATE_001-A.didsa`). Each part row shows a **File name** next to Name / Type prefix,
+   computed live as prefix + `PREFIX_NNN` + suffix. The user can edit it; once edited, it stops following. The sequence is
+   counted among existing files with the **same** affixes, and among the other rows: extend `nextAvailablePartName` with
+   `fileNamePrefix` / `fileNameSuffix` parameters, with unit tests in `ai_part_naming_test.dart`. Remember the last-used affixes
+   per project folder (shared preferences keyed by `root.persistedKey`). Add rows for the **top-level assembly** (Name and File
+   name, default `ASSEMBLY_NNN` with the affixes; the Part is created with the typed Name, not "Assembly") and for each
+   **sub-assembly** (today shown as read-only text). Invalid or duplicate names disable Confirm.
 3. **No second prompt.** `_savePartAfterExecution`, the sub-assembly save and `_saveAssemblyAfterExecution` write straight to the
    confirmed file names. The per-part dialog opens only when the name has become taken since the plan was confirmed (a file
    appeared meanwhile), or when the user ticks "Ask before saving each file" on the plan screen (off by default). Insert-into-
    existing keeps its overwrite confirmation, shown once on the plan screen ("will update <file>").
-4. Tests: in `ai_modelling_screen_orchestration_test.dart`, a two-part run with typed names saves `<name>.didsa` files and the
-   assembly under its typed name with **no** dialog; a clash at save time opens the dialog; Change folder on the plan screen saves
+4. Tests: in `ai_modelling_screen_orchestration_test.dart`, a two-part run with a prefix and suffix saves
+   `<prefix>PLATE_001<suffix>.didsa` etc. and the assembly under its plan-screen file name with **no** dialog, and the assembly
+   Part carries its typed name; a clash at save time opens the dialog; Change folder on the plan screen saves
    into the new folder.
 
 ## W4. Settings from the File menu, mid-project (Flutter UX)
@@ -170,7 +173,7 @@ re-checks clashes against the new folder), and one `part_screen_test` showing Sa
     `RemoteStorageService` reads the new settings at once (`isConfigured => _settings()` suggests it does). While a server project
     is open, changing the store needs a warning, and is refused while saves are queued for it ("send or discard the waiting saves
     first").
-  - **Project folder:** shows the current one; "Change…" is W2's folder change. (Or leave it out until W2 lands.)
+  - **Project folder:** shows the current one, with "Save all as copies…" (W6) as the way to another folder.
   - **AI provider** and **AI system prompt** (`AiProviderSettingsScreen`, `AiSystemPromptSettingsScreen`), **Sketcher**,
     **Mesh viewer**, **Controls**, **Background, colour and scene**, **Connect a headset**.
   - **Backend server:** shown read-only ("Connected to <address>. To change it, Exit to the home screen.").
@@ -188,7 +191,50 @@ the result (`"outside"`) and in `ProjectSave.summary`, and do not write them. Te
 (a session with an unreachable Part writes no file for it). Low priority: the VR client's own sessions come from a full-replace
 import. This only matters when the shared backend document gained Parts from another client.
 
-## Questions for the owner (each has a default the workers will use if unanswered)
+## W6. Save all as copies (Pack and Go) and the two kinds of Save As (Flutter UX)
+
+Owner's answers 2 and 4: like SOLIDWORKS, a copy can be **opened** (you carry on in the copy) or the original can be **kept
+open** (you carry on in the original). And copying the whole assembly to another folder is its own function, the start of a
+"Pack and Go" that may grow later.
+
+1. **File > Save all as copies…** (both File menus, and the link in W2's dialog). A dialog:
+   - **Destination folder** (the folder picker, local), default the current one.
+   - **File name prefix / suffix** (same fields and meaning as W3's, applied to every copy; e.g. a `-rev2` suffix copied into the
+     same folder).
+   - One row per project Part (W1 `projectPartIds` only): Part name, original file, **new file name** (editable; default prefix +
+     original name + suffix). Every row is copied in this first version. Leaving some Parts out, so the copy points at the
+     original files, is a later Pack and Go step: it needs references across folders.
+   - Clash check against the destination and the other rows, as in W2.
+   - **After copying:** ( ) **Open the copy** · ( ) **Keep working on the original** (default: keep the original, the SOLIDWORKS
+     "copy and continue").
+   - **Identity:** the copies get **new ids**, so copy and original can meet in one assembly later. Remint the **whole tree in one
+     payload**: take the full export, keep only project Parts, stamp `external_ref`s to the new paths (`stampExternalRefs`), then
+     run `remintNativeIdentity` on that one payload (it rewrites every reference to an old id, including parents' `ref_part_id` /
+     `resolved_part_id`, so the files stay consistent with each other). Import it (`importNative`), write each Part with
+     `savePart` at its new path, then either **open the copy** (`_openComposedProject` on the new root file, as the root Save As
+     does) or **re-import the original snapshot** taken at the start, which leaves the session as it was: same ids, still dirty
+     if it was. If any write fails, re-import the original snapshot and report what was written.
+2. **Save As of the root** gets the same choice: "Open the copy" (today's behaviour: reopen) or "Keep working on the original"
+   (write the reminted copy and its components, re-import the snapshot, keep the session, show "Saved a copy as …"). Save As of a
+   sub-component already keeps the original; leave it.
+3. Save As's own Change Folder stays (one file). W1 item 5 has already fixed its folder handling.
+4. Tests: copying a root with two parts and a nested sub-assembly into another folder writes four files whose ids are all new and
+   whose references resolve (compose the new root file and check the tree); "keep original" leaves `_relativePathByPartId`,
+   `_projectRoot` and the dirty state unchanged; "open the copy" opens the new root; prefix/suffix names; a failed write restores
+   the session.
+
+## Owner's answers (18 Dec 2026)
+
+1. After Change Folder in Save As they **pressed Cancel** (Save All has no folder choice, so this was the way to change folder).
+   Save All then asked about unexpected names, mostly generic, which they accepted, and the number of files written seemed too
+   high. That matches steps 4 and 5 exactly: stale Parts written into the new folder under generic names.
+2. Copy and open versus copy and continue: **both**, as in SOLIDWORKS → W6.
+3. AI file names: **keep `PREFIX_NNN`**, with an optional **prefix and suffix** for project information → W3 item 2 (and W6 uses
+   the same fields).
+4. Parts not in the open assembly: **never** include them. Split the function in two: **Save All** (overwrite the open assembly's
+   and its children's files to keep unsaved changes; W2) and **Save all as copies** (Pack and Go; W6).
+
+## Original questions (answered above)
 
 1. In the faulty run: after **Change Folder** in Save As, did you press **Save As** or **Cancel**? And in Save All, were you asked
    `Save "Assembly" as…` (or other names you did not expect)? Was that where you typed the new name? (Tells us which route in
@@ -202,12 +248,14 @@ import. This only matters when the shared backend document gained Parts from ano
 ## Worker session briefs
 
 Order: **W1 first, alone** (it touches `part_screen.dart`, `save_all.dart`, `assembly_document_client.dart` and the AI screen).
-Then **W2** and **W3** side by side (`part_screen.dart` versus `ai_modelling_screen.dart`). Then **W4** (`part_screen.dart` and
-`part_toolbar.dart`, after W2). **W5** any time (VR repo). Each starts from `main` once this branch is merged. After each session,
+Then **W2** and **W3** side by side (`part_screen.dart` versus `ai_modelling_screen.dart`). Then **W6** (after W2 and W3: it
+reuses W2's row and clash logic and W3's prefix/suffix naming), then **W4** (`part_screen.dart` and `part_toolbar.dart`). **W5**
+any time (VR repo). Each starts from `main` once this branch is merged. After each session,
 its PR gets `/code-review high`, and the commit that fixes the review gets `/code-review medium`.
 
 Size, to choose the model by: **W1 medium** (a 34k-line screen, a data-loss fix, needs careful tests); **W2 medium**; **W3
-medium**; **W4 small-medium**; **W5 small**.
+medium**; **W6 medium-large** (whole-tree remint, two outcomes, restoring the session on failure: a strong model); **W4
+small-medium**; **W5 small**.
 
 ### Brief W1: Save writes only the open project
 
@@ -229,19 +277,19 @@ Run flutter analyze and the whole flutter test suite. Add a docs/status.md entry
 your branch, push, open a PR. Say in the PR what you could not verify (nothing was run on a device or with a real AI provider).
 ```
 
-### Brief W2: one Save All dialog with Change Folder
+### Brief W2: Save All saves this assembly in place, in one dialog
 
 ```
-Repo DIDSA-UK/DIDSA-CAD, Flutter client. Read docs/bug-report-2026-12-18-plan.md sections W1 ("W1 as built" too) and W2. W1 must
-be merged first.
+Repo DIDSA-UK/DIDSA-CAD, Flutter client. Read docs/bug-report-2026-12-18-plan.md sections W1 ("W1 as built" too), W2 and the
+owner's answers. W1 must be merged first.
 
-Task: replace Save All's per-Part prompts with one dialog (client/lib/viewport3d/save_all_dialog.dart): the folder with Change
-folder…, one row per project Part (name, editable file name, status new/changed/unchanged/changed on disk with a per-row choice),
-a collapsed, unticked "Not in this assembly" section, Cancel / Save N files. Duplicate or invalid names disable Save. Changing the
-folder writes every row there and makes it the session's project folder (same Part ids) after success. Wire it into
-PartScreen._onSaveAllPressed; keep AssemblyDocumentClient.saveAll as the writer (fold its onChangedOnDisk question into the rows).
-Tests as listed in W2. Run flutter analyze and the whole suite. Status entry plus "W2 as built". Commit, push, open a PR, say what
-you could not verify.
+Task: replace Save All's per-Part prompts with one dialog (client/lib/viewport3d/save_all_dialog.dart) that saves the open
+assembly and every Part it places, in place: header "Save all in <folder>" (no Change folder; a "Save all as copies…" link that
+W6 will wire, hidden until then), one row per project Part only (name, file name editable for new rows, status
+new/changed/unchanged/changed on disk with a per-row Overwrite / Keep theirs), unchanged rows not written, duplicate or invalid
+names disable Save, Cancel / Save N files. Wire it into PartScreen._onSaveAllPressed; keep AssemblyDocumentClient.saveAll as the
+writer (fold its onChangedOnDisk question into the rows). Tests as listed in W2. Run flutter analyze and the whole suite. Status
+entry plus "W2 as built". Commit, push, open a PR, say what you could not verify.
 ```
 
 ### Brief W3: AI Assembly mode names once and chooses the folder up front
@@ -251,17 +299,33 @@ Repo DIDSA-UK/DIDSA-CAD, Flutter client, client/lib/ai/ai_modelling_screen.dart.
 W3 (and "W1 as built": W1 changed _openAssembly and the start of a run). W1 must be merged first.
 
 Task: (1) the screen keeps its own project root, shown on the plan panel with Change folder… (reloads the existing-assembly options
-and the files summary); (2) each part row, the top-level assembly and each sub-assembly get a File name field on the plan panel
-(default from the Name, unique against the folder and the other rows; the assembly Part is created with its typed name, not
+and the files summary); (2) optional File name prefix / suffix fields on the plan panel (remembered per folder), and a File name on each part
+row, the top-level assembly and each sub-assembly (default prefix + PREFIX_NNN + suffix, sequence counted among files with the
+same affixes and the other rows; extend nextAvailablePartName; the assembly Part is created with its typed name, not
 "Assembly"); (3) the per-part save dialog opens only on a clash at save time or when "Ask before saving each file" is ticked.
 Tests as listed in W3. Run flutter analyze and the whole suite. Status entry plus "W3 as built". Commit, push, open a PR, say what
 you could not verify (no real AI provider, no device).
 ```
 
+### Brief W6: Save all as copies (Pack and Go) and the two kinds of Save As
+
+```
+Repo DIDSA-UK/DIDSA-CAD, Flutter client. Read docs/bug-report-2026-12-18-plan.md sections W6 and the owner's answers, and "W1/W2/W3
+as built". W2 and W3 must be merged first.
+
+Task: (1) File > Save all as copies… (both File menus, and W2's dialog link): destination folder, file name prefix/suffix (W3's
+naming), one row per project Part with an editable new name, clash checks, and "Open the copy" / "Keep working on the original"
+(default keep). The copies get new ids by reminting the whole project tree in ONE payload (stampExternalRefs to the new paths,
+then remintNativeIdentity), importing it, writing each Part with savePart, then opening the copy or re-importing the original
+snapshot. A failed write restores the original snapshot. (2) Save As of the root offers the same two outcomes. Tests as listed in
+W6, including a compose of the copied root file. Run flutter analyze and the whole suite. Status entry plus "W6 as built".
+Commit, push, open a PR, say what you could not verify.
+```
+
 ### Brief W4: File > Settings mid-project
 
 ```
-Repo DIDSA-UK/DIDSA-CAD, Flutter client. Read docs/bug-report-2026-12-18-plan.md section W4. W2 must be merged first (both touch
+Repo DIDSA-UK/DIDSA-CAD, Flutter client. Read docs/bug-report-2026-12-18-plan.md section W4. W6 must be merged first (all touch
 part_screen.dart).
 
 Task: add File > Settings… to the touch PartToolbar File list and the desktop File menu (and at the end of Options). It opens
