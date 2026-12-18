@@ -44,4 +44,41 @@ void main() {
     final existing = ['PLATE_009.DIDSAprt', 'PLATE_010.DIDSAprt'];
     expect(nextAvailablePartName(existing, typePrefix: 'PLATE'), 'PLATE_011');
   });
+
+  group('file name prefix / suffix (bug report 2026-12-18, W3)', () {
+    test('wraps the PREFIX_NNN name in the prefix and suffix', () {
+      expect(
+        nextAvailablePartName(const [], typePrefix: 'PLATE', fileNamePrefix: 'P1234-', fileNameSuffix: '-A'),
+        'P1234-PLATE_001-A',
+      );
+    });
+
+    test('counts only existing names with the same affixes', () {
+      final existing = [
+        'P1234-PLATE_001-A.didsa',
+        'P1234-PLATE_002-A.didsa',
+        'PLATE_009.didsa', // no affixes
+        'P1234-PLATE_007-B.didsa', // other suffix
+        'P9999-PLATE_008-A.didsa', // other prefix
+      ];
+      expect(
+        nextAvailablePartName(existing, typePrefix: 'PLATE', fileNamePrefix: 'P1234-', fileNameSuffix: '-A'),
+        'P1234-PLATE_003-A',
+      );
+    });
+
+    test('affixed files do not advance a plain run, and a plain run does not advance an affixed one', () {
+      final existing = ['P1234-PLATE_005-A.didsa', 'PLATE_002.didsa'];
+      expect(nextAvailablePartName(existing, typePrefix: 'PLATE'), 'PLATE_003');
+      expect(
+        nextAvailablePartName(['PLATE_002.didsa'], typePrefix: 'PLATE', fileNamePrefix: 'P1-'),
+        'P1-PLATE_001',
+      );
+    });
+
+    test('prefix only and suffix only work, affixes match case-insensitively and are trimmed', () {
+      expect(nextAvailablePartName(['p1-plate_004.didsa'], typePrefix: 'PLATE', fileNamePrefix: ' P1- '), 'P1-PLATE_005');
+      expect(nextAvailablePartName(['PLATE_004-rev2.didsa'], typePrefix: 'PLATE', fileNameSuffix: '-REV2'), 'PLATE_005-REV2');
+    });
+  });
 }

@@ -237,6 +237,8 @@ choice), and one `part_screen_test` showing Save All goes through it.
    Part carries its typed name; a clash at save time opens the dialog; Change folder on the plan screen saves
    into the new folder.
 
+**Built (18 Dec 2026).** All four items; the panel's file-name fields and the "Ask before saving each file" checkbox are in `ai_modelling_screen.dart`, tests in `ai_modelling_screen_orchestration_test.dart` and `ai_part_naming_test.dart`. Not run with a real AI provider or on a device.
+
 ## W4. Settings from the File menu, mid-project (Flutter UX)
 
 - **File > Settings…** in both menus: the touch `PartToolbar` File list and the desktop `menu-file`. It opens a session-settings

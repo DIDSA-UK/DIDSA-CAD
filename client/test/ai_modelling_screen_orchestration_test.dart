@@ -277,8 +277,12 @@ void main() {
   completenessTests();
   matesRepairTests();
   importedSubAssemblyTests();
+  planPanelNamingTests();
 
   testWidgets('a part_manifest reply shows the confirm panel with one editable row per part', (tester) async {
+    tester.view.physicalSize = const Size(900, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final provider = _FakeAiProvider((_, __) async => const AiTurnResult(assistantText: _manifestText));
     final storage = _FakeStorageService();
     await tester.pumpWidget(
@@ -385,22 +389,19 @@ void main() {
       await tester.pumpAndSettle();
 
       // First part's save-confirm dialog.
-      expect(find.text('Save "Mounting Plate" as…'), findsOneWidget);
-      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-      await tester.pumpAndSettle();
+      // W3: saved straight to the name confirmed on the plan panel - no dialog.
+      expect(find.textContaining(' as…'), findsNothing);
 
       // Second part's save-confirm dialog.
-      expect(find.text('Save "Support Tube" as…'), findsOneWidget);
-      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-      await tester.pumpAndSettle();
+      // W3: saved straight to the name confirmed on the plan panel - no dialog.
+      expect(find.textContaining(' as…'), findsNothing);
 
       // Phase E: both parts are saved, so the assembly cycle starts on its
       // own - no further tap needed - ending at its own save-confirm
       // dialog, proposing a collision-free ASSEMBLY_### name exactly like
       // each part's own cycle did.
-      expect(find.text('Save assembly as…'), findsOneWidget);
-      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-      await tester.pumpAndSettle();
+      // W3: saved straight to the name confirmed on the plan panel - no dialog.
+      expect(find.textContaining(' as…'), findsNothing);
 
       expect(find.text('Assembly ready'), findsOneWidget);
       expect(find.textContaining('ASSEMBLY_001'), findsOneWidget);
@@ -495,10 +496,6 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('aiModellingManifestConfirm')));
       await tester.pumpAndSettle();
-      for (var i = 0; i < 3; i++) {
-        await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-        await tester.pumpAndSettle();
-      }
       expect(find.text('Assembly ready'), findsOneWidget);
       opening = true;
       onOpen();
@@ -733,6 +730,8 @@ I found one distinct part.
     await tester.tap(find.byKey(const Key('aiModellingSend')));
     await tester.pumpAndSettle();
 
+    await tester.tap(find.byKey(const Key('aiModellingManifestAskEach')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('aiModellingManifestConfirm')));
     await tester.pumpAndSettle();
 
@@ -743,7 +742,7 @@ I found one distinct part.
 
     await tester.tap(find.byKey(const Key('aiModellingOrchestrationRetry')));
     await tester.pumpAndSettle();
-
+    // The retry succeeded this time - straight through to the save dialog (asked for below), still for the *same* real Part
     // The retry succeeded this time - straight through to the save dialog,
     // still for the *same* real Part ("part-1") `createPartCalls` proves was
     // only ever created once.
@@ -864,6 +863,9 @@ I found one distinct part.
     await tester.tap(find.byKey(const Key('aiModellingSend')));
     await tester.pumpAndSettle();
 
+    // The dialogs only open when asked for (W3): tick "Ask before saving each file".
+    await tester.tap(find.byKey(const Key('aiModellingManifestAskEach')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('aiModellingManifestConfirm')));
     await tester.pumpAndSettle();
 
@@ -1142,10 +1144,6 @@ void mateTurnTests() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('aiModellingManifestConfirm')));
     await tester.pumpAndSettle();
-    for (var i = 0; i < 2; i++) {
-      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-      await tester.pumpAndSettle();
-    }
 
     // The mate turn ran before the assembly's save dialog: it listed both placed components by their real ids.
     expect(sent, hasLength(5));
@@ -1154,9 +1152,8 @@ void mateTurnTests() {
     expect(mateRequest, contains('existing:occ-plate'));
     expect(mateRequest, contains('existing:occ-tube'));
     expect(requests, contains('POST /document/parts/part-3/mates'));
-    expect(find.text('Save assembly as…'), findsOneWidget);
-    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-    await tester.pumpAndSettle();
+    // W3: saved straight to the name confirmed on the plan panel - no dialog.
+    expect(find.textContaining(' as…'), findsNothing);
     expect(find.text('1 mate added.'), findsOneWidget);
   });
 
@@ -1289,7 +1286,6 @@ Future<({List<Map<String, dynamic>> validateBodies, List<String> requests, List<
   Map<String, dynamic> Function(List<String> occurrenceIds)? statusFor,
   Future<String?> Function()? pickMatesText,
   Future<AiTurnResult> Function(List<AiChatMessage> transcript, String? systemPrompt)? providerHandler,
-  bool saveAssembly = false,
 }) async {
   var mateValidationsFailed = 0;
   SharedPreferences.setMockInitialValues({});
@@ -1379,14 +1375,6 @@ Future<({List<Map<String, dynamic>> validateBodies, List<String> requests, List<
   await tester.pumpAndSettle();
   await tester.tap(find.byKey(const Key('aiModellingManifestConfirm')));
   await tester.pumpAndSettle();
-  for (var i = 0; i < 2; i++) {
-    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-    await tester.pumpAndSettle();
-  }
-  if (saveAssembly) {
-    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-    await tester.pumpAndSettle();
-  }
   return (validateBodies: validateBodies, requests: requests, imports: imports);
 }
 
@@ -1414,9 +1402,8 @@ void importedMatesTests() {
     expect(run.requests, contains('POST /document/parts/part-3/mates'));
     expect(run.requests.lastIndexOf('POST /document/import/native'),
         lessThan(run.requests.indexOf('POST /document/parts/part-3/mates')));
-    expect(find.text('Save assembly as…'), findsOneWidget);
-    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-    await tester.pumpAndSettle();
+    // W3: saved straight to the name confirmed on the plan panel - no dialog.
+    expect(find.textContaining(' as…'), findsNothing);
     expect(find.text('1 mate added.'), findsOneWidget);
   });
 
@@ -1424,9 +1411,8 @@ void importedMatesTests() {
     final run = await _runImportedZip(tester, _importZip(mates: [_importedMate]), failMateValidation: true);
 
     expect(run.requests, isNot(contains('POST /document/parts/part-3/mates')));
-    expect(find.text('Save assembly as…'), findsOneWidget);
-    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-    await tester.pumpAndSettle();
+    // W3: saved straight to the name confirmed on the plan panel - no dialog.
+    expect(find.textContaining(' as…'), findsNothing);
     expect(find.textContaining('Saved without mates: the mates plan failed validation.'), findsOneWidget);
     expect(find.textContaining('no such face'), findsOneWidget);
     expect(find.byKey(const Key('aiModellingOpenAssembly')), findsOneWidget);
@@ -1437,9 +1423,8 @@ void importedMatesTests() {
     final run = await _runImportedZip(tester, _importZip(mates: [_importedMate]), rejectMates422: true);
 
     expect(run.requests, isNot(contains('POST /document/parts/part-3/mates')));
-    expect(find.text('Save assembly as…'), findsOneWidget);
-    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-    await tester.pumpAndSettle();
+    // W3: saved straight to the name confirmed on the plan panel - no dialog.
+    expect(find.textContaining(' as…'), findsNothing);
     expect(find.textContaining('Saved without mates: the mates plan was rejected.'), findsOneWidget);
     expect(find.textContaining('Input should be'), findsOneWidget);
     expect(find.byKey(const Key('aiModellingOpenAssembly')), findsOneWidget);
@@ -1450,8 +1435,6 @@ void importedMatesTests() {
     final run = await _runImportedZip(tester, _importZip(mates: const []));
 
     expect(run.validateBodies, hasLength(1));
-    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-    await tester.pumpAndSettle();
     expect(find.textContaining('the imported assembly plan has none'), findsOneWidget);
   });
 }
@@ -1568,13 +1551,6 @@ Future<({List<List<AiChatMessage>> sent, int matesCreated, int statusCalls})> _r
   await tester.pumpAndSettle();
   await tester.tap(find.byKey(const Key('aiModellingManifestConfirm')));
   await tester.pumpAndSettle();
-  for (var i = 0; i < 2; i++) {
-    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-    await tester.pumpAndSettle();
-  }
-  // The assembly's own save dialog.
-  await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-  await tester.pumpAndSettle();
   return (sent: sent, matesCreated: matesCreated, statusCalls: statusCalls);
 }
 
@@ -1676,8 +1652,6 @@ void completenessTests() {
                 },
       },
     );
-    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-    await tester.pumpAndSettle();
     expect(find.byKey(const Key('aiModellingCompletenessReport')), findsOneWidget);
     expect(find.textContaining('free to spin about y (through (3, 0, 0)) (meant to move: "swivels")'), findsOneWidget);
   });
@@ -1700,7 +1674,7 @@ void matesRepairTests() {
       return null;
     });
     addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
-    await _runImportedZip(tester, _importZip(mates: [_importedMate]), failMateValidation: true, saveAssembly: true);
+    await _runImportedZip(tester, _importZip(mates: [_importedMate]), failMateValidation: true);
 
     expect(find.byKey(const Key('aiModellingFixMatesExternal')), findsOneWidget);
     expect(find.byKey(const Key('aiModellingImportMates')), findsOneWidget);
@@ -1725,7 +1699,6 @@ void matesRepairTests() {
       failMateValidations: 1, // the zip's own mates fail once, the reply's do not
       pickMatesText: () async => _fixedMatesJson,
       statusFor: (ids) => {for (final id in ids) id: {'status': 'fully_constrained', 'dof': 0, 'free_motions': []}},
-      saveAssembly: true,
     );
     expect(run.requests, isNot(contains('POST /document/parts/part-3/mates')));
 
@@ -1738,9 +1711,8 @@ void matesRepairTests() {
     expect(refIds, everyElement(startsWith('existing:')));
     expect(run.requests, contains('POST /document/parts/part-3/mates'));
     // The assembly's save dialog comes up pre-filled with the file it already has, and saving it shows the result.
-    expect(find.text('Save assembly as…'), findsOneWidget);
-    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-    await tester.pumpAndSettle();
+    // W3: saved straight to the name confirmed on the plan panel - no dialog.
+    expect(find.textContaining(' as…'), findsNothing);
     expect(find.textContaining('Imported 1 mate added.'), findsOneWidget);
     expect(find.textContaining('meant to move: "swivels"'), findsNothing); // fully constrained: nothing free to annotate
     // Repaired: nothing left to fix.
@@ -1754,7 +1726,6 @@ void matesRepairTests() {
       failMateValidation: true,
       pickMatesText: () async =>
           '{"version": 1, "steps": [{"local_id": "a", "kind": "add_component", "relative_path": "PLATE_001.didsa"}]}',
-      saveAssembly: true,
     );
     await tester.tap(find.byKey(const Key('aiModellingImportMates')));
     await tester.pumpAndSettle();
@@ -1773,7 +1744,6 @@ void matesRepairTests() {
     await _runImportedZip(
       tester,
       _importZip(mates: [_importedMate]),
-      saveAssembly: true,
       statusFor: (ids) => {
         for (final entry in ids.asMap().entries)
           entry.value: entry.key == 0
@@ -1804,7 +1774,6 @@ void matesRepairTests() {
     final run = await _runImportedZip(
       tester,
       _importZip(mates: const []),
-      saveAssembly: true,
       statusFor: (ids) => {for (final id in ids) id: {'status': 'fully_constrained', 'dof': 0, 'free_motions': []}},
       providerHandler: (transcript, _) async {
         sent.add(List.of(transcript));
@@ -1826,9 +1795,8 @@ void matesRepairTests() {
         reason: 'the model is given the part plans, since it did not write them');
     expect(texts.last, contains('Placed Components:'));
     expect(run.requests, contains('POST /document/parts/part-3/mates'));
-    expect(find.text('Save assembly as…'), findsOneWidget);
-    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-    await tester.pumpAndSettle();
+    // W3: saved straight to the name confirmed on the plan panel - no dialog.
+    expect(find.textContaining(' as…'), findsNothing);
     expect(find.textContaining('1 mate added.'), findsOneWidget);
   });
 }
@@ -1936,15 +1904,10 @@ void importedSubAssemblyTests() {
     expect(find.byKey(const Key('aiModellingManifestSubAssemblies')), findsOneWidget);
     await tester.tap(find.byKey(const Key('aiModellingManifestConfirm')));
     await tester.pumpAndSettle();
-    for (var i = 0; i < 2; i++) {
-      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-      await tester.pumpAndSettle();
-    }
 
     // The parts are part-1 and part-2; the sub-assembly is part-3, saved under its own prefix before the top level.
-    expect(find.text('Save sub-assembly "Tube unit" as…'), findsOneWidget);
-    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-    await tester.pumpAndSettle();
+    // W3: saved straight to the name confirmed on the plan panel - no dialog.
+    expect(find.textContaining(' as…'), findsNothing);
     expect(storage.writtenFiles.keys, contains('TUBE_ASM_001.didsa'));
     expect(find.byKey(const Key('aiModellingSubAssemblyRow0')), findsOneWidget);
 
@@ -1960,6 +1923,248 @@ void importedSubAssemblyTests() {
     expect(imports.any((body) => body.contains(segments[0])), isTrue);
     expect(imports.any((body) => body.contains(segments[1])), isTrue, reason: 'the inner id comes from the sub-assembly build');
     expect(requests, contains('POST /document/parts/part-4/mates'));
+    expect(find.textContaining(' as…'), findsNothing);
+  });
+}
+
+/// A storage that keeps files per folder and can be told which folder "Change folder…" picks (W3).
+class _FolderStorage extends _FakeStorageService {
+  final Map<String, Set<String>> filesByFolder = {};
+  final List<({String folder, String path})> writes = [];
+  List<Object> picks = [];
+
+  @override
+  Future<List<String>> listFiles(ProjectRoot root, {String? extensionFilter}) async =>
+      (filesByFolder[(root as DesktopProjectRoot).path] ?? {}).toList();
+
+  @override
+  Future<ProjectRoot> pickOrCreateProjectRoot({String suggestedName = 'didsa/projects'}) async {
+    final next = picks.removeAt(0);
+    if (next is ProjectRoot) return next;
+    throw StorageException('cancelled');
+  }
+
+  @override
+  Future<FileHandle> writeFile(ProjectRoot root, String relativePath, Uint8List bytes, {int? baseVersion}) {
+    final folder = (root as DesktopProjectRoot).path;
+    writes.add((folder: folder, path: relativePath));
+    (filesByFolder[folder] ??= {}).add(relativePath);
+    return super.writeFile(root, relativePath, bytes, baseVersion: baseVersion);
+  }
+}
+
+/// Bug report 2026-12-18, W3: the plan panel names the files (prefix / suffix, per-row file names, the assembly's own
+/// name) and the folder once, and the saves then run without asking.
+void planPanelNamingTests() {
+  // Pumps the screen, sends one message and leaves the plan panel open (a two-part manifest). [assemblyText] is the
+  // assembly turn's reply; [onPartTurn] runs when part [n] (1-based) is asked for its plan.
+  Future<List<String>> openPanel(
+    WidgetTester tester,
+    StorageService storage, {
+    String assemblyText = _assemblyPlanText,
+    void Function(int part)? onPartTurn,
+  }) async {
+    tester.view.physicalSize = const Size(900, 2800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final createdNames = <String>[];
+    final handler = _fullOrchestrationHandler();
+    final client = DocumentApiClient(
+      httpClient: MockClient((request) async {
+        if (request.url.path == '/document/parts' && request.method == 'POST') {
+          createdNames.add((jsonDecode(request.body) as Map<String, dynamic>)['name'] as String);
+        }
+        return handler(request);
+      }),
+    );
+    final sketchClient = SketchApiClient(httpClient: MockClient(_fullOrchestrationHandler()));
+    var turnCount = 0;
+    final provider = _FakeAiProvider((_, __) async {
+      turnCount++;
+      if (turnCount == 2 || turnCount == 3) onPartTurn?.call(turnCount - 1);
+      return AiTurnResult(
+        assistantText: switch (turnCount) {
+          1 => _manifestText,
+          2 || 3 => _onePartPlanText,
+          _ => assemblyText,
+        },
+      );
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AiModellingScreen(
+          provider: provider,
+          documentApi: client,
+          sketchApi: sketchClient,
+          storageService: storage,
+          projectRoot: const DesktopProjectRoot('/tmp/project'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Assembly'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('aiModellingInput')), 'A plate and a tube');
+    await tester.tap(find.byKey(const Key('aiModellingSend')));
+    await tester.pumpAndSettle();
+    return createdNames;
+  }
+
+  String fieldText(WidgetTester tester, String key) {
+    final finder = find.byKey(Key(key));
+    final widget = tester.widget(finder);
+    return (widget is TextFormField ? widget.controller : (widget as TextField).controller)!.text;
+  }
+
+  Future<void> confirm(WidgetTester tester) async {
+    await tester.tap(find.byKey(const Key('aiModellingManifestConfirm')));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('prefix and suffix name every file, the assembly keeps its typed name, and no save dialog opens',
+      (tester) async {
+    final storage = _FakeStorageService();
+    final created = await openPanel(
+      tester,
+      storage,
+      assemblyText: '''
+```json
+{"version": 1, "steps": [
+  {"local_id": "ac1", "kind": "add_component", "relative_path": "P1-PLATE_001-A.didsa"},
+  {"local_id": "ac2", "kind": "add_component", "relative_path": "P1-TUBE_001-A.didsa"}
+]}
+```''',
+    );
+    expect(fieldText(tester, 'aiModellingManifestFile_0'), 'PLATE_001');
+    expect(fieldText(tester, 'aiModellingManifestAssemblyFile'), 'ASSEMBLY_001');
+    expect(fieldText(tester, 'aiModellingManifestAssemblyName'), 'Assembly');
+
+    await tester.enterText(find.byKey(const Key('aiModellingManifestFilePrefix')), 'P1-');
+    await tester.enterText(find.byKey(const Key('aiModellingManifestFileSuffix')), '-A');
+    await tester.pumpAndSettle();
+    expect(fieldText(tester, 'aiModellingManifestFile_0'), 'P1-PLATE_001-A');
+    expect(fieldText(tester, 'aiModellingManifestFile_1'), 'P1-TUBE_001-A');
+    expect(fieldText(tester, 'aiModellingManifestAssemblyFile'), 'P1-ASSEMBLY_001-A');
+
+    // An edited file name stops following the affixes (and the type prefix).
+    await tester.enterText(find.byKey(const Key('aiModellingManifestFile_1')), 'MY_TUBE');
+    await tester.enterText(find.byKey(const Key('aiModellingManifestFileSuffix')), '-B');
+    await tester.pumpAndSettle();
+    expect(fieldText(tester, 'aiModellingManifestFile_1'), 'MY_TUBE');
+    expect(fieldText(tester, 'aiModellingManifestFile_0'), 'P1-PLATE_001-B');
+    await tester.enterText(find.byKey(const Key('aiModellingManifestFile_1')), 'P1-TUBE_001-A');
+    await tester.enterText(find.byKey(const Key('aiModellingManifestFileSuffix')), '-A');
+    await tester.enterText(find.byKey(const Key('aiModellingManifestAssemblyName')), 'Frame');
+    await tester.pumpAndSettle();
+
+    await confirm(tester);
+
+    expect(find.textContaining(' as…'), findsNothing);
+    expect(find.text('Assembly ready'), findsOneWidget);
+    expect(
+      storage.writtenFiles.keys,
+      unorderedEquals(['P1-PLATE_001-A.didsa', 'P1-TUBE_001-A.didsa', 'P1-ASSEMBLY_001-A.didsa']),
+    );
+    expect(created, ['Mounting Plate', 'Support Tube', 'Frame']);
+    expect((await SharedPreferences.getInstance()).getStringList('ai_file_affixes:/tmp/project'), ['P1-', '-A']);
+  });
+
+  testWidgets('an invalid or duplicate file name disables Confirm', (tester) async {
+    await openPanel(tester, _FakeStorageService());
+    bool confirmEnabled() =>
+        tester.widget<FilledButton>(find.byKey(const Key('aiModellingManifestConfirm'))).onPressed != null;
+    expect(confirmEnabled(), isTrue);
+
+    await tester.enterText(find.byKey(const Key('aiModellingManifestFile_1')), 'plate_001');
+    await tester.pumpAndSettle();
+    expect(find.text('Another file in this run has this name'), findsWidgets);
+    expect(confirmEnabled(), isFalse);
+
+    await tester.enterText(find.byKey(const Key('aiModellingManifestFile_1')), '../x');
+    await tester.pumpAndSettle();
+    expect(confirmEnabled(), isFalse);
+
+    await tester.enterText(find.byKey(const Key('aiModellingManifestFile_1')), '');
+    await tester.pumpAndSettle();
+    expect(confirmEnabled(), isFalse);
+
+    await tester.enterText(find.byKey(const Key('aiModellingManifestFile_1')), 'TUBE_009');
+    await tester.pumpAndSettle();
+    expect(confirmEnabled(), isTrue);
+  });
+
+  testWidgets('a name that has become taken by save time opens the dialog for that file only', (tester) async {
+    final storage = _FakeStorageService();
+    await openPanel(
+      tester,
+      storage,
+      // The first part's plan arrives; meanwhile a file with its confirmed name appears.
+      onPartTurn: (part) {
+        if (part == 1) storage.writtenFiles['PLATE_001.didsa'] = Uint8List(0);
+      },
+    );
+    await confirm(tester);
+
+    expect(find.text('Save "Mounting Plate" as…'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, 'PLATE_007');
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await tester.pumpAndSettle();
+
+    // The next part is saved without asking.
+    expect(find.textContaining(' as…'), findsNothing);
+    expect(storage.writtenFiles.keys, containsAll(['PLATE_007.didsa', 'TUBE_001.didsa']));
+  });
+
+  testWidgets('"Ask before saving each file" brings the dialogs back', (tester) async {
+    final storage = _FakeStorageService();
+    await openPanel(tester, storage);
+    await tester.tap(find.byKey(const Key('aiModellingManifestAskEach')));
+    await tester.pumpAndSettle();
+    await confirm(tester);
+
+    expect(find.text('Save "Mounting Plate" as…'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('Save "Support Tube" as…'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await tester.pumpAndSettle();
     expect(find.text('Save assembly as…'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await tester.pumpAndSettle();
+    expect(storage.writtenFiles.keys, containsAll(['PLATE_001.didsa', 'TUBE_001.didsa', 'ASSEMBLY_001.didsa']));
+  });
+
+  testWidgets('Change folder re-checks the names and saves into the new folder; a cancelled pick changes nothing',
+      (tester) async {
+    final storage = _FolderStorage()
+      ..filesByFolder['/tmp/project'] = {'PLATE_001.didsa'}
+      ..picks = [StorageException('cancelled'), const DesktopProjectRoot('/fake/other')];
+    await openPanel(tester, storage);
+    expect(find.text('Saving to: project'), findsOneWidget);
+    expect(fieldText(tester, 'aiModellingManifestFile_0'), 'PLATE_002');
+
+    await tester.tap(find.byKey(const Key('aiModellingManifestChangeFolder')));
+    await tester.pumpAndSettle();
+    expect(find.text('Saving to: project'), findsOneWidget, reason: 'a cancelled pick changes nothing');
+
+    await tester.tap(find.byKey(const Key('aiModellingManifestChangeFolder')));
+    await tester.pumpAndSettle();
+    expect(find.text('Saving to: other'), findsOneWidget);
+    expect(fieldText(tester, 'aiModellingManifestFile_0'), 'PLATE_001', reason: 'the new folder has no PLATE files');
+
+    await confirm(tester);
+
+    expect(find.textContaining(' as…'), findsNothing);
+    expect(storage.writes.map((w) => w.folder).toSet(), {'/fake/other'});
+    expect(storage.writes.map((w) => w.path), containsAll(['PLATE_001.didsa', 'TUBE_001.didsa', 'ASSEMBLY_001.didsa']));
+  });
+
+  testWidgets('the last-used prefix and suffix are remembered per folder', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'ai_file_affixes:${const DesktopProjectRoot('/tmp/project').persistedKey}': ['P7-', '-X'],
+    });
+    await openPanel(tester, _FakeStorageService());
+    expect(fieldText(tester, 'aiModellingManifestFilePrefix'), 'P7-');
+    expect(fieldText(tester, 'aiModellingManifestFile_0'), 'P7-PLATE_001-X');
   });
 }
