@@ -19,7 +19,7 @@ import 'controls_settings_screen.dart';
 /// **Cloud storage** reads the store's address and key live (`RemoteStorageService` takes its settings from `ApiConfig` on every
 /// call), so a change needs no restart. While a server project is open the project is pinned to the store address it was opened
 /// from, so changing the store could strand it: the row is refused while saves are still queued for it, and asks first otherwise.
-class SessionSettingsScreen extends StatelessWidget {
+class SessionSettingsScreen extends StatefulWidget {
   const SessionSettingsScreen({
     super.key,
     this.remote,
@@ -47,24 +47,37 @@ class SessionSettingsScreen extends StatelessWidget {
   final Future<void> Function()? onConnectHeadset;
 
   /// Null when cloud storage may be changed now, else why not.
-  static String? cloudStorageRefusal(RemoteStorageService? remote, ProjectRoot? root) {
+  static String? cloudStorageRefusal(
+      RemoteStorageService? remote, ProjectRoot? root) {
     if (remote == null || root is! ServerProjectRoot) return null;
     final waiting = remote.statusOf(root).value.toSend;
-    return waiting > 0 ? 'Send or discard the waiting saves first ($waiting waiting).' : null;
+    return waiting > 0
+        ? 'Send or discard the waiting saves first ($waiting waiting).'
+        : null;
   }
 
-  Future<void> _push(BuildContext context, Widget Function(BuildContext) builder) =>
+  @override
+  State<SessionSettingsScreen> createState() => _SessionSettingsScreenState();
+}
+
+class _SessionSettingsScreenState extends State<SessionSettingsScreen> {
+  /// Read once, so a rebuild does not flash 'Not set' for the backend address.
+  final Future<SharedPreferences> _prefs = SharedPreferences.getInstance();
+
+  Future<void> _push(
+          BuildContext context, Widget Function(BuildContext) builder) =>
       Navigator.of(context).push(MaterialPageRoute<void>(builder: builder));
 
   Future<void> _openCloudStorage(BuildContext context) async {
-    final refusal = cloudStorageRefusal(remote, projectRoot);
+    final refusal = SessionSettingsScreen.cloudStorageRefusal(
+        widget.remote, widget.projectRoot);
     if (refusal != null) {
       ScaffoldMessenger.of(context)
         ..clearSnackBars()
         ..showSnackBar(SnackBar(content: Text(refusal)));
       return;
     }
-    if (projectRoot is ServerProjectRoot) {
+    if (widget.projectRoot is ServerProjectRoot) {
       final go = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
@@ -74,19 +87,49 @@ class SessionSettingsScreen extends StatelessWidget {
             'this project cannot be reached until you change them back.',
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
-            TextButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Continue')),
+            TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('Cancel')),
+            TextButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('Continue')),
           ],
         ),
       );
       if (go != true || !context.mounted) return;
     }
-    await _push(context, (_) => StorageScreen(httpClient: httpClient, storageServiceFactory: storageServiceFactory));
+    final before = (url: ApiConfig.storeUrl, key: ApiConfig.storeApiKey);
+    await _push(
+        context,
+        (_) => StorageScreen(
+            httpClient: widget.httpClient,
+            storageServiceFactory: widget.storageServiceFactory));
+    // The Storage screen saves on its own, so the guard is held here too: a save may have been queued while it was open. If the
+    // address or key changed meanwhile, put them back.
+    final changed =
+        ApiConfig.storeUrl != before.url || ApiConfig.storeApiKey != before.key;
+    final lateRefusal = changed
+        ? SessionSettingsScreen.cloudStorageRefusal(
+            widget.remote, widget.projectRoot)
+        : null;
+    if (lateRefusal != null) {
+      await ApiConfig.saveStore(storeUrl: before.url, storeApiKey: before.key);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+          ..clearSnackBars()
+          ..showSnackBar(SnackBar(
+              content: Text(
+                  '$lateRefusal The change to cloud storage was undone.')));
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    Widget tile(String key, IconData icon, String title, Future<void> Function()? onTap, {String? subtitle}) => ListTile(
+    Widget tile(String key, IconData icon, String title,
+            Future<void> Function()? onTap,
+            {String? subtitle}) =>
+        ListTile(
           key: ValueKey(key),
           leading: Icon(icon),
           title: Text(title),
@@ -101,23 +144,47 @@ class SessionSettingsScreen extends StatelessWidget {
         child: ListView(
           key: const ValueKey('session-settings-list'),
           children: [
-            tile('settings-cloud-storage', Icons.cloud_outlined, 'Cloud storage', () => _openCloudStorage(context)),
-            tile('settings-ai-provider', Icons.auto_awesome_outlined, 'AI provider',
-                () => _push(context, (_) => AiProviderSettingsScreen(httpClient: httpClient))),
-            tile('settings-ai-prompt', Icons.chat_outlined, 'AI system prompt',
-                () => _push(context, (_) => const AiSystemPromptSettingsScreen())),
-            tile('settings-sketcher', Icons.draw_outlined, 'Sketcher',
-                () => _push(context, (_) => SketcherSettingsScreen(storageService: storageService))),
-            tile('settings-mesh-viewer', Icons.view_in_ar_outlined, 'Mesh viewer',
+            tile('settings-cloud-storage', Icons.cloud_outlined,
+                'Cloud storage', () => _openCloudStorage(context)),
+            tile(
+                'settings-ai-provider',
+                Icons.auto_awesome_outlined,
+                'AI provider',
+                () => _push(
+                    context,
+                    (_) => AiProviderSettingsScreen(
+                        httpClient: widget.httpClient))),
+            tile(
+                'settings-ai-prompt',
+                Icons.chat_outlined,
+                'AI system prompt',
+                () => _push(
+                    context, (_) => const AiSystemPromptSettingsScreen())),
+            tile(
+                'settings-sketcher',
+                Icons.draw_outlined,
+                'Sketcher',
+                () => _push(
+                    context,
+                    (_) => SketcherSettingsScreen(
+                        storageService: widget.storageService))),
+            tile(
+                'settings-mesh-viewer',
+                Icons.view_in_ar_outlined,
+                'Mesh viewer',
                 () => _push(context, (_) => const MeshViewerSettingsScreen())),
-            tile('settings-controls', Icons.mouse_outlined, 'Controls', () => _push(context, (_) => const ControlsSettingsScreen())),
-            tile('settings-scene', Icons.palette_outlined, 'Background, colour and scene', onOpenScene),
-            tile('settings-headset', Icons.vrpano_outlined, 'Connect a headset', onConnectHeadset),
+            tile('settings-controls', Icons.mouse_outlined, 'Controls',
+                () => _push(context, (_) => const ControlsSettingsScreen())),
+            tile('settings-scene', Icons.palette_outlined,
+                'Background, colour and scene', widget.onOpenScene),
+            tile('settings-headset', Icons.vrpano_outlined, 'Connect a headset',
+                widget.onConnectHeadset),
             const Divider(height: 1),
             FutureBuilder<SharedPreferences>(
-              future: SharedPreferences.getInstance(),
+              future: _prefs,
               builder: (context, snapshot) {
-                final address = snapshot.data?.getString(ApiConfig.serverUrlPrefKey) ?? '';
+                final address =
+                    snapshot.data?.getString(ApiConfig.serverUrlPrefKey) ?? '';
                 return ListTile(
                   key: const ValueKey('settings-backend-server'),
                   leading: const Icon(Icons.dns_outlined),

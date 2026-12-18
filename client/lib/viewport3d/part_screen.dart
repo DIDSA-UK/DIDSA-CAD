@@ -17614,9 +17614,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     await _openComposedProject(root, rootPath);
   }
 
-  /// File > Open… > Cloud storage: choose a project on the store, then a file in it, and open it like any project file.
   /// Cloud storage is not set up: the Storage screen opens here, without leaving the project (bug report 2026-12-18, W4).
-  /// The user presses the same menu entry again afterwards.
+  /// If the store is set up by the time it closes, the caller carries on with what it was asked to do.
   Future<void> _openStorageSetup() =>
       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const StorageScreen()));
 
@@ -17634,12 +17633,14 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     ));
   }
 
+  /// File > Open… > Cloud storage: choose a project on the store, then a file in it, and open it like any project file.
   Future<void> _onServerProjectsPressed() async {
     setState(() => _toolbarOpen = false);
     final remote = _remote;
     if (remote == null) return;
     if (!remote.isConfigured) {
-      unawaited(_openStorageSetup());
+      await _openStorageSetup();
+      if (mounted && remote.isConfigured) await _onServerProjectsPressed();
       return;
     }
     final project = await showServerProjectsDialog(context, remote);
@@ -17705,7 +17706,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final remote = _remote;
     if (remote == null) return;
     if (!remote.isConfigured) {
-      unawaited(_openStorageSetup());
+      await _openStorageSetup();
+      if (mounted && remote.isConfigured) await _onCopyToServerPressed();
       return;
     }
     final local = _projectRoot ?? await _ensureProjectRoot();
