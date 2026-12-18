@@ -34,11 +34,31 @@ final RegExp _sequencedNamePattern = RegExp(r'^(.+)_(\d+)$');
 /// The returned string is a bare name with no extension and no directory -
 /// callers combine it with `relative_path.dart`'s `withDefaultExtension`
 /// and whatever subdirectory the project uses.
-String nextAvailablePartName(List<String> existingRelativePaths, {required String typePrefix, int padWidth = 3}) {
+///
+/// Bug report 2026-12-18, W3: [fileNamePrefix] / [fileNameSuffix] are optional project information wrapped around the
+/// name (`P1234-` and `-A` give `P1234-PLATE_001-A`). The sequence counts only existing names that carry the **same**
+/// affixes (compared case-insensitively), so `P1234-PLATE_003-A` does not advance a plain `PLATE_` run and vice versa.
+String nextAvailablePartName(
+  List<String> existingRelativePaths, {
+  required String typePrefix,
+  int padWidth = 3,
+  String fileNamePrefix = '',
+  String fileNameSuffix = '',
+}) {
   final prefix = _sanitizeTypePrefix(typePrefix);
+  final before = fileNamePrefix.trim();
+  final after = fileNameSuffix.trim();
   var maxSequence = 0;
   for (final path in existingRelativePaths) {
-    final baseName = _baseNameWithoutExtension(path);
+    var baseName = _baseNameWithoutExtension(path);
+    if (before.isNotEmpty) {
+      if (!baseName.toLowerCase().startsWith(before.toLowerCase())) continue;
+      baseName = baseName.substring(before.length);
+    }
+    if (after.isNotEmpty) {
+      if (!baseName.toLowerCase().endsWith(after.toLowerCase())) continue;
+      baseName = baseName.substring(0, baseName.length - after.length);
+    }
     final match = _sequencedNamePattern.firstMatch(baseName);
     if (match == null) continue;
     if (_sanitizeTypePrefix(match.group(1)!) != prefix) continue;
@@ -46,7 +66,7 @@ String nextAvailablePartName(List<String> existingRelativePaths, {required Strin
     if (sequence != null && sequence > maxSequence) maxSequence = sequence;
   }
   final nextSequence = maxSequence + 1;
-  return '${prefix}_${nextSequence.toString().padLeft(padWidth, '0')}';
+  return '$before${prefix}_${nextSequence.toString().padLeft(padWidth, '0')}$after';
 }
 
 /// Public form of the sanitizing `nextAvailablePartName` applies to a type

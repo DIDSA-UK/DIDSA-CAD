@@ -9,6 +9,7 @@ import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
 import '../api/document_api_client.dart';
@@ -17,6 +18,7 @@ import '../assembly/assembly_document_client.dart';
 import '../assembly/save_all.dart' show onlyProjectParts, projectPartIds;
 import '../assembly/assembly_graph_composer.dart' show AssemblyGraphCycleException;
 import '../assembly/assembly_lens.dart';
+import '../assembly/relative_path.dart';
 import '../gear/gear_preset_store.dart';
 import '../storage/native_file_listing.dart';
 import '../storage/project_root.dart';
@@ -203,6 +205,12 @@ class _PendingImage {
   const _PendingImage({required this.bytes, required this.mimeType, required this.fileName});
 }
 
+/// One file-name field on the plan panel: follows its computed default until the user edits it (bug report 2026-12-18, W3).
+class _FileNameEntry {
+  final TextEditingController controller = TextEditingController();
+  bool edited = false;
+}
+
 /// Multi-part/assembly overhaul, Phase D: one part cycle's own successful
 /// outcome - what the later assembly-authoring step (Phase E, gated on
 /// Phase D2 - not attempted by this phase) will need to reference each
@@ -303,6 +311,24 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
   AiPartManifest? _partManifest;
   List<TextEditingController> _manifestNameControllers = [];
   List<TextEditingController> _manifestPrefixControllers = [];
+
+  // Bug report 2026-12-18, W3: this screen's own project folder (seeded from `widget.projectRoot`, changed on the plan
+  // panel), and the file names the plan panel confirms. A file-name field follows its computed default until the user
+  // edits it (`_FileNameEntry.edited`).
+  ProjectRoot? _projectRoot;
+  final TextEditingController _filePrefixController = TextEditingController();
+  final TextEditingController _fileSuffixController = TextEditingController();
+  final TextEditingController _assemblyNameController = TextEditingController(text: 'Assembly');
+  List<_FileNameEntry> _partFileEntries = [];
+  List<_FileNameEntry> _subFileEntries = [];
+  _FileNameEntry _assemblyFileEntry = _FileNameEntry();
+  bool _askBeforeSavingEach = false;
+  // Set by `_confirmManifestAndGenerateAll`: what the saves write to (index-aligned with the manifest), and the name
+  // the assembly Part is created with.
+  List<String> _confirmedPartFiles = [];
+  List<String> _confirmedSubFiles = [];
+  String? _confirmedAssemblyFile;
+  String _confirmedAssemblyName = 'Assembly';
 
   // Gap-closure (`13-...md`'s own E-1): existing native files under the
   // project root, offered on the manifest-confirm panel as an "insert into
@@ -502,7 +528,7 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
   // disk don't change the way this Part's own Features/Occurrences do over
   // the course of a conversation, so there's no need to refresh it on every
   // stop/Generate the way that context is). `''` (the default) when neither
-  // `widget.storageService` nor `widget.projectRoot` is set, or the fetch
+  // `widget.storageService` nor `_projectRoot` is set, or the fetch
   // fails - no "Available Component Files" section is appended, and
   // `assemblyVocabularyText` tells the LLM to say so rather than invent a
   // path.
@@ -515,12 +541,15 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
   /// doesn't show, never blocks the manifest-confirm panel itself.
   Future<void> _loadExistingAssemblyFileOptions() async {
     final storage = widget.storageService;
-    final root = widget.projectRoot;
+    final root = _projectRoot;
     if (storage == null || root == null) return;
     try {
       final files = await storage.listNativeFiles(root);
-      if (!mounted) return;
-      setState(() => _existingAssemblyFileOptions = files..sort());
+      if (!mounted || _projectRoot != root) return;
+      setState(() {
+        _existingAssemblyFileOptions = files..sort();
+        _recomputeFileNames();
+      });
     } catch (_) {
       // Best-effort, same degrade as `_refreshAvailableComponentFiles` above.
     }
@@ -528,11 +557,11 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
 
   Future<void> _refreshAvailableComponentFiles() async {
     final storage = widget.storageService;
-    final root = widget.projectRoot;
+    final root = _projectRoot;
     if (storage == null || root == null) return;
     try {
       final summary = await summarizeAvailableComponentFilesForPrompt(storage, root);
-      if (!mounted) return;
+      if (!mounted || _projectRoot != root) return;
       setState(() => _availableComponentFilesSummary = summary);
     } catch (_) {
       // Best-effort, same degrade as `_refreshExistingPartContext`'s own
@@ -643,6 +672,7 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
   @override
   void initState() {
     super.initState();
+    _projectRoot = widget.projectRoot;
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkProviderConfigured());
     if (widget.existingPartId != null) _refreshExistingPartContext(widget.existingPartId!);
     _refreshAvailableComponentFiles();
@@ -690,6 +720,10 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
     for (final controller in _manifestPrefixControllers) {
       controller.dispose();
     }
+    _disposeFileNameEntries();
+    _filePrefixController.dispose();
+    _fileSuffixController.dispose();
+    _assemblyNameController.dispose();
     super.dispose();
   }
 
@@ -795,7 +829,10 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
         if (detectedPlan != null) _proposedPlan = detectedPlan;
         if (detectedManifest != null) _setPartManifest(detectedManifest);
       });
-      if (detectedManifest != null) unawaited(_loadExistingAssemblyFileOptions());
+      if (detectedManifest != null) {
+        unawaited(_loadExistingAssemblyFileOptions());
+        unawaited(_loadFileAffixes());
+      }
       _scrollToBottom();
     } on AiProviderException catch (e) {
       if (!mounted) return;
@@ -1087,7 +1124,7 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
         documentApi: _documentApi,
         sketchApi: _sketchApi,
         storageService: widget.storageService,
-        projectRoot: widget.projectRoot,
+        projectRoot: _projectRoot,
       );
       final result = await translator.execute(
         plan: plan,
@@ -1300,6 +1337,135 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
     _partManifest = manifest;
     _manifestNameControllers = [for (final part in manifest.parts) TextEditingController(text: part.name)];
     _manifestPrefixControllers = [for (final part in manifest.parts) TextEditingController(text: part.typePrefix)];
+    _disposeFileNameEntries();
+    _partFileEntries = [for (final _ in manifest.parts) _FileNameEntry()];
+    _subFileEntries = [for (final _ in manifest.subAssemblies) _FileNameEntry()];
+    _assemblyFileEntry = _FileNameEntry();
+    _assemblyNameController.text = 'Assembly';
+    _recomputeFileNames();
+  }
+
+  void _disposeFileNameEntries() {
+    for (final entry in [..._partFileEntries, ..._subFileEntries, _assemblyFileEntry]) {
+      entry.controller.dispose();
+    }
+    _partFileEntries = [];
+    _subFileEntries = [];
+    _assemblyFileEntry = _FileNameEntry();
+  }
+
+  /// Fills every file-name field the user has not edited with its default: prefix + `PREFIX_NNN` + suffix, unique
+  /// against the folder's files and the rows above it (the parts, then the sub-assemblies, then the assembly). An
+  /// edited field keeps its text but still counts as taken. Does not call `setState`.
+  void _recomputeFileNames() {
+    final manifest = _partManifest;
+    if (manifest == null) return;
+    final taken = <String>[..._existingAssemblyFileOptions];
+    final before = _filePrefixController.text;
+    final after = _fileSuffixController.text;
+    void next(String typePrefix, _FileNameEntry entry) {
+      if (!entry.edited) {
+        entry.controller.text =
+            nextAvailablePartName(taken, typePrefix: typePrefix, fileNamePrefix: before, fileNameSuffix: after);
+      }
+      final text = entry.controller.text.trim();
+      if (text.isNotEmpty) taken.add(withDefaultExtension(text));
+    }
+
+    for (var i = 0; i < _partFileEntries.length && i < _manifestPrefixControllers.length; i++) {
+      final typed = _manifestPrefixControllers[i].text.trim();
+      next(typed.isEmpty ? manifest.parts[i].typePrefix : typed, _partFileEntries[i]);
+    }
+    for (var i = 0; i < _subFileEntries.length; i++) {
+      next(manifest.subAssemblies[i].typePrefix, _subFileEntries[i]);
+    }
+    if (_assemblyTargetRelativePath == null) next('ASSEMBLY', _assemblyFileEntry);
+  }
+
+  /// One problem message (or `null`) per file-name field: the parts, then the sub-assemblies, then the assembly (the
+  /// last is `null` when inserting into an existing file). A name that is not a usable relative path, or that another row
+  /// already uses, is a problem; a name that is already on disk is not (the save asks then).
+  ({List<String?> parts, List<String?> subs, String? assembly}) _fileNameProblems() {
+    final seen = <String, int>{};
+    void count(_FileNameEntry e) {
+      final text = e.controller.text.trim();
+      if (text.isEmpty) return;
+      seen.update(nativeBaseNameKey(withDefaultExtension(text)), (n) => n + 1, ifAbsent: () => 1);
+    }
+
+    String? problem(_FileNameEntry e) {
+      final text = e.controller.text.trim();
+      final invalid = validateProjectRelativePath(text);
+      if (invalid != null) return invalid;
+      if ((seen[nativeBaseNameKey(withDefaultExtension(text))] ?? 0) > 1) return 'Another file in this run has this name';
+      return null;
+    }
+
+    for (final e in [..._partFileEntries, ..._subFileEntries]) {
+      count(e);
+    }
+    if (_assemblyTargetRelativePath == null) count(_assemblyFileEntry);
+    return (
+      parts: [for (final e in _partFileEntries) problem(e)],
+      subs: [for (final e in _subFileEntries) problem(e)],
+      assembly: _assemblyTargetRelativePath == null ? problem(_assemblyFileEntry) : null,
+    );
+  }
+
+  static String _affixesKey(ProjectRoot root) => 'ai_file_affixes:${root.persistedKey}';
+
+  /// Fills the prefix / suffix fields with what was last used in this folder (nothing remembered leaves them as
+  /// typed), then recomputes the defaults. Best effort: preferences that cannot be read are no loss.
+  Future<void> _loadFileAffixes() async {
+    final root = _projectRoot;
+    if (root == null) return;
+    try {
+      final saved = (await SharedPreferences.getInstance()).getStringList(_affixesKey(root));
+      // Never replace what the user has typed meanwhile.
+      if (!mounted || saved == null || saved.length != 2 || _projectRoot != root) return;
+      if (_filePrefixController.text.isNotEmpty || _fileSuffixController.text.isNotEmpty) return;
+      setState(() {
+        _filePrefixController.text = saved[0];
+        _fileSuffixController.text = saved[1];
+        _recomputeFileNames();
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _saveFileAffixes() async {
+    final root = _projectRoot;
+    if (root == null) return;
+    try {
+      await (await SharedPreferences.getInstance())
+          .setStringList(_affixesKey(root), [_filePrefixController.text.trim(), _fileSuffixController.text.trim()]);
+    } catch (_) {}
+  }
+
+  /// "Change folder…" on the plan panel: the files, the "Available Component Files" summary and every default name
+  /// follow the new folder. A cancelled pick (`StorageException`) changes nothing.
+  Future<void> _changeProjectFolder() async {
+    final storage = widget.storageService;
+    if (storage == null || _orchestrating) return;
+    final ProjectRoot picked;
+    try {
+      picked = await storage.pickOrCreateProjectRoot();
+    } on StorageException {
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _projectRoot = picked;
+      _existingAssemblyFileOptions = [];
+      _assemblyTargetRelativePath = null;
+      _availableComponentFilesSummary = '';
+      // The affixes belong to a folder: the new one starts empty unless it remembers some.
+      _filePrefixController.clear();
+      _fileSuffixController.clear();
+      _recomputeFileNames();
+    });
+    await _loadExistingAssemblyFileOptions();
+    await _refreshAvailableComponentFiles();
+    await _loadFileAffixes();
   }
 
   /// "Back to chat" from the confirm-parts panel, before any generation has
@@ -1313,6 +1479,7 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
     for (final controller in _manifestPrefixControllers) {
       controller.dispose();
     }
+    _disposeFileNameEntries();
     setState(() {
       _partManifest = null;
       _importedBundle = null;
@@ -1358,8 +1525,17 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
       assumptions: manifest.assumptions,
       subAssemblies: manifest.subAssemblies,
     );
+    final problems = _fileNameProblems();
+    if (problems.parts.any((m) => m != null) || problems.subs.any((m) => m != null) || problems.assembly != null) return;
+    String confirmed(_FileNameEntry e) => withDefaultExtension(e.controller.text.trim());
+    unawaited(_saveFileAffixes());
     setState(() {
       _partManifest = edited;
+      _confirmedPartFiles = [for (final e in _partFileEntries) confirmed(e)];
+      _confirmedSubFiles = [for (final e in _subFileEntries) confirmed(e)];
+      _confirmedAssemblyFile = _assemblyTargetRelativePath == null ? confirmed(_assemblyFileEntry) : null;
+      _confirmedAssemblyName =
+          _assemblyNameController.text.trim().isEmpty ? 'Assembly' : _assemblyNameController.text.trim();
       _orchestrating = true;
       _currentPartIndex = 0;
       _savedAssemblyParts = [];
@@ -1432,15 +1608,11 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
     required StorageService storage,
   }) async {
     if (!mounted) return;
-    final existingFiles = await storage.listNativeFiles(root);
-    final proposedName = nextAvailablePartName(existingFiles, typePrefix: entry.typePrefix);
-    setState(() => _orchestrationStatus = null);
-    if (!mounted) return;
-    final confirmedPath = await showRelativePathPromptDialog(
-      context,
+    final confirmedPath = await _resolveSavePath(
+      confirmed: index < _confirmedPartFiles.length ? _confirmedPartFiles[index] : null,
+      fallbackTypePrefix: entry.typePrefix,
       title: 'Save "${entry.name}" as…',
-      initialValue: proposedName,
-      storageService: storage,
+      storage: storage,
       root: root,
     );
     if (confirmedPath == null) {
@@ -1475,6 +1647,37 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
     await _runPartCycle(_currentPartIndex);
   }
 
+  /// The path a built file is saved under (bug report 2026-12-18, W3): the name confirmed on the plan panel, straight, with
+  /// no prompt. The save-path dialog opens only when that name is taken on disk now (a file appeared since the plan was
+  /// confirmed), when "Ask before saving each file" is ticked, or when no name was confirmed (then it proposes
+  /// `PREFIX_NNN`). `null` is a cancelled dialog. [overwriteIntended] is for a file the user chose to update.
+  Future<String?> _resolveSavePath({
+    required String? confirmed,
+    required String fallbackTypePrefix,
+    required String title,
+    required StorageService storage,
+    required ProjectRoot root,
+    bool overwriteIntended = false,
+  }) async {
+    final existing = await storage.listNativeFiles(root);
+    if (!mounted) return null;
+    setState(() => _orchestrationStatus = null);
+    final taken = confirmed != null && findNativeNameCollision(confirmed, existing) != null;
+    if (confirmed != null && !_askBeforeSavingEach && (!taken || overwriteIntended)) return confirmed;
+    return showRelativePathPromptDialog(
+      context,
+      title: title,
+      initialValue: (confirmed != null && (!taken || overwriteIntended)) ? confirmed : nextAvailablePartName(
+            existing,
+            typePrefix: fallbackTypePrefix,
+            fileNamePrefix: _filePrefixController.text,
+            fileNameSuffix: _fileSuffixController.text,
+          ),
+      storageService: storage,
+      root: root,
+    );
+  }
+
   /// One full part cycle: ask the assistant for exactly this one part's
   /// plan (a synthetic, visible `user`-role turn - "real information fed
   /// to the LLM", the same framing `_appendStoppedRunToTranscript` already
@@ -1505,7 +1708,7 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
       _finishPartOrchestration();
       return;
     }
-    final root = widget.projectRoot;
+    final root = _projectRoot;
     final storage = widget.storageService;
     if (root == null || storage == null) {
       _stopOrchestrationWithError(
@@ -1592,7 +1795,7 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
         documentApi: _documentApi,
         sketchApi: _sketchApi,
         storageService: widget.storageService,
-        projectRoot: widget.projectRoot,
+        projectRoot: _projectRoot,
       );
       final translation = await translator.execute(
         plan: plan,
@@ -1685,16 +1888,14 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
     String? fixedRelativePath,
   }) async {
     if (!mounted) return;
-    final proposedName = fixedRelativePath ??
-        nextAvailablePartName(await storage.listNativeFiles(root), typePrefix: 'ASSEMBLY');
-    setState(() => _orchestrationStatus = null);
-    if (!mounted) return;
-    final confirmedPath = await showRelativePathPromptDialog(
-      context,
+    final confirmedPath = await _resolveSavePath(
+      confirmed: fixedRelativePath ?? _confirmedAssemblyFile,
+      fallbackTypePrefix: 'ASSEMBLY',
       title: 'Save assembly as…',
-      initialValue: proposedName,
-      storageService: storage,
+      storage: storage,
       root: root,
+      // Inserting into an existing assembly overwrites its file on purpose (the plan panel said "will update").
+      overwriteIntended: fixedRelativePath != null,
     );
     if (confirmedPath == null) {
       await _prepareOrchestrationRetry(partId: assemblyPartId, saveOnly: true, isAssembly: true);
@@ -1741,7 +1942,7 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
   /// no-auto-rollback-on-failure posture and its retry behavior (E-2's own
   /// half of the same gap-closure as `_runPartCycle`'s own D-1 doc comment).
   Future<void> _runAssemblyCycle() async {
-    final root = widget.projectRoot;
+    final root = _projectRoot;
     final storage = widget.storageService;
     if (root == null || storage == null || _savedAssemblyParts.isEmpty || !mounted) return;
     final importedSubs = _importedBundle?.subAssemblyJson.length ?? 0;
@@ -1876,7 +2077,7 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
       if (assemblyPartId == null) {
         if (!mounted) return;
         setState(() => _orchestrationStatus = 'Creating the assembly...');
-        final assemblyPart = await _documentApi.createPart('Assembly');
+        final assemblyPart = await _documentApi.createPart(_confirmedAssemblyName);
         assemblyPartId = assemblyPart.id;
       }
 
@@ -2135,14 +2336,11 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
   }) async {
     if (!mounted) return;
     final entry = _importedBundle!.manifest.subAssemblies[index];
-    final proposedName = nextAvailablePartName(await storage.listNativeFiles(root), typePrefix: entry.typePrefix);
-    setState(() => _orchestrationStatus = null);
-    if (!mounted) return;
-    final confirmedPath = await showRelativePathPromptDialog(
-      context,
+    final confirmedPath = await _resolveSavePath(
+      confirmed: index < _confirmedSubFiles.length ? _confirmedSubFiles[index] : null,
+      fallbackTypePrefix: entry.typePrefix,
       title: 'Save sub-assembly "${entry.name}" as…',
-      initialValue: proposedName,
-      storageService: storage,
+      storage: storage,
       root: root,
     );
     if (confirmedPath == null) {
@@ -2487,7 +2685,7 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
   Future<void> _openAssembly() async {
     final assemblyPartId = _assemblyPartId;
     final assemblyPath = _assemblyRelativePath;
-    final root = widget.projectRoot;
+    final root = _projectRoot;
     if (assemblyPartId == null || assemblyPath == null || root == null || !mounted || _openingAssembly) return;
     setState(() => _openingAssembly = true);
     try {
@@ -2604,6 +2802,7 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
     for (final controller in _manifestPrefixControllers) {
       controller.dispose();
     }
+    _disposeFileNameEntries();
     setState(() {
       _orchestrating = false;
       _partManifest = null;
@@ -2888,7 +3087,7 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
   Future<void> _importMates() async {
     final map = _importedLocalIdToRealId;
     final assemblyPartId = _assemblyPartId;
-    final root = widget.projectRoot;
+    final root = _projectRoot;
     final storage = widget.storageService;
     if (map == null || assemblyPartId == null || root == null || storage == null || _repairingMates) return;
 
@@ -2982,7 +3181,7 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
   /// over the same file.
   Future<void> _addMatesWithInAppAi() async {
     final assemblyPartId = _assemblyPartId;
-    final root = widget.projectRoot;
+    final root = _projectRoot;
     final storage = widget.storageService;
     if (assemblyPartId == null || root == null || storage == null || _repairingMates) return;
     setState(() => _repairingMates = true);
@@ -3061,6 +3260,7 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
       _setPartManifest(bundle.manifest);
     });
     unawaited(_loadExistingAssemblyFileOptions());
+    unawaited(_loadFileAffixes());
   }
 
   /// External-LLM hand-off (inbound leg): reads a plan JSON back in from a
@@ -3449,6 +3649,7 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
   /// save-gate itself uses one step later.
   Widget _buildManifestConfirm(BuildContext context) {
     final manifest = _partManifest!;
+    _problems = _fileNameProblems();
     return Padding(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -3461,11 +3662,15 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
               children: [
           Text('Found ${manifest.parts.length} part(s)', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 4),
+          _buildFolderLine(context),
+          const SizedBox(height: 4),
           Text(
-            'Review and edit the name/type prefix for each part below, then confirm to generate and '
+            'Review and edit the name, type prefix and file name for each part below, then confirm to generate and '
             'save every part in sequence.',
             style: TextStyle(color: AiPalette.of(context).muted),
           ),
+          const SizedBox(height: 12),
+          _buildAffixFields(),
           const SizedBox(height: 12),
           if (manifest.assumptions.isNotEmpty) ...[
             Text('Assumptions', key: const Key('aiModellingManifestAssumptions'), style: Theme.of(context).textTheme.titleSmall),
@@ -3496,10 +3701,23 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
               'assembly places them like parts.',
               style: TextStyle(color: AiPalette.of(context).muted),
             ),
-            for (final sub in manifest.subAssemblies)
+            for (var i = 0; i < manifest.subAssemblies.length && i < _subFileEntries.length; i++)
               Padding(
-                padding: const EdgeInsets.only(bottom: 2),
-                child: Text('- ${sub.name} (${sub.typePrefix})'),
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: Text('${manifest.subAssemblies[i].name} (${manifest.subAssemblies[i].typePrefix})')),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _buildFileNameField(
+                        key: Key('aiModellingManifestSubFile_$i'),
+                        entry: _subFileEntries[i],
+                        errorText: _problems.subs[i],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             const SizedBox(height: 12),
           ],
@@ -3526,10 +3744,25 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
                     child: Text('Insert into "$path"', overflow: TextOverflow.ellipsis),
                   ),
               ],
-              onChanged: (value) => setState(() => _assemblyTargetRelativePath = value),
+              onChanged: (value) => setState(() {
+                _assemblyTargetRelativePath = value;
+                _recomputeFileNames();
+              }),
             ),
             const SizedBox(height: 12),
           ],
+          _buildAssemblyRows(context),
+          const SizedBox(height: 8),
+          CheckboxListTile(
+            key: const Key('aiModellingManifestAskEach'),
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            dense: true,
+            title: const Text('Ask before saving each file'),
+            value: _askBeforeSavingEach,
+            onChanged: (value) => setState(() => _askBeforeSavingEach = value ?? false),
+          ),
+          const Divider(),
           for (var index = 0; index < manifest.parts.length; index++) ...[
             if (index > 0) const Divider(),
             _buildManifestPartRow(manifest.parts[index], index),
@@ -3560,13 +3793,108 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
               else
                 FilledButton(
                   key: const Key('aiModellingManifestConfirm'),
-                  onPressed: _confirmManifestAndGenerateAll,
+                  onPressed: _fileNamesValid ? _confirmManifestAndGenerateAll : null,
                   child: const Text('Confirm & Generate All'),
                 ),
             ],
           ),
         ],
       ),
+    );
+  }
+
+  // The file-name problems of the current build, computed once in `_buildManifestConfirm` for its rows.
+  ({List<String?> parts, List<String?> subs, String? assembly}) _problems = (parts: const [], subs: const [], assembly: null);
+
+  bool get _fileNamesValid {
+    final problems = _problems;
+    return !problems.parts.any((m) => m != null) && !problems.subs.any((m) => m != null) && problems.assembly == null;
+  }
+
+  Widget _buildFolderLine(BuildContext context) {
+    final root = _projectRoot;
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            'Saving to: ${root?.displayName ?? 'no folder chosen'}',
+            key: const Key('aiModellingManifestFolder'),
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        if (widget.storageService != null)
+          TextButton(
+            key: const Key('aiModellingManifestChangeFolder'),
+            onPressed: _changeProjectFolder,
+            child: const Text('Change folder…'),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildAffixFields() {
+    return Row(
+      children: [
+        Expanded(
+          child: TextField(
+            key: const Key('aiModellingManifestFilePrefix'),
+            controller: _filePrefixController,
+            onChanged: (_) => setState(_recomputeFileNames),
+            decoration: const InputDecoration(labelText: 'File name prefix', hintText: 'e.g. P1234-'),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: TextField(
+            key: const Key('aiModellingManifestFileSuffix'),
+            controller: _fileSuffixController,
+            onChanged: (_) => setState(_recomputeFileNames),
+            decoration: const InputDecoration(labelText: 'File name suffix', hintText: 'e.g. -A'),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFileNameField({required Key key, required _FileNameEntry entry, String? errorText}) {
+    return TextFormField(
+      key: key,
+      controller: entry.controller,
+      onChanged: (value) => setState(() {
+        // Clearing the field hands it back to its default.
+        entry.edited = value.trim().isNotEmpty;
+        _recomputeFileNames();
+      }),
+      decoration: InputDecoration(labelText: 'File name', suffixText: kNativeFileExtension, errorText: errorText),
+    );
+  }
+
+  /// The top-level assembly: its Part's name and its file name, or, when inserting into an existing file, just which
+  /// file will be updated.
+  Widget _buildAssemblyRows(BuildContext context) {
+    final target = _assemblyTargetRelativePath;
+    if (target != null) {
+      return Text('Assembly: will update $target', key: const Key('aiModellingManifestWillUpdate'));
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: TextFormField(
+            key: const Key('aiModellingManifestAssemblyName'),
+            controller: _assemblyNameController,
+            decoration: const InputDecoration(labelText: 'Assembly name'),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: _buildFileNameField(
+            key: const Key('aiModellingManifestAssemblyFile'),
+            entry: _assemblyFileEntry,
+            errorText: _problems.assembly,
+          ),
+        ),
+      ],
     );
   }
 
@@ -3591,11 +3919,18 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
                             child: TextFormField(
                               key: Key('aiModellingManifestPrefix_$index'),
                               controller: _manifestPrefixControllers[index],
+                              onChanged: (_) => setState(_recomputeFileNames),
                               decoration: const InputDecoration(labelText: 'Type prefix'),
                             ),
                           ),
                         ],
                       ),
+                      if (index < _partFileEntries.length)
+                        _buildFileNameField(
+                          key: Key('aiModellingManifestFile_$index'),
+                          entry: _partFileEntries[index],
+                          errorText: _problems.parts[index],
+                        ),
                       const SizedBox(height: 4),
                       Text(entry.summary, style: TextStyle(color: AiPalette.of(context).muted, fontSize: 12)),
                     ],
