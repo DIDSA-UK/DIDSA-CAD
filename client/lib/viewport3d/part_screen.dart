@@ -12887,15 +12887,15 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       final parts = ((fullSessionExport['document'] as Map?)?['parts'] as List?) ?? const [];
       // Bug report 2026-12-18 (W1): the open assembly's own tree (and the focused Part) only. Other Parts in the backend session
       // (earlier AI Modelling runs) were silently given files and written into the folder.
-      final rootPartId = _part?.id;
-      final inProject = rootPartId == null ? null : projectPartIds(fullSessionExport, rootPartId);
+      final inProject = _savablePartIds(fullSessionExport);
       final names = <String, String>{
         for (final raw in parts)
           if (raw is Map && raw['id'] is String && (inProject == null || inProject.contains(raw['id']) || raw['id'] == focusPartId))
             raw['id'] as String: (raw['name'] as String?) ?? 'Part',
       };
-      // A Part outside the tree (a component whose placement was deleted) is no longer unsaved work Save could write: it used to
-      // be given a file here, which cleared its mark. If it is placed again it has no file in the folder, so the check below writes it.
+      // A Part Save may not write (outside the tree, and with no file of its own to write in place: a component made and then
+      // unplaced before it was ever saved) is no longer unsaved work: it used to be given a file here, which cleared its mark.
+      // If it is placed again it has no file in the folder, so the check below writes it then.
       if (inProject != null) {
         setState(() {
           bool outside(String id) => !inProject.contains(id) && id != focusPartId;
@@ -17087,6 +17087,27 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     return candidate;
   }
 
+  /// Bug report 2026-12-18 (W1): the Parts Save and Save All may write. That is the root's tree ([projectPartIds]), plus a Part
+  /// outside it that already has its own file in this project and unsaved edits (its placement was deleted: its file is written
+  /// in place, so the edits are not lost if it is placed again). Never another Part the backend session holds (earlier AI
+  /// Modelling runs). Null, meaning "do not filter", when the root is unknown or not in [export] (a session replaced
+  /// meanwhile): then nothing is judged from a tree that cannot be read.
+  Set<String>? _savablePartIds(Map<String, dynamic> export) {
+    final rootId = _part?.id;
+    if (rootId == null) return null;
+    final document = export['document'];
+    final inSession = <String>{
+      for (final part in (document is Map && document['parts'] is List ? document['parts'] as List : const []))
+        if (part is Map && part['id'] is String) part['id'] as String,
+    };
+    if (!inSession.contains(rootId)) return null;
+    return {
+      ...projectPartIds(export, rootId),
+      for (final id in _dirtyPartIds)
+        if (inSession.contains(id) && _relativePathByPartId.containsKey(id) && !_neverWrittenPartIds.contains(id)) id,
+    };
+  }
+
   /// "Save All" (`PartToolbar.onSaveAll`, `docs/assembly-scope.md` §6 Phase
   /// 15): writes every Part currently loaded in this session back to its
   /// own file. For any Part id missing from [_relativePathByPartId], prompts
@@ -17112,8 +17133,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final parts = ((exported['document'] as Map?)?['parts'] as List?) ?? const [];
     // Bug report 2026-12-18 (W1): only the open assembly's own tree. The backend session can hold other Parts (earlier AI
     // Modelling runs): Save All asked for names for them and wrote them, and one given the assembly's file name replaced it.
-    final rootPartId = _part?.id;
-    final inProject = rootPartId == null ? null : projectPartIds(exported, rootPartId);
+    final inProject = _savablePartIds(exported);
     bool belongs(String partId) => inProject == null || inProject.contains(partId);
     var relativePathByPartId = Map.of(_relativePathByPartId);
     for (final partRaw in parts) {
@@ -17142,10 +17162,12 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       for (final entry in relativePathByPartId.entries)
         if (belongs(entry.key)) entry.key: entry.value,
     };
-    // Two project Parts already on one file (paths carried in from elsewhere): the second is asked for another name here, or
-    // `saveAll` would refuse every time with no way to fix it.
+    // Two project Parts already on one file (paths carried in from elsewhere): one is asked for another name here, or `saveAll`
+    // would refuse every time with no way to fix it. Never the root: it keeps its file (renaming it would leave the other Part
+    // in the assembly's file, the very failure of this bug report). A new name is the session's only once its file is written.
+    final renamedByClash = <String, String>{};
     for (var shared = findSharedFile(toSave); shared != null; shared = findSharedFile(toSave)) {
-      final clashingId = shared.secondPartId;
+      final clashingId = shared.secondPartId == _part?.id ? shared.firstPartId : shared.secondPartId;
       final sharedPath = shared.relativePath;
       String partName = 'Component';
       for (final partRaw in parts) {
@@ -17168,10 +17190,17 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         return;
       }
       toSave = {...toSave, clashingId: path};
-      relativePathByPartId = {...relativePathByPartId, clashingId: path};
+      renamedByClash[clashingId] = path;
     }
-    setState(() => _relativePathByPartId = relativePathByPartId);
     if (toSave.isEmpty) return;
+    void keepRenamesThatWereWritten(Iterable<String> writtenPaths) {
+      final written = writtenPaths.toSet();
+      final kept = {
+        for (final entry in renamedByClash.entries)
+          if (written.contains(entry.value)) entry.key: entry.value,
+      };
+      if (kept.isNotEmpty && mounted) setState(() => _relativePathByPartId = {..._relativePathByPartId, ...kept});
+    }
 
     SaveAllResult? result;
     var clashed = false;
@@ -17196,6 +17225,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     });
     if (!mounted) return;
     if (clashed && root is ServerProjectRoot) {
+      keepRenamesThatWereWritten(toSave.values); // held in the queue as one commit, every file in it
       // The clash holds this Save All's files in the queue, the root's among them: its rows are keyed by it.
       if (_part != null && relativePathByPartId.containsKey(_part!.id)) setState(() => _rootFileRoot = root);
       await _resolveServerConflicts(root);
@@ -17203,6 +17233,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     }
     final saveResult = result;
     if (saveResult == null) return;
+    keepRenamesThatWereWritten([...saveResult.savedRelativePaths, ...saveResult.queuedRelativePaths]);
     if (saveResult.cancelled) {
       ScaffoldMessenger.of(context)
         ..clearSnackBars()

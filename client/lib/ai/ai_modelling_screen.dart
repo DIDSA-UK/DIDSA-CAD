@@ -2494,9 +2494,11 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
       final session = await _documentApi.exportNative();
       final document = session['document'];
       final inSession = <String>{
-        for (final part in (document is Map ? document['parts'] as List? : null) ?? const [])
+        for (final part in (document is Map && document['parts'] is List ? document['parts'] as List : const []))
           if (part is Map && part['id'] is String) part['id'] as String,
       };
+      // No Parts read at all: an export this screen does not understand. Open without the trim rather than refuse.
+      if (inSession.isEmpty) throw const FormatException('the session export lists no Parts');
       if (!inSession.contains(assemblyPartId)) {
         if (mounted) {
           ScaffoldMessenger.maybeOf(context)?.showSnackBar(
@@ -2511,10 +2513,11 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
           if (id != null && inSession.contains(id)) id,
       };
       await _documentApi.importNative(onlyProjectParts(session, keep, rootPartId: assemblyPartId));
-    } on ApiException catch (e) {
+    } catch (e) {
+      // Any failure (the backend, the network, a payload of another shape): the assembly still opens, untidied.
       if (mounted) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          SnackBar(content: Text('Opening the assembly without tidying the session first: ${e.message}')),
+          SnackBar(content: Text('Opening the assembly without tidying the session first: ${e is ApiException ? e.message : e}')),
         );
       }
     } finally {

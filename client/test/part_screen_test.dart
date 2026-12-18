@@ -9551,11 +9551,13 @@ void main() {
             storageService: storage,
             initialPartId: 'part-1',
             initialProjectRoot: storage.root,
-            initialRelativePathByPartId: {'part-1': 'Shared.didsa', 'part-2': 'shared.DIDSAprt'},
+            // The root second: it must still keep the file and the other Part be renamed (renaming the root would leave the
+            // component in the assembly's file).
+            initialRelativePathByPartId: {'part-2': 'Shared.didsa', 'part-1': 'shared.DIDSAprt'},
           ),
         ),
       );
-      await _pumpUntil(tester, () => find.text('Shared').evaluate().isNotEmpty);
+      await _pumpUntil(tester, () => find.text('shared').evaluate().isNotEmpty);
 
       await _fileMenuTap(tester, 'Save All');
       expect(find.text('Save "Bracket" as…'), findsOneWidget);
@@ -9567,7 +9569,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
 
-      expect(storage.files.keys, containsAll(['Shared.didsa', 'Bracket.didsa']));
+      expect(storage.files.keys, containsAll(['shared.DIDSAprt', 'Bracket.didsa']));
+      expect(jsonDecode(utf8.decode(storage.files['shared.DIDSAprt']!))['document']['root_part_id'], 'part-1');
       expect(find.textContaining('Nothing was written'), findsNothing);
     });
 

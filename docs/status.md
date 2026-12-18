@@ -4565,3 +4565,6 @@ From `/code-review high`, in code nobody had changed recently. Each got a widget
 - **Review of W1** (`/code-review high`, PR #483): five findings, all fixed (plan, "Review of W1"). Open Assembly keeps the Parts the AI screen still refers
   to, never empties a session whose assembly was reopened meanwhile, and cannot run twice at once; plain Save drops out-of-tree Parts from the unsaved
   marks; Save All asks for a new name when two Parts already share a file. +4 tests, each failing first.
+- **Review of the fix commit** (`/code-review medium`): six findings, all fixed (plan, "Review of the fix commit"). The clash prompt never renames the root;
+  a Part outside the tree that already has its own file and unsaved edits is still written in place (`_savablePartIds`); no filtering when the root is not in
+  the export; Open Assembly opens untrimmed on any error or an unreadable export; a clash rename is kept only once its file is written. +1 test, one changed.

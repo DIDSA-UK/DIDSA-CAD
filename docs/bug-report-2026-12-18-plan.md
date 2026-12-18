@@ -175,6 +175,21 @@ Five findings, all on this change, all fixed:
 Tests: `part_screen_test.dart` +2 (findings 4 and 5) and `ai_modelling_screen_orchestration_test.dart` +2 (findings 2 and 3).
 Each failed on the code before the fix.
 
+#### Review of the fix commit (`/code-review medium` on `99a0960`)
+
+Six findings, all fixed:
+1. **The clash prompt could rename the root.** It took whichever Part came second, and the root then left its own file to the
+   other Part: the original failure. The root now always keeps the file. (Test: the shared-file test now has the root second.)
+2. **Dropping "outside the tree" marks lost edits to an already-saved component whose placement was deleted.** Save and Save
+   All now also write a Part outside the tree that already has its own file and unsaved edits, in place (`_savablePartIds`).
+   Only a Part with no file of its own loses its marks. *Not tested: it needs an edit inside a component in a widget test.*
+3. **A root missing from the export made every other Part "outside" and cleared their marks.** `_savablePartIds` now returns
+   null (no filtering) when the root is not in the export. *Not tested.*
+4. **An export of an unexpected shape made Open Assembly refuse for good.** With no Parts read, it opens without the trim. (Test.)
+5. **Open Assembly caught only `ApiException`.** Any error now shows the "without tidying" note and still opens.
+6. **A name chosen in the clash prompt was the session's before its file was written.** It is now recorded only for a file
+   Save All wrote or queued. *Not tested.*
+
 ## W2. Save All: save this assembly in place, in one dialog (Flutter UX)
 
 Owner's answer 4: Save All and "save everything somewhere else" are two different functions. **Save All** overwrites the open
@@ -334,7 +349,9 @@ Repo DIDSA-UK/DIDSA-CAD, Flutter client in client/. Read only docs/bug-report-20
 (430k tokens): read ~200 lines around the lines below; grep -n the symbol if a line has drifted.
 
 Task: replace Save All's per-Part name prompts with ONE dialog, new file client/lib/viewport3d/save_all_dialog.dart.
-- Rows: projectPartIds(export, rootId) only (client/lib/assembly/save_all.dart). Each row: Part name, file name, status:
+- Rows: the Parts PartScreen._savablePartIds(export) returns (the root's tree, plus an unplaced Part with its own file and
+  unsaved edits; null means the root is not in the export: then every Part, as before). Keep _onSaveAllPressed's clash prompt
+  (two Parts on one file: never rename the root; record a new name only once written), folded into the dialog's rows. Each row: Part name, file name, status:
   new (no entry in _relativePathByPartId, or _neverWrittenPartIds), changed (_unsavedPartIds), unchanged, changed on disk
   (AssemblyDocumentClient.changedOnDisk). Only "new" rows have an editable file name. The default is the Part name made unique
   against the folder listing AND the other rows; use the same rule as _autoAssignPath (part_screen.dart:17053). Validate with

@@ -530,6 +530,16 @@ void main() {
       expect(find.textContaining('no longer open in the session'), findsOneWidget);
     });
 
+    testWidgets('an export it cannot read still opens the assembly, untrimmed', (tester) async {
+      final imported = await runToReady(tester, () => {'schema_version': 2, 'document': 'unexpected'}, () {});
+      await tester.tap(find.byKey(const Key('aiModellingOpenAssembly')));
+      await tester.pump();
+      await tester.pump();
+
+      expect(imported, isEmpty);
+      expect(find.byType(PartScreen, skipOffstage: false), findsOneWidget);
+    });
+
     testWidgets('a second tap while it trims does not trim or open again', (tester) async {
       final imported = await runToReady(tester, () => _sessionWithAnEarlierRun, () {});
       await tester.tap(find.byKey(const Key('aiModellingOpenAssembly')));
