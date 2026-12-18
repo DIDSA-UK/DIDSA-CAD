@@ -9244,6 +9244,10 @@ void main() {
     testWidgets('W4: a store change made while saves got queued behind the Storage screen is undone', (tester) async {
       SharedPreferences.setMockInitialValues({'project_store_url': 'https://store.test', 'project_store_api_key': 'store-key'});
       await tester.runAsync(ApiConfig.load);
+      addTearDown(() async {
+        SharedPreferences.setMockInitialValues({});
+        await ApiConfig.load(); // ApiConfig is static: leave it as the other tests expect it
+      });
       await pumpServerScreen(tester);
       await tapFileMenu(tester, 'Settings…');
       await tester.tap(find.byKey(const ValueKey('settings-cloud-storage')));
