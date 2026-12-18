@@ -4591,3 +4591,10 @@ From `/code-review high`, in code nobody had changed recently. Each got a widget
 - `PartScreen._writeTreeCopy`: snapshot, `onlyProjectParts`, `stampExternalRefs` (new paths), `remintNativeIdentityWithMap`, `importNative`, `savePart` children first (`assembly/save_copies.dart`). Keep = re-import the snapshot (screen fields untouched); Open = `_openComposedProject`. Any failure re-imports the snapshot and names the files already written.
 - Save As of the root: its dialog gets the same choice (starts on Open = old behaviour). Keep writes the whole tree as a copy: the root at the typed name, components under automatic names (`_copy`, `_copy2`, never a name in use), snackbar "Saved a copy as …". Sub-component Save As unchanged.
 - Tests: `part_screen_test.dart` group "W6" (7), `save_copies_test.dart` (3). Not tested: "Open the copy" itself (`openAssembly` hangs in widget tests): only that the reopen is requested (`PartScreen.debugOpenComposedProject`). Nothing run on a device or against a real backend; W2's dialog has no link to this yet (it left no hook).
+
+### W4: File > Settings… mid-project (bug report 2026-12-18; Flutter)
+- `viewport3d/session_settings_screen.dart` (new): rows push Cloud storage (`StorageScreen`), AI provider, AI system prompt, Sketcher, Mesh viewer, Controls; Background/colour/scene and Connect a headset via callbacks from `PartScreen`; the backend address is read-only ("To change it, Exit to the home screen.").
+- Menus: touch File list (`PartToolbar.onSettings`, before Exit); desktop `menu-file` and the end of `menu-options`. "Set up cloud storage first…" now opens `StorageScreen` (open from cloud, copy to cloud).
+- Cloud storage reads `ApiConfig` live, so a change needs no restart; with a server project open it asks first and is refused while saves are queued (`SessionSettingsScreen.cloudStorageRefusal`).
+- Tests: `part_screen_test.dart` +4 (menu entry, confirm, refusal with a queued save, not-set-up opens `StorageScreen`).
+- Not verified: no device; the look on a phone; the store change was tested against fakes, not a live store.

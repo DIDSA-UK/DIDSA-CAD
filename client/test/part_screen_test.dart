@@ -23,6 +23,7 @@ import 'package:didsa_cad_client/assembly/assembly_lens.dart';
 import 'package:didsa_cad_client/assembly/reference_report.dart';
 import 'package:didsa_cad_client/assembly/relative_path.dart';
 import 'package:didsa_cad_client/sketch/sketch_screen.dart';
+import 'package:didsa_cad_client/config.dart';
 import 'package:didsa_cad_client/storage/file_cache.dart';
 import 'package:didsa_cad_client/storage/file_handle.dart';
 import 'package:didsa_cad_client/storage/routing_storage_service.dart';
@@ -31,6 +32,8 @@ import 'package:didsa_cad_client/storage/server/store_client.dart';
 import 'package:didsa_cad_client/storage/project_root.dart';
 import 'package:didsa_cad_client/storage/storage_service.dart';
 import 'support/fake_project_store.dart';
+import 'package:didsa_cad_client/home/storage_screen.dart';
+import 'package:didsa_cad_client/viewport3d/session_settings_screen.dart';
 import 'support/in_memory_stores.dart';
 import 'package:didsa_cad_client/assembly/assembly_tree_model.dart';
 import 'package:didsa_cad_client/viewport3d/assembly_tree_helpers.dart';
@@ -9190,6 +9193,105 @@ void main() {
         for (final part in (parent['document'] as Map)['parts'] as List)
           for (final o in (part as Map)['occurrences'] as List) (o as Map)['external_ref'],
       ], ['Left Bracket.didsa']);
+    });
+
+    // Bug report 2026-12-18 (W4): File > Settings…
+    testWidgets('W4: File > Settings… opens the settings screen, with the backend address read-only', (tester) async {
+      SharedPreferences.setMockInitialValues({'server_url': 'https://backend.test'});
+      await pumpServerScreen(tester);
+      await tapFileMenu(tester, 'Settings…');
+      await _pumpUntil(tester, () => find.byKey(const ValueKey('session-settings-list')).evaluate().isNotEmpty);
+      for (final key in ['cloud-storage', 'ai-provider', 'ai-prompt', 'sketcher', 'mesh-viewer', 'controls', 'scene', 'headset']) {
+        expect(find.byKey(ValueKey('settings-$key')), findsOneWidget, reason: key);
+      }
+      expect(find.text('Connected to https://backend.test. To change it, Exit to the home screen.'), findsOneWidget);
+    });
+
+    testWidgets('W4: Cloud storage in Settings… asks first while a server project is open, then opens the Storage screen', (tester) async {
+      await pumpServerScreen(tester);
+      await tapFileMenu(tester, 'Settings…');
+      await tester.tap(find.byKey(const ValueKey('settings-cloud-storage')));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Change cloud storage?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(StorageScreen), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('settings-cloud-storage')));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.text('Continue'));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(StorageScreen), findsOneWidget);
+    });
+
+    testWidgets('W4: a change to cloud storage is refused while saves are waiting to be sent', (tester) async {
+      store.maxFileBytes = 10;
+      await tester.runAsync(() async {
+        await expectLater(remote.writeFile(root, 'big.didsa', Uint8List(50)), throwsA(isA<StorageException>()));
+        await Future<void>.delayed(Duration.zero);
+      });
+      expect(remote.statusOf(root).value.toSend, 1);
+      expect(SessionSettingsScreen.cloudStorageRefusal(remote, root), contains('Send or discard the waiting saves first'));
+      await pumpServerScreen(tester);
+      await tapFileMenu(tester, 'Settings…');
+      await tester.tap(find.byKey(const ValueKey('settings-cloud-storage')));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.textContaining('Send or discard the waiting saves first'), findsOneWidget);
+      expect(find.text('Change cloud storage?'), findsNothing);
+      expect(find.byType(StorageScreen), findsNothing);
+    });
+
+    testWidgets('W4: a store change made while saves got queued behind the Storage screen is undone', (tester) async {
+      SharedPreferences.setMockInitialValues({'project_store_url': 'https://store.test', 'project_store_api_key': 'store-key'});
+      await tester.runAsync(ApiConfig.load);
+      addTearDown(() async {
+        SharedPreferences.setMockInitialValues({});
+        await ApiConfig.load(); // ApiConfig is static: leave it as the other tests expect it
+      });
+      await pumpServerScreen(tester);
+      await tapFileMenu(tester, 'Settings…');
+      await tester.tap(find.byKey(const ValueKey('settings-cloud-storage')));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.text('Continue'));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(StorageScreen), findsOneWidget);
+      store.maxFileBytes = 10;
+      await tester.runAsync(() async {
+        await ApiConfig.saveStore(storeUrl: 'https://other.test', storeApiKey: 'k2');
+        await expectLater(remote.writeFile(root, 'big.didsa', Uint8List(50)), throwsA(isA<StorageException>()));
+        await Future<void>.delayed(Duration.zero);
+      });
+      Navigator.of(tester.element(find.byType(StorageScreen))).pop();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(ApiConfig.storeUrl, 'https://store.test');
+      expect(find.textContaining('The change to cloud storage was undone'), findsOneWidget);
+    });
+
+    testWidgets('W4: Copy to cloud storage with no store set up opens the Storage screen, not a message to go Exit', (tester) async {
+      final unset = RemoteStorageService(
+        settings: () => const StoreSettings(url: '', apiKey: '', deviceName: 'Desktop'),
+        httpClient: store.client,
+        syncStore: InMemorySyncStore(),
+        fileCache: InMemoryFileCache(),
+      );
+      final backend = _FakeDocumentBackend();
+      final sketchBackend = _FakeSketchBackend();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PartScreen(
+            documentApi: DocumentApiClient(httpClient: MockClient((request) async => backend.handle(request))),
+            sketchApiFactory: () => SketchApiClient(httpClient: MockClient((r) async => sketchBackend.handle(r))),
+            storageService: RoutingStorageService(local: _FakeStorageService(), remote: unset),
+          ),
+        ),
+      );
+      await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
+      await tapFileMenu(tester, 'Copy this project to cloud storage…');
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(StorageScreen), findsOneWidget);
+      expect(find.textContaining('File > Exit'), findsNothing);
     });
 
     Future<void> openCloudFromMenu(WidgetTester tester) async {
