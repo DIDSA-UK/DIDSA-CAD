@@ -52,7 +52,7 @@ import '../assembly/references_sheet.dart';
 import '../assembly/relative_path.dart';
 import '../assembly/rename_file.dart';
 import '../assembly/remint_identity.dart';
-import '../assembly/save_all.dart' show ChangedOnDiskChoice, projectPartIds, stampExternalRefs;
+import '../assembly/save_all.dart' show ChangedOnDiskChoice, findSharedFile, projectPartIds, stampExternalRefs;
 import 'assembly_component_selection_drawer.dart';
 import 'component_context_menu.dart';
 import 'component_gizmo.dart';
@@ -12894,6 +12894,15 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
           if (raw is Map && raw['id'] is String && (inProject == null || inProject.contains(raw['id']) || raw['id'] == focusPartId))
             raw['id'] as String: (raw['name'] as String?) ?? 'Part',
       };
+      // A Part outside the tree (a component whose placement was deleted) is no longer unsaved work Save could write: it used to
+      // be given a file here, which cleared its mark. If it is placed again it has no file in the folder, so the check below writes it.
+      if (inProject != null) {
+        setState(() {
+          bool outside(String id) => !inProject.contains(id) && id != focusPartId;
+          _dirtyPartIds.removeWhere(outside);
+          _neverWrittenPartIds.removeWhere(outside);
+        });
+      }
 
       // A Part with no file yet gets one now, named like Create Component names them, so the file that is
       // saved never points at a component file that was not written.
@@ -17129,10 +17138,39 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     }
     if (!mounted) return;
     setState(() => _relativePathByPartId = relativePathByPartId);
-    final toSave = {
+    var toSave = {
       for (final entry in relativePathByPartId.entries)
         if (belongs(entry.key)) entry.key: entry.value,
     };
+    // Two project Parts already on one file (paths carried in from elsewhere): the second is asked for another name here, or
+    // `saveAll` would refuse every time with no way to fix it.
+    for (var shared = findSharedFile(toSave); shared != null; shared = findSharedFile(toSave)) {
+      final clashingId = shared.secondPartId;
+      final sharedPath = shared.relativePath;
+      String partName = 'Component';
+      for (final partRaw in parts) {
+        if (partRaw is Map && partRaw['id'] == clashingId && partRaw['name'] is String) partName = partRaw['name'] as String;
+      }
+      final path = await showRelativePathPromptDialog(
+        context,
+        title: 'Save "$partName" as…',
+        initialValue: stripNativeExtension(sharedPath.split('/').last),
+        storageService: _storageService,
+        root: root,
+        reservedPaths: [
+          for (final entry in toSave.entries)
+            if (entry.key != clashingId) entry.value,
+        ],
+      );
+      if (!mounted) return;
+      if (path == null) {
+        setState(() => _errorMessage = '"$partName" has the same file as another part ($sharedPath). Nothing was saved.');
+        return;
+      }
+      toSave = {...toSave, clashingId: path};
+      relativePathByPartId = {...relativePathByPartId, clashingId: path};
+    }
+    setState(() => _relativePathByPartId = relativePathByPartId);
     if (toSave.isEmpty) return;
 
     SaveAllResult? result;

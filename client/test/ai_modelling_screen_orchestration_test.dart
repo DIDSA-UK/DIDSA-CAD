@@ -448,6 +448,101 @@ void main() {
     },
   );
 
+  // Review of W1 (bug report 2026-12-18): Open Assembly trims the session before it opens.
+  group('Open Assembly trims safely', () {
+    Future<List<Map<String, dynamic>>> runToReady(WidgetTester tester, Map<String, dynamic> Function() sessionAtOpen, void Function() onOpen) async {
+      var opening = false;
+      final imported = <Map<String, dynamic>>[];
+      final handler = _fullOrchestrationHandler();
+      final client = DocumentApiClient(
+        httpClient: MockClient((request) async {
+          if (opening && request.url.path == '/document/export/native' && request.url.queryParameters['part_id'] == null) {
+            return http.Response(jsonEncode(sessionAtOpen()), 200);
+          }
+          if (opening && request.url.path == '/document/import/native') {
+            imported.add(jsonDecode(request.body) as Map<String, dynamic>);
+          }
+          return handler(request);
+        }),
+      );
+      var turnCount = 0;
+      final provider = _FakeAiProvider((_, __) async {
+        turnCount++;
+        return AiTurnResult(
+          assistantText: switch (turnCount) {
+            1 => _manifestText,
+            2 || 3 => _onePartPlanText,
+            _ => _assemblyPlanText,
+          },
+        );
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AiModellingScreen(
+            provider: provider,
+            documentApi: client,
+            sketchApi: SketchApiClient(httpClient: MockClient(_fullOrchestrationHandler())),
+            storageService: _FakeStorageService(),
+            projectRoot: const DesktopProjectRoot('/tmp/project'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Assembly'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('aiModellingInput')), 'A plate and a tube');
+      await tester.tap(find.byKey(const Key('aiModellingSend')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('aiModellingManifestConfirm')));
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 3; i++) {
+        await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('Assembly ready'), findsOneWidget);
+      opening = true;
+      onOpen();
+      return imported;
+    }
+
+    testWidgets('an assembly no longer in the session is not opened, and the session is not emptied', (tester) async {
+      final imported = await runToReady(
+        tester,
+        () => {
+          'schema_version': 2,
+          'document': {
+            'id': 'doc',
+            'root_part_id': 'reopened',
+            'parts': [
+              {'id': 'reopened', 'name': 'Assembly', 'occurrences': []},
+            ],
+          },
+          'sketches': [],
+        },
+        () {},
+      );
+      await tester.tap(find.byKey(const Key('aiModellingOpenAssembly')));
+      await tester.pump();
+      await tester.pump();
+
+      expect(imported, isEmpty);
+      expect(find.byType(PartScreen, skipOffstage: false), findsNothing);
+      expect(find.textContaining('no longer open in the session'), findsOneWidget);
+    });
+
+    testWidgets('a second tap while it trims does not trim or open again', (tester) async {
+      final imported = await runToReady(tester, () => _sessionWithAnEarlierRun, () {});
+      await tester.tap(find.byKey(const Key('aiModellingOpenAssembly')));
+      await tester.tap(find.byKey(const Key('aiModellingOpenAssembly')), warnIfMissed: false);
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+
+      expect(imported, hasLength(1));
+      expect(find.byType(PartScreen, skipOffstage: false), findsOneWidget);
+    });
+  });
+
   testWidgets('a validation failure on one part stops the whole run with a visible error, dismiss enabled',
       (tester) async {
     final client = DocumentApiClient(

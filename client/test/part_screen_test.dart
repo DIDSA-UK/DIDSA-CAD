@@ -9504,6 +9504,73 @@ void main() {
       expect(storage.files.keys.where((path) => path.toLowerCase().startsWith('assembly')), isEmpty);
     });
 
+    // Review of W1: Save no longer gives a Part outside the tree a file, so it must not keep it marked unsaved for ever.
+    testWidgets('a component whose placement is gone does not keep the screen unsaved after Save', (tester) async {
+      final (backend, _) = await assemblyWithAStalePart(tester);
+      await _fileMenuTap(tester, 'Save All');
+      await tapStartCommand(tester, 'Create Component');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      // The new component's placement is deleted: its Part stays in the session, never written and placed by nothing.
+      final newPartId = backend.extraParts.keys.last;
+      backend.occurrences.removeWhere((o) => o['resolved_part_id'] == newPartId);
+      await _fileMenuTap(tester, 'Save');
+      await tester.pump(const Duration(milliseconds: 250));
+
+      await _fileMenuTap(tester, 'New');
+      expect(find.text('Start a new project?'), findsNothing);
+    });
+
+    // Review of W1: two project Parts already on one file made every Save All refuse with no way to fix it.
+    testWidgets('Save All asks for another name when two Parts already share a file, then saves', (tester) async {
+      final backend = _FakeDocumentBackend(
+        seedOccurrences: [
+          {
+            'id': 'occ-1',
+            'external_ref': 'Shared.didsa',
+            'resolved_part_id': 'part-2',
+            'name_override': null,
+            'transform': {
+              'translation': [0.0, 0.0, 0.0],
+              'rotation_axis': [0.0, 0.0, 1.0],
+              'rotation_angle_degrees': 0.0,
+            },
+            'suppressed': false,
+            'hidden': false,
+            'fixed': false,
+          },
+        ],
+      )..extraParts['part-2'] = {'id': 'part-2', 'name': 'Bracket', 'occurrences': <Map<String, dynamic>>[]};
+      final storage = _FakeStorageService();
+      final sketchBackend = _FakeSketchBackend();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PartScreen(
+            documentApi: DocumentApiClient(httpClient: MockClient((request) async => backend.handle(request))),
+            sketchApiFactory: () => SketchApiClient(httpClient: MockClient((r) async => sketchBackend.handle(r))),
+            storageService: storage,
+            initialPartId: 'part-1',
+            initialProjectRoot: storage.root,
+            initialRelativePathByPartId: {'part-1': 'Shared.didsa', 'part-2': 'shared.DIDSAprt'},
+          ),
+        ),
+      );
+      await _pumpUntil(tester, () => find.text('Shared').evaluate().isNotEmpty);
+
+      await _fileMenuTap(tester, 'Save All');
+      expect(find.text('Save "Bracket" as…'), findsOneWidget);
+      expect(find.textContaining('Another part in this save is already'), findsOneWidget);
+      await tester.enterText(find.byType(TextFormField), 'Bracket');
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(storage.files.keys, containsAll(['Shared.didsa', 'Bracket.didsa']));
+      expect(find.textContaining('Nothing was written'), findsNothing);
+    });
+
     testWidgets('Save As: Change Folder, then Cancel, leaves the session in its own folder', (tester) async {
       final (_, storage) = await assemblyWithAStalePart(tester);
       await _fileMenuTap(tester, 'Save All');

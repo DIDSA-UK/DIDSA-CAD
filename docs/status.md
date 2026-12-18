@@ -4562,3 +4562,6 @@ From `/code-review high`, in code nobody had changed recently. Each got a widget
 - Tests (each failed first): `assembly_document_client_test.dart` +5, `relative_path_dialog_test.dart` +1, `part_screen_test.dart` +3 (group "W1 (bug report
   2026-12-18)"), the AI end-to-end test checks the trimmed import. Not tested: Save As of the root to another folder under the same name (its reopen hangs
   in widget tests). Nothing run on a device or with a real AI provider. Not done: resetting the document when an Assembly-mode run starts (see the plan).
+- **Review of W1** (`/code-review high`, PR #483): five findings, all fixed (plan, "Review of W1"). Open Assembly keeps the Parts the AI screen still refers
+  to, never empties a session whose assembly was reopened meanwhile, and cannot run twice at once; plain Save drops out-of-tree Parts from the unsaved
+  marks; Save All asks for a new name when two Parts already share a file. +4 tests, each failing first.

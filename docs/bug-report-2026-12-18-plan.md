@@ -157,6 +157,24 @@ clash, so this only matters for tidiness (W5).
 - **Not tested:** Save As of the root to another folder under the same name. It now takes the copy-and-reopen branch, whose
   reopen goes through `openAssembly` (the same widget-test hang). Nothing was run on a device or with a real AI provider.
 
+#### Review of W1 (`/code-review high` on PR #483)
+
+Five findings, all on this change, all fixed:
+1. **Open Assembly dropped Parts the AI screen still refers to.** These are the stopped run's retry Part, the Undo banner's
+   Part, and a multi-body result. They are now kept, outside the tree; Save never writes them. *Not tested: setting those ids
+   needs a multi-body run in the same widget test.*
+2. **An assembly no longer in the session emptied it.** This happens when it was reopened from its file under new ids. Now
+   Open Assembly does nothing to the session and says to use File > Open.
+3. **A second tap during the trim trimmed and opened twice.** The button is off while it runs (`_openingAssembly`).
+4. **Plain Save left a never-written Part outside the tree marked unsaved for ever.** For example, a new component whose
+   placement was then deleted. Save now drops such Parts from the unsaved sets. If one is placed again, it has no file, so the
+   next Save writes it.
+5. **Two project Parts already on one file made every Save All refuse.** Save All now asks for another name for the second
+   one (with `reservedPaths`), and saves.
+
+Tests: `part_screen_test.dart` +2 (findings 4 and 5) and `ai_modelling_screen_orchestration_test.dart` +2 (findings 2 and 3).
+Each failed on the code before the fix.
+
 ## W2. Save All: save this assembly in place, in one dialog (Flutter UX)
 
 Owner's answer 4: Save All and "save everything somewhere else" are two different functions. **Save All** overwrites the open
