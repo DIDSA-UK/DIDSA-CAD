@@ -12,6 +12,8 @@
 /// it worked but produce an assembly that can't actually be reopened.
 library;
 
+import 'relative_path.dart' show nativeBaseNameKey;
+
 /// Rewrites every Occurrence's own `external_ref` across every Part in
 /// [documentPayload] (a full-session `DocumentApiClient.exportNative()`
 /// snapshot, no `partId`) to the now-fully-known root-relative path of
@@ -64,6 +66,72 @@ Map<String, dynamic> _stampOccurrence(
     ...occurrence,
     'external_ref': relativePath,
   };
+}
+
+/// Bug report 2026-12-18 (W1): the Parts that belong to the project whose root is [rootPartId] in [documentPayload] (a full-session
+/// `exportNative()` snapshot): the root itself plus every Part reachable through Occurrences' `resolved_part_id`, at any depth.
+/// Cycles are safe. The backend session can hold other Parts (AI Modelling's Assembly mode adds to the session run after run), and
+/// Save / Save All must never write those: one of them given the open assembly's file name overwrote it. A root that is not in
+/// the payload gives just `{rootPartId}`.
+Set<String> projectPartIds(Map<String, dynamic> documentPayload, String rootPartId) {
+  final document = documentPayload['document'];
+  final parts = document is Map ? document['parts'] : null;
+  final placed = <String, List<String>>{};
+  for (final part in parts is List ? parts : const []) {
+    if (part is! Map || part['id'] is! String) continue;
+    placed[part['id'] as String] = [
+      for (final occurrence in (part['occurrences'] as List?) ?? const [])
+        if (occurrence is Map && occurrence['resolved_part_id'] is String) occurrence['resolved_part_id'] as String,
+    ];
+  }
+  final reached = <String>{rootPartId};
+  final pending = [rootPartId];
+  while (pending.isNotEmpty) {
+    for (final child in placed[pending.removeLast()] ?? const <String>[]) {
+      if (reached.add(child)) pending.add(child);
+    }
+  }
+  return reached;
+}
+
+/// [documentPayload] cut down to the Parts in [keepPartIds], with [rootPartId] as its root: what "Open Assembly" imports after an
+/// AI Modelling run, so the session holds that assembly's tree and nothing else (and the backend's root, which a paired headset
+/// reads, is the assembly). The legacy top-level `hidden_feature_ids` (the old root's) is dropped; sketches are kept as they are
+/// (one no Part uses is harmless).
+Map<String, dynamic> onlyProjectParts(
+  Map<String, dynamic> documentPayload,
+  Set<String> keepPartIds, {
+  required String rootPartId,
+}) {
+  final document = documentPayload['document'];
+  if (document is! Map) return documentPayload;
+  final parts = (document['parts'] as List?) ?? const [];
+  return {
+    for (final entry in documentPayload.entries)
+      if (entry.key != 'hidden_feature_ids' && entry.key != 'document') entry.key: entry.value,
+    'document': {
+      ...document,
+      'root_part_id': rootPartId,
+      'parts': [
+        for (final part in parts)
+          if (part is Map && keepPartIds.contains(part['id'])) part,
+      ],
+    },
+  };
+}
+
+/// Bug report 2026-12-18 (W1): two Part ids in [relativePathByPartId] whose files would be the same one (compared like the Open
+/// list compares names: `nativeBaseNameKey`), or null when every Part has its own file. Save All writes nothing when this is
+/// not null: the second write would silently replace the first.
+({String firstPartId, String secondPartId, String relativePath})? findSharedFile(Map<String, String> relativePathByPartId) {
+  final ownerByKey = <String, String>{};
+  for (final entry in relativePathByPartId.entries) {
+    final key = nativeBaseNameKey(entry.value);
+    final owner = ownerByKey[key];
+    if (owner != null) return (firstPartId: owner, secondPartId: entry.key, relativePath: entry.value);
+    ownerByKey[key] = entry.key;
+  }
+  return null;
 }
 
 /// One Part's own `AssemblyDocumentClient.savePart` write failing during a

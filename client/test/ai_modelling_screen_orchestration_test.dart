@@ -227,6 +227,38 @@ Future<http.Response> Function(http.Request) _fullOrchestrationHandler() {
   };
 }
 
+/// The backend session at "Open Assembly" when an earlier Assembly-mode run is still in it (bug report 2026-12-18): that run's
+/// "Assembly" (`old-asm`, placing `old-part`) and its first part as the root, then this run's parts and assembly.
+const Map<String, dynamic> _sessionWithAnEarlierRun = {
+  'schema_version': 2,
+  'hidden_feature_ids': ['old-feature'],
+  'document': {
+    'id': 'doc-session',
+    'root_part_id': 'old-part',
+    'parts': [
+      {'id': 'old-part', 'name': 'Mounting Plate', 'occurrences': []},
+      {
+        'id': 'old-asm',
+        'name': 'Assembly',
+        'occurrences': [
+          {'id': 'occ-old', 'resolved_part_id': 'old-part'},
+        ],
+      },
+      {'id': 'part-1', 'name': 'Mounting Plate', 'occurrences': []},
+      {'id': 'part-2', 'name': 'Support Tube', 'occurrences': []},
+      {
+        'id': 'part-3',
+        'name': 'Assembly',
+        'occurrences': [
+          {'id': 'occ-1', 'resolved_part_id': 'part-1'},
+          {'id': 'occ-2', 'resolved_part_id': 'part-2'},
+        ],
+      },
+    ],
+  },
+  'sketches': [],
+};
+
 /// Multi-part/assembly overhaul, Phases D+E
 /// (`docs/ai-modelling/13-multi-part-assembly-overhaul.md`): the N
 /// sequential single-Part orchestration cycle - manifest detection, the
@@ -296,7 +328,22 @@ void main() {
   testWidgets(
     'confirming generates and saves every part, then Phase E builds, saves and opens the assembly',
     (tester) async {
-      final client = DocumentApiClient(httpClient: MockClient(_fullOrchestrationHandler()));
+      // Bug report 2026-12-18 (W1): by "Open Assembly" the backend session also holds an earlier run (its own "Assembly" and part)
+      // and its root is that earlier part, as Assembly mode leaves it. Open Assembly must import this run's tree only.
+      var staleSession = false;
+      final imported = <Map<String, dynamic>>[];
+      final handler = _fullOrchestrationHandler();
+      final client = DocumentApiClient(
+        httpClient: MockClient((request) async {
+          if (staleSession && request.url.path == '/document/export/native' && request.url.queryParameters['part_id'] == null) {
+            return http.Response(jsonEncode(_sessionWithAnEarlierRun), 200);
+          }
+          if (staleSession && request.url.path == '/document/import/native') {
+            imported.add(jsonDecode(request.body) as Map<String, dynamic>);
+          }
+          return handler(request);
+        }),
+      );
       final sketchClient = SketchApiClient(httpClient: MockClient(_fullOrchestrationHandler()));
       final storage = _FakeStorageService();
       const root = DesktopProjectRoot('/tmp/project');
@@ -373,8 +420,16 @@ void main() {
       // build the pushed route and inspect its constructor params, without
       // needing to also mock every endpoint the new screen's own
       // `_loadPart` would otherwise call.
+      staleSession = true;
       await tester.tap(find.byKey(const Key('aiModellingOpenAssembly')));
       await tester.pump();
+      await tester.pump();
+
+      expect(imported, hasLength(1));
+      final importedDocument = imported.single['document'] as Map<String, dynamic>;
+      expect(importedDocument['root_part_id'], 'part-3');
+      expect([for (final part in importedDocument['parts'] as List) (part as Map)['id']], unorderedEquals(['part-1', 'part-2', 'part-3']));
+      expect(imported.single.containsKey('hidden_feature_ids'), isFalse);
 
       // `skipOffstage: false` - one bare `pump()` builds the pushed route
       // but doesn't run its page-transition animation to completion, so the

@@ -14,6 +14,7 @@ import 'package:speech_to_text/speech_to_text.dart';
 import '../api/document_api_client.dart';
 import '../api/sketch_api_client.dart' show ApiException, SketchApiClient;
 import '../assembly/assembly_document_client.dart';
+import '../assembly/save_all.dart' show onlyProjectParts, projectPartIds;
 import '../assembly/assembly_graph_composer.dart' show AssemblyGraphCycleException;
 import '../assembly/assembly_lens.dart';
 import '../gear/gear_preset_store.dart';
@@ -2470,11 +2471,31 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
   /// (the assembly's own path included) so a subsequent "Save All" on the
   /// new screen already knows where each of them lives, instead of prompting
   /// again for files this same run just wrote.
-  void _openAssembly() {
+  ///
+  /// Bug report 2026-12-18 (W1): first the backend session is cut down to this assembly's own tree, with the assembly as its
+  /// root (`onlyProjectParts`). Assembly mode adds to the session run after run, so it still held every earlier run's Parts
+  /// (one named "Assembly" per run) and a root that was the first of them: Save All then offered those Parts too, and one saved
+  /// under the assembly's file name replaced it; a headset paired to the session got the old root. Every Part kept is already
+  /// saved, and ids do not change, so the paths below stay right. If the trim fails the assembly still opens (Save and Save All
+  /// only write the open assembly's tree anyway).
+  Future<void> _openAssembly() async {
     final assemblyPartId = _assemblyPartId;
     final assemblyPath = _assemblyRelativePath;
     final root = widget.projectRoot;
     if (assemblyPartId == null || assemblyPath == null || root == null || !mounted) return;
+    try {
+      final session = await _documentApi.exportNative();
+      await _documentApi.importNative(
+        onlyProjectParts(session, projectPartIds(session, assemblyPartId), rootPartId: assemblyPartId),
+      );
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text('Opening the assembly without tidying the session first: ${e.message}')),
+        );
+      }
+    }
+    if (!mounted) return;
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => PartScreen(
@@ -3719,7 +3740,7 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
                 alignment: Alignment.centerRight,
                 child: FilledButton.icon(
                   key: const Key('aiModellingOpenAssembly'),
-                  onPressed: _openAssembly,
+                  onPressed: () => unawaited(_openAssembly()),
                   icon: const Icon(Icons.open_in_new),
                   label: const Text('Open Assembly'),
                 ),

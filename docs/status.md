@@ -4549,3 +4549,16 @@ From `/code-review high`, in code nobody had changed recently. Each got a widget
   the plan: they cancelled after Change Folder, then Save All asked about unexpected generic names and wrote too many files.
 - **Fixed on this branch:** the AI plan screen's "Assembly" dropdown overflowed on a phone (`isExpanded`, ellipsised items) and its button row is an
   `OverflowBar`. Test in `ai_modelling_screen_orchestration_test.dart` (fails on the old code); all `test/ai_*_test.dart` pass. Not looked at on a device.
+
+## 2026-12-18 — W1: Save writes only the open assembly (`docs/bug-report-2026-12-18-plan.md`, "W1 as built")
+
+- Save, Save All and Save As write only the root and the Parts it places (`projectPartIds`); other Parts in the backend session (earlier AI Modelling runs)
+  are never prompted for, auto-named or written. Save All refuses two Parts on one file before writing anything (`findSharedFile`), and its name prompt
+  refuses a name another Part already has in the same run (`reservedPaths`).
+- Save As: Change Folder no longer moves the session until a write succeeds (Change Folder then Cancel left it pointed at the new folder); the same name
+  in another folder is a copy, not a plain Save.
+- AI Modelling's Open Assembly first trims the backend session to the assembly's tree, with the assembly as root (`onlyProjectParts`), so the backend's
+  root (what a paired headset reads) is the assembly.
+- Tests (each failed first): `assembly_document_client_test.dart` +5, `relative_path_dialog_test.dart` +1, `part_screen_test.dart` +3 (group "W1 (bug report
+  2026-12-18)"), the AI end-to-end test checks the trimmed import. Not tested: Save As of the root to another folder under the same name (its reopen hangs
+  in widget tests). Nothing run on a device or with a real AI provider. Not done: resetting the document when an Assembly-mode run starts (see the plan).

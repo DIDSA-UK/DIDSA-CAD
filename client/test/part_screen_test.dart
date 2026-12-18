@@ -2288,6 +2288,24 @@ Future<void> _fileMenuTap(WidgetTester tester, String entry) async {
   await tester.pump(const Duration(milliseconds: 250));
 }
 
+/// Bug report 2026-12-18 (W1): [_FakeStorageService] whose folder picker offers another folder, and which records the folder of every
+/// write (the base fake keeps one folder's files and ignores the root it is given).
+class _FolderRecordingStorage extends _FakeStorageService {
+  final List<({String folder, String path})> writes = [];
+
+  @override
+  Future<ProjectRoot> pickOrCreateProjectRoot({String suggestedName = 'didsa/projects'}) async {
+    if (pickOrCreateProjectRootCallCount++ == 0) return root;
+    return const DesktopProjectRoot('/fake/other');
+  }
+
+  @override
+  Future<FileHandle> writeFile(ProjectRoot root, String relativePath, Uint8List bytes, {int? baseVersion}) {
+    writes.add((folder: (root as DesktopProjectRoot).path, path: relativePath));
+    return super.writeFile(root, relativePath, bytes, baseVersion: baseVersion);
+  }
+}
+
 void main() {
   // PartScreen now loads Stage 18's view preferences (background/body
   // colour, opacity) via shared_preferences on initState - without a mock
@@ -9441,6 +9459,71 @@ void main() {
 
   // Decision S0-8: Save All on a LOCAL folder no longer overwrites, silently, a file that changed on disk since this session read
   // or wrote it (DIDSA-VR's `project_save.gd` has the same check, by modified time).
+  // Bug report 2026-12-18 (W1): the backend session held Parts from earlier AI Modelling runs (one named "Assembly" per run). Save
+  // All asked for names for them and wrote them, one under the open assembly's own file name; plain Save auto-named and wrote them;
+  // and Change Folder then Cancel in Save As left the session pointed at the new folder.
+  group('W1 (bug report 2026-12-18): Save writes only the open assembly', () {
+    Future<(_FakeDocumentBackend, _FolderRecordingStorage)> assemblyWithAStalePart(WidgetTester tester) async {
+      final backend = _FakeDocumentBackend();
+      final storage = _FolderRecordingStorage();
+      final sketchBackend = _FakeSketchBackend();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PartScreen(
+            documentApi: DocumentApiClient(httpClient: MockClient((request) async => backend.handle(request))),
+            sketchApiFactory: () => SketchApiClient(httpClient: MockClient((r) async => sketchBackend.handle(r))),
+            storageService: storage,
+          ),
+        ),
+      );
+      await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
+      await switchLens(tester, 'Assembly');
+      await tapStartCommand(tester, 'Create Component');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      // In the session, placed by nothing the open assembly holds.
+      backend.extraParts['stale-asm'] = {'name': 'Assembly', 'occurrences': <dynamic>[]};
+      return (backend, storage);
+    }
+
+    testWidgets('Save All neither asks about nor writes a Part outside the open assembly', (tester) async {
+      final (_, storage) = await assemblyWithAStalePart(tester);
+      await _fileMenuTap(tester, 'Save All');
+
+      expect(find.text('Save "Assembly" as…'), findsNothing);
+      expect(find.text('Saved 2 file(s)'), findsOneWidget);
+      expect(storage.files.keys.where((path) => path.toLowerCase().startsWith('assembly')), isEmpty);
+    });
+
+    testWidgets('plain Save does not give a Part outside the open assembly a file', (tester) async {
+      final (_, storage) = await assemblyWithAStalePart(tester);
+      await _fileMenuTap(tester, 'Save All'); // the project's files exist; the session is project-backed
+      await _fileMenuTap(tester, 'Save');
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(storage.files.keys.where((path) => path.toLowerCase().startsWith('assembly')), isEmpty);
+    });
+
+    testWidgets('Save As: Change Folder, then Cancel, leaves the session in its own folder', (tester) async {
+      final (_, storage) = await assemblyWithAStalePart(tester);
+      await _fileMenuTap(tester, 'Save All');
+      storage.writes.clear();
+
+      await _fileMenuTap(tester, 'Save As…');
+      await tester.tap(find.text('Change Folder'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Folder: other'), findsOneWidget);
+      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      await _fileMenuTap(tester, 'Save All');
+      expect(storage.writes, isNotEmpty);
+      expect(storage.writes.map((w) => w.folder).toSet(), {'/fake/project'});
+    });
+  });
+
   group('Shared storage S0-8: Save All on a local folder asks before overwriting a file changed on disk', () {
     Future<(_FakeDocumentBackend, _FakeStorageService)> savedOnce(WidgetTester tester) async {
       final backend = _FakeDocumentBackend();

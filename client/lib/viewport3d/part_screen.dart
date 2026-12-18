@@ -52,7 +52,7 @@ import '../assembly/references_sheet.dart';
 import '../assembly/relative_path.dart';
 import '../assembly/rename_file.dart';
 import '../assembly/remint_identity.dart';
-import '../assembly/save_all.dart' show ChangedOnDiskChoice, stampExternalRefs;
+import '../assembly/save_all.dart' show ChangedOnDiskChoice, projectPartIds, stampExternalRefs;
 import 'assembly_component_selection_drawer.dart';
 import 'component_context_menu.dart';
 import 'component_gizmo.dart';
@@ -12885,9 +12885,14 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     await _runGuarded(() async {
       final fullSessionExport = await _api.exportNative();
       final parts = ((fullSessionExport['document'] as Map?)?['parts'] as List?) ?? const [];
+      // Bug report 2026-12-18 (W1): the open assembly's own tree (and the focused Part) only. Other Parts in the backend session
+      // (earlier AI Modelling runs) were silently given files and written into the folder.
+      final rootPartId = _part?.id;
+      final inProject = rootPartId == null ? null : projectPartIds(fullSessionExport, rootPartId);
       final names = <String, String>{
         for (final raw in parts)
-          if (raw is Map && raw['id'] is String) raw['id'] as String: (raw['name'] as String?) ?? 'Part',
+          if (raw is Map && raw['id'] is String && (inProject == null || inProject.contains(raw['id']) || raw['id'] == focusPartId))
+            raw['id'] as String: (raw['name'] as String?) ?? 'Part',
       };
 
       // A Part with no file yet gets one now, named like Create Component names them, so the file that is
@@ -13043,12 +13048,13 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       storageService: _storageService,
       root: root,
       confirmText: 'Save As',
-      onRootChanged: (newRoot) {
-        root = newRoot;
-        if (mounted) setState(() => _projectRoot = newRoot);
-      },
+      // Bug report 2026-12-18 (W1): the folder picked here is only where this Save As writes. It used to become the session's
+      // project folder at once, so Change Folder then Cancel left the session pointed at the new folder while every path and
+      // stamp still described the old one (the next Save All wrote into the new folder).
+      onRootChanged: (newRoot) => root = newRoot,
     );
     if (newPath == null || !mounted) return;
+    final sameFolder = root.persistedKey == initialRoot.persistedKey;
 
     // D7: files Rename file... left waiting move first (see [_saveFocusedPart]), in the folder they were made in ([initialRoot]: the dialog's
     // Change Folder may have picked another), and before the checks below: a Part with a waiting rename has its file at the old path still.
@@ -13057,7 +13063,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     // Save As to the very file it already lives in is just a Save: no new
     // identity, no reopen (a re-minted copy over the original would orphan
     // every other file's `external_ref` to it).
-    if (newPath == currentPath) {
+    // Bug report 2026-12-18 (W1): the same name in ANOTHER folder is a copy, not a Save (comparing the path alone wrote the
+    // whole session into the new folder as if it were the project's own).
+    if (newPath == currentPath && sameFolder) {
       await _saveFocusedPart();
       return;
     }
@@ -13082,7 +13090,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     // but no file behind it yet. Saving it under a chosen name is the first
     // save of that component - it takes the name, not "a copy next to a
     // placeholder that is still linked to a file that never existed".
-    if (!isRootPart && (currentPath == null || await _storageService.resolve(root, currentPath) == null)) {
+    // In another folder it is a copy like any other: the component stays in the assembly's own folder, unsaved.
+    if (!isRootPart && sameFolder && (currentPath == null || await _storageService.resolve(root, currentPath) == null)) {
       if (!mounted) return;
       await _saveNeverSavedComponentAs(root, focusPartId, partName, currentPath, newPath);
       return;
@@ -13099,8 +13108,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
             relativePathByPartId: _relativePathByPartId,
           );
           await _api.importNative(stamped);
+          // Bug report 2026-12-18 (W1): the open assembly's own tree only, never other Parts the backend session holds.
+          final inProject = projectPartIds(fullSessionExport, focusPartId);
           for (final entry in _relativePathByPartId.entries) {
-            if (entry.key == focusPartId) continue;
+            if (entry.key == focusPartId || !inProject.contains(entry.key)) continue;
             await _assemblyDocumentClient.savePart(root, entry.key, entry.value, extras: _extrasFor(entry.key));
           }
         }
@@ -13135,7 +13146,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         ..clear()
         ..addAll(neverWrittenBefore);
     });
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Saved a copy as $newPath')));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(sameFolder ? 'Saved a copy as $newPath' : 'Saved a copy as $newPath in ${root.displayName}')),
+    );
   }
 
   /// First save of a component that has no file on disk yet (made by Create
@@ -17088,18 +17101,27 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (exported == null || !mounted) return;
 
     final parts = ((exported['document'] as Map?)?['parts'] as List?) ?? const [];
+    // Bug report 2026-12-18 (W1): only the open assembly's own tree. The backend session can hold other Parts (earlier AI
+    // Modelling runs): Save All asked for names for them and wrote them, and one given the assembly's file name replaced it.
+    final rootPartId = _part?.id;
+    final inProject = rootPartId == null ? null : projectPartIds(exported, rootPartId);
+    bool belongs(String partId) => inProject == null || inProject.contains(partId);
     var relativePathByPartId = Map.of(_relativePathByPartId);
     for (final partRaw in parts) {
       if (partRaw is! Map) continue;
       final partId = partRaw['id'] as String?;
       final partName = partRaw['name'] as String? ?? 'Component';
-      if (partId == null || relativePathByPartId.containsKey(partId)) continue;
+      if (partId == null || !belongs(partId) || relativePathByPartId.containsKey(partId)) continue;
       final path = await showRelativePathPromptDialog(
         context,
         title: 'Save "$partName" as…',
         initialValue: partName,
         storageService: _storageService,
         root: root,
+        reservedPaths: [
+          for (final entry in relativePathByPartId.entries)
+            if (belongs(entry.key)) entry.value,
+        ],
       );
       if (!mounted) return;
       if (path == null) continue; // Left un-pathed; Save All skips it below.
@@ -17107,7 +17129,11 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     }
     if (!mounted) return;
     setState(() => _relativePathByPartId = relativePathByPartId);
-    if (relativePathByPartId.isEmpty) return;
+    final toSave = {
+      for (final entry in relativePathByPartId.entries)
+        if (belongs(entry.key)) entry.key: entry.value,
+    };
+    if (toSave.isEmpty) return;
 
     SaveAllResult? result;
     var clashed = false;
@@ -17116,7 +17142,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         result = await _assemblyDocumentClient.saveAll(
           root,
           exported,
-          relativePathByPartId,
+          toSave,
           extrasByPartId: {if (_part != null) _part!.id: _rootClientExtras()},
           // Decision S0-8: a local file that changed on disk since it was read is not overwritten without asking.
           onChangedOnDisk: (changed) =>
@@ -17125,6 +17151,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         );
       } on SyncConflictException {
         clashed = true;
+      } on StorageException catch (e) {
+        // Two Parts on one file (`findSharedFile`): refused before anything was written.
+        setState(() => _errorMessage = e.message);
       }
     });
     if (!mounted) return;
@@ -17148,7 +17177,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (saveResult.hasFailures) {
       final failedNames = saveResult.failures.map((f) => f.relativePath).join(', ');
       setState(() => _errorMessage = 'Saved ${saveResult.savedRelativePaths.length} of '
-          '${relativePathByPartId.length} files. Failed: $failedNames');
+          '${toSave.length} files. Failed: $failedNames');
     } else {
       // Save/project overhaul Phase 4 (`docs/save-project-overhaul-scope.md`
       // §3.4): only a fully successful Save All (every Part written, no

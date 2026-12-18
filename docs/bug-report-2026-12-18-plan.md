@@ -77,7 +77,7 @@ clash, so this only matters for tidiness (W5).
   test font. The test uses a tall screen so it only checks width; whether the chat panel overflows on a real short screen was not
   looked at.)
 
-## W1. Save writes only the open project (Flutter; the data-loss bug)
+## W1. Save writes only the open project (Flutter; the data-loss bug; done, see "W1 as built")
 
 1. **"Open Assembly" opens the saved file.** In `_openAssembly`, every file of the run is already on disk. Open it the way
    File > Open does: `AssemblyDocumentClient.openAssembly(root, assemblyPath)` (a full-replace import of exactly that tree, root
@@ -119,6 +119,43 @@ clash, so this only matters for tidiness (W5).
      Cancel, leaves `_projectRoot` as it was;
    - `projectPartIds`: nested sub-assembly, a cycle, an occurrence with no `resolved_part_id`;
    - AI: after a run, `_openAssembly` imports the saved assembly (the fake document API sees `importNative` with that root).
+
+### W1 as built (18 Dec 2026, this branch, in the investigating session)
+
+- **`save_all.dart`:** `projectPartIds` (the root plus everything placed under it, at any depth, safe against cycles),
+  `onlyProjectParts` (the payload cut down to those Parts, with a given root and no legacy top-level `hidden_feature_ids`),
+  `findSharedFile` (two Part ids whose files would be the same one, compared by `nativeBaseNameKey`).
+- **`AssemblyDocumentClient.saveAll`** throws a `StorageException` naming both Parts when `findSharedFile` finds a pair. It
+  throws before importing or writing anything. `_onSaveAllPressed` catches it and shows the message.
+- **`_onSaveAllPressed`** prompts for and saves the root's tree only. The prompt gets `reservedPaths` (the names other project
+  Parts already have in this run). **`showRelativePathPromptDialog(reservedPaths:)`** refuses such a name: an error, and Save
+  is disabled.
+- **`_saveFocusedPart`:** auto-naming and writing cover the root's tree and the focused Part only.
+- **`_saveFocusedPartAs`:**
+  - Change Folder no longer sets `_projectRoot`; the picked folder is only where this Save As writes.
+  - `newPath == currentPath` is a plain Save only in the same folder (`persistedKey`).
+  - A sub-component in another folder is always "Save a copy".
+  - The root branch writes the root's tree only.
+- **AI `_openAssembly`** (now async): `exportNative()`, then `importNative(onlyProjectParts(session,
+  projectPartIds(session, assembly), rootPartId: assembly))`, then the push as before. Ids do not change, so the path map is
+  still right. An `ApiException` shows a snackbar and still opens.
+- **Departures from W1 above:**
+  - Item 1 trims the live session instead of reopening from disk. `openAssembly` hangs in widget tests (real `FileCache`; see
+    the note in `ai_modelling_screen_orchestration_test.dart`). Both give the same session, and the trim keeps the ids, so
+    nothing else changes.
+  - Item 2 (a fresh document when a run starts) was **not done**. The trim makes it unnecessary for saving, and it would need
+    an "unsaved model" question. Until a reset happens, the backend holds the earlier runs, which only matters for memory.
+- **Tests** (each failed on the old code first):
+  - `assembly_document_client_test.dart`: the helpers (+4) and the refused shared file (+1);
+  - `relative_path_dialog_test.dart`: a reserved name is refused (+1);
+  - `part_screen_test.dart`, group "W1 (bug report 2026-12-18)" (+3): Save All neither asks about nor writes a stale Part;
+    plain Save does not give it a file; Change Folder then Cancel in Save As keeps the folder (`_FolderRecordingStorage`
+    records the folder of each write);
+  - `ai_modelling_screen_orchestration_test.dart`: the end-to-end test checks that Open Assembly imports exactly the new
+    tree, with the assembly as root.
+- Whole `flutter test`: 5389 passed, 68 skipped; `flutter analyze` clean.
+- **Not tested:** Save As of the root to another folder under the same name. It now takes the copy-and-reopen branch, whose
+  reopen goes through `openAssembly` (the same widget-test hang). Nothing was run on a device or with a real AI provider.
 
 ## W2. Save All: save this assembly in place, in one dialog (Flutter UX)
 
@@ -247,103 +284,199 @@ open** (you carry on in the original). And copying the whole assembly to another
 
 ## Worker session briefs
 
-Order: **W1 first, alone** (it touches `part_screen.dart`, `save_all.dart`, `assembly_document_client.dart` and the AI screen).
-Then **W2** and **W3** side by side (`part_screen.dart` versus `ai_modelling_screen.dart`). Then **W6** (after W2 and W3: it
-reuses W2's row and clash logic and W3's prefix/suffix naming), then **W4** (`part_screen.dart` and `part_toolbar.dart`). **W5**
-any time (VR repo). Each starts from `main` once this branch is merged. After each session,
-its PR gets `/code-review high`, and the commit that fixes the review gets `/code-review medium`.
+W1 is done (above). The rest is four sessions. **A** and **B** can run side by side (different files). **C** after both, then
+**D**. Every session starts from `main` once branch `claude/relaxed-hypatia-0oqwk3` is merged.
 
-Size, to choose the model by: **W1 medium** (a 34k-line screen, a data-loss fix, needs careful tests); **W2 medium**; **W3
-medium**; **W6 medium-large** (whole-tree remint, two outcomes, restoring the session on failure: a strong model); **W4
-small-medium**; **W5 small**.
+**Keeping tokens down** (every brief says this too):
+- **Do not read `docs/status.md`:** it is about 270k tokens. Append your entry after reading only its end (`tail -30`).
+- `part_screen.dart` is about 430k tokens. Never read it whole. Jump to the line numbers given (they are from this branch and
+  drift a little after merges, so `grep -n` the symbol if a line is off), and read about 200 lines around each.
+- Run only the named test files while working. Run the full `flutter test` once at the end, and keep only the last lines of its
+  output (`2>&1 | tail -30`).
+- No separate "as built" write-up: a status entry of at most 8 lines, plus a short note in this plan's section if you departed
+  from it.
 
-### Brief W1: Save writes only the open project
+**Models and reviews:**
 
-```
-Repo DIDSA-UK/DIDSA-CAD, Flutter client in client/. Read docs/status.md and docs/bug-report-2026-12-18-plan.md sections 1 and W1
-(follow W1; write down any place you depart from it and why).
+| Session | Contents | Model | Review of the PR / of the fix commit |
+|---|---|---|---|
+| A | W2: Save All dialog | Sonnet | `/code-review medium` / `low` |
+| B | W3: AI naming and folder | Sonnet | `/code-review medium` / `low` |
+| C | W6: Save all as copies, Save As choices | Opus (or Sonnet if you accept more review rounds) | `/code-review high` / `medium` |
+| D | W4: File > Settings; W5: VR save rule | Sonnet (Haiku for W5 alone) | `/code-review medium` / `low` |
 
-Bug: Save / Save All write every Part in the backend session, not just the open assembly's tree. After several AI Modelling runs
-the session holds stale Parts (one named "Assembly" per run); Save All prompts for them and can give one the open assembly's file
-name, overwriting it.
+Tools: Flutter 3.47.9 via `DIDSA-VR/tools/setup_test_env.sh flutter`, then `source /opt/tools/env.sh`. Godot for W5:
+`setup_test_env.sh godot`.
 
-Do W1 items 1-6: (1) AiModellingScreen._openAssembly opens the saved assembly with AssemblyDocumentClient.openAssembly (full
-replace) and pushes PartScreen as an opened project; (2) a fresh document at the start of a new top-level Assembly-mode run, asking
-first if this screen holds an unsaved model; (3) projectPartIds() in save_all.dart, used by _onSaveAllPressed, _saveFocusedPart and
-_saveFocusedPartAs; (4) no two Parts on one file (the prompt and _autoAssignPath see this run's paths; saveAll refuses duplicates
-before writing anything); (5) Save As compares the folder too, and commits a changed folder only after a successful write; (6) the
-tests listed, each failing first on main.
-Run flutter analyze and the whole flutter test suite. Add a docs/status.md entry and a "W1 as built" section in the plan. Commit on
-your branch, push, open a PR. Say in the PR what you could not verify (nothing was run on a device or with a real AI provider).
-```
-
-### Brief W2: Save All saves this assembly in place, in one dialog
+### Brief A: Save All saves this assembly in place, in one dialog (W2)
 
 ```
-Repo DIDSA-UK/DIDSA-CAD, Flutter client. Read docs/bug-report-2026-12-18-plan.md sections W1 ("W1 as built" too), W2 and the
-owner's answers. W1 must be merged first.
+Repo DIDSA-UK/DIDSA-CAD, Flutter client in client/. Read only docs/bug-report-2026-12-18-plan.md sections W2, "W1 as built" and
+"Owner's answers". Do NOT read docs/status.md (270k tokens; tail -30 it to append your entry). Do NOT read part_screen.dart whole
+(430k tokens): read ~200 lines around the lines below; grep -n the symbol if a line has drifted.
 
-Task: replace Save All's per-Part prompts with one dialog (client/lib/viewport3d/save_all_dialog.dart) that saves the open
-assembly and every Part it places, in place: header "Save all in <folder>" (no Change folder; a "Save all as copies…" link that
-W6 will wire, hidden until then), one row per project Part only (name, file name editable for new rows, status
-new/changed/unchanged/changed on disk with a per-row Overwrite / Keep theirs), unchanged rows not written, duplicate or invalid
-names disable Save, Cancel / Save N files. Wire it into PartScreen._onSaveAllPressed; keep AssemblyDocumentClient.saveAll as the
-writer (fold its onChangedOnDisk question into the rows). Tests as listed in W2. Run flutter analyze and the whole suite. Status
-entry plus "W2 as built". Commit, push, open a PR, say what you could not verify.
+Task: replace Save All's per-Part name prompts with ONE dialog, new file client/lib/viewport3d/save_all_dialog.dart.
+- Rows: projectPartIds(export, rootId) only (client/lib/assembly/save_all.dart). Each row: Part name, file name, status:
+  new (no entry in _relativePathByPartId, or _neverWrittenPartIds), changed (_unsavedPartIds), unchanged, changed on disk
+  (AssemblyDocumentClient.changedOnDisk). Only "new" rows have an editable file name. The default is the Part name made unique
+  against the folder listing AND the other rows; use the same rule as _autoAssignPath (part_screen.dart:17053). Validate with
+  validateProjectRelativePath plus findNativeNameCollision against the other rows; an invalid or duplicate name shows red and
+  disables Save. A changed-on-disk row gets Overwrite / Keep theirs (default Keep theirs).
+- Header "Save all in <root.displayName>". No Change folder. Buttons: Cancel, "Save N files" (N = rows to write: new + changed +
+  changed-on-disk rows set to Overwrite; unchanged rows are not written).
+- Returns a result object: path per Part id for the rows to write, and the set of changed-on-disk paths to skip.
+- Wire it into _onSaveAllPressed (part_screen.dart:17089). Keep the export, _applyPendingFileRenames and the rest. Call
+  AssemblyDocumentClient.saveAll (client/lib/assembly/assembly_document_client.dart) with only the rows to write, and
+  onChangedOnDisk answering from the dialog (skipChanged if any row is Keep theirs, else overwrite), so the old
+  showChangedOnDiskDialog (lib/storage/server/sync_conflict_dialog.dart:106) no longer opens from Save All. Server projects
+  (ServerProjectRoot): same dialog, no changed-on-disk status (changedOnDisk is always empty there).
+- Tests: new test/save_all_dialog_test.dart (rows and statuses, a duplicate name disables Save, unchanged rows are not counted,
+  Keep theirs). In test/part_screen_test.dart, update the tests that drive Save All. grep -n "Save All'" for the call sites, the
+  group "Shared storage S0-8" (keys changed-on-disk-dialog / changed-skip / changed-overwrite / changed-cancel) and the group
+  "W1 (bug report 2026-12-18)". Change them to drive the new dialog; keep what each one checks.
+- Run: flutter analyze; flutter test test/save_all_dialog_test.dart test/part_screen_test.dart test/assembly_document_client_test.dart;
+  then flutter test 2>&1 | tail -30.
+Docs: a status entry of at most 8 lines at the end of docs/status.md, and one line under W2 in the plan saying it is built (and
+any departure). Commit on your branch, push, open a PR. Say what you could not verify (no device run).
 ```
 
-### Brief W3: AI Assembly mode names once and chooses the folder up front
+### Brief B: AI Assembly mode names once, with prefix/suffix, and chooses the folder up front (W3)
 
 ```
-Repo DIDSA-UK/DIDSA-CAD, Flutter client, client/lib/ai/ai_modelling_screen.dart. Read docs/bug-report-2026-12-18-plan.md section
-W3 (and "W1 as built": W1 changed _openAssembly and the start of a run). W1 must be merged first.
+Repo DIDSA-UK/DIDSA-CAD, Flutter client, client/lib/ai/ai_modelling_screen.dart (~48k tokens; reading the parts below is
+enough). Read only docs/bug-report-2026-12-18-plan.md sections W3 and "Owner's answers". Do NOT read docs/status.md (tail -30
+it to append your entry).
 
-Task: (1) the screen keeps its own project root, shown on the plan panel with Change folder… (reloads the existing-assembly options
-and the files summary); (2) optional File name prefix / suffix fields on the plan panel (remembered per folder), and a File name on each part
-row, the top-level assembly and each sub-assembly (default prefix + PREFIX_NNN + suffix, sequence counted among files with the
-same affixes and the other rows; extend nextAvailablePartName; the assembly Part is created with its typed name, not
-"Assembly"); (3) the per-part save dialog opens only on a clash at save time or when "Ask before saving each file" is ticked.
-Tests as listed in W3. Run flutter analyze and the whole suite. Status entry plus "W3 as built". Commit, push, open a PR, say what
-you could not verify (no real AI provider, no device).
+Task:
+1. Folder: add a State field _projectRoot seeded from widget.projectRoot, and replace every widget.projectRoot read (lines 501,
+   514, 527, 1086, 1504, 1591, 1740, 2484, 2863, 2957) with it. On the plan panel (_buildManifestConfirm, line 3422) add a first
+   line "Saving to: <displayName>" and a "Change folder…" button: widget.storageService.pickOrCreateProjectRoot(), where a
+   StorageException means cancelled. On change, call _loadExistingAssemblyFileOptions() (line 512) and refresh
+   _availableComponentFilesSummary (line 505), then recompute the default file names.
+2. Names: keep nextAvailablePartName's PREFIX_NNN (client/lib/ai/ai_part_naming.dart). Extend it with optional
+   fileNamePrefix / fileNameSuffix: the sequence counts only existing names with the same affixes, and the result is
+   prefix + PREFIX_NNN + suffix. Unit tests go in test/ai_part_naming_test.dart.
+   - Plan panel: add "File name prefix" and "File name suffix" fields at the top. Remember them per folder in
+     SharedPreferences, key 'ai_file_affixes:' + root.persistedKey.
+   - _buildManifestPartRow (line 3545): add a File name field per part. The default is computed live from prefix, the type
+     prefix and suffix, unique against the folder and the other rows; once the user edits it, it stops following.
+   - Add rows for the top-level assembly (Name, default "Assembly", and File name, default ASSEMBLY_NNN with the affixes) and
+     a File name per sub-assembly (manifest.subAssemblies; today they are read-only text).
+   - Invalid or duplicate names disable Confirm.
+   - _confirmManifestAndGenerateAll (line 1338) stores the confirmed file names, and the assembly name, in State.
+3. No second prompt:
+   - _savePartAfterExecution (1423), _saveSubAssemblyAfterExecution (2124) and _saveAssemblyAfterExecution (1677) save
+     straight to the confirmed name.
+   - The showRelativePathPromptDialog there opens only if the name is now taken on disk
+     (findNativeNameCollision against storage.listNativeFiles), or if a new "Ask before saving each file" checkbox on the plan
+     panel (default off) is ticked. Keep their cancel/retry handling for that case.
+   - The assembly Part is created with the typed name: createPart('Assembly') at line 1875 becomes the confirmed name.
+   - Insert-into-existing (_assemblyTargetRelativePath) keeps its file; show "will update <file>" on the plan panel.
+4. Tests: test/ai_modelling_screen_orchestration_test.dart has 14 expectations of 'Save "…" as…' / 'Save assembly as…' dialogs
+   (grep "as…'"). Update them: a normal run now opens no dialog, and files are named <prefix>PLATE_001<suffix>.didsa. Add tests:
+   - the affixes, and a typed assembly name reaching createPart;
+   - a clash at save time opens the dialog;
+   - Change folder saves into the new folder (the fake storage keys files by path: record the root in writeFile as
+     _FolderRecordingStorage does in test/part_screen_test.dart);
+   - the checkbox brings the dialogs back.
+- Run: flutter analyze; flutter test test/ai_*_test.dart; then flutter test 2>&1 | tail -30.
+Docs: a status entry of at most 8 lines, and one line under W3 in the plan. Commit, push, open a PR. Say what you could not
+verify (no real AI provider, no device).
 ```
 
-### Brief W6: Save all as copies (Pack and Go) and the two kinds of Save As
+### Brief C: Save all as copies (Pack and Go) and the two kinds of Save As (W6)
 
 ```
-Repo DIDSA-UK/DIDSA-CAD, Flutter client. Read docs/bug-report-2026-12-18-plan.md sections W6 and the owner's answers, and "W1/W2/W3
-as built". W2 and W3 must be merged first.
+Repo DIDSA-UK/DIDSA-CAD, Flutter client. Read only docs/bug-report-2026-12-18-plan.md sections W6, "W1 as built" and "Owner's
+answers", plus the lines in the plan that say W2 and W3 are built. Do NOT read docs/status.md (tail -30 it). Do NOT read
+part_screen.dart whole: work around _saveFocusedPartAs (~13027), _openComposedProject (~13451), _rootClientExtras / _extrasFor
+(~12494), _onSaveAllPressed (~17089), _buildDesktopMenuBar (~31300); grep -n the symbol if a line has drifted.
 
-Task: (1) File > Save all as copies… (both File menus, and W2's dialog link): destination folder, file name prefix/suffix (W3's
-naming), one row per project Part with an editable new name, clash checks, and "Open the copy" / "Keep working on the original"
-(default keep). The copies get new ids by reminting the whole project tree in ONE payload (stampExternalRefs to the new paths,
-then remintNativeIdentity), importing it, writing each Part with savePart, then opening the copy or re-importing the original
-snapshot. A failed write restores the original snapshot. (2) Save As of the root offers the same two outcomes. Tests as listed in
-W6, including a compose of the copied root file. Run flutter analyze and the whole suite. Status entry plus "W6 as built".
-Commit, push, open a PR, say what you could not verify.
+Task:
+1. File > "Save all as copies…" in the touch File list (client/lib/viewport3d/part_toolbar.dart, after 'Save All' at ~434: add
+   an onSaveAllAsCopies callback the way onSaveAll is wired, part_screen.dart ~33991) and in the desktop menu-file. Also
+   W2's dialog link, if Brief A left a hook for it. Dialog (new client/lib/viewport3d/save_copies_dialog.dart):
+   - destination folder (storageService.pickOrCreateProjectRoot, local only), default the current folder;
+   - file name prefix / suffix (use W3's affix naming helper);
+   - one row per projectPartIds Part: name, original file, editable new name (default prefix + original base name + suffix),
+     with clash checks against the destination listing and the other rows. A copy into the same folder must not overwrite an
+     original: refuse a new name equal to any original file;
+   - "After copying": Open the copy / Keep working on the original (default Keep).
+2. Copying: one pass, whole tree.
+   - Snapshot = _api.exportNative().
+   - tree = onlyProjectParts(snapshot, projectPartIds(snapshot, rootId), rootPartId: rootId).
+   - stamped = stampExternalRefs(documentPayload: tree, relativePathByPartId: newPaths).
+   - copy = remintNativeIdentityWithMap(stamped) (client/lib/assembly/remint_identity.dart; it rewrites every string equal to an
+     old id, so parents' ref_part_id / resolved_part_id follow, and also returns the old -> new id map).
+   - _api.importNative(copy), then AssemblyDocumentClient.savePart(destRoot, newId, newPath, extras: root ? _rootClientExtras() :
+     null) for every Part, children first.
+   - Open the copy: _openComposedProject(destRoot, newRootPath). Keep the original: _api.importNative(snapshot), and leave every
+     screen field (_relativePathByPartId, _projectRoot, dirty sets) unchanged.
+   - Any failure after the copy import: re-import the snapshot, then report what was written.
+3. Save As of the ROOT (_saveFocusedPartAs, isRootPart branch) offers the same two outcomes in its dialog. "Keep working on the
+   original" writes the copy the same way (whole tree, reminted) and re-imports the snapshot, with the snackbar "Saved a copy as
+   …". Sub-component Save As is unchanged.
+4. Tests (test/part_screen_test.dart, a new group; reuse _FolderRecordingStorage and the "W1 (bug report 2026-12-18)" group's
+   setup):
+   - copy to another folder, Keep original: the files land in /fake/other with all-new ids, the root's occurrence ref_part_id
+     equals the copied child's new id, external_refs are the new paths; afterwards the session is unchanged (the last import is
+     the snapshot) and Save All still writes to /fake/project;
+   - prefix/suffix names; a same-folder name equal to an original is refused;
+   - a failed write (failOnWrite) restores the snapshot.
+   "Open the copy" goes through openAssembly, which hangs in widget tests (see the note in
+   test/ai_modelling_screen_orchestration_test.dart near "Gap-closure (`13-...md`'s own E-1)"): test only that the reopen is
+   requested (for example, an injectable opener), and say so in the PR.
+- Run: flutter analyze; flutter test test/part_screen_test.dart test/assembly_document_client_test.dart; then flutter test
+  2>&1 | tail -30.
+Docs: a status entry of at most 8 lines, and one line under W6 in the plan. Commit, push, open a PR. Say what you could not
+verify.
 ```
 
-### Brief W4: File > Settings mid-project
+### Brief D: File > Settings mid-project (W4) and the VR save rule (W5)
 
 ```
-Repo DIDSA-UK/DIDSA-CAD, Flutter client. Read docs/bug-report-2026-12-18-plan.md section W4. W6 must be merged first (all touch
-part_screen.dart).
+Two repos: DIDSA-UK/DIDSA-CAD (Flutter client) and DIDSA-UK/DIDSA-VR (Godot 4.7, GDScript). Read only
+DIDSA-CAD docs/bug-report-2026-12-18-plan.md sections W4 and W5; for VR also DIDSA-VR CLAUDE.md and tests/README.md. Do NOT read
+either repo's docs/status.md whole (tail -30 to append). Do NOT read part_screen.dart whole.
 
-Task: add File > Settings… to the touch PartToolbar File list and the desktop File menu (and at the end of Options). It opens
-client/lib/viewport3d/session_settings_screen.dart, which links the existing screens: cloud storage (the store part of
-home/storage_screen.dart; refuse a change while saves are queued for an open server project, warn while one is open), AI provider,
-AI system prompt, sketcher, mesh viewer, controls, scene, connect a headset, and the backend address read-only. Make
-_onServerProjectsPressed's "set up cloud storage first" open the cloud storage settings. Verify the store change takes effect
-without a restart. Tests as listed in W4. Run flutter analyze and the whole suite. Status entry plus "W4 as built". Commit, push,
-open a PR, say what you could not verify.
-```
+W4 (CAD):
+- New client/lib/viewport3d/session_settings_screen.dart, a ListView of ListTiles that push the existing screens:
+  - Cloud storage: StorageScreen (lib/home/storage_screen.dart; constructor takes httpClient, storageServiceFactory).
+  - AI provider: AiProviderSettingsScreen (lib/ai/ai_provider_settings_screen.dart).
+  - AI system prompt: AiSystemPromptSettingsScreen.
+  - Sketcher: SketcherSettingsScreen.
+  - Mesh viewer: MeshViewerSettingsScreen.
+  - Controls: ControlsSettingsScreen.
+  - Background, colour and scene: pass a callback to PartScreen._openSceneSettingsDialog (~12303).
+  - Connect a headset: callback to _openHeadsetPairing (~19270).
+  - The backend server, read-only: read ApiConfig.serverUrlPrefKey from SharedPreferences (lib/config.dart), with the text "To
+    change it, Exit to the home screen."
+- Cloud storage while a server project is open: check how RemoteStorageService (lib/storage/server/remote_storage_service.dart,
+  isConfigured ~193) reads its settings, and make a change take effect without a restart. Refuse a change while
+  remote.statusOf(root).value.toSend > 0 for the open ServerProjectRoot ("Send or discard the waiting saves first"), and warn
+  (confirm dialog) while a server project is open.
+- Menus:
+  - Touch: "Settings…" in part_toolbar.dart's File list before 'Exit' (~466), via a new onSettings callback wired like onSaveAll
+    (part_screen.dart ~33991).
+  - Desktop: "Settings…" in _buildDesktopMenuBar's menu-file and at the end of menu-options (~31300).
+- _onServerProjectsPressed (~17340): replace the "Set up cloud storage first: File > Exit, then Storage on the home screen."
+  message with pushing StorageScreen.
+- Tests:
+  - test/part_screen_test.dart: the File > Settings… entry opens the screen.
+  - The cloud-storage-not-set-up path opens StorageScreen.
+  - A change with queued saves is refused; use a fake RemoteStorageService if one exists in test/ (grep "RemoteStorageService(").
+- Run: flutter analyze; the touched test files; then flutter test 2>&1 | tail -30.
 
-### Brief W5: VR saves only the open project
+W5 (VR), scripts/project_save.gd save() (line 210):
+- Before step 1, compute the Parts reachable from session.root_part_id through each part's occurrences' resolved_part_id
+  (cycle-safe; a session with no root keeps every Part, as today).
+- Only those get paths (the loops at ~227-239) and are written.
+- The others go in a new result list "outside" (part ids), are counted in summary() (line 293) as "N part(s) not in this
+  assembly were not saved", and are never written.
+- Test: add a case to tests/project_save.gd (a session with one unreachable Part writes no file for it and reports it); it must
+  fail first.
+- Run tests/ci.sh with GODOT set.
 
-```
-Repo DIDSA-UK/DIDSA-VR (Godot 4.7, GDScript). Read CLAUDE.md, tests/README.md and DIDSA-CAD
-docs/bug-report-2026-12-18-plan.md section W5.
-
-Task: scripts/project_save.gd save() writes only the root Part and Parts reachable from it through occurrences' resolved_part_id
-(cycle-safe); others are reported as "outside" in the result and in ProjectSave.summary and not written. Add the case to the
-existing project_save headless test (it must fail first). Run tests/ci.sh. Update docs/status.md. Commit, push, open a PR.
+Docs: a status entry in each repo (at most 8 lines), and a line under W4 and W5 in the plan. One branch and one PR per repo. Say
+what you could not verify (no device, no headset).
 ```

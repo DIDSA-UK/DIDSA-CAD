@@ -333,6 +333,67 @@ void main() {
     });
   });
 
+  // Bug report 2026-12-18 (W1): what Save and Save All may write.
+  group('projectPartIds / onlyProjectParts / findSharedFile', () {
+    Map<String, dynamic> session(List<Map<String, dynamic>> parts, {String root = 'top'}) => {
+          'schema_version': 2,
+          'hidden_feature_ids': ['f-old'],
+          'document': {'id': 'doc', 'root_part_id': root, 'parts': parts},
+          'sketches': [{'id': 'sk-1'}],
+        };
+    Map<String, dynamic> part(String id, [List<String> places = const []]) => {
+          'id': id,
+          'occurrences': [
+            for (final child in places) {'id': 'occ-$child', 'resolved_part_id': child},
+          ],
+        };
+
+    test('the root and everything it places, at any depth; not the other Parts in the session', () {
+      final payload = session([
+        part('top', ['sub', 'leaf-a']),
+        part('sub', ['leaf-b']),
+        part('leaf-a'),
+        part('leaf-b'),
+        part('stale-asm', ['stale-part']),
+        part('stale-part'),
+      ]);
+      expect(projectPartIds(payload, 'top'), {'top', 'sub', 'leaf-a', 'leaf-b'});
+    });
+
+    test('a cycle, an unresolved occurrence and a root missing from the payload are safe', () {
+      final payload = session([
+        part('top', ['sub']),
+        part('sub', ['top']),
+        {
+          'id': 'x',
+          'occurrences': [
+            {'id': 'occ-unresolved', 'external_ref': 'gone.didsa'},
+          ],
+        },
+      ]);
+      expect(projectPartIds(payload, 'top'), {'top', 'sub'});
+      expect(projectPartIds(payload, 'x'), {'x'});
+      expect(projectPartIds(payload, 'nowhere'), {'nowhere'});
+    });
+
+    test('onlyProjectParts keeps those Parts, makes the given one the root and drops the old root\'s hidden set', () {
+      final payload = session([part('old'), part('asm', ['p1']), part('p1')], root: 'old');
+      final trimmed = onlyProjectParts(payload, projectPartIds(payload, 'asm'), rootPartId: 'asm');
+      expect(trimmed['document']['root_part_id'], 'asm');
+      expect([for (final p in trimmed['document']['parts'] as List) p['id']], ['asm', 'p1']);
+      expect(trimmed.containsKey('hidden_feature_ids'), isFalse);
+      expect(trimmed['sketches'], payload['sketches']);
+      expect(trimmed['schema_version'], 2);
+    });
+
+    test('findSharedFile compares names like the Open list does', () {
+      expect(findSharedFile({'a': 'A.didsa', 'b': 'sub/A.didsa'}), isNull);
+      final shared = findSharedFile({'a': 'A.didsa', 'b': 'B.didsa', 'c': 'a.DIDSAprt'});
+      expect(shared?.firstPartId, 'a');
+      expect(shared?.secondPartId, 'c');
+    });
+  });
+
   group('saveAll', () {
     Map<String, dynamic> twoPartSession() => {
       'schema_version': 2,
@@ -416,6 +477,20 @@ void main() {
       final writtenOccurrence =
           ((writtenTop['document']['parts'] as List)[0] as Map)['occurrences'][0] as Map<String, dynamic>;
       expect(writtenOccurrence['external_ref'], 'bracket_child.DIDSAprt');
+    });
+
+    // Bug report 2026-12-18 (W1): an older Part saved under the open assembly's file name replaced it.
+    test('two Parts on one file (any extension, any case) is refused before anything is imported or written', () async {
+      final storage = _FakeStorageService();
+      final routed = routedClient();
+      final client = AssemblyDocumentClient(storageService: storage, documentApiClient: routed.client);
+
+      await expectLater(
+        client.saveAll(root, twoPartSession(), {'part-top': 'Assembly.didsa', 'part-child': 'assembly.DIDSAprt'}),
+        throwsA(isA<StorageException>().having((e) => e.message, 'message', allOf(contains('"Top"'), contains('"Child"')))),
+      );
+      expect(routed.capturedImportBody(), isNull);
+      expect(storage.files, isEmpty);
     });
 
     test('collects a per-Part StorageException without aborting the rest', () async {
