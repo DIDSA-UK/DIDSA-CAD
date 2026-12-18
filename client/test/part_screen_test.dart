@@ -2043,6 +2043,47 @@ Future<void> _pumpUntil(WidgetTester tester, bool Function() done, {int maxPumps
   }
 }
 
+/// W2 (bug report 2026-12-18): Save All's one dialog. Waits for it, types a file name for each Part in [names] (Part name -> file
+/// name), sets each changed-on-disk row in [overwrite] (Part names) to Overwrite, then taps "Save N files". Does nothing when no
+/// dialog opens (a Save All that stops before it).
+Future<void> confirmSaveAll(WidgetTester tester,
+    {Map<String, String> names = const {}, Set<String> overwrite = const {}, bool expectDialog = false}) async {
+  final dialog = find.byKey(const ValueKey('save-all-dialog'));
+  await _pumpUntil(tester, () => dialog.evaluate().isNotEmpty, maxPumps: 30);
+  if (expectDialog) expect(dialog, findsOneWidget);
+  if (dialog.evaluate().isEmpty) return;
+  Finder rowOf(String partName) => find.ancestor(
+        of: find.descendant(of: dialog, matching: find.text(partName)),
+        matching: find.byWidgetPredicate((w) => w.key is ValueKey && '${(w.key as ValueKey).value}'.startsWith('save-all-row-')),
+      );
+  for (final entry in names.entries) {
+    await tester.enterText(find.descendant(of: rowOf(entry.key), matching: find.byType(TextField)), entry.value);
+    await tester.pump();
+  }
+  for (final name in overwrite) {
+    final chip = find.descendant(of: rowOf(name), matching: find.text('Overwrite'));
+    await tester.tap(chip);
+    await tester.pump();
+  }
+  // Nothing to write (every row unchanged): Save is off, so close it.
+  final save = tester.widget<FilledButton>(find.byKey(const ValueKey('save-all-save')));
+  await tester.tap(find.byKey(save.onPressed == null ? const ValueKey('save-all-cancel') : const ValueKey('save-all-save')));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 250));
+}
+
+/// File menu > Save All, left at the dialog (no confirm).
+Future<void> _openSaveAllDialog(WidgetTester tester) async {
+  await openToolbar(tester);
+  await tester.tap(find.text('File'));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 250));
+  await tester.ensureVisible(find.text('Save All'));
+  await tester.pump();
+  await tester.tap(find.text('Save All'));
+  await _pumpUntil(tester, () => find.byKey(const ValueKey('save-all-dialog')).evaluate().isNotEmpty);
+}
+
 /// The phone layout's Start button.
 final _startFab = find.byKey(const ValueKey('start-fab'));
 
@@ -2286,6 +2327,7 @@ Future<void> _fileMenuTap(WidgetTester tester, String entry) async {
   await tester.tap(find.text(entry));
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 250));
+  if (entry == 'Save All') await confirmSaveAll(tester);
 }
 
 /// Bug report 2026-12-18 (W1): [_FakeStorageService] whose folder picker offers another folder, and which records the folder of every
@@ -9071,6 +9113,7 @@ void main() {
       await tester.tap(find.text(entry));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
+      if (entry == 'Save All') await confirmSaveAll(tester);
     }
 
     testWidgets('one Open entry: no separate Server projects entry, and Copy to cloud storage is in the File menu', (tester) async {
@@ -9114,7 +9157,7 @@ void main() {
       await tapFileMenu(tester, 'Save All');
 
       await tester.pump(const Duration(milliseconds: 600)); // the previous note leaves, then this one is shown
-      expect(find.text('Saved 2 file(s)'), findsOneWidget);
+      expect(find.textContaining('Saved 2 file(s)'), findsOneWidget);
       expect(store.livePaths('Gearbox'), containsAll(['Part 1.didsa', 'Component 1.didsa']));
       expect(store.count('POST /projects/Gearbox/commit'), 1);
       expect(store.count('PUT'), 0);
@@ -9214,10 +9257,9 @@ void main() {
       expect(await _syncButtonPresent(tester), isTrue);
       expect(find.textContaining('now saves into "Gearbox"'), findsOneWidget);
 
-      await tapFileMenu(tester, 'Save All');
-      expect(find.textContaining('Save "Part 1" as'), findsOneWidget);
-      await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Save')));
-      await tester.pump();
+      await _openSaveAllDialog(tester);
+      expect(find.text('Save all in Gearbox'), findsOneWidget, reason: 'a server project gets the same dialog');
+      await confirmSaveAll(tester);
       await tester.pump(const Duration(milliseconds: 600));
       expect(store.livePaths('Gearbox'), ['Part 1.didsa'], reason: 'requests: ${store.requests}');
       expect(await _syncIcon(tester), Icons.cloud_done_outlined);
@@ -9488,10 +9530,13 @@ void main() {
 
     testWidgets('Save All neither asks about nor writes a Part outside the open assembly', (tester) async {
       final (_, storage) = await assemblyWithAStalePart(tester);
-      await _fileMenuTap(tester, 'Save All');
+      await _openSaveAllDialog(tester);
 
-      expect(find.text('Save "Assembly" as…'), findsNothing);
-      expect(find.text('Saved 2 file(s)'), findsOneWidget);
+      // Two rows (the root and the new component): the stale Part is not listed, so it cannot be named or written.
+      expect(find.byKey(const ValueKey('save-all-status-stale-asm')), findsNothing);
+      expect(find.byWidgetPredicate((w) => w.key is ValueKey && '${(w.key as ValueKey).value}'.startsWith('save-all-row-')), findsNWidgets(2));
+      await confirmSaveAll(tester);
+      expect(find.textContaining('Saved 2 file(s)'), findsOneWidget);
       expect(storage.files.keys.where((path) => path.toLowerCase().startsWith('assembly')), isEmpty);
     });
 
@@ -9559,15 +9604,15 @@ void main() {
       );
       await _pumpUntil(tester, () => find.text('shared').evaluate().isNotEmpty);
 
-      await _fileMenuTap(tester, 'Save All');
-      expect(find.text('Save "Bracket" as…'), findsOneWidget);
-      expect(find.textContaining('Another part in this save is already'), findsOneWidget);
-      await tester.enterText(find.byType(TextFormField), 'Bracket');
-      await tester.pump(const Duration(milliseconds: 350));
-      await tester.pump(const Duration(milliseconds: 400));
-      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await _openSaveAllDialog(tester);
+      // W2: the root keeps the file; the other Part is a row that asks for another name (and is not given the same one).
+      expect(find.textContaining('Shares a file with'), findsOneWidget);
+      expect(find.byKey(const ValueKey('save-all-file-part-1')), findsNothing, reason: 'the root has its file: no name to type');
+      await tester.enterText(find.byKey(const ValueKey('save-all-file-part-2')), 'shared');
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.textContaining('Another file in this save is already'), findsOneWidget);
+      expect(tester.widget<FilledButton>(find.byKey(const ValueKey('save-all-save'))).onPressed, isNull);
+      await confirmSaveAll(tester, names: {'Bracket': 'Bracket'});
 
       expect(storage.files.keys, containsAll(['shared.DIDSAprt', 'Bracket.didsa']));
       expect(jsonDecode(utf8.decode(storage.files['shared.DIDSAprt']!))['document']['root_part_id'], 'part-1');
@@ -9614,51 +9659,75 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
       await _fileMenuTap(tester, 'Save All');
-      expect(find.text('Saved 2 file(s)'), findsOneWidget);
+      expect(find.textContaining('Saved 2 file(s)'), findsOneWidget);
       // Something else (a sync client, another program) changes the file after this session wrote it.
       storage.files['Part 1.didsa'] = Uint8List.fromList(utf8.encode('{"changed":"outside"}'));
       storage.modified['Part 1.didsa'] = DateTime(2026, 6, 1);
       backend.partOneName = 'Edited here';
+      // A real edit marks the root Part changed, so its row is in the dialog (a second Create Component also adds a new row).
+      await tapStartCommand(tester, 'Create Component');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
       return (backend, storage);
     }
 
-    testWidgets('Skip these files writes the others and leaves the changed file as it is on disk', (tester) async {
+    testWidgets('Keep theirs (the default) writes the others and leaves the changed file as it is on disk', (tester) async {
       final (_, storage) = await savedOnce(tester);
-      await _fileMenuTap(tester, 'Save All');
+      await _openSaveAllDialog(tester);
 
-      expect(find.byKey(const ValueKey('changed-on-disk-dialog')), findsOneWidget);
-      expect(find.text('• Part 1.didsa'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('changed-skip')));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
+      // The question is a row of the one dialog, with Keep theirs chosen: no second dialog.
+      expect(find.byKey(const ValueKey('changed-on-disk-dialog')), findsNothing);
+      expect(tester.widget<Text>(find.byKey(const ValueKey('save-all-status-part-1'))).data, 'changed on disk');
+      expect(tester.widget<ChoiceChip>(find.byKey(const ValueKey('save-all-keep-part-1'))).selected, isTrue);
+      await confirmSaveAll(tester);
 
+      expect(find.byKey(const ValueKey('changed-on-disk-dialog')), findsNothing);
       expect(utf8.decode(storage.files['Part 1.didsa']!), '{"changed":"outside"}');
       await tester.pump(const Duration(milliseconds: 600));
       expect(find.textContaining('left 1 that changed on disk'), findsOneWidget);
     });
 
-    testWidgets('Overwrite writes everything, as Save All always did', (tester) async {
+    testWidgets('Overwrite on the row writes everything, as Save All always did', (tester) async {
       final (_, storage) = await savedOnce(tester);
-      await _fileMenuTap(tester, 'Save All');
-      await tester.tap(find.byKey(const ValueKey('changed-overwrite')));
+      await _openSaveAllDialog(tester);
+      await confirmSaveAll(tester, overwrite: {'Edited here'});
+
+      expect(jsonDecode(utf8.decode(storage.files['Part 1.didsa']!))['document']['parts'][0]['name'], 'Edited here');
+    });
+
+    // Review of W2: one row on Overwrite and another on Keep theirs. The Overwrite file is written, the other is left alone.
+    testWidgets('a mix of Overwrite and Keep theirs: only the Overwrite file is written', (tester) async {
+      final (backend, storage) = await savedOnce(tester);
+      // Make the component's Part unsaved too: focus it and change something (a guarded action marks the focused Part).
+      await _TreeProbe(tester).menuAction(backend.occurrences.first['id'] as String, 'Make Focus');
+      await tapStartCommand(tester, 'Create Component');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      storage.files['Component 1.didsa'] = Uint8List.fromList(utf8.encode('{"changed":"outside too"}'));
+      storage.modified['Component 1.didsa'] = DateTime(2026, 6, 1);
+      await _openSaveAllDialog(tester);
+      final changedRows = find.text('changed on disk');
+      expect(changedRows, findsNWidgets(2));
+      await tester.tap(find.byKey(const ValueKey('save-all-overwrite-part-1')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('save-all-save')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
 
       expect(jsonDecode(utf8.decode(storage.files['Part 1.didsa']!))['document']['parts'][0]['name'], 'Edited here');
+      expect(utf8.decode(storage.files['Component 1.didsa']!), '{"changed":"outside too"}');
     });
 
     testWidgets('Cancel writes nothing at all', (tester) async {
       final (_, storage) = await savedOnce(tester);
       final writesBefore = Map.of(storage.writeCounts);
-      await _fileMenuTap(tester, 'Save All');
-      await tester.tap(find.byKey(const ValueKey('changed-cancel')));
+      await _openSaveAllDialog(tester);
+      await tester.tap(find.byKey(const ValueKey('save-all-cancel')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
 
       expect(storage.writeCounts, writesBefore);
       expect(utf8.decode(storage.files['Part 1.didsa']!), '{"changed":"outside"}');
-      await tester.pump(const Duration(milliseconds: 600));
-      expect(find.textContaining('nothing was written'), findsOneWidget);
     });
 
     testWidgets('a file that did not change on disk is saved with no question', (tester) async {
@@ -9681,7 +9750,13 @@ void main() {
       await tester.pump(const Duration(milliseconds: 250));
       await _fileMenuTap(tester, 'Save All');
       backend.partOneName = 'Edited here';
-      await _fileMenuTap(tester, 'Save All');
+      await tapStartCommand(tester, 'Create Component');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await _openSaveAllDialog(tester);
+      expect(tester.widget<Text>(find.byKey(const ValueKey('save-all-status-part-1'))).data, 'changed');
+      expect(find.byKey(const ValueKey('save-all-keep-part-1')), findsNothing);
+      await confirmSaveAll(tester);
       expect(find.byKey(const ValueKey('changed-on-disk-dialog')), findsNothing);
       expect(jsonDecode(utf8.decode(storage.files['Part 1.didsa']!))['document']['parts'][0]['name'], 'Edited here');
     });
@@ -9751,8 +9826,9 @@ void main() {
         await tester.tap(find.text('Save All'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
+        await confirmSaveAll(tester);
 
-        expect(find.text('Saved 2 file(s)'), findsOneWidget);
+        expect(find.textContaining('Saved 2 file(s)'), findsOneWidget);
         expect(storage.files.keys, containsAll(['Part 1.didsa', 'Component 1.didsa']));
       },
     );
@@ -9794,6 +9870,7 @@ void main() {
         await tester.tap(find.text('Save All'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
+        await confirmSaveAll(tester);
 
         // `Component 1.didsa` would look like a duplicate of the legacy file
         // in the Open list, so the next free name is used instead.
@@ -9848,26 +9925,16 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
 
-        // First prompt: `part-1` itself (this session's own root Part) -
-        // has no known path yet either.
-        expect(find.text('Save "Part 1" as…'), findsOneWidget);
-        await tester.enterText(find.byType(TextFormField), 'top.DIDSAprt');
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 250));
-        await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 250));
+        // W2: one dialog lists both Parts (`part-1`, this session's own root, and `part-2`, the Occurrence's target), neither
+        // with a file yet; the names are typed in it.
+        await _pumpUntil(tester, () => find.byKey(const ValueKey('save-all-dialog')).evaluate().isNotEmpty);
+        expect(find.text('Save all in ${storage.root.displayName}'), findsOneWidget);
+        expect(find.byKey(const ValueKey('save-all-status-part-1')), findsOneWidget);
+        expect(find.byKey(const ValueKey('save-all-status-part-2')), findsOneWidget);
+        expect(find.text('Save 2 files'), findsOneWidget);
+        await confirmSaveAll(tester, names: {'Part 1': 'top.DIDSAprt', 'Bracket': 'bracket.DIDSAprt'});
 
-        // Second prompt: `part-2` (the Occurrence's own target Part).
-        expect(find.text('Save "Bracket" as…'), findsOneWidget);
-        await tester.enterText(find.byType(TextFormField), 'bracket.DIDSAprt');
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 250));
-        await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 250));
-
-        expect(find.text('Saved 2 file(s)'), findsOneWidget);
+        expect(find.textContaining('Saved 2 file(s)'), findsOneWidget);
         expect(storage.files.keys, containsAll(['top.DIDSAprt', 'bracket.DIDSAprt']));
 
         // The critical correctness step (`stampExternalRefs`): the written
@@ -10046,15 +10113,9 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
 
-      expect(find.text('Save "Part 1" as…'), findsOneWidget);
-      await tester.enterText(find.byType(TextFormField), 'top.DIDSAprt');
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
-      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
+      await confirmSaveAll(tester, names: {'Part 1': 'top.DIDSAprt'}, expectDialog: true);
 
-      expect(find.text('Saved 1 file(s)'), findsOneWidget);
+      expect(find.textContaining('Saved 1 file(s)'), findsOneWidget);
       // The preset last-used root was used directly - the native picker
       // (`pickOrCreateProjectRoot`) was never invoked.
       expect(storage.pickOrCreateProjectRootCallCount, 0);
@@ -10117,23 +10178,9 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
 
-        expect(find.text('Save "Part 1" as…'), findsOneWidget);
-        await tester.enterText(find.byType(TextFormField), 'top.DIDSAprt');
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 250));
-        await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 250));
+        await confirmSaveAll(tester, names: {'Part 1': 'top.DIDSAprt', 'Bracket': 'bracket.DIDSAprt'}, expectDialog: true);
 
-        expect(find.text('Save "Bracket" as…'), findsOneWidget);
-        await tester.enterText(find.byType(TextFormField), 'bracket.DIDSAprt');
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 250));
-        await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 250));
-
-        expect(find.text('Saved 2 file(s)'), findsOneWidget);
+        expect(find.textContaining('Saved 2 file(s)'), findsOneWidget);
         expect(storage.files.keys, contains('bracket.DIDSAprt'));
 
         await switchLens(tester, 'Assembly');
@@ -10257,19 +10304,7 @@ void main() {
       await tester.tap(find.text('Save All'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
-      await tester.enterText(find.byType(TextFormField), 'Rover.didsa');
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
-      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
-      await tester.enterText(find.byType(TextFormField), 'bracket.didsa');
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
-      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
-      await tester.pump(const Duration(milliseconds: 250));
+      await confirmSaveAll(tester, names: {'Part 1': 'Rover.didsa', 'Bracket': 'bracket.didsa'}, expectDialog: true);
       expect(storage.files.keys, contains('Rover.didsa'));
       expect(_TreeProbe(tester).model.visibleRows().first.label, 'Rover (Part 1)');
     });
@@ -10332,6 +10367,7 @@ void main() {
         await tester.tap(find.text('Save All'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
+        await confirmSaveAll(tester);
       }
 
       testWidgets('Rename, then Save All: the Part has the new name, the placement keeps none, and the file is written under it', (tester) async {
@@ -10346,7 +10382,7 @@ void main() {
         expect(find.textContaining('could not rename its file'), findsNothing);
 
         await saveAll(tester);
-        expect(find.text('Saved 2 file(s)'), findsOneWidget);
+        expect(find.textContaining('Saved 2 file(s)'), findsOneWidget);
         expect(storage.files.keys, containsAll(['Part 1.didsa', 'Left Bracket.didsa']));
         expect(storage.files.keys, isNot(contains('Component 1.didsa')));
         // The parent refers to the new file.
@@ -10402,7 +10438,7 @@ void main() {
           'fixed': false,
         };
 
-    Future<void> fileMenu(WidgetTester tester, String entry) async {
+    Future<void> fileMenu(WidgetTester tester, String entry, {Map<String, String> saveAllNames = const {}}) async {
       await openToolbar(tester);
       await tester.tap(find.text('File'));
       await tester.pump();
@@ -10412,16 +10448,7 @@ void main() {
       await tester.tap(find.text(entry));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
-    }
-
-    Future<void> answerPathPrompt(WidgetTester tester, String title, String path) async {
-      expect(find.text(title), findsOneWidget);
-      await tester.enterText(find.byType(TextFormField), path);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
-      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
+      if (entry == 'Save All') await confirmSaveAll(tester, names: saveAllNames);
     }
 
     /// A saved project: Part 1 (`top.didsa`) places Bracket (`part-2`, `bracket.didsa`) twice and, when [gasket], Gasket (`part-3`,
@@ -10448,11 +10475,8 @@ void main() {
         ),
       );
       await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
-      await fileMenu(tester, 'Save All');
-      await answerPathPrompt(tester, 'Save "Part 1" as…', 'top.didsa');
-      await answerPathPrompt(tester, 'Save "Bracket" as…', 'bracket.didsa');
-      if (gasket) await answerPathPrompt(tester, 'Save "Gasket" as…', 'gasket.didsa');
-      expect(find.text('Saved ${gasket ? 3 : 2} file(s)'), findsOneWidget);
+      await fileMenu(tester, 'Save All', saveAllNames: {'Part 1': 'top.didsa', 'Bracket': 'bracket.didsa', if (gasket) 'Gasket': 'gasket.didsa'});
+      expect(find.textContaining('Saved ${gasket ? 3 : 2} file(s)'), findsOneWidget);
       await switchLens(tester, 'Assembly');
       return (backend: backend, storage: storage);
     }
@@ -10510,7 +10534,7 @@ void main() {
           reason: 'E1 (review): named by the file the waiting rename moves it to, so the new name reads at once (not `bracket (Left Bracket)`)');
 
       await fileMenu(tester, 'Save All');
-      expect(find.text('Saved 2 file(s)'), findsOneWidget);
+      expect(find.textContaining('Saved 2 file(s)'), findsOneWidget);
       expect(storage.files.keys.toSet(), {'top.didsa', 'Left Bracket.didsa'});
       expect(storage.renames, ['bracket.didsa -> Left Bracket.didsa']);
       expect(refsOf(storage, 'top.didsa'), ['Left Bracket.didsa', 'Left Bracket.didsa']);
@@ -10661,7 +10685,7 @@ void main() {
       expect(backend.extraParts['part-2']!['name'], 'Bracket');
 
       await fileMenu(tester, 'Save All');
-      expect(find.text('Saved 2 file(s)'), findsOneWidget);
+      expect(find.textContaining('Saved 2 file(s)'), findsOneWidget);
       expect(storage.renames, ['bracket.didsa -> renaming-1.didsa', 'renaming-1.didsa -> Bracket.didsa'],
           reason: 'two steps: on a case-insensitive file system the new name is the file itself');
       expect(storage.files.keys.toSet(), {'top.didsa', 'Bracket.didsa'});
@@ -10948,23 +10972,9 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
 
-      expect(find.text('Save "Part 1" as…'), findsOneWidget);
-      await tester.enterText(find.byType(TextFormField), 'top.DIDSAprt');
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
-      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
+      await confirmSaveAll(tester, names: {'Part 1': 'top.DIDSAprt', 'Bracket': 'bracket.DIDSAprt'}, expectDialog: true);
 
-      expect(find.text('Save "Bracket" as…'), findsOneWidget);
-      await tester.enterText(find.byType(TextFormField), 'bracket.DIDSAprt');
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
-      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
-
-      expect(find.text('Saved 2 file(s)'), findsOneWidget);
+      expect(find.textContaining('Saved 2 file(s)'), findsOneWidget);
       expect(storage.writeCounts['top.DIDSAprt'], 1);
       expect(storage.writeCounts['bracket.DIDSAprt'], 1);
       // Let the first SnackBar fully dismiss (its default ~4s display
@@ -11031,15 +11041,9 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
 
-      expect(find.text('Save "Part 1" as…'), findsOneWidget);
-      await tester.enterText(find.byType(TextFormField), 'top.DIDSAprt');
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
-      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
+      await confirmSaveAll(tester, names: {'Part 1': 'top.DIDSAprt'}, expectDialog: true);
 
-      expect(find.text('Saved 1 file(s)'), findsOneWidget);
+      expect(find.textContaining('Saved 1 file(s)'), findsOneWidget);
       // Let the first SnackBar fully dismiss before triggering a second one
       // below - see the sibling "plain Save" test's own comment for why.
       for (var i = 0; i < 6; i++) {
@@ -11122,12 +11126,7 @@ void main() {
       await tester.tap(find.text('Save All'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
-      await tester.enterText(find.byType(TextFormField), 'top.DIDSAprt');
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
-      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
+      await confirmSaveAll(tester, names: {'Part 1': 'top.DIDSAprt'}, expectDialog: true);
       for (var i = 0; i < 6; i++) {
         await tester.pump(const Duration(seconds: 1));
       }
@@ -11262,6 +11261,7 @@ void main() {
       // Save All (it clears every mark at once, `_isDirty = false`).
       toolbar().onSaveAll!();
       await settle(tester);
+      await confirmSaveAll(tester);
       await settle(tester);
       expect(storage.writeCounts['Plate.didsa'], 2, reason: 'the file now holds the preview');
       expect(toolbar().hasUnsavedChanges, isFalse);
@@ -12043,8 +12043,9 @@ void main() {
       await tester.tap(find.text('Save All'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
+      await confirmSaveAll(tester);
 
-      expect(find.text('Saved 2 file(s)'), findsOneWidget);
+      expect(find.textContaining('Saved 2 file(s)'), findsOneWidget);
       expect(toolbar().hasUnsavedChanges, isFalse);
     });
   });
@@ -15832,12 +15833,7 @@ void main() {
         await tester.tap(find.text('Save All'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
-        await tester.enterText(find.byType(TextFormField), 'top.DIDSAprt');
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 250));
-        await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 250));
+        await confirmSaveAll(tester, names: {'Part 1': 'top.DIDSAprt'}, expectDialog: true);
         expect(storage.files.keys, contains('top.DIDSAprt'));
 
         expect(await storedKey(tester, 'project:/fake/project|top.DIDSAprt'), ['asm-1'], reason: 'the rows follow the document to the file it was just written to');

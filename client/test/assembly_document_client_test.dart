@@ -493,6 +493,25 @@ void main() {
       expect(storage.files, isEmpty);
     });
 
+    // W2 (bug report 2026-12-18): Save All writes only the rows that changed; the files of the others still go into the references.
+    test('knownPathsByPartId: a Part not written this time still gets its file stamped into the parent, and is not written', () async {
+      final storage = _FakeStorageService();
+      final routed = routedClient();
+      final client = AssemblyDocumentClient(storageService: storage, documentApiClient: routed.client);
+
+      final result = await client.saveAll(
+        root,
+        twoPartSession(),
+        {'part-top': 'top.DIDSAprt'},
+        knownPathsByPartId: {'part-child': 'bracket_child.DIDSAprt'},
+      );
+
+      expect(result.savedRelativePaths, ['top.DIDSAprt']);
+      expect(storage.files.keys, ['top.DIDSAprt']);
+      final writtenTop = jsonDecode(utf8.decode(storage.files['top.DIDSAprt']!)) as Map<String, dynamic>;
+      expect(((writtenTop['document']['parts'] as List)[0] as Map)['occurrences'][0]['external_ref'], 'bracket_child.DIDSAprt');
+    });
+
     test('collects a per-Part StorageException without aborting the rest', () async {
       final storage = _FakeStorageService()..failOnWrite.add('bracket_child.DIDSAprt');
       final routed = routedClient();

@@ -293,10 +293,14 @@ class AssemblyDocumentClient {
     Map<String, Map<String, dynamic>> extrasByPartId = const {},
     Future<ChangedOnDiskChoice> Function(List<String> changed)? onChangedOnDisk,
     String? commitMessage,
+    Map<String, String> knownPathsByPartId = const {},
   }) async {
+    // W2: [relativePathByPartId] is what is written. [knownPathsByPartId] adds the files of Parts that are not written this time
+    // (unchanged ones): their paths still go into the Occurrences' `external_ref`, and a shared file is still refused.
+    final allPaths = {...knownPathsByPartId, ...relativePathByPartId};
     // Bug report 2026-12-18 (W1): two Parts on one file is refused before anything is written (the later write replaced the
     // earlier one: an older Part overwrote the open assembly's file).
-    final shared = findSharedFile(relativePathByPartId);
+    final shared = findSharedFile(allPaths);
     if (shared != null) {
       String nameOf(String partId) {
         final document = fullSessionExport['document'];
@@ -313,7 +317,7 @@ class AssemblyDocumentClient {
     }
     final stamped = stampExternalRefs(
       documentPayload: fullSessionExport,
-      relativePathByPartId: relativePathByPartId,
+      relativePathByPartId: allPaths,
     );
     await _documentApiClient.importNative(stamped);
 

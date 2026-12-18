@@ -4568,3 +4568,13 @@ From `/code-review high`, in code nobody had changed recently. Each got a widget
 - **Review of the fix commit** (`/code-review medium`): six findings, all fixed (plan, "Review of the fix commit"). The clash prompt never renames the root;
   a Part outside the tree that already has its own file and unsaved edits is still written in place (`_savablePartIds`); no filtering when the root is not in
   the export; Open Assembly opens untrimmed on any error or an unreadable export; a clash rename is kept only once its file is written. +1 test, one changed.
+
+### W2: Save All is one dialog (bug report 2026-12-18; Flutter)
+- `viewport3d/save_all_dialog.dart` (new): "Save all in <folder>", one row per project Part (`_savablePartIds`) with name, file name and status (new / changed /
+  unchanged / changed on disk). Only new rows have an editable name (default: `_autoAssignPath` against the folder and the other rows); invalid or duplicate names
+  are red and disable Save; a changed-on-disk row has Overwrite / Keep theirs (default Keep theirs). Buttons: Cancel, "Save N files" (unchanged and Keep theirs rows are not written).
+- `_onSaveAllPressed` builds the rows, opens the dialog (server projects too, with no changed-on-disk rows), and saves only the chosen rows. The clash prompt is a row (a Part
+  sharing a file with another, never the root, is a new row); its name is recorded only once written. `showChangedOnDiskDialog` no longer opens from Save All. Snackbar names the folder.
+- `AssemblyDocumentClient.saveAll` gained `knownPathsByPartId` (files of Parts not written this time, still stamped into `external_ref` and checked for sharing).
+- Tests: `save_all_dialog_test.dart` (new, 8), +1 in `assembly_document_client_test.dart`; `part_screen_test.dart` drives the dialog (`confirmSaveAll`, `_openSaveAllDialog`).
+- Not verified: no device run; the dialog's look on a phone-sized screen, and a Part edited inside a component whose dirty mark is missing (it would show as unchanged and not be written).
