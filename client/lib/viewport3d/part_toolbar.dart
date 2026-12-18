@@ -133,6 +133,9 @@ class PartToolbar extends StatelessWidget {
   /// too, not just Assembly lens.
   final VoidCallback? onSaveAll;
 
+  /// File > Save all as copies… (bug report 2026-12-18, W6): the whole assembly copied under new names and ids, to a folder.
+  final VoidCallback? onSaveAllAsCopies;
+
   /// File > Copy this project to cloud storage…
   /// (`docs/shared-storage-scope.md` section 7). Null hides the entry (a screen with no project store service).
   final VoidCallback? onCopyToServer;
@@ -258,6 +261,7 @@ class PartToolbar extends StatelessWidget {
     this.onStartNew,
     this.hasUnsavedChanges = false,
     this.onSaveAll,
+    this.onSaveAllAsCopies,
     this.onCopyToServer,
     this.onExportPart,
     this.onImportGeometry,
@@ -434,6 +438,13 @@ class PartToolbar extends StatelessWidget {
           title: const Text('Save All'),
           onTap: onSaveAll,
         ),
+        if (onSaveAllAsCopies != null)
+          ListTile(
+            key: const ValueKey('file-save-all-as-copies'),
+            leading: const Icon(Icons.file_copy_outlined),
+            title: const Text('Save all as copies…'),
+            onTap: onSaveAllAsCopies,
+          ),
         if (onCopyToServer != null)
           ListTile(
             key: const ValueKey('file-copy-to-server'),
