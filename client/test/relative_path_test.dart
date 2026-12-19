@@ -138,4 +138,19 @@ void main() {
       expect(nativePathAlternatives('Frame_A.txt'), isEmpty);
     });
   });
+
+  // Review of W2–W6 together: a Part's name becomes one file-name segment.
+  test('fileNameFromPartName keeps a file inside the folder and in one segment', () {
+    expect(fileNameFromPartName('Bracket'), 'Bracket');
+    expect(fileNameFromPartName('../../Bracket'), '-..-Bracket');
+    expect(fileNameFromPartName('Shaft 1/2in'), 'Shaft 1-2in');
+    expect(fileNameFromPartName(r'C:\x'), 'C--x');
+    expect(fileNameFromPartName('.hidden'), 'hidden');
+    expect(fileNameFromPartName(' / '), '-');
+    expect(fileNameFromPartName(''), 'Part');
+    for (final name in ['../../Bracket', 'a/b', r'..\x', '..']) {
+      expect(validateProjectRelativePath(withDefaultExtension(fileNameFromPartName(name))), isNull, reason: name);
+    }
+  });
 }
+

@@ -163,3 +163,11 @@ String siblingRelativePath(String relativePath, String newFileName) {
   final lastSlash = relativePath.lastIndexOf('/');
   return lastSlash == -1 ? newFileName : '${relativePath.substring(0, lastSlash + 1)}$newFileName';
 }
+
+/// A file name (one path segment, no extension added) made from a Part's name, for the files Save, Save All and the copies name after
+/// their Parts: `/`, `\`, `:` and the other characters a file name cannot hold become `-`, and leading dots go, so a name such as
+/// `../../Bracket` or `Shaft 1/2in` can neither leave the project folder nor make a sub-folder. Empty: `Part`.
+String fileNameFromPartName(String name) {
+  final cleaned = name.replaceAll(RegExp(r'[/\\:*?"<>|\x00-\x1F]'), '-').trim().replaceFirst(RegExp(r'^[.\s]+'), '').trim();
+  return cleaned.isEmpty ? 'Part' : cleaned;
+}

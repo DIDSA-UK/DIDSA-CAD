@@ -183,3 +183,25 @@ class SaveAllResult {
 
   bool get hasFailures => failures.isNotEmpty;
 }
+
+/// Review of W2–W6 together: the Parts in [documentPayload] (a full-session export) whose own file would reference another Part
+/// under a file name [pathByPartId] no longer gives it: an Occurrence's `external_ref` differs (by [nativeBaseNameKey]) from the
+/// path its `resolved_part_id` is being saved under. Such a Part must be written too, or its file keeps pointing at the old file
+/// (two Parts that shared one file: the renamed one's parent would still open the other's content). Parts placing only Parts with
+/// no path in [pathByPartId] are not listed.
+Set<String> partsWithStaleRefs(Map<String, dynamic> documentPayload, Map<String, String> pathByPartId) {
+  final document = documentPayload['document'];
+  final parts = document is Map ? document['parts'] : null;
+  final stale = <String>{};
+  for (final part in parts is List ? parts : const []) {
+    if (part is! Map || part['id'] is! String) continue;
+    for (final occurrence in (part['occurrences'] as List?) ?? const []) {
+      if (occurrence is! Map) continue;
+      final path = pathByPartId[occurrence['resolved_part_id']];
+      if (path == null) continue;
+      final ref = occurrence['external_ref'];
+      if (ref is! String || nativeBaseNameKey(ref) != nativeBaseNameKey(path)) stale.add(part['id'] as String);
+    }
+  }
+  return stale;
+}

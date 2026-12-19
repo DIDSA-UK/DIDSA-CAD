@@ -4604,3 +4604,16 @@ From `/code-review high`, in code nobody had changed recently. Each got a widget
 - A row is "unchanged" (not written) only when the Part has no unsaved marks AND its file is in the folder; a file deleted meanwhile is written again.
 - Reads no longer mark the focused Part unsaved (`_runGuarded(..., marksDirty: false)`): Save All's session export, Save As's name lookup, Rename's instance count. Before, the focused Part's row was "changed" in every Save All (rewritten each time), and a cancelled Save All / Save As / Rename left the screen unsaved.
 - Tests: `save_all_dialog_test.dart` +2, `part_screen_test.dart` W1 group +3. The W1 test "Change Folder, then Cancel" now makes an edit before its Save All (it relied on the spurious mark to have something to write). Three S2 server-project tests changed the fake backend behind the app as their "edit"; they now also make an edit through the app (Create Component). Full suite: 5438 passed, 68 skipped.
+
+### Code review (high) of W2–W6 and the follow-ups together (bug report 2026-12-18; Flutter)
+Five findings, all fixed:
+- A Part placing another whose file this Save All names differently (a shared-file row renamed, a new row) is written even when its row was
+  "unchanged" (`partsWithStaleRefs` in `save_all.dart`); before, the parent kept pointing at the old file and reopened the other Part's content.
+- Section edits on the root mark it unsaved (`_markSectionsEdited`): section planes are saved in the root's file only, and since W2 Save All
+  skips rows with no marks, so a section change was silently not saved. A scene's preview of its planes does not mark.
+- Save All's write marks nothing (`marksDirty: false`); after a partial save (a failure, or Keep theirs) each Part whose file was written is
+  marked saved. Opening a project ("Open the copy") marks nothing either.
+- A Part's name becomes one file-name segment (`fileNameFromPartName`) wherever a file is named after it (Save, Save All, Create Component,
+  the copies): a name such as `../../Bracket` could write outside the project folder, `Shaft 1/2in` made a sub-folder.
+- Save As of the root keeping the original refuses when the destination cannot be listed (a copy could have replaced a file there).
+- Tests: `relative_path_test` +1, `save_copies_test` +1, `assembly_document_client_test` +1, `part_screen_test` +4 (each failed with its fix reverted). Full suite: 5445 passed, 68 skipped.

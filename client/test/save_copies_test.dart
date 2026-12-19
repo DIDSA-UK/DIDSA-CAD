@@ -33,4 +33,10 @@ void main() {
     );
     expect(elsewhere['a'], 'Bracket_copy2.didsa');
   });
+
+  test('a Part with no file is copied under its name as one segment, inside the folder', () {
+    expect(copyRelativePath(null, fallbackName: '../../Bracket'), '-..-Bracket.didsa');
+    expect(copyRelativePath('sub/Gear.didsa', prefix: 'a/'), 'sub/a-Gear.didsa');
+  });
 }
+
