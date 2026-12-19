@@ -545,3 +545,4 @@ Open, for the owner:
 `/code-review high` of 497f443..a77c2e9 (W2, W3, W6, W4 and the follow-ups together): five findings, all fixed; see `docs/status.md`
 "Code review (high) of W2–W6 and the follow-ups together". The owner decided the VR rule: Parts outside the assembly no longer keep the
 VR document unsaved (DIDSA-VR branch `claude/relaxed-hypatia-0oqwk3`).
+`/code-review medium` of that fix commit: four findings, all fixed (`docs/status.md` "Code review (medium) of that fix commit").

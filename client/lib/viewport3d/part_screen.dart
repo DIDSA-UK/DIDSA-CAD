@@ -2534,7 +2534,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// writes only the rows with unsaved marks, so a section edit on the root marks it unsaved (a scene's preview does not).
   void _markSectionsEdited() {
     final rootId = _part?.id;
-    if (rootId != null && _focusPartIdOrNull == rootId) _markPartDirty(rootId);
+    // A scene's planes are the scene's: the root's own are kept aside ([_sectionPlanesBeforeScene]) and saved.
+    if (rootId != null && _focusPartIdOrNull == rootId && !_sceneMode) _markPartDirty(rootId);
   }
 
   set _sectionPlanes(List<SectionPlane> value) {
@@ -12518,7 +12519,14 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// `AssemblyDocumentClient.savePart` of the root Part, so a project-mode
   /// save no longer drops them.
   Map<String, dynamic> _rootClientExtras() => {
-    'section_planes': [for (final s in _sectionPlanesByPart[_part!.id] ?? const <SectionPlane>[]) s.toJson()],
+    // Medium review: while a scene is shown its planes stand in for the root's, which are kept in [_sectionPlanesBeforeScene].
+    'section_planes': [
+      for (final s in (_sceneMode && _sectionPlanesBeforeScene != null && _focusPartIdOrNull == _part!.id
+              ? _sectionPlanesBeforeScene!
+              : _sectionPlanesByPart[_part!.id]) ??
+          const <SectionPlane>[])
+        s.toJson(),
+    ],
   };
 
   /// [_rootClientExtras] when [partId] is the session's root Part, else none.
@@ -17367,7 +17375,18 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       newPaths[entry.key] = await _autoAssignPath(root, fileNameFromPartName(entry.value), takenSoFar());
       if (!mounted) return;
     }
-    final unsaved = _unsavedPartIds;
+    // Medium review of the fixes: a Part whose file references a row this save names differently (a new row, or one that shared a
+    // file and must take another name) has to be written, so it is a changed row here (and checked for outside edits), not added
+    // silently after the dialog.
+    final document = exported['document'];
+    final placesClashRow = <String>{
+      for (final part in (document is Map ? document['parts'] as List? : null) ?? const [])
+        if (part is Map && part['id'] is String)
+          for (final occurrence in (part['occurrences'] as List?) ?? const [])
+            if (occurrence is Map && clashWith.containsKey(occurrence['resolved_part_id'])) part['id'] as String,
+    };
+    final staleParents = {...partsWithStaleRefs(exported, takenSoFar()), ...placesClashRow}.where(fixedPaths.containsKey);
+    final unsaved = {..._unsavedPartIds, ...staleParents};
     final changedOnDisk = (await _assemblyDocumentClient.changedOnDisk(
       root,
       [for (final entry in fixedPaths.entries) if (unsaved.contains(entry.key)) entry.value],
@@ -17425,6 +17444,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         if (fixedPaths.containsKey(id) && !chosen.pathByPartId.containsKey(id) && !chosen.skippedChangedPaths.contains(fixedPaths[id]))
           id: fixedPaths[id]!,
     };
+    // `saveAll` stamps the session's references before it writes: a Part added here that is then not written must stay unsaved, or the
+    // next Save All would find nothing stale and never write it ([_markPartWritten] clears the mark once it is).
+    final addedStale = [for (final id in toSave.keys) if (!chosen.pathByPartId.containsKey(id)) id];
+    if (addedStale.isNotEmpty) setState(() => addedStale.forEach(_markPartDirty));
     final renamedByClash = {for (final id in chosen.renamedPartIds) id: toSave[id]!};
     if (toSave.isEmpty) return;
     void keepRenamesThatWereWritten(Iterable<String> writtenPaths) {
@@ -17438,6 +17461,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
 
     SaveAllResult? result;
     var clashed = false;
+    var refusedChanged = const <String>[];
     await _runGuarded(() async {
       try {
         result = await _assemblyDocumentClient.saveAll(
@@ -17450,9 +17474,11 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
           knownPathsByPartId: fixedPaths,
           // Only a file the dialog set to Overwrite may be replaced. One that changed after the dialog was built is not
           // asked about again: nothing is written (Cancel), so an outside edit is never lost silently.
-          onChangedOnDisk: (changed) async => changed.every(chosen.overwritePaths.contains)
-              ? ChangedOnDiskChoice.overwrite
-              : ChangedOnDiskChoice.cancel,
+          onChangedOnDisk: (changed) async {
+            if (changed.every(chosen.overwritePaths.contains)) return ChangedOnDiskChoice.overwrite;
+            refusedChanged = [for (final path in changed) if (!chosen.overwritePaths.contains(path)) path];
+            return ChangedOnDiskChoice.cancel;
+          },
           commitMessage: 'Save All',
         );
       } on SyncConflictException {
@@ -17481,7 +17507,11 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (saveResult.cancelled) {
       ScaffoldMessenger.of(context)
         ..clearSnackBars()
-        ..showSnackBar(const SnackBar(content: Text('Save All cancelled: nothing was written')));
+        ..showSnackBar(SnackBar(
+          content: Text(refusedChanged.isEmpty
+              ? 'Save All cancelled: nothing was written'
+              : 'Save All cancelled: nothing was written (${refusedChanged.join(', ')} changed on disk meanwhile)'),
+        ));
       return;
     }
     // The root's own file is in this folder now, whatever happened to the others: its rows are keyed by it.
@@ -29439,7 +29469,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
           if (root != null) {
             final others = {..._relativePathByPartId}..remove(partId);
             try {
-              var newPath = await _autoAssignPath(root, stripNativeExtension(newName), others);
+              var newPath = await _autoAssignPath(root, fileNameFromPartName(stripNativeExtension(newName)), others);
               if (!mounted) return; // D6 (X7 (c))
               if (oldPath != null) newPath = siblingRelativePath(oldPath, newPath);
               setState(() => _relativePathByPartId = {..._relativePathByPartId, partId: newPath});

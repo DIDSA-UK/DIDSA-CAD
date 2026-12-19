@@ -9850,11 +9850,40 @@ void main() {
       await _pumpUntil(tester, () => find.text('shared').evaluate().isNotEmpty);
 
       await _openSaveAllDialog(tester);
+      // Medium review: the parent is a changed row in the dialog (checked for outside edits), not added silently afterwards.
+      expect(tester.widget<Text>(find.byKey(const ValueKey('save-all-status-part-1'))).data, 'changed');
       await confirmSaveAll(tester, names: {'Bracket': 'Bracket'});
 
       final rootFile = jsonDecode(utf8.decode(storage.files['shared.DIDSAprt']!)) as Map<String, dynamic>;
       final rootPart = (rootFile['document']['parts'] as List).firstWhere((p) => p['id'] == 'part-1');
       expect([for (final o in rootPart['occurrences'] as List) o['external_ref']], ['Bracket.didsa']);
+    });
+
+    // Medium review of the fixes: a component that was never saved, renamed, takes a file name made from the new name, in one segment.
+    testWidgets('renaming a never-saved component to a name with a slash keeps its file in the project folder', (tester) async {
+      final (_, storage) = await assemblyWithAStalePart(tester);
+      final panel = _TreeProbe(tester);
+      await panel.onOccurrenceLongPress(panel.occurrences.single);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.tap(find.byTooltip('More actions'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.ensureVisible(find.text('Rename'));
+      await tester.pump();
+      await tester.tap(find.text('Rename'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.enterText(find.byType(TextFormField), '../Shaft 1/2in');
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Rename'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      await _openSaveAllDialog(tester);
+      await confirmSaveAll(tester);
+      expect(storage.files.keys.where((path) => path.contains('/')), isEmpty);
+      expect(storage.files.keys, contains('-Shaft 1-2in.didsa'));
     });
 
     // Follow-up check of W2 and W6: the Save All dialog links to Save all as copies.

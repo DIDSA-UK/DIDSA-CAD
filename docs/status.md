@@ -4617,3 +4617,15 @@ Five findings, all fixed:
   the copies): a name such as `../../Bracket` could write outside the project folder, `Shaft 1/2in` made a sub-folder.
 - Save As of the root keeping the original refuses when the destination cannot be listed (a copy could have replaced a file there).
 - Tests: `relative_path_test` +1, `save_copies_test` +1, `assembly_document_client_test` +1, `part_screen_test` +4 (each failed with its fix reverted). Full suite: 5445 passed, 68 skipped.
+
+### Code review (medium) of that fix commit
+Four findings, all fixed:
+- A parent whose references this Save All changes is a "changed" row in the dialog (checked for outside edits like any other), worked out
+  before the dialog: the parents of new rows and of rows that shared a file. Before, it was added silently after the dialog, and an outside
+  edit to it cancelled the whole save with no reason given. A cancel now names the files that changed on disk.
+- A parent added after the dialog is marked unsaved before `saveAll` (which stamps the session's references before writing), so one that is
+  then not written is still written by the next Save All.
+- A section edit while a scene is shown does not mark the root, and the root's file keeps the root's own planes (`_sectionPlanesBeforeScene`),
+  not the scene's. Not tested (no scene set-up in the widget tests).
+- Rename of a never-saved component makes its file name with `fileNameFromPartName` too.
+- Tests: `part_screen_test` +1 (rename), and the shared-file test checks the parent's row says "changed" (both fail with the fix reverted). Full suite: 5446 passed, 68 skipped.
