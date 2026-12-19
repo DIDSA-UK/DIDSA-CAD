@@ -13057,7 +13057,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     await _runGuarded(() async {
       final part = await _api.getPart(focusPartId);
       partName = part.name;
-    });
+    }, marksDirty: false); // a read: a cancelled Save As leaves nothing unsaved
     if (!mounted) return;
 
     final currentPath = _relativePathByPartId[focusPartId];
@@ -17303,9 +17303,11 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (!await _applyPendingFileRenames(root) || !mounted) return;
 
     Map<String, dynamic>? fullSessionExport;
+    // Reading the session changes nothing: marking the focused Part unsaved here made its row "changed" in every Save All (written each
+    // time) and left the screen unsaved after a cancel.
     await _runGuarded(() async {
       fullSessionExport = await _api.exportNative();
-    });
+    }, marksDirty: false);
     final exported = fullSessionExport;
     if (exported == null || !mounted) return;
 
@@ -17369,6 +17371,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       folderName: root.displayName,
       existingFiles: folderListing,
       listingFailed: listingFailed,
+      onSaveAllAsCopies: () => unawaited(_onSaveAllAsCopiesPressed()),
       parts: [
         for (final entry in partNames.entries)
           SaveAllPart(
@@ -17378,7 +17381,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
             sharesFileWith: clashWith[entry.key],
             status: !fixedPaths.containsKey(entry.key)
                 ? SaveAllStatus.newFile
-                : !unsaved.contains(entry.key)
+                // A file not in this folder (deleted meanwhile, or the session's folder changed) is written even with no
+                // unsaved edits, as plain Save does: "unchanged" would leave the folder without it.
+                : !unsaved.contains(entry.key) && findNativeNameCollision(fixedPaths[entry.key]!, folderListing) != null
                     ? SaveAllStatus.unchanged
                     : changedOnDisk.contains(fixedPaths[entry.key])
                         ? SaveAllStatus.changedOnDisk
@@ -29376,7 +29381,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
           }
         }
         instanceCount = count;
-      });
+      }, marksDirty: false); // a read: a cancelled rename leaves nothing unsaved
     }
     if (!mounted) return;
 

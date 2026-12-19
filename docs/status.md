@@ -4598,3 +4598,9 @@ From `/code-review high`, in code nobody had changed recently. Each got a widget
 - Cloud storage reads `ApiConfig` live, so a change needs no restart; with a server project open it asks first and is refused while saves are queued (`SessionSettingsScreen.cloudStorageRefusal`).
 - Tests: `part_screen_test.dart` +4 (menu entry, confirm, refusal with a queued save, not-set-up opens `StorageScreen`).
 - Not verified: no device; the look on a phone; the store change was tested against fakes, not a live store.
+
+### Follow-up checks of W2–W6 (bug report 2026-12-18; Flutter)
+- Save All's dialog has a "Save all as copies…" button (`showSaveAllDialog(onSaveAllAsCopies:)`, key `save-all-as-copies`): it closes the dialog, writes nothing, and opens W6's dialog.
+- A row is "unchanged" (not written) only when the Part has no unsaved marks AND its file is in the folder; a file deleted meanwhile is written again.
+- Reads no longer mark the focused Part unsaved (`_runGuarded(..., marksDirty: false)`): Save All's session export, Save As's name lookup, Rename's instance count. Before, the focused Part's row was "changed" in every Save All (rewritten each time), and a cancelled Save All / Save As / Rename left the screen unsaved.
+- Tests: `save_all_dialog_test.dart` +2, `part_screen_test.dart` W1 group +3. The W1 test "Change Folder, then Cancel" now makes an edit before its Save All (it relied on the spurious mark to have something to write). Three S2 server-project tests changed the fake backend behind the app as their "edit"; they now also make an edit through the app (Create Component). Full suite: 5438 passed, 68 skipped.
