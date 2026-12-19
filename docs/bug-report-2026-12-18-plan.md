@@ -525,3 +525,24 @@ W5 (VR), scripts/project_save.gd save() (line 210):
 Docs: a status entry in each repo (at most 8 lines), and a line under W4 and W5 in the plan. One branch and one PR per repo. Say
 what you could not verify (no device, no headset).
 ```
+
+## Follow-up checks after the workers (19 Dec 2026)
+
+Done (cheap): the Save All dialog links to Save all as copies; a row whose file is missing from the folder is written; reads (Save All's
+export, Save As's name lookup, Rename's count) no longer mark the focused Part unsaved. See `docs/status.md` "Follow-up checks of W2–W6".
+
+Open, for the owner:
+- (Decided 19 Dec: CAD's rule, done in VR.) VR (W5): a Part outside the open assembly keeps the document dirty after every save. Deleting a component in VR leaves its Part in the
+  session, so from then on the app always reports unsaved changes. CAD (W1 review) treats such a Part as not ours and clears the mark.
+- Not tested: W6 "Open the copy" end to end (`openAssembly` hangs in widget tests); W3's taller panel on a phone; the original bug's
+  sequence against a real backend.
+- W2 still trusts dirty marks for changed content: an edit that does not go through `_runGuarded` (or settles its mark away) is skipped by
+  Save All. Comparing each Part's export with its file would remove the risk at the cost of an export per Part.
+
+
+## Combined review (19 Dec 2026)
+
+`/code-review high` of 497f443..a77c2e9 (W2, W3, W6, W4 and the follow-ups together): five findings, all fixed; see `docs/status.md`
+"Code review (high) of W2–W6 and the follow-ups together". The owner decided the VR rule: Parts outside the assembly no longer keep the
+VR document unsaved (DIDSA-VR branch `claude/relaxed-hypatia-0oqwk3`).
+`/code-review medium` of that fix commit: four findings, all fixed (`docs/status.md` "Code review (medium) of that fix commit").

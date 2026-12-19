@@ -129,4 +129,36 @@ void main() {
     expect(closed, isTrue);
     expect(picked, isNull);
   });
+
+  testWidgets('Save all as copies closes the dialog, writes nothing and calls back', (tester) async {
+    var copiesAsked = false;
+    picked = null;
+    closed = false;
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: TextButton(
+            onPressed: () async {
+              picked = await showSaveAllDialog(context,
+                  folderName: 'Gearbox', parts: const [newPart], existingFiles: const [], onSaveAllAsCopies: () => copiesAsked = true);
+              closed = true;
+            },
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('save-all-as-copies')));
+    await tester.pumpAndSettle();
+    expect(copiesAsked, isTrue);
+    expect(closed, isTrue);
+    expect(picked, isNull);
+  });
+
+  testWidgets('without a callback there is no Save all as copies button', (tester) async {
+    await open(tester, [newPart]);
+    expect(find.byKey(const ValueKey('save-all-as-copies')), findsNothing);
+  });
 }

@@ -4598,3 +4598,34 @@ From `/code-review high`, in code nobody had changed recently. Each got a widget
 - Cloud storage reads `ApiConfig` live, so a change needs no restart; with a server project open it asks first and is refused while saves are queued (`SessionSettingsScreen.cloudStorageRefusal`).
 - Tests: `part_screen_test.dart` +4 (menu entry, confirm, refusal with a queued save, not-set-up opens `StorageScreen`).
 - Not verified: no device; the look on a phone; the store change was tested against fakes, not a live store.
+
+### Follow-up checks of W2–W6 (bug report 2026-12-18; Flutter)
+- Save All's dialog has a "Save all as copies…" button (`showSaveAllDialog(onSaveAllAsCopies:)`, key `save-all-as-copies`): it closes the dialog, writes nothing, and opens W6's dialog.
+- A row is "unchanged" (not written) only when the Part has no unsaved marks AND its file is in the folder; a file deleted meanwhile is written again.
+- Reads no longer mark the focused Part unsaved (`_runGuarded(..., marksDirty: false)`): Save All's session export, Save As's name lookup, Rename's instance count. Before, the focused Part's row was "changed" in every Save All (rewritten each time), and a cancelled Save All / Save As / Rename left the screen unsaved.
+- Tests: `save_all_dialog_test.dart` +2, `part_screen_test.dart` W1 group +3. The W1 test "Change Folder, then Cancel" now makes an edit before its Save All (it relied on the spurious mark to have something to write). Three S2 server-project tests changed the fake backend behind the app as their "edit"; they now also make an edit through the app (Create Component). Full suite: 5438 passed, 68 skipped.
+
+### Code review (high) of W2–W6 and the follow-ups together (bug report 2026-12-18; Flutter)
+Five findings, all fixed:
+- A Part placing another whose file this Save All names differently (a shared-file row renamed, a new row) is written even when its row was
+  "unchanged" (`partsWithStaleRefs` in `save_all.dart`); before, the parent kept pointing at the old file and reopened the other Part's content.
+- Section edits on the root mark it unsaved (`_markSectionsEdited`): section planes are saved in the root's file only, and since W2 Save All
+  skips rows with no marks, so a section change was silently not saved. A scene's preview of its planes does not mark.
+- Save All's write marks nothing (`marksDirty: false`); after a partial save (a failure, or Keep theirs) each Part whose file was written is
+  marked saved. Opening a project ("Open the copy") marks nothing either.
+- A Part's name becomes one file-name segment (`fileNameFromPartName`) wherever a file is named after it (Save, Save All, Create Component,
+  the copies): a name such as `../../Bracket` could write outside the project folder, `Shaft 1/2in` made a sub-folder.
+- Save As of the root keeping the original refuses when the destination cannot be listed (a copy could have replaced a file there).
+- Tests: `relative_path_test` +1, `save_copies_test` +1, `assembly_document_client_test` +1, `part_screen_test` +4 (each failed with its fix reverted). Full suite: 5445 passed, 68 skipped.
+
+### Code review (medium) of that fix commit
+Four findings, all fixed:
+- A parent whose references this Save All changes is a "changed" row in the dialog (checked for outside edits like any other), worked out
+  before the dialog: the parents of new rows and of rows that shared a file. Before, it was added silently after the dialog, and an outside
+  edit to it cancelled the whole save with no reason given. A cancel now names the files that changed on disk.
+- A parent added after the dialog is marked unsaved before `saveAll` (which stamps the session's references before writing), so one that is
+  then not written is still written by the next Save All.
+- A section edit while a scene is shown does not mark the root, and the root's file keeps the root's own planes (`_sectionPlanesBeforeScene`),
+  not the scene's. Not tested (no scene set-up in the widget tests).
+- Rename of a never-saved component makes its file name with `fileNameFromPartName` too.
+- Tests: `part_screen_test` +1 (rename), and the shared-file test checks the parent's row says "changed" (both fail with the fix reverted). Full suite: 5446 passed, 68 skipped.
