@@ -818,4 +818,24 @@ void main() {
     expect((occurrences[0] as Map)['external_ref'], 'Frame_A.didsa');
     expect((occurrences[1] as Map)['resolved_part_id'], 'kept');
   });
+
+  // Review of W2–W6 together: a parent whose reference no longer names its child's file must be written too.
+  test('partsWithStaleRefs lists the Parts that reference a Part under another file name', () {
+    Map<String, dynamic> occ(String partId, String? ref) => {'id': 'o-$partId', 'resolved_part_id': partId, 'external_ref': ref};
+    final payload = {
+      'document': {
+        'root_part_id': 'root',
+        'parts': [
+          {'id': 'root', 'occurrences': [occ('x', 'A.didsa'), occ('y', 'A.didsa')]},
+          {'id': 'sub', 'occurrences': [occ('z', 'Z.DIDSA')]},
+          {'id': 'new', 'occurrences': [occ('w', null)]},
+          {'id': 'x', 'occurrences': <dynamic>[]},
+        ],
+      },
+    };
+    expect(partsWithStaleRefs(payload, {'x': 'A_2.didsa', 'y': 'A.didsa', 'z': 'Z.didsa'}), {'root'});
+    expect(partsWithStaleRefs(payload, {'x': 'A.didsa', 'y': 'A.didsa', 'z': 'z.didsa'}), isEmpty);
+    expect(partsWithStaleRefs(payload, {'w': 'W.didsa'}), {'new'});
+  });
 }
+

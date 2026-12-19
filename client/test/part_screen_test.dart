@@ -1870,6 +1870,9 @@ class _FakeSketchBackend {
 /// Component…"'s own [PartScreen] flows can be driven end to end here.
 class _FakeStorageService with FileByFileCommit implements StorageService {
   final Map<String, Uint8List> files = {};
+
+  /// Review of W2–W6 together: the folder cannot be listed.
+  bool failListing = false;
   final DesktopProjectRoot root = const DesktopProjectRoot('/fake/project');
 
   /// Save/project overhaul Phase 3 (`docs/save-project-overhaul-scope.md`
@@ -1947,6 +1950,7 @@ class _FakeStorageService with FileByFileCommit implements StorageService {
 
   @override
   Future<List<String>> listFiles(ProjectRoot root, {String? extensionFilter}) async {
+    if (failListing) throw StorageException('listing failed');
     listCalls++;
     final gate = listGate;
     if (gate != null) await gate.future;
@@ -9494,7 +9498,10 @@ void main() {
 
       // Another device saves Part 1; this session then renames its Part and Saves All.
       store.writeJson('Gearbox', 'Part 1.didsa', {'schema_version': 2, 'document': {'id': 'd', 'root_part_id': 'x', 'parts': []}}, device: 'Quest 3');
-      backend.partOneName = 'Edited here';
+      backend.partOneName = 'Edited here'; // the backend changed behind the app: also an edit the app sees, so the root is unsaved
+      await tapStartCommand(tester, 'Create Component');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
       await tapFileMenu(tester, 'Save All');
 
       expect(find.byKey(const ValueKey('sync-conflict-dialog')), findsOneWidget);
@@ -9549,7 +9556,10 @@ void main() {
       final backend = await pumpServerScreen(tester);
       await tapFileMenu(tester, 'Save All');
       store.writeJson('Gearbox', 'Part 1.didsa', {'schema_version': 2, 'document': {'id': 'd', 'root_part_id': 'x', 'parts': []}}, device: 'Quest 3');
-      backend.partOneName = 'Edited here';
+      backend.partOneName = 'Edited here'; // the backend changed behind the app: also an edit the app sees, so the root is unsaved
+      await tapStartCommand(tester, 'Create Component');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
       await tapFileMenu(tester, 'Save All');
 
       await tester.tap(find.byKey(const ValueKey('conflict-later')));
@@ -9577,7 +9587,10 @@ void main() {
     testWidgets('Save All while the store is unreachable queues the save and says so; Sync now sends it', (tester) async {
       final backend = await pumpServerScreen(tester);
       await tapFileMenu(tester, 'Save All');
-      backend.partOneName = 'Edited offline';
+      backend.partOneName = 'Edited offline'; // the backend changed behind the app: also an edit the app sees, so the root is unsaved
+      await tapStartCommand(tester, 'Create Component');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
       store.offline = true;
 
       await tapFileMenu(tester, 'Save All');
@@ -9734,10 +9747,153 @@ void main() {
       await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
+      // An edit, so Save All has something to write.
+      await tapStartCommand(tester, 'Create Component');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
 
       await _fileMenuTap(tester, 'Save All');
       expect(storage.writes, isNotEmpty);
       expect(storage.writes.map((w) => w.folder).toSet(), {'/fake/project'});
+    });
+
+    // Follow-up check of W2: reading the session for the dialog marked the focused Part unsaved, so its row was never "unchanged".
+    testWidgets('right after Save All every row is unchanged, and cancelling leaves nothing unsaved', (tester) async {
+      await assemblyWithAStalePart(tester);
+      await _openSaveAllDialog(tester);
+      await confirmSaveAll(tester);
+
+      await _openSaveAllDialog(tester);
+      expect(find.text('2 unchanged, not written'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await _fileMenuTap(tester, 'New');
+      expect(find.text('Start a new project?'), findsNothing);
+    });
+
+    // Follow-up check of W2: a row was "unchanged" from dirty marks alone, so a file deleted from the folder was never written again.
+    testWidgets('Save All writes again a project file that is missing from the folder', (tester) async {
+      final (_, storage) = await assemblyWithAStalePart(tester);
+      await _openSaveAllDialog(tester);
+      await confirmSaveAll(tester);
+      final written = storage.files.keys.toList();
+      expect(written, hasLength(2));
+      final gone = written.first;
+      storage.files.remove(gone);
+
+      await _openSaveAllDialog(tester);
+      final statuses = tester
+          .widgetList<Text>(find.byWidgetPredicate((w) => w.key is ValueKey && '${(w.key as ValueKey).value}'.startsWith('save-all-status-')))
+          .map((t) => t.data)
+          .toList();
+      expect(statuses..sort(), ['changed', 'unchanged']);
+      await confirmSaveAll(tester);
+      expect(storage.files.keys, contains(gone));
+    });
+
+    // Review of W2–W6 together: section planes live in the root's file only, and Save All writes only rows with unsaved marks.
+    testWidgets('a section added to the root makes its row changed, and Save All writes it', (tester) async {
+      final (_, storage) = await assemblyWithAStalePart(tester);
+      await _openSaveAllDialog(tester);
+      await confirmSaveAll(tester);
+      await tester.pump(const Duration(milliseconds: 600));
+
+      await tapStartCommand(tester, 'Section', tab: 'evaluate');
+      await tester.tap(find.widgetWithText(FilledButton, 'Add Section'));
+      await tester.pump();
+      tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Done')).onPressed!(); // (the panel's Done is not hit-testable here)
+      await _settleSheet(tester);
+      await _openSaveAllDialog(tester);
+      expect(tester.widget<Text>(find.byKey(const ValueKey('save-all-status-part-1'))).data, 'changed');
+      await confirmSaveAll(tester);
+      expect((jsonDecode(utf8.decode(storage.files['Part 1.didsa']!))['section_planes'] as List), hasLength(1));
+    });
+
+    // Review of W2–W6 together: renaming one of two Parts that shared a file must rewrite the Part that places it.
+    testWidgets('a shared file renamed in Save All also rewrites the parent that referenced it', (tester) async {
+      final backend = _FakeDocumentBackend(
+        seedOccurrences: [
+          {
+            'id': 'occ-1',
+            'external_ref': 'Shared.didsa',
+            'resolved_part_id': 'part-2',
+            'name_override': null,
+            'transform': {
+              'translation': [0.0, 0.0, 0.0],
+              'rotation_axis': [0.0, 0.0, 1.0],
+              'rotation_angle_degrees': 0.0,
+            },
+            'suppressed': false,
+            'hidden': false,
+            'fixed': false,
+          },
+        ],
+      )..extraParts['part-2'] = {'id': 'part-2', 'name': 'Bracket', 'occurrences': <Map<String, dynamic>>[]};
+      final storage = _FakeStorageService();
+      // Both files are in the folder already: only an unsaved mark or a stale reference gets the root written.
+      storage.files['shared.DIDSAprt'] = Uint8List.fromList(utf8.encode('{}'));
+      storage.files['Shared.didsa'] = Uint8List.fromList(utf8.encode('{}'));
+      final sketchBackend = _FakeSketchBackend();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PartScreen(
+            documentApi: DocumentApiClient(httpClient: MockClient((request) async => backend.handle(request))),
+            sketchApiFactory: () => SketchApiClient(httpClient: MockClient((r) async => sketchBackend.handle(r))),
+            storageService: storage,
+            initialPartId: 'part-1',
+            initialProjectRoot: storage.root,
+            initialRelativePathByPartId: {'part-2': 'Shared.didsa', 'part-1': 'shared.DIDSAprt'},
+          ),
+        ),
+      );
+      await _pumpUntil(tester, () => find.text('shared').evaluate().isNotEmpty);
+
+      await _openSaveAllDialog(tester);
+      // Medium review: the parent is a changed row in the dialog (checked for outside edits), not added silently afterwards.
+      expect(tester.widget<Text>(find.byKey(const ValueKey('save-all-status-part-1'))).data, 'changed');
+      await confirmSaveAll(tester, names: {'Bracket': 'Bracket'});
+
+      final rootFile = jsonDecode(utf8.decode(storage.files['shared.DIDSAprt']!)) as Map<String, dynamic>;
+      final rootPart = (rootFile['document']['parts'] as List).firstWhere((p) => p['id'] == 'part-1');
+      expect([for (final o in rootPart['occurrences'] as List) o['external_ref']], ['Bracket.didsa']);
+    });
+
+    // Medium review of the fixes: a component that was never saved, renamed, takes a file name made from the new name, in one segment.
+    testWidgets('renaming a never-saved component to a name with a slash keeps its file in the project folder', (tester) async {
+      final (_, storage) = await assemblyWithAStalePart(tester);
+      final panel = _TreeProbe(tester);
+      await panel.onOccurrenceLongPress(panel.occurrences.single);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.tap(find.byTooltip('More actions'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.ensureVisible(find.text('Rename'));
+      await tester.pump();
+      await tester.tap(find.text('Rename'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.enterText(find.byType(TextFormField), '../Shaft 1/2in');
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Rename'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      await _openSaveAllDialog(tester);
+      await confirmSaveAll(tester);
+      expect(storage.files.keys.where((path) => path.contains('/')), isEmpty);
+      expect(storage.files.keys, contains('-Shaft 1-2in.didsa'));
+    });
+
+    // Follow-up check of W2 and W6: the Save All dialog links to Save all as copies.
+    testWidgets('the Save All dialog opens Save all as copies', (tester) async {
+      await assemblyWithAStalePart(tester);
+      await _openSaveAllDialog(tester);
+      await tester.tap(find.byKey(const ValueKey('save-all-as-copies')));
+      await _pumpUntil(tester, () => find.byKey(const ValueKey('save-copies-dialog')).evaluate().isNotEmpty);
+      expect(find.byKey(const ValueKey('save-all-dialog')), findsNothing);
+      expect(find.byKey(const ValueKey('save-copies-dialog')), findsOneWidget);
     });
   });
 
@@ -9950,6 +10106,26 @@ void main() {
       expect(partIdsOf(backend.lastImportBody!), oldIds);
     });
 
+    // Review of W2–W6 together: without the folder's listing a copy could replace a file already there.
+    testWidgets('Save As of the root, keeping the original, writes nothing when the folder cannot be listed', (tester) async {
+      final (_, storage, _) = await threePartAssembly(tester);
+      storage.writes.clear();
+      ScaffoldMessenger.of(tester.element(find.byType(Scaffold).first)).clearSnackBars();
+      await tester.pump();
+      await _fileMenuTap(tester, 'Save As…');
+      await tester.tap(find.byKey(const ValueKey('after-copy-keep')));
+      await tester.pump();
+      await tester.enterText(find.byType(TextFormField), 'Renamed');
+      await tester.pump();
+      storage.failListing = true;
+      await tester.tap(find.widgetWithText(FilledButton, 'Save As'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(storage.writes, isEmpty);
+      expect(find.textContaining('Nothing was written'), findsOneWidget);
+    });
+
     testWidgets('Save As of the root, keeping the original, refuses the root\'s own file name', (tester) async {
       final (_, storage, opened) = await threePartAssembly(tester);
       final before = {for (final path in storage.files.keys) path: storage.files[path]!};
@@ -10030,6 +10206,22 @@ void main() {
       expect(utf8.decode(storage.files['Part 1.didsa']!), '{"changed":"outside"}');
       await tester.pump(const Duration(milliseconds: 600));
       expect(find.textContaining('left 1 that changed on disk'), findsOneWidget);
+    });
+
+    // Review of W2–W6 together: a Save All that left one file as it is on disk still saved the others.
+    testWidgets('after Keep theirs, the files that were written are no longer unsaved', (tester) async {
+      await savedOnce(tester);
+      await _openSaveAllDialog(tester);
+      await confirmSaveAll(tester);
+      await tester.pump(const Duration(milliseconds: 600));
+
+      await _openSaveAllDialog(tester);
+      final statuses = tester
+          .widgetList<Text>(find.byWidgetPredicate((w) => w.key is ValueKey && '${(w.key as ValueKey).value}'.startsWith('save-all-status-')))
+          .map((t) => t.data)
+          .toList()
+        ..sort();
+      expect(statuses, ['changed on disk', 'unchanged', 'unchanged']);
     });
 
     testWidgets('Overwrite on the row writes everything, as Save All always did', (tester) async {

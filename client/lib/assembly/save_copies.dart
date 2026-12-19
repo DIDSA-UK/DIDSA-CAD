@@ -8,7 +8,8 @@ String copyRelativePath(String? originalPath, {String prefix = '', String suffix
   final slash = originalPath == null ? -1 : originalPath.lastIndexOf('/');
   final folder = slash < 0 ? '' : originalPath!.substring(0, slash + 1);
   final file = originalPath == null ? fallbackName : originalPath.substring(slash + 1);
-  return withDefaultExtension('$folder${prefix.trim()}${stripNativeExtension(file)}${suffix.trim()}');
+  // The file name is one segment whatever the prefix, suffix or Part name hold ([fileNameFromPartName]).
+  return withDefaultExtension('$folder${fileNameFromPartName('${prefix.trim()}${stripNativeExtension(file)}${suffix.trim()}')}');
 }
 
 /// The Part ids of [placedByPart] (Part id -> the Part ids it places) reachable from [rootPartId], every Part before the Parts

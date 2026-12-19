@@ -64,27 +64,43 @@ class SaveAllDialogResult {
 
 /// "Save all in FOLDER": one row per project Part with its file name and status. [existingFiles] is the folder's listing, used
 /// to say that a typed name replaces a file there ([listingFailed]: it could not be read, so the dialog says so). Returns null when cancelled.
+/// [onSaveAllAsCopies], when given, adds a "Save all as copies…" button (W6, the way to another folder): the dialog closes as
+/// cancelled and the callback runs.
 Future<SaveAllDialogResult?> showSaveAllDialog(
   BuildContext context, {
   required String folderName,
   required List<SaveAllPart> parts,
   Iterable<String> existingFiles = const [],
   bool listingFailed = false,
+  VoidCallback? onSaveAllAsCopies,
 }) {
   return showDialog<SaveAllDialogResult>(
     context: context,
     barrierDismissible: false,
-    builder: (context) => _SaveAllDialog(folderName: folderName, parts: parts, existingFiles: existingFiles.toList(), listingFailed: listingFailed),
+    builder: (context) => _SaveAllDialog(
+      folderName: folderName,
+      parts: parts,
+      existingFiles: existingFiles.toList(),
+      listingFailed: listingFailed,
+      onSaveAllAsCopies: onSaveAllAsCopies,
+    ),
   );
 }
 
 class _SaveAllDialog extends StatefulWidget {
-  const _SaveAllDialog({required this.folderName, required this.parts, required this.existingFiles, required this.listingFailed});
+  const _SaveAllDialog({
+    required this.folderName,
+    required this.parts,
+    required this.existingFiles,
+    required this.listingFailed,
+    this.onSaveAllAsCopies,
+  });
 
   final String folderName;
   final List<SaveAllPart> parts;
   final List<String> existingFiles;
   final bool listingFailed;
+  final VoidCallback? onSaveAllAsCopies;
 
   @override
   State<_SaveAllDialog> createState() => _SaveAllDialogState();
@@ -205,6 +221,15 @@ class _SaveAllDialogState extends State<_SaveAllDialog> {
         ),
       ),
       actions: [
+        if (widget.onSaveAllAsCopies != null)
+          TextButton(
+            key: const ValueKey('save-all-as-copies'),
+            onPressed: () {
+              Navigator.of(context).pop();
+              widget.onSaveAllAsCopies!();
+            },
+            child: const Text('Save all as copies…'),
+          ),
         TextButton(key: const ValueKey('save-all-cancel'), onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
         FilledButton(
           key: const ValueKey('save-all-save'),
