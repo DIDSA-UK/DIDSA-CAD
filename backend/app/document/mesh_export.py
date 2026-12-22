@@ -425,6 +425,9 @@ def encode_assembly_glb(
             if part_id not in topology_by_part_id:
                 topology_by_part_id[part_id] = _topology_extras(part_mesh)
             extras["topology"] = topology_by_part_id[part_id]
+        if with_topology and part_mesh.hidden_body_ids:
+            # Per mesh like the topology, so on the first primitive too (but not switched off with it).
+            extras["hidden_body_ids"] = list(part_mesh.hidden_body_ids)
         return extras
 
     for instance in instances:
@@ -439,6 +442,8 @@ def encode_assembly_glb(
         }
         if instance.name:
             node_extras["name"] = instance.name
+        if instance.hidden:
+            node_extras["hidden"] = True  # only ever here with `include_hidden=true`
         if instance.part_id not in part_accessor_indices:
             nodes.append({"translation": list(instance.translation), "rotation": [qx, qy, qz, qw], "extras": node_extras})
             continue

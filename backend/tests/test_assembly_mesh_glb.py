@@ -490,3 +490,63 @@ def test_assembly_mesh_glb_hidden_and_rollback_apply_to_the_requested_part_only_
     only_bolt, _ = _parse_glb(_fetch_assembly_glb(mount["id"], hidden_feature_ids=[mount_extrude]))
     assert len(only_bolt["nodes"]) == 2
     assert sum(1 for n in only_bolt["nodes"] if "mesh" in n) == 1
+
+
+# --- include_hidden_bodies (VR: what a file saved hidden can still be shown, or found) ----------
+
+
+def _hide(part_id: str, *feature_ids: str, hidden: bool = True) -> None:
+    response = client.patch(f"/document/parts/{part_id}/visibility", json={"feature_ids": list(feature_ids), "hidden": hidden})
+    assert response.status_code == 200
+
+
+def test_assembly_mesh_glb_include_hidden_bodies_keeps_them_and_names_them():
+    part = _make_box_part("Two Bodies")
+    first = _first_extrude_id(part["id"])
+    second = _add_boss_box(part["id"], x=30.0)
+    everything = _fetch_assembly_glb(part["id"])
+    assert _fetch_assembly_glb(part["id"], include_hidden_bodies="true") == everything  # nothing hidden: nothing added
+    _hide(part["id"], first)
+
+    left_out, _ = _parse_glb(_fetch_assembly_glb(part["id"]))
+    assert _body_id_set(left_out) == {second}
+    assert "hidden_body_ids" not in left_out["meshes"][0]["primitives"][0]["extras"]
+
+    kept, _ = _parse_glb(_fetch_assembly_glb(part["id"], include_hidden_bodies="true"))
+    assert _body_id_set(kept) == {first, second}
+    extras = kept["meshes"][0]["primitives"][0]["extras"]
+    assert extras["hidden_body_ids"] == [first]
+    assert set(extras["topology"]) == {first, second}
+
+    # the query's own hidden set is named too, and a rolled-back Feature is simply not there
+    both, _ = _parse_glb(_fetch_assembly_glb(part["id"], include_hidden_bodies="true", hidden_feature_ids=[second]))
+    assert set(both["meshes"][0]["primitives"][0]["extras"]["hidden_body_ids"]) == {first, second}
+    rolled, _ = _parse_glb(
+        _fetch_assembly_glb(part["id"], include_hidden_bodies="true", rollback_excluded_feature_ids=[second])
+    )
+    assert _body_id_set(rolled) == {first}
+
+    # reading it changed nothing
+    again, _ = _parse_glb(_fetch_assembly_glb(part["id"]))
+    assert _body_id_set(again) == {second}
+
+
+def test_assembly_mesh_glb_include_hidden_bodies_covers_placed_parts_and_all_hidden():
+    mount = _make_box_part("Mount", size=20.0)
+    bolt = _make_box_part("Bolt", size=2.0)
+    _place_occurrence(mount, bolt, occurrence_id="occ-bolt-1", translation=[15.0, 0.0, 10.0])
+    bolt_extrude = _first_extrude_id(bolt["id"])
+    _hide(bolt["id"], bolt_extrude)
+
+    gltf, _ = _parse_glb(_fetch_assembly_glb(mount["id"], include_hidden_bodies="true"))
+    node = next(n for n in gltf["nodes"] if n["extras"]["occurrence_id"] == "occ-bolt-1")
+    assert gltf["meshes"][node["mesh"]]["primitives"][0]["extras"]["hidden_body_ids"] == [bolt_extrude]
+    assert "hidden" not in node["extras"]  # the component is not hidden, its Body is
+
+
+def test_assembly_mesh_glb_a_hidden_instance_says_so():
+    mount = _make_box_part("Mount", size=20.0)
+    bolt = _make_box_part("Bolt", size=2.0)
+    _place_occurrence(mount, bolt, occurrence_id="occ-bolt-1", translation=[15.0, 0.0, 10.0], hidden=True)
+    gltf, _ = _parse_glb(_fetch_assembly_glb(mount["id"], include_hidden="true"))
+    assert {n["extras"]["occurrence_id"]: n["extras"].get("hidden") for n in gltf["nodes"]} == {"": None, "occ-bolt-1": True}
