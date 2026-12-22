@@ -770,9 +770,14 @@ def bounding_radius(document: Document, part: Part, occurrence_id: str, done: di
 def tolerance_radius(document: Document, part: Part, occurrence_id: str) -> float:
     """The radius a mate's angular miss is measured at (`mate_tolerance`): the component's OWN Bodies, 1.0 for a sub-assembly.
     Not `bounding_radius`: the limit is a distance at the far end, so measuring a sub-assembly metres across would refuse mates
-    that saved assemblies already hold as `near`."""
+    that saved assemblies already hold as `near`. The miss a person is shown is `far_end_radius`'s."""
     target, _ = _target_part_and_transform(document, part, occurrence_id)
     return _half_diagonal(_spanned(_own_corners(target)))
+
+
+def far_end_radius(document: Document, part: Part, mate: Mate) -> float:
+    """The radius a mate's miss is REPORTED at: the real size of the largest component it joins, everything a sub-assembly places included."""
+    return max((bounding_radius(document, part, top) for top in mate_tops(mate) if top != ""), default=0.0)
 
 
 def component_radius(document: Document, part: Part, member_ids: Iterable[str]) -> float:
@@ -1568,7 +1573,7 @@ def near_redundant_mates(
                 radius = max(radius, radii[top])
             if not is_within_tolerance(residual, radius):
                 return None
-            out[mate.id] = (residual.displacement_mm(radius), residual.angular_deg)
+            out[mate.id] = (residual.displacement_mm(far_end_radius(document, part, mate)), residual.angular_deg)
     except (HTTPException, KeyError, ValueError):
         return None  # a mate that cannot be measured is not accepted
     return out or None

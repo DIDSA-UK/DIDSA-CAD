@@ -4100,9 +4100,13 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
             ),
           ),
           if (_orchestrationError != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Text(_orchestrationError!, style: TextStyle(color: AiPalette.of(context).danger)),
+            // Shares the list's space and scrolls on its own: a validation failure lists the failed steps, and must not push the
+            // buttons below off a small screen.
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(_orchestrationError!, style: TextStyle(color: AiPalette.of(context).danger)),
+              ),
             ),
           if (assemblySaved)
             Padding(

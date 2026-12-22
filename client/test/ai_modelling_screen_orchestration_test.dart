@@ -605,6 +605,65 @@ void main() {
     expect(storage.writtenFiles, isEmpty);
   });
 
+  testWidgets('a long list of failed steps scrolls and leaves the buttons on a landscape phone',
+      (tester) async {
+    addTearDown(tester.view.reset);
+    final client = DocumentApiClient(
+      httpClient: MockClient((request) async {
+        if (request.url.path == '/document/parts' && request.method == 'POST') {
+          return http.Response(jsonEncode({'id': 'part-1', 'name': 'part', 'feature_ids': []}), 201);
+        }
+        if (request.url.path.endsWith('/ai-plan/validate')) {
+          return http.Response(
+            jsonEncode({
+              'results': [
+                {
+                  'local_id': 'sk1',
+                  'ok': false,
+                  'warnings': [],
+                  'error': {'type': 'invalid_step_payload', 'message': 'bad plan ' * 200},
+                },
+              ],
+            }),
+            200,
+          );
+        }
+        return http.Response('not found', 404);
+      }),
+    );
+    final storage = _FakeStorageService();
+    const root = DesktopProjectRoot('/tmp/project');
+
+    var turnCount = 0;
+    final provider = _FakeAiProvider((_, __) async {
+      turnCount++;
+      return AiTurnResult(assistantText: turnCount == 1 ? _manifestText : _onePartPlanText);
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AiModellingScreen(provider: provider, documentApi: client, storageService: storage, projectRoot: root),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Assembly'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('aiModellingInput')), 'A plate and a tube');
+    await tester.tap(find.byKey(const Key('aiModellingSend')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('aiModellingManifestConfirm')));
+    await tester.pumpAndSettle();
+
+    tester.view.physicalSize = const Size(800, 480);
+    tester.view.devicePixelRatio = 1;
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byKey(const Key('aiModellingOrchestrationDismiss')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Validation failed for "Mounting Plate"'), findsNothing);
+  });
+
   testWidgets('Retry after a validation failure re-asks the LLM and reuses the same Part, not a new one',
       (tester) async {
     var createPartCalls = 0;

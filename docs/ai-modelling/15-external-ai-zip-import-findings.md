@@ -126,7 +126,7 @@ An external AI wrote a 44-part, 6-sub-assembly, 735-mate plan; a Python stand-in
   arm of 1.0 mm and `relative_rank` dropped real constraints. The platform, the ladder and the rails read dof 3-4; they are 0.
   The four ties are right at 1 (free along y), and so are the counts inside the sub-assemblies: those parts really lack mates.
   The `near` tolerance is not changed by this: it still measures a component's own Bodies (`tolerance_radius`), so 1.0 mm for a sub-assembly. Judging
-  one by its real size would turn mates of saved assemblies from `near` to `broken`.
+  one by its real size would turn mates of saved assemblies from `near` to `broken`. The miss that is shown is the real one, at the far end.
 - **Hand-off text** (`ai_scoping_prompt.dart`, `ai_plan_export.dart`): placing in the first component's frame, with a worked example and
   the sub-assembly case; the order of a mate's references; what each mate type can join; what "free" means for a fabrication. Two errors in it
   are corrected: it advised a distance from an edge to a face (refused: an edge is an axis), and one paragraph had been pasted into the middle of a sentence.

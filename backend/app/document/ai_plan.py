@@ -1355,6 +1355,8 @@ def _check_mate_geometry(v: _PlanValidator, mate: Mate) -> None:
         validate_mate_geometry(v.document, v.part, mate)
     except HTTPException as exc:
         detail = exc.detail if isinstance(exc.detail, dict) else {}
+        if detail.get("type") == "missing_plane":
+            raise _StepError({**detail, "message": "A plane_ref must name a fixed plane, a planar face or a create_plane of the component"}) from None
         if detail.get("type") != "unsupported_mate_geometry":
             return
         takes = _MATE_GEOMETRY.get(mate.type)

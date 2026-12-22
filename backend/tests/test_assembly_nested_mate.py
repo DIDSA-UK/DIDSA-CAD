@@ -325,6 +325,7 @@ def test_a_mate_to_a_sub_assembly_a_hair_off_still_reads_as_near():
     frame.transform = replace(frame.transform, rotation_axis=(0.0, 0.0, 1.0), rotation_angle_degrees=0.002)  # 0.07 mm at the far end
     (mate,) = client.get(f"/document/parts/{top.id}/mates").json()
     assert mate["status"] == "near", mate
+    assert mate["status_residual_mm"] == pytest.approx(math.radians(0.002) * 2001.25, rel=1e-3)  # what a person is shown is the real miss
 
 
 def test_a_component_whose_bodies_cannot_be_computed_does_not_cost_the_others_their_status():
