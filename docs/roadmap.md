@@ -102,10 +102,16 @@ own doc set (`docs/dxf-io/`) - see the entry below.
 
 ## Slicer (3D printing)
 
-Investigated 22 Dec 2026, nothing built: `docs/slicer-scope.md`. A home-screen tile that turns a model into G-code offline and
-with no server, on Kiri:Moto (MIT, so every app store stays open), with "Send to slicer..." from the Part screen and the mesh
-viewer and an AI hand-off for printers and filaments with no built-in profile. Next is stage 0: print the same bracket from
-Kiri:Moto and OrcaSlicer on the Ender-3 V2 Neo, and run Kiri:Moto inside a bare Flutter app.
+Investigated 22 Dec 2026, nothing built: `docs/slicer-scope.md`. A home-screen tile that turns a model into G-code: OrcaSlicer run
+by the CAD backend when a server is connected, Kiri:Moto (MIT) inside the app when not, so no AGPL code goes in the app. A simple
+screen with a print time slider and coloured warnings, "Send to slicer..." from the Part screen and the mesh viewer, and an AI
+hand-off for printers and filaments with no built-in profile. Next is stage 0: Orca in the backend image, and a bracket printed on
+the Ender-3 V2 Neo.
+
+## One server
+
+Scoped 22 Dec 2026, nothing built: `docs/one-server-scope.md`. One address and, by default, one key for the CAD backend, project
+store, session hub and browser relay, with only the CAD backend on unless the others are asked for. Independent of the slicer.
 
 ## AI Modelling
 
