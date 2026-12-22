@@ -265,7 +265,7 @@ undo; the panel swap; the matrix sent matches what is drawn.
 2. **Extras** through compose profiles: `storage`, `sessions`, `browser`. None by default.
 3. **One key:** each extra's key falls back to `CAD_API_KEY`. A set-up with four keys starts exactly as before. The file must not refuse to start because an unused key is missing.
 4. **Old ports stay open** (8100, 8200, 8300) for devices that already use them.
-5. **`/health`** gains `"services": {"store": "/store", ...}`, listing only what is on, from the same `COMPOSE_PROFILES`. `project_store` and the hub's field do not change. **Never put a path in the old
+5. **`/health`** gains `"services": {"store": "/store", ...}`, listing only what is on. The compose file passes the backend its `COMPOSE_PROFILES` under a name of our own (`DIDSA_SERVICES`); without it the field is `{}`, so a phone server, which has no front door, never advertises a path that does not exist. `project_store` and the hub's field do not change. **Never put a path in the old
    fields:** today's app would save it as a complete address.
 6. **Guides:** `docs/backend-setup.md` with the two-line `.env`. Upgrade notes whose **first line** says to add `COMPOSE_PROFILES`, or storage will not start. The other services' READMEs where they
    mention keys.
@@ -291,6 +291,7 @@ The manager writes these when what they wait for is known.
 | **D** | Send to slicer from 3D modelling (placed assembly parts too) and the mesh viewer; several parts, copies and grids, Arrange, keep here, size, plates; Update when the design changes; saved plates and Recent prints; **our own overlap check** | B2. Touches `part_screen.dart`, so nothing else that does may run beside it. Probably two sessions, server and app. |
 | **F** | Offline: Kiri in the app, our own Ender profile | C and D, and the owner's view of Orca's prints to compare with |
 | **G** | AI profiles, all settings, layer preview, custom printers | C |
+| **I** | Managing the server from the app: what is running, switches for the extras (`one-server-scope` section 10) | E, and the owner's answer on how far it goes on a Pi or PC. A planner should try it on Termux first. |
 | **Later** | OctoPrint and Klipper, Bambu Lab, VR, 3MF, "How did it go?", a countdown for a running print, settings for each part, Orca on the phone server (Termux) | The owner asking for them |
 | **H** | One server in both apps, then moving existing projects over (`one-server-scope` stages 2 to 4) | E |
 
@@ -300,9 +301,9 @@ The manager writes these when what they wait for is known.
 (PC and ARM) are there, and every decision the owner settled is in a brief or the list above. Changed in the briefs: E's Caddy file did not parse, and the documented start command would have left port
 8000 empty; the API had no size limit and did not say what happens to support speed; B1 had no source for the cost; workers can now test against a real Orca in a cloud session.
 
-**Next:** these edits to `main`, then A. Then B1, with E beside it if wanted; then B2.
+**Next:** A. Then B1, with E beside it if wanted; then B2.
 
-**Owner owes:** the rest of the first print (below), and a yes or no before E starts on OS-2 (extras off by default) and OS-3 (old ports stay open for now), `docs/one-server-scope.md` section 8.
+**Owner owes:** the rest of the first print (below), and, before session I, whether real on/off switches are wanted on a Pi or PC (`docs/one-server-scope.md` section 10). OS-2 and OS-3 were agreed on 22 Dec 2026, so nothing holds E up but A.
 
 ### First print: `BRACKET1.gcode`, 22 Dec 2026, stock Ender-3 V2 Neo, PLA
 
