@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from tests import table_top_fixture as tt
-from tests.test_assembly_group import _face
+from tests.test_assembly_group import _compose, _face
 from tests.test_assembly_solver import _make_box_part, _place_occurrence, client
 
 
@@ -105,3 +105,69 @@ def test_the_tester_s_same_facing_distances_are_still_the_nearest_root():
         f"/document/parts/{root}/occurrences/{tt.PLATE}/preview-mate-solve", params={"movement": "auto"}, json=tt.table_top_mate_payloads()[0]
     ).json()
     assert ghost["converged"] and ghost["resolved"]["secondary_flip"] is False
+
+
+# ---- an explicit Closest (`secondary_flip: null` sent) is the side the parts are on, not Phase 4's default ----------------
+
+
+def _two_part_scene(bracket_z):
+    """The base ("occ-a", top at z = 10) and the bracket ("occ-b", 4 high) as two free components, the bracket's bottom at `bracket_z`."""
+    root, base, bracket = _make_box_part("Root", size=5.0, depth=5.0), _make_box_part("Base", size=20.0, depth=10.0), _make_box_part("Bracket", size=8.0, depth=4.0)
+    _compose(root, [("occ-a", base, (0.0, 0.0, 0.0)), ("occ-b", bracket, (5.0, 5.0, bracket_z))])
+    return root, base, bracket
+
+
+def _closest_mate(root, base, bracket, bracket_normal, value, swapped, driven):
+    references = [{"occurrence_id": "occ-a", **_face(base, (0, 0, 1))}, {"occurrence_id": "occ-b", **_face(bracket, bracket_normal)}]
+    payload = {
+        "type": "distance",
+        "value": value,
+        "references": references[::-1] if swapped else references,
+        "flipped": False,
+        "alignment": None,
+        "secondary_flip": None,
+    }
+    preview = client.post(f"/document/parts/{root['id']}/occurrences/{driven}/preview-mate-solve", params={"movement": "auto"}, json=payload)
+    created = client.post(f"/document/parts/{root['id']}/mates", params={"solve": "auto", "occurrence_id": driven}, json=payload)
+    assert created.status_code == 201, created.text
+    occurrences = client.get(f"/document/parts/{root['id']}/occurrences").json()
+    return preview.json(), created.json(), {o["id"]: o["transform"]["translation"] for o in occurrences}
+
+
+@pytest.mark.parametrize("driven", ["occ-a", "occ-b"])
+@pytest.mark.parametrize("swapped", [False, True])
+@pytest.mark.parametrize(
+    "bracket_z, normal, value, alignment",
+    [
+        (4.0, (0, 0, -1), 6.0, "anti_aligned"),  # facing, the bracket's face 6 mm INSIDE the base (a bolt through a base plate)
+        (16.0, (0, 0, -1), 6.0, "anti_aligned"),  # facing, 6 mm outside: a gap
+        (4.0, (0, 0, 1), 2.0, "aligned"),  # same way, 2 mm behind the base's face
+        (12.0, (0, 0, 1), 6.0, "aligned"),  # same way, 6 mm past it
+    ],
+)
+def test_an_explicit_closest_distance_the_placement_already_meets_moves_nothing(bracket_z, normal, value, alignment, swapped, driven):
+    root, base, bracket = _two_part_scene(bracket_z)
+    ghost, mate, placed = _closest_mate(root, base, bracket, normal, value, swapped, driven)
+    assert placed["occ-a"] == pytest.approx([0.0, 0.0, 0.0], abs=1e-6)
+    assert placed["occ-b"] == pytest.approx([5.0, 5.0, bracket_z], abs=1e-6)
+    assert ghost["converged"] and ghost["transform"]["translation"] == pytest.approx(placed[driven], abs=1e-6)
+    assert mate["alignment"] == alignment and mate["branch_source"] == "auto"
+    # the stored branch is the one the parts are on: solving again, from either side, still moves nothing
+    for occurrence in ("occ-a", "occ-b"):
+        assert client.post(f"/document/parts/{root['id']}/occurrences/{occurrence}/solve").status_code == 200
+    again = {o["id"]: o["transform"]["translation"] for o in client.get(f"/document/parts/{root['id']}/occurrences").json()}
+    assert again["occ-b"] == pytest.approx([5.0, 5.0, bracket_z], abs=1e-6) and again["occ-a"] == pytest.approx([0.0, 0.0, 0.0], abs=1e-6)
+
+
+def test_an_explicit_closest_from_a_rounded_placement_goes_to_the_near_side():
+    root, base, bracket = _two_part_scene(4.4)
+    _ghost, mate, placed = _closest_mate(root, base, bracket, (0, 0, -1), 6.0, False, "occ-b")
+    assert mate["alignment"] == "anti_aligned" and placed["occ-b"][2] == pytest.approx(4.0, abs=1e-6)
+
+
+def test_left_out_the_side_is_still_the_programs_outside_one():
+    root, base, bracket = _two_part_scene(4.0)
+    payload = {"type": "distance", "value": 6.0, "references": [{"occurrence_id": "occ-a", **_face(base, (0, 0, 1))}, {"occurrence_id": "occ-b", **_face(bracket, (0, 0, -1))}]}
+    assert client.post(f"/document/parts/{root['id']}/mates", params={"solve": "auto", "occurrence_id": "occ-b"}, json=payload).status_code == 201
+    placed = {o["id"]: o["transform"]["translation"] for o in client.get(f"/document/parts/{root['id']}/occurrences").json()}
+    assert placed["occ-b"][2] == pytest.approx(16.0, abs=1e-6)

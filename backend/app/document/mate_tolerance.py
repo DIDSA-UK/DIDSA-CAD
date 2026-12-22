@@ -16,6 +16,8 @@ The rule here is an ENGINEERING one: nothing is loosened silently, and a dimensi
   - an angle that moves the far end of the part by no more than the same 0.01 mm (angle x the larger bounding radius of the
     parts the mate joins), and never more than `ANGULAR_LIMIT_RAD` (1e-4 rad) whatever the part size.
   An angular limit alone would not be safe: 1e-4 rad is 0.6 mm across 6 m.
+  A sub-assembly counts only its own Bodies here (radius 1.0 mm without any, `assembly_group.tolerance_radius`), so its far end may miss by more
+  than 0.01 mm; the distance a person is shown is the real one (`far_end_radius`).
 * Stored mate values, part geometry and sketches are never changed. The poses kept are the solver's least-squares compromise,
   which is within the limits by construction.
 

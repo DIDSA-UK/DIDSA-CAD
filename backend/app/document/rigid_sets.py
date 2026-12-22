@@ -143,14 +143,14 @@ def _never_merged(model) -> set[str]:
 
 def _is_near(document: Document, part: Part, model, mate: Mate, a, b, placed: dict[str, RigidTransform]) -> bool:
     """`mate` (above the strict tolerance at `placed`) is within the near-redundant limits (`mate_tolerance`): it still locks."""
-    from app.document.assembly_group import bounding_radius
+    from app.document.assembly_group import tolerance_radius
 
     try:
         first, second = model._world(a, placed), model._world(b, placed)
         rows = _mate_residual_vector(mate, first, second)
         parallel = tuple(r for side in (a, b) if side.partner is not None for r in model._parallel_rows(side, placed))
         residual = physical_residual(mate, first, second, rows, parallel)
-        radius = max((bounding_radius(document, part, top) for top in mate_tops(mate) if top != ""), default=0.0)
+        radius = max((tolerance_radius(document, part, top) for top in mate_tops(mate) if top != ""), default=0.0)
     except (HTTPException, KeyError, ValueError):
         return False
     return bool(is_within_tolerance(residual, radius))
@@ -186,8 +186,8 @@ def _ad(d: np.ndarray) -> np.ndarray:
 
 def detect(document: Document, part: Part, model, exclude: frozenset[str] = frozenset(), lever_arm: float | None = None) -> RigidSetsFound:
     """The rigid sets of `model`'s component (see the module docstring), cached. `exclude`: mate ids that never lock (the new mate
-    of a preview). `lever_arm` weights rotation against translation for the rank tests (default: the bounding radius of the
-    component's first member in `part.occurrences` order, so the answer does not depend on which member was grabbed)."""
+    of a preview). `lever_arm` weights rotation against translation for the rank tests (default: the component's largest
+    bounding radius, `component_radius`, so the answer does not depend on which member was grabbed)."""
     ids = model.member_ids
     if len(ids) < 2:
         return _EMPTY
@@ -200,10 +200,9 @@ def detect(document: Document, part: Part, model, exclude: frozenset[str] = froz
             return found
     cache_stats["misses"] += 1
     if lever_arm is None:
-        from app.document.assembly_group import bounding_radius
+        from app.document.assembly_group import component_radius
 
-        order = {o.id: i for i, o in enumerate(part.occurrences)}
-        lever_arm = bounding_radius(document, part, min(ids, key=lambda oid: order.get(oid, len(order))))
+        lever_arm = component_radius(document, part, ids)
     found = _detect(document, part, model, exclude, lever_arm)
     with _cache_lock:
         _cache[key] = found

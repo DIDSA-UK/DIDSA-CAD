@@ -22,6 +22,9 @@ from tests.test_ai_plan_assembly_steps import (
     _validate,
 )
 
+from tests.test_assembly_group import _compose
+from tests.test_assembly_solver import _find_cylindrical_face, _find_planar_face, _make_box_part, _make_cylinder_part, client
+
 
 def _face_centre(shape, index):
     faces = TopTools_IndexedMapOfShape()
@@ -278,3 +281,67 @@ def test_an_unresolvable_target_part_names_the_selector_that_failed():
     with pytest.raises(_StepError) as edge_error:
         validator._resolve_occurrence_target_part(occurrence, "references[0]")
     assert "references[0].edge_selector needs" in str(edge_error.value.payload if hasattr(edge_error.value, "payload") else edge_error.value)
+
+
+# ---- the dry run refuses what `POST /mates` refuses for its geometry ------------------------------------------------------
+
+
+def _box_and_pin(mate_type, first, second, value=None):
+    """The dry run's answer and the real create's for one mate between a placed 20x20x10 box and a placed r = 3 pin."""
+    root, box, pin = _make_box_part("Root", size=5.0, depth=5.0), _make_box_part("Box", size=20.0, depth=10.0), _make_cylinder_part("Pin", radius=3.0, depth=20.0)
+    _compose(root, [("occ-box", box, (0.0, 0.0, 0.0)), ("occ-pin", pin, (10.0, 10.0, 30.0))])
+    step = {
+        "local_id": "m",
+        "kind": "mate",
+        "type": mate_type,
+        "references": [{"occurrence_id": "existing:occ-box", "face_selector": first}, {"occurrence_id": "existing:occ-pin", "face_selector": second}],
+    }
+    if value is not None:
+        step["value"] = value
+    dry = _results_by_local_id(_validate(root["id"], [step]))["m"]
+    top = _find_planar_face(box["id"], box["body_id"], (0.0, 0.0, 1.0))
+    picked = _find_cylindrical_face(pin["id"], pin["body_id"]) if "cylinder_radius" in second else _find_planar_face(pin["id"], pin["body_id"], (0.0, 0.0, -1.0))
+    body = {
+        "type": mate_type,
+        "references": [
+            {"occurrence_id": "occ-box", "subshape_ref": {"body_id": box["body_id"], "shape_type": "face", "index": top}},
+            {"occurrence_id": "occ-pin", "subshape_ref": {"body_id": pin["body_id"], "shape_type": "face", "index": picked}},
+        ],
+        "alignment": None,
+        "secondary_flip": None,
+        **({} if value is None else {"value": value}),
+    }
+    return dry, client.post(f"/document/parts/{root['id']}/mates", json=body)
+
+
+@pytest.mark.parametrize("mate_type, value", [("distance", 20.0), ("coincident", None), ("concentric", None)])
+def test_the_dry_run_refuses_a_plane_to_cylinder_mate_the_create_refuses(mate_type, value):
+    dry, created = _box_and_pin(mate_type, {"direction": "+z"}, {"cylinder_radius": 3.0}, value)
+    assert created.status_code == 422 and created.json()["detail"]["type"] == "unsupported_mate_geometry"
+    assert dry["ok"] is False and dry["error"]["type"] == "unsupported_mate_geometry"
+    assert "it takes two" in dry["error"]["message"]
+
+
+@pytest.mark.parametrize(
+    "mate_type, second, value",
+    [("distance", {"direction": "-z"}, 20.0), ("coincident", {"direction": "-z"}, None), ("parallel", {"cylinder_radius": 3.0}, None), ("angle", {"cylinder_radius": 3.0}, 0.0)],
+)
+def test_the_dry_run_accepts_the_mates_the_create_accepts(mate_type, second, value):
+    dry, created = _box_and_pin(mate_type, {"direction": "+z"}, second, value)
+    assert created.status_code == 201, created.text
+    assert dry["ok"] is True, dry
+
+
+def test_the_dry_run_refuses_a_negative_distance_like_the_create():
+    dry, created = _box_and_pin("distance", {"direction": "+z"}, {"direction": "-z"}, -20.0)
+    assert created.status_code == 422
+    assert dry["ok"] is False and "cannot be negative" in dry["error"]["message"]
+
+
+@pytest.mark.parametrize("plane_ref", [{}, {"plane_feature_id": "not-a-plane"}])
+def test_a_plane_reference_that_names_no_plane_is_refused_by_the_dry_run(plane_ref):
+    root, box = _make_box_part("Root", size=5.0, depth=5.0), _make_box_part("Box", size=20.0, depth=10.0)
+    _compose(root, [("occ-a", box, (0.0, 0.0, 0.0)), ("occ-b", box, (50.0, 0.0, 0.0))])
+    refs = [{"occurrence_id": "existing:occ-a", "plane_ref": plane_ref}, {"occurrence_id": "existing:occ-b", "face_selector": {"direction": "+z"}}]
+    result = _results_by_local_id(_validate(root["id"], [{"local_id": "m", "kind": "mate", "type": "coincident", "references": refs}]))["m"]
+    assert result["ok"] is False and result["error"]["type"] == "missing_plane"

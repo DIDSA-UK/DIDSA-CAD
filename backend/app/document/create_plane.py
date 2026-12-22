@@ -241,9 +241,10 @@ def resolve_plane_ref(
         return _resolve_planar_face(bodies, ref.face_ref)
     if ref.fixed_plane is not None:
         return sketch_basis_for_plane(ref.fixed_plane)
-    assert ref.plane_feature_id is not None
-    plane_feature = part.get_feature(ref.plane_feature_id)
-    assert isinstance(plane_feature, CreatePlaneFeature)
+    # A stored Feature's ref was checked when it was created; a mate's or an AI plan's arrives here unchecked.
+    plane_feature = part.get_feature(ref.plane_feature_id) if ref.plane_feature_id is not None else None
+    if not isinstance(plane_feature, CreatePlaneFeature):
+        raise HTTPException(status_code=422, detail={"type": "missing_plane", "plane_feature_id": ref.plane_feature_id})
     return resolve_create_plane_from_bodies(part, plane_feature, bodies, excluded_feature_ids)
 
 

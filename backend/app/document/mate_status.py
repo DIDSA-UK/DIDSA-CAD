@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Literal
 
 from fastapi import HTTPException
 
-from app.document.assembly_group import _NOISE_TOL, bounding_radius, mate_world_geometries
+from app.document.assembly_group import _NOISE_TOL, far_end_radius, mate_world_geometries, tolerance_radius
 from app.document.assembly import mate_tops
 from app.document.assembly_solver import _mate_residual_vector, resolve_oriented_branch
 from app.document.coupler import is_coupler
@@ -79,11 +79,11 @@ def _geometry_status(document: Document, part: Part, mate: Mate, cache: dict[str
             return MateStatusDetail("ok")
         # Above the strict tolerance: measure it in millimetres and degrees, and see whether it is a hair's miss or a real one.
         residual = physical_residual(oriented, first, second, rows)
-        radius = max((bounding_radius(document, part, top) for top in mate_tops(mate) if top != ""), default=0.0)
+        radius = max((tolerance_radius(document, part, top) for top in mate_tops(mate) if top != ""), default=0.0)
+        if is_within_tolerance(residual, radius):
+            return MateStatusDetail("near", residual.displacement_mm(far_end_radius(document, part, mate)), residual.angular_deg)
     except (HTTPException, KeyError, ValueError):
         return MateStatusDetail("broken")  # a reference that no longer resolves (or geometry that no longer forms the mate)
-    if is_within_tolerance(residual, radius):
-        return MateStatusDetail("near", residual.displacement_mm(radius), residual.angular_deg)
     return MateStatusDetail("broken")
 
 

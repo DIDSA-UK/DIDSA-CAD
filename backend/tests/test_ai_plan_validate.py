@@ -427,6 +427,28 @@ def test_edge_from_sketch_point_selects_one_specific_corner_edge() -> None:
     assert resolved_edges[0]["shape_type"] == "edge"
 
 
+@pytest.mark.parametrize("start, end", [(5, 15), (-15, -5), (-5, 5)])
+def test_sketch_edge_selectors_work_when_the_extrude_does_not_start_on_the_sketch_plane(start: float, end: float) -> None:
+    """The second 2026-12-22 stress test: every fillet of a column extruded from 24.9 to 2807.1 failed with
+    `edge_selector_no_matching_edges`, because the profile's corners were looked for on the sketch plane, not at the start distance."""
+
+    def resolved(edges: dict) -> tuple[dict, dict]:
+        part = _create_part()
+        steps = _quad_sketch_steps() + [
+            _extrude_step() | {"start_distance": start, "end_distance": end},
+            {"local_id": "c1", "kind": "fillet", "edges": edges | {"of": "f1"}, "radius": 1},
+        ]
+        return _results_by_local_id(_validate(part["id"], steps))["c1"]
+
+    corner = resolved({"selector": "edge_from_sketch_point", "sketch_point_ref": "p3"})
+    near = resolved({"selector": "edge_from_sketch_line", "sketch_line_ref": "l1"})
+    far = resolved({"selector": "edge_from_sketch_line", "sketch_line_ref": "l1", "far": True})
+    for result in (corner, near, far):
+        assert result["ok"] is True, result
+        assert len(result["resolved_edges"]) == 1
+    assert len({r["resolved_edges"][0]["index"] for r in (corner, near, far)}) == 3
+
+
 def test_edge_from_sketch_point_selects_a_corner_of_a_hole_loop() -> None:
     """A hollow section drawn as two nested rectangles in ONE Sketch: the inner
     loop becomes a hole of the extruded profile, and its own corner points are

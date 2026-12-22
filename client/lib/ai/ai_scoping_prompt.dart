@@ -809,8 +809,8 @@ that is none of these three.
   such mate against another face that points the same way fixes it again, and
   because coordinates are rounded the two disagree slightly, so the model is
   over-defined. Use ONE face pair for the orientation and the first position,
-  then position it along the other directions with a distance from a point or
-  an edge to a face, or a concentric mate - not a second face-to-face mate
+  then position it along the other directions with a distance from a point (a
+  vertex) to a face, or a concentric mate - not a second face-to-face mate
   parallel to the first.
 - move_component: {local_id, kind:"move_component", occurrence_id,
   translation?, rotation_axis?, rotation_angle_degrees?} - translation is
@@ -1047,6 +1047,13 @@ instructions at the top of this message). It is an ordinary plan, in this order:
    "pin_left"): that local_id is the name of the component everywhere else in this plan.
 2. A move_component step for every component but the first, putting it where the drawing has it. The first
    component is never moved: it is the assembly's reference frame and is held fixed.
+   A placement turns the component about its OWN origin (right-hand rule), then moves it by translation.
+   So write every other placement in the FIRST COMPONENT'S frame, not your drawing's. Simplest: pick a first component
+   that sits at the origin, unrotated, in your layout. Otherwise convert them all: rotation inverse(R1) * R, translation
+   inverse(R1) * (t - t1), where R1, t1 place the first component in your layout. Example: first component at
+   [100, 0, 25] turned 90 degrees about +z, bracket at [100, 200, 25] unturned: the bracket's step is translation
+   [200, 0, 0], rotation_axis [0, 0, 1], rotation_angle_degrees -90. A sub-assembly's frame is likewise ITS first
+   component's frame: place it where that component goes.
 3. At the END of the plan, after every add_component and move_component, the mate steps, which hold the components
    where you placed them.''';
 
@@ -1071,15 +1078,30 @@ local_ids, "<the sub-assembly's add_component local_id>/<the part's local_id in 
 (e.g. "castor/wheel"), as the occurrence_id, with face_selector in that part's own coordinates.
 
 The mates must agree with where you placed the components: they hold them there and must not move them. Which way
-two faces meet (facing each other, or flush and facing the same way) is taken from where the parts already are, so
-leave "flipped" out. Write enough mates that each part is held where it is, unless it is meant to move: one mate
+two faces meet (facing each other, or flush and facing the same way), and which side a distance is on, is taken from where
+the parts already are, so leave "flipped" out. A distance "value" is never negative.
+
+What each mate type can join (a mate on any other pair is refused and not built):
+- coincident, distance: two planar faces, or two cylindrical faces (by their axes) - never a planar and a cylindrical one:
+  to set a tube's height above a plate, use the tube's end face.
+- concentric: two cylindrical faces.
+- parallel, angle: any two of these (a planar face by its normal, a cylindrical face by its axis).
+
+Order the two references: FIRST the part that is already held (the first component, or one held by earlier mates), SECOND
+the part this mate holds, which is the one the app moves. A part mated only to a part that is still free is free too.
+
+Write enough mates that each part is held where it is, unless it is meant to move: one mate
 rarely does it (a part seated flat on another face can still slide along it and spin on it; a pin needs its
 concentric mate and a mate that stops it sliding along the bore). Mate a part to the part or parts it actually
-touches; add the mates against its other faces (sides, flanks, a second bore) that stop it sliding and turning. A
+touches; add the mates against its other faces (sides, flanks, a second bore) that stop it sliding and turning.
+Three planar mates on faces square to each other hold a part completely.
 Do not fix the same rotation twice: two coincident or distance mates between planar faces of the same two parts, whose
 faces are both parallel, over-define the part and, with rounded coordinates, disagree slightly. Use one face pair for the
-orientation and the first position, then a distance from a point or an edge to a face, or a concentric mate, for the rest.
-part that is meant to move (a wheel on its axle, a swivel) keeps that freedom: do not lock it, and say so in a
+orientation and the first position, then faces square to it, or a concentric mate, for the rest.
+In a welded or bolted fabrication, each plate or bolt that is its own component is reported free until its own mates hold
+it. Free is a report, not an error: the part stays where you placed it. Never add a mate only to clear the report: one that
+disagrees with another, even by rounding, makes the part over-constrained, which is worse.
+A part that is meant to move (a wheel on its axle, a swivel) keeps that freedom: do not lock it, and say so in a
 top-level "intended_motion" of this same plan (next to "version" and "steps"), one entry per such component:
 {"component": "<its add_component local_id>", "motion": "spins about its axle"}. The app reports each component as
 held or free after it builds the mates, and shows your intended_motion next to what it finds free.''';

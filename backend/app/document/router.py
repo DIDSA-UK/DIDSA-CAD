@@ -4556,7 +4556,7 @@ def create_mate(
         driven = _mate_solve_target(part, mate, occurrence_id)
         if driven is not None:
             if companion is None:
-                outcome = _solve_new_mate(get_document(), part, driven, solve, mate, payload.branch_changes)
+                outcome = _solve_new_mate(get_document(), part, driven, solve, mate, payload.branch_changes, closest=_asks_for_closest(payload))
             else:
                 solve_part = dataclasses.replace(part, mates=[*part.mates, companion])
                 outcome = _solve_new_mate(get_document(), solve_part, driven, solve, mate, payload.branch_changes, skip=frozenset({companion.id}))
@@ -5259,17 +5259,19 @@ def _solve_new_mate(
     requested=(),
     skip: frozenset[str] = frozenset(),
     budget: PreviewBudget | None = None,
+    closest: bool = False,
 ) -> _MateSolve:
     """Solves the new mate (`new_mate`, or a stored mate just edited in place: `new_mate=None`, its id in `skip`) the way
     the preview does, and - only here, in the create / edit flow - searches for earlier mates to move to their other branch
     when the persisted branches cannot be met (`assembly_group.search_branch_changes`). `requested` are changes the user
-    already confirmed: they are applied first and the result stands or falls with them."""
+    already confirmed: they are applied first and the result stands or falls with them. `closest` (`_asks_for_closest`): the
+    request named the side as Closest, so it is the nearest root and Phase 4's default does not apply."""
     extra = (new_mate,) if new_mate is not None else ()
 
     def solve(trial: Part):
         return _solve_with_movement(document, trial, driven, movement, extra_mates=extra)
 
-    if new_mate is not None and not requested:
+    if new_mate is not None and not requested and not closest:
         extra = (_phase4_default(document, part, driven, movement, new_mate),)
 
     if requested:
@@ -5285,8 +5287,15 @@ def _solve_new_mate(
     return _MateSolve(None, used, blocked_by=found.blocked_by, conflicting=found.conflicting, last=result)
 
 
+def _asks_for_closest(payload: MateCreate) -> bool:
+    """The request sent `secondary_flip` as an explicit null: Closest, the side the parts are on now. AI Modelling's mates do (they hold
+    parts already placed, some of them inside another part's outline: a bolt through a base plate). Left out, the side is the program's
+    to choose (`_phase4_default`), which is what the mate panels send."""
+    return "secondary_flip" in payload.model_fields_set and payload.secondary_flip is None
+
+
 def _phase4_default(document: Document, part: Part, driven: str, movement: "MovementMode", new_mate: Mate) -> Mate:
-    """Phase 4: the default side of a NEW, unnamed DISTANCE. A face of a solid has its material on the -normal side, so a distance
+    """Phase 4: the default side of a NEW, unnamed DISTANCE (not one that asks for Closest: `_asks_for_closest`). A face of a solid has its material on the -normal side, so a distance
     between two FACING faces (anti-aligned normals), or from a point to a face, is a gap: the driven body belongs on the +normal side
     (`secondary_flip` False), never inside the other one. The nearest root can still be the -normal side when the part starts on the
     wrong side of the face; this puts it back outside. Same-facing faces (a flush inset or an overhang) are genuinely ambiguous and keep
@@ -5678,6 +5687,7 @@ def _preview_mate_solve(
             extra_mate,
             skip=skip,
             budget=budget,
+            closest=_asks_for_closest(payload),
         )
     except HTTPException:
         return MateSolvePreviewResponse(converged=False, transform=None)

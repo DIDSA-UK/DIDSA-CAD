@@ -371,6 +371,9 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
   // Appendix for why a full per-step list wasn't duplicated here too.
   String? _orchestrationStatus;
   String? _orchestrationError;
+
+  /// How many failed steps the progress panel names when a plan fails validation (the transcript lists them all).
+  static const _shownValidationProblems = 5;
   // Gap-closure (`13-...md`'s own D-1/E-2): the real Part a failed part
   // cycle was working on when it stopped, so "Retry" (`_retryOrchestration`)
   // can target the *same* Part - via the exact `existing:<id>`/
@@ -1810,7 +1813,8 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
       if (translation.outcome != PlanTranslationOutcome.success) {
         final message = switch (translation.outcome) {
           PlanTranslationOutcome.validationFailed =>
-            'Validation failed for "${entry.name}" - stopping before creating anything for this part.',
+            'Validation failed for "${entry.name}" - stopping before creating anything for this part.\n'
+                '${listAiPlanValidationProblems(plan, translation.preflightResults, limit: _shownValidationProblems)}',
           PlanTranslationOutcome.stepFailed =>
             'Execution failed for "${entry.name}": ${translation.errorMessage}. Steps before the '
                 'failure were created but never saved to disk.',
@@ -2111,7 +2115,8 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
       if (translation.outcome != PlanTranslationOutcome.success) {
         final message = switch (translation.outcome) {
           PlanTranslationOutcome.validationFailed =>
-            'Validation failed for the assembly plan - stopping. Every part above is already saved.',
+            'Validation failed for the assembly plan - stopping. Every part above is already saved.\n'
+                '${listAiPlanValidationProblems(placementPlan, translation.preflightResults, limit: _shownValidationProblems)}',
           PlanTranslationOutcome.stepFailed =>
             'Execution failed for the assembly: ${translation.errorMessage}. Steps before the failure '
                 'were created but never saved to disk.',
@@ -2278,7 +2283,10 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
           _appendOrchestrationFailureToTranscript(
             'For sub-assembly "${entry.name}": ${describeAiPlanValidationFailure(placementPlan, translation.preflightResults)}',
           );
-          _stopOrchestrationWithError('Validation failed for sub-assembly "${entry.name}" - stopping. Every part above is already saved.');
+          _stopOrchestrationWithError(
+            'Validation failed for sub-assembly "${entry.name}" - stopping. Every part above is already saved.\n'
+            '${listAiPlanValidationProblems(placementPlan, translation.preflightResults, limit: _shownValidationProblems)}',
+          );
         } else {
           _appendStoppedRunToTranscript(placementPlan, translation);
           _stopOrchestrationWithError(
@@ -4092,9 +4100,13 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
             ),
           ),
           if (_orchestrationError != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Text(_orchestrationError!, style: TextStyle(color: AiPalette.of(context).danger)),
+            // Shares the list's space and scrolls on its own: a validation failure lists the failed steps, and must not push the
+            // buttons below off a small screen.
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(_orchestrationError!, style: TextStyle(color: AiPalette.of(context).danger)),
+              ),
             ),
           if (assemblySaved)
             Padding(

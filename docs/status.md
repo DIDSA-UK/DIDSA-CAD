@@ -4629,3 +4629,13 @@ Four findings, all fixed:
   not the scene's. Not tested (no scene set-up in the widget tests).
 - Rename of a never-saved component makes its file name with `fileNameFromPartName` too.
 - Tests: `part_screen_test` +1 (rename), and the shared-file test checks the parent's row says "changed" (both fail with the fix reverted). Full suite: 5446 passed, 68 skipped.
+
+## 2026-12-22 — AI zip import stress test: distance mates, dry run, sub-assembly status, hand-off (`docs/ai-modelling/15-external-ai-zip-import-findings.md`, "Update 2026-12-22")
+
+- An AI plan's distance mate keeps the side the parts are on (explicit `secondary_flip: null` skips `_phase4_default`); the mate panels are unchanged.
+- The AI dry run refuses mate geometry (and negative distances) the create would refuse.
+- The lever arm of a sub-assembly counts what it places (`bounding_radius`), and a whole component's status and rigid sets use its largest member (`component_radius`): a held sub-assembly no longer reads as free.
+- The external hand-off explains the first component's frame, reference order, what each mate type joins, and "free" for fabrications.
+- `edge_from_sketch_point` / `edge_from_sketch_line` work on an extrude whose `start_distance` is not 0 (they never found the edge before).
+- The AI generation panel names the first five failed steps when a plan fails validation.
+- Open: validate every part of an imported zip before building the first; sketch-edge selectors on a fused or multi-profile extrude; the Flutter import itself was not run on either stress-test zip.
