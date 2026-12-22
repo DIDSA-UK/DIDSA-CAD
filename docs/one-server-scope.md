@@ -72,7 +72,7 @@ This keeps the reasoning behind the store's and hub's separate containers (`docs
 
 - The app joins each path to the address it already has, and uses the same key.
 - It must be a **new** field. Today's app saves whatever the old `project_store` field says as a complete address, so putting a path there would break it.
-- The backend knows what is on because the start-up file passes it the same `COMPOSE_PROFILES` line.
+- The backend knows what is on because the start-up file passes it the same `COMPOSE_PROFILES` line. A server started any other way lists nothing.
 
 **In the apps**
 
@@ -80,7 +80,7 @@ This keeps the reasoning behind the store's and hub's separate containers (`docs
 - **DIDSA VR:** the same on the Servers page. The pairing code can then carry one address and one key.
 - Anything typed by hand always wins over what the server says.
 
-**The on-phone server (Termux)** runs only the CAD backend, with no front door. Nothing changes there.
+**The on-phone server (Termux)** runs only the CAD backend, with no front door. Nothing changes there until stage 5 (section 10).
 
 ## 5. Moving over without losing anything
 
@@ -129,9 +129,10 @@ every key that is set anyway. Set a separate key when someone should host sessio
 | # | Question | Recommendation |
 |---|---|---|
 | OS-1 | One key by default? | **Agreed by the owner, 22 Dec 2026.** Separate keys still possible (section 7). |
-| OS-2 | Which extras are on by default? | None. The example file shows the line to add. |
-| OS-3 | Keep the old ports open? | Yes, until the owner's devices have moved, then drop them from the example |
+| OS-2 | Which extras are on by default? | **Agreed by the owner, 22 Dec 2026:** none, on any server, a phone's included. The example file shows the line to add. |
+| OS-3 | Keep the old ports open? | **Agreed by the owner, 22 Dec 2026:** yes, until the owner's devices have moved, then drop them from the example |
 | OS-4 | Before or after the slicer? | Either. Stage 1 is small and useful alone. |
+| OS-5 | Manage the server's services from the app? | **Asked for by the owner, 22 Dec 2026** (section 10). How far it goes on a Pi or PC is still open. |
 
 **An upgrade catch:** with extras off by default, someone who updates an existing set-up must add the `COMPOSE_PROFILES` line or their storage will not start. No files are
 lost, but it needs to be the first line of the upgrade notes.
@@ -147,4 +148,26 @@ lost, but it needs to be the first line of the upgrade notes.
 | **3. DIDSA VR** | The same on the Servers page and in the pairing code | A headset paired once can open projects, join sessions and browse |
 | **4. Moving over** | The store's permanent ID and the Move button in both apps | A project with local copies moves to the new address and keeps its history |
 
+| **5. Managing the server from the app** | Section 10 | Someone who has never edited a `.env` file can see what is running and switch extras on and off |
+
 Until stage 4 the old store address simply carries on working, so nobody is stuck part-way.
+
+## 10. Managing the server from the app
+
+**Owner, 22 Dec 2026:** the services should be optional, for example on a phone, and the app should have something to manage them, to make the server friendlier.
+
+**Today:** the app has a Server Management screen (`client/lib/server_management/`), but it only works for a server on the same phone (Termux), and only starts, stops and updates the CAD backend.
+
+**Recommendation,** nothing tried yet:
+
+| Server | What the app could do | Difficulty |
+|---|---|---|
+| **Any** | Show each service as on, off or not answering, from `/health` | Small |
+| **On the phone (Termux)** | A switch each for storage and live sessions. Both are small Python programs, and the app already runs commands there. The VR browser needs a whole Chromium, so leave it out. The slicer would be an optional download, if it runs there at all. | Medium |
+| **A Pi or PC (Docker)** | First: show the exact line to add, ready to copy. Later: real switches, Restart and Update. | Real switches need care, see below |
+
+**Why real switches on a Pi or PC need care:** something on that machine must be allowed to control Docker, and that is close to full control of the machine. It must not be the CAD backend, which can be reached from the
+internet through a tunnel. If we do it, it should be a small separate helper that is off by default, has its own key, and can only do a short fixed list of things to our own services.
+
+**To settle before it is briefed:** whether the owner wants real switches on the Pi or finds the copy-ready line enough; how the app reaches storage on a phone server, which has no front door; and where a phone keeps its projects so
+that reinstalling Termux cannot lose them.
