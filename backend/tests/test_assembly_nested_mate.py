@@ -14,10 +14,11 @@ import math
 from dataclasses import replace
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from app.document.assembly import resolve_occurrence_target
-from app.document.assembly_group import bounding_radius
+from app.document.assembly_group import bounding_radius, component_radius, tolerance_radius
 from app.document.assembly_solver import _place_in_world, _resolve_local_geometry, compute_part_bodies
 
 from app.document.store import get_document
@@ -303,3 +304,41 @@ def test_the_bounding_radius_of_a_cyclic_document_terminates():
     sub.occurrences.append(replace(sub.occurrences[0], id="itself", part_id=sub.id))
     radius = bounding_radius(document, document.parts[scene["top"]["id"]], "frame")
     assert radius == pytest.approx(0.5 * math.sqrt(4000.0**2 + 100.0**2 + 100.0**2), rel=1e-6)
+
+
+def test_a_suppressed_component_does_not_widen_its_sub_assemblys_radius():
+    scene = _scaled_scene()
+    document = get_document()
+    document.parts[scene["sub"]["id"]].occurrences[2].suppressed = True  # the one at x = 3900
+    radius = bounding_radius(document, document.parts[scene["top"]["id"]], "frame")
+    assert radius == pytest.approx(0.5 * math.sqrt(2100.0**2 + 100.0**2 + 100.0**2), rel=1e-6)
+
+
+def test_a_mate_to_a_sub_assembly_a_hair_off_still_reads_as_near():
+    """The lever arm grew to the sub-assembly's real size; the near tolerance did not, or a saved assembly's mates would turn `broken`."""
+    scene = _scaled_scene()
+    _hold(scene, ("base", "base"), ("frame/leaf_0", "leaf"), (1.0, 0.0, 0.0), 300.0)
+    document = get_document()
+    top = document.parts[scene["top"]["id"]]
+    frame = next(o for o in top.occurrences if o.id == "frame")
+    assert tolerance_radius(document, top, "frame") == 1.0
+    frame.transform = replace(frame.transform, rotation_axis=(0.0, 0.0, 1.0), rotation_angle_degrees=0.002)  # 0.07 mm at the far end
+    (mate,) = client.get(f"/document/parts/{top.id}/mates").json()
+    assert mate["status"] == "near", mate
+
+
+def test_a_component_whose_bodies_cannot_be_computed_does_not_cost_the_others_their_status():
+    scene = _scaled_scene()
+    for normal, value in _FRAME_MATES:
+        _hold(scene, ("base", "base"), ("frame/leaf_2", "leaf"), normal, value)
+    document = get_document()
+    top, sub, leaf = (document.parts[scene[name]["id"]] for name in ("top", "sub", "leaf"))
+    document.parts["broken"] = replace(leaf, id="broken", features=[replace(f, sketch_id="nowhere") if hasattr(f, "sketch_id") else f for f in leaf.features])
+    assert client.get("/document/parts/broken/mesh").status_code == 404
+    bad = replace(sub.occurrences[0], id="bad", part_id="broken")
+    sub.occurrences.append(bad)  # inside the sub-assembly
+    assert _status(scene, "frame") == ("fully_constrained", 0)
+    top.occurrences.append(replace(bad))  # and beside it, as a member of the same group
+    assert component_radius(document, top, ["bad", "frame"]) == bounding_radius(document, top, "frame")
+    with pytest.raises(HTTPException):
+        component_radius(document, top, ["bad"])

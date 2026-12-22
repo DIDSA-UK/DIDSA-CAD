@@ -106,7 +106,10 @@ describes before sending it.
 - `01_<TYPE_PREFIX>.json`, `02_<TYPE_PREFIX>.json`, ... - one ordinary
   plan ({"version": 1, "steps": [...]}) per part, numbered in the same
   order as the manifest's parts: the app matches them to the manifest by
-  that order. Each builds its part alone, in its own coordinates.
+  that order. Each builds its part alone, in its own coordinates. The
+  edge_from_sketch_point / edge_from_sketch_line selectors work only on an
+  extrude of ONE profile that starts its own Body (no "target_body_ids"):
+  round any other corner with a sketch_arc in the profile.
 - `99_assembly.json` - the assembly plan: one add_component step per
   component, each with its own short local_id (the name you use for that
   component everywhere else in this file) and "relative_path" set to

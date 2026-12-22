@@ -43,16 +43,19 @@ String describeAiPlanValidationFailure(AiGenerationPlan plan, List<AiPlanStepRes
 }
 
 /// Just the problem lines of [describeAiPlanValidationFailure], without its instruction to the model: for a person
-/// reading why a plan was not built (the progress panel's mates note).
-String listAiPlanValidationProblems(AiGenerationPlan plan, List<AiPlanStepResultDto> results) {
+/// reading why a plan was not built (the progress panel). At most [limit] of them when given, then a count of the rest.
+String listAiPlanValidationProblems(AiGenerationPlan plan, List<AiPlanStepResultDto> results, {int? limit}) {
   final kindByLocalId = {for (final step in plan.steps) step.localId: step.kind};
   final failed = results.where((r) => !r.ok).toList();
   final dependents = failed.where((r) => r.error?['type'] == 'depends_on_failed_step').length;
   final causes = failed.where((r) => r.error?['type'] != 'depends_on_failed_step').toList();
   final buffer = StringBuffer();
-  for (final r in causes) {
+  for (final r in limit == null ? causes : causes.take(limit)) {
     final kind = kindByLocalId[r.localId];
     buffer.writeln('- step "${r.localId}"${kind == null ? '' : ' ($kind)'}: ${formatAiStepError(r.error)}');
+  }
+  if (limit != null && causes.length > limit) {
+    buffer.writeln('...and ${causes.length - limit} more.');
   }
   if (dependents > 0) {
     buffer.writeln('($dependents later step${dependents == 1 ? '' : 's'} also failed only because '

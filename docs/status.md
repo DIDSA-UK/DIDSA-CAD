@@ -4636,3 +4636,6 @@ Four findings, all fixed:
 - The AI dry run refuses mate geometry (and negative distances) the create would refuse.
 - The lever arm of a sub-assembly counts what it places (`bounding_radius`), and a whole component's status and rigid sets use its largest member (`component_radius`): a held sub-assembly no longer reads as free.
 - The external hand-off explains the first component's frame, reference order, what each mate type joins, and "free" for fabrications.
+- `edge_from_sketch_point` / `edge_from_sketch_line` work on an extrude whose `start_distance` is not 0 (they never found the edge before).
+- The AI generation panel names the first five failed steps when a plan fails validation.
+- Open: validate every part of an imported zip before building the first; sketch-edge selectors on a fused or multi-profile extrude; the Flutter import itself was not run on either stress-test zip.

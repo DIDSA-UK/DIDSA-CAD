@@ -143,14 +143,14 @@ def _never_merged(model) -> set[str]:
 
 def _is_near(document: Document, part: Part, model, mate: Mate, a, b, placed: dict[str, RigidTransform]) -> bool:
     """`mate` (above the strict tolerance at `placed`) is within the near-redundant limits (`mate_tolerance`): it still locks."""
-    from app.document.assembly_group import bounding_radius
+    from app.document.assembly_group import tolerance_radius
 
     try:
         first, second = model._world(a, placed), model._world(b, placed)
         rows = _mate_residual_vector(mate, first, second)
         parallel = tuple(r for side in (a, b) if side.partner is not None for r in model._parallel_rows(side, placed))
         residual = physical_residual(mate, first, second, rows, parallel)
-        radius = max((bounding_radius(document, part, top) for top in mate_tops(mate) if top != ""), default=0.0)
+        radius = max((tolerance_radius(document, part, top) for top in mate_tops(mate) if top != ""), default=0.0)
     except (HTTPException, KeyError, ValueError):
         return False
     return bool(is_within_tolerance(residual, radius))

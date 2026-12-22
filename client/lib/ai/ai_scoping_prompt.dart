@@ -1047,6 +1047,7 @@ instructions at the top of this message). It is an ordinary plan, in this order:
    "pin_left"): that local_id is the name of the component everywhere else in this plan.
 2. A move_component step for every component but the first, putting it where the drawing has it. The first
    component is never moved: it is the assembly's reference frame and is held fixed.
+   A placement turns the component about its OWN origin (right-hand rule), then moves it by translation.
    So write every other placement in the FIRST COMPONENT'S frame, not your drawing's. Simplest: pick a first component
    that sits at the origin, unrotated, in your layout. Otherwise convert them all: rotation inverse(R1) * R, translation
    inverse(R1) * (t - t1), where R1, t1 place the first component in your layout. Example: first component at

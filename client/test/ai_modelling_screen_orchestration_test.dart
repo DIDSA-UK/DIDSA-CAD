@@ -596,6 +596,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('Validation failed for "Mounting Plate"'), findsOneWidget);
+    expect(find.textContaining('- step "'), findsWidgets, reason: 'the panel says which step failed and why');
     final dismissButton = tester.widget<FilledButton>(find.byKey(const Key('aiModellingOrchestrationDismiss')));
     expect(dismissButton.onPressed, isNotNull);
     // Gap-closure (`13-...md`'s own D-1): "Retry" is now offered alongside

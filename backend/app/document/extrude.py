@@ -1016,7 +1016,7 @@ def _prism_for_profile(
 
     prism = BRepPrimAPI_MakePrism(moved_face, prism_vector)
     shape = prism.Shape()
-    point_to_vertex, line_to_edge = _profile_boundary_shapes(sketch, profile, basis, moved_face)
+    point_to_vertex, line_to_edge = _profile_boundary_shapes(sketch, profile, basis, moved_face, start_transform)
     provenance = _edge_provenance_from_builder(prism, point_to_vertex, line_to_edge, shape)
     return shape, provenance
 

@@ -48,6 +48,22 @@ void main() {
     expect(text, isNot(contains('"sk1"')));
   });
 
+  test('the list for a person stops at the limit and counts the rest', () {
+    final plan = AiGenerationPlan.fromJson({
+      'version': 1,
+      'steps': [
+        for (final id in ['a', 'b', 'c']) {'local_id': id, 'kind': 'sketch', 'plane': 'XY'},
+      ],
+    });
+    final results = [for (final id in ['a', 'b', 'c']) _result(id, {'type': 'unknown_local_id'})];
+    expect(
+      listAiPlanValidationProblems(plan, results, limit: 2),
+      '- step "a" (sketch): unknown_local_id\n- step "b" (sketch): unknown_local_id\n...and 1 more.',
+    );
+    expect(listAiPlanValidationProblems(plan, results, limit: 3), isNot(contains('more')));
+    expect(listAiPlanValidationProblems(plan, results), contains('"c"'));
+  });
+
   group('nearMatesNote (B1)', () {
     MateDto mate(String id, String status, {double? mm, bool suppressed = false}) =>
         MateDto(id: id, type: 'distance', references: const [], status: status, statusResidualMm: mm, suppressed: suppressed);

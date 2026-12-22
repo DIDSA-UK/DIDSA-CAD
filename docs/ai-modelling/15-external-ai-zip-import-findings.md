@@ -125,13 +125,34 @@ An external AI wrote a 44-part, 6-sub-assembly, 735-mate plan; a Python stand-in
 - **A held sub-assembly read as free (fixed).** `bounding_radius` measured only a Part's own Bodies, so a sub-assembly got the empty Part's lever
   arm of 1.0 mm and `relative_rank` dropped real constraints. The platform, the ladder and the rails read dof 3-4; they are 0.
   The four ties are right at 1 (free along y), and so are the counts inside the sub-assemblies: those parts really lack mates.
-  A side effect: a mate to a sub-assembly is now judged `near` by its real size (0.01 mm at the far end), as a single large part always was.
+  The `near` tolerance is not changed by this: it still measures a component's own Bodies (`tolerance_radius`), so 1.0 mm for a sub-assembly. Judging
+  one by its real size would turn mates of saved assemblies from `near` to `broken`.
 - **Hand-off text** (`ai_scoping_prompt.dart`, `ai_plan_export.dart`): placing in the first component's frame, with a worked example and
   the sub-assembly case; the order of a mate's references; what each mate type can join; what "free" means for a fabrication. Two errors in it
   are corrected: it advised a distance from an edge to a face (refused: an edge is an axis), and one paragraph had been pasted into the middle of a sentence.
 - Not run: the Flutter import itself, and an external AI reading the new text.
 
+## Second bundle of 2026-12-22: a stronger model, 13 parts and 5 sub-assemblies
+
+The import stopped at the first part: all four fillets of a column failed with `edge_selector_no_matching_edges`.
+
+- **Cause (fixed): a sketch-edge selector found nothing when the extrude does not start on the sketch plane.** `_prism_for_profile` (`extrude.py`)
+  moves the profile to `start_distance` before the prism, but looked for its corners at the unmoved place: the call left out
+  `_profile_boundary_shapes`' `transform`. Any non-zero start failed (`edge_from_sketch_point` and `edge_from_sketch_line`, near and far). Concave
+  corners and line-built profiles, the bundle's other two suspects, were never a problem.
+- **The original plan, fillets included, then validates and builds**; none of the bundle's listed "likely next failures" is one (negative starts, several
+  profiles in one extrude, a 283 degree arc, a closed sweep path, copied Bodies, nested mate paths, a sub-assembly used four times).
+- **35 of the 45 mates of the base module read `near`** (largest miss 0.0018 mm), so its components report `over_constrained` with `near_mates`: the plan's rotations
+  are rounded to six decimals over 3 m. That is the designed behaviour (`mate_tolerance.py`), not a conflict.
+- **The generation panel now names the failed steps** (the first five) when a plan fails validation; it only said that validation had failed.
+- **Hand-off text**: how a placement turns a component (about its own origin, right-hand rule, then the translation) and which extrudes a sketch-edge
+  selector can name, neither of which was stated.
+- Still refused, by design: a sketch-edge selector on an extrude fused into another Body (`target_body_ids`), a thin or drafted one, or one with several profiles.
+
 ## Open / not done
+
+- **Validate every part of an imported zip before building the first.** One bad part now costs a round trip each. The dry run needs only the plan and an empty
+  Part, so a pass over all part plans before the first build is possible in `ai_modelling_screen.dart` (not done; assembly plans cannot be checked before their parts exist).
 
 - **The zip importer does not repair finding 3.** An imported assembly that
   moves its first component now fails validation with a clear error. A fix is

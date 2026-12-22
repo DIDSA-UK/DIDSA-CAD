@@ -336,3 +336,11 @@ def test_the_dry_run_refuses_a_negative_distance_like_the_create():
     dry, created = _box_and_pin("distance", {"direction": "+z"}, {"direction": "-z"}, -20.0)
     assert created.status_code == 422
     assert dry["ok"] is False and "cannot be negative" in dry["error"]["message"]
+
+
+@pytest.mark.parametrize("plane_ref", [{}, {"plane_feature_id": "not-a-plane"}])
+def test_a_plane_reference_that_names_no_plane_does_not_crash_the_dry_run(plane_ref):
+    root, box = _make_box_part("Root", size=5.0, depth=5.0), _make_box_part("Box", size=20.0, depth=10.0)
+    _compose(root, [("occ-a", box, (0.0, 0.0, 0.0)), ("occ-b", box, (50.0, 0.0, 0.0))])
+    refs = [{"occurrence_id": "existing:occ-a", "plane_ref": plane_ref}, {"occurrence_id": "existing:occ-b", "face_selector": {"direction": "+z"}}]
+    _validate(root["id"], [{"local_id": "m", "kind": "mate", "type": "coincident", "references": refs}])  # asserts a 200

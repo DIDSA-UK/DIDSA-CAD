@@ -715,47 +715,83 @@ def mate_with_flipped_alias(document: Document, part: Part, mate: Mate, override
 # ---- lever arm ---------------------------------------------------------------
 
 
-def _local_box(document: Document, target: Part, done: dict, above: frozenset[str]) -> tuple[Vec3, Vec3] | None:
-    """`(min, max)` of `target`'s Bodies and of every component it places, in its own frame; `None` when there is nothing. `done`
-    (Part id -> box) measures a repeated component once; `above` stops at a cycle, which a stored document may hold."""
-    if target.id in done:
-        return done[target.id]
+def _own_corners(target: Part) -> list[Vec3]:
+    """The two corners of the box round `target`'s own Bodies, in its frame; empty when it has none."""
     box = Bnd_Box()
     for shape in compute_part_bodies(target).values():
         brepbndlib.Add(shape, box)
-    corners: list[Vec3] = []
-    if not box.IsVoid():
-        x0, y0, z0, x1, y1, z1 = box.Get()
-        corners += [(x0, y0, z0), (x1, y1, z1)]
+    if box.IsVoid():
+        return []
+    x0, y0, z0, x1, y1, z1 = box.Get()
+    return [(x0, y0, z0), (x1, y1, z1)]
+
+
+def _spanned(corners: list[Vec3]) -> tuple[Vec3, Vec3] | None:
+    return None if not corners else (tuple(map(min, zip(*corners))), tuple(map(max, zip(*corners))))
+
+
+def _local_box(document: Document, target: Part, done: dict, above: frozenset[str]) -> tuple[Vec3, Vec3] | None:
+    """`(min, max)` of `target`'s Bodies and of every component it places, in its own frame; `None` when there is nothing. `done`
+    (Part id -> box) measures a repeated component once; `above` stops at a cycle, which a stored document may hold. A suppressed
+    component is not there, and one whose Bodies cannot be computed is left out: it must not cost its parent a status."""
+    from fastapi import HTTPException  # local: this module is otherwise HTTP-free
+
+    if target.id in done:
+        return done[target.id]
+    corners = _own_corners(target)
     above = above | {target.id}
     for occurrence in target.occurrences:
         child = document.parts.get(occurrence.part_id) if occurrence.part_id is not None else None
-        inner = None if child is None or child.id in above else _local_box(document, child, done, above)
+        if child is None or occurrence.suppressed or child.id in above:
+            continue
+        try:
+            inner = _local_box(document, child, done, above)
+        except HTTPException:
+            continue
         if inner is not None:
             corners += [apply_transform_to_point(occurrence.transform, corner) for corner in itertools.product(*zip(*inner))]
-    found = None if not corners else (tuple(map(min, zip(*corners))), tuple(map(max, zip(*corners))))
-    done[target.id] = found
+    done[target.id] = found = _spanned(corners)
     return found
+
+
+def _half_diagonal(box: tuple[Vec3, Vec3] | None) -> float:
+    return 1.0 if box is None else max(0.5 * math.dist(*box), 1e-6)
 
 
 def bounding_radius(document: Document, part: Part, occurrence_id: str, done: dict | None = None) -> float:
     """Default lever arm: half the diagonal of the occurrence's local bounding
     box (rotation-invariant), 1.0 for an empty part. A sub-assembly's box includes everything it places: an arm of 1.0 for a part
-    metres across spreads the singular values so far that `relative_rank` drops real constraints (a held part then reads as free). `done` (see `_local_box`) lets a caller
-    that measures many components share the work."""
+    metres across spreads the singular values so far that `relative_rank` drops real constraints (a held part then reads as free).
+    `done` (see `_local_box`) lets a caller that measures many components share the work."""
     target, _ = _target_part_and_transform(document, part, occurrence_id)
-    box = _local_box(document, target, {} if done is None else done, frozenset())
-    if box is None:
-        return 1.0
-    (x0, y0, z0), (x1, y1, z1) = box
-    return max(0.5 * math.sqrt((x1 - x0) ** 2 + (y1 - y0) ** 2 + (z1 - z0) ** 2), 1e-6)
+    return _half_diagonal(_local_box(document, target, {} if done is None else done, frozenset()))
+
+
+def tolerance_radius(document: Document, part: Part, occurrence_id: str) -> float:
+    """The radius a mate's angular miss is measured at (`mate_tolerance`): the component's OWN Bodies, 1.0 for a sub-assembly.
+    Not `bounding_radius`: the limit is a distance at the far end, so measuring a sub-assembly metres across would refuse mates
+    that saved assemblies already hold as `near`."""
+    target, _ = _target_part_and_transform(document, part, occurrence_id)
+    return _half_diagonal(_spanned(_own_corners(target)))
 
 
 def component_radius(document: Document, part: Part, member_ids: Iterable[str]) -> float:
     """The lever arm for a question about a whole mate-graph component (its status, its rigid sets), where no member is "the" one: its
-    largest member's. The first member's would let a small clip listed first misjudge the large parts it is mated to."""
+    largest member's. The first member's would let a small clip listed first misjudge the large parts it is mated to. A member that
+    cannot be measured is passed over; with none left, the last member's error is raised."""
+    from fastapi import HTTPException  # local: this module is otherwise HTTP-free
+
     done: dict = {}
-    return max(bounding_radius(document, part, member_id, done) for member_id in member_ids)
+    radii: list[float] = []
+    failure: HTTPException | None = None
+    for member_id in member_ids:
+        try:
+            radii.append(bounding_radius(document, part, member_id, done))
+        except HTTPException as error:
+            failure = error
+    if not radii and failure is not None:
+        raise failure
+    return max(radii, default=1.0)
 
 
 # ---- analysis ----------------------------------------------------------------
@@ -1528,7 +1564,7 @@ def near_redundant_mates(
                 if top == "":
                     continue
                 if top not in radii:
-                    radii[top] = bounding_radius(document, part, top)
+                    radii[top] = tolerance_radius(document, part, top)
                 radius = max(radius, radii[top])
             if not is_within_tolerance(residual, radius):
                 return None
@@ -2033,7 +2069,7 @@ def constraint_report(
         visited.update(component.member_ids)
         try:
             model = build_group_model(document, part, occurrence.id, leave_out_held=True)
-            lever = component_radius(document, part, component.member_ids)
+            lever = component_radius(document, part, model.member_ids)
             reduced = None
             if rigid_sets_enabled and len(model.member_ids) > 1:
                 reduced = rigid_sets.reduce_model(part, model, rigid_sets.component_sets(document, part, model), occurrence.id, lever)
