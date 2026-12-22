@@ -149,6 +149,9 @@ class MeshData:
     # its own face-selection context menu on this instead of only finding
     # out via a rejected `non_planar_reference` request after the fact.
     face_is_planar: list[bool] = field(default_factory=list)
+    # `assembly-mesh.glb?include_hidden_bodies=true`: the Bodies in this mesh that Hide / Show hides (they are otherwise
+    # left out of it). Empty everywhere else.
+    hidden_body_ids: list[str] = field(default_factory=list)
     # Milestone 4 (VR assembly tools): stable per-triangle Body id, parallel
     # to `triangles`/`face_ids` - only ever set by `app.document.router.
     # _merged_body_mesh_data` when it flattens several Bodies' own MeshData

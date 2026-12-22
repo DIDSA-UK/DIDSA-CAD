@@ -10286,6 +10286,7 @@ def _assembly_glb_part_mesh_data(
     tier: Literal["full", "coarse"],
     rollback_excluded: frozenset[str] = frozenset(),
     hidden: frozenset[str] = frozenset(),
+    include_hidden_bodies: bool = False,
 ) -> MeshData:
     """`assembly-mesh.glb`'s own per-Part geometry lookup - the same
     placeholder-or-real-bodies/`tier="coarse"` logic `_assembly_body_mesh_
@@ -10303,7 +10304,9 @@ def _assembly_glb_part_mesh_data(
     exist yet); `hidden` is purely cosmetic - every Body is still computed
     against the real history (so a Plane anchored to a hidden Body's face keeps
     resolving), and a Body whose creating Feature is hidden is just left out of
-    the merged mesh. Both default to empty, which is the old behaviour exactly."""
+    the merged mesh. Both default to empty, which is the old behaviour exactly.
+
+    `include_hidden_bodies` keeps the hidden Bodies in the mesh and names them in `MeshData.hidden_body_ids` instead."""
     if not part.produces_displayable_geometry:
         # Empty, not the placeholder box - see `_assembly_body_mesh_responses`.
         return MeshData()
@@ -10318,8 +10321,13 @@ def _assembly_glb_part_mesh_data(
     else:
         bodies = compute_part_bodies(part, rollback_excluded)
     hidden = hidden | part.hidden_feature_ids  # the Part's saved Hide / Show set, for every Part in the scene
-    if hidden:
-        bodies = {body_id: shape for body_id, shape in bodies.items() if base_feature_id(body_id) not in hidden}
+    hidden_body_ids = [body_id for body_id in bodies if base_feature_id(body_id) in hidden]
+    if include_hidden_bodies:
+        merged = _merged_body_mesh_data(bodies, mesh_quality)
+        merged.hidden_body_ids = hidden_body_ids
+        return merged
+    if hidden_body_ids:
+        bodies = {body_id: shape for body_id, shape in bodies.items() if body_id not in hidden_body_ids}
     return _merged_body_mesh_data(bodies, mesh_quality)
 
 
@@ -10338,6 +10346,7 @@ def _walk_assembly_glb_instances(
     owner_part_id: str = "",
     occurrence_id: str = "",
     name: str = "",
+    include_hidden_bodies: bool = False,
 ) -> None:
     """`assembly-mesh.glb`'s own counterpart to `get_assembly_mesh`'s own
     `_walk` (identical traversal shape - resolved-`part_id`/suppressed/cycle
@@ -10356,7 +10365,9 @@ def _walk_assembly_glb_instances(
     placed it, one level up, never the deeper `occurrence_path` (that's only
     ever used for pattern-derived instance-id strings, unrelated to this)."""
     if part.id not in geometry_by_part_id:
-        geometry_by_part_id[part.id] = _assembly_glb_part_mesh_data(part, mesh_quality, tier)
+        geometry_by_part_id[part.id] = _assembly_glb_part_mesh_data(
+            part, mesh_quality, tier, include_hidden_bodies=include_hidden_bodies
+        )
 
     world_transform = compose_chain(transform_chain)
     quaternion = _quaternion_from_axis_angle(world_transform.rotation_axis, world_transform.rotation_angle_degrees)
@@ -10396,6 +10407,7 @@ def _walk_assembly_glb_instances(
             owner_part_id=part.id,
             occurrence_id=occurrence.id,
             name=occurrence.name_override or child_part.name,
+            include_hidden_bodies=include_hidden_bodies,
         )
     for pattern in part.component_patterns:
         if pattern.suppressed:
@@ -10424,6 +10436,7 @@ def _walk_assembly_glb_instances(
                     owner_part_id=part.id,
                     occurrence_id="",  # pattern-derived copy: no Occurrence entry of its own to reference
                     name=source_occurrence.name_override or pattern_child_part.name,
+                    include_hidden_bodies=include_hidden_bodies,
                 )
 
 
@@ -10457,6 +10470,7 @@ def get_assembly_mesh_glb(
     quality: float | None = Query(default=None, ge=0.0, le=1.0),
     tier: Literal["full", "coarse"] = Query(default="full"),
     include_hidden: bool = Query(default=False),
+    include_hidden_bodies: bool = Query(default=False),
     topology: bool = Query(default=True),
     hidden_feature_ids: list[str] = Query(default=[]),
     rollback_excluded_feature_ids: list[str] = Query(default=[]),
@@ -10501,6 +10515,11 @@ def get_assembly_mesh_glb(
     are the open Part's live-editing state). Both default to empty: the
     response is then byte-identical to before.
 
+    `include_hidden_bodies=true`: every Body Hide / Show hides (the Part's saved set, for every Part in the scene, and
+    `hidden_feature_ids`) stays in the mesh and is named in the first primitive's `extras.hidden_body_ids`, so a client can show
+    it again, or show where it is, without another request. An instance hidden as a component (`include_hidden=true`)
+    carries `extras.hidden: true` on its node.
+
     Live sessions (docs/live-sessions-scope.md section 5): an observer's request (a view token, `app.view_tokens`) is answered
     from a small per-session cache keyed by the document revision and the query, so six observers fetching after one edit cost
     one encode, and carries an `ETag` (`"<rev>-<hash of part and query>"`) so a refetch with `If-None-Match` gets a 304. The
@@ -10530,6 +10549,7 @@ def get_assembly_mesh_glb(
             tier,
             rollback_excluded=frozenset(rollback_excluded_feature_ids),
             hidden=frozenset(hidden_feature_ids),
+            include_hidden_bodies=include_hidden_bodies,
         )
     instances: list[AssemblyGlbInstance] = []
     _walk_assembly_glb_instances(
@@ -10545,6 +10565,7 @@ def get_assembly_mesh_glb(
         instances,
         owner_part_id=root_part.id,
         occurrence_id="",  # the root's own top-level content, not a placed Occurrence
+        include_hidden_bodies=include_hidden_bodies,
     )
     visible_instances = instances if include_hidden else [instance for instance in instances if not instance.hidden]
     _paint_glb_instances(document, root_part, visible_instances, geometry_by_part_id)

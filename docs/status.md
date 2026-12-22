@@ -4663,3 +4663,11 @@ Report: a part hidden while selected kept its painted (highlighted) faces, so it
 - An empty click in the viewport now also lets go of a selected sketch or default plane row in the tree (it stayed marked).
 - Tests: `hidden_selection_test`, `part_screen_test` (what reaches the viewport), `part_viewport_test` (the drawn nodes; skips without a GPU). Looked at in the Linux release build (software renderer): a component, a body, a sketch, a default plane and an axis.
 - Open: not run on a phone.
+
+## 2026-12-22 — `assembly-mesh.glb` can carry what is hidden
+
+For the VR client: a body saved hidden was left out of every mesh it got, so it could not be shown again or found there.
+
+- `GET /parts/{id}/assembly-mesh.glb?include_hidden_bodies=true` keeps every hidden Body (the Part's saved Hide / Show set, for every Part in the scene, and the query's `hidden_feature_ids`) and names them in the first primitive's `extras.hidden_body_ids`. Without the parameter the answer is as before.
+- With `include_hidden=true`, the node of a hidden instance now says so: `extras.hidden: true`.
+- Tests: `test_assembly_mesh_glb`. The VR half is in DIDSA-VR's changelog.
