@@ -3924,7 +3924,8 @@ class MateCreate(BaseModel):
     allow_rotation: bool = True
     # The branch (`Mate.alignment` / `Mate.secondary_flip`). Left out, the deprecated `flipped` is read into them
     # (COINCIDENT plane-plane: True = aligned; ANGLE: the supplement) and every other branch is Closest; sent (even as null =
-    # Closest) they win over `flipped`. A DISTANCE `value` is never negative: the side is `secondary_flip`.
+    # Closest) they win over `flipped`. A new DISTANCE that leaves `secondary_flip` out goes outside a facing face (`_phase4_default`);
+    # sent as null it keeps the side the parts are on now. A DISTANCE `value` is never negative: the side is `secondary_flip`.
     alignment: Literal["aligned", "anti_aligned"] | None = None
     secondary_flip: bool | None = None
     # Earlier mates to move to their other branch - exactly the `branch_changes` of the preview the user confirmed. Only read

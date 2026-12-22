@@ -1332,12 +1332,40 @@ def _midplane_from_step(v: _PlanValidator, midplane: MidplaneRefStep, field: str
     return MidplaneRef(a=_plane_ref_to_domain(midplane.a), b=_plane_ref_to_domain(midplane.b), b_occurrence_id=b_occurrence_id)
 
 
+_MATE_GEOMETRY = {
+    MateType.COINCIDENT: "two planar faces, two axes (a cylindrical face or an edge), a planar face and a point, or two points",
+    MateType.CONCENTRIC: "two axes (a cylindrical face or an edge)",
+    MateType.DISTANCE: "two planar faces, two axes (a cylindrical face or an edge), a planar face and a point, or two points",
+}
+
+
+def _check_mate_geometry(v: _PlanValidator, mate: Mate) -> None:
+    """The geometry check the real `create_mate` runs before it stores a mate (`validate_mate_geometry`): a mate type that cannot use the
+    two picked kinds (a distance from a cylinder to a plane) is refused here, not halfway through the build. Skipped while a referenced
+    component has no real geometry (added earlier in this same plan, or no session Document to look it up in); a raw `subshape_ref` that
+    names no real face is still only found by the build, as for every other step."""
+    from app.document.assembly_group import validate_mate_geometry
+
+    if v.document is None:
+        return
+    tops = {top for ref in mate.references for top in mate_ref_tops(ref) if top}
+    if any(o.id in tops and o.part_id not in v.document.parts for o in v.part.occurrences):
+        return
+    try:
+        validate_mate_geometry(v.document, v.part, mate)
+    except HTTPException as exc:
+        detail = exc.detail if isinstance(exc.detail, dict) else {}
+        if detail.get("type") != "unsupported_mate_geometry":
+            return
+        takes = _MATE_GEOMETRY.get(mate.type)
+        message = f"A {mate.type.value} mate can't join these two references" + (f": it takes {takes}" if takes else "")
+        raise _StepError({**detail, "message": message}) from None
+
+
 def _handle_mate(v: _PlanValidator, step: MateStep) -> None:
     """Mirrors `app.document.router._validate_mate_create`/`create_mate`'s
-    own structural-only validation exactly (no OCCT resolution happens at
-    Mate-creation time on the real endpoint either - solving is
-    `assembly_solver`'s own lazy, separate concern, see `_validate_mate_create`'s
-    own docstring) - this dry run genuinely behaves the same as real
+    own checks: the structural ones, then the geometry one (`_check_mate_geometry`).
+    Whether the mate SOLVES is not checked - this dry run genuinely behaves the same as real
     execution would, the same guarantee every other handler in this module
     already gives."""
     if len(step.references) != 2:
@@ -1359,7 +1387,12 @@ def _handle_mate(v: _PlanValidator, step: MateStep) -> None:
         raise _StepError(
             {"type": "invalid_step_payload", "message": f"A {step.type.value} Mate requires a value (mm or degrees)"}
         )
+    if step.type == MateType.DISTANCE and step.value < 0:
+        raise _StepError(
+            {"type": "invalid_step_payload", "message": "A distance Mate's value cannot be negative: which side it is on is taken from where the parts are"}
+        )
     mate = Mate(id=str(uuid.uuid4()), type=step.type, references=references, value=step.value, flipped=step.flipped)
+    _check_mate_geometry(v, mate)
     v.part.mates.append(mate)
     # Phase 14 (`docs/assembly-scope.md` §6 `[3]`): `None` for both entries
     # (the overwhelmingly common case - no `edge_selector` used at all) is

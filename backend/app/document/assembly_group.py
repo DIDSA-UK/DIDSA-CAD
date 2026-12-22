@@ -28,6 +28,7 @@ instead:
 
 from __future__ import annotations
 
+import itertools
 import math
 import time
 from collections import deque
@@ -41,6 +42,7 @@ from OCC.Core.BRepBndLib import brepbndlib
 
 from app.document.appearance import PATTERN_SEGMENT
 from app.document.assembly import (
+    apply_transform_to_point,
     mate_drivers,
     mate_ref_drivers,
     mate_tops,
@@ -49,6 +51,7 @@ from app.document.assembly import (
     top_level_occurrence_id,
 )
 from app.document.assembly_solver import (
+    Vec3,
     _axis_angle_from_quaternion,
     _angle_hinge,
     _angle_target_radians,
@@ -712,17 +715,47 @@ def mate_with_flipped_alias(document: Document, part: Part, mate: Mate, override
 # ---- lever arm ---------------------------------------------------------------
 
 
-def bounding_radius(document: Document, part: Part, occurrence_id: str) -> float:
-    """Default lever arm: half the diagonal of the occurrence's local bounding
-    box (rotation-invariant), 1.0 for an empty part."""
-    target, _ = _target_part_and_transform(document, part, occurrence_id)
+def _local_box(document: Document, target: Part, done: dict, above: frozenset[str]) -> tuple[Vec3, Vec3] | None:
+    """`(min, max)` of `target`'s Bodies and of every component it places, in its own frame; `None` when there is nothing. `done`
+    (Part id -> box) measures a repeated component once; `above` stops at a cycle, which a stored document may hold."""
+    if target.id in done:
+        return done[target.id]
     box = Bnd_Box()
     for shape in compute_part_bodies(target).values():
         brepbndlib.Add(shape, box)
-    if box.IsVoid():
+    corners: list[Vec3] = []
+    if not box.IsVoid():
+        x0, y0, z0, x1, y1, z1 = box.Get()
+        corners += [(x0, y0, z0), (x1, y1, z1)]
+    above = above | {target.id}
+    for occurrence in target.occurrences:
+        child = document.parts.get(occurrence.part_id) if occurrence.part_id is not None else None
+        inner = None if child is None or child.id in above else _local_box(document, child, done, above)
+        if inner is not None:
+            corners += [apply_transform_to_point(occurrence.transform, corner) for corner in itertools.product(*zip(*inner))]
+    found = None if not corners else (tuple(map(min, zip(*corners))), tuple(map(max, zip(*corners))))
+    done[target.id] = found
+    return found
+
+
+def bounding_radius(document: Document, part: Part, occurrence_id: str, done: dict | None = None) -> float:
+    """Default lever arm: half the diagonal of the occurrence's local bounding
+    box (rotation-invariant), 1.0 for an empty part. A sub-assembly's box includes everything it places: an arm of 1.0 for a part
+    metres across spreads the singular values so far that `relative_rank` drops real constraints (a held part then reads as free). `done` (see `_local_box`) lets a caller
+    that measures many components share the work."""
+    target, _ = _target_part_and_transform(document, part, occurrence_id)
+    box = _local_box(document, target, {} if done is None else done, frozenset())
+    if box is None:
         return 1.0
-    x0, y0, z0, x1, y1, z1 = box.Get()
+    (x0, y0, z0), (x1, y1, z1) = box
     return max(0.5 * math.sqrt((x1 - x0) ** 2 + (y1 - y0) ** 2 + (z1 - z0) ** 2), 1e-6)
+
+
+def component_radius(document: Document, part: Part, member_ids: Iterable[str]) -> float:
+    """The lever arm for a question about a whole mate-graph component (its status, its rigid sets), where no member is "the" one: its
+    largest member's. The first member's would let a small clip listed first misjudge the large parts it is mated to."""
+    done: dict = {}
+    return max(bounding_radius(document, part, member_id, done) for member_id in member_ids)
 
 
 # ---- analysis ----------------------------------------------------------------
@@ -2000,7 +2033,7 @@ def constraint_report(
         visited.update(component.member_ids)
         try:
             model = build_group_model(document, part, occurrence.id, leave_out_held=True)
-            lever = bounding_radius(document, part, occurrence.id)
+            lever = component_radius(document, part, component.member_ids)
             reduced = None
             if rigid_sets_enabled and len(model.member_ids) > 1:
                 reduced = rigid_sets.reduce_model(part, model, rigid_sets.component_sets(document, part, model), occurrence.id, lever)

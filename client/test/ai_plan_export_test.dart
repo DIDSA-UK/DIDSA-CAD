@@ -87,6 +87,12 @@ void main() {
     expect(prompt, isNot(contains('you are asked for the mates, with each')));
     expect(prompt, contains('99_assembly.json'));
     expect(prompt, contains('local_id of an add_component step'));
+    // 2026-12-22 stress test: what an external AI could not know without running the app
+    expect(prompt, contains("FIRST COMPONENT'S frame"));
+    expect(prompt, contains('What each mate type can join'));
+    expect(prompt, contains('Order the two references'));
+    expect(prompt, contains('Free is a report, not an error'));
+    expect(prompt, isNot(contains('an edge to a face')));
     // The in-app prompt keeps its own text.
     final inApp = buildAiScopingSystemPrompt(assemblyMode: true);
     expect(inApp, contains(assemblyModeVocabularyText));

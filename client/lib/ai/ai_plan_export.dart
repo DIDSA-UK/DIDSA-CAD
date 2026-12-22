@@ -112,7 +112,9 @@ describes before sending it.
   component everywhere else in this file) and "relative_path" set to
   "<TYPE_PREFIX>_001.didsa" for that part (the app points it at the file it
   really saves); then a move_component step for every component but the
-  first, which stays where it is as the assembly's reference frame; then,
+  first, which stays where it is as the assembly's reference frame (so the
+  others are placed in ITS frame, not your drawing's: "Assembly mode" below
+  has a worked example); then,
   at the END, the mate steps. A mate names a component by its add_component
   local_id and each face with face_selector, in that part's own
   coordinates - the "Assembly mode" section below says exactly how, and
@@ -138,7 +140,8 @@ several zips:
   app matches them by that order). Each is written exactly like
   `99_assembly.json` - add_component, move_component, then mates - for that
   sub-assembly alone, in its own frame, with its own first component
-  unmoved.
+  unmoved. That first component's frame IS the sub-assembly's frame when a
+  later assembly places it.
 - In `99_assembly.json` (and in a later sub-assembly), place a
   sub-assembly with ONE add_component whose "relative_path" is
   "<ITS TYPE_PREFIX>_001.didsa"; do not add its parts again. It moves as one

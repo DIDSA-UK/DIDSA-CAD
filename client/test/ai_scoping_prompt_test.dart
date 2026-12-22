@@ -212,11 +212,12 @@ void main() {
     });
 
     test('the axis text did not grow the prompt (lengths before this change, each mode)', () {
-      // Measured before O3b: 61242 / 62662 / 65155 / 67772 chars.
+      // Measured before O3b: 61242 / 62662 / 65155 / 67772 chars. The external hand-off alone was raised on 2026-12-22, by 1730, for what
+      // an external AI cannot find out without running the app (docs/ai-modelling/15-external-ai-zip-import-findings.md).
       expect(buildAiScopingSystemPrompt().length, lessThanOrEqualTo(61242));
       expect(buildAiScopingSystemPrompt(multiBodyPartMode: true).length, lessThanOrEqualTo(62662));
       expect(buildAiScopingSystemPrompt(assemblyMode: true).length, lessThanOrEqualTo(65155));
-      expect(buildAiScopingSystemPrompt(assemblyMode: true, externalHandoff: true).length, lessThanOrEqualTo(67772));
+      expect(buildAiScopingSystemPrompt(assemblyMode: true, externalHandoff: true).length, lessThanOrEqualTo(69502));
     });
   });
 
