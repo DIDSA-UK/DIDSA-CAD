@@ -2,7 +2,7 @@
 
 **Status:** investigation done, nothing built. Written 22 Dec 2026 and revised that day as the owner answered questions. The plan is now **OrcaSlicer inside the
 CAD backend, and Kiri:Moto inside the app for when there is no server**. **Owner** marks what the owner asked for or agreed; **Recommendation** marks a proposal
-that still needs a yes (section 11). The server clean-up this led to is a separate piece of work: `docs/one-server-scope.md`.
+that still needs a yes (section 11). The server clean-up this led to is a separate piece of work: `docs/one-server-scope.md`. The plate, and moving, turning and copying parts on it: `docs/slicer-ux-scope.md`, with mock-ups.
 
 ## 1. The idea
 
@@ -160,7 +160,8 @@ Everything else is under **All settings:** searchable, grouped, with a mark on e
 
 ### The print time slider
 
-The middle is the profile's normal print. Left is faster, right is slower and finer. **What matters most** (Balanced, Looks, Strength) decides what is given up first.
+The middle is the profile's normal print. Left is faster, right is slower and finer. **What matters most** (Balanced,
+Looks, Strength, Least plastic) decides what is given up first. **Tap the time to type a target** instead: it picks the nearest stop, and says so if that time cannot be reached.
 
 **What really saves time.** The standard 0.2 mm Ender-3 V2 Neo profile in OrcaSlicer, as a share of its normal print time:
 
@@ -185,6 +186,8 @@ What that means for the design:
   about a fifth on all three.
 - **What matters most makes a real difference,** so it is worth asking.
 - These are the slicer's own estimates; nothing was printed at these settings.
+- **Supports are off in this table.** The bracket has an overhang, and turning them on takes it from 1 h 38 to 2 h 40, more than any other setting tried here.
+  The slider's times must include them.
 
 **How it works**
 
@@ -220,7 +223,7 @@ telling red from green. The slider's track is coloured the same way, so the risk
 
 **Beneath the surface**
 
-- **On the bed:** move, turn, lay a face flat, scale, copy, auto-orient, and a layer-by-layer preview.
+- **On the plate:** add, move, turn, lay flat, size, copy and arrange parts, then a layer-by-layer preview. See `docs/slicer-ux-scope.md`.
 - **Mesh warnings:** holes, or a size that looks like the wrong units.
 
 **Left out on purpose:** multi-colour, painted supports, calibration towers, resin printers, print farms. They can come later if missed.
@@ -325,17 +328,14 @@ The bracket is 60 x 40 x 40 mm, 1,070 triangles. The slider figures are 17 setti
 | App stores? | Keep all of them open: no AGPL in the app. |
 | Main screen? | Printer, filament, temperature, speed, infill, wall thickness, layer height, the time slider with a priority, and coloured warnings. |
 | Is the Ender stock? | Yes. |
+| Print a red "likely to fail" job? | Yes, after "print anyway". Only unsafe or impossible is blocked. |
+| Type a target time as well as the slider? | Yes. |
+| What matters most? | Balanced, Looks, Strength and Least plastic, starting on Balanced. |
+| Which machine slices? | The Raspberry Pi 5 or a laptop, so both must work. On the Pi, fewer slider stops are sliced ahead of time. |
+| Which filaments first? | PLA, then PETG. |
 
-**Open.** The scope assumes the answer in the last column unless the owner says otherwise.
-
-| # | Question | Assumed |
-|---|---|---|
-| 1 | Should a red "likely to fail" print be allowed? | Yes, after a clear "print anyway". Only unsafe or impossible is blocked. |
-| 2 | Slider only, or also type a target ("ready in 2 hours")? | Both. A typed time picks the nearest stop, and says so if it cannot be reached. |
-| 3 | What matters most: are Balanced, Looks and Strength the right three? | Yes, starting on Balanced. "Least plastic" could be a fourth. |
-| 4 | Is one speed figure enough on the main screen? | Yes, in mm/s. The separate speeds are in All settings. |
-| 5 | Which machine will slice? | The Raspberry Pi 5 (4 GB) in the set-up notes. A PC would be quicker. |
-| 6 | Which filaments first? | PLA, then PETG. |
+**Open:** is one speed figure (mm/s) enough on the main screen? Assumed yes, with the separate speeds in All settings. The plate's own questions are in
+`docs/slicer-ux-scope.md` section 11.
 
 ## 12. Stages
 
@@ -343,13 +343,13 @@ Each stage ends with something the owner can try.
 
 | Stage | Delivers | Done when |
 |---|---|---|
-| **0. Prove it** | Orca inside the backend image on the newer base, slicing from a test call. The bracket sliced for the Ender. | The CAD tests still pass, it slices on the owner's server, and **the bracket is printed** |
-| **1. The simple screen** | Tile, always-visible settings, safety checks, PLA and PETG, save to card | A file goes from the tile to a finished print |
+| **0. Prove it** | Orca inside the backend image on the newer base, slicing from a test call. The bracket sliced for the Ender. | The CAD tests still pass, it slices on the Pi and on the laptop, and **the bracket is printed** |
+| **1. The simple screen** | Tile, always-visible settings, the plate with one part, safety checks, PLA and PETG, save to card | A file goes from the tile to a finished print |
 | **2. Time slider and warnings** | The ladders, the locks, the coloured warnings | The owner prints the same part at a normal, a fast and a red stop, and the times and warnings were fair |
-| **3. Send to slicer** | From 3D modelling and the mesh viewer, with body picking and bed tools | A part designed in DIDSA is printed without leaving the app |
+| **3. Send to slicer** | From 3D modelling and the mesh viewer, with body picking; several parts, copies and Arrange | A part designed in DIDSA is printed without leaving the app |
 | **4. Offline** | Kiri in the app with our own Ender profile, on the same screen | It slices with the server off, and its bracket is good enough beside Orca's |
 | **5. AI profiles and all settings** | The zip out and profile in (tuning first, then new printers), direct to a provider, every setting, layer preview | A typed-in printer gets a checked, usable profile |
-| **6. Later** | OctoPrint and Klipper, Bambu Lab, VR, 3MF, several parts per plate, "How did it go?" | Scoped separately |
+| **6. Later** | OctoPrint and Klipper, Bambu Lab, VR, 3MF, "How did it go?" | Scoped separately |
 
 - Stages 2 and 3 can swap.
 - **If Kiri's print disappoints** at stage 4, the server slicer is unaffected. The choice is then to tune Kiri further, wait for SlicerX, or offer

@@ -102,7 +102,7 @@ own doc set (`docs/dxf-io/`) - see the entry below.
 
 ## Slicer (3D printing)
 
-Investigated 22 Dec 2026, nothing built: `docs/slicer-scope.md`. A home-screen tile that turns a model into G-code: OrcaSlicer run
+Investigated 22 Dec 2026, nothing built: `docs/slicer-scope.md`, and `docs/slicer-ux-scope.md` for the plate. A home-screen tile that turns a model into G-code: OrcaSlicer run
 by the CAD backend when a server is connected, Kiri:Moto (MIT) inside the app when not, so no AGPL code goes in the app. A simple
 screen with a print time slider and coloured warnings, "Send to slicer..." from the Part screen and the mesh viewer, and an AI
 hand-off for printers and filaments with no built-in profile. Next is stage 0: Orca in the backend image, and a bracket printed on
