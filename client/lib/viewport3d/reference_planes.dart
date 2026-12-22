@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
+import 'hidden_selection.dart';
 import 'mesh_geometry.dart' show NormalDepthUnlitMaterial;
 
 /// One of the three fixed, origin-centered axis-aligned reference planes -
@@ -230,10 +231,12 @@ DoubleSidedQuadBuffers doubleSidedQuadBuffers(double halfSize) {
 /// [referencePlaneBorderPoints] above are the pure, testable counterparts
 /// for the geometry layout, and [hitTestReferencePlanes] below is the pure
 /// counterpart for plane selection.
-Node buildReferencePlaneNode(ReferencePlaneKind plane, {bool selected = false}) {
+///
+/// [ghost]: the plane is hidden and drawn only because it is selected, so its border is see-through too.
+Node buildReferencePlaneNode(ReferencePlaneKind plane, {bool selected = false, bool ghost = false}) {
   final fillMaterial = NormalDepthUnlitMaterial()
     ..alphaMode = AlphaMode.blend
-    ..baseColorFactor = plane.tintColor(selected: selected);
+    ..baseColorFactor = plane.tintColor(selected: selected && !ghost);
   final fillBuffers = doubleSidedQuadBuffers(_referencePlaneHalfSize);
   final fillGeometry = MeshGeometry.fromArrays(
     positions: fillBuffers.positions,
@@ -242,8 +245,8 @@ Node buildReferencePlaneNode(ReferencePlaneKind plane, {bool selected = false}) 
   );
 
   final borderMaterial = NormalDepthUnlitMaterial()
-    ..alphaMode = AlphaMode.opaque
-    ..baseColorFactor = plane.borderColor;
+    ..alphaMode = ghost ? AlphaMode.blend : AlphaMode.opaque
+    ..baseColorFactor = ghost ? hiddenSelectionColor(plane.borderColor, kHiddenSelectionLineOpacity) : plane.borderColor;
   final borderGeometry = PolylineGeometry(
     closedLoopBorderPoints(_referencePlaneHalfSize),
     width: _referencePlaneBorderWidth,

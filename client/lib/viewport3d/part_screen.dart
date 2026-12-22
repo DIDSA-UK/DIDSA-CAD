@@ -1427,8 +1427,29 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _visibleBodiesCacheSource = _bodies;
       _visibleBodiesCacheForced = forced;
       _visibleBodiesCache = _bodies.where((b) => !b.hidden || _bodyForcedVisible(b)).toList();
+      _hiddenBodiesCache = _bodies.where((b) => b.hidden && !_bodyForcedVisible(b)).toList();
     }
     return _visibleBodiesCache!;
+  }
+
+  List<BodyMeshDto> _hiddenBodiesCache = const [];
+
+  /// The rest of [_bodies]: what the viewport leaves out but ghosts while selected. Cached with [_visibleBodies].
+  List<BodyMeshDto> get _hiddenBodies {
+    _visibleBodies;
+    return _hiddenBodiesCache;
+  }
+
+  /// The hidden sketch whose tree row is selected (a sketch row selects no entity), for the viewport to ghost.
+  String? get _selectedHiddenSketchId {
+    final id = _liveTreeTapSelection ? _liveTreeTapFeatureId : null;
+    return _hiddenSketchGeometries.containsKey(id) ? id : null;
+  }
+
+  /// The hidden default plane whose tree row is selected: drawn (see-through) as long as the row is, not only while its sheet is open.
+  ReferencePlaneKind? get _selectedHiddenPlane {
+    final plane = _liveTreeTapSelection ? _liveTreeTapPlane : null;
+    return plane != null && _hiddenReferencePlanes.contains(plane) ? plane : null;
   }
 
   /// Stable "Body 1"/"Body 2"... names shared between the Build Tree's
@@ -4281,6 +4302,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// hidden-filtered view of this actually passed to [PartViewport].
   Map<String, SketchGeometry3D> _allSketchGeometries = {};
   Map<String, SketchGeometry3D> _visibleSketchGeometries = {};
+
+  /// The hidden ones, for the viewport to ghost while selected ([PartViewport.hiddenSketchGeometries]).
+  Map<String, SketchGeometry3D> _hiddenSketchGeometries = {};
 
   /// C2: raw `LineDto`s per Sketch Feature, populated alongside
   /// [_allSketchGeometries] (see [_refreshSketchGeometries]) - unlike
@@ -12015,12 +12039,14 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// needs (that one needs its own separate network calls per Sketch).
   Map<String, ResolvedPlaneGeometry> _createPlaneGeometries = {};
 
+  /// The hidden created planes, for the viewport to ghost while selected ([PartViewport.hiddenCreatePlanes]).
+  Map<String, ResolvedPlaneGeometry> _hiddenCreatePlaneGeometries = {};
+
   void _recomputeCreatePlaneGeometries() {
     final hidden = _viewportHiddenFeatureIds;
-    _createPlaneGeometries = {
+    final all = {
       for (final feature in _features)
         if (feature.type == 'create_plane' &&
-            !hidden.contains(feature.id) &&
             feature.origin != null &&
             feature.normal != null &&
             feature.xAxis != null &&
@@ -12031,6 +12057,14 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
             xAxis: vm.Vector3(feature.xAxis![0], feature.xAxis![1], feature.xAxis![2]),
             yAxis: vm.Vector3(feature.yAxis![0], feature.yAxis![1], feature.yAxis![2]),
           ),
+    };
+    _createPlaneGeometries = {
+      for (final entry in all.entries)
+        if (!hidden.contains(entry.key)) entry.key: entry.value,
+    };
+    _hiddenCreatePlaneGeometries = {
+      for (final entry in all.entries)
+        if (hidden.contains(entry.key) && !_rollbackExcludedFeatureIds.contains(entry.key)) entry.key: entry.value,
     };
   }
 
@@ -15638,6 +15672,11 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       for (final entry in _allSketchGeometries.entries)
         if (!hidden.contains(entry.key)) entry.key: entry.value,
     };
+    // A rolled-back sketch is not in the part now: not hidden, so not ghosted either.
+    _hiddenSketchGeometries = {
+      for (final entry in _allSketchGeometries.entries)
+        if (hidden.contains(entry.key) && !_rollbackExcludedFeatureIds.contains(entry.key)) entry.key: entry.value,
+    };
   }
 
   /// On-device feedback: the default (flip, rotationQuarterTurns) offered
@@ -16505,6 +16544,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   void _onViewportBackgroundTap() {
     setState(() {
       _selectedPlane = null;
+      // A selected sketch or default plane row selects no entity, so clearing the entities does not let go of it: a hidden one is drawn
+      // while its row is selected, and an empty click must take it away as it does everything else.
+      if (_liveTreeTapSelection && _selectedEntities.isEmpty) _liveTreeTapKey = null;
       _selectedCreatePlaneFeatureId = null;
       _toolbarOpen = false;
       _planeSelectionModeStack.pop();
@@ -32649,6 +32691,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// marks the tapped row (a body, a folder, a sketch with nothing to highlight); otherwise the tree follows the viewport (a picked body or
   /// face marks the row of the feature that made it).
   String? _liveTreeTapKey;
+
+  /// The feature, or the default plane, of that row; null for any other row.
+  String? _liveTreeTapFeatureId;
+  ReferencePlaneKind? _liveTreeTapPlane;
   Set<SelectionEntityRef>? _liveTreeTapEntities;
 
   /// The live row a viewport selection stands for: a body, face, edge or vertex marks the feature that made its body ([baseFeatureId]), a
@@ -32712,14 +32758,16 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     };
   }
 
-  void _selectLiveRow(AssemblyTreeRow row, Set<SelectionEntityRef> entities, {String? featureId}) =>
-      _selectLiveKey(row.key, entities, featureId: featureId);
+  void _selectLiveRow(AssemblyTreeRow row, Set<SelectionEntityRef> entities, {String? featureId, ReferencePlaneKind? plane}) =>
+      _selectLiveKey(row.key, entities, featureId: featureId, plane: plane);
 
-  void _selectLiveKey(String key, Set<SelectionEntityRef> entities, {String? featureId}) {
+  void _selectLiveKey(String key, Set<SelectionEntityRef> entities, {String? featureId, ReferencePlaneKind? plane}) {
     setState(() {
       // The old tap set this too: the Add menu's Extrude / Revolve / Sweep use a selected eligible sketch without opening the picker.
       if (featureId != null) _selectedFeatureId = featureId;
       _liveTreeTapKey = key;
+      _liveTreeTapFeatureId = featureId;
+      _liveTreeTapPlane = plane;
       _liveTreeTapEntities = entities;
       _selectedEntities = entities;
       _selectedTreePath = null;
@@ -32750,7 +32798,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         if (entity != null) _toggleSelectedEntity(entity);
       case AssemblyRowKind.defaultPlane:
         final plane = _planeOfRow(row);
-        _selectLiveRow(row, <SelectionEntityRef>{});
+        _selectLiveRow(row, <SelectionEntityRef>{}, plane: plane);
         if (plane != null) _onPlaneTap(plane);
       case AssemblyRowKind.originPoint:
       case AssemblyRowKind.originAxis:
@@ -34014,7 +34062,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                   focusOccurrenceColorHex: _focusOccurrenceColorHex,
                   assemblyInstanceLooks: _instanceLooks,
                   primaryLook: _primaryLook,
-                  selectedPlane: _selectedPlane,
+                  selectedPlane: _selectedPlane ?? _selectedHiddenPlane,
                   sketchGeometries: _visibleSketchGeometries,
                   createPlanes: _createPlaneGeometries,
                   onCreatePlaneTap: _onCreatePlaneFeatureTap,
@@ -34151,6 +34199,11 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                   selectedEntities: _selectedEntities,
                   highlightedInstanceKeys: _treeHighlightKeys(),
                   highlightOwnBodies: _treeHighlightOwnBodies,
+                  // Drawn see-through while selected, never picked (`hidden_selection.dart`).
+                  hiddenBodies: _hiddenBodies,
+                  hiddenSketchGeometries: _hiddenSketchGeometries,
+                  hiddenCreatePlanes: _hiddenCreatePlaneGeometries,
+                  selectedHiddenSketchId: _selectedHiddenSketchId,
                   treeHover: _treeHover,
                   onHoverOccurrenceChanged: _viewportHoverThrottle.push,
                   onSelectionToggle: _toggleSelectedEntity,

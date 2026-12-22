@@ -1,6 +1,7 @@
 import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
+import 'hidden_selection.dart';
 import 'mesh_geometry.dart' show NormalDepthUnlitMaterial;
 import 'reference_planes.dart' show doubleSidedQuadBuffers, closedLoopBorderPoints;
 
@@ -88,8 +89,10 @@ Node buildCreatePlaneNode(
   vm.Vector3 yAxis,
   vm.Vector3 normal, {
   bool selected = false,
+  // The plane is hidden and drawn only because it is selected: its border is see-through too.
+  bool ghost = false,
 }) {
-  final alpha = selected ? _createPlaneSelectedAlpha : _createPlaneAlpha;
+  final alpha = selected && !ghost ? _createPlaneSelectedAlpha : _createPlaneAlpha;
   final fillMaterial = NormalDepthUnlitMaterial()
     ..alphaMode = AlphaMode.blend
     ..baseColorFactor = vm.Vector4(
@@ -106,12 +109,12 @@ Node buildCreatePlaneNode(
   );
 
   final borderMaterial = NormalDepthUnlitMaterial()
-    ..alphaMode = AlphaMode.opaque
+    ..alphaMode = ghost ? AlphaMode.blend : AlphaMode.opaque
     ..baseColorFactor = vm.Vector4(
       _createPlaneBaseColor.x,
       _createPlaneBaseColor.y,
       _createPlaneBaseColor.z,
-      1.0,
+      ghost ? kHiddenSelectionLineOpacity : 1.0,
     );
   final borderGeometry = PolylineGeometry(
     closedLoopBorderPoints(_createPlaneHalfSize),

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_scene/scene.dart' show Camera;
 import 'package:vector_math/vector_math.dart' as vm;
 
+import 'hidden_selection.dart' show kHiddenSelectionLineOpacity;
 import 'screen_projection.dart';
 import 'selection_hit_test.dart';
 import 'triad.dart';
@@ -196,8 +197,11 @@ double originItemRayDistance(vm.Ray ray, SelectionEntityRef entity, {vm.Matrix4?
   return math.max(0, t);
 }
 
-/// Paints the Origin point and axes from [geometry]: hidden items skipped, [hovered] in the hover colour and [selected] in the
-/// selection colour, both a little heavier.
+/// Whether an Origin item is drawn: a hidden one only while it is [selected] (picked from its tree row), see-through.
+bool originItemDrawn(String id, {required Set<String> hidden, required Set<String> selected}) => !hidden.contains(id) || selected.contains(id);
+
+/// Paints the Origin point and axes from [geometry]: hidden items skipped unless selected ([originItemDrawn]), [hovered] in the hover
+/// colour and [selected] in the selection colour, both a little heavier.
 class OriginItemsPainter extends CustomPainter {
   final OriginScreenGeometry? geometry;
   final Set<String> hidden;
@@ -220,13 +224,14 @@ class OriginItemsPainter extends CustomPainter {
     if (g == null) return;
     for (final entry in g.axisTips.entries) {
       final id = entry.key;
-      if (hidden.contains(id)) continue;
+      if (!originItemDrawn(id, hidden: hidden, selected: selected)) continue;
       final emphasis = hovered.contains(id) || selected.contains(id);
-      final colour = hovered.contains(id)
+      final solid = hovered.contains(id)
           ? hoverColour
           : selected.contains(id)
               ? selectedColour
               : originAxisColor(id);
+      final colour = hidden.contains(id) ? solid.withValues(alpha: kHiddenSelectionLineOpacity) : solid;
       canvas.drawLine(
         g.centre,
         entry.value,
@@ -246,7 +251,8 @@ class OriginItemsPainter extends CustomPainter {
       final unit = away / math.max(away.distance, 1e-6);
       label.paint(canvas, entry.value + unit * 8 - Offset(label.width / 2, label.height / 2));
     }
-    if (!hidden.contains('origin')) {
+    if (originItemDrawn('origin', hidden: hidden, selected: selected)) {
+      final opacity = hidden.contains('origin') ? kHiddenSelectionLineOpacity : 1.0;
       final emphasis = hovered.contains('origin') || selected.contains('origin');
       final fill = hovered.contains('origin')
           ? hoverColour
@@ -254,12 +260,12 @@ class OriginItemsPainter extends CustomPainter {
               ? selectedColour
               : const Color(0xFFFFFFFF);
       final radius = emphasis ? kOriginPointRadiusPx + 1.5 : kOriginPointRadiusPx;
-      canvas.drawCircle(g.centre, radius, Paint()..color = fill);
+      canvas.drawCircle(g.centre, radius, Paint()..color = fill.withValues(alpha: opacity));
       canvas.drawCircle(
         g.centre,
         radius,
         Paint()
-          ..color = const Color(0xCC000000)
+          ..color = Color.fromRGBO(0, 0, 0, 0.8 * opacity)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.5,
       );

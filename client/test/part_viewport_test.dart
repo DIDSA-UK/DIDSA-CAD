@@ -861,6 +861,40 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    // The user's report: a part hidden while selected kept its solid selected faces, so it looked as if it were still there.
+    testWidgets('a selected component that is hidden is drawn see-through, not solid, and solid again when shown', (tester) async {
+      final key = GlobalKey<PartViewportState>();
+      const component = SelectionEntityRef(kind: SelectionEntityKind.component, occurrenceId: 'occ-1');
+      List<AssemblyOccurrenceInstanceDto> placed({required bool hidden, double x = 0}) =>
+          [AssemblyOccurrenceInstanceDto(occurrencePath: const ['occ-1'], partId: 'child', worldTransform: at(x), hidden: hidden)];
+
+      if (!await pumpViewport(tester, key, selected: {component}, instances: placed(hidden: false))) return;
+      PartViewportState state() => key.currentState!;
+      expect(state().debugSelectedFacesNode, isNotNull);
+      expect(state().debugHiddenSelectionNodes, isEmpty);
+
+      await pumpViewport(tester, key, selected: {component}, instances: placed(hidden: true));
+      expect(state().debugSelectedFacesNode, isNull, reason: 'no solid faces left behind');
+      final ghosts = state().debugHiddenSelectionNodes;
+      expect(ghosts, isNotEmpty);
+
+      await pumpViewport(tester, key, selected: {component}, instances: placed(hidden: true, x: 25));
+      expect(state().debugHiddenSelectionNodes, isNotEmpty);
+      expect(identical(state().debugHiddenSelectionNodes.first, ghosts.first), isFalse, reason: 'it follows the component');
+
+      // Hidden and not selected: nothing. Selected again (its tree row): see-through at once.
+      await pumpViewport(tester, key, instances: placed(hidden: true));
+      expect(state().debugHiddenSelectionNodes, isEmpty);
+      await pumpViewport(tester, key, selected: {component}, instances: placed(hidden: true));
+      expect(state().debugHiddenSelectionNodes, isNotEmpty);
+      expect(state().debugSelectedFacesNode, isNull);
+
+      await pumpViewport(tester, key, selected: {component}, instances: placed(hidden: false));
+      expect(state().debugSelectedFacesNode, isNotNull);
+      expect(state().debugHiddenSelectionNodes, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
     group('selected component highlight follows the component', () {
       final selection = {const SelectionEntityRef(kind: SelectionEntityKind.component, occurrenceId: 'occ-1')};
 

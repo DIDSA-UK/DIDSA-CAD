@@ -678,6 +678,7 @@ Node buildMeshEdgesNode(
   double width = kEdgeStrokeWidth,
   PolylineCap cap = PolylineCap.butt,
   bool alwaysOnTop = false,
+  bool translucent = false,
 }) {
   // On-device feedback ("points are not visible"): a round cap's own
   // triangle-fan disk (see [vertexMarkerSegments]'s doc comment) reads as
@@ -699,7 +700,7 @@ Node buildMeshEdgesNode(
         ..baseColorFactor = color
         ..doubleSided = true)
       : (NormalDepthUnlitMaterial()
-        ..alphaMode = AlphaMode.opaque
+        ..alphaMode = translucent ? AlphaMode.blend : AlphaMode.opaque
         ..baseColorFactor = color
         ..doubleSided = true);
 
@@ -774,6 +775,7 @@ Node buildVertexMarkersNode(
   required vm.Vector4 color,
   double width = kVertexMarkerWidth,
   bool alwaysOnTop = false,
+  bool translucent = false,
 }) =>
     buildMeshEdgesNode(
       vertexMarkerSegments(positions),
@@ -781,6 +783,7 @@ Node buildVertexMarkersNode(
       width: width,
       cap: PolylineCap.round,
       alwaysOnTop: alwaysOnTop,
+      translucent: translucent,
     );
 
 /// Pure vertex/index buffer builder for an ad-hoc triangle list (not a full
@@ -888,14 +891,7 @@ Node buildHighlightFacesNode(
   required vm.Vector4 color,
   bool alwaysOnTop = false,
 }) {
-  final buffers = triangleHighlightBuffers(triangles);
-  final geometry = UnskinnedGeometry();
-  geometry.uploadVertexData(
-    ByteData.sublistView(buffers.vertexData),
-    buffers.vertexCount,
-    buffers.indexData,
-    indexType: gpu.IndexType.int32,
-  );
+  final geometry = highlightFacesGeometry(triangles);
   final material = alwaysOnTop
       ? (AlwaysOnTopMaterial()
         ..alphaMode = AlphaMode.opaque
@@ -904,6 +900,29 @@ Node buildHighlightFacesNode(
         ..alphaMode = AlphaMode.opaque
         ..baseColorFactor = color);
   return Node(name: 'highlight-faces', mesh: Mesh(geometry, material));
+}
+
+/// The GPU geometry of [buildHighlightFacesNode] / [buildGhostFacesNode]: [triangles], each drawn from both sides. GPU-bound.
+UnskinnedGeometry highlightFacesGeometry(List<(vm.Vector3, vm.Vector3, vm.Vector3)> triangles) {
+  final buffers = triangleHighlightBuffers(triangles);
+  final geometry = UnskinnedGeometry();
+  geometry.uploadVertexData(
+    ByteData.sublistView(buffers.vertexData),
+    buffers.vertexCount,
+    buffers.indexData,
+    indexType: gpu.IndexType.int32,
+  );
+  return geometry;
+}
+
+/// The see-through faces of a selected thing that is hidden (`hidden_selection.dart`): [geometry] (from [highlightFacesGeometry], which
+/// several nodes may share) placed by [transform], blended with [color]'s own alpha. Unlike [buildHighlightFacesNode] there is no solid
+/// surface underneath it, so the translucent pass its doc comment avoids is what is wanted here. GPU-bound.
+Node buildGhostFacesNode(UnskinnedGeometry geometry, {required vm.Vector4 color, required vm.Matrix4 transform}) {
+  final material = NormalDepthUnlitMaterial()
+    ..alphaMode = AlphaMode.blend
+    ..baseColorFactor = color;
+  return Node(name: 'hidden-selection-faces', localTransform: transform, mesh: Mesh(geometry, material));
 }
 
 /// On-device feedback ("the selected face colour was very similar to the
