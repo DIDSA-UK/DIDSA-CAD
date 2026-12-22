@@ -10,9 +10,9 @@ on:
   pull_request:
     paths:
       - "client/**"
-  # Manual trigger for any branch, even one with no client/** changes of its
-  # own (e.g. a backend-only branch where someone just wants a debug APK
-  # built and published as this branch's own Release asset).
+  # Manual trigger for any branch (Actions tab, "Run workflow"): the only way
+  # to get a debug APK. It is built and published as that branch's own Release
+  # asset; pushes and pull requests only analyze and test.
   workflow_dispatch: {}
 
 permissions:
@@ -52,48 +52,49 @@ jobs:
         run: flutter test
 
       # Debug-signed only (no release keystore configured) - good enough for
-      # sideloading onto a test device, not a Play Store-ready build. The app
-      # contains no native solver any more (the drag clamp is pure Dart, see
-      # docs/sketch-drag-projector.md). Runs only after analyze+test both pass
-      # (default `if: success()`, unlike the `!cancelled()` steps above).
+      # sideloading onto a test device, not a Play Store-ready build. Only on a
+      # manual run, so a push never makes a release (nor checks the Android
+      # build). The app contains no native solver any more (the drag clamp is
+      # pure Dart, see docs/sketch-drag-projector.md). Runs only after analyze+test both pass
+      # (`if` without a status check implies `success()`, unlike the
+      # `!cancelled()` steps above).
       # JDK 21 (LTS): Gradle 9.5 runs on Java 17 to 26, but AGP 9.3 has a
       # known lint crash on JDK 17 (NoSuchMethodError:
       # java.util.List.removeLast()). Pinned so a newer runner-image default
       # JDK cannot change the build.
       - name: Set up Java for the Android build
+        if: ${{ github.event_name == 'workflow_dispatch' }}
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
 
       - name: Build debug APK
+        if: ${{ github.event_name == 'workflow_dispatch' }}
         run: flutter build apk --debug
 
       # Published as a GitHub Release asset rather than committed into the
       # tracked tree: git can't delta-compress a binary against its prior
-      # version, so committing a new APK on every push (this workflow
-      # triggers on every branch touching client/**) would grow the repo's
-      # object store by one full APK's size per push, forever - a Release
-      # asset lives in GitHub's separate storage instead, so the repo itself
-      # never grows.
+      # version, so committing each APK would grow the repo's object store by
+      # one full APK's size every time, forever - a
+      # Release asset lives in GitHub's separate storage instead, so the repo
+      # itself never grows.
       #
       # One release *per branch* (tag client-debug-<branch, slashes as
       # dashes>), not one shared "latest" - several branches can be under
       # test at once, and a single shared tag would mean whichever branch
       # pushed most recently silently clobbers every other branch's APK.
       # `gh release upload --clobber` replaces that branch's own asset in
-      # place on a later push to the same branch; `gh release create` only
+      # place on a later run for the same branch; `gh release create` only
       # the first time. The asset filename itself also carries the branch
       # name, so the downloaded file is identifiable on-device, not just on
       # the GitHub Releases page. Known limitation, not handled here: a
       # release isn't cleaned up when its branch is later deleted/merged -
       # stale per-branch releases accumulate until manually removed.
       #
-      # Only runs for a real push or a manual workflow_dispatch (not a
-      # pull_request build, which may come from a fork without
-      # release-creation access here).
+      # Manual runs only, like the build above.
       - name: Publish debug APK as a GitHub Release asset
-        if: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
+        if: ${{ github.event_name == 'workflow_dispatch' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

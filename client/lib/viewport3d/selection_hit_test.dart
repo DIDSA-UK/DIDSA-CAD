@@ -4,7 +4,8 @@ import 'dart:ui' show Size;
 import 'package:vector_math/vector_math.dart' as vm;
 
 import '../api/document_api_client.dart';
-import 'mesh_geometry.dart' show edgeSegmentsFromMesh, matrix4FromRigidTransform;
+import 'mesh_geometry.dart' show localRayFromWorldRay, matrix4FromRigidTransform;
+import 'mesh_hit_index.dart';
 import 'reference_planes.dart' show ReferencePlaneKind;
 import 'selection_filter.dart';
 import 'sketch_geometry_3d.dart' show SketchGeometry3D;
@@ -1068,29 +1069,23 @@ List<HoverHit> hitTestAllFaces(
   List<int> ids,
 ) {
   final direction = ray.direction.normalized();
+  return _nearestPerFace([
+    for (var i = 0; i < triangles.length; i++)
+      if (_rayTriangleIntersectionT(ray.origin, direction, triangles[i].$1, triangles[i].$2, triangles[i].$3) case final t?) (ids[i], t),
+  ]);
+}
+
+/// One face hit per face id in [crossings] (a face id and the distance it was crossed at), its nearest, sorted nearest to farthest.
+List<HoverHit> _nearestPerFace(Iterable<(int, double)> crossings) {
   final nearestTByFaceId = <int, double>{};
-  for (var i = 0; i < triangles.length; i++) {
-    final triangle = triangles[i];
-    final t = _rayTriangleIntersectionT(
-      ray.origin,
-      direction,
-      triangle.$1,
-      triangle.$2,
-      triangle.$3,
-    );
-    if (t == null) continue;
-    final faceId = ids[i];
+  for (final (faceId, t) in crossings) {
     final existing = nearestTByFaceId[faceId];
-    if (existing == null || t < existing) {
-      nearestTByFaceId[faceId] = t;
-    }
+    if (existing == null || t < existing) nearestTByFaceId[faceId] = t;
   }
-  final hits = [
+  return [
     for (final entry in nearestTByFaceId.entries)
       HoverHit(entity: SelectionEntityRef(kind: SelectionEntityKind.face, id: entry.key), rayT: entry.value),
-  ];
-  hits.sort((a, b) => a.rayT.compareTo(b.rayT));
-  return hits;
+  ]..sort((a, b) => a.rayT.compareTo(b.rayT));
 }
 
 /// [mesh.topologyVertices] as [vm.Vector3]s, parallel to
@@ -1137,11 +1132,8 @@ vm.Vector3? vertexPositionForId(MeshDto mesh, int id) {
 /// `edge_ids.extend([next_edge_id] * segment_count)`), so this must return a
 /// list rather than a single segment. Empty if [id] is not present.
 List<(vm.Vector3, vm.Vector3)> edgeSegmentsForId(MeshDto mesh, int id) {
-  final allSegments = edgeSegmentsFromMesh(mesh);
-  return [
-    for (var i = 0; i < mesh.edgeIds.length; i++)
-      if (mesh.edgeIds[i] == id) allSegments[i],
-  ];
+  final index = MeshHitIndex.of(mesh);
+  return [for (final i in index.segmentsOfEdge(id)) _segmentAt(index, i)];
 }
 
 /// World-space triangles making up the face with the given [id] - an OCCT
@@ -1150,12 +1142,110 @@ List<(vm.Vector3, vm.Vector3)> edgeSegmentsForId(MeshDto mesh, int id) {
 /// return a list rather than a single triangle. Empty if [id] is not
 /// present.
 List<(vm.Vector3, vm.Vector3, vm.Vector3)> faceTrianglesForId(MeshDto mesh, int id) {
-  final allTriangles = trianglesFromMesh(mesh);
+  final index = MeshHitIndex.of(mesh);
+  final positions = index.triangles.positions;
   return [
-    for (var i = 0; i < mesh.faceIds.length; i++)
-      if (mesh.faceIds[i] == id) allTriangles[i],
+    for (final i in index.trianglesOfFace(id))
+      (_pointAt(positions, i * 9), _pointAt(positions, i * 9 + 3), _pointAt(positions, i * 9 + 6)),
   ];
 }
+
+vm.Vector3 _pointAt(List<double> positions, int offset) =>
+    vm.Vector3(positions[offset], positions[offset + 1], positions[offset + 2]);
+
+(vm.Vector3, vm.Vector3) _segmentAt(MeshHitIndex index, int segment) {
+  final positions = index.segments.positions;
+  return (_pointAt(positions, segment * 6), _pointAt(positions, segment * 6 + 3));
+}
+
+/// How far from the ray (world units) [radiusPixels] reaches at a distance along it, for [BoxTree.near]: a hair generous, the exact test
+/// that follows decides.
+double Function(double t) _pickReach(
+  double radiusPixels,
+  Size viewportSize,
+  double? orthographicHalfHeight,
+  double fovRadiansY,
+) =>
+    (t) =>
+        1.001 *
+        radiusPixels *
+        _worldUnitsPerPixelAtDepth(t, viewportSize, orthographicHalfHeight: orthographicHalfHeight, fovRadiansY: fovRadiansY);
+
+/// The radius (pixels) another mesh's vertex or edge must come within to replace [best]: no use looking farther out than the hit already
+/// found (as near on screen still counts, depth then decides: [_isCloserHit]).
+double _radiusToBeat(HoverHit? best, double radiusPixels) =>
+    best == null ? radiusPixels : math.min(radiusPixels, best.pixelDistance! + kPixelDistanceTieEpsilon);
+
+/// [hitTestVertices] on [mesh]'s vertices, looking only at those near [ray] (in the mesh's own frame; see [MeshHitIndex]).
+HoverHit? _hitMeshVertices(
+  vm.Ray ray,
+  Size viewportSize,
+  MeshDto mesh, {
+  required double radiusPixels,
+  required double? orthographicHalfHeight,
+  required double fovRadiansY,
+}) {
+  final vertices = MeshHitIndex.of(mesh).vertices;
+  final near = vertices.near(PickRay(ray), _pickReach(radiusPixels, viewportSize, orthographicHalfHeight, fovRadiansY));
+  if (near.isEmpty) return null;
+  return hitTestVertices(
+    ray,
+    viewportSize,
+    [for (final i in near) _pointAt(vertices.positions, i * 3)],
+    [for (final i in near) mesh.topologyVertexIds[i]],
+    radiusPixels: radiusPixels,
+    orthographicHalfHeight: orthographicHalfHeight,
+    fovRadiansY: fovRadiansY,
+  );
+}
+
+/// [hitTestEdges] on [mesh]'s edges, looking only at the segments near [ray] (in the mesh's own frame; see [MeshHitIndex]).
+HoverHit? _hitMeshEdges(
+  vm.Ray ray,
+  Size viewportSize,
+  MeshDto mesh, {
+  required double radiusPixels,
+  required double? orthographicHalfHeight,
+  required double fovRadiansY,
+}) {
+  final index = MeshHitIndex.of(mesh);
+  final near = index.segments.near(PickRay(ray), _pickReach(radiusPixels, viewportSize, orthographicHalfHeight, fovRadiansY));
+  if (near.isEmpty) return null;
+  return hitTestEdges(
+    ray,
+    viewportSize,
+    [for (final i in near) _segmentAt(index, i)],
+    [for (final i in near) mesh.edgeIds[i]],
+    radiusPixels: radiusPixels,
+    orthographicHalfHeight: orthographicHalfHeight,
+    fovRadiansY: fovRadiansY,
+  );
+}
+
+/// [hitTestFaces] on [mesh], looking only at the triangles [ray] (in the mesh's own frame) may pass through; its [HoverHit.pixelDistance]
+/// is the winning triangle's size on screen, as there. Only a face nearer than [nearerThan] (a hit on another mesh) counts.
+HoverHit? _hitMeshFaces(
+  vm.Ray ray,
+  Size viewportSize,
+  MeshDto mesh, {
+  double? nearerThan,
+  required double? orthographicHalfHeight,
+  required double fovRadiansY,
+}) {
+  final hit = MeshHitIndex.of(mesh).nearestTriangle(PickRay(ray), limit: nearerThan ?? double.infinity);
+  if (hit == null) return null;
+  final unitsPerPixel =
+      _worldUnitsPerPixelAtDepth(hit.t, viewportSize, orthographicHalfHeight: orthographicHalfHeight, fovRadiansY: fovRadiansY);
+  return HoverHit(
+    entity: SelectionEntityRef(kind: SelectionEntityKind.face, id: mesh.faceIds[hit.index]),
+    rayT: hit.t,
+    pixelDistance: unitsPerPixel > 0 ? (hit.shortestSide / 2) / unitsPerPixel : null,
+  );
+}
+
+/// [hitTestAllFaces] on [mesh], looking only at the triangles [ray] (in the mesh's own frame) may pass through.
+List<HoverHit> _hitAllMeshFaces(vm.Ray ray, MeshDto mesh) =>
+    _nearestPerFace([for (final hit in MeshHitIndex.of(mesh).allTriangles(PickRay(ray))) (mesh.faceIds[hit.index], hit.t)]);
 
 /// The combined Item 3 hit-test: any topology vertex within
 /// [vertexRadiusPixels] wins outright over edges/faces - not just when it's
@@ -1189,22 +1279,20 @@ HoverHit? hitTestMeshEntities({
   double fovRadiansY = kCameraVerticalFovRadians,
 }) {
   final vertexHit = filter.vertex
-      ? hitTestVertices(
+      ? _hitMeshVertices(
           ray,
           viewportSize,
-          topologyVerticesFromMesh(mesh),
-          mesh.topologyVertexIds,
+          mesh,
           radiusPixels: vertexRadiusPixels,
           orthographicHalfHeight: orthographicHalfHeight,
           fovRadiansY: fovRadiansY,
         )
       : null;
   final edgeHit = filter.edge
-      ? hitTestEdges(
+      ? _hitMeshEdges(
           ray,
           viewportSize,
-          edgeSegmentsFromMesh(mesh),
-          mesh.edgeIds,
+          mesh,
           radiusPixels: radiusPixels,
           orthographicHalfHeight: orthographicHalfHeight,
           fovRadiansY: fovRadiansY,
@@ -1215,11 +1303,10 @@ HoverHit? hitTestMeshEntities({
     if (vertexHit != null) return vertexHit;
     return edgeHit;
   }
-  final faceHit = hitTestFaces(
+  final faceHit = _hitMeshFaces(
     ray,
-    trianglesFromMesh(mesh),
-    mesh.faceIds,
-    viewportSize: viewportSize,
+    viewportSize,
+    mesh,
     orthographicHalfHeight: orthographicHalfHeight,
     fovRadiansY: fovRadiansY,
   );
@@ -1288,24 +1375,25 @@ HoverHit? hitTestMeshEntities({
 const double kFaceOcclusionEpsilon = 0.02;
 
 /// Whether the edge [edgeId] is in view along ITS OWN line of sight, not the cursor ray's (bug report 2026-12-16, the concave edge: see
-/// [hitTestBodies]). [segments] are the edge polylines' segments, [segmentEdgeIds] the edge id of each, and [occluderTriangles] every
-/// drawn triangle, all in the frame of [ray] (world space; a placed instance's own are carried there first). The line of sight runs from
-/// the eye to the edge's point nearest the cursor (in orthographic, along the view direction); the edge is in sight when no triangle is
+/// [hitTestBodies]). The edge is [mesh]'s, drawn at [placement]; [occluders] is every drawn mesh with its own placement. A placement
+/// carries a mesh into the frame of [ray] (null when it is there already). The line of sight runs from the eye to the edge's point nearest the cursor (in orthographic, along the view direction); the edge is in sight when no triangle is
 /// met on it more than [kFaceOcclusionEpsilon] before that point.
 bool _edgeIsInSightAlongItsOwnLine({
   required vm.Ray ray,
   required double? orthographicHalfHeight,
-  required List<(vm.Vector3, vm.Vector3)> segments,
-  required List<int> segmentEdgeIds,
+  required MeshDto mesh,
+  required vm.Matrix4? placement,
   required int edgeId,
-  required Iterable<(vm.Vector3, vm.Vector3, vm.Vector3)> occluderTriangles,
+  required Iterable<(MeshDto, vm.Matrix4?)> occluders,
 }) {
   final cursorDirection = ray.direction.normalized();
+  final index = MeshHitIndex.of(mesh);
   vm.Vector3? point;
   double? pointDistance;
-  for (var i = 0; i < segments.length && i < segmentEdgeIds.length; i++) {
-    if (segmentEdgeIds[i] != edgeId) continue;
-    final closest = _closestRaySegment(ray.origin, cursorDirection, segments[i].$1, segments[i].$2);
+  for (final i in index.segmentsOfEdge(edgeId)) {
+    var (start, end) = _segmentAt(index, i);
+    if (placement != null) (start, end) = (placement.transformed3(start), placement.transformed3(end));
+    final closest = _closestRaySegment(ray.origin, cursorDirection, start, end);
     if (closest == null) continue;
     if (pointDistance == null || closest.$2 < pointDistance) {
       pointDistance = closest.$2;
@@ -1317,9 +1405,9 @@ bool _edgeIsInSightAlongItsOwnLine({
   final sightDirection = orthographicHalfHeight != null ? cursorDirection : (point - ray.origin).normalized();
   final sightOrigin = orthographicHalfHeight != null ? point - sightDirection * (point - ray.origin).dot(sightDirection) : ray.origin;
   final reach = (point - sightOrigin).length - kFaceOcclusionEpsilon;
-  for (final (v0, v1, v2) in occluderTriangles) {
-    final t = _rayTriangleIntersectionT(sightOrigin, sightDirection, v0, v1, v2);
-    if (t != null && t < reach) return false;
+  final sight = vm.Ray.originDirection(sightOrigin, sightDirection);
+  for (final (occluder, at) in occluders) {
+    if (MeshHitIndex.of(occluder).blocks(PickRay(at == null ? sight : localRayFromWorldRay(at, sight)), reach)) return false;
   }
   return true;
 }
@@ -1396,12 +1484,11 @@ HoverHit? hitTestBodies({
   for (final body in bodies) {
     final mesh = body.mesh;
     if (filter.vertex) {
-      final hit = hitTestVertices(
+      final hit = _hitMeshVertices(
         ray,
         viewportSize,
-        topologyVerticesFromMesh(mesh),
-        mesh.topologyVertexIds,
-        radiusPixels: vertexRadiusPixels,
+        mesh,
+        radiusPixels: _radiusToBeat(bestVertex, vertexRadiusPixels),
         orthographicHalfHeight: orthographicHalfHeight,
         fovRadiansY: fovRadiansY,
       );
@@ -1422,12 +1509,11 @@ HoverHit? hitTestBodies({
       // never setting that field - see `SelectionFilterState.curveFeature`'s
       // own doc comment.
       if (filter.curveFeature) {
-        final hit = hitTestEdges(
+        final hit = _hitMeshEdges(
           ray,
           viewportSize,
-          edgeSegmentsFromMesh(mesh),
-          mesh.edgeIds,
-          radiusPixels: radiusPixels,
+          mesh,
+          radiusPixels: _radiusToBeat(bestEdge, radiusPixels),
           orthographicHalfHeight: orthographicHalfHeight,
           fovRadiansY: fovRadiansY,
         );
@@ -1440,12 +1526,11 @@ HoverHit? hitTestBodies({
         }
       }
     } else if (filter.edge) {
-      final hit = hitTestEdges(
+      final hit = _hitMeshEdges(
         ray,
         viewportSize,
-        edgeSegmentsFromMesh(mesh),
-        mesh.edgeIds,
-        radiusPixels: radiusPixels,
+        mesh,
+        radiusPixels: _radiusToBeat(bestEdge, radiusPixels),
         orthographicHalfHeight: orthographicHalfHeight,
         fovRadiansY: fovRadiansY,
       );
@@ -1454,11 +1539,11 @@ HoverHit? hitTestBodies({
       }
     }
     if (filter.face || filter.body || facesOccludeOtherHits) {
-      final hit = hitTestFaces(
+      final hit = _hitMeshFaces(
         ray,
-        trianglesFromMesh(mesh),
-        mesh.faceIds,
-        viewportSize: viewportSize,
+        viewportSize,
+        mesh,
+        nearerThan: bestFace?.rayT,
         orthographicHalfHeight: orthographicHalfHeight,
         fovRadiansY: fovRadiansY,
       );
@@ -1715,14 +1800,10 @@ HoverHit? hitTestBodies({
       return _edgeIsInSightAlongItsOwnLine(
         ray: ray,
         orthographicHalfHeight: orthographicHalfHeight,
-        segments: edgeSegmentsFromMesh(mesh),
-        segmentEdgeIds: mesh.edgeIds,
+        mesh: mesh,
+        placement: null,
         edgeId: hit.entity.id,
-        occluderTriangles: () sync* {
-          for (final body in bodies) {
-            yield* trianglesFromMesh(body.mesh);
-          }
-        }(),
+        occluders: [for (final body in bodies) (body.mesh, null)],
       );
     }
 
@@ -1843,12 +1924,11 @@ List<HoverHit> hitTestAllCandidates({
   for (final body in bodies) {
     final mesh = body.mesh;
     if (filter.vertex) {
-      final hit = hitTestVertices(
+      final hit = _hitMeshVertices(
         ray,
         viewportSize,
-        topologyVerticesFromMesh(mesh),
-        mesh.topologyVertexIds,
-        radiusPixels: vertexRadiusPixels,
+        mesh,
+        radiusPixels: _radiusToBeat(bestVertex, vertexRadiusPixels),
         orthographicHalfHeight: orthographicHalfHeight,
         fovRadiansY: fovRadiansY,
       );
@@ -1862,12 +1942,11 @@ List<HoverHit> hitTestAllCandidates({
       // wire as one whole `curveFeature` candidate, not as a raw `edge`
       // indistinguishable from a solid Body's own edge.
       if (filter.curveFeature) {
-        final hit = hitTestEdges(
+        final hit = _hitMeshEdges(
           ray,
           viewportSize,
-          edgeSegmentsFromMesh(mesh),
-          mesh.edgeIds,
-          radiusPixels: radiusPixels,
+          mesh,
+          radiusPixels: _radiusToBeat(bestEdge, radiusPixels),
           orthographicHalfHeight: orthographicHalfHeight,
           fovRadiansY: fovRadiansY,
         );
@@ -1880,12 +1959,11 @@ List<HoverHit> hitTestAllCandidates({
         }
       }
     } else if (filter.edge) {
-      final hit = hitTestEdges(
+      final hit = _hitMeshEdges(
         ray,
         viewportSize,
-        edgeSegmentsFromMesh(mesh),
-        mesh.edgeIds,
-        radiusPixels: radiusPixels,
+        mesh,
+        radiusPixels: _radiusToBeat(bestEdge, radiusPixels),
         orthographicHalfHeight: orthographicHalfHeight,
         fovRadiansY: fovRadiansY,
       );
@@ -1894,7 +1972,7 @@ List<HoverHit> hitTestAllCandidates({
       }
     }
     if (filter.face || filter.body) {
-      final hits = hitTestAllFaces(ray, trianglesFromMesh(mesh), mesh.faceIds);
+      final hits = _hitAllMeshFaces(ray, mesh);
       if (hits.isNotEmpty) {
         bodyFaceHits[body.bodyId] = hits;
       }
@@ -2094,24 +2172,15 @@ HoverHit? hitTestComponentInstances({
     final occurrenceKey = instance.occurrencePath.join('/');
     if (!selectableOccurrencePaths.contains(occurrenceKey)) continue;
     final transform = matrix4FromRigidTransform(instance.worldTransform);
+    final localRay = localRayFromWorldRay(transform, ray);
     for (final partGeometry in geometry) {
       if (partGeometry.partId != instance.partId) continue;
       for (final body in partGeometry.bodies) {
-        final localTriangles = trianglesFromMesh(body.mesh);
-        if (localTriangles.isEmpty) continue;
-        final worldTriangles = [
-          for (final triangle in localTriangles)
-            (
-              transform.transformed3(triangle.$1),
-              transform.transformed3(triangle.$2),
-              transform.transformed3(triangle.$3),
-            ),
-        ];
-        final hit = hitTestFaces(ray, worldTriangles, List.filled(worldTriangles.length, 0));
-        if (hit != null && (best == null || hit.rayT < best.rayT)) {
+        final hit = MeshHitIndex.of(body.mesh).nearestTriangle(PickRay(localRay), limit: best?.rayT ?? double.infinity);
+        if (hit != null && (best == null || hit.t < best.rayT)) {
           best = HoverHit(
             entity: SelectionEntityRef(kind: SelectionEntityKind.component, occurrenceId: occurrenceKey),
-            rayT: hit.rayT,
+            rayT: hit.t,
           );
         }
       }
@@ -2199,6 +2268,7 @@ HoverHit? hitTestComponentInstanceEntities({
     final selectable = selectableOccurrencePaths.contains(occurrenceKey);
     if (!selectable && !facesOccludeOtherHits) continue;
     final transform = matrix4FromRigidTransform(instance.worldTransform);
+    final localRay = localRayFromWorldRay(transform, ray);
     for (final partGeometry in geometry) {
       if (partGeometry.partId != instance.partId) continue;
       for (final body in partGeometry.bodies) {
@@ -2207,14 +2277,11 @@ HoverHit? hitTestComponentInstanceEntities({
         if (facesOccludeOtherHits && (!selectable || !(filter.face || filter.body))) {
           // Occluder-only pass (a non-selectable instance, or a filter with no
           // face/body kind): only the nearest face depth is needed.
-          final occluder = hitTestFaces(
-            ray,
-            [
-              for (final t in trianglesFromMesh(mesh))
-                (transform.transformed3(t.$1), transform.transformed3(t.$2), transform.transformed3(t.$3)),
-            ],
-            mesh.faceIds,
-            viewportSize: viewportSize,
+          final occluder = _hitMeshFaces(
+            localRay,
+            viewportSize,
+            mesh,
+            nearerThan: nearestOccluderRayT,
             orthographicHalfHeight: orthographicHalfHeight,
             fovRadiansY: fovRadiansY,
           );
@@ -2224,15 +2291,11 @@ HoverHit? hitTestComponentInstanceEntities({
           if (!selectable) continue;
         }
         if (filter.vertex) {
-          final worldVertices = [
-            for (final v in topologyVerticesFromMesh(mesh)) transform.transformed3(v),
-          ];
-          final hit = hitTestVertices(
-            ray,
+          final hit = _hitMeshVertices(
+            localRay,
             viewportSize,
-            worldVertices,
-            mesh.topologyVertexIds,
-            radiusPixels: vertexRadiusPixels,
+            mesh,
+            radiusPixels: _radiusToBeat(bestVertex, vertexRadiusPixels),
             orthographicHalfHeight: orthographicHalfHeight,
             fovRadiansY: fovRadiansY,
           );
@@ -2251,15 +2314,11 @@ HoverHit? hitTestComponentInstanceEntities({
           }
         }
         if (filter.edge) {
-          final worldSegments = [
-            for (final s in edgeSegmentsFromMesh(mesh)) (transform.transformed3(s.$1), transform.transformed3(s.$2)),
-          ];
-          final hit = hitTestEdges(
-            ray,
+          final hit = _hitMeshEdges(
+            localRay,
             viewportSize,
-            worldSegments,
-            mesh.edgeIds,
-            radiusPixels: radiusPixels,
+            mesh,
+            radiusPixels: _radiusToBeat(bestEdge, radiusPixels),
             orthographicHalfHeight: orthographicHalfHeight,
             fovRadiansY: fovRadiansY,
           );
@@ -2278,15 +2337,11 @@ HoverHit? hitTestComponentInstanceEntities({
           }
         }
         if (filter.face || filter.body) {
-          final worldTriangles = [
-            for (final t in trianglesFromMesh(mesh))
-              (transform.transformed3(t.$1), transform.transformed3(t.$2), transform.transformed3(t.$3)),
-          ];
-          final hit = hitTestFaces(
-            ray,
-            worldTriangles,
-            mesh.faceIds,
-            viewportSize: viewportSize,
+          final hit = _hitMeshFaces(
+            localRay,
+            viewportSize,
+            mesh,
+            nearerThan: bestFace?.rayT,
             orthographicHalfHeight: orthographicHalfHeight,
             fovRadiansY: fovRadiansY,
           );
@@ -2338,23 +2393,10 @@ HoverHit? hitTestComponentInstanceEntities({
           inSight = _edgeIsInSightAlongItsOwnLine(
             ray: ray,
             orthographicHalfHeight: orthographicHalfHeight,
-            // Only the picked edge's segments are carried into the ray's frame (the helper reads no other).
-            segments: [
-              for (final (i, seg) in edgeSegmentsFromMesh(faceMesh).indexed)
-                if (i < faceMesh.edgeIds.length && faceMesh.edgeIds[i] == edge.entity.id)
-                  (faceTransform.transformed3(seg.$1), faceTransform.transformed3(seg.$2))
-                else
-                  (vm.Vector3.zero(), vm.Vector3.zero()),
-            ],
-            segmentEdgeIds: faceMesh.edgeIds,
+            mesh: faceMesh,
+            placement: faceTransform,
             edgeId: edge.entity.id,
-            occluderTriangles: () sync* {
-              for (final (mesh, transform) in drawnMeshes) {
-                for (final t in trianglesFromMesh(mesh)) {
-                  yield (transform.transformed3(t.$1), transform.transformed3(t.$2), transform.transformed3(t.$3));
-                }
-              }
-            }(),
+            occluders: drawnMeshes,
           );
         }
       }
@@ -2461,21 +2503,18 @@ List<HoverHit> hitTestAllComponentInstanceCandidates({
     final occurrenceKey = instance.occurrencePath.join('/');
     if (!selectableOccurrencePaths.contains(occurrenceKey)) continue;
     final transform = matrix4FromRigidTransform(instance.worldTransform);
+    final localRay = localRayFromWorldRay(transform, ray);
     for (final partGeometry in geometry) {
       if (partGeometry.partId != instance.partId) continue;
       for (final body in partGeometry.bodies) {
         final mesh = body.mesh;
         final mapKey = '$occurrenceKey|${body.bodyId}';
         if (filter.vertex) {
-          final worldVertices = [
-            for (final v in topologyVerticesFromMesh(mesh)) transform.transformed3(v),
-          ];
-          final hit = hitTestVertices(
-            ray,
+          final hit = _hitMeshVertices(
+            localRay,
             viewportSize,
-            worldVertices,
-            mesh.topologyVertexIds,
-            radiusPixels: vertexRadiusPixels,
+            mesh,
+            radiusPixels: _radiusToBeat(bestVertex, vertexRadiusPixels),
             orthographicHalfHeight: orthographicHalfHeight,
             fovRadiansY: fovRadiansY,
           );
@@ -2494,15 +2533,11 @@ List<HoverHit> hitTestAllComponentInstanceCandidates({
           }
         }
         if (filter.edge) {
-          final worldSegments = [
-            for (final s in edgeSegmentsFromMesh(mesh)) (transform.transformed3(s.$1), transform.transformed3(s.$2)),
-          ];
-          final hit = hitTestEdges(
-            ray,
+          final hit = _hitMeshEdges(
+            localRay,
             viewportSize,
-            worldSegments,
-            mesh.edgeIds,
-            radiusPixels: radiusPixels,
+            mesh,
+            radiusPixels: _radiusToBeat(bestEdge, radiusPixels),
             orthographicHalfHeight: orthographicHalfHeight,
             fovRadiansY: fovRadiansY,
           );
@@ -2521,11 +2556,7 @@ List<HoverHit> hitTestAllComponentInstanceCandidates({
           }
         }
         if (filter.face || filter.body) {
-          final worldTriangles = [
-            for (final t in trianglesFromMesh(mesh))
-              (transform.transformed3(t.$1), transform.transformed3(t.$2), transform.transformed3(t.$3)),
-          ];
-          final hits = hitTestAllFaces(ray, worldTriangles, mesh.faceIds);
+          final hits = _hitAllMeshFaces(localRay, mesh);
           if (hits.isNotEmpty) {
             bodyFaceHits[mapKey] = hits;
             bodyOccurrenceKeys[mapKey] = occurrenceKey;

@@ -4639,3 +4639,15 @@ Four findings, all fixed:
 - `edge_from_sketch_point` / `edge_from_sketch_line` work on an extrude whose `start_distance` is not 0 (they never found the edge before).
 - The AI generation panel names the first five failed steps when a plan fails validation.
 - Open: validate every part of an imported zip before building the first; sketch-edge selectors on a fused or multi-profile extrude; the Flutter import itself was not run on either stress-test zip.
+
+## 2026-12-22 — Cursor, dynamic highlight and rotation centre on big assemblies
+
+Report (Android phone, a 60-part working platform): the cursor could hardly be moved, and a tap took long to set the centre of rotation.
+
+- Cause: every pointer event rebuilt, transformed and tested every triangle, edge segment and vertex of every placed part, two or three times, then rebuilt the highlight and rendered the whole scene again, even with the same thing under the cursor. A pivot tap ran the same tests.
+- `mesh_hit_index.dart`: a bounding-box tree per `MeshDto`, built on first use and shared by every placement; the ray is moved into the part's frame instead of the part into the world. All mesh picking uses it (hover, taps, pivot, Select Other). The rules for what wins are unchanged.
+- The crosshair is its own layer and follows every event. What is under it is found once per frame, and the scene is drawn again only when that changes.
+- If finding it ever takes over 16 ms (`_slowHover`), the next time waits three times as long as it took: the highlight lags, the cursor does not. It goes live again by itself.
+- Measured on that assembly (120k placed triangles; Linux release build, software renderer), before and after: one touch move 136 ms, 0.03 ms (plus about 0.5 ms once per frame); a one-second drag 35 s, 2.2 s; a pivot tap 103 ms, under 1 ms (the first one about 50 ms, building the trees). 1200 parts / 2.4M triangles: about 5 ms per pick.
+- Tests: `mesh_hit_index_test` (every pick compared with testing everything). The cursor changes were run in that build with synthetic touches; the viewport widget tests skip without a GPU.
+- Open: not run on a phone. The draw cursor of the embedded sketcher still rebuilds on every event (its picking is faster). Sketch entities are still tested one by one.
