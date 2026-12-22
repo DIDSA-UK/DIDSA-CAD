@@ -1,6 +1,7 @@
 # Slicer — feasibility and scope
 
-**Status:** investigation done, nothing built. Written 22 Dec 2026. **Owner** marks what the owner asked for; **Recommendation** marks a proposal
+**Status:** investigation done, nothing built. Written 22 Dec 2026; revised the same day after the owner's answers (section 11), which changed the engine from
+OrcaSlicer to Kiri:Moto. **Owner** marks what the owner asked for; **Recommendation** marks a proposal
 that still needs a yes (section 11 lists them).
 
 ## 1. The idea
@@ -16,17 +17,17 @@ surface: for getting ideas into the real world, not for becoming a pro at 3D pri
 
 ## 2. Verdict
 
-**Feasible, and nobody needs to write a slicing engine.** Build on **OrcaSlicer's engine** (libslic3r), run as a separate program on the device, with
-our own screens in front of it.
+**Feasible on Android, Windows and iOS with one engine and no server.** Build on **Kiri:Moto** (MIT), running inside the app, with our own screens and our
+own printer profiles. Keep OrcaSlicer as the quality yardstick and the fallback.
 
 | Question | Answer |
 |---|---|
-| Can we build on open-source slicer code? | Yes. The main ones are AGPL-3.0, the same licence as `backend/`. |
-| Does the Ender-3 V2 Neo have a ready profile? | Yes, in both OrcaSlicer and PrusaSlicer. Both produced G-code for it in this investigation (not printed). |
-| Offline on a phone? | Yes in principle: others already run this engine on Android. We have not run it on a phone. |
-| Is the AI profile round trip practical? | Yes, if the AI returns only settings and the app checks them. The engines do not protect the printer (section 7). |
-| Biggest risk | Building and maintaining the engine for Android and Windows. That is why stage 0 is only that. |
-| iPhone / iPad | Not with the engine inside the app. It would need a server to slice (section 5). |
+| Can we build on open-source slicer code? | Yes. |
+| Can it ship in every app store? | With Kiri:Moto, its licence is no obstacle. With the Orca, Prusa or Cura engines, Apple's store is a real problem. |
+| Offline, with no server? | Yes. The whole engine is about 3.7 MB compressed. |
+| What do we give up? | Ready-made printer profiles, and some print polish and speed (section 4). |
+| Is the AI profile round trip practical? | Yes, and it matters more now, because fewer printers come built in. |
+| Biggest risk | Print quality. Nothing has been printed yet, so stage 0 is a side-by-side print against OrcaSlicer. |
 
 ## 3. The market
 
@@ -44,53 +45,69 @@ is already adding simple CAD to a slicer, so the idea is being approached from t
 
 ## 4. Which engine
 
-| | **OrcaSlicer** | PrusaSlicer | CuraEngine | Kiri:Moto |
+The widely used engines (PrusaSlicer, OrcaSlicer, Bambu Studio, Cura's) are all AGPL-3.0. That rules them out of a comfortable App Store release (section 5),
+which leaves the permissive ones.
+
+| | **Kiri:Moto** | OrcaSlicer | PrusaSlicer | SlicerX |
 |---|---|---|---|---|
-| Licence | AGPL-3.0 | AGPL-3.0 | AGPL-3.0 (Cura's front end is LGPL) | MIT |
-| Ender-3 V2 Neo | Yes, 4 layer heights | Yes, 4 nozzle sizes | not checked | No (Ender 3 only) |
-| Printers built in | 476 models, 72 brands | 213 models (version 2.7.2) | not counted | 59 |
-| Runs without a screen | Yes, with resolved profiles | Yes | Yes, but meant for testing | Its example command line failed from a plain checkout of 4.7.0 |
-| Android as a separate program | **Already done by others** | Only found built into an app | not found | JavaScript, would need a web view |
-| Ready-made for arm64 Linux | AppImage (reported, not checked) | Debian / Ubuntu package | Ubuntu package | n/a |
+| Licence | **MIT** | AGPL-3.0 | AGPL-3.0 | Apache-2.0, its stock printer profiles AGPL |
+| Age | Copyright from 2014, maintained | Mature, most active | Mature | Started Sept 2026, calls itself pre-alpha |
+| All our platforms | Yes: JavaScript, in a web view | Android and Windows only | Android and Windows only | Claims to |
+| Printers built in | 59, of mixed quality | 476 | 213 (version 2.7.2) | Orca's |
+| Settings | About 90 | Several hundred | Several hundred | Orca's names |
+| Tested here | Yes | Yes | Yes | **No** |
 
-**Recommendation: OrcaSlicer.**
+**Recommendation: Kiri:Moto.** SimplyPrint offers it as a built-in slicer, so it is established, though far less common than
+Orca or Cura.
 
-- **Best printer coverage**, including current Bambu Lab, Creality, Elegoo and Anycubic models. All its profile files compress to about 1.1 MB (settings only, without the bed pictures), so we can
-  ship every printer instead of choosing "the most popular".
-- **The Android route is proven.** `AetherixLabs/say3d-slicer-engine` (AGPL-3.0) builds the OrcaSlicer 2.4.2 engine as a standalone arm64 program:
-  14 MB, 5.8 MB zipped. Its own figures, on an emulator, are 0.05 s for a 20 mm cube, and 1.1 s against Kiri's 2.6 s on a 160,000-triangle ball [6].
-  It is a very small project, so we would copy the recipe and build our own, not depend on theirs.
-- **It explains itself better** when something is wrong (section 7).
+### What we would be giving up
 
-**Fallback: PrusaSlicer.** Simpler to run and packaged for arm64 Linux. If stage 0 fails on Orca, a server-side PrusaSlicer is the quickest working
-product. The rest of this design (screens, profiles, AI route, checks) is the same either way, because the app talks to "an engine" and not to Orca.
+The same bracket, sliced by all three:
 
-**Not Kiri:Moto,** although MIT is the easiest licence: weaker printer coverage, slower in the figures above, and we would own a web view on each platform.
+| | Kiri:Moto 4.7.0 | OrcaSlicer 2.4.2 | PrusaSlicer 2.7.2 |
+|---|---|---|---|
+| Time to slice | 1.4 s | 0.7 s | 0.5 s |
+| Plastic used, no supports | 12.0 cm3 | 12.3 cm3 | 13.3 cm3 |
+| Plastic in a solid layer, against ideal | 98% (after our tuning) | 99% | 104% (includes the skirt) |
+| Outline of the base | Same as Orca's | 59.60 x 39.60 mm | not compared |
+| Plastic added by supports | 3.9 cm3 | not measured | 1.6 cm3 (tree) |
+| 327,680-triangle ball | 21 s, no supports | 14 s, with supports | 16 s, with supports |
+
+- **Basic output looks sound:** right size, right amount of plastic, all layers present.
+- **Its stock profiles are not good enough.** The Ender 3 one put down **131%** of the plastic a solid layer needs, and its start code has commands (`G80`,
+  `G28 W`) that belong to Prusa printers. We write and test our own.
+- **Supports are plainer and use more plastic.** Its "tree supports" option does nothing in 4.7.0: the plastic used was the same with it on or off, and the code
+  behind it is empty. This is the clearest loss, and it means more scraping on parts with overhangs.
+- **Fewer refinements** for fast modern printers, which matters more on a Bambu Lab than on an Ender-3.
+
+For "getting ideas into the real world" this looks like an acceptable trade. For chasing the best surface finish it is not, so the app also offers
+**Open in another slicer** (hands over the STL), which costs us almost nothing.
+
+**Not chosen**
+- **OrcaSlicer built in:** the better slicer, but no comfortable iOS route, and we would have to build and maintain a large C++ program per platform. It is the
+  fallback if Kiri's prints disappoint: Android and Windows would get it, iOS would not. `AetherixLabs/say3d-slicer-engine` shows the Android build is possible [6].
+- **SlicerX:** on paper the best fit of all (permissive, callable from any platform, Orca's setting names). It is three months old and we have not run it.
+  Look again in six months or so. It asks for a "Made possible by SlicerX" credit.
+- **Writing our own:** a slicer is years of work.
+
+**Keep the engine replaceable.** The app hands over a mesh and a list of settings and gets back G-code, time and plastic used. Our own names for the settings, not
+Kiri's, go in saved files, so changing engine later does not break anyone's profiles.
 
 ## 5. Where it runs, and the licence
 
-The client is Apache-2.0 with no GPL or AGPL code in it (`LICENSING.md`). That stays true:
+- **Inside the app, in a hidden web view,** on Android, Windows and iOS. The user never sees it. It worked in a plain browser page without any special set-up,
+  and gave identical output, which is encouraging for iPhone. It has not been tried in a real app on any platform.
+- **`client/` stays Apache-2.0.** MIT code can be included; we keep its notice and credit it: *"Slicing by Kiri:Moto (GridSpace)"* in the slicer, in About and
+  in the README. A search of its source found no GPL text, and the main libraries it bundles are MIT, Apache, ISC or Boost. Check the exact bundle before release.
+- **Why not AGPL:** the FSF has long held that GPL terms conflict with Apple's store terms. Some GPL apps are there anyway, usually because their owners
+  gave permission. We could not get that from everyone who has written Orca or Prusa code. Google Play and Windows are not the problem.
+- **Do not copy Orca's, Prusa's or Cura's profile files.** They come under those projects' licences. Ours are written from makers' published specifications and our
+  own test prints. A user importing a profile file they already have is their own choice.
+- **iOS still has its own work:** the app has never been tested on an iPhone, and publishing needs an Apple developer account and a Mac to build on.
 
-- **The engine is a separate program**, in its own AGPL-3.0 folder (proposed: `slicer-engine/`). The app starts it, hands it files and reads files back.
-  Nothing from it is linked into or copied into `client/`.
-- **The profiles come from OrcaSlicer**, so they live in the engine folder and ship as a data pack beside the engine, not in `client/assets/`.
-- **We must** ship the licence text, publish the exact engine source we built with our patches, and credit it: *"Slicing by OrcaSlicer, built on
-  PrusaSlicer, Bambu Studio and Slic3r"* in the slicer, in About and in the README.
-- **If a lawyer disagreed about "separate program",** the Android and Windows downloads could still be offered as a whole under AGPL-3.0, with the client's
-  source staying Apache-2.0. The one thing that would rule out is the App Store.
-- **iOS:** apps cannot start a separate program, and the FSF has long held that GPL terms conflict with the App Store's. So iOS gets no built-in engine.
+This is an engineer's reading, not legal advice.
 
-This is an engineer's reading, not legal advice. The GNU FAQ could not be opened from the build environment and should be read before publishing.
-
-| Platform | Engine | Needs a server? |
-|---|---|---|
-| Android (arm64) | In the app | No |
-| Windows | In the app | No |
-| iOS, or an old phone | On the DIDSA server, later (same engine, Linux build) | Yes |
-| DIDSA VR | Later: ask the server to slice | Yes |
-
-**Recommendation:** on the device first. "Mesh tools" already works without a server and the Slicer tile should too. CAD tools still need a server
-(which can be the phone itself through Termux), so only the step from CAD to the slicer needs one, and only to fetch the body.
+DIDSA VR can come later by asking a paired device or the server to slice.
 
 ## 6. What the user sees
 
@@ -116,8 +133,8 @@ Then **Slice**. It shows the time, grams, cost and a layer-by-layer preview, the
 
 **Beneath the surface**
 
-- **All settings:** every setting the engine has, searchable, grouped, with a mark on each one changed and a way back. Orca already labels its settings
-  simple, advanced, expert or developer, and carries a description and limits for them, so this screen is generated from the engine's own list.
+- **All settings:** every setting the engine has, searchable, grouped, with a mark on each one changed and a way back. Kiri has about 90 for
+  this kind of printing. We write the description and limits for each once, and the AI route uses the same list.
 - **On the bed:** move, turn, lay a face flat, scale, copy, auto-orient.
 - **Plain-language warnings:** too big for the bed, floating with supports off, mesh has holes, looks like the wrong units.
 
@@ -125,20 +142,20 @@ Then **Slice**. It shows the time, grams, cost and a layer-by-layer preview, the
 
 ## 7. Safety checks are ours to build
 
-Both engines were given bad input on purpose:
+All three engines were given bad input on purpose:
 
-| Input | OrcaSlicer 2.4.2 | PrusaSlicer 2.7.2 |
-|---|---|---|
-| **Nozzle at 400 °C** | **Accepted** | **Accepted** |
-| Part bigger than the bed | Refused | Sliced it anyway |
-| Mesh with holes | Stopped, named the bad heights | Sliced it, no warning |
-| Profile carrying a script to run (`post_process`) | Not run (switched off in its command line) | Asks Y/N: hangs if nobody answers, runs the script on Y |
-| Nonsense value ("banana") | Refused | Refused, and named the setting |
+| Input | Kiri:Moto 4.7.0 | OrcaSlicer 2.4.2 | PrusaSlicer 2.7.2 |
+|---|---|---|---|
+| **Nozzle at 400 °C** | **Accepted** | **Accepted** | **Accepted** |
+| Part bigger than the bed | Sliced it anyway | Refused | Sliced it anyway |
+| Mesh with holes | Sliced it, no warning | Stopped, named the bad heights | Sliced it, no warning |
+
+Kiri also hung on supports until its worker threads were turned on, so every slice needs a time limit and a Cancel.
 
 So the app checks everything itself, whichever engine is used and wherever the profile came from:
 
-1. **Before slicing:** only known settings; right type and range; temperatures and speeds within the printer's stated limits; `post_process` and any
-   other setting that names a program or file is removed.
+1. **Before slicing:** the part fits, the mesh is closed, only known settings, right type and range, temperatures and speeds within the printer's stated limits.
+   Imported profiles can carry programs to run: PrusaSlicer's can, and Kiri has a G-code processing field that has not been looked into. Those are always removed.
 2. **After slicing,** the G-code is read back: it homes first, stays inside the printer, never goes over temperature, and turns the heaters off at the end.
    A failure blocks Save and says why.
 
@@ -148,8 +165,10 @@ These lower the risk; they do not make an unknown profile safe. The first print 
 
 - **Stored on the device:** the built-in pack (read-only) and **My printers / My filaments**, which can be exported and shared.
 - **Kept as differences:** a user or AI profile is "based on X, with these changes", so it stays small, readable and reversible.
-- **Orca's profiles inherit from each other** and its command line failed on the raw file (error -51). Once the chain was resolved into one flat file it
-  worked. We must do this step ourselves, either when building the pack or in the app.
+- **What ships:** the Ender-3 V2 Neo first, tested on the real machine. Then a dozen or so popular printers, clearly marked **not yet tested** until someone has
+  printed with them. Bambu Lab, Creality, Elegoo and Anycubic cover most of what is sold (section 3).
+- **Everything else** starts from a generic printer, by hand or by AI.
+- **Bambu Lab needs care:** its printers expect their own file format and a long maker-specific start sequence. Treat them as a separate investigation.
 
 ### The AI route
 
@@ -182,7 +201,7 @@ needs the internet.
 
 - 220 x 220 x 250 mm, 0.4 mm nozzle, Bowden extruder, CR Touch levelling, Marlin firmware [7]. No network connection was found, so the first version is
   **save to card**.
-- **The two built-in profiles disagree,** so settle these on the real machine:
+- **The two widely used profiles disagree,** so settle these on the real machine:
 
 | | OrcaSlicer | PrusaSlicer |
 |---|---|---|
@@ -190,34 +209,33 @@ needs the internet.
 | PLA nozzle / bed | 220 / 60 °C | 210 / 60 °C |
 | Start | Home, level (`G29`), then `M420 S1` | Partly warm the nozzle, home, level |
 
-- A changed nozzle, hotend, bed surface or firmware would change the profile.
+- **Owner:** the printer is stock, so the maker's limits apply. The figures above are a comparison, not files to copy.
 
 ## 10. What was tested
 
-On a 4-core x86_64 Linux machine, with each project's own Ender-3 V2 Neo, 0.2 mm, generic PLA profile:
+On a 4-core x86_64 Linux machine: OrcaSlicer 2.4.2 and PrusaSlicer 2.7.2 from their command lines with their own Ender-3 V2 Neo profiles, and Kiri:Moto 4.7.0 in
+headless Chromium with its Ender 3 profile, walls, infill and temperatures set to match and the plastic flow retuned (multipliers 1.12 in place of about 1.3).
+The bracket is 60 x 40 x 40 mm, 1,070 triangles. Flow and outline were measured from the G-code by our own script.
 
-| | OrcaSlicer 2.4.2 | PrusaSlicer 2.7.2 |
-|---|---|---|
-| Bracket, 60 x 40 x 40 mm, 1,070 triangles | 0.7 s | 0.5 s (0.9 s with tree supports) |
-| Its estimate for the bracket | 1 h 38 m, 15.2 g | 1 h 56 m, 16.5 g |
-| Bumpy 80 mm ball, 327,680 triangles, supports on | 14 s, 568 MB memory | 16 s, 330 MB memory |
+**Not verified**
 
-The estimates differ because the default settings do; they do not rank the engines. The ball took PrusaSlicer 48 s on one core, so a phone may need a
-minute or more for a large model: slicing needs progress and Cancel. Its G-code was 23 MB, so the preview must load in the background.
+- Nothing was printed. Good numbers do not prove a good print.
+- Nothing ran on a phone, on Windows, on iOS or inside a Flutter app.
+- Flow was tuned on one layer of one part. Kiri's flow did not rise in proportion to the setting, so it needs proper calibration.
+- SlicerX was not run. What is said about it comes from its own README.
+- A large part's G-code reached 33 MB, so the preview must load in the background.
 
-**Not verified:** nothing was printed. Nothing ran on a phone, on Windows or on a Raspberry Pi. We did not build the engine ourselves. The third-party Android
-figures are theirs. PrusaSlicer 2.7.2 is not the latest (2.9.8 is). An open OrcaSlicer report (#15786) describes slicing failures on round, very finely
-meshed parts, which matters for our gears.
+## 11. Decisions
 
-## 11. Decisions for the owner
+| # | Question | Owner's answer (22 Dec 2026) | Result |
+|---|---|---|---|
+| 1 | Which engine? | Any widely used one | Kiri:Moto, because of answers 2 to 4 |
+| 2 | No server at all? | Ideally none, unless forced | None needed |
+| 3 | No slicing on iOS? | Would prefer to ship to the App Store | iOS is included |
+| 4 | An AGPL engine beside the app? | Avoid licences that make store publishing hard | MIT engine, Apache-2.0 client |
+| 5 | Is the Ender stock? | Yes | Stock limits apply |
 
-| # | Question | Recommendation |
-|---|---|---|
-| 1 | Which engine? | OrcaSlicer, with PrusaSlicer as the fallback |
-| 2 | Does "offline" mean no server at all? | Yes: engine on the device, Android and Windows first |
-| 3 | Is no built-in engine on iOS acceptable? | Yes; slice on the server there later |
-| 4 | Ship an AGPL engine beside the Apache client? | Yes, as a separate program in its own folder |
-| 5 | What comes first after save-to-card? | OctoPrint and Klipper. Bambu Lab printers need their own investigation. |
+**Still open:** is Kiri's print good enough? Decided by stage 0, by looking at two real brackets.
 
 ## 12. Stages
 
@@ -225,14 +243,17 @@ Each stage ends with something the owner can try.
 
 | Stage | Delivers | Done when |
 |---|---|---|
-| **0. Prove the engine** | Our own build of the engine for Android arm64, Windows and Linux in CI. No screens. | The owner's phone and PC slice the bracket, a DIDSA gear and a large mesh, **and one file prints on the Ender**. |
-| **1. First print** | Tile, five-choice screen, Ender-3 V2 Neo and PLA / PETG, safety checks, save to card | A file goes from the tile to a finished print |
-| **2. Send to slicer** | From 3D modelling and the mesh viewer, with body picking; bed tools; mesh and unit warnings | A part designed in DIDSA is printed without leaving the app |
-| **3. Everything beneath** | Full printer pack, All settings, layer preview, My printers / My filaments | Any built-in printer can be chosen and any setting changed |
-| **4. AI profiles** | The zip out and profile in; tuning first, then new printers; direct to a provider | A typed-in printer gets a checked, usable profile |
-| **5. Later** | Send over the network, server slicing (iOS, VR), 3MF, several parts per plate, multi-colour | Scoped separately |
+| **0. Prove the print** | A tested Ender-3 V2 Neo profile for Kiri, and the same bracket from Kiri and from OrcaSlicer. In parallel, a bare test app that runs Kiri inside Flutter on Android and Windows. | **Both brackets are printed and the owner is happy with Kiri's**, and it slices on the owner's phone and PC |
+| **1. First print** | Tile, five-choice screen, PLA / PETG, safety checks, save to card | A file goes from the tile to a finished print |
+| **2. Send to slicer** | From 3D modelling and the mesh viewer, with body picking; bed tools; mesh and unit warnings; Open in another slicer | A part designed in DIDSA is printed without leaving the app |
+| **3. AI profiles** | The zip out and profile in; tuning first, then new printers; direct to a provider | A typed-in printer gets a checked, usable profile |
+| **4. Everything beneath** | All settings, layer preview, more built-in printers, My printers / My filaments | Any setting can be changed and seen in the preview |
+| **5. Later** | OctoPrint and Klipper, Bambu Lab, VR, 3MF, several parts per plate | Scoped separately |
 
-**If stage 0 fails** on Android or Windows, use the PrusaSlicer fallback on the server and revisit decision 2 before building any screens.
+iOS joins from stage 1 if the app itself is running on an iPhone by then; the slicer is not what holds it back.
+
+**If stage 0 fails** on quality, the choice is OrcaSlicer on Android and Windows with no slicing on iOS, or waiting for SlicerX to mature. Decide that before any
+screens are built.
 
 ## Sources
 
@@ -244,6 +265,9 @@ Each stage ends with something the owner can try.
 6. [say3d-slicer-engine](https://github.com/AetherixLabs/say3d-slicer-engine) and its [Android pull request](https://github.com/AetherixLabs/say3d-slicer-engine/pull/2)
 7. [All3DP: Ender-3 V2 Neo](https://all3dp.com/1/creality-ender-3-v2-neo-review-3d-printer-specs/) (search summary) and the two projects' profile files
 
+8. [SlicerX](https://github.com/slicerx-oss/slicerx) (README), [Kiri:Moto in SimplyPrint](https://simplyprint.io/features/slicer/kirimoto)
+9. App Store and GPL: [Signal's added permission](https://open.windriver.com/info/uni-license-list/licenses/signal-gpl-3.0-exception.html) (search summary)
+
 Also: [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) (read at `32d01bdc`), [PrusaSlicer](https://github.com/prusa3d/PrusaSlicer),
-[Kiri:Moto](https://github.com/GridSpace/grid-apps) (read at `d138275`), [OrcaSlicer #15786](https://github.com/OrcaSlicer/OrcaSlicer/issues/15786),
+[Kiri:Moto](https://github.com/GridSpace/grid-apps) (read at `d138275`),
 [FSF and the App Store, as reported in 2010](https://www.computerworld.com/article/1347653/gplv2-blocks-vlc-from-apple-s-app-store.html).
