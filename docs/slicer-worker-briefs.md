@@ -4,7 +4,7 @@ Written 22 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/slicer
 
 ## Progress
 
-Base commit for the whole-plan review: DIDSA-CAD **(the manager records it before A starts)**.
+Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan checked against it). DIDSA-VR is not touched until session H; record its base then.
 
 | Session | Work | Model, effort | Why | Repos | Starts when | State |
 |---|---|---|---|---|---|---|
@@ -15,7 +15,7 @@ Base commit for the whole-plan review: DIDSA-CAD **(the manager records it befor
 
 **E can run beside B1 and B2:** they share no files. **None of these sessions touches `part_screen.dart`.**
 
-**Owner, before A or during it:** print `BRACKET1.gcode` on the Ender. A poor print changes what A's defaults should be; it does not stop A starting.
+**Owner, before A or during it:** print `BRACKET1.gcode` on the Ender. A poor print changes what A's defaults should be; it does not stop A starting. Results so far are under Hand-over.
 
 ## Facts every slicer worker needs
 
@@ -32,6 +32,8 @@ Measured on 22 Dec 2026 with OrcaSlicer 2.4.2 on Ubuntu 24.04, x86-64. Do not re
 - It needs glibc 2.38 or later, and these Ubuntu 24.04 packages, which bring the rest: `libwebkit2gtk-4.1-0 libgtk-3-0t64 libglu1-mesa libegl1 libopengl0 libmspack0t64
   libsecret-1-0 libgstreamer-plugins-base1.0-0 libsoup-3.0-0 libsm6 libice6`. Check with `ldd`. It needs no screen.
 - **ARM has been downloaded but never run.**
+- **Docker works in a cloud session, but its daemon is not running:** start `dockerd` in the background first (tried 22 Dec 2026, x86-64 only). ARM can only be tried by CI, which runs on every push that
+  changes `backend/`, with no PR needed.
 
 **Running it**
 
@@ -58,8 +60,8 @@ orca-slicer --load-settings "machine.json;process.json" --load-filaments filamen
 
 **The Ender,** exact names: printer `Creality Ender-3 V2 Neo 0.4 nozzle`; print `0.20mm Standard @Creality Ender3V2Neo` (also `0.12mm Fine`, `0.16mm Optimal`, `0.24mm Draft`); filaments
 `Creality Generic PLA` (220 / 60 °C, range 190 to 230) and `Creality Generic PETG` (255 / 80 °C, range 220 to 270).
-Its speeds in mm/s: outer wall 25, inner wall 40, infill 50, solid infill 40, top 30, gaps 30, first layer 15, travel 150, and **supports 150**, far above the rest. Watch the supports in
-the first print.
+Its speeds in mm/s: outer wall 25, inner wall 40, infill 50, solid infill 40, top 30, gaps 30, first layer 15, travel 150, and **supports 150**, far above the rest. One support came
+out lumpy in the first print; damp filament or this speed, not known which.
 
 **Ready-made pieces:** `tools/slicer_spike/` holds the test bracket (60 x 40 x 40 mm, 1,070 triangles, has an overhang), the profile flattener and a G-code checker. Supports off: 1 h 38, 15.2 g.
 Supports on: 2 h 40, 19.3 g.
@@ -67,6 +69,7 @@ Supports on: 2 h 40, 19.3 g.
 ## Agreed between sessions: the slicer API
 
 A builds it, B1 and later sessions use it. Change it here first, in the same PR. All of it needs the usual key. It is not tied to a document or an `X-Document-Session`.
+Every `id` is safe to put in an address as it is (Orca's own names have spaces, dots and `@`), and stays the same after a restart, because the app saves it.
 
 | Request | Answer |
 |---|---|
@@ -75,21 +78,21 @@ A builds it, B1 and later sessions use it. Change it here first, in the same PR.
 | `GET /slicer/printers/{id}` | `{id, maker, name, nozzle_mm, outline: [[x,y]...], excluded: [[[x,y]...]...], height_mm, max_nozzle_c, max_bed_c, limits_confirmed, qualities: [{id, name, layer_height_mm}], default_quality}` |
 | `GET /slicer/printers/{id}/filaments` | `[{id, name, type, nozzle_low_c, nozzle_high_c}]`, only those within the printer's limits |
 | `GET /slicer/defaults?printer=&filament=&quality=` | `{settings: {...every setting below}, wall_line_mm, filament_g_cm3}` |
-| `POST /slicer/models` | Body: a raw STL in millimetres. Answer: `{model_id, triangles, size_mm: [x,y,z], closed}`. Kept in a temporary folder for an hour after last use. 404 afterwards: send it again. |
+| `POST /slicer/models` | Body: a raw STL in millimetres. Answer: `{model_id, triangles, size_mm: [x,y,z], closed}`. Kept in a temporary folder for an hour after last use. 404 afterwards: send it again. Up to 200 MB (about 4 million triangles), otherwise `too_large`. |
 | `POST /slicer/jobs` | `{printer, filament, quality, settings, items: [{model_id, matrix}]}` gives `{job_id}`. `matrix`: 12 numbers, the first three rows of a 4x4, row by row, from model to plate millimetres. |
 | `GET /slicer/jobs/{id}` | `{state: queued\|running\|done\|failed\|cancelled, error, result}`. `result`: `{seconds, grams, filament_mm, layers, gcode_bytes, supports_needed, check: passed\|partial}` |
 | `GET /slicer/jobs/{id}/gcode` | The file |
 | `DELETE /slicer/jobs/{id}` | Cancels it if it is running and deletes its files |
 
 **Errors:** `{detail: {code, message, field}}`, with a message a person can read. Codes: `unknown_printer`, `unknown_filament`, `unknown_setting`, `out_of_range`, `over_temperature`, `off_plate`, `too_tall`,
-`mesh_open`, `model_expired`, `slicer_failed`, `unsafe_gcode`, `timed_out`.
+`mesh_open`, `too_large`, `model_expired`, `slicer_failed`, `unsafe_gcode`, `timed_out`.
 
 **Settings.** Our names, never Orca's, in the API and in saved files:
 
 | Name | Values | In Orca |
 |---|---|---|
 | `layer_height_mm` | number | `layer_height`; the first layer keeps the profile's |
-| `speed_mm_s` | number | `sparse_infill_speed`; the outer wall, inner wall, solid infill, top and gap speeds change in proportion. First layer, bridges and travel stay. |
+| `speed_mm_s` | number | `sparse_infill_speed`; the outer wall, inner wall, solid infill, top and gap speeds change in proportion. First layer, bridges, travel **and supports** stay at the profile's. |
 | `walls` | 1 to 10 | `wall_loops`. The app shows millimetres: `walls` x `wall_line_mm`. |
 | `infill_percent` | 0 to 100 | `sparse_infill_density` |
 | `nozzle_c`, `bed_c` | number | The nozzle and plate temperatures, keeping the profile's first-layer difference |
@@ -110,20 +113,23 @@ house style only: it refuses a second job, yours queues.
 
 1. **Image** (`backend/Dockerfile`): move to `mambaorg/micromamba:2-ubuntu24.04`. Add Orca in its own build stage, choosing the file by architecture and checking the sha256. Build argument
    `WITH_SLICER`, default 1; with 0 neither Orca nor its libraries are in the image. Leave out resources slicing does not need, and say in the PR how big the image is before and after.
-   Include Orca's licence text and a note of the exact source release.
+   Include Orca's licence text and a note of the exact source release. Put the download, check and unpack in one script under `backend/` that the Dockerfile runs and that also works by itself on an
+   Ubuntu 24.04 cloud session: B1 and B2 need a real Orca to test against.
 2. **Package** `backend/app/slicer/`, with `router.py` added in `backend/app/main.py`. Find Orca by the `ORCA_SLICER_DIR` variable, set in the image. Add `slicer` to `/health`'s `api_features`
    **only when it is installed** (`API_FEATURES` in `main.py`).
 3. **Profiles:** move `tools/slicer_spike/flatten_profiles.py` in and build the lists for the API. Reading every maker's files is slow, so do it once, when first asked. Some profiles have an
    empty `printable_area` point; do not fall over.
 4. **Our limits:** a small table of printers with confirmed maximum temperatures. The Ender's come from Creality's own specification; cite it. For any other printer use 260 °C nozzle and
-   110 °C bed with `limits_confirmed: false`.
+   110 °C bed with `limits_confirmed: false`. Beside it, one small table of **our own changes to a profile**, applied after flattening and empty for now: the first print may tell us to
+   change the Ender's PLA temperature or its support speed, and that should be a one-line edit.
 5. **Before slicing:** known settings only, right type and range, temperatures within limits, every part inside the outline and height and out of excluded areas, mesh closed. Never pass a
    client's text to Orca as a setting name, a path or G-code.
 6. **Running:** one job at a time, others wait in a queue of up to 10. Its own temporary folder and `HOME`. Time limit 5 minutes and memory limit 1.5 GB, both set by environment variables. Measure
    memory actually used: Orca reserves far more address space than it uses, so `RLIMIT_AS` would kill good jobs. Cancel and time-out must stop the whole process group.
-7. **After slicing:** move `tools/slicer_spike/gcode_check.py` in and extend it for arcs (`G2`, `G3`) and for plates whose zero is in the middle. A real failure gives `unsafe_gcode` and no file.
+7. **After slicing:** move `tools/slicer_spike/gcode_check.py` in and extend it for arcs (`G2`, `G3`) and for plates whose zero is in the middle.
+   It treats `G90` / `G91` as changing the extruder too, which is right for Marlin but not for Klipper, where only `M82` / `M83` do; over half of Orca's entries are Klipper. A real failure gives `unsafe_gcode` and no file.
    Start code that relies on printer macros gives `check: partial`, not a failure, but temperatures and movement are still checked.
-8. **CI** (`.github/workflows/backend-verify.yml`): slice for real inside the image on both platforms. Set `DIDSA_REQUIRE_SLICER=1` there, so a missing Orca **fails** the tests instead
+8. **CI** (`.github/workflows/backend-verify.yml`): slice for real inside the image on both platforms. These tests belong in the `core` leg. Set `DIDSA_REQUIRE_SLICER=1` there, so a missing Orca **fails** the tests instead
    of skipping them. This is the first time Orca runs on ARM.
 9. **Tidy up:** the bracket goes to `backend/tests/data/slicer/`; delete `tools/slicer_spike/` and its lines in `REUSE.toml` and `LICENSING.md`. In `docs/backend-setup.md`, say what the slicer adds and how
    to build without it. The Termux route simply has no slicer for now.
@@ -157,21 +163,24 @@ coloured warnings (C), sending from 3D modelling (D), slicing without a server.
 **Build,** all new code in `client/lib/slicer/`
 
 1. **Tile** "Slicer", beside Mesh tools, never locked. It says "Full slicer" when the server's `api_features` has `slicer`. Otherwise it says "Needs a server" and opens the screen, which
-   explains why. (Offline slicing arrives in stage 4.)
+   explains why. (Offline slicing arrives in stage 4.) `HomeStatusController._probeServer` (`client/lib/home/home_status.dart`) already reads `/health` and throws the body away: take `api_features` from there into
+   `HomeStatus`, and add it to `==` or the tile will not update. The home screen has three styles, so check the extra tile in each.
 2. **`slicer_api.dart`:** its own small client. Do not add to `document_api_client.dart`.
 3. **`slicer_controller.dart`:** the state, with no widgets: printer, filament, quality, settings, the part, the job, the result. Any change after slicing marks the result **out of date** and turns
    Save off. Late answers from an earlier request are ignored.
 4. **`plate_view.dart`:** the plate from `outline`, `excluded` and `height_mm`, a 10 mm grid, which side is the front, and the part in the middle, sitting on it. Orbit and zoom. B2 adds dragging
    and stage 3 more parts, so hold a **list** of parts with a matrix each, and keep drawing apart from the sums.
 5. **The screen,** laid out as in the pictures, without the slider: printer and filament always at the top; temperature, speed, layer height, wall thickness, infill, supports, bed grip; the result
-   (time, grams, cost) at the bottom beside **Slice**, then **Save**. PC layout through `LayoutModeScope`. Leave a clear place for the slider.
+   (time, **finish time**, grams, cost) at the bottom beside **Slice**, then **Save**. PC layout through `LayoutModeScope`. Leave a clear place for the slider.
+   - **Finish time (owner):** "2 h 40, done about 19:20 if you start now", kept up to date while the screen is open and shown again after Save. The Ender's own "Remain" figure was badly wrong, so say to go by ours.
+   - **Cost:** nothing in the API gives a price. Ask once for the price of a kilogram of each filament, remember it, and leave cost out until there is one.
 6. **Choosing a printer:** a searchable list, the Ender first. Show "Not tested by us" for all but printers the owner has confirmed, and "We can't fully check this printer's file" when
    `checked` is false. Remember the choice and the settings.
 7. **Opening a file:** STL, OBJ, PLY, glTF. Send the **full** mesh, never one thinned by `maxTriangles`. glTF is in metres and Y-up; the others are taken as millimetres. If the size looks wrong
    (under 1 mm, or over a metre), ask whether it is metres, inches or millimetres.
 8. **Supports** says "Needed" when a slice reports `supports_needed`, with one tap to turn them on.
-9. **Save:** a file the printer's card can read, ending `.gcode`, with a short name of letters, digits and dashes. Also Share. Tell the user to watch the first print with any new printer or filament.
-10. **About and credits,** reached from home settings and from a small line in the slicer, "Slicing by OrcaSlicer" (`/slicer/info`). It lists OrcaSlicer with its licence and source link, DIDSA's own licences,
+9. **Save:** a file the printer's card can read, ending `.gcode`, with a short name of letters, digits and dashes. Also Share (`_exportMesh` in `mesh_viewer_screen.dart` shows how the app does it). Tell the user to watch the first print with any new printer or filament.
+10. **About and credits,** reached from home settings (`HomeSettingsScreen`) and from a small line in the slicer, "Slicing by OrcaSlicer" (`/slicer/info`). It lists OrcaSlicer with its licence and source link, DIDSA's own licences,
     and Flutter's `showLicensePage` for the rest.
 
 **Never copy Orca's setting descriptions or profiles into `client/`.** Write our own words.
@@ -181,6 +190,7 @@ excluded-area outlines; the full mesh is sent; units; wall thickness in mm to `w
 overflow; About lists OrcaSlicer.
 
 **Done when:** the bracket goes from the tile to a saved `.gcode` against a real backend with Orca. Run that yourself on the Linux build, and put screenshots at phone and PC size in the PR.
+(The build needs `libgtk-3-dev`, which a cloud session does not have; Orca comes from A's script.)
 
 **Say you could not verify:** a real phone or Windows, touch feel, a print.
 
@@ -204,7 +214,7 @@ overflow; About lists OrcaSlicer.
 5. **Tip over:** quarter turns forwards and sideways.
 6. **Undo and redo** for all of it. One drag is one step.
 7. **Checks while dragging:** off the plate, too tall, or in an excluded area turns the part red, stops Slice and offers **Fix** where there is one. Use the part's outline as seen from above, not
-   its box, or a turned part is refused wrongly.
+   its box, or a turned part is refused wrongly. Changing printer keeps the part where it is, measured from the middle of the plate, and runs the same checks.
 
 **Tests:** the sums on their own (outline against square, round and excluded plates; lay flat from any direction; always on the plate after every tool); gestures with a mouse and with touch;
 undo; the panel swap; the matrix sent matches what is drawn.
@@ -225,20 +235,33 @@ undo; the panel swap; the matrix sent matches what is drawn.
 
 **Build**
 
-1. **Front door:** a pinned official Caddy image, for x86-64 and ARM, on port 8000. This is the set-up that was tried; it needs the service names and a limit suited to 200 MB uploads:
+1. **Front door:** a pinned official Caddy image, for x86-64 and ARM, on port 8000. `caddy validate` (2.10.0) accepts this; uploads of 200 MB must get through it:
 
    ```
-   { admin off
-     auto_https off }
+   {
+   	admin off
+   	auto_https off
+   }
+
    :8000 {
-     handle_path /store/*    { reverse_proxy project-store:8200 }
-     handle_path /sessions/* { reverse_proxy session-hub:8300 }
-     handle_path /browser/*  { reverse_proxy browser-relay:8100 }
-     handle                  { reverse_proxy cad-backend:8000 }
+   	handle_path /store/* {
+   		reverse_proxy project-store:8200
+   	}
+   	handle_path /sessions/* {
+   		reverse_proxy session-hub:8300
+   	}
+   	handle_path /browser/* {
+   		reverse_proxy browser-relay:8100
+   	}
+   	handle {
+   		reverse_proxy cad-backend:8000
+   	}
    }
    ```
 
    The CAD backend must keep every path it has now. Browser pages and live sessions use WebSockets, which must stay open.
+   **The old start command must still work.** `docs/backend-setup.md` tells people to run `up -d --build cad-backend`, which starts only that service, so nothing would answer on port 8000 any more. Making
+   `cad-backend` depend on the front door should fix it (not tried).
 2. **Extras** through compose profiles: `storage`, `sessions`, `browser`. None by default.
 3. **One key:** each extra's key falls back to `CAD_API_KEY`. A set-up with four keys starts exactly as before. The file must not refuse to start because an unused key is missing.
 4. **Old ports stay open** (8100, 8200, 8300) for devices that already use them.
@@ -247,7 +270,7 @@ undo; the panel swap; the matrix sent matches what is drawn.
 6. **Guides:** `docs/backend-setup.md` with the two-line `.env`. Upgrade notes whose **first line** says to add `COMPOSE_PROFILES`, or storage will not start. The other services' READMEs where they
    mention keys.
 
-**Tests:** `docker compose config` for: one key and no extras; each extra; four keys; a key missing altogether, which is refused. A new CI job that starts the stack with storage and sessions and checks, through
+**Tests:** `docker compose config` for: one key and no extras; each extra; four keys; a key missing altogether, which is refused; and that `up cad-backend` alone brings the front door with it. A new CI job that starts the stack with storage and sessions and checks, through
 port 8000: CAD answers, a file saved and read back is identical, a wrong key is refused, a WebSocket opens, and CAD still answers with the store stopped. Backend tests for `services`.
 
 **Done when:** that CI job passes, and a set-up made from today's example with four keys still works.
@@ -264,15 +287,40 @@ The manager writes these when what they wait for is known.
 
 | Session | Work | Waiting for |
 |---|---|---|
-| **C** | Time slider, priorities, typed target time, locks, coloured warnings, better ways up (`slicer-scope` section 6) | Real prints from B1: the warnings' limits should come from them. How long a slice takes on the Pi. |
-| **D** | Send to slicer from 3D modelling and the mesh viewer; several parts, copies, Arrange, size, plates; **our own overlap check** | B2. Touches `part_screen.dart`, so nothing else that does may run beside it. Probably two sessions, server and app. |
+| **C** | Time slider, priorities, typed target time, locks, coloured warnings, better ways up (`slicer-scope` section 6) | Real prints from B1: the warnings' limits should come from them. How long a slice takes on the Pi, which decides how many slider stops are sliced ahead there. |
+| **D** | Send to slicer from 3D modelling (placed assembly parts too) and the mesh viewer; several parts, copies and grids, Arrange, keep here, size, plates; Update when the design changes; saved plates and Recent prints; **our own overlap check** | B2. Touches `part_screen.dart`, so nothing else that does may run beside it. Probably two sessions, server and app. |
 | **F** | Offline: Kiri in the app, our own Ender profile | C and D, and the owner's view of Orca's prints to compare with |
 | **G** | AI profiles, all settings, layer preview, custom printers | C |
+| **Later** | OctoPrint and Klipper, Bambu Lab, VR, 3MF, "How did it go?", a countdown for a running print, settings for each part, Orca on the phone server (Termux) | The owner asking for them |
 | **H** | One server in both apps, then moving existing projects over (`one-server-scope` stages 2 to 4) | E |
 
 ## Hand-over
 
-22 Dec 2026, planner: nothing is built. The owner has `BRACKET1.gcode` (PLA, supports on, 2 h 40, 19 g) and has been asked to print it. Next: merge these documents, start a manager, check the plan, start A.
+**22 Dec 2026, manager.** Nothing is built and nothing is in flight. The plan was checked against DIDSA-CAD `e9ddca3`: the files and symbols the four briefs name exist, both Orca downloads and the new base image
+(PC and ARM) are there, and every decision the owner settled is in a brief or the list above. Changed in the briefs: E's Caddy file did not parse, and the documented start command would have left port
+8000 empty; the API had no size limit and did not say what happens to support speed; B1 had no source for the cost; workers can now test against a real Orca in a cloud session.
+
+**Next:** these edits to `main`, then A. Then B1, with E beside it if wanted; then B2.
+
+**Owner owes:** the rest of the first print (below), and a yes or no before E starts on OS-2 (extras off by default) and OS-3 (old ports stay open for now), `docs/one-server-scope.md` section 8.
+
+### First print: `BRACKET1.gcode`, 22 Dec 2026, stock Ender-3 V2 Neo, PLA
+
+As reported by the owner. The print was still running at the last report.
+
+| Seen | What we take from it |
+|---|---|
+| The first try froze at 41 min. A new SD card got past that point. | Suspected faulty card, not proved. The file had no pause or bad commands. |
+| Second try: at 1 h 03, within about two minutes of Orca's estimate | Orca's times look usable on this printer. Confirm with the total. |
+| The base looked clean, with no lifting visible | Good so far. Size not measured yet. |
+| Bad stringing between the wall and the supports | **Do not judge stringing or surface finish from this print:** the filament is old and damp. The file does pull the filament back on every long move across that gap. |
+| Nozzle lowered by hand from 220 to 210 °C at a height of about 12 mm | Compare above and below that line. Do not change the default on this print alone. |
+| One support lumpy near the bottom | Damp filament or the profile's 150 mm/s support speed: not known which. |
+| The printer's own "Remain" said 3 h 14 when about 1 h 35 was expected | The app shows its own finish time (added to B1). |
+
+**Still to come from the owner:** final photos, how easily the supports came off, the total time (Orca said 2 h 40), and the size of the base (should be 60 x 40 mm).
+
+**If it finishes well,** A keeps the profile's defaults. Temperature and support speed wait for a print with dry filament.
 
 ## Whole-plan review
 

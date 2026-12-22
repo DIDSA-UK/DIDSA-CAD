@@ -35,7 +35,7 @@ surface: for getting ideas into the real world, not for becoming a pro at 3D pri
 | Does this add another service to run? | No. The backend starts Orca for each job and it closes afterwards. Same address, same key. |
 | Does the app become AGPL? | No. No AGPL code or profiles go in the app; the backend is AGPL already (section 5). |
 | Is the time slider realistic? | Yes, and measured. How far it can go depends on the part (section 6). |
-| Biggest risk | Nothing has been printed yet, so neither the output nor any warning has been proved on a real printer. The owner has a checked test file to print. |
+| Biggest risk | Little has been proved on a real printer. The first print was under way on 22 Dec 2026 (results in `docs/slicer-worker-briefs.md`, Hand-over); no warning has been tested. |
 
 ## 3. The market
 
@@ -147,7 +147,7 @@ This is an engineer's reading, not legal advice.
 | Always visible | Notes |
 |---|---|
 | **Printer** and **Filament** | At the top and never scrolled away. The printer shows its nozzle size, because a wrong one ruins every print. |
-| **Result:** time, grams, cost, worst warning | At the bottom beside **Slice** / **Save**. It is the answer the user is looking for. |
+| **Result:** time, finish time, grams, cost, worst warning | At the bottom beside **Slice** / **Save**. It is the answer the user is looking for. **Owner:** show our own finish time, because the Ender's "Remain" figure was badly wrong. |
 | **Print time slider** and **What matters most** | Below. |
 | **Temperature** | Nozzle and bed. |
 | **Speed** | One figure in mm/s. The app keeps the outer wall, first layer and so on in proportion. |
@@ -315,7 +315,7 @@ The bracket is 60 x 40 x 40 mm, 1,070 triangles. The slider figures are 17 setti
 
 **Not verified**
 
-- Nothing was printed. Good numbers do not prove a good print.
+- Nothing was printed for these tests. Good numbers do not prove a good print. The first real print is recorded in `docs/slicer-worker-briefs.md`, Hand-over.
 - Nothing ran on a phone, on Windows, on iOS or inside a Flutter app. Orca was not run on ARM, in Docker or from the backend.
 - The slider ladder was not tried in Kiri, whose times and limits will differ.
 - No warning rule exists yet, so none has been tested.
