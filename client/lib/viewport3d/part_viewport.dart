@@ -1991,6 +1991,10 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   bool _hoverStale = false;
   bool _hoverRefreshScheduled = false;
 
+  /// Whether the widget was handed anything new since [_hoverNode] was built. The highlight is made from its geometry (bodies, sketches,
+  /// planes, loop groups), so the next cursor move then rebuilds it even over the same entity.
+  bool _hoverNodeStale = false;
+
   /// When finding and lighting what is under the cursor takes longer than [_slowHover], the next time waits three times as long as it took
   /// ([_hoverPause]): on a model too big to light live the highlight lags and the cursor stays free. One quick refresh makes it live again.
   static const Duration _slowHover = Duration(milliseconds: 16);
@@ -2206,6 +2210,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   @override
   void didUpdateWidget(covariant PartViewport oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _hoverNodeStale = true;
     // Origin O4: a mate picker that closes drops the component in hand (the next one starts from its own picks).
     if (!widget.inHandOriginEnabled) _inHandOriginPath = null;
     // The rotation pivot belongs to the model it was picked on: a different set of bodies (another part opened, a body
@@ -5869,14 +5874,14 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   }
 
   /// Brings [_hoverHit] up to date with the selection cursor. The highlight is rebuilt, and the scene drawn again, only when something else
-  /// is under it: whatever changes the look of the same entity (a selection, new geometry, a moved part) syncs it itself.
+  /// is under it or it may have been made from old geometry ([_hoverNodeStale]).
   void _refreshHover() {
     if (!_hoverStale || !widget.selectionMode) return;
     final entity = _hoverHit?.entity;
     final inHand = _inHandOriginPath;
     final watch = Stopwatch()..start();
     _recomputeHover();
-    if (_hoverHit?.entity != entity || _inHandOriginPath != inHand) setState(_syncHoverNode);
+    if (_hoverNodeStale || _hoverHit?.entity != entity || _inHandOriginPath != inHand) setState(_syncHoverNode);
     _hoverPause = watch.elapsed > _slowHover ? watch.elapsed * 3 : Duration.zero;
   }
 
@@ -7194,6 +7199,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   }
 
   void _syncHoverNodeCore() {
+    _hoverNodeStale = false;
     final scene = _scene;
     if (scene == null) return;
     if (_hoverNode != null) {
