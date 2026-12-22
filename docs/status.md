@@ -4651,3 +4651,15 @@ Report (Android phone, a 60-part working platform): the cursor could hardly be m
 - Measured on that assembly (120k placed triangles; Linux release build, software renderer), before and after: one touch move 136 ms, 0.03 ms (plus about 0.5 ms once per frame); a one-second drag 35 s, 2.2 s; a pivot tap 103 ms, under 1 ms (the first one about 50 ms, building the trees). 1200 parts / 2.4M triangles: about 5 ms per pick.
 - Tests: `mesh_hit_index_test` (every pick compared with testing everything). The cursor changes were run in that build with synthetic touches; the viewport widget tests skip without a GPU.
 - Open: not run on a phone. The draw cursor of the embedded sketcher still rebuilds on every event (its picking is faster). Sketch entities are still tested one by one.
+
+## 2026-12-22 — Selected and hidden: drawn see-through
+
+Report: a part hidden while selected kept its painted (highlighted) faces, so it still looked shown; a hidden part selected in the tree showed nothing in the viewport. Both clients (the VR half is in DIDSA-VR's changelog).
+
+- `hidden_selection.dart`: what is selected and hidden is drawn in the selection's own colour, see-through (faces 20%, thin lines 50%, a body's or component's edges solid). It covers components and sub-assemblies, bodies, surfaces, curves, sketches, created planes, the default planes and the Origin point and axes, whether they are hidden while selected or selected in the tree while hidden.
+- Drawn only: it is never hovered, picked or measured in 3D, and nothing about what is hidden changes. The solid selected look is only for what is shown. A rolled-back feature is not hidden, so it is not drawn.
+- `PartViewport` is handed the hidden bodies, sketches and planes apart from the shown ones (`hiddenBodies`, `hiddenSketchGeometries`, `hiddenCreatePlanes`), so nothing else in it can take them for visible.
+- Selecting a sub-assembly or the root row also shows, see-through, every hidden part it stands for.
+- An empty click in the viewport now also lets go of a selected sketch or default plane row in the tree (it stayed marked).
+- Tests: `hidden_selection_test`, `part_screen_test` (what reaches the viewport), `part_viewport_test` (the drawn nodes; skips without a GPU). Looked at in the Linux release build (software renderer): a component, a body, a sketch, a default plane and an axis.
+- Open: not run on a phone.

@@ -3227,6 +3227,7 @@ void main() {
       WidgetTester tester,
       _FakeDocumentBackend backend, {
       String? initialPartId,
+      bool sketchesHaveALine = false,
     }) async {
       final documentApi = DocumentApiClient(httpClient: MockClient((request) async => backend.handle(request)));
       final sketchBackend = _FakeSketchBackend();
@@ -3235,7 +3236,23 @@ void main() {
           home: PartScreen(
             documentApi: documentApi,
             initialPartId: initialPartId,
-            sketchApiFactory: () => SketchApiClient(httpClient: MockClient((r) async => sketchBackend.handle(r))),
+            sketchApiFactory: () => SketchApiClient(httpClient: MockClient((r) async {
+              final list = RegExp(r'^/sketch/sketches/[^/]+/([a-z-]+)$').firstMatch(r.url.path)?.group(1);
+              if (!sketchesHaveALine || r.method != 'GET' || list == null || list == 'profile') return sketchBackend.handle(r);
+              return http.Response(
+                jsonEncode(switch (list) {
+                  'points' => [
+                      {'id': 'p1', 'x': 0.0, 'y': 0.0},
+                      {'id': 'p2', 'x': 10.0, 'y': 0.0},
+                    ],
+                  'lines' => [
+                      {'id': 'l1', 'start_point_id': 'p1', 'end_point_id': 'p2', 'length': 10.0},
+                    ],
+                  _ => <Object>[],
+                }),
+                200,
+              );
+            })),
           ),
         ),
       );
@@ -3457,6 +3474,90 @@ void main() {
       await _settleSheet(tester);
       expect(tester.widget<PartViewport>(find.byType(PartViewport)).bodies, isEmpty);
       expect(chipData(tester, 'body').state, VisibilityChipState.hidden);
+    });
+
+    // Selected things that are hidden are drawn see-through (`hidden_selection.dart`): the viewport is handed them apart from what it shows.
+    testWidgets('hidden bodies, sketches and planes reach the viewport on their own, and a hidden sketch whose row is selected is named', (
+      tester,
+    ) async {
+      final Map<String, dynamic> plane = {
+        'type': 'create_plane',
+        'id': 'feature-3',
+        'locked': false,
+        'produces': 'plane',
+        'origin': [0.0, 0.0, 5.0],
+        'normal': [0.0, 0.0, 1.0],
+        'x_axis': [1.0, 0.0, 0.0],
+        'y_axis': [0.0, 1.0, 0.0],
+      };
+      final backend = _FakeDocumentBackend(
+        seedFeatures: [
+          {'type': 'sketch', 'id': 'feature-1', 'sketch_id': 'sketch-1', 'locked': true, 'produces': 'sketch'},
+          {'type': 'extrude', 'id': 'feature-2', 'locked': false, 'produces': 'body'},
+          plane,
+        ],
+      )..meshBodies = [
+          {'body_id': 'feature-2', 'source': 'computed', 'mesh': _FakeDocumentBackend._placeholderMesh},
+        ];
+      await pumpScreen(tester, backend, sketchesHaveALine: true);
+      PartViewport viewport() => tester.widget<PartViewport>(find.byType(PartViewport));
+      expect(viewport().bodies, hasLength(1));
+      expect(viewport().hiddenBodies, isEmpty);
+      expect(viewport().hiddenCreatePlanes, isEmpty);
+      expect(viewport().hiddenSketchGeometries, isEmpty);
+
+      await openPanel(tester);
+      for (final id in ['body', 'plane', 'sketch']) {
+        await tapChip(tester, id);
+        await settleRequests(tester);
+      }
+      await _settleSheet(tester);
+      expect(viewport().bodies, isEmpty);
+      expect(viewport().hiddenBodies.map((b) => b.bodyId), ['feature-2']);
+      expect(viewport().createPlanes, isEmpty);
+      expect(viewport().hiddenCreatePlanes.keys, ['feature-3']);
+      expect(viewport().sketchGeometries, isEmpty);
+      expect(viewport().hiddenSketchGeometries.keys, ['feature-1']);
+      expect(viewport().selectedHiddenSketchId, isNull);
+
+      await tester.tap(find.byKey(const ValueKey('vis-close')));
+      await _settleSheet(tester);
+      await tapQuickButton(tester, 'quick-tree-fab');
+      await _settleSheet(tester);
+      await tester.tap(find.text('Sketch 1'));
+      await tester.pump(const Duration(milliseconds: 400)); // (a row waits for a second tap)
+      await _settleSheet(tester);
+      expect(viewport().selectedHiddenSketchId, 'feature-1');
+      await tester.tap(find.text('Extrude 1'));
+      await tester.pump(const Duration(milliseconds: 400)); // (a row waits for a second tap)
+      await _settleSheet(tester);
+      expect(viewport().selectedHiddenSketchId, isNull);
+      expect(viewport().selectedEntities.map((e) => e.bodyId), contains('feature-2'), reason: 'the hidden body is selected, so it is drawn');
+    });
+
+    testWidgets('a hidden default plane stays drawn while its row is selected, not only while its sheet is open', (tester) async {
+      final backend = _FakeDocumentBackend(seedFeatures: twoSketches)..hiddenOriginByPart['part-1'] = {'XZ'};
+      await pumpScreen(tester, backend, initialPartId: 'part-1');
+      PartViewport viewport() => tester.widget<PartViewport>(find.byType(PartViewport));
+      await tapQuickButton(tester, 'quick-tree-fab');
+      await _settleSheet(tester);
+      await tester.tap(find.text('Origin'));
+      await _settleSheet(tester);
+      expect(viewport().selectedPlane, isNull);
+      await tester.tap(find.text('XZ plane'));
+      await tester.pump(const Duration(milliseconds: 400)); // (a row waits for a second tap)
+      await _settleSheet(tester);
+      expect(viewport().selectedPlane, ReferencePlaneKind.xz);
+      Navigator.of(tester.element(find.text('New Sketch on XZ'))).pop();
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('New Sketch on XZ'), findsNothing);
+      expect(viewport().selectedPlane, ReferencePlaneKind.xz);
+      expect(viewport().hiddenReferencePlanes, {ReferencePlaneKind.xz}, reason: 'still hidden');
+      viewport().onBackgroundTap();
+      await tester.pump();
+      expect(viewport().selectedPlane, isNull, reason: 'an empty tap lets go of it');
     });
 
     testWidgets('a plane pick shows hidden created planes while it lasts, with the chip locked, and hides them again', (
@@ -8985,6 +9086,79 @@ void main() {
 
       expect(backend.meshRequests.length, greaterThan(rootMeshRequestsBeforeFocus));
       expect(backend.featuresGetCount, greaterThan(rootFeaturesGetCountBeforeFocus));
+    });
+
+    testWidgets("a hidden default plane selected in the focused Part is not drawn as the root's after Exit Focus", (tester) async {
+      final backend = _FakeDocumentBackend(seedOccurrences: [
+        {
+          'id': 'occ-1',
+          'external_ref': 'parts/bracket.didsa',
+          'resolved_part_id': 'part-2',
+          'name_override': null,
+          'transform': {
+            'translation': [5.0, 0.0, 0.0],
+            'rotation_axis': [0.0, 0.0, 1.0],
+            'rotation_angle_degrees': 0.0,
+          },
+          'suppressed': false,
+          'hidden': false,
+        },
+      ])
+        ..hiddenOriginByPart['part-1'] = {'XZ'};
+      final sketchBackend = _FakeSketchBackend();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PartScreen(
+            initialPartId: 'part-1',
+            documentApi: DocumentApiClient(httpClient: MockClient((request) async => backend.handle(request))),
+            sketchApiFactory: () => SketchApiClient(httpClient: MockClient((r) async => sketchBackend.handle(r))),
+          ),
+        ),
+      );
+      await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
+      PartViewport viewport() => tester.widget<PartViewport>(find.byType(PartViewport));
+      Future<void> settle() async {
+        for (var i = 0; i < 6; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
+
+      await switchLens(tester, 'Assembly');
+      final panel = _TreeProbe(tester);
+      await panel.onOccurrenceLongPress(panel.occurrences.single);
+      await settle();
+      await tester.tap(find.byTooltip('More actions'));
+      await settle();
+      await tester.tap(find.text('Make Focus'));
+      await settle();
+      await switchLens(tester, 'Part');
+      await settle();
+      final origin = panel.model.visibleRows().firstWhere((r) => r.label == 'Origin' && r.live);
+      if (!panel.model.visibleRows().any((r) => r.label == 'XZ plane' && r.live)) {
+        panel.model.toggle(origin.key);
+        await settle();
+      }
+      await panel.tapRow(panel.model.visibleRows().firstWhere((r) => r.label == 'XZ plane' && r.live).key);
+      await settle();
+      Navigator.of(tester.element(find.text('New Sketch on XZ'))).pop();
+      await settle();
+      expect(viewport().selectedPlane, ReferencePlaneKind.xz);
+
+      await _TreeProbe(tester).exitFocus();
+      await settle();
+      expect(viewport().hiddenReferencePlanes, contains(ReferencePlaneKind.xz), reason: 'still hidden');
+      expect(viewport().selectedPlane, isNull);
+
+      // Let go of, not only out of sight: back in the same part it is still not selected.
+      await switchLens(tester, 'Assembly');
+      await settle();
+      await panel.onOccurrenceLongPress(panel.occurrences.single);
+      await settle();
+      await tester.tap(find.byTooltip('More actions'));
+      await settle();
+      await tester.tap(find.text('Make Focus'));
+      await settle();
+      expect(viewport().selectedPlane, isNull);
     });
 
     // Colour-during-focus fix (`docs/assembly-scope.md`): before this fix,

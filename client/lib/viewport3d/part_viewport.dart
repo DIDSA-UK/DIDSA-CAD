@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data' show Float32List;
 
-import 'package:flutter/foundation.dart' show ValueListenable, setEquals;
+import 'package:flutter/foundation.dart' show ValueListenable, listEquals, mapEquals, setEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:material_ui/material_ui.dart';
@@ -12,6 +12,7 @@ import 'package:vector_math/vector_math.dart' as vm;
 
 import '../api/document_api_client.dart';
 import 'gpu_unavailable.dart';
+import 'hidden_selection.dart';
 import '../appearance/appearance_look.dart';
 import '../assembly/occurrence_visibility.dart' show isOccurrencePathWithinFocus, pathEquals, soloFocusShowsInstance;
 import '../sketch/sketch_controller.dart' show ConstraintOverlayItem;
@@ -893,8 +894,18 @@ class PartViewport extends StatefulWidget {
   final Set<String> highlightedInstanceKeys;
 
   /// E2: also highlight the live part's own bodies (the tree's root row stands for everything, and the live part's bodies are not
-  /// placed instances, so [highlightedInstanceKeys] cannot name them). Hidden bodies are not drawn, so not lit.
+  /// placed instances, so [highlightedInstanceKeys] cannot name them). Hidden ones ([hiddenBodies]) are ghosted, as any hidden selection.
   final bool highlightOwnBodies;
+
+  /// What is hidden in the live part and so left out of [bodies], [sketchGeometries] and [createPlanes]. Never drawn, hovered or picked as
+  /// such: only what of it is selected is drawn, see-through (`hidden_selection.dart`), so a hidden thing picked in the tree can be found
+  /// and one hidden while selected no longer looks as if it were still there. A hidden placed instance is in [assemblyInstances] already.
+  final List<BodyMeshDto> hiddenBodies;
+  final Map<String, SketchGeometry3D> hiddenSketchGeometries;
+  final Map<String, ResolvedPlaneGeometry> hiddenCreatePlanes;
+
+  /// The sketch of [hiddenSketchGeometries] whose tree row is selected (a sketch row selects no entity), or null.
+  final String? selectedHiddenSketchId;
 
   /// C4 (#12): what the tree row under the pointer lights. A separate input from [highlightOverride] (Select Other): it dims nothing and
   /// changes no selection. Not drawn while Select Other is open or a component gizmo is being dragged.
@@ -1215,6 +1226,10 @@ class PartViewport extends StatefulWidget {
     this.selectedEntities = const {},
     this.highlightedInstanceKeys = const {},
     this.highlightOwnBodies = false,
+    this.hiddenBodies = const [],
+    this.hiddenSketchGeometries = const {},
+    this.hiddenCreatePlanes = const {},
+    this.selectedHiddenSketchId,
     this.treeHover,
     this.onHoverOccurrenceChanged,
     this.onSelectionToggle,
@@ -1349,6 +1364,12 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   Set<String> get debugAssemblyInstanceEdgesNodeKeys => _assemblyInstanceEdgesNodes.keys.toSet();
   @visibleForTesting
   Object? get debugSelectedFacesNode => _selectedFacesNode;
+
+  /// The see-through nodes of what is selected and hidden (faces, outlines, lines, points).
+  @visibleForTesting
+  List<Object> get debugHiddenSelectionNodes => [..._ghostNodes, ..._ghostPolylineNodes];
+  @visibleForTesting
+  Set<String> get debugCreatePlaneNodeIds => _createPlaneNodes.keys.toSet();
 
   /// C4: how many nodes light [PartViewport.treeHover] now.
   int get debugTreeHoverNodeCount => _treeHoverNodes.length;
@@ -2021,6 +2042,15 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// kept hover hit is still under it.
   Offset? _pointerExitedAt;
   Node? _selectedFacesNode;
+
+  /// The ghosts of what is selected and hidden (`hidden_selection.dart`), rebuilt with the selected nodes. The polyline ones also need the
+  /// painter's per-frame `updateForCamera`.
+  final List<Node> _ghostNodes = [];
+  final List<Node> _ghostPolylineNodes = [];
+
+  /// Each ghosted mesh's geometry in the mesh's own space, so a hidden component dragged by the gizmo only moves nodes. Holds just the
+  /// meshes ghosted now.
+  Map<MeshDto, _GhostGeom> _ghostGeometry = Map.identity();
   Node? _selectedEdgesNode;
   Node? _selectedVerticesNode;
   // On-device feedback ("dynamic highlight is not showing up on sketch
@@ -2407,6 +2437,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       setState(_syncSelectedEntityNodes);
     }
     if (widget.createPlanes != oldWidget.createPlanes ||
+        widget.hiddenCreatePlanes != oldWidget.hiddenCreatePlanes ||
         widget.selectedCreatePlaneFeatureId != oldWidget.selectedCreatePlaneFeatureId ||
         widget.selectedEntities != oldWidget.selectedEntities) {
       setState(_syncCreatePlaneNodes);
@@ -2527,6 +2558,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     if (widget.selectedEntities != oldWidget.selectedEntities ||
         widget.highlightOwnBodies != oldWidget.highlightOwnBodies ||
         ownBodiesStale ||
+        _hiddenSelectionChanged(oldWidget) ||
         !setEquals(widget.highlightedInstanceKeys, oldWidget.highlightedInstanceKeys)) {
       // Fix 2: re-adding the hover node *after* the selected nodes (rather
       // than leaving it wherever it last landed in the Scene's node list)
@@ -3257,7 +3289,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       scene.remove(node);
     }
     _assemblyInstanceEdgesNodes = {};
-    _edgeEntries.removeWhere((e) => e.instances);
+    _edgeEntries.removeWhere((e) => e.instances && !e.ghost);
     _instanceEdgeCache.beginPass();
     try {
       if (!widget.renderMode.showsEdges) return;
@@ -3506,7 +3538,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       scene.remove(node);
     }
     _edgesNodes = {};
-    _edgeEntries.removeWhere((e) => !e.instances);
+    _edgeEntries.removeWhere((e) => !e.instances && !e.ghost);
     _rootEdgeCache.beginPass();
     try {
       if (!widget.renderMode.showsEdges) return;
@@ -3676,8 +3708,12 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     final focusTransform = widget.focusWorldTransformMatrix;
     _planeNodes = {
       for (final plane in ReferencePlaneKind.values)
-        if (!widget.hiddenReferencePlanes.contains(plane))
-          plane: buildReferencePlaneNode(plane, selected: _isPlaneSelected(plane))
+        if (!widget.hiddenReferencePlanes.contains(plane) || _isPlaneSelected(plane))
+          plane: buildReferencePlaneNode(
+            plane,
+            selected: _isPlaneSelected(plane),
+            ghost: widget.hiddenReferencePlanes.contains(plane),
+          )
             ..localTransform = focusTransform == null ? plane.localTransform : focusTransform * plane.localTransform,
     };
     for (final node in _planeNodes.values) {
@@ -3760,7 +3796,10 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     // reasoning for its own Bodies.
     final focusTransform = widget.focusWorldTransformMatrix ?? vm.Matrix4.identity();
     _createPlaneNodes = {
-      for (final entry in widget.createPlanes.entries)
+      for (final entry in [
+        ...widget.createPlanes.entries,
+        ...widget.hiddenCreatePlanes.entries.where((e) => _isCreatePlaneSelected(e.key)),
+      ])
         entry.key: (buildCreatePlaneNode(
           entry.key,
           entry.value.origin,
@@ -3768,6 +3807,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
           entry.value.yAxis,
           entry.value.normal,
           selected: _isCreatePlaneSelected(entry.key),
+          ghost: !widget.createPlanes.containsKey(entry.key),
         )..localTransform = focusTransform * _createPlaneNodeLocalTransform(entry.value)),
     };
     for (final node in _createPlaneNodes.values) {
@@ -7185,7 +7225,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     for (final entity in hover.entities) {
       if (entity.occurrenceId.isEmpty) {
         // What a live feature made, unless it is not drawn (a hidden feature's body, or every body hidden).
-        if (widget.bodiesHidden || (entity.bodyId.isNotEmpty && _bodyFor(entity.bodyId)?.hidden == true)) continue;
+        if (widget.bodiesHidden || (entity.bodyId.isNotEmpty && _hiddenBodyFor(entity.bodyId) != null)) continue;
       } else if (shownInstanceKeys({entity.occurrenceId}, widget.assemblyInstances).isEmpty) {
         continue; // X4 (C4-7): a face of a hidden placement is not drawn, so it is not lit
       }
@@ -7249,6 +7289,48 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       if (body.bodyId == bodyId) return body;
     }
     return null;
+  }
+
+  /// [_bodyFor]'s counterpart in [PartViewport.hiddenBodies].
+  BodyMeshDto? _hiddenBodyFor(String bodyId) {
+    for (final body in widget.hiddenBodies) {
+      if (body.bodyId == bodyId) return body;
+    }
+    return null;
+  }
+
+  /// Whether what [entity] names is hidden, so its selected look is the ghost. ([hiddenInstances]: [hiddenInstanceKeys].)
+  bool _isHiddenSelection(SelectionEntityRef entity, Set<String> hiddenInstances) {
+    if (entity.occurrenceId.isNotEmpty) return hiddenInstances.contains(entity.occurrenceId);
+    if (entity.sketchFeatureId.isNotEmpty) return !widget.sketchGeometries.containsKey(entity.sketchFeatureId);
+    return entity.bodyId.isNotEmpty && (widget.bodiesHidden || _bodyFor(entity.bodyId) == null);
+  }
+
+  /// What the ghosts are made from changed: something selected was hidden or shown, or a hidden body or sketch that is selected came with
+  /// new geometry. (A move of a placed instance is [_highlightedOccurrenceMoved]'s.)
+  bool _hiddenSelectionChanged(PartViewport old) {
+    final keys = {
+      for (final e in widget.selectedEntities)
+        if (e.occurrenceId.isNotEmpty) e.occurrenceId,
+      ...widget.highlightedInstanceKeys,
+    };
+    if (keys.isNotEmpty &&
+        (!identical(widget.assemblyInstances, old.assemblyInstances) || !listEquals(widget.focusedOccurrencePath, old.focusedOccurrencePath))) {
+      final before = hiddenInstanceKeys(old.assemblyInstances, focusedPath: old.focusedOccurrencePath);
+      final now = hiddenInstanceKeys(widget.assemblyInstances, focusedPath: widget.focusedOccurrencePath);
+      if (keys.any((k) => before.contains(k) != now.contains(k))) return true;
+    }
+    if (widget.highlightOwnBodies || widget.selectedEntities.any((e) => e.occurrenceId.isEmpty && e.bodyId.isNotEmpty)) {
+      if (widget.bodiesHidden != old.bodiesHidden || bodyListsDiffer(widget.hiddenBodies, old.hiddenBodies)) return true;
+    }
+    if (widget.selectedHiddenSketchId != old.selectedHiddenSketchId) return true;
+    // The focused part moved, or the focus did: its ghosts are placed by this.
+    if (widget.focusWorldTransformMatrix != old.focusWorldTransformMatrix &&
+        (widget.selectedHiddenSketchId != null || (widget.hiddenBodies.isNotEmpty && widget.selectedEntities.any((e) => e.occurrenceId.isEmpty)))) {
+      return true;
+    }
+    return (widget.selectedHiddenSketchId != null || widget.selectedEntities.any((e) => e.sketchFeatureId.isNotEmpty)) &&
+        !mapEquals(widget.hiddenSketchGeometries, old.hiddenSketchGeometries);
   }
 
   /// Occurrence keys (joined `occurrencePath`s) whose highlight is currently
@@ -7364,7 +7446,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// was supposedly outlining had moved to [focusWorldTransformMatrix].
   (BodyMeshDto, vm.Matrix4)? _bodyAndTransformFor(SelectionEntityRef entity) {
     if (entity.occurrenceId.isEmpty) {
-      final body = _bodyFor(entity.bodyId);
+      final body = _bodyFor(entity.bodyId) ?? _hiddenBodyFor(entity.bodyId);
       return body == null ? null : (body, widget.focusWorldTransformMatrix ?? vm.Matrix4.identity());
     }
     return _bodyForOccurrence(entity.occurrenceId, entity.bodyId);
@@ -7391,10 +7473,23 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     _selectedVerticesNode = null;
     _selectedActiveSketchEdgesNode = null;
     _selectedActiveSketchVerticesNode = null;
+    for (final node in [..._ghostNodes, ..._ghostPolylineNodes]) {
+      scene.remove(node);
+    }
+    _ghostNodes.clear();
+    _ghostPolylineNodes.clear();
+    _edgeEntries.removeWhere((e) => e.ghost);
+    final previousGhosts = _ghostGeometry;
+    _ghostGeometry = Map.identity();
 
-    final faceTriangles = <(vm.Vector3, vm.Vector3, vm.Vector3)>[];
-    final edgeSegments = <(vm.Vector3, vm.Vector3)>[];
-    final vertexPositions = <vm.Vector3>[];
+    final shownFaceTriangles = <(vm.Vector3, vm.Vector3, vm.Vector3)>[];
+    final shownEdgeSegments = <(vm.Vector3, vm.Vector3)>[];
+    final shownVertexPositions = <vm.Vector3>[];
+    // What is selected but hidden goes here instead, and whole bodies to [_addGhost] (`hidden_selection.dart`).
+    final ghostFaceTriangles = <(vm.Vector3, vm.Vector3, vm.Vector3)>[];
+    final ghostEdgeSegments = <(vm.Vector3, vm.Vector3)>[];
+    final ghostVertexPositions = <vm.Vector3>[];
+    final hiddenInstances = hiddenInstanceKeys(widget.assemblyInstances, focusedPath: widget.focusedOccurrencePath);
     // On-device feedback ("dynamic highlight is not showing up on sketch
     // entities behind a body"): sketch*-kind entities belonging to the
     // actively-edited Sketch feed these two separate accumulators instead,
@@ -7413,7 +7508,21 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     // triangle list is costly); it is rebuilt once when the drag ends.
     final draggingComponent = _componentGizmoDragHandle != null;
     for (final entity in widget.selectedEntities) {
+      final ghost = _isHiddenSelection(entity, hiddenInstances);
+      if (ghost && entity.kind == SelectionEntityKind.component) {
+        // Also during a drag: the ghost is all there is to see of it, and moving it is cheap.
+        _addInstanceGhosts(scene, entity.occurrenceId, previousGhosts);
+        continue;
+      }
       if (draggingComponent && entity.occurrenceId.isNotEmpty) continue;
+      if (ghost && entity.kind == SelectionEntityKind.body) {
+        final resolved = _bodyAndTransformFor(entity);
+        if (resolved != null) _addGhost(scene, resolved.$1.mesh, resolved.$2, previousGhosts);
+        continue;
+      }
+      final faceTriangles = ghost ? ghostFaceTriangles : shownFaceTriangles;
+      final edgeSegments = ghost ? ghostEdgeSegments : shownEdgeSegments;
+      final vertexPositions = ghost ? ghostVertexPositions : shownVertexPositions;
       switch (entity.kind) {
         // Bug fix (bug report: "on child parts, dynamic highlight is not
         // working on edges"): same [_bodyAndTransformFor] fix
@@ -7465,7 +7574,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
             }
           }
         case SelectionEntityKind.sketchPoint:
-          final geometry = widget.sketchGeometries[entity.sketchFeatureId];
+          final geometry = _selectedSketchGeometry(entity.sketchFeatureId);
           final index = geometry?.pointIds.indexOf(entity.sketchEntityId) ?? -1;
           if (geometry != null && index != -1) {
             (isActiveSketchEntity(entity) ? vertexPositionsActiveSketch : vertexPositions)
@@ -7477,7 +7586,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
             }
           }
         case SelectionEntityKind.sketchLine:
-          final geometry = widget.sketchGeometries[entity.sketchFeatureId];
+          final geometry = _selectedSketchGeometry(entity.sketchFeatureId);
           if (geometry != null) {
             final target = isActiveSketchEntity(entity) ? edgeSegmentsActiveSketch : edgeSegments;
             for (var i = 0; i < geometry.lineIds.length; i++) {
@@ -7487,7 +7596,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
             }
           }
         case SelectionEntityKind.sketchCircle:
-          final geometry = widget.sketchGeometries[entity.sketchFeatureId];
+          final geometry = _selectedSketchGeometry(entity.sketchFeatureId);
           if (geometry != null) {
             final target = isActiveSketchEntity(entity) ? edgeSegmentsActiveSketch : edgeSegments;
             for (var i = 0; i < geometry.circleIds.length; i++) {
@@ -7497,7 +7606,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
             }
           }
         case SelectionEntityKind.sketchArc:
-          final geometry = widget.sketchGeometries[entity.sketchFeatureId];
+          final geometry = _selectedSketchGeometry(entity.sketchFeatureId);
           if (geometry != null) {
             final target = isActiveSketchEntity(entity) ? edgeSegmentsActiveSketch : edgeSegments;
             for (var i = 0; i < geometry.arcIds.length; i++) {
@@ -7507,7 +7616,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
             }
           }
         case SelectionEntityKind.sketchEllipse:
-          final geometry = widget.sketchGeometries[entity.sketchFeatureId];
+          final geometry = _selectedSketchGeometry(entity.sketchFeatureId);
           if (geometry != null) {
             final target = isActiveSketchEntity(entity) ? edgeSegmentsActiveSketch : edgeSegments;
             for (var i = 0; i < geometry.ellipseIds.length; i++) {
@@ -7517,7 +7626,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
             }
           }
         case SelectionEntityKind.sketchEllipseArc:
-          final geometry = widget.sketchGeometries[entity.sketchFeatureId];
+          final geometry = _selectedSketchGeometry(entity.sketchFeatureId);
           if (geometry != null) {
             for (var i = 0; i < geometry.ellipseArcIds.length; i++) {
               if (geometry.ellipseArcIds[i] == entity.sketchEntityId) {
@@ -7526,7 +7635,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
             }
           }
         case SelectionEntityKind.sketchSpline:
-          final geometry = widget.sketchGeometries[entity.sketchFeatureId];
+          final geometry = _selectedSketchGeometry(entity.sketchFeatureId);
           if (geometry != null) {
             final target = isActiveSketchEntity(entity) ? edgeSegmentsActiveSketch : edgeSegments;
             for (var i = 0; i < geometry.splineIds.length; i++) {
@@ -7543,7 +7652,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
           // more per hole - see `sketch_geometry_3d.dart`'s own
           // `textPolygons` doc comment), all correctly picked up by this
           // same "append every matching index" loop, not just the first.
-          final geometry = widget.sketchGeometries[entity.sketchFeatureId];
+          final geometry = _selectedSketchGeometry(entity.sketchFeatureId);
           if (geometry != null) {
             final target = isActiveSketchEntity(entity) ? edgeSegmentsActiveSketch : edgeSegments;
             for (var i = 0; i < geometry.textIds.length; i++) {
@@ -7574,28 +7683,56 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       }
     }
 
-    if (!draggingComponent) {
-      final alreadyDrawn = {
-        for (final e in widget.selectedEntities)
-          if (e.kind == SelectionEntityKind.component) e.occurrenceId,
-      };
-      for (final key in widget.highlightedInstanceKeys) {
-        if (!alreadyDrawn.contains(key)) faceTriangles.addAll(_worldTrianglesForOccurrence(key));
-      }
-      if (widget.highlightOwnBodies) {
-        faceTriangles.addAll(ownBodyHighlightTriangles(widget.bodies,
-            bodiesHidden: widget.bodiesHidden, transform: widget.focusWorldTransformMatrix));
+    final alreadyDrawn = {
+      for (final e in widget.selectedEntities)
+        if (e.kind == SelectionEntityKind.component) e.occurrenceId,
+    };
+    for (final key in widget.highlightedInstanceKeys) {
+      if (alreadyDrawn.contains(key)) continue;
+      if (hiddenInstances.contains(key)) {
+        _addInstanceGhosts(scene, key, previousGhosts);
+      } else if (!draggingComponent) {
+        shownFaceTriangles.addAll(_worldTrianglesForOccurrence(key));
       }
     }
+    if (!draggingComponent && widget.highlightOwnBodies) {
+      shownFaceTriangles.addAll(ownBodyHighlightTriangles(widget.bodies,
+          bodiesHidden: widget.bodiesHidden, transform: widget.focusWorldTransformMatrix));
+      for (final body in widget.hiddenBodies) {
+        if (isRenderableAssemblyBody(body)) {
+          _addGhost(scene, body.mesh, widget.focusWorldTransformMatrix ?? vm.Matrix4.identity(), previousGhosts);
+        }
+      }
+    }
+    final hiddenSketch = widget.hiddenSketchGeometries[widget.selectedHiddenSketchId];
+    if (hiddenSketch != null) {
+      // Placed like a shown sketch ([_syncSketchNodes]): its geometry is the focused part's own, the ghost lines are the world's.
+      ghostEdgeSegments.addAll(placeSegments(
+        [
+          ...hiddenSketch.lineSegments,
+          for (final outline in [
+            ...hiddenSketch.circlePolygons,
+            ...hiddenSketch.arcPolylines,
+            ...hiddenSketch.ellipsePolygons,
+            ...hiddenSketch.ellipseArcPolylines,
+            ...hiddenSketch.splinePolylines,
+            ...hiddenSketch.textPolygons,
+          ])
+            ..._polygonSegments(outline),
+        ],
+        widget.focusWorldTransformMatrix,
+      ));
+    }
+    _addGhostPieces(scene, ghostFaceTriangles, ghostEdgeSegments, ghostVertexPositions);
 
-    if (faceTriangles.isNotEmpty) {
+    if (shownFaceTriangles.isNotEmpty) {
       // On-device feedback ("dynamic face[s] hilight is not working"): see
       // [biasTrianglesAlongNormal]'s own doc comment - the embedded 3D
       // sketcher's Body opacity defaults below 100%, which routes the
       // Body's own material onto the translucent pass and its unreliable
       // depth test, so an un-biased highlight sitting exactly on the
       // Body's own surface can get redrawn over.
-      final biasedTriangles = biasTrianglesAlongNormal(faceTriangles, kEdgeDepthBias);
+      final biasedTriangles = biasTrianglesAlongNormal(shownFaceTriangles, kEdgeDepthBias);
       // Reverted (on-device feedback: "major regression to highlighting a
       // face or body when selected... odd translucent appearance and the
       // edges lose visibility"): `alwaysOnTop: true` was added here to fix
@@ -7626,21 +7763,21 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       scene.add(node);
       _selectedFacesNode = node;
       debugPrint(
-        '[PartViewport][RenderDebug] selected faces: triangles=${faceTriangles.length} '
+        '[PartViewport][RenderDebug] selected faces: triangles=${shownFaceTriangles.length} '
         'cameraDistance=${_camera.distance}',
       );
     }
-    if (edgeSegments.isNotEmpty) {
+    if (shownEdgeSegments.isNotEmpty) {
       final node = buildMeshEdgesNode(
-        edgeSegments,
+        shownEdgeSegments,
         color: _selectedEdgeColor,
         width: kHighlightEdgeStrokeWidth,
       );
       scene.add(node);
       _selectedEdgesNode = node;
     }
-    if (vertexPositions.isNotEmpty) {
-      final node = buildVertexMarkersNode(vertexPositions, color: _selectedColor);
+    if (shownVertexPositions.isNotEmpty) {
+      final node = buildVertexMarkersNode(shownVertexPositions, color: _selectedColor);
       scene.add(node);
       _selectedVerticesNode = node;
     }
@@ -7658,6 +7795,102 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       final node = buildVertexMarkersNode(vertexPositionsActiveSketch, color: _selectedColor, alwaysOnTop: true);
       scene.add(node);
       _selectedActiveSketchVerticesNode = node;
+    }
+  }
+
+  /// A selected sketch entity's sketch, shown or hidden.
+  SketchGeometry3D? _selectedSketchGeometry(String featureId) =>
+      widget.sketchGeometries[featureId] ?? widget.hiddenSketchGeometries[featureId];
+
+  /// Ghosts every body of the hidden placed instance [occurrenceKey].
+  void _addInstanceGhosts(Scene scene, String occurrenceKey, Map<MeshDto, _GhostGeom> previous) {
+    final instance = widget.assemblyInstances.where((i) => i.occurrencePath.join('/') == occurrenceKey).firstOrNull;
+    if (instance == null) return;
+    final transform = matrix4FromRigidTransform(instance.worldTransform);
+    for (final part in widget.assemblyGeometry) {
+      if (part.partId != instance.partId) continue;
+      for (final body in part.bodies) {
+        if (isRenderableAssemblyBody(body)) _addGhost(scene, body.mesh, transform, previous);
+      }
+    }
+  }
+
+  /// Adds the ghost of one hidden, selected mesh placed by [transform]: see-through faces and an outline of its real edges, in the colour a
+  /// selected body has. The outline follows no render mode: without it a see-through body of one flat colour is only a silhouette.
+  void _addGhost(Scene scene, MeshDto mesh, vm.Matrix4 transform, Map<MeshDto, _GhostGeom> previous) {
+    final geom = _ghostGeometry[mesh] ??= previous[mesh] ??
+        () {
+          final triangles = trianglesFromMesh(mesh);
+          return _GhostGeom(
+            faces: triangles.isEmpty ? null : highlightFacesGeometry(biasTrianglesAlongNormal(triangles, kEdgeDepthBias)),
+            edges: _edgeGeomFor(edgePositions(mesh.edges)),
+          );
+        }();
+    final color = _highContrastFaceHighlightColor();
+    final faces = geom.faces;
+    if (faces != null) {
+      final node = buildGhostFacesNode(
+        faces,
+        color: hiddenSelectionColor(color, kHiddenSelectionFaceOpacity),
+        transform: transform,
+      );
+      scene.add(node);
+      _ghostNodes.add(node);
+    }
+    final edges = geom.edges.geometry;
+    if (edges != null) {
+      final node = buildBatchedEdgesNode(edges, color: color)..localTransform = transform;
+      scene.add(node);
+      _ghostNodes.add(node);
+      _edgeEntries.add(
+        _EdgeEntry(
+          node: node,
+          geometry: edges,
+          base: transform,
+          worldCentre: transform.transformed3(geom.edges.localCentre),
+          segmentCount: geom.edges.segmentCount,
+          biased: false,
+          instances: false,
+          ghost: true,
+        ),
+      );
+    }
+  }
+
+  /// Adds the ghosts of single faces, edges, curves, sketch lines and points that are selected and hidden (world space).
+  void _addGhostPieces(
+    Scene scene,
+    List<(vm.Vector3, vm.Vector3, vm.Vector3)> faces,
+    List<(vm.Vector3, vm.Vector3)> edges,
+    List<vm.Vector3> vertices,
+  ) {
+    if (faces.isNotEmpty) {
+      final node = buildGhostFacesNode(
+        highlightFacesGeometry(biasTrianglesAlongNormal(faces, kEdgeDepthBias)),
+        color: hiddenSelectionColor(_highContrastFaceHighlightColor(), kHiddenSelectionFaceOpacity),
+        transform: vm.Matrix4.identity(),
+      );
+      scene.add(node);
+      _ghostNodes.add(node);
+    }
+    if (edges.isNotEmpty) {
+      final node = buildMeshEdgesNode(
+        edges,
+        color: hiddenSelectionColor(_selectedEdgeColor, kHiddenSelectionLineOpacity),
+        width: kHighlightEdgeStrokeWidth,
+        translucent: true,
+      );
+      scene.add(node);
+      _ghostPolylineNodes.add(node);
+    }
+    if (vertices.isNotEmpty) {
+      final node = buildVertexMarkersNode(
+        vertices,
+        color: hiddenSelectionColor(_selectedColor, kHiddenSelectionLineOpacity),
+        translucent: true,
+      );
+      scene.add(node);
+      _ghostPolylineNodes.add(node);
     }
   }
 
@@ -8113,6 +8346,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
                       ..._createPlaneNodes.values,
                       if (_hoverNode != null) _hoverNode!,
                       if (_selectedEdgesNode != null) _selectedEdgesNode!,
+                      ..._ghostPolylineNodes,
                       if (_selectedVerticesNode != null) _selectedVerticesNode!,
                       if (_selectedActiveSketchEdgesNode != null) _selectedActiveSketchEdgesNode!,
                       if (_selectedActiveSketchVerticesNode != null) _selectedActiveSketchVerticesNode!,
@@ -8123,7 +8357,8 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
               ),
             ),
             // Origin O3a: the Origin point and axes at world zero, a screen-constant size, over the scene.
-            if (widget.sketchPlaneBasis == null && widget.hiddenOriginItems.length < 4)
+            if (widget.sketchPlaneBasis == null &&
+                (widget.hiddenOriginItems.length < 4 || originItemIdsOf(widget.selectedEntities).isNotEmpty))
               IgnorePointer(
                 child: CustomPaint(
                   key: const ValueKey('origin-items'),
@@ -8614,6 +8849,7 @@ class _EdgeEntry {
     required this.segmentCount,
     required this.biased,
     required this.instances,
+    this.ghost = false,
   });
 
   final Node node;
@@ -8629,4 +8865,15 @@ class _EdgeEntry {
 
   /// Placed-instance edges (true) or the root Part's own (false).
   final bool instances;
+
+  /// The outline of a hidden selection ([PartViewportState._ghostNodes]): it comes and goes with the selection, not with the edges.
+  final bool ghost;
+}
+
+/// One mesh's ghost: its faces and its edges, both in the mesh's own space.
+class _GhostGeom {
+  _GhostGeom({required this.faces, required this.edges});
+
+  final UnskinnedGeometry? faces;
+  final _EdgeGeom edges;
 }
