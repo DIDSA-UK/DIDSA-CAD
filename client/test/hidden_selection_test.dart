@@ -40,4 +40,13 @@ void main() {
     expect(originItemDrawn('x', hidden: {'x'}, selected: {'x'}), isTrue);
     expect(originItemDrawn('y', hidden: {'x', 'y'}, selected: {'x'}), isFalse);
   });
+
+  test("a hidden sketch's lines are placed with the focused part", () {
+    final segments = [(vm.Vector3(0, 0, 0), vm.Vector3(10, 0, 0))];
+    expect(placeSegments(segments, null), segments);
+    final placed = placeSegments(segments, vm.Matrix4.translationValues(100, 0, 0)..rotateZ(1.5707963267948966));
+    expect(placed.single.$1.distanceTo(vm.Vector3(100, 0, 0)), lessThan(1e-4));
+    expect(placed.single.$2.distanceTo(vm.Vector3(100, 10, 0)), lessThan(1e-4));
+    expect(segments.single.$2, vm.Vector3(10, 0, 0), reason: 'the sketch itself is not moved');
+  });
 }

@@ -24,3 +24,7 @@ Set<String> hiddenInstanceKeys(List<AssemblyOccurrenceInstanceDto> instances, {L
       for (final i in instances)
         if (i.hidden && !(focusedPath.isNotEmpty && pathEquals(i.occurrencePath, focusedPath))) i.occurrencePath.join('/'),
     };
+
+/// [segments] (a part's own geometry) placed by [transform], or as they are without one.
+List<(vm.Vector3, vm.Vector3)> placeSegments(List<(vm.Vector3, vm.Vector3)> segments, vm.Matrix4? transform) =>
+    transform == null ? segments : [for (final (a, b) in segments) (transform.transformed3(a), transform.transformed3(b))];

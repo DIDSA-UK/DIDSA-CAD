@@ -9088,6 +9088,68 @@ void main() {
       expect(backend.featuresGetCount, greaterThan(rootFeaturesGetCountBeforeFocus));
     });
 
+    testWidgets("a hidden default plane selected in the focused Part is not drawn as the root's after Exit Focus", (tester) async {
+      final backend = _FakeDocumentBackend(seedOccurrences: [
+        {
+          'id': 'occ-1',
+          'external_ref': 'parts/bracket.didsa',
+          'resolved_part_id': 'part-2',
+          'name_override': null,
+          'transform': {
+            'translation': [5.0, 0.0, 0.0],
+            'rotation_axis': [0.0, 0.0, 1.0],
+            'rotation_angle_degrees': 0.0,
+          },
+          'suppressed': false,
+          'hidden': false,
+        },
+      ])
+        ..hiddenOriginByPart['part-1'] = {'XZ'};
+      final sketchBackend = _FakeSketchBackend();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PartScreen(
+            initialPartId: 'part-1',
+            documentApi: DocumentApiClient(httpClient: MockClient((request) async => backend.handle(request))),
+            sketchApiFactory: () => SketchApiClient(httpClient: MockClient((r) async => sketchBackend.handle(r))),
+          ),
+        ),
+      );
+      await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
+      PartViewport viewport() => tester.widget<PartViewport>(find.byType(PartViewport));
+      Future<void> settle() async {
+        for (var i = 0; i < 6; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
+
+      await switchLens(tester, 'Assembly');
+      final panel = _TreeProbe(tester);
+      await panel.onOccurrenceLongPress(panel.occurrences.single);
+      await settle();
+      await tester.tap(find.byTooltip('More actions'));
+      await settle();
+      await tester.tap(find.text('Make Focus'));
+      await settle();
+      await switchLens(tester, 'Part');
+      await settle();
+      final origin = panel.model.visibleRows().firstWhere((r) => r.label == 'Origin' && r.live);
+      if (!panel.model.visibleRows().any((r) => r.label == 'XZ plane' && r.live)) {
+        panel.model.toggle(origin.key);
+        await settle();
+      }
+      await panel.tapRow(panel.model.visibleRows().firstWhere((r) => r.label == 'XZ plane' && r.live).key);
+      await settle();
+      Navigator.of(tester.element(find.text('New Sketch on XZ'))).pop();
+      await settle();
+      expect(viewport().selectedPlane, ReferencePlaneKind.xz);
+
+      await _TreeProbe(tester).exitFocus();
+      await settle();
+      expect(viewport().hiddenReferencePlanes, contains(ReferencePlaneKind.xz), reason: 'still hidden');
+      expect(viewport().selectedPlane, isNull);
+    });
+
     // Colour-during-focus fix (`docs/assembly-scope.md`): before this fix,
     // `PartViewport.focusOccurrenceColorHex` didn't exist at all, so a
     // colored component's tint silently reverted to the global default for

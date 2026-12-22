@@ -7324,6 +7324,11 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       if (widget.bodiesHidden != old.bodiesHidden || bodyListsDiffer(widget.hiddenBodies, old.hiddenBodies)) return true;
     }
     if (widget.selectedHiddenSketchId != old.selectedHiddenSketchId) return true;
+    // The focused part moved, or the focus did: its ghosts are placed by this.
+    if (widget.focusWorldTransformMatrix != old.focusWorldTransformMatrix &&
+        (widget.selectedHiddenSketchId != null || (widget.hiddenBodies.isNotEmpty && widget.selectedEntities.any((e) => e.occurrenceId.isEmpty)))) {
+      return true;
+    }
     return (widget.selectedHiddenSketchId != null || widget.selectedEntities.any((e) => e.sketchFeatureId.isNotEmpty)) &&
         !mapEquals(widget.hiddenSketchGeometries, old.hiddenSketchGeometries);
   }
@@ -7701,9 +7706,10 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     }
     final hiddenSketch = widget.hiddenSketchGeometries[widget.selectedHiddenSketchId];
     if (hiddenSketch != null) {
-      ghostEdgeSegments
-        ..addAll(hiddenSketch.lineSegments)
-        ..addAll([
+      // Placed like a shown sketch ([_syncSketchNodes]): its geometry is the focused part's own, the ghost lines are the world's.
+      ghostEdgeSegments.addAll(placeSegments(
+        [
+          ...hiddenSketch.lineSegments,
           for (final outline in [
             ...hiddenSketch.circlePolygons,
             ...hiddenSketch.arcPolylines,
@@ -7713,7 +7719,9 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
             ...hiddenSketch.textPolygons,
           ])
             ..._polygonSegments(outline),
-        ]);
+        ],
+        widget.focusWorldTransformMatrix,
+      ));
     }
     _addGhostPieces(scene, ghostFaceTriangles, ghostEdgeSegments, ghostVertexPositions);
 

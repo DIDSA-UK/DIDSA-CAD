@@ -32695,6 +32695,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// The feature, or the default plane, of that row; null for any other row.
   String? _liveTreeTapFeatureId;
   ReferencePlaneKind? _liveTreeTapPlane;
+  String? _liveTreeTapPartId;
   Set<SelectionEntityRef>? _liveTreeTapEntities;
 
   /// The live row a viewport selection stands for: a body, face, edge or vertex marks the feature that made its body ([baseFeatureId]), a
@@ -32720,7 +32721,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   }
 
   /// The selection is a live row tapped in the tree (not a viewport pick).
-  bool get _liveTreeTapSelection => _liveTreeTapKey != null && identical(_selectedEntities, _liveTreeTapEntities);
+  /// Not after the focus went to another part: that part has the same Origin rows, and nobody selected them there.
+  bool get _liveTreeTapSelection =>
+      _liveTreeTapKey != null && identical(_selectedEntities, _liveTreeTapEntities) && _liveTreeTapPartId == _focusPartIdOrNull;
 
   /// The live part's row this screen's selection stands for, or null (then the tree's selection is the component or mate one). A live row the
   /// person tapped stays the selection in the Assembly lens too (it is not listed there), so it is still selected when the Part lens is back.
@@ -32768,6 +32771,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _liveTreeTapKey = key;
       _liveTreeTapFeatureId = featureId;
       _liveTreeTapPlane = plane;
+      _liveTreeTapPartId = _focusPartIdOrNull;
       _liveTreeTapEntities = entities;
       _selectedEntities = entities;
       _selectedTreePath = null;
