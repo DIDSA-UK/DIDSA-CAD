@@ -1,0 +1,183 @@
+# Slicer: the plate and its controls — UX scope
+
+**Status:** scoped, nothing built. Written 22 Dec 2026. Goes with `docs/slicer-scope.md`, which covers the engines, the main settings, the time slider and the warnings. The
+pictures are mock-ups, not screenshots, but the times and weights in them are OrcaSlicer's own for that bracket.
+
+**Owner:** see the plate, in different sizes; add parts, then add more; move, rotate and pattern them on the plate. Let the slicer do as much of the work as it can.
+
+![Phone](slicer-ux/phone.png)
+
+![PC](slicer-ux/desk.png)
+
+## 1. The idea
+
+**One screen, and the plate is the middle of it.** What sits underneath depends on one thing: is a part selected?
+
+| | Nothing selected | A part selected |
+|---|---|---|
+| Bottom panel (phone) | Print settings, time slider, result | That part's tools |
+| Tap | A part, to select it | The empty plate, or Done, to go back |
+| Drag | The plate, to look around | The part, to slide it. Drag elsewhere to look around. |
+
+- **Printer and filament stay at the top** in both.
+- **On a PC** nothing swaps: parts on the left, plate in the middle, settings on the right, tools along the top.
+- **A new user needs none of the tools.** A part arrives in the middle of the plate, sitting on it. Slice works straight away.
+- **Everything can be undone.**
+- **Owner:** it all happens inside DIDSA Design Tools, in the app's own screens and style. Neither slicer's own screens are ever shown.
+
+## 2. The plate
+
+It is drawn from the printer's profile, so it is always the real size.
+
+- **Drawn:** the outline, a 10 mm grid, which side is the front, and any area the printer cannot use. The height limit appears as a faint box when a part gets near it.
+- **Sizes vary a lot.** Orca's 1,160 printer and nozzle entries hold 152 different plate outlines, up to 1,000 x 1,000 mm. 39 entries are round and 119 have an area to
+  avoid. All of that comes from the profile, so nothing is drawn by hand.
+- **Changing printer keeps the parts** in the same layout around the middle. Any that no longer fit turn red, with **Arrange** offered.
+- **A custom printer** asks for width, depth, height and shape, and draws it as they are typed.
+- **More than one plate:** if parts do not fit, the app offers a second. Plates are tabs ("Plate 1", "Plate 2"), and each one saves its own file.
+
+## 3. Adding parts
+
+**+ Add part** offers:
+
+- **From this project:** the solids in the open part or assembly
+- **A file:** STL, OBJ, PLY, glTF
+- **Recent**
+
+A new part goes into free space without moving the others. If there is none, it waits beside the plate, marked "Not on the plate", until it is arranged or moved.
+
+**Send to slicer...** from 3D modelling, when the plate already has parts on it, asks **Add to this plate** or **Start a new plate**.
+
+**When the design changes,** the part shows "Newer version" and **Update** swaps it in place, keeping its position, turn and copies. Being able to do this is the main advantage
+of having the slicer inside the CAD app.
+
+**The plate saves itself** as you go, with everything on it, and appears under **Recent prints**.
+
+## 4. Moving and turning
+
+| Tool | By hand | By number or button |
+|---|---|---|
+| **Move** | Slide the part with a finger or the mouse. It always stays on the plate and never floats. It clicks into line with the middle and with other parts. | X and Y, **Centre** |
+| **Turn** | Drag the ring. It clicks every 15 degrees. | Any angle, -90, +90 |
+| **Lay flat** | Tap the face that should go on the plate | **Best way up**, which the slicer works out |
+| **Tip over** | | Quarter turns forwards or sideways |
+| **Size** | | Percent or mm. "Shrink to fit" if it is too big. |
+| **More** | | Mirror, keep here, rename, remove |
+
+- **Every gesture has a button or a number too,** for accuracy and for anyone who finds dragging hard.
+- **Resizing a CAD part shows a note:** "105% of the design. Holes and fits will change." The design itself is not touched.
+- **Keep here** pins a part so Arrange leaves it alone.
+- **Which way up matters.** Our bracket takes 1 h 38 min with no supports, but it has an overhanging lip. With supports it takes 2 h 40. Standing it on end, supports included, takes
+  2 h 26 for about the same plastic. So the app tries other ways up in the background and says when one is clearly better. It suggests; it never turns the part by itself.
+
+## 5. Copies and patterns
+
+One **Copies** tool, three ways:
+
+| | You give | It does |
+|---|---|---|
+| **How many** | A number | Adds them and arranges them |
+| **Grid** | Across, back, gap | Even rows, exactly as asked |
+| **Fill plate** | Nothing | As many as fit, and says how many |
+
+- **Copies show as ghosts** until accepted. Ones that will not fit are red, and the button says how many will be added.
+- **Copies stay linked:** resize or tip one and they all follow. **Make separate** breaks the link.
+- **No circular pattern.** It is useful in a design, not for filling a rectangle.
+- Say plainly what many copies means: "15 h 39 min. If one comes loose it can spoil the others."
+
+## 6. Arrange
+
+One button. It packs everything on the plate, leaves pinned parts where they are, and uses a second plate if needed. If the user has placed parts by hand, it can be undone in one
+tap.
+
+## 7. Problems, shown where they are
+
+Uses the warning levels in `docs/slicer-scope.md` section 6.
+
+| Problem | Seen | Fix offered |
+|---|---|---|
+| Hanging off the plate | Red as you drag | **Fix** slides it back on |
+| Two parts overlapping | Both red as you drag | **Fix** separates them |
+| Too tall | The part above the limit is red | Tip over, or shrink to fit |
+| In an area the printer cannot use | The area and the part are red | **Fix** moves it |
+| Overhang with no support | The overhanging area is shaded | Turn supports on, or best way up |
+
+Tapping a warning turns the view to the part it is about. The first four stop slicing until fixed; the overhang can be printed anyway.
+
+## 8. After slicing
+
+The same plate, now showing layers, with a slider down the side to look through them. **Save** or **Share** at the bottom, **Back to plate** at the top. Changing anything marks the
+result out of date rather than letting an old file be saved by mistake.
+
+## 9. What the slicer does, and what we build
+
+| Job | Who | Notes |
+|---|---|---|
+| Arranging, including on to more plates | **Orca** | 60 brackets went on to 4 plates by themselves |
+| Best way up | **Orca** | It chose one way up; we compare the print times ourselves |
+| Supports, layers, times | **Orca** | |
+| Final check for edges | **Orca** | A safety net |
+| Final check for overlaps | **We build it** | Orca misses them the way we send parts (section 10) |
+| Everything seen and touched | **We build it** | Plate, dragging, the ring, ghosts, red parts, undo, the parts list |
+| Live checks while dragging | **We build it** | Has to be instant, and work with no server |
+| Even grids | **We build it** | Simple sums; Orca is told the exact positions |
+
+**Orca is quick enough to feel instant:** arranging 60 parts and returning their positions took 0.1 s here, without slicing. A Raspberry Pi will be slower and adds the trip over the
+network.
+
+**With no server,** Kiri's slicing engine takes one part at a time and its arranging belongs to its own app. So offline needs a simple arranger of ours, using each part's rectangular
+footprint. It will waste a little more space. The parts then go to Kiri joined as one model. Not tried.
+
+**Reused from the app:** the 3D view and its orbit and zoom, the ray and ring sums in `component_gizmo.dart`, the tap-to-pick code, the mesh file readers, the tool panel and the
+phone / PC layout switch. The mesh viewer shows one mesh, so a view holding many movable parts is new.
+
+## 10. What was tested
+
+OrcaSlicer 2.4.2 from the command line with the Ender-3 V2 Neo profile and the 60 mm bracket:
+
+| Check | Result |
+|---|---|
+| Two parts at exact positions, one turned 30 degrees | Placed exactly there |
+| A 2 x 3 grid | Exactly right, with the catch below |
+| Overlapping parts | Refused, but only after slicing |
+| Part half off the plate | Refused |
+| 60 copies | 4 plates of 15 |
+| Positions only, no slicing | 0.1 s |
+| Best way up | Stood the bracket on end |
+
+**A simpler way was then found** (22 Dec 2026): move and turn the mesh ourselves and give Orca the finished plate with arranging off. Parts came out exactly where they were put, turned or
+not. We use this, and Orca's placement list only for Arrange. **But overlapping parts sent this way are not refused,** so our own overlap check is a must, not a nicety.
+
+**Two catches with the placement list:**
+
+- In Orca's placement list, the first copy's position is absolute and the rest are **measured from the first**. Sending plain positions puts copies in the wrong place without an
+  error.
+- The list has no field for turning a part, so we send the part already turned.
+
+One command with a turned part and `--ensure-on-bed` crashed Orca. We do not need that option, but it shows why it must run as a separate program.
+
+**Not tested:** anything on a phone or a Pi, pinned parts with Orca's Arrange, round plates, plates with areas to avoid, offline arranging, or this layout with a real user. The
+settings are tight on a small phone, so try that early.
+
+## 11. Decisions
+
+| # | Question | Recommendation |
+|---|---|---|
+| UX-1 | Swap the bottom panel when a part is selected? | **Agreed by the owner, 22 Dec 2026.** A phone cannot show both and still leave room for the plate. |
+| UX-2 | Can the app turn a part by itself for a better print? | No, only suggest |
+| UX-3 | Do copies stay linked? | Yes, with Make separate |
+| UX-4 | Different settings for each part on one plate? | **Agreed by the owner, 22 Dec 2026:** one set for the plate at first |
+| UX-5 | Several plates in the first version? | No. Offer it with Arrange in stage 3. |
+
+## 12. Where it fits in the stages
+
+The stages in `docs/slicer-scope.md` section 12 stay as they are. This adds:
+
+| Stage | Plate work |
+|---|---|
+| **1. The simple screen** | The plate at its real size, one part: move, turn, lay flat, tip over, undo, off-the-plate and too-tall checks |
+| **2. Time slider and warnings** | Problems shown on the part, better ways up suggested |
+| **3. Send to slicer** | More parts, copies and grids, Arrange, size, several plates, update from the design, saved plates |
+| **4. Offline** | Our own simple arranger |
+| **5. AI profiles and all settings** | Layer preview, custom plate sizes and shapes |
+| **6. Later** | Settings for each part, VR (moving parts on a life-size plate by hand suits it well) |
