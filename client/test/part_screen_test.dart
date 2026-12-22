@@ -9148,6 +9148,17 @@ void main() {
       await settle();
       expect(viewport().hiddenReferencePlanes, contains(ReferencePlaneKind.xz), reason: 'still hidden');
       expect(viewport().selectedPlane, isNull);
+
+      // Let go of, not only out of sight: back in the same part it is still not selected.
+      await switchLens(tester, 'Assembly');
+      await settle();
+      await panel.onOccurrenceLongPress(panel.occurrences.single);
+      await settle();
+      await tester.tap(find.byTooltip('More actions'));
+      await settle();
+      await tester.tap(find.text('Make Focus'));
+      await settle();
+      expect(viewport().selectedPlane, isNull);
     });
 
     // Colour-during-focus fix (`docs/assembly-scope.md`): before this fix,
