@@ -128,7 +128,7 @@ every key that is set anyway. Set a separate key when someone should host sessio
 
 | # | Question | Recommendation |
 |---|---|---|
-| OS-1 | One key by default? | Yes, separate keys still possible (section 7) |
+| OS-1 | One key by default? | **Agreed by the owner, 22 Dec 2026.** Separate keys still possible (section 7). |
 | OS-2 | Which extras are on by default? | None. The example file shows the line to add. |
 | OS-3 | Keep the old ports open? | Yes, until the owner's devices have moved, then drop them from the example |
 | OS-4 | Before or after the slicer? | Either. Stage 1 is small and useful alone. |

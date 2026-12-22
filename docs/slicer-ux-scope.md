@@ -23,6 +23,7 @@ pictures are mock-ups, not screenshots, but the times and weights in them are Or
 - **On a PC** nothing swaps: parts on the left, plate in the middle, settings on the right, tools along the top.
 - **A new user needs none of the tools.** A part arrives in the middle of the plate, sitting on it. Slice works straight away.
 - **Everything can be undone.**
+- **Owner:** it all happens inside DIDSA Design Tools, in the app's own screens and style. Neither slicer's own screens are ever shown.
 
 ## 2. The plate
 
@@ -158,10 +159,10 @@ settings are tight on a small phone, so try that early.
 
 | # | Question | Recommendation |
 |---|---|---|
-| UX-1 | Swap the bottom panel when a part is selected? | Yes. A phone cannot show both and still leave room for the plate. |
+| UX-1 | Swap the bottom panel when a part is selected? | **Agreed by the owner, 22 Dec 2026.** A phone cannot show both and still leave room for the plate. |
 | UX-2 | Can the app turn a part by itself for a better print? | No, only suggest |
 | UX-3 | Do copies stay linked? | Yes, with Make separate |
-| UX-4 | Different settings for each part on one plate? | Not at first; one set for the plate |
+| UX-4 | Different settings for each part on one plate? | **Agreed by the owner, 22 Dec 2026:** one set for the plate at first |
 | UX-5 | Several plates in the first version? | No. Offer it with Arrange in stage 3. |
 
 ## 12. Where it fits in the stages

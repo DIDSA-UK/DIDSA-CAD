@@ -122,7 +122,8 @@ only on the server, the app says so rather than swapping it for a similar one.
 - **Do not copy Orca's, Prusa's or Cura's profiles or setting descriptions into the app,** because the iPhone build would carry them too. The server can send its list
   when connected. Offline profiles are our own, from makers' published specifications and our own test prints.
 - **Why not AGPL in the app:** the FSF has long held that GPL terms conflict with Apple's store terms.
-- **Credit** both in the slicer, in About and in the README: *"Slicing by OrcaSlicer"* or *"Slicing by Kiri:Moto (GridSpace)"*, whichever ran.
+- **Credit** both: a small line in the slicer (*"Slicing by OrcaSlicer"* or *"Slicing by Kiri:Moto (GridSpace)"*, whichever ran), an **About and credits** screen with the
+  licences and source links, and the README. The app has no About screen today, so stage 1 adds one.
 - **iOS still has its own work:** the app has never been tested on an iPhone, and publishing needs an Apple developer account and a Mac to build on.
 
 This is an engineer's reading, not legal advice.
@@ -344,7 +345,7 @@ Each stage ends with something the owner can try.
 | Stage | Delivers | Done when |
 |---|---|---|
 | **0. Prove it** | Orca inside the backend image on the newer base, slicing from a test call. The bracket sliced for the Ender. | The CAD tests still pass, it slices on the Pi and on the laptop, and **the bracket is printed** |
-| **1. The simple screen** | Tile, always-visible settings, the plate with one part, safety checks, PLA and PETG, save to card | A file goes from the tile to a finished print |
+| **1. The simple screen** | Tile, always-visible settings, the plate with one part, About and credits, safety checks, PLA and PETG, save to card | A file goes from the tile to a finished print |
 | **2. Time slider and warnings** | The ladders, the locks, the coloured warnings | The owner prints the same part at a normal, a fast and a red stop, and the times and warnings were fair |
 | **3. Send to slicer** | From 3D modelling and the mesh viewer, with body picking; several parts, copies and Arrange | A part designed in DIDSA is printed without leaving the app |
 | **4. Offline** | Kiri in the app with our own Ender profile, on the same screen | It slices with the server off, and its bracket is good enough beside Orca's |
