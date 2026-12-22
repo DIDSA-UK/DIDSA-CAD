@@ -116,7 +116,8 @@ result out of date rather than letting an old file be saved by mistake.
 | Arranging, including on to more plates | **Orca** | 60 brackets went on to 4 plates by themselves |
 | Best way up | **Orca** | It chose one way up; we compare the print times ourselves |
 | Supports, layers, times | **Orca** | |
-| Final check for overlaps and edges | **Orca** | Refused both. A safety net, since it only finds an overlap after slicing. |
+| Final check for edges | **Orca** | A safety net |
+| Final check for overlaps | **We build it** | Orca misses them the way we send parts (section 10) |
 | Everything seen and touched | **We build it** | Plate, dragging, the ring, ghosts, red parts, undo, the parts list |
 | Live checks while dragging | **We build it** | Has to be instant, and work with no server |
 | Even grids | **We build it** | Simple sums; Orca is told the exact positions |
@@ -144,7 +145,10 @@ OrcaSlicer 2.4.2 from the command line with the Ender-3 V2 Neo profile and the 6
 | Positions only, no slicing | 0.1 s |
 | Best way up | Stood the bracket on end |
 
-**Two catches for whoever builds it:**
+**A simpler way was then found** (22 Dec 2026): move and turn the mesh ourselves and give Orca the finished plate with arranging off. Parts came out exactly where they were put, turned or
+not. We use this, and Orca's placement list only for Arrange. **But overlapping parts sent this way are not refused,** so our own overlap check is a must, not a nicety.
+
+**Two catches with the placement list:**
 
 - In Orca's placement list, the first copy's position is absolute and the rest are **measured from the first**. Sending plain positions puts copies in the wrong place without an
   error.

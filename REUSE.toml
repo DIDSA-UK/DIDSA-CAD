@@ -23,6 +23,13 @@ precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 DIDSA-UK and contributors"
 SPDX-License-Identifier = "AGPL-3.0-only"
 
+# Moves into backend/ with the slicer (docs/slicer-worker-briefs.md, brief A).
+[[annotations]]
+path = "tools/slicer_spike/**"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 DIDSA-UK and contributors"
+SPDX-License-Identifier = "AGPL-3.0-only"
+
 [[annotations]]
 path = "tools/solvespace-reference/**"
 precedence = "aggregate"

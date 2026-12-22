@@ -35,7 +35,7 @@ surface: for getting ideas into the real world, not for becoming a pro at 3D pri
 | Does this add another service to run? | No. The backend starts Orca for each job and it closes afterwards. Same address, same key. |
 | Does the app become AGPL? | No. No AGPL code or profiles go in the app; the backend is AGPL already (section 5). |
 | Is the time slider realistic? | Yes, and measured. How far it can go depends on the part (section 6). |
-| Biggest risk | Nothing has been printed yet, so neither the output nor any warning has been proved on a real printer. |
+| Biggest risk | Nothing has been printed yet, so neither the output nor any warning has been proved on a real printer. The owner has a checked test file to print. |
 
 ## 3. The market
 
@@ -239,6 +239,12 @@ All three engines were given bad input on purpose:
 | Part bigger than the bed | Sliced it anyway | Refused | Sliced it anyway |
 | Mesh with holes | Sliced it, no warning | Stopped, named the bad heights | Sliced it, no warning |
 
+**Two gaps in Orca's own printer data,** found 22 Dec 2026:
+
+- **About 40% of its printers cannot be fully checked** by reading the G-code: their start code calls macros stored in the printer, so it never says that it homes. Those files are
+  marked "we can't fully check this", rather than passed or refused.
+- **It offers the stock Ender a 290 °C filament** (PA-CF), and states no maximum temperature for the printer. We keep our own limits and hide what a printer cannot run.
+
 Kiri also hung on supports until its worker threads were turned on, so every slice needs a time limit and a Cancel.
 
 So the app checks everything itself, whichever engine is used and wherever the profile came from:
@@ -339,6 +345,8 @@ The bracket is 60 x 40 x 40 mm, 1,070 triangles. The slider figures are 17 setti
 `docs/slicer-ux-scope.md` section 11.
 
 ## 12. Stages
+
+**How it gets built:** `docs/slicer-worker-briefs.md`, following `docs/how-we-build.md`. Session A is stage 0; B1 and B2 are stage 1.
 
 Each stage ends with something the owner can try.
 

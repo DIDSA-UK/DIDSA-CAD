@@ -4,6 +4,8 @@ This tracks outstanding, not-yet-resolved work only. For project history and
 everything already shipped/fixed, see `docs/status.md`. For the original
 project spec, see `docs/project-brief.md`.
 
+**Planning or building something new? Follow `docs/how-we-build.md`.**
+
 ---
 
 ## Gear design tool
@@ -106,7 +108,7 @@ Investigated 22 Dec 2026, nothing built: `docs/slicer-scope.md`, and `docs/slice
 by the CAD backend when a server is connected, Kiri:Moto (MIT) inside the app when not, so no AGPL code goes in the app. A simple
 screen with a print time slider and coloured warnings, "Send to slicer..." from the Part screen and the mesh viewer, and an AI
 hand-off for printers and filaments with no built-in profile. Next is stage 0: Orca in the backend image, and a bracket printed on
-the Ender-3 V2 Neo.
+the Ender-3 V2 Neo. Sessions and progress: `docs/slicer-worker-briefs.md`.
 
 ## One server
 

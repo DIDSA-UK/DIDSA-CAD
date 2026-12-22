@@ -138,6 +138,8 @@ lost, but it needs to be the first line of the upgrade notes.
 
 ## 9. Stages
 
+**How it gets built:** `docs/slicer-worker-briefs.md`, session E (stage 1), following `docs/how-we-build.md`.
+
 | Stage | Delivers | Done when |
 |---|---|---|
 | **1. Server** | Front door, optional extras, one default key, the new `/health` field, updated set-up guide and upgrade notes | The owner's server starts from the two-line file, and today's apps still work unchanged |
