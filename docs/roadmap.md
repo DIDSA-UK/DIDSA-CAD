@@ -100,6 +100,13 @@ spiral" picker. Hypoid bevel remains the one thing still fully unscoped.
 DXF import/export was originally scoped here too but has since moved to its
 own doc set (`docs/dxf-io/`) - see the entry below.
 
+## Slicer (3D printing)
+
+Investigated 22 Dec 2026, nothing built: `docs/slicer-scope.md`. A home-screen tile that turns a model into G-code offline, on
+OrcaSlicer's engine run as a separate program, with "Send to slicer..." from the Part screen and the mesh viewer and an AI
+hand-off for printers and filaments with no built-in profile. Waiting on the owner's decisions (its section 11); stage 0 is
+building the engine for Android and Windows and printing one file on the Ender-3 V2 Neo.
+
 ## AI Modelling
 
 Full scope in `docs/ai-modelling/` (`README.md` is the index - start
