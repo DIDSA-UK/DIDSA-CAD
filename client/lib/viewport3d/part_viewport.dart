@@ -1983,6 +1983,20 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// face either.
   HoverHit? _hoverHit;
 
+  /// Ticks when the selection cursor moves, which repaints the crosshair alone. Rebuilding the viewport for it would render the whole 3D
+  /// scene again for every pointer event, the slowest thing there is on a big assembly.
+  final ValueNotifier<int> _cursorMoves = ValueNotifier<int>(0);
+
+  /// Whether [_cursorPosition] moved since [_hoverHit] was computed ([_moveSelectionCursor]), and whether a frame is already due to do it.
+  bool _hoverStale = false;
+  bool _hoverRefreshScheduled = false;
+
+  /// When finding and lighting what is under the cursor takes longer than [_slowHover], the next time waits three times as long as it took
+  /// ([_hoverPause]): on a model too big to light live the highlight lags and the cursor stays free. One quick refresh makes it live again.
+  static const Duration _slowHover = Duration(milliseconds: 16);
+  Duration _hoverPause = Duration.zero;
+  Timer? _hoverPauseTimer;
+
   /// How far (logical pixels) a single pointer-move event's `delta` moves
   /// [_cursorPosition] - less than 1:1 per Item 2's "sensitivity-scaled, not
   /// 1:1" requirement, so a full-viewport drag doesn't blow straight past
@@ -2184,6 +2198,8 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     _marqueeLongPressTimer?.cancel();
     // Bug report ("Select Other"): same reasoning for its own hold timer.
     _selectOtherHoldTimer?.cancel();
+    _hoverPauseTimer?.cancel();
+    _cursorMoves.dispose();
     super.dispose();
   }
 
@@ -5348,6 +5364,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       return;
     }
     if (widget.selectionMode) {
+      _refreshHover();
       // P25: mirrors sketch_canvas.dart's own "the marquee gesture only
       // ever tracks one pointer - a second finger touching down mid-drag
       // is ignored outright" - never reaches _handlePointerDown at all
@@ -5768,12 +5785,14 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     final savedCursor = _cursorPosition;
     final savedHit = _hoverHit;
     final savedInHand = _inHandOriginPath;
+    final savedStale = _hoverStale;
     _cursorPosition = screenPosition;
     _recomputeHover();
     final hit = _hoverHit;
     _cursorPosition = savedCursor;
     _hoverHit = savedHit;
     _inHandOriginPath = savedInHand;
+    _hoverStale = savedStale;
     return hit;
   }
 
@@ -5823,28 +5842,51 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// touching back down never causes a jump, since neither event carries a
   /// delta of its own.
   void _handleSelectionPointerMove(Offset delta) {
-    final current = _cursorPosition ?? _viewportCenter();
-    setState(() {
-      // Bug fix ("cursor hits the edge of the screen... can no longer move
-      // the entity that is grabbed"): unclamped - see [_cursorPosition]'s
-      // own doc comment for why.
-      _cursorPosition = current + delta * _cursorDragSensitivity;
-      _recomputeHover();
-      _syncHoverNode();
+    // Bug fix ("cursor hits the edge of the screen... can no longer move
+    // the entity that is grabbed"): unclamped - see [_cursorPosition]'s
+    // own doc comment for why.
+    _moveSelectionCursor((_cursorPosition ?? _viewportCenter()) + delta * _cursorDragSensitivity);
+  }
+
+  /// Puts the selection cursor at [position]. The crosshair follows at once; what is under it is found once per frame, however many
+  /// pointer events arrive in between (a touch screen reports several), or sooner if something needs it ([_refreshHover]).
+  void _moveSelectionCursor(Offset position) {
+    final firstPosition = _cursorPosition == null;
+    _cursorPosition = position;
+    _cursorMoves.value++;
+    _hoverStale = true;
+    if (firstPosition) setState(() {}); // the crosshair is not in the tree yet
+    if (_hoverRefreshScheduled || (_hoverPauseTimer?.isActive ?? false)) return;
+    if (_hoverPause > Duration.zero) {
+      _hoverPauseTimer = Timer(_hoverPause, _refreshHover);
+      return;
+    }
+    _hoverRefreshScheduled = true;
+    SchedulerBinding.instance.scheduleFrameCallback((_) {
+      _hoverRefreshScheduled = false;
+      if (mounted) _refreshHover();
     });
+  }
+
+  /// Brings [_hoverHit] up to date with the selection cursor. The highlight is rebuilt, and the scene drawn again, only when something else
+  /// is under it: whatever changes the look of the same entity (a selection, new geometry, a moved part) syncs it itself.
+  void _refreshHover() {
+    if (!_hoverStale || !widget.selectionMode) return;
+    final entity = _hoverHit?.entity;
+    final inHand = _inHandOriginPath;
+    final watch = Stopwatch()..start();
+    _recomputeHover();
+    if (_hoverHit?.entity != entity || _inHandOriginPath != inHand) setState(_syncHoverNode);
+    _hoverPause = watch.elapsed > _slowHover ? watch.elapsed * 3 : Duration.zero;
   }
 
   /// Item 2: "Desktop mouse move drives cursor" - absolute, not delta-based,
   /// since a real mouse's position is meaningful on its own.
   void _handleSelectionPointerHover(Offset localPosition) {
-    setState(() {
-      // Bug fix: unclamped, same reason as [_handleSelectionPointerMove] -
-      // a captured mouse-drag can report [localPosition] past the viewport
-      // edge exactly like an accumulating touch delta can.
-      _cursorPosition = localPosition;
-      _recomputeHover();
-      _syncHoverNode();
-    });
+    // Bug fix: unclamped, same reason as [_handleSelectionPointerMove] -
+    // a captured mouse-drag can report [localPosition] past the viewport
+    // edge exactly like an accumulating touch delta can.
+    _moveSelectionCursor(localPosition);
   }
 
   Offset _clampToViewport(Offset position) {
@@ -5864,6 +5906,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// commit pipeline (never via [onPlaneTap]/[onCreatePlaneTap], which - see
   /// [_onPointerEnd] - are only ever reached in Orbit mode).
   void _recomputeHover() {
+    _hoverStale = false;
     final cursor = _cursorPosition;
     if (cursor == null) {
       _hoverHit = null;
@@ -6265,6 +6308,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   }
 
   SelectionEntityRef? _commitSelection() {
+    _refreshHover();
     // Desktop input D2: a mouse click replaces (Ctrl+click toggles) - see
     // [PartViewport.onSelectClick].
     final click = selectClickFor(_lastPointerKind);
@@ -8195,9 +8239,16 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
             // it (see [_lastPointerKind]).
             if (widget.selectionMode && _displayCursorPosition != null && !_mouseDriven)
               IgnorePointer(
-                child: CustomPaint(
-                  size: size,
-                  painter: _CursorCrosshairPainter(position: _displayCursorPosition!, hasHover: _hoverHit != null),
+                // Its own layer: a cursor move repaints this and leaves the scene's picture alone (see [_cursorMoves]).
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    size: size,
+                    painter: _CursorCrosshairPainter(
+                      position: () => _displayCursorPosition,
+                      moves: _cursorMoves,
+                      hasHover: _hoverHit != null,
+                    ),
+                  ),
                 ),
               ),
             // P25: the marquee's own screen-space rectangle outline, live
@@ -8234,7 +8285,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
                 child: CustomPaint(
                   size: size,
                   painter: _CursorCrosshairPainter(
-                    position: _displayCursorPosition!,
+                    position: () => _displayCursorPosition,
                     hasHover: _drawCursorWorldHit != null,
                     hoverColor: widget.drawCursorHoverColor ?? const Color(0xFF4CAF50),
                   ),
@@ -8285,7 +8336,8 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
 /// the same colour [PartViewportState._selectedColor] uses, so the cursor
 /// itself previews what a tap (Fix 4) is about to commit.
 class _CursorCrosshairPainter extends CustomPainter {
-  final Offset position;
+  /// Read when painting, so a move ([moves]) needs a repaint and no rebuild.
+  final Offset? Function() position;
   final bool hasHover;
 
   /// P20 follow-up: the colour while [hasHover] is true - defaults to
@@ -8294,16 +8346,19 @@ class _CursorCrosshairPainter extends CustomPainter {
   /// cursor (see that call site's own doc comment).
   final Color hoverColor;
 
-  const _CursorCrosshairPainter({
+  _CursorCrosshairPainter({
     required this.position,
     required this.hasHover,
     this.hoverColor = const Color(0xFF2196F3),
-  });
+    Listenable? moves,
+  }) : super(repaint: moves);
 
   static const double _armLength = 12;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final position = this.position();
+    if (position == null) return;
     final h = Offset(_armLength, 0);
     final v = Offset(0, _armLength);
     // Dark outline drawn first for visibility on light backgrounds.
@@ -8322,10 +8377,7 @@ class _CursorCrosshairPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _CursorCrosshairPainter oldDelegate) =>
-      oldDelegate.position != position ||
-      oldDelegate.hasHover != hasHover ||
-      oldDelegate.hoverColor != hoverColor;
+  bool shouldRepaint(covariant _CursorCrosshairPainter oldDelegate) => true;
 }
 
 /// On-device feedback ("make the origin an asterisk the same colour as the
