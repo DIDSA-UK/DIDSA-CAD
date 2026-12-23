@@ -1,0 +1,180 @@
+/// The parts of an offline slice as one mesh, looked over before the engine gets it. No plugin, no screen: it runs in its own isolate.
+library;
+
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import '../slicer_api.dart';
+import '../slicer_format.dart' show formatNumber;
+import 'offline_settings.dart' show Place;
+
+/// More than this a phone's web view may not have the memory for.
+const int kMostOfflineTriangles = 1000000;
+
+/// A part to print: binary STL in millimetres, and where it stands, as [SliceItem.matrix].
+typedef OfflinePart = ({File stl, List<double> matrix});
+
+class OfflineModel {
+  const OfflineModel({required this.vertices, required this.min, required this.max, required this.hangs, required this.standsOnMm2});
+
+  /// Nine numbers a triangle, mm, the middle of the plate at 0,0.
+  final Float32List vertices;
+
+  /// On the plate, from its corner.
+  final Place min, max;
+
+  /// Whether some of it hangs over nothing, flatter than the profile's own angle for supports.
+  final bool hangs;
+
+  /// How much of it touches the plate.
+  final double standsOnMm2;
+}
+
+/// How far a part may be from the plate and still stand on it.
+const double _touching = 0.05;
+
+/// An area smaller than this that looks down is a chamfer or the top of a small hole, and prints without help.
+const double _hangingMm2 = 40;
+
+/// Reads the parts and puts them where they stand. Throws a [SlicerApiException] that names the part for one that cannot be printed.
+OfflineModel readParts(List<OfflinePart> parts, PrinterDetails printer, {double supportBelowDeg = 40}) {
+  if (parts.isEmpty) throw SlicerApiException('bad_request', message: 'There is nothing on the plate.');
+  final files = <Uint8List>[];
+  var triangles = 0;
+  for (final (i, part) in parts.indexed) {
+    final bytes = _read(part.stl, i);
+    triangles += (bytes.length - 84) ~/ 50;
+    if (triangles > kMostOfflineTriangles) {
+      throw SlicerApiException('too_large', message: 'This is too detailed for the offline slicer, which takes up to ${formatNumber(kMostOfflineTriangles / 1e6)} million triangles. Slice it with a server.', field: 'items[$i]');
+    }
+    files.add(bytes);
+  }
+
+  final width = printer.outline[2].x, depth = printer.outline[2].y;
+  final out = Float32List(triangles * 9);
+  final flat = math.cos(supportBelowDeg * math.pi / 180);
+  var at = 0, hanging = 0.0, standing = 0.0;
+  var minX = double.infinity, minY = double.infinity, minZ = double.infinity;
+  var maxX = double.negativeInfinity, maxY = double.negativeInfinity, maxZ = double.negativeInfinity;
+  for (final (i, part) in parts.indexed) {
+    final m = part.matrix;
+    if (m.length != 12 || m.any((n) => !n.isFinite)) throw SlicerApiException('bad_request', field: 'items[$i]');
+    final data = ByteData.sublistView(files[i]), count = (files[i].length - 84) ~/ 50;
+    final begin = at;
+    var lowX = double.infinity, lowY = double.infinity, lowZ = double.infinity;
+    var highX = double.negativeInfinity, highY = double.negativeInfinity, highZ = double.negativeInfinity;
+    for (var t = 0; t < count; t++) {
+      for (var c = 0; c < 3; c++) {
+        final o = 84 + t * 50 + 12 + c * 12;
+        final x = data.getFloat32(o, Endian.little), y = data.getFloat32(o + 4, Endian.little), z = data.getFloat32(o + 8, Endian.little);
+        final px = m[0] * x + m[1] * y + m[2] * z + m[3], py = m[4] * x + m[5] * y + m[6] * z + m[7], pz = m[8] * x + m[9] * y + m[10] * z + m[11];
+        if (!px.isFinite || !py.isFinite || !pz.isFinite) throw SlicerApiException('bad_model', message: 'This model is damaged: some of its points are nowhere.', field: 'items[$i]');
+        lowX = math.min(lowX, px);
+        lowY = math.min(lowY, py);
+        lowZ = math.min(lowZ, pz);
+        highX = math.max(highX, px);
+        highY = math.max(highY, py);
+        highZ = math.max(highZ, pz);
+        out[at++] = px - width / 2;
+        out[at++] = py - depth / 2;
+        out[at++] = pz;
+      }
+    }
+    if (lowX < 0 || lowY < 0 || highX > width || highY > depth) throw SlicerApiException('off_plate', field: 'items[$i]');
+    if (lowZ.abs() > _touching) throw SlicerApiException('off_plate', message: 'The part does not stand on the plate.', field: 'items[$i]');
+    if (highZ > printer.heightMm) throw SlicerApiException('too_tall', field: 'items[$i]');
+    if (highZ - lowZ < 0.01) throw SlicerApiException('bad_model', message: 'This model is flat, so there is nothing to print.', field: 'items[$i]');
+    final mesh = Float32List.sublistView(out, begin, at);
+    if (!isClosed(mesh)) throw SlicerApiException('mesh_open', field: 'items[$i]');
+    // A mirror image, or a model drawn inside out, would come out as a hole.
+    if (_volume(mesh) < 0) _turnInsideOut(mesh);
+    for (var o = 0; o < mesh.length; o += 9) {
+      final (nx, ny, nz) = _normal(mesh, o);
+      final double area = math.sqrt(nx * nx + ny * ny + nz * nz) / 2;
+      if (area == 0 || nz >= 0) continue;
+      final low = math.min(mesh[o + 2], math.min(mesh[o + 5], mesh[o + 8])), high = math.max(mesh[o + 2], math.max(mesh[o + 5], mesh[o + 8]));
+      if (high < lowZ + 0.1) {
+        standing += -nz / 2;
+      } else if (low > lowZ + 0.3 && -nz / 2 > flat * area) {
+        hanging += area;
+      }
+    }
+    minX = math.min(minX, lowX);
+    minY = math.min(minY, lowY);
+    minZ = math.min(minZ, lowZ);
+    maxX = math.max(maxX, highX);
+    maxY = math.max(maxY, highY);
+    maxZ = math.max(maxZ, highZ);
+  }
+  return OfflineModel(
+    vertices: out,
+    min: (x: minX, y: minY, z: minZ),
+    max: (x: maxX, y: maxY, z: maxZ),
+    hangs: hanging > _hangingMm2,
+    standsOnMm2: standing,
+  );
+}
+
+Uint8List _read(File stl, int i) {
+  final Uint8List bytes;
+  try {
+    // The size first: a file that is far too large is not read at all.
+    if (stl.lengthSync() > 84 + 50 * kMostOfflineTriangles) return Uint8List(84 + 50 * (kMostOfflineTriangles + 1));
+    bytes = stl.readAsBytesSync();
+  } on FileSystemException {
+    throw SlicerApiException('bad_model', message: 'The model could not be read from this device.', field: 'items[$i]');
+  }
+  final count = bytes.length < 84 ? 0 : ByteData.sublistView(bytes).getUint32(80, Endian.little);
+  if (count == 0 || bytes.length != 84 + 50 * count) throw SlicerApiException('bad_model', message: 'This model is damaged, or has nothing in it.', field: 'items[$i]');
+  return bytes;
+}
+
+(double, double, double) _normal(Float32List v, int o) {
+  final ax = v[o + 3] - v[o], ay = v[o + 4] - v[o + 1], az = v[o + 5] - v[o + 2];
+  final bx = v[o + 6] - v[o], by = v[o + 7] - v[o + 1], bz = v[o + 8] - v[o + 2];
+  return (ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx);
+}
+
+double _volume(Float32List v) {
+  var six = 0.0;
+  for (var o = 0; o < v.length; o += 9) {
+    final (nx, ny, nz) = _normal(v, o);
+    six += nx * v[o] + ny * v[o + 1] + nz * v[o + 2];
+  }
+  return six;
+}
+
+void _turnInsideOut(Float32List v) {
+  for (var o = 0; o < v.length; o += 9) {
+    for (var i = 0; i < 3; i++) {
+      final keep = v[o + 3 + i];
+      v[o + 3 + i] = v[o + 6 + i];
+      v[o + 6 + i] = keep;
+    }
+  }
+}
+
+/// Whether every edge has a triangle on both sides, going opposite ways. Corners within a thousandth of a millimetre are the same one.
+bool isClosed(Float32List v) {
+  final corners = <(int, int, int), int>{};
+  final ids = Int32List(v.length ~/ 3);
+  for (var i = 0; i < ids.length; i++) {
+    ids[i] = corners.putIfAbsent(((v[i * 3] * 1000).round(), (v[i * 3 + 1] * 1000).round(), (v[i * 3 + 2] * 1000).round()), () => corners.length);
+  }
+  final many = corners.length, edges = <int, int>{};
+  for (var t = 0; t < ids.length; t += 3) {
+    final a = ids[t], b = ids[t + 1], c = ids[t + 2];
+    if (a == b || b == c || c == a) continue; // No area, and no edges of its own.
+    for (final (from, to) in [(a, b), (b, c), (c, a)]) {
+      final key = from < to ? from * many + to : to * many + from, way = from < to ? 1 : -1;
+      final sum = (edges[key] ?? 0) + way;
+      if (sum == 0) {
+        edges.remove(key);
+      } else {
+        edges[key] = sum;
+      }
+    }
+  }
+  return edges.isEmpty;
+}

@@ -21,8 +21,19 @@ const double _waitingC = 150;
 
 typedef FirstLayerHeat = ({double nozzle, double bed});
 
+class PrinterFile {
+  const PrinterFile({required this.lines, required this.layers, required this.top, required this.low, required this.high});
+
+  final List<String> lines;
+  final int layers;
+
+  /// The height of the last layer, and the edges of everything that is printed but the line at the start.
+  final double top;
+  final ({double x, double y}) low, high;
+}
+
 /// Throws a [SlicerApiException] when the engine wrote anything but moves.
-List<String> writePrinterFile(Iterable<String> engine, OfflineSettings s, PrinterDetails printer, {FirstLayerHeat firstLayer = (nozzle: 0, bed: 0)}) =>
+PrinterFile writePrinterFile(Iterable<String> engine, OfflineSettings s, PrinterDetails printer, {FirstLayerHeat firstLayer = (nozzle: 0, bed: 0)}) =>
     _Writer(s, printer, firstLayer).write([for (final piece in engine) ...const LineSplitter().convert(piece)]);
 
 final RegExp _layer = RegExp(r'^;; --- layer (\d+) \([\d.]+ @ (\d+(?:\.\d+)?)\) ---$');
@@ -52,11 +63,14 @@ class _Writer {
 
   final List<String> out = [];
   double? asked, written; // mm/min: the engine's speed, and what the printer has been told
-  double x = 0, y = 0, z = 0, top = 0;
+  double x = 0, y = 0, top = 0;
+  bool pulledBack = false;
+  double owed = 0;
+  double lowX = double.infinity, lowY = double.infinity, highX = double.negativeInfinity, highY = double.negativeInfinity;
 
   static Never _odd() => throw SlicerApiException('slicer_failed', message: 'The offline slicer wrote something this app does not know, so the file was not kept.');
 
-  List<String> write(List<String> engine) {
+  PrinterFile write(List<String> engine) {
     final moves = [for (final line in engine) line.trim()];
     _start(_lineSpot(moves));
     var layer = -1;
@@ -74,7 +88,7 @@ class _Writer {
     }
     if (layer < 0) throw SlicerApiException('empty_layer', message: 'There is nothing to print in this.');
     _end();
-    return out;
+    return PrinterFile(lines: out, layers: layer + 1, top: top, low: (x: lowX, y: lowY), high: (x: highX, y: highY));
   }
 
   void _start(double? lineAt) {
@@ -133,6 +147,8 @@ class _Writer {
   }
 
   void _onLayer(int layer, double z) {
+    if (z <= top) _odd();
+    top = z;
     out
       ..add(';LAYER_CHANGE')
       ..add(';Z:${_n(z)}');
@@ -166,13 +182,32 @@ class _Writer {
     }
     if (toZ != null) {
       if (push != null) _odd();
-      z = toZ;
-      top = math.max(top, z);
-      _write('Z${_n(z)}', _liftSpeed * 60);
+      _write('Z${_n(toZ)}', _liftSpeed * 60);
     }
-    if (toX == null && toY == null && push == null) return;
+    if (toX == null && toY == null) {
+      if (push == null) return;
+      if (push < 0) {
+        pulledBack = true;
+        owed = 0;
+      } else if (pulledBack) {
+        pulledBack = false;
+      } else {
+        // A line too short for the engine's figures to show. Its plastic goes with the next.
+        owed += push;
+        return;
+      }
+    } else if (push != null && push > 0) {
+      push += owed;
+      owed = 0;
+    }
     x = toX ?? x;
     y = toY ?? y;
+    if (push != null && push > 0 && (toX != null || toY != null)) {
+      lowX = math.min(lowX, x);
+      lowY = math.min(lowY, y);
+      highX = math.max(highX, x);
+      highY = math.max(highY, y);
+    }
     final speed = asked ?? _odd();
     // Five figures: a short curve pushes out so little that fewer would be seen in the sum.
     _write([if (toX != null) 'X${_n(toX)}', if (toY != null) 'Y${_n(toY)}', if (push != null) 'E${formatNumber(push, decimals: 5)}'].join(' '), speed);

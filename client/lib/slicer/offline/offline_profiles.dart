@@ -178,7 +178,7 @@ SlicerDefaults offlineDefaults(PrinterDetails printer, Filament filament, String
       'wall_order': const OfferedSetting.word('inner_first', ['inner_first', 'outer_first']),
       'top_layers': OfferedSetting.number(layersFor(layer), low: 0, high: 50, atLeast: 3, leastMm: kSolidMm),
       'bottom_layers': OfferedSetting.number(layersFor(layer), low: 0, high: 50, atLeast: 3, leastMm: kSolidMm),
-      'infill_pattern': const OfferedSetting.word('grid', ['grid', 'gyroid', 'cubic', 'honeycomb', 'triangles', 'lines']),
+      'infill_pattern': const OfferedSetting.word('grid', ['grid', 'cubic', 'honeycomb', 'triangles', 'lines']),
       'infill_overlap_percent': const OfferedSetting.number(30, low: 0, high: 60),
       'hole_size_mm': const OfferedSetting.number(0, low: -1, high: 1),
       'outer_size_mm': const OfferedSetting.number(0, low: -1, high: 1),

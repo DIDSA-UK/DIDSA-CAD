@@ -99,10 +99,43 @@ const double _fullLine = 4 / math.pi;
 /// It counts this twice for solid layers.
 final double _solidLine = math.sqrt(_fullLine);
 
-const Map<String, String> _patterns = {'grid': 'grid', 'gyroid': 'gyroid', 'cubic': 'cubic', 'honeycomb': 'hex', 'triangles': 'triangle', 'lines': 'linear'};
+/// Its other pattern, gyroid, is left out: it hardly follows the number it is given, and when it is dense it does not finish.
+const Map<String, String> _patterns = {'grid': 'grid', 'cubic': 'cubic', 'honeycomb': 'hex', 'triangles': 'triangle', 'lines': 'linear'};
 
-/// [size] is that of everything on the plate, whose middle is the middle of the plate.
-Map<String, Object?> engineSettings(OfflineSettings s, PrinterDetails printer, {required double maxFlowMm3S, required ({double x, double y, double z}) size, required bool rim}) {
+/// How much of the inside [pattern] fills when the engine is told [told], both from 0 to 1: each draws its own way. [apart] is what it keeps
+/// between lines side by side.
+double _filled(String pattern, double told, double line, double apart) {
+  final cell = line / told;
+  return switch (pattern) {
+    'grid' => line * math.sqrt2 / (cell + apart / 2),
+    'honeycomb' => line * 4 / 3 / (apart + math.sqrt(3) / 4 * cell),
+    'triangles' => line * (math.sqrt(math.pow(1.25 * cell + apart, 2) + math.pow(1.25 * cell, 2)) / (1.25 * cell) + 1) / (1.25 * cell + 2 * apart + line / 2),
+    // Every third layer goes slantwise.
+    'cubic' => told * (2 + math.sqrt2) / 3,
+    _ => told,
+  };
+}
+
+/// What the engine must be told so that [wanted] of the inside is filled.
+double _toTell(String pattern, double wanted, double line, double apart) {
+  if (wanted <= 0 || wanted >= 1) return wanted.clamp(0, 1).toDouble();
+  var low = 0.0, high = 1.0;
+  for (var i = 0; i < 40; i++) {
+    final middle = (low + high) / 2;
+    if (_filled(pattern, middle, line, apart) < wanted) {
+      low = middle;
+    } else {
+      high = middle;
+    }
+  }
+  return high;
+}
+
+/// A place on the plate, in mm from its corner.
+typedef Place = ({double x, double y, double z});
+
+/// [min] and [max] are the edges of everything on the plate.
+Map<String, Object?> engineSettings(OfflineSettings s, PrinterDetails printer, {required double maxFlowMm3S, required Place min, required Place max, required bool rim}) {
   final width = printer.outline[2].x, depth = printer.outline[2].y, line = printer.nozzleMm;
   final flow = s.number('flow_percent') / 100, speed = s.number(SettingName.speed), first = s.number('first_layer_speed_mm_s'), outside = s.number('outer_wall_speed_mm_s');
   final seam = s.word('seam');
@@ -112,8 +145,8 @@ Map<String, Object?> engineSettings(OfflineSettings s, PrinterDetails printer, {
     'controller': {'threaded': true},
     'filter': {'FDM': 'internal'},
     'bounds': {
-      'min': {'x': -size.x / 2, 'y': -size.y / 2, 'z': 0},
-      'max': {'x': size.x / 2, 'y': size.y / 2, 'z': size.z},
+      'min': {'x': min.x - width / 2, 'y': min.y - depth / 2, 'z': 0},
+      'max': {'x': max.x - width / 2, 'y': max.y - depth / 2, 'z': max.z},
     },
     'device': {
       'bedWidth': width,
@@ -152,9 +185,10 @@ Map<String, Object?> engineSettings(OfflineSettings s, PrinterDetails printer, {
       'sliceSolidMinArea': 1,
       'sliceSolidMinThick': line,
       'sliceCompInner': s.number('hole_size_mm'),
-      'sliceCompOuter': s.number('outer_size_mm'),
+      // It takes off what it is given.
+      'sliceCompOuter': -s.number('outer_size_mm'),
       'sliceFillType': _patterns[s.word('infill_pattern')],
-      'sliceFillSparse': s.number(SettingName.infill) / 100,
+      'sliceFillSparse': _toTell(s.word('infill_pattern'), s.number(SettingName.infill) / 100, line, line * (1 - s.number('infill_overlap_percent') / 100)),
       'sliceFillOverlap': s.number('infill_overlap_percent') / 100,
       'sliceFillAngle': 45,
       'sliceFillGrow': 0,
