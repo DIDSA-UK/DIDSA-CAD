@@ -12,7 +12,7 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **B1** | Slicer tile and screen, one part on the plate, save, About and credits | Strongest, high | New screen and a new 3D view | DIDSA-CAD | A merged | Started 23 Dec 2026 |
 | **B2** | Moving, turning and laying the part flat | Strongest, medium | Touch controls: feel and edge cases | DIDSA-CAD | B1 merged | Not started |
 | **E** | One address, one key (server side) | Mid-tier, high | The design is settled and tried; it handles keys, so careful | DIDSA-CAD | A merged (both change the set-up files and `/health`) | Built, #498. What H needs: `docs/one-server-scope.md` section 4, "As built" |
-| **D1** | Server side of Send to slicer: chosen bodies, Arrange, best way up, overlaps | Strongest, high | Reads CAD solids, adds to the shared API | DIDSA-CAD | A merged | Started 23 Dec 2026 |
+| **D1** | Server side of Send to slicer: chosen bodies, Arrange, best way up, overlaps | Strongest, high | Reads CAD solids, adds to the shared API | DIDSA-CAD | A merged | Built 23 Dec 2026, #499 |
 | **H1** | One server in DIDSA CAD: extras found by themselves, one key | Mid-tier, high | The rules are written out; keys and project addresses need care | DIDSA-CAD | E merged | Started 23 Dec 2026 |
 | **H2** | The same in DIDSA VR | Mid-tier, high | As H1 | DIDSA-VR | E merged | Started 23 Dec 2026 |
 
@@ -75,6 +75,14 @@ out lumpy in the first print; damp filament or this speed, not known which.
 - **It takes a binary STL for text** when none of the 128 bytes after the header is over 127, which happens to plain boxes in some places. The backend writes files it cannot mistake.
 - Of its printers, 989 have a size, a nozzle and a print setting. A test cube sliced and got past our check on 929: 300 `passed`, 629 `partial`. The other 60 answer with an error: Orca itself fails on 32, 18 print before they are hot (six re3D ones only with a filament that is not re3D's), 4 want 290 °C, and 6 have some other fault in Orca's own profile.
 
+**Found by D1,** 23 Dec 2026:
+
+- **Orca's Arrange cannot keep a part where it is,** always leaves 2 mm between parts, wants about 5 mm to spare round a large one, and treats each part as its convex hull. **On a round plate it put parts over the edge.**
+  So ours does what Orca cannot, and whatever Orca answers that fails our checks. Ours needs as many plates as Orca for 60 brackets (4 of 15) and takes 1 s where Orca takes 0.2.
+- **OpenCASCADE stops all other Python while it meshes,** so the meshing is a program of its own (`app/document/solid_mesher.py`): about 0.7 s and 100 MB for a gear, most of it starting up.
+- Gears at 0.01 mm: 20 teeth 6,100 triangles, 60 teeth 9,800, helical 40 teeth 11,100, all closed.
+- A part of 2 million triangles takes 3 s to outline, 10 s to arrange five of, and 31 s for ways up (on a PC). The limit for all three is 60 s (`SLICER_QUICK_LIMIT_S`), one at a time, beside the slicing queue.
+
 **Ready-made pieces:** `backend/tests/data/slicer/bracket.stl` is the test bracket (60 x 40 x 40 mm, 1,070 triangles, has an overhang). `backend/install_orca.sh` installs Orca on an Ubuntu 24.04 cloud session. Supports off: 1 h 38, 15.2 g.
 Supports on: 2 h 40, 19.3 g.
 
@@ -101,11 +109,12 @@ Every `id` is safe to put in an address as it is (Orca's own names have spaces, 
 
 | Request | Answer |
 |---|---|
-| `POST /document/parts/{part_id}/slicer-models` | Uses the `X-Document-Session`, like the rest of `/document`. Body: `{bodies: [{occurrence_path: [], body_id}]}`, or `{}` for every solid. Answer, in the order asked: `[{occurrence_path, body_id, name, fingerprint, model_id, triangles, size_mm, closed}]`. Each body is its own model in millimetres, placed as in the assembly. `fingerprint` changes when the solid's shape does and not when it is only moved: the app compares it to offer **Update**. |
-| `POST /slicer/arrange` | `{printer, gap_mm, items: [{model_id, matrix, keep}]}` gives `{items: [{plate, matrix}]}`, in the order asked, `plate` from 0. `keep: true` parts stay exactly where they are, on plate 0. Parts turn only about the upright axis, if at all. A part too big for any plate answers `off_plate`. |
-| `POST /slicer/orient` | `{printer, model_id}` gives `{candidates: [{matrix, note}]}`: up to 4 ways up worth trying, best guess first, each standing in the middle of the plate. It does not slice them: the app does, and compares the times. |
+| `POST /document/parts/{part_id}/slicer-models` | Uses the `X-Document-Session`, like the rest of `/document`. Body: `{bodies: [{occurrence_path: [], body_id}]}`, or `{}` for every solid. Answer, in the order asked: `[{occurrence_path, body_id, name, fingerprint, model_id, triangles, size_mm, closed}]`. Each body is its own model in millimetres, placed as in the assembly. `fingerprint` changes when the solid's shape does and not when it is only moved: the app compares it to offer **Update**. Bodies hidden in the 3D view are sent too, as in every export. Up to 200 at once. An unknown part answers as `/document` always does, with plain text in `detail`. |
+| `POST /slicer/arrange` | `{printer, gap_mm, items: [{model_id, matrix, keep}]}` gives `{items: [{plate, matrix}]}`, in the order asked, `plate` from 0. `keep: true` parts stay exactly where they are, on plate 0; if they overlap or are off the plate, that is the answer. The others are set down on the plate. `gap_mm` 0 to 100, 2 if left out. Up to 200 parts. Parts turn only about the upright axis, if at all. A part too big for any plate answers `off_plate`. |
+| `POST /slicer/orient` | `{printer, model_id}` gives `{candidates: [{matrix, note}]}`: up to 4 ways up worth trying, best guess first, each standing in the middle of the plate. It does not slice them: the app does, and compares the times. `note` is a few words for the user. The list is empty when no way up fits. |
 
 New error codes: `overlap` (`field` is one part, the message names both), `not_solid` (a surface body, `field` is `bodies[0]`), `unknown_body`.
+Overlap is judged on the real outlines from above: always refused at 0.1 mm, never below 0.05. `/health` lists `slicer.send` when these three are there.
 
 **Errors:** `{detail: {code, message, field}}`, with a message a person can read. Codes: `unknown_printer`, `unknown_filament`, `unknown_setting`, `out_of_range`, `over_temperature`, `off_plate`, `too_tall`,
 `mesh_open`, `too_large`, `model_expired`, `slicer_failed`, `unsafe_gcode`, `timed_out`. **Added (A):** `not_installed` (503), `queue_full` (503), `unknown_quality`, `unknown_job`, `bad_model` (not a usable STL),

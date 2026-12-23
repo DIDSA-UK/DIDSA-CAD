@@ -5,7 +5,7 @@ import logging
 import math
 import time
 import uuid
-from typing import Iterable, Literal
+from typing import Callable, Iterable, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox
@@ -11015,6 +11015,7 @@ def _walk_assembly_export_bodies(
     ancestors: frozenset[str],
     out: dict[str, TopoDS_Shape],
     sources: dict[str, tuple[list[str], str]] | None = None,
+    place: Callable[[TopoDS_Shape, RigidTransform], object] = apply_rigid_transform_to_shape,
 ) -> None:
     """Assembly-audit gap `[29]` (`docs/assembly-scope.md`): the export
     formats' own counterpart to `get_assembly_mesh`'s own `_walk` (same
@@ -11033,12 +11034,13 @@ def _walk_assembly_export_bodies(
     here, since a file export has no equivalent of "one shared mesh, many
     instance transforms" the way the interactive viewport does. `sources`,
     when given, records each key's instance path and Body id (what the STEP
-    export resolves each Body's appearance from)."""
+    export resolves each Body's appearance from). `place` makes each entry of
+    `out` from a Body and its world transform (`slicer_models` keeps the two apart)."""
     bodies = compute_part_bodies(part)
     world_transform = compose_chain(transform_chain)
     prefix = "/".join(occurrence_path) if occurrence_path else part.id
     for body_id, shape in bodies.items():
-        out[f"{prefix}#{body_id}"] = apply_rigid_transform_to_shape(shape, world_transform)
+        out[f"{prefix}#{body_id}"] = place(shape, world_transform)
         if sources is not None:
             sources[f"{prefix}#{body_id}"] = (list(occurrence_path), body_id)
     child_ancestors = ancestors | {part.id}
@@ -11056,6 +11058,7 @@ def _walk_assembly_export_bodies(
             child_ancestors,
             out,
             sources,
+            place,
         )
     for pattern in part.component_patterns:
         if pattern.suppressed:
@@ -11077,22 +11080,25 @@ def _walk_assembly_export_bodies(
                     child_ancestors,
                     out,
                     sources,
+                    place,
                 )
 
 
 def _assembly_export_bodies_or_400(
-    part_id: str, sources: dict[str, tuple[list[str], str]] | None = None
+    part_id: str,
+    sources: dict[str, tuple[list[str], str]] | None = None,
+    place: Callable[[TopoDS_Shape, RigidTransform], object] = apply_rigid_transform_to_shape,
 ) -> tuple[Part, dict[str, TopoDS_Shape]]:
     """[_export_bodies_or_400]'s assembly-scoped sibling - every placed
     instance's own real, world-positioned geometry (including
     `ComponentPattern`-derived ones), not just [part_id]'s own local Bodies.
     400s for a Part with nothing reachable to export at all, the same
-    "don't silently emit an empty/invalid file" contract. `sources`, when
-    given, is filled as `_walk_assembly_export_bodies` describes."""
+    "don't silently emit an empty/invalid file" contract. `sources` and
+    `place` are as `_walk_assembly_export_bodies` describes."""
     document = get_document()
     root_part = get_part_or_404(part_id)
     bodies: dict[str, TopoDS_Shape] = {}
-    _walk_assembly_export_bodies(document, root_part, [], [], frozenset(), bodies, sources)
+    _walk_assembly_export_bodies(document, root_part, [], [], frozenset(), bodies, sources, place)
     if not bodies:
         raise HTTPException(status_code=400, detail="Part has no geometry to export")
     return root_part, bodies
@@ -11176,9 +11182,11 @@ def export_part_assembly_glb(part_id: str) -> Response:
 
 # Gear-family routes live in gears_routes.py; included last so every helper they import from this module exists.
 from app.document.gears_routes import gear_router  # noqa: E402
+from app.document.slicer_models import slicer_models_router  # noqa: E402
 from app.document.spring_routes import spring_router  # noqa: E402
 
 router.include_router(gear_router)
+router.include_router(slicer_models_router)
 router.include_router(spring_router)
 router.include_router(appearance_router)
 router.include_router(scenes_router)
