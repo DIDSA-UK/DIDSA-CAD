@@ -2017,9 +2017,15 @@ class SlicerController extends ChangeNotifier {
   /// The plate as it was left, the first time this screen is ready.
   Future<void> _comeBack() async {
     final id = store.openPrint;
-    if (_cameBack || hasParts || id == null) return;
+    if (_cameBack || hasParts || opening || id == null) return;
+    final turn = ++_openTurn;
+    opening = true;
+    _notify();
     final found = await _lastPrint(id);
-    if (found != null && !_disposed && !hasParts && !opening) await _putBack(found);
+    if (_disposed || turn != _openTurn) return;
+    if (found != null) return _putBack(found);
+    opening = false;
+    _notify();
   }
 
   Future<(SavedPrint, List<File>)?> _lastPrint(String id) async {

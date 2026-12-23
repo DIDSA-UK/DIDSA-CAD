@@ -98,15 +98,22 @@ class PartsList extends StatelessWidget {
                   Text(part.name, maxLines: 2, overflow: TextOverflow.ellipsis),
                   Text(about.join(' · '), style: _small(context).copyWith(color: part.problem == null ? null : scheme.error)),
                   if (news != DesignNews.none)
-                    Text(
-                      news == DesignNews.newer ? 'Newer version' : 'No longer in the design',
-                      key: ValueKey('part-news-${part.id}'),
-                      style: _small(context).copyWith(color: scheme.primary, fontWeight: FontWeight.w600),
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      children: [
+                        Text(
+                          news == DesignNews.newer ? 'Newer version' : 'No longer in the design',
+                          key: ValueKey('part-news-${part.id}'),
+                          style: _small(context).copyWith(color: scheme.primary, fontWeight: FontWeight.w600),
+                        ),
+                        if (news == DesignNews.newer)
+                          TextButton(key: ValueKey('part-update-${part.id}'), onPressed: slicer.canEdit ? () => slicer.updateFromDesign(part) : null, child: const Text('Update')),
+                      ],
                     ),
                 ],
               ),
             ),
-            if (news == DesignNews.newer) TextButton(key: ValueKey('part-update-${part.id}'), onPressed: slicer.canEdit ? () => slicer.updateFromDesign(part) : null, child: const Text('Update')),
             PartMenu(slicer: slicer, part: part),
           ],
         ),
