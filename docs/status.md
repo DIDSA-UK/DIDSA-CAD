@@ -4790,3 +4790,11 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - `client/lib/slicer/gcode_layers.dart`, `layer_view.dart`, `layer_controls.dart`.
 - Tests: `slicer_layers_test`, `slicer_layers_screen_test`, one more in the live test. A 114 MB file read in about 1 s on a PC.
 - Open: speed and memory on a phone, Windows.
+
+## 2026-12-23 — Ask an AI for settings (slicer session G3)
+
+- **Ask an AI** for this print's settings, a filament or a printer: as a zip for any AI app, or straight to the one set up in the app. Everything that goes is shown first; no key, address or file name is in it.
+- The answer is read as untrusted and refused whole if anything in it is unknown or out of range. Settings are shown "from, to, why" and tried in a slice before they are used; a filament or printer goes into its form, and a printer has to be confirmed. No start or end code from an AI.
+- `client/lib/slicer/ai_answer.dart`, `ai_request.dart`, `ai_about_print.dart`, `ai_ask_screen.dart`, `ai_review_screen.dart`.
+- Tests: `slicer_ai_answer_test`, `slicer_ai_screen_test`, one more in the live test, with the real Orca and made-up answers.
+- Open: an answer from a real AI, a phone, Windows, and a print.

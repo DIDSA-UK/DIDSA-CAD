@@ -18,7 +18,7 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **R2** | Review of the slicer so far as a whole (A to D3), its fixes, and the owner's change to the warping warning | Strongest, high | Problems between sessions, before more is built on it | DIDSA-CAD | D3 merged | Merged, #519 (23 Dec 2026) |
 | **G1** | All settings, and your own printers and filaments | Strongest, high | More settings reach the slicer; limits and start code are safety | DIDSA-CAD | D3 and the stage review | Merged, #522 (23 Dec 2026) |
 | **G2** | Layer preview | Mid-tier, high | One pure reader and one drawing, but big files | DIDSA-CAD | G1 merged | Merged, #525 (23 Dec 2026) |
-| **G3** | AI profiles | Strongest, medium | Untrusted input; follows the AI Modelling pattern | DIDSA-CAD | G1 merged (after G2) | Started 23 Dec 2026 |
+| **G3** | AI profiles | Strongest, medium | Untrusted input; follows the AI Modelling pattern | DIDSA-CAD | G1 merged (after G2) | Built, PR open (23 Dec 2026) |
 | **F1** | Offline engine: Kiri inside the app, our own Ender profile, our own G-code check | Strongest, high | A web engine in a hidden view on three systems; safety code written twice | DIDSA-CAD | G1 merged | Started 23 Dec 2026, beside G2: it stays out of the Slicer screen |
 | **F2** | The Slicer screen with no server | Strongest, medium | Mostly joining up what exists | DIDSA-CAD | F1 and G3 merged | Not started |
 | **E** | One address, one key (server side) | Mid-tier, high | The design is settled and tried; it handles keys, so careful | DIDSA-CAD | A merged (both change the set-up files and `/health`) | Built, #498. What H needs: `docs/one-server-scope.md` section 4, "As built" |
@@ -169,6 +169,16 @@ out lumpy in the first print; damp filament or this speed, not known which.
 - **`layer_view.dart`** is the state and the drawing (flat lines on the canvas, so it needs no GPU), `layer_controls.dart` the slider and legend. `PlateView(layers:)` draws them on the same plate.
 - **`SlicerController.showLayers()`** and `fetchFile()` share one fetch for each result (`_printFile`), kept until the screen closes. An offline engine's file needs to reach `_printFile`.
 - **Measured** on a PC with a 114 MB file of nine brackets (333 layers): read in about 1 s, kept in 17.5 MB, under 45 MB of memory while reading. Nothing is thinned below 5 million points (`kMostPoints`).
+
+**Built by G3,** 23 Dec 2026, for F2 and the review of the whole plan:
+
+- **Ask an AI** is below the settings (tune this print), and under My printers and My filaments. Out: a zip (**Share with AI**), or straight to the AI set up in the app. Back: a file, a paste, or the reply itself. All go through `readAiAnswer()` and `checkAnswer()` (`ai_answer.dart`).
+- **The answer** is `{"didsa_slicer_answer": 1, "task": "tune" | "filament" | "printer", "for": {"printer", "filament"}, "changes": [{"name", "to", "why"}]}`, with talk round it if need be. Any other field, a name twice, another printer or filament, or one value that cannot be, and all of it is refused with the reasons.
+- **An AI never sends** a name, a base, start or end code: the first two are the user's, the last is the base printer's. "why" is shown as one line of plain text, and is not kept.
+- **Tuning** ends in the print's own settings, not in a `MyFilament`: most of what it changes is about the part. `trySettings()` slices them and changes nothing; `useTrial()` sets them, and that slice is then the result. The filament's part can also be kept as a filament, in the form.
+- **A printer or a filament** ends in G1's form, unconfirmed. Only the form writes to the store.
+- **What goes out** (`ai_request.dart`, `ai_about_print.dart`) is shown whole first. It has no part or file name; what the user typed, and the names of their own profiles, are searched for keys, addresses and paths (`whatMustNotGo`).
+- **For F2:** the button is hidden when `offline` is set. `trySettings()` slices on the server through `SliceRunner`, so an offline engine needs its own way in there. An answer checked against the server's settings may name some the offline engine does not have: `checkSettings()` goes by `allSettings`.
 
 **Ready-made pieces:** `backend/tests/data/slicer/bracket.stl` is the test bracket (60 x 40 x 40 mm, 1,070 triangles, has an overhang). `backend/install_orca.sh` installs Orca on an Ubuntu 24.04 cloud session. Supports off: 1 h 38, 15.2 g.
 Supports on: 2 h 40, 19.3 g.
@@ -979,6 +989,8 @@ merged or is stuck.
 | Above 260 °C the form for a printer warns about nozzles with a plastic liner, but does not stop it (G1). Enough? | A warning, and the user confirms |
 | Is there a printer of your own you would like to try it with (G1)? Only a made-up one was sliced, and nothing was printed. | Marked "Not tested by us" |
 | Is the layer preview smooth on your phone, with a big print (G2)? Only a PC was measured. | Keep the limits: `kMostLinesShown` and `kMostLinesBelow` in `client/lib/slicer/layer_view.dart` |
+| Which AI answers best (G3)? No real one was asked, because there was no key here. Try **Ask an AI** once with yours: does it answer in the shape asked for, and are its settings sensible? | The app refuses whatever is not in that shape, and says why |
+| The parts themselves go into the zip for another AI app (up to 20 MB), without their names (G3). All right, or only their pictures and sizes? | They go, and the list of what is in the zip says so first |
 | T: may we try Orca on your phone? It needs you and the phone. | Not started |
 
 **Accepted by the owner, 23 Dec 2026, "pending further test feedback"** (as built; do not ask again, change them if testing says so): copies that do not fit go on more plates, 200 parts at most; sending to a plate with parts offers this plate, a new plate or a new print; the Slicer opens with the last plate; the order of the home

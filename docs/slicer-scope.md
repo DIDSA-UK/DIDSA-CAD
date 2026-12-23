@@ -308,6 +308,9 @@ This follows the AI Modelling hand-off ("Share with external AI" / "Import plan"
 - **A new printer:** also needs bed size, limits and start / end G-code. Start from the nearest built-in printer or a generic one, and show the start / end
   G-code for approval. An AI can state a wrong bed size with confidence, so the user confirms the size and temperature limits themselves.
 
+**As built (G3, 23 Dec 2026):** both jobs, and a filament of the user's own. **An AI gives no start or end code in this version:** it comes from the base printer, and an answer with any is refused. An answer that changes anything the app or the printer does not know is refused whole.
+New settings are used in the print they were tried on; a filament or printer goes into its form, where the user confirms it. The request holds no key, address or file name, and is shown before it goes. Tested with made-up answers only.
+
 With an AI provider already set up in the app, the same request can go direct, with no zip. The offline promise is for slicing; making a new profile with AI
 needs the internet.
 
