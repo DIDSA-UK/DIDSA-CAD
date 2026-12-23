@@ -196,7 +196,7 @@ def _failure(code: int, result: dict) -> SlicerError:
         return SlicerError("slicer_failed", "The slicer crashed on this model. The server is fine, and you can try again with other settings.")
     heights = re.findall(r"empty layer between (\d+(?:\.\d+)?) and (\d+(?:\.\d+)?)", _warnings(result))
     if heights:
-        return SlicerError("slicer_failed", f"There is nothing to print between {heights[0][0]} and {heights[0][1]} mm. The model may be faulty there, or too thin.")
+        return SlicerError("empty_layer", f"There is nothing to print between {heights[0][0]} and {heights[0][1]} mm. The model may be faulty there, too thin, or need supports.")
     return SlicerError("slicer_failed", f"The slicer could not slice this model (its error {reason if isinstance(reason, int) else code}).")
 
 

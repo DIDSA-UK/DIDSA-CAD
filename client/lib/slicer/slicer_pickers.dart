@@ -112,10 +112,10 @@ Future<String?> pickFilament(BuildContext context, {required List<Filament> fila
       ),
     );
 
-/// "190 to 230 °C"
+/// "190 to 230 °C". Null when the profile gives none: the server then sends the usual temperature twice.
 String? nozzleRange(Filament filament) {
   final low = filament.nozzleLowC, high = filament.nozzleHighC;
-  return low == null || high == null || high <= 0 ? null : '${formatNumber(low)} to ${formatNumber(high)} °C';
+  return low == null || high == null || high <= low ? null : '${formatNumber(low)} to ${formatNumber(high)} °C';
 }
 
 /// One setting's value, or [back] for "as the profile has it".

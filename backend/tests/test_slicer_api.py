@@ -141,7 +141,12 @@ def test_defaults(orca):
         "settings": {"layer_height_mm": 0.2, "speed_mm_s": 50, "walls": 3, "infill_percent": 15, "nozzle_c": 200, "bed_c": 60, "supports": "off", "bed_grip": "auto"},
         "wall_line_mm": 0.42,
         "filament_g_cm3": 1.25,
+        "max_flow_mm3_s": 12,
     }
+    p = o["printer"]
+    general = next(f["id"] for f in client.get(f"/slicer/printers/{p}/filaments").json() if f["name"] == "General PETG")
+    found = client.get("/slicer/defaults", params={"printer": p, "filament": general, "quality": o["quality"]}).json()
+    assert found["max_flow_mm3_s"] is None  # its profile does not say
     assert client.get("/slicer/defaults", params={"printer": o["printer"]}).json()["detail"]["code"] == "unknown_filament"
 
 
@@ -334,7 +339,7 @@ def test_models_that_are_refused(orca, monkeypatch):
     "mode, code, says",
     [
         ("off", "off_plate", "plate"),
-        ("empty", "slicer_failed", "between 0.2 and 6.2 mm"),
+        ("empty", "empty_layer", "between 0.2 and 6.2 mm"),
         ("crash", "slicer_failed", "crashed"),
         ("nothing", "slicer_failed", "could not slice"),
         ("conflict", "slicer_failed", "further apart"),
