@@ -27,7 +27,7 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **H2** | The same in DIDSA VR | Mid-tier, high | As H1 | DIDSA-VR | E merged | Merged, DIDSA-VR #134 (23 Dec 2026) |
 | **H3** | Moving to one address: the store's permanent ID, and DIDSA CAD | Strongest, high | Could strand someone's unsent work | DIDSA-CAD | H1 merged | Merged, #505 (23 Dec 2026) |
 | **H4** | The same in DIDSA VR | Strongest, high | As H3 | DIDSA-VR | H2 and H3 merged | Merged, DIDSA-VR #135 (23 Dec 2026) |
-| **R1** | Review of One server as a whole, both repos, and its fixes | Strongest, high | Problems between sessions; keys and people's files | Both | H4 merged | Started 23 Dec 2026 |
+| **R1** | Review of One server as a whole, both repos, and its fixes | Strongest, high | Problems between sessions; keys and people's files | Both | H4 merged | Merged, #518 and DIDSA-VR #136 (23 Dec 2026) |
 
 **E and D1 can run beside B1 and B2:** they share no code files. **None of these sessions touches `part_screen.dart`.**
 
@@ -219,8 +219,9 @@ H1 and H2 both follow this, and H3 builds on it. `docs/one-server-scope.md` sect
    `http://pi:8000/store` would make the same project look like another and strand unsent changes. Moving over is H3: a button, which changes the address and keeps the name
    (`docs/one-server-scope.md` section 5, "As built").
 2. **Nothing saved for an extra, and `/health` lists it in `services`:** its address is the server's own address plus the path. For the relay and hub, `http` becomes `ws` and `https` becomes `wss`. The old `project_store` and `session_hub` fields,
-   which are complete addresses, come first when they are there.
+   which are complete addresses, are used only when no path is listed, or when they are at the server's own scheme, host and port. (Changed by R1: they came first, which gave a new app an address its one key does not open.)
 3. **The key:** an extra's own key if one is saved. Otherwise the server's key, **but only when the extra is at the server's own scheme, host and port. The server's key is never sent anywhere else.**
+   The server's key typed for an extra at the server's own address is not saved as that extra's: it would stay behind when the server's key changes (R1).
 4. **A path that is not `/` plus letters, digits, dashes or underscores is ignored.** So is anything that is not text.
 5. **Refused with 401:** say that this extra has a key of its own, and where to type it. Do not ask again in a loop.
 6. **An older server has no `services`:** everything works as it does today. An extra that has been switched off, or a server that does not answer, never deletes a saved address, key or project.
@@ -941,4 +942,34 @@ merged or is stuck.
 
 ## Whole-plan review
 
-Not started.
+### One server (R1, 23 Dec 2026)
+
+Sessions E and H1 to H4 as one change, in both repos, with the real stack run on a cloud PC. The known gap and nine important findings were fixed; the PRs list them and what was left.
+
+**Against `docs/one-server-scope.md`:**
+
+| Promised | What is there |
+|---|---|
+| **OS-1** one key by default, separate ones possible | Built. Found and fixed: with `PROJECT_STORE_URL` set, a new app got an address its one key does not open. |
+| **OS-2** no extra on by default, on any server | Built. |
+| **OS-3** the old ports stay open until the owner's devices have moved | Built, and still open. To do when they have: take 8100, 8200 and 8300 out of the example. |
+| **OS-6** all or nothing at the start, with help | Built here. A `.env` from before the switches now stops the start and asks about each extra. |
+| Section 4: one address, `/health` `services`, WebSockets, off or down affects only itself | Built. Differently: an extra that is off answers 404 at port 8000. Fixed: both apps took the front door's 502 and 404 for the store's own answer. |
+| Section 4: "the services themselves do not change" | Built differently: the hub counts wrong codes by the forwarded address, and the store's `/health` gained `store_id` and `instance`. |
+| Section 5: nothing moves by itself; moving is a button that checks for the same store | Built, in both apps. Differently: only the address changes and nothing is copied (the manager's change of 23 Dec). |
+| Section 5: another store at the address in use | DIDSA VR had it; DIDSA CAD has it now. |
+
+**"Done when":**
+
+| Stage | Met? |
+|---|---|
+| **1** the server starts from a copy of `.env.example`, and today's apps work unchanged | Yes in CI, on PC and ARM machines, a server with four keys updated in place included. **Not on the owner's server.** |
+| **2** a fresh DIDSA CAD reaches storage with one address and key | Yes, the app's own code against the real stack. |
+| **3** a headset paired once can open projects, join sessions and browse | Projects and sessions: yes, against the real stack. **Browsing: not tried through the front door from the headset app,** only the relay by itself in CI. |
+| **4** a project with local copies moves and keeps its history | Yes. Both apps on one stack, unsent changes in each and one file changed in both, in both orders, then paired again with DIDSA CAD's code: nothing lost, nothing sent twice (`client/test/live/both_apps_live_test.dart`, by hand). |
+
+**Never tested:** a real headset or phone; the owner's Pi and its speed; a tunnel and HTTPS; Docker Desktop on Windows; a long live session with voice; the headset's browser through the front door; an app killed between two writes.
+**Known limits:** a store swapped in the instant between the check and the next request is not noticed. A restored copy of the same store at the same address has the same ID. A headset not updated with DIDSA-VR's half of R1 still prefers
+`PROJECT_STORE_URL` over the front door.
+
+**The rest of the plan:** not reviewed yet.

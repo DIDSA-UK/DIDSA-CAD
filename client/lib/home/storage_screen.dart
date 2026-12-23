@@ -144,6 +144,7 @@ class _StorageScreenState extends State<StorageScreen> {
             if (question != null && await _askFirst(question, canKeepApart: false) != true) return (text: 'Nothing was changed.', isError: false);
             await _mover.move(check);
             _urlController.text = ApiConfig.storeUrl;
+            _keyController.text = ApiConfig.storeApiKey;
             return (
               text: 'Done. Storage is now used at $address. Your projects, their copies on this device and any unsent changes are as they were.',
               isError: false,
@@ -208,7 +209,10 @@ class _StorageScreenState extends State<StorageScreen> {
         if (url.isNotEmpty && key.isNotEmpty) TextInput.finishAutofillContext();
         await ApiConfig.saveDeviceName(_deviceController.text);
         await ApiConfig.saveCacheLimitMb(int.tryParse(_cacheController.text.trim()) ?? ApiConfig.cacheLimitMb);
-        if (url.isEmpty) return (text: 'Cloud storage cleared.', isError: false);
+        if (url.isEmpty) {
+          _keyController.clear();
+          return (text: 'Cloud storage cleared.', isError: false);
+        }
 
         final saved = ApiConfig.storeUrl;
         final sent = ApiConfig.effectiveStoreApiKey;
@@ -305,8 +309,8 @@ class _StorageScreenState extends State<StorageScreen> {
                 ],
                 if (_offered case final offered?) ...[
                   Text(
-                    'Your server also has its storage at its own address, $offered. With that, one address is enough for everything. '
-                    'Projects, copies on this device and unsent changes stay as they are.',
+                    'Your server also has storage at its own address, $offered. If it is the same storage, which is checked first, one address is '
+                    'enough for everything. Projects, copies on this device and unsent changes stay as they are.',
                     key: const ValueKey('store-offer'),
                     style: home.caption(size: 12),
                   ),

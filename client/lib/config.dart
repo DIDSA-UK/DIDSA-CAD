@@ -231,10 +231,11 @@ class ApiConfig {
   }
 
   /// The store the app uses is reached at [address], the server's own, from now on. [id] is the ID it gave there; the caller has
-  /// checked that it is the same store (`StoreMover`). The key setting stays: what is sent is still [keyOf].
+  /// checked that it is the same store (`StoreMover`), with [ownKey] ('' : with the server's key), which is the store's own key from now on.
   ///
-  /// The order matters if the app is stopped between two writes: the name first, so that the new address is never in use without it.
-  static Future<void> moveStore({required String address, required String id}) async {
+  /// The order matters if the app is stopped between two writes: the name first, so that the new address is never in use without it. The key
+  /// last, so that the old address is never in use without its key.
+  static Future<void> moveStore({required String address, required String id, required String ownKey}) async {
     final url = withoutTrailingSlash(address);
     await nameStore(address: url, name: storeName, id: id);
     final prefs = await SharedPreferences.getInstance();
@@ -242,6 +243,26 @@ class ApiConfig {
     _foundUrls[ServerExtra.store] = url;
     await prefs.setString(storeUrlPrefKey, url);
     _storeUrl = url;
+    await _saveOwnKey(prefs, ServerExtra.store, ownKeyToSave(url: url, key: ownKey, serverUrl: _baseUrl, serverKey: _apiKey));
+  }
+
+  static String _keyPrefKey(ServerExtra extra) => switch (extra) {
+        ServerExtra.store => storeApiKeyPrefKey,
+        ServerExtra.sessions => hubApiKeyPrefKey,
+        ServerExtra.browser => relayApiKeyPrefKey,
+      };
+
+  static Future<void> _saveOwnKey(SharedPreferences prefs, ServerExtra extra, String key) async {
+    if (key == ownKeyOf(extra)) return;
+    await prefs.setString(_keyPrefKey(extra), key);
+    switch (extra) {
+      case ServerExtra.store:
+        _storeApiKey = key;
+      case ServerExtra.sessions:
+        _hubApiKey = key;
+      case ServerExtra.browser:
+        _relayApiKey = key;
+    }
   }
 
   /// The saved address of [extra], empty when none.
@@ -377,14 +398,15 @@ class ApiConfig {
     }
   }
 
-  /// Saves what the server's `/health` says about its extras, **only where nothing is saved** for one (what is saved wins). The extra's
-  /// key, if one is saved, is left alone; with none, [keyOf] sends the server's key where that is allowed.
+  /// Saves what the server's `/health` says about its extras, **only where nothing is saved** for one (what is saved wins). A key without
+  /// an address is a leftover of another one, and is not sent here: [keyOf] sends the server's key where that is allowed.
   static Future<void> adoptExtras(ServerExtrasHealth health) async {
     final prefs = await SharedPreferences.getInstance();
     for (final extra in ServerExtra.values) {
       if (urlOf(extra).isNotEmpty) continue;
       final address = health.addressOf(extra, _baseUrl);
       if (address == null || address.isEmpty) continue;
+      await _saveOwnKey(prefs, extra, '');
       // The note first: if the app stops between the two writes, an address is never taken for a typed one.
       await prefs.setString(foundUrlPrefKey(extra), address);
       _foundUrls[extra] = address;
@@ -418,7 +440,7 @@ class ApiConfig {
   static Future<void> saveStore({required String storeUrl, required String storeApiKey}) async {
     final prefs = await SharedPreferences.getInstance();
     final url = withoutTrailingSlash(storeUrl);
-    final key = storeApiKey.trim();
+    final key = ownKeyToSave(url: url, key: storeApiKey, serverUrl: _baseUrl, serverKey: _apiKey);
     await prefs.setString(storeUrlPrefKey, url);
     await prefs.setString(storeApiKeyPrefKey, key);
     _storeUrl = url;
@@ -443,7 +465,7 @@ class ApiConfig {
   static Future<void> saveHub({required String hubUrl, required String hubApiKey}) async {
     final prefs = await SharedPreferences.getInstance();
     final url = withoutTrailingSlash(hubUrl);
-    final key = hubApiKey.trim();
+    final key = ownKeyToSave(url: url, key: hubApiKey, serverUrl: _baseUrl, serverKey: _apiKey);
     await prefs.setString(hubUrlPrefKey, url);
     await prefs.setString(hubApiKeyPrefKey, key);
     _hubUrl = url;
@@ -454,7 +476,7 @@ class ApiConfig {
   static Future<void> saveRelay({required String relayUrl, required String relayApiKey}) async {
     final prefs = await SharedPreferences.getInstance();
     final url = relayUrl.trim();
-    final key = relayApiKey.trim();
+    final key = ownKeyToSave(url: url, key: relayApiKey, serverUrl: _baseUrl, serverKey: _apiKey);
     await prefs.setString(relayUrlPrefKey, url);
     await prefs.setString(relayApiKeyPrefKey, key);
     _relayUrl = url;
@@ -467,6 +489,12 @@ class ApiConfig {
   /// succeeds, never speculatively.
   static Future<void> save({required String baseUrl, required String apiKey}) async {
     final prefs = await SharedPreferences.getInstance();
+    if (apiKey != _apiKey && isAtServersOrigin(baseUrl, _baseUrl)) {
+      // The server's key has changed. An extra of this server that had the old one saved as its own goes on with the new one.
+      for (final extra in ServerExtra.values) {
+        await _saveOwnKey(prefs, extra, ownKeyToSave(url: urlOf(extra), key: ownKeyOf(extra), serverUrl: _baseUrl, serverKey: _apiKey));
+      }
+    }
     await _keepPreviousKey(prefs, newBaseUrl: baseUrl);
     await prefs.setString(serverUrlPrefKey, baseUrl);
     await prefs.setString(apiKeyPrefKey, apiKey);
