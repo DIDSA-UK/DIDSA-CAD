@@ -16,7 +16,7 @@ from pathlib import Path
 
 from app.slicer import limits
 from app.slicer.errors import SlicerError
-from app.slicer.words import macro_in
+from app.slicer.words import lines_of, macro_in
 
 log = logging.getLogger(__name__)
 
@@ -116,9 +116,7 @@ def start_code_is_plain(code: str) -> bool:
     def says(word: str) -> bool:
         return re.search(rf"^[^;\n]*(?<![A-Za-z0-9_]){word}(?![0-9.])", code, re.M) is not None
 
-    plain = re.sub(r"\{\s*(if|elsif|else|endif)\b[^{}]*\}", "\n", code)  # Orca's own conditions
-    plain = re.sub(r"\{[^{}]*\}|\[[^\[\]]*\]", "0", plain)  # and values
-    return says("G28") and says("M109") and not any(macro_in(line.split(";")[0]) for line in plain.splitlines())
+    return says("G28") and says("M109") and not any(map(macro_in, lines_of(code)))
 
 
 class Library:

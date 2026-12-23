@@ -3,6 +3,7 @@
 import pytest
 
 from app.slicer import gcode_check
+from app.slicer.profiles import start_code_is_plain
 from app.slicer.words import BODY_MARK, END_MARK, MAKER_MARK, START_MARK
 
 SQUARE = [[0, 0], [220, 0], [220, 220], [0, 220]]
@@ -160,3 +161,36 @@ def test_areas_kept_clear():
     assert what in check("G1 X25 Y5 Z0.2\nG2 X25 Y25 I0 J10 E1", excluded=[corner]).problems  # an arc that bulges into it
     assert check(body((3, 3), (217, 3), (217, 217), (3, 217)), excluded=[ring]).verdict == "passed"
     assert what in check(body((3, 3), (217, 3), (219, 217)), excluded=[ring]).problems
+
+
+def test_klippers_own_heater_command_is_followed():
+    off = "SET_HEATER_TEMPERATURE HEATER=extruder TARGET=0"
+    assert "prints with the nozzle's heater off" in check(GOOD, f"{START}\n{off}").problems
+    assert "ends with a heater on" in check(GOOD, end=END + "\nSET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=60").problems
+    assert check(GOOD, end=f"{off}\nSET_HEATER_TEMPERATURE HEATER=heater_bed").verdict == "passed"
+
+
+def test_a_file_that_never_heats_is_refused_unless_a_macro_may():
+    what, start = "prints before the nozzle and bed were waited for", "G28\nG90\nM83"
+    assert what in check(GOOD, start, macros_expected=True).problems
+    assert check(GOOD, f"{start}\nM104 S200", macros_expected=True).verdict == "partial"
+    assert check(GOOD, f"G9111 bedTemp=60 extruderTemp=200\n{start}", macros_expected=True).verdict == "partial"
+    assert any("400" in p for p in check(GOOD, f"G9111 bedTemp=60 extruderTemp=400\n{start}", macros_expected=True).problems)
+
+
+@pytest.mark.parametrize(
+    ("more", "plain"),
+    [
+        (";{if x}START_PRINT{endif}\n; {if bed} Heat the bed", True),
+        ("G0 E{if ramming[1]}10{else}30{endif} X140 Z0.2", True),
+        ('M117 {if type[0] == "PLA"}Heating{endif}', True),
+        ("{if x}G29{else}\nG92 E0{endif}", True),
+        ("{if x}G29{else}START_PRINT{endif}", False),
+        ("{if x}{if y}START_PRINT{endif}{endif}", False),
+        ("PRINT_START BED=[bed]", False),
+        ('M98 P"start.g"', False),
+    ],
+)
+def test_which_start_code_is_plain(more, plain):
+    assert start_code_is_plain(f"G28\nM109 S[nozzle]\n{more}") is plain
+    assert not start_code_is_plain(f"G28\n;M109 S[nozzle]\n{more}")

@@ -6,7 +6,11 @@ import re
 START_MARK, BODY_MARK, MAKER_MARK, END_MARK = ";DIDSA_START", ";DIDSA_BODY", ";DIDSA_MAKER", ";DIDSA_END"
 
 CODE = re.compile(r"([GMTgmt])\s*(\d+)(?:\.(\d+))?(?![\d_])")
+_CONDITION = re.compile(r"\{\s*(if|elsif|else|endif)\b[^{}]*\}")
+_VALUE = re.compile(r"\{[^{}]*\}|\[[^\[\]]*\]")
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{2,}")
+# G-code that runs steps of the printer's own: RepRapFirmware's way to call a macro, and Anycubic's whole start.
+_RUNS_A_MACRO = ("M98", "G9111")
 # Klipper's own commands that change nothing we check, that level the bed as G29 does, or whose temperatures are in the line.
 _HARMLESS = re.compile(
     r"SET_VELOCITY_LIMIT|SET_PRESSURE_ADVANCE|SET_PRINT_STATS_INFO|SET_FAN_SPEED|SET_LED|SET_PIN|SET_RETRACTION|SET_INPUT_SHAPER|SET_DISPLAY_TEXT|"
@@ -20,6 +24,22 @@ def macro_in(line: str) -> str | None:
     line = line.strip()
     code = CODE.match(line)
     if code:
-        return "M98" if code[1] in "Mm" and int(code[2]) == 98 else None  # RepRapFirmware's way to run one
+        code = f"{code[1].upper()}{int(code[2])}"
+        return code if code in _RUNS_A_MACRO else None
     name = _NAME.match(line)
     return name[0] if name and not _HARMLESS.fullmatch(name[0]) else None
+
+
+def lines_of(template: str) -> list[str]:
+    """The lines of G-code that one of Orca's templates can give: no comments, a line for each way a condition can go, 0 for every value."""
+    text = "\n".join(line.split(";", 1)[0] for line in template.splitlines())
+    out, at, whole = "", 0, []  # `whole`: for each open condition, whether it chooses between lines or only between parts of one
+    for found in _CONDITION.finditer(text):
+        out += text[at : found.start()]
+        at = found.end()
+        if found[1] == "if":
+            whole.append(not out.rpartition("\n")[2].strip())
+        out += "\n" if not whole or whole[-1] else " "
+        if found[1] == "endif" and whole:
+            whole.pop()
+    return _VALUE.sub("0", out + text[at:]).splitlines()

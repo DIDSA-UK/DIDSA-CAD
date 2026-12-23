@@ -368,13 +368,18 @@ def _expired(where: str) -> SlicerError:
     return SlicerError("model_expired", "The server no longer has this model. Send it again.", where)
 
 
+_WIDEST_AUTO_BRIM_MM = 18  # 17.2 was the most Orca gave thin towers and walls, however tall
+
+
 def _skirt_mm(process: dict) -> float:
     """At most how far outside the parts Orca's first outline is drawn, which goes round the bed grip and supports too. 0 for none."""
     loops = settings.number(process.get("skirt_loops"), 1) or 0
     if not loops:
         return 0.0
     room = (settings.number(process.get("skirt_distance"), 2) or 0) + loops + 0.5
-    if process["brim_type"] != "no_brim":
+    if process["brim_type"] == "auto_brim":
+        room += _WIDEST_AUTO_BRIM_MM  # Orca picks the width itself, whatever the profile says
+    elif process["brim_type"] != "no_brim":
         room += settings.number(process.get("brim_width"), 0) or 0
     return room + (10 if process["enable_support"] == "1" else 0)
 

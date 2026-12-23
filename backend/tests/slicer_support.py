@@ -50,7 +50,7 @@ LIBRARY = {
     "filament": [
         {"name": "Plastic @System", "instantiation": "true", "filament_type": ["PLA"], "nozzle_temperature": ["210"]},
         {"name": "General PETG @System", "instantiation": "true", "filament_type": ["PETG"], "nozzle_temperature": ["240"], "hot_plate_temp": ["80"],
-         "filament_start_gcode": ["M190 S110\nM109 S185 T0 ; fixed\nM104 S[nozzle]\nM106 S0"]},
+         "filament_start_gcode": ["{if hot}\nM190 S110{endif}\nM109S185 T0 ; not S185\n{if x}M109 T1 S175{endif}\nM104 S[nozzle]\nM106 S0"]},
     ]
 }
 

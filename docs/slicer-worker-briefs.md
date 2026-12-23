@@ -69,7 +69,7 @@ out lumpy in the first print; damp filament or this speed, not known which.
 - **With several parts, one that is off the plate is left out without a word** and the rest are sliced. A part above or below the plate is dropped onto it. Some meshes with holes are sliced with no warning.
 - **Many of its print settings have a brim width of 0,** so asking for a brim gives none; the backend then writes 5 mm. It does not refuse a brim or supports on an area the printer keeps clear; our file check does.
 - **It takes a binary STL for text** when none of the 128 bytes after the header is over 127, which happens to plain boxes in some places. The backend writes files it cannot mistake.
-- Of its printers, 989 have a size, a nozzle and a print setting. A test cube sliced and got past our check on 935: 300 `passed`, 635 `partial`. The other 54 answer with an error: Orca itself fails on 32, 12 print before they are hot, 4 want 290 °C, and 6 have some other fault in Orca's own profile.
+- Of its printers, 989 have a size, a nozzle and a print setting. A test cube sliced and got past our check on 929: 300 `passed`, 629 `partial`. The other 60 answer with an error: Orca itself fails on 32, 18 print before they are hot (six re3D ones only with a filament that is not re3D's), 4 want 290 °C, and 6 have some other fault in Orca's own profile.
 
 **Ready-made pieces:** `backend/tests/data/slicer/bracket.stl` is the test bracket (60 x 40 x 40 mm, 1,070 triangles, has an overhang). `backend/install_orca.sh` installs Orca on an Ubuntu 24.04 cloud session. Supports off: 1 h 38, 15.2 g.
 Supports on: 2 h 40, 19.3 g.
@@ -83,7 +83,7 @@ Every `id` is safe to put in an address as it is (Orca's own names have spaces, 
 | Request | Answer |
 |---|---|
 | `GET /slicer/info` | `{available, engine: "OrcaSlicer", version, licence, source_url}`. `available: false` when Orca is not installed; every other `/slicer` address then answers 503. |
-| `GET /slicer/printers` | `[{id, maker, name, nozzle_mm, checked}]`. `checked: false` means its start code hides steps we cannot check: it does not home or wait for the nozzle itself, or it also calls a macro (515 of 989) **(A)**. |
+| `GET /slicer/printers` | `[{id, maker, name, nozzle_mm, checked}]`. `checked: false` means its start code hides steps we cannot check: it does not home or wait for the nozzle itself, or it also calls a macro (509 of 989) **(A)**. |
 | `GET /slicer/printers/{id}` | `{id, maker, name, nozzle_mm, outline: [[x,y]...], excluded: [[[x,y]...]...], height_mm, max_nozzle_c, max_bed_c, limits_confirmed, qualities: [{id, name, layer_height_mm}], default_quality}` |
 | `GET /slicer/printers/{id}/filaments` | `[{id, name, type, nozzle_low_c, nozzle_high_c}]`, only those within the printer's limits |
 | `GET /slicer/defaults?printer=&filament=&quality=` | `{settings: {...every setting below}, wall_line_mm, filament_g_cm3}` |

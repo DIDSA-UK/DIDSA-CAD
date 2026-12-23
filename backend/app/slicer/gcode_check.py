@@ -22,6 +22,7 @@ _SLACK_C = 10  # how far below its target a heater may have been waited for
 _WORD = re.compile(r"([A-Za-z])\s*([-+]?\d*\.?\d+)")
 _MACRO_VALUE = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\s*=\s*\"?(-?\d+\.?\d*)")
 _PARTS = {START_MARK: "start", BODY_MARK: "body", MAKER_MARK: "maker", END_MARK: "end"}
+_HEATER = re.compile(r"HEATER\s*=\s*\"?([A-Z_]+)(\d*)")
 _BEDS = ("BED", "PLATE")
 _NOZZLES = ("EXTRUDER", "HOTEND", "NOZZLE", "TOOL")
 
@@ -171,7 +172,7 @@ def check(
         report.unseen.setdefault(what, n)
 
     def note_macro(line: str) -> None:
-        """Called for every line that is not a move, a heater or anything else we follow."""
+        """For a line that may call a macro."""
         nonlocal macro_in_start, macro_in_end, nozzles
         if part in ("start", "end") and macro_in(line):
             macro_in_start |= part == "start"
@@ -206,10 +207,19 @@ def check(
             if not line:
                 continue
         found = CODE.match(line)
-        if not found:
-            if line.split()[0].upper() == "TURN_OFF_HEATERS":  # Klipper's own, not a stored macro
+        if not found or macro_in(line):
+            name = line.split()[0].upper()
+            if name == "TURN_OFF_HEATERS":  # Klipper's own, not a stored macro
                 nozzles.clear()
                 bed = 0.0
+                continue
+            if name == "SET_HEATER_TEMPERATURE":  # so is this
+                heater = _HEATER.search(line.upper())
+                target = next((float(v) for k, v in _MACRO_VALUE.findall(line) if k.upper() == "TARGET"), 0.0)
+                if heater and heater[1] == "HEATER_BED":
+                    set_bed(target)
+                elif heater and heater[1] == "EXTRUDER":
+                    set_nozzle(target, int(heater[2] or 0))
                 continue
             # A macro stored in the printer. What it does cannot be seen, but the temperatures handed to it can.
             note_macro(line)
@@ -259,7 +269,8 @@ def check(
                         warm.add(tool)
                 if not hot:
                     what = "prints before the nozzle and bed were waited for"
-                    unseen(what) if macros_expected or macro_in_start else bad(what)
+                    # Heat that no macro can have given, and that the file never asks for, is not a matter of what we can see.
+                    unseen(what) if macro_in_start or (macros_expected and (part != "body" or tool in nozzles)) else bad(what)
             if moves:
                 path = []
                 if code in ("G2", "G3"):
@@ -312,8 +323,6 @@ def check(
                     if part == "body":
                         bad("changes where the printer thinks it is")
                     pos[i] = words[axis] * scale
-        elif code == "M98":
-            note_macro(line)
         elif code in ("G18", "G19"):
             bad("has arcs that are not level with the plate")
         elif found[1] in "Tt" and int(found[2]) < 20:

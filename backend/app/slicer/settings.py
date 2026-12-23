@@ -16,8 +16,8 @@ COLDEST_NOZZLE_C = 150
 _SCALED_SPEEDS = ("outer_wall_speed", "inner_wall_speed", "internal_solid_infill_speed", "top_surface_speed", "gap_infill_speed")
 _BRIM = {"off": "no_brim", "auto": "auto_brim", "on": "outer_only"}
 _BRIM_MM = 5
-# A heater command with a temperature of its own, which would win over the chosen one (four of re3D's filaments).
-_FIXED_HEAT = re.compile(r"^[ \t]*M(?:104|109|140|190)\b[^;\n]*\b[SR]\s*0*[1-9].*$", re.M)
+# A heater command with a temperature of its own, which would win over the chosen one (four of re3D's filaments). A comment is matched first, and left.
+_FIXED_HEAT = re.compile(r"(;.*)|(?<![A-Za-z0-9_])(M(?:(104|109)|140|190)(?!\d)[^;{}\n]*?[SR][ \t]*)(\d+(?:\.\d+)?)")
 _SUPPORTS = {"off": "0", "on": "1"}
 
 _MAKERS_CODE = ("before_layer_change_gcode", "layer_change_gcode", "time_lapse_gcode", "change_filament_gcode")
@@ -42,6 +42,18 @@ class Profiles:
     machine: dict
     process: dict
     filament: dict
+
+
+def _with_heat(code: str, nozzle: float, bed: float) -> str:
+    """The code with the chosen temperatures in place of its own. Where it heats several zones differently, the hottest gets the chosen one."""
+    own = [float(found[4]) for found in _FIXED_HEAT.finditer(code) if found[3]]
+
+    def chosen(found: re.Match) -> str:
+        if found[1] or not float(found[4]):
+            return found[0]
+        return found[2] + _text(round(max(nozzle - (max(own) - float(found[4])), 0) if found[3] else bed))
+
+    return _FIXED_HEAT.sub(chosen, code)
 
 
 def _speed(process: dict) -> float | None:
@@ -163,15 +175,16 @@ def build(p: Profiles, chosen: Settings, limits) -> Profiles:
     process.pop("post_process", None)  # programs to run on the file: never
 
     usual, start = profiles.nozzle_temperatures(p.filament)
-    first_layer = min(max(chosen.nozzle_c + start - usual, COLDEST_NOZZLE_C), limits.max_nozzle_c)
+    first_layer_nozzle = min(max(chosen.nozzle_c + start - usual, COLDEST_NOZZLE_C), limits.max_nozzle_c)
     filament["nozzle_temperature"] = _same_shape(filament.get("nozzle_temperature"), _text(round(chosen.nozzle_c)))
-    filament["nozzle_temperature_initial_layer"] = _same_shape(filament.get("nozzle_temperature_initial_layer"), _text(round(first_layer)))
+    filament["nozzle_temperature_initial_layer"] = _same_shape(filament.get("nozzle_temperature_initial_layer"), _text(round(first_layer_nozzle)))
     usual, start = profiles.bed_temperatures(p.filament, p.machine)
-    first_layer = min(max(chosen.bed_c + start - usual, 0), limits.max_bed_c) if chosen.bed_c else 0
+    first_layer_bed = min(max(chosen.bed_c + start - usual, 0), limits.max_bed_c) if chosen.bed_c else 0
     for key in profiles.PLATE_KEYS:  # the same on every kind of plate, and the plate named, so it cannot matter which one Orca takes
         filament[key] = _same_shape(filament.get(key), _text(round(chosen.bed_c)))
-        filament[f"{key}_initial_layer"] = _same_shape(filament.get(f"{key}_initial_layer"), _text(round(first_layer)))
-    filament["filament_start_gcode"] = [_FIXED_HEAT.sub("", profiles.first_text(filament.get("filament_start_gcode")))]
+        filament[f"{key}_initial_layer"] = _same_shape(filament.get(f"{key}_initial_layer"), _text(round(first_layer_bed)))
+    code = _with_heat(profiles.first_text(filament.get("filament_start_gcode")), first_layer_nozzle, first_layer_bed)
+    filament["filament_start_gcode"] = [code]
     process["curr_bed_type"] = profiles.ONE_PLATE
 
     for data in (process, filament):  # which fit has been settled (`profiles.fits`); Orca's command line does not know the general filaments' way

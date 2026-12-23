@@ -214,6 +214,16 @@ def test_the_first_outline_goes_round_all_the_parts(orca):
         assert (orca.seen["process"].get("skirt_loops") == "0") is left_out
 
 
+def test_room_is_kept_for_the_brim_orca_chooses(orca):
+    """Orca's own choice of brim can be 17 mm wide, also where the profile says 0."""
+    request = order()
+    request["items"][0]["matrix"] = [0.2, 0, 0, 15, 0, 0.2, 0, 50, 0, 0, 1, 0]
+    for grip, left_out in (("off", False), ("auto", True)):
+        request["settings"] = {"bed_grip": grip}
+        assert finish(start(request))["state"] == "done"
+        assert (orca.seen["process"].get("skirt_loops") == "0") is left_out
+
+
 def test_a_brim_is_never_nothing(orca):
     finish(start(order(settings={"bed_grip": "on"})))
     assert orca.seen["process"]["brim_width"] == "5"  # the profile does not say
@@ -223,9 +233,10 @@ def test_a_filaments_own_temperatures_do_not_win(orca):
     request = order()
     p = request["printer"]
     request["filament"] = by_name(f"/slicer/printers/{p}/filaments", "General PETG")["id"]
+    request["settings"] = {"nozzle_c": 230}
     finish(start(request))
     code = orca.seen["filament"]["filament_start_gcode"][0]
-    assert "S110" not in code and "S185" not in code and "M104 S[nozzle]" in code and "M106 S0" in code
+    assert code.splitlines() == ["{if hot}", "M190 S80{endif}", "M109S230 T0 ; not S185", "{if x}M109 T1 S220{endif}", "M104 S[nozzle]", "M106 S0"]
 
 
 def test_two_parts(orca):
