@@ -14,22 +14,50 @@
 # The extras still publish their old ports (8100, 8200, 8300) for devices that already use those addresses.
 
 services:
-  # Stops the start, with a reason in `docker compose logs check-settings`, if .env still has the example's key, or would leave an extra off without
-  # a word. Everything that listens on a port waits for it.
-  check-settings:
+  # All or nothing (owner's decision OS-6): a mistake in .env, or an extra that is on and does not come up, stops the whole start. Compose shows only the
+  # name of what failed, so the two checks' names say where the reason is: `docker compose logs`. Everything that listens on a port waits for the first.
+  check-settings.to-see-why-run.docker-compose-logs:
     build: ./front-door
     command: ["sh", "/usr/local/bin/check-settings.sh"]
     network_mode: none
     environment:
       - CAD_API_KEY=${CAD_API_KEY:-}
+      - PROJECT_STORE_API_KEY=${PROJECT_STORE_API_KEY:-}
+      - SESSION_HUB_API_KEY=${SESSION_HUB_API_KEY:-}
+      - BROWSER_RELAY_API_KEY=${BROWSER_RELAY_API_KEY:-}
       - DIDSA_STORAGE=${DIDSA_STORAGE:-}
       - DIDSA_SESSIONS=${DIDSA_SESSIONS:-}
       - DIDSA_BROWSER=${DIDSA_BROWSER:-}
       - COMPOSE_PROFILES=${COMPOSE_PROFILES:-}
-      # Only whether each extra has a key of its own, never the key: a key without its switch is mentioned in this service's log.
-      - HAS_PROJECT_STORE_API_KEY=${PROJECT_STORE_API_KEY:+yes}
-      - HAS_SESSION_HUB_API_KEY=${SESSION_HUB_API_KEY:+yes}
-      - HAS_BROWSER_RELAY_API_KEY=${BROWSER_RELAY_API_KEY:+yes}
+      - COMPOSE_FILE=${COMPOSE_FILE:-}
+    restart: "no"
+
+  # Waits until each extra that is on answers. `required: false` (Compose 2.20.2 or later): one that is off is not waited for, or started.
+  check-extras.to-see-why-run.docker-compose-logs:
+    build: ./front-door
+    command: ["sh", "/usr/local/bin/check-extras.sh"]
+    depends_on:
+      check-settings.to-see-why-run.docker-compose-logs:
+        condition: service_completed_successfully
+      project-store:
+        condition: service_started
+        required: false
+      session-hub:
+        condition: service_started
+        required: false
+      browser-relay:
+        condition: service_started
+        required: false
+    environment:
+      - PROJECT_STORE_API_KEY=${PROJECT_STORE_API_KEY:-${CAD_API_KEY:-}}
+      - SESSION_HUB_API_KEY=${SESSION_HUB_API_KEY:-${CAD_API_KEY:-}}
+      - BROWSER_RELAY_API_KEY=${BROWSER_RELAY_API_KEY:-${CAD_API_KEY:-}}
+      - DIDSA_STORAGE=${DIDSA_STORAGE:-}
+      - DIDSA_SESSIONS=${DIDSA_SESSIONS:-}
+      - DIDSA_BROWSER=${DIDSA_BROWSER:-}
+      - COMPOSE_FILE=${COMPOSE_FILE:-}
+      # Seconds to wait for them all.
+      - DIDSA_START_WAIT=${DIDSA_START_WAIT:-180}
     restart: "no"
 
   front-door:
@@ -42,7 +70,9 @@ services:
       - DIDSA_SESSIONS=${DIDSA_SESSIONS:-}
       - DIDSA_BROWSER=${DIDSA_BROWSER:-}
     depends_on:
-      check-settings:
+      check-settings.to-see-why-run.docker-compose-logs:
+        condition: service_completed_successfully
+      check-extras.to-see-why-run.docker-compose-logs:
         condition: service_completed_successfully
     restart: unless-stopped
 
@@ -55,7 +85,7 @@ services:
     depends_on:
       - front-door
     environment:
-      - CAD_API_KEY=${CAD_API_KEY:?set CAD_API_KEY before starting}
+      - CAD_API_KEY=${CAD_API_KEY:?copy the file .env.example to .env, set CAD_API_KEY in it to a key of your own, then run docker compose up -d --build}
       # Which extras are on, so /health can name their paths.
       - DIDSA_STORAGE=${DIDSA_STORAGE:-}
       - DIDSA_SESSIONS=${DIDSA_SESSIONS:-}
@@ -69,13 +99,13 @@ services:
   browser-relay:
     profiles: ["browser-${DIDSA_BROWSER:-off}"]
     depends_on:
-      check-settings:
+      check-settings.to-see-why-run.docker-compose-logs:
         condition: service_completed_successfully
     build: ./browser-relay
     ports:
       - "8100:8100"
     environment:
-      - BROWSER_RELAY_API_KEY=${BROWSER_RELAY_API_KEY:-${CAD_API_KEY:?set CAD_API_KEY before starting}}
+      - BROWSER_RELAY_API_KEY=${BROWSER_RELAY_API_KEY:-${CAD_API_KEY:?copy the file .env.example to .env, set CAD_API_KEY in it to a key of your own, then run docker compose up -d --build}}
       - BROWSER_RELAY_MAX_SESSIONS=${BROWSER_RELAY_MAX_SESSIONS:-2}
     # Chromium needs more than the container-default shared-memory size to
     # avoid crashing mid-render (the classic Docker+Chrome /dev/shm issue);
@@ -95,13 +125,13 @@ services:
   project-store:
     profiles: ["storage-${DIDSA_STORAGE:-off}"]
     depends_on:
-      check-settings:
+      check-settings.to-see-why-run.docker-compose-logs:
         condition: service_completed_successfully
     build: ./project-store
     ports:
       - "8200:8200"
     environment:
-      - PROJECT_STORE_API_KEY=${PROJECT_STORE_API_KEY:-${CAD_API_KEY:?set CAD_API_KEY before starting}}
+      - PROJECT_STORE_API_KEY=${PROJECT_STORE_API_KEY:-${CAD_API_KEY:?copy the file .env.example to .env, set CAD_API_KEY in it to a key of your own, then run docker compose up -d --build}}
     # The projects. Point this at an SSD (not the SD card) or a synced Drive / NAS folder, and back it up: it is the only server copy.
     volumes:
       - ${PROJECT_STORE_ROOT:-./project-store-data}:/data
@@ -116,13 +146,13 @@ services:
   session-hub:
     profiles: ["sessions-${DIDSA_SESSIONS:-off}"]
     depends_on:
-      check-settings:
+      check-settings.to-see-why-run.docker-compose-logs:
         condition: service_completed_successfully
     build: ./session-hub
     ports:
       - "8300:8300"
     environment:
-      - SESSION_HUB_API_KEY=${SESSION_HUB_API_KEY:-${CAD_API_KEY:?set CAD_API_KEY before starting}}
+      - SESSION_HUB_API_KEY=${SESSION_HUB_API_KEY:-${CAD_API_KEY:?copy the file .env.example to .env, set CAD_API_KEY in it to a key of your own, then run docker compose up -d --build}}
       # Optional: this hub's public wss:// address, so the join QR code carries it.
       - SESSION_HUB_PUBLIC_URL=${SESSION_HUB_PUBLIC_URL:-}
       # Through the front door every device arrives from the front door's address; the hub then takes the one it forwards, so that one

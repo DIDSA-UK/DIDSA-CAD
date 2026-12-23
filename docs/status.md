@@ -4757,3 +4757,11 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - `client/lib/slicer/`: `design_link.dart`, `incoming.dart`, `send_from_design.dart`, `saved_prints.dart`, `recent_prints.dart`. The backend gained `GET /slicer/models/{id}` and `matrix` in `slicer-models`.
 - Tests: `slicer_design_test`, `slicer_saved_test`, `slicer_send_screen_test`, more in `part_screen_test`; `test/live/slicer_live_test.dart` against a real backend with Orca: two bodies of an assembly, one edited and updated in place, sliced after a restart.
 - Open: a phone and Windows; the mesh viewer's menu entry has no widget test; a design closed and opened again gets no updates; nothing printed from it.
+
+## 2026-12-23 — One server, reviewed as a whole (slicer briefs, session R1)
+
+- When another store answers at the address in use, the app now sends nothing to it and keeps nothing from it, says why, and works from its copies. The front door's 502 or 404 counts as "no answer", so saves wait.
+- The path in `/health` `services` comes before `PROJECT_STORE_URL`, and a key is never sent to, or left behind for, a machine it was not made for.
+- **All or nothing at the start** (owner, OS-6): `front-door/check-settings.sh` lists every mistake in `.env`, `check-extras.sh` names an extra that is on and does not answer. Guide: "When the start stops". Needs Docker Compose 2.20.2.
+- Tests: `store_move_test`, `server_extras_test`, `front-door/tests/test_compose.py`, the stack job, and by hand `client/test/live/both_apps_live_test.dart`: both apps on one real stack, moving in both orders.
+- What the scope promised and what is there: `docs/slicer-worker-briefs.md`, "Whole-plan review". Open: a real phone, headset, Pi, tunnel and Windows.

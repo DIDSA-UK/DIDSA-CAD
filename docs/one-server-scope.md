@@ -97,8 +97,12 @@ This keeps the reasoning behind the store's and hub's separate containers (`docs
 Setting it up: `docs/backend-setup.md`. Where it differs from the plan above, and why:
 
 - **An extra that is off answers 404 at its address,** so one whose old container still runs is not reached through port 8000.
-- **A `check-settings` step** stops the start if `.env` still has the example's key, has a switch other than `on` or `off`, or lacks its `COMPOSE_PROFILES` line.
-  An extra with a key of its own and no switch (a `.env` from before the switches) is only mentioned in its log: the old start command must still bring CAD up.
+- **All or nothing at the start (OS-6).** Two steps run before the front door (`front-door/check-settings.sh`, `check-extras.sh`), and either stops the whole start:
+  - **`.env`:** the example's key, a key with a space, quote or accent the apps cannot send, a switch other than `on` or `off`, no `COMPOSE_PROFILES`, or an extra with a key of its own and no switch (a `.env`
+    from before the switches, when every extra started). Every mistake is listed at once, with the line as it is and the line to write. Keys are never printed.
+  - **The extras:** each one that is on must answer its `/health` within 3 minutes, or it is named, with the command that shows why. Asked once, not a Docker health check, which would run for ever on a small Pi.
+  - Compose shows only the name of what failed, so the steps are named `check-settings.to-see-why-run.docker-compose-logs` and the like. Needs Compose 2.20.2 or later, for `required: false`.
+  - Starting only: an extra that stops later, a rebuild of one service, and a reboot leave the others alone.
 - **The Caddy file is built into the front door's image** (`front-door/`): a changed mounted file would not restart it.
 - **The session hub does change a little:** from the front door, it counts wrong join codes against the address the door forwards. Otherwise one device's mistakes would block everyone. A tunnel still looks like one address.
 
@@ -175,7 +179,7 @@ Known limits: a store swapped in the moment between `/health` and the next reque
 - **Pairing:** the code's `p` is the address the phone connects to now, never the old one. It is there only if the storage has a key of its own, was typed, or is not at the server's scheme, host and port. So a headset set up for `http://pi:8200` may be given
   `p=http://pi:8000/store` when it pairs again: that must go through the same check, not replace the store. When the code has no `p`, the headset keeps the store it has.
 
-**Existing keys keep working.** A set-up with four keys starts exactly as before.
+**Existing keys keep working.** A set-up with four keys starts as before once `.env` says which extras are on; until then the start stops and says what to write (OS-6).
 
 ## 6. What was tested
 
