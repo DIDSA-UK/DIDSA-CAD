@@ -4,15 +4,17 @@ Written 22 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/slicer
 
 ## Progress
 
-Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan checked against it). DIDSA-VR is not touched until session H; record its base then.
+Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan checked against it). DIDSA-VR `9635753` (23 Dec 2026, before H2).
 
 | Session | Work | Model, effort | Why | Repos | Starts when | State |
 |---|---|---|---|---|---|---|
 | **A** | Orca inside the backend, and its API | Strongest, high | Native program, new image base, safety code, an API everyone else uses | DIDSA-CAD | Documents merged | Merged, #496 (23 Dec 2026) |
 | **B1** | Slicer tile and screen, one part on the plate, save, About and credits | Strongest, high | New screen and a new 3D view | DIDSA-CAD | A merged | Merged, #500 (23 Dec 2026) |
-| **B2** | Moving, turning and laying the part flat | Strongest, medium | Touch controls: feel and edge cases | DIDSA-CAD | B1 merged | Not started |
+| **B2** | Moving, turning and laying the part flat | Strongest, medium | Touch controls: feel and edge cases | DIDSA-CAD | B1 merged | Started 23 Dec 2026 |
+| **C1** | Warnings, and better ways up | Strongest, medium | Rules in one table, but judgement in the wording | DIDSA-CAD | B2 and D1 merged | Not started |
+| **C2** | The print time slider | Strongest, high | Background slicing on a server other people use | DIDSA-CAD | C1 merged | Not started |
 | **E** | One address, one key (server side) | Mid-tier, high | The design is settled and tried; it handles keys, so careful | DIDSA-CAD | A merged (both change the set-up files and `/health`) | Built, #498. What H needs: `docs/one-server-scope.md` section 4, "As built" |
-| **D1** | Server side of Send to slicer: chosen bodies, Arrange, best way up, overlaps | Strongest, high | Reads CAD solids, adds to the shared API | DIDSA-CAD | A merged | Built 23 Dec 2026, #499 |
+| **D1** | Server side of Send to slicer: chosen bodies, Arrange, best way up, overlaps | Strongest, high | Reads CAD solids, adds to the shared API | DIDSA-CAD | A merged | Merged, #499 (23 Dec 2026) |
 | **H1** | One server in DIDSA CAD: extras found by themselves, one key | Mid-tier, high | The rules are written out; keys and project addresses need care | DIDSA-CAD | E merged | Started 23 Dec 2026 |
 | **H2** | The same in DIDSA VR | Mid-tier, high | As H1 | DIDSA-VR | E merged | Started 23 Dec 2026 |
 
@@ -276,6 +278,66 @@ undo; the panel swap; the matrix sent matches what is drawn.
 
 ---
 
+## Brief C1: warnings, and better ways up
+
+**Goal.** The user knows before printing what is likely to go wrong and what it costs, with a one-tap fix where there is one. **Not yours:** the time slider (C2), several parts (D2).
+
+**Read:** `docs/slicer-scope.md` sections 6 ("Warnings") and 7. "First print" in the Hand-over. The code in `client/lib/slicer/`. "Added by D1" above for `/slicer/orient`.
+
+**Build**
+
+1. **One pure file of rules**, `print_warnings.dart`: settings, printer, filament, the part's size and the slice's answer in; a list of warnings out, each with a level (yellow, orange, red), words, what it costs, and a fix if there is one.
+   **Every limit sits in one table at the top**, each with where it came from, marked provisional. The owner will correct them from real prints. Do not invent a source: "our guess" is an honest one.
+2. **The rules:** layers thick or fine for the nozzle; few walls or little infill; much faster than this profile; more plastic per second than the filament's profile allows; nozzle outside the filament's stated range; supports needed but off;
+   tall and narrow with no brim; a wall thinner than the nozzle if it can be told cheaply (else leave it out and say so); ABS, ASA, nylon or PC on an open printer (say it only when we know the printer is open, otherwise "if your printer is open").
+   Where a rule needs a figure the server has and does not send (the filament's largest flow), add it to `/slicer/defaults` as a new field, and cope without it.
+3. **Showing them:** the worst one beside the result, the rest a tap away. A word and an icon as well as the colour. The settings that cause one are marked where they are.
+4. **Red asks before saving:** "Print anyway". Blocked stays blocked, as today.
+5. **Best way up:** a button that asks `/slicer/orient`, slices each answer, and shows them side by side: time, plastic, supports or not. Picking one is one undo step. Only when `/health` lists `slicer.send`.
+6. The words follow section 6: "likely", never "will". No warning at all on the profile's own settings for a plain box, or people learn to ignore them.
+
+**Tests:** each rule just inside and just outside its limit; the Ender's own defaults with the bracket give only "supports needed"; missing figures never crash or warn; fixes clear their warning; ways up with 0, 1 and 4 answers, cancelled half way, and
+with the queue full.
+
+**Done when:** against a real backend, the bracket warns with supports off, stops warning with them on, and Best way up finds one that prints faster than 2 h 40 or says there is none.
+
+**Say you could not verify:** whether the limits are right. Only prints can tell.
+
+**Reviews:** `high`, then `medium`.
+
+---
+
+## Brief C2: the print time slider
+
+**Goal.** Drag one slider, or type a time, and the settings follow, with real times. **Not yours:** the warnings' limits (C1).
+
+**Read:** `docs/slicer-scope.md` section 6, "The print time slider". The code in `client/lib/slicer/`, C1's rules first. `backend/app/slicer/jobs.py`.
+
+**Build**
+
+1. **Four ladders** (Balanced, Looks, Strength, Least plastic) of about eight stops from finest to fastest, in one pure file: each stop is a set of changes to the profile's own settings, so it works for any printer. The table in section 6 says what
+   saves time and what does not. The middle is the profile exactly as it is.
+2. **Real times.** Stops are sliced in the background, the nearest first, and kept for as long as nothing else changes. Until then a stop shows "about", worked out from the ones already sliced. A big part (its first slice took over 10 s) slices only
+   the stop chosen.
+3. **The queue must stay free for people.** It holds 10 jobs, one running at a time, for everybody. Add `background: true` to `POST /slicer/jobs`: such a job runs only when nothing else waits, gives way (stopped and tried again later) when a normal
+   one arrives, and at most 8 may wait per server. Slicing the same thing the user then asks for must not be done twice. An older server has no such field, and answers it with `bad_request`: then slice only the stop chosen. Check that first.
+4. **The track is coloured** by C1's worst warning at each stop, with a mark as well as a colour.
+5. **Locks:** typing or changing a setting by hand locks it, shown with a padlock; the slider works round it. Tap the padlock to hand it back. If everything is locked, the slider says so.
+6. **Type a target time:** picks the nearest stop, and says so when it cannot be reached.
+7. Temperature is not moved by any ladder in this version. The scope allows it "only if the flow needs it": leave it out, and say so.
+8. Leaving the screen, or changing the part, stops what is being sliced ahead.
+
+**Tests:** every stop of every ladder is inside the server's limits for the Ender, for a 0.2 and a 0.8 mm nozzle, and for a fast printer; times go down along each ladder for the bracket and the cube (a real-Orca test in `backend/tests`, marked like
+A's); locks; targets out of reach; late answers for an old part ignored; two apps at once, where the normal job goes first.
+
+**Done when:** against a real backend, the bracket's slider shows eight real times without holding up a slice asked for by a second app.
+
+**Say you could not verify:** how long this takes on a Pi, and prints at any stop but the middle.
+
+**Reviews:** `high`, then `medium`.
+
+---
+
 ## Brief D1: the server side of Send to slicer
 
 **Goal.** The server can turn chosen CAD bodies into models, arrange several parts, suggest ways up, and refuse overlapping parts, through the API marked "Added by D1". **Not yours:** anything in `client/`; the
@@ -443,10 +505,9 @@ The manager writes these when what they wait for is known.
 
 | Session | Work | Waiting for |
 |---|---|---|
-| **C** | Time slider, priorities, typed target time, locks, coloured warnings, better ways up (`slicer-scope` section 6) | Real prints from B1: the warnings' limits should come from them. How long a slice takes on the Pi, which decides how many slider stops are sliced ahead there. |
-| **D2** | The app side of Send to slicer: from 3D modelling (placed assembly parts too) and the mesh viewer; several parts, copies and grids, Arrange, keep here, size, plates; Update when the design changes; saved plates and Recent prints; our own overlap check while dragging | B2, C and D1. Touches `part_screen.dart`, so nothing else that does may run beside it. |
+| **D2** | The app side of Send to slicer: from 3D modelling (placed assembly parts too) and the mesh viewer; several parts, copies and grids, Arrange, keep here, size, plates; Update when the design changes; saved plates and Recent prints; our own overlap check while dragging | C2 and D1. Touches `part_screen.dart`, so nothing else that does may run beside it. |
 | **F** | Offline: Kiri in the app, our own Ender profile, our own arranger | D2. Built and marked "not yet tested" until the owner has printed with it. |
-| **G** | AI profiles, all settings, layer preview, custom printers | C |
+| **G** | AI profiles, all settings, layer preview, custom printers | C2 |
 | **T** | Orca on the phone server (Termux), as an optional download | A merged, then a try on the owner's phone: does Android stop it, memory beside the CAD backend, speed. It needs glibc 2.38, so Debian 13; an older Debian in Termux may need redoing. Its packages on Debian are not tried. |
 | **Later** | OctoPrint and Klipper, Bambu Lab, VR, 3MF, "How did it go?", a countdown for a running print, settings for each part, managing the server from the app (put off, `one-server-scope` section 10) | The owner asking for them |
 | **H3** | Moving existing projects over: a permanent ID for the store and a Move button in both apps (`one-server-scope` section 5, stage 4) | H1 and H2. Could lose someone's work, so it gets a second full review. |
@@ -460,7 +521,7 @@ sessions, carries on after a usage limit resets, and reviews the whole implement
 
 **Before merging, a worker** brings `main` into its branch (others are merging too), and lets CI pass again if that changed any code.
 
-**Order:** A, then B1, E and D1 side by side. Then B2, C, D2, G and F one after another, since all five work in `client/lib/slicer/`. H1 and H2 beside them once E is in, then H3. The manager writes each brief when what comes before it has merged.
+**Order:** A, then B1, E and D1 side by side. Then B2, C1, C2, D2, G and F one after another, since all five work in `client/lib/slicer/`. H1 and H2 beside them once E is in, then H3. The manager writes each brief when what comes before it has merged.
 
 **Sessions started by the manager** (`session_01UQ8ToLJr38aDs7y1T6psth`): B1 `session_01UQ8ToJV3QqGugQ7dDvu1nZ`, D1 `session_01UQ8ToN3935aGwtLhfiKqy9`, E `session_01UQ8ToJMSVse8Cd2g7mJG1d`. Each sends the manager a message when it has
 merged or is stuck.
@@ -471,6 +532,8 @@ merged or is stuck.
 |---|---|
 | Does the Ender's own manual give a highest nozzle and bed temperature? A used a seller's sheet, not Creality's own page. | Keep A's limits |
 | Are the warnings' limits fair (session C)? They come from published guidance and one print. | One table, marked provisional |
+| Bodies hidden in the 3D view are sent to the slicer too, as in every export (D1). Should the app leave them unticked? | D2 leaves them unticked, with a way to tick them |
+| After moving to another server, the headset code still carries the old server's storage address and its key, with a warning on screen (H1). Leave it out instead? | Included, with the warning |
 | E: a mistake in `.env` stops the whole server, CAD included, so that storage is never off without a word. Would you rather CAD started anyway? | The whole start stops, with a message |
 | Is the new order of the six home tiles right (B1)? Mesh and Slicer, CAD and VR, Server and Storage. | Keep it |
 | Prices start in £ and can be changed when a price is typed (B1). Right start? | Keep £ |
@@ -484,6 +547,8 @@ merged or is stuck.
 **Next:** A. Then B1, with E beside it if wanted; then B2.
 
 **Owner owes:** nothing for now. The first print is done (below); one with dry filament would settle temperature and support speed. OS-2 and OS-3 were agreed on 22 Dec 2026, and managing the server from the app was put off on 23 Dec, so nothing holds E up but A.
+
+**To tell the owner at the end:** update the headset before or together with the phone app. A headset without H2 that is paired from a fresh install gets only the server's address, so it will not find storage.
 
 ### First print: `BRACKET1.gcode`, 22 Dec 2026, stock Ender-3 V2 Neo, PLA
 
