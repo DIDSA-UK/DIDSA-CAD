@@ -26,6 +26,10 @@ services:
       - DIDSA_SESSIONS=${DIDSA_SESSIONS:-}
       - DIDSA_BROWSER=${DIDSA_BROWSER:-}
       - COMPOSE_PROFILES=${COMPOSE_PROFILES:-}
+      # Only whether each extra has a key of its own, never the key: a key without its switch is mentioned in this service's log.
+      - HAS_PROJECT_STORE_API_KEY=${PROJECT_STORE_API_KEY:+yes}
+      - HAS_SESSION_HUB_API_KEY=${SESSION_HUB_API_KEY:+yes}
+      - HAS_BROWSER_RELAY_API_KEY=${BROWSER_RELAY_API_KEY:+yes}
     restart: "no"
 
   front-door:

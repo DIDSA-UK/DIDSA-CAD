@@ -76,9 +76,9 @@ hour is swept like any other, and unfinished sessions may declare at most 4 time
 `docker-compose.example.yml` has a `project-store` service (a volume at `/data`, `mem_limit`), off until `.env` says `DIDSA_STORAGE=on`
 (`docs/backend-setup.md`). It is reached at `http://<server>:8000/store` through the front door, and at port 8200 as before. It uses
 `CAD_API_KEY` unless `PROJECT_STORE_API_KEY` is set, and keeps the projects in `PROJECT_STORE_ROOT` (`./project-store-data` by default).
-The backend's `/health` lists it under `services`. Today's apps do not read that: so that they can find the store, also set
-`PROJECT_STORE_URL` (the whole address clients reach it at, e.g. `https://store.example.com`, never the key), and `/health` carries
-`project_store` and lists it in `api_features`. Clients take the store's address and key separately.
+The backend's `/health` lists it under `services`, and the apps find it there. `PROJECT_STORE_URL` is only for apps from before that, or for a
+store that does not run beside the backend: the whole address clients reach it at (e.g. `https://store.example.com`, never the key). `/health` then
+carries `project_store` and lists it in `api_features`. The apps use the store listed under `services` first.
 Locally: `PROJECT_STORE_API_KEY=dev PROJECT_STORE_ROOT=/tmp/store python -m uvicorn app.main:app --port 8200` (one worker).
 
 ## Tests

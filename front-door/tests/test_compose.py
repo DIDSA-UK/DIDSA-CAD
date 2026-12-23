@@ -146,3 +146,25 @@ def test_anything_but_on_is_named_and_refused(switch, value):
 def test_a_switch_without_its_profile_is_refused(profiles):
     done = _check_settings(DIDSA_STORAGE="on", COMPOSE_PROFILES=profiles)
     assert done.returncode == 1 and "COMPOSE_PROFILES does not name storage-on" in done.stdout
+
+
+OWN_KEYS = {"DIDSA_STORAGE": "PROJECT_STORE_API_KEY", "DIDSA_SESSIONS": "SESSION_HUB_API_KEY", "DIDSA_BROWSER": "BROWSER_RELAY_API_KEY"}
+
+
+@pytest.mark.parametrize("switch", OWN_KEYS)
+def test_a_key_left_from_before_the_switches_is_mentioned_and_cad_still_starts(switch):
+    key = OWN_KEYS[switch]
+    done = _check_settings(**{f"HAS_{key}": "yes"})
+    assert done.returncode == 0
+    assert f"{key} is set, but {switch} is not" in done.stdout
+    for value in ("on", "off"):
+        done = _check_settings(**{f"HAS_{key}": "yes", switch: value, "COMPOSE_PROFILES": "storage-on,sessions-on,browser-on"})
+        assert (done.returncode, done.stdout) == (0, "")
+
+
+def test_the_check_is_told_that_there_is_a_key_and_never_the_key(tmp_path):
+    text = "CAD_API_KEY=cad\nPROJECT_STORE_API_KEY=store-secret\nSESSION_HUB_API_KEY=hub-secret\n"
+    told = _services(tmp_path, text)["check-settings"]["environment"]
+    assert told["HAS_PROJECT_STORE_API_KEY"] == told["HAS_SESSION_HUB_API_KEY"] == "yes"
+    assert told["HAS_BROWSER_RELAY_API_KEY"] == ""
+    assert "secret" not in str(told)
