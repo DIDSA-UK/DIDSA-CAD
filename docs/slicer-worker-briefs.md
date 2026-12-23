@@ -183,7 +183,8 @@ coloured warnings (C), sending from 3D modelling (D), slicing without a server.
 10. **About and credits,** reached from home settings (`HomeSettingsScreen`) and from a small line in the slicer, "Slicing by OrcaSlicer" (`/slicer/info`). It lists OrcaSlicer with its licence and source link, DIDSA's own licences,
     and Flutter's `showLicensePage` for the rest.
 
-**Never copy Orca's setting descriptions or profiles into `client/`.** Write our own words.
+**Never copy Orca's setting descriptions or profiles into `client/`.** Write our own words. That includes tests: `bracket.stl` and real answers saved from `/slicer` belong to the AGPL side, so client tests build their own small
+shapes and made-up printers. Lists fetched from the server are used as they arrive, never saved into the app's source.
 
 **Tests** (`client/test/slicer_*_test.dart`): the controller (out of date, late answers, every error code gives a readable message, an expired model is sent again by itself); the plate for square, round and
 excluded-area outlines; the full mesh is sent; units; wall thickness in mm to `walls` and back; the tile with a server, with an older server and with none; small phone and PC layouts without
@@ -282,7 +283,7 @@ undo; the panel swap; the matrix sent matches what is drawn.
    - **Not** a commented-out `COMPOSE_PROFILES` line for each extra: with two of them uncommented, only the last counts and the other extra silently stays off.
    - Keep the `DIDSA_` prefix. Variables set in the shell win over `.env`, and `BROWSER` is often set on Linux.
    - Only `on` works. Make the start-up check or the guide catch `yes`, `true` and `1`, so storage is never off without a word.
-   - `.gitignore` ignores `.env.*`: add `!.env.example`, and nothing else.
+   - `.gitignore` ignores `.env.*`: add `!.env.example`, and nothing else. New root files (this one, the Caddy file) also need adding to `REUSE.toml`.
    - **Do not rename the compose file** to `compose.yaml`: Compose would then prefer it over a `docker-compose.yml` of the owner's own.
 3. **One key:** each extra's key falls back to `CAD_API_KEY`. A set-up with four keys starts exactly as before. The file must not refuse to start because an unused key is missing.
 4. **Old ports stay open** (8100, 8200, 8300) for devices that already use them.
