@@ -103,7 +103,9 @@ def test_the_time_sliders_stops_are_accepted(known):
     p = named("/slicer/printers", known["printer"])["id"]
     printer = client.get(f"/slicer/printers/{p}").json()
     order = {"printer": p, "filament": named(f"/slicer/printers/{p}/filaments", known["filament"])["id"], "quality": printer["default_quality"]}
-    assert client.get("/slicer/defaults", params=order).json() == known["defaults"] and printer["nozzle_mm"] == known["nozzle_mm"]
+    usual = client.get("/slicer/defaults", params=order).json()
+    assert usual.pop("more")  # which the ladders do not use
+    assert usual == known["defaults"] and printer["nozzle_mm"] == known["nozzle_mm"]
     model = send(stl(box()))
     middle = [(min(q[i] for q in printer["outline"]) + max(q[i] for q in printer["outline"])) / 2 for i in (0, 1)]
     slicer = router.get_slicer()
@@ -445,9 +447,10 @@ def test_the_table_of_settings_is_complete():
 def test_every_setting_reaches_the_file(name, test_part, tmp_path):
     from concurrent.futures import ThreadPoolExecutor
 
+    part = BRACKET if name == "support_angle_deg" else test_part  # which has slopes
     ways = [{}, *({name: value} for value in EACH_WAY[name])]
     with ThreadPoolExecutor(3) as pool:
-        files = list(pool.map(lambda i: moves_of(test_part, ways[i], tmp_path / str(i)), range(len(ways))))
+        files = list(pool.map(lambda i: moves_of(part, ways[i], tmp_path / str(i)), range(len(ways))))
     assert len({"\n".join(file) for file in files}) == len(ways)
 
 
@@ -475,7 +478,7 @@ def test_hole_and_outer_size_are_across(tmp_path):
         for line in moves:
             words = dict(re.findall(r"([XYE])(-?[\d.]+)", line))
             before, x, y = (x, y), float(words.get("X", x)), float(words.get("Y", y))
-            if float(words.get("E", 0)) > 0 and abs(y - 100) < 12 and abs(before[1] - y) > 5:
+            if float(words.get("E", 0)) > 0 and before[0] == x and abs(before[1] - y) > 5:
                 spots.append(x - 95)
         return 2 * max(spots), 2 * min(abs(s) for s in spots)
 
