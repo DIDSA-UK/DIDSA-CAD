@@ -224,7 +224,7 @@ telling red from green. The slider's track is coloured the same way, so the risk
 
 - **Red can still be printed,** after a clear "print anyway". **Blocked** cannot (section 7).
 - **What red looks for:** speeds well above what that printer is known to manage; steep overhangs or parts starting in mid-air without supports; a tall part on a small base with no brim; walls thinner than the nozzle; more
-  plastic per second than the nozzle can melt; layers too thick for the nozzle; a filament that warps, on an open printer.
+  plastic per second than the nozzle can melt; layers too thick for the nozzle. A filament that warps is yellow or orange by the part's size, never red (UX-8).
 - **It is a prediction from rules, not a promise.** The limits start from published guidance and are adjusted by test prints. The app says "likely", never "will", and a
   green print can still fail.
 - **"How did it go?"** after a print (worked, failed, the real time) can correct the time estimates and warnings for that printer. It stays on the device. Later.

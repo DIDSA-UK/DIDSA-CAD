@@ -170,6 +170,7 @@ settings are tight on a small phone, so try that early.
 | UX-5 | Several plates in the first version? | No. Offer it with Arrange in stage 3. |
 | UX-6 | A part overlaps another or is not on the plate: slice the rest? | **Owner, 23 Dec 2026:** no, the whole plate waits |
 | UX-7 | Arrange with several plates | **Owner, 23 Dec 2026:** ask, this plate or all of them |
+| UX-8 | ABS, ASA, nylon and PC on a printer with no box round it | **Owner, 23 Dec 2026:** allow it, and recommend an enclosed printer; small prints should not suffer too much. None of the owner's printers is enclosed |
 
 **Built by D2, 23 Dec 2026,** and different from the above:
 
