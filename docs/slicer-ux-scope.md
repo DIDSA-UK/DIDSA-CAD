@@ -113,7 +113,7 @@ result out of date rather than letting an old file be saved by mistake.
 
 | Job | Who | Notes |
 |---|---|---|
-| Arranging, including on to more plates | **Orca** | 60 brackets went on to 4 plates by themselves |
+| Arranging, including on to more plates | **Orca, and ours where it cannot** | 60 brackets went on to 4 plates by themselves. Orca cannot keep a part in place, leave another gap than 2 mm, or be trusted on a round plate, so our own packer does those (session D1) |
 | Best way up | **Orca** | It chose one way up; we compare the print times ourselves |
 | Supports, layers, times | **Orca** | |
 | Final check for edges | **Orca** | A safety net |
@@ -156,7 +156,7 @@ not. We use this, and Orca's placement list only for Arrange. **But overlapping 
 
 One command with a turned part and `--ensure-on-bed` crashed Orca. We do not need that option, but it shows why it must run as a separate program.
 
-**Not tested:** anything on a phone or a Pi, pinned parts with Orca's Arrange, round plates, plates with areas to avoid, offline arranging, or this layout with a real user. The
+**Not tested:** anything on a phone or a Pi, offline arranging, or this layout with a real user. The
 settings are tight on a small phone, so try that early.
 
 ## 11. Decisions
