@@ -1,6 +1,7 @@
 /// The plates and what is on them, and how it all was at one moment, for undo.
 library;
 
+import 'design_link.dart';
 import 'part_placement.dart';
 import 'slicer_api.dart';
 import 'slicer_part.dart';
@@ -55,7 +56,9 @@ class Plate {
   }
 }
 
-typedef PartState = ({PlatePart part, Placement at, String name, int link, bool kept});
+typedef PartState = ({PlatePart part, LoadedModel model, DesignLink? source, Placement at, String name, int link, bool kept});
+
+PartState _stateOf(PlatePart p) => (part: p, model: p.model, source: p.source, at: p.placement, name: p.name, link: p.link, kept: p.kept);
 
 /// Which parts were on which plate, and how each of them was.
 class Layout {
@@ -66,19 +69,22 @@ class Layout {
           for (final plate in plates)
             (
               plate: plate,
-              parts: [for (final p in plate.parts) (part: p, at: p.placement, name: p.name, link: p.link, kept: p.kept)],
+              parts: [for (final p in plate.parts) _stateOf(p)],
             ),
         ];
 
   final List<({Plate plate, List<PartState> parts})> plates;
 
-  Iterable<PlatePart> get parts => plates.expand((p) => p.parts).map((s) => s.part);
+  /// What the parts were made of then: a part may have another model by now.
+  Iterable<LoadedModel> get models => plates.expand((p) => p.parts).map((s) => s.model);
 
   /// Puts everything back as it was, and gives the plates.
   List<Plate> restore() {
     for (final (:plate, :parts) in plates) {
       for (final s in parts) {
         s.part
+          ..model = s.model
+          ..source = s.source
           ..placement = s.at
           ..name = s.name
           ..link = s.link
@@ -91,7 +97,10 @@ class Layout {
 
   Layout moved(Placement Function(Placement at) move) => Layout([
         for (final (:plate, :parts) in plates)
-          (plate: plate, parts: [for (final s in parts) (part: s.part, at: move(s.at), name: s.name, link: s.link, kept: s.kept)]),
+          (
+            plate: plate,
+            parts: [for (final s in parts) (part: s.part, model: s.model, source: s.source, at: move(s.at), name: s.name, link: s.link, kept: s.kept)],
+          ),
       ]);
 
   bool sameAs(Layout other) {
@@ -101,7 +110,7 @@ class Layout {
       if (p.plate != q.plate || p.parts.length != q.parts.length) return false;
       for (final (k, a) in p.parts.indexed) {
         final b = q.parts[k];
-        if (a.part != b.part || !a.at.sameAs(b.at) || a.name != b.name || a.link != b.link || a.kept != b.kept) return false;
+        if (a.part != b.part || a.model != b.model || !a.at.sameAs(b.at) || a.name != b.name || a.link != b.link || a.kept != b.kept) return false;
       }
     }
     return true;

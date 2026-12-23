@@ -347,6 +347,15 @@ Turn3 tippedOver(Placement from, TipWay way) {
   return _times(_times(_times([c, s, 0, -s, c, 0, 0, 0, 1], tip), [c, -s, 0, s, c, 0, 0, 0, 1]), from.tilt);
 }
 
+/// The tilt that keeps [at] the same way up when its design turned the model from [before] to [now], both as an assembly turns a component.
+Turn3 tiltAfter(Placement at, Turn3 before, Turn3 now) {
+  Turn3 back(Turn3 t) => [t[0], t[3], t[6], t[1], t[4], t[7], t[2], t[5], t[8]];
+  final by = _times(before, back(now));
+  if (Iterable<int>.generate(9).every((i) => (by[i] - kUpright[i]).abs() < 1e-9)) return at.tilt;
+  // A mirrored part is mirrored in its model's own numbers, before it is tipped.
+  return _clean(_times(at.tilt, at.mirrored ? _times(_times(_swap, by), _swap) : by));
+}
+
 /// How tall the part would be after [tippedOver].
 double heightTipped(Placement from, TipWay way) {
   final across = (_quarter(from.turn) / 90).round().isOdd;

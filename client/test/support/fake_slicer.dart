@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:didsa_cad_client/config.dart';
+import 'package:didsa_cad_client/slicer/saved_prints.dart';
 import 'package:didsa_cad_client/slicer/slicer_api.dart';
 import 'package:didsa_cad_client/slicer/slicer_controller.dart';
 import 'package:didsa_cad_client/slicer/slicer_part.dart';
@@ -284,15 +285,22 @@ Future<void> useFakeServer({Map<String, Object> remembered = const {}, bool conn
 }
 
 /// The real loader without its isolate, which a widget test's clock would leave waiting.
-Future<LoadedModel> loadHere({required String path, required String name, required String extension, required ModelUnit unit, required Directory folder, required int maxDrawnTriangles}) async =>
-    loadModelHere(path: path, name: name, extension: extension, unit: unit, folder: folder, maxDrawnTriangles: maxDrawnTriangles);
+Future<LoadedModel> loadHere({required String path, required String name, required String extension, required ModelUnit unit, required Directory folder, required int maxDrawnTriangles, ModelPose? pose}) async =>
+    loadModelHere(path: path, name: name, extension: extension, unit: unit, folder: folder, maxDrawnTriangles: maxDrawnTriangles, pose: pose);
 
-SlicerController controllerFor(FakeSlicer server, Directory folder, {Duration pollEvery = Duration.zero, Duration patience = Duration.zero, Duration pause = Duration.zero, Duration bigFrom = const Duration(seconds: 10), ModelLoader loader = loadHere}) => SlicerController(
+/// The same for a model kept with a saved plate.
+Future<LoadedModel> reopenHere(File stl, {required String name, required ModelUnit unit, required int maxDrawnTriangles}) async =>
+    reopenModelHere(stl, name: name, unit: unit, maxDrawnTriangles: maxDrawnTriangles);
+
+SlicerController controllerFor(FakeSlicer server, Directory folder, {Duration pollEvery = Duration.zero, Duration patience = Duration.zero, Duration pause = Duration.zero, Duration bigFrom = const Duration(seconds: 10), ModelLoader loader = loadHere, PrintStore? prints}) => SlicerController(
       api: SlicerApi(httpClient: server.client),
       pollEvery: pollEvery,
       patience: patience,
       pause: pause,
       bigFrom: bigFrom,
       loader: loader,
+      reopener: reopenHere,
+      prints: prints,
+      saveAfter: Duration.zero,
       temporaryFolder: () async => folder,
     );

@@ -17,11 +17,15 @@ import '../home/server_screen.dart';
 import '../layout/layout_mode.dart';
 import 'about_screen.dart';
 import 'copies_panel.dart';
+import 'design_link.dart';
+import 'incoming.dart';
 import 'part_placement.dart';
 import 'parts_list.dart';
 import 'plate_geometry.dart';
 import 'plate_view.dart';
 import 'print_warnings.dart';
+import 'recent_prints.dart';
+import 'saved_prints.dart';
 import 'slicer_api.dart';
 import 'slicer_controller.dart';
 import 'slicer_files.dart';
@@ -34,7 +38,10 @@ import 'warning_widgets.dart';
 import 'ways_up_sheet.dart';
 
 class SlicerScreen extends StatefulWidget {
-  const SlicerScreen({super.key, this.httpClient, this.controller, this.pickModel, this.saveFile, this.shareFile, this.now = DateTime.now});
+  const SlicerScreen({super.key, this.incoming, this.httpClient, this.controller, this.pickModel, this.saveFile, this.shareFile, this.now = DateTime.now});
+
+  /// What another screen sends here, to be put on the plate once there is one.
+  final SlicerIncoming? incoming;
 
   /// Overridable for tests: the network, the state, the system's file dialogs and the clock.
   final http.Client? httpClient;
@@ -48,8 +55,9 @@ class SlicerScreen extends StatefulWidget {
   State<SlicerScreen> createState() => _SlicerScreenState();
 }
 
-class _SlicerScreenState extends State<SlicerScreen> {
-  late final SlicerController _slicer = widget.controller ?? SlicerController(api: SlicerApi(httpClient: widget.httpClient));
+class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver {
+  late final SlicerController _slicer = widget.controller ?? SlicerController(api: SlicerApi(httpClient: widget.httpClient), prints: PrintStore.shared);
+  late SlicerIncoming? _incoming = widget.incoming;
   final GlobalKey<PlateViewState> _plate = GlobalKey<PlateViewState>();
 
   /// Runs for a moment after Slice: Cancel appears in its place, and the second half of a double tap must not land on it.
@@ -72,20 +80,75 @@ class _SlicerScreenState extends State<SlicerScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _slicer.addListener(_watchButton);
-    unawaited(_slicer.start());
+    unawaited(_start());
+  }
+
+  /// Back in the app: the design may have been changed elsewhere meanwhile.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_slicer.checkDesign());
+  }
+
+  Future<void> _start() async {
+    await _slicer.start();
+    await _takeIncoming();
   }
 
   @override
   void dispose() {
     _justSliced?.cancel();
     _justDone?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     _slicer.removeListener(_watchButton);
     if (widget.controller == null) _slicer.dispose();
     super.dispose();
   }
 
   // ---------------------------------------------------------------------------------------------- what the buttons do
+
+  /// Puts what was sent here on the plate, once.
+  Future<void> _takeIncoming() async {
+    final sent = _incoming;
+    if (sent == null || !mounted || _slicer.stage != SlicerStage.ready) return;
+    _incoming = null;
+    if (_slicer.hasParts) {
+      final where = await _askWhere();
+      if (where == null || !mounted) return;
+      if (where == _Where.newPlate) _slicer.addPlate();
+      if (where == _Where.newPrint) await _slicer.newPrint();
+      if (!mounted) return;
+    }
+    switch (sent) {
+      case IncomingBodies():
+        await _slicer.addFromDesign(sent.design, sent.bodies, together: sent.together);
+      case IncomingFile():
+        await _slicer.openFile(path: sent.path, name: sent.name, extension: sent.extension, unit: sent.unit, pose: sent.pose, askUnit: _askUnit);
+    }
+  }
+
+  Future<_Where?> _askWhere() {
+    final parts = _slicer.partsInAll;
+    Widget line(BuildContext context, _Where where, String title, String help) => SimpleDialogOption(
+          key: ValueKey('send-${where.name}'),
+          onPressed: () => Navigator.of(context).pop(where),
+          child: ListTile(contentPadding: EdgeInsets.zero, title: Text(title), subtitle: Text(help)),
+        );
+    return showDialog<_Where>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Where should it go?'),
+        children: [
+          line(context, _Where.thisPlate, 'Add to this plate', parts == 1 ? 'Beside the part that is there.' : 'Beside the parts that are there.'),
+          line(context, _Where.newPlate, 'Start a new plate', 'A second plate in the same print, sliced and saved by itself.'),
+          if (_slicer.prints != null) line(context, _Where.newPrint, 'Start a new print', 'What is there now stays under Recent prints.'),
+        ],
+      ),
+    );
+  }
+
+  void _showRecent() => unawaited(showRecentPrints(context, _slicer, now: widget.now));
 
   Future<void> _openPart() async {
     final PickedModel? picked;
@@ -125,12 +188,21 @@ class _SlicerScreenState extends State<SlicerScreen> {
     );
   }
 
+  /// Says so when there is no server to ask for others.
+  bool _noChoice() {
+    if (_slicer.offline == null) return false;
+    _say('Connect the server to choose another.');
+    return true;
+  }
+
   Future<void> _pickPrinter() async {
+    if (_noChoice()) return;
     final id = await pickPrinter(context, printers: _slicer.printers, chosen: _slicer.printer?.id);
     if (id != null) await _slicer.choosePrinter(id);
   }
 
   Future<void> _pickFilament() async {
+    if (_noChoice()) return;
     final id = await pickFilament(context, filaments: _slicer.filaments, chosen: _slicer.filament?.id);
     if (id != null) await _slicer.chooseFilament(id);
   }
@@ -274,7 +346,7 @@ class _SlicerScreenState extends State<SlicerScreen> {
   String? _sizeNote(PlatePart part) {
     final scale = part.placement.scale, copies = _slicer.linkedTo(part).length;
     final notes = [
-      if (scale != 1) '${formatNumber(scale * 100, decimals: 1)}% of the original. Holes and fits will change.',
+      if (scale != 1) '${formatNumber(scale * 100, decimals: 1)}% of ${part.source == null ? 'the original' : 'the design'}. Holes and fits will change.',
       if (part.placement.mirrored) 'Mirrored.',
       if (copies > 0) copies == 1 ? 'Its copy changes with it.' : 'Its $copies copies change with it.',
     ];
@@ -287,7 +359,7 @@ class _SlicerScreenState extends State<SlicerScreen> {
     final typed = await _typeNumber(
       title: 'Size',
       unit: '%',
-      help: '100% is as the file has it. All sides change together.',
+      help: '100% is as the ${part.source == null ? 'file' : 'design'} has it. All sides change together.',
       value: part.placement.scale * 100,
       signed: false,
       check: (v) => v < kSmallestScale * 100 || v > kLargestScale * 100 ? 'Choose from ${formatNumber(kSmallestScale * 100)} to ${formatNumber(kLargestScale * 100)}%.' : null,
@@ -403,7 +475,7 @@ class _SlicerScreenState extends State<SlicerScreen> {
 
   Future<void> _openServer() async {
     await pushHomeRoute<bool>(context, (_) => ServerScreen(httpClient: widget.httpClient, note: 'Connect a server to use the slicer.'));
-    if (mounted) await _slicer.start();
+    if (mounted) await _start();
   }
 
   void _openAbout() => unawaited(pushHomeRoute<void>(context, (_) => AboutCreditsScreen(info: _slicer.info, httpClient: widget.httpClient)));
@@ -424,6 +496,11 @@ class _SlicerScreenState extends State<SlicerScreen> {
             toolbarHeight: 48,
             title: const Text('Slicer'),
             actions: [
+              if (_slicer.prints != null && _slicer.stage != SlicerStage.loading)
+                if (desktop)
+                  TextButton.icon(key: const ValueKey('recent'), onPressed: _showRecent, icon: const Icon(Icons.history), label: const Text('Recent prints'))
+                else
+                  IconButton(key: const ValueKey('recent'), tooltip: 'Recent prints', onPressed: _showRecent, icon: const Icon(Icons.history)),
               if (ready) ...[
                 if (desktop)
                   TextButton.icon(key: const ValueKey('open-part'), onPressed: canOpen ? _openPart : null, icon: const Icon(Icons.add), label: Text(_openLabel))
@@ -481,7 +558,7 @@ class _SlicerScreenState extends State<SlicerScreen> {
                 alignment: WrapAlignment.center,
                 children: [
                   FilledButton(key: const ValueKey('slicer-server'), onPressed: _openServer, child: const Text('Server settings')),
-                  if (problem?.code != kNoServer) OutlinedButton(key: const ValueKey('slicer-retry'), onPressed: _slicer.start, child: const Text('Try again')),
+                  if (problem?.code != kNoServer) OutlinedButton(key: const ValueKey('slicer-retry'), onPressed: _start, child: const Text('Try again')),
                 ],
               ),
             ],
@@ -603,7 +680,7 @@ class _SlicerScreenState extends State<SlicerScreen> {
       );
 
   Widget _plateArea(BuildContext context, {bool undo = true}) {
-    final busy = _slicer.opening || _slicer.settingUp || _slicer.tipping || _slicer.arranging;
+    final busy = _slicer.opening || _slicer.settingUp || _slicer.tipping || _slicer.updating || _slicer.arranging;
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -821,6 +898,28 @@ class _SlicerScreenState extends State<SlicerScreen> {
         ),
       );
 
+  /// What has become of the design that parts came from.
+  List<Widget> _designMessages() {
+    final newer = _slicer.partsWith(DesignNews.newer), gone = _slicer.newlyGone;
+    final name = switch (OpenDesign.current?.name ?? '') { '' => 'the design', final name => name };
+    return [
+      if (newer.isNotEmpty)
+        SlicerMessage(
+          key: const ValueKey('design-news'),
+          text: newer.length == 1
+              ? 'There is a newer version of ${newer.single.name} in $name. It keeps its place, turn and size here.'
+              : 'There are newer versions of ${newer.length} parts in $name. They keep their places, turns and sizes here.',
+          actions: [if (_slicer.canEdit) (newer.length == 1 ? 'Update' : 'Update all', () => unawaited(_slicer.updateFromDesign()))],
+        ),
+      if (gone.isNotEmpty)
+        SlicerMessage(
+          key: const ValueKey('design-gone'),
+          text: gone.length == 1 ? '${gone.single.name} is no longer in $name. The part here stays as it is.' : '${gone.length} parts are no longer in $name. They stay here as they are.',
+          actions: [('OK', _slicer.dropGone)],
+        ),
+    ];
+  }
+
   /// What is wrong with where the parts stand, and why the last thing asked for was not done.
   List<Widget> _partMessages() {
     const most = 3;
@@ -937,7 +1036,15 @@ class _SlicerScreenState extends State<SlicerScreen> {
     final setup = _slicer.setupProblem, open = _slicer.openProblem, slice = _slicer.sliceProblem;
     final result = _slicer.outOfDate ? null : _slicer.result;
     return [
+      if (_slicer.offline case final problem?)
+        SlicerMessage(
+          key: const ValueKey('offline'),
+          text: '${problem.message} The plate is as you left it, but it can\'t be sliced now.',
+          actions: [if (problem.code != kNoServer) ('Try again', _start), ('Server settings', _openServer)],
+        ),
       if (!LayoutModeScope.isDesktop(context)) ..._partMessages(),
+      ..._designMessages(),
+      if (_slicer.keepProblem case final problem?) SlicerMessage(key: const ValueKey('keep-problem'), bad: true, text: problem, actions: [('OK', _slicer.dropKeepProblem)]),
       if (setup != null)
         SlicerMessage(
           key: const ValueKey('setup-problem'),
@@ -1076,6 +1183,9 @@ class _SlicerScreenState extends State<SlicerScreen> {
     ];
   }
 }
+
+/// Where parts sent from another screen go when there are some on the plate already.
+enum _Where { thisPlate, newPlate, newPrint }
 
 /// "Done about 19:20 if you start now", kept right while it is on the screen.
 class _FinishTime extends StatefulWidget {
