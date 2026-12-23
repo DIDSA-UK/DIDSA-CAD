@@ -57,7 +57,7 @@ class OfflineEngine {
     Future<String> Function(String asset)? asset,
     this.timeLimit = const Duration(minutes: 15),
     this.startLimit = const Duration(seconds: 40),
-  })  : _newPage = page ?? HiddenWebView.new,
+  })  : _newPage = page ?? systemWebView,
         _asset = asset ?? rootBundle.loadString;
 
   final EnginePage Function() _newPage;

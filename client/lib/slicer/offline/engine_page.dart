@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
@@ -19,6 +20,9 @@ abstract interface class EnginePage {
   Future<void> close();
 }
 
+/// The web view of the system this runs on.
+EnginePage systemWebView() => Platform.isLinux ? GtkWebView() : HiddenWebView();
+
 /// The system's own web view, never shown. It loads nothing but the text it is given: the page itself forbids all network, and every
 /// attempt to go anywhere else is refused here.
 class HiddenWebView implements EnginePage {
@@ -29,7 +33,7 @@ class HiddenWebView implements EnginePage {
   @override
   Future<void> open(String html, void Function(String message) onMessage) async {
     // Beside an app in "Program Files", where WebView2 would put its files by itself, nothing may be written.
-    final params = Platform.isWindows || Platform.isLinux
+    final params = Platform.isWindows
         ? WindowsWebViewControllerCreationParams(userDataFolder: '${(await getApplicationSupportDirectory()).path}${Platform.pathSeparator}offline_slicer')
         : const PlatformWebViewControllerCreationParams();
     if (_closed) return;
@@ -66,5 +70,38 @@ class HiddenWebView implements EnginePage {
       // These are let go of when nothing refers to them any more, which can be much later. An empty page has nothing left running in it.
       await _view.loadHtmlString('');
     }
+  }
+}
+
+/// Linux: a view of our own (`linux/runner/offline_engine_view.cc`). The package that serves Windows takes Flutter's own view out of its
+/// window on Linux to put itself beside it, and the app then stops for good.
+class GtkWebView implements EnginePage {
+  static const MethodChannel _channel = MethodChannel('didsa/offline_engine');
+  static final Map<int, void Function(String message)> _listening = {};
+  static int _last = 0;
+
+  final int _id = ++_last;
+
+  static Future<void> _heard(MethodCall call) async {
+    final said = call.arguments as Map;
+    final listener = _listening[said['id']];
+    if (listener == null) return;
+    // Its process is gone: most likely it needed more memory than it may have.
+    listener(call.method == 'message' ? said['text'] as String : '{"error":"gone"}');
+  }
+
+  @override
+  Future<void> open(String html, void Function(String message) onMessage) async {
+    _channel.setMethodCallHandler(_heard);
+    _listening[_id] = onMessage;
+    await _channel.invokeMethod<void>('open', {'id': _id, 'html': html});
+  }
+
+  @override
+  Future<void> run(String script) => _channel.invokeMethod<void>('run', {'id': _id, 'script': script});
+
+  @override
+  Future<void> close() async {
+    if (_listening.remove(_id) != null) await _channel.invokeMethod<void>('close', {'id': _id});
   }
 }
