@@ -14,12 +14,13 @@
 # The extras still publish their old ports (8100, 8200, 8300) for devices that already use those addresses.
 
 services:
-  # Stops the start, with a reason in `docker compose logs check-settings`, if .env would leave an extra off without a word.
+  # Stops the start, with a reason in `docker compose logs check-settings`, if .env still has the example's key, or would leave an extra off without a word.
   check-settings:
     build: ./front-door
     command: ["sh", "/usr/local/bin/check-settings.sh"]
     network_mode: none
     environment:
+      - CAD_API_KEY=${CAD_API_KEY:-}
       - DIDSA_STORAGE=${DIDSA_STORAGE:-}
       - DIDSA_SESSIONS=${DIDSA_SESSIONS:-}
       - DIDSA_BROWSER=${DIDSA_BROWSER:-}
@@ -30,6 +31,11 @@ services:
     build: ./front-door
     ports:
       - "8000:8000"
+    # The front door passes a request on to an extra only when it is on: one switched off may still be running (Compose leaves it).
+    environment:
+      - DIDSA_STORAGE=${DIDSA_STORAGE:-}
+      - DIDSA_SESSIONS=${DIDSA_SESSIONS:-}
+      - DIDSA_BROWSER=${DIDSA_BROWSER:-}
     depends_on:
       check-settings:
         condition: service_completed_successfully

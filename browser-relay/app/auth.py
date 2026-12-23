@@ -7,7 +7,8 @@ This is a *separate* key (BROWSER_RELAY_API_KEY, not CAD_API_KEY) rather
 than reusing the CAD backend's, even though both currently live on the same
 Cloudflare Tunnel host: this service proxies to a live Chromium tab, a
 materially different (and larger) blast radius than the OCCT backend if a
-key ever leaked, so the two are not tied together.
+key ever leaked, so the two can be set apart. docker-compose.example.yml fills it with CAD_API_KEY unless one is
+given (docs/one-server-scope.md, decision OS-1).
 
 FastAPI's APIKeyHeader dependency (used by backend/app/auth.py) is built
 for HTTP routes and doesn't apply cleanly to a WebSocket endpoint, so this

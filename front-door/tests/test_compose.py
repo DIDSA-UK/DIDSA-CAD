@@ -120,6 +120,13 @@ def test_settings_that_mean_what_they_say_pass(env):
     assert (done.returncode, done.stdout) == (0, "")
 
 
+def test_the_example_s_key_is_refused():
+    assert "CAD_API_KEY=pick-a-long-random-key" in EXAMPLE
+    done = _check_settings(CAD_API_KEY="pick-a-long-random-key")
+    assert done.returncode == 1 and "still the example's" in done.stdout
+    assert _check_settings(CAD_API_KEY="my own long key").returncode == 0
+
+
 @pytest.mark.parametrize("value", ["yes", "true", "1", "ON", "On"])
 @pytest.mark.parametrize("switch", ["DIDSA_STORAGE", "DIDSA_SESSIONS", "DIDSA_BROWSER"])
 def test_anything_but_on_is_named_and_refused(switch, value):

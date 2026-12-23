@@ -29,7 +29,7 @@ the wheel for your machine from there, checked against its sha256. Both routes n
    ```
 
    (On the Pi or Linux: `cp .env.example .env`, then any editor.) Change `CAD_API_KEY=pick-a-long-random-key` to a long random key of your
-   own. Git ignores `.env`, so updating never touches it.
+   own: the server does not start with the example's. Git ignores `.env`, so updating never touches it.
 4. **Build and start the server:**
 
    ```
@@ -68,6 +68,7 @@ Three extras are off until you switch them on. In `.env`, remove the `#` from th
 - **One key.** Each extra uses `CAD_API_KEY` unless you give it a key of its own (the commented lines in `.env`). Whoever has a key that
   opens everything can use CAD, change the projects, host sessions and use the VR browser, so give an extra its own key if someone should
   reach one and not the others.
+- **Off means off at port 8000:** the front door answers 404 for an extra that is not switched on, even if its old container still runs.
 - **Only `on` turns one on.** `yes`, `true` or `1` stops the start with a message (step 5), as does a missing `COMPOSE_PROFILES` line.
 - **Turning one off** takes two steps, because Compose leaves a running service alone when its switch goes away. Put the `#` back, then
   `docker compose rm -sf project-store` (or `session-hub`, `browser-relay`), then `docker compose up -d`. The projects stay in their folder.
@@ -76,7 +77,8 @@ Three extras are off until you switch them on. In `.env`, remove the `#` from th
   extra uses. Finding the extras from the one address is a later app update; `/health` already lists what is on, as `services`.
 - **With a tunnel,** one public address to port 8000 reaches everything the front door serves. Addresses you already have keep working.
 - **Live sessions through the front door and a tunnel:** every outside device looks like one address to the hub, so ten wrong join codes
-  in a minute, from anyone, stop all of them joining for ten minutes. The same is true of a tunnel to port 8300.
+  in a minute, from anyone, stop all of them joining for ten minutes. The same is true of a tunnel to port 8300, and may be of every device
+  when the server is Docker Desktop on Windows (not tried).
 
 ## Upgrading a server set up before the front door
 
@@ -86,7 +88,8 @@ machine, it does not start. No files are lost.)
 
 1. `git pull`.
 2. In `.env`, add the two lines above, `DIDSA_SESSIONS=on` and `DIDSA_BROWSER=on` if you use those, and
-   `COMPOSE_FILE=docker-compose.example.yml`. Your four keys stay as they are and are each still used.
+   `COMPOSE_FILE=docker-compose.example.yml`. Your four keys stay as they are and are each still used (only a
+   `CAD_API_KEY` still reading `pick-a-long-random-key` now stops the start).
 3. `docker compose up -d --build`. The CAD backend keeps its address, `http://<server>:8000`, and the extras keep ports 8100, 8200 and 8300,
    so nothing changes in the apps.
 

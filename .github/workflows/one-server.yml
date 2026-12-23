@@ -59,17 +59,30 @@ jobs:
           docker build -t didsa-front-door front-door
           docker run --rm didsa-front-door caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 
-      # The set-up the guide gave before the front door: four keys, the CAD backend started by name. The slicer is left out of the image (WITH_SLICER=0):
-      # backend-verify.yml tests it, and nothing here needs it.
-      - name: Four keys, the CAD backend alone
+      # An existing server: four keys, every service, from the compose file as it was before the front door (commit 0ca6d13). Then updated
+      # in place with the command the guide gave then, which starts the CAD backend by name. The slicer is left out of the image
+      # (WITH_SLICER=0): backend-verify.yml tests it, and nothing here needs it.
+      - name: A server set up before the front door, running
+        run: |
+          git fetch -q --depth=1 origin 0ca6d13abc4a03c9f363939802c30b9f2ec1ad38
+          git show 0ca6d13abc4a03c9f363939802c30b9f2ec1ad38:docker-compose.example.yml > docker-compose.before.yml
+          printf 'CAD_API_KEY=ci-cad-key\nBROWSER_RELAY_API_KEY=ci-browser-key\nPROJECT_STORE_API_KEY=ci-store-key\nSESSION_HUB_API_KEY=ci-hub-key\nWITH_SLICER=0\n' > .env
+          docker compose -f docker-compose.before.yml build --build-arg WITH_SLICER=0 cad-backend
+          docker compose -f docker-compose.before.yml up -d
+          curl -sSf --retry 30 --retry-delay 2 --retry-all-errors -H 'X-API-Key: ci-store-key' -H 'Content-Type: application/json' -d '{"name":"Before"}' http://localhost:8200/projects
+          curl -sSf -X PUT -H 'X-API-Key: ci-store-key' -H 'If-None-Match: *' --data-binary 'saved before the update' http://localhost:8200/projects/Before/files/kept.txt
+
+      - name: Updated with the old command, the CAD backend takes over port 8000 behind the front door
         env:
           COMPOSE_FILE: docker-compose.example.yml
           CAD_KEY: ci-cad-key
           STACK_EXTRAS: ""
         run: |
-          printf 'CAD_API_KEY=ci-cad-key\nBROWSER_RELAY_API_KEY=ci-browser-key\nPROJECT_STORE_API_KEY=ci-store-key\nSESSION_HUB_API_KEY=ci-hub-key\nWITH_SLICER=0\n' > .env
           docker compose -f docker-compose.example.yml up -d --build cad-backend
           python -m pytest front-door/tests/test_stack.py -v -rs
+          # The old project store carries on at its old port, and is not reached through the front door until it is switched on.
+          test "$(curl -sSf -H 'X-API-Key: ci-store-key' http://localhost:8200/projects/Before/files/kept.txt)" = "saved before the update"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-API-Key: ci-store-key' http://localhost:8000/store/projects)" = 404
 
       - name: Four keys, storage and live sessions switched on
         env:
@@ -82,6 +95,7 @@ jobs:
           printf 'DIDSA_STORAGE=on\nDIDSA_SESSIONS=on\nCOMPOSE_PROFILES=storage-on,sessions-on\n' >> .env
           docker compose up -d --build
           python -m pytest front-door/tests/test_stack.py -v -rs
+          test "$(curl -sSf -H 'X-API-Key: ci-store-key' http://localhost:8200/projects/Before/files/kept.txt)" = "saved before the update"
 
       - name: A switch that does not say "on" stops the start, and says why
         env:
@@ -90,7 +104,7 @@ jobs:
           sed -i 's/^DIDSA_STORAGE=on/DIDSA_STORAGE=yes/' .env
           if docker compose up -d; then echo "up should have failed"; exit 1; fi
           docker compose logs check-settings | tee /dev/stderr | grep -q "DIDSA_STORAGE=yes does not turn it on"
-          docker compose down
+          docker compose --profile '*' down
 
       - name: One key, from .env.example, every extra on
         env:

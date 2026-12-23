@@ -127,6 +127,23 @@ def test_the_old_ports_still_answer(extra):
     assert _request("/health", key, url=f"{HOST}:{OLD_PORTS[extra]}")[0] == 200
 
 
+@pytest.mark.parametrize("extra", list(OLD_PORTS))
+def test_an_extra_that_is_off_is_not_reached_through_the_front_door(extra):
+    if extra in EXTRAS:
+        pytest.skip(f"{extra} is on")
+    status, body = _request(f"/{extra}/health")
+    assert status == 404 and b"Switched off" in body
+
+
+@_needs("browser")
+def test_the_browser_relay_refuses_a_wrong_key_and_none():
+    for headers in ({"X-API-Key": "wrong"}, {}):
+        with pytest.raises((InvalidStatus, ConnectionClosed)):
+            with connect(f"{WS}/browser/ws", additional_headers=headers, open_timeout=60) as ws:
+                ws.send(json.dumps({"id": 1, "method": "Runtime.evaluate", "params": {"expression": "1"}}))
+                ws.recv(timeout=30)
+
+
 @_needs("browser")
 def test_a_browser_websocket_opens_and_answers():
     with connect(f"{WS}/browser/ws", additional_headers={"X-API-Key": BROWSER_KEY}, open_timeout=60) as ws:

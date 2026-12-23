@@ -1,5 +1,5 @@
 # DIDSA's front door (docs/one-server-scope.md section 4): one address, port 8000, for every service.
-# The CAD backend keeps every path it has. An extra that is off or down fails at its own address only (502).
+# The CAD backend keeps every path it has. An extra that is off (404) or down (502) fails at its own address only.
 {
 	admin off
 	auto_https off
@@ -16,12 +16,18 @@
 
 :8000 {
 	handle_path /store/* {
+		@off expression `"{$DIDSA_STORAGE}" != "on"`
+		respond @off "Switched off on this server (DIDSA_STORAGE in .env)." 404
 		reverse_proxy project-store:8200
 	}
 	handle_path /sessions/* {
+		@off expression `"{$DIDSA_SESSIONS}" != "on"`
+		respond @off "Switched off on this server (DIDSA_SESSIONS in .env)." 404
 		reverse_proxy session-hub:8300
 	}
 	handle_path /browser/* {
+		@off expression `"{$DIDSA_BROWSER}" != "on"`
+		respond @off "Switched off on this server (DIDSA_BROWSER in .env)." 404
 		reverse_proxy browser-relay:8100
 	}
 	handle {
