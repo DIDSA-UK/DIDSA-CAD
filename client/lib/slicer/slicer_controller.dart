@@ -130,6 +130,9 @@ class _Setup {
   final SlicerDefaults defaults;
 }
 
+/// What came of trying [values]: [what] is everything the slice was made of, and [jobId] still on the server.
+typedef SliceTrial = ({Map<String, Object> values, String what, SliceResult result, String jobId, Duration took});
+
 typedef _Wanted = ({String printer, String? filament, String? quality});
 
 class SlicerController extends ChangeNotifier {
@@ -686,6 +689,88 @@ class SlicerController extends ChangeNotifier {
     } else {
       _changed[name] = value;
     }
+  }
+
+  // Settings that are looked at before they are used, as an AI's are.
+
+  /// What [read] gives when [values] are set by hand as well. Nothing is changed.
+  T _supposing<T>(Map<String, Object> values, T Function() read) {
+    final before = _changed;
+    _changed = Map.of(before);
+    try {
+      values.forEach(_put);
+      return read();
+    } finally {
+      _changed = before;
+    }
+  }
+
+  /// Why each of [values] cannot be used, all of them taken together. Those that can are not in it.
+  Map<String, String> checkSettings(Map<String, Object> values) => _supposing(values, () {
+        final known = {for (final about in allSettings) about.name}, most = _setup?.defaults.maxSpeedMmS;
+        final out = <String, String>{};
+        for (final MapEntry(key: name, :value) in values.entries) {
+          final about = aboutSetting(name), offered = offeredFor(name);
+          final words = switch (name) {
+            SettingName.supports => const ['off', 'on'],
+            SettingName.bedGrip => const ['off', 'auto', 'on'],
+            _ => [for (final word in about?.words ?? const <SettingWord>[]) if (offered?.choices?.contains(word.value) ?? false) word.value],
+          };
+          final why = !known.contains(name)
+              ? "There is no such setting for this printer."
+              : words.isNotEmpty
+                  ? (words.contains(value) ? null : 'Choose one of ${words.join(', ')}.')
+                  : value is! num
+                      ? 'It takes a number.'
+                      : name == SettingName.walls && value != value.round()
+                          ? 'Choose a whole number.'
+                          : name == SettingName.nozzle && value > kHardestNozzleC || name == SettingName.bed && value > kHardestBedC
+                              ? 'Nothing may be that hot.'
+                              : name == SettingName.speed && most != null && value > most
+                                  ? 'This printer can go up to ${formatNumber(most)} mm/s.'
+                                  : checkSetting(name, value.toDouble());
+          if (why != null) out[name] = why;
+        }
+        return out;
+      });
+
+  /// [values], and with them whatever the time slider would otherwise move because of them: what is tried is then what is printed.
+  Map<String, Object> _pinned(Map<String, Object> values) {
+    final now = settings, then = _supposing(values, () => settings);
+    final moves = kLadderSettings.any((name) => !values.containsKey(name) && now[name] != then[name]);
+    return moves ? {for (final name in kLadderSettings) if (now[name] case final value?) name: value, ...values} : values;
+  }
+
+  /// What is likely to go wrong with [values].
+  List<PrintWarning> warningsWith(Map<String, Object> values, {bool? supportsNeeded}) {
+    final all = _pinned(values);
+    return _supposing(all, () => _warningsFor(settings, supportsNeeded ?? (setting(SettingName.supports) == 'on' ? null : this.supportsNeeded)));
+  }
+
+  /// Slices what is on the plate with [values], which changes nothing on the screen. Throws as [SliceRunner.slice] does. Whoever asks hands it
+  /// back with [useTrial] or [dropTrial].
+  Future<SliceTrial> trySettings(SliceRun run, Map<String, Object> values) async {
+    if (!canSlice) throw SlicerApiException('not_ready', message: "The plate can't be sliced just now.");
+    final all = _pinned(values), order = _supposing(all, () => _sliceOf(settings));
+    try {
+      final result = await _runner.slice(run, printer: order.printer, filament: order.filament, quality: order.quality, settings: order.settings, items: order.items);
+      return (values: all, what: order.what, result: result, jobId: run.jobId!, took: run.took);
+    } on SlicerApiException catch (e) {
+      _runner.forget(run.jobId);
+      throw SlicerApiException(e.code, message: _named(e, [for (final item in order.items) item.part]), field: e.field);
+    }
+  }
+
+  void stopTrial(SliceRun run) => _runner.stop(run);
+  void dropTrial(SliceTrial trial) => _runner.forget(trial.jobId);
+
+  /// Sets what was tried, and its slice is the result. False, and nothing is set, when something else has changed since it was tried.
+  bool useTrial(SliceTrial trial) {
+    if (_disposed || !canEdit || _supposing(trial.values, () => _whatIsShown) != trial.what) return false;
+    trial.values.forEach(_put);
+    _ahead.keep(_sliceOf(settings), trial.result, trial.jobId, took: trial.took);
+    _afterChange();
+    return true;
   }
 
   /// Back to the printer's own. That is where the slider has it, or else it is locked there.

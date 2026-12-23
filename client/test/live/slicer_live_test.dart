@@ -13,6 +13,8 @@ import 'dart:typed_data';
 
 import 'package:didsa_cad_client/api/document_api_client.dart';
 import 'package:didsa_cad_client/config.dart';
+import 'package:didsa_cad_client/slicer/ai_about_print.dart';
+import 'package:didsa_cad_client/slicer/ai_answer.dart';
 import 'package:didsa_cad_client/slicer/design_link.dart';
 import 'package:didsa_cad_client/slicer/gcode_layers.dart';
 import 'package:didsa_cad_client/slicer/my_profiles.dart';
@@ -21,6 +23,7 @@ import 'package:didsa_cad_client/slicer/plate_geometry.dart';
 import 'package:didsa_cad_client/slicer/saved_prints.dart';
 import 'package:didsa_cad_client/slicer/send_from_design.dart';
 import 'package:didsa_cad_client/slicer/setting_table.dart';
+import 'package:didsa_cad_client/slicer/slice_runner.dart';
 import 'package:didsa_cad_client/slicer/slicer_api.dart';
 import 'package:didsa_cad_client/slicer/slicer_controller.dart';
 import 'package:didsa_cad_client/slicer/slicer_part.dart';
@@ -392,6 +395,64 @@ void main() {
       ]) {
         await expectLater(slicer.api.addJob(SliceOrder(printer: hot, filament: order.filament, quality: order.quality, settings: const {}, items: order.items)), throwsA(isA<SlicerApiException>()));
       }
+    } finally {
+      slicer.dispose();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      if (folder.existsSync()) folder.deleteSync(recursive: true);
+    }
+  }, skip: _skip, timeout: const Timeout(Duration(minutes: 3)));
+
+  test("a made-up AI's answer tunes the bracket: tried in a slice, used, and in the file; every setting it is told of can be sent; a bad one is refused", () async {
+    SharedPreferences.setMockInitialValues({'server_url': _server!, 'api_key': _key});
+    await ApiConfig.load();
+    final folder = Directory.systemTemp.createTempSync('slicer-live-');
+    final slicer = SlicerController(api: SlicerApi(), temporaryFolder: () async => folder, pause: const Duration(hours: 1));
+    try {
+      await slicer.start();
+      await slicer.choosePrinter(slicer.printers.firstWhere((p) => p.name == 'Creality Ender-3 V2 Neo 0.4 nozzle').id);
+      await slicer.openFile(path: _bracket.path, name: 'bracket.stl', extension: 'stl', askUnit: (_) async => null);
+      final request = await aboutPrint(slicer, wish: 'Strong', pictures: true, models: true);
+      expect((request.pictures.length, request.models.length), (2, 1));
+      final part = request.parts.single;
+      expect(part.volumeCm3, inInclusiveRange(5, 40));
+      expect(part.overhangCm2, greaterThan(0));
+      // ignore: avoid_print
+      print('the message is ${request.message.length} letters, the zip ${request.toZip().length} bytes, the part ${part.toJson()}');
+
+      String answer(Map<String, Object> changes) => jsonEncode({
+            kAnswerMark: 1,
+            'task': 'tune',
+            'for': {'printer': request.printer, 'filament': request.filament},
+            'changes': [for (final e in changes.entries) {'name': e.key, 'to': e.value, 'why': 'Made up.'}],
+          });
+      Map<String, Object> read(String text) {
+        final got = readAiAnswer(text);
+        checkAnswer(got, job: AiJob.tune, printer: slicer.printer!.name, filament: slicer.filament!.name, refuse: slicer.checkSettings);
+        return {for (final change in got.changes) change.name: change.to};
+      }
+
+      // All of them as they are now, and each limit it is told, is something the app takes.
+      read(answer({for (final setting in request.settings) setting.name: setting.value!}));
+      for (final setting in request.settings) {
+        for (final end in [setting.low, setting.high].nonNulls) {
+          if (const {'fan_percent', 'fan_low_percent', SettingName.layerHeight, 'first_layer_height_mm'}.contains(setting.name) || setting.name.endsWith('_line_mm')) continue; // those lean on each other
+          expect(slicer.checkSettings({setting.name: end}), isEmpty, reason: setting.name);
+        }
+      }
+
+      final before = {...slicer.settings};
+      final trial = await slicer.trySettings(SliceRun(), read(answer({'infill_percent': 30, 'infill_pattern': 'gyroid', 'nozzle_c': 215, 'walls': 4, 'supports': 'on'})));
+      expect(slicer.settings, before);
+      expect(slicer.useTrial(trial), isTrue);
+      expect((slicer.result?.seconds, slicer.canSave), (trial.result.seconds, true));
+      final file = (await slicer.fetchFile())!.readAsStringSync();
+      expect(file, allOf(contains('M109 S215'), contains('sparse_infill_pattern = gyroid'), contains('sparse_infill_density = 30%'), contains('wall_loops = 4')));
+
+      for (final (changes, says) in <(Map<String, Object>, String)>[({'nozzle_c': 400}, 'hot'), ({'machine_start_gcode': 'M104 S400'}, 'no such setting'), ({'infill_percent': 200}, '100')]) {
+        expect(() => read(answer(changes)), throwsA(isA<FormatException>().having((e) => e.message, 'message', contains(says))));
+      }
+      // And past the app's own check, the server says no.
+      await expectLater(slicer.trySettings(SliceRun(), const {'nozzle_c': 400}), throwsA(isA<SlicerApiException>().having((e) => e.code, 'code', 'over_temperature')));
     } finally {
       slicer.dispose();
       await Future<void>.delayed(const Duration(milliseconds: 300));

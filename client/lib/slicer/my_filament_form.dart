@@ -25,6 +25,23 @@ const Map<String, FieldAbout> _plastic = {
   'max_flow_mm3_s': (label: 'Most that melts in a second', unit: 'mm³/s', help: 'The slicer never asks for more.'),
 };
 
+/// What [base] has, by the names of [kMyFilamentRanges]. [all] is what the server says it comes to.
+Map<String, double> filamentNumbers(Filament? base, [SlicerDefaults? all]) => {
+      if (base?.nozzleLowC case final low?) 'nozzle_low_c': low,
+      if (base?.nozzleHighC case final high?) 'nozzle_high_c': high,
+      if (all != null)
+        for (final MapEntry(key: name, :value) in {...all.settings, for (final e in all.more.entries) e.key: e.value.value, 'density_g_cm3': all.filamentGCm3, if (all.maxFlowMm3S case final most?) 'max_flow_mm3_s': most}.entries)
+          if (kMyFilamentRanges.containsKey(name) && value is num) name: value.toDouble(),
+    };
+
+/// What a field of the form is called, by its name.
+FieldAbout filamentField(String name) {
+  final about = _heat[name] ?? _plastic[name];
+  if (about != null) return about;
+  final setting = aboutSetting(name)!;
+  return (label: setting.label, unit: setting.unit, help: setting.help);
+}
+
 class MyFilamentForm extends StatefulWidget {
   const MyFilamentForm({super.key, required this.slicer, required this.start, required this.isNew, required this.id});
 
@@ -80,17 +97,13 @@ class _MyFilamentFormState extends State<MyFilamentForm> {
     setState(() {
       _base = id;
       _problem = null;
-      _usual = {if (base?.nozzleLowC case final low?) 'nozzle_low_c': low, if (base?.nozzleHighC case final high?) 'nozzle_high_c': high};
+      _usual = filamentNumbers(base);
     });
     if (printer == null || quality == null) return;
     try {
       final all = await widget.slicer.api.defaults(printer: printer.sent, filament: id, quality: quality.id);
       if (!mounted || turn != _turn) return;
-      setState(() => _usual = {
-            ..._usual,
-            for (final MapEntry(key: name, :value) in {...all.settings, for (final e in all.more.entries) e.key: e.value.value, 'density_g_cm3': all.filamentGCm3, if (all.maxFlowMm3S case final most?) 'max_flow_mm3_s': most}.entries)
-              if (kMyFilamentRanges.containsKey(name) && value is num) name: value.toDouble(),
-          });
+      setState(() => _usual = filamentNumbers(base, all));
     } on SlicerApiException {
       // Only what stands beside the fields: they can be filled in without.
     }
@@ -172,7 +185,7 @@ class _MyFilamentFormState extends State<MyFilamentForm> {
           for (final e in _plastic.entries) _field(e.key, e.value),
           const FormHeading('Fan, flow and pulling back'),
           for (final about in kSettingTable)
-            if (kMyFilamentRanges.containsKey(about.name) && !_heat.containsKey(about.name)) _field(about.name, (label: about.label, unit: about.unit, help: about.help)),
+            if (kMyFilamentRanges.containsKey(about.name) && !_heat.containsKey(about.name)) _field(about.name, filamentField(about.name)),
         ],
       ],
     );

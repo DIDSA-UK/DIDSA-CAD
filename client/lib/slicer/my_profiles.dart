@@ -6,6 +6,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show mapEquals;
 
@@ -67,20 +68,24 @@ String? checkProfileNumber(Map<String, NumberRange> ranges, String name, double 
 }
 
 // Control characters, and those that turn or hide the text round them.
-final RegExp _unprintable = RegExp('[\\x00-\\x1f\\x7f-\\x9f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]');
+final RegExp hiddenSigns = RegExp('[\\x00-\\x1f\\x7f-\\x9f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]');
 
 /// Why [name] cannot be used, or null. It is shown, saved and sent in files: an address in it would go along.
 String? checkProfileName(String name) {
   final tidy = name.trim();
   if (tidy.isEmpty) return 'Give it a name.';
   if (tidy.length > kLongestName) return 'Use $kLongestName letters at most.';
-  if (_unprintable.hasMatch(tidy)) return 'Use only letters, digits and signs that can be seen.';
+  if (hiddenSigns.hasMatch(tidy)) return 'Use only letters, digits and signs that can be seen.';
   if (tidy.contains('://')) return "An address can't be a name.";
   return null;
 }
 
 final RegExp _baseId = RegExp(r'^[A-Za-z0-9._-]{1,160}$');
 final RegExp _ownId = RegExp(r'^my-[0-9a-z]{1,40}$');
+
+final math.Random _random = math.Random.secure();
+
+String newOwnId() => 'my-${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}${_random.nextInt(1 << 30).toRadixString(36)}';
 
 bool isOwnId(String id) => _ownId.hasMatch(id);
 
