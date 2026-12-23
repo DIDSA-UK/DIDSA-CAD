@@ -355,7 +355,7 @@ void main() {
       expect(slicer.toolProblem, isNull);
       expect(a.rows, was);
       expect(slicer.plates.length, greaterThan(1));
-      expect([for (final plate in slicer.plates) ...plate.parts].toSet(), hasLength(11));
+      expect({for (final plate in slicer.plates) ...plate.parts}, hasLength(11));
       for (final plate in slicer.plates) {
         expect(slicer.misplacedOn(plate), isEmpty);
       }

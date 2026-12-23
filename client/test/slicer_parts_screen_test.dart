@@ -5,7 +5,6 @@ import 'package:didsa_cad_client/layout/layout_mode.dart';
 import 'package:didsa_cad_client/slicer/part_placement.dart';
 import 'package:didsa_cad_client/slicer/plate_geometry.dart';
 import 'package:didsa_cad_client/slicer/plate_view.dart';
-import 'package:didsa_cad_client/slicer/slicer_api.dart';
 import 'package:didsa_cad_client/slicer/slicer_controller.dart';
 import 'package:didsa_cad_client/slicer/slicer_files.dart';
 import 'package:didsa_cad_client/slicer/slicer_part.dart';

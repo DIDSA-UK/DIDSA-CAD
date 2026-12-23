@@ -515,7 +515,7 @@ class _SlicerScreenState extends State<SlicerScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       if (cramped) ...[_cardsBeside(), const SizedBox(height: 8)],
-                      if (_slicer.selected != null) _partPanel(context) else _panel(context),
+                      if (_slicer.selected != null) _partPanel(context, cramped: cramped) else _panel(context),
                     ],
                   ),
                 ),
@@ -562,7 +562,7 @@ class _SlicerScreenState extends State<SlicerScreen> {
                     children: [
                       if (cramped) ...[cards, const SizedBox(height: 8)],
                       // On a PC the settings stay: the part's tools are above the plate.
-                      if (!partsList && _slicer.selected != null) _partPanel(context) else _panel(context),
+                      if (!partsList && _slicer.selected != null) _partPanel(context, cramped: cramped) else _panel(context),
                     ],
                   ),
                 ),
@@ -763,14 +763,14 @@ class _SlicerScreenState extends State<SlicerScreen> {
           if (part.placement.scale != 1) button('size-reset', 'Original size', () => _slicer.resizeTo(1)),
           if (_sizeNote(part) case final note?) Text(note, key: const ValueKey('size-note'), style: _small(context)),
         ],
-      PartTool.copies => copiesControls(context, _slicer, number: number, small: _small(context)),
+      PartTool.copies => copiesControls(context, _slicer, number: number, small: _small(context), withButton: LayoutModeScope.isDesktop(context)),
     };
   }
 
   Widget _wrap(List<Widget> children) => Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: children);
 
   /// A phone: in place of the settings while a part is selected.
-  Widget _partPanel(BuildContext context) => Column(
+  Widget _partPanel(BuildContext context, {required bool cramped}) => Column(
         key: const ValueKey('part-panel'),
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -778,11 +778,23 @@ class _SlicerScreenState extends State<SlicerScreen> {
             children: [
               if (_slicer.selected!.kept) const Padding(padding: EdgeInsets.only(right: 4), child: Icon(Icons.push_pin, size: 16, semanticLabel: 'Kept here')),
               Expanded(child: Text(_slicer.selected!.name, style: Theme.of(context).textTheme.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis)),
-              PartMenu(slicer: _slicer, part: _slicer.selected!),
-              TextButton(key: const ValueKey('part-done'), onPressed: () => _slicer.select(null), child: const Text('Done')),
+              // Up here it is always in sight, whatever the size of the text.
+              if (_slicer.tool == PartTool.copies)
+                Flexible(flex: 2, child: AddCopiesButton(slicer: _slicer))
+              else ...[
+                PartMenu(slicer: _slicer, part: _slicer.selected!),
+                TextButton(key: const ValueKey('part-done'), onPressed: () => _slicer.select(null), child: const Text('Done')),
+              ],
             ],
           ),
-          _wrap(_toolButtons(context)),
+          // Little room: one row to slide along, so that the chosen tool's own controls can be seen.
+          if (cramped)
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(children: [for (final button in _toolButtons(context)) Padding(padding: const EdgeInsets.only(right: 8), child: button)]),
+            )
+          else
+            _wrap(_toolButtons(context)),
           const SizedBox(height: 8),
           _wrap(_toolControls(context)),
           ..._messages(context),

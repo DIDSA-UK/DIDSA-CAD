@@ -11,10 +11,15 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:didsa_cad_client/config.dart';
 import 'package:didsa_cad_client/slicer/part_placement.dart';
+import 'package:didsa_cad_client/slicer/plate_geometry.dart';
+import 'package:didsa_cad_client/slicer/slicer_api.dart';
+import 'package:didsa_cad_client/slicer/slicer_controller.dart';
 import 'package:didsa_cad_client/slicer/slicer_part.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/fake_slicer.dart' show boxPositions;
 
@@ -148,4 +153,95 @@ void main() {
     // Nor red where the server sees nothing wrong for long: pushed a third of a millimetre into each other, it agrees.
     expect(strict[-0.3]! + strict[-8.0]!, lessThan(tries / 25));
   }, skip: _skip, timeout: const Timeout(Duration(minutes: 10)));
+
+  test('ten brackets and a second part, one kept where it is: arranged, and each file has them where they are drawn', () async {
+    SharedPreferences.setMockInitialValues({'server_url': _server!, 'api_key': _key});
+    await ApiConfig.load();
+    final folder = Directory.systemTemp.createTempSync('slicer-live-');
+    final slicer = SlicerController(api: SlicerApi(), temporaryFolder: () async => folder, pause: const Duration(hours: 1));
+    try {
+      await slicer.start();
+      expect(slicer.stage, SlicerStage.ready, reason: '${slicer.setupProblem}');
+      Future<void> open(File file, String name) async {
+        expect(await slicer.openFile(path: file.path, name: name, extension: 'stl', askUnit: (_) async => null), isTrue, reason: slicer.openProblem);
+      }
+
+      await open(_bracket, 'bracket.stl');
+      final kept = slicer.parts.single;
+      slicer
+        ..select(kept)
+        ..moveTo(x: 71.3, y: 64.2)
+        ..turnTo(20)
+        ..keepHere(kept, true)
+        ..chooseTool(PartTool.copies)
+        ..chooseCopies(way: CopyWay.number, count: 9)
+        ..addCopies();
+      await open(File('${folder.path}/lid.stl')..writeAsBytesSync(encodeSliceStl(boxPositions(120, 70, 6))), 'lid.stl');
+      // A size and a mirror image of its own, so that these are checked too.
+      final lid = slicer.parts.last;
+      slicer
+        ..select(lid)
+        ..resizeTo(1.1)
+        ..select(slicer.parts[3])
+        ..makeSeparate(slicer.parts[3])
+        ..mirror()
+        ..setSetting(SettingName.supports, 'off')
+        ..setSetting(SettingName.layerHeight, 0.3);
+      final was = kept.rows;
+      await slicer.arrange(all: true);
+      expect(slicer.toolProblem, isNull);
+      expect(slicer.partsInAll, 11);
+      expect(slicer.plates.length, greaterThan(1));
+      expect(kept.rows, was);
+      var worst = 0.0;
+      for (final plate in slicer.plates.toList()) {
+        slicer.showPlate(plate);
+        expect(slicer.misplaced, isEmpty);
+        await slicer.slice();
+        expect(slicer.sliceProblem, isNull, reason: slicer.sliceProblem?.message);
+        final file = await slicer.fetchFile();
+        for (final (part, printed) in _wallsOf(file!.readAsLinesSync(), slicer.parts)) {
+          final b = part.placement.bounds;
+          for (final (a, z) in [(b.minX, printed.minX), (b.minY, printed.minY), (b.maxX, printed.maxX), (b.maxY, printed.maxY)]) {
+            worst = math.max(worst, (a - z).abs());
+            expect((a - z).abs(), lessThan(0.5), reason: '${part.name} on plate ${slicer.numberOf(plate)}: drawn $a, printed $z');
+          }
+        }
+      }
+      // ignore: avoid_print
+      print('${slicer.plates.length} plates with ${[for (final p in slicer.plates) p.parts.length]} parts; at most ${worst.toStringAsFixed(2)} mm from where they are drawn');
+    } finally {
+      slicer.dispose();
+      await Future<void>.delayed(const Duration(seconds: 1));
+      if (folder.existsSync()) folder.deleteSync(recursive: true);
+    }
+  }, skip: _skip, timeout: const Timeout(Duration(minutes: 10)));
+}
+
+/// The box round the outside walls printed for each part, with half a line added all round. A wall belongs to the part whose outline it is in.
+List<(PlatePart, PlateBounds)> _wallsOf(List<String> gcode, List<PlatePart> parts) {
+  final seen = {for (final part in parts) part: <PlatePoint>[]};
+  var x = 0.0, y = 0.0, outside = false;
+  final word = RegExp(r'([XYE])(-?[0-9.]+)');
+  for (final line in gcode) {
+    if (line.startsWith(';TYPE:')) outside = line == ';TYPE:Outer wall';
+    if (!line.startsWith(RegExp('G[123] '))) continue;
+    final to = {for (final m in word.allMatches(line.split(';').first)) m.group(1)!: double.parse(m.group(2)!)};
+    final from = (x: x, y: y);
+    x = to['X'] ?? x;
+    y = to['Y'] ?? y;
+    if (!outside || (to['E'] ?? 0) <= 0 || (to['X'] == null && to['Y'] == null)) continue;
+    final middle = (x: (from.x + x) / 2, y: (from.y + y) / 2);
+    final nearest = parts.reduce((a, b) => outsideBy(a.placement.outline, middle) <= outsideBy(b.placement.outline, middle) ? a : b);
+    seen[nearest]!.addAll([from, (x: x, y: y)]);
+  }
+  return [
+    for (final MapEntry(key: part, value: points) in seen.entries)
+      () {
+        expect(points, isNotEmpty, reason: '${part.name} was not printed');
+        final b = PlateBounds.of(points);
+        const half = 0.21;
+        return (part, PlateBounds.of([(x: b.minX - half, y: b.minY - half), (x: b.maxX + half, y: b.maxY + half)]));
+      }(),
+  ];
 }

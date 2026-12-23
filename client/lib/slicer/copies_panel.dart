@@ -10,12 +10,30 @@ import 'slicer_pickers.dart';
 /// From this many parts in one print on, it is said what can go wrong.
 const int kManyParts = 5;
 
-/// [number] draws a box with a name and a value to tap.
+/// Makes the ghosts into parts, and says how many.
+class AddCopiesButton extends StatelessWidget {
+  const AddCopiesButton({super.key, required this.slicer});
+
+  final SlicerController slicer;
+
+  @override
+  Widget build(BuildContext context) {
+    final adds = slicer.copiesPlan?.adds ?? 0;
+    return FilledButton(
+      key: const ValueKey('copies-add'),
+      onPressed: adds > 0 ? slicer.addCopies : null,
+      child: Text(adds == 0 ? 'Nothing to add' : adds == 1 ? 'Add 1 copy' : 'Add $adds copies', maxLines: 1, overflow: TextOverflow.ellipsis),
+    );
+  }
+}
+
+/// [number] draws a box with a name and a value to tap. Without [withButton], an [AddCopiesButton] belongs somewhere near.
 List<Widget> copiesControls(
   BuildContext context,
   SlicerController slicer, {
   required Widget Function(String key, String label, String value, VoidCallback onTap) number,
   required TextStyle small,
+  required bool withButton,
 }) {
   final part = slicer.selected!, choice = slicer.copyChoice, plan = slicer.copiesPlan;
 
@@ -84,11 +102,7 @@ List<Widget> copiesControls(
         ],
       CopyWay.fill => const [],
     },
-    FilledButton(
-      key: const ValueKey('copies-add'),
-      onPressed: adds > 0 ? slicer.addCopies : null,
-      child: Text(adds == 0 ? 'Nothing to add' : adds == 1 ? 'Add 1 copy' : 'Add $adds copies'),
-    ),
+    if (withButton) AddCopiesButton(slicer: slicer),
     if (notes.isNotEmpty) Text(notes.join(' '), key: const ValueKey('copies-note'), style: small),
   ];
 }
