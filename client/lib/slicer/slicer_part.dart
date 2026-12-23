@@ -12,6 +12,7 @@ import 'package:flutter/foundation.dart' show compute, visibleForTesting;
 import 'package:vector_math/vector_math.dart' as vm;
 
 import '../mesh_viewer/mesh_data.dart';
+import 'design_link.dart';
 import 'part_placement.dart';
 import 'slicer_format.dart' show formatNumber;
 
@@ -35,6 +36,17 @@ enum ModelUnit {
 /// glTF says it is in metres; the other formats do not say, and are nearly always in millimetres.
 ModelUnit usualUnit(String extension) => extension == 'gltf' || extension == 'glb' ? ModelUnit.metres : ModelUnit.millimetres;
 
+/// Which way up a file's numbers are, and whether the part is to be its mirror image, left and right swapped.
+class ModelPose {
+  const ModelPose({required this.yUp, this.mirrored = false});
+
+  /// glTF has y up. The other formats do not say, and models to print nearly always have z up.
+  factory ModelPose.usual(String extension) => ModelPose(yUp: extension == 'gltf' || extension == 'glb');
+
+  final bool yUp;
+  final bool mirrored;
+}
+
 /// Whether a part this size probably had its unit guessed wrong: under 1 mm, or over a metre.
 bool sizeLooksWrong(vm.Vector3 sizeMm) {
   final longest = math.max(sizeMm.x, math.max(sizeMm.y, sizeMm.z));
@@ -45,7 +57,12 @@ bool sizeLooksWrong(vm.Vector3 sizeMm) {
 String formatSize(vm.Vector3 size) => '${[size.x, size.y, size.z].map((v) => formatNumber(v, decimals: v < 10 ? 2 : 1)).join(' × ')} mm';
 
 class LoadedModel {
-  LoadedModel({required this.name, required this.stl, required this.mesh, required this.min, required this.max, required this.unit, required this.foot});
+  LoadedModel({this.modelId, required this.name, required this.stl, required this.mesh, required this.min, required this.max, required this.unit, required this.foot});
+
+  static int _made = 0;
+
+  /// Tells it from every other, also from a newer version of the same part.
+  final int serial = _made++;
 
   /// The file's name, as the user knows it.
   final String name;
@@ -128,15 +145,20 @@ void _writeSized((String, String, double, bool) of) {
 
 /// A model on the plate.
 class PlatePart {
-  PlatePart({required this.id, required this.model, required this.placement, String? name, int? link})
+  PlatePart({required this.id, required this.model, required this.placement, this.source, String? name, int? link})
       : name = name ?? model.name,
         link = link ?? id;
 
   /// Ours, for telling parts apart. Never sent.
   final int id;
-  final LoadedModel model;
 
-  /// As the user knows it. Only the controller changes this and the next two.
+  /// Another one after Update. Only the controller changes this and the next four.
+  LoadedModel model;
+
+  /// The body it is in a design, if it was sent from one.
+  DesignLink? source;
+
+  /// As the user knows it.
   String name;
 
   /// Copies with the same one stay the same size and the same way up.
@@ -165,11 +187,12 @@ class PlatePart {
 }
 
 class _LoadRequest {
-  const _LoadRequest(this.path, this.extension, this.unit, this.stlPath, this.maxDrawn);
+  const _LoadRequest(this.path, this.extension, this.unit, this.pose, this.stlPath, this.maxDrawn);
 
   final String path;
   final String extension;
   final ModelUnit unit;
+  final ModelPose pose;
   final String stlPath;
   final int maxDrawn;
 }
@@ -182,8 +205,9 @@ Future<LoadedModel> loadModel({
   required ModelUnit unit,
   required Directory folder,
   required int maxDrawnTriangles,
+  ModelPose? pose,
 }) async {
-  final request = _LoadRequest(path, extension, unit, _newStl(folder), maxDrawnTriangles);
+  final request = _LoadRequest(path, extension, unit, pose ?? ModelPose.usual(extension), _newStl(folder), maxDrawnTriangles);
   return _loaded(request, name, await compute(_load, request));
 }
 
@@ -196,14 +220,41 @@ LoadedModel loadModelHere({
   required ModelUnit unit,
   required Directory folder,
   required int maxDrawnTriangles,
+  ModelPose? pose,
 }) {
-  final request = _LoadRequest(path, extension, unit, _newStl(folder), maxDrawnTriangles);
+  final request = _LoadRequest(path, extension, unit, pose ?? ModelPose.usual(extension), _newStl(folder), maxDrawnTriangles);
   return _loaded(request, name, _load(request));
+}
+
+/// Opens a file that [loadModel] wrote on another day, as it is.
+Future<LoadedModel> reopenModel(File stl, {required String name, required ModelUnit unit, required int maxDrawnTriangles}) async =>
+    _loaded(_LoadRequest(stl.path, 'stl', unit, const ModelPose(yUp: false), stl.path, maxDrawnTriangles), name, await compute(_reopen, (stl.path, maxDrawnTriangles)));
+
+/// [reopenModel] on this isolate, for tests.
+@visibleForTesting
+LoadedModel reopenModelHere(File stl, {required String name, required ModelUnit unit, required int maxDrawnTriangles}) =>
+    _loaded(_LoadRequest(stl.path, 'stl', unit, const ModelPose(yUp: false), stl.path, maxDrawnTriangles), name, _reopen((stl.path, maxDrawnTriangles)));
+
+_Read _reopen((String, int) of) {
+  final bytes = File(of.$1).readAsBytesSync();
+  if (!isBinaryStl(bytes)) throw MeshImportError('The file is damaged.');
+  final data = ByteData.sublistView(bytes), triangles = data.getUint32(80, Endian.little);
+  _checkCount(triangles);
+  final (min, max) = _noBounds();
+  for (var t = 0; t < triangles; t++) {
+    for (var i = 0; i < 9; i++) {
+      _grow(min, max, i % 3, data.getFloat32(84 + t * 50 + 12 + i * 4, Endian.little));
+    }
+  }
+  return (decodeStl(bytes, maxTriangles: of.$2), min, max, footprintOf(stlPieces(File(of.$1)), kUpright));
 }
 
 int _written = 0;
 
-String _newStl(Directory folder) => '${folder.path}${Platform.pathSeparator}part-${_written++}.stl';
+/// Names that are new also after the app was closed: the folder may be a saved plate's.
+final String _run = DateTime.now().microsecondsSinceEpoch.toRadixString(36);
+
+String _newStl(Directory folder) => '${folder.path}${Platform.pathSeparator}part-$_run-${_written++}.stl';
 
 LoadedModel _loaded(_LoadRequest request, String name, _Read read) {
   final (mesh, min, max, foot) = read;
@@ -232,7 +283,7 @@ _Read _load(_LoadRequest request) {
     final other => throw MeshImportError('The slicer cannot open ".$other" files.'),
   };
   _checkCount(decoded.triangleCount);
-  final mesh = toPrintSpace(decoded, unit: request.unit, yUp: request.extension == 'gltf' || request.extension == 'glb');
+  final mesh = toPrintSpace(decoded, unit: request.unit, pose: request.pose);
   final (min, max) = _bounds(mesh.positions);
   _writeStl(File(request.stlPath), mesh.positions);
   return (decimateToTriangleBudget(mesh, request.maxDrawn), min, max, footprintOf([mesh.positions], kUpright));
@@ -254,11 +305,11 @@ _Read _loadBinaryStl(Uint8List bytes, _LoadRequest request) {
   final data = ByteData.sublistView(bytes);
   final triangles = data.getUint32(80, Endian.little);
   _checkCount(triangles);
-  final scale = request.unit.mm;
-  final min = [double.infinity, double.infinity, double.infinity];
-  final max = [double.negativeInfinity, double.negativeInfinity, double.negativeInfinity];
+  final scale = request.unit.mm, pose = request.pose;
+  final (min, max) = _noBounds();
   for (var t = 0; t < triangles; t++) {
     final at = 84 + t * 50 + 12;
+    if (pose.yUp || pose.mirrored) _poseTriangle(data, at, pose);
     for (var i = 0; i < 9; i++) {
       if (scale != 1) data.setFloat32(at + i * 4, data.getFloat32(at + i * 4, Endian.little) * scale, Endian.little);
       _grow(min, max, i % 3, data.getFloat32(at + i * 4, Endian.little));
@@ -275,8 +326,26 @@ _Read _loadBinaryStl(Uint8List bytes, _LoadRequest request) {
   return (drawn, min, max, footprintOf(stlPieces(File(request.stlPath)), kUpright));
 }
 
+/// The corners at [at]. The facet normal before them is dropped: it is not turned with them, and is worked out from them when it is zero.
+void _poseTriangle(ByteData data, int at, ModelPose pose) {
+  for (var i = 1; i <= 3; i++) {
+    data.setFloat32(at - i * 4, 0, Endian.little);
+  }
+  final p = [for (var i = 0; i < 9; i++) data.getFloat32(at + i * 4, Endian.little)];
+  for (var corner = 0; corner < 3; corner++) {
+    // The other way round when mirrored, as in [toPrintSpace].
+    final from = (pose.mirrored ? 2 - corner : corner) * 3, to = at + corner * 12;
+    data
+      ..setFloat32(to, pose.mirrored ? -p[from] : p[from], Endian.little)
+      ..setFloat32(to + 4, pose.yUp ? -p[from + 2] : p[from + 1], Endian.little)
+      ..setFloat32(to + 8, pose.yUp ? p[from + 1] : p[from + 2], Endian.little);
+  }
+}
+
 /// [mesh] in millimetres with z up, without its textures.
-DecodedMesh toPrintSpace(DecodedMesh mesh, {required ModelUnit unit, required bool yUp}) {
+DecodedMesh toPrintSpace(DecodedMesh mesh, {required ModelUnit unit, required ModelPose pose}) {
+  final yUp = pose.yUp;
+  if (pose.mirrored) return _mirrored(toPrintSpace(mesh, unit: unit, pose: ModelPose(yUp: yUp)));
   Float32List convert(Float32List from, double scale) {
     final out = Float32List(from.length);
     for (var i = 0; i + 2 < from.length; i += 3) {
@@ -296,6 +365,29 @@ DecodedMesh toPrintSpace(DecodedMesh mesh, {required ModelUnit unit, required bo
   );
 }
 
+/// Left and right swapped. Each triangle then runs the other way round, or the part would be inside out.
+DecodedMesh _mirrored(DecodedMesh mesh) {
+  Float32List swap(Float32List from, int size, {bool flip = false}) {
+    final out = Float32List(from.length);
+    for (var t = 0; t + size * 3 <= from.length; t += size * 3) {
+      for (var i = 0; i < size * 3; i++) {
+        final value = from[t + (2 - i ~/ size) * size + i % size];
+        out[t + i] = flip && i % size == 0 ? -value : value;
+      }
+    }
+    return out;
+  }
+
+  return DecodedMesh(
+    positions: swap(mesh.positions, 3, flip: true),
+    normals: swap(mesh.normals, 3, flip: true),
+    uvs: swap(mesh.uvs, 2),
+    sourceTriangleCount: mesh.sourceTriangleCount,
+  );
+}
+
+(List<double>, List<double>) _noBounds() => (List.filled(3, double.infinity), List.filled(3, double.negativeInfinity));
+
 void _grow(List<double> min, List<double> max, int axis, double value) {
   if (!value.isFinite) throw MeshImportError('The file is damaged: one of its points is not a number.');
   if (value < min[axis]) min[axis] = value;
@@ -303,8 +395,7 @@ void _grow(List<double> min, List<double> max, int axis, double value) {
 }
 
 (List<double>, List<double>) _bounds(Float32List positions) {
-  final min = [double.infinity, double.infinity, double.infinity];
-  final max = [double.negativeInfinity, double.negativeInfinity, double.negativeInfinity];
+  final (min, max) = _noBounds();
   for (var i = 0; i < positions.length; i++) {
     _grow(min, max, i % 3, positions[i]);
   }

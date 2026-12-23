@@ -73,3 +73,17 @@ String gcodeFileName(String partName, {int? plate}) {
 
 /// A printer's name as shown: the nozzle size has its own place.
 String printerDisplayName(String name) => name.replaceFirst(RegExp(r'\s*\(?\d+(\.\d+)?\s*(mm)?\s*nozzle\)?\s*$', caseSensitive: false), '');
+
+/// "12 MB", "340 KB".
+String formatBytes(int bytes) {
+  const mega = 1024 * 1024;
+  if (bytes >= mega) return '${formatNumber(bytes / mega, decimals: bytes < 10 * mega ? 1 : 0)} MB';
+  return '${(bytes / 1024).ceil()} KB';
+}
+
+/// "today 14:05", "3 Dec", "3 Dec 2025".
+String formatDay(DateTime then, DateTime now) {
+  if (then.year != now.year) return '${then.day} ${_months[then.month - 1]} ${then.year}';
+  if (then.month != now.month || then.day != now.day) return '${then.day} ${_months[then.month - 1]}';
+  return 'today ${then.hour.toString().padLeft(2, '0')}:${then.minute.toString().padLeft(2, '0')}';
+}

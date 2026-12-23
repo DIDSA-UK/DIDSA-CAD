@@ -40,18 +40,18 @@ It is drawn from the printer's profile, so it is always the real size.
 
 **+ Add part** offers:
 
-- **From this project:** the solids in the open part or assembly
+- **From this project:** the solids in the open part or assembly (not built: use **Send to slicer...** in 3D modelling)
 - **A file:** STL, OBJ, PLY, glTF
 - **Recent**
 
 A new part goes into free space without moving the others. If there is none, it waits beside the plate, marked "Not on the plate", until it is arranged or moved.
 
-**Send to slicer...** from 3D modelling, when the plate already has parts on it, asks **Add to this plate** or **Start a new plate**.
+**Send to slicer...** from 3D modelling, when the plate already has parts on it, asks **Add to this plate**, **Start a new plate** or **Start a new print**.
 
 **When the design changes,** the part shows "Newer version" and **Update** swaps it in place, keeping its position, turn and copies. Being able to do this is the main advantage
 of having the slicer inside the CAD app.
 
-**The plate saves itself** as you go, with everything on it, and appears under **Recent prints**.
+**The plate saves itself** as you go, with everything on it, and appears under **Recent prints**. The Slicer screen opens with the last one, also when there is no server; slicing waits for the server.
 
 ## 4. Moving and turning
 

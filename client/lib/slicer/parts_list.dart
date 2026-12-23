@@ -74,6 +74,7 @@ class PartsList extends StatelessWidget {
 
   Widget _line(BuildContext context, PlatePart part) {
     final scheme = Theme.of(context).colorScheme, at = part.placement;
+    final news = slicer.newsOf(part);
     final about = [
       formatSize(part.model.size * at.scale),
       if (at.scale != 1) '${formatNumber(at.scale * 100, decimals: 1)}%',
@@ -96,6 +97,20 @@ class PartsList extends StatelessWidget {
                 children: [
                   Text(part.name, maxLines: 2, overflow: TextOverflow.ellipsis),
                   Text(about.join(' · '), style: _small(context).copyWith(color: part.problem == null ? null : scheme.error)),
+                  if (news != DesignNews.none)
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      children: [
+                        Text(
+                          news == DesignNews.newer ? 'Newer version' : 'No longer in the design',
+                          key: ValueKey('part-news-${part.id}'),
+                          style: _small(context).copyWith(color: scheme.primary, fontWeight: FontWeight.w600),
+                        ),
+                        if (news == DesignNews.newer)
+                          TextButton(key: ValueKey('part-update-${part.id}'), onPressed: slicer.canEdit ? () => slicer.updateFromDesign(part) : null, child: const Text('Update')),
+                      ],
+                    ),
                 ],
               ),
             ),
@@ -122,7 +137,7 @@ Future<void> showParts(BuildContext context, SlicerController slicer, {required 
       ),
     );
 
-/// Rename, keep here, make separate, to another plate, remove.
+/// Rename, update, keep here, make separate, to another plate, remove.
 class PartMenu extends StatelessWidget {
   const PartMenu({super.key, required this.slicer, required this.part});
 
@@ -143,6 +158,7 @@ class PartMenu extends StatelessWidget {
       onSelected: (action) => action(),
       itemBuilder: (_) => [
         line('part-rename', 'Rename', Icons.edit_outlined, () => _rename(context)),
+        if (slicer.newsOf(part) == DesignNews.newer) line('part-update', 'Update from the design', Icons.sync, () => slicer.updateFromDesign(part)),
         if (slicer.offersArrange)
           part.kept
               ? line('part-keep', 'Let Arrange move it', Icons.push_pin, () => slicer.keepHere(part, false))
@@ -158,10 +174,13 @@ class PartMenu extends StatelessWidget {
   }
 
   Future<void> _rename(BuildContext context) async {
-    final name = await showDialog<String>(context: context, builder: (_) => _NameDialog(name: part.name));
+    final name = await askName(context, part.name);
     if (name != null) slicer.rename(part, name);
   }
 }
+
+/// Null when the user changed their mind.
+Future<String?> askName(BuildContext context, String name) => showDialog<String>(context: context, builder: (_) => _NameDialog(name: name));
 
 class _NameDialog extends StatefulWidget {
   const _NameDialog({required this.name});

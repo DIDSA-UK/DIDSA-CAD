@@ -74,7 +74,7 @@ def _names(part, found: dict[tuple, tuple]) -> dict[tuple, str]:
     return names
 
 
-def _write_solids(part_id: str, asked: list | None, folder: Path) -> list[dict]:
+def _write_solids(part_id: str, asked: list | None, folder: Path, meshes: bool) -> list[dict]:
     """Writes each solid once, however often it is placed, and `job.json`. Answers what is known of each body."""
     from app.document.router import _assembly_export_bodies_or_400  # it includes this module's router
 
@@ -108,12 +108,12 @@ def _write_solids(part_id: str, asked: list | None, folder: Path) -> list[dict]:
             if not bintools.Write(shape, str(folder / f"{files[id(shape)]}.brep"), False, False, BinTools_FormatVersion_CURRENT):
                 raise SlicerError("slicer_failed", "The server could not store the design to print it.")
         parts.append({"solid": files[id(shape)], "matrix": _matrix(transform)})
-    job = {"solids": [f"{n}.brep" for n in range(len(files))], "parts": parts, "most_bytes": jobs.MAX_MODEL_BYTES}
+    job = {"solids": [f"{n}.brep" for n in range(len(files))], "parts": parts, "most_bytes": jobs.MAX_MODEL_BYTES, "meshes": meshes}
     (folder / "job.json").write_text(json.dumps(job))
-    return [{"occurrence_path": list(key[0]), "body_id": key[1], "name": names[key], "solid": p["solid"]} for key, p in zip(asked, parts)]
+    return [{"occurrence_path": list(key[0]), "body_id": key[1], "name": names[key], "matrix": p["matrix"], "solid": p["solid"]} for key, p in zip(asked, parts)]
 
 
-def _to_models(slicer: jobs.Slicer, folder: Path, about: list[dict]) -> list[dict]:
+def _to_models(slicer: jobs.Slicer, folder: Path, about: list[dict], meshes: bool) -> list[dict]:
     home = folder / "home"
     home.mkdir()
     more = {"PYTHONPATH": str(_BACKEND), **{k: os.environ[k] for k in ("LD_LIBRARY_PATH", "CASROOT") if k in os.environ}}
@@ -128,9 +128,13 @@ def _to_models(slicer: jobs.Slicer, folder: Path, about: list[dict]) -> list[dic
             raise SlicerError("too_large", "These bodies have too much detail to send together. Choose fewer.", "bodies")
         if "error" in done:
             raise SlicerError("slicer_failed", "The server could not turn this design into a model to print.")
-        models = slicer.add_models([folder / f"part{i}.stl" for i in range(len(about))])
+        models = slicer.add_models([folder / f"part{i}.stl" for i in range(len(about))]) if meshes else [None] * len(about)
     return [
-        {**{k: v for k, v in one.items() if k != "solid"}, "fingerprint": done["fingerprints"][one["solid"]], "model_id": model.id, **asdict(model.info)}
+        {
+            **{k: v for k, v in one.items() if k != "solid"},
+            "fingerprint": done["fingerprints"][one["solid"]],
+            **({"model_id": model.id, **asdict(model.info)} if model else {}),
+        }
         for one, model in zip(about, models)
     ]
 
@@ -139,10 +143,12 @@ def _to_models(slicer: jobs.Slicer, folder: Path, about: list[dict]) -> list[dic
 async def send_to_slicer(part_id: str, request: Request) -> list[dict]:
     try:
         slicer = await run_in_threadpool(get_slicer)
-        asked = _asked(await read_json(request))
+        wanted = await read_json(request)
+        asked = _asked(wanted)
+        meshes = wanted.get("fingerprints_only") is not True  # an app that only looks for newer versions needs no models
         with slicer.scratch() as folder:
             async with document_lock(get_current_session_id()):
-                about = await run_in_threadpool(_write_solids, part_id, asked, folder)
-            return await run_in_threadpool(_to_models, slicer, folder, about)
+                about = await run_in_threadpool(_write_solids, part_id, asked, folder, meshes)
+            return await run_in_threadpool(_to_models, slicer, folder, about, meshes)
     except SlicerError as exc:
         raise exc.http() from None

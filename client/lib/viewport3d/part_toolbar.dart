@@ -152,6 +152,9 @@ class PartToolbar extends StatelessWidget {
   /// `onImportGeometry`'s own single-entry-plus-dialog shape.
   final VoidCallback? onExportPart;
 
+  /// Send to slicer. Null hides it: the server cannot do it.
+  final VoidCallback? onSendToSlicer;
+
   /// Import: brings an external STEP/STL/OBJ/glTF file in as a fixed,
   /// non-parametric Body - see `PartScreen._importGeometry`.
   final VoidCallback? onImportGeometry;
@@ -268,6 +271,7 @@ class PartToolbar extends StatelessWidget {
     this.onSettings,
     this.onCopyToServer,
     this.onExportPart,
+    this.onSendToSlicer,
     this.onImportGeometry,
     this.onPartProperties,
     this.onConnectHeadset,
@@ -466,6 +470,12 @@ class PartToolbar extends StatelessWidget {
           title: const Text('Export…'),
           onTap: onExportPart,
         ),
+        if (onSendToSlicer != null)
+          ListTile(
+            leading: const Icon(Icons.layers_outlined),
+            title: const Text('Send to slicer…'),
+            onTap: onSendToSlicer,
+          ),
         ListTile(
           leading: const Icon(Icons.description_outlined),
           title: const Text('Part Properties…'),

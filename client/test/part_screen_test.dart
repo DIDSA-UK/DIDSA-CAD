@@ -22,6 +22,10 @@ import 'package:didsa_cad_client/assembly/assembly_graph_composer.dart';
 import 'package:didsa_cad_client/assembly/assembly_lens.dart';
 import 'package:didsa_cad_client/assembly/reference_report.dart';
 import 'package:didsa_cad_client/assembly/relative_path.dart';
+import 'package:didsa_cad_client/slicer/design_link.dart';
+import 'package:didsa_cad_client/slicer/incoming.dart';
+import 'package:didsa_cad_client/slicer/send_from_design.dart';
+import 'package:didsa_cad_client/slicer/slicer_screen.dart';
 import 'package:didsa_cad_client/sketch/sketch_screen.dart';
 import 'package:didsa_cad_client/config.dart';
 import 'package:didsa_cad_client/storage/file_cache.dart';
@@ -15170,6 +15174,108 @@ void main() {
       final probe = _TreeProbe(tester);
       expect(probe.model.nodeAtPath(const ['asm-1', 'c1']), isNotNull, reason: 'the whole hierarchy is in the model, open or not');
       expect(probe.model.grouping, isTrue, reason: 'grouping is on by default');
+    });
+
+    group('Send to slicer', () {
+      final mesh = {
+        'vertices': [[0.0, 0.0, 0.0], [8.0, 0.0, 0.0], [0.0, 8.0, 0.0], [0.0, 0.0, 8.0]],
+        'normals': [[0.0, 0.0, 1.0], [0.0, 0.0, 1.0], [0.0, 0.0, 1.0], [0.0, 0.0, 1.0]],
+        'triangle_indices': [[0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3]],
+      };
+      void withSlicer(_FakeDocumentBackend backend) => backend
+        ..healthFeatures = ['occurrence_moves', 'slicer', 'slicer.send', 'slicer.model_files']
+        ..assemblyBodyMeshes = {'c1-part': mesh, 'c2-part': mesh, 'plate-part': mesh};
+      PartViewport viewport(WidgetTester tester) => tester.widget<PartViewport>(find.byType(PartViewport));
+      Iterable<bool?> ticks(WidgetTester tester) => tester.widgetList<CheckboxListTile>(find.byType(CheckboxListTile)).map((t) => t.value);
+
+      testWidgets('is not offered by a server that cannot do all of it', (tester) async {
+        await openNested(tester, configure: (backend) => backend.healthFeatures = ['slicer', 'slicer.send']);
+        await openToolbar(tester);
+        await tester.tap(find.text('File'));
+        await settle(tester);
+        expect(find.text('Export…'), findsOneWidget);
+        expect(find.text('Send to slicer…'), findsNothing);
+      });
+
+      testWidgets('lists every body in every place; a tap in the viewport and the list are one choice, and Cancel leaves all as it was', (tester) async {
+        await openNested(tester, configure: (backend) {
+          withSlicer(backend);
+          // Beside each other, so that none hides another.
+          backend.extraAssemblyInstances = [
+            for (final (i, path) in [['asm-1', 'c1'], ['asm-1', 'c2'], ['asm-2', 'c1'], ['asm-2', 'c2']].indexed)
+              {
+                ...instance(path),
+                'world_transform': {'translation': [10.0 * (i % 2), 10.0 * (i ~/ 2), 0.0], 'rotation_axis': [0.0, 0.0, 1.0], 'rotation_angle_degrees': 0.0},
+              },
+          ];
+          backend.occurrences.firstWhere((o) => o['id'] == 'plate')['hidden'] = true;
+        });
+        await settle(tester);
+        final filter = viewport(tester).selectionFilter, design = OpenDesign.current;
+        expect(design!.partId, 'part-1');
+        await _fileMenuTap(tester, 'Send to slicer…');
+        await _pumpUntil(tester, () => find.byType(CheckboxListTile).evaluate().isNotEmpty);
+        await settle(tester);
+        expect(ticks(tester).where((t) => t!), hasLength(4));
+        expect(ticks(tester).where((t) => !t!), hasLength(1), reason: 'the hidden plate');
+        expect(viewport(tester).selectedEntities, hasLength(4));
+        expect(viewport(tester).selectionFilter, SendSession.filter);
+
+        const tapped = SelectionEntityRef(kind: SelectionEntityKind.body, bodyId: 'b', occurrenceId: 'asm-2/c1');
+        expect(viewport(tester).selectedEntities, contains(tapped));
+        viewport(tester).onSelectionToggle!(tapped);
+        await settle(tester);
+        expect(viewport(tester).selectedEntities, hasLength(3));
+        expect(find.text('Send 3 parts'), findsOneWidget);
+        // A box round all of them only adds.
+        final shown = tester.state<PartViewportState>(find.byType(PartViewport)).boxSelectEntities(const Rect.fromLTWH(0, 0, 800, 600), crossing: true, size: const Size(800, 600));
+        expect(shown.map((e) => e.occurrenceId), unorderedEquals(['asm-1/c1', 'asm-1/c2', 'asm-2/c1', 'asm-2/c2']));
+        viewport(tester).onBoxSelect!(shown);
+        await settle(tester);
+        expect(viewport(tester).selectedEntities, hasLength(4));
+        viewport(tester).onSelectionToggle!(tapped);
+        await settle(tester);
+        // A tap beside everything, or on something else, changes nothing.
+        viewport(tester).onClearSelection!();
+        await _tapFace(tester, 'b', 1);
+        expect(viewport(tester).selectedEntities, hasLength(3));
+
+        await tester.ensureVisible(find.byKey(const ValueKey('send-cancel')));
+        await tester.tap(find.byKey(const ValueKey('send-cancel')));
+        await settle(tester);
+        expect(find.byType(SendPanel), findsNothing);
+        expect(viewport(tester).selectedEntities, isEmpty);
+        expect(viewport(tester).selectionFilter, filter);
+        expect(OpenDesign.current, design);
+        await tester.pumpWidget(const SizedBox());
+        expect(OpenDesign.current, isNull, reason: 'the design was closed');
+      });
+
+      testWidgets('on the desktop from the File menu; Send opens the slicer with the bodies chosen', (tester) async {
+        tester.view.physicalSize = const Size(1280, 800);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await openNested(tester, layout: LayoutModeController(preference: LayoutPreference.desktop), configure: withSlicer);
+        await settle(tester);
+        await tester.tap(find.byKey(const ValueKey('menu-file')));
+        await settle(tester);
+        await tester.tap(find.text('Send to slicer…'));
+        await _pumpUntil(tester, () => find.byType(CheckboxListTile).evaluate().isNotEmpty);
+        await tester.ensureVisible(find.byKey(const ValueKey('send-ok')));
+        await tester.tap(find.byKey(const ValueKey('send-ok')));
+        await tester.pump();
+        await settle(tester);
+        final sent = tester.widget<SlicerScreen>(find.byType(SlicerScreen)).incoming! as IncomingBodies;
+        expect(sent.design, OpenDesign.current);
+        expect(sent.bodies.map((b) => b.toString()), unorderedEquals(['asm-1/c1|b', 'asm-1/c2|b', 'asm-2/c1|b', 'asm-2/c2|b', 'plate|b']));
+        expect(sent.together, isFalse);
+        // Back to the design: still open.
+        Navigator.of(tester.element(find.byType(SlicerScreen))).pop();
+        await settle(tester);
+        await settle(tester);
+        expect(find.byType(SlicerScreen), findsNothing);
+        expect(OpenDesign.current, sent.design);
+      });
     });
 
     testWidgets('a pick under the second placement of a sub-assembly reveals the second branch, not the first', (tester) async {

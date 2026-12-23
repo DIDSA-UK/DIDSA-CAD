@@ -3,7 +3,8 @@
 OpenCASCADE does not let any other Python run while it meshes, so doing this in the server would stop everybody's CAD work. `slicer_models`
 starts it, and stops it when it takes too long or too much memory. FOLDER holds:
 
-- `job.json`: `{"solids": ["0.brep", ...], "parts": [{"solid": 0, "matrix": [12 numbers]}, ...], "most_bytes": n}`
+- `job.json`: `{"solids": ["0.brep", ...], "parts": [{"solid": 0, "matrix": [12 numbers]}, ...], "most_bytes": n, "meshes": true}`.
+  Without `meshes`, only the fingerprints are worked out.
 - afterwards, `part0.stl`, ... and `done.json`: `{"fingerprints": [one for each solid]}` or `{"error": "too_large" | "failed"}`
 """
 
@@ -142,6 +143,8 @@ def work(folder: Path) -> dict:
             return {"error": "failed"}
         shape = only_solids(shape)
         fingerprints.append(fingerprint(shape))
+        if not job["meshes"]:
+            continue
         corners = mesh(shape, folder / "own.stl")
         for i, part in enumerate(job["parts"]):
             if part["solid"] == number:
