@@ -20,7 +20,7 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **G2** | Layer preview | Mid-tier, high | One pure reader and one drawing, but big files | DIDSA-CAD | G1 merged | Merged, #525 (23 Dec 2026) |
 | **G3** | AI profiles | Strongest, medium | Untrusted input; follows the AI Modelling pattern | DIDSA-CAD | G1 merged (after G2) | Merged, #529 (23 Dec 2026) |
 | **F1** | Offline engine: Kiri inside the app, our own Ender profile, our own G-code check | Strongest, high | A web engine in a hidden view on three systems; safety code written twice | DIDSA-CAD | G1 merged | Merged, #526 (23 Dec 2026) |
-| **F2** | The Slicer screen with no server | Strongest, medium | Mostly joining up what exists | DIDSA-CAD | F1 and G3 merged | Not started |
+| **F2** | The Slicer screen with no server | Strongest, medium | Mostly joining up what exists | DIDSA-CAD | F1 and G3 merged | Started 24 Dec 2026 |
 | **E** | One address, one key (server side) | Mid-tier, high | The design is settled and tried; it handles keys, so careful | DIDSA-CAD | A merged (both change the set-up files and `/health`) | Built, #498. What H needs: `docs/one-server-scope.md` section 4, "As built" |
 | **D1** | Server side of Send to slicer: chosen bodies, Arrange, best way up, overlaps | Strongest, high | Reads CAD solids, adds to the shared API | DIDSA-CAD | A merged | Merged, #499 (23 Dec 2026) |
 | **H1** | One server in DIDSA CAD: extras found by themselves, one key | Mid-tier, high | The rules are written out; keys and project addresses need care | DIDSA-CAD | E merged | Merged, #502 (23 Dec 2026) |
@@ -918,7 +918,9 @@ worker threads work. **If no way works on Android and Windows, stop and tell the
 4. **The slider:** the same ladders. Slice ahead only the stop chosen, unless the device is on mains power and quick.
 5. **"Offline profile, not yet tested on a printer"** beside the result until the owner says otherwise, and the first-print reminder to watch it.
 6. The home tile: "Offline slicer" instead of "Needs a server".
-7. **The layer preview** (G2) for an offline file: it has to reach `SlicerController._printFile`, and `gcode_layers.dart` knows Orca's and Bambu's line-type comments only, so add the engine's own to `_kinds` (else everything is drawn as "Other").
+7. **The layer preview** (G2) for an offline file: it has to reach `SlicerController._printFile`. F1's file has Orca's line types, so nothing to add to `_kinds`, but every wall is "Outer wall": do not let the legend claim more.
+8. **Read "Built by F1" and "Built by G3"** under the facts. From F1: check the user's settings against `kNotOffline` before slicing and ask whether to reset them, check that parts do not overlap, show the notes, one run at a time, no other web view in the app.
+9. **Ask an AI stays hidden offline** in this version, unless its `trySettings()` comes along with little work; then an answer may name only settings the offline engine has. Say which in the scope.
 
 **Tests:** connect and lose the server at each moment; a saved plate made with a server, opened without one; settings the offline engine does not have; the credits line names the engine that made **this** file.
 
@@ -990,14 +992,16 @@ What needs the owner goes in the list below and stops nothing else. The manager 
 
 | Session | State |
 |---|---|
-| **F1** `session_01UQ8ToLfZyF9kDESzuZpyDw`, PR #526 | Built, high review done, its 13 findings fixed. CI on Windows and Android is trying the sealed page (22 ways out); then the medium review. **Not to be merged while anything gets out of the page on any system,** and the test is not to be loosened. |
-| **G3** `session_01UQ8ToK7948DeqNLNd2f1rB` | Started 22:53 UTC |
+| **F1** #526 and **G3** #529 | Merged 23 Dec 2026 and checked by the manager |
+| **F2** | Started 24 Dec 2026 |
 
 **Next, in this order**
 
-1. F1 merges: check it (the sealed page and the safety check are the risky claims). G3 merges: check it.
-2. Start **F2,** strongest, medium, when both are in.
+1. F1 and G3: done.
+2. **F2** merges: check it.
 3. **The whole-plan review** (`how-we-build` section 7), from the base commits under Progress, both repos. One server (E, H1 to H4) and the slicer A to D3 already had a stage review, so look hardest at G1, G2, G3, F1, F2, and at what they share with the rest. Its fix session also does the two points from the owner's Pi (`DIDSA_PORT`, memory limits: `one-server-scope.md`, under OS-6),
+   looks at what no review has read (F1's last fixes: the page's own lock in `page.html`, the WebRTC switch on Windows; G3's two switches in `ai_ask_screen.dart`), at `tunedNumbers` in `ai_review_screen.dart` (it repeats the server's first-layer and fan rules), at `useTrial()` with `SliceAhead`,
+   and at slicer tests that wait a number of steps instead of by the clock (one failed so in CI),
    and decides whether the live slicer test, or at least the comparison of the server's and the app's tables of settings, can run in CI.
 4. Close: scopes and `roadmap.md` true, the owner's list of checks written, the hourly check deleted.
 
@@ -1026,7 +1030,7 @@ unsent record; the headset's folder of local copies (roadmap); ports 8100, 8200 
 | Is 300 °C for the nozzle and 120 °C for the plate the right ceiling for a printer of your own (G1)? Nobody can go above it, whatever they type. A higher one lets very hot plastics be printed on a printer made for them. | Keep it: `HARDEST_...` in `backend/app/slicer/limits.py`, and `client/lib/slicer/my_profiles.dart` |
 | Above 260 °C the form for a printer warns about nozzles with a plastic liner, but does not stop it (G1). Enough? | A warning, and the user confirms |
 | Is there a printer of your own you would like to try it with (G1)? Only a made-up one was sliced, and nothing was printed. | Marked "Not tested by us" |
-| Would you print the bracket from the offline slicer (F1)? Its settings are our own: PLA at 210 °C and 60, PETG at 235 and 75, 60 mm/s, outside walls 30. Until then everything it makes says "not yet tested on a printer". | The label stays |
+| Would you print the bracket from the offline slicer (F1)? Its settings are our own: PLA at 210 °C and 60, PETG at 235 and 75, 60 mm/s, outside walls 30. Until then everything it makes says "not yet tested on a printer". The owner is on holiday (said 23 Dec 2026) and will test later. | The label stays |
 | Is the layer preview smooth on your phone, with a big print (G2)? Only a PC was measured. | Keep the limits: `kMostLinesShown` and `kMostLinesBelow` in `client/lib/slicer/layer_view.dart` |
 | Which AI answers best (G3)? No real one was asked, because there was no key here. Try **Ask an AI** once with yours: does it answer in the shape asked for, and are its settings sensible? | The app refuses whatever is not in that shape, and says why |
 | T: may we try Orca on your phone? It needs you and the phone. | Not started |
