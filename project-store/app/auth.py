@@ -1,7 +1,7 @@
 """Single-shared-static-API-key auth, the same posture as backend/app/auth.py and browser-relay/app/auth.py: one key from the
 environment, a constant-time comparison, and a refusal to start without it.
 
-A *separate* key (PROJECT_STORE_API_KEY, not CAD_API_KEY): the store holds the only server copy of every project, so a leaked
+Its own setting (PROJECT_STORE_API_KEY, which docker-compose.example.yml fills with CAD_API_KEY unless one is given): the store holds the only server copy of every project, so a leaked
 store key is a different (and bigger) risk than a leaked geometry key, and a device that should read and write projects can be
 given this key without the backend's, and the other way round (docs/shared-storage-scope.md, section 4).
 

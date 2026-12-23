@@ -21,37 +21,85 @@ the wheel for your machine from there, checked against its sha256. Both routes n
    ```
 
    (A ZIP from GitHub's Code button works too; `git pull` is then a new download.)
-3. **Set the keys.** Create a file called `.env` in the `DIDSA-CAD` folder (Notepad: Save as type "All files"), one key per line, each a
-   long random value of your own:
+3. **Set the key.** Copy `.env.example` to `.env` and open the copy:
 
    ```
-   CAD_API_KEY=pick-a-long-random-key
-   BROWSER_RELAY_API_KEY=another-one
-   PROJECT_STORE_API_KEY=another-one
-   SESSION_HUB_API_KEY=another-one
+   copy .env.example .env
+   notepad .env
    ```
 
-   `docker-compose.example.yml` asks for all four even when only the backend runs. `CAD_API_KEY` is the one the app needs.
-4. **Build and start the backend:**
+   (On the Pi or Linux: `cp .env.example .env`, then any editor.) Change `CAD_API_KEY=pick-a-long-random-key` to a long random key of your
+   own: the server does not start with the example's. Git ignores `.env`, so updating never touches it.
+4. **Build and start the server:**
 
    ```
-   docker compose -f docker-compose.example.yml up -d --build cad-backend
+   docker compose up -d --build
    ```
 
-   The first build downloads the conda packages (OCCT is the big one) and the py-slvs wheel; nothing is compiled. The build fails
-   if the py-slvs it installed is not `1.0.6+didsa.2`.
+   `.env` names the compose file, so there is no `-f`. The first build downloads the conda packages (OCCT is the big one), the py-slvs wheel
+   and OrcaSlicer; nothing is compiled. The build fails if the py-slvs it installed is not `1.0.6+didsa.2`.
 5. **Check it:**
 
    ```
-   docker compose -f docker-compose.example.yml logs cad-backend
+   docker compose ps
+   docker compose logs cad-backend
    ```
 
-   ends with `Uvicorn running on http://0.0.0.0:8000`, and no `ERROR: py-slvs ...` line.
+   The first lists `cad-backend` and `front-door` as up; the log ends with `Uvicorn running on http://0.0.0.0:8000`, and has no
+   `ERROR: py-slvs ...` line. If step 4 stopped with `service "check-settings" didn't complete successfully`, a line in `.env` is wrong and
+   the server has not started: `docker compose logs check-settings` says which line.
 6. **Connect the app.** In the app: Server. Server URL `http://<this PC's address>:8000` (`ipconfig` shows it under your Wi-Fi or
    Ethernet adapter; the app on the same PC can use `http://localhost:8000`), API Key: your `CAD_API_KEY`. Let Windows allow Docker
    Desktop through the firewall on private networks if it asks.
 
 **Updating:** in the `DIDSA-CAD` folder, `git pull`, then step 4 again. Docker rebuilds only what changed.
+
+## The extras: storage, live sessions, the VR browser
+
+The server is the CAD backend and a small front door ([Caddy](https://caddyserver.com), Apache-2.0) that takes every request on port 8000.
+Three extras are off until you switch them on. In `.env`, remove the `#` from the ones you want, then `docker compose up -d --build`:
+
+| Line | What it adds | Through the front door | Its old port, still open |
+|---|---|---|---|
+| `DIDSA_STORAGE=on` | Projects saved on the server ([`project-store/`](../project-store/README.md)) | `http://<server>:8000/store` | 8200 |
+| `DIDSA_SESSIONS=on` | Live VR reviews ([`session-hub/`](../session-hub/README.md)) | `http://<server>:8000/sessions` | 8300 |
+| `DIDSA_BROWSER=on` | Web pages and PDFs in VR ([`browser-relay/`](../browser-relay/README.md)) | `http://<server>:8000/browser` | 8100 |
+
+- **One key.** Each extra uses `CAD_API_KEY` unless you give it a key of its own (the commented lines in `.env`). Whoever has a key that
+  opens everything can use CAD, change the projects, host sessions and use the VR browser, so give an extra its own key if someone should
+  reach one and not the others.
+- **Off means off at port 8000:** the front door answers 404 for an extra that is not switched on, even if its old container still runs.
+- **Only `on` turns one on.** `yes`, `true` or `1` stops the start with a message (step 5), as does a missing `COMPOSE_PROFILES` line.
+- **Turning one off** takes two steps, because Compose leaves a running service alone when its switch goes away. Put the `#` back, then
+  `docker compose rm -sf project-store` (or `session-hub`, `browser-relay`), then `docker compose up -d`. The projects stay in their folder.
+  In the same way, a plain `docker compose down` leaves a switched-off extra running; `docker compose --profile "*" down` stops everything.
+- **The apps today** are still set up with each extra's own address: use the old port (for storage, `http://<server>:8200`) with the key that
+  extra uses. Finding the extras from the one address is a later app update; `/health` already lists what is on, as `services`.
+- **With a tunnel,** one public address to port 8000 reaches everything the front door serves. Addresses you already have keep working.
+- **Live sessions through the front door and a tunnel:** every outside device looks like one address to the hub, so ten wrong join codes
+  in a minute, from anyone, stop all of them joining for ten minutes. The same is true of a tunnel to port 8300, and may be of every device
+  when the server is Docker Desktop on Windows (not tried).
+
+## Upgrading a server set up before the front door
+
+**First: add `DIDSA_STORAGE=on` and `COMPOSE_PROFILES=storage-on,sessions-on,browser-on` to your `.env`, or storage will not start.** (A
+project store already running carries on as it is, which can hide this: it is not updated, and once its container is gone, or on a new
+machine, it does not start. No files are lost.)
+
+1. `git pull`.
+2. In `.env`, add the two lines above, `DIDSA_SESSIONS=on` and `DIDSA_BROWSER=on` if you use those, and
+   `COMPOSE_FILE=docker-compose.example.yml`. Your four keys stay as they are and are each still used (only a
+   `CAD_API_KEY` still reading `pick-a-long-random-key` now stops the start).
+3. `docker compose up -d --build`. The CAD backend keeps its address, `http://<server>:8000`, and the extras keep ports 8100, 8200 and 8300,
+   so nothing changes in the apps.
+
+The old command, `docker compose -f docker-compose.example.yml up -d --build cad-backend`, still updates the CAD backend and brings the front
+door with it.
+
+**If you run your own copy of the compose file** (`docker-compose.yml`), you get none of this until you move to the tracked one. To move:
+put your keys into `.env` as above; if your copy names a folder for the projects, set `PROJECT_STORE_ROOT` in `.env` to **that folder**, or the
+store starts empty; carry over anything else you changed; then follow the steps above. With `COMPOSE_FILE` set, your own file is no longer
+read, so keep it until everything works.
 
 ## Android: the phone is the server (Termux, from the app)
 
@@ -93,9 +141,10 @@ The Docker image includes [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer)
 job at a time), so the app can turn a model into G-code for a 3D printer. It adds about 650 MB to the image (measured on x86-64). Its licence and
 a link to its source are in `/opt/slicer/orca` in the image.
 
-- **Without it:** `docker compose -f docker-compose.example.yml build --build-arg WITH_SLICER=0 cad-backend`, then `up -d cad-backend` without
-  `--build`. Everything else works as before, and the app says the server has no slicer.
-- **Limits,** as environment variables of the backend: `SLICER_TIME_LIMIT_S` (300), `SLICER_QUICK_LIMIT_S` (60: arranging, ways up, and turning a design into models), `SLICER_MEMORY_LIMIT_MB` (1536) and `SLICER_DISK_LIMIT_MB`
+- **Without it:** set `WITH_SLICER=0` in `.env`, then `docker compose up -d --build`. Everything else works as before, and the app says the
+  server has no slicer.
+- **Limits,** as environment variables of the backend: `SLICER_TIME_LIMIT_S` (300), `SLICER_QUICK_LIMIT_S` (60: arranging, ways up, and turning a design into models),
+  `SLICER_MEMORY_LIMIT_MB` (1536) and `SLICER_DISK_LIMIT_MB`
   (2048, for models and G-code, which are deleted an hour after they were last used).
 - **On Ubuntu 24.04 without Docker** (a cloud session too), as root: `backend/install_orca.sh`, then `export ORCA_SLICER_DIR=/opt/orca-slicer`
   before starting the backend.
@@ -127,7 +176,7 @@ It needs the backend's Python (the `didsa` conda environment above, or the backe
 **Where native files live.** The backend itself keeps none: it holds the open document in memory and has no volume (the server restarts clean), so
 there is nothing on it to convert or back up. The **project store** keeps the server's projects: in the folder the compose file mounts at `/data`
 in the `project-store` container, `${PROJECT_STORE_ROOT:-./project-store-data}` on the host (`.env` or the environment sets it; `docker compose -f
-docker-compose.example.yml config` prints the resolved path). In it, `<root>/<Project>/path/File.didsa` are the current files as plain files, and
+docker-compose.example.yml config project-store` prints the resolved path). In it, `<root>/<Project>/path/File.didsa` are the current files as plain files, and
 `<root>/.didsa-store/` holds every kept version (SQLite plus blobs), which is how the store remembers the old bytes. The session hub keeps nothing on
 disk. Each device also has its own copies: the flat app's project folders, and on the headset the folders in step 5.
 
