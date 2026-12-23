@@ -1,0 +1,63 @@
+name: Client - one server end to end
+
+# The flat app's "one address, one key" code (client/lib/server_extras.dart, config.dart, home/extra_status.dart) against the REAL stack
+# of docker-compose.example.yml, started from .env.example with one key, storage and live sessions on.
+
+on:
+  push:
+    branches:
+      - "**"
+    paths:
+      - "client/lib/server_extras.dart"
+      - "client/lib/config.dart"
+      - "client/lib/home/extra_status.dart"
+      - "client/test/live/one_server_live_test.dart"
+      - ".github/workflows/client-one-server-e2e.yml"
+  pull_request:
+    paths:
+      - "client/lib/server_extras.dart"
+      - "client/lib/config.dart"
+      - "client/lib/home/extra_status.dart"
+      - "client/test/live/one_server_live_test.dart"
+      - "docker-compose.example.yml"
+      - "front-door/**"
+  workflow_dispatch: {}
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The slicer is left out of the image: nothing here needs it.
+      - name: Start the server, from .env.example with one key
+        run: |
+          cp .env.example .env
+          sed -i 's/^CAD_API_KEY=.*/CAD_API_KEY=ci-one-key/; s/^#DIDSA_\(STORAGE\|SESSIONS\)=on/DIDSA_\1=on/; s/^#WITH_SLICER=0/WITH_SLICER=0/' .env
+          docker compose up -d --build
+          curl -sSf --retry 60 --retry-delay 2 --retry-all-errors -H 'X-API-Key: ci-one-key' http://localhost:8000/health
+          curl -sSf --retry 30 --retry-delay 2 --retry-all-errors -H 'X-API-Key: ci-one-key' http://localhost:8000/store/health
+          curl -sSf --retry 30 --retry-delay 2 --retry-all-errors -H 'X-API-Key: ci-one-key' http://localhost:8000/sessions/health
+
+      # The same pin as client-verify.yml; move them together.
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.47.9
+          cache: true
+
+      - name: Install dependencies
+        working-directory: client
+        run: flutter pub get
+
+      - name: Run the app's code against the server
+        working-directory: client
+        env:
+          DIDSA_LIVE_SERVER: http://127.0.0.1:8000
+          DIDSA_LIVE_SERVER_KEY: ci-one-key
+        run: flutter test test/live/one_server_live_test.dart
+
+      - name: Logs
+        if: ${{ failure() }}
+        run: docker compose ps -a; docker compose logs --tail 100

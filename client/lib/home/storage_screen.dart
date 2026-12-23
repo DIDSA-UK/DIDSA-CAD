@@ -3,13 +3,15 @@ import 'package:flutter/services.dart' show TextInput;
 import 'package:material_ui/material_ui.dart';
 
 import '../config.dart';
+import '../server_extras.dart';
 import '../storage/server/store_client.dart';
 import '../storage/storage_service.dart';
 import '../storage/storage_service_factory.dart';
 import 'home_theme.dart';
 
 /// The home screen's Storage tile: where projects live. A **local folder** (the platform's own folder picker), and/or **cloud
-/// storage** (the project store, `docs/shared-storage-scope.md`): its address, key and this device's name, entered once.
+/// storage** (the project store, `docs/shared-storage-scope.md`). Storage the server has switched on is found at Connect (the Server
+/// screen) with nothing to type; another address, or a key of its own, goes under **Advanced**, which starts open when in use.
 class StorageScreen extends StatefulWidget {
   const StorageScreen({super.key, this.httpClient, this.storageServiceFactory});
 
@@ -34,6 +36,19 @@ class _StorageScreenState extends State<StorageScreen> {
   bool _messageIsError = false;
   String? _folderName;
   String? _folderError;
+
+  /// Open when something typed is in use, or the saved address has no key that may be sent to it. Fixed when the screen opens.
+  late final bool _openAdvanced = ApiConfig.isTyped(ServerExtra.store) || (ApiConfig.storeUrl.isNotEmpty && !ApiConfig.storeConfigured);
+
+  /// What is in use when it needs no typing: nothing yet, or what was found on the server.
+  String? get _statusText {
+    if (ApiConfig.storeUrl.isEmpty) {
+      return 'Not set up. Storage switched on in your server is found when you press Connect on the Server screen.';
+    }
+    if (!ApiConfig.isFound(ServerExtra.store)) return null;
+    final here = isAtServersOrigin(ApiConfig.storeUrl, ApiConfig.baseUrl);
+    return 'Found on ${here ? 'your server' : 'a server you used before'}: ${ApiConfig.storeUrl}';
+  }
 
   StorageService get _storage => (widget.storageServiceFactory ?? createLocalStorageService)();
 
@@ -89,9 +104,12 @@ class _StorageScreenState extends State<StorageScreen> {
     await ApiConfig.saveDeviceName(_deviceController.text);
     await ApiConfig.saveCacheLimitMb(int.tryParse(_cacheController.text.trim()) ?? ApiConfig.cacheLimitMb);
     String? problem;
-    if (url.isNotEmpty && key.isNotEmpty) {
+    final sent = ApiConfig.effectiveStoreApiKey;
+    if (url.isNotEmpty && sent.isEmpty) {
+      problem = "Saved. This address is not your server's, so the server's key is not sent there: type the storage key too.";
+    } else if (url.isNotEmpty) {
       final client = StoreClient(
-        StoreSettings(url: url, apiKey: key, deviceName: ApiConfig.effectiveDeviceName),
+        StoreSettings(url: ApiConfig.storeUrl, apiKey: sent, deviceName: ApiConfig.effectiveDeviceName),
         httpClient: widget.httpClient,
       );
       try {
@@ -99,7 +117,7 @@ class _StorageScreenState extends State<StorageScreen> {
       } on StoreUnreachable {
         problem = 'Saved, but cloud storage could not be reached at $url.';
       } on StoreAuthError {
-        problem = 'Saved, but cloud storage refused the key.';
+        problem = 'Saved, but cloud storage refused the key. If it has a key of its own, type it under Advanced.';
       } on StoreError catch (error) {
         problem = 'Saved, but cloud storage answered: ${error.detail}';
       } finally {
@@ -153,33 +171,54 @@ class _StorageScreenState extends State<StorageScreen> {
                 heading('Cloud storage'),
                 Text('Projects kept on your own server, shared between your devices, with a local copy for offline work.', style: home.caption(size: 12)),
                 const SizedBox(height: 16),
-                // A password manager fills these as a username (the address) + password (the key) pair.
-                AutofillGroup(
-                  child: Column(
-                    children: [
-                      TextField(
-                        key: const ValueKey('store-url-field'),
-                        controller: _urlController,
-                        keyboardType: TextInputType.url,
-                        autofillHints: const [AutofillHints.username, AutofillHints.url],
-                        decoration: const InputDecoration(labelText: 'Address', hintText: 'https://storage.example.com'),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        key: const ValueKey('store-key-field'),
-                        controller: _keyController,
-                        obscureText: _obscureKey,
-                        autofillHints: const [AutofillHints.password],
-                        decoration: InputDecoration(
-                          labelText: 'Key',
-                          suffixIcon: IconButton(
-                            icon: Icon(_obscureKey ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                            onPressed: () => setState(() => _obscureKey = !_obscureKey),
-                          ),
-                        ),
-                      ),
-                    ],
+                if (_statusText case final status?)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text(status, key: const ValueKey('store-status'), style: home.caption(size: 12, color: home.foreground)),
                   ),
+                ExpansionTile(
+                  key: const ValueKey('store-advanced'),
+                  tilePadding: EdgeInsets.zero,
+                  title: const Text('Advanced'),
+                  subtitle: const Text('Another address, or a key of its own'),
+                  initiallyExpanded: _openAdvanced,
+                  maintainState: true,
+                  childrenPadding: const EdgeInsets.only(top: 8),
+                  children: [
+                    // A password manager fills these as a username (the address) + password (the key) pair.
+                    AutofillGroup(
+                      child: Column(
+                        children: [
+                          TextField(
+                            key: const ValueKey('store-url-field'),
+                            controller: _urlController,
+                            keyboardType: TextInputType.url,
+                            autofillHints: const [AutofillHints.username, AutofillHints.url],
+                            decoration: const InputDecoration(labelText: 'Address', hintText: 'https://storage.example.com'),
+                          ),
+                          const SizedBox(height: 12),
+                          TextField(
+                            key: const ValueKey('store-key-field'),
+                            controller: _keyController,
+                            obscureText: _obscureKey,
+                            autofillHints: const [AutofillHints.password],
+                            decoration: InputDecoration(
+                              labelText: 'Key',
+                              suffixIcon: IconButton(
+                                icon: Icon(_obscureKey ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                                onPressed: () => setState(() => _obscureKey = !_obscureKey),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      "Leave the key empty to use the server's key. That works only for storage at the server's own address.",
+                      style: home.caption(size: 11),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 12),
                 TextField(

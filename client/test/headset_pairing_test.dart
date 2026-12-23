@@ -584,9 +584,9 @@ void main() {
       ));
       await tester.pump();
       await tester.pump();
-      await tester.ensureVisible(find.text('Live sessions (optional)'));
+      await tester.ensureVisible(find.text('Advanced'));
       await tester.pump();
-      await tester.tap(find.text('Live sessions (optional)'));
+      await tester.tap(find.text('Advanced'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const ValueKey('headset-pairing-hub-url')), 'wss://sessions.example.net:8300');
       await tester.enterText(find.byKey(const ValueKey('headset-pairing-hub-key')), 'typed-key');
@@ -624,9 +624,9 @@ void main() {
       await tester.pump();
       String qrText() => tester.widget<MetaData>(find.byKey(const ValueKey('headset-pairing-payload'))).metaData as String;
       expect(qrText(), isNot(contains('rk=')));
-      await tester.ensureVisible(find.text('Browser relay (optional)'));
+      await tester.ensureVisible(find.text('Advanced'));
       await tester.pump();
-      await tester.tap(find.text('Browser relay (optional)'));
+      await tester.tap(find.text('Advanced'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const ValueKey('headset-pairing-relay-url')), 'wss://relay.example.net:8100');
       await tester.enterText(find.byKey(const ValueKey('headset-pairing-relay-key')), 'relaysecret');
