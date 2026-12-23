@@ -31,9 +31,9 @@ _api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 
 
 class WsConnection:
-    def __init__(self, websocket: WebSocket, clock: Callable[[], float]):
+    def __init__(self, websocket: WebSocket, clock: Callable[[], float], remote: str | None = None):
         self.websocket = websocket
-        self.remote = websocket.client.host if websocket.client else "?"
+        self.remote = remote or (websocket.client.host if websocket.client else "?")
         self._clock = clock
         self._queue: "OrderedDict[object, tuple]" = OrderedDict()
         self._serial = 0
@@ -99,7 +99,22 @@ class WsConnection:
             return
 
 
-def create_app(hub: Hub, api_key: str, tick_s: float = 1.0) -> FastAPI:
+async def _remote_address(websocket: WebSocket, front_door: str) -> str:
+    """The address the hub counts wrong join codes against. Behind the front door (docs/one-server-scope.md) every socket comes from the
+    front door itself, so there it is the address the front door saw, the last one in X-Forwarded-For. The header is believed from the
+    front door only: anyone who reaches the hub directly can write what they like in it."""
+    peer = websocket.client.host if websocket.client else "?"
+    forwarded = websocket.headers.get("x-forwarded-for", "").split(",")[-1].strip()
+    if not front_door or not forwarded:
+        return peer
+    try:
+        found = await asyncio.get_running_loop().getaddrinfo(front_door, None)
+    except OSError:
+        return peer
+    return forwarded if any(entry[4][0] == peer for entry in found) else peer
+
+
+def create_app(hub: Hub, api_key: str, tick_s: float = 1.0, front_door: str = "") -> FastAPI:
     def verify_api_key(provided: str | None = Security(_api_key_header)) -> None:
         if not key_matches(provided, api_key):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing or invalid API key.")
@@ -130,7 +145,7 @@ def create_app(hub: Hub, api_key: str, tick_s: float = 1.0) -> FastAPI:
             await websocket.close(code=4401)  # before accepting: a wrong key is refused at the handshake
             return
         await websocket.accept()
-        conn = WsConnection(websocket, hub.clock)
+        conn = WsConnection(websocket, hub.clock, await _remote_address(websocket, front_door))
         hub.on_open(conn, has_key=provided is not None)
         sender = asyncio.create_task(conn.pump())
         try:

@@ -21,10 +21,14 @@ SESSION_HUB_API_KEY=dev-key python -m uvicorn app.main:app --port 8300 --workers
 
 | Variable | Required | Default | Meaning |
 |---|---|---|---|
-| `SESSION_HUB_API_KEY` | yes | - | The key a **presenter** sends as `X-API-Key` on the WebSocket handshake, and `/health` needs. Not `CAD_API_KEY`. The service refuses to start without it. |
+| `SESSION_HUB_API_KEY` | yes | - | The key a **presenter** sends as `X-API-Key` on the WebSocket handshake, and `/health` needs. The service refuses to start without it. Under `docker-compose.example.yml` it is `CAD_API_KEY` unless set. |
 | `SESSION_HUB_PUBLIC_URL` | no | "" | This hub's public `wss://` address, put into the join QR code (`didsa-join:1?h=...&c=...`). Without it the presenter's app adds the address it used. |
 | `SESSION_HUB_MAX_ROOMS` | no | 16 | Live rooms at once. |
 | `SESSION_HUB_MAX_PARTICIPANTS` | no | 7 | Per room: one presenter and six observers (LS-8). |
+| `SESSION_HUB_FRONT_DOOR` | no | "" | The front door's host name (the compose file sets `front-door`). Wrong join codes from there are counted against the address it forwards; the header is believed from it alone. |
+
+**Under Docker** it is off until `.env` says `DIDSA_SESSIONS=on` (`docs/backend-setup.md`), and is reached at `ws://<server>:8000/sessions`
+through the front door, or port 8300 as before.
 
 **One worker only.** Behind a Cloudflare tunnel, give it its own hostname to `localhost:8300` (WebSockets pass through a tunnel).
 The CAD backend advertises the hub in its `/health` when told `SESSION_HUB_URL` (its public address, never the key), and the flat

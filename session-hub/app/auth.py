@@ -1,6 +1,6 @@
 """The hub's key (SESSION_HUB_API_KEY, decision LS-1): the same single-shared-static-key posture as backend/app/auth.py, the browser
 relay and the project store, and deliberately a different key from all three, so a device can be given the right to host a
-session without the backend's key. Only a presenter needs it (on the WebSocket handshake, `X-API-Key`); observers join with a
+session without the backend's key (docker-compose.example.yml fills it with CAD_API_KEY unless one is given). Only a presenter needs it (on the WebSocket handshake, `X-API-Key`); observers join with a
 code alone. `/health` needs it too, for the reason backend/app/main.py gives (a tunnel makes the hub internet-reachable)."""
 
 import os

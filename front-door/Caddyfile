@@ -1,0 +1,36 @@
+# DIDSA's front door (docs/one-server-scope.md section 4): one address, port 8000, for every service.
+# The CAD backend keeps every path it has. An extra that is off (404) or down (502) fails at its own address only.
+{
+	admin off
+	auto_https off
+	# Caddy logs a failed request with its headers, and does not know that X-API-Key is a secret: log no headers at all.
+	log default {
+		format filter {
+			wrap json
+			fields {
+				request>headers delete
+			}
+		}
+	}
+}
+
+:8000 {
+	handle_path /store/* {
+		@off expression `"{$DIDSA_STORAGE}" != "on"`
+		respond @off "Switched off on this server (DIDSA_STORAGE in .env)." 404
+		reverse_proxy project-store:8200
+	}
+	handle_path /sessions/* {
+		@off expression `"{$DIDSA_SESSIONS}" != "on"`
+		respond @off "Switched off on this server (DIDSA_SESSIONS in .env)." 404
+		reverse_proxy session-hub:8300
+	}
+	handle_path /browser/* {
+		@off expression `"{$DIDSA_BROWSER}" != "on"`
+		respond @off "Switched off on this server (DIDSA_BROWSER in .env)." 404
+		reverse_proxy browser-relay:8100
+	}
+	handle {
+		reverse_proxy cad-backend:8000
+	}
+}

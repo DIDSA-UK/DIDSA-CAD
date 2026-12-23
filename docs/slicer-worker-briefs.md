@@ -9,10 +9,12 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | Session | Work | Model, effort | Why | Repos | Starts when | State |
 |---|---|---|---|---|---|---|
 | **A** | Orca inside the backend, and its API | Strongest, high | Native program, new image base, safety code, an API everyone else uses | DIDSA-CAD | Documents merged | Merged, #496 (23 Dec 2026) |
-| **B1** | Slicer tile and screen, one part on the plate, save, About and credits | Strongest, high | New screen and a new 3D view | DIDSA-CAD | A merged | Started 23 Dec 2026 |
+| **B1** | Slicer tile and screen, one part on the plate, save, About and credits | Strongest, high | New screen and a new 3D view | DIDSA-CAD | A merged | Merged, #500 (23 Dec 2026) |
 | **B2** | Moving, turning and laying the part flat | Strongest, medium | Touch controls: feel and edge cases | DIDSA-CAD | B1 merged | Not started |
-| **E** | One address, one key (server side) | Mid-tier, high | The design is settled and tried; it handles keys, so careful | DIDSA-CAD | A merged (both change the set-up files and `/health`) | Started 23 Dec 2026 |
+| **E** | One address, one key (server side) | Mid-tier, high | The design is settled and tried; it handles keys, so careful | DIDSA-CAD | A merged (both change the set-up files and `/health`) | Built, #498. What H needs: `docs/one-server-scope.md` section 4, "As built" |
 | **D1** | Server side of Send to slicer: chosen bodies, Arrange, best way up, overlaps | Strongest, high | Reads CAD solids, adds to the shared API | DIDSA-CAD | A merged | Started 23 Dec 2026 |
+| **H1** | One server in DIDSA CAD: extras found by themselves, one key | Mid-tier, high | The rules are written out; keys and project addresses need care | DIDSA-CAD | E merged | Started 23 Dec 2026 |
+| **H2** | The same in DIDSA VR | Mid-tier, high | As H1 | DIDSA-VR | E merged | Started 23 Dec 2026 |
 
 **E and D1 can run beside B1 and B2:** they share no code files. **None of these sessions touches `part_screen.dart`.**
 
@@ -120,6 +122,21 @@ New error codes: `overlap` (`field` is one part, the message names both), `not_s
 | `nozzle_c`, `bed_c` | number | The nozzle and plate temperatures, keeping the profile's first-layer difference |
 | `supports` | `off`, `on` | `enable_support`, with `support_type` `tree(auto)` |
 | `bed_grip` | `off`, `auto`, `on` | `brim_type`; confirm Orca's own values for it |
+
+## Agreed between sessions: how an app finds the extras
+
+H1 and H2 both follow this, and H3 builds on it. `docs/one-server-scope.md` section 4, "As built", says what the server answers.
+
+1. **What is saved wins.** An address the app already has for an extra, typed or found earlier, is never changed or replaced by itself. Server projects are remembered by the store's address: swapping `http://pi:8200` for
+   `http://pi:8000/store` would make the same project look like another and strand unsent changes. Moving over is H3.
+2. **Nothing saved for an extra, and `/health` lists it in `services`:** its address is the server's own address plus the path. For the relay and hub, `http` becomes `ws` and `https` becomes `wss`. The old `project_store` and `session_hub` fields,
+   which are complete addresses, come first when they are there.
+3. **The key:** an extra's own key if one is saved. Otherwise the server's key, **but only when the extra is at the server's own scheme, host and port. The server's key is never sent anywhere else.**
+4. **A path that is not `/` plus letters, digits, dashes or underscores is ignored.** So is anything that is not text.
+5. **Refused with 401:** say that this extra has a key of its own, and where to type it. Do not ask again in a loop.
+6. **An older server has no `services`:** everything works as it does today. An extra that has been switched off, or a server that does not answer, never deletes a saved address, key or project.
+7. **The pairing code stays version 1** and carries the server's address and key. The extras (`p`, `h`, `r` and their keys) are added only when they were typed by hand or their address is not the server's own. A headset that already knows the
+   server keeps the extras it has when the code does not mention them.
 
 ---
 
@@ -359,6 +376,58 @@ port 8000: CAD answers, a file saved and read back is identical, a wrong key is 
 
 ---
 
+## Brief H1: one server in DIDSA CAD
+
+**Goal.** Someone who types one address and one key reaches storage too, and pairs a headset with the same two things. **Not yours:** moving existing projects to a new address (H3), the VR app, switching extras on from the app.
+
+**Read:** "How an app finds the extras" above. `docs/one-server-scope.md` sections 4, 5 and 7. In `client/lib/`: `config.dart`, `home/server_screen.dart`, `home/storage_screen.dart`, `home/home_status.dart`, all of `vr_pairing/`.
+`docs/vr-headset-pairing.md`, "The code's contents". `docs/flutter-widget-test-lessons.md`.
+
+**Build**
+
+1. **One small pure file** for the rules above (address, key, what `/health` said), used everywhere, with no widgets.
+2. **Server screen:** after Connect, a line for each extra: "Storage: on", "Live sessions: on", "VR browser: on", or "off on this server". Say nothing about them for an older server.
+3. **Storage** is used straight away when found, with nothing to type. A found address is then saved, so that rule 1 protects it. Separate addresses and keys, today's fields, go under **Advanced**, still editable and shown open when
+   something typed is in use.
+4. **Pairing:** rule 7. Replace the words "not the CAD key". Update `docs/vr-headset-pairing.md`.
+5. B1 is also teaching `HomeStatusController` to read `/health`, for the slicer. Bring `main` in often and keep one reader, not two.
+
+**Tests:** every rule above, the key rule hardest (other host, other port, `http` against `https`, a user name in the address); an existing install with `http://pi:8200` and unsent changes is left exactly as it was after connecting to a new server; an
+older server; an extra switched off later; the pairing code before and after; both layouts.
+
+**Done when:** against the real stack (`docker compose`, storage on) a fresh app reaches storage with one address and one key, and an app set up for port 8200 still syncs there.
+
+**Say you could not verify:** a real phone, a Pi, a tunnel.
+
+**Reviews:** `high` (keys, and people's projects), then `medium`.
+
+---
+
+## Brief H2: one server in DIDSA VR
+
+**Goal.** A headset given one address and one key can open projects, join and host sessions, and browse. **Not yours:** moving existing projects to a new address (H3), the DIDSA CAD app.
+
+**Read:** in DIDSA-CAD, "How an app finds the extras" above and `docs/one-server-scope.md` sections 4, 5 and 7. In DIDSA-VR: `docs/servers.md`; `scripts/landing/` `server_store.gd`, `server_probe.gd`, `server_address.gd`, `pairing_payload.gd`, and
+the Servers page in `launcher_window.gd` (search for `_form`); in `scripts/cloud/cloud_manager.gd`, `scripts/session/session_manager.gd` and `scripts/browser_window.gd` only where an address or key is set; `tests/README.md`.
+
+**Build**
+
+1. **One small file** for the rules above, used by all three extras. Today's hub lookup (`session_hub` in `/health`) goes through it.
+2. **Servers page:** one address and key. What was found is shown beside the server ("Storage on, Live sessions on"). Today's Relay, Hub and Store forms move behind **Advanced**.
+3. **Projects:** the folder of local copies is named after the store's address (`scripts/cloud/cloud_paths.gd`). A headset with a saved store must go on using the same folder, whatever the server says.
+4. **Pairing:** a code with only an address and key is complete. Pairing again with a known server keeps the extras it has (rule 7).
+5. Update `docs/servers.md` and `docs/server-projects.md`.
+
+**Tests:** every rule above, the key rule hardest; an existing `servers.cfg` with a store on port 8200 keeps its folder and unsent changes; an older server; re-pairing; the page's new layout. Add them to `tests/run_all.sh` and `tests/README.md`.
+
+**Done when:** against the real stack (DIDSA-CAD's `docker compose`, storage and sessions on) one address and key opens a project and hosts a session, in a live-backend test. If CI cannot run that stack, run it yourself and say so.
+
+**Say you could not verify:** a headset, a tunnel, a Pi.
+
+**Reviews:** `high`, then `medium`.
+
+---
+
 ## Not yet briefed
 
 The manager writes these when what they wait for is known.
@@ -371,7 +440,7 @@ The manager writes these when what they wait for is known.
 | **G** | AI profiles, all settings, layer preview, custom printers | C |
 | **T** | Orca on the phone server (Termux), as an optional download | A merged, then a try on the owner's phone: does Android stop it, memory beside the CAD backend, speed. It needs glibc 2.38, so Debian 13; an older Debian in Termux may need redoing. Its packages on Debian are not tried. |
 | **Later** | OctoPrint and Klipper, Bambu Lab, VR, 3MF, "How did it go?", a countdown for a running print, settings for each part, managing the server from the app (put off, `one-server-scope` section 10) | The owner asking for them |
-| **H** | One server in both apps, then moving existing projects over (`one-server-scope` stages 2 to 4) | E |
+| **H3** | Moving existing projects over: a permanent ID for the store and a Move button in both apps (`one-server-scope` section 5, stage 4) | H1 and H2. Could lose someone's work, so it gets a second full review. |
 
 ## Hand-over
 
@@ -382,7 +451,10 @@ sessions, carries on after a usage limit resets, and reviews the whole implement
 
 **Before merging, a worker** brings `main` into its branch (others are merging too), and lets CI pass again if that changed any code.
 
-**Order:** A, then B1, E and D1 side by side. Then B2, C, D2, G and F one after another, since all five work in `client/lib/slicer/`. H beside them once E is in. The manager writes each brief when what comes before it has merged.
+**Order:** A, then B1, E and D1 side by side. Then B2, C, D2, G and F one after another, since all five work in `client/lib/slicer/`. H1 and H2 beside them once E is in, then H3. The manager writes each brief when what comes before it has merged.
+
+**Sessions started by the manager** (`session_01UQ8ToLJr38aDs7y1T6psth`): B1 `session_01UQ8ToJV3QqGugQ7dDvu1nZ`, D1 `session_01UQ8ToN3935aGwtLhfiKqy9`, E `session_01UQ8ToJMSVse8Cd2g7mJG1d`. Each sends the manager a message when it has
+merged or is stuck.
 
 **Questions for the owner** (each has a working answer, so nobody waits):
 
@@ -390,6 +462,9 @@ sessions, carries on after a usage limit resets, and reviews the whole implement
 |---|---|
 | Does the Ender's own manual give a highest nozzle and bed temperature? A used a seller's sheet, not Creality's own page. | Keep A's limits |
 | Are the warnings' limits fair (session C)? They come from published guidance and one print. | One table, marked provisional |
+| E: a mistake in `.env` stops the whole server, CAD included, so that storage is never off without a word. Would you rather CAD started anyway? | The whole start stops, with a message |
+| Is the new order of the six home tiles right (B1)? Mesh and Slicer, CAD and VR, Server and Storage. | Keep it |
+| Prices start in £ and can be changed when a price is typed (B1). Right start? | Keep £ |
 | T: may we try Orca on your phone? It needs you and the phone. | Not started |
 
 
