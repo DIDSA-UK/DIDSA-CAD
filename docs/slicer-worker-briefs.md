@@ -14,7 +14,7 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **C1** | Warnings, and better ways up | Strongest, medium | Rules in one table, but judgement in the wording | DIDSA-CAD | B2 and D1 merged | Merged, #508 (23 Dec 2026) |
 | **C2** | The print time slider | Strongest, high | Background slicing on a server other people use | DIDSA-CAD | C1 merged | Merged, #511 (23 Dec 2026) |
 | **D2** | Several parts on the plate: copies, grids, Arrange, size, more plates | Strongest, high | Many parts, many states, undo across all of it | DIDSA-CAD | C2 merged | Merged, #513 (23 Dec 2026) |
-| **D3** | Send to slicer from 3D modelling and the mesh viewer; Update; saved plates | Strongest, high | Touches `part_screen.dart` | DIDSA-CAD | D2 merged | Started 23 Dec 2026 |
+| **D3** | Send to slicer from 3D modelling and the mesh viewer; Update; saved plates | Strongest, high | Touches `part_screen.dart` | DIDSA-CAD | D2 merged | In review, 23 Dec 2026 |
 | **G1** | All settings, and your own printers and filaments | Strongest, high | More settings reach the slicer; limits and start code are safety | DIDSA-CAD | D3 and the stage review | Not started |
 | **G2** | Layer preview | Mid-tier, high | One pure reader and one drawing, but big files | DIDSA-CAD | G1 merged | Not started |
 | **G3** | AI profiles | Strongest, medium | Untrusted input; follows the AI Modelling pattern | DIDSA-CAD | G1 merged (after G2) | Not started |
@@ -131,6 +131,19 @@ out lumpy in the first print; damp filament or this speed, not known which.
 - **For F:** `plate_layout.dart` finds free places, grids and full plates in the app, with no server. A simple offline Arrange is `FreeSpace.nearest()` for one part after another, largest first.
 - **For G:** the server keeps parts on one plate only, so Arrange over all plates leaves other plates with kept parts alone.
 - **`test/live/slicer_live_test.dart`** runs the app's own code against a real backend with Orca. Its first lines say how.
+
+**Built by D3,** 23 Dec 2026, for G1, F and the review of the whole slicer:
+
+- **What another screen sends** is an `IncomingBodies` or an `IncomingFile` (`incoming.dart`), given to `SlicerScreen(incoming:)`. The controller takes bodies with `addFromDesign()`; `openFile()` now also takes a unit and a `ModelPose` (which way is up, mirrored).
+- **A part from a design has a `DesignLink`** (`design_link.dart`): body, fingerprint, matrix, and the token of its `OpenDesign`. The token is random and new each time 3D modelling opens a design, so ids that happen to be the same are never taken for it. `checkDesign()` asks for
+  fingerprints, `updateFromDesign()` swaps the model in as one undo step.
+- **The plate saves itself** through `PrintStore` (`saved_prints.dart`): a folder per print, with `print.json` and each model once as STL. The json is written beside and renamed, so a kill leaves the old one or the new one. `kPrintVersion` is 1; a print of a newer version is skipped, counted
+  and left alone.
+- **For G1: whatever G1 lets the user set has to go into the saved print,** and an old print without it must still open. `_Setup.fromPrint` in the controller reads the printer, filament and settings; a printer or filament the server does not have is replaced by the one chosen, and that is said.
+  A custom printer's start code would be kept in the print: keep server addresses and keys out of it, which `slicer_saved_test` checks for the rest.
+- **For F: a saved plate already opens with no server** (`SlicerController.offline`), from the setup saved with it. Parts can be moved; Slice, the pickers and slicing ahead are off. F can put its own slicer behind that state.
+- **Send to slicer needs `slicer.send` and `slicer.model_files`** in `/health`.
+- **Not built:** "From this project" in the + Add part menu (`slicer-ux-scope.md` section 3). Send to slicer from 3D modelling does the same from the other side.
 
 **Ready-made pieces:** `backend/tests/data/slicer/bracket.stl` is the test bracket (60 x 40 x 40 mm, 1,070 triangles, has an overhang). `backend/install_orca.sh` installs Orca on an Ubuntu 24.04 cloud session. Supports off: 1 h 38, 15.2 g.
 Supports on: 2 h 40, 19.3 g.
@@ -788,12 +801,16 @@ merged or is stuck.
 | A part that waits beside the plate, or overlaps another, stops its whole plate from being sliced, so that nothing is left out without a word (D2). Would you rather slice the rest? | It stops, with Fix, a new plate or Arrange one tap away |
 | Copies that do not fit on the plate go on more plates by themselves, up to 200 parts in all; those of a grid do not, and are red (D2). All right? | Yes |
 | Arrange with several plates asks "Only plate 2" or "All plates together" (D2). Or always all? | It asks |
-| Bodies hidden in the 3D view are sent to the slicer too, as in every export (D1). Should the app leave them unticked? | D2 leaves them unticked, with a way to tick them |
+| Bodies hidden in the 3D view are sent to the slicer too, as in every export (D1). Should the app leave them unticked? | D3 leaves them unticked, with a way to tick them |
 | After moving to another server, the headset code still carries the old server's storage address and its key, with a warning on screen (H1). Leave it out instead? | Included, with the warning |
 | Do 15 degree steps, and the pull towards the middle (up to 3 mm), feel right in the hand (B2)? Needs your phone. | Keep them |
 | A session hub address the headset found by itself is kept, so if the server moves it you need **Remove hub** (H2). All right? | Yes, as for the store |
 | When the app notices that another storage now answers at the address in use, should it stop sending (H3)? Today it says so and goes on, as it always did. File versions are plain numbers, so a save could then replace a different file that has the same name and number. | **To be changed:** stop sending and say why, until the user confirms. The One server review fixes it in DIDSA CAD; H4 does it from the start |
 | E: a mistake in `.env` stops the whole server, CAD included, so that storage is never off without a word. Would you rather CAD started anyway? | The whole start stops, with a message |
+| Sending to a plate that has parts asks three things, not two: this plate, a new plate, or a new print (D3). All right? | Yes: a new print leaves the old one under Recent prints |
+| The Slicer screen opens with the last plate still on it (D3). Or start empty? | It opens the last one; **New print** is one tap away |
+| Recent prints keeps 30 prints and 500 MB on the device; beyond that the oldest are deleted without asking, never the open one (D3). Enough? | Keep both limits: `kMostPrints` and `kMostPrintBytes` in `client/lib/slicer/saved_prints.dart` |
+| A design closed and opened again counts as another one, so its parts on the plate get no more updates (D3). Should the app recognise it by its file instead? | No updates, since a wrong match would swap in the wrong body; send it again |
 | Is the new order of the six home tiles right (B1)? Mesh and Slicer, CAD and VR, Server and Storage. | Keep it |
 | Prices start in £ and can be changed when a price is typed (B1). Right start? | Keep £ |
 | T: may we try Orca on your phone? It needs you and the phone. | Not started |
