@@ -362,7 +362,7 @@ void main() {
       slicer = controllerFor(server, folder, prints: prints);
       await slicer.start();
       expect([for (final p in slicer.parts) p.name], ['lid.stl']);
-      expect(slicer.openProblem, contains('One part'));
+      expect(slicer.openNotice, contains('One part'));
       await saved();
       expect((jsonDecode(jsonOf(id).readAsStringSync()) as Map)['plates'], (jsonDecode(text) as Map)['plates']);
     });
@@ -444,7 +444,7 @@ void main() {
       expect(await slicer.openPrint(id), isTrue);
       expect((slicer.filament!.id, slicer.quality!.id), ('petg', 'fine'));
       expect(slicer.settings, was);
-      expect(slicer.openProblem, isNull);
+      expect(slicer.openNotice, isNull);
     });
 
     test('the server fails while one is opened: shown as it was saved, and not written over', () async {
@@ -476,7 +476,7 @@ void main() {
       server.filaments['square'] = [];
       expect(await slicer.openPrint(id), isTrue);
       expect((slicer.offline, slicer.setupProblem, slicer.printer!.id, slicer.canSlice), (null, null, 'round', true));
-      expect(slicer.openProblem, contains("can't be used on this server"));
+      expect(slicer.openNotice, contains("can't be used on this server"));
       await saved();
       expect(jsonOf(id).readAsStringSync(), text);
     });
@@ -582,7 +582,12 @@ void main() {
       server.instead['GET /printers/square'] = [for (var i = 0; i < 9; i++) FakeSlicer.refusal('unknown_quality', message: 'No.')];
       await restart();
       expect((slicer.stage, slicer.printer!.id), (SlicerStage.ready, 'tested'));
-      expect(slicer.openProblem, allOf(contains('Acme Boxy'), contains("can't be used on this server")));
+      expect(slicer.openNotice, allOf(contains('Acme Boxy'), contains("can't be used on this server")));
+      // Sending something opens the slicer and adds it at once: the message must still be there.
+      await open();
+      expect(slicer.openNotice, contains('Acme Boxy'));
+      await slicer.choosePrinter('round');
+      expect(slicer.openNotice, isNull);
     });
 
     test('a last-used printer that failed only this once stays the one chosen', () async {
@@ -651,13 +656,13 @@ void main() {
       final id = slicer.printId!, text = jsonOf(id).readAsStringSync();
       final square = server.printers.remove('square')!;
       await restart();
-      expect(slicer.openProblem, contains("made for Acme Boxy 0.6 nozzle, which can't be used on this server"));
+      expect(slicer.openNotice, contains("made for Acme Boxy 0.6 nozzle, which can't be used on this server"));
       expect((slicer.printer!.id == 'square', slicer.number(SettingName.infill), slicer.number(SettingName.nozzle)), (false, 40.0, 240.0), reason: 'the same kind of plastic, at its own temperature');
       await saved();
       expect(jsonOf(id).readAsStringSync(), text);
       server.printers['square'] = square;
       await restart();
-      expect((slicer.printer!.id, slicer.number(SettingName.nozzle), slicer.openProblem), ('square', 222.0, null));
+      expect((slicer.printer!.id, slicer.number(SettingName.nozzle), slicer.openNotice), ('square', 222.0, null));
 
       // The same kind of plastic, not the kind on the screen.
       await slicer.choosePrinter('tested');
@@ -672,7 +677,7 @@ void main() {
       await slicer.start();
       expect(await slicer.openPrint(id), isTrue);
       expect((slicer.filament!.id, slicer.number(SettingName.nozzle)), ('petg-other', 240.0));
-      expect(slicer.openProblem, contains('Other PETG'));
+      expect(slicer.openNotice, contains('Other PETG'));
       await saved();
       expect(jsonOf(id).readAsStringSync(), plates);
       slicer.setSetting(SettingName.infill, 55.0);
@@ -689,7 +694,7 @@ void main() {
       server.printers.remove('square');
       await restart();
       expect(await slicer.openPrint(id), isTrue);
-      expect(slicer.openProblem, contains('Acme Boxy'));
+      expect(slicer.openNotice, contains('Acme Boxy'));
       expect((slicer.printer!.id, slicer.parts.single.problem), ('tested', null));
     });
 

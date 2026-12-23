@@ -229,7 +229,7 @@ class SlicerController extends ChangeNotifier {
       } else {
         done = await _choose((printer: printer, filament: here.filament.id, quality: null), made: _idsOf(here), type: here.filament.type, fresh: true);
       }
-      if (done == true && hasParts && _replaced != null) openProblem = _replaced;
+      if (done == true && hasParts && _replaced != null) openNotice = _replaced;
     } else {
       final saved = store.choice;
       final known = printers.any((p) => p.id == saved.printer);
@@ -243,7 +243,7 @@ class SlicerController extends ChangeNotifier {
       if (first == false && other != null && const {'unknown_printer', 'unknown_quality', 'unknown_filament', 'no_profile'}.contains(setupProblem!.code)) {
         done = await _choose((printer: other.id, filament: wanted.filament, quality: null), made: wanted);
         final not = printers.where((p) => p.id == wanted.printer).firstOrNull;
-        if (done == true) openProblem = "${not?.name ?? 'Your printer'} can't be used on this server. ${_setup!.printer.name} is chosen instead.";
+        if (done == true) openNotice = "${not?.name ?? 'Your printer'} can't be used on this server. ${_setup!.printer.name} is chosen instead.";
       } else {
         done = first;
       }
@@ -315,6 +315,7 @@ class SlicerController extends ChangeNotifier {
     if (now?.printer == id || _restoring) return;
     // The server was there, but failed over the printer on the screen.
     if (offline != null) return printers.isEmpty ? null : start(printer: id);
+    openNotice = null;
     await _choose((printer: id, filament: now?.filament, quality: null));
   }
 
@@ -704,6 +705,9 @@ class SlicerController extends ChangeNotifier {
   /// Why the last file could not be opened.
   String? openProblem;
 
+  /// What is not as it was: another printer, or parts left out. Adding a part, which often follows at once, does not take it away.
+  String? openNotice;
+
   /// Opens a model file and puts it on the plate, in free space, or beside it when there is none. The others stay. [askUnit] is asked when its size looks wrong;
   /// null from it means "leave it". It is not asked when the [unit] is known. False when nothing was opened.
   Future<bool> openFile({
@@ -841,6 +845,11 @@ class SlicerController extends ChangeNotifier {
 
   void dropOpenProblem() {
     openProblem = null;
+    _notify();
+  }
+
+  void dropOpenNotice() {
+    openNotice = null;
     _notify();
   }
 
@@ -2068,6 +2077,7 @@ class SlicerController extends ChangeNotifier {
   Future<bool> newPrint() async {
     if (!canChangePrint || !await _keep() || _disposed || !canChangePrint) return false;
     _clear();
+    openNotice = null;
     await store.setOpenPrint(null);
     _afterChange();
     return true;
@@ -2200,7 +2210,7 @@ class SlicerController extends ChangeNotifier {
     final (print, files) = found;
     final turn = ++_openTurn;
     opening = true;
-    openProblem = null;
+    openProblem = openNotice = null;
     _notify();
     await MeshViewerPreferences.load();
     final models = <int, LoadedModel>{}, feet = <String, Footprint>{};
@@ -2244,7 +2254,7 @@ class SlicerController extends ChangeNotifier {
       plates.add(plate);
     }
     final without = lost == 1 ? "One part of this print can't be read any more, and was left out." : "$lost parts of this print can't be read any more, and were left out.";
-    openProblem = lost == 0 ? said : (said == null ? without : '$said $without');
+    openNotice = lost == 0 ? said : (said == null ? without : '$said $without');
     final kept = [for (final plate in plates) if (plate.parts.isNotEmpty) plate];
     if (kept.isEmpty) return _notify();
     _models.addAll(models.values);

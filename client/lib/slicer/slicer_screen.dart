@@ -1070,6 +1070,7 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
         ),
       if (result != null && _slicer.parts.length >= kManyParts)
         SlicerMessage(key: const ValueKey('many-parts'), text: '${_slicer.parts.length} parts in one print of ${formatPrintTime(result.seconds)}. If one comes loose it can spoil the others.'),
+      if (_slicer.openNotice case final notice?) SlicerMessage(key: const ValueKey('open-notice'), bad: true, text: notice, actions: [('OK', _slicer.dropOpenNotice)]),
       if (open != null) SlicerMessage(key: const ValueKey('open-problem'), bad: true, text: open, actions: [('OK', _slicer.dropOpenProblem)]),
       if (slice != null) SlicerMessage(key: const ValueKey('slice-problem'), bad: true, text: slice.message),
       if (_warnings.firstOrNull case final worst? when worst.level != WarningLevel.yellow)
