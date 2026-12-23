@@ -201,20 +201,24 @@ class SliceRunner {
     }
   }
 
-  /// Stops a run, here and on the server.
-  void stop(SliceRun run) {
+  /// Stops a run, here and on the server. With [keepUpload] a model on its way goes on, for the next run that needs it.
+  void stop(SliceRun run, {bool keepUpload = false}) {
     if (run._stopped) return;
     run._stopped = true;
     if (run._upload case final upload?) {
       upload.users.remove(run);
-      if (upload.users.isEmpty && !upload.abort.isCompleted) {
-        upload.abort.complete();
-        _uploads.removeWhere((_, u) => identical(u, upload)); // whoever needs it next sends it anew
-      }
+      if (!keepUpload) dropUploads();
     }
     forget(run.jobId);
     run.jobId = null;
   }
+
+  /// Aborts whatever is being sent that no run waits for any more. Whoever needs it next sends it anew.
+  void dropUploads() => _uploads.removeWhere((_, upload) {
+        if (upload.users.isNotEmpty) return false;
+        if (!upload.abort.isCompleted) upload.abort.complete();
+        return true;
+      });
 
   void forget(String? jobId) {
     if (jobId != null) _forgetting = Future.wait([_forgetting, api.deleteJob(jobId).then((_) {}, onError: (_) {})]);

@@ -45,7 +45,7 @@ const Set<String> _onlyThisStop = {'slicer_failed', 'empty_layer', 'timed_out', 
 const Set<String> _passing = {'queue_full', kNoAnswer};
 
 class SliceAhead {
-  SliceAhead(this._runner, {required this.onChange, required this.pause});
+  SliceAhead(this._runner, {required this.onChange, required this.pause, required this.bigFrom});
 
   final SliceRunner _runner;
 
@@ -56,7 +56,7 @@ class SliceAhead {
   final Duration pause;
 
   /// The first slice of what is on the plate took longer than this: only the stop chosen is then sliced ahead.
-  static const Duration bigFrom = Duration(seconds: 10);
+  final Duration bigFrom;
 
   /// More finished slices than this are not kept: their files fill the server's disk.
   static const int _most = 40;
@@ -96,7 +96,8 @@ class SliceAhead {
       _tries = 0;
       _wait();
     }
-    if (_now case final now? when !after.contains(now.what)) _stop();
+    if (_now case final now? when !after.contains(now.what)) _stop(keepUpload: wanted.isNotEmpty);
+    if (wanted.isEmpty) _runner.dropUploads();
     if (_underWay == null && _soon == null && !_givenUp && _next != null) _soon = Timer(same ? Duration.zero : pause, _begin);
   }
 
@@ -147,8 +148,8 @@ class SliceAhead {
     onChange();
   }
 
-  void _stop() {
-    if (_underWay case final now?) _runner.stop(now.run);
+  void _stop({bool keepUpload = false}) {
+    if (_underWay case final now?) _runner.stop(now.run, keepUpload: keepUpload);
     _now = null;
     _underWay = null;
   }
@@ -197,6 +198,7 @@ class SliceAhead {
     _closed = true;
     _wait();
     _stop();
+    _runner.dropUploads();
     for (final done in _done.values) {
       _runner.forget(done.jobId);
     }

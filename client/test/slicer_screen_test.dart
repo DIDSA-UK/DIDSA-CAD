@@ -130,7 +130,7 @@ void main() {
       expect(key('open-first-part'), findsNothing);
       if (size == _pc) expect(find.text('30 × 20 × 10 mm'), findsOneWidget);
       await slice(tester);
-      expect(find.text('2 h 40'), findsOneWidget);
+      expect(tester.widget<Text>(key('print-time')).data, '2 h 40');
       expect(find.textContaining('19:20'), findsOneWidget);
       expect(find.text('20 g'), findsOneWidget);
       expect(find.text('Not needed'), findsOneWidget);
@@ -299,7 +299,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       expect(key('ways-up'), findsNothing);
       expect(slicer.parts.single.topMm, closeTo(30, 1e-4));
-      expect(find.text('1 h'), findsOneWidget, reason: 'its result is the result');
+      expect(tester.widget<Text>(key('print-time')).data, '1 h', reason: 'its result is the result');
       expect(enabled(tester, 'save'), isTrue);
       await close(tester);
     });

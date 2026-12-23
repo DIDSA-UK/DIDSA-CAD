@@ -8,6 +8,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/rendering.dart' show RenderProxyBox;
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -55,16 +56,13 @@ class _SlicerScreenState extends State<SlicerScreen> {
 
   /// Runs for a moment after Save has taken the place of Slice by itself: a tap meant for Slice must not land on it.
   Timer? _justDone;
-  bool _saveShown = false, _wasSlicing = false;
+  ({bool save, bool slicing, Map<String, Object> settings})? _before;
 
   void _watchButton() {
-    final saves = _slicer.result != null && !_slicer.outOfDate;
-    if (saves && !_saveShown && !_wasSlicing) {
-      _justDone?.cancel();
-      _justDone = Timer(const Duration(milliseconds: 600), () {});
-    }
-    _saveShown = saves;
-    _wasSlicing = _slicer.slicing;
+    final before = _before, now = _before = (save: _slicer.result != null && !_slicer.outOfDate, slicing: _slicer.slicing, settings: _slicer.settings);
+    if (before == null || before.save || before.slicing || !now.save || !mapEquals(before.settings, now.settings)) return;
+    _justDone?.cancel();
+    _justDone = Timer(const Duration(milliseconds: 600), () {});
   }
 
   /// As of this build.

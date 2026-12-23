@@ -113,13 +113,14 @@ class SlicerController extends ChangeNotifier {
     Duration pollEvery = const Duration(milliseconds: 700),
     Duration patience = const Duration(minutes: 2),
     Duration pause = const Duration(milliseconds: 500),
+    Duration bigFrom = const Duration(seconds: 10),
     ModelLoader? loader,
     Future<Directory> Function()? temporaryFolder,
   })  : store = store ?? SlicerStore(),
         _runner = SliceRunner(api, pollEvery: pollEvery, patience: patience),
         _loader = loader ?? loadModel,
         _temporaryFolder = temporaryFolder ?? getTemporaryDirectory {
-    _ahead = SliceAhead(_runner, onChange: _notify, pause: pause);
+    _ahead = SliceAhead(_runner, onChange: _notify, pause: pause, bigFrom: bigFrom);
   }
 
   final SlicerApi api;
