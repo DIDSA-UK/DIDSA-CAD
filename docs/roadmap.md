@@ -660,6 +660,8 @@ Anything promoted out of this list should get its own scoping doc before it is b
 
 ## Other open items
 
+- **A gear test that fails now and then** (seen once in CI, 23 Dec 2026, on `fd7d04b`, passed on every commit since; cause not looked for): `backend/tests/test_bevel_pair_jobs.py::test_cancel_during_an_active_phase_search_pool_kills_workers_and_never_persists`, "settled on running, not cancelled". The last one of these
+  in the slicer turned out to be a real fault.
 - **Mouse, keyboard and big-screen use (Samsung DeX, Android desktop mode, Windows):** SOLIDWORKS-style mouse navigation in every
   mode, keyboard shortcuts, right-click menus, navigation presets, and up to a full desktop layout for a docked phone. **Scoped in
   `docs/desktop-input-scope.md` (decisions 26 Oct 2026); D1 (middle/right drag navigation, one cursor, scaled wheel zoom) and D2 (orbit about the
