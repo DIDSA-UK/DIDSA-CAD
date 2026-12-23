@@ -19,6 +19,8 @@ PROFILES = {
     "machine": [
         {"name": "base", "printable_height": "100", "nozzle_diameter": ["0.4"], "gcode_flavor": "marlin", "machine_max_speed_x": ["200"],
          "machine_start_gcode": _START, "machine_end_gcode": _END},
+        {"name": "Mixed 0.4", "inherits": "base", "instantiation": "true", "printer_model": "Mixed", "printable_area": ["0x0", "100x0", "100x100", "0x100"],
+         "machine_start_gcode": _START + "\n{if true}START_PRINT{endif}"},
         {"name": "Square 0.4", "inherits": "base", "instantiation": "true", "printer_model": "Square", "printable_area": ["0x0", "100x0", "", "100x100", "0x100"],
          "bed_exclude_area": ["0x0", "10x0", "10x10", "0x10"], "default_print_profile": "0.2 Usual @Square"},
         {"name": "Macro 0.4", "inherits": "base", "instantiation": "true", "printer_model": "Macro", "gcode_flavor": "klipper",
@@ -30,7 +32,7 @@ PROFILES = {
         {"name": "p base", "layer_height": "0.2", "sparse_infill_speed": "50", "outer_wall_speed": "25", "inner_wall_speed": ["40"],
          "initial_layer_speed": "15", "support_speed": "150", "wall_loops": "3", "sparse_infill_density": "15%", "outer_wall_line_width": "0.4",
          "inner_wall_line_width": "110%", "post_process": ["rm -rf /"]},
-        {"name": "0.2 Usual @Square", "inherits": "p base", "instantiation": "true", "compatible_printers": ["Square 0.4", "Macro 0.4", "No size"]},
+        {"name": "0.2 Usual @Square", "inherits": "p base", "instantiation": "true", "compatible_printers": ["Square 0.4", "Macro 0.4", "Mixed 0.4", "No size"]},
         {"name": "0.1 Fine @Square", "inherits": "p base", "instantiation": "true", "layer_height": "0.1",
          "compatible_printers_condition": "nozzle_diameter[0]==0.4 and printer_model=~/.*quare.*/"},
     ],
@@ -47,7 +49,8 @@ PROFILES = {
 LIBRARY = {
     "filament": [
         {"name": "Plastic @System", "instantiation": "true", "filament_type": ["PLA"], "nozzle_temperature": ["210"]},
-        {"name": "General PETG @System", "instantiation": "true", "filament_type": ["PETG"], "nozzle_temperature": ["240"], "hot_plate_temp": ["80"]},
+        {"name": "General PETG @System", "instantiation": "true", "filament_type": ["PETG"], "nozzle_temperature": ["240"], "hot_plate_temp": ["80"],
+         "filament_start_gcode": ["M190 S110\nM109 S185 T0 ; fixed\nM104 S[nozzle]\nM106 S0"]},
     ]
 }
 
@@ -80,21 +83,25 @@ if mode == "off":
     finish(-50)
 if mode == "empty":
     finish(-100, "", "Object can't be printed for empty layer between 0.2 and 6.2.")
+if mode == "conflict":
+    finish(-64)
 if mode == "nothing":
     sys.exit(0)
-points = []
+boxes = []
 for part in parts:
+    points = []
     data = open(part, "rb").read()
     for i in range(struct.unpack_from("<I", data, 80)[0]):
         v = struct.unpack_from("<9f", data, 84 + 50 * i + 12)
         points += [v[0:3], v[3:6], v[6:9]]
-low, high = [min(p[i] for p in points) for i in range(3)], [max(p[i] for p in points) for i in range(3)]
+    boxes.append(([min(p[i] for p in points) for i in range(3)], [max(p[i] for p in points) for i in range(3)]))
 nozzle = 400 if mode == "hot" else filament["nozzle_temperature_initial_layer"][0]
 def fill(code):
     return code.replace("[nozzle]", str(nozzle)).replace("[bed]", filament["hot_plate_temp_initial_layer"][0])
-lines = ["; HEADER", "; total layer number: 7", fill(machine["machine_start_gcode"]), "G90", "M83", "G1 Z0.2 F600",
-         f"G1 X{{low[0]}} Y{{low[1]}} F9000", f"G1 X{{high[0]}} Y{{low[1]}} E2 F1500", f"G1 X{{high[0]}} Y{{high[1]}} Z{{high[2]}} E2",
-         fill(machine["machine_end_gcode"]), "; filament used [mm] = 1234.5", "; total filament used [g] = 3.7",
+lines = ["; HEADER", "; total layer number: 7", "M73 P0 R12", "M201 X500 Y500", fill(machine["machine_start_gcode"]), "G90", "M83"]
+for low, high in boxes:
+    lines += ["G1 Z0.2 F600", f"G1 X{{low[0]}} Y{{low[1]}} F9000", f"G1 X{{high[0]}} Y{{low[1]}} E2 F1500", f"G1 X{{high[0]}} Y{{high[1]}} Z{{high[2]}} E2"]
+lines += [fill(machine["machine_end_gcode"]), "; filament used [mm] = 1234.5", "; total filament used [g] = 3.7",
          "; estimated printing time (normal mode) = 1d 2h 3m 4s"]
 (out / "plate_1.gcode").write_text("\\n".join(lines) + "\\n")
 finish(0, "Success.", "It seems object x has floating cantilever. Please re-orient the object or enable support generation.")

@@ -16,6 +16,7 @@ from pathlib import Path
 
 from app.slicer import limits
 from app.slicer.errors import SlicerError
+from app.slicer.words import macro_in
 
 log = logging.getLogger(__name__)
 
@@ -110,12 +111,14 @@ class Maker:
 
 
 def start_code_is_plain(code: str) -> bool:
-    """Whether the start code itself homes the printer and waits for the nozzle. If not, it calls macros stored in the printer."""
+    """Whether the start code itself homes the printer and waits for the nozzle, and calls no macro stored in the printer."""
 
     def says(word: str) -> bool:
         return re.search(rf"^[^;\n]*(?<![A-Za-z0-9_]){word}(?![0-9.])", code, re.M) is not None
 
-    return says("G28") and says("M109")
+    plain = re.sub(r"\{\s*(if|elsif|else|endif)\b[^{}]*\}", "\n", code)  # Orca's own conditions
+    plain = re.sub(r"\{[^{}]*\}|\[[^\[\]]*\]", "0", plain)  # and values
+    return says("G28") and says("M109") and not any(macro_in(line.split(";")[0]) for line in plain.splitlines())
 
 
 class Library:

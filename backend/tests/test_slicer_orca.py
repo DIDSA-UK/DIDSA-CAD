@@ -150,7 +150,7 @@ def test_the_enders_limits():
 def test_every_maker_is_read():
     found = client.get("/slicer/printers").json()
     assert len(found) > 950 and len({p["id"] for p in found}) == len(found) and len({p["maker"] for p in found}) > 55
-    assert 0.3 < sum(not p["checked"] for p in found) / len(found) < 0.5
+    assert 0.4 < sum(not p["checked"] for p in found) / len(found) < 0.6
 
 
 @pytest.mark.parametrize(

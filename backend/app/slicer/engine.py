@@ -133,6 +133,8 @@ def _failure(code: int, result: dict) -> SlicerError:
     reason = result.get("return_code")
     if reason in (-50, -102):
         return SlicerError("off_plate", "The part, or the outline, bed grip or supports around it, does not fit on the plate.", "items")
+    if reason == -64:
+        return SlicerError("slicer_failed", "Parts, or what is printed around them, get in each other's way. Move them further apart.", "items")
     if code < 0:
         return SlicerError("slicer_failed", "The slicer crashed on this model. The server is fine, and you can try again with other settings.")
     heights = re.findall(r"empty layer between (\d+(?:\.\d+)?) and (\d+(?:\.\d+)?)", _warnings(result))

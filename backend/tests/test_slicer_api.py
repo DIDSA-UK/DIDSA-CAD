@@ -105,9 +105,10 @@ def test_no_key_is_refused(orca):
 
 def test_printers(orca):
     found = {p["name"]: p for p in client.get("/slicer/printers").json()}
-    assert set(found) == {"Square 0.4", "Macro 0.4"}  # not one with no size, nor one whose parent is missing
+    assert set(found) == {"Square 0.4", "Macro 0.4", "Mixed 0.4"}  # not one with no size, nor one whose parent is missing
     assert found["Square 0.4"]["maker"] == "Test Maker" and found["Square 0.4"]["nozzle_mm"] == 0.4
     assert found["Square 0.4"]["checked"] is True and found["Macro 0.4"]["checked"] is False
+    assert found["Mixed 0.4"]["checked"] is False  # homes and heats by itself, and calls a macro as well
     one = client.get(f"/slicer/printers/{found['Square 0.4']['id']}").json()
     assert one["outline"] == [[0, 0], [100, 0], [100, 100], [0, 100]]  # the empty point is left out
     assert one["excluded"] == [[[0, 0], [10, 0], [10, 10], [0, 10]]]
@@ -199,6 +200,32 @@ def test_the_first_outline_is_left_out_beside_the_edge(orca):
     request["items"][0]["matrix"] = at(10, 50)
     assert finish(start(request))["state"] == "done"
     assert orca.seen["process"]["skirt_loops"] == "0"
+
+
+def test_the_first_outline_goes_round_all_the_parts(orca):
+    """Each part has room for it, but the line round both would cross the corner this printer keeps clear."""
+    request = order()
+    model = request["items"][0]["model_id"]
+    small = [0.2, 0, 0, 8, 0, 0.2, 0, 40, 0, 0, 1, 0]
+    for places, left_out in (([small], False), ([small, [*small[:3], 40, *small[4:7], 8, *small[8:]]], True)):
+        request["items"] = [{"model_id": model, "matrix": m} for m in places]
+        request["settings"] = {"bed_grip": "off"}
+        assert finish(start(request))["state"] == "done"
+        assert (orca.seen["process"].get("skirt_loops") == "0") is left_out
+
+
+def test_a_brim_is_never_nothing(orca):
+    finish(start(order(settings={"bed_grip": "on"})))
+    assert orca.seen["process"]["brim_width"] == "5"  # the profile does not say
+
+
+def test_a_filaments_own_temperatures_do_not_win(orca):
+    request = order()
+    p = request["printer"]
+    request["filament"] = by_name(f"/slicer/printers/{p}/filaments", "General PETG")["id"]
+    finish(start(request))
+    code = orca.seen["filament"]["filament_start_gcode"][0]
+    assert "S110" not in code and "S185" not in code and "M104 S[nozzle]" in code and "M106 S0" in code
 
 
 def test_two_parts(orca):
@@ -298,6 +325,7 @@ def test_models_that_are_refused(orca, monkeypatch):
         ("empty", "slicer_failed", "between 0.2 and 6.2 mm"),
         ("crash", "slicer_failed", "crashed"),
         ("nothing", "slicer_failed", "could not slice"),
+        ("conflict", "slicer_failed", "further apart"),
         ("hot", "unsafe_gcode", "400 C"),
     ],
 )

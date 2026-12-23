@@ -82,6 +82,8 @@ def _text_to_binary(source: Path, target: Path) -> None:
                     raise _bad("The STL file has a line that cannot be read.")
                 corners.append([float(x) for x in found.groups()])
                 in_loop += 1
+                if in_loop > 3:  # said here, not at the loop's end: a file without one would all be kept in memory
+                    raise _bad("The STL file has a face that is not a triangle.")
             elif word == b"endloop":
                 if in_loop != 3:
                     raise _bad("The STL file has a face that is not a triangle.")

@@ -15,11 +15,11 @@ import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
-from app.slicer.settings import BODY_MARK, END_MARK, MAKER_MARK, START_MARK
+from app.slicer.words import BODY_MARK, CODE, END_MARK, MAKER_MARK, START_MARK, macro_in
 
 _SLACK_MM = 0.02
+_SLACK_C = 10  # how far below its target a heater may have been waited for
 _WORD = re.compile(r"([A-Za-z])\s*([-+]?\d*\.?\d+)")
-_CODE = re.compile(r"([GMTgmt])\s*(\d+)(?:\.(\d+))?(?![\d_])")
 _MACRO_VALUE = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\s*=\s*\"?(-?\d+\.?\d*)")
 _PARTS = {START_MARK: "start", BODY_MARK: "body", MAKER_MARK: "maker", END_MARK: "end"}
 _BEDS = ("BED", "PLATE")
@@ -73,6 +73,39 @@ class _Volume:
         return False
 
 
+class _KeptClear:
+    """An area nothing may be printed on. Its outline may turn back on itself (even-odd rule)."""
+
+    def __init__(self, polygon):
+        xs, ys = [p[0] for p in polygon], [p[1] for p in polygon]
+        self.box = (min(xs), max(xs), min(ys), max(ys))
+        self.sides = [(*a, *b) for a, b in zip(polygon, polygon[1:] + polygon[:1]) if a != b]
+
+    def _holds(self, x: float, y: float) -> bool:
+        odd = False
+        for x1, y1, x2, y2 in self.sides:
+            if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+                odd = not odd
+        return odd
+
+    def touched_by(self, x0: float, y0: float, x1: float, y1: float) -> bool:
+        """Whether more than the slack of a straight line runs inside."""
+        left, right, front, back = self.box
+        if max(x0, x1) <= left or min(x0, x1) >= right or max(y0, y1) <= front or min(y0, y1) >= back:
+            return False
+        dx, dy = x1 - x0, y1 - y0
+        length = math.hypot(dx, dy)
+        cuts = [0.0, 1.0]
+        for ax, ay, bx, by in self.sides:
+            across = dx * (by - ay) - dy * (bx - ax)
+            if abs(across) > 1e-12:
+                t = ((ax - x0) * (by - ay) - (ay - y0) * (bx - ax)) / across
+                if 0 < t < 1:
+                    cuts.append(t)
+        cuts.sort()
+        return any((b - a) * length > _SLACK_MM and self._holds(x0 + dx * (a + b) / 2, y0 + dy * (a + b) / 2) for a, b in zip(cuts, cuts[1:]))
+
+
 def _arc(start, end, words: dict, clockwise: bool):
     """Points along an arc, close enough together that it cannot bulge between them by more than the slack. None if it has no centre."""
     x0, y0, x1, y1 = start[0], start[1], end[0], end[1]
@@ -96,10 +129,10 @@ def _arc(start, end, words: dict, clockwise: bool):
         sweep = 2 * math.pi
     step = 2 * math.acos(max(1 - _SLACK_MM / 2 / r, 0.0))
     n = min(max(int(sweep / step) + 1, 2), 5000)
-    # Where the arc reaches furthest along x and y is always looked at.
+    # Where the arc reaches furthest along x and y is always looked at. In order, so that the points can be joined up.
     turn = -1 if clockwise else 1
     extremes = [t for t in ((turn * (q * math.pi / 2 - a0)) % (2 * math.pi) for q in range(4)) if t < sweep]
-    return [(cx + r * math.cos(a0 + turn * t), cy + r * math.sin(a0 + turn * t)) for t in [sweep * i / n for i in range(1, n)] + extremes]
+    return [(cx + r * math.cos(a0 + turn * t), cy + r * math.sin(a0 + turn * t)) for t in sorted([sweep * i / n for i in range(1, n)] + extremes)]
 
 
 def check(
@@ -109,21 +142,25 @@ def check(
     max_nozzle: float,
     max_bed: float,
     *,
+    excluded: Iterable = (),
     klipper_like: bool = False,
     macros_expected: bool = False,
     tick: Callable[[], None] | None = None,
 ) -> Report:
-    """`klipper_like`: G90 / G91 leave the extruder alone. `macros_expected`: the printer's profile is known to hide steps in macros.
+    """`excluded`: areas nothing may be printed on. `klipper_like`: G90 / G91 leave the extruder alone. `macros_expected`: the printer's profile is known to hide steps in macros.
     `tick` is called now and then, and may raise to stop."""
     volume, report = _Volume(outline, height), Report()
+    kept_clear = [_KeptClear([tuple(p) for p in area]) for area in excluded]
     pos, e = [0.0, 0.0, 0.0], 0.0
     known = [False, False, False]  # whether each axis is somewhere the file has said
     xyz_abs = e_abs = True
     scale = 1.0
-    homed = moved_early = False
-    nozzle_ready = bed_ready = False
-    nozzles: dict[int, float] = {}
-    bed = 0.0
+    homed: set[str] = set()
+    moved_early = False
+    nozzles: dict[int, float] = {}  # what each is set to, and what it was last waited for at
+    nozzles_waited: dict[int, float] = {}
+    bed = bed_waited = 0.0
+    warm: set[int] = set()  # nozzles that were ready when the print itself began to use them; later changes are not waited for
     tool, printed, part, macro_in_start, macro_in_end = 0, 0.0, "body", False, False
     n = 0
 
@@ -132,6 +169,16 @@ def check(
 
     def unseen(what: str) -> None:
         report.unseen.setdefault(what, n)
+
+    def note_macro(line: str) -> None:
+        """Called for every line that is not a move, a heater or anything else we follow."""
+        nonlocal macro_in_start, macro_in_end, nozzles
+        if part in ("start", "end") and macro_in(line):
+            macro_in_start |= part == "start"
+            macro_in_end |= part == "end"
+            if part == "start":
+                nozzles = {k: v for k, v in nozzles.items() if v}  # "off" no longer holds: some turn it off and let the macro heat it
+            unseen("the printer's own code calls steps stored in the printer")
 
     def set_nozzle(value: float, which: int) -> None:
         if value > max_nozzle:
@@ -158,15 +205,14 @@ def check(
             line = line.split(None, 1)[1] if " " in line else ""
             if not line:
                 continue
-        found = _CODE.match(line)
+        found = CODE.match(line)
         if not found:
             if line.split()[0].upper() == "TURN_OFF_HEATERS":  # Klipper's own, not a stored macro
                 nozzles.clear()
                 bed = 0.0
                 continue
             # A macro stored in the printer. What it does cannot be seen, but the temperatures handed to it can.
-            macro_in_start |= part == "start"
-            macro_in_end |= part == "end"
+            note_macro(line)
             for name, value in _MACRO_VALUE.findall(line):
                 name, value = name.upper(), float(value)
                 heater = line.upper() if name in ("TARGET", "S", "TEMP") else name
@@ -197,16 +243,23 @@ def check(
                 value = words["E"] * scale
                 pushed = value - e if e_abs else value
                 e += pushed
-            if moves and not homed:
+            if moves and any(a in words and a not in homed for a in "XYZ"):
                 if part != "body":
                     moved_early = True
                 elif not (macros_expected or macro_in_start):
                     bad("moves before homing")
-            if pushed > 0 and not (nozzle_ready and bed_ready):
-                what = "prints before the nozzle and bed were waited for"
-                unseen(what) if macros_expected or macro_in_start else bad(what)
-            elif pushed > 0 and part == "body" and nozzles.get(tool) == 0:
+            if pushed > 0 and part == "body" and nozzles.get(tool) == 0:
                 bad("prints with the nozzle's heater off")
+            elif pushed > 0 and tool not in warm:
+                waited = nozzles_waited.get(tool, 0.0)
+                hot = waited > 0
+                if part == "body":  # the maker's own code pushes a little out at temperatures of its own
+                    hot = hot and waited >= nozzles.get(tool, 0.0) - _SLACK_C and (bed <= 0 or bed_waited >= bed - _SLACK_C)
+                    if hot:
+                        warm.add(tool)
+                if not hot:
+                    what = "prints before the nozzle and bed were waited for"
+                    unseen(what) if macros_expected or macro_in_start else bad(what)
             if moves:
                 path = []
                 if code in ("G2", "G3"):
@@ -228,13 +281,18 @@ def check(
                             unseen("the printer's own code moves beyond the plate")
                         break
                 if part == "body" and pushed > 0:
+                    x0, y0 = pos[0], pos[1]
+                    for x, y in [*path, (new[0], new[1])] if kept_clear else ():
+                        if any(area.touched_by(x0, y0, x, y) for area in kept_clear):
+                            report.problems.setdefault("prints on an area kept clear", (n, f"near X{x:.1f} Y{y:.1f}"))
+                        x0, y0 = x, y
                     printed += pushed
                     report.low = [min(a, b) for a, b in zip(report.low, new)]
                     report.high = [max(a, b) for a, b in zip(report.high, new)]
                 pos = new
         elif code == "G28":
-            homed = True
             axes = [a for a in "XYZ" if a in line[found.end() :].upper()] or "XYZ"
+            homed.update(axes)
             for i, axis in enumerate("XYZ"):
                 if axis in axes:
                     pos[i], known[i] = 0.0, False  # home is wherever the printer keeps it, until the next absolute move
@@ -254,6 +312,8 @@ def check(
                     if part == "body":
                         bad("changes where the printer thinks it is")
                     pos[i] = words[axis] * scale
+        elif code == "M98":
+            note_macro(line)
         elif code in ("G18", "G19"):
             bad("has arcs that are not level with the plate")
         elif found[1] in "Tt" and int(found[2]) < 20:
@@ -261,26 +321,25 @@ def check(
         elif code == "G10" and "S" in words and "P" in words:  # RepRapFirmware's way to set a tool's temperature
             set_nozzle(words["S"], int(words["P"]))
         elif code == "M116":  # and to wait for everything
-            nozzle_ready, bed_ready = True, True
+            nozzles_waited, bed_waited = dict(nozzles), bed
         elif code in ("M104", "M109"):
             value = words.get("S", words.get("R"))
+            which = int(words.get("T", tool))
             if value is not None:
-                set_nozzle(value, int(words.get("T", tool)))
-            if code == "M109" and any(nozzles.values()):
-                nozzle_ready = True
+                set_nozzle(value, which)
+            if code == "M109":
+                nozzles_waited[which] = nozzles.get(which, 0.0)
         elif code in ("M140", "M190"):
             value = words.get("S", words.get("R"))
             if value is not None:
                 set_bed(value)
             if code == "M190":
-                bed_ready = True
-        if part != "start" and not bed_ready and not bed:
-            bed_ready = True  # a bed that is not heated is not waited for
+                bed_waited = bed
 
     if not printed:
         n = 0
         bad("prints nothing")
-    if not homed:
+    if len(homed) < 3:
         what = "does not home the printer"
         unseen(what) if macros_expected or macro_in_start else bad(what)
     elif moved_early:
@@ -289,7 +348,7 @@ def check(
         what = "ends with a heater on"
         unseen(what) if macro_in_end else bad(what)
     if macros_expected:
-        unseen("the printer's own start code calls steps stored in the printer")
+        unseen("the printer's own code calls steps stored in the printer")
     return report
 
 
@@ -301,6 +360,8 @@ def explain(problems: dict) -> str:
             f"The print would leave the plate ({where[1]}). The outline, bed grip or supports around the part need more room: "
             "move it away from the edge, or turn them off."
         )
+    if what == "prints on an area kept clear":
+        return f"The outline, bed grip or supports around the part would be printed on an area this printer keeps clear ({where[1]}). Move the part, or turn them off."
     return f"The file was not safe to print, so it was thrown away: it {what}."
 
 

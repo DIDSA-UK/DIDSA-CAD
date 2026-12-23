@@ -3,7 +3,7 @@
 import pytest
 
 from app.slicer import gcode_check
-from app.slicer.settings import BODY_MARK, END_MARK, START_MARK
+from app.slicer.words import BODY_MARK, END_MARK, MAKER_MARK, START_MARK
 
 SQUARE = [[0, 0], [220, 0], [220, 220], [0, 220]]
 MIDDLE = [[-100, -100], [100, -100], [100, 100], [-100, 100]]
@@ -11,8 +11,12 @@ START = "G28\nM140 S60\nM104 S200\nM190 S60\nM109 S200\nG90\nM83"
 END = "M104 S0\nM140 S0"
 
 
+# What Orca writes before the start code.
+FIRST = "; HEADER\nM73 P0 R12\nM201 X500 Y500 Z100 E5000\nM203 X500 Y500 Z10 E50\nM204 P500 R500 T500"
+
+
 def check(body: str, start: str = START, end: str = END, outline=SQUARE, **options):
-    text = f"{START_MARK}\n{start}\n{BODY_MARK}\n{body}\n{END_MARK}\n{end}\n"
+    text = f"{FIRST}\n{START_MARK}\n{start}\n{BODY_MARK}\n{body}\n{END_MARK}\n{end}\n"
     return gcode_check.check(text.splitlines(True), outline, 250, 260, 100, **options)
 
 
@@ -33,6 +37,9 @@ def test_a_good_file_passes():
         (GOOD, START.replace("M109 S200\n", ""), END, "prints before the nozzle and bed"),
         (GOOD, START.replace("M190 S60\n", ""), END, "prints before the nozzle and bed"),
         (GOOD, START.replace("G28\n", ""), END, "moves before homing"),
+        (GOOD, START.replace("G28", "G28 X Y"), END, "moves before homing"),
+        (GOOD, START.replace("M109 S200", "M109 S150\nM104 S200"), END, "prints before the nozzle and bed"),  # waited, but not for long enough
+        (GOOD, "M190 S0\n" + START.replace("M190 S60\n", ""), END, "prints before the nozzle and bed"),
         ("G1 X50 Y50 Z0.2 F3000", START, END, "prints nothing"),
         (GOOD, START, "M140 S0", "ends with a heater on"),
         (GOOD, START, "M104 S0", "ends with a heater on"),
@@ -118,3 +125,38 @@ def test_it_can_be_stopped():
 
     with pytest.raises(Stop):
         gcode_check.check(["G1 X1\n"] * 30000, SQUARE, 250, 260, 100, tick=tick)
+
+
+def test_what_is_waited_for():
+    assert check(GOOD, START.replace("G28", "G28 X Y\nG28 Z")).verdict == "passed"
+    assert check(GOOD, START.replace("M140 S60\n", "").replace("M190 S60\n", ""), "M104 S0").verdict == "passed"  # no heated bed
+    assert check(GOOD + "\nM104 S230\nG1 X70 E1").verdict == "passed"  # hotter from the second layer on, as Orca does it
+
+
+def test_a_macro_in_the_start_is_partial_even_beside_plain_code():
+    assert check(GOOD, START + "\nSTART_PRINT").verdict == "partial"
+    assert check(GOOD, end=END + "\nEND_PRINT").verdict == "partial"
+    # Turned off, then left to the macro (Creality's Ender-3 V3, and Troodon on RepRapFirmware).
+    for macro in ("START_PRINT EXTRUDER_TEMP=220 BED_TEMP=55", 'M98 P"start_print.g" A55 C220'):
+        assert check(GOOD, f"M140 S0\nM104 S0\n{macro}\nM83", macros_expected=True).verdict == "partial"
+    assert check(GOOD, START + "\nSET_VELOCITY_LIMIT ACCEL=500\nset_pressure_advance ADVANCE=0.02").verdict == "passed"
+
+
+def test_areas_kept_clear():
+    corner = [[0, 0], [18, 0], [18, 28], [0, 28]]
+    ring = [[0, 0], [220, 0], [220, 220], [0, 220], [0, 0], [2, 2], [2, 218], [218, 218], [218, 2], [2, 2]]
+
+    def body(*points):
+        x, y = points[0]
+        return "\n".join([f"G1 X{x} Y{y} Z0.2", *(f"G1 X{x} Y{y} E1" for x, y in points[1:])])
+
+    what = "prints on an area kept clear"
+    assert check(body((30, 10), (30, 40), (18, 40), (18, 5)), excluded=[corner]).verdict == "passed"  # along its edge
+    assert what in check(body((30, 10), (10, 10)), excluded=[corner]).problems
+    report = check(body((30, 5), (5, 30)), excluded=[corner])  # only cuts across: neither end is inside
+    assert what in report.problems and "keeps clear" in gcode_check.explain(report.problems)
+    assert check("G1 X30 Y10 Z0.2\nG1 X10 Y10\nG1 X10 Y40\nG1 X20 Y40 E1", excluded=[corner]).verdict == "passed"  # crossing without printing
+    assert check(f"{MAKER_MARK}\nG1 X30 Y10 Z0.2\nG1 X10 Y10 E1\n{BODY_MARK}\n{GOOD}", excluded=[corner]).verdict == "passed"
+    assert what in check("G1 X25 Y5 Z0.2\nG2 X25 Y25 I0 J10 E1", excluded=[corner]).problems  # an arc that bulges into it
+    assert check(body((3, 3), (217, 3), (217, 217), (3, 217)), excluded=[ring]).verdict == "passed"
+    assert what in check(body((3, 3), (217, 3), (219, 217)), excluded=[ring]).problems

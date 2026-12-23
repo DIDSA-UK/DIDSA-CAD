@@ -10,14 +10,16 @@ from app.slicer import profiles
 from app.slicer.errors import SlicerError
 from app.slicer.models import usable
 from app.slicer.profiles import first, number
+from app.slicer.words import BODY_MARK, END_MARK, MAKER_MARK, START_MARK
 
 COLDEST_NOZZLE_C = 150
 _SCALED_SPEEDS = ("outer_wall_speed", "inner_wall_speed", "internal_solid_infill_speed", "top_surface_speed", "gap_infill_speed")
 _BRIM = {"off": "no_brim", "auto": "auto_brim", "on": "outer_only"}
+_BRIM_MM = 5
+# A heater command with a temperature of its own, which would win over the chosen one (four of re3D's filaments).
+_FIXED_HEAT = re.compile(r"^[ \t]*M(?:104|109|140|190)\b[^;\n]*\b[SR]\s*0*[1-9].*$", re.M)
 _SUPPORTS = {"off": "0", "on": "1"}
 
-# Comments put around the printer maker's own code, so that the file check can tell it from Orca's moves.
-START_MARK, BODY_MARK, MAKER_MARK, END_MARK = ";DIDSA_START", ";DIDSA_BODY", ";DIDSA_MAKER", ";DIDSA_END"
 _MAKERS_CODE = ("before_layer_change_gcode", "layer_change_gcode", "time_lapse_gcode", "change_filament_gcode")
 
 
@@ -150,6 +152,8 @@ def build(p: Profiles, chosen: Settings, limits) -> Profiles:
     process["enable_support"] = _SUPPORTS[chosen.supports]
     process["support_type"] = "tree(auto)"
     process["brim_type"] = _BRIM[chosen.bed_grip]
+    if chosen.bed_grip == "on" and not (number(process.get("brim_width")) or 0) > 0:
+        process["brim_width"] = str(_BRIM_MM)  # many profiles say 0, and then there would be none
     usual_speed = _speed(process)
     if usual_speed and usual_speed != chosen.speed_mm_s:
         for key in _SCALED_SPEEDS:
@@ -167,6 +171,7 @@ def build(p: Profiles, chosen: Settings, limits) -> Profiles:
     for key in profiles.PLATE_KEYS:  # the same on every kind of plate, and the plate named, so it cannot matter which one Orca takes
         filament[key] = _same_shape(filament.get(key), _text(round(chosen.bed_c)))
         filament[f"{key}_initial_layer"] = _same_shape(filament.get(f"{key}_initial_layer"), _text(round(first_layer)))
+    filament["filament_start_gcode"] = [_FIXED_HEAT.sub("", profiles.first_text(filament.get("filament_start_gcode")))]
     process["curr_bed_type"] = profiles.ONE_PLATE
 
     for data in (process, filament):  # which fit has been settled (`profiles.fits`); Orca's command line does not know the general filaments' way

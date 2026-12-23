@@ -46,6 +46,7 @@ def test_the_bracket(tmp_path):
         stl([((0, 0, float("nan")), (1, 0, 0), (0, 1, 0))]),
         text_stl(box())[:-150],
         b"solid x\nfacet normal 0 0 1\nouter loop\nvertex 1 2 3\nvertex 1 2 3\nendloop\nendfacet\n" + b" " * 100,
+        b"solid x\n" + b"vertex 0 0 0\n" * 100,
         b"solid x\nfacet\nouter loop\nvertex 1 2 three\n" + b" " * 100,
     ],
 )

@@ -204,17 +204,17 @@ class Slicer:
         if sum(m.info.triangles for m, _ in parts) * models.TRIANGLE.itemsize > MAX_MODEL_BYTES:
             raise SlicerError("too_large", "The parts have too much detail to slice together.", "items")
 
-        room, clear = _skirt_mm(ready.process), True
+        room, placed = _skirt_mm(ready.process), []
         for i, (model, matrix) in enumerate(parts):
             if not model.info.closed:
                 raise SlicerError("mesh_open", "The model has holes in its surface, so the slicer cannot tell inside from outside.", f"items[{i}]")
             try:
-                placed = models.check_place(model.path, matrix, printer, f"items[{i}]")
+                placed.append(models.check_place(model.path, matrix, printer, f"items[{i}]"))
             except FileNotFoundError:
                 raise _expired(f"items[{i}]") from None
-            clear = clear and _has_room(printer, placed, room)
-        if room and not clear:
-            # The line Orca draws round the parts first would leave the plate, though the parts themselves fit.
+        everything = models.Placed(np.min([p.low for p in placed], 0), np.max([p.high for p in placed], 0))
+        if room and not _has_room(printer, everything, room):
+            # The line Orca draws round all the parts first would leave the plate or cross an area kept clear, though the parts themselves fit.
             ready.process["skirt_loops"] = "0"
         return Order(printer, ready, parts)
 
@@ -346,6 +346,7 @@ class Slicer:
                 printer.height_mm,
                 printer.limits.max_nozzle_c,
                 printer.limits.max_bed_c,
+                excluded=printer.excluded,
                 klipper_like=printer.klipper_like,
                 macros_expected=not printer.checked,
                 tick=tick,
