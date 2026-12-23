@@ -87,7 +87,14 @@ class StoreCommitConflict extends StoreError {
   final List<Map<String, dynamic>> conflicts;
 }
 
-/// The store could not be reached (no network, refused, timed out, TLS). Not a store answer.
+/// Another store than the one the project is filed for answers at the address in use (`RemoteStorageService`): nothing is sent to it, and
+/// nothing it said is kept.
+class StoreIsAnother extends StoreError {
+  StoreIsAnother(String detail) : super(0, 'another_store', detail);
+}
+
+/// The store could not be reached (no network, refused, timed out, TLS), or something in front of it answered instead of it. Not a store
+/// answer.
 class StoreUnreachable implements Exception {
   StoreUnreachable(this.cause);
 
@@ -339,9 +346,16 @@ class StoreClient {
     return const {};
   }
 
+  /// Whether something in front of the store answered in its place, because the store is stopped, starting or switched off: the server's
+  /// front door (502, or 404 with a line of text), or a tunnel (Cloudflare's 520 to 530). The store never says any of these itself, and its
+  /// 404 always is JSON that says what was not found.
+  static bool _isNotTheStores(int status, Map<String, dynamic> body) =>
+      const {502, 503, 504}.contains(status) || (status >= 520 && status <= 530) || (status == 404 && body['error'] == null && body['detail'] == null);
+
   /// Throws the typed error for a non-2xx answer. [commit] is true for the commit call (its 409 lists clashes).
   Never _fail(http.Response response, {bool commit = false}) {
     final body = _json(response);
+    if (_isNotTheStores(response.statusCode, body)) throw StoreUnreachable('HTTP ${response.statusCode} from something in front of the store');
     final code = (body['error'] as String?) ?? '';
     var detail = (body['detail'] as String?) ?? '';
     final status = response.statusCode;

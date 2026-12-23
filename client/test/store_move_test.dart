@@ -935,8 +935,8 @@ void main() {
       net.down.add(_old);
       await type(_new);
       await sendHere();
-      net.stores['http://third'] = store;
-      for (final address in ['http://third', _new, 'http://third']) {
+      net.stores['http://pi:9000'] = store;
+      for (final address in ['http://pi:9000', _new, 'http://pi:9000']) {
         await type(address);
         expect(await mover.leftBehind(), {_old: {'Gearbox'}}, reason: address);
       }

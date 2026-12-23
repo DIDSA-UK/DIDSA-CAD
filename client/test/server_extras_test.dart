@@ -45,10 +45,18 @@ void main() {
       expect(health.addressOf(ServerExtra.store, 'https://host.test/didsa/'), 'https://host.test/didsa/store');
     });
 
-    test('the old project_store and session_hub fields are complete addresses and come first', () {
-      final health = _health({'services': _all, 'project_store': ' https://store.test/ ', 'session_hub': 'wss://hub.test'});
+    test("the server's own address comes before the complete ones of the old fields, which the server's key may not be sent to", () {
+      final health = _health({'services': _all, 'project_store': 'http://cad.test:8200', 'session_hub': 'wss://hub.test'});
+      expect(health.addressOf(ServerExtra.store, 'https://cad.test'), 'https://cad.test/store');
+      expect(health.addressOf(ServerExtra.sessions, 'https://cad.test'), 'wss://cad.test/sessions');
+    });
+
+    test('the old project_store and session_hub fields: when the server lists no path, or they are at its own address', () {
+      final health = _health({'services': {'browser': '/browser'}, 'project_store': ' https://store.test/ ', 'session_hub': 'wss://hub.test'});
       expect(health.addressOf(ServerExtra.store, 'https://cad.test'), 'https://store.test');
       expect(health.addressOf(ServerExtra.sessions, 'https://cad.test'), 'wss://hub.test');
+      expect(_health({'services': _all, 'project_store': 'https://cad.test/files'}).addressOf(ServerExtra.store, 'https://cad.test'), 'https://cad.test/files');
+      expect(_health({'project_store': 'not an address'}).addressOf(ServerExtra.store, 'https://cad.test'), isNull);
       expect(health.addressOf(ServerExtra.browser, 'https://cad.test'), 'wss://cad.test/browser');
     });
 
@@ -180,10 +188,39 @@ void main() {
       expect(ApiConfig.relayUrl, 'wss://cad.test/browser', reason: 'nothing was saved for it');
     });
 
-    test('a key of its own saved with no address yet is used with the address found', () async {
-      await _prefs({'project_store_api_key': 'store-key'});
+    test('a key left behind by an address that was cleared is not sent to the address found next', () async {
+      await _prefs({'project_store_api_key': 'old-key', 'session_hub_api_key': 'old-key', 'browser_relay_api_key': 'old-key'});
       await _connect('https://cad.test', 'server-key');
-      expect(ApiConfig.effectiveStoreApiKey, 'store-key');
+      for (final extra in ServerExtra.values) {
+        expect(ApiConfig.keyOf(extra), 'server-key', reason: '$extra');
+      }
+      await ApiConfig.load();
+      expect(ApiConfig.storeApiKey, '', reason: 'on the disk too');
+    });
+
+    test('clearing an address clears its key', () async {
+      await _prefs();
+      await ApiConfig.saveStore(storeUrl: 'http://pi:8200', storeApiKey: 'store-key');
+      await ApiConfig.saveStore(storeUrl: '', storeApiKey: 'store-key');
+      await ApiConfig.saveHub(hubUrl: '', hubApiKey: 'hub-key');
+      await ApiConfig.saveRelay(relayUrl: ' ', relayApiKey: 'relay-key');
+      expect([ApiConfig.storeApiKey, ApiConfig.hubApiKey, ApiConfig.relayApiKey], ['', '', '']);
+    });
+
+    test("the server's key typed as an extra's own does not outlive a change of the server's key; a real own key does", () async {
+      await _prefs({
+        'project_store_url': 'https://cad.test/store', 'project_store_api_key': 'server-key', // as an earlier version saved it
+        'session_hub_url': 'wss://cad.test/sessions', 'session_hub_api_key': 'hub-key',
+        'browser_relay_url': 'wss://cad.test:8100', 'browser_relay_api_key': 'server-key', // another port: the server's key is never sent there by itself
+      });
+      await _connect('https://cad.test', 'server-key');
+      await ApiConfig.save(baseUrl: 'https://cad.test', apiKey: 'new-key');
+      expect(ApiConfig.keyOf(ServerExtra.store), 'new-key');
+      expect(ApiConfig.keyOf(ServerExtra.sessions), 'hub-key');
+      expect(ApiConfig.keyOf(ServerExtra.browser), 'server-key');
+      await ApiConfig.saveStore(storeUrl: 'https://cad.test/store', storeApiKey: 'new-key');
+      expect(ApiConfig.storeApiKey, '', reason: 'sent there anyway');
+      expect(ApiConfig.effectiveStoreApiKey, 'new-key');
     });
 
     test('a key typed for a found address counts as typed, and the address stays the found one', () async {

@@ -16,6 +16,10 @@
 /// * **[sync]** asks the change feed from the saved cursor first (a small answer; "nothing changed" costs no tree), flags queued
 ///   saves the feed shows are now stale, refreshes cached copies of files others changed, then sends the queue as one commit.
 ///
+/// * **Another store at the address in use** (made anew, or another one started there) is sent nothing, and nothing it says is kept, until
+///   the right one answers again or the user has settled it with "Save and check": the version numbers are plain numbers, so "replace
+///   version 3" meant for one store can match another file in the other. [_checkStore] asks. Meanwhile the project works as offline.
+///
 /// No store statuses are handled by the callers above: each becomes a `StorageException` (a clash a `SyncConflictException`).
 library;
 
@@ -54,7 +58,10 @@ const int kChunkRetries = 3;
 
 /// What a status chip shows for one server project.
 class SyncSummary {
-  const SyncSummary({this.online, this.toSend = 0, this.clash = 0, this.lastSyncedAt, this.keptCopies = 0, this.problems = const {}});
+  const SyncSummary({this.online, this.toSend = 0, this.clash = 0, this.lastSyncedAt, this.keptCopies = 0, this.problems = const {}, this.otherStore});
+
+  /// Not null: another store than this project's answers at the address in use, so nothing is sent or fetched; this says it to the user.
+  final String? otherStore;
 
   /// null: the store has not been called yet this session.
   final bool? online;
@@ -78,10 +85,11 @@ class SyncSummary {
       other.clash == clash &&
       other.lastSyncedAt == lastSyncedAt &&
       other.keptCopies == keptCopies &&
+      other.otherStore == otherStore &&
       other.problems.length == problems.length;
 
   @override
-  int get hashCode => Object.hash(online, toSend, clash, lastSyncedAt, keptCopies, problems.length);
+  int get hashCode => Object.hash(online, toSend, clash, lastSyncedAt, keptCopies, otherStore, problems.length);
 }
 
 /// What one [RemoteStorageService.sync] did.
@@ -129,9 +137,14 @@ class _Mutex {
 /// The store does not list `uploads.chunked` (it predates S4): a big file cannot be sent.
 class _NoChunking implements Exception {}
 
+/// Whether the store that answered at [address] with [identity] is the one that what is filed under [name] was made for.
+typedef StoreCheck = Future<bool> Function(String address, String name, StoreIdentity identity);
+
 class RemoteStorageService implements StorageService, PartIdIndex {
+  /// [isItsStore]: default, what the app has learnt about its stores (`ApiConfig.storeIdOf`); with [settings] of one's own, no check.
   RemoteStorageService({
     StoreSettings Function()? settings,
+    StoreCheck? isItsStore,
     http.Client? httpClient,
     SyncStore? syncStore,
     FileCache? fileCache,
@@ -143,6 +156,7 @@ class RemoteStorageService implements StorageService, PartIdIndex {
     int Function()? cacheLimitBytes,
   })  : _cacheLimitBytes = cacheLimitBytes ?? _cacheLimitFromConfig,
          _settings = settings ?? _settingsFromConfig,
+         _isItsStore = isItsStore ?? (settings == null ? _isItsStoreFromConfig : null),
         _httpClient = httpClient,
         _store = syncStore ?? SyncStore(),
         _cache = fileCache ?? FileCache(),
@@ -156,7 +170,19 @@ class RemoteStorageService implements StorageService, PartIdIndex {
         name: ApiConfig.storeName,
       );
 
+  static Future<bool> _isItsStoreFromConfig(String address, String name, StoreIdentity identity) async {
+    final known = ApiConfig.storeIdOf(name) ?? ApiConfig.storeIdOf(ApiConfig.storeNameOf(address));
+    if (known != null) return known == identity.id;
+    try {
+      await ApiConfig.rememberStoreId(address, identity.id);
+    } catch (_) {
+      // Settings that cannot be written must not stop a save. It is learnt the next time.
+    }
+    return true;
+  }
+
   final StoreSettings Function() _settings;
+  final StoreCheck? _isItsStore;
   final http.Client? _httpClient;
   final SyncStore _store;
   final FileCache _cache;
@@ -232,6 +258,49 @@ class RemoteStorageService implements StorageService, PartIdIndex {
 
   Future<T> _callFor<T>(ServerProjectRoot root, Future<T> Function(StoreClient client) action) => _call(root.serverUrl, action);
 
+  /// Whether the store at the address is still the one called [name], asked **now**: right before anything is sent, and after an answer
+  /// before it is kept. Throws [StoreIsAnother] when it is another one. No answer: not known, so [StoreUnreachable], and the callers wait.
+  /// A store that does not say which one it is, or never did, is not held up.
+  Future<void> _checkStore(StoreClient client, String name) async {
+    final isItsStore = _isItsStore;
+    if (isItsStore == null) return;
+    final StoreIdentity? identity;
+    try {
+      identity = (await client.health()).identity;
+    } on StoreError catch (error) {
+      if (ApiConfig.storeIdOf(name) == null) return;
+      // Not a file that was not found: whatever answers there, it is not the store.
+      if (error is StoreNotFound) throw StoreUnreachable(error);
+      rethrow;
+    }
+    if (identity == null || await isItsStore(client.settings.url, name, identity)) {
+      _otherStore.remove(name);
+      return;
+    }
+    throw StoreIsAnother(
+      _otherStore[name] = 'Another storage answers at ${client.settings.url} than the one your projects here are kept for. Nothing is sent to it '
+          'or fetched from it until you open Storage and press "Save and check", or the right one is back. Your changes are kept on this device.',
+    );
+  }
+
+  /// By store name: why nothing goes to or comes from the store that answers there ([_checkStore]).
+  final Map<String, String> _otherStore = {};
+
+  /// What the store called [name] says to [ask], given only when it is that store that answers right after it.
+  Future<T> _ask<T>(String name, Future<T> Function(StoreClient client) ask) => _call(name, (client) async {
+        final T answer;
+        try {
+          answer = await ask(client);
+        } on StoreAuthError {
+          rethrow;
+        } on StoreError {
+          await _checkStore(client, name); // "No such file" from another store says nothing about this one's.
+          rethrow;
+        }
+        await _checkStore(client, name);
+        return answer;
+      });
+
   /// The root for [project] on the store set in the server settings.
   ServerProjectRoot rootFor(String project) => ServerProjectRoot(serverUrl: _storeName, project: project);
 
@@ -242,7 +311,7 @@ class RemoteStorageService implements StorageService, PartIdIndex {
   /// `GET /projects`. Throws `StoreOfflineException` when the store cannot be reached.
   Future<List<StoreProject>> listProjects() async {
     try {
-      return await _call(_storeName, (client) => client.listProjects());
+      return await _ask(_storeName, (client) => client.listProjects());
     } on StoreUnreachable catch (error) {
       throw StoreOfflineException('The project store could not be reached.', cause: error);
     } on StoreError catch (error) {
@@ -254,7 +323,10 @@ class RemoteStorageService implements StorageService, PartIdIndex {
   Future<ServerProjectRoot> createProject(String name) async {
     final root = rootFor(name.trim());
     try {
-      await _call(root.serverUrl, (client) => client.createProject(name.trim()));
+      await _callFor(root, (client) async {
+        await _checkStore(client, root.serverUrl);
+        await client.createProject(name.trim());
+      });
     } on StoreUnreachable catch (error) {
       throw StoreOfflineException('The project store could not be reached.', cause: error);
     } on StoreError catch (error) {
@@ -305,6 +377,7 @@ class RemoteStorageService implements StorageService, PartIdIndex {
       lastSyncedAt: state.lastSyncedAt,
       keptCopies: state.mine.length,
       problems: {for (final e in _problems(root.persistedKey).entries) e.key: e.value},
+      otherStore: _otherStore[root.serverUrl],
     );
   }
 
@@ -353,7 +426,7 @@ class RemoteStorageService implements StorageService, PartIdIndex {
     if (!force && at != null && _clock().difference(at) < treeTtl) return _online[key] ?? true;
     final state = await _store.load(root);
     try {
-      final tree = await _callFor(root, (client) => client.tree(root.project));
+      final tree = await _ask(root.serverUrl, (client) => client.tree(root.project));
       state.tree
         ..clear()
         ..addAll({for (final f in tree.files) f.path: f});
@@ -368,9 +441,19 @@ class RemoteStorageService implements StorageService, PartIdIndex {
       _setOnline(root, false);
       await _publish(root);
       return false;
+    } on StoreIsAnother {
+      _treeAt[key] = _clock();
+      await _publishStopped(root);
+      return false;
     } on StoreError catch (error) {
       throw _asStorage(error);
     }
+  }
+
+  /// [StoreIsAnother]: from here on as offline, with the reason in the summary.
+  Future<void> _publishStopped(ServerProjectRoot root) async {
+    _setOnline(root, false);
+    await _publish(root);
   }
 
   @override
@@ -407,7 +490,7 @@ class RemoteStorageService implements StorageService, PartIdIndex {
       if (queued != null) return queued;
     }
     try {
-      final fetched = await _callFor(root, (client) => client.getFile(root.project, path));
+      final fetched = await _ask(root.serverUrl, (client) => client.getFile(root.project, path));
       _setOnline(root, true);
       await _noteRead(root, state, path, fetched);
       return fetched.bytes;
@@ -417,6 +500,11 @@ class RemoteStorageService implements StorageService, PartIdIndex {
       final cached = await _cache.get(root, path);
       if (cached != null) return cached.bytes;
       throw StoreOfflineException('$path is not available offline: the project store cannot be reached and this device has no copy.');
+    } on StoreIsAnother catch (error) {
+      unawaited(_publishStopped(root));
+      final cached = await _cache.get(root, path);
+      if (cached != null) return cached.bytes;
+      throw _asStorage(error, path: path);
     } on StoreNotFound {
       throw StorageException('File not found: $path');
     } on StoreError catch (error) {
@@ -476,6 +564,7 @@ class RemoteStorageService implements StorageService, PartIdIndex {
     final online = await _ensureTree(server);
     final state = await _store.load(server);
     if (!online && state.tree.isEmpty && state.queue.isEmpty) {
+      if (_otherStore[server.serverUrl] case final why?) throw StorageException(why);
       throw StoreOfflineException('The project store cannot be reached and this device has no copy of ${server.project}.');
     }
     final paths = {...state.tree.keys, ...state.queue.keys};
@@ -540,22 +629,27 @@ class RemoteStorageService implements StorageService, PartIdIndex {
       queuedIds[path] = bytes == null ? null : _partIdOfBytes(bytes);
     }
     try {
-      final found = await _callFor(root, (client) => client.parts(root.project, partId));
+      final found = await _ask(root.serverUrl, (client) => client.parts(root.project, partId));
       _setOnline(root, true);
       paths.addAll(found.map((f) => f.path).where((path) => !state.queue.containsKey(path)));
     } on StoreUnreachable {
       _setOnline(root, false);
-      // Offline: the file list kept at the last contact carries each file's id.
-      paths.addAll([
-        for (final f in state.tree.values)
-          if (f.partId == partId && !state.queue.containsKey(f.path)) f.path,
-      ]);
+      paths.addAll(_listedWithPartId(state, partId));
+    } on StoreIsAnother {
+      await _publishStopped(root);
+      paths.addAll(_listedWithPartId(state, partId));
     } on StoreError catch (error) {
       throw _asStorage(error);
     }
     paths.addAll([for (final e in queuedIds.entries) if (e.value == partId) e.key]);
     return paths.toList()..sort();
   }
+
+  /// Offline: the file list kept at the last contact carries each file's id.
+  static Iterable<String> _listedWithPartId(ProjectSyncState state, String partId) => [
+        for (final f in state.tree.values)
+          if (f.partId == partId && !state.queue.containsKey(f.path)) f.path,
+      ];
 
   // ------------------------------------------------------------------------------------------ writes
 
@@ -590,10 +684,10 @@ class RemoteStorageService implements StorageService, PartIdIndex {
       final entry = await _stage(server, state, relativePath, bytes, baseVersion, haveBase: baseVersion != null);
       if (bytes.length > chunkThresholdBytes) return _writeBig(server, state, relativePath, entry);
       try {
-        final info = await _callFor(
-          server,
-          (client) => client.putFile(server.project, relativePath, bytes, ifMatch: entry.baseVersion),
-        );
+        final info = await _callFor(server, (client) async {
+          await _checkStore(client, server.serverUrl);
+          return client.putFile(server.project, relativePath, bytes, ifMatch: entry.baseVersion);
+        });
         _setOnline(server, true);
         await _recordWritten(server, state, info, bytes);
         await _publish(server);
@@ -611,6 +705,9 @@ class RemoteStorageService implements StorageService, PartIdIndex {
         }
         _setOnline(server, false);
         await _publish(server);
+        return _handle(server, state, relativePath);
+      } on StoreIsAnother {
+        await _publishStopped(server); // it stays queued, as offline
         return _handle(server, state, relativePath);
       } on StoreTooLarge catch (error) {
         if (!error.fromStore) return _writeBig(server, state, relativePath, entry); // a tunnel refused the body: try it in pieces
@@ -745,6 +842,7 @@ class RemoteStorageService implements StorageService, PartIdIndex {
     final uploads = _uploads.putIfAbsent(key, () => {});
     try {
       return await _callFor(root, (client) async {
+        await _checkStore(client, root.serverUrl);
         var retried = false;
         while (true) {
           final changes = <StoreCommitChange>[];
@@ -785,6 +883,7 @@ class RemoteStorageService implements StorageService, PartIdIndex {
             await _store.save(root);
             return const CommitOutcome();
           }
+          await _checkStore(client, root.serverUrl); // the uploads may have taken long
           try {
             final result = await client.commit(root.project, changes, message: message);
             _setOnline(root, true);
@@ -830,6 +929,9 @@ class RemoteStorageService implements StorageService, PartIdIndex {
     } on StoreUnreachable {
       _setOnline(root, false);
       await _publish(root);
+      return CommitOutcome(queued: [for (final entry in entries) entry.path]);
+    } on StoreIsAnother {
+      await _publishStopped(root);
       return CommitOutcome(queued: [for (final entry in entries) entry.path]);
     } on StoreError catch (error) {
       for (final entry in entries) {
@@ -959,10 +1061,10 @@ class RemoteStorageService implements StorageService, PartIdIndex {
       if (state.tree.containsKey(newPath)) throw StorageException('A file already exists at $newPath');
       final base = state.bases[relativePath]?.version ?? listed.version;
       try {
-        final result = await _callFor(
-          server,
-          (client) => client.commit(server.project, [StoreCommitChange.move(path: relativePath, to: newPath, baseVersion: base)]),
-        );
+        final result = await _callFor(server, (client) async {
+          await _checkStore(client, server.serverUrl);
+          return client.commit(server.project, [StoreCommitChange.move(path: relativePath, to: newPath, baseVersion: base)]);
+        });
         _setOnline(server, true);
         for (final file in result.files) {
           if (file['deleted'] == true) {
@@ -1063,7 +1165,7 @@ class RemoteStorageService implements StorageService, PartIdIndex {
     }
     if (clash != null && clash.reason == 'path_conflict') return;
     try {
-      final fetched = await _callFor(root, (client) => client.getFile(root.project, path));
+      final fetched = await _ask(root.serverUrl, (client) => client.getFile(root.project, path));
       _setOnline(root, true);
       final info = StoreFile(
         path: path,
@@ -1171,9 +1273,12 @@ class RemoteStorageService implements StorageService, PartIdIndex {
     final refreshed = <String>[];
     try {
       await _callFor(root, (client) async {
+        final name = root.serverUrl;
+        await _checkStore(client, name);
         final cursor = state.cursor;
         if (cursor == null) {
           final tree = await client.tree(root.project);
+          await _checkStore(client, name);
           state.tree
             ..clear()
             ..addAll({for (final f in tree.files) f.path: f});
@@ -1196,6 +1301,7 @@ class RemoteStorageService implements StorageService, PartIdIndex {
           if (error.code != 'bad_cursor') rethrow;
           // A cursor the store does not know (the store was restored from a backup, say): compare with the whole tree instead.
           final tree = await client.tree(root.project);
+          await _checkStore(client, name);
           state.tree
             ..clear()
             ..addAll({for (final f in tree.files) f.path: f});
@@ -1218,10 +1324,13 @@ class RemoteStorageService implements StorageService, PartIdIndex {
         }
         if (latest.isNotEmpty) {
           final tree = await client.tree(root.project);
+          await _checkStore(client, name);
           state.tree
             ..clear()
             ..addAll({for (final f in tree.files) f.path: f});
           _treeAt[key] = _clock();
+        } else if (since != cursor) {
+          await _checkStore(client, name);
         }
         final touched = _touched.putIfAbsent(key, () => {});
         for (final change in latest.values) {
@@ -1246,6 +1355,7 @@ class RemoteStorageService implements StorageService, PartIdIndex {
           if (change.op == 'put' && !touched.contains(change.path) && await _cache.get(root, change.path) != null) {
             try {
               final fetched = await client.getFile(root.project, change.path);
+              await _checkStore(client, name);
               state.bases[change.path] = StoreFile(
                 path: change.path,
                 version: fetched.version,
@@ -1257,6 +1367,7 @@ class RemoteStorageService implements StorageService, PartIdIndex {
               await _cache.put(root, change.path, fetched.bytes, serverVersion: fetched.version);
               refreshed.add(change.path);
             } on StoreNotFound {
+              await _checkStore(client, name);
               // Deleted again since.
             }
           } else if (change.op != 'put' && !touched.contains(change.path)) {
@@ -1273,6 +1384,9 @@ class RemoteStorageService implements StorageService, PartIdIndex {
       _setOnline(root, false);
       await _publish(root);
       return const SyncReport(reachable: false);
+    } on StoreIsAnother catch (error) {
+      await _publishStopped(root);
+      return SyncReport(reachable: true, error: error.detail);
     } on StoreError catch (error) {
       await _publish(root);
       return SyncReport(reachable: true, error: _asStorage(error).message);
@@ -1293,7 +1407,8 @@ class RemoteStorageService implements StorageService, PartIdIndex {
     try {
       final outcome = await _sendQueue(root, state, retryClashes: false);
       await _publish(root);
-      return SyncReport(reachable: outcome.queued.isEmpty, sent: outcome.sent, refreshed: refreshed);
+      final stopped = outcome.queued.isEmpty ? null : _otherStore[root.serverUrl];
+      return SyncReport(reachable: outcome.queued.isEmpty || stopped != null, error: stopped, sent: outcome.sent, refreshed: refreshed);
     } on SyncConflictException catch (error) {
       return SyncReport(reachable: true, conflicts: error.conflicts, refreshed: refreshed);
     } on StorageException catch (error) {
@@ -1394,6 +1509,7 @@ class RemoteStorageService implements StorageService, PartIdIndex {
   /// A store status turned into the message a person reads. A 428 is this client's own bug (it always sends a precondition).
   StorageException _asStorage(StoreError error, {String? path}) {
     final where = path == null ? '' : '$path: ';
+    if (error is StoreIsAnother) return StorageException(error.detail, cause: error);
     if (error is StoreAuthError) {
       return StorageException(
         'The project store refused the key (401). It has a key of its own: type it on the Storage screen, under Advanced.',

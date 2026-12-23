@@ -56,6 +56,10 @@ Future<ExtraStatus> _describe(
     return line(saved.isEmpty || isAtServersOrigin(saved, serverUrl) ? 'off on this server' : 'off on this server. This app still uses $saved');
   }
   if (saved.toLowerCase() != offered.toLowerCase()) {
+    if (ApiConfig.keyOf(extra).isEmpty) {
+      return line('on at $offered, but this app has $saved, with no key for it: type the key under ${_whereToType[extra]}, or clear that '
+          'address there and connect again');
+    }
     final canMove = extra == ServerExtra.store && health.ownAddressOf(extra, serverUrl) != null;
     return line("on. This app keeps using $saved${canMove ? '. To use the server\'s own address, go to Storage' : ''}");
   }

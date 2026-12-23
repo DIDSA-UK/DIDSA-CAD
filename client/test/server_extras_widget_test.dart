@@ -311,7 +311,7 @@ void main() {
       await _settle(tester);
       await tester.tap(find.text('Continue'));
       await _settle(tester);
-      await ApiConfig.moveStore(address: own, id: net.stores[own]!.storeId!);
+      await ApiConfig.moveStore(address: own, id: net.stores[own]!.storeId!, ownKey: ApiConfig.storeApiKey);
       net.stores[old]!.offline = true;
       await remote.writeFile(root, 'Part.didsa', Uint8List.fromList([1]));
       await tester.pump();
@@ -325,7 +325,7 @@ void main() {
     testWidgets('afterwards the pairing code holds the address now in use, or leaves it to the headset', (tester) async {
       await tester.binding.setSurfaceSize(const Size(500, 2000));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      await ApiConfig.moveStore(address: own, id: 'store-id-1');
+      await ApiConfig.moveStore(address: own, id: 'store-id-1', ownKey: ApiConfig.storeApiKey);
       Future<Map<String, String>> code() async {
         await tester.pumpWidget(MaterialApp(home: HeadsetPairingScreen(key: UniqueKey(), httpClient: MockClient((_) async => http.Response('{}', 200)))));
         await _settle(tester);
