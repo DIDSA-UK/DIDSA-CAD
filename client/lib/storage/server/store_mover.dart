@@ -279,12 +279,9 @@ class StoreMover {
       return _link(url, key, identity, there, name: maybe, seenAt: seenAt, not: not, ask: _sameId(url, seenAt));
     }
 
-    // None the app knows. It may have the address's own name when nothing is, or may come to be, filed for another store under that.
-    if (!not.contains(own)) {
-      if (ownId == null) return TypedAddress(answer: there, name: own);
-      final onlyHere = own == url && ApiConfig.storeAddressesOf(own).every((address) => address == url);
-      if (onlyHere && !RemoteStorageService.namesInUse.contains(own) && !await _holdsUnsent(own)) return TypedAddress(answer: there, name: own);
-    }
+    // None the app knows. The address's own name is not for it when that belongs to another store: the versions, copies and changes filed
+    // there would be taken for this one's.
+    if (ownId == null && !not.contains(own)) return TypedAddress(answer: there, name: own);
     return TypedAddress(
       answer: there,
       name: ApiConfig.newStoreName(url, id, not: {...not, own}),
@@ -431,22 +428,22 @@ class StoreMover {
   }
 
   /// Files the changes for the storage in use. Only for a [check] whose question, if any, the user answered with yes. No name changes, and
-  /// nothing else filed under [name] does. Returns the projects of which something had to stay; they are still listed.
-  Future<Set<String>> takeOver(String name, TakeOverAllowed check) async {
-    final stayed = <String>{};
+  /// nothing else filed under [name] does. Returns the projects of which something had to stay, and why; they are still listed.
+  Future<Map<String, String>> takeOver(String name, TakeOverAllowed check) async {
+    final stayed = <String, String>{};
     for (final project in check.projects) {
       try {
         if (check.missing.contains(project)) {
           await _call(check.address, ApiConfig.effectiveStoreApiKey, (client) => client.createProject(project));
         }
-        final all = await _syncStore.handOver(
+        final why = await _syncStore.handOver(
           ServerProjectRoot(serverUrl: name, project: project),
           ServerProjectRoot(serverUrl: ApiConfig.storeName, project: project),
           sameStore: check.isProved,
         );
-        if (!all) stayed.add(project);
-      } catch (_) {
-        stayed.add(project); // One that cannot be made there, or read here, must not hold up the others.
+        if (why != null) stayed[project] = why;
+      } catch (error) {
+        stayed[project] = error is StoreError ? error.detail : '$error'; // One that cannot be made there, or read here, must not hold up the others.
       }
     }
     return stayed;

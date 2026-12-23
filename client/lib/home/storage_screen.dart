@@ -162,7 +162,8 @@ class _StorageScreenState extends State<StorageScreen> {
             final stayed = await _mover.takeOver(name, check as TakeOverAllowed);
             if (stayed.isNotEmpty) {
               return (
-                text: 'Not everything could be handed over for ${stayed.join(', ')}. What could not is kept, and still listed. The rest is sent when you open the project.',
+                text: 'Not everything could be handed over. ${[for (final MapEntry(key: project, value: why) in stayed.entries) '$project: $why.'].join(' ')} '
+                    'What could not is kept, and still listed. The rest is sent when you open its project.',
                 isError: true,
               );
             }

@@ -129,7 +129,7 @@ class ApiConfig {
   }
 
   /// **Which store a name belongs to:** the ID (`store_id` of its `/health`) of the store the work filed under [name] was made for. Learnt
-  /// at the first answer, and from then on it changes only when the user says that one store took the place of another. Null: never learnt.
+  /// at the first answer, and it never changes: another store gets another name ([newStoreName]). Null: never learnt.
   static String? storeIdOf(String name) => _storeIds[name];
 
   /// The names that belong to the store with this ID. More than one when an app used two of its addresses before they could be compared.

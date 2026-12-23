@@ -141,7 +141,7 @@ A new user has none of this to do.
 
 - **The store's `/health` gains `store_id` and `instance`.** The same `instance` at both addresses, asked now, is the only proof. The same ID with another `instance` is a copy (asked twice, in case the store had just been started again).
 - **The app keeps two tables, address to name and name to ID** (`ApiConfig.storeNameOf` and `storeIdOf`, setting `project_store_names`). A store's name is the address it was first known by, and everything on the device is filed under it. A move writes the name first, the address last.
-- **A name belongs to one store ID.** It is never given to an address that answers with another ID, and its ID changes only when nothing unsent is filed for the store it had.
+- **A name belongs to one store ID.** It is never given to an address that answers with another ID, and its ID never changes.
 - **"Use the server's address"** is on the Storage screen. The rules are `client/lib/storage/server/store_mover.dart`. The new address gets the storage's own key only when the button is pressed, and an address with no key is not asked.
 - **Typing an address by hand** goes through the same check before it is saved, so with a slow or absent server the Storage screen waits up to about 8 seconds an answer, and cannot be left meanwhile.
 
@@ -154,14 +154,14 @@ Not in the first plan, and needed:
 - **An address that now reaches another store** (the old port reused, or a copy) gets another name when it is typed again, so it is never sent the first store's changes. Those stay findable by the first store's ID.
 - **Pairing** warns that a headset which used the old address should send its changes first, because a headset without H4 starts an empty folder for the new one.
 - **Unsent changes under any other name than the one in use are always listed on the Storage screen**, read from the disk, however they came to be there. "Send them to this storage…" files just those saves for the storage in use, after a question unless the two are proved to be one. No name changes, and copies and other projects stay where they are. Unless it is proved to be the same store, the version numbers mean nothing there, so every file already there is asked about. A missing project is made again. So no rule here has to guess right for unsent work to be found.
-- **A store made anew at the address in use** is noticed by its ID. The home and Storage screens say so. "Save and check" then gives it a name of its own if anything is unsent for the old one, and the list above offers to send that.
+- **A store made anew at the address in use** is noticed by its ID. The home and Storage screens say so. "Save and check" then gives it a name of its own, so old copies and version numbers are not taken for its own, and the list above offers to send what was unsent.
 
 As before, and not solved here: until that is settled, a project opened there still sends its unsent changes to the store that answers, as the app always did.
 
 **What DIDSA VR needs (H4):**
 
 - The fields: both are text, 8 to 128 letters, digits, dashes or underscores. If either is missing, treat the store as an older one: offer nothing.
-- Keep the folder of local copies under the name it has; change only the address connected to. Keep one table of address to name and one of name to ID, and write them before the address. Never change a name's ID while anything unsent is filed under it.
+- Keep the folder of local copies under the name it has; change only the address connected to. Keep one table of address to name and one of name to ID, and write them before the address. Never change a name's ID: give another store another folder, even at the same address.
 - Compare `instance` with both addresses asked at the same time. Only `store_id` the same: ask the user. Before giving an address a name, look for unsent changes in the folder that address had until now.
 - **List every folder with unsent changes that is not the one in use, and let the user send them here,** by copying the unsent files into the project in use, not by renaming the folder. When they go to another store than they were made for, drop the base versions first: `1` in the old store and `1` in the new one are not the same file. Several reviews found new ways to strand work while DIDSA CAD tried to foresee each one; this list covers them all.
 - **Pairing:** the code's `p` is the address the phone connects to now, never the old one. It is there only if the storage has a key of its own, was typed, or is not at the server's scheme, host and port. So a headset set up for `http://pi:8200` may be given

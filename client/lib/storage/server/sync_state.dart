@@ -312,15 +312,28 @@ class SyncStore {
     return null;
   }
 
-  /// Files [from]'s unsent saves under [to], and returns whether that was all of them: a save stays when [to] has one for the same path, or
-  /// its bytes cannot be read. Everything else of [from] stays as it is. **For projects this run of the app has not opened.**
+  /// Whether [root] has a record that cannot be read. [load] then starts clean, and what its folder still holds is not known.
+  Future<bool> isDamaged(ServerProjectRoot root) async {
+    final file = File(p.join((await _projectDir(root)).path, 'sync.json'));
+    if (!await file.exists()) return false;
+    try {
+      ProjectSyncState.fromJson(jsonDecode(await file.readAsString()) as Map<String, dynamic>);
+      return false;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// Files [from]'s unsent saves, and its copies kept after Take theirs, under [to]. Returns null when that was all of them, else why
+  /// something stayed: [to] has a save for the same path, or something cannot be read. Everything else of [from] stays as it is. **For projects this run of the app has not opened.**
   ///
   /// Unless it is the [sameStore], the versions the saves are based on mean nothing there, and could match by chance and replace a file
   /// unseen: so each becomes a new file, and is asked about when the store has one at that path.
-  Future<bool> handOver(ServerProjectRoot from, ServerProjectRoot to, {required bool sameStore}) async {
+  Future<String?> handOver(ServerProjectRoot from, ServerProjectRoot to, {required bool sameStore}) async {
     _loaded
       ..remove(from.persistedKey)
       ..remove(to.persistedKey);
+    if (await isDamaged(from) || await isDamaged(to)) return 'its record on this device is damaged';
     try {
       final source = await load(from);
       final target = await load(to);
@@ -332,18 +345,29 @@ class SyncStore {
         target.queue[save.path] = QueuedSave(path: save.path, baseVersion: sameStore ? save.baseVersion : null, queuedAt: save.queuedAt);
         moved.add(save.path);
       }
-      if (moved.isEmpty) return false;
+      final kept = <String>[];
+      for (final MapEntry(key: path, value: at) in source.mine.entries) {
+        final bytes = target.mine.containsKey(path) ? null : await getMine(from, path);
+        if (bytes == null) continue;
+        await putMine(to, path, bytes);
+        target.mine[path] = at;
+        kept.add(path);
+      }
       // Written there before it is taken away here: cut off in between, it is in both, and the second is asked about.
       await save(to);
       for (final path in moved) {
         source.queue.remove(path);
         source.uploadSessions.remove(path);
       }
+      kept.forEach(source.mine.remove);
       await save(from);
       for (final path in moved) {
         await deleteQueued(from, path);
       }
-      return source.queue.isEmpty;
+      for (final path in kept) {
+        await deleteMine(from, path);
+      }
+      return source.queue.isEmpty ? null : 'another change of ${source.queue.keys.join(', ')} is waiting already. Send that one first';
     } finally {
       _loaded
         ..remove(from.persistedKey)

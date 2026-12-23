@@ -14,6 +14,9 @@ class InMemorySyncStore extends SyncStore {
   Future<ProjectSyncState> load(ServerProjectRoot root) async => _states.putIfAbsent(root.persistedKey, ProjectSyncState.new);
 
   @override
+  Future<bool> isDamaged(ServerProjectRoot root) async => false;
+
+  @override
   Future<void> save(ServerProjectRoot root) async {}
 
   @override

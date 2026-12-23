@@ -1069,14 +1069,47 @@ void main() {
       final check = await mover.checkTakeOver(_old) as TakeOverAllowed;
       expect(check.missing, {'Bracket'});
       second.createProject('Bracket'); // made by another device in between: refused when this one makes it
-      expect(await mover.takeOver(_old, check), {'Bracket', 'Lid'});
+      final stayed = await mover.takeOver(_old, check);
+      expect(stayed.keys, {'Bracket', 'Lid'});
+      expect(stayed['Bracket'], contains('already exists'));
+      expect(stayed['Lid'], contains('Send that one first'));
       expect(await mover.leftBehind(), {_old: {'Bracket', 'Lid'}});
       await sendUnsent();
       expect(utf8.decode(second.bytesOf('Gearbox', 'Part.didsa')!), 'first Gearbox');
       await takeOverRefusal(_old);
       await restart();
       final again = await mover.checkTakeOver(_old) as TakeOverAllowed;
-      expect(await mover.takeOver(_old, again), {'Lid'});
+      expect((await mover.takeOver(_old, again)).keys, {'Lid'});
+    });
+
+    test('a damaged record of the project in use: nothing is handed over, and nothing in it is replaced', () async {
+      await offer();
+      final first = ServerProjectRoot(serverUrl: _old, project: 'Gearbox');
+      await writeOffline(newApp(), first, 'Part.didsa', 'for the first store');
+      await restart();
+      madeAnew([_old]);
+      await type(_old);
+      final here = newApp().rootFor('Gearbox');
+      await writeOffline(newApp(), here, 'Part.didsa', 'made here');
+      await restart();
+      for (final file in Directory('${temp.path}/sync').listSync(recursive: true).whereType<File>()) {
+        if (file.path.endsWith('sync.json') && file.readAsStringSync().contains(jsonEncode(here.serverUrl))) file.writeAsStringSync('{');
+      }
+      expect((await mover.takeOver(_old, await mover.checkTakeOver(_old) as TakeOverAllowed))['Gearbox'], contains('damaged'));
+      expect(utf8.decode((await SyncStore(directory: Directory('${temp.path}/sync')).getQueued(here, 'Part.didsa'))!), 'made here');
+      expect(await mover.leftBehind(), {_old: {'Gearbox'}});
+    });
+
+    test('a copy kept after Take theirs goes along', () async {
+      final (:app, :root, big: _) = await busyDevice();
+      expect(await app.keptCopies(root), ['Mine.didsa']);
+      await offer();
+      await restart();
+      madeAnew([_old]);
+      await type(_old);
+      await takeOver(_old);
+      final again = newApp();
+      expect(utf8.decode((await again.keptCopy(again.rootFor('Gearbox'), 'Mine.didsa'))!), 'Mine.didsa mine');
     });
 
     test('proved to be the same store: no question, and a save keeps the version it replaces', () async {
@@ -1105,6 +1138,7 @@ void main() {
       await restart();
       expect((await mover.checkTakeOver(_old) as MoveAllowed).question, contains('$_old was not asked, because this app has no key'));
       // At the server's own address the key is known, so it is asked.
+      net.down.add('http://pi:8000/files');
       await writeOffline(newApp(), const ServerProjectRoot(serverUrl: 'http://pi:8000/files', project: 'Gearbox'), 'New.didsa', 'x');
       await ApiConfig.saveStore(storeUrl: _old, storeApiKey: 'store-key');
       await newApp().sync(const ServerProjectRoot(serverUrl: _old, project: 'Gearbox'));
@@ -1195,8 +1229,10 @@ void main() {
       expect(await isUnsettled(), isTrue);
       expect((ApiConfig.storeName, ApiConfig.storeIdOf(_old)), (_old, first));
       expect(await refusal(_new), contains('Save and check'));
-      await type(_old); // nothing is unsent, so there is nothing to ask
-      expect((ApiConfig.storeName, ApiConfig.storeIdOf(_old)), (_old, net.stores[_old]!.storeId));
+      final second = net.stores[_old]!.storeId!;
+      expect((await type(_old))!.note, contains('Another storage answers'));
+      expect((ApiConfig.storeUrl, ApiConfig.storeName, ApiConfig.storeIdOf(_old)), (_old, '$_old#$second', first));
+      expect(newApp().rootFor('Gearbox').serverUrl, isNot(_old), reason: 'its copies and version numbers are not the first one\'s');
       expect(await isUnsettled(), isFalse);
     });
 

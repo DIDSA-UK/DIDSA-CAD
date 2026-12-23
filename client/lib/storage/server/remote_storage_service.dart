@@ -209,8 +209,11 @@ class RemoteStorageService implements StorageService, PartIdIndex {
       throw StorageException('Set the project store address and key in the server settings first.');
     }
     if (_normalise(current.name) != _normalise(serverUrl)) {
+      if (_normalise(serverUrl.split('#').first) == _normalise(current.url)) {
+        throw StorageException('This project is of the storage that was at ${current.url} before. Another storage is there now. See Storage in the settings.');
+      }
       throw StorageException(
-        'This project is on $serverUrl but the server settings point at ${current.url}. Change the store address back, or open the project from the store that is set.',
+        'This project is on ${serverUrl.split('#').first} but the server settings point at ${current.url}. Change the store address back, or open the project from the store that is set.',
       );
     }
     return StoreClient(current, httpClient: _httpClient);
