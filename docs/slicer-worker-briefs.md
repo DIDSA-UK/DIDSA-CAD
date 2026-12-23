@@ -965,18 +965,42 @@ The manager writes these when what they wait for is known.
 
 ## Hand-over
 
-### Overnight run, from 23 Dec 2026
+**Written 23 Dec 2026, 23:00 UTC, by the first manager for the second.** The first one had grown long; nothing was wrong.
 
-**The owner's instruction:** the manager runs the rest of the implementation without them. Workers **merge their own PR** once both reviews are done, the fixes are in and CI is green on the latest commit. The manager starts the following
-sessions, carries on after a usage limit resets, and reviews the whole implementation at the end. Whatever needs the owner waits for the day, in the list below, and stops nothing else.
+**A new manager reads:** this section, the Progress table, "Whole-plan review" below, `how-we-build.md` sections 5 to 8, and briefs F1, F2 and G3. The rest of this file and the scopes only when something needs them.
 
-**Before merging, a worker** brings `main` into its branch (others are merging too), and lets CI pass again if that changed any code.
+**The owner's instruction, 23 Dec 2026, still in force:** the manager runs the rest without them. Workers **merge their own PR** once both reviews are done, the fixes are in and CI is green on the latest commit. The manager starts the following sessions, carries on after a usage limit resets, and reviews the whole implementation at the end.
+What needs the owner goes in the list below and stops nothing else. The manager opens and merges documents-only PRs of its own.
 
-**Order:** A, then B1, E and D1 side by side. Then B2, C1, C2, D2, D3, G1, G2, G3, F1 and F2 one after another, since all of them work in `client/lib/slicer/`. H1 and H2 beside them once E is in, then H3 and H4. The manager writes each brief when what comes before it has merged.
-**Reviews of a stage** (`how-we-build` section 7, for ten sessions or more): One server when H4 is in; its fix session also makes DIDSA CAD stop sending when another `store_id` answers at the address in use; the slicer when D3 is in, before G1; the whole plan at the end.
+**In flight**
 
-**Sessions started by the manager** (`session_01UQ8ToLJr38aDs7y1T6psth`): B1 `session_01UQ8ToJV3QqGugQ7dDvu1nZ`, D1 `session_01UQ8ToN3935aGwtLhfiKqy9`, E `session_01UQ8ToJMSVse8Cd2g7mJG1d`. Each sends the manager a message when it has
-merged or is stuck.
+| Session | State |
+|---|---|
+| **F1** `session_01UQ8ToLfZyF9kDESzuZpyDw`, PR #526 | Built, high review done, its 13 findings fixed. CI on Windows and Android is trying the sealed page (22 ways out); then the medium review. **Not to be merged while anything gets out of the page on any system,** and the test is not to be loosened. |
+| **G3** `session_01UQ8ToK7948DeqNLNd2f1rB` | Started 22:53 UTC |
+
+**Next, in this order**
+
+1. F1 merges: check it (the sealed page and the safety check are the risky claims). G3 merges: check it.
+2. Start **F2,** strongest, medium, when both are in.
+3. **The whole-plan review** (`how-we-build` section 7), from the base commits under Progress, both repos. One server (E, H1 to H4) and the slicer A to D3 already had a stage review, so look hardest at G1, G2, G3, F1, F2, and at what they share with the rest. Its fix session also does the two points from the owner's Pi (`DIDSA_PORT`, memory limits: `one-server-scope.md`, under OS-6),
+   and decides whether the live slicer test, or at least the comparison of the server's and the app's tables of settings, can run in CI.
+4. Close: scopes and `roadmap.md` true, the owner's list of checks written, the hourly check deleted.
+
+**Left by earlier reviews, small:** shading overhangs, turning the view when a warning is tapped and recent files under Add part are not built; a full queue is shown as a refusal when Slice is tapped; no Update after reopening for a single file on a phone, or for a part sent before the design's first save; two desktop windows on one server project can overwrite each other's
+unsent record; the headset's folder of local copies (roadmap); ports 8100, 8200 and 8300 stay open until the owner's devices have moved (OS-3).
+
+**The owner's own server** (Raspberry Pi) moved to the tracked compose file on 23 Dec 2026, with storage, the VR browser and the slicer on and live sessions off, on another port than 8000 through an override file. `/health` is right. **Not yet reported:** the apps against it, the first slice on a Pi and its time, the storage's move to the one address. It ran `2d8e75f`, from before G1, when last seen.
+
+**The owner still has to do, no hurry:** delete the branch `claude/slicer-f1-size` (sessions may not; never merge it, it takes out the CI workflows). Update the headset before or together with the phone app. Then the checks nobody else can do: a print from the app itself, a phone (touch, speed, the layer preview), Windows, a headset.
+
+**Learned the hard way**
+
+- Workers stop at "waiting for CI", and at the five-hour usage limit: after a reset, look at each and send a short message to go on. Read the red jobs first, so that the message says what is wrong.
+- A documents merge while a worker is about to merge costs it another CI run: hold it back.
+- After merging `main` into a documents branch, look for conflict markers before committing. #523 took some to `main`.
+- Say who a message is for: a worker's review once reported to the manager instead of to the worker.
+- Never read what a worker says as done: check the PR, its last commit and CI.
 
 **Questions for the owner** (each has a working answer, so nobody waits):
 
@@ -996,16 +1020,6 @@ merged or is stuck.
 **Accepted by the owner, 23 Dec 2026, "pending further test feedback"** (as built; do not ask again, change them if testing says so): copies that do not fit go on more plates, 200 parts at most; sending to a plate with parts offers this plate, a new plate or a new print; the Slicer opens with the last plate; the order of the home
 tiles; prices in £; the headset code still carries the old server's storage address and key after a change of server, with the warning; a session hub address the headset found stays until **Remove hub**; the Ender's limits of 260 °C and 100 °C, from a seller's sheet.
 
-
-**22 Dec 2026, manager.** Nothing is built and nothing is in flight. The plan was checked against DIDSA-CAD `e9ddca3`: the files and symbols the four briefs name exist, both Orca downloads and the new base image
-(PC and ARM) are there, and every decision the owner settled is in a brief or the list above. Changed in the briefs: E's Caddy file did not parse, and the documented start command would have left port
-8000 empty; the API had no size limit and did not say what happens to support speed; B1 had no source for the cost; workers can now test against a real Orca in a cloud session.
-
-**Next:** A. Then B1, with E beside it if wanted; then B2.
-
-**Owner owes:** nothing for now. The first print is done (below); one with dry filament would settle temperature and support speed. OS-2 and OS-3 were agreed on 22 Dec 2026, and managing the server from the app was put off on 23 Dec, so nothing holds E up but A.
-
-**To tell the owner at the end:** before the next update of the server, add the `DIDSA_...` lines and the two Compose lines to `.env` (R1; `docs/backend-setup.md`), and check `docker compose version` is 2.20.2 or later: a start stopped on a running server leaves CAD off until it is put right. update the headset before or together with the phone app. A headset without H2 that is paired from a fresh install gets only the server's address, so it will not find storage.
 
 ### First print: `BRACKET1.gcode`, 22 Dec 2026, stock Ender-3 V2 Neo, PLA
 
