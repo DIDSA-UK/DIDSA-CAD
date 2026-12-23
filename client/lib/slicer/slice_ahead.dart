@@ -25,8 +25,8 @@ class SliceOf {
 
   final String what;
   final String ground;
-  final String printer;
-  final String filament;
+  final Object printer;
+  final Object filament;
   final String quality;
   final Map<String, Object> settings;
   final List<({PlatePart part, List<double> rows})> items;

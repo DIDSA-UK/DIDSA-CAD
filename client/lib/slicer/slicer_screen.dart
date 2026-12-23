@@ -16,9 +16,12 @@ import '../home/home_theme.dart' show pushHomeRoute;
 import '../home/server_screen.dart';
 import '../layout/layout_mode.dart';
 import 'about_screen.dart';
+import 'all_settings_screen.dart';
 import 'copies_panel.dart';
 import 'design_link.dart';
 import 'incoming.dart';
+import 'my_profiles.dart';
+import 'my_profiles_screen.dart';
 import 'part_placement.dart';
 import 'parts_list.dart';
 import 'plate_geometry.dart';
@@ -27,6 +30,7 @@ import 'plate_view.dart';
 import 'print_warnings.dart';
 import 'recent_prints.dart';
 import 'saved_prints.dart';
+import 'setting_editors.dart';
 import 'slicer_api.dart';
 import 'slicer_controller.dart';
 import 'slicer_files.dart';
@@ -39,7 +43,7 @@ import 'warning_widgets.dart';
 import 'ways_up_sheet.dart';
 
 class SlicerScreen extends StatefulWidget {
-  const SlicerScreen({super.key, this.incoming, this.httpClient, this.controller, this.pickModel, this.saveFile, this.shareFile, this.now = DateTime.now});
+  const SlicerScreen({super.key, this.incoming, this.httpClient, this.controller, this.pickModel, this.pickProfile, this.saveFile, this.shareFile, this.now = DateTime.now});
 
   /// What another screen sends here, to be put on the plate once there is one.
   final SlicerIncoming? incoming;
@@ -48,6 +52,7 @@ class SlicerScreen extends StatefulWidget {
   final http.Client? httpClient;
   final SlicerController? controller;
   final Future<PickedModel?> Function()? pickModel;
+  final Future<String?> Function()? pickProfile;
   final Future<SaveOutcome> Function(File file, String name)? saveFile;
   final Future<SaveOutcome> Function(File file, String name)? shareFile;
   final DateTime Function() now;
@@ -209,8 +214,9 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
 
   Future<void> _pickPrinter() async {
     if (_slicer.printers.isEmpty && _noChoice()) return;
-    final id = await pickPrinter(context, printers: _slicer.printers, chosen: _slicer.printer?.id);
+    final id = await pickPrinter(context, printers: _slicer.printers, mine: _slicer.takesOwn ? _slicer.myPrinters : const [], chosen: _slicer.printer?.id, offersOwn: _slicer.takesOwn);
     if (id == null) return;
+    if (id == kOpenMine) return _showMine(printers: true);
     final offline = _slicer.offline != null;
     await _slicer.choosePrinter(id);
     // What was sent has waited for the server.
@@ -219,100 +225,21 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
 
   Future<void> _pickFilament() async {
     if (_noChoice()) return;
-    final id = await pickFilament(context, filaments: _slicer.filaments, chosen: _slicer.filament?.id);
+    final id = await pickFilament(context, filaments: _slicer.filaments, chosen: _slicer.filament?.id, offersOwn: _slicer.takesOwn);
+    if (id == kOpenMine) return _showMine(printers: false);
     if (id != null) await _slicer.chooseFilament(id);
   }
 
-  Future<void> _edit(String name) async {
-    final line = _slicer.wallLineMm;
-    switch (name) {
-      case SettingName.supports:
-        final word = await pickWord(context, title: 'Supports', chosen: '${_slicer.setting(name)}', words: const [
-          (value: 'off', label: 'Off', help: 'Quicker, less plastic, nothing to break off.'),
-          (value: 'on', label: 'On', help: 'Prints pillars under anything that would hang in the air. You break them off afterwards.'),
-        ]);
-        if (word != null) _slicer.setSetting(name, word);
-      case SettingName.bedGrip:
-        final word = await pickWord(context, title: 'Bed grip', chosen: '${_slicer.setting(name)}', words: const [
-          (value: 'off', label: 'Off', help: 'Nothing round the part.'),
-          (value: 'auto', label: 'Auto', help: 'Adds a thin rim when the part looks likely to come loose.'),
-          (value: 'on', label: 'On', help: 'Always prints a thin rim round the part, to hold it down. You peel it off afterwards.'),
-        ]);
-        if (word != null) _slicer.setSetting(name, word);
-      case SettingName.walls:
-        await _editNumber(
-          name,
-          title: 'Wall thickness',
-          unit: 'mm',
-          help: 'How thick the outside of the part is. Thicker is stronger and slower.',
-          value: wallsToMm(_slicer.number(name).round(), line),
-          usual: wallsToMm((_slicer.defaultFor(name) as num? ?? 0).round(), line),
-          check: (mm) => mm < line / 2 || mm > line * 10.5 ? 'Choose from ${formatNumber(line)} to ${formatNumber(line * 10)} mm.' : null,
-          note: (mm) {
-            final walls = mmToWalls(mm, line);
-            return 'The nozzle lays lines ${formatNumber(line, decimals: 3)} mm wide, so this is $walls ${walls == 1 ? 'line' : 'lines'}: ${formatNumber(wallsToMm(walls, line))} mm.';
-          },
-          convert: (mm) => mmToWalls(mm, line),
-        );
-      case SettingName.nozzle:
-        final filament = _slicer.filament;
-        final range = filament == null ? null : nozzleRange(filament);
-        await _editNumber(
-          name,
-          title: 'Nozzle temperature',
-          unit: '°C',
-          help: range == null ? 'How hot the plastic is melted.' : 'How hot the plastic is melted. For this filament: $range.',
-          note: (c) => range != null && (c < filament!.nozzleLowC! || c > filament.nozzleHighC!) ? 'Outside what this filament is meant for ($range).' : null,
-        );
-      case SettingName.bed:
-        await _editNumber(name, title: 'Plate temperature', unit: '°C', help: 'How warm the plate is kept, so that the part sticks to it.');
-      case SettingName.speed:
-        await _editNumber(name, title: 'Speed', unit: 'mm/s', help: 'How fast the inside is printed. The outside goes slower, in proportion. The first layer keeps its own speed.');
-      case SettingName.infill:
-        await _editNumber(name, title: 'Infill', unit: '%', help: 'How much of the inside is plastic. 15% suits most parts; more is stronger, slower and heavier.');
-      case SettingName.layerHeight:
-        await _editNumber(
-          name,
-          title: 'Layer height',
-          unit: 'mm',
-          help: 'Thin layers look better and take longer. Choose one of the settings made for this printer, or type your own height.',
-          qualities: _slicer.offline == null ? _slicer.printer?.qualities ?? const [] : const [],
-          quality: _slicer.quality?.id,
-        );
+  Future<void> _showMine({required bool printers}) async {
+    if (!mounted) return;
+    final MyProfile? one = await pushHomeRoute<MyProfile>(context, (_) => MyProfilesScreen(slicer: _slicer, printers: printers, saveFile: widget.saveFile, pickText: widget.pickProfile));
+    switch (one) {
+      case MyPrinter():
+        await _slicer.choosePrinter(one.id);
+      case MyFilament():
+        await _slicer.chooseFilament(one.id);
+      case null:
     }
-  }
-
-  Future<void> _editNumber(
-    String name, {
-    required String title,
-    required String unit,
-    required String help,
-    double? value,
-    double? usual,
-    String? Function(double)? check,
-    String? Function(double)? note,
-    Object Function(double)? convert,
-    List<PrintQuality> qualities = const [],
-    String? quality,
-  }) async {
-    final answer = await editNumber(
-      context,
-      title: title,
-      unit: unit,
-      help: help,
-      value: value ?? _slicer.number(name),
-      usual: usual ?? (_slicer.defaultFor(name) as num?)?.toDouble(),
-      changed: _slicer.isChanged(name),
-      check: check ?? (v) => _slicer.checkSetting(name, v),
-      note: note,
-      convert: convert,
-      qualities: qualities,
-      quality: quality,
-    );
-    if (answer == null) return;
-    if (answer.quality case final chosen?) return _slicer.chooseQuality(chosen);
-    if (answer.value case final typed?) return _slicer.setSetting(name, typed);
-    _slicer.resetSetting(name);
   }
 
   void _slice() {
@@ -677,7 +604,7 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
 
   Widget _printerCard() {
     final printer = _slicer.printer!;
-    final notes = [if (!isTestedPrinter(printer.name)) kNotTested, if (!_slicer.printerFullyCheckable) kNotCheckable];
+    final notes = [if (printer.own != null) 'Yours', if (printer.own != null || !isTestedPrinter(printer.name)) kNotTested, if (!_slicer.printerFullyCheckable) kNotCheckable];
     return SlicerChoice(
       key: const ValueKey('choose-printer'),
       label: 'Printer · ${formatNumber(printer.nozzleMm)} mm nozzle',
@@ -1010,41 +937,59 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
               );
             },
           ),
+          _allSettingsButton(context),
           ..._messages(context),
           const SizedBox(height: 10),
         ],
       );
 
   Widget _settingTile(BuildContext context, String name) {
-    String number(String unit) => '${formatNumber(_slicer.number(name))}$unit';
     final needed = _slicer.supportsNeeded;
-    final (label, value) = switch (name) {
-      SettingName.nozzle => ('Nozzle', number(' °C')),
-      SettingName.bed => ('Bed', number(' °C')),
-      SettingName.speed => ('Speed', number(' mm/s')),
-      SettingName.layerHeight => ('Layer', number(' mm')),
-      SettingName.walls => ('Walls', '${formatNumber(wallsToMm(_slicer.number(name).round(), _slicer.wallLineMm))} mm'),
-      SettingName.infill => ('Infill', number('%')),
-      SettingName.supports => (
-          'Supports',
-          switch ((needed, _slicer.supportsOn)) {
+    final value = name != SettingName.supports
+        ? settingText(_slicer, name)
+        : switch ((needed, _slicer.supportsOn)) {
             (true, true) => 'Needed, on',
             (true, false) => 'Needed, off',
             (false, false) => 'Not needed',
             (_, true) => 'On',
             (_, false) => 'Off',
-          },
-        ),
-      _ => ('Bed grip', switch (_slicer.setting(name)) { 'on' => 'On', 'off' => 'Off', _ => 'Auto' }),
-    };
+          };
     return SlicerChoice(
       key: ValueKey('setting-$name'),
-      label: label,
+      label: _shortNames[name]!,
       value: value,
       changed: _slicer.isChanged(name),
       onUnlock: _slicer.isLocked(name) ? () => _slicer.unlock(name) : null,
       level: _slicer.sliceProblem?.field == name ? WarningLevel.red : _levelOf(name),
-      onTap: () => _edit(name),
+      onTap: () => editSetting(context, _slicer, name),
+    );
+  }
+
+  static const Map<String, String> _shortNames = {
+    SettingName.nozzle: 'Nozzle',
+    SettingName.bed: 'Bed',
+    SettingName.speed: 'Speed',
+    SettingName.layerHeight: 'Layer',
+    SettingName.walls: 'Walls',
+    SettingName.infill: 'Infill',
+    SettingName.supports: 'Supports',
+    SettingName.bedGrip: 'Bed grip',
+  };
+
+  /// Also says how many of those that have no box here are not as the printer has them, and marks one the server refused.
+  Widget _allSettingsButton(BuildContext context) {
+    final others = _slicer.allSettings.where((about) => !SettingName.all.contains(about.name));
+    if (others.isEmpty) return const SizedBox.shrink();
+    final changed = others.where((about) => _slicer.isChanged(about.name)).length, wrong = others.any((about) => about.name == _slicer.sliceProblem?.field);
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton.icon(
+        key: const ValueKey('all-settings'),
+        style: wrong ? TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error) : null,
+        onPressed: () => pushHomeRoute<void>(context, (_) => AllSettingsScreen(slicer: _slicer)),
+        icon: const Icon(Icons.tune, size: 18),
+        label: Text(changed == 0 ? 'All settings' : 'All settings · $changed more changed'),
+      ),
     );
   }
 

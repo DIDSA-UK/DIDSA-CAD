@@ -34,6 +34,12 @@ class FakeSlicer {
     'round': [_filament('pla-x', 'Acme Silk PLA', 'PLA', 185, 235), _filament('pla', 'Generic PLA', 'PLA', 185, 235)],
   };
 
+  /// What `more` of the defaults gives: every kind of setting there is, for a server that has them.
+  Map<String, Object> more = {};
+
+  /// The printers and filaments of the user's own that were sent, whole.
+  final List<Map<String, dynamic>> own = [];
+
   bool installed = true;
   List<String> features = ['slicer', kSendFeature, kModelFilesFeature];
 
@@ -112,27 +118,22 @@ class FakeSlicer {
         return json({'available': installed, 'engine': 'OrcaSlicer', 'version': '9.9.9', 'licence': 'AGPL-3.0', 'source_url': 'https://example.test/orca/9.9.9'});
       case ('GET', 'printers') when parts.length == 1:
         return json([for (final p in printers.values) {'id': p['id'], 'maker': p['maker'], 'name': p['name'], 'nozzle_mm': p['nozzle_mm'], 'checked': checked[p['id']]}]);
+      case ('GET', 'printers') when parts.last == 'code':
+        return json({'start': 'G28 ; made up start of ${parts[1]}', 'end': 'M104 S0'});
+      case ('POST', 'printer'):
+        return _ownPrinter((jsonDecode(request.body) as Map<String, dynamic>)['printer'] as Map<String, dynamic>);
+      case ('POST', 'filaments'):
+        return json(filaments[((jsonDecode(request.body) as Map)['printer'] as Map)['base']]);
+      case ('POST', 'defaults'):
+        final asked = jsonDecode(request.body) as Map<String, dynamic>, plastic = asked['filament'];
+        if (plastic is Map<String, dynamic>) own.add(plastic);
+        return _defaults(plastic is Map ? plastic['base'] as String : plastic as String, asked['quality'] as String, plastic is Map ? plastic : const {});
       case ('GET', 'printers') when parts.length == 2:
         return json(printers[parts[1]]);
       case ('GET', 'printers'):
         return json(filaments[parts[1]]);
       case ('GET', 'defaults'):
-        final petg = request.url.queryParameters['filament']!.startsWith('petg');
-        return json({
-          'settings': {
-            'layer_height_mm': request.url.queryParameters['quality'] == 'fine' ? 0.1 : 0.2,
-            'speed_mm_s': 60.0,
-            'walls': 3,
-            'infill_percent': 15.0,
-            'nozzle_c': petg ? 240.0 : 210.0,
-            'bed_c': petg ? 75.0 : 55.0,
-            'supports': 'off',
-            'bed_grip': 'auto',
-          },
-          'wall_line_mm': 0.42,
-          'filament_g_cm3': 1.24,
-          if (maxFlow != null) 'max_flow_mm3_s': maxFlow,
-        });
+        return _defaults(request.url.queryParameters['filament']!, request.url.queryParameters['quality']!);
       case ('POST', 'document'):
         return _bodies(request, parts[2]);
       case ('GET', 'models'):
@@ -180,6 +181,21 @@ class FakeSlicer {
   }
 }
 
+/// What a server with all the settings offers, one of each kind and those that lean on others. The figures are made up.
+const Map<String, Object> kMadeUpSettings = {
+  'outer_wall_speed_mm_s': {'value': 30.0, 'low': 1, 'high': 100},
+  'acceleration_mm_s2': {'value': 1000.0, 'low': 50, 'high': 3000},
+  'outer_wall_acceleration_mm_s2': {'value': 500.0, 'low': 50, 'high': 3000},
+  'outer_wall_line_mm': {'value': 0.42, 'low': 0.2, 'high': 0.8},
+  'inner_wall_line_mm': {'value': 0.42, 'low': 0.2, 'high': 0.8},
+  'top_layers': {'value': 4, 'low': 0, 'high': 50},
+  'infill_pattern': {'value': 'grid', 'choices': ['grid', 'gyroid', 'something_new']},
+  'hole_size_mm': {'value': 0.0, 'low': -1, 'high': 1},
+  'fan_percent': {'value': 100.0, 'low': 0, 'high': 100},
+  'fan_low_percent': {'value': 50.0, 'low': 0, 'high': 100},
+  'start_code': {'value': 'G28', 'choices': ['G28']},
+};
+
 /// A body of the made-up design. Without a [stl] it is a surface.
 class DesignBody {
   DesignBody(this.name, this.fingerprint, this.stl, {this.matrix = const [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]});
@@ -191,6 +207,46 @@ class DesignBody {
 }
 
 extension on FakeSlicer {
+  http.Response _defaults(String filament, String quality, [Map<dynamic, dynamic> own = const {}]) {
+    final petg = filament.startsWith('petg');
+    return FakeSlicer.json({
+      'settings': {
+        'layer_height_mm': quality == 'fine' ? 0.1 : 0.2,
+        'speed_mm_s': 60.0,
+        'walls': 3,
+        'infill_percent': 15.0,
+        'nozzle_c': own['nozzle_c'] ?? (petg ? 240.0 : 210.0),
+        'bed_c': own['bed_c'] ?? (petg ? 75.0 : 55.0),
+        'supports': 'off',
+        'bed_grip': 'auto',
+      },
+      if (more.isNotEmpty) 'more': more,
+      'wall_line_mm': 0.42,
+      'filament_g_cm3': 1.24,
+      if (maxFlow != null) 'max_flow_mm3_s': maxFlow,
+    });
+  }
+
+  /// As `POST /slicer/printer` answers: the base with the user's numbers.
+  http.Response _ownPrinter(Map<String, dynamic> printer) {
+    own.add(printer);
+    final base = printers[printer['base']];
+    if (base == null) return FakeSlicer.refusal('unknown_printer', message: 'No such printer.', field: 'printer.base', status: 404);
+    final wide = (printer['width_mm'] as num).toDouble(), deep = (printer['depth_mm'] as num).toDouble();
+    return FakeSlicer.json({
+      ...base,
+      'id': '',
+      'nozzle_mm': printer['nozzle_mm'],
+      'outline': [[0, 0], [wide, 0], [wide, deep], [0, deep]],
+      'height_mm': printer['height_mm'],
+      'max_nozzle_c': printer['max_nozzle_c'],
+      'max_bed_c': printer['max_bed_c'],
+      'limits_confirmed': true,
+      'max_speed_mm_s': printer['max_speed_mm_s'],
+      'max_acceleration_mm_s2': printer['max_acceleration_mm_s2'],
+    });
+  }
+
   String _keep(Uint8List stl) {
     models.add(stl);
     knownModels.add('model-${models.length}');
@@ -303,6 +359,8 @@ Map<String, dynamic> _printer(String id, String name, {String maker = 'Acme', do
         {'id': 'normal', 'name': '0.20 Normal', 'layer_height_mm': 0.2},
       ],
       'default_quality': 'normal',
+      'max_speed_mm_s': 500,
+      'max_acceleration_mm_s2': 2000,
     };
 
 Map<String, dynamic> _filament(String id, String name, String type, double low, double high) =>

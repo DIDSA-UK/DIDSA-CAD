@@ -12,6 +12,7 @@ import 'package:http/http.dart' as http;
 
 import '../config.dart';
 import 'design_link.dart';
+import 'my_profiles.dart';
 import 'part_placement.dart' show Turn3, kUpright;
 
 /// In `/health`: the server turns bodies into models, arranges parts and finds ways up.
@@ -22,6 +23,9 @@ const String kBackgroundFeature = 'slicer.background';
 
 /// In `/health`: a model can be fetched from the server, so the app can show what `slicer.send` made of a body.
 const String kModelFilesFeature = 'slicer.model_files';
+
+/// In `/health`: the server takes printers and filaments of the user's own, sent whole.
+const String kOwnProfilesFeature = 'slicer.custom';
 
 /// Codes of our own, for what goes wrong before the slicer gets to answer.
 const String kNoServer = 'no_server';
@@ -101,7 +105,16 @@ class SlicerInfo {
 
 /// One line of the printer list.
 class PrinterSummary {
-  const PrinterSummary({required this.id, required this.maker, required this.name, required this.nozzleMm, required this.checked});
+  const PrinterSummary({required this.id, required this.maker, required this.name, required this.nozzleMm, required this.checked}) : own = null;
+
+  /// One of the user's own, based on [base], if the server has that.
+  PrinterSummary.own(MyPrinter printer, PrinterSummary? base)
+      : own = printer,
+        id = printer.id,
+        maker = base?.maker ?? '',
+        name = printer.name,
+        nozzleMm = printer.nozzleMm,
+        checked = base?.checked ?? true;
 
   factory PrinterSummary.fromJson(Map<String, dynamic> json) => PrinterSummary(
         id: json['id'] as String,
@@ -118,6 +131,7 @@ class PrinterSummary {
 
   /// False: the printer's own start code hides steps nobody can check from the file.
   final bool checked;
+  final MyPrinter? own;
 }
 
 class PrintQuality {
@@ -157,7 +171,13 @@ class PrinterDetails {
     required this.limitsConfirmed,
     required this.qualities,
     required this.defaultQuality,
+    this.maxSpeedMmS,
+    this.maxAccelerationMmS2,
+    this.own,
   });
+
+  /// [answer] is what the server makes of [own]. It does not know its name.
+  factory PrinterDetails.ofOwn(MyPrinter own, Map<String, dynamic> answer) => PrinterDetails.fromJson({...answer, 'id': own.id, 'name': own.name, 'own': own.toJson()});
 
   factory PrinterDetails.fromJson(Map<String, dynamic> json) => PrinterDetails(
         id: json['id'] as String,
@@ -172,6 +192,9 @@ class PrinterDetails {
         limitsConfirmed: json['limits_confirmed'] == true,
         qualities: [for (final q in json['qualities'] as List) PrintQuality.fromJson(q as Map<String, dynamic>)],
         defaultQuality: json['default_quality'] as String,
+        maxSpeedMmS: (json['max_speed_mm_s'] as num?)?.toDouble(),
+        maxAccelerationMmS2: (json['max_acceleration_mm_s2'] as num?)?.toDouble(),
+        own: _own(json, MyPrinter.fromJson),
       );
 
   Map<String, dynamic> toJson() => {
@@ -187,6 +210,9 @@ class PrinterDetails {
         'limits_confirmed': limitsConfirmed,
         'qualities': [for (final q in qualities) q.toJson()],
         'default_quality': defaultQuality,
+        if (maxSpeedMmS != null) 'max_speed_mm_s': maxSpeedMmS,
+        if (maxAccelerationMmS2 != null) 'max_acceleration_mm_s2': maxAccelerationMmS2,
+        if (own != null) 'own': own!.toJson(),
       };
 
   final String id;
@@ -201,10 +227,35 @@ class PrinterDetails {
   final bool limitsConfirmed;
   final List<PrintQuality> qualities;
   final String defaultQuality;
+
+  /// Null from an older server.
+  final double? maxSpeedMmS;
+  final double? maxAccelerationMmS2;
+
+  /// Set for a printer of the user's own, whose [id] means nothing to the server.
+  final MyPrinter? own;
+
+  /// What the server is told: the id of one of its own, or all of the user's.
+  Object get sent => own?.toOrder() ?? id;
+}
+
+/// One of the user's own that was kept with something else. Whatever is wrong with it is wrong with that too.
+T? _own<T extends MyProfile>(Map<String, dynamic> json, T Function(Map<String, dynamic>) read) {
+  final kept = json['own'];
+  if (kept == null) return null;
+  final own = read(kept as Map<String, dynamic>);
+  return own.id == json['id'] ? own : throw const FormatException('not the same id');
 }
 
 class Filament {
-  const Filament({required this.id, required this.name, required this.type, this.nozzleLowC, this.nozzleHighC});
+  const Filament({required this.id, required this.name, required this.type, this.nozzleLowC, this.nozzleHighC, this.own});
+
+  Filament.ofOwn(MyFilament this.own, Filament base)
+      : id = own.id,
+        name = own.name,
+        type = base.type,
+        nozzleLowC = own.numbers['nozzle_low_c'] ?? base.nozzleLowC,
+        nozzleHighC = own.numbers['nozzle_high_c'] ?? base.nozzleHighC;
 
   factory Filament.fromJson(Map<String, dynamic> json) => Filament(
         id: json['id'] as String,
@@ -212,15 +263,22 @@ class Filament {
         type: json['type'] as String? ?? '',
         nozzleLowC: (json['nozzle_low_c'] as num?)?.toDouble(),
         nozzleHighC: (json['nozzle_high_c'] as num?)?.toDouble(),
+        own: _own(json, MyFilament.fromJson),
       );
 
-  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'type': type, 'nozzle_low_c': nozzleLowC, 'nozzle_high_c': nozzleHighC};
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'type': type, 'nozzle_low_c': nozzleLowC, 'nozzle_high_c': nozzleHighC, if (own != null) 'own': own!.toJson()};
 
   final String id;
   final String name;
   final String type;
   final double? nozzleLowC;
   final double? nozzleHighC;
+
+  /// Set for a filament of the user's own, whose [id] means nothing to the server.
+  final MyFilament? own;
+
+  /// As [PrinterDetails.sent].
+  Object get sent => own?.toOrder() ?? id;
 }
 
 /// The names of the settings, in the API and in what this app saves.
@@ -237,9 +295,34 @@ abstract final class SettingName {
   static const all = [nozzle, bed, speed, layerHeight, walls, infill, supports, bedGrip];
 }
 
+/// A setting beyond the usual eight, as the server offers it for what is chosen: a number between [low] and [high], or one of [choices].
+class OfferedSetting {
+  const OfferedSetting.number(num this.value, {required double this.low, required double this.high}) : choices = null;
+  const OfferedSetting.word(String this.value, List<String> this.choices)
+      : low = null,
+        high = null;
+
+  /// Null for one this app cannot make sense of.
+  static OfferedSetting? read(Object? json) => switch (json) {
+        {'value': final num value, 'low': final num low, 'high': final num high} when value.isFinite => OfferedSetting.number(value, low: low.toDouble(), high: high.toDouble()),
+        {'value': final String value, 'choices': final List<dynamic> choices} => OfferedSetting.word(value, [...choices.whereType<String>()]),
+        _ => null,
+      };
+
+  Map<String, dynamic> toJson() => choices == null ? {'value': value, 'low': low, 'high': high} : {'value': value, 'choices': choices};
+
+  /// What the profile has.
+  final Object value;
+  final double? low;
+  final double? high;
+  final List<String>? choices;
+
+  bool takes(Object value) => choices != null ? choices!.contains(value) : value is num && value >= low! && value <= high!;
+}
+
 /// What a printer, a filament and a quality come to before the user changes anything. A setting is a number or a word.
 class SlicerDefaults {
-  const SlicerDefaults({required this.settings, required this.wallLineMm, required this.filamentGCm3, this.maxFlowMm3S, this.maxSpeedMmS});
+  const SlicerDefaults({required this.settings, required this.wallLineMm, required this.filamentGCm3, this.maxFlowMm3S, this.maxSpeedMmS, this.more = const {}});
 
   factory SlicerDefaults.fromJson(Map<String, dynamic> json) => SlicerDefaults(
         settings: {for (final e in (json['settings'] as Map<String, dynamic>).entries) if (e.value is num || e.value is String) e.key: e.value as Object},
@@ -247,12 +330,30 @@ class SlicerDefaults {
         filamentGCm3: (json['filament_g_cm3'] as num).toDouble(),
         maxFlowMm3S: (json['max_flow_mm3_s'] as num?)?.toDouble(),
         maxSpeedMmS: (json['max_speed_mm_s'] as num?)?.toDouble(),
+        more: {
+          if (json['more'] case final Map<String, dynamic> more)
+            for (final e in more.entries)
+              if (OfferedSetting.read(e.value) case final offered?) e.key: offered,
+        },
       );
 
-  Map<String, dynamic> toJson() =>
-      {'settings': settings, 'wall_line_mm': wallLineMm, 'filament_g_cm3': filamentGCm3, 'max_flow_mm3_s': maxFlowMm3S, 'max_speed_mm_s': maxSpeedMmS};
+  Map<String, dynamic> toJson() => {
+        'settings': settings,
+        'wall_line_mm': wallLineMm,
+        'filament_g_cm3': filamentGCm3,
+        'max_flow_mm3_s': maxFlowMm3S,
+        'max_speed_mm_s': maxSpeedMmS,
+        if (more.isNotEmpty) 'more': {for (final e in more.entries) e.key: e.value.toJson()},
+      };
 
+  SlicerDefaults withWallLine(double mm) =>
+      mm == wallLineMm ? this : SlicerDefaults(settings: settings, wallLineMm: mm, filamentGCm3: filamentGCm3, maxFlowMm3S: maxFlowMm3S, maxSpeedMmS: maxSpeedMmS, more: more);
+
+  /// The usual eight, which every order has.
   final Map<String, Object> settings;
+
+  /// All the others. An order has only those the user set. Empty from an older server.
+  final Map<String, OfferedSetting> more;
   final double wallLineMm;
   final double filamentGCm3;
 
@@ -315,8 +416,9 @@ class SliceItem {
 class SliceOrder {
   const SliceOrder({required this.printer, required this.filament, required this.quality, required this.settings, required this.items, this.background = false});
 
-  final String printer;
-  final String filament;
+  /// As [PrinterDetails.sent] and [Filament.sent].
+  final Object printer;
+  final Object filament;
   final String quality;
   final Map<String, Object> settings;
   final List<SliceItem> items;
@@ -436,13 +538,27 @@ class SlicerApi {
   Future<PrinterDetails> printer(String id) async =>
       _read(await _send('GET', _uri('/printers/$id')), (json) => PrinterDetails.fromJson(json as Map<String, dynamic>));
 
-  Future<List<Filament>> filaments(String printerId) async => _read(
-        await _send('GET', _uri('/printers/$printerId/filaments')),
+  /// What the server makes of a printer of the user's own, or why it will not have it.
+  Future<PrinterDetails> ownPrinter(MyPrinter own) async =>
+      _read(await _send('POST', _uri('/printer'), body: jsonEncode({'printer': own.toOrder()})), (json) => PrinterDetails.ofOwn(own, json as Map<String, dynamic>));
+
+  /// The maker's own code before and after every print, to be looked at.
+  Future<({String start, String end})> printerCode(String id) async => _read(
+        await _send('GET', _uri('/printers/$id/code')),
+        (json) => (start: (json as Map<String, dynamic>)['start'] as String, end: json['end'] as String),
+      );
+
+  /// [printer] is a [PrinterDetails.sent].
+  Future<List<Filament>> filaments(Object printer) async => _read(
+        printer is String ? await _send('GET', _uri('/printers/$printer/filaments')) : await _send('POST', _uri('/filaments'), body: jsonEncode({'printer': printer})),
         (json) => [for (final f in json as List) Filament.fromJson(f as Map<String, dynamic>)],
       );
 
-  Future<SlicerDefaults> defaults({required String printer, required String filament, required String quality}) async => _read(
-        await _send('GET', _uri('/defaults', {'printer': printer, 'filament': filament, 'quality': quality})),
+  /// As [PrinterDetails.sent] and [Filament.sent].
+  Future<SlicerDefaults> defaults({required Object printer, required Object filament, required String quality}) async => _read(
+        printer is String && filament is String
+            ? await _send('GET', _uri('/defaults', {'printer': printer, 'filament': filament, 'quality': quality}))
+            : await _send('POST', _uri('/defaults'), body: jsonEncode({'printer': printer, 'filament': filament, 'quality': quality})),
         (json) => SlicerDefaults.fromJson(json as Map<String, dynamic>),
       );
 
@@ -495,13 +611,13 @@ class SlicerApi {
       );
 
   /// Ways up worth trying, the best guess first, each in the middle of the plate. The server may take a minute over a large part.
-  Future<List<WayUpAnswer>> orient({required String printer, required String modelId}) async => _read(
+  Future<List<WayUpAnswer>> orient({required Object printer, required String modelId}) async => _read(
         await _send('POST', _uri('/orient'), body: jsonEncode({'printer': printer, 'model_id': modelId}), within: orderTimeout),
         (json) => [for (final way in (json as Map<String, dynamic>)['candidates'] as List) WayUpAnswer.fromJson(way as Map<String, dynamic>)],
       );
 
   /// Room for all the parts, on as many plates as they need, counted from 0, in the order asked. Kept ones stay where they are, on the first.
-  Future<List<({int plate, List<double> matrix})>> arrange({required String printer, required double gapMm, required List<({SliceItem item, bool keep})> items}) async => _read(
+  Future<List<({int plate, List<double> matrix})>> arrange({required Object printer, required double gapMm, required List<({SliceItem item, bool keep})> items}) async => _read(
         await _send(
           'POST',
           _uri('/arrange'),

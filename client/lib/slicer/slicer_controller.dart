@@ -17,12 +17,14 @@ import 'package:vector_math/vector_math.dart' as vm;
 import '../config.dart';
 import '../mesh_viewer/mesh_viewer_preferences.dart';
 import 'design_link.dart';
+import 'my_profiles.dart';
 import 'part_placement.dart';
 import 'plate_geometry.dart';
 import 'plate_layout.dart';
 import 'plates.dart';
 import 'print_warnings.dart';
 import 'saved_prints.dart';
+import 'setting_table.dart';
 import 'slice_ahead.dart';
 import 'slice_runner.dart';
 import 'slicer_api.dart';
@@ -159,6 +161,9 @@ class SlicerController extends ChangeNotifier {
   final ModelReopener _reopener;
   final Future<Directory> Function() _temporaryFolder;
 
+  /// The system's own, for files on their way out of the app.
+  Future<Directory> temporaryFolder() => _temporaryFolder();
+
   /// The time slider's slices, and every finished one.
   late final SliceAhead _ahead;
 
@@ -187,13 +192,88 @@ class SlicerController extends ChangeNotifier {
   List<Filament> get filaments => _setup?.filaments ?? const [];
   Filament? get filament => _setup?.filament;
   PrintQuality? get quality => _setup?.quality;
-  double get wallLineMm => _setup?.defaults.wallLineMm ?? 0.4;
+
+  /// How thick one wall is, about.
+  double get wallLineMm => _defaultsNow?.wallLineMm ?? 0.4;
 
   /// True while a new printer, filament or quality is being fetched. The old one stays on the screen until then.
   bool get settingUp => _wanted != null && setupProblem == null;
 
   /// Whether the printer's own list entry says its start code can be read in full.
-  bool get printerFullyCheckable => printers.where((p) => p.id == printer?.id).firstOrNull?.checked ?? true;
+  bool get printerFullyCheckable => printers.where((p) => p.id == (printer?.own?.base ?? printer?.id)).firstOrNull?.checked ?? true;
+
+  // The user's own.
+
+  List<MyPrinter> get myPrinters => store.myPrinters;
+  List<MyFilament> get myFilaments => store.myFilaments;
+
+  /// Whether this server takes printers and filaments of the user's own.
+  bool get takesOwn => offline == null && _features.contains(kOwnProfilesFeature);
+
+  /// Those that came with the print on the plate, and may not be on this device any more. The device's own come first: they may have been put right.
+  MyPrinter? _printsPrinter;
+  MyFilament? _printsFilament;
+
+  MyPrinter? _myPrinter(String? id) => myPrinters.where((p) => p.id == id).firstOrNull ?? (_printsPrinter?.id == id ? _printsPrinter : null);
+  MyFilament? _myFilament(String? id) => myFilaments.where((f) => f.id == id).firstOrNull ?? (_printsFilament?.id == id ? _printsFilament : null);
+
+  /// Whether [id] can be asked for: a printer of the server's, or of the user's own.
+  bool _hasPrinter(String? id) => printers.any((p) => p.id == id) || (_features.contains(kOwnProfilesFeature) && _myPrinter(id) != null);
+
+  /// The filaments of the user's own that are based on one of [all].
+  List<Filament> _ownAmong(List<Filament> all) {
+    if (!_features.contains(kOwnProfilesFeature)) return const [];
+    final mine = myFilaments, guest = _printsFilament;
+    return [
+      for (final own in [...mine, if (guest != null && mine.every((f) => f.id != guest.id)) guest])
+        if (all.where((f) => f.id == own.base).firstOrNull case final base?) Filament.ofOwn(own, base),
+    ];
+  }
+
+  /// Asks the server whether it will have [one], with what is chosen now. Throws a [SlicerApiException] when not.
+  Future<void> tryMine(MyProfile one) async {
+    switch (one) {
+      case MyPrinter():
+        if (!one.confirmed) throw SlicerApiException('not_confirmed', message: 'Confirm its size and highest temperatures first.');
+        await api.ownPrinter(one);
+      case MyFilament():
+        final setup = _setup;
+        if (setup != null) await api.defaults(printer: setup.printer.sent, filament: one.toOrder(), quality: setup.quality.id);
+    }
+  }
+
+  bool usesMine(MyProfile one) => switch (one) {
+        MyPrinter() => (_wanted?.printer ?? _setup?.printer.id) == one.id || _setup?.printer.id == one.id,
+        MyFilament() => (_wanted?.filament ?? _setup?.filament.id) == one.id || _setup?.filament.id == one.id,
+      };
+
+  /// Adds it, or changes the one with its id. What is chosen now changes with it.
+  Future<void> keepMine(MyProfile one) async {
+    if (one is MyPrinter && !one.confirmed) return;
+    await store.keepMine(one);
+    if (_disposed) return;
+    await _afterMine(changed: usesMine(one));
+  }
+
+  /// False when it is chosen just now, and so has to stay.
+  Future<bool> dropMine(MyProfile one) async {
+    if (usesMine(one)) return false;
+    await store.dropMine(one);
+    if (!_disposed) await _afterMine();
+    return true;
+  }
+
+  Future<void> _afterMine({bool changed = false}) async {
+    final now = _wanted ?? _current, setup = _setup;
+    if (offline != null || setup == null || setup.fromPrint || now == null) return _notify();
+    if (changed) {
+      await _choose(now);
+      return;
+    }
+    final all = [for (final f in setup.filaments) if (f.own == null) f];
+    _setup = _Setup(printer: setup.printer, filaments: [...all, ..._ownAmong(all)], filament: setup.filament, quality: setup.quality, defaults: setup.defaults);
+    _notify();
+  }
 
   /// With [printer], for that one instead of the one there is: how to get away from a printer that this server fails over.
   Future<void> start({String? printer}) async {
@@ -232,18 +312,19 @@ class SlicerController extends ChangeNotifier {
       if (done == true) _sayReplaced();
     } else {
       final saved = store.choice;
-      final known = printers.any((p) => p.id == saved.printer);
+      final known = _hasPrinter(saved.printer);
       _changed = known ? Map.of(saved.changed) : {};
       _rung = known ? saved.rung.clamp(kSlowestRung, kFastestRung) : 0;
       _priority = _priorityNamed(saved.matters);
-      final wanted = (printer: known ? saved.printer! : printers.first.id, filament: saved.filament, quality: known ? saved.quality : null);
-      final first = await _choose(wanted, made: wanted);
+      var wanted = (printer: known ? saved.printer! : printers.first.id, filament: saved.filament, quality: known ? saved.quality : null);
+      var first = await _choose(wanted, made: wanted);
+      if (first == false && _refusesMine && _myFilament(wanted.filament) != null) first = await _choose(wanted = (printer: wanted.printer, filament: _myFilament(wanted.filament)!.base, quality: wanted.quality), made: wanted);
       final other = printers.where((p) => p.id != wanted.printer).firstOrNull;
       // The screen without a printer has no way to choose another, so one that this server can never set up must not be asked for each time.
-      if (first == false && other != null && const {'unknown_printer', 'unknown_quality', 'unknown_filament', 'no_profile'}.contains(setupProblem!.code)) {
+      if (first == false && other != null && (_refusesMine && _myPrinter(wanted.printer) != null || const {'unknown_printer', 'unknown_quality', 'unknown_filament', 'no_profile'}.contains(setupProblem!.code))) {
         done = await _choose((printer: other.id, filament: wanted.filament, quality: null), made: wanted);
         final not = printers.where((p) => p.id == wanted.printer).firstOrNull;
-        if (done == true) _instead = (what: _thePrinter, was: not?.name ?? 'Your printer', now: _setup!.printer.name, print: null, setup: _current!);
+        if (done == true) _instead = (what: _thePrinter, was: not?.name ?? _myPrinter(wanted.printer)?.name ?? 'Your printer', now: _setup!.printer.name, print: null, setup: _current!);
       } else {
         done = first;
       }
@@ -274,6 +355,9 @@ class SlicerController extends ChangeNotifier {
     stage = SlicerStage.ready;
     _notify();
   }
+
+  /// The server answered, and will not have what was asked for: something of the user's own may be the reason.
+  bool get _refusesMine => setupProblem != null && !const {kNoAnswer, kKeyRefused, kNoServer, kNoSlicer, kBadAnswer}.contains(setupProblem!.code);
 
   static Object _thePrinter(_Wanted it) => it.printer;
 
@@ -314,18 +398,24 @@ class SlicerController extends ChangeNotifier {
   Future<bool?> _restore(_Setup made, {bool fresh = false, bool quiet = false}) async {
     final ids = _idsOf(made);
     _replaced = null;
-    if (!fresh && offline == null && _wanted == null && _current == ids) {
+    _printsPrinter = made.printer.own;
+    _printsFilament = made.filament.own;
+    _gone = const [];
+    if (!fresh && offline == null && _wanted == null && _current == ids && MyProfile.same(_setup!.printer.own, _myPrinter(ids.printer)) && MyProfile.same(_setup!.filament.own, _myFilament(ids.filament))) {
       _dropSettingsThatNoLongerFit(ids);
+      _sayGone();
       return true;
     }
-    final others = [for (final p in printers) if (p.id != ids.printer) p.id];
-    final instead = others.contains(_setup?.printer.id) ? _setup!.printer.id : others.firstOrNull;
+    final others = [for (final p in printers) if (p.id != ids.printer) p.id], here = _setup?.printer.id, base = made.printer.own?.base;
+    final instead = others.contains(base) ? base : here != ids.printer && _hasPrinter(here) ? here : others.firstOrNull;
     _restoring = true;
     bool? done = false;
-    if (others.length < printers.length) done = await _choose(ids, made: ids, type: made.filament.type, fresh: fresh, quiet: quiet);
+    if (_hasPrinter(ids.printer)) done = await _choose(ids, made: ids, type: made.filament.type, fresh: fresh, quiet: quiet);
+    final plain = made.filament.own?.base ?? ids.filament;
+    if (done == false && plain != ids.filament && _refusesMine) done = await _choose((printer: ids.printer, filament: plain, quality: ids.quality), made: ids, type: made.filament.type, fresh: fresh, quiet: quiet);
     // Not for a server that gives no answer: then the print is better off as it is.
     if (done == false && instead != null && (setupProblem == null || !const {kNoAnswer, kKeyRefused, kNoServer}.contains(setupProblem!.code))) {
-      done = await _choose((printer: instead, filament: ids.filament, quality: null), made: ids, type: made.filament.type, fresh: fresh, quiet: quiet);
+      done = await _choose((printer: instead, filament: setupProblem == null ? ids.filament : plain, quality: null), made: ids, type: made.filament.type, fresh: fresh, quiet: quiet);
     }
     _restoring = false;
     if (done != true) return done;
@@ -337,7 +427,18 @@ class SlicerController extends ChangeNotifier {
     } else if (now.quality.id != ids.quality) {
       _replaced = (what: (it) => it, was: made.quality.name, now: now.quality.name, print: "This print was made with ${made.quality.name}, which this server doesn't have. It is shown with ${now.quality.name}.");
     }
+    _sayGone();
     return true;
+  }
+
+  /// What was set by hand, and this server does not have.
+  List<String> _gone = const [];
+
+  /// Of a print whose printer and filament are there. With another printer there is enough to read already.
+  void _sayGone() {
+    if (_gone.isEmpty || _replaced != null) return;
+    final names = _gone.map((name) => aboutSetting(name)?.label ?? name.replaceAll('_', ' ')).join(', ');
+    _replaced = (what: (it) => it, was: 'Some of the settings ($names)', now: 'What the printer usually has', print: "This print was made with settings that can't be used on this server, and are left out: $names.");
   }
 
   Future<void> choosePrinter(String id) async {
@@ -393,9 +494,12 @@ class SlicerController extends ChangeNotifier {
     _notify();
     try {
       final before = _setup;
-      final samePrinter = before != null && !fresh && !before.fromPrint && before.printer.id == wanted.printer;
-      final details = samePrinter ? before.printer : await api.printer(wanted.printer);
-      final all = samePrinter ? before.filaments : await api.filaments(wanted.printer);
+      final own = _myPrinter(wanted.printer);
+      if (own != null && !_features.contains(kOwnProfilesFeature)) throw SlicerApiException('unknown_printer', message: "This server can't use printers of your own. Update it, or choose another.");
+      final samePrinter = before != null && !fresh && !before.fromPrint && before.printer.id == wanted.printer && MyProfile.same(before.printer.own, own);
+      final details = samePrinter ? before.printer : await (own == null ? api.printer(wanted.printer) : api.ownPrinter(own));
+      final theirs = samePrinter ? [for (final f in before.filaments) if (f.own == null) f] : await api.filaments(details.sent);
+      final all = [...theirs, ..._ownAmong(theirs)];
       final chosen = bestFilament(all, wanted: wanted.filament, type: type ?? before?.filament.type, maker: details.maker);
       final quality = details.qualities.where((q) => q.id == wanted.quality).firstOrNull ??
           details.qualities.where((q) => q.id == details.defaultQuality).firstOrNull ??
@@ -403,7 +507,7 @@ class SlicerController extends ChangeNotifier {
       if (details.outline.length < 3 || chosen == null || quality == null) {
         throw SlicerApiException('no_profile', message: 'The slicer has no filament or print settings for this printer. Choose another.');
       }
-      final defaults = await api.defaults(printer: details.id, filament: chosen.id, quality: quality.id);
+      final defaults = await api.defaults(printer: details.sent, filament: chosen.sent, quality: quality.id);
       if (_disposed || turn != _setupTurn) return null;
       final unsaved = _unsaved;
       final next = _Setup(printer: details, filaments: all, filament: chosen, quality: quality, defaults: defaults);
@@ -428,7 +532,7 @@ class SlicerController extends ChangeNotifier {
   /// A part stays where it was, measured from the middle of the plate.
   void _movePartsToPlateOf(PrinterDetails next) {
     final before = _setup?.printer;
-    if (before == null || before.id == next.id) return;
+    if (before == null || (before.id == next.id && MyProfile.same(before.own, next.own))) return;
     // A drag still under way goes back to where it began, and moves with the rest.
     if (_dragged case final drag?) drag.part.placement = drag.from;
     _dragged = null;
@@ -453,11 +557,39 @@ class SlicerController extends ChangeNotifier {
 
   Object? setting(String name) => _changed[name] ?? _stop?.settings[name] ?? defaultFor(name);
   double number(String name) => (setting(name) as num?)?.toDouble() ?? 0;
-  Object? defaultFor(String name) => _setup?.defaults.settings[name];
 
+  /// What it is when nobody sets it. Some move with another setting.
+  Object? defaultFor(String name) {
+    final all = _setup?.defaults, offered = all?.more[name];
+    if (all == null || offered == null) return all?.settings[name];
+    final own = offered.value, leader = aboutSetting(name)?.follows;
+    if (leader == null || own is! num) return own;
+    final now = setting(leader), was = all.settings[leader] ?? all.more[leader]?.value;
+    if (now is! num || was is! num || was <= 0 || now == was) return own;
+    return math.min(own * now / was, math.max(offered.high!, own));
+  }
+
+  /// Every setting this server has for what is chosen, as far as this app knows them.
+  List<SettingAbout> get allSettings {
+    final all = _setup?.defaults;
+    return [for (final about in kSettingTable) if (all != null && (all.settings.containsKey(about.name) || all.more.containsKey(about.name))) about];
+  }
+
+  OfferedSetting? offeredFor(String name) => _setup?.defaults.more[name];
+
+  /// The profile's figures, but for the width of a wall when the lines were changed.
+  SlicerDefaults? get _defaultsNow {
+    const outer = 'outer_wall_line_mm', inner = 'inner_wall_line_mm';
+    final all = _setup?.defaults;
+    if (all == null || !(_changed.containsKey(outer) || _changed.containsKey(inner))) return all;
+    return switch ((setting(outer), setting(inner))) { (final num a, final num b) => all.withWallLine((a + b) / 2), _ => all };
+  }
+
+  /// Set by hand also when it is just what it would have been: the slider moves it, or it moves with another.
+  static bool _keepsUsual(String name) => kLadderSettings.contains(name) || aboutSetting(name)?.follows != null;
 
   /// Not as the printer's profile has it, by hand or by the slider.
-  bool isChanged(String name) => _setup != null && setting(name) != defaultFor(name);
+  bool isChanged(String name) => _setup != null && (offeredFor(name) != null ? _changed.containsKey(name) : setting(name) != defaultFor(name));
 
   /// Set by hand, so the time slider leaves it alone.
   bool isLocked(String name) => kLadderSettings.contains(name) && _changed.containsKey(name);
@@ -474,6 +606,17 @@ class SlicerController extends ChangeNotifier {
     final p = printer;
     String? between(double low, double high, String unit) =>
         value < low || value > high ? 'Choose from ${formatNumber(low)} to ${formatNumber(high)}$unit.' : null;
+    if (offeredFor(name) case final offered? when offered.choices == null) {
+      final about = aboutSetting(name), unit = about?.unit ?? '';
+      if (about?.whole == true && value != value.roundToDouble()) return 'Choose a whole number.';
+      if (!offered.takes(value)) return 'Choose from ${formatNumber(offered.low!, decimals: 3)} to ${formatNumber(offered.high!, decimals: 3)}${unit == '%' || unit == '°' ? '' : ' '}$unit.'.replaceFirst(' .', '.');
+      final fast = _changed['fan_percent'], slow = _changed['fan_low_percent'];
+      if (name == 'fan_low_percent' && fast is num && value > fast) return 'The fan is set to ${formatNumber(fast)}% at most.';
+      if (name == 'fan_percent' && slow is num && value < slow) return 'The fan on slow layers is set to ${formatNumber(slow)}%.';
+      final layer = setting(name == 'first_layer_line_mm' ? 'first_layer_height_mm' : SettingName.layerHeight);
+      if (name.endsWith('_line_mm') && layer is num && value <= layer) return 'A line must be wider than its layer is thick: ${formatNumber(layer)} mm.';
+      return null;
+    }
     return switch (name) {
       SettingName.nozzle when p != null && value > p.maxNozzleC => "This printer's nozzle can go up to ${formatNumber(p.maxNozzleC)} °C.",
       SettingName.bed when p != null && value > p.maxBedC => "This printer's plate can go up to ${formatNumber(p.maxBedC)} °C.",
@@ -497,7 +640,7 @@ class SlicerController extends ChangeNotifier {
   }
 
   void _put(String name, Object value) {
-    if (defaultFor(name) == value && !kLadderSettings.contains(name)) {
+    if (defaultFor(name) == value && !_keepsUsual(name)) {
       _changed.remove(name);
     } else {
       _changed[name] = value;
@@ -519,16 +662,30 @@ class SlicerController extends ChangeNotifier {
     if (made.printer != now.printer.id || made.filament != now.filament.id) {
       _changed
         ..remove(SettingName.nozzle)
-        ..remove(SettingName.bed);
+        ..remove(SettingName.bed)
+        ..removeWhere((name, _) => aboutSetting(name)?.chosenFor == SettingFor.filament);
     }
+    // The printer may be the user's own, and its limits lower than they were.
+    if (_changed[SettingName.nozzle] case final num c when c > now.printer.maxNozzleC) _changed.remove(SettingName.nozzle);
+    if (_changed[SettingName.bed] case final num c when c > now.printer.maxBedC) _changed.remove(SettingName.bed);
     if (made.printer != now.printer.id || made.quality != now.quality.id) {
       _changed
         ..remove(SettingName.speed)
-        ..remove(SettingName.layerHeight);
+        ..remove(SettingName.layerHeight)
+        ..removeWhere((name, _) => aboutSetting(name)?.chosenFor == SettingFor.quality);
       _rung = 0;
     }
     // Also anything an older or newer app saved that this server does not have.
-    _changed.removeWhere((name, value) => now.defaults.settings[name] == null || (now.defaults.settings[name] == value && !kLadderSettings.contains(name)));
+    final gone = <String>[];
+    _changed.removeWhere((name, value) {
+      final usual = now.defaults.settings[name], offered = now.defaults.more[name];
+      if (usual == null && (offered == null || !offered.takes(value))) {
+        gone.add(name);
+        return true;
+      }
+      return (usual ?? offered!.value) == value && !_keepsUsual(name);
+    });
+    _gone = gone;
   }
 
   /// What is likely to go wrong with what is on the screen, the worst first.
@@ -540,7 +697,7 @@ class SlicerController extends ChangeNotifier {
     return printWarnings(
       printer: setup.printer,
       filament: setup.filament,
-      defaults: setup.defaults,
+      defaults: _defaultsNow!,
       settings: settings,
       parts: [
         for (final part in parts)
@@ -569,13 +726,13 @@ class SlicerController extends ChangeNotifier {
     final setup = _setup;
     if (setup == null) return const [];
     final locked = {for (final e in _changed.entries) if (kLadderSettings.contains(e.key)) e.key: e.value};
-    final now = (setup, _priority, locked);
-    if (_ladderOf case (final before, final priority, final was)? when identical(before, setup) && priority == _priority && mapEquals(was, locked)) return _ladder;
-    _ladderOf = now;
-    return _ladder = printLadder(priority: _priority, nozzleMm: setup.printer.nozzleMm, defaults: setup.defaults, locked: locked);
+    final line = wallLineMm;
+    if (_ladderOf case (final before, final priority, final was, final wide)? when identical(before, setup) && priority == _priority && wide == line && mapEquals(was, locked)) return _ladder;
+    _ladderOf = (setup, _priority, locked, line);
+    return _ladder = printLadder(priority: _priority, nozzleMm: setup.printer.nozzleMm, defaults: setup.defaults.withWallLine(line), locked: locked);
   }
 
-  (_Setup, PrintPriority, Map<String, Object>)? _ladderOf;
+  (_Setup, PrintPriority, Map<String, Object>, double)? _ladderOf;
   List<LadderStop> _ladder = const [];
 
   /// The stop the slider is on: its own rung, or the one that rung has become one with. That is always the next one towards the profile.
@@ -661,8 +818,8 @@ class SlicerController extends ChangeNotifier {
   SliceOf _sliceOf(Map<String, Object> settings) => SliceOf(
         what: _what(settings),
         ground: _ground,
-        printer: _setup!.printer.id,
-        filament: _setup!.filament.id,
+        printer: _setup!.printer.sent,
+        filament: _setup!.filament.sent,
         quality: _setup!.quality.id,
         settings: settings,
         // As they stand now: the part may be in the user's hand, and put back again, before the order is sent.
@@ -1301,7 +1458,7 @@ class SlicerController extends ChangeNotifier {
     if (wrong != null) return _notify();
 
     final run = _arranging = SliceRun();
-    final printer = _setup!.printer.id;
+    final printer = _setup!.printer.sent;
     _notify();
     List<({int plate, List<double> matrix})> answers;
     try {
@@ -1324,7 +1481,7 @@ class SlicerController extends ChangeNotifier {
     if (_disposed || !identical(_arranging, run)) return;
     _arranging = null;
     // Another printer has come meanwhile: these places are for the old one.
-    if (_setup?.printer.id != printer) return _notify();
+    if (!_sameSent(_setup?.printer.sent, printer)) return _notify();
     _change(() {
       final most = answers.fold(0, (most, a) => math.max(most, a.plate));
       final sheetsNow = [...sheets, for (var i = sheets.length; i <= most; i++) Plate(_nextPlate++)];
@@ -1337,6 +1494,9 @@ class SlicerController extends ChangeNotifier {
       }
     });
   }
+
+  /// Ids, or all of what is the user's own.
+  static bool _sameSent(Object? a, Object? b) => jsonEncode(a) == jsonEncode(b);
 
   /// What the server says is wrong, with the part's name: it only knows their numbers.
   String _named(SlicerApiException e, List<PlatePart> parts) {
@@ -1485,9 +1645,10 @@ class SlicerController extends ChangeNotifier {
   /// The same but for the settings the time slider moves.
   String get _ground => _groundOf(_plate);
   String _groundOf(Plate plate) => jsonEncode([
-        _current?.printer,
-        _current?.filament,
-        _current?.quality,
+        // All of the user's own: a file made before it was put right is not of what is chosen now.
+        _setup?.printer.sent,
+        _setup?.filament.sent,
+        _setup?.quality.id,
         _written(settings, ladder: false),
         for (final part in plate.parts) [part.id, part.model.serial, part.placement.written],
       ]);
@@ -1592,8 +1753,8 @@ class SlicerController extends ChangeNotifier {
     return _search = WaysUpSearch(
       runner: _runner,
       part: part,
-      printer: setup.printer.id,
-      filament: setup.filament.id,
+      printer: setup.printer.sent,
+      filament: setup.filament.sent,
       quality: setup.quality.id,
       settings: settings,
       now: part.problem == null ? part.placement : null,
@@ -1633,7 +1794,8 @@ class SlicerController extends ChangeNotifier {
         if (supportsBefore != supports) _put(SettingName.supports, supports);
         if (parts.length > 1) return;
         _plate.knowSupports(way.supports);
-        if (_current == (printer: search.printer, filament: search.filament, quality: search.quality) && mapEquals(settings, search.settingsOf(way))) {
+        final now = _setup!;
+        if (_sameSent([now.printer.sent, now.filament.sent, now.quality.id], [search.printer, search.filament, search.quality]) && mapEquals(settings, search.settingsOf(way))) {
           if (search.takeJob(way) case final job?) _ahead.keep(_sliceOf(settings), done, job, took: way.took);
           _showWhatIsDone(); // at once: looking ahead waits until the search is taken down
         }
@@ -1685,12 +1847,15 @@ class SlicerController extends ChangeNotifier {
   }
 
   /// Whether this is the first file for this printer and filament: worth staying to watch.
-  bool get firstPrint => _setup != null && !store.usedBefore(printer!.id, filament!.id);
+  bool get firstPrint => _setup != null && !store.usedBefore(_known(printer!.id, printer!.own), _known(filament!.id, filament!.own));
+
+  /// One of the user's own counts as new again once a number in it has been changed.
+  static String _known(String id, MyProfile? own) => own == null ? id : '$id ${jsonEncode(own.toOrder())}';
 
   /// What a file is for, taken before the save dialog opens: the choices can change behind it.
   ({String printer, String filament, double seconds, bool first})? get fileFacts {
     final setup = _setup, done = result;
-    return setup == null || done == null ? null : (printer: setup.printer.id, filament: setup.filament.id, seconds: done.seconds, first: firstPrint);
+    return setup == null || done == null ? null : (printer: _known(setup.printer.id, setup.printer.own), filament: _known(setup.filament.id, setup.filament.own), seconds: done.seconds, first: firstPrint);
   }
 
   Future<void> noteSaved({required String printer, required String filament}) => store.setUsed(printer, filament);
