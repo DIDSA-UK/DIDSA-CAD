@@ -282,18 +282,21 @@ CopiesPlan planGrid(PlateRules rules, Placement part, List<Placement> others, {r
 /// As many copies as fit beside [others]. With [canMove] the part itself may move to make room for more.
 CopiesPlan planFill(PlateRules rules, Placement part, List<Placement> others, {required bool canMove}) {
   final room = math.max(0, kMostOnPlate - others.length);
-  final cell = math.max(0.5, math.max(rules.bounds.width, rules.bounds.depth) / 500);
+  final enough = room - 1;
   var best = <Placement>[];
   Placement? original;
   for (final turn in const [0.0, 90.0]) {
     final like = part.turnedTo(part.turn + turn);
-    final beside = FreeSpace(rules, taken: [part, ...others], cell: cell).place(like, math.max(0, room - 1), order: FillOrder.fromCorner);
+    final beside = FreeSpace(rules, taken: [part, ...others]).place(like, math.max(0, enough), order: FillOrder.fromCorner);
     if (beside.length > best.length) (best, original) = (beside, null);
+    if (best.length >= enough) break;
     if (!canMove) continue;
-    for (final all in [
-      if (others.isEmpty) _rowsInMiddle(rules, like),
-      FreeSpace(rules, taken: others, cell: cell).place(like, room, order: FillOrder.fromCorner),
+    for (final way in [
+      if (others.isEmpty) () => _rowsInMiddle(rules, like),
+      () => FreeSpace(rules, taken: others).place(like, room, order: FillOrder.fromCorner),
     ]) {
+      if (best.length >= enough) break;
+      final all = way();
       if (all.length - 1 <= best.length) continue;
       // The one nearest to where the part is becomes the part.
       double far(Placement p) => (p.x - part.x) * (p.x - part.x) + (p.y - part.y) * (p.y - part.y);

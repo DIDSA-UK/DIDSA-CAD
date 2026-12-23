@@ -169,6 +169,14 @@ settings are tight on a small phone, so try that early.
 | UX-4 | Different settings for each part on one plate? | **Agreed by the owner, 22 Dec 2026:** one set for the plate at first |
 | UX-5 | Several plates in the first version? | No. Offer it with Arrange in stage 3. |
 
+**Built by D2, 23 Dec 2026,** and different from the above:
+
+- **Add part** opens a file. From the project, and Recent, come with D3. So does "105% of the *design*": until then it says "of the original".
+- **More plates** come with copies, Arrange, "Move to a new plate" or "Add a plate". They are tabs over the top of the picture, so that they take no height from a phone's settings. An empty plate goes when you leave it.
+- **Parts that no longer fit after a change of printer** have **Fix** or **Shrink to fit,** besides Arrange.
+- **On a phone the Copies tool** has its Add button beside the part's name, where it is always in sight.
+- **On a phone with little room** the tools are one row to slide along.
+
 ## 12. Where it fits in the stages
 
 The stages in `docs/slicer-scope.md` section 12 stay as they are. This adds:
