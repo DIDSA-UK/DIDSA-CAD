@@ -12,8 +12,8 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **B1** | Slicer tile and screen, one part on the plate, save, About and credits | Strongest, high | New screen and a new 3D view | DIDSA-CAD | A merged | Merged, #500 (23 Dec 2026) |
 | **B2** | Moving, turning and laying the part flat | Strongest, medium | Touch controls: feel and edge cases | DIDSA-CAD | B1 merged | Merged, #506 (23 Dec 2026) |
 | **C1** | Warnings, and better ways up | Strongest, medium | Rules in one table, but judgement in the wording | DIDSA-CAD | B2 and D1 merged | Merged, #508 (23 Dec 2026) |
-| **C2** | The print time slider | Strongest, high | Background slicing on a server other people use | DIDSA-CAD | C1 merged | Built, #511 (23 Dec 2026) |
-| **D2** | Several parts on the plate: copies, grids, Arrange, size, more plates | Strongest, high | Many parts, many states, undo across all of it | DIDSA-CAD | C2 merged | Not started |
+| **C2** | The print time slider | Strongest, high | Background slicing on a server other people use | DIDSA-CAD | C1 merged | Merged, #511 (23 Dec 2026) |
+| **D2** | Several parts on the plate: copies, grids, Arrange, size, more plates | Strongest, high | Many parts, many states, undo across all of it | DIDSA-CAD | C2 merged | Started 23 Dec 2026 |
 | **D3** | Send to slicer from 3D modelling and the mesh viewer; Update; saved plates | Strongest, high | Touches `part_screen.dart` | DIDSA-CAD | D2 merged | Not started |
 | **G1** | All settings, and your own printers and filaments | Strongest, high | More settings reach the slicer; limits and start code are safety | DIDSA-CAD | D3 and the stage review | Not started |
 | **G2** | Layer preview | Mid-tier, high | One pure reader and one drawing, but big files | DIDSA-CAD | G1 merged | Not started |
@@ -614,6 +614,9 @@ store; pairing again; Remove store. A headset that never moves behaves exactly a
 
 **Read:** `docs/slicer-ux-scope.md` sections 2 to 7. "Built by B2" and "Found by D1" under the Facts, and "Added by D1" in the API. The code in `client/lib/slicer/`.
 
+**From C2** (more under "Built by C2"): what a time belongs to already includes every part and where it stands, but it was never tried with more than one part. Every change of state goes through `_notify()` in `SlicerController`, or the slider shows old times. `off_plate`, `too_tall` and `overlap` now come from the job, not from `POST /slicer/jobs`.
+On a small phone with large text little of the settings strip shows: do not make that worse, and better it if it is cheap.
+
 **Build**
 
 1. **Add part** (a file) puts it in free space without moving the others; with none free it waits beside the plate, "Not on the plate". A parts list: on a PC to the left, on a phone a sheet. Rename, remove, tap to select. `openFile` today replaces the part and clears undo: both change.
@@ -748,7 +751,7 @@ sessions, carries on after a usage limit resets, and reviews the whole implement
 **Before merging, a worker** brings `main` into its branch (others are merging too), and lets CI pass again if that changed any code.
 
 **Order:** A, then B1, E and D1 side by side. Then B2, C1, C2, D2, D3, G1, G2, G3 and F one after another, since all of them work in `client/lib/slicer/`. H1 and H2 beside them once E is in, then H3 and H4. The manager writes each brief when what comes before it has merged.
-**Reviews of a stage** (`how-we-build` section 7, for ten sessions or more): One server when H4 is in; the slicer when D3 is in, before G1; the whole plan at the end.
+**Reviews of a stage** (`how-we-build` section 7, for ten sessions or more): One server when H4 is in; its fix session also makes DIDSA CAD stop sending when another `store_id` answers at the address in use; the slicer when D3 is in, before G1; the whole plan at the end.
 
 **Sessions started by the manager** (`session_01UQ8ToLJr38aDs7y1T6psth`): B1 `session_01UQ8ToJV3QqGugQ7dDvu1nZ`, D1 `session_01UQ8ToN3935aGwtLhfiKqy9`, E `session_01UQ8ToJMSVse8Cd2g7mJG1d`. Each sends the manager a message when it has
 merged or is stuck.
@@ -766,7 +769,7 @@ merged or is stuck.
 | After moving to another server, the headset code still carries the old server's storage address and its key, with a warning on screen (H1). Leave it out instead? | Included, with the warning |
 | Do 15 degree steps, and the pull towards the middle (up to 3 mm), feel right in the hand (B2)? Needs your phone. | Keep them |
 | A session hub address the headset found by itself is kept, so if the server moves it you need **Remove hub** (H2). All right? | Yes, as for the store |
-| When the app notices that another storage now answers at the address in use, should it stop sending (H3)? | It says so, and goes on sending; a file already there gives a clash, never a replacement |
+| When the app notices that another storage now answers at the address in use, should it stop sending (H3)? Today it says so and goes on, as it always did. File versions are plain numbers, so a save could then replace a different file that has the same name and number. | **To be changed:** stop sending and say why, until the user confirms. The One server review fixes it in DIDSA CAD; H4 does it from the start |
 | E: a mistake in `.env` stops the whole server, CAD included, so that storage is never off without a word. Would you rather CAD started anyway? | The whole start stops, with a message |
 | Is the new order of the six home tiles right (B1)? Mesh and Slicer, CAD and VR, Server and Storage. | Keep it |
 | Prices start in £ and can be changed when a price is typed (B1). Right start? | Keep £ |
