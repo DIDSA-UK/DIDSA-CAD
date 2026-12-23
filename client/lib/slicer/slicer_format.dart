@@ -32,7 +32,8 @@ String formatFinish(double seconds, DateTime now) {
 String formatNumber(num value, {int decimals = 2}) {
   // 1.275 is stored as a little less, and would be written 1.27.
   final text = (value + value.sign * 1e-9).toStringAsFixed(decimals);
-  return text.contains('.') ? text.replaceFirst(RegExp(r'\.?0+$'), '') : text;
+  final short = text.contains('.') ? text.replaceFirst(RegExp(r'\.?0+$'), '') : text;
+  return short == '-0' ? '0' : short;
 }
 
 String formatGrams(double grams) => '${formatNumber(grams, decimals: grams < 100 ? 1 : 0)} g';

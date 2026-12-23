@@ -4,11 +4,13 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:didsa_cad_client/config.dart';
+import 'package:didsa_cad_client/slicer/part_placement.dart';
 import 'package:didsa_cad_client/slicer/slicer_api.dart';
 import 'package:didsa_cad_client/slicer/slicer_controller.dart';
 import 'package:didsa_cad_client/slicer/slicer_part.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:vector_math/vector_math.dart' as vm;
 
 import 'support/fake_slicer.dart';
 
@@ -234,6 +236,221 @@ void main() {
       wait.complete(ModelUnit.metres);
       expect(await slow, isFalse);
       expect(slicer.parts.single.name, 'fast.stl');
+    });
+  });
+
+  group('moving and turning', () {
+    PlatePart part() => slicer.parts.single;
+    (double, double, double) at() => (part().placement.x, part().placement.y, part().placement.turn);
+    Future<void> chosen() async {
+      await ready();
+      slicer.select(part());
+    }
+
+    test('nothing moves until a part is selected, and opening another leaves the tools', () async {
+      await ready();
+      slicer.moveTo(x: 10);
+      expect(at(), (100, 100, 0));
+      slicer
+        ..select(part())
+        ..moveTo(x: 50)
+        ..chooseTool(PartTool.turn);
+      expect(at(), (50, 100, 0));
+      expect(slicer.canUndo, isTrue);
+      await openBox(name: 'b.stl');
+      expect(slicer.selected, isNull);
+      expect(slicer.canUndo, isFalse, reason: 'the old part is gone');
+    });
+
+    test('every tool is one undo step, and comes back exactly', () async {
+      await chosen();
+      final seen = [part().rows];
+      Future<void> step(FutureOr<void> Function() action) async {
+        await action();
+        expect(part().rows, isNot(seen.last));
+        seen.add(part().rows);
+      }
+
+      await step(() => slicer.moveTo(x: 60, y: 70));
+      await step(() => slicer.turnTo(37));
+      await step(() => slicer.turnBy(-90));
+      await step(() => slicer.tip(TipWay.forwards));
+      await step(() => slicer.tip(TipWay.sideways));
+      await step(() => slicer.layOnFace(vm.Ray.originDirection(vm.Vector3(300, 71, 6), vm.Vector3(-1, 0, 0))));
+      await step(slicer.centre);
+      await step(() {
+        slicer.beginDrag(part());
+        for (var x = 100.0; x > 80; x--) {
+          slicer.dragTo(part().placement.movedTo(x, 90));
+        }
+        expect(slicer.canUndo, isFalse, reason: 'not in the middle of a drag');
+        slicer.endDrag();
+      });
+      for (var i = seen.length - 2; i >= 0; i--) {
+        slicer.undo();
+        expect(part().rows, seen[i]);
+      }
+      expect(slicer.canUndo, isFalse);
+      for (var i = 1; i < seen.length; i++) {
+        slicer.redo();
+        expect(part().rows, seen[i]);
+      }
+      slicer
+        ..undo()
+        ..moveTo(x: 40);
+      expect(slicer.canRedo, isFalse);
+    });
+
+    test('what changes nothing is no step', () async {
+      await chosen();
+      slicer
+        ..centre()
+        ..turnTo(360)
+        ..beginDrag(part())
+        ..dragTo(part().placement.movedTo(20, 20))
+        ..endDrag(keep: false);
+      expect(at(), (100, 100, 0));
+      expect(slicer.canUndo, isFalse);
+    });
+
+    test('the matrix sent is where the part stands', () async {
+      await chosen();
+      slicer.moveTo(x: 60, y: 70);
+      await slicer.tip(TipWay.sideways);
+      slicer.turnTo(30);
+      await slicer.slice();
+      expect(((server.orders.single['items'] as List).single as Map)['matrix'], part().rows);
+      expect(slicer.canSave, isTrue);
+      slicer.turnTo(45);
+      expect(slicer.outOfDate, isTrue);
+      slicer.undo();
+      expect(slicer.canSave, isTrue, reason: 'back where it was sliced');
+    });
+
+    test('a drag stops a running slice', () async {
+      await chosen();
+      server.runsFor = 1 << 30;
+      final slicing = slicer.slice();
+      await until(() => slicer.phase == SlicePhase.slicing);
+      slicer
+        ..beginDrag(part())
+        ..dragTo(part().placement.movedTo(50, 50));
+      expect(slicer.slicing, isFalse);
+      expect(slicer.canSlice, isFalse, reason: 'still in the hand');
+      slicer.endDrag();
+      expect(slicer.canSlice, isTrue);
+      await slicing;
+      await until(() => server.deleted.isNotEmpty);
+    });
+
+    test('supports needed is about which way up, not where', () async {
+      await chosen();
+      server.supportsNeeded = true;
+      await slicer.slice();
+      slicer
+        ..moveTo(x: 50)
+        ..turnTo(30);
+      expect(slicer.supportsNeeded, isTrue);
+      await slicer.tip(TipWay.forwards);
+      expect(slicer.supportsNeeded, isNull);
+      slicer.undo();
+      expect(slicer.supportsNeeded, isTrue);
+    });
+
+    test('off the plate: red, no Slice, and Fix is one step', () async {
+      await chosen();
+      slicer.moveTo(x: 195);
+      expect(part().problem, PlateProblem.offPlate);
+      expect(slicer.canSlice, isFalse);
+      expect(slicer.canFix(part()), isTrue);
+      await slicer.fix(part());
+      expect(part().problem, isNull);
+      expect(slicer.canSlice, isTrue);
+      expect(at().$1, closeTo(183, 0.01));
+      slicer.undo();
+      expect(part().problem, PlateProblem.offPlate);
+    });
+
+    test('too tall: Fix tips it over, and back onto the plate if it has to; too big for either way has none', () async {
+      await slicer.start();
+      await openBox(z: 190);
+      expect(part().problem, PlateProblem.tooTall);
+      slicer
+        ..select(part())
+        ..moveTo(x: 20, y: 30);
+      await slicer.fix(part());
+      expect(part().problem, isNull);
+      expect(part().topMm, 20);
+      slicer.undo();
+      expect(at(), (20, 30, 0));
+      await openBox(x: 185, y: 185, z: 185);
+      expect(part().problem, PlateProblem.tooTall);
+      expect(slicer.canFix(part()), isFalse);
+    });
+
+    test('another printer: the same place from its middle, checked again, and undo goes with it', () async {
+      await chosen();
+      slicer.moveTo(x: 20, y: 20);
+      await slicer.choosePrinter('round');
+      expect(at(), (-80, -80, 0));
+      expect(part().problem, PlateProblem.offPlate);
+      slicer.undo();
+      expect(at(), (0, 0, 0));
+      slicer.redo();
+      await slicer.choosePrinter('square');
+      expect(at(), (70, 20, 0));
+      expect(part().problem, isNull);
+      slicer.moveTo(x: 20);
+      expect(part().problem, PlateProblem.keepClear);
+    });
+
+    test('a printer that arrives in the middle of a drag ends it', () async {
+      await chosen();
+      slicer.beginDrag(part());
+      await slicer.choosePrinter('round');
+      slicer.dragTo(part().placement.movedTo(50, 50));
+      expect(at(), (0, 0, 0));
+      expect(slicer.dragging, isFalse);
+    });
+
+    test('lay flat says why not, and goes back to Move when it works', () async {
+      await chosen();
+      slicer.chooseTool(PartTool.layFlat);
+      await slicer.layOnFace(vm.Ray.originDirection(vm.Vector3(300, 300, 300), vm.Vector3(1, 0, 0)));
+      expect(slicer.toolProblem, FaceProblem.missed.words);
+      expect(slicer.tool, PartTool.layFlat);
+      await slicer.layOnFace(vm.Ray.originDirection(vm.Vector3(300, 100, 5), vm.Vector3(-1, 0, 0)));
+      expect(slicer.toolProblem, isNull);
+      expect(slicer.tool, PartTool.move);
+      expect(part().topMm, closeTo(30, 1e-5));
+    });
+
+    test('a thinned part is still set down by its whole shape', () async {
+      // Two triangles in three are not drawn, and with them the lowest corners.
+      await useFakeServer(remembered: {'mesh_viewer_max_triangles': 100000});
+      await slicer.start();
+      final many = Float32List.fromList([for (var i = 0; i < 25000; i++) ...boxPositions(1, 1, i == 7 ? 9 : 3, at: [i % 160, (i ~/ 160).toDouble(), i == 7 ? -6 : 0])]);
+      final file = File('${folder.path}/many.stl')..writeAsBytesSync(encodeSliceStl(many));
+      expect(await slicer.openFile(path: file.path, name: 'many.stl', extension: 'stl', askUnit: (_) async => null), isTrue);
+      expect(part().model.mesh.triangleCount, lessThan(300000));
+      slicer.select(part());
+      final tipping = slicer.tip(TipWay.forwards);
+      expect(slicer.tipping, isTrue);
+      expect(slicer.canSlice, isFalse);
+      await tipping;
+      final r = part().rows;
+      var low = double.infinity;
+      for (var i = 0; i < many.length; i += 3) {
+        final z = r[8] * many[i] + r[9] * many[i + 1] + r[10] * many[i + 2] + r[11];
+        if (z < low) low = z;
+      }
+      expect(low, closeTo(0, 1e-4));
+      // A file opened while the next one is on its way wins.
+      final overtaken = slicer.tip(TipWay.sideways);
+      await openBox();
+      await overtaken;
+      expect(part().topMm, 10);
+      expect(slicer.tipping, isFalse);
     });
   });
 

@@ -3,6 +3,7 @@
 /// The slicer always gets every triangle. Only the drawn copy may be thinned, as in the mesh viewer.
 library;
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -11,7 +12,7 @@ import 'package:flutter/foundation.dart' show compute, visibleForTesting;
 import 'package:vector_math/vector_math.dart' as vm;
 
 import '../mesh_viewer/mesh_data.dart';
-import 'slicer_api.dart' show PlatePoint;
+import 'part_placement.dart';
 import 'slicer_format.dart' show formatNumber;
 
 const Set<String> kSlicerFileTypes = {'stl', 'obj', 'ply', 'gltf', 'glb'};
@@ -44,7 +45,7 @@ bool sizeLooksWrong(vm.Vector3 sizeMm) {
 String formatSize(vm.Vector3 size) => '${[size.x, size.y, size.z].map((v) => formatNumber(v, decimals: v < 10 ? 2 : 1)).join(' × ')} mm';
 
 class LoadedModel {
-  const LoadedModel({required this.name, required this.stl, required this.mesh, required this.min, required this.max, required this.unit});
+  const LoadedModel({required this.name, required this.stl, required this.mesh, required this.min, required this.max, required this.unit, required this.foot});
 
   /// The file's name, as the user knows it.
   final String name;
@@ -58,43 +59,59 @@ class LoadedModel {
   final vm.Vector3 max;
   final ModelUnit unit;
 
+  /// The whole shape's footprint as it stands in its file.
+  final Footprint foot;
+
   vm.Vector3 get size => max - min;
+
+  /// Going through every triangle would hold the screen up, or the drawn mesh does not have them all: read the file, off the main isolate.
+  bool get _heavy => mesh.triangleCount != mesh.sourceTriangleCount || mesh.triangleCount > kLightTriangles;
+
+  /// The footprint the other way up that [tilt] gives. At once for a small part.
+  FutureOr<Footprint> footprint(Turn3 tilt) => _heavy ? compute(_footprint, (stl.path, tilt)) : footprintOf([mesh.positions], tilt);
+
+  /// The part laid on the face a ray meets, in the model's own coordinates. At once for a small part.
+  FutureOr<LaidFlat> laidOn(Turn3 tilt, vm.Vector3 from, vm.Vector3 direction) => _heavy
+      ? compute(_layFlat, (stl.path, tilt, [from.x, from.y, from.z], [direction.x, direction.y, direction.z]))
+      : layFlat(() => [mesh.positions], tilt, from, direction);
 }
 
-/// A model on the plate. [matrix] takes it from its own millimetres to the plate's.
+/// Up to this many triangles can be gone through between two pictures.
+const int kLightTriangles = 50000;
+
+Footprint _footprint((String, Turn3) of) => footprintOf(stlPieces(File(of.$1)), of.$2);
+
+LaidFlat _layFlat((String, Turn3, List<double>, List<double>) of) =>
+    layFlat(() => stlPieces(File(of.$1)), of.$2, vm.Vector3.array(of.$3), vm.Vector3.array(of.$4));
+
+/// A model on the plate.
 class PlatePart {
-  PlatePart({required this.id, required this.model, required this.matrix});
+  PlatePart({required this.id, required this.model, required this.placement});
 
   /// Ours, for telling parts apart. Never sent.
   final int id;
   final LoadedModel model;
-  vm.Matrix4 matrix;
+
+  /// Only the controller changes it.
+  Placement placement;
+
+  /// What is wrong with where it stands, kept up to date by the controller.
+  PlateProblem? problem;
 
   /// The server's name for the model once it has been sent.
   String? modelId;
 
   String get name => model.name;
 
+  /// Takes the model from its own millimetres to the plate's.
+  vm.Matrix4 get matrix => placement.matrix;
+
   /// [matrix] as the API wants it: the first three rows, row by row.
-  List<double> get rows => [
-        for (var row = 0; row < 3; row++)
-          for (var column = 0; column < 4; column++) matrix.entry(row, column),
-      ];
+  List<double> get rows => placement.rows;
 
-  /// How high the part reaches above the plate where it stands now. Exact for an upright part, never too low for a tipped one.
-  double get topMm {
-    var top = double.negativeInfinity;
-    for (var i = 0; i < 8; i++) {
-      final corner = vm.Vector3(i & 1 == 0 ? model.min.x : model.max.x, i & 2 == 0 ? model.min.y : model.max.y, i & 4 == 0 ? model.min.z : model.max.z);
-      top = math.max(top, matrix.transformed3(corner).z);
-    }
-    return top;
-  }
+  /// How high the part reaches above the plate.
+  double get topMm => placement.foot.height;
 }
-
-/// Stands a model with these bounds upright on the plate, its middle over [centre].
-vm.Matrix4 standingAt(vm.Vector3 min, vm.Vector3 max, PlatePoint centre) =>
-    vm.Matrix4.translationValues(centre.x - (min.x + max.x) / 2, centre.y - (min.y + max.y) / 2, -min.z);
 
 class _LoadRequest {
   const _LoadRequest(this.path, this.extension, this.unit, this.stlPath, this.maxDrawn);
@@ -137,8 +154,8 @@ int _written = 0;
 
 String _newStl(Directory folder) => '${folder.path}${Platform.pathSeparator}part-${_written++}.stl';
 
-LoadedModel _loaded(_LoadRequest request, String name, (DecodedMesh, List<double>, List<double>) read) {
-  final (mesh, min, max) = read;
+LoadedModel _loaded(_LoadRequest request, String name, _Read read) {
+  final (mesh, min, max, foot) = read;
   return LoadedModel(
     name: name,
     stl: File(request.stlPath),
@@ -146,10 +163,14 @@ LoadedModel _loaded(_LoadRequest request, String name, (DecodedMesh, List<double
     min: vm.Vector3(min[0], min[1], min[2]),
     max: vm.Vector3(max[0], max[1], max[2]),
     unit: request.unit,
+    foot: foot,
   );
 }
 
-(DecodedMesh, List<double>, List<double>) _load(_LoadRequest request) {
+/// To draw, the lowest and highest corner, and the footprint.
+typedef _Read = (DecodedMesh, List<double>, List<double>, Footprint);
+
+_Read _load(_LoadRequest request) {
   final bytes = File(request.path).readAsBytesSync();
   if (request.extension == 'stl' && isBinaryStl(bytes)) return _loadBinaryStl(bytes, request);
   final decoded = switch (request.extension) {
@@ -163,7 +184,7 @@ LoadedModel _loaded(_LoadRequest request, String name, (DecodedMesh, List<double
   final mesh = toPrintSpace(decoded, unit: request.unit, yUp: request.extension == 'gltf' || request.extension == 'glb');
   final (min, max) = _bounds(mesh.positions);
   _writeStl(File(request.stlPath), mesh.positions);
-  return (decimateToTriangleBudget(mesh, request.maxDrawn), min, max);
+  return (decimateToTriangleBudget(mesh, request.maxDrawn), min, max, footprintOf([mesh.positions], kUpright));
 }
 
 void _checkCount(int triangles) {
@@ -178,7 +199,7 @@ bool isBinaryStl(Uint8List bytes) => bytes.length >= 84 && bytes.length == 84 + 
 
 /// The usual and the largest case: worked out in the file's own bytes, so that the full mesh is in memory once and only the drawn
 /// triangles are unpacked.
-(DecodedMesh, List<double>, List<double>) _loadBinaryStl(Uint8List bytes, _LoadRequest request) {
+_Read _loadBinaryStl(Uint8List bytes, _LoadRequest request) {
   final data = ByteData.sublistView(bytes);
   final triangles = data.getUint32(80, Endian.little);
   _checkCount(triangles);
@@ -200,7 +221,7 @@ bool isBinaryStl(Uint8List bytes) => bytes.length >= 84 && bytes.length == 84 + 
     bytes.fillRange(84 + t * 50 + 48, 84 + t * 50 + 50, 0);
   }
   File(request.stlPath).writeAsBytesSync(bytes);
-  return (drawn, min, max);
+  return (drawn, min, max, footprintOf(stlPieces(File(request.stlPath)), kUpright));
 }
 
 /// [mesh] in millimetres with z up, without its textures.

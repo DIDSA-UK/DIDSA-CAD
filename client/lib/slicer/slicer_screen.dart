@@ -8,6 +8,8 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart' show RenderProxyBox;
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
@@ -15,6 +17,8 @@ import '../home/home_theme.dart' show pushHomeRoute;
 import '../home/server_screen.dart';
 import '../layout/layout_mode.dart';
 import 'about_screen.dart';
+import 'part_placement.dart';
+import 'plate_geometry.dart';
 import 'plate_view.dart';
 import 'slicer_api.dart';
 import 'slicer_controller.dart';
@@ -42,6 +46,9 @@ class _SlicerScreenState extends State<SlicerScreen> {
   late final SlicerController _slicer = widget.controller ?? SlicerController(api: SlicerApi(httpClient: widget.httpClient));
   final GlobalKey<PlateViewState> _plate = GlobalKey<PlateViewState>();
 
+  /// Runs for a moment after Slice: Cancel appears in its place, and the second half of a double tap must not land on it.
+  Timer? _justSliced;
+
   @override
   void initState() {
     super.initState();
@@ -50,6 +57,7 @@ class _SlicerScreenState extends State<SlicerScreen> {
 
   @override
   void dispose() {
+    _justSliced?.cancel();
     if (widget.controller == null) _slicer.dispose();
     super.dispose();
   }
@@ -196,6 +204,49 @@ class _SlicerScreenState extends State<SlicerScreen> {
     _slicer.resetSetting(name);
   }
 
+  void _slice() {
+    _justSliced?.cancel();
+    _justSliced = Timer(const Duration(milliseconds: 500), () {});
+    unawaited(_slicer.slice());
+  }
+
+  void _cancelSlice() {
+    if (!(_justSliced?.isActive ?? false)) _slicer.cancel();
+  }
+
+  Future<void> _typePlace({required bool alongX}) async {
+    final part = _slicer.selected;
+    if (part == null) return;
+    final b = PlateBounds.of(_slicer.printer!.outline);
+    final (low, high, middle) = alongX ? (b.minX, b.maxX, b.centre.x) : (b.minY, b.maxY, b.centre.y);
+    final typed = await _typeNumber(
+      title: alongX ? 'X, left to right' : 'Y, front to back',
+      unit: 'mm',
+      help: "Where the part's middle goes. The middle of the plate is ${formatNumber(middle)}.",
+      value: alongX ? part.placement.x : part.placement.y,
+      check: (v) => v < low || v > high ? 'Choose from ${formatNumber(low)} to ${formatNumber(high)} mm.' : null,
+    );
+    if (typed != null && _slicer.selected == part) alongX ? _slicer.moveTo(x: typed) : _slicer.moveTo(y: typed);
+  }
+
+  Future<void> _typeAngle() async {
+    final part = _slicer.selected;
+    if (part == null) return;
+    final typed = await _typeNumber(
+      title: 'Angle',
+      unit: '°',
+      help: 'How far the part is turned, seen from above. More turns it anticlockwise.',
+      value: part.placement.turn,
+      check: (v) => v.abs() > 360 ? 'Choose from -360 to 360°.' : null,
+    );
+    if (typed != null && _slicer.selected == part) _slicer.turnTo(typed);
+  }
+
+  Future<double?> _typeNumber({required String title, required String unit, required String help, required double value, required String? Function(double) check}) async {
+    final answer = await editNumber(context, title: title, unit: unit, help: help, value: value, usual: null, changed: false, check: check);
+    return answer?.value as double?;
+  }
+
   Future<void> _setPrice() async {
     final filament = _slicer.filament;
     if (filament == null) return;
@@ -292,7 +343,7 @@ class _SlicerScreenState extends State<SlicerScreen> {
               SlicerStage.unavailable => _unavailable(context),
               SlicerStage.ready => LayoutBuilder(
                   builder: (context, box) {
-                    if (desktop) return _wide(context, box, partsList: true);
+                    if (desktop) return _withKeys(_wide(context, box, partsList: true));
                     // A phone on its side has no height for a plate above a panel.
                     return box.maxWidth > box.maxHeight && box.maxHeight < 520 ? _wide(context, box, partsList: false) : _tall(context, box);
                   },
@@ -353,7 +404,7 @@ class _SlicerScreenState extends State<SlicerScreen> {
         ConstrainedBox(
           // The plate keeps at least a third of the screen; a longer panel scrolls.
           constraints: BoxConstraints(maxHeight: box.maxHeight * 0.55),
-          child: Column(
+          child: _Steady(hold: _slicer.dragging, child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -364,14 +415,14 @@ class _SlicerScreenState extends State<SlicerScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       if (cramped) ...[_cardsBeside(), const SizedBox(height: 8)],
-                      _panel(context),
+                      if (_slicer.selected != null) _partPanel(context) else _panel(context),
                     ],
                   ),
                 ),
               ),
               _resultBar(context, box.maxHeight * 0.3),
             ],
-          ),
+          )),
         ),
       ],
     );
@@ -385,7 +436,17 @@ class _SlicerScreenState extends State<SlicerScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (partsList) Container(width: 220, decoration: BoxDecoration(border: Border(right: line)), child: _partsList(context)),
-        Expanded(child: _plateArea(context)),
+        Expanded(
+          child: partsList
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_slicer.parts.isNotEmpty) _Steady(hold: _slicer.dragging, child: _toolBar(context, box.maxHeight * 0.4)),
+                    Expanded(child: _plateArea(context, undo: false)),
+                  ],
+                )
+              : _plateArea(context),
+        ),
         Container(
           width: 320,
           decoration: BoxDecoration(border: Border(left: line)),
@@ -400,7 +461,8 @@ class _SlicerScreenState extends State<SlicerScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       if (cramped) ...[cards, const SizedBox(height: 8)],
-                      _panel(context),
+                      // On a PC the settings stay: the part's tools are above the plate.
+                      if (!partsList && _slicer.selected != null) _partPanel(context) else _panel(context),
                     ],
                   ),
                 ),
@@ -429,6 +491,8 @@ class _SlicerScreenState extends State<SlicerScreen> {
           for (final part in _slicer.parts)
             _Card(
               key: ValueKey('part-${part.id}'),
+              border: part.problem != null ? Theme.of(context).colorScheme.error : (part == _slicer.selected ? Theme.of(context).colorScheme.primary : null),
+              onTap: () => _slicer.select(part),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -460,19 +524,140 @@ class _SlicerScreenState extends State<SlicerScreen> {
         onTap: _pickFilament,
       );
 
-  Widget _plateArea(BuildContext context) => Stack(
+  Widget _plateArea(BuildContext context, {bool undo = true}) => Stack(
         fit: StackFit.expand,
         children: [
-          PlateView(key: _plate, printer: _slicer.printer!, parts: _slicer.parts),
-          if (_slicer.opening || _slicer.settingUp) const Positioned(left: 0, right: 0, top: 0, child: LinearProgressIndicator(key: ValueKey('slicer-busy'))),
+          PlateView(key: _plate, slicer: _slicer),
+          if (_slicer.opening || _slicer.settingUp || _slicer.tipping) const Positioned(left: 0, right: 0, top: 0, child: LinearProgressIndicator(key: ValueKey('slicer-busy'))),
           if (_slicer.parts.isEmpty && !_slicer.opening)
             Center(
               child: FilledButton.icon(key: const ValueKey('open-first-part'), onPressed: _openPart, icon: const Icon(Icons.folder_open), label: const Text('Open a part to print')),
             ),
+          if (undo && _slicer.parts.isNotEmpty) Positioned(left: 8, bottom: 8, child: Row(mainAxisSize: MainAxisSize.min, children: _undoButtons())),
         ],
       );
 
   TextStyle _small(BuildContext context) => TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant);
+
+  // ---------------------------------------------------------------------------------------------- the part's tools
+
+  Widget _withKeys(Widget child) => CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.keyZ, control: true): _slicer.undo,
+          const SingleActivator(LogicalKeyboardKey.keyZ, control: true, shift: true): _slicer.redo,
+          const SingleActivator(LogicalKeyboardKey.keyY, control: true): _slicer.redo,
+          const SingleActivator(LogicalKeyboardKey.escape): () => _slicer.select(null),
+        },
+        child: Focus(autofocus: true, child: child),
+      );
+
+  List<Widget> _undoButtons() => [
+        for (final (name, label, icon, action) in [
+          ('undo', 'Undo', Icons.undo, _slicer.canUndo ? _slicer.undo : null),
+          ('redo', 'Redo', Icons.redo, _slicer.canRedo ? _slicer.redo : null),
+        ])
+          IconButton.filledTonal(key: ValueKey(name), tooltip: label, onPressed: action, icon: Icon(icon)),
+      ];
+
+  List<Widget> _toolButtons(BuildContext context) => [
+        for (final (tool, label, icon) in const [
+          (PartTool.move, 'Move', Icons.open_with),
+          (PartTool.turn, 'Turn', Icons.rotate_left),
+          (PartTool.layFlat, 'Lay flat', Icons.download_outlined),
+        ])
+          ChoiceChip(
+            key: ValueKey('tool-${tool.name}'),
+            showCheckmark: false,
+            avatar: Icon(icon, size: 18),
+            label: Text(label),
+            selected: _slicer.selected != null && _slicer.tool == tool,
+            onSelected: _slicer.selected == null ? null : (_) => _slicer.chooseTool(tool),
+          ),
+      ];
+
+  /// The numbers and buttons of the chosen tool.
+  List<Widget> _toolControls(BuildContext context) {
+    final part = _slicer.selected;
+    if (part == null) return [Text('Click a part to move or turn it.', style: _small(context))];
+    Widget number(String key, String label, String value, VoidCallback onTap) =>
+        ConstrainedBox(constraints: const BoxConstraints(minWidth: 84), child: IntrinsicWidth(child: _Choice(key: ValueKey(key), label: label, value: value, onTap: onTap)));
+    Widget button(String key, String label, VoidCallback action) => OutlinedButton(
+          key: ValueKey(key),
+          style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 14)),
+          onPressed: _slicer.canMove ? action : null,
+          child: Text(label),
+        );
+    return switch (_slicer.tool) {
+      PartTool.move => [
+          number('place-x', 'X', '${formatNumber(part.placement.x, decimals: 1)} mm', () => _typePlace(alongX: true)),
+          number('place-y', 'Y', '${formatNumber(part.placement.y, decimals: 1)} mm', () => _typePlace(alongX: false)),
+          button('centre', 'Centre', _slicer.centre),
+        ],
+      PartTool.turn => [
+          number('angle', 'Angle', '${formatNumber(part.placement.turn, decimals: 1)}°', _typeAngle),
+          button('turn-left', '-90°', () => _slicer.turnBy(-90)),
+          button('turn-right', '+90°', () => _slicer.turnBy(90)),
+          button('tip-forwards', 'Tip forwards', () => _slicer.tip(TipWay.forwards)),
+          button('tip-sideways', 'Tip sideways', () => _slicer.tip(TipWay.sideways)),
+        ],
+      PartTool.layFlat => [Text('Tap the face that should go on the plate.', style: _small(context))],
+    };
+  }
+
+  Widget _wrap(List<Widget> children) => Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: children);
+
+  /// A phone: in place of the settings while a part is selected.
+  Widget _partPanel(BuildContext context) => Column(
+        key: const ValueKey('part-panel'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text(_slicer.selected!.name, style: Theme.of(context).textTheme.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis)),
+              TextButton(key: const ValueKey('part-done'), onPressed: () => _slicer.select(null), child: const Text('Done')),
+            ],
+          ),
+          _wrap(_toolButtons(context)),
+          const SizedBox(height: 8),
+          _wrap(_toolControls(context)),
+          ..._partMessages(),
+          const SizedBox(height: 10),
+        ],
+      );
+
+  /// A PC: above the plate, always. Very large text scrolls.
+  Widget _toolBar(BuildContext context, double most) => Container(
+        key: const ValueKey('tool-bar'),
+        constraints: BoxConstraints(maxHeight: most),
+        decoration: BoxDecoration(border: Border(bottom: BorderSide(color: Theme.of(context).dividerColor))),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _wrap([..._toolButtons(context), ..._undoButtons()]),
+              const SizedBox(height: 6),
+              // As tall as its tallest tool, so that the plate below does not jump.
+              ConstrainedBox(constraints: const BoxConstraints(minHeight: 54), child: Align(alignment: Alignment.centerLeft, child: _wrap(_toolControls(context)))),
+            ],
+          ),
+        ),
+      );
+
+  /// What is wrong with where the parts stand, and why the last tap on a face did nothing.
+  List<Widget> _partMessages() => [
+        for (final part in _slicer.misplaced)
+          _Message(
+            key: ValueKey('misplaced-${part.id}'),
+            bad: true,
+            text: '${part.name} ${part.problem!.words}${_slicer.dragging || _slicer.canFix(part) ? '' : ' ${_noFix(part.problem!)}'}',
+            actions: [if (_slicer.canFix(part)) ('Fix', () => _slicer.fix(part))],
+          ),
+        if (_slicer.toolProblem case final problem?) _Message(key: const ValueKey('tool-problem'), text: problem),
+      ];
+
+  String _noFix(PlateProblem problem) =>
+      problem == PlateProblem.tooTall ? 'It is too tall whichever way it is tipped.' : 'There is no room for it this way up: tip it over, or choose a larger printer.';
 
   /// The settings and whatever needs saying about them.
   Widget _panel(BuildContext context) => Column(
@@ -533,6 +718,7 @@ class _SlicerScreenState extends State<SlicerScreen> {
     final setup = _slicer.setupProblem, open = _slicer.openProblem, slice = _slicer.sliceProblem;
     final result = _slicer.outOfDate ? null : _slicer.result;
     return [
+      ..._partMessages(),
       if (setup != null)
         _Message(
           key: const ValueKey('setup-problem'),
@@ -600,6 +786,8 @@ class _SlicerScreenState extends State<SlicerScreen> {
         },
         key: const ValueKey('slice-progress'),
       );
+    } else if (_slicer.misplaced.isNotEmpty) {
+      child = Text('Fix the problem to slice', key: const ValueKey('fix-first'), style: _small(context));
     } else if (result == null) {
       child = Text(_slicer.parts.isEmpty ? 'Nothing on the plate' : 'Not sliced yet', style: _small(context));
     } else {
@@ -636,7 +824,7 @@ class _SlicerScreenState extends State<SlicerScreen> {
   }
 
   List<Widget> _buttons() {
-    if (_slicer.slicing) return [const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)), const SizedBox(width: 12), OutlinedButton(key: const ValueKey('cancel-slice'), onPressed: _slicer.cancel, child: const Text('Cancel'))];
+    if (_slicer.slicing) return [const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)), const SizedBox(width: 12), OutlinedButton(key: const ValueKey('cancel-slice'), onPressed: _cancelSlice, child: const Text('Cancel'))];
     final save = widget.saveFile ?? savePrintFile, share = widget.shareFile ?? sharePrintFile;
     if (_slicer.result != null && !_slicer.outOfDate) {
       return [
@@ -652,7 +840,7 @@ class _SlicerScreenState extends State<SlicerScreen> {
         const OutlinedButton(key: ValueKey('save'), onPressed: null, child: Text('Save')),
         const SizedBox(width: 8),
       ],
-      FilledButton(key: const ValueKey('slice'), onPressed: _slicer.canSlice ? _slicer.slice : null, child: const Text('Slice')),
+      FilledButton(key: const ValueKey('slice'), onPressed: _slicer.canSlice ? _slice : null, child: const Text('Slice')),
     ];
   }
 }
@@ -689,6 +877,39 @@ class _FinishTimeState extends State<_FinishTime> {
   Widget build(BuildContext context) {
     final done = 'one about ${formatFinish(widget.seconds, widget.now())} if you start now';
     return Text(widget.withDuration ? '${formatPrintTime(widget.seconds)}, d$done.' : 'D$done', key: const ValueKey('finish-time'), style: widget.style);
+  }
+}
+
+/// Keeps its height while [hold]: a number with one more digit, or a message, must not resize the plate under a finger that is dragging.
+class _Steady extends SingleChildRenderObjectWidget {
+  const _Steady({required this.hold, required super.child});
+
+  final bool hold;
+
+  @override
+  _RenderSteady createRenderObject(BuildContext context) => _RenderSteady(hold);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderSteady renderObject) => renderObject.hold = hold;
+}
+
+class _RenderSteady extends RenderProxyBox {
+  _RenderSteady(this._hold);
+
+  bool _hold;
+  double? _height;
+
+  set hold(bool value) {
+    if (value == _hold) return;
+    _hold = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void performLayout() {
+    child!.layout(_hold ? constraints.tighten(height: _height) : constraints, parentUsesSize: true);
+    size = child!.size;
+    _height = size.height;
   }
 }
 
