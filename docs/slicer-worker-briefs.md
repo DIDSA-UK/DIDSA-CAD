@@ -10,14 +10,14 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 |---|---|---|---|---|---|---|
 | **A** | Orca inside the backend, and its API | Strongest, high | Native program, new image base, safety code, an API everyone else uses | DIDSA-CAD | Documents merged | Merged, #496 (23 Dec 2026) |
 | **B1** | Slicer tile and screen, one part on the plate, save, About and credits | Strongest, high | New screen and a new 3D view | DIDSA-CAD | A merged | Merged, #500 (23 Dec 2026) |
-| **B2** | Moving, turning and laying the part flat | Strongest, medium | Touch controls: feel and edge cases | DIDSA-CAD | B1 merged | Started 23 Dec 2026 |
-| **C1** | Warnings, and better ways up | Strongest, medium | Rules in one table, but judgement in the wording | DIDSA-CAD | B2 and D1 merged | Not started |
+| **B2** | Moving, turning and laying the part flat | Strongest, medium | Touch controls: feel and edge cases | DIDSA-CAD | B1 merged | Merged, #506 (23 Dec 2026) |
+| **C1** | Warnings, and better ways up | Strongest, medium | Rules in one table, but judgement in the wording | DIDSA-CAD | B2 and D1 merged | Started 23 Dec 2026 |
 | **C2** | The print time slider | Strongest, high | Background slicing on a server other people use | DIDSA-CAD | C1 merged | Not started |
 | **E** | One address, one key (server side) | Mid-tier, high | The design is settled and tried; it handles keys, so careful | DIDSA-CAD | A merged (both change the set-up files and `/health`) | Built, #498. What H needs: `docs/one-server-scope.md` section 4, "As built" |
 | **D1** | Server side of Send to slicer: chosen bodies, Arrange, best way up, overlaps | Strongest, high | Reads CAD solids, adds to the shared API | DIDSA-CAD | A merged | Merged, #499 (23 Dec 2026) |
 | **H1** | One server in DIDSA CAD: extras found by themselves, one key | Mid-tier, high | The rules are written out; keys and project addresses need care | DIDSA-CAD | E merged | Merged, #502 (23 Dec 2026) |
 | **H2** | The same in DIDSA VR | Mid-tier, high | As H1 | DIDSA-VR | E merged | Started 23 Dec 2026 |
-| **H3** | Moving to one address: the store's permanent ID, and DIDSA CAD | Strongest, high | Could strand someone's unsent work | DIDSA-CAD | H1 merged | PR open, 23 Dec 2026. What H4 needs: `docs/one-server-scope.md` section 5, "As built" |
+| **H3** | Moving to one address: the store's permanent ID, and DIDSA CAD | Strongest, high | Could strand someone's unsent work | DIDSA-CAD | H1 merged | Merged, 23 Dec 2026 (#505). What H4 needs: `docs/one-server-scope.md` section 5, "As built" |
 | **H4** | The same in DIDSA VR | Strongest, high | As H3 | DIDSA-VR | H2 and H3 merged | Not started |
 
 **E and D1 can run beside B1 and B2:** they share no code files. **None of these sessions touches `part_screen.dart`.**
@@ -86,6 +86,13 @@ out lumpy in the first print; damp filament or this speed, not known which.
 - **OpenCASCADE stops all other Python while it meshes,** so the meshing is a program of its own (`app/document/solid_mesher.py`): about 0.7 s and 100 MB for a gear, most of it starting up.
 - Gears at 0.01 mm: 20 teeth 6,100 triangles, 60 teeth 9,800, helical 40 teeth 11,100, all closed.
 - A part of 2 million triangles takes 3 s to outline, 10 s to arrange five of, and 31 s for ways up (on a PC). The limit for all three is 60 s (`SLICER_QUICK_LIMIT_S`), one at a time, beside the slicing queue.
+
+**Built by B2,** 23 Dec 2026, for C1 and D2:
+
+- **`PlatePart.placement`** (`part_placement.dart`) replaces the matrix that could be set: which way up (`tilt`, with its `Footprint`), the turn, and where the middle is. The height is worked out, so it always stands on the plate.
+- **A matrix from `/slicer/arrange` or `/slicer/orient`:** take its rotation as the tilt, get the footprint with `part.model.footprint(tilt)`, put the part's middle where the matrix puts `foot.middle`, and hand it to `SlicerController._place` (one undo step).
+- **A result belongs to where the parts stood when Slice was tapped,** and `supportsNeeded` to which way up they were.
+- Overlap between parts, resizing and mirroring are not there. Lay flat takes `tilt` to be a pure rotation.
 
 **Ready-made pieces:** `backend/tests/data/slicer/bracket.stl` is the test bracket (60 x 40 x 40 mm, 1,070 triangles, has an overhang). `backend/install_orca.sh` installs Orca on an Ubuntu 24.04 cloud session. Supports off: 1 h 38, 15.2 g.
 Supports on: 2 h 40, 19.3 g.
@@ -572,6 +579,7 @@ merged or is stuck.
 | Are the warnings' limits fair (session C)? They come from published guidance and one print. | One table, marked provisional |
 | Bodies hidden in the 3D view are sent to the slicer too, as in every export (D1). Should the app leave them unticked? | D2 leaves them unticked, with a way to tick them |
 | After moving to another server, the headset code still carries the old server's storage address and its key, with a warning on screen (H1). Leave it out instead? | Included, with the warning |
+| Do 15 degree steps, and the pull towards the middle (up to 3 mm), feel right in the hand (B2)? Needs your phone. | Keep them |
 | E: a mistake in `.env` stops the whole server, CAD included, so that storage is never off without a word. Would you rather CAD started anyway? | The whole start stops, with a message |
 | Is the new order of the six home tiles right (B1)? Mesh and Slicer, CAD and VR, Server and Storage. | Keep it |
 | Prices start in £ and can be changed when a price is typed (B1). Right start? | Keep £ |

@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:didsa_cad_client/home/server_screen.dart';
 import 'package:didsa_cad_client/layout/layout_mode.dart';
 import 'package:didsa_cad_client/slicer/about_screen.dart';
+import 'package:didsa_cad_client/slicer/part_placement.dart';
+import 'package:didsa_cad_client/slicer/plate_geometry.dart';
 import 'package:didsa_cad_client/slicer/plate_view.dart';
 import 'package:didsa_cad_client/slicer/slicer_api.dart';
 import 'package:didsa_cad_client/slicer/slicer_controller.dart';
@@ -11,9 +13,11 @@ import 'package:didsa_cad_client/slicer/slicer_files.dart';
 import 'package:didsa_cad_client/slicer/slicer_pickers.dart';
 import 'package:didsa_cad_client/slicer/slicer_screen.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
+import 'package:vector_math/vector_math.dart' as vm;
 
 import 'support/fake_slicer.dart';
 
@@ -372,6 +376,234 @@ void main() {
     await close(tester);
   });
 
+  /// Where a point in plate millimetres is on the screen, while the view has not been moved.
+  Offset spot(WidgetTester tester, double x, double y, double z) {
+    final box = tester.getRect(find.byType(PlateView));
+    final camera = PlateCamera()..showPlate(PlateBounds.of(slicer.printer!.outline), slicer.printer!.heightMm, box.size);
+    return box.topLeft + PlateProjector(camera.orbit, box.size).point(vm.Vector3(x, y, z))!;
+  }
+
+  Future<void> tapAt(WidgetTester tester, Offset at, PointerDeviceKind kind) async {
+    await tester.tapAt(at, kind: kind);
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+
+  Future<void> drag(WidgetTester tester, Offset from, Offset to, PointerDeviceKind kind) async {
+    final finger = await tester.startGesture(from, kind: kind);
+    for (var i = 1; i <= 10; i++) {
+      await finger.moveTo(Offset.lerp(from, to, i / 10)!);
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await finger.up();
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+
+  for (final (label, size, kind) in [('phone, touch', _phone, PointerDeviceKind.touch), ('PC, mouse', _pc, PointerDeviceKind.mouse)]) {
+    testWidgets('$label: tap the part, slide it, turn it by the ring, lay it flat', (tester) async {
+      pick = (x: 60, y: 40, z: 20, name: 'bracket.stl');
+      await show(tester, size: size);
+      await openPart(tester);
+      Placement at() => slicer.parts.single.placement;
+      final before = tester.getRect(find.byType(PlateView));
+      Future<void> slide(Offset from, Offset to) async {
+        final height = tester.getSize(find.byType(PlateView)).height;
+        final finger = await tester.startGesture(from, kind: kind);
+        await finger.moveTo(to);
+        await tester.pump();
+        expect(slicer.parts.single.problem, PlateProblem.offPlate);
+        expect(slicer.canSlice, isFalse);
+        expect(tester.getSize(find.byType(PlateView)).height, height, reason: 'the message waits for the end of the drag');
+        await finger.up();
+        await tester.pump();
+        expect(find.textContaining('hangs over the edge'), findsOneWidget);
+        await tap(tester, 'undo');
+      }
+
+      // Not selected yet: a drag over the part turns the view.
+      expect(slicer.selected, isNull);
+      await tapAt(tester, spot(tester, 100, 100, 20), kind);
+      expect(slicer.selected, isNotNull);
+      if (size == _phone) {
+        expect(key('part-panel'), findsOneWidget);
+        expect(key('setting-walls'), findsNothing);
+      } else {
+        expect(key('part-panel'), findsNothing);
+        expect(key('setting-walls'), findsOneWidget);
+        expect(tester.getRect(find.byType(PlateView)), before, reason: 'the plate does not jump');
+      }
+
+      await drag(tester, spot(tester, 100, 100, 20), spot(tester, 130, 120, 20), kind);
+      expect([at().x, at().y], [closeTo(130, 0.2), closeTo(120, 0.2)]);
+      await slide(spot(tester, 130, 120, 20), spot(tester, 190, 120, 20));
+      // Close to the middle it clicks into line, each way on its own.
+      await drag(tester, spot(tester, 130, 120, 20), spot(tester, 101, 140, 20), kind);
+      expect([at().x, at().y], [100, closeTo(140, 0.2)]);
+
+      await tap(tester, 'tool-turn');
+      // The box reaches 36.06 mm from its middle: the ring is 12% and 4 mm outside that.
+      const radius = 36.0555 * 1.12 + 4;
+      await drag(tester, spot(tester, 100 + radius, 140, 0), spot(tester, 100 + radius * 0.7, 140 + radius * 0.7, 0), kind);
+      expect(at().turn, 45);
+      expect([at().x, at().y], [100, closeTo(140, 0.2)]);
+
+      await tap(tester, 'undo');
+      expect(at().turn, 0);
+      await tap(tester, 'tool-layFlat');
+      // The front side, seen from the front.
+      await tapAt(tester, spot(tester, 100, at().y - 20, 10), kind);
+      await tester.pump();
+      expect(at().foot.height, closeTo(40, 1e-4));
+      expect(slicer.tool, PartTool.move);
+
+      // Off the part: the view turns, the part stays, and it stays selected.
+      final still = at();
+      await drag(tester, spot(tester, 20, 20, 0), spot(tester, 60, 20, 0), kind);
+      expect(at(), same(still));
+      expect(slicer.selected, isNotNull);
+      await tap(tester, 'fit');
+      await tapAt(tester, spot(tester, 15, 15, 0), kind);
+      expect(slicer.selected, isNull);
+      expect(key('setting-walls'), findsOneWidget);
+      await drag(tester, spot(tester, 100, 140, 20), spot(tester, 100, 100, 20), kind);
+      expect(at(), same(still), reason: 'not selected');
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+  }
+
+  testWidgets('a pinch that starts on the part, and a touch the system takes away, leave it where it was', (tester) async {
+    await show(tester);
+    await openPart(tester);
+    slicer.select(slicer.parts.single);
+    await tester.pump();
+    final on = spot(tester, 100, 100, 10);
+    final one = await tester.startGesture(on);
+    await one.moveBy(const Offset(30, 0));
+    expect(slicer.dragging, isTrue);
+    final two = await tester.startGesture(on + const Offset(-60, 40), pointer: 7);
+    expect(slicer.dragging, isFalse);
+    await two.moveBy(const Offset(-30, 0));
+    await one.moveBy(const Offset(30, 0));
+    await two.up();
+    await one.up();
+    await tester.pump();
+    expect(slicer.parts.single.placement.x, 100);
+    expect(slicer.selected, isNotNull, reason: 'a pinch is not a tap');
+    await tap(tester, 'fit');
+    final three = await tester.startGesture(spot(tester, 100, 100, 10), pointer: 8);
+    await three.moveBy(const Offset(40, 0));
+    expect(slicer.parts.single.placement.x, isNot(100));
+    await three.cancel();
+    expect(slicer.parts.single.placement.x, 100);
+    expect(slicer.canUndo, isFalse);
+    await close(tester);
+  });
+
+  testWidgets('a phone with the part selected still says what the slice found', (tester) async {
+    server.supportsNeeded = true;
+    await show(tester);
+    await openPart(tester);
+    slicer.select(slicer.parts.single);
+    await tester.pump();
+    await slice(tester);
+    expect(key('supports-needed'), findsOneWidget);
+    server.instead['POST /jobs'] = [FakeSlicer.refusal('slicer_failed', message: 'It broke.')];
+    slicer.moveTo(x: 60);
+    await tester.pump();
+    await slice(tester);
+    expect(find.text('It broke.'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('typed places and angles, the buttons, and Done', (tester) async {
+    await show(tester);
+    await openPart(tester);
+    slicer.select(slicer.parts.single);
+    await tester.pump();
+    Placement at() => slicer.parts.single.placement;
+    Future<void> type(String name, String text) async {
+      await tap(tester, name);
+      await tester.enterText(key('setting-field'), text);
+      await tester.pump();
+    }
+
+    await type('place-x', '250');
+    expect(enabled(tester, 'setting-ok'), isFalse);
+    await tester.enterText(key('setting-field'), '42,5');
+    await tester.pump();
+    await tester.tap(key('setting-ok'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect((at().x, at().y), (42.5, 100));
+    expect(find.text('42.5 mm'), findsOneWidget);
+    await tap(tester, 'centre');
+    expect(at().x, 100);
+    await tap(tester, 'tool-turn');
+    await type('angle', '37');
+    await tester.tap(key('setting-ok'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('37°'), findsOneWidget);
+    await tap(tester, 'turn-right');
+    expect(at().turn, 127);
+    await tap(tester, 'turn-left');
+    expect(at().turn, 37);
+    await tap(tester, 'tip-forwards');
+    expect(at().foot.height, 20);
+    await tap(tester, 'tip-sideways');
+    expect(at().foot.height, 30);
+    await tap(tester, 'part-done');
+    expect(key('part-panel'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('off the plate: said in words, Slice is off, Fix puts it back; undo by keys on a PC', (tester) async {
+    await show(tester, size: _pc);
+    await openPart(tester);
+    await tap(tester, 'part-0');
+    slicer.moveTo(x: 199);
+    await tester.pump();
+    expect(find.textContaining('hangs over the edge'), findsOneWidget);
+    expect(key('fix-first'), findsOneWidget);
+    expect(enabled(tester, 'slice'), isFalse);
+    await tester.tap(find.text('Fix'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.textContaining('hangs over the edge'), findsNothing);
+    expect(enabled(tester, 'slice'), isTrue);
+    Future<void> keys(LogicalKeyboardKey letter, {bool shift = false}) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.control);
+      if (shift) await tester.sendKeyDownEvent(LogicalKeyboardKey.shift);
+      await tester.sendKeyEvent(letter);
+      if (shift) await tester.sendKeyUpEvent(LogicalKeyboardKey.shift);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.control);
+      await tester.pump();
+    }
+
+    await keys(LogicalKeyboardKey.keyZ);
+    expect(slicer.parts.single.placement.x, 199);
+    await keys(LogicalKeyboardKey.keyZ);
+    expect(slicer.parts.single.placement.x, 100);
+    await keys(LogicalKeyboardKey.keyZ, shift: true);
+    expect(slicer.parts.single.placement.x, 199);
+    await close(tester);
+  });
+
+  testWidgets('a double tap on Slice slices: the second tap does not land on Cancel', (tester) async {
+    server.runsFor = 1000000;
+    await show(tester);
+    await openPart(tester);
+    final at = tester.getCenter(key('slice'));
+    await tester.tapAt(at);
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tap(key('cancel-slice'));
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(slicer.slicing, isTrue);
+    await until(tester, () => slicer.phase == SlicePhase.slicing);
+    await tester.pump(const Duration(milliseconds: 500));
+    await tap(tester, 'cancel-slice');
+    expect(slicer.slicing, isFalse);
+    await until(tester, () => server.deleted.isNotEmpty);
+    await close(tester);
+  });
+
   for (final (label, size, text) in [
     ('small phone', const Size(320, 568), 1.0),
     ('phone', const Size(360, 640), 1.0),
@@ -390,6 +622,18 @@ void main() {
       await show(tester, size: size, text: text);
       expect(tester.takeException(), isNull, reason: 'empty');
       await openPart(tester);
+      slicer
+        ..select(slicer.parts.single)
+        ..moveTo(x: 0);
+      for (final tool in PartTool.values) {
+        slicer.chooseTool(tool);
+        await tester.pump();
+        expect(tester.takeException(), isNull, reason: '$tool');
+        expect(tester.getSize(find.byType(PlateView)).height, greaterThan(100), reason: '$tool');
+      }
+      slicer
+        ..centre()
+        ..select(null);
       final choosing = slicer.choosePrinter('square');
       await until(tester, () => slicer.printer!.id == 'square');
       await choosing;
