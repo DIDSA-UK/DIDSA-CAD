@@ -175,12 +175,19 @@ class SliceAhead {
   /// The server no longer has it.
   void lose(String what) => _done.remove(what);
 
-  /// Drops every slice of anything else than [ground], but for the one of [shown].
-  void tidy({required String ground, String? shown}) {
+  /// Drops every slice of anything else than [ground], which is what is on the screen, and [others], the plates that are not; but for
+  /// those of [shown], the plates' results.
+  void tidy({required String ground, Set<String> others = const {}, Set<String> shown = const {}}) {
     _enter(ground);
-    final old = [for (final e in _done.entries) if (e.value.ground != ground && e.key != shown) e.key];
+    final old = [for (final e in _done.entries) if (e.value.ground != ground && !others.contains(e.value.ground) && !shown.contains(e.key)) e.key];
+    // The other plates' first.
+    final spare = [
+      for (final own in [false, true])
+        for (final e in _done.entries)
+          if ((e.value.ground == ground) == own && !shown.contains(e.key) && !old.contains(e.key)) e.key,
+    ];
     final more = _done.length - old.length - _most;
-    if (more > 0) old.addAll(_done.keys.where((what) => what != shown && !old.contains(what)).take(more).toList());
+    if (more > 0) old.addAll(spare.take(more));
     for (final what in old) {
       _runner.forget(_done.remove(what)!.jobId);
     }

@@ -54,6 +54,7 @@ class WaysUpSearch extends ChangeNotifier {
     required Map<String, Object> settings,
     required this.now,
     required this.stand,
+    this.model,
     this.onOver,
   }) : settings = Map.unmodifiable(settings);
 
@@ -69,6 +70,9 @@ class WaysUpSearch extends ChangeNotifier {
 
   /// Makes placements of a matrix from the server: the one to try, and the server's own if that is another.
   final Future<({Placement at, Placement? middle})> Function(List<double> matrix) stand;
+
+  /// Makes a file of the part as it is on the plate, when that is not the size, or the side, of its model.
+  final Future<LoadedModel> Function()? model;
 
   /// Called when it has been stopped.
   final void Function()? onOver;
@@ -130,7 +134,14 @@ class WaysUpSearch extends ChangeNotifier {
 
   Future<List<WayUp>> _ask() async {
     final run = _run = SliceRun();
-    final answers = await runner.withModels(run, [part], () => runner.api.orient(printer: printer, modelId: part.modelId!));
+    final sized = await model?.call(), asked = sized ?? part.model;
+    final List<WayUpAnswer> answers;
+    try {
+      if (_over) throw const SliceStopped();
+      answers = await runner.withModels(run, {asked}, () => runner.api.orient(printer: printer, modelId: asked.modelId!));
+    } finally {
+      unawaited(sized?.stl.delete().then((_) {}, onError: (_) {}));
+    }
     final standing = now;
     final found = [if (standing != null) WayUp(placement: standing, note: 'How it stands now', isNow: true)];
     for (final answer in answers) {

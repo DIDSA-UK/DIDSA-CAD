@@ -277,14 +277,18 @@ class SliceOrder {
       };
 }
 
+List<double> _matrix(Object? json) {
+  final matrix = [for (final n in json as List) (n as num).toDouble()];
+  if (matrix.length != 12 || matrix.any((n) => !n.isFinite)) throw const FormatException('not a matrix');
+  return matrix;
+}
+
 /// A way up worth trying: where the server would stand the part, as in [SliceItem.matrix], and a few words about it.
 class WayUpAnswer {
   const WayUpAnswer({required this.matrix, required this.note});
 
   factory WayUpAnswer.fromJson(Map<String, dynamic> json) {
-    final matrix = [for (final n in json['matrix'] as List) (n as num).toDouble()];
-    if (matrix.length != 12 || matrix.any((n) => !n.isFinite)) throw const FormatException('not a matrix');
-    return WayUpAnswer(matrix: matrix, note: json['note'] as String? ?? '');
+    return WayUpAnswer(matrix: _matrix(json['matrix']), note: json['note'] as String? ?? '');
   }
 
   final List<double> matrix;
@@ -406,6 +410,24 @@ class SlicerApi {
   Future<List<WayUpAnswer>> orient({required String printer, required String modelId}) async => _read(
         await _send('POST', _uri('/orient'), body: jsonEncode({'printer': printer, 'model_id': modelId}), within: orderTimeout),
         (json) => [for (final way in (json as Map<String, dynamic>)['candidates'] as List) WayUpAnswer.fromJson(way as Map<String, dynamic>)],
+      );
+
+  /// Room for all the parts, on as many plates as they need, counted from 0, in the order asked. Kept ones stay where they are, on the first.
+  Future<List<({int plate, List<double> matrix})>> arrange({required String printer, required double gapMm, required List<({SliceItem item, bool keep})> items}) async => _read(
+        await _send(
+          'POST',
+          _uri('/arrange'),
+          body: jsonEncode({
+            'printer': printer,
+            'gap_mm': gapMm,
+            'items': [for (final i in items) {...i.item.toJson(), 'keep': i.keep}],
+          }),
+          within: orderTimeout,
+        ),
+        (json) => [
+          for (final item in (json as Map<String, dynamic>)['items'] as List)
+            (plate: ((item as Map<String, dynamic>)['plate'] as num).toInt(), matrix: _matrix(item['matrix'])),
+        ],
       );
 
   Future<String> addJob(SliceOrder order) async => _read(
