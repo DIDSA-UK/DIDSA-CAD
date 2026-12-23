@@ -14,7 +14,8 @@
 # The extras still publish their old ports (8100, 8200, 8300) for devices that already use those addresses.
 
 services:
-  # Stops the start, with a reason in `docker compose logs check-settings`, if .env still has the example's key, or would leave an extra off without a word.
+  # Stops the start, with a reason in `docker compose logs check-settings`, if .env still has the example's key, or would leave an extra off without
+  # a word. Everything that listens on a port waits for it.
   check-settings:
     build: ./front-door
     command: ["sh", "/usr/local/bin/check-settings.sh"]
@@ -63,6 +64,9 @@ services:
 
   browser-relay:
     profiles: ["browser-${DIDSA_BROWSER:-off}"]
+    depends_on:
+      check-settings:
+        condition: service_completed_successfully
     build: ./browser-relay
     ports:
       - "8100:8100"
@@ -86,6 +90,9 @@ services:
   # because the backend must stay stateless: it never reads or writes a project file. ONE worker.
   project-store:
     profiles: ["storage-${DIDSA_STORAGE:-off}"]
+    depends_on:
+      check-settings:
+        condition: service_completed_successfully
     build: ./project-store
     ports:
       - "8200:8200"
@@ -104,6 +111,9 @@ services:
   # any document. ONE worker: rooms live in memory.
   session-hub:
     profiles: ["sessions-${DIDSA_SESSIONS:-off}"]
+    depends_on:
+      check-settings:
+        condition: service_completed_successfully
     build: ./session-hub
     ports:
       - "8300:8300"

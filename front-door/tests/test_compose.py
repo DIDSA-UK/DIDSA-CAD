@@ -80,6 +80,14 @@ def test_a_missing_key_is_refused(tmp_path, env_file):
     assert done.returncode != 0 and "set CAD_API_KEY" in done.stderr
 
 
+def test_nothing_that_listens_starts_before_the_settings_are_checked(tmp_path):
+    # Compose starts services side by side, so each needs to wait itself: an extra that did not would come up with the example's key.
+    services = _services(tmp_path, _example(*EXTRAS))
+    for name in ("front-door", *EXTRAS.values()):
+        assert services[name]["depends_on"]["check-settings"]["condition"] == "service_completed_successfully", name
+    assert "front-door" in services["cad-backend"]["depends_on"]
+
+
 def test_up_cad_backend_alone_brings_the_front_door(tmp_path):
     done = _compose(tmp_path, "CAD_API_KEY=a\n", "config", "--services", "cad-backend")
     assert set(done.stdout.split()) == ALWAYS, done.stderr

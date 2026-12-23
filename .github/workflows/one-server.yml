@@ -94,8 +94,9 @@ jobs:
         run: |
           printf 'DIDSA_STORAGE=on\nDIDSA_SESSIONS=on\nCOMPOSE_PROFILES=storage-on,sessions-on\n' >> .env
           docker compose up -d --build
+          # Before the tests: the last of them stops the project store.
+          test "$(curl -sSf --retry 30 --retry-delay 2 --retry-all-errors -H 'X-API-Key: ci-store-key' http://localhost:8200/projects/Before/files/kept.txt)" = "saved before the update"
           python -m pytest front-door/tests/test_stack.py -v -rs
-          test "$(curl -sSf -H 'X-API-Key: ci-store-key' http://localhost:8200/projects/Before/files/kept.txt)" = "saved before the update"
 
       - name: A switch that does not say "on" stops the start, and says why
         env:
@@ -104,6 +105,16 @@ jobs:
           sed -i 's/^DIDSA_STORAGE=on/DIDSA_STORAGE=yes/' .env
           if docker compose up -d; then echo "up should have failed"; exit 1; fi
           docker compose logs check-settings | tee /dev/stderr | grep -q "DIDSA_STORAGE=yes does not turn it on"
+          docker compose --profile '*' down
+
+      - name: The example's key stops the start, and nothing is left listening
+        run: |
+          cp .env.example .env
+          sed -i 's/^#DIDSA_\(STORAGE\|SESSIONS\|BROWSER\)=on/DIDSA_\1=on/; s/^#WITH_SLICER=0/WITH_SLICER=0/' .env
+          if docker compose up -d --build; then echo "up should have failed"; exit 1; fi
+          docker compose logs check-settings | tee /dev/stderr | grep -q "still the example's"
+          sleep 5
+          test -z "$(docker compose --profile '*' ps --status running --status restarting -q | tee /dev/stderr)"
           docker compose --profile '*' down
 
       - name: One key, from .env.example, every extra on

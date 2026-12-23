@@ -1,6 +1,6 @@
 # One server: one address, one key — scope
 
-**Status:** scoped, nothing built. Written 22 Dec 2026. The core idea was tried with the real project store and session hub (section 6). Touches this repo and DIDSA-VR.
+**Status:** stage 1 (the server) built, 23 Dec 2026; stages 2 to 4 not. Written 22 Dec 2026. The core idea was tried with the real project store and session hub (section 6). Touches this repo and DIDSA-VR.
 
 ## 1. The problem
 
@@ -91,6 +91,23 @@ This keeps the reasoning behind the store's and hub's separate containers (`docs
 - Anything typed by hand always wins over what the server says.
 
 **The on-phone server (Termux)** runs only the CAD backend, with no front door. Nothing changes there until stage 5 (section 10).
+
+### As built (stage 1, 23 Dec 2026)
+
+Setting it up: `docs/backend-setup.md`. Where it differs from the plan above, and why:
+
+- **An extra that is off answers 404 at its address,** so one whose old container still runs is not reached through port 8000.
+- **A `check-settings` step** stops the start if `.env` still has the example's key, has a switch other than `on`, or lacks its `COMPOSE_PROFILES` line.
+- **The Caddy file is built into the front door's image** (`front-door/`): a changed mounted file would not restart it.
+- **The session hub does change a little:** from the front door, it counts wrong join codes against the address the door forwards. Otherwise one device's mistakes would block everyone. A tunnel still looks like one address.
+
+For the apps (stages 2 and 3):
+
+- `/health` `services` holds `{"store": "/store", "sessions": "/sessions", "browser": "/browser"}`, only what is on; `{}` when none, and no field at all on an older server.
+- An extra may have a key of its own: the app must allow one, and not assume the CAD key opens it.
+- WebSockets are `/sessions/ws` and `/browser/ws`. Join codes and view tokens work as before.
+- The store's and hub's own redirects do not know the prefix: ask for each path exactly, with no slash on the end.
+- The pairing screen still says the relay and hub keys are "not the CAD key" (`client/lib/vr_pairing/headset_pairing_screen.dart`).
 
 ## 5. Moving over without losing anything
 

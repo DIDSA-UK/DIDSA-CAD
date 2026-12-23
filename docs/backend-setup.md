@@ -47,7 +47,7 @@ the wheel for your machine from there, checked against its sha256. Both routes n
 
    The first lists `cad-backend` and `front-door` as up; the log ends with `Uvicorn running on http://0.0.0.0:8000`, and has no
    `ERROR: py-slvs ...` line. If step 4 stopped with `service "check-settings" didn't complete successfully`, a line in `.env` is wrong and
-   the server is not running: `docker compose logs check-settings` says which line.
+   the server has not started: `docker compose logs check-settings` says which line.
 6. **Connect the app.** In the app: Server. Server URL `http://<this PC's address>:8000` (`ipconfig` shows it under your Wi-Fi or
    Ethernet adapter; the app on the same PC can use `http://localhost:8000`), API Key: your `CAD_API_KEY`. Let Windows allow Docker
    Desktop through the firewall on private networks if it asks.
