@@ -23,7 +23,6 @@ import 'package:didsa_cad_client/storage/server/remote_storage_service.dart';
 import 'package:didsa_cad_client/storage/server/sync_conflicts.dart';
 import 'package:didsa_cad_client/storage/server/store_client.dart';
 import 'package:didsa_cad_client/storage/server/store_mover.dart';
-import 'package:didsa_cad_client/storage/server/sync_state.dart';
 import 'package:didsa_cad_client/storage/project_root.dart';
 import 'package:didsa_cad_client/vr_pairing/headset_pairing.dart';
 
