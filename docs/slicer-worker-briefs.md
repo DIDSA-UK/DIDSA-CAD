@@ -229,7 +229,7 @@ undo; the panel swap; the matrix sent matches what is drawn.
 
 ## Brief E: one address, one key (server side)
 
-**Goal.** A two-line `.env` starts the server, extras are optional, and everything is reached at one address with one key. **Not yours:** either app, or moving existing projects to a new address.
+**Goal.** A short `.env`, copied from a tracked example, starts the server, extras are optional, and everything is reached at one address with one key. **Not yours:** either app, or moving existing projects to a new address.
 
 **Read:** `docs/one-server-scope.md` sections 2, 4, 5, 7, 8 and 9 (stage 1 only). `docker-compose.example.yml`. `docs/backend-setup.md` up to the Android part. In `backend/app/main.py`, only the `/health` route.
 
@@ -262,15 +262,38 @@ undo; the panel swap; the matrix sent matches what is drawn.
    The CAD backend must keep every path it has now. Browser pages and live sessions use WebSockets, which must stay open.
    **The old start command must still work.** `docs/backend-setup.md` tells people to run `up -d --build cad-backend`, which starts only that service, so nothing would answer on port 8000 any more. Making
    `cad-backend` depend on the front door should fix it (not tried).
-2. **Extras** through compose profiles: `storage`, `sessions`, `browser`. None by default.
+2. **Extras, one switch each, in a tracked `.env.example`** (owner). None on by default. Its core, to which you add a comment on how to make a key, and commented-out lines for `PROJECT_STORE_ROOT`, separate keys
+   and `WITH_SLICER=0`:
+
+   ```
+   CAD_API_KEY=pick-a-long-random-key
+
+   # Extras: remove the # to turn one on, then start the server again.
+   #DIDSA_STORAGE=on
+   #DIDSA_SESSIONS=on
+   #DIDSA_BROWSER=on
+
+   # Leave these two as they are.
+   COMPOSE_FILE=docker-compose.example.yml
+   COMPOSE_PROFILES=storage-on,sessions-on,browser-on
+   ```
+
+   - In the compose file: `profiles: ["storage-${DIDSA_STORAGE:-off}"]`, and the same for the others. Tried with `docker compose config` on a stand-in file.
+   - **Not** a commented-out `COMPOSE_PROFILES` line for each extra: with two of them uncommented, only the last counts and the other extra silently stays off.
+   - Keep the `DIDSA_` prefix. Variables set in the shell win over `.env`, and `BROWSER` is often set on Linux.
+   - Only `on` works. Make the start-up check or the guide catch `yes`, `true` and `1`, so storage is never off without a word.
+   - `.gitignore` ignores `.env.*`: add `!.env.example`, and nothing else.
+   - **Do not rename the compose file** to `compose.yaml`: Compose would then prefer it over a `docker-compose.yml` of the owner's own.
 3. **One key:** each extra's key falls back to `CAD_API_KEY`. A set-up with four keys starts exactly as before. The file must not refuse to start because an unused key is missing.
 4. **Old ports stay open** (8100, 8200, 8300) for devices that already use them.
-5. **`/health`** gains `"services": {"store": "/store", ...}`, listing only what is on. The compose file passes the backend its `COMPOSE_PROFILES` under a name of our own (`DIDSA_SERVICES`); without it the field is `{}`, so a phone server, which has no front door, never advertises a path that does not exist. `project_store` and the hub's field do not change. **Never put a path in the old
+5. **`/health`** gains `"services": {"store": "/store", ...}`, listing only what is on. The compose file passes the backend the same `DIDSA_` switches; without them the field is `{}`, so a phone server, which
+   has no front door, never advertises a path that does not exist. `project_store` and the hub's field do not change. **Never put a path in the old
    fields:** today's app would save it as a complete address.
-6. **Guides:** `docs/backend-setup.md` with the two-line `.env`. Upgrade notes whose **first line** says to add `COMPOSE_PROFILES`, or storage will not start. The other services' READMEs where they
+6. **Guides:** `docs/backend-setup.md`: copy `.env.example` to `.env`, set the key, `docker compose up -d --build`. Upgrade notes whose **first line** says to add `DIDSA_STORAGE=on` and the `COMPOSE_PROFILES` line, or storage will not
+   start. Someone running their own copy of the compose file gets none of this until they move to the tracked one; say so. The other services' READMEs where they
    mention keys.
 
-**Tests:** `docker compose config` for: one key and no extras; each extra; four keys; a key missing altogether, which is refused; and that `up cad-backend` alone brings the front door with it. A new CI job that starts the stack with storage and sessions and checks, through
+**Tests:** `docker compose config` for: one key and no extras; each extra; all of them; `.env.example` as it stands; four keys; a key missing altogether, which is refused; and that `up cad-backend` alone brings the front door with it. A new CI job that starts the stack with storage and sessions and checks, through
 port 8000: CAD answers, a file saved and read back is identical, a wrong key is refused, a WebSocket opens, and CAD still answers with the store stopped. Backend tests for `services`.
 
 **Done when:** that CI job passes, and a set-up made from today's example with four keys still works.
@@ -291,8 +314,7 @@ The manager writes these when what they wait for is known.
 | **D** | Send to slicer from 3D modelling (placed assembly parts too) and the mesh viewer; several parts, copies and grids, Arrange, keep here, size, plates; Update when the design changes; saved plates and Recent prints; **our own overlap check** | B2. Touches `part_screen.dart`, so nothing else that does may run beside it. Probably two sessions, server and app. |
 | **F** | Offline: Kiri in the app, our own Ender profile | C and D, and the owner's view of Orca's prints to compare with |
 | **G** | AI profiles, all settings, layer preview, custom printers | C |
-| **I** | Managing the server from the app: what is running, switches for the extras (`one-server-scope` section 10) | E, and the owner's answer on how far it goes on a Pi or PC. A planner should try it on Termux first. |
-| **Later** | OctoPrint and Klipper, Bambu Lab, VR, 3MF, "How did it go?", a countdown for a running print, settings for each part, Orca on the phone server (Termux) | The owner asking for them |
+| **Later** | OctoPrint and Klipper, Bambu Lab, VR, 3MF, "How did it go?", a countdown for a running print, settings for each part, Orca on the phone server (Termux), managing the server from the app (put off, `one-server-scope` section 10) | The owner asking for them |
 | **H** | One server in both apps, then moving existing projects over (`one-server-scope` stages 2 to 4) | E |
 
 ## Hand-over
@@ -303,7 +325,7 @@ The manager writes these when what they wait for is known.
 
 **Next:** A. Then B1, with E beside it if wanted; then B2.
 
-**Owner owes:** the rest of the first print (below), and, before session I, whether real on/off switches are wanted on a Pi or PC (`docs/one-server-scope.md` section 10). OS-2 and OS-3 were agreed on 22 Dec 2026, so nothing holds E up but A.
+**Owner owes:** the rest of the first print (below). OS-2 and OS-3 were agreed on 22 Dec 2026, and managing the server from the app was put off on 23 Dec, so nothing holds E up but A.
 
 ### First print: `BRACKET1.gcode`, 22 Dec 2026, stock Ender-3 V2 Neo, PLA
 

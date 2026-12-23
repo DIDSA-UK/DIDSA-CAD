@@ -28,12 +28,22 @@ What makes this tiring is the handling, not the programs:
 2. **One key by default.** `CAD_API_KEY` works for everything unless a service is given its own.
 3. **Only the CAD backend runs by default.** Storage, live sessions and the VR browser are switched on by name.
 
-The whole set-up file for most people becomes:
+**Where the settings live (owner, 23 Dec 2026):** a tracked `.env.example` with a commented-out line for each extra. The user copies it once to `.env`, which Git ignores, so an update never touches their key or choices. Its core:
 
 ```
 CAD_API_KEY=pick-a-long-random-key
-COMPOSE_PROFILES=storage,sessions
+
+# Extras: remove the # to turn one on, then start the server again.
+#DIDSA_STORAGE=on
+#DIDSA_SESSIONS=on
+#DIDSA_BROWSER=on
+
+# Leave these two as they are.
+COMPOSE_FILE=docker-compose.example.yml
+COMPOSE_PROFILES=storage-on,sessions-on,browser-on
 ```
+
+Because `.env` names the compose file, starting and updating is just `docker compose up -d --build`. Checked with `docker compose config` on a small stand-in file: each switch starts only its own service.
 
 ## 3. Why not merge them into one program?
 
@@ -72,7 +82,7 @@ This keeps the reasoning behind the store's and hub's separate containers (`docs
 
 - The app joins each path to the address it already has, and uses the same key.
 - It must be a **new** field. Today's app saves whatever the old `project_store` field says as a complete address, so putting a path there would break it.
-- The backend knows what is on because the start-up file passes it the same `COMPOSE_PROFILES` line. A server started any other way lists nothing.
+- The backend knows what is on because the start-up file passes it the same switches. A server started any other way lists nothing.
 
 **In the apps**
 
@@ -132,9 +142,9 @@ every key that is set anyway. Set a separate key when someone should host sessio
 | OS-2 | Which extras are on by default? | **Agreed by the owner, 22 Dec 2026:** none, on any server, a phone's included. The example file shows the line to add. |
 | OS-3 | Keep the old ports open? | **Agreed by the owner, 22 Dec 2026:** yes, until the owner's devices have moved, then drop them from the example |
 | OS-4 | Before or after the slicer? | Either. Stage 1 is small and useful alone. |
-| OS-5 | Manage the server's services from the app? | **Asked for by the owner, 22 Dec 2026** (section 10). How far it goes on a Pi or PC is still open. |
+| OS-5 | Manage the server's services from the app? | **Not for now (owner, 23 Dec 2026).** Use `.env` instead. The ideas are kept in section 10. |
 
-**An upgrade catch:** with extras off by default, someone who updates an existing set-up must add the `COMPOSE_PROFILES` line or their storage will not start. No files are
+**An upgrade catch:** with extras off by default, someone who updates an existing set-up must add the `DIDSA_STORAGE=on` and `COMPOSE_PROFILES` lines or their storage will not start. No files are
 lost, but it needs to be the first line of the upgrade notes.
 
 ## 9. Stages
@@ -143,16 +153,18 @@ lost, but it needs to be the first line of the upgrade notes.
 
 | Stage | Delivers | Done when |
 |---|---|---|
-| **1. Server** | Front door, optional extras, one default key, the new `/health` field, updated set-up guide and upgrade notes | The owner's server starts from the two-line file, and today's apps still work unchanged |
+| **1. Server** | Front door, optional extras, one default key, the new `/health` field, updated set-up guide and upgrade notes | The owner's server starts from a copy of `.env.example`, and today's apps still work unchanged |
 | **2. DIDSA CAD** | One address and key; extras found automatically; the rest under Advanced | A fresh install reaches storage with one address and key |
 | **3. DIDSA VR** | The same on the Servers page and in the pairing code | A headset paired once can open projects, join sessions and browse |
 | **4. Moving over** | The store's permanent ID and the Move button in both apps | A project with local copies moves to the new address and keeps its history |
 
-| **5. Managing the server from the app** | Section 10 | Someone who has never edited a `.env` file can see what is running and switch extras on and off |
+| **5. Managing the server from the app** (put off by the owner) | Section 10 | Someone who has never edited a `.env` file can see what is running and switch extras on and off |
 
 Until stage 4 the old store address simply carries on working, so nobody is stuck part-way.
 
-## 10. Managing the server from the app
+## 10. Managing the server from the app (put off)
+
+**Put off by the owner, 23 Dec 2026.** Extras are switched on in `.env` (section 2). Kept here in case it is wanted later.
 
 **Owner, 22 Dec 2026:** the services should be optional, for example on a phone, and the app should have something to manage them, to make the server friendlier.
 
@@ -169,5 +181,5 @@ Until stage 4 the old store address simply carries on working, so nobody is stuc
 **Why real switches on a Pi or PC need care:** something on that machine must be allowed to control Docker, and that is close to full control of the machine. It must not be the CAD backend, which can be reached from the
 internet through a tunnel. If we do it, it should be a small separate helper that is off by default, has its own key, and can only do a short fixed list of things to our own services.
 
-**To settle before it is briefed:** whether the owner wants real switches on the Pi or finds the copy-ready line enough; how the app reaches storage on a phone server, which has no front door; and where a phone keeps its projects so
+**To settle if it is picked up again:** whether the owner wants real switches on the Pi or finds the copy-ready line enough; how the app reaches storage on a phone server, which has no front door; and where a phone keeps its projects so
 that reinstalling Termux cannot lose them.
