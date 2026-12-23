@@ -25,7 +25,8 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **H1** | One server in DIDSA CAD: extras found by themselves, one key | Mid-tier, high | The rules are written out; keys and project addresses need care | DIDSA-CAD | E merged | Merged, #502 (23 Dec 2026) |
 | **H2** | The same in DIDSA VR | Mid-tier, high | As H1 | DIDSA-VR | E merged | Merged, DIDSA-VR #134 (23 Dec 2026) |
 | **H3** | Moving to one address: the store's permanent ID, and DIDSA CAD | Strongest, high | Could strand someone's unsent work | DIDSA-CAD | H1 merged | Merged, #505 (23 Dec 2026) |
-| **H4** | The same in DIDSA VR | Strongest, high | As H3 | DIDSA-VR | H2 and H3 merged | Started 23 Dec 2026 |
+| **H4** | The same in DIDSA VR | Strongest, high | As H3 | DIDSA-VR | H2 and H3 merged | Merged, DIDSA-VR #135 (23 Dec 2026) |
+| **R1** | Review of One server as a whole, both repos, and its fixes | Strongest, high | Problems between sessions; keys and people's files | Both | H4 merged | Started 23 Dec 2026 |
 
 **E and D1 can run beside B1 and B2:** they share no code files. **None of these sessions touches `part_screen.dart`.**
 
@@ -798,6 +799,26 @@ worker threads work. **If no way works on Android and Windows, stop and tell the
 
 ---
 
+## Brief R1: One server, reviewed as a whole
+
+**Goal.** Sessions E, H1, H2, H3 and H4 each reviewed only their own change. Find what is wrong **between** them, fix it, and say what the scope promised and what is there. `docs/how-we-build.md` section 7.
+
+**Read:** `docs/one-server-scope.md`; the briefs E and H1 to H4 and "How an app finds the extras" above; the PRs' own texts (DIDSA-CAD #498, #502, #505; DIDSA-VR #134, #135).
+
+**Do**
+
+1. **`/code-review high`** on each repo as one change, this plan's files only: DIDSA-CAD from `e9ddca3` to `main` (`front-door/`, `docker-compose.example.yml`, `.env.example`, `backend/app/main.py`, `project-store/`, `session-hub/`, `browser-relay/`, and in `client/lib/`: `config.dart`, `server_extras.dart`, `home/`, `storage/`, `vr_pairing/`); DIDSA-VR from `9635753` to `main`.
+   Look hardest at: the same rule written in Dart and in GDScript (where an extra is, which key goes where, is it the same store); what a pairing code made by one app does in the other, before and after a move; `/health` of the store, the hub and the backend as each app reads it.
+2. **Already known, to fix in DIDSA CAD:** when another `store_id` answers at the address in use, stop sending and keep nothing from it, say why, and go on when the user confirms or the right store is back. DIDSA VR does this (`scripts/cloud/cloud_project.gd` `_ask_which`, `scripts/landing/store_settings.gd`): asked at the start of a sync, right before the queue is sent, right before a commit, and before a
+   download is kept; no answer means wait; no `store_id` means as before. The same test as there: one project, file name and version number in both stores.
+3. **Both apps on one real stack:** a CAD app and a headset on port 8200 with unsent changes each; one moves, then the other, in both orders; then the headset pairs again with the code the app makes. Nothing lost, nothing sent twice.
+4. **Line by line against the scope and the owner's decisions** (OS-2, OS-3, stages 1 to 4): built, built differently (then the scope says so), or missing. Each "Done when". Write it under "Whole-plan review" as "One server", with what was never tested or only on a computer.
+5. Fix the important findings, one PR for each repo you change. Then `/code-review medium` on each.
+
+**Not yours:** the folder of local copies on the headset (a known limit, older than this plan: roadmap), anything in `client/lib/slicer/` or `part_screen.dart` (D3 is working there).
+
+---
+
 ## Not yet briefed
 
 The manager writes these when what they wait for is known.
@@ -836,7 +857,6 @@ merged or is stuck.
 | After moving to another server, the headset code still carries the old server's storage address and its key, with a warning on screen (H1). Leave it out instead? | Included, with the warning |
 | Do 15 degree steps, and the pull towards the middle (up to 3 mm), feel right in the hand (B2)? Needs your phone. | Keep them |
 | A session hub address the headset found by itself is kept, so if the server moves it you need **Remove hub** (H2). All right? | Yes, as for the store |
-| When the app notices that another storage now answers at the address in use, should it stop sending (H3)? Today it says so and goes on, as it always did. File versions are plain numbers, so a save could then replace a different file that has the same name and number. | **To be changed:** stop sending and say why, until the user confirms. The One server review fixes it in DIDSA CAD; H4 does it from the start |
 | E: a mistake in `.env` stops the whole server, CAD included, so that storage is never off without a word. Would you rather CAD started anyway? | The whole start stops, with a message |
 | Is the new order of the six home tiles right (B1)? Mesh and Slicer, CAD and VR, Server and Storage. | Keep it |
 | Prices start in £ and can be changed when a price is typed (B1). Right start? | Keep £ |
