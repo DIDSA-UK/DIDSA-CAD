@@ -316,11 +316,12 @@ void main() {
 
     test('leaving the screen drops them all, the one on its way too', () async {
       await slicer.start();
+      // At the moment itself: a look every so often may miss it.
+      slicer.addListener(() => server.busy = real() >= 3);
       await openBox();
-      await until(() => real() == 3);
-      server.busy = true;
-      await until(() => server.orders.length >= 4);
+      await until(() => server.orders.length == 4);
       await quiet();
+      expect(real(), 3);
       slicer.dispose();
       await until(() => server.closed);
       expect(undropped(), isEmpty);
