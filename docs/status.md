@@ -4782,3 +4782,12 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - `backend/app/slicer/more_settings.py`, `custom.py`; `client/lib/slicer/setting_table.dart`, `my_profiles.dart` and their screens.
 - Tests: `test_slicer_custom.py`, `test_slicer_orca.py` (every setting each way with the real Orca), `slicer_my_profiles_test`, `slicer_own_test`, `slicer_own_screen_test`; the live test slices the bracket in the far corner of a made-up 300 mm printer, and the Ender refuses it.
 - Open: a phone, Windows, a real printer of somebody's own, and a print. No note on small holes, and no "no supports in small sideways holes".
+
+## 2026-12-23 — The offline slicing engine (slicer session F1)
+
+- **Kiri:Moto runs inside the app,** in a hidden web view with no network, on Windows, Linux and an Android emulator. A part and our settings in; a checked file, time and grams out. No screen uses it yet: that is F2. Only About and credits shows it.
+- **Our own Ender-3 V2 Neo profile** (PLA, PETG, three qualities), our own start and end code, and our own G-code check, which reads the finished file back. All marked "not yet tested on a printer".
+- The bracket against Orca's: outline within 0.07 mm, 15.1 g against 15.2 g, 96 minutes against 98. Solid layers 101.2% of the ideal at three heights.
+- `client/lib/slicer/offline/`, `client/offline_engine/`, `client/linux/runner/offline_engine_view.cc`; `tools/offline_engine/build.mjs` makes the engine and stops at a licence it does not know. Linux builds now need `libwebkit2gtk-4.1-dev`.
+- Tests: `slicer_offline_safety_test`, `slicer_offline_test`, `client/test/live/offline_engine_live_test.dart` (Chromium), `client/integration_test/offline_engine_test.dart` (the real web views); workflow `client-offline-slicer.yml`.
+- Open: a phone, an iPhone, and any print from it.
