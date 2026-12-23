@@ -334,10 +334,15 @@ void main() {
       await until(() => slicer.phase == SlicePhase.slicing);
       slicer
         ..beginDrag(part())
+        ..dragTo(part().placement.movedTo(50, 50))
+        ..endDrag(keep: false);
+      expect(slicer.slicing, isTrue, reason: 'put back, as when a pinch began on the part');
+      slicer
+        ..beginDrag(part())
         ..dragTo(part().placement.movedTo(50, 50));
-      expect(slicer.slicing, isFalse);
       expect(slicer.canSlice, isFalse, reason: 'still in the hand');
       slicer.endDrag();
+      expect(slicer.slicing, isFalse);
       expect(slicer.canSlice, isTrue);
       await slicing;
       await until(() => server.deleted.isNotEmpty);
@@ -388,6 +393,16 @@ void main() {
       expect(slicer.canFix(part()), isFalse);
     });
 
+    test('too tall: Fix takes the way over that also fits on the plate', () async {
+      server.printers['round']!['outline'] = [[0, 0], [170, 0], [170, 140], [0, 140]];
+      await slicer.start();
+      await slicer.choosePrinter('round');
+      await openBox(x: 120, y: 12, z: 185);
+      await slicer.fix(part());
+      expect(part().problem, isNull);
+      expect(part().topMm, 120);
+    });
+
     test('another printer: the same place from its middle, checked again, and undo goes with it', () async {
       await chosen();
       slicer.moveTo(x: 20, y: 20);
@@ -406,7 +421,9 @@ void main() {
 
     test('a printer that arrives in the middle of a drag ends it', () async {
       await chosen();
-      slicer.beginDrag(part());
+      slicer
+        ..beginDrag(part())
+        ..dragTo(part().placement.movedTo(30, 30));
       await slicer.choosePrinter('round');
       slicer.dragTo(part().placement.movedTo(50, 50));
       expect(at(), (0, 0, 0));

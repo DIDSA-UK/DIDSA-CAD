@@ -75,7 +75,8 @@ class _GrowingHull {
   }
 
   bool _covers(double x, double y) {
-    if (_under.length < 2 || x < _under.first.x || x > _under.last.x) return false;
+    // Straight above the leftmost or rightmost point the chains do not say which end of a side is missing: let those through to the merge.
+    if (_under.length < 2 || x <= _under.first.x || x >= _under.last.x) return false;
     return _side(_under, x, y) >= 0 && _side(_over, x, y) <= 0;
   }
 

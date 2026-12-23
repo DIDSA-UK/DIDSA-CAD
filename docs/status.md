@@ -4702,3 +4702,11 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - Home settings lead to About and credits.
 - Tests: `slicer_controller_test`, `slicer_sums_test`, `slicer_screen_test`, `home_screen_test`. Run on the Linux release build against a real backend with Orca. Pictures: `docs/slicer-ux/built/`.
 - Open: not run on a phone or Windows; nothing printed from it.
+
+## 2026-12-23 — Moving and turning the part (slicer session B2)
+
+- Tap the part: slide it, turn it by a ring or a number, tip it over, lay it on a tapped face; undo and redo. On a phone its tools take the settings' place, on a PC they sit above the plate.
+- `client/lib/slicer/part_placement.dart` has the sums: a `Placement` always stands on the plate, and its outline and lowest point come from every triangle, not the drawn mesh. The controller has the steps, the plate view the gestures.
+- Off the plate, over an area to keep clear, or too tall: red, no Slice, and **Fix** where there is one. The server still has the last word.
+- Tests: `slicer_placement_test`, and more in `slicer_controller_test` and `slicer_screen_test`. Against a real backend with Orca, the bracket moved, turned 37 degrees, tipped, laid flat and fixed came out within 0.15 mm on every layer.
+- Open: touch feel on a real phone; not run on Windows; nothing printed from it.

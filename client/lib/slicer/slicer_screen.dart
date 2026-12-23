@@ -243,7 +243,7 @@ class _SlicerScreenState extends State<SlicerScreen> {
   }
 
   Future<double?> _typeNumber({required String title, required String unit, required String help, required double value, required String? Function(double) check}) async {
-    final answer = await editNumber(context, title: title, unit: unit, help: help, value: value, usual: null, changed: false, check: check);
+    final answer = await editNumber(context, title: title, unit: unit, help: help, value: value, usual: null, changed: false, check: check, signed: true);
     return answer?.value as double?;
   }
 
@@ -556,7 +556,7 @@ class _SlicerScreenState extends State<SlicerScreen> {
           ('undo', 'Undo', Icons.undo, _slicer.canUndo ? _slicer.undo : null),
           ('redo', 'Redo', Icons.redo, _slicer.canRedo ? _slicer.redo : null),
         ])
-          IconButton.filledTonal(key: ValueKey(name), tooltip: label, onPressed: action, icon: Icon(icon)),
+          Padding(padding: const EdgeInsets.only(right: 6), child: IconButton.filledTonal(key: ValueKey(name), tooltip: label, onPressed: action, icon: Icon(icon))),
       ];
 
   List<Widget> _toolButtons(BuildContext context) => [
@@ -620,7 +620,7 @@ class _SlicerScreenState extends State<SlicerScreen> {
           _wrap(_toolButtons(context)),
           const SizedBox(height: 8),
           _wrap(_toolControls(context)),
-          ..._partMessages(),
+          ..._messages(context),
           const SizedBox(height: 10),
         ],
       );

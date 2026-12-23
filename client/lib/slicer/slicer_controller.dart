@@ -250,6 +250,8 @@ class SlicerController extends ChangeNotifier {
   void _movePartsToPlateOf(PrinterDetails next) {
     final before = _setup?.printer;
     if (before == null || before.id == next.id) return;
+    // A drag still under way goes back to where it began, and moves with the rest.
+    if (_dragged case final drag?) drag.part.placement = drag.before[drag.part.id]!;
     _dragged = null;
     final from = PlateBounds.of(before.outline).centre, to = PlateBounds.of(next.outline).centre;
     Placement moved(Placement p) => p.movedTo(p.x + to.x - from.x, p.y + to.y - from.y);
@@ -523,7 +525,8 @@ class SlicerController extends ChangeNotifier {
 
   void turnBy(double degrees) => turnTo((selected?.placement.turn ?? 0) + degrees);
 
-  /// A drag is one undo step, however many places it passes. Until [endDrag] nothing is remembered.
+  /// A drag is one undo step, however many places it passes. Until [endDrag] nothing is remembered, and a running slice goes on: a pinch
+  /// can begin as a drag, and is then put back.
   void beginDrag(PlatePart part) {
     if (dragging || tipping || !parts.contains(part)) return;
     _dragged = (part: part, before: _standing);
@@ -537,9 +540,7 @@ class SlicerController extends ChangeNotifier {
     if (part.placement.sameAs(next)) return;
     part.placement = next;
     toolProblem = null;
-    sliceProblem = null;
     _check(rough: part.model.mesh.triangleCount > kLightTriangles);
-    if (slicing) _stopSlice();
     _notify();
   }
 
@@ -627,11 +628,12 @@ class SlicerController extends ChangeNotifier {
   final Map<int, (Placement, PlateRules, bool)> _checked = {};
   final Map<int, Object?> _fixes = {};
 
-  /// Where the part would fit, or the way to tip it, or null. Worked out once, when first asked for.
+  /// Where the part would fit, or the ways to tip it that make it low enough, or null. Worked out once, when first asked for.
   Object? _fixFor(PlatePart part) => _fixes.putIfAbsent(part.id, () {
         final rules = _rules!, at = part.placement;
         if (part.problem != PlateProblem.tooTall) return rules.nearestFit(at);
-        return TipWay.values.where((way) => heightTipped(at, way) <= rules.printer.heightMm).firstOrNull;
+        final ways = TipWay.values.where((way) => heightTipped(at, way) <= rules.printer.heightMm).toList();
+        return ways.isEmpty ? null : ways;
       });
 
   bool canFix(PlatePart part) => part.problem != null && !dragging && !tipping && _fixFor(part) != null;
@@ -643,8 +645,14 @@ class SlicerController extends ChangeNotifier {
     select(part);
     if (how is Placement) return _place(part, how);
     await _tipTo((part) async {
-      final tipped = await _tippedOver(part, how as TipWay);
-      return _rules!.problem(tipped, part.model.mesh.positions) == null ? tipped : _rules!.nearestFit(tipped) ?? tipped;
+      Placement? first;
+      for (final way in how as List<TipWay>) {
+        final tipped = await _tippedOver(part, way);
+        first ??= tipped;
+        if (_rules!.problem(tipped, part.model.mesh.positions) == null) return tipped;
+        if (_rules!.nearestFit(tipped) case final fits?) return fits;
+      }
+      return first!;
     });
   }
 

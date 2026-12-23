@@ -499,6 +499,22 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('a phone with the part selected still says what the slice found', (tester) async {
+    server.supportsNeeded = true;
+    await show(tester);
+    await openPart(tester);
+    slicer.select(slicer.parts.single);
+    await tester.pump();
+    await slice(tester);
+    expect(key('supports-needed'), findsOneWidget);
+    server.instead['POST /jobs'] = [FakeSlicer.refusal('slicer_failed', message: 'It broke.')];
+    slicer.moveTo(x: 60);
+    await tester.pump();
+    await slice(tester);
+    expect(find.text('It broke.'), findsOneWidget);
+    await close(tester);
+  });
+
   testWidgets('typed places and angles, the buttons, and Done', (tester) async {
     await show(tester);
     await openPart(tester);

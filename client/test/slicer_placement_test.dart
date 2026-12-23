@@ -89,6 +89,15 @@ void main() {
       expect(narrowestWidth(convexOutline(disc)), closeTo(80, 0.01));
     });
 
+    test('straight sides made of thousands of points keep both their ends', () {
+      final sides = [
+        for (final x in [50.0, 0.0])
+          for (var i = 20000; i >= 0; i--) (x: x, y: i * 0.0015),
+      ];
+      expect(convexOutline(sides), [(x: 0.0, y: 0.0), (x: 50.0, y: 0.0), (x: 50.0, y: 30.0), (x: 0.0, y: 30.0)]);
+      expect(convexOutline(sides.reversed), hasLength(4));
+    });
+
     test('a flat or single-point outline does not break it', () {
       expect(convexOutline([(x: 1, y: 1), (x: 1, y: 1)]), [(x: 1.0, y: 1.0)]);
       expect(narrowestWidth(convexOutline([(x: 0, y: 0), (x: 1, y: 1), (x: 2, y: 2)])), 0);
