@@ -9,6 +9,7 @@ import 'package:didsa_cad_client/mesh_viewer/mesh_data.dart';
 import 'package:didsa_cad_client/slicer/plate_geometry.dart';
 import 'package:didsa_cad_client/slicer/slicer_api.dart';
 import 'package:didsa_cad_client/slicer/slicer_controller.dart';
+import 'package:didsa_cad_client/slicer/slicer_files.dart';
 import 'package:didsa_cad_client/slicer/slicer_format.dart';
 import 'package:didsa_cad_client/slicer/slicer_part.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -166,6 +167,40 @@ void main() {
       expect(sizeLooksWrong(vm.Vector3(20, 1001, 20)), isTrue);
     });
 
+    test('what is written is the same whichever way the file is read, and carries nothing else from it', () {
+      final own = boxStl(30, 20, 10);
+      final odd = Uint8List.fromList(own)
+        ..setAll(0, 'solid misleading'.codeUnits)
+        ..fillRange(84, 96, 7)
+        ..setAll(84 + 48, [1, 2]);
+      expect(load('odd.stl', odd).stl.readAsBytesSync(), own);
+      final text = StringBuffer('solid box\n');
+      final p = boxPositions(30, 20, 10);
+      for (var t = 0; t < p.length; t += 9) {
+        text.writeln('facet normal 0 0 0\nouter loop');
+        for (var i = t; i < t + 9; i += 3) {
+          text.writeln('vertex ${p[i]} ${p[i + 1]} ${p[i + 2]}');
+        }
+        text.writeln('endloop\nendfacet');
+      }
+      text.writeln('endsolid box');
+      expect(load('text.stl', utf8.encode('$text')).stl.readAsBytesSync(), own);
+    });
+
+    test('a mesh longer than one written piece arrives whole', () {
+      final text = StringBuffer();
+      for (var i = 0; i < 9000; i++) {
+        text.write('v $i 0 0\nv $i 1 0\nv $i 0 1\n');
+      }
+      for (var i = 0; i < 54000; i++) {
+        final v = (i % 9000) * 3;
+        text.write('f ${v + 1} ${v + 2} ${v + 3}\n');
+      }
+      final sent = decodeStl(load('many.obj', utf8.encode('$text')).stl.readAsBytesSync());
+      expect(sent.triangleCount, 54000);
+      expect(sent.positions[53999 * 9], 8999);
+    });
+
     test('a damaged file is refused', () {
       final bad = boxPositions(1, 1, 1)..[4] = double.nan;
       expect(() => load('bad.stl', encodeSliceStl(bad)), throwsA(isA<MeshImportError>()));
@@ -210,6 +245,22 @@ void main() {
     expect(gcodeFileName(''), 'part.gcode');
   });
 
+  test('a shared file is kept after the screen is gone, and old ones are cleared', () async {
+    final temporary = Directory.systemTemp.createTempSync('slicer-share-');
+    final ours = Directory('${temporary.path}/ours')..createSync();
+    File make() => File('${ours.path}/a.gcode')..writeAsStringSync('G28');
+    final now = DateTime.now();
+    final first = await keepForSharing(make(), 'a.gcode', temporary, now);
+    final second = await keepForSharing(make(), 'a.gcode', temporary, now);
+    ours.deleteSync(recursive: true);
+    expect([first.readAsStringSync(), second.readAsStringSync()], ['G28', 'G28']);
+    expect(first.path, endsWith('a.gcode'));
+    ours.createSync();
+    final third = await keepForSharing(make(), 'a.gcode', temporary, now.add(const Duration(days: 2)));
+    expect([first.existsSync(), second.existsSync(), third.existsSync()], [false, false, true]);
+    temporary.deleteSync(recursive: true);
+  });
+
   test('printer names without the nozzle', () {
     expect(printerDisplayName('Acme Boxy 0.6 nozzle'), 'Acme Boxy');
     expect(printerDisplayName('Acme Two (0.2 nozzle)'), 'Acme Two');
@@ -238,5 +289,10 @@ void main() {
     expect(bestFilament(all, wanted: 'gone', type: 'ABS')!.id, '1');
     expect(bestFilament(all, type: 'PETG', maker: 'Other')!.id, '3');
     expect(bestFilament(const []), isNull);
+    Filament pla(String name) => Filament(id: name, name: name, type: 'PLA');
+    expect(bestFilament([pla('Generic PLA Silk'), pla('Generic PLA High Speed'), pla('Generic PLA')])!.name, 'Generic PLA');
+    expect(bestFilament([pla('Boxy Generic PLA Silk'), pla('Generic PLA')], maker: 'Boxy')!.name, 'Generic PLA');
+    expect(bestFilament([pla('Generic PLA'), pla('Boxy Generic PLA 0.2 nozzle')], maker: 'Boxy')!.name, 'Boxy Generic PLA 0.2 nozzle');
+    expect(bestFilament([pla('Acme PLA'), pla('Generic PLA Silk')])!.name, 'Generic PLA Silk');
   });
 }

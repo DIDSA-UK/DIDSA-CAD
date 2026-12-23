@@ -8,6 +8,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
@@ -50,8 +51,14 @@ Filament? bestFilament(List<Filament> all, {String? wanted, String? type, String
   if (exact != null) return exact;
   final kind = all.any((f) => f.type == type) ? type : 'PLA';
   final same = all.where((f) => f.type == kind).toList();
+  // "Generic PLA", or the one for this nozzle ("Generic PLA 0.2 nozzle"), before "Generic PLA Silk", which prints differently.
+  final plain = RegExp('generic ${RegExp.escape('$kind')}( [0-9.]+ nozzle)?\$', caseSensitive: false);
   final generic = same.where((f) => f.name.toLowerCase().contains('generic $kind'.toLowerCase())).toList();
-  return generic.where((f) => f.name.startsWith(maker)).firstOrNull ?? generic.firstOrNull ?? same.firstOrNull ?? all.first;
+  for (final some in [generic.where((f) => plain.hasMatch(f.name)), generic]) {
+    final best = some.where((f) => f.name.startsWith(maker)).firstOrNull ?? some.firstOrNull;
+    if (best != null) return best;
+  }
+  return same.firstOrNull ?? all.first;
 }
 
 enum SlicerStage { loading, unavailable, ready }
@@ -85,6 +92,7 @@ class SlicerController extends ChangeNotifier {
     required this.api,
     SlicerStore? store,
     this.pollEvery = const Duration(milliseconds: 700),
+    this.patience = const Duration(minutes: 2),
     ModelLoader? loader,
     Future<Directory> Function()? temporaryFolder,
   })  : store = store ?? SlicerStore(),
@@ -94,11 +102,14 @@ class SlicerController extends ChangeNotifier {
   final SlicerApi api;
   final SlicerStore store;
   final Duration pollEvery;
+
+  /// How long the server may fail to answer while a slice runs before we give up: a phone changes networks, or is put away for a while.
+  final Duration patience;
   final ModelLoader _loader;
   final Future<Directory> Function() _temporaryFolder;
 
-  /// How often in a row the server may fail to answer while a slice runs before we give up: a phone loses its connection now and then.
-  static const int _patience = 8;
+  /// And how many times at least: time also passes while the system has the app asleep, asking nothing.
+  static const int _patientTries = 8;
 
   bool _disposed = false;
   Future<Directory>? _folder;
@@ -330,6 +341,7 @@ class SlicerController extends ChangeNotifier {
     LoadedModel? model;
     try {
       if (!kSlicerFileTypes.contains(extension)) throw const FormatException('Choose an STL, OBJ, PLY, glTF or GLB file.');
+      await MeshViewerPreferences.load(); // how many triangles this device can draw
       Future<LoadedModel> load(ModelUnit unit) async => _loader(
             path: path,
             name: name,
@@ -422,8 +434,17 @@ class SlicerController extends ChangeNotifier {
         for (final part in parts) [part.id, part.rows],
       ]);
 
-  Future<void> slice() async {
-    if (!canSlice) return;
+  /// Every slice still on its way, stopped ones too: one whose order is being answered has a job to drop on the server.
+  Future<void> _running = Future.value();
+
+  Future<void> slice() {
+    if (!canSlice) return Future.value();
+    final run = _slice();
+    _running = Future.wait([_running, run.then((_) {}, onError: (_) {})]);
+    return run;
+  }
+
+  Future<void> _slice() async {
     final turn = ++_sliceTurn;
     final what = _slicingWhat = _whatIsShown;
     final withSupports = supportsOn;
@@ -502,11 +523,15 @@ class SlicerController extends ChangeNotifier {
     }
     _jobId = id;
     var silent = 0;
+    final silence = Stopwatch();
     while (true) {
       try {
         final job = await api.job(id);
         check();
         silent = 0;
+        silence
+          ..stop()
+          ..reset();
         if (job.error?.code == 'model_expired') return null;
         if (job.state != SliceJobState.queued && job.state != SliceJobState.running) return job;
         final now = job.state == SliceJobState.queued ? SlicePhase.waiting : SlicePhase.slicing;
@@ -516,9 +541,12 @@ class SlicerController extends ChangeNotifier {
         }
       } on SlicerApiException catch (e) {
         check();
-        if (e.code != kNoAnswer || ++silent >= _patience) rethrow;
+        if (e.code != kNoAnswer) rethrow;
+        silence.start();
+        if (++silent >= _patientTries && silence.elapsed >= patience) rethrow;
       }
-      await Future<void>.delayed(pollEvery);
+      // With no network every try fails at once: ask less and less often.
+      await Future<void>.delayed(pollEvery * math.min(silent + 1, 7));
       check();
     }
   }
@@ -539,11 +567,11 @@ class SlicerController extends ChangeNotifier {
     _jobId = null;
   }
 
-  /// The last job the server was told to drop: [dispose] lets that get through before it hangs up.
+  /// The jobs the server is being told to drop: [dispose] lets that get through before it hangs up.
   Future<void> _forgetting = Future.value();
 
   void _forgetJob(String? id) {
-    if (id != null) _forgetting = api.deleteJob(id).then((_) {}, onError: (_) {});
+    if (id != null) _forgetting = Future.wait([_forgetting, api.deleteJob(id).then((_) {}, onError: (_) {})]);
   }
 
   /// After any change to what would be printed: remembers it, and stops a slice of what it was before.
@@ -594,9 +622,13 @@ class SlicerController extends ChangeNotifier {
   /// Whether this is the first file for this printer and filament: worth staying to watch.
   bool get firstPrint => _setup != null && !store.usedBefore(printer!.id, filament!.id);
 
-  Future<void> noteSaved() async {
-    if (_setup != null) await store.setUsed(printer!.id, filament!.id);
+  /// What a file is for, taken before the save dialog opens: the choices can change behind it.
+  ({String printer, String filament, double seconds, bool first})? get fileFacts {
+    final setup = _setup, done = result;
+    return setup == null || done == null ? null : (printer: setup.printer.id, filament: setup.filament.id, seconds: done.seconds, first: firstPrint);
   }
+
+  Future<void> noteSaved({required String printer, required String filament}) => store.setUsed(printer, filament);
 
   double? get pricePerKg => filament == null ? null : store.price(filament!.id);
 
@@ -622,12 +654,18 @@ class SlicerController extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
+  Future<void> _hangUp() async {
+    await _running;
+    await _forgetting;
+    api.close();
+    await _folder?.then((f) => f.delete(recursive: true)).then((_) {}, onError: (_) {});
+  }
+
   @override
   void dispose() {
     _stopSlice();
     _disposed = true;
-    unawaited(_forgetting.whenComplete(api.close));
-    unawaited(_folder?.then((f) => f.delete(recursive: true)).then((_) {}, onError: (_) {}));
+    unawaited(_hangUp());
     super.dispose();
   }
 }

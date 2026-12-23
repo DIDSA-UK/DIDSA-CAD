@@ -151,6 +151,7 @@ LoadedModel _loaded(_LoadRequest request, String name, (DecodedMesh, List<double
 
 (DecodedMesh, List<double>, List<double>) _load(_LoadRequest request) {
   final bytes = File(request.path).readAsBytesSync();
+  if (request.extension == 'stl' && isBinaryStl(bytes)) return _loadBinaryStl(bytes, request);
   final decoded = switch (request.extension) {
     'stl' => decodeStl(bytes),
     'ply' => decodePly(bytes),
@@ -158,14 +159,48 @@ LoadedModel _loaded(_LoadRequest request, String name, (DecodedMesh, List<double
     'gltf' || 'glb' => decodeGltf(bytes),
     final other => throw MeshImportError('The slicer cannot open ".$other" files.'),
   };
-  if (decoded.triangleCount == 0) throw MeshImportError('There is no shape in this file.');
-  if (decoded.triangleCount > kMaxSliceTriangles) {
-    throw MeshImportError('It has ${(decoded.triangleCount / 1e6).toStringAsFixed(1)} million triangles. The slicer takes up to ${(kMaxSliceTriangles / 1e6).toStringAsFixed(1)} million.');
-  }
+  _checkCount(decoded.triangleCount);
   final mesh = toPrintSpace(decoded, unit: request.unit, yUp: request.extension == 'gltf' || request.extension == 'glb');
   final (min, max) = _bounds(mesh.positions);
-  File(request.stlPath).writeAsBytesSync(encodeSliceStl(mesh.positions));
+  _writeStl(File(request.stlPath), mesh.positions);
   return (decimateToTriangleBudget(mesh, request.maxDrawn), min, max);
+}
+
+void _checkCount(int triangles) {
+  if (triangles == 0) throw MeshImportError('There is no shape in this file.');
+  if (triangles > kMaxSliceTriangles) {
+    throw MeshImportError('It has ${(triangles / 1e6).toStringAsFixed(1)} million triangles. The slicer takes up to ${(kMaxSliceTriangles / 1e6).toStringAsFixed(1)} million.');
+  }
+}
+
+/// Whether [decodeStl] would read these bytes as a binary STL.
+bool isBinaryStl(Uint8List bytes) => bytes.length >= 84 && bytes.length == 84 + ByteData.sublistView(bytes).getUint32(80, Endian.little) * 50;
+
+/// The usual and the largest case: worked out in the file's own bytes, so that the full mesh is in memory once and only the drawn
+/// triangles are unpacked.
+(DecodedMesh, List<double>, List<double>) _loadBinaryStl(Uint8List bytes, _LoadRequest request) {
+  final data = ByteData.sublistView(bytes);
+  final triangles = data.getUint32(80, Endian.little);
+  _checkCount(triangles);
+  final scale = request.unit.mm;
+  final min = [double.infinity, double.infinity, double.infinity];
+  final max = [double.negativeInfinity, double.negativeInfinity, double.negativeInfinity];
+  for (var t = 0; t < triangles; t++) {
+    final at = 84 + t * 50 + 12;
+    for (var i = 0; i < 9; i++) {
+      if (scale != 1) data.setFloat32(at + i * 4, data.getFloat32(at + i * 4, Endian.little) * scale, Endian.little);
+      _grow(min, max, i % 3, data.getFloat32(at + i * 4, Endian.little));
+    }
+  }
+  final drawn = decodeStl(bytes, maxTriangles: request.maxDrawn);
+  // Not the file's own title or facet normals: some start like a text STL, or are wrong.
+  bytes.setRange(0, 80, _stlTitle());
+  for (var t = 0; t < triangles; t++) {
+    bytes.fillRange(84 + t * 50, 84 + t * 50 + 12, 0);
+    bytes.fillRange(84 + t * 50 + 48, 84 + t * 50 + 50, 0);
+  }
+  File(request.stlPath).writeAsBytesSync(bytes);
+  return (drawn, min, max);
 }
 
 /// [mesh] in millimetres with z up, without its textures.
@@ -189,30 +224,58 @@ DecodedMesh toPrintSpace(DecodedMesh mesh, {required ModelUnit unit, required bo
   );
 }
 
+void _grow(List<double> min, List<double> max, int axis, double value) {
+  if (!value.isFinite) throw MeshImportError('The file is damaged: one of its points is not a number.');
+  if (value < min[axis]) min[axis] = value;
+  if (value > max[axis]) max[axis] = value;
+}
+
 (List<double>, List<double>) _bounds(Float32List positions) {
   final min = [double.infinity, double.infinity, double.infinity];
   final max = [double.negativeInfinity, double.negativeInfinity, double.negativeInfinity];
   for (var i = 0; i < positions.length; i++) {
-    final value = positions[i];
-    if (!value.isFinite) throw MeshImportError('The file is damaged: one of its points is not a number.');
-    if (value < min[i % 3]) min[i % 3] = value;
-    if (value > max[i % 3]) max[i % 3] = value;
+    _grow(min, max, i % 3, positions[i]);
   }
   return (min, max);
 }
 
-/// Binary STL of every triangle, in one block of memory: the mesh viewer's encoder builds several copies, too much for a full mesh.
+Uint8List _stlTitle() => Uint8List(80)..setAll(0, 'DIDSA slicer part'.codeUnits);
+
+Uint8List _stlHead(int triangles) {
+  final head = Uint8List(84)..setAll(0, _stlTitle());
+  ByteData.sublistView(head).setUint32(80, triangles, Endian.little);
+  return head;
+}
+
+/// Binary STL of every triangle.
 Uint8List encodeSliceStl(Float32List positions) {
   final triangles = positions.length ~/ 9;
-  final out = ByteData(84 + triangles * 50);
-  const title = 'DIDSA slicer part';
-  for (var i = 0; i < title.length; i++) {
-    out.setUint8(i, title.codeUnitAt(i));
+  return (BytesBuilder(copy: false)
+        ..add(_stlHead(triangles))
+        ..add(_facets(positions, 0, triangles)))
+      .takeBytes();
+}
+
+/// [encodeSliceStl] to a file, a piece at a time: a full mesh would not fit in memory twice on every phone.
+void _writeStl(File file, Float32List positions) {
+  const piece = 50000;
+  final triangles = positions.length ~/ 9;
+  final out = file.openSync(mode: FileMode.write);
+  try {
+    out.writeFromSync(_stlHead(triangles));
+    for (var from = 0; from < triangles; from += piece) {
+      out.writeFromSync(_facets(positions, from, math.min(from + piece, triangles)));
+    }
+  } finally {
+    out.closeSync();
   }
-  out.setUint32(80, triangles, Endian.little);
-  for (var t = 0; t < triangles; t++) {
+}
+
+Uint8List _facets(Float32List positions, int from, int to) {
+  final out = ByteData((to - from) * 50);
+  for (var t = from; t < to; t++) {
     // The facet normal is left at zero, which means "work it out from the corners".
-    final at = 84 + t * 50 + 12;
+    final at = (t - from) * 50 + 12;
     for (var i = 0; i < 9; i++) {
       out.setFloat32(at + i * 4, positions[t * 9 + i], Endian.little);
     }

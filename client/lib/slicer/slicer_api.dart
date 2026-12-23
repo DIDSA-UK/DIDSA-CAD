@@ -314,11 +314,15 @@ class SliceJob {
 
 /// Talks to the server in `ApiConfig`. [httpClient] is for tests.
 class SlicerApi {
-  SlicerApi({http.Client? httpClient, this.timeout = const Duration(seconds: 20), this.fileTimeout = const Duration(minutes: 15)})
+  SlicerApi({http.Client? httpClient, this.timeout = const Duration(seconds: 20), this.orderTimeout = const Duration(minutes: 5), this.fileTimeout = const Duration(minutes: 15)})
       : _http = httpClient ?? http.Client();
 
   final http.Client _http;
   final Duration timeout;
+
+  /// For ordering a job: the server looks at every triangle before it answers, and it may be a Raspberry Pi. Giving up early would leave
+  /// it with a job nobody knows of.
+  final Duration orderTimeout;
 
   /// For sending a model or fetching a finished file: either can be 100 MB or more over a phone's connection.
   final Duration fileTimeout;
@@ -360,7 +364,7 @@ class SlicerApi {
   }
 
   Future<String> addJob(SliceOrder order) async => _read(
-        await _send('POST', _uri('/jobs'), body: jsonEncode(order.toJson())),
+        await _send('POST', _uri('/jobs'), body: jsonEncode(order.toJson()), within: orderTimeout),
         (json) => (json as Map<String, dynamic>)['job_id'] as String,
       );
 
@@ -383,14 +387,14 @@ class SlicerApi {
     }
   }
 
-  Future<http.Response> _send(String method, Uri uri, {String? body}) => _answer(() async {
+  Future<http.Response> _send(String method, Uri uri, {String? body, Duration? within}) => _answer(() async {
         final request = http.Request(method, uri)..headers.addAll(_headers);
         if (body != null) {
           request.headers['Content-Type'] = 'application/json';
           request.body = body;
         }
         return http.Response.fromStream(await _http.send(request));
-      }, timeout);
+      }, within ?? timeout);
 
   /// Runs [ask]; no connection, a dropped one and no answer in time all become [kNoAnswer].
   Future<T> _answer<T>(Future<T> Function() ask, Duration within) async {

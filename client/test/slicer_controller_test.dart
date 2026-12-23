@@ -218,6 +218,13 @@ void main() {
       expect(slicer.openProblem, contains('y.stl'));
     });
 
+    test("the device's own limit on drawn triangles counts, also when the mesh viewer was never opened", () async {
+      await useFakeServer(remembered: {'mesh_viewer_max_triangles': 5});
+      await ready();
+      expect(slicer.parts.single.model.mesh.triangleCount, lessThanOrEqualTo(5));
+      expect(slicer.parts.single.model.stl.lengthSync(), 84 + 12 * 50);
+    });
+
     test('the later of two files opened wins', () async {
       await slicer.start();
       final wait = Completer<ModelUnit?>();
@@ -347,6 +354,42 @@ void main() {
       expect(slicer.canSlice, isTrue);
     });
 
+    test('no network fails at once, many times: the slice is given time all the same', () async {
+      final own = controllerFor(server, folder, patience: const Duration(minutes: 1));
+      await own.start();
+      File('${folder.path}/b.stl').writeAsBytesSync(boxStl(10, 10, 10));
+      await own.openFile(path: '${folder.path}/b.stl', name: 'b.stl', extension: 'stl', askUnit: (_) async => null);
+      server.instead['GET /jobs/*'] = [for (var i = 0; i < 100; i++) http.Response('', 502)];
+      await own.slice();
+      expect(own.canSave, isTrue);
+      expect(server.orders, hasLength(1));
+      own.dispose();
+    });
+
+    test('leaving the screen while the job is being ordered: it is still dropped on the server', () async {
+      final own = controllerFor(server, folder);
+      await own.start();
+      File('${folder.path}/b.stl').writeAsBytesSync(boxStl(10, 10, 10));
+      await own.openFile(path: '${folder.path}/b.stl', name: 'b.stl', extension: 'stl', askUnit: (_) async => null);
+      final wait = Completer<void>();
+      server.hold['POST /jobs'] = wait.future;
+      final slicing = own.slice();
+      await until(() => server.calls.contains('POST /jobs'));
+      own.dispose();
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(server.closed, isFalse, reason: 'hanging up now would lose the answer');
+      wait.complete();
+      await slicing;
+      await until(() => server.closed);
+      expect(server.deleted, ['job-1']);
+    });
+
+    test('an order may take longer to answer than anything else', () {
+      final api = SlicerApi(httpClient: server.client);
+      expect(api.orderTimeout, greaterThan(const Duration(minutes: 1)));
+      expect(api.orderTimeout, greaterThan(api.timeout));
+    });
+
     for (final code in kSlicerErrorWords.keys) {
       test('error $code gives words a person can read', () async {
         final bare = SlicerApiException(code);
@@ -465,7 +508,7 @@ void main() {
     test('the first file for a printer and filament is marked as such', () async {
       await ready();
       expect(slicer.firstPrint, isTrue);
-      await slicer.noteSaved();
+      await slicer.noteSaved(printer: slicer.printer!.id, filament: slicer.filament!.id);
       expect(slicer.firstPrint, isFalse);
       await slicer.chooseFilament('petg');
       expect(slicer.firstPrint, isTrue);

@@ -206,7 +206,9 @@ class _SlicerScreenState extends State<SlicerScreen> {
   Future<void> _keep(Future<SaveOutcome> Function(File, String) how) async {
     final name = _slicer.fileName;
     final file = await _slicer.fetchFile();
-    if (file == null) return;
+    // Now, not after the dialog: a PC's save dialog leaves the app usable behind it.
+    final facts = _slicer.fileFacts;
+    if (file == null || facts == null) return;
     final SaveOutcome outcome;
     try {
       outcome = await how(file, name);
@@ -215,24 +217,22 @@ class _SlicerScreenState extends State<SlicerScreen> {
       return;
     }
     if (outcome == SaveOutcome.cancelled || !mounted) return;
-    final seconds = _slicer.result?.seconds;
-    final first = _slicer.firstPrint;
-    await _slicer.noteSaved();
-    if (!mounted || seconds == null) return;
+    if (outcome != SaveOutcome.offered) await _slicer.noteSaved(printer: facts.printer, filament: facts.filament);
+    if (!mounted) return;
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
         key: const ValueKey('after-save'),
-        title: Text(outcome == SaveOutcome.saved ? 'Saved' : 'Shared'),
+        title: Text(switch (outcome) { SaveOutcome.saved => 'Saved', SaveOutcome.shared => 'Shared', _ => 'Your print file' }),
         scrollable: true,
         content: dialogBody(
           children: [
             Text(name, style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
-            _FinishTime(seconds: seconds, now: widget.now, withDuration: true),
+            _FinishTime(seconds: facts.seconds, now: widget.now, withDuration: true),
             const SizedBox(height: 8),
             const Text("Go by this time. The time left on a printer's own screen can be far out."),
-            if (first) ...[
+            if (facts.first) ...[
               const SizedBox(height: 12),
               const Text(
                 'This is your first file for this printer and filament. Stay with the print for the first few layers, and stop it if anything looks wrong.',
@@ -639,8 +639,10 @@ class _SlicerScreenState extends State<SlicerScreen> {
     final save = widget.saveFile ?? savePrintFile, share = widget.shareFile ?? sharePrintFile;
     if (_slicer.result != null && !_slicer.outOfDate) {
       return [
-        IconButton(key: const ValueKey('share'), tooltip: 'Share', onPressed: _slicer.canSave ? () => _keep(share) : null, icon: const Icon(Icons.share_outlined)),
-        const SizedBox(width: 4),
+        if (canSharePrintFiles || widget.shareFile != null) ...[
+          IconButton(key: const ValueKey('share'), tooltip: 'Share', onPressed: _slicer.canSave ? () => _keep(share) : null, icon: const Icon(Icons.share_outlined)),
+          const SizedBox(width: 4),
+        ],
         FilledButton(key: const ValueKey('save'), onPressed: _slicer.canSave ? () => _keep(save) : null, child: Text(_slicer.saving ? 'Fetching…' : 'Save')),
       ];
     }

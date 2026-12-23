@@ -26,12 +26,14 @@ void main() {
   late SlicerController slicer;
   late List<String> saved;
   late DateTime now;
+  Future<void> Function()? whileSaving;
   var pick = (x: 30.0, y: 20.0, z: 10.0, name: 'bracket.stl');
 
   setUp(() {
     folder = Directory.systemTemp.createTempSync('slicer-screen-');
     server = FakeSlicer();
     saved = [];
+    whileSaving = null;
     now = DateTime(2026, 12, 22, 16, 40);
     pick = (x: 30, y: 20, z: 10, name: 'bracket.stl');
   });
@@ -58,6 +60,7 @@ void main() {
     final layout = LayoutModeController(preference: size == _pc ? LayoutPreference.desktop : LayoutPreference.phone);
     Future<SaveOutcome> keep(File file, String name) async {
       saved.add('$name: ${file.readAsStringSync()}');
+      await whileSaving?.call();
       return outcome;
     }
 
@@ -154,6 +157,32 @@ void main() {
     await tap(tester, 'save');
     await until(tester, () => saved.isNotEmpty && !slicer.saving);
     expect(key('after-save'), findsNothing);
+    expect(slicer.firstPrint, isTrue);
+    await close(tester);
+  });
+
+  testWidgets('another printer chosen behind an open save dialog: the file keeps its own time, and the new printer is still new', (tester) async {
+    await show(tester);
+    await openPart(tester);
+    await slice(tester);
+    whileSaving = () => slicer.choosePrinter('round');
+    await tap(tester, 'save');
+    await until(tester, () => key('after-save').evaluate().isNotEmpty);
+    expect(find.descendant(of: key('after-save'), matching: find.textContaining('2 h 40')), findsOneWidget);
+    expect(key('first-print'), findsOneWidget);
+    expect(slicer.printer!.id, 'round');
+    expect(slicer.firstPrint, isTrue);
+    expect(slicer.store.usedBefore('tested', 'pla'), isTrue);
+    await close(tester);
+  });
+
+  testWidgets('a share the system says nothing about is not called shared, and does not count as a first file', (tester) async {
+    await show(tester, outcome: SaveOutcome.offered);
+    await openPart(tester);
+    await slice(tester);
+    await tap(tester, 'share');
+    await until(tester, () => key('after-save').evaluate().isNotEmpty);
+    expect(find.text('Shared'), findsNothing);
     expect(slicer.firstPrint, isTrue);
     await close(tester);
   });

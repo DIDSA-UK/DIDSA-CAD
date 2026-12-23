@@ -61,7 +61,12 @@ class FakeSlicer {
   static http.Response refusal(String code, {String message = '', String? field, int status = 422}) =>
       json({'detail': {'code': code, 'message': message, 'field': field}}, status);
 
-  late final MockClient client = MockClient((request) async {
+  /// Whether the app has hung up.
+  bool closed = false;
+
+  late final http.Client client = _Closing(_answers, () => closed = true);
+
+  late final MockClient _answers = MockClient((request) async {
     final path = request.url.path.replaceFirst('/slicer', '');
     calls.add('${request.method} $path');
     final key = '${request.method} ${path.replaceFirst(RegExp(r'^/(jobs)/[^/]+'), r'/jobs/*')}';
@@ -162,6 +167,19 @@ Float32List boxPositions(double x, double y, double z, {List<double> at = const 
   ]);
 }
 
+class _Closing extends http.BaseClient {
+  _Closing(this._inner, this._onClose);
+
+  final http.Client _inner;
+  final void Function() _onClose;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) => _inner.send(request);
+
+  @override
+  void close() => _onClose();
+}
+
 /// Points the app at the made-up server, with nothing remembered but [remembered].
 Future<void> useFakeServer({Map<String, Object> remembered = const {}, bool connected = true}) async {
   SharedPreferences.setMockInitialValues({if (connected) 'server_url': 'https://slicer.test', if (connected) 'api_key': 'key', ...remembered});
@@ -172,9 +190,10 @@ Future<void> useFakeServer({Map<String, Object> remembered = const {}, bool conn
 Future<LoadedModel> loadHere({required String path, required String name, required String extension, required ModelUnit unit, required Directory folder, required int maxDrawnTriangles}) async =>
     loadModelHere(path: path, name: name, extension: extension, unit: unit, folder: folder, maxDrawnTriangles: maxDrawnTriangles);
 
-SlicerController controllerFor(FakeSlicer server, Directory folder, {Duration pollEvery = Duration.zero}) => SlicerController(
+SlicerController controllerFor(FakeSlicer server, Directory folder, {Duration pollEvery = Duration.zero, Duration patience = Duration.zero}) => SlicerController(
       api: SlicerApi(httpClient: server.client),
       pollEvery: pollEvery,
+      patience: patience,
       loader: loadHere,
       temporaryFolder: () async => folder,
     );
