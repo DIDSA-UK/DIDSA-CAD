@@ -36,6 +36,10 @@ flag passed explicitly every time: `flutter run -d windows
 `flutter_scene`'s own exception message for the exact wording this all
 comes from).
 
+**The offline slicer** runs in the system's web view (`lib/slicer/offline/`). To build and to run on Linux: `libwebkit2gtk-4.1-dev`
+beside `libgtk-3-dev`. On Windows it needs the WebView2 runtime, which Windows 11 has and Windows 10 normally gets by itself. Its engine,
+`assets/offline_engine/engine.js`, is made by `tools/offline_engine/build.mjs`: change `offline_engine/` or the script, never the file.
+
 ## Home screen
 
 The first screen is the logo and five tiles (`lib/home/`): **Mesh tools** (on-device, always available), **CAD tools** (opens the tool

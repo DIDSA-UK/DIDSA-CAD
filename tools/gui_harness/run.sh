@@ -1,6 +1,6 @@
 #!/bin/bash
 # Starts everything for a headless GUI session: backend (shared session), Xvfb, the Linux release build of the app.
-# Prereqs (once):  apt-get install libgtk-3-dev mesa-vulkan-drivers xdotool imagemagick;  flutter build linux --release
+# Prereqs (once):  apt-get install libgtk-3-dev libwebkit2gtk-4.1-dev mesa-vulkan-drivers xdotool imagemagick;  flutter build linux --release
 # usage: tools/gui_harness/run.sh   (from the repo root; WORK dir via GUI_WORK, default /tmp/didsa-gui)
 set -e
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)

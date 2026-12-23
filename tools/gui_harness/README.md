@@ -5,7 +5,7 @@ against the REAL backend (OCCT + py-slvs), with xdotool for mouse input and Imag
 A web build is not possible (`flutter_gpu` / `flutter_scene` are `dart:ffi`), this is the substitute. No GPU or display
 needed. First used for the constrained-drag S7/S8 work (plan: `docs/constrained-drag-implementation-plan.md`).
 
-One-off setup: `apt-get install -y libgtk-3-dev mesa-vulkan-drivers xdotool imagemagick`, `flutter config --enable-linux-desktop`,
+One-off setup: `apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev mesa-vulkan-drivers xdotool imagemagick`, `flutter config --enable-linux-desktop`,
 `cd client && flutter build linux --release`. (The Linux runner enables Flutter GPU itself, `linux/runner/my_application.cc`.)
 
 ```
