@@ -140,25 +140,28 @@ A new user has none of this to do.
 ### As built (stage 4, DIDSA CAD, 23 Dec 2026)
 
 - **The store's `/health` gains `store_id` and `instance`.** The same `instance` at both addresses, asked now, is the only proof. The same ID with another `instance` is a copy (asked twice, in case the store had just been started again).
-- **The app keeps one table, address to name and ID** (`ApiConfig.storeNameOf`, setting `project_store_names`). A store's name is the address it was first known by, and everything on the device is filed under it. A move writes the name first, the address last.
+- **The app keeps two tables, address to name and name to ID** (`ApiConfig.storeNameOf` and `storeIdOf`, setting `project_store_names`). A store's name is the address it was first known by, and everything on the device is filed under it. A move writes the name first, the address last.
+- **A name belongs to one store ID.** It is never given to an address that answers with another ID, and its ID changes only when the user says that a new store took the old one's place.
 - **"Use the server's address"** is on the Storage screen. The rules are `client/lib/storage/server/store_mover.dart`. The new address gets the storage's own key only when the button is pressed, and an address with no key is not asked.
 - **Typing an address by hand** goes through the same check before it is saved, so with a slow or absent server the Storage screen waits up to about 8 seconds an answer, and cannot be left meanwhile.
 
 Not in the first plan, and needed:
 
 - **An app that used both addresses before** may have unsent changes filed under the second one's own name, and another name would hide them. The move is then refused, naming the projects, until they are sent. Each project's record on the device now says whose it is; for unsent changes
-  from before that, which match no project on the server, the user is asked.
+  of a project the server no longer lists, which could never be sent, the user is asked instead.
 - **A name used since the app was started is not given away** (a project may be open under it): the app has to be started again first.
 - **An address that could not be compared** (no answer, no key or a wrong one) is saved as before, and marked: the home and Storage screens say so, and "Save and check" compares it.
 - **An address that now reaches another store** (the old port reused, or a copy) gets another name when it is typed again, so it is never sent the first store's changes. Those stay findable by the first store's ID.
 - **Pairing** warns that a headset which used the old address should send its changes first, because a headset without H4 starts an empty folder for the new one.
 
-As before, and not solved here: a store made anew at an address already in use is still taken for the old one.
+- **A store made anew at the address in use** is noticed by its ID. The home and Storage screens say so, and "Save and check" asks whether it took the old one's place, when something is unsent.
+
+As before, and not solved here: until that is settled, a project opened there still sends its unsent changes to the store that answers, as the app always did.
 
 **What DIDSA VR needs (H4):**
 
 - The fields: both are text, 8 to 128 letters, digits, dashes or underscores. If either is missing, treat the store as an older one: offer nothing.
-- Keep the folder of local copies under the name it has; change only the address connected to. Keep a table of address to name and ID, and write it before the address.
+- Keep the folder of local copies under the name it has; change only the address connected to. Keep one table of address to name and one of name to ID, and write them before the address. Never change a name's ID without asking.
 - Compare `instance` with both addresses asked at the same time. Only `store_id` the same: ask the user. Before giving an address a name, look for unsent changes in the folder that address had until now.
 - **Pairing:** the code's `p` is the address the phone connects to now, never the old one. It is there only if the storage has a key of its own, was typed, or is not at the server's scheme, host and port. So a headset set up for `http://pi:8200` may be given
   `p=http://pi:8000/store` when it pairs again: that must go through the same check, not replace the store. When the code has no `p`, the headset keeps the store it has.

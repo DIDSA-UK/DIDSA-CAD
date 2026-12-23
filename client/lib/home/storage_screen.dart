@@ -81,8 +81,7 @@ class _StorageScreenState extends State<StorageScreen> {
 
   Future<void> _lookForOffer() async {
     final saved = ApiConfig.storeUrl;
-    final unsettled = await _mover.isUnsettled();
-    final offered = unsettled ? null : await _mover.offer();
+    final (:unsettled, offer: offered) = await _mover.look();
     if (!mounted || ApiConfig.storeUrl != saved || (offered == _offered && unsettled == _unsettled)) return;
     setState(() {
       _offered = offered;
@@ -170,17 +169,17 @@ class _StorageScreenState extends State<StorageScreen> {
         // Another address may be another way to a store the app knows. That is settled before it is saved, so that it is never in use
         // under the wrong name.
         TypedAddress? typed;
-        var same = true;
+        var yes = true;
         if (StoreMover.needsCheck(url)) {
           typed = await _mover.checkTyped(url, ApiConfig.keyFor(url: url, ownKey: key));
           if (!mounted) return null;
           if (typed.question case final question?) {
             final said = await _askFirst(question, canKeepApart: true);
             if (said == null) return (text: 'Nothing was changed.', isError: false);
-            same = said;
+            yes = said;
           }
         }
-        await StoreMover.saveTyped(url, key, typed, same: same);
+        await StoreMover.saveTyped(url, key, typed, yes: yes);
         // Offers the address + key to the password manager.
         if (url.isNotEmpty && key.isNotEmpty) TextInput.finishAutofillContext();
         await ApiConfig.saveDeviceName(_deviceController.text);
@@ -189,7 +188,8 @@ class _StorageScreenState extends State<StorageScreen> {
 
         final saved = ApiConfig.storeUrl;
         final sent = ApiConfig.effectiveStoreApiKey;
-        final note = same && typed?.note != null ? ' ${typed!.note}' : '';
+        final said = yes ? typed?.note : typed?.noteIfNo;
+        final note = said == null ? '' : ' $said';
         if (sent.isEmpty) {
           return (text: "Saved. This address is not your server's, so the server's key is not sent there: type the storage key too.$note", isError: true);
         }
@@ -253,7 +253,8 @@ class _StorageScreenState extends State<StorageScreen> {
                   Padding(
                     padding: const EdgeInsets.only(bottom: 4),
                     child: Text(
-                      'This may be storage this app used before at another address, where unsent changes may be waiting. Press "Save and check" to find out.',
+                      'This may not be the storage your projects here are kept for, or it may be one this app used before at another address. Press "Save and '
+                      'check" to find out where unsent changes belong.',
                       key: const ValueKey('store-unsettled'),
                       style: home.caption(size: 12, color: home.accent),
                     ),

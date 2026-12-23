@@ -35,7 +35,7 @@ class ApiConfig {
   /// once something else is typed.
   static String foundUrlPrefKey(ServerExtra extra) => '${_urlPrefKey(extra)}_found';
 
-  /// What the app calls the store at each address, and the ID that store gave ([storeNameOf]).
+  /// What the app calls the store at each address, and which store each name belongs to ([storeNameOf], [storeIdOf]).
   static const String storeNamesPrefKey = 'project_store_names';
 
   /// The keys of servers the app has left while an extra still needed them ([previousServerKeys]).
@@ -61,8 +61,8 @@ class ApiConfig {
   static int _cacheLimitMb = 1024;
   static final Map<ServerExtra, String> _foundUrls = {};
   static Map<String, String> _previousServerKeys = {};
-  static Map<String, ({String name, String id, bool open})> _storeNames = {};
-  static List<({String name, String id})> _formerStores = [];
+  static Map<String, String> _storeNames = {};
+  static Map<String, String> _storeIds = {};
   static String? _sessionId;
 
   /// The backend base URL, e.g. `https://cad-api.snail-shell.uk` - empty
@@ -120,81 +120,66 @@ class ApiConfig {
   /// reached now, and moving to another address changes only that (`docs/one-server-scope.md` section 5).
   static String get storeName => storeNameOf(_storeUrl);
 
-  /// The name of the store reached at [address]: the address itself, unless it is known to be another way to a store with a name.
+  /// The name of the store reached at [address]: the address itself, unless it was given another ([nameStore]).
   static String storeNameOf(String address) {
     final url = withoutTrailingSlash(address);
-    return _storeNames[url]?.name ?? url;
+    return _storeNames[url] ?? url;
   }
 
-  /// The ID (`store_id` of the store's `/health`) last seen at [address]; null when never seen, or the store is too old to have one.
-  static String? storeIdAt(String address) => _storeNames[withoutTrailingSlash(address)]?.id;
+  /// **Which store a name belongs to:** the ID (`store_id` of its `/health`) of the store the work filed under [name] was made for. Learnt
+  /// at the first answer, and from then on it changes only when the user says that one store took the place of another. Null: never learnt.
+  static String? storeIdOf(String name) => _storeIds[name];
 
-  /// Whether a store is known at another address than [address].
-  static bool knowsStoresBeside(String address) =>
-      _formerStores.isNotEmpty || _storeNames.keys.any((known) => known != withoutTrailingSlash(address));
-
-  /// Every store seen with this ID: its name, and an address that reached it (null: that address reaches another store now).
-  static List<({String? address, String name})> storesWithId(String id) => [
-        for (final entry in _storeNames.entries)
-          if (entry.value.id == id) (address: entry.key, name: entry.value.name),
-        for (final former in _formerStores)
-          if (former.id == id) (address: null, name: former.name),
+  /// The names that belong to the store with this ID. More than one when an app used two of its addresses before they could be compared.
+  static List<String> storeNamesWithId(String id) => [
+        for (final entry in _storeIds.entries)
+          if (entry.value == id) entry.key,
       ];
 
-  /// A name for the store now at [address] when that address belongs to another one: the address, or if a store reached elsewhere is
-  /// called that, the address with this store's ID.
-  static String separateStoreName(String address, String id) {
+  /// The addresses at which the store called [name] is reached, as far as the app knows.
+  static List<String> storeAddressesOf(String name) => [
+        for (final entry in _storeNames.entries)
+          if (entry.value == name) entry.key,
+        if (!_storeNames.containsKey(name) && !name.contains('#')) name,
+      ];
+
+  /// Whether any store is known.
+  static bool get knowsStores => _storeIds.isNotEmpty;
+
+  /// A name for the store with this ID at [address] when it is none of the stores the app has work for: the address if no store has that
+  /// name yet, else the address with the ID.
+  static String newStoreName(String address, String id, {Set<String> not = const {}}) {
     final url = withoutTrailingSlash(address);
-    final taken = _storeNames.entries.any((entry) => entry.key != url && entry.value.name == url);
-    return taken ? '$url#$id' : url;
+    bool isFree(String name) =>
+        !not.contains(name) && (_storeIds[name] ?? id) == id && !_storeNames.entries.any((entry) => entry.key != url && entry.value == name);
+    var name = url;
+    for (var i = 1; !isFree(name); i++) {
+      name = i == 1 ? '$url#$id' : '$url#$id#$i';
+    }
+    return name;
   }
 
-  /// Notes the ID of the store that answered at [address]. False: a store with this ID is known by another name, and whether this is the
-  /// same one is still open (`StoreMover` has to compare them). An address that shares its name with another keeps the ID it was proved by.
+  /// The store at [address] answered with this ID. True: that is the store the address's name belongs to (from now on, when it was not
+  /// learnt before). False: it is another one, or one the app also knows by another name. Then nothing is changed, and `StoreMover` has
+  /// to find out ("Save and check").
   static Future<bool> rememberStoreId(String address, String id) async {
     final url = withoutTrailingSlash(address);
     if (url.isEmpty) return true;
-    final known = _storeNames[url];
-    if (known?.id == id) return !known!.open;
-    if (known != null && !known.open && (known.name != url || _storeNames.entries.any((entry) => entry.key != url && entry.value.name == url))) {
-      return true;
-    }
-    final open = storesWithId(id).any((store) => store.name != url);
-    await _saveStoreNames({..._storeNames, url: (name: url, id: id, open: open)}, _formerStores);
-    return !open;
+    final name = storeNameOf(url);
+    if (_storeIds[name] case final known?) return known == id;
+    if (storeNamesWithId(id).isNotEmpty) return false;
+    await nameStore(address: url, name: name, id: id);
+    return true;
   }
 
-  /// Whether the store at [address] may be one the app knows by another name ([rememberStoreId]).
-  static bool isStoreOpen(String address) => _storeNames[withoutTrailingSlash(address)]?.open ?? false;
-
-  /// From now on the store reached at [address] is the one called [name]. One write; the saved address does not change. If the address
-  /// reached another store before, that one's name is kept in mind with its ID: there may be work filed under it.
+  /// From now on the store reached at [address] is the one called [name], which has this ID. One write; the saved address does not change.
   static Future<void> nameStore({required String address, required String name, required String id}) async {
     final url = withoutTrailingSlash(address);
-    final before = _storeNames[url];
-    final names = {..._storeNames, url: (name: name, id: id, open: false)};
-    final former = [..._formerStores];
-    if (before != null && before.id != id && before.name != name && !former.contains((name: before.name, id: before.id))) {
-      if (!names.values.any((store) => store.name == before.name && store.id == before.id)) former.add((name: before.name, id: before.id));
-    }
-    await _saveStoreNames(names, former);
-  }
-
-  static Future<void> _saveStoreNames(Map<String, ({String name, String id, bool open})> names, List<({String name, String id})> former) async {
+    if (storeNameOf(url) == name && _storeIds[name] == id) return;
     final prefs = await SharedPreferences.getInstance();
-    _storeNames = names;
-    _formerStores = former;
-    await prefs.setString(
-      storeNamesPrefKey,
-      jsonEncode({
-        'at': {
-          for (final MapEntry(:key, :value) in names.entries) key: {'name': value.name, 'id': value.id, if (value.open) 'open': true},
-        },
-        'former': [
-          for (final store in former) {'name': store.name, 'id': store.id},
-        ],
-      }),
-    );
+    _storeNames = {..._storeNames, url: name};
+    _storeIds = {..._storeIds, name: id};
+    await prefs.setString(storeNamesPrefKey, jsonEncode({'at': _storeNames, 'ids': _storeIds}));
   }
 
   static void _readStoreNames(SharedPreferences prefs) {
@@ -204,18 +189,13 @@ class ApiConfig {
     } on FormatException {
       // Damaged: every store goes by its address.
     }
-    final (at, former) = decoded is Map ? (decoded['at'], decoded['former']) : (null, null);
-    _storeNames = {
-      if (at is Map)
-        for (final MapEntry(:key, :value) in at.entries)
-          if ((key, value) case (final String address, {'name': final String name, 'id': final String id}))
-            address: (name: name, id: id, open: (value as Map)['open'] == true),
-    };
-    _formerStores = [
-      if (former is List)
-        for (final value in former)
-          if (value case {'name': final String name, 'id': final String id}) (name: name, id: id),
-    ];
+    Map<String, String> texts(Object? value) => {
+          if (value is Map)
+            for (final entry in value.entries)
+              if ((entry.key, entry.value) case (final String key, final String text)) key: text,
+        };
+    _storeNames = texts(decoded is Map ? decoded['at'] : null);
+    _storeIds = texts(decoded is Map ? decoded['ids'] : null);
   }
 
   /// The store the app uses is reached at [address], the server's own, from now on. [id] is the ID it gave there; the caller has

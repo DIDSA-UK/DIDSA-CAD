@@ -68,6 +68,9 @@ void main() {
         chunkBytes: 10,
       );
 
+  Future<String?> offer() async => (await mover.look()).offer;
+  Future<bool> isUnsettled() async => (await mover.look()).unsettled;
+
   /// The app is started again: only what reached the disk is left.
   Future<void> restart() async {
     disk.writesLeft = null;
@@ -103,7 +106,7 @@ void main() {
       typed = await mover.checkTyped(address, ApiConfig.keyFor(url: address, ownKey: key));
       expect(typed.question, answer == null ? isNull : isNotNull);
     }
-    await StoreMover.saveTyped(address, key, typed, same: answer ?? true);
+    await StoreMover.saveTyped(address, key, typed, yes: answer ?? true);
     return typed;
   }
 
@@ -205,7 +208,7 @@ void main() {
       final (:app, :root, :big) = await busyDevice();
       final before = await held(app, root);
 
-      expect(await mover.offer(), _new);
+      expect(await offer(), _new);
       expect(net.keysSentTo(_new), isEmpty, reason: 'the storage key goes there only once the button is pressed');
       await moveTo(_new);
 
@@ -217,7 +220,7 @@ void main() {
       net.down.add(_old); // the old port may be closed from now on
       await sendsEverythingOnce(app, root, big);
       expect(net.requests.map((r) => (r.address, r.key)).toSet(), {(_new, 'store-key')});
-      expect(await mover.offer(), isNull);
+      expect(await offer(), isNull);
     });
 
     test('and after a restart', () async {
@@ -314,7 +317,7 @@ void main() {
   group('not the same store', () {
     test('a copied store: same ID, another run', () async {
       net.stores[_new] = FakeProjectStore()..storeId = store.storeId;
-      expect(await mover.offer(), _new);
+      expect(await offer(), _new);
       expect(await refusal(_new), contains('is a copy of the one at $_old'));
       expect((ApiConfig.storeUrl, disk['project_store_url']), (_old, _old));
     });
@@ -355,23 +358,23 @@ void main() {
 
     test('an older store, with no ID: not offered, and refused', () async {
       store.storeId = null;
-      expect(await mover.offer(), isNull);
+      expect(await offer(), isNull);
       expect(await refusal(_new), contains('too old to say which one it is'));
     });
 
     test('an older server, no server, no storage, or already there: nothing offered', () async {
       net.services = null;
-      expect(await mover.offer(), isNull);
+      expect(await offer(), isNull);
       net.services = {'store': 'http://elsewhere/store'};
-      expect(await mover.offer(), isNull);
+      expect(await offer(), isNull);
       net.services = {'store': '/store'};
       net.down.add('http://pi:8000');
-      expect(await mover.offer(), isNull);
+      expect(await offer(), isNull);
       net.down.clear();
       await type('');
-      expect(await mover.offer(), isNull);
-      await type(_new);
-      expect(await mover.offer(), isNull);
+      expect(await offer(), isNull);
+      await type(_new, answer: true); // it has the ID the old address had, which has no key now and cannot be asked
+      expect(await offer(), isNull);
       expect(net.requests.where((r) => r.address == _new && r.key == 'server-key'), isEmpty);
     });
   });
@@ -384,12 +387,12 @@ void main() {
     });
 
     test('the old address, with the ID it had: only after asking', () async {
-      await mover.offer(); // the ID is learnt by using the store
+      await offer(); // the ID is learnt by using the store
       final app = newApp();
       final root = app.rootFor('Gearbox');
       await writeOffline(app, root, 'Part.didsa', 'unsent');
       net.down.add(_old);
-      expect(await mover.offer(), _new);
+      expect(await offer(), _new);
       await moveTo(_new, answer: false);
       expect(ApiConfig.storeUrl, _old);
       await moveTo(_new, answer: true);
@@ -399,7 +402,7 @@ void main() {
 
     test('the old address, whose ID was never learnt, or was another', () async {
       net.down.add(_old);
-      expect(await mover.offer(), isNull);
+      expect(await offer(), isNull);
       expect(await refusal(_new), contains('never learnt'));
       await ApiConfig.rememberStoreId(_old, 'some-other-store');
       expect(await refusal(_new), contains('is another one'));
@@ -470,13 +473,22 @@ void main() {
       expect(utf8.decode(store.bytesOf('Gearbox', 'Part.didsa')!), 'from the open project');
     });
 
-    test('unsent work of a project the store does not list now is found all the same', () async {
+    test('unsent work of a project the store does not list now is asked about: it can never be sent, so it must not block for good', () async {
       await unsentAtNew('Renamed on the server');
-      expect(await refusal(_new), contains('Renamed on the server'));
-      // From before records said whose they are, it can only be asked about.
+      expect((await mover.checkMove(_new) as MoveAllowed).question, allOf(contains('not on the server now'), contains('Renamed on the server')));
+      await moveTo(_new, answer: false);
+      expect(ApiConfig.storeUrl, _old);
+      // From before records said whose they are, it can only be asked about without a name.
       dropRootsFromRecords();
-      final check = await mover.checkMove(_new);
-      expect((check as MoveAllowed).question, contains('cannot match to a project'));
+      expect((await mover.checkMove(_new) as MoveAllowed).question, contains('not on the server now'));
+      await moveTo(_new, answer: true);
+      expect((await SyncStore(directory: Directory('${temp.path}/sync')).unsent()), hasLength(1), reason: 'it stays on the device');
+    });
+
+    test('one project that is listed and one that is not: refused for the first', () async {
+      await unsentAtNew('Renamed on the server');
+      await unsentAtNew('Gearbox');
+      expect(await refusal(_new), allOf(contains('Gearbox'), isNot(contains('Renamed on the server'))));
     });
 
     test('an old record of the project in use is not a question', () async {
@@ -563,23 +575,23 @@ void main() {
         final typed = await type(_new, key: key);
         expect(typed!.answer.identity, isNull);
         expect(ApiConfig.storeName, _new);
-        expect(await mover.isUnsettled(), isFalse, reason: 'it cannot be asked yet');
+        expect(await isUnsettled(), isFalse, reason: 'it cannot be asked yet');
       }
       expect((await mover.checkTyped('http://pi:9000', 'k')).note, contains('kept for that address'));
       await ApiConfig.saveStore(storeUrl: _new, storeApiKey: 'store-key');
-      expect(await mover.isUnsettled(), isTrue);
+      expect(await isUnsettled(), isTrue);
       expect(await ApiConfig.rememberStoreId(_new, store.storeId!), isFalse, reason: 'the home screen does not settle it either');
       expect(StoreMover.needsCheck(_new), isTrue);
       await type(_new, answer: true);
       expect(ApiConfig.storeName, _old);
       await app.sync(app.rootFor('Gearbox'));
       expect(utf8.decode(store.bytesOf('Gearbox', 'Part.didsa')!), 'unsent');
-      expect(await mover.isUnsettled(), isFalse);
+      expect(await isUnsettled(), isFalse);
     });
 
     test('one kept apart earlier, while the store in use has the same ID and does not answer: asked', () async {
       await ApiConfig.nameStore(address: _new, name: _new, id: store.storeId!);
-      await ApiConfig.rememberStoreId(_old, store.storeId!);
+      await ApiConfig.nameStore(address: _old, name: _old, id: store.storeId!);
       net.down.add(_old);
       await type(_new, answer: true);
       expect(ApiConfig.storeName, _old);
@@ -664,29 +676,130 @@ void main() {
     });
   });
 
+  group('a name belongs to one store', () {
+    /// The app has an unsent change for the store at the old address, whose ID it knows. Then another store takes that address.
+    Future<(ServerProjectRoot, FakeProjectStore)> replaced() async {
+      final app = newApp();
+      final root = app.rootFor('Gearbox');
+      await offer();
+      await writeOffline(app, root, 'Part.didsa', 'for the first store');
+      await restart();
+      final second = net.stores[_old] = FakeProjectStore()..createProject('Gearbox');
+      return (root, second);
+    }
+
+    test('another one at its address, "no": it gets a name of its own, and the unsent change waits for the first', () async {
+      final (root, second) = await replaced();
+      final typed = await type(_old, answer: false);
+      expect(typed!.question, contains('Was it set up anew'));
+      expect(typed.noteIfNo, contains('is not sent here'));
+      expect(ApiConfig.storeName, isNot(_old));
+      final app = newApp();
+      await app.sync(app.rootFor('Gearbox'));
+      await expectLater(app.sync(root), throwsA(isA<StorageException>()));
+      expect(second.livePaths('Gearbox'), isEmpty);
+      expect(await isUnsettled(), isFalse);
+
+      await type(_new, answer: true); // the first store, found by its ID; what is at the old address is not it
+      expect(app.rootFor('Gearbox'), root);
+      await app.sync(root);
+      expect(utf8.decode(store.bytesOf('Gearbox', 'Part.didsa')!), 'for the first store');
+      expect(second.livePaths('Gearbox'), isEmpty);
+    });
+
+    test('another one at its address, "yes": it takes the first one\'s place', () async {
+      final (root, second) = await replaced();
+      await type(_old, answer: true);
+      expect((ApiConfig.storeName, ApiConfig.storeIdOf(_old)), (_old, second.storeId));
+      await newApp().sync(root);
+      expect(utf8.decode(second.bytesOf('Gearbox', 'Part.didsa')!), 'for the first store');
+    });
+
+    test('a store kept apart by "no" does not get the name of a third one that was at its address', () async {
+      final gone = net.stores[_new] = FakeProjectStore()..createProject('Gearbox');
+      await type(_new);
+      final goneRoot = newApp().rootFor('Gearbox');
+      await writeOffline(newApp(), goneRoot, 'Part.didsa', 'for the one that is gone');
+      await type(_old);
+      await restart();
+      net.stores[_new] = store;
+      net.down.add(_old);
+      await type(_new, answer: false);
+      expect(ApiConfig.storeName, isNot(anyOf(_old, _new)));
+      expect(ApiConfig.storeIdOf(_new), gone.storeId);
+      final app = newApp();
+      await app.sync(app.rootFor('Gearbox'));
+      expect(store.livePaths('Gearbox'), isEmpty);
+    });
+
+    test('two addresses with one name, and the one in use now reaches another store: the other keeps the name', () async {
+      final app = newApp();
+      final root = app.rootFor('Gearbox');
+      await moveTo(_new);
+      await writeOffline(app, root, 'Part.didsa', 'unsent');
+      final other = net.stores[_new] = FakeProjectStore()..createProject('Gearbox');
+      expect(await isUnsettled(), isTrue);
+      await type(_old);
+      expect(ApiConfig.storeName, _old);
+      await app.sync(root);
+      expect(utf8.decode(store.bytesOf('Gearbox', 'Part.didsa')!), 'unsent');
+      await type(_new);
+      expect(ApiConfig.storeName, isNot(_old));
+      expect(other.livePaths('Gearbox'), isEmpty);
+    });
+
+    test('its old address now reaches another store: it is still found by its ID, after asking', () async {
+      final (root, _) = await replaced();
+      net.stores['http://third'] = FakeProjectStore();
+      await type('http://third');
+      expect(ApiConfig.storeName, 'http://third');
+      await type(_new, answer: true);
+      expect(newApp().rootFor('Gearbox'), root);
+    });
+
+    test('the store in use does not answer and was never learnt: asked if something is unsent there', () async {
+      net.down.add(_old);
+      await type(_new);
+      expect(ApiConfig.storeName, _new);
+      await install({'project_store_url': _old, 'project_store_api_key': 'store-key', 'server_url': 'http://pi:8000', 'api_key': 'server-key'});
+      final app = newApp();
+      final root = app.rootFor('Gearbox');
+      await writeOffline(app, root, 'Part.didsa', 'unsent');
+      net.down.add(_old);
+      final typed = await type(_new, answer: true);
+      expect(typed!.question, contains('never learnt'));
+      await app.sync(root);
+      expect(utf8.decode(store.bytesOf('Gearbox', 'Part.didsa')!), 'unsent');
+    });
+  });
+
   group('an app that never moves', () {
     test('keeps its project key, and learning the ID changes no other setting', () async {
       final settings = Map.of(disk.values);
       final root = newApp().rootFor('Gearbox');
       expect(root.persistedKey, 'server:$_old|Gearbox');
-      expect(await mover.offer(), _new);
+      expect(await offer(), _new);
       expect(Map.of(disk.values)..remove('flutter.project_store_names'), settings);
       expect(newApp().rootFor('Gearbox').persistedKey, root.persistedKey);
       final writes = disk.writes;
-      await mover.offer();
+      await offer();
       expect(disk.writes, writes, reason: 'an ID already known is not written again');
     });
 
-    test('a store made anew at the same address stays under the same name', () async {
-      await mover.offer();
+    test('a store made anew at the same address: the old one is not forgotten by itself, and "Save and check" settles it', () async {
+      final first = store.storeId!;
+      await offer();
       net.stores[_old] = FakeProjectStore()..createProject('Gearbox');
-      await mover.offer();
-      expect(ApiConfig.storeName, _old);
-      expect(ApiConfig.storeIdAt(_old), net.stores[_old]!.storeId);
+      expect(await isUnsettled(), isTrue);
+      expect((ApiConfig.storeName, ApiConfig.storeIdOf(_old)), (_old, first));
+      expect(await refusal(_new), contains('Save and check'));
+      await type(_old); // nothing is unsent, so there is nothing to ask
+      expect((ApiConfig.storeName, ApiConfig.storeIdOf(_old)), (_old, net.stores[_old]!.storeId));
+      expect(await isUnsettled(), isFalse);
     });
 
     test('damaged names are ignored', () async {
-      for (final damaged in ['{', '[]', '{"at":1,"former":2}', '{"at":{"$_old":{"name":1,"id":"x"}},"former":[1,{}]}']) {
+      for (final damaged in ['{', '[]', '{"at":1,"ids":2}', '{"at":{"$_old":{"name":1}},"ids":{"$_old":[]}}']) {
         await install({'project_store_url': _old, 'project_store_names': damaged});
         expect(ApiConfig.storeName, _old, reason: damaged);
       }

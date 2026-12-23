@@ -117,7 +117,7 @@ void main() {
     chunks = -1000;
 
     final mover = StoreMover(syncStore: syncStore);
-    expect(await mover.offer(), '$_server/store');
+    expect((await mover.look()).offer, '$_server/store');
     final check = await mover.checkMove('$_server/store');
     expect((check as MoveAllowed).question, isNull, reason: 'both addresses answered as the same running store');
     await mover.move(check);
