@@ -56,6 +56,7 @@ class Footprint {
 
   double get height => high - low;
   late final PlateBounds bounds = PlateBounds.of(outline);
+  late final double narrowest = narrowestWidth(outline);
 
   /// From the middle to the furthest point.
   late final double reach = outline.fold(0, (most, p) => math.max(most, math.sqrt(p.x * p.x + p.y * p.y)));

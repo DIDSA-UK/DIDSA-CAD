@@ -4726,3 +4726,11 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - Off the plate, over an area to keep clear, or too tall: red, no Slice, and **Fix** where there is one. The server still has the last word.
 - Tests: `slicer_placement_test`, and more in `slicer_controller_test` and `slicer_screen_test`. Against a real backend with Orca, the bracket moved, turned 37 degrees, tipped, laid flat and fixed came out within 0.15 mm on every layer.
 - Open: touch feel on a real phone; not run on Windows; nothing printed from it.
+
+## 2026-12-23 — Warnings, and better ways up (slicer session C1)
+
+- `client/lib/slicer/print_warnings.dart`: rules in, warnings out (yellow, orange, red), each with its cost and a fix where there is one. All limits are in one table and provisional. The worst is beside the result; red asks before saving.
+- **Best way up** slices each way the server suggests and shows them side by side. Picking one is one undo step, and its file is ready to save. The bracket: 1 h 57 on its end, 2 h 40 as it stood.
+- `slice_runner.dart` holds what one slice takes, moved out of the controller. `/slicer/defaults` gained `max_flow_mm3_s`.
+- Tests: `slicer_warnings_test`, and more in `slicer_controller_test` and `slicer_screen_test`. The real screen was run against a real backend with Orca. Picture: `docs/slicer-ux/built/warnings-and-ways-up.png`.
+- Open: whether the limits are right, which only prints can tell; not run on a phone or Windows.

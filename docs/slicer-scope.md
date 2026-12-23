@@ -222,6 +222,12 @@ telling red from green. The slider's track is coloured the same way, so the risk
   green print can still fail.
 - **"How did it go?"** after a print (worked, failed, the real time) can correct the time estimates and warnings for that printer. It stays on the device. Later.
 
+**As built (C1, 23 Dec 2026).** The rules and their limits are in `client/lib/slicer/print_warnings.dart`. Three departures:
+
+- Yellow says "Worth knowing", not "Visible", since some yellow ones are not about looks.
+- More plastic a second than the filament allows is yellow, not red: Orca slows down to the limit by itself, so nothing fails.
+- Walls inside a part that are thinner than the nozzle are not looked for: every triangle would have to be measured against the others. Only a part that is thinner than the nozzle as a whole is caught.
+
 **Beneath the surface**
 
 - **On the plate:** add, move, turn, lay flat, size, copy and arrange parts, then a layer-by-layer preview. See `docs/slicer-ux-scope.md`.

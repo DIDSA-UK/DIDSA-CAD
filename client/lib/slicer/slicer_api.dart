@@ -12,6 +12,9 @@ import 'package:http/http.dart' as http;
 
 import '../config.dart';
 
+/// In `/health`: the server turns bodies into models, arranges parts and finds ways up.
+const String kSendFeature = 'slicer.send';
+
 /// Codes of our own, for what goes wrong before the slicer gets to answer.
 const String kNoServer = 'no_server';
 const String kNoAnswer = 'no_answer';
@@ -47,6 +50,7 @@ const Map<String, String> kSlicerErrorWords = {
   'too_large': 'This model is too big or too detailed for the server.',
   'model_expired': 'The server no longer has this model. Slice it again to send it again.',
   'slicer_failed': 'The slicer could not slice this part.',
+  'empty_layer': 'Part of this has nothing in it to print. The model may be faulty there, too thin, or need supports.',
   'unsafe_gcode': 'The finished file failed our safety check, so it is not offered.',
   'timed_out': 'Slicing took too long and was stopped. Try a simpler model or thicker layers.',
   'bad_request': "The server didn't understand the request. Update the app or the server.",
@@ -206,17 +210,21 @@ abstract final class SettingName {
 
 /// What a printer, a filament and a quality come to before the user changes anything. A setting is a number or a word.
 class SlicerDefaults {
-  const SlicerDefaults({required this.settings, required this.wallLineMm, required this.filamentGCm3});
+  const SlicerDefaults({required this.settings, required this.wallLineMm, required this.filamentGCm3, this.maxFlowMm3S});
 
   factory SlicerDefaults.fromJson(Map<String, dynamic> json) => SlicerDefaults(
         settings: {for (final e in (json['settings'] as Map<String, dynamic>).entries) if (e.value is num || e.value is String) e.key: e.value as Object},
         wallLineMm: (json['wall_line_mm'] as num).toDouble(),
         filamentGCm3: (json['filament_g_cm3'] as num).toDouble(),
+        maxFlowMm3S: (json['max_flow_mm3_s'] as num?)?.toDouble(),
       );
 
   final Map<String, Object> settings;
   final double wallLineMm;
   final double filamentGCm3;
+
+  /// The most plastic the filament's profile lets through in a second. Null from an older server.
+  final double? maxFlowMm3S;
 }
 
 class UploadedModel {
@@ -256,6 +264,20 @@ class SliceOrder {
         'settings': settings,
         'items': [for (final item in items) item.toJson()],
       };
+}
+
+/// A way up worth trying: where the server would stand the part, as in [SliceItem.matrix], and a few words about it.
+class WayUpAnswer {
+  const WayUpAnswer({required this.matrix, required this.note});
+
+  factory WayUpAnswer.fromJson(Map<String, dynamic> json) {
+    final matrix = [for (final n in json['matrix'] as List) (n as num).toDouble()];
+    if (matrix.length != 12 || matrix.any((n) => !n.isFinite)) throw const FormatException('not a matrix');
+    return WayUpAnswer(matrix: matrix, note: json['note'] as String? ?? '');
+  }
+
+  final List<double> matrix;
+  final String note;
 }
 
 class SliceResult {
@@ -362,6 +384,18 @@ class SlicerApi {
     }, fileTimeout);
     return _read(response, (json) => UploadedModel.fromJson(json as Map<String, dynamic>));
   }
+
+  /// What the server says it can do, in `/health`. An older one says nothing.
+  Future<Set<String>> features() async => _read(
+        await _send('GET', Uri.parse('${ApiConfig.baseUrl}/health')),
+        (json) => ((json as Map<String, dynamic>)['api_features'] as List? ?? const []).whereType<String>().toSet(),
+      );
+
+  /// Ways up worth trying, the best guess first, each in the middle of the plate. The server may take a minute over a large part.
+  Future<List<WayUpAnswer>> orient({required String printer, required String modelId}) async => _read(
+        await _send('POST', _uri('/orient'), body: jsonEncode({'printer': printer, 'model_id': modelId}), within: orderTimeout),
+        (json) => [for (final way in (json as Map<String, dynamic>)['candidates'] as List) WayUpAnswer.fromJson(way as Map<String, dynamic>)],
+      );
 
   Future<String> addJob(SliceOrder order) async => _read(
         await _send('POST', _uri('/jobs'), body: jsonEncode(order.toJson()), within: orderTimeout),
