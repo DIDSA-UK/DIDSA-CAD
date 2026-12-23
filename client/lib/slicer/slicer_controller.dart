@@ -1,7 +1,7 @@
-/// The slicer screen's state, with no widgets: printer, filament, settings, the parts on the plate, the slice and its result.
+/// The slicer screen's state, with no widgets: printer, filament, settings, the plates with their parts, the slice and each plate's result.
 ///
 /// Two rules hold it together. Nothing old is ever saved: a result knows what it was sliced from, and [SlicerController.canSave] is false
-/// as soon as that is no longer what is on the screen. And answers may come late: every request carries a turn number, and one that has
+/// as soon as that is no longer what is on its plate. And answers may come late: every request carries a turn number, and one that has
 /// been overtaken is dropped.
 library;
 
@@ -18,6 +18,8 @@ import '../config.dart';
 import '../mesh_viewer/mesh_viewer_preferences.dart';
 import 'part_placement.dart';
 import 'plate_geometry.dart';
+import 'plate_layout.dart';
+import 'plates.dart';
 import 'print_warnings.dart';
 import 'slice_ahead.dart';
 import 'slice_runner.dart';
@@ -29,6 +31,8 @@ import 'slicer_store.dart';
 import 'time_ladder.dart';
 import 'ways_up.dart';
 
+export 'plate_layout.dart' show CopiesPlan, kMostInAll, kMostOnPlate;
+export 'plates.dart' show Plate;
 export 'slice_runner.dart' show SlicePhase, kMostSentUnasked;
 
 /// A stop of the time slider as shown. [seconds] is from a real slice when [real], otherwise worked out from others, or not known yet.
@@ -76,7 +80,16 @@ Filament? bestFilament(List<Filament> all, {String? wanted, String? type, String
 enum SlicerStage { loading, unavailable, ready }
 
 /// What the part's tools show. Dragging the part always moves it.
-enum PartTool { move, turn, layFlat }
+enum PartTool { move, turn, layFlat, size, copies }
+
+/// How copies are asked for.
+enum CopyWay { number, grid, fill }
+
+/// [count] more parts; or a grid of [across] by [back], [gap] mm apart, that the part itself is one of.
+typedef CopyChoice = ({CopyWay way, int count, int across, int back, double gap});
+
+/// The smallest and largest size a part can be given, against its file.
+const double kSmallestScale = 0.01, kLargestScale = 100;
 
 typedef ModelLoader = Future<LoadedModel> Function({
   required String path,
@@ -97,9 +110,6 @@ class _Setup {
   final PrintQuality quality;
   final SlicerDefaults defaults;
 }
-
-/// Where every part stood. [supports] is there when the step also changed that setting: choosing a way up can.
-typedef _Step = ({Map<int, Placement> at, Object? supports});
 
 typedef _Wanted = ({String printer, String? filament, String? quality});
 
@@ -271,15 +281,15 @@ class SlicerController extends ChangeNotifier {
     final before = _setup?.printer;
     if (before == null || before.id == next.id) return;
     // A drag still under way goes back to where it began, and moves with the rest.
-    if (_dragged case final drag?) drag.part.placement = drag.before[drag.part.id]!;
+    if (_dragged case final drag?) drag.part.placement = drag.from;
     _dragged = null;
     final from = PlateBounds.of(before.outline).centre, to = PlateBounds.of(next.outline).centre;
     Placement moved(Placement p) => p.movedTo(p.x + to.x - from.x, p.y + to.y - from.y);
-    for (final part in parts) {
+    for (final part in _allParts) {
       part.placement = moved(part.placement);
     }
     for (final steps in [_undo, _redo]) {
-      steps.setAll(0, [for (final step in steps.toList()) (at: step.at.map((id, p) => MapEntry(id, moved(p))), supports: step.supports)]);
+      steps.setAll(0, [for (final s in steps.toList()) (layout: s.layout.moved(moved), supports: s.supports, before: s.before, after: s.after)]);
     }
   }
 
@@ -467,15 +477,13 @@ class SlicerController extends ChangeNotifier {
   /// Whether the time of the stop chosen is being found out just now.
   bool get timing => slicing || _ahead.slicing == _whatIsShown;
 
-  bool _cancelled = false;
-
   /// Takes over what has been sliced already, and says what should be sliced next. Called at every change of anything.
   void _lookAhead() {
     if (_disposed || _setup == null) return;
-    if (slicing || dragging || saving || (_search?.running ?? false)) return _ahead.hold();
+    if (slicing || dragging || arranging || saving || (_search?.running ?? false)) return _ahead.hold();
     _showWhatIsDone();
-    final ready = stage == SlicerStage.ready && _wanted == null && parts.isNotEmpty && !opening && !tipping && misplaced.isEmpty && !_cancelled;
-    if (!slicesAhead || !ready || parts.any(waitsToBeSent)) return _ahead.want(const []);
+    final ready = stage == SlicerStage.ready && _wanted == null && parts.isNotEmpty && !tooMany && !opening && !tipping && misplaced.isEmpty && !_plate.cancelled;
+    if (!slicesAhead || !ready || parts.any((part) => waitsToBeSent(part.model))) return _ahead.want(const []);
     final stops = _stops, at = stopIndex;
     // The one chosen, then its neighbours. A large part takes long: only the one chosen. The first slice tells.
     final order = [for (var i = 0; i < stops.length; i++) i]..sort((a, b) => (a - at).abs() != (b - at).abs() ? (a - at).abs() - (b - at).abs() : b - a);
@@ -484,18 +492,21 @@ class SlicerController extends ChangeNotifier {
   }
 
   void _showWhatIsDone() {
-    final shown = _whatIsShown, done = _ahead[shown];
-    if (done != null && _jobId != done.jobId) {
-      result = done.result;
-      _resultOf = shown;
-      _jobId = done.jobId;
-      sliceProblem = null;
-      if (!supportsOn || done.result.supportsNeeded) {
-        _supportsKnown = done.result.supportsNeeded;
-        _supportsFor = _waysUp;
-      }
+    for (final plate in _plates) {
+      final now = _whatOf(plate), done = _ahead[now];
+      if (done == null || plate.jobId == done.jobId) continue;
+      plate
+        ..result = done.result
+        ..resultOf = now
+        ..jobId = done.jobId
+        ..problem = null;
+      if (!supportsOn || done.result.supportsNeeded) plate.knowSupports(done.result.supportsNeeded);
     }
-    _ahead.tidy(ground: _ground, shown: _resultOf);
+    _ahead.tidy(
+      ground: _ground,
+      others: {for (final plate in _plates) _groundOf(plate)},
+      shown: {for (final plate in _plates) plate.resultOf}.nonNulls.toSet(),
+    );
   }
 
   SliceOf _sliceOf(Map<String, Object> settings) => SliceOf(
@@ -511,16 +522,70 @@ class SlicerController extends ChangeNotifier {
 
   // ---------------------------------------------------------------------------------------------- parts
 
-  /// What is on the plate. One part for now; the plate, the order and the checks already take several.
-  List<PlatePart> parts = const [];
+  /// Never empty. One with no parts on it is there only while it is shown.
+  List<Plate> _plates = [Plate(0)];
+  late Plate _plate = _plates.single;
+  int _nextPlate = 1;
   int _nextPart = 0;
+
+  List<Plate> get plates => List.unmodifiable(_plates);
+
+  /// The one on the screen. The tools, the settings' times and the buttons are about it alone.
+  Plate get plate => _plate;
+
+  /// What is on [plate].
+  List<PlatePart> get parts => _plate.parts;
+  Iterable<PlatePart> get _allParts => _plates.expand((plate) => plate.parts);
+  int get partsInAll => _allParts.length;
+  bool get hasParts => _allParts.isNotEmpty;
+
+  /// From 1.
+  int numberOf(Plate plate) => _plates.indexOf(plate) + 1;
+
+  /// The server would refuse them all together.
+  bool get tooMany => parts.length > kMostOnPlate;
+
+  bool get canChangePlate => !dragging && !tipping && !arranging && !saving;
+
+  void showPlate(Plate to) {
+    if (to == _plate || !canChangePlate || !_plates.contains(to)) return;
+    _show(to);
+    _tidyPlates();
+    _notify();
+  }
+
+  void _show(Plate to) {
+    _plate = to;
+    _selected = null;
+    _tool = PartTool.move;
+    toolProblem = null;
+  }
+
+  /// An empty one, to add parts to. It goes again if it is left empty.
+  void addPlate() {
+    if (!canChangePlate || !hasParts || parts.isEmpty) return;
+    final next = Plate(_nextPlate++);
+    _plates = [..._plates, next];
+    _show(next);
+    _notify();
+  }
+
+  /// Drops the empty plates. The one shown gives way to its neighbour only when [leave] it.
+  void _tidyPlates({bool leave = false}) {
+    final at = _plates.indexOf(_plate);
+    final kept = [for (final plate in _plates) if (plate.parts.isNotEmpty || (plate == _plate && !leave)) plate];
+    _plates = kept.isEmpty ? [_plate] : kept;
+    if (!_plates.contains(_plate)) _show(_plates[math.min(math.max(at, 0), _plates.length - 1)]);
+    if (selected == null) _selected = null;
+  }
+
   int _openTurn = 0;
   bool opening = false;
 
   /// Why the last file could not be opened.
   String? openProblem;
 
-  /// Opens a model file and puts it in the middle of the plate, in place of the one there. [askUnit] is asked when its size looks wrong;
+  /// Opens a model file and puts it on the plate, in free space, or beside it when there is none. The others stay. [askUnit] is asked when its size looks wrong;
   /// null from it means "leave it". False when nothing was opened.
   Future<bool> openFile({
     required String path,
@@ -569,22 +634,40 @@ class SlicerController extends ChangeNotifier {
       _notify();
       return false;
     }
-    for (final old in parts) {
-      _discard(old.model);
-    }
-    parts = [
-      PlatePart(id: _nextPart++, model: model, placement: Placement(tilt: kUpright, foot: model.foot, x: _rules!.bounds.centre.x, y: _rules!.bounds.centre.y)),
-    ];
-    _dragged = null;
-    _undo.clear();
-    _redo.clear();
-    _tipTurn++;
-    tipping = false;
-    toolProblem = null;
-    _selected = null;
+    _models.add(model);
     opening = false;
-    _afterChange();
+    final loaded = model;
+    // An arrangement still being worked out is of the plate without this part.
+    cancelArrange();
+    endDrag();
+    _selected = null; // the settings and Slice come back
+    _tool = PartTool.move;
+    _change(() {
+      final middle = Placement(tilt: kUpright, foot: loaded.foot, x: _rules!.bounds.centre.x, y: _rules!.bounds.centre.y);
+      _plate.parts = [
+        ...parts,
+        PlatePart(id: _nextPart++, model: loaded, placement: _spotFor(middle, [for (final part in parts) part.placement]), name: freshName(loaded.name, _names)),
+      ];
+    });
     return true;
+  }
+
+  Set<String> get _names => {for (final part in _allParts) part.name};
+
+  /// Where a part that comes to a plate goes.
+  Placement _spotFor(Placement at, List<Placement> others) {
+    if (others.isEmpty) return at;
+    return _free(at, others) ?? besidePlate(_rules!, at, others);
+  }
+
+  /// The nearest place to [at] that is free, with a little room round it if there is any.
+  Placement? _free(Placement at, List<Placement> others) {
+    final rules = _rules!;
+    if (others.isEmpty) return rules.nearestFit(at);
+    if (FreeSpace(rules, taken: others).nearest(at) case final found?) return found;
+    final near = rules.nearestFit(at);
+    if (near != null && !others.any(near.overlaps)) return near;
+    return FreeSpace(rules, taken: others, gapMm: 0, cell: 0.5).nearest(at);
   }
 
   void dropOpenProblem() {
@@ -596,6 +679,21 @@ class SlicerController extends ChangeNotifier {
     if (!_disposed && turn == _openTurn) return false;
     _discard(model);
     return true;
+  }
+
+  /// Every model whose file is still there: also of parts that only undo would bring back.
+  final Set<LoadedModel> _models = {};
+
+  void _discardUnused() {
+    final used = {
+      for (final part in _allParts) part.model,
+      for (final step in [..._undo, ..._redo])
+        for (final part in step.layout.parts) part.model,
+    };
+    for (final model in _models.difference(used)) {
+      _models.remove(model);
+      _discard(model);
+    }
   }
 
   void _discard(LoadedModel model) => unawaited(model.stl.delete().then((_) {}, onError: (_) {}));
@@ -617,7 +715,7 @@ class SlicerController extends ChangeNotifier {
 
   /// Null leaves the part's tools.
   void select(PlatePart? part) {
-    if (part?.id == _selected) return;
+    if (part?.id == _selected || (part != null && !parts.contains(part))) return;
     endDrag(keep: false);
     _selected = part?.id;
     _tool = PartTool.move;
@@ -635,22 +733,25 @@ class SlicerController extends ChangeNotifier {
   String? toolProblem;
 
   /// Each step holds how things were before it.
-  final List<_Step> _undo = [], _redo = [];
+  final List<Step> _undo = [], _redo = [];
   static const int _mostSteps = 200;
 
   /// The part being dragged, and where everything stood before.
-  ({PlatePart part, Map<int, Placement> before})? _dragged;
+  ({PlatePart part, Placement from, Layout before})? _dragged;
 
   /// True while a large part's new footprint is being worked out.
   bool tipping = false;
   int _tipTurn = 0;
 
   bool get dragging => _dragged != null;
-  bool get canMove => selected != null && !dragging && !tipping;
-  bool get canUndo => _undo.isNotEmpty && !dragging && !tipping;
-  bool get canRedo => _redo.isNotEmpty && !dragging && !tipping;
 
-  Map<int, Placement> get _standing => {for (final part in parts) part.id: part.placement};
+  /// Nothing else is going on, so what is on the plates can be changed.
+  bool get canEdit => !dragging && !tipping && !arranging && _rules != null;
+  bool get canMove => selected != null && canEdit;
+  bool get canUndo => _undo.isNotEmpty && canEdit;
+  bool get canRedo => _redo.isNotEmpty && canEdit;
+
+  Layout get _layout => Layout.of(_plates.where((plate) => plate.parts.isNotEmpty));
 
   void undo() {
     if (canUndo) _step(_undo, _redo);
@@ -660,36 +761,68 @@ class SlicerController extends ChangeNotifier {
     if (canRedo) _step(_redo, _undo);
   }
 
-  void _step(List<_Step> from, List<_Step> to) {
+  void _step(List<Step> from, List<Step> to) {
     final step = from.removeLast();
-    to.add((at: _standing, supports: step.supports == null ? null : setting(SettingName.supports)));
-    for (final part in parts) {
-      part.placement = step.at[part.id] ?? part.placement;
+    to.add((layout: _layout, supports: step.supports == null ? null : setting(SettingName.supports), before: step.after, after: step.before));
+    _plates = step.layout.restore();
+    _fixes.clear();
+    if (_plates.isEmpty) _plates = [Plate(_nextPlate++)];
+    final back = _plates.where((plate) => plate.id == step.before).firstOrNull ?? _plates.last;
+    if (back != _plate) _show(back);
+    if (selected == null) _selected = null;
+    for (final plate in _plates) {
+      // While it was away the server was told to drop its file.
+      if (plate.resultOf case final what? when _ahead[what]?.jobId != plate.jobId) plate.dropResult();
     }
     if (step.supports case final supports?) _put(SettingName.supports, supports);
     toolProblem = null;
     _afterChange();
   }
 
-  void _remember(Map<int, Placement> before, {Object? supports}) {
-    _undo.add((at: before, supports: supports));
+  void _remember(Layout before, int shown, {Object? supports}) {
+    _undo.add((layout: before, supports: supports, before: shown, after: _plate.id));
+    final drop = _undo.length > _mostSteps || _redo.isNotEmpty;
     if (_undo.length > _mostSteps) _undo.removeAt(0);
     _redo.clear();
+    if (drop) _discardUnused();
   }
 
-  /// One undo step.
-  void _place(PlatePart part, Placement to) {
+  /// Everything that [change] does to the parts and the plates is one undo step; nothing done is none. [supports] is what that setting was,
+  /// if it changed too.
+  void _change(void Function() change, {Object? supports}) {
     toolProblem = null;
-    if (part.placement.sameAs(to)) return _notify();
-    _remember(_standing);
-    part.placement = to;
+    final before = _layout, shown = _plate.id;
+    change();
+    _fixes.clear();
+    _tidyPlates(leave: true);
+    if (supports == null && before.sameAs(_layout)) return _notify();
+    _remember(before, shown, supports: supports);
     _afterChange();
   }
+
+  /// One undo step. The copies linked to the part take its size and way up.
+  void _place(PlatePart part, Placement to) => _change(() => _set(part, to));
+
+  /// [turn] is what the copies are turned to, if not by as much as the part.
+  void _set(PlatePart part, Placement to, {double Function(double turn)? turn}) {
+    final from = part.placement;
+    if (!identical(from.foot, to.foot)) {
+      for (final copy in linkedTo(part)) {
+        copy.placement = copy.placement.shapedAs(to, turn: turn?.call(copy.placement.turn) ?? copy.placement.turn + to.turn - from.turn);
+      }
+    }
+    part.placement = to;
+  }
+
+  /// The other copies that stay the same size and the same way up as [part], on every plate.
+  List<PlatePart> linkedTo(PlatePart part) => [for (final other in _allParts) if (other.link == part.link && other != part) other];
 
   /// The part may be put a little off the plate, and is shown in red there, but not out of sight.
   Placement _inReach(Placement at) {
     final b = _rules!.bounds;
-    return at.movedTo(at.x.clamp(b.minX - b.width / 2, b.maxX + b.width / 2), at.y.clamp(b.minY - b.depth / 2, b.maxY + b.depth / 2));
+    // As far as a part waits beside the plate.
+    final x = math.max(b.width / 2, at.bounds.width / 2 + 10), y = math.max(b.depth / 2, at.bounds.depth / 2 + 10);
+    return at.movedTo(at.x.clamp(b.minX - x, b.maxX + x), at.y.clamp(b.minY - y, b.maxY + y));
   }
 
   void moveTo({double? x, double? y}) {
@@ -710,8 +843,8 @@ class SlicerController extends ChangeNotifier {
   /// A drag is one undo step, however many places it passes. Until [endDrag] nothing is remembered, and a running slice goes on: a pinch
   /// can begin as a drag, and is then put back.
   void beginDrag(PlatePart part) {
-    if (dragging || tipping || !parts.contains(part)) return;
-    _dragged = (part: part, before: _standing);
+    if (!canEdit || !parts.contains(part)) return;
+    _dragged = (part: part, from: part.placement, before: _layout);
   }
 
   /// Ignored when the drag was ended by something else: another printer, or another part opened.
@@ -730,13 +863,12 @@ class SlicerController extends ChangeNotifier {
     final drag = _dragged;
     if (drag == null) return;
     _dragged = null;
-    final before = drag.before[drag.part.id]!;
-    if (keep && !drag.part.placement.sameAs(before)) {
-      _remember(drag.before);
+    if (keep && !drag.part.placement.sameAs(drag.from)) {
+      _remember(drag.before, _plate.id);
       return _afterChange();
     }
     // Put back: nothing changed, so a running slice goes on, and what the last one said still stands.
-    drag.part.placement = before;
+    drag.part.placement = drag.from;
     _check();
     _notify();
   }
@@ -746,7 +878,7 @@ class SlicerController extends ChangeNotifier {
 
   FutureOr<Placement> _tippedOver(PlatePart part, TipWay way) {
     final tilt = tippedOver(part.placement, way);
-    final foot = part.model.footprint(tilt);
+    final foot = part.model.footprint(tilt, like: part.placement);
     return foot is Future<Footprint> ? foot.then((f) => part.placement.tipped(tilt, f)) : part.placement.tipped(tilt, foot);
   }
 
@@ -754,7 +886,7 @@ class SlicerController extends ChangeNotifier {
   Future<void> layOnFace(vm.Ray ray) async {
     final done = await _tipTo((part) async {
       final toModel = part.matrix.clone()..invert();
-      final laid = await part.model.laidOn(part.placement.tilt, toModel.transformed3(ray.origin), toModel.rotated3(ray.direction));
+      final laid = await part.model.laidOn(part.placement, toModel.transformed3(ray.origin), toModel.rotated3(ray.direction));
       if (laid.problem case final problem?) return problem.words;
       // Already on that face: nothing to undo.
       return listEquals(laid.tilt, part.placement.tilt) ? part.placement : part.placement.tipped(laid.tilt!, laid.foot!);
@@ -789,9 +921,240 @@ class SlicerController extends ChangeNotifier {
     return true;
   }
 
-  /// The parts that do not fit where they stand. Slice waits until there are none.
-  List<PlatePart> get misplaced => [
-        for (final part in parts)
+  // ---------------------------------------------------------------------------------------------- size, and what a part is
+
+  /// 1 is as its file has it.
+  Future<void> resizeTo(double scale) async {
+    final part = selected;
+    if (part == null || !canMove || !(scale >= kSmallestScale && scale <= kLargestScale) || scale == part.placement.scale) return;
+    final sized = part.placement.sizedTo(scale), box = sized.foot.bounds;
+    if (!sized.foot.ground.isCoarse(math.max(box.width, box.depth))) return _place(part, sized);
+    // A detailed part made much larger: its outline is worked out again, or it would seem to touch what it does not.
+    await _tipTo((part) async {
+      final foot = await part.model.footprint(sized.tilt, like: sized);
+      return part.placement.sizedTo(scale).tipped(sized.tilt, foot);
+    });
+  }
+
+  /// Left and right swapped, as seen from the front. Each copy where it stands.
+  void mirror() {
+    final part = selected;
+    if (part != null && canMove) _change(() => _set(part, part.placement.inMirror(), turn: (turn) => -turn));
+  }
+
+  /// As large as fits this printer, and somewhere free if it can be.
+  void shrinkToPlate(PlatePart part) {
+    if (!canEdit || !parts.contains(part)) return;
+    select(part);
+    final by = shrinkToFit(_rules!, part.placement);
+    if (by == null) {
+      toolProblem = '${part.name} cannot be made to fit this printer.';
+      return _notify();
+    }
+    final sized = part.placement.sizedTo(part.placement.scale * by);
+    _place(part, _free(sized, _othersOf(part)) ?? _rules!.nearestFit(sized) ?? sized);
+  }
+
+  void rename(PlatePart part, String name) {
+    final tidy = name.trim();
+    if (tidy.isNotEmpty && canEdit && _allParts.contains(part)) _change(() => part.name = tidy);
+  }
+
+  /// Whether Arrange must leave the part where it is.
+  void keepHere(PlatePart part, bool keep) {
+    if (canEdit && _allParts.contains(part)) _change(() => part.kept = keep);
+  }
+
+  /// Its copies no longer follow it, nor it them.
+  void makeSeparate(PlatePart part) {
+    if (canEdit && linkedTo(part).isNotEmpty) _change(() => part.link = _nextPart++);
+  }
+
+  void remove(PlatePart part) {
+    if (!canEdit || !_allParts.contains(part)) return;
+    _change(() {
+      for (final plate in _plates) {
+        plate.parts = [for (final p in plate.parts) if (p != part) p];
+      }
+    });
+  }
+
+  /// To another plate, or to a new one, which is then shown.
+  void moveToPlate(PlatePart part, Plate? to) {
+    if (!canEdit || saving || !parts.contains(part) || to == _plate) return;
+    _change(() {
+      _plate.parts = [for (final p in parts) if (p != part) p];
+      final target = to ?? Plate(_nextPlate++);
+      if (to == null) _plates = [..._plates, target];
+      final middle = _rules!.fits(part.placement) ? part.placement : part.placement.movedTo(_rules!.bounds.centre.x, _rules!.bounds.centre.y);
+      part.placement = _spotFor(middle, [for (final p in target.parts) p.placement]);
+      target.parts = [...target.parts, part];
+      _show(target);
+    });
+  }
+
+  // ---------------------------------------------------------------------------------------------- copies
+
+  CopyChoice copyChoice = (way: CopyWay.number, count: 1, across: 2, back: 2, gap: kUsualGapMm);
+
+  void chooseCopies({CopyWay? way, int? count, int? across, int? back, double? gap}) {
+    final now = copyChoice;
+    copyChoice = (
+      way: way ?? now.way,
+      count: (count ?? now.count).clamp(1, kMostInAll - 1),
+      across: (across ?? now.across).clamp(1, kMostOnPlate),
+      back: (back ?? now.back).clamp(1, kMostOnPlate),
+      gap: (gap ?? now.gap).clamp(0, 100),
+    );
+    _notify();
+  }
+
+  (CopyChoice, PlateRules, PlatePart, int, bool, Object)? _planOf;
+  CopiesPlan? _plan;
+
+  /// The copies as they would be, while that tool is open: ghosts until [addCopies].
+  CopiesPlan? get copiesPlan {
+    final part = selected, rules = _rules;
+    if (part == null || rules == null || _tool != PartTool.copies || !canEdit) return null;
+    final choice = copyChoice, standing = [for (final p in parts) p.placement];
+    if (_planOf case (final was, final before, final of, final many, final wasKept, final List<Placement> stood)?
+        when was == choice && before == rules && of == part && many == partsInAll && wasKept == part.kept && listEquals(stood, standing)) {
+      return _plan;
+    }
+    _planOf = (choice, rules, part, partsInAll, part.kept, standing);
+    final others = _othersOf(part), at = part.placement, left = math.max(0, kMostInAll - partsInAll);
+    return _plan = switch (choice.way) {
+      CopyWay.number => planNumber(rules, at, others, math.min(choice.count, left), canMove: !part.kept),
+      CopyWay.grid => planGrid(rules, at, others, across: choice.across, back: choice.back, gap: choice.gap, left: left, canMove: !part.kept),
+      CopyWay.fill => planFill(rules, at, others, left: left, canMove: !part.kept),
+    };
+  }
+
+  /// Makes the copies that fit, and more plates for those that go elsewhere. One undo step.
+  void addCopies() {
+    final part = selected, plan = copiesPlan;
+    if (part == null || plan == null || plan.adds == 0) return;
+    _change(() {
+      final names = _names;
+      PlatePart copy(Placement at) {
+        final name = freshName(part.name, names);
+        names.add(name);
+        return PlatePart(id: _nextPart++, model: part.model, placement: at, name: name, link: part.link);
+      }
+
+      part.placement = plan.original ?? part.placement;
+      _plate.parts = [...parts, for (final ghost in plan.ghosts) if (ghost.fits) copy(ghost.at)];
+      var left = plan.elsewhere;
+      while (left > 0) {
+        final spots = fillEmpty(_rules!, part.placement, math.min(left, kMostOnPlate));
+        if (spots.isEmpty) break;
+        // Every full plate is the same.
+        do {
+          _plates = [..._plates, Plate(_nextPlate++)..parts = [for (final at in spots) copy(at)]];
+          left -= spots.length;
+        } while (left >= spots.length);
+      }
+      _tool = PartTool.move;
+    });
+  }
+
+  // ---------------------------------------------------------------------------------------------- arranging
+
+  SliceRun? _arranging;
+  bool get arranging => _arranging != null;
+
+  bool get offersArrange => _features.contains(kSendFeature);
+  bool get canArrange => offersArrange && stage == SlicerStage.ready && _wanted == null && parts.isNotEmpty && canEdit && !slicing && !opening && !saving;
+
+  void cancelArrange() {
+    final run = _arranging;
+    if (run == null) return;
+    _arranging = null;
+    _runner.stop(run);
+    _notify();
+  }
+
+  /// The server finds room for the parts of this plate, or of [all] of them, on as many plates as they need. Kept parts stay. One undo step.
+  Future<void> arrange({bool all = false}) async {
+    if (!canArrange) return;
+    bool keeps(Plate plate) => plate.parts.any((part) => part.kept);
+    // The server keeps parts on one plate only. Any other plate with kept parts is left as it is.
+    final first = !all || keeps(_plate) ? _plate : _plates.where(keeps).firstOrNull ?? _plates.first;
+    final sheets = [first, if (all) for (final plate in _plates) if (plate != first && !keeps(plate)) plate];
+    final from = [for (final sheet in sheets) ...sheet.parts];
+    final kept = [for (final part in from) if (part.kept) part];
+    String? wrong;
+    if (from.length > kMostInAll) wrong = 'No more than $kMostInAll parts can be arranged at once. Arrange one plate at a time.';
+    for (final part in kept) {
+      final other = part.overlapping.where((p) => p.kept).firstOrNull;
+      if (other != null) wrong ??= '${part.name} and ${other.name} overlap, and both are kept where they are. Move one, or turn Keep here off.';
+      if (part.problem case final problem? when problem != PlateProblem.overlap) wrong ??= '${part.name} is kept where it is, and ${problem.words}';
+    }
+    toolProblem = wrong;
+    if (wrong != null) return _notify();
+
+    final run = _arranging = SliceRun();
+    final printer = _setup!.printer.id;
+    _notify();
+    List<({int plate, List<double> matrix})> answers;
+    try {
+      answers = await _runner.withModels(
+        run,
+        {for (final part in from) part.model},
+        () => api.arrange(printer: printer, gapMm: kUsualGapMm, items: [
+          for (final part in from) (item: SliceItem(modelId: part.model.modelId!, matrix: part.rows), keep: part.kept),
+        ]),
+      );
+      if (answers.length != from.length) throw SlicerApiException(kBadAnswer);
+    } on SliceStopped {
+      return;
+    } on SlicerApiException catch (e) {
+      if (_disposed || !identical(_arranging, run)) return;
+      _arranging = null;
+      toolProblem = _named(e, from);
+      return _notify();
+    }
+    if (_disposed || !identical(_arranging, run)) return;
+    _arranging = null;
+    // Another printer has come meanwhile: these places are for the old one.
+    if (_setup?.printer.id != printer) return _notify();
+    _change(() {
+      final most = answers.fold(0, (most, a) => math.max(most, a.plate));
+      final sheetsNow = [...sheets, for (var i = sheets.length; i <= most; i++) Plate(_nextPlate++)];
+      for (final (number, sheet) in sheetsNow.indexed) {
+        sheet.parts = [for (final (i, part) in from.indexed) if (answers[i].plate == number) part];
+        if (!_plates.contains(sheet)) _plates = [..._plates, sheet];
+      }
+      for (final (i, part) in from.indexed) {
+        if (!part.kept) part.placement = part.placement.setDown(answers[i].matrix);
+      }
+    });
+  }
+
+  /// What the server says is wrong, with the part's name: it only knows their numbers.
+  String _named(SlicerApiException e, List<PlatePart> parts) {
+    final at = int.tryParse(RegExp(r'^items\[(\d+)\]').firstMatch(e.field ?? '')?.group(1) ?? '');
+    final part = at == null || parts.length < 2 ? null : parts.elementAtOrNull(at);
+    if (part == null) return e.message;
+    if (e.code != 'overlap') return '${part.name}: ${e.message}';
+    final numbers = [for (final m in RegExp(r'part (\d+)', caseSensitive: false).allMatches(e.message)) int.parse(m.group(1)!) - 1];
+    final other = numbers.where((n) => n != at).map(parts.elementAtOrNull).nonNulls.firstOrNull;
+    return '${part.name} overlaps ${other?.name ?? 'another part'}. Move them apart.';
+  }
+
+  // ---------------------------------------------------------------------------------------------- what does not fit
+
+  List<Placement> _othersOf(PlatePart part) => [
+        for (final plate in _plates)
+          if (plate.parts.contains(part))
+            for (final other in plate.parts)
+              if (other != part) other.placement,
+      ];
+
+  /// The parts of this plate that do not fit where they stand. Slice waits until there are none.
+  List<PlatePart> get misplaced => misplacedOn(_plate);
+  List<PlatePart> misplacedOn(Plate plate) => [
+        for (final part in plate.parts)
           if (part.problem != null) part,
       ];
 
@@ -799,42 +1162,82 @@ class SlicerController extends ChangeNotifier {
   void _check({bool rough = false}) {
     final rules = _rules;
     if (rules == null) return;
-    for (final part in parts) {
+    for (final part in _allParts) {
       final now = (part.placement, rules, rough);
-      if (_checked[part.id] == now) continue;
-      _checked[part.id] = now;
-      _fixes.remove(part.id);
-      part.problem = rules.problem(part.placement, rough ? null : part.model.mesh.positions);
+      if (_checked[part.id]?.$1 != now) {
+        _checked[part.id] = (now, rules.problem(part.placement, rough ? null : part.model.mesh.positions));
+        _fixes.clear();
+      }
+      part.overlapping = const [];
+    }
+    final before = Map.of(_pairs);
+    _pairs.clear();
+    for (final plate in _plates) {
+      for (final (i, a) in plate.parts.indexed) {
+        for (final b in plate.parts.skip(i + 1)) {
+          final p = a.placement, q = b.placement, one = p.bounds, two = q.bounds;
+          if (one.minX >= two.maxX || two.minX >= one.maxX || one.minY >= two.maxY || two.minY >= one.maxY) continue;
+          final known = before[(a.id, b.id)];
+          final now = known != null && identical(known.$1, p) && identical(known.$2, q) ? known : (p, q, p.overlaps(q));
+          _pairs[(a.id, b.id)] = now;
+          if (!now.$3) continue;
+          a.overlapping = [...a.overlapping, b];
+          b.overlapping = [...b.overlapping, a];
+        }
+      }
+    }
+    for (final part in _allParts) {
+      part.problem = _checked[part.id]!.$2 ?? (part.overlapping.isEmpty ? null : PlateProblem.overlap);
     }
   }
 
-  /// What each part was last checked as: a setting changed is no reason to go through its triangles again.
-  final Map<int, (Placement, PlateRules, bool)> _checked = {};
+  /// What each part was last checked as, and what came of it: a setting changed is no reason to go through its triangles again.
+  final Map<int, ((Placement, PlateRules, bool), PlateProblem?)> _checked = {};
+
+  /// The pairs near enough to overlap, by their ids, and whether they do.
+  final Map<(int, int), (Placement, Placement, bool)> _pairs = {};
   final Map<int, Object?> _fixes = {};
 
-  /// Where the part would fit, or the ways to tip it that make it low enough, or null. Worked out once, when first asked for.
+  /// The one that Fix moves: of two that overlap, not the one to be kept.
+  PlatePart _toMove(PlatePart part) =>
+      part.problem == PlateProblem.overlap && part.kept ? part.overlapping.where((p) => !p.kept).firstOrNull ?? part : part;
+
+  /// Where [_toMove] would fit, or the ways to tip the part that make it low enough, or null. Worked out once, when first asked for.
   Object? _fixFor(PlatePart part) => _fixes.putIfAbsent(part.id, () {
-        final rules = _rules!, at = part.placement;
-        if (part.problem != PlateProblem.tooTall) return rules.nearestFit(at);
+        final rules = _rules!, moved = _toMove(part), at = part.placement;
+        if (part.problem != PlateProblem.tooTall) return _free(moved.placement, _othersOf(moved));
         final ways = TipWay.values.where((way) => heightTipped(at, way) <= rules.printer.heightMm).toList();
         return ways.isEmpty ? null : ways;
       });
 
-  bool canFix(PlatePart part) => part.problem != null && !dragging && !tipping && _fixFor(part) != null;
+  /// Whether the part would fit on this printer if nothing else stood on the plate, turned if need be.
+  bool fitsAlone(PlatePart part) {
+    final at = part.placement, rules = _rules!;
+    if (_alone[part.id] case (final was, final before, final fits)? when identical(was, at) && identical(before, rules)) return fits;
+    final fits = at.foot.height <= rules.printer.heightMm && rules.nearestFit(at) != null;
+    _alone[part.id] = (at, rules, fits);
+    return fits;
+  }
 
-  /// Slides the part back on, turned if it has to be, or tips it over when it is too tall. One undo step.
+  final Map<int, (Placement, PlateRules, bool)> _alone = {};
+
+  bool canFix(PlatePart part) => part.problem != null && canEdit && _fixFor(part) != null;
+
+  /// Moves the part to the nearest place where it fits and nothing else stands, turned if it has to be, or tips it over when it is too tall.
+  /// One undo step.
   Future<void> fix(PlatePart part) async {
     if (!canFix(part)) return;
-    final how = _fixFor(part);
-    select(part);
-    if (how is Placement) return _place(part, how);
+    final how = _fixFor(part), moved = _toMove(part);
+    select(moved);
+    if (how is Placement) return _place(moved, how);
     await _tipTo((part) async {
       Placement? first; // only which way up: its place may be out of date after the next wait
       for (final way in how as List<TipWay>) {
         final tipped = await _tippedOver(part, way);
         first ??= tipped;
-        if (_rules!.problem(tipped, part.model.mesh.positions) == null) return tipped;
-        if (_rules!.nearestFit(tipped) case final fits?) return fits;
+        final others = _othersOf(part);
+        if (_rules!.problem(tipped, part.model.mesh.positions) == null && !others.any(tipped.overlaps)) return tipped;
+        if (_free(tipped, others) case final fits?) return fits;
       }
       return part.placement.tipped(first!.tilt, first.foot);
     });
@@ -843,44 +1246,43 @@ class SlicerController extends ChangeNotifier {
   // ---------------------------------------------------------------------------------------------- slicing
 
   SlicePhase phase = SlicePhase.idle;
-  SliceResult? result;
-
-  /// Why the last slice or save did not work. Goes when anything is changed.
-  SlicerApiException? sliceProblem;
-
-  /// Whether the part needs supports, as far as the last slice without them could tell. Null: not known.
-  bool? get supportsNeeded => _supportsKnown != null && listEquals(_supportsFor, _waysUp) ? _supportsKnown : null;
-  bool? _supportsKnown;
-
-  /// The ways up that answer is for: moving a part or turning it on the plate does not change it.
-  List<Footprint> _supportsFor = const [];
-  List<Footprint> get _waysUp => [for (final part in parts) part.placement.foot];
-
   SliceRun? _run;
 
-  /// The finished job that [result] is of.
-  String? _jobId;
+  /// The plate being sliced, which need not be the one shown: one slice at a time from one app.
+  Plate? _slicingPlate;
   String? _slicingWhat;
-  String? _resultOf;
+
+  Plate? get slicingPlate => slicing ? _slicingPlate : null;
+
+  SliceResult? get result => parts.isEmpty ? null : _plate.result;
+
+  /// Why the last slice or save did not work. Goes when anything is changed.
+  SlicerApiException? get sliceProblem => _plate.problem;
+
+  /// Whether the part needs supports, as far as the last slice without them could tell. Null: not known.
+  bool? get supportsNeeded => _plate.supportsNeeded;
 
   bool get slicing => phase != SlicePhase.idle;
-  bool get canSlice => stage == SlicerStage.ready && _wanted == null && parts.isNotEmpty && !slicing && !opening && !dragging && !tipping && misplaced.isEmpty;
+  bool get canSlice => stage == SlicerStage.ready && _wanted == null && parts.isNotEmpty && !tooMany && !slicing && !opening && canEdit && misplaced.isEmpty;
 
   /// The result is of something else than what is on the screen now.
-  bool get outOfDate => result != null && _resultOf != _whatIsShown;
-  bool get canSave => result != null && !outOfDate && !slicing && _wanted == null && !opening && !saving;
+  bool get outOfDate => outOfDateOn(_plate);
+  bool outOfDateOn(Plate plate) => plate.result != null && plate.resultOf != _whatOf(plate);
+  bool get canSave => result != null && !outOfDate && _wanted == null && !opening && !saving;
 
   /// Everything the finished file depends on.
   String get _whatIsShown => _what(settings);
-  String _what(Map<String, Object> settings) => '$_ground ${_written(settings, ladder: true)}';
+  String _what(Map<String, Object> settings, {Plate? on}) => '${_groundOf(on ?? _plate)} ${_written(settings, ladder: true)}';
+  String _whatOf(Plate plate) => _what(settings, on: plate);
 
   /// The same but for the settings the time slider moves.
-  String get _ground => jsonEncode([
+  String get _ground => _groundOf(_plate);
+  String _groundOf(Plate plate) => jsonEncode([
         _current?.printer,
         _current?.filament,
         _current?.quality,
         _written(settings, ladder: false),
-        for (final part in parts) [part.id, part.rows],
+        for (final part in plate.parts) [part.id, part.placement.written],
       ]);
 
   /// 15 and 15.0 are the same.
@@ -891,8 +1293,7 @@ class SlicerController extends ChangeNotifier {
 
   Future<void> slice() async {
     if (!canSlice) return;
-    final order = _sliceOf(settings);
-    _cancelled = false;
+    final order = _sliceOf(settings), plate = _plate..cancelled = false;
     // It may be on its way already, for the slider: then it is only hurried.
     final ahead = _ahead.take(order.what);
     final run = _run = ahead?.run ?? SliceRun();
@@ -903,10 +1304,9 @@ class SlicerController extends ChangeNotifier {
     }
 
     _slicingWhat = order.what;
-    _jobId = null;
-    _resultOf = null;
-    result = null;
-    sliceProblem = null;
+    _slicingPlate = plate
+      ..dropResult()
+      ..problem = null;
     phase = SlicePhase.sending;
     ahead == null ? run.onPhase = follow : run.hurry(follow);
     _notify();
@@ -919,10 +1319,11 @@ class SlicerController extends ChangeNotifier {
       return;
     } on SlicerApiException catch (e) {
       if (run.stopped) return;
-      sliceProblem = e;
+      plate
+        ..problem = SlicerApiException(e.code, message: _named(e, [for (final item in order.items) item.part]), field: e.field)
+        ..cancelled = true;
       // It may still be running, if it was the connection that failed.
       _runner.forget(run.jobId);
-      _cancelled = true;
     }
     phase = SlicePhase.idle;
     _notify();
@@ -931,8 +1332,8 @@ class SlicerController extends ChangeNotifier {
   /// Stops a slice, here and on the server.
   void cancel() {
     if (!slicing) return;
+    _slicingPlate?.cancelled = true;
     _stopSlice();
-    _cancelled = true;
     _notify();
   }
 
@@ -943,10 +1344,17 @@ class SlicerController extends ChangeNotifier {
 
   /// After any change to what would be printed: remembers it, and stops a slice of what it was before.
   void _afterChange() {
-    sliceProblem = null;
-    _cancelled = false;
+    for (final plate in _plates) {
+      // A plate that is not shown changes too: a linked copy on it, a part that came or went, a setting.
+      final now = _whatOf(plate);
+      if (plate != _plate && plate.about == now) continue;
+      plate
+        ..about = now
+        ..problem = null
+        ..cancelled = false;
+    }
     _check();
-    if (slicing && _slicingWhat != _whatIsShown) _stopSlice();
+    if (_slicingPlate case final plate? when slicing && (!_plates.contains(plate) || _slicingWhat != _whatOf(plate))) _stopSlice();
     final now = _current;
     if (now != null) {
       unawaited(store.setChoice(SlicerChoice(printer: now.printer, filament: now.filament, quality: now.quality, changed: _changed, rung: _rung, matters: _priority.name)));
@@ -963,7 +1371,7 @@ class SlicerController extends ChangeNotifier {
 
   /// Also for a part that does not fit where it stands: another way up may.
   bool get canFindWaysUp =>
-      offersWaysUp && stage == SlicerStage.ready && _wanted == null && _partToTurn != null && !slicing && !opening && !dragging && !tipping && !saving;
+      offersWaysUp && stage == SlicerStage.ready && _wanted == null && _partToTurn != null && !slicing && !opening && canEdit && !saving;
 
   WaysUpSearch? _search;
 
@@ -982,6 +1390,7 @@ class SlicerController extends ChangeNotifier {
       settings: settings,
       now: part.problem == null ? part.placement : null,
       stand: (matrix) => _standAs(part, matrix),
+      model: part.placement.scale == 1 && !part.placement.mirrored ? null : () async => part.model.sizedAs(part.placement, await _ourFolder()),
       onOver: () => scheduleMicrotask(_notify), // not at once: what shows it is just being taken down
     );
   }
@@ -989,51 +1398,60 @@ class SlicerController extends ChangeNotifier {
   /// The placement a matrix from the server gives, and before it the same where the part is now, if it fits there.
   Future<({Placement at, Placement? middle})> _standAs(PlatePart part, List<double> m) async {
     final tilt = [m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10]];
-    final foot = await part.model.footprint(tilt);
-    final here = Placement(tilt: tilt, foot: foot, x: part.placement.x, y: part.placement.y);
+    final was = part.placement, foot = await part.model.footprint(tilt, like: was);
+    final here = Placement(tilt: tilt, foot: foot, x: was.x, y: was.y, scale: was.scale, mirrored: was.mirrored);
     final middle = here.movedTo(m[3] + foot.middle.x, m[7] + foot.middle.y);
-    if (_rules!.problem(here, part.model.mesh.positions) != null) return (at: middle, middle: null);
+    final others = _othersOf(part);
+    if (_rules!.problem(here, part.model.mesh.positions) != null || others.any(here.overlaps)) {
+      return (at: others.isEmpty ? middle : _free(here, others) ?? middle, middle: null);
+    }
     // The middle is no second chance when the part is there already, or when another part may be.
     final another = (middle.x - here.x).abs() > 1 || (middle.y - here.y).abs() > 1;
-    return (at: here, middle: another && parts.length == 1 ? middle : null);
+    return (at: here, middle: another && others.isEmpty ? middle : null);
   }
 
   /// Stands the part as [way] has it, with supports on or off as it was sliced: one undo step for both. Its result is then the result on
   /// the screen, unless something else is not as it was.
   void chooseWayUp(WaysUpSearch search, WayUp way) {
     final part = search.part, done = way.result;
-    if (done == null || !parts.contains(part) || slicing || dragging || tipping || saving) return;
-    final before = _standing, supportsBefore = setting(SettingName.supports), supports = way.supports ? 'on' : 'off';
-    if (!part.placement.sameAs(way.placement) || supportsBefore != supports) {
-      _remember(before, supports: supportsBefore);
-      part.placement = way.placement;
-      _put(SettingName.supports, supports);
-    }
-    if (parts.length == 1) {
-      _supportsKnown = way.supports;
-      _supportsFor = _waysUp;
-      if (_current == (printer: search.printer, filament: search.filament, quality: search.quality) && mapEquals(settings, search.settingsOf(way))) {
-        if (search.takeJob(way) case final job?) _ahead.keep(_sliceOf(settings), done, job, took: way.took);
-        _showWhatIsDone();
-      }
-    }
-    toolProblem = null;
-    _afterChange();
+    if (done == null || !parts.contains(part) || slicing || !canEdit || saving) return;
+    final supportsBefore = setting(SettingName.supports);
+    // The setting is for every part on every plate: what this one can do without, another may need.
+    final others = _allParts.any((other) => other.link != part.link);
+    final supports = way.supports || (others && supportsBefore == 'on') ? 'on' : 'off';
+    _change(
+      () {
+        if (!part.placement.sameAs(way.placement)) _set(part, way.placement);
+        if (supportsBefore != supports) _put(SettingName.supports, supports);
+        if (parts.length > 1) return;
+        _plate.knowSupports(way.supports);
+        if (_current == (printer: search.printer, filament: search.filament, quality: search.quality) && mapEquals(settings, search.settingsOf(way))) {
+          if (search.takeJob(way) case final job?) _ahead.keep(_sliceOf(settings), done, job, took: way.took);
+          _showWhatIsDone(); // at once: looking ahead waits until the search is taken down
+        }
+      },
+      supports: supportsBefore == supports ? null : supportsBefore,
+    );
   }
 
   // ---------------------------------------------------------------------------------------------- the file, and its cost
 
   bool saving = false;
 
-  String get fileName => gcodeFileName(parts.isEmpty ? '' : parts.first.name);
+  String get fileName {
+    if (parts.isEmpty) return gcodeFileName('');
+    final part = parts.first;
+    // The number that only tells copies apart is not part of the name.
+    final name = part.name.replaceFirst(RegExp(r' \d+(?=\.[^.]*$|$)'), '');
+    return gcodeFileName(name == part.model.name ? name : part.name, plate: _plates.length > 1 ? numberOf(_plate) : null);
+  }
 
   /// Fetches the finished file. Null when it did not arrive ([sliceProblem] says why) or when something was changed meanwhile.
   Future<File?> fetchFile() async {
-    final job = _jobId, done = result;
+    final plate = _plate, job = plate.jobId, done = result, what = plate.resultOf;
     if (!canSave || job == null || done == null) return null;
-    final what = _resultOf;
     saving = true;
-    sliceProblem = null;
+    plate.problem = null;
     _notify();
     File? file;
     try {
@@ -1041,23 +1459,21 @@ class SlicerController extends ChangeNotifier {
       await api.fetchGcode(job, file, expectedBytes: done.gcodeBytes);
     } on SlicerApiException catch (e) {
       file = null;
-      if (job == _jobId) {
-        sliceProblem = e;
+      if (job == plate.jobId) {
+        plate.problem = e;
         // The server keeps a file for a while only. Slice is then the way on, not Save.
         if (e.code == 'unknown_job') {
           if (what != null) _ahead.lose(what);
-          result = null;
-          _resultOf = null;
-          _jobId = null;
+          plate.dropResult();
         }
       }
     } on FileSystemException catch (e) {
       file = null;
-      sliceProblem = SlicerApiException('disk', message: "This device couldn't keep the file: ${e.osError?.message ?? e.message}.");
+      plate.problem = SlicerApiException('disk', message: "This device couldn't keep the file: ${e.osError?.message ?? e.message}.");
     }
     saving = false;
     _notify();
-    return _disposed || job != _jobId || what != _whatIsShown ? null : file;
+    return _disposed || plate != _plate || job != plate.jobId || what != _whatIsShown ? null : file;
   }
 
   /// Whether this is the first file for this printer and filament: worth staying to watch.
@@ -1109,6 +1525,7 @@ class SlicerController extends ChangeNotifier {
   @override
   void dispose() {
     _stopSlice();
+    if (_arranging case final run?) _runner.stop(run);
     _search?.stop();
     _ahead.close();
     _disposed = true;

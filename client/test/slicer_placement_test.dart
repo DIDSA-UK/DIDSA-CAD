@@ -343,11 +343,6 @@ void main() {
     expect(tidyAngle(ringAngle(0, rad(170), rad(-170))), 15 + 0.0);
   });
 
-  test('a part is pulled into line with the middle, each way on its own', () {
-    const middle = (x: 100.0, y: 100.0);
-    expect(alignTo(middle, (x: 102, y: 90), 3), (at: (x: 100.0, y: 90.0), x: true, y: false));
-    expect(alignTo(middle, (x: 96, y: 97.5), 3), (at: (x: 96.0, y: 100.0), x: false, y: true));
-  });
 
   test('a ray that never comes down meets nothing', () {
     expect(rayAtHeight(vm.Ray.originDirection(vm.Vector3(0, 0, 10), vm.Vector3(1, 0, 0)), 0), isNull);

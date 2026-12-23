@@ -13,8 +13,8 @@ import 'slicer_part.dart';
 /// A model with more triangles than this (20 MB) is not sent before the user asks for a slice: it may be a phone's own data they pay for.
 const int kMostSentUnasked = 400000;
 
-/// Whether [part] would have to be sent, and is too large to send without being asked.
-bool waitsToBeSent(PlatePart part) => part.modelId == null && part.model.mesh.sourceTriangleCount > kMostSentUnasked;
+/// Whether [model] would have to be sent, and is too large to send without being asked.
+bool waitsToBeSent(LoadedModel model) => model.modelId == null && model.mesh.sourceTriangleCount > kMostSentUnasked;
 
 /// [ordering]: the server is looking the part over before it takes the job, which can take minutes for a large one.
 enum SlicePhase { idle, sending, ordering, waiting, slicing }
@@ -108,7 +108,7 @@ class SliceRunner {
     required List<({PlatePart part, List<double> rows})> items,
   }) =>
       _track(() async {
-        final job = await withModels(run, [for (final item in items) item.part], () async {
+        final job = await withModels(run, {for (final item in items) item.part.model}, () async {
           run._enter(SlicePhase.ordering);
           final bool background;
           final id = await api.addJob(SliceOrder(
@@ -116,7 +116,7 @@ class SliceRunner {
             filament: filament,
             quality: quality,
             settings: settings,
-            items: [for (final item in items) SliceItem(modelId: item.part.modelId!, matrix: item.rows)],
+            items: [for (final item in items) SliceItem(modelId: item.part.model.modelId!, matrix: item.rows)],
             background: background = run._background,
           ));
           if (run._stopped) {
@@ -129,35 +129,35 @@ class SliceRunner {
         return job.result ?? (throw job.error ?? SlicerApiException(job.state == SliceJobState.cancelled ? 'unknown_job' : 'slicer_failed'));
       }());
 
-  /// Does [work] once the server has the models of [parts]. It keeps a model for an hour: if one has gone, they are sent again without
+  /// Does [work] once the server has all the [models]. It keeps a model for an hour: if one has gone, they are sent again without
   /// bothering the user, once.
-  Future<T> withModels<T>(SliceRun run, List<PlatePart> parts, Future<T> Function() work) async {
+  Future<T> withModels<T>(SliceRun run, Set<LoadedModel> models, Future<T> Function() work) async {
     for (var again = false;; again = true) {
       var used = const <String?>[];
       try {
-        await _send(run, parts);
-        used = [for (final part in parts) part.modelId];
+        await _send(run, models);
+        used = [for (final model in models) model.modelId];
         final done = await work();
         run._check();
         return done;
       } on SlicerApiException catch (e) {
         run._check();
         if (e.code != 'model_expired' || again) rethrow;
-        for (final (i, part) in parts.indexed) {
+        for (final (i, model) in models.indexed) {
           // Another run may have sent it again already.
-          if (part.modelId == used.elementAtOrNull(i)) part.modelId = null;
+          if (model.modelId == used.elementAtOrNull(i)) model.modelId = null;
         }
       }
     }
   }
 
-  Future<void> _send(SliceRun run, List<PlatePart> parts) async {
+  Future<void> _send(SliceRun run, Set<LoadedModel> models) async {
     run._enter(SlicePhase.sending);
-    for (final part in parts) {
-      if (part.modelId != null) continue;
+    for (final model in models) {
+      if (model.modelId != null) continue;
       // The server had it, and has cleared it away.
-      if (run._background && waitsToBeSent(part)) throw SlicerApiException('model_expired');
-      final upload = run._upload = _uploads[part] ??= _begin(part);
+      if (run._background && waitsToBeSent(model)) throw SlicerApiException('model_expired');
+      final upload = run._upload = _uploads[model] ??= _begin(model);
       upload.users.add(run);
       try {
         await upload.done;
@@ -168,12 +168,12 @@ class SliceRunner {
     }
   }
 
-  final Map<PlatePart, _Upload> _uploads = {};
+  final Map<LoadedModel, _Upload> _uploads = {};
 
-  _Upload _begin(PlatePart part) {
+  _Upload _begin(LoadedModel model) {
     final upload = _Upload();
-    upload.done = api.addModel(part.model.stl, abort: upload.abort.future).then((sent) => part.modelId = sent.id).whenComplete(() {
-      if (identical(_uploads[part], upload)) _uploads.remove(part);
+    upload.done = api.addModel(model.stl, abort: upload.abort.future).then((sent) => model.modelId = sent.id).whenComplete(() {
+      if (identical(_uploads[model], upload)) _uploads.remove(model);
     });
     return upload;
   }

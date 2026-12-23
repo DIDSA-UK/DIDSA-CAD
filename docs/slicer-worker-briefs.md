@@ -13,7 +13,7 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **B2** | Moving, turning and laying the part flat | Strongest, medium | Touch controls: feel and edge cases | DIDSA-CAD | B1 merged | Merged, #506 (23 Dec 2026) |
 | **C1** | Warnings, and better ways up | Strongest, medium | Rules in one table, but judgement in the wording | DIDSA-CAD | B2 and D1 merged | Merged, #508 (23 Dec 2026) |
 | **C2** | The print time slider | Strongest, high | Background slicing on a server other people use | DIDSA-CAD | C1 merged | Merged, #511 (23 Dec 2026) |
-| **D2** | Several parts on the plate: copies, grids, Arrange, size, more plates | Strongest, high | Many parts, many states, undo across all of it | DIDSA-CAD | C2 merged | Started 23 Dec 2026 |
+| **D2** | Several parts on the plate: copies, grids, Arrange, size, more plates | Strongest, high | Many parts, many states, undo across all of it | DIDSA-CAD | C2 merged | **Done** 23 Dec 2026 |
 | **D3** | Send to slicer from 3D modelling and the mesh viewer; Update; saved plates | Strongest, high | Touches `part_screen.dart` | DIDSA-CAD | D2 merged | Not started |
 | **G1** | All settings, and your own printers and filaments | Strongest, high | More settings reach the slicer; limits and start code are safety | DIDSA-CAD | D3 and the stage review | Not started |
 | **G2** | Layer preview | Mid-tier, high | One pure reader and one drawing, but big files | DIDSA-CAD | G1 merged | Not started |
@@ -118,6 +118,19 @@ out lumpy in the first print; damp filament or this speed, not known which.
 - **Parts of more than 400,000 triangles in the file (20 MB) are not sent until Slice is tapped** (`kMostSentUnasked`): sending them unasked could cost someone on mobile data.
 - **A finished slice of what is on the screen is the result,** without a tap. Save then stands where Slice was, so it takes no tap for its first 0.6 s.
 - **For F:** the ladder works offline as it is. A phone's own slicer needs a runner shaped like `SliceRunner`; whether it should slice ahead on battery is F's to decide.
+
+**Built by D2,** 23 Dec 2026, for D3, G and F:
+
+- **`SlicerController.openFile()` adds a part** to the plate shown, in free space, as one undo step. D3's "add to this plate" can use it as it is; "start a new plate" is `addPlate()` first. With no room the part waits beside the plate, and that plate is not sliced until it is
+  dealt with.
+- **`LoadedModel` is the model, `PlatePart` one copy of it.** The upload and its `model_id` belong to the model, so 50 copies are sent once. For **Update,** put another `LoadedModel` in each part with the old one, and work out its footprint for the tilt, size and side it has:
+  `model.footprint(tilt, like: placement)`. `PlatePart.model` is final now, and undo keeps the parts themselves, so Update must also remember which model each had: add it to `PartState` in `plates.dart`.
+- **For saved plates:** what a plate is made of is `PartState` (placement, name, link, kept) for each part of each `Plate`. A `Placement` is tilt, scale, mirrored, turn, x and y; its footprint is worked out again from the mesh. Links and names go across plates.
+- **Every change to parts or plates goes through `_change()`** in the controller: one undo step, checks, empty plates dropped. A `Plate` holds its own result, job and problem. The settings are one set for all plates (UX-4), so a changed setting puts every plate's result out of date.
+- **`ground.dart`** has our own overlap check on real outlines. It says "overlap" from 0.02 mm, the server from 0.05 to 0.1. Over 20,000 triangles it uses a grid of 0.1 mm or more, so a detailed part may be red a little early, never late.
+- **For F:** `plate_layout.dart` finds free places, grids and full plates in the app, with no server. A simple offline Arrange is `FreeSpace.nearest()` for one part after another, largest first.
+- **For G:** the server keeps parts on one plate only, so Arrange over all plates leaves other plates with kept parts alone.
+- **`test/live/slicer_live_test.dart`** runs the app's own code against a real backend with Orca. Its first lines say how.
 
 **Ready-made pieces:** `backend/tests/data/slicer/bracket.stl` is the test bracket (60 x 40 x 40 mm, 1,070 triangles, has an overhang). `backend/install_orca.sh` installs Orca on an Ubuntu 24.04 cloud session. Supports off: 1 h 38, 15.2 g.
 Supports on: 2 h 40, 19.3 g.
@@ -765,6 +778,9 @@ merged or is stuck.
 | Parts up to 20 MB are sent to your server and sliced as soon as they stand on the plate, without tapping Slice, so that the slider has real times (C2). All right, also on mobile data? | Yes; bigger parts wait for Slice |
 | Are the slider's steps right (C2)? Three slower, the printer's own in the middle, four faster; never more than twice its own speed. Only prints can tell: `_ladders` in `client/lib/slicer/time_ladder.dart`. | Keep them |
 | Which of your printers have a box round them? ABS, ASA, nylon and PC are red only on the Ender, which we know is open; elsewhere the app says "if your printer is open" (C1). | Keep it |
+| A part that waits beside the plate, or overlaps another, stops its whole plate from being sliced, so that nothing is left out without a word (D2). Would you rather slice the rest? | It stops, with Fix, a new plate or Arrange one tap away |
+| Copies that do not fit on the plate go on more plates by themselves, up to 200 parts in all; those of a grid do not, and are red (D2). All right? | Yes |
+| Arrange with several plates asks "Only plate 2" or "All plates together" (D2). Or always all? | It asks |
 | Bodies hidden in the 3D view are sent to the slicer too, as in every export (D1). Should the app leave them unticked? | D2 leaves them unticked, with a way to tick them |
 | After moving to another server, the headset code still carries the old server's storage address and its key, with a warning on screen (H1). Leave it out instead? | Included, with the warning |
 | Do 15 degree steps, and the pull towards the middle (up to 3 mm), feel right in the hand (B2)? Needs your phone. | Keep them |

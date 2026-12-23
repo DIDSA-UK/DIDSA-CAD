@@ -156,7 +156,7 @@ void main() {
       // The server clears it away. Moving things about does not send it again; Slice does.
       server.knownModels.clear();
       slicer.setSetting(SettingName.supports, 'on');
-      await until(() => slicer.parts.single.modelId == null);
+      await until(() => slicer.parts.single.model.modelId == null);
       await quiet();
       slicer.chooseStop(stop(2));
       await quiet();
@@ -291,7 +291,7 @@ void main() {
       wait.complete();
       await until(() => real() == 8);
       expect(server.models, hasLength(2));
-      expect(((server.orders.last['items'] as List).single as Map)['model_id'], 'model-2');
+      expect([for (final item in server.orders.last['items'] as List) (item as Map)['model_id']], ['model-1', 'model-2']);
       await until(() => undropped().length == 8);
       expect(server.deleted, contains('job-9'));
     });

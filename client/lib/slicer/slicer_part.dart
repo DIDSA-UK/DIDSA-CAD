@@ -45,7 +45,7 @@ bool sizeLooksWrong(vm.Vector3 sizeMm) {
 String formatSize(vm.Vector3 size) => '${[size.x, size.y, size.z].map((v) => formatNumber(v, decimals: v < 10 ? 2 : 1)).join(' × ')} mm';
 
 class LoadedModel {
-  const LoadedModel({required this.name, required this.stl, required this.mesh, required this.min, required this.max, required this.unit, required this.foot});
+  LoadedModel({required this.name, required this.stl, required this.mesh, required this.min, required this.max, required this.unit, required this.foot});
 
   /// The file's name, as the user knows it.
   final String name;
@@ -62,35 +62,88 @@ class LoadedModel {
   /// The whole shape's footprint as it stands in its file.
   final Footprint foot;
 
+  /// The server's name for it once it has been sent: once, however many copies of it stand on the plates.
+  String? modelId;
+
   vm.Vector3 get size => max - min;
 
   /// Going through every triangle would hold the screen up, or the drawn mesh does not have them all: read the file, off the main isolate.
   bool get _heavy => mesh.triangleCount != mesh.sourceTriangleCount || mesh.triangleCount > kLightTriangles;
 
-  /// The footprint the other way up that [tilt] gives. At once for a small part.
-  FutureOr<Footprint> footprint(Turn3 tilt) => _heavy ? compute(_footprint, (stl.path, tilt)) : footprintOf([mesh.positions], tilt);
+  /// The footprint the other way up that [tilt] gives, at the size and on the side it has at [like]. At once for a small part.
+  FutureOr<Footprint> footprint(Turn3 tilt, {Placement? like}) {
+    final scale = like?.scale ?? 1, mirrored = like?.mirrored ?? false;
+    return _heavy ? compute(_footprint, (stl.path, tilt, scale, mirrored)) : footprintOf([mesh.positions], tilt, scale: scale, mirrored: mirrored);
+  }
 
-  /// The part laid on the face a ray meets, in the model's own coordinates. At once for a small part.
-  FutureOr<LaidFlat> laidOn(Turn3 tilt, vm.Vector3 from, vm.Vector3 direction) => _heavy
-      ? compute(_layFlat, (stl.path, tilt, [from.x, from.y, from.z], [direction.x, direction.y, direction.z]))
-      : layFlat(() => [mesh.positions], tilt, from, direction);
+  /// The part, standing as at [like], laid on the face a ray meets, in the model's own coordinates. At once for a small part.
+  FutureOr<LaidFlat> laidOn(Placement like, vm.Vector3 from, vm.Vector3 direction) {
+    // From here on in the sized model's own millimetres, so that a tilt is a rotation and a face has its real size.
+    final size = vm.Vector3(like.mirrored ? -like.scale : like.scale, like.scale, like.scale);
+    final a = from.clone()..multiply(size), b = direction.clone()..multiply(size);
+    return _heavy
+        ? compute(_layFlat, (stl.path, like.tilt, like.scale, like.mirrored, [a.x, a.y, a.z], [b.x, b.y, b.z]))
+        : layFlat(_sized(() => [mesh.positions], like.scale, like.mirrored), like.tilt, a, b);
+  }
+
+  /// A file of it as it is at [like]: for the server's search for ways up, which knows only whole models.
+  Future<LoadedModel> sizedAs(Placement like, Directory folder) async {
+    final to = _newStl(folder), foot = this.foot;
+    await compute(_writeSized, (stl.path, to, like.scale, like.mirrored));
+    return LoadedModel(name: name, stl: File(to), mesh: mesh, min: min, max: max, unit: unit, foot: foot);
+  }
 }
 
 /// Up to this many triangles can be gone through between two pictures.
 const int kLightTriangles = 50000;
 
-Footprint _footprint((String, Turn3) of) => footprintOf(stlPieces(File(of.$1)), of.$2);
+MeshPieces _sized(MeshPieces mesh, double scale, bool mirrored) => scale == 1 && !mirrored ? mesh : () => sizedPieces(mesh(), scale, mirrored);
 
-LaidFlat _layFlat((String, Turn3, List<double>, List<double>) of) =>
-    layFlat(() => stlPieces(File(of.$1)), of.$2, vm.Vector3.array(of.$3), vm.Vector3.array(of.$4));
+Footprint _footprint((String, Turn3, double, bool) of) => footprintOf(stlPieces(File(of.$1)), of.$2, scale: of.$3, mirrored: of.$4);
+
+LaidFlat _layFlat((String, Turn3, double, bool, List<double>, List<double>) of) =>
+    layFlat(_sized(() => stlPieces(File(of.$1)), of.$3, of.$4), of.$2, vm.Vector3.array(of.$5), vm.Vector3.array(of.$6));
+
+void _writeSized((String, String, double, bool) of) {
+  final from = File(of.$1), out = File(of.$2).openSync(mode: FileMode.write);
+  try {
+    out.writeFromSync(_stlHead((from.lengthSync() - 84) ~/ 50));
+    for (final piece in sizedPieces(stlPieces(from), of.$3, of.$4)) {
+      if (of.$4) {
+        // A mirror image is inside out until each triangle runs the other way round.
+        for (var i = 0; i + 8 < piece.length; i += 9) {
+          for (var k = 0; k < 3; k++) {
+            final kept = piece[i + 3 + k];
+            piece[i + 3 + k] = piece[i + 6 + k];
+            piece[i + 6 + k] = kept;
+          }
+        }
+      }
+      out.writeFromSync(_facets(piece, 0, piece.length ~/ 9));
+    }
+  } finally {
+    out.closeSync();
+  }
+}
 
 /// A model on the plate.
 class PlatePart {
-  PlatePart({required this.id, required this.model, required this.placement});
+  PlatePart({required this.id, required this.model, required this.placement, String? name, int? link})
+      : name = name ?? model.name,
+        link = link ?? id;
 
   /// Ours, for telling parts apart. Never sent.
   final int id;
   final LoadedModel model;
+
+  /// As the user knows it. Only the controller changes this and the next two.
+  String name;
+
+  /// Copies with the same one stay the same size and the same way up.
+  int link;
+
+  /// Arrange leaves it where it is.
+  bool kept = false;
 
   /// Only the controller changes it.
   Placement placement;
@@ -98,10 +151,8 @@ class PlatePart {
   /// What is wrong with where it stands, kept up to date by the controller.
   PlateProblem? problem;
 
-  /// The server's name for the model once it has been sent.
-  String? modelId;
-
-  String get name => model.name;
+  /// The parts it overlaps, if that is the problem.
+  List<PlatePart> overlapping = const [];
 
   /// Takes the model from its own millimetres to the plate's.
   vm.Matrix4 get matrix => placement.matrix;

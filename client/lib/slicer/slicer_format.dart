@@ -60,14 +60,15 @@ int mmToWalls(double mm, double lineMm) => (mm / lineMm).round().clamp(1, 10);
 /// The longest name [gcodeFileName] gives, without its ending. Some printers show only the first twenty or so letters.
 const int kMaxGcodeName = 20;
 
-/// A name a printer's card can take: letters, digits and dashes, short, ending `.gcode`.
-String gcodeFileName(String partName) {
+/// A name a printer's card can take: letters, digits and dashes, short, ending `.gcode`. [plate] is there when there are several.
+String gcodeFileName(String partName, {int? plate}) {
   final dot = partName.lastIndexOf('.');
   final base = dot > 0 ? partName.substring(0, dot) : partName;
   var name = base.replaceAll(RegExp(r'[^A-Za-z0-9]+'), '-');
-  if (name.length > kMaxGcodeName) name = name.substring(0, kMaxGcodeName);
+  final ending = plate == null ? '' : '-plate-$plate', most = kMaxGcodeName - ending.length;
+  if (name.length > most) name = name.substring(0, most);
   name = name.replaceAll(RegExp(r'^-+|-+$'), '');
-  return '${name.isEmpty ? 'part' : name}.gcode';
+  return '${name.isEmpty ? 'part' : name}$ending.gcode';
 }
 
 /// A printer's name as shown: the nozzle size has its own place.

@@ -21,15 +21,16 @@ Future<void> showWaysUp(BuildContext context, SlicerController slicer) async {
   final chosen = await showAdaptiveSheet<WayUp>(
     context: context,
     isScrollControlled: true,
-    builder: (context) => _WaysUpSheet(search: search),
+    builder: (context) => _WaysUpSheet(slicer: slicer, search: search),
   );
   if (chosen != null) slicer.chooseWayUp(search, chosen);
   search.stop();
 }
 
 class _WaysUpSheet extends StatefulWidget {
-  const _WaysUpSheet({required this.search});
+  const _WaysUpSheet({required this.slicer, required this.search});
 
+  final SlicerController slicer;
   final WaysUpSearch search;
 
   @override
@@ -62,7 +63,14 @@ class _WaysUpSheetState extends State<_WaysUpSheet> {
                 children: [
                   Text('Best way up', style: Theme.of(context).textTheme.titleLarge),
                   const SizedBox(height: 4),
-                  Text('The part sliced standing in different ways, with your settings. Supports are added only where they are needed.', style: quiet),
+                  Text(
+                    [
+                      'The part sliced standing in different ways, with your settings. Supports are added only where they are needed.',
+                      if (widget.slicer.parts.length > 1) 'The times are for this part alone.',
+                      if (widget.slicer.linkedTo(_search.part).isNotEmpty) 'Its copies are turned with it.',
+                    ].join(' '),
+                    style: quiet,
+                  ),
                   if (_search.searching) const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator(key: ValueKey('ways-up-busy'))),
                   if (_search.ways == null && _search.searching) Padding(padding: const EdgeInsets.only(top: 12), child: Text('Looking for ways up…', style: quiet)),
                   const SizedBox(height: 12),

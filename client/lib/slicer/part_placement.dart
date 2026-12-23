@@ -1,4 +1,4 @@
-/// Where a part stands on the plate: which way up, turned how far, and its middle. With the sums that need the whole shape: its outline
+/// Where a part stands on the plate: how big, which way up, turned how far, and its middle. With the sums that need the whole shape: its outline
 /// from above, its lowest point, and which face was tapped to lay it flat. No drawing and no state here.
 ///
 /// A placement always stands on the plate, because its height is worked out and never set. The outline and the lowest point come from
@@ -11,6 +11,7 @@ import 'dart:typed_data';
 
 import 'package:vector_math/vector_math.dart' as vm;
 
+import 'ground.dart';
 import 'plate_geometry.dart';
 import 'slicer_api.dart' show PlatePoint, PrinterDetails;
 
@@ -18,6 +19,12 @@ import 'slicer_api.dart' show PlatePoint, PrinterDetails;
 typedef Turn3 = List<double>;
 
 const Turn3 kUpright = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+
+/// Swaps left and right.
+const Turn3 _swap = [-1, 0, 0, 0, 1, 0, 0, 0, 1];
+
+/// What makes a model bigger, and turns it into its mirror image, before it is tipped.
+Turn3 _sizing(double scale, bool mirrored) => [mirrored ? -scale : scale, 0, 0, 0, scale, 0, 0, 0, scale];
 
 Turn3 _times(Turn3 a, Turn3 b) => [
       for (var row = 0; row < 3; row++)
@@ -42,9 +49,9 @@ double tidyAngle(double degrees) {
 
 // ------------------------------------------------------------------------------------------------ the outline from above
 
-/// What a part one way up covers, before it is turned or moved.
+/// What a part of one size and one way up covers, before it is turned or moved.
 class Footprint {
-  Footprint({required this.outline, required this.middle, required this.low, required this.high});
+  Footprint({required this.outline, required this.middle, required this.low, required this.high, Ground? ground}) : ground = ground ?? Ground.ofConvex(outline);
 
   /// The convex outline from above, anticlockwise, measured from [middle].
   final List<PlatePoint> outline;
@@ -54,7 +61,24 @@ class Footprint {
   final double low;
   final double high;
 
+  /// All the ground it covers, hollows and bites left out, also measured from [middle].
+  final Ground ground;
+
   double get height => high - low;
+
+  /// The same way up at another size, or as its mirror image, left and right swapped.
+  Footprint resized(double by, {bool mirrored = false}) {
+    PlatePoint moved(PlatePoint p) => (x: p.x * (mirrored ? -by : by), y: p.y * by);
+    final corners = [for (final p in outline) moved(p)];
+    return Footprint(
+      outline: mirrored ? corners.reversed.toList() : corners,
+      middle: moved(middle),
+      low: low * by,
+      high: high * by,
+      ground: ground.resized(by, mirrored: mirrored),
+    );
+  }
+  late final Ground _hull = Ground.ofConvex(outline);
   late final PlateBounds bounds = PlateBounds.of(outline);
   late final double narrowest = narrowestWidth(outline);
 
@@ -169,7 +193,9 @@ Iterable<Float32List> stlPieces(File stl) sync* {
   }
 }
 
-Footprint footprintOf(Iterable<Float32List> mesh, Turn3 tilt) {
+/// [mesh] may be gone through more than once.
+Footprint footprintOf(Iterable<Float32List> mesh, Turn3 way, {double scale = 1, bool mirrored = false}) {
+  final tilt = _times(way, _sizing(scale, mirrored));
   final hull = _GrowingHull();
   var low = double.infinity, high = double.negativeInfinity;
   for (final p in mesh) {
@@ -182,18 +208,43 @@ Footprint footprintOf(Iterable<Float32List> mesh, Turn3 tilt) {
     }
   }
   final outline = hull.close();
-  final middle = PlateBounds.of(outline).centre;
-  return Footprint(outline: [for (final p in outline) (x: p.x - middle.x, y: p.y - middle.y)], middle: middle, low: low, high: high);
+  final bounds = PlateBounds.of(outline), middle = bounds.centre;
+  void flat(Float32List p, int i, Float64List out, int at) {
+    final x = p[i], y = p[i + 1], z = p[i + 2];
+    out[at] = tilt[0] * x + tilt[1] * y + tilt[2] * z - middle.x;
+    out[at + 1] = tilt[3] * x + tilt[4] * y + tilt[5] * z - middle.y;
+  }
+
+  return Footprint(
+    outline: [for (final p in outline) (x: p.x - middle.x, y: p.y - middle.y)],
+    middle: middle,
+    low: low,
+    high: high,
+    ground: Ground.ofMesh(mesh, flat, width: bounds.width, depth: bounds.depth),
+  );
+}
+
+/// [mesh] at another size, or as its mirror image, which has its triangles wound the other way.
+Iterable<Float32List> sizedPieces(Iterable<Float32List> mesh, double scale, bool mirrored) sync* {
+  for (final p in mesh) {
+    yield Float32List.fromList([for (var i = 0; i < p.length; i++) p[i] * (mirrored && i % 3 == 0 ? -scale : scale)]);
+  }
 }
 
 // ------------------------------------------------------------------------------------------------ the placement
 
 /// Never changed, only replaced: undo keeps the old ones.
 class Placement {
-  Placement({required this.tilt, required this.foot, required this.x, required this.y, double turn = 0}) : turn = tidyAngle(turn);
+  Placement({required this.tilt, required this.foot, required this.x, required this.y, double turn = 0, this.scale = 1, this.mirrored = false}) : turn = tidyAngle(turn);
 
-  /// Which way up, before turning. [foot] is the part's footprint this way up.
+  /// Which way up, before turning: only ever a rotation. [foot] is the part's footprint this way up, at this size.
   final Turn3 tilt;
+
+  /// 1 is as the file has it.
+  final double scale;
+
+  /// The model's own x runs the other way, before it is tipped.
+  final bool mirrored;
   final Footprint foot;
 
   /// Degrees about the upright axis, anticlockwise from above.
@@ -203,16 +254,29 @@ class Placement {
   final double x;
   final double y;
 
-  Placement movedTo(double x, double y) => Placement(tilt: tilt, foot: foot, x: x, y: y, turn: turn);
-  Placement turnedTo(double turn) => Placement(tilt: tilt, foot: foot, x: x, y: y, turn: turn);
-  Placement tipped(Turn3 tilt, Footprint foot) => Placement(tilt: tilt, foot: foot, x: x, y: y, turn: turn);
+  Placement movedTo(double x, double y) => Placement(tilt: tilt, foot: foot, x: x, y: y, turn: turn, scale: scale, mirrored: mirrored);
+  Placement turnedTo(double turn) => Placement(tilt: tilt, foot: foot, x: x, y: y, turn: turn, scale: scale, mirrored: mirrored);
+
+  /// [foot] must be for the size and side it has now.
+  Placement tipped(Turn3 tilt, Footprint foot) => Placement(tilt: tilt, foot: foot, x: x, y: y, turn: turn, scale: scale, mirrored: mirrored);
+
+  Placement sizedTo(double scale) =>
+      Placement(tilt: tilt, foot: foot.resized(scale / this.scale), x: x, y: y, turn: turn, scale: scale, mirrored: mirrored);
+
+  /// Left and right swapped, as seen from the front of the plate.
+  Placement inMirror() =>
+      Placement(tilt: _times(_times(_swap, tilt), _swap), foot: foot.resized(1, mirrored: true), x: x, y: y, turn: -turn, scale: scale, mirrored: !mirrored);
+
+  /// The size and way up of [other], where this one stands and turned as this one is.
+  Placement shapedAs(Placement other, {double? turn}) =>
+      Placement(tilt: other.tilt, foot: other.foot, x: x, y: y, turn: turn ?? this.turn, scale: other.scale, mirrored: other.mirrored);
 
   bool sameAs(Placement other) => identical(foot, other.foot) && turn == other.turn && x == other.x && y == other.y;
 
   /// From model to plate millimetres, as the API wants it: the first three rows of a 4x4, row by row.
   late final List<double> rows = () {
     final (c, s) = cosSin(turn);
-    final r = _times([c, -s, 0, s, c, 0, 0, 0, 1], tilt);
+    final r = _times(_times([c, -s, 0, s, c, 0, 0, 0, 1], tilt), _sizing(scale, mirrored));
     final m = foot.middle;
     return [
       r[0], r[1], r[2], x - (c * m.x - s * m.y), //
@@ -220,6 +284,41 @@ class Placement {
       r[6], r[7], r[8], -foot.low,
     ];
   }();
+
+  /// [rows] as text, to tell whether two plates are the same.
+  late final String written = rows.join(',');
+
+  /// Where the matrix [m], from the server, puts a part that was sent standing as this. Only turned about the upright axis and moved.
+  Placement setDown(List<double> m) {
+    final r = rows;
+    // How far it was turned: the part's own axes on the ground before and after.
+    var cosine = 0.0, sine = 0.0;
+    for (var i = 0; i < 3; i++) {
+      cosine += r[i] * m[i] + r[4 + i] * m[4 + i];
+      sine += r[i] * m[4 + i] - r[4 + i] * m[i];
+    }
+    final by = math.atan2(sine, cosine) * 180 / math.pi, near = by.roundToDouble();
+    final turned = turnedTo(turn + ((by - near).abs() < 1e-6 ? near : by));
+    return turned.movedTo(turned.x + m[3] - turned.rows[3], turned.y + m[7] - turned.rows[7]);
+  }
+
+  /// Where a point of [Footprint.ground] is on the plate.
+  late final GroundMove move = () {
+    final (c, s) = cosSin(turn);
+    return GroundMove(c, s, x, y);
+  }();
+
+  /// The box round it, along the plate's sides.
+  late final PlateBounds bounds = PlateBounds.of(outline);
+
+  /// Whether the two parts are in each other's way. Never false for what the server refuses.
+  bool overlaps(Placement other) {
+    final a = bounds, b = other.bounds;
+    if (a.minX >= b.maxX || b.minX >= a.maxX || a.minY >= b.maxY || b.minY >= a.maxY) return false;
+    // Ground laid on squares is a little too large. The outline is not: parts that stand clear of each other by that, do.
+    if (foot.ground.square + other.foot.ground.square > 0 && !foot._hull.overlaps(move, other.foot._hull, other.move)) return false;
+    return foot.ground.overlaps(move, other.foot.ground, other.move);
+  }
 
   /// [rows], for drawing.
   late final vm.Matrix4 matrix = vm.Matrix4(
@@ -257,9 +356,11 @@ double heightTipped(Placement from, TipWay way) {
 // ------------------------------------------------------------------------------------------------ does it fit
 
 enum PlateProblem {
+  waiting('Not on the plate', 'is not on the plate.'),
   offPlate('Off the plate', 'hangs over the edge of the plate.'),
   keepClear('In the way', 'is over an area this printer keeps clear.'),
-  tooTall('Too tall', 'is taller than this printer can print.');
+  tooTall('Too tall', 'is taller than this printer can print.'),
+  overlap('Overlapping', 'overlaps another part.');
 
   const PlateProblem(this.label, this.words);
 
@@ -347,7 +448,7 @@ class PlateRules {
   /// What is wrong with a part there, or null. [drawn] is its mesh for the cases where the outline alone would refuse too much: an L round
   /// the corner a printer keeps clear. It may be thinned, since the server has the last word. Without it, such a part passes.
   PlateProblem? problem(Placement at, Float32List? drawn) {
-    if (at.outline.any((p) => outsideBy(outline, p) > _edgeMm)) return PlateProblem.offPlate;
+    if (at.outline.any((p) => outsideBy(outline, p) > _edgeMm)) return _shares(at.outline, outline) ? PlateProblem.offPlate : PlateProblem.waiting;
     if (drawn != null && !convex) {
       final r = at.rows;
       for (var i = 0; i < drawn.length; i += 3) {
@@ -378,7 +479,7 @@ class PlateRules {
   }
 
   /// By its outline alone, so a little stricter than [problem].
-  bool _fits(Placement at) => at.outline.every((p) => outsideBy(outline, p) <= _edgeMm) && !keepClear.any((area) => _shares(at.outline, area));
+  bool fits(Placement at) => at.outline.every((p) => outsideBy(outline, p) <= _edgeMm) && !keepClear.any((area) => _shares(at.outline, area));
 
   /// The nearest place where the part fits, a little in from the edge if there is room; turned only if it must be. Null when there is none.
   Placement? nearestFit(Placement at) {
@@ -388,7 +489,7 @@ class PlateRules {
         Placement? slid;
         for (final margin in const [2.0, 0.0]) {
           slid = _slide(turned, margin);
-          if (slid != null && _fits(slid)) return slid;
+          if (slid != null && fits(slid)) return slid;
         }
         if (slid == null) continue; // does not fit even without the areas to keep clear
       }
@@ -433,13 +534,13 @@ class PlateRules {
     double far(PlatePoint p) => (p.x - at.x) * (p.x - at.x) + (p.y - at.y) * (p.y - at.y);
     spots.sort((a, b) => far(a).compareTo(far(b)));
     for (final spot in spots) {
-      if (!_fits(at.movedTo(spot.x, spot.y))) continue;
+      if (!fits(at.movedTo(spot.x, spot.y))) continue;
       // Back towards where it was, as far as it still fits.
       var good = 0.0, bad = 1.0;
       Placement between(double t) => at.movedTo(spot.x + (at.x - spot.x) * t, spot.y + (at.y - spot.y) * t);
       for (var i = 0; i < 12; i++) {
         final t = (good + bad) / 2;
-        if (_fits(between(t))) {
+        if (fits(between(t))) {
           good = t;
         } else {
           bad = t;

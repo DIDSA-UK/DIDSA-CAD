@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
 import '../mesh_viewer/mesh_data.dart';
+import '../mesh_viewer/mesh_viewer_preferences.dart';
 import '../mesh_viewer/mesh_viewer_render.dart';
 import '../viewport3d/controls_preferences.dart';
 import '../viewport3d/gpu_unavailable.dart';
@@ -21,6 +22,7 @@ import '../viewport3d/scene_preferences.dart';
 import '../viewport3d/view_preferences.dart' show vector4FromHex;
 import 'part_placement.dart';
 import 'plate_geometry.dart';
+import 'plate_layout.dart' show CopiesPlan, lineUp;
 import 'slicer_api.dart';
 import 'slicer_controller.dart';
 import 'slicer_format.dart' show formatNumber;
@@ -56,6 +58,20 @@ class PlateView extends StatefulWidget {
   State<PlateView> createState() => PlateViewState();
 }
 
+/// How many triangles one part may be drawn with, for all of [parts] together to have no more than [most]. Simple parts keep all of theirs:
+/// what they leave goes to the detailed ones.
+@visibleForTesting
+int trianglesEach(List<int> parts, int most) {
+  final sorted = [...parts]..sort();
+  var left = most;
+  for (final (i, triangles) in sorted.indexed) {
+    final share = left ~/ (sorted.length - i);
+    if (triangles > share) return math.max(1, share);
+    left -= triangles;
+  }
+  return math.max(1, sorted.lastOrNull ?? 1);
+}
+
 class PlateViewState extends State<PlateView> {
   final PlateCamera _camera = PlateCamera();
   final Map<int, Offset> _touches = {};
@@ -63,8 +79,8 @@ class PlateViewState extends State<PlateView> {
   /// One finger or the main mouse button, from down to up. What it drags is settled once it has moved a little.
   ({int pointer, Offset at, bool touch, _Drag? drag})? _press;
 
-  /// The lines through the plate's middle that the dragged part is held to.
-  ({bool x, bool y}) _aligned = (x: false, y: false);
+  /// The lines the dragged part is held to: through the middle of the plate or of another part, or along its side.
+  ({double? x, double? y}) _lines = (x: null, y: null);
 
   /// The printer the plate was drawn for: the slicer itself is changed in place.
   late String _printerId = widget.printer.id;
@@ -73,8 +89,11 @@ class PlateViewState extends State<PlateView> {
   Scene? _scene;
   String? _gpuUnavailable;
 
-  /// Each part's own node, by part id, with the mesh it was built from.
-  final Map<int, ({Node node, DecodedMesh mesh, PhysicallyBasedMaterial material})> _nodes = {};
+  /// Each part's own node, by part id, with the shape it shows.
+  final Map<int, ({Node node, List<Geometry> shape, PhysicallyBasedMaterial material})> _nodes = {};
+
+  /// What each mesh was made into for the graphics chip, with one triangle drawn in so many. Copies share it.
+  final Map<DecodedMesh, ({int every, List<Geometry> pieces})> _shapes = {};
   Size _size = Size.zero;
 
   /// False until the user zooms or moves the view: until then a new size shows the whole plate again.
@@ -123,11 +142,16 @@ class PlateViewState extends State<PlateView> {
   void _syncParts() {
     final scene = _scene;
     if (scene == null) return;
+    final parts = widget.parts;
+    // As many triangles as one part may have, also when many parts share them.
+    final each = trianglesEach([for (final part in parts) part.model.mesh.triangleCount], MeshViewerPreferences.maxTriangles);
+    final used = {for (final plate in widget.slicer.plates) for (final part in plate.parts) part.model.mesh};
+    _shapes.removeWhere((mesh, _) => !used.contains(mesh));
+    final shapes = {for (final part in parts) part.id: _shapeOf(part.model.mesh, (part.model.mesh.triangleCount / each).ceil())};
     for (final id in _nodes.keys.toList()) {
-      final part = widget.parts.where((p) => p.id == id).firstOrNull;
-      if (part == null || !identical(part.model.mesh, _nodes[id]!.mesh)) scene.remove(_nodes.remove(id)!.node);
+      if (!identical(shapes[id], _nodes[id]!.shape)) scene.remove(_nodes.remove(id)!.node);
     }
-    for (final part in widget.parts) {
+    for (final part in parts) {
       final known = _nodes[part.id];
       if (known != null) {
         known.node.localTransform = part.matrix.clone();
@@ -139,13 +163,22 @@ class PlateViewState extends State<PlateView> {
         ..roughnessFactor = 0.7
         ..metallicFactor = 0
         ..doubleSided = true;
-      final node = Node(name: 'part-${part.id}', localTransform: part.matrix.clone());
-      for (final piece in buildMeshViewerNodes(part.model.mesh, [material])) {
-        node.add(piece);
+      final node = Node(name: 'part-${part.id}', localTransform: part.matrix.clone()), shape = shapes[part.id]!;
+      for (final piece in shape) {
+        node.add(Node(mesh: Mesh(piece, material)));
       }
       scene.add(node);
-      _nodes[part.id] = (node: node, mesh: part.model.mesh, material: material);
+      _nodes[part.id] = (node: node, shape: shape, material: material);
     }
+  }
+
+  List<Geometry> _shapeOf(DecodedMesh mesh, int every) {
+    final known = _shapes[mesh];
+    if (known != null && known.every == every) return known.pieces;
+    final drawn = every == 1 ? mesh : decimateToTriangleBudget(mesh, (mesh.triangleCount / every).ceil());
+    final pieces = [for (final node in buildMeshViewerNodes(drawn, [PhysicallyBasedMaterial()])) node.mesh!.primitives.single.geometry];
+    _shapes[mesh] = (every: every, pieces: pieces);
+    return pieces;
   }
 
   String _hex(PlatePart part) => part.problem != null ? _badHex : (part.id == widget.slicer.selected?.id ? _selectedHex : _partHex);
@@ -226,8 +259,9 @@ class PlateViewState extends State<PlateView> {
       case _MovePart(:final start, :final from, :final height, :final snap):
         final on = rayAtHeight(_ray(at), height);
         if (on == null) return; // above the horizon
-        final to = alignTo(_bounds.centre, (x: start.x + on.x - from.x, y: start.y + on.y - from.y), snap);
-        _aligned = (x: to.x, y: to.y);
+        final others = [for (final part in widget.parts) if (part.id != slicer.selected?.id && part.problem != PlateProblem.waiting) part.placement];
+        final to = lineUp(start.movedTo(start.x + on.x - from.x, start.y + on.y - from.y), _bounds.centre, others, snap);
+        _lines = (x: to.x, y: to.y);
         slicer.dragTo(start.movedTo(to.at.x, to.at.y));
     }
   }
@@ -235,7 +269,7 @@ class PlateViewState extends State<PlateView> {
   void _endPress({required bool keep}) {
     final drag = _press?.drag;
     _press = null;
-    _aligned = (x: false, y: false);
+    _lines = (x: null, y: null);
     if (drag is _TurnPart || drag is _MovePart) widget.slicer.endDrag(keep: keep);
   }
 
@@ -372,7 +406,8 @@ class PlateViewState extends State<PlateView> {
                     ring: widget.slicer.tool == PartTool.turn,
                     dragging: widget.slicer.dragging,
                     turning: _press?.drag is _TurnPart,
-                    aligned: _aligned,
+                    lines: _lines,
+                    copies: widget.slicer.copiesPlan,
                   ),
                 ),
               ),
@@ -432,7 +467,8 @@ class PlatePainter extends CustomPainter {
     this.ring = false,
     this.dragging = false,
     this.turning = false,
-    this.aligned = (x: false, y: false),
+    this.lines = (x: null, y: null),
+    this.copies,
   });
 
   final PlateCamera camera;
@@ -446,7 +482,10 @@ class PlatePainter extends CustomPainter {
   final bool ring;
   final bool dragging;
   final bool turning;
-  final ({bool x, bool y}) aligned;
+  final ({double? x, double? y}) lines;
+
+  /// Copies that are not made yet: only their outlines, on the plate and at their full height.
+  final CopiesPlan? copies;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -476,9 +515,9 @@ class PlatePainter extends CustomPainter {
     canvas.drawPath(plate, _stroke(_edge, 1.5));
     _front(canvas, to);
 
-    final middle = bounds.centre, guide = _stroke(_edge, 1.5);
-    if (dragging && aligned.x) line(at((x: middle.x, y: bounds.minY)), at((x: middle.x, y: bounds.maxY)), guide);
-    if (dragging && aligned.y) line(at((x: bounds.minX, y: middle.y)), at((x: bounds.maxX, y: middle.y)), guide);
+    final guide = _stroke(_edge, 1.5);
+    if (lines.x case final x? when dragging) line(at((x: x, y: bounds.minY)), at((x: x, y: bounds.maxY)), guide);
+    if (lines.y case final y? when dragging) line(at((x: bounds.minX, y: y)), at((x: bounds.maxX, y: y)), guide);
     for (final part in parts) {
       final bad = part.problem != null;
       if (!bad && part.id != selected?.id) continue;
@@ -488,8 +527,23 @@ class PlatePainter extends CustomPainter {
         ..drawPath(path, _stroke(color, 1.5));
     }
 
+    final ghosts = [
+      if (copies?.original case final moved?) (at: moved, fits: true),
+      ...?copies?.ghosts,
+    ];
+    for (final ghost in ghosts) {
+      final path = area(ghost.at.outline), color = ghost.fits ? _edge : _keepClear;
+      canvas
+        ..drawPath(path, Paint()..color = color.withValues(alpha: 0.18))
+        ..drawPath(path, _stroke(color, 1.5));
+    }
+
     scene?.render(camera.orbit.cameraFor(size), canvas, viewport: Offset.zero & size);
 
+    for (final ghost in ghosts) {
+      final top = ghost.at.foot.height, faint = _stroke((ghost.fits ? _edge : _keepClear).withValues(alpha: 0.5), 1);
+      canvas.drawPath(Path()..addPolygon(to.polygon([for (final p in ghost.at.outline) at(p, top)]), true), faint);
+    }
     if (showHeightLimit) {
       final faint = _stroke(_edge.withValues(alpha: 0.45), 1);
       final points = printer.outline;
@@ -501,8 +555,10 @@ class PlatePainter extends CustomPainter {
     }
     final chosen = selected;
     if (chosen != null && ring) _ring(canvas, to, chosen.placement);
+    // Many red parts are seen well enough without a word on each.
+    final few = parts.where((part) => part.problem != null).length <= 3;
     for (final part in parts) {
-      if (part.problem case final problem?) {
+      if (part.problem case final problem? when few || part.id == chosen?.id) {
         _tag(canvas, size, to, part, problem.label, const Color(0xFFB93A36));
       } else if (dragging && part.id == chosen?.id) {
         final p = part.placement;
