@@ -11,7 +11,7 @@
     const waiting = [];
     let worker, onTheWay = 0;
 
-    const send = message => window.DidsaSlicer.postMessage(JSON.stringify(message));
+    const send = message => DidsaSlicer.postMessage(JSON.stringify(message));
 
     // The app says how much it has taken, so a slow phone is not buried under a large file.
     function next() {

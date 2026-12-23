@@ -11,7 +11,7 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:webview_win_floating/webview_win_floating.dart';
 
 abstract interface class EnginePage {
-  /// Shows [html], which sends its messages to `window.DidsaSlicer`. May fail, or never say anything, where there is no web view.
+  /// Shows [html], which sends its messages to `DidsaSlicer`. May fail, or never say anything, where there is no web view.
   Future<void> open(String html, void Function(String message) onMessage);
 
   Future<void> run(String script);
