@@ -1,0 +1,991 @@
+[
+ {
+  "printer": "Creality Ender-3 V2 Neo 0.4 nozzle",
+  "filament": "Creality Generic PLA",
+  "nozzle_mm": 0.4,
+  "defaults": {
+   "settings": {
+    "layer_height_mm": 0.2,
+    "speed_mm_s": 50.0,
+    "walls": 3,
+    "infill_percent": 15.0,
+    "nozzle_c": 220.0,
+    "bed_c": 60.0,
+    "supports": "off",
+    "bed_grip": "auto"
+   },
+   "wall_line_mm": 0.425,
+   "filament_g_cm3": 1.24,
+   "max_flow_mm3_s": 12.0,
+   "max_speed_mm_s": 500.0
+  },
+  "ladders": {
+   "balanced": [
+    {
+     "layer_height_mm": 0.12,
+     "speed_mm_s": 50.0,
+     "walls": 3,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.14,
+     "speed_mm_s": 50.0,
+     "walls": 3,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.16,
+     "speed_mm_s": 50.0,
+     "walls": 3,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.2,
+     "speed_mm_s": 50.0,
+     "walls": 3,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.24,
+     "speed_mm_s": 50.0,
+     "walls": 3,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.24,
+     "speed_mm_s": 65.0,
+     "walls": 3,
+     "infill_percent": 10.0
+    },
+    {
+     "layer_height_mm": 0.28,
+     "speed_mm_s": 75.0,
+     "walls": 3,
+     "infill_percent": 10.0
+    },
+    {
+     "layer_height_mm": 0.28,
+     "speed_mm_s": 100.0,
+     "walls": 2,
+     "infill_percent": 10.0
+    }
+   ],
+   "looks": [
+    {
+     "layer_height_mm": 0.12,
+     "speed_mm_s": 50.0,
+     "walls": 3,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.14,
+     "speed_mm_s": 50.0,
+     "walls": 3,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.16,
+     "speed_mm_s": 50.0,
+     "walls": 3,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.2,
+     "speed_mm_s": 50.0,
+     "walls": 3,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.2,
+     "speed_mm_s": 60.0,
+     "walls": 3,
+     "infill_percent": 10.0
+    },
+    {
+     "layer_height_mm": 0.2,
+     "speed_mm_s": 65.0,
+     "walls": 2,
+     "infill_percent": 10.0
+    },
+    {
+     "layer_height_mm": 0.24,
+     "speed_mm_s": 65.0,
+     "walls": 2,
+     "infill_percent": 10.0
+    },
+    {
+     "layer_height_mm": 0.24,
+     "speed_mm_s": 75.0,
+     "walls": 2,
+     "infill_percent": 5.0
+    }
+   ],
+   "strength": [
+    {
+     "layer_height_mm": 0.2,
+     "speed_mm_s": 50.0,
+     "walls": 5,
+     "infill_percent": 40.0
+    },
+    {
+     "layer_height_mm": 0.2,
+     "speed_mm_s": 50.0,
+     "walls": 4,
+     "infill_percent": 25.0
+    },
+    {
+     "layer_height_mm": 0.2,
+     "speed_mm_s": 50.0,
+     "walls": 4,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.2,
+     "speed_mm_s": 50.0,
+     "walls": 3,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.24,
+     "speed_mm_s": 50.0,
+     "walls": 3,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.24,
+     "speed_mm_s": 65.0,
+     "walls": 3,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.28,
+     "speed_mm_s": 65.0,
+     "walls": 3,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.28,
+     "speed_mm_s": 100.0,
+     "walls": 3,
+     "infill_percent": 15.0
+    }
+   ],
+   "leastPlastic": [
+    {
+     "layer_height_mm": 0.12,
+     "speed_mm_s": 50.0,
+     "walls": 3,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.14,
+     "speed_mm_s": 50.0,
+     "walls": 3,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.16,
+     "speed_mm_s": 50.0,
+     "walls": 3,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.2,
+     "speed_mm_s": 50.0,
+     "walls": 3,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.2,
+     "speed_mm_s": 50.0,
+     "walls": 3,
+     "infill_percent": 10.0
+    },
+    {
+     "layer_height_mm": 0.2,
+     "speed_mm_s": 50.0,
+     "walls": 2,
+     "infill_percent": 10.0
+    },
+    {
+     "layer_height_mm": 0.2,
+     "speed_mm_s": 50.0,
+     "walls": 2,
+     "infill_percent": 5.0
+    },
+    {
+     "layer_height_mm": 0.2,
+     "speed_mm_s": 75.0,
+     "walls": 2,
+     "infill_percent": 5.0
+    }
+   ]
+  }
+ },
+ {
+  "printer": "Bambu Lab A1 0.2 nozzle",
+  "filament": "Generic PLA",
+  "nozzle_mm": 0.2,
+  "defaults": {
+   "settings": {
+    "layer_height_mm": 0.1,
+    "speed_mm_s": 100.0,
+    "walls": 4,
+    "infill_percent": 15.0,
+    "nozzle_c": 220.0,
+    "bed_c": 65.0,
+    "supports": "off",
+    "bed_grip": "auto"
+   },
+   "wall_line_mm": 0.22,
+   "filament_g_cm3": 1.24,
+   "max_flow_mm3_s": 1.6,
+   "max_speed_mm_s": 500.0
+  },
+  "ladders": {
+   "balanced": [
+    {
+     "layer_height_mm": 0.06,
+     "speed_mm_s": 100.0,
+     "walls": 4,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.07,
+     "speed_mm_s": 100.0,
+     "walls": 4,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.08,
+     "speed_mm_s": 100.0,
+     "walls": 4,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.1,
+     "speed_mm_s": 100.0,
+     "walls": 4,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.12,
+     "speed_mm_s": 100.0,
+     "walls": 4,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.12,
+     "speed_mm_s": 100.0,
+     "walls": 4,
+     "infill_percent": 10.0
+    },
+    {
+     "layer_height_mm": 0.14,
+     "speed_mm_s": 100.0,
+     "walls": 4,
+     "infill_percent": 10.0
+    },
+    {
+     "layer_height_mm": 0.14,
+     "speed_mm_s": 100.0,
+     "walls": 3,
+     "infill_percent": 10.0
+    }
+   ],
+   "looks": [
+    {
+     "layer_height_mm": 0.06,
+     "speed_mm_s": 100.0,
+     "walls": 4,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.07,
+     "speed_mm_s": 100.0,
+     "walls": 4,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.08,
+     "speed_mm_s": 100.0,
+     "walls": 4,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.1,
+     "speed_mm_s": 100.0,
+     "walls": 4,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.1,
+     "speed_mm_s": 100.0,
+     "walls": 4,
+     "infill_percent": 10.0
+    },
+    {
+     "layer_height_mm": 0.1,
+     "speed_mm_s": 100.0,
+     "walls": 3,
+     "infill_percent": 10.0
+    },
+    {
+     "layer_height_mm": 0.12,
+     "speed_mm_s": 100.0,
+     "walls": 3,
+     "infill_percent": 10.0
+    },
+    {
+     "layer_height_mm": 0.12,
+     "speed_mm_s": 100.0,
+     "walls": 3,
+     "infill_percent": 5.0
+    }
+   ],
+   "strength": [
+    {
+     "layer_height_mm": 0.1,
+     "speed_mm_s": 100.0,
+     "walls": 6,
+     "infill_percent": 40.0
+    },
+    {
+     "layer_height_mm": 0.1,
+     "speed_mm_s": 100.0,
+     "walls": 5,
+     "infill_percent": 25.0
+    },
+    {
+     "layer_height_mm": 0.1,
+     "speed_mm_s": 100.0,
+     "walls": 5,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.1,
+     "speed_mm_s": 100.0,
+     "walls": 4,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.12,
+     "speed_mm_s": 100.0,
+     "walls": 4,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.14,
+     "speed_mm_s": 100.0,
+     "walls": 4,
+     "infill_percent": 15.0
+    }
+   ],
+   "leastPlastic": [
+    {
+     "layer_height_mm": 0.06,
+     "speed_mm_s": 100.0,
+     "walls": 4,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.07,
+     "speed_mm_s": 100.0,
+     "walls": 4,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.08,
+     "speed_mm_s": 100.0,
+     "walls": 4,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.1,
+     "speed_mm_s": 100.0,
+     "walls": 4,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.1,
+     "speed_mm_s": 100.0,
+     "walls": 4,
+     "infill_percent": 10.0
+    },
+    {
+     "layer_height_mm": 0.1,
+     "speed_mm_s": 100.0,
+     "walls": 3,
+     "infill_percent": 10.0
+    },
+    {
+     "layer_height_mm": 0.1,
+     "speed_mm_s": 100.0,
+     "walls": 3,
+     "infill_percent": 5.0
+    }
+   ]
+  }
+ },
+ {
+  "printer": "Bambu Lab A1 0.8 nozzle",
+  "filament": "Generic PLA",
+  "nozzle_mm": 0.8,
+  "defaults": {
+   "settings": {
+    "layer_height_mm": 0.4,
+    "speed_mm_s": 100.0,
+    "walls": 2,
+    "infill_percent": 15.0,
+    "nozzle_c": 220.0,
+    "bed_c": 65.0,
+    "supports": "off",
+    "bed_grip": "auto"
+   },
+   "wall_line_mm": 0.82,
+   "filament_g_cm3": 1.24,
+   "max_flow_mm3_s": 12.0,
+   "max_speed_mm_s": 500.0
+  },
+  "ladders": {
+   "balanced": [
+    {
+     "layer_height_mm": 0.24,
+     "speed_mm_s": 100.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.28,
+     "speed_mm_s": 100.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.32,
+     "speed_mm_s": 100.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.4,
+     "speed_mm_s": 100.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.48,
+     "speed_mm_s": 100.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.48,
+     "speed_mm_s": 100.0,
+     "walls": 2,
+     "infill_percent": 10.0
+    },
+    {
+     "layer_height_mm": 0.56,
+     "speed_mm_s": 100.0,
+     "walls": 2,
+     "infill_percent": 10.0
+    }
+   ],
+   "looks": [
+    {
+     "layer_height_mm": 0.24,
+     "speed_mm_s": 100.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.28,
+     "speed_mm_s": 100.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.32,
+     "speed_mm_s": 100.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.4,
+     "speed_mm_s": 100.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.4,
+     "speed_mm_s": 100.0,
+     "walls": 2,
+     "infill_percent": 10.0
+    },
+    {
+     "layer_height_mm": 0.48,
+     "speed_mm_s": 100.0,
+     "walls": 2,
+     "infill_percent": 10.0
+    },
+    {
+     "layer_height_mm": 0.48,
+     "speed_mm_s": 100.0,
+     "walls": 2,
+     "infill_percent": 5.0
+    }
+   ],
+   "strength": [
+    {
+     "layer_height_mm": 0.4,
+     "speed_mm_s": 100.0,
+     "walls": 4,
+     "infill_percent": 40.0
+    },
+    {
+     "layer_height_mm": 0.4,
+     "speed_mm_s": 100.0,
+     "walls": 3,
+     "infill_percent": 25.0
+    },
+    {
+     "layer_height_mm": 0.4,
+     "speed_mm_s": 100.0,
+     "walls": 3,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.4,
+     "speed_mm_s": 100.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.48,
+     "speed_mm_s": 100.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.56,
+     "speed_mm_s": 100.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    }
+   ],
+   "leastPlastic": [
+    {
+     "layer_height_mm": 0.24,
+     "speed_mm_s": 100.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.28,
+     "speed_mm_s": 100.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.32,
+     "speed_mm_s": 100.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.4,
+     "speed_mm_s": 100.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.4,
+     "speed_mm_s": 100.0,
+     "walls": 2,
+     "infill_percent": 10.0
+    },
+    {
+     "layer_height_mm": 0.4,
+     "speed_mm_s": 100.0,
+     "walls": 2,
+     "infill_percent": 5.0
+    }
+   ]
+  }
+ },
+ {
+  "printer": "Bambu Lab A1 0.4 nozzle",
+  "filament": "Generic PLA",
+  "nozzle_mm": 0.4,
+  "defaults": {
+   "settings": {
+    "layer_height_mm": 0.2,
+    "speed_mm_s": 270.0,
+    "walls": 2,
+    "infill_percent": 15.0,
+    "nozzle_c": 220.0,
+    "bed_c": 65.0,
+    "supports": "off",
+    "bed_grip": "auto"
+   },
+   "wall_line_mm": 0.435,
+   "filament_g_cm3": 1.24,
+   "max_flow_mm3_s": 12.0,
+   "max_speed_mm_s": 500.0
+  },
+  "ladders": {
+   "balanced": [
+    {
+     "layer_height_mm": 0.12,
+     "speed_mm_s": 270.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.14,
+     "speed_mm_s": 270.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.16,
+     "speed_mm_s": 270.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.2,
+     "speed_mm_s": 270.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.24,
+     "speed_mm_s": 270.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.24,
+     "speed_mm_s": 270.0,
+     "walls": 2,
+     "infill_percent": 10.0
+    },
+    {
+     "layer_height_mm": 0.28,
+     "speed_mm_s": 270.0,
+     "walls": 2,
+     "infill_percent": 10.0
+    }
+   ],
+   "looks": [
+    {
+     "layer_height_mm": 0.12,
+     "speed_mm_s": 270.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.14,
+     "speed_mm_s": 270.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.16,
+     "speed_mm_s": 270.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.2,
+     "speed_mm_s": 270.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.2,
+     "speed_mm_s": 270.0,
+     "walls": 2,
+     "infill_percent": 10.0
+    },
+    {
+     "layer_height_mm": 0.24,
+     "speed_mm_s": 270.0,
+     "walls": 2,
+     "infill_percent": 10.0
+    },
+    {
+     "layer_height_mm": 0.24,
+     "speed_mm_s": 270.0,
+     "walls": 2,
+     "infill_percent": 5.0
+    }
+   ],
+   "strength": [
+    {
+     "layer_height_mm": 0.2,
+     "speed_mm_s": 270.0,
+     "walls": 4,
+     "infill_percent": 40.0
+    },
+    {
+     "layer_height_mm": 0.2,
+     "speed_mm_s": 270.0,
+     "walls": 3,
+     "infill_percent": 25.0
+    },
+    {
+     "layer_height_mm": 0.2,
+     "speed_mm_s": 270.0,
+     "walls": 3,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.2,
+     "speed_mm_s": 270.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.24,
+     "speed_mm_s": 270.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.28,
+     "speed_mm_s": 270.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    }
+   ],
+   "leastPlastic": [
+    {
+     "layer_height_mm": 0.12,
+     "speed_mm_s": 270.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.14,
+     "speed_mm_s": 270.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.16,
+     "speed_mm_s": 270.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.2,
+     "speed_mm_s": 270.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.2,
+     "speed_mm_s": 270.0,
+     "walls": 2,
+     "infill_percent": 10.0
+    },
+    {
+     "layer_height_mm": 0.2,
+     "speed_mm_s": 270.0,
+     "walls": 2,
+     "infill_percent": 5.0
+    }
+   ]
+  }
+ },
+ {
+  "printer": "Prusa CORE One 0.4 nozzle",
+  "filament": "Prusa Generic PLA",
+  "nozzle_mm": 0.4,
+  "defaults": {
+   "settings": {
+    "layer_height_mm": 0.2,
+    "speed_mm_s": 200.0,
+    "walls": 2,
+    "infill_percent": 15.0,
+    "nozzle_c": 220.0,
+    "bed_c": 60.0,
+    "supports": "off",
+    "bed_grip": "auto"
+   },
+   "wall_line_mm": 0.45,
+   "filament_g_cm3": 1.24,
+   "max_flow_mm3_s": 15.0,
+   "max_speed_mm_s": 350.0
+  },
+  "ladders": {
+   "balanced": [
+    {
+     "layer_height_mm": 0.12,
+     "speed_mm_s": 200.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.14,
+     "speed_mm_s": 200.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.16,
+     "speed_mm_s": 200.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.2,
+     "speed_mm_s": 200.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.24,
+     "speed_mm_s": 200.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.24,
+     "speed_mm_s": 200.0,
+     "walls": 2,
+     "infill_percent": 10.0
+    },
+    {
+     "layer_height_mm": 0.28,
+     "speed_mm_s": 200.0,
+     "walls": 2,
+     "infill_percent": 10.0
+    }
+   ],
+   "looks": [
+    {
+     "layer_height_mm": 0.12,
+     "speed_mm_s": 200.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.14,
+     "speed_mm_s": 200.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.16,
+     "speed_mm_s": 200.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.2,
+     "speed_mm_s": 200.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.2,
+     "speed_mm_s": 200.0,
+     "walls": 2,
+     "infill_percent": 10.0
+    },
+    {
+     "layer_height_mm": 0.24,
+     "speed_mm_s": 200.0,
+     "walls": 2,
+     "infill_percent": 10.0
+    },
+    {
+     "layer_height_mm": 0.24,
+     "speed_mm_s": 200.0,
+     "walls": 2,
+     "infill_percent": 5.0
+    }
+   ],
+   "strength": [
+    {
+     "layer_height_mm": 0.2,
+     "speed_mm_s": 200.0,
+     "walls": 4,
+     "infill_percent": 40.0
+    },
+    {
+     "layer_height_mm": 0.2,
+     "speed_mm_s": 200.0,
+     "walls": 3,
+     "infill_percent": 25.0
+    },
+    {
+     "layer_height_mm": 0.2,
+     "speed_mm_s": 200.0,
+     "walls": 3,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.2,
+     "speed_mm_s": 200.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.24,
+     "speed_mm_s": 200.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.28,
+     "speed_mm_s": 200.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    }
+   ],
+   "leastPlastic": [
+    {
+     "layer_height_mm": 0.12,
+     "speed_mm_s": 200.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.14,
+     "speed_mm_s": 200.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.16,
+     "speed_mm_s": 200.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.2,
+     "speed_mm_s": 200.0,
+     "walls": 2,
+     "infill_percent": 15.0
+    },
+    {
+     "layer_height_mm": 0.2,
+     "speed_mm_s": 200.0,
+     "walls": 2,
+     "infill_percent": 10.0
+    },
+    {
+     "layer_height_mm": 0.2,
+     "speed_mm_s": 200.0,
+     "walls": 2,
+     "infill_percent": 5.0
+    }
+   ]
+  }
+ }
+]
