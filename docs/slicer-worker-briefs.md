@@ -294,7 +294,8 @@ undo; the panel swap; the matrix sent matches what is drawn.
 3. **Showing them:** the worst one beside the result, the rest a tap away. A word and an icon as well as the colour. The settings that cause one are marked where they are.
 4. **Red asks before saving:** "Print anyway". Blocked stays blocked, as today.
 5. **Best way up:** a button that asks `/slicer/orient`, slices each answer, and shows them side by side: time, plastic, supports or not. Picking one is one undo step. Only when `/health` lists `slicer.send`.
-6. The words follow section 6: "likely", never "will". No warning at all on the profile's own settings for a plain box, or people learn to ignore them.
+6. `slicer_screen_test` checks eight sizes for overflow: add the messages there. `test/support/fake_slicer.dart` is a made-up server.
+7. The words follow section 6: "likely", never "will". No warning at all on the profile's own settings for a plain box, or people learn to ignore them.
 
 **Tests:** each rule just inside and just outside its limit; the Ender's own defaults with the bracket give only "supports needed"; missing figures never crash or warn; fixes clear their warning; ways up with 0, 1 and 4 answers, cancelled half way, and
 with the queue full.
@@ -311,7 +312,7 @@ with the queue full.
 
 **Goal.** Drag one slider, or type a time, and the settings follow, with real times. **Not yours:** the warnings' limits (C1).
 
-**Read:** `docs/slicer-scope.md` section 6, "The print time slider". The code in `client/lib/slicer/`, C1's rules first. `backend/app/slicer/jobs.py`.
+**Read:** `docs/slicer-scope.md` section 6, "The print time slider". The code in `client/lib/slicer/`, C1's rules first (the slider goes at the top of `_panel` in `slicer_screen.dart`, where B1 left a comment). `backend/app/slicer/jobs.py`.
 
 **Build**
 
@@ -321,11 +322,13 @@ with the queue full.
    the stop chosen.
 3. **The queue must stay free for people.** It holds 10 jobs, one running at a time, for everybody. Add `background: true` to `POST /slicer/jobs`: such a job runs only when nothing else waits, gives way (stopped and tried again later) when a normal
    one arrives, and at most 8 may wait per server. Slicing the same thing the user then asks for must not be done twice. An older server has no such field, and answers it with `bad_request`: then slice only the stop chosen. Check that first.
-4. **The track is coloured** by C1's worst warning at each stop, with a mark as well as a colour.
-5. **Locks:** typing or changing a setting by hand locks it, shown with a padlock; the slider works round it. Tap the padlock to hand it back. If everything is locked, the slider says so.
-6. **Type a target time:** picks the nearest stop, and says so when it cannot be reached.
-7. Temperature is not moved by any ladder in this version. The scope allows it "only if the flow needs it": leave it out, and say so.
-8. Leaving the screen, or changing the part, stops what is being sliced ahead.
+4. **Answer `POST /slicer/jobs` at once.** Today the server checks every triangle first (10.7 s for 4 million, on a PC), and if the connection drops meanwhile the app never learns the job's id and cannot stop it. Check the model inside the job
+   instead; the same error codes then come from the job. The app already reads errors from both places: confirm it.
+5. **The track is coloured** by C1's worst warning at each stop, with a mark as well as a colour.
+6. **Locks:** typing or changing a setting by hand locks it, shown with a padlock; the slider works round it. Tap the padlock to hand it back. If everything is locked, the slider says so.
+7. **Type a target time:** picks the nearest stop, and says so when it cannot be reached.
+8. Temperature is not moved by any ladder in this version. The scope allows it "only if the flow needs it": leave it out, and say so.
+9. Leaving the screen, or changing the part, stops what is being sliced ahead.
 
 **Tests:** every stop of every ladder is inside the server's limits for the Ender, for a 0.2 and a 0.8 mm nozzle, and for a fast printer; times go down along each ladder for the bracket and the cube (a real-Orca test in `backend/tests`, marked like
 A's); locks; targets out of reach; late answers for an old part ignored; two apps at once, where the normal job goes first.
