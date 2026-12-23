@@ -87,6 +87,20 @@ micromamba run -n didsa python -c "import importlib.metadata as m; print(m.versi
 
 The last line must print `1.0.6+didsa.2`.
 
+## The slicer (OrcaSlicer)
+
+The Docker image includes [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) 2.4.2 (AGPL-3.0, a separate program the backend starts for one
+job at a time), so the app can turn a model into G-code for a 3D printer. It adds about 650 MB to the image (measured on x86-64). Its licence and
+a link to its source are in `/opt/slicer/orca` in the image.
+
+- **Without it:** `docker compose -f docker-compose.example.yml build --build-arg WITH_SLICER=0 cad-backend`, then `up -d cad-backend` without
+  `--build`. Everything else works as before, and the app says the server has no slicer.
+- **Limits,** as environment variables of the backend: `SLICER_TIME_LIMIT_S` (300), `SLICER_MEMORY_LIMIT_MB` (1536) and `SLICER_DISK_LIMIT_MB`
+  (2048, for models and G-code, which are deleted an hour after they were last used).
+- **On Ubuntu 24.04 without Docker** (a cloud session too), as root: `backend/install_orca.sh`, then `export ORCA_SLICER_DIR=/opt/orca-slicer`
+  before starting the backend.
+- **On a phone (Termux)** there is no slicer for now.
+
 ## A conda environment by hand (Linux)
 
 ```

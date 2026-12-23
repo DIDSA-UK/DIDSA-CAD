@@ -15,6 +15,8 @@ from app.auth import verify_access  # noqa: E402
 from app.document.router import router as document_router  # noqa: E402
 from app.session_hooks import SessionHooks  # noqa: E402
 from app.sketch.router import router as sketch_router  # noqa: E402
+from app.slicer import engine as slicer_engine  # noqa: E402
+from app.slicer.router import router as slicer_router  # noqa: E402
 
 # Applied at the app level (not per-router) so every route - including
 # /health - requires the API key. /health is included deliberately:
@@ -36,6 +38,7 @@ app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)
 app.add_middleware(SessionHooks)
 app.include_router(sketch_router)
 app.include_router(document_router)
+app.include_router(slicer_router)
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -99,6 +102,8 @@ API_FEATURES = [
 def health() -> dict:
     box = BRepPrimAPI_MakeBox(10.0, 10.0, 10.0).Shape()
     body = {"status": "ok", "occt_shape_valid": not box.IsNull(), "git_branch": _GIT_BRANCH, "api_features": API_FEATURES}
+    if slicer_engine.find():  # OrcaSlicer is in this image (docs/slicer-scope.md); without it every /slicer address but /slicer/info answers 503
+        body["api_features"] = [*body["api_features"], "slicer"]
     # The project store (`project-store/`, docs/shared-storage-scope.md) is a different service; the backend only says where it
     # is, when told (PROJECT_STORE_URL: its public address, never its key). It never reads or writes a project file itself.
     store_url = os.environ.get("PROJECT_STORE_URL", "").strip()

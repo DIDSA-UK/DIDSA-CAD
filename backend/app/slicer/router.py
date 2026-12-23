@@ -1,0 +1,187 @@
+"""`/slicer`: slicing on the server (the API is agreed in docs/slicer-worker-briefs.md). Not tied to a document or a session."""
+
+import json
+import threading
+from dataclasses import asdict
+
+from fastapi import APIRouter, Request, Response
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse
+
+from app.slicer import engine, jobs, settings
+from app.slicer.errors import SlicerError
+
+_MAX_REQUEST_BYTES = 1024 * 1024
+_lock = threading.Lock()
+_slicer: jobs.Slicer | None = None
+
+router = APIRouter(prefix="/slicer", tags=["slicer"])
+
+
+def get_slicer() -> jobs.Slicer:
+    """The one slicer of this server, made when first needed. SlicerError when Orca is not installed."""
+    global _slicer
+    orca = engine.find()
+    with _lock:
+        if orca is None:
+            raise SlicerError("not_installed", "This server was set up without a slicer.")
+        if _slicer is None or _slicer.orca != orca:
+            _slicer = jobs.Slicer(orca)
+        return _slicer
+
+
+def reset() -> None:
+    """Stops everything and forgets it (tests)."""
+    global _slicer
+    with _lock:
+        old, _slicer = _slicer, None
+    if old:
+        old.close()
+
+
+@router.get("/info")
+def info() -> dict:
+    orca = engine.find()
+    version = orca.version if orca else None
+    return {
+        "available": orca is not None,
+        "engine": "OrcaSlicer",
+        "version": version,
+        "licence": "AGPL-3.0",
+        "source_url": engine.SOURCE_URL.format(version=version) if version else "https://github.com/OrcaSlicer/OrcaSlicer",
+    }
+
+
+@router.get("/printers")
+def printers() -> list[dict]:
+    try:
+        found = get_slicer().library.printers().values()
+    except SlicerError as exc:
+        raise exc.http() from None
+    return [{"id": p.id, "maker": p.maker, "name": p.name, "nozzle_mm": p.nozzle_mm, "checked": p.checked} for p in found]
+
+
+@router.get("/printers/{printer_id}")
+def printer(printer_id: str) -> dict:
+    try:
+        library = get_slicer().library
+        p = library.printer(printer_id)
+        qualities, default = library.qualities(p)
+    except SlicerError as exc:
+        raise exc.http() from None
+    return {
+        "id": p.id,
+        "maker": p.maker,
+        "name": p.name,
+        "nozzle_mm": p.nozzle_mm,
+        "outline": p.outline,
+        "excluded": p.excluded,
+        "height_mm": p.height_mm,
+        "max_nozzle_c": p.limits.max_nozzle_c,
+        "max_bed_c": p.limits.max_bed_c,
+        "limits_confirmed": p.limits.confirmed,
+        "qualities": [{"id": q.id, "name": q.name, "layer_height_mm": q.layer_height_mm} for q in qualities],
+        "default_quality": default,
+    }
+
+
+@router.get("/printers/{printer_id}/filaments")
+def filaments(printer_id: str) -> list[dict]:
+    try:
+        library = get_slicer().library
+        found = library.filaments(library.printer(printer_id))
+    except SlicerError as exc:
+        raise exc.http() from None
+    return [{"id": f.id, "name": f.name, "type": f.type, "nozzle_low_c": f.nozzle_low_c, "nozzle_high_c": f.nozzle_high_c} for f in found]
+
+
+@router.get("/defaults")
+def defaults(printer: str = "", filament: str = "", quality: str = "") -> dict:
+    try:
+        library = get_slicer().library
+        p = library.printer(printer)
+        profiles = jobs.chosen_profiles(library, p, library.filament(p, filament), library.quality(p, quality))
+        chosen = settings.defaults(profiles)
+    except SlicerError as exc:
+        raise exc.http() from None
+    return {
+        "settings": asdict(chosen),
+        "wall_line_mm": settings.wall_line_mm(profiles.process, p.nozzle_mm),
+        "filament_g_cm3": settings.number(profiles.filament.get("filament_density")) or 1.24,
+    }
+
+
+async def _read_body(request: Request, most: int, write) -> None:
+    """Hands the body on piece by piece and stops as soon as it is too long."""
+    size = 0
+    async for piece in request.stream():
+        size += len(piece)
+        if size > most:
+            raise SlicerError("too_large", f"That is more than the {most // (1024 * 1024)} MB the slicer takes.")
+        write(piece)
+
+
+@router.post("/models")
+async def add_model(request: Request) -> dict:
+    path = None
+    try:
+        slicer = await run_in_threadpool(get_slicer)
+        path = await run_in_threadpool(slicer.upload_path)
+        with open(path, "wb") as f:
+            await _read_body(request, jobs.MAX_MODEL_BYTES, f.write)
+        model = await run_in_threadpool(slicer.add_model, path)
+    except SlicerError as exc:
+        raise exc.http() from None
+    finally:
+        if path:
+            path.unlink(missing_ok=True)  # also when the sender went away half way
+    return {"model_id": model.id, "triangles": model.info.triangles, "size_mm": model.info.size_mm, "closed": model.info.closed}
+
+
+@router.post("/jobs")
+async def add_job(request: Request) -> dict:
+    # Read by hand, not by a model class, so that every mistake is answered in the slicer's own error shape.
+    def submit(body: bytes) -> jobs.Job:
+        slicer = get_slicer()
+        try:
+            order = json.loads(body)
+        except (ValueError, RecursionError):
+            raise SlicerError("bad_request", "The request is not in a form the slicer can read.") from None
+        return slicer.submit(slicer.prepare(order))
+
+    try:
+        body = bytearray()
+        await _read_body(request, _MAX_REQUEST_BYTES, body.extend)
+        job = await run_in_threadpool(submit, bytes(body))
+    except SlicerError as exc:
+        raise exc.http() from None
+    return {"job_id": job.id}
+
+
+@router.get("/jobs/{job_id}")
+def job(job_id: str) -> dict:
+    try:
+        found = get_slicer().job(job_id)
+    except SlicerError as exc:
+        raise exc.http() from None
+    return {"state": found.state, "error": found.error, "result": found.result}
+
+
+@router.get("/jobs/{job_id}/gcode")
+def gcode(job_id: str) -> FileResponse:
+    try:
+        found = get_slicer().job(job_id)
+        if found.state != "done":
+            raise SlicerError("not_ready", "This job has no file to give: it is not finished, or it did not work.")
+    except SlicerError as exc:
+        raise exc.http() from None
+    return FileResponse(found.gcode, media_type="text/x-gcode", filename="part.gcode")
+
+
+@router.delete("/jobs/{job_id}", status_code=204)
+def delete_job(job_id: str) -> Response:
+    try:
+        get_slicer().delete(job_id)
+    except SlicerError as exc:
+        raise exc.http() from None
+    return Response(status_code=204)
