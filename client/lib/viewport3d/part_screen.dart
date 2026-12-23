@@ -60,6 +60,12 @@ import 'component_gizmo.dart';
 import 'component_selection_toolbar.dart';
 import 'edge_fade_scroll_row.dart';
 import '../home/home_screen.dart';
+import '../home/home_theme.dart' show pushHomeRoute;
+import '../slicer/design_link.dart';
+import '../slicer/incoming.dart';
+import '../slicer/send_from_design.dart';
+import '../slicer/slicer_api.dart' show kModelFilesFeature, kSendFeature;
+import '../slicer/slicer_screen.dart';
 import '../didsa_logo_button.dart';
 import '../gear/bevel_design_screen.dart';
 import '../gear/gear_chain_design_screen.dart';
@@ -2410,6 +2416,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _splitActive ||
       _shellActive ||
       _deleteBodyActive ||
+      _sending != null ||
       _scaleBodyActive ||
       _moveBodyActive ||
       _deleteFaceActive ||
@@ -3089,6 +3096,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _mergeActive ||
       _booleanActive ||
       _deleteBodyActive ||
+      _sending != null ||
       _scaleBodyActive ||
       _moveBodyActive ||
       _deleteFaceActive ||
@@ -3135,6 +3143,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
           !_mergeActive &&
           !_booleanActive &&
           !_deleteBodyActive &&
+          _sending == null &&
           !_scaleBodyActive &&
           !_moveBodyActive &&
           !_deleteFaceActive &&
@@ -3179,6 +3188,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       !_mergeActive &&
       !_booleanActive &&
       !_deleteBodyActive &&
+      _sending == null &&
       !_scaleBodyActive &&
       !_moveBodyActive &&
       !_deleteFaceActive &&
@@ -3322,6 +3332,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _booleanActive ||
       _splitActive ||
       _deleteBodyActive ||
+      _sending != null ||
       _scaleBodyActive ||
       _moveBodyActive ||
       _deleteFaceActive ||
@@ -3495,6 +3506,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     // Select Other open: a viewport tap only closes it (it is not a pick). Its own row picks close first, then toggle.
     if (_selectOtherSheetOpen) {
       _closeSelectOther();
+      return;
+    }
+    if (_sending case final sending?) {
+      sending.tapped(entity, _focusStack?.currentOccurrencePath ?? const []);
       return;
     }
     // The orientation step's Pick origin: a corner, a Sketch Point or a circle sets the Sketch's origin.
@@ -13926,8 +13941,57 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     }
   }
 
+  // ----- Send to slicer (`docs/slicer-scope.md`; the list and its panel are in `slicer/send_from_design.dart`)
+
+  /// What the slicer knows this document by, while it is open.
+  OpenDesign? _design;
+  SendSession? _sending;
+
+  bool get _sendOffered {
+    _movesOffered; // asks for the features once
+    final f = _apiFeatureSet;
+    return f != null && f.contains(kSendFeature) && f.contains(kModelFilesFeature);
+  }
+
+  Future<void> _openSendToSlicer() async {
+    final part = _part, design = _design;
+    if (part == null || design == null || _sending != null) return;
+    final session = SendSession(design, () async {
+      final mesh = await _api.getAssemblyMesh(part.id);
+      return sendableBodies(mesh, rootName: part.name, names: _selectionBodyNames, hiddenPaths: _hiddenRowPaths());
+    })
+      ..addListener(_onSendChanged);
+    setState(() {
+      _sending = session;
+      _selectionMode = true;
+      _toolbarOpen = false;
+      _featureTreeVisible = false;
+      _selectionFilterOverrides.push(SendSession.filter);
+    });
+  }
+
+  void _onSendChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _closeSendToSlicer() {
+    if (_sending == null) return;
+    setState(() {
+      _sending!.dispose();
+      _sending = null;
+      _selectionFilterOverrides.pop();
+    });
+  }
+
+  void _toSlicer(SlicerIncoming? sent) {
+    _closeSendToSlicer();
+    unawaited(pushHomeRoute<void>(context, (_) => SlicerScreen(incoming: sent)));
+  }
+
   @override
   void dispose() {
+    if (OpenDesign.current == _design) OpenDesign.current = null;
+    _sending?.dispose();
     // X4 (F7): an Edit Mate panel left open ends as a Cancel (the awaiting handler checks `mounted` and stops).
     final editDone = _mateEditDone;
     if (editDone != null && !editDone.isCompleted) editDone.complete(false);
@@ -13982,6 +14046,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         debugPrint('[PartScreen] createPart done: ${part.id}');
       }
       _part = part;
+      OpenDesign.current = _design = OpenDesign(part.id, name: _displayPartName);
       // The root's file is where this screen was opened from, when it was opened from a project.
       if (widget.initialRelativePathByPartId.containsKey(part.id)) _rootFileRoot = widget.initialProjectRoot;
       // The key the document opened with: the first tree answer restores what is stored under it and writes nothing back; a key change before
@@ -31230,6 +31295,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (_toolbarOpen && !_desktopLayout) {
       // The phone layout's Menu panel is a short-lived overlay: Back closes it before anything else.
       setState(() => _toolbarOpen = false);
+    } else if (_sending != null) {
+      _closeSendToSlicer();
     } else if (_mateEditDone != null && !_mateEditDone!.isCompleted) {
       // E3 (P-6): Back cancels Edit Mate's panel, as it dismissed the dialog the phone had.
       _mateEditDone!.complete(false);
@@ -31483,6 +31550,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                         _mergeActive ||
                         _booleanActive ||
                         _deleteBodyActive ||
+                        _sending != null ||
                         _scaleBodyActive ||
                         _moveBodyActive ||
                         _deleteFaceActive ||
@@ -31733,6 +31801,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
             if (_remote != null) item('Copy this project to cloud storage…', idle(_onCopyToServerPressed)),
             const Divider(height: 1),
             item('Export…', idle(_exportPart)),
+            if (_sendOffered) item('Send to slicer…', idle(_openSendToSlicer)),
             item('Import geometry…', idle(_importGeometry)),
             const Divider(height: 1),
             item('Part properties…', idle(_openPartProperties)),
@@ -32155,6 +32224,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                     !_booleanActive &&
                     !_splitActive &&
                     !_deleteBodyActive &&
+                    _sending == null &&
                     !_scaleBodyActive &&
                     !_moveBodyActive &&
                     !_deleteFaceActive &&
@@ -34212,7 +34282,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                   // throughout, see floatingActionButton below) can toggle
                   // it either way from there, same as any other time.
                   selectionMode: _viewportSelectionMode,
-                  selectedEntities: _selectedEntities,
+                  selectedEntities: _sending?.lit(_focusStack?.currentOccurrencePath ?? const []) ?? _selectedEntities,
                   highlightedInstanceKeys: _treeHighlightKeys(),
                   highlightOwnBodies: _treeHighlightOwnBodies,
                   // Drawn see-through while selected, never picked (`hidden_selection.dart`).
@@ -34431,6 +34501,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                         onCopyToServer: _remote == null ? null : _onCopyToServerPressed,
                         onStartNew: _startNewPart,
                         onExportPart: _exportPart,
+                        onSendToSlicer: _sendOffered ? _openSendToSlicer : null,
                         onImportGeometry: _importGeometry,
                         onPartProperties: _openPartProperties,
                         onConnectHeadset: _openHeadsetPairing,
@@ -34579,6 +34650,17 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                       selectedEntities: _selectedEntities,
                       bodyNames: _selectionBodyNames,
                       onDone: _closeMeasure,
+                    ),
+                  ),
+                if (_sending case final sending?)
+                  Positioned.fill(
+                    key: const ValueKey('send-panel-slot'),
+                    child: SendPanel(
+                      session: sending,
+                      rolledBack: _barExcludedByPart[_part?.id]?.length ?? 0,
+                      onSend: () => _toSlicer(sending.toSend),
+                      onOpenSlicer: () => _toSlicer(null),
+                      onCancel: _closeSendToSlicer,
                     ),
                   ),
                 if (_appearanceOpen)
