@@ -3,7 +3,8 @@
     python -m app.slicer.gcode_check part.gcode --outline 0,0 220,0 220,220 0,220 --height 250 --max-nozzle 260 --max-bed 110
 
 It follows every move. A problem is: moving before homing, printing before the nozzle and bed were waited for, leaving the printer's
-volume, a temperature over the limit, printing nothing, or ending with a heater on.
+volume, a temperature over the limit, printing nothing, or ending with a heater on. For a printer of the user's own also: moving faster than it may,
+and start or end code, which was written for another printer, that moves beyond this one's plate.
 
 Over a third of printers do some of this in macros stored in the printer, which the file only names. Their files come out as `partial`:
 nothing wrong found, but not everything could be seen. Moves and temperatures that are in the file are still checked.
@@ -15,6 +16,7 @@ import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
+from app.slicer.limits import HARDEST_CHAMBER_C
 from app.slicer.words import BODY_MARK, CODE, END_MARK, MAKER_MARK, START_MARK, macro_in
 
 _SLACK_MM = 0.02
@@ -25,6 +27,10 @@ _PARTS = {START_MARK: "start", BODY_MARK: "body", MAKER_MARK: "maker", END_MARK:
 _HEATER = re.compile(r"HEATER\s*=\s*\"?([A-Z_]+)(\d*)")
 _BEDS = ("BED", "PLATE")
 _NOZZLES = ("EXTRUDER", "HOTEND", "NOZZLE", "TOOL")
+_CHAMBERS = ("CHAMBER",)
+# Other ways to heat, which we do not follow: none of Orca's printers uses them. M568 sets a tool's two temperatures, M303 lets the printer tune a heater.
+_HEATS_UNSEEN = ("M303", "M568")
+_LIFT_MM = 15  # how far above the highest print a printer's own end code may lift the nozzle, on a printer of the user's own
 
 
 @dataclass
@@ -147,9 +153,13 @@ def check(
     klipper_like: bool = False,
     macros_expected: bool = False,
     tick: Callable[[], None] | None = None,
+    max_chamber: float = HARDEST_CHAMBER_C,
+    fastest: float | None = None,
+    strict: bool = False,
 ) -> Report:
     """`excluded`: areas nothing may be printed on. `klipper_like`: G90 / G91 leave the extruder alone. `macros_expected`: the printer's profile is known to hide steps in macros.
-    `tick` is called now and then, and may raise to stop."""
+    `tick` is called now and then, and may raise to stop. `fastest`: the most mm/s the print may move at. `strict`: the maker's own code was written for
+    another plate, so it has no business beyond this one's."""
     volume, report = _Volume(outline, height), Report()
     kept_clear = [_KeptClear([tuple(p) for p in area]) for area in excluded]
     pos, e = [0.0, 0.0, 0.0], 0.0
@@ -160,7 +170,8 @@ def check(
     moved_early = False
     nozzles: dict[int, float] = {}  # what each is set to, and what it was last waited for at
     nozzles_waited: dict[int, float] = {}
-    bed = bed_waited = 0.0
+    bed = bed_waited = chamber = 0.0
+    feed = 0.0
     warm: set[int] = set()  # nozzles that were ready when the print itself began to use them; later changes are not waited for
     tool, printed, part, macro_in_start, macro_in_end = 0, 0.0, "body", False, False
     n = 0
@@ -192,6 +203,12 @@ def check(
             bad(f"sets the bed to {value:g} C, over the limit of {max_bed:g} C")
         bed = value
 
+    def set_chamber(value: float) -> None:
+        nonlocal chamber
+        if value > max_chamber:
+            bad(f"sets the chamber to {value:g} C, over the limit of {max_chamber:g} C")
+        chamber = value
+
     for n, raw in enumerate(lines, 1):
         if tick and n % 20000 == 0:
             tick()
@@ -211,9 +228,12 @@ def check(
             name = line.split()[0].upper()
             if name == "TURN_OFF_HEATERS":  # Klipper's own, not a stored macro
                 nozzles = dict.fromkeys([*nozzles, tool], 0.0)  # off, not unknown: what was waited for before no longer counts
-                bed = 0.0
+                bed = chamber = 0.0
                 continue
             if name == "SET_HEATER_TEMPERATURE":  # so is this
+                if any(c in line.upper() for c in _CHAMBERS):
+                    set_chamber(next((float(v) for k, v in _MACRO_VALUE.findall(line) if k.upper() == "TARGET"), 0.0))
+                    continue
                 heater = _HEATER.search(line.upper())
                 target = next((float(v) for k, v in _MACRO_VALUE.findall(line) if k.upper() == "TARGET"), 0.0)
                 if heater and heater[1] == "HEATER_BED":
@@ -226,8 +246,11 @@ def check(
             for name, value in _MACRO_VALUE.findall(line):
                 name, value = name.upper(), float(value)
                 heater = line.upper() if name in ("TARGET", "S", "TEMP") else name
-                if name in ("TARGET", "S", "TEMP") or "TEMP" in name or name in _BEDS + _NOZZLES:
-                    if any(b in heater for b in _BEDS):
+                if name in ("TARGET", "S", "TEMP") or "TEMP" in name or name in _BEDS + _NOZZLES + _CHAMBERS:
+                    if any(c in heater for c in _CHAMBERS):
+                        if value > max_chamber:
+                            bad(f"sets the chamber to {value:g} C, over the limit of {max_chamber:g} C")
+                    elif any(b in heater for b in _BEDS):
                         if value > max_bed:
                             bad(f"sets the bed to {value:g} C, over the limit of {max_bed:g} C")
                     elif any(w in heater for w in _NOZZLES) and value > max_nozzle:
@@ -236,7 +259,12 @@ def check(
         code = f"{found[1].upper()}{int(found[2])}" + (f".{found[3]}" if found[3] else "")
         words = {k.upper(): float(v) for k, v in _WORD.findall(line[found.end() :])}
 
-        if code in ("G0", "G1", "G2", "G3"):
+        if code in _HEATS_UNSEEN:
+            bad(f"heats the printer in a way we cannot check ({code})")
+        elif code in ("G0", "G1", "G2", "G3"):
+            feed = words.get("F", feed / scale) * scale
+            if fastest and part == "body" and feed > fastest * 60 * 1.01 + 1 and any(a in words for a in "XYZ"):
+                bad(f"moves at {feed / 60:.0f} mm/s, faster than the {fastest:g} mm/s this printer may")
             new = list(pos)
             moves = False
             for i, axis in enumerate("XYZ"):
@@ -287,6 +315,12 @@ def check(
                         where = f"to X{x:.1f} Y{y:.1f} Z{z:.1f}"
                         if part == "body":
                             report.problems.setdefault("leaves the plate", (n, where))
+                        elif strict and not (
+                            # Only higher than the highest print, as when the nozzle is lifted clear at the end.
+                            volume.holds(x if known[0] and level else outline[0][0], y if known[1] and level else outline[0][1], 0.0)
+                            and 0 <= z <= height + _LIFT_MM
+                        ):
+                            report.problems.setdefault("has start or end code for another printer", (n, where))
                         else:
                             # The maker's own code: a waste chute beside the plate, or lifting clear of a tall part.
                             unseen("the printer's own code moves beyond the plate")
@@ -344,6 +378,10 @@ def check(
                 set_bed(value)
             if code == "M190":
                 bed_waited = bed
+        elif code in ("M141", "M191"):
+            value = words.get("S", words.get("R"))
+            if value is not None:
+                set_chamber(value)
 
     if not printed:
         n = 0
@@ -353,7 +391,7 @@ def check(
         unseen(what) if macros_expected or macro_in_start else bad(what)
     elif moved_early:
         unseen("the printer's own start code moves before homing")
-    if bed or any(nozzles.values()):
+    if bed or chamber or any(nozzles.values()):
         what = "ends with a heater on"
         unseen(what) if macro_in_end else bad(what)
     if macros_expected:
@@ -369,6 +407,11 @@ def explain(problems: dict) -> str:
             f"The print would leave the plate ({where[1]}). The outline, bed grip or supports around the part need more room: "
             "move it away from the edge, or turn them off."
         )
+    if what == "has start or end code for another printer":
+        return (
+            f"The start or end code would move the nozzle beyond this printer's plate ({where[1]}). It belongs to the printer that yours is based on: "
+            "base yours on another one, with a plate about as large or smaller."
+        )
     if what == "prints on an area kept clear":
         return f"The outline, bed grip or supports around the part would be printed on an area this printer keeps clear ({where[1]}). Move the part, or turn them off."
     return f"The file was not safe to print, so it was thrown away: it {what}."
@@ -381,11 +424,12 @@ def main() -> int:
     ap.add_argument("--height", type=float, required=True)
     ap.add_argument("--max-nozzle", type=float, required=True)
     ap.add_argument("--max-bed", type=float, required=True)
+    ap.add_argument("--max-chamber", type=float, default=HARDEST_CHAMBER_C)
     ap.add_argument("--klipper", action="store_true")
     a = ap.parse_args()
     with open(a.file, encoding="utf-8", errors="replace") as f:
         report = check(
-            f, [[float(v) for v in p.split(",")] for p in a.outline], a.height, a.max_nozzle, a.max_bed, klipper_like=a.klipper
+            f, [[float(v) for v in p.split(",")] for p in a.outline], a.height, a.max_nozzle, a.max_bed, klipper_like=a.klipper, max_chamber=a.max_chamber
         )
     for what, line in report.problems.items():
         print(f"PROBLEM: {what} (line {line})")

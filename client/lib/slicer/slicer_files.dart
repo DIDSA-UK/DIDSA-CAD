@@ -1,6 +1,7 @@
 /// Getting files in and out: choosing a model, saving and sharing the finished print file.
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -8,6 +9,16 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../storage/picked_file.dart';
+
+/// Asks for a small file, such as a printer somebody sent, and gives its text. Null when the user changed their mind. Throws a [FormatException]
+/// for one that is too large, or no text.
+Future<String?> pickSmallText({required int most}) async {
+  final picked = await FilePicker.pickFile(type: FileType.any);
+  if (picked == null) return null;
+  final file = File(await localPathForPickedFile(picked));
+  if (await file.length() > most) throw const FormatException('This file is too large to be a printer or a filament.');
+  return utf8.decode(await file.readAsBytes());
+}
 
 typedef PickedModel = ({String path, String name, String extension});
 
@@ -30,9 +41,9 @@ enum SaveOutcome { saved, shared, offered, cancelled }
 final bool canSharePrintFiles = !Platform.isLinux;
 
 /// Lets the user put [file] somewhere, under [name].
-Future<SaveOutcome> savePrintFile(File file, String name) async {
+Future<SaveOutcome> savePrintFile(File file, String name, {String title = 'Save the print file'}) async {
   if ((Platform.isAndroid || Platform.isIOS) && await file.length() > kMostToSaveOnPhone) return sharePrintFile(file, name);
-  final to = await FilePicker.saveFile(dialogTitle: 'Save the print file', fileName: name, bytes: await file.readAsBytes());
+  final to = await FilePicker.saveFile(dialogTitle: title, fileName: name, bytes: await file.readAsBytes());
   return to == null ? SaveOutcome.cancelled : SaveOutcome.saved;
 }
 

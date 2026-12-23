@@ -60,8 +60,8 @@ class WaysUpSearch extends ChangeNotifier {
 
   final SliceRunner runner;
   final PlatePart part;
-  final String printer;
-  final String filament;
+  final Object printer;
+  final Object filament;
   final String quality;
   final Map<String, Object> settings;
 

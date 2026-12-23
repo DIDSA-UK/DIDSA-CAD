@@ -4773,3 +4773,12 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - **Update** works again after a design was closed and opened from the same file or project folder.
 - Tests: more in `slicer_saved_test`, `slicer_design_test`, `slicer_warnings_test`, `slicer_send_screen_test`, `test_slicer_gcode_check.py`, `test_slicer_arrange.py`, `test_slicer_orca.py`. The whole route was run in the Linux app with Orca, PC and phone size.
 - Open: a phone, Windows, a Pi, and a print from it.
+
+## 2026-12-23 — All settings, and your own printers and filaments (slicer session G1)
+
+- **All settings:** 46 more under our own names, grouped and searchable, each changed one marked with a way back. Only what the user set is sent. "Hole size" is one of them.
+- **My printers, My filaments:** based on one of the server's, kept on the device, sent whole with each job, in the saved print, out and in as a small file. The user confirms a printer's size and temperatures. The start code is shown, not edited.
+- **Nothing goes above 300 °C and 120 °C,** by the form, a file, a saved print or the API. The G-code check knows an own printer's limits, follows chamber heaters, and refuses `M568` and `M303`.
+- `backend/app/slicer/more_settings.py`, `custom.py`; `client/lib/slicer/setting_table.dart`, `my_profiles.dart` and their screens.
+- Tests: `test_slicer_custom.py`, `test_slicer_orca.py` (every setting each way with the real Orca), `slicer_my_profiles_test`, `slicer_own_test`, `slicer_own_screen_test`; the live test slices the bracket in the far corner of a made-up 300 mm printer, and the Ender refuses it.
+- Open: a phone, Windows, a real printer of somebody's own, and a print. No note on small holes, and no "no supports in small sideways holes".
