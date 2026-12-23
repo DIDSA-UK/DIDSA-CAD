@@ -20,6 +20,7 @@ const _store = 'https://store.test';
 class _Net {
   bool cadUp = true;
   int cadStatus = 200;
+  bool slicer = true;
   bool storeUp = true;
   int storeStatus = 200;
   final List<String> calls = [];
@@ -28,7 +29,7 @@ class _Net {
     calls.add('${request.url.host}${request.url.path}');
     if (request.url.host == 'cad.test') {
       if (!cadUp) throw http.ClientException('down');
-      return http.Response(jsonEncode({'status': 'ok'}), cadStatus);
+      return http.Response(jsonEncode({'status': 'ok', 'api_features': ['mesh_import', if (slicer) 'slicer']}), cadStatus);
     }
     if (request.url.host == 'store.test') {
       if (!storeUp) throw http.ClientException('down');
@@ -50,7 +51,7 @@ Future<void> _prefs({bool cad = true, bool store = true, HomeStyle style = HomeS
   await HomePreferences.load();
 }
 
-Future<void> _pump(WidgetTester tester, _Net net, {Widget Function(BuildContext)? mesh, Widget Function(BuildContext)? cadTools, Widget Function(BuildContext)? vr}) async {
+Future<void> _pump(WidgetTester tester, _Net net, {Widget Function(BuildContext)? mesh, Widget Function(BuildContext)? cadTools, Widget Function(BuildContext)? vr, Widget Function(BuildContext)? slicer}) async {
   await tester.binding.setSurfaceSize(const Size(430, 900));
   addTearDown(() => tester.binding.setSurfaceSize(null));
   await tester.pumpWidget(
@@ -59,6 +60,7 @@ Future<void> _pump(WidgetTester tester, _Net net, {Widget Function(BuildContext)
         httpClient: net.client,
         meshViewerBuilder: mesh ?? (_) => const Scaffold(body: Text('mesh viewer opened')),
         toolChooserBuilder: cadTools ?? (_) => const Scaffold(body: Text('tool chooser opened')),
+        slicerBuilder: slicer ?? (_) => const Scaffold(body: Text('slicer opened')),
         headsetBuilder: vr ?? (_) => const Scaffold(body: Text('headset pairing opened')),
       ),
     ),
@@ -80,16 +82,17 @@ Color _lightColor(WidgetTester tester, String id) {
 void main() {
   group('the three styles', () {
     for (final style in HomeStyle.values) {
-      testWidgets('${style.name}: logo, the five tiles and the settings wheel', (tester) async {
+      testWidgets('${style.name}: logo, the six tiles and the settings wheel', (tester) async {
         await _prefs(style: style);
         await _pump(tester, _Net());
 
         expect(find.byKey(const ValueKey('home-logo')), findsOneWidget);
-        for (final id in ['mesh', 'cad', 'server', 'storage', 'vr']) {
+        for (final id in ['mesh', 'slicer', 'cad', 'vr', 'server', 'storage']) {
           expect(find.byKey(ValueKey('tile-$id')), findsOneWidget, reason: '$id tile');
         }
         expect(find.byKey(const ValueKey('home-settings')), findsOneWidget);
         expect(find.text('Mesh tools'), findsOneWidget);
+        expect(find.text('Slicer'), findsOneWidget);
         expect(find.text('CAD tools'), findsOneWidget);
         expect(find.text('Server'), findsWidgets);
         expect(find.text('Storage'), findsWidgets);
@@ -152,6 +155,7 @@ void main() {
         expect(find.byKey(const ValueKey('lock-cad')), findsOneWidget);
         expect(find.byKey(const ValueKey('lock-vr')), findsOneWidget);
         expect(find.byKey(const ValueKey('lock-mesh')), findsNothing);
+        expect(find.byKey(const ValueKey('lock-slicer')), findsNothing);
         expect(find.text('Not set up'), findsOneWidget);
         expect(find.text('Local folder'), findsOneWidget);
       });
@@ -181,6 +185,51 @@ void main() {
       expect(find.byKey(const ValueKey('lock-cad')), findsNothing);
       expect(find.text('Checking…'), findsWidgets);
       await tester.pump(const Duration(seconds: 4));
+    });
+  });
+
+  group('the Slicer tile', () {
+    String words(WidgetTester tester) => tester
+        .widgetList<Text>(find.descendant(of: find.byKey(const ValueKey('tile-slicer')), matching: find.byType(Text)))
+        .map((t) => t.data)
+        .join('|');
+
+    for (final (label, cad, slicer, expected) in [('a server that slices', true, true, 'Full slicer'), ('an older server', true, false, 'Needs a server'), ('no server', false, true, 'Needs a server')]) {
+      testWidgets('$label: says "$expected", beside Mesh tools, and opens', (tester) async {
+        for (final style in HomeStyle.values) {
+          await _prefs(cad: cad, style: style);
+          await tester.pumpWidget(const SizedBox());
+          await _pump(tester, _Net()..slicer = slicer);
+          expect(words(tester), contains(expected), reason: style.name);
+          expect(find.byKey(const ValueKey('lock-slicer')), findsNothing);
+          final mesh = tester.getRect(find.byKey(const ValueKey('tile-mesh'))), tile = tester.getRect(find.byKey(const ValueKey('tile-slicer')));
+          expect(tile.top, closeTo(mesh.top, 1), reason: style.name);
+          expect(tile.left, greaterThan(mesh.center.dx), reason: style.name);
+          await tester.tap(find.byKey(const ValueKey('tile-slicer')));
+          await _settle(tester);
+          expect(find.text('slicer opened'), findsOneWidget);
+        }
+      });
+    }
+
+    testWidgets('a server that does not answer: needs a server, and still opens', (tester) async {
+      await _prefs();
+      await _pump(tester, _Net()..cadUp = false);
+      expect(words(tester), contains('Needs a server'));
+      await tester.tap(find.byKey(const ValueKey('tile-slicer')));
+      await _settle(tester);
+      expect(find.text('slicer opened'), findsOneWidget);
+    });
+
+    testWidgets('a health answer in another shape is no slicer, not a failure', (tester) async {
+      for (final body in ['[]', '{"api_features": "slicer"}', 'hello']) {
+        await _prefs(store: false);
+        final controller = HomeStatusController(httpClient: MockClient((r) async => http.Response(body, 200)));
+        await controller.refresh();
+        expect(controller.value.server, ServerLight.connected, reason: body);
+        expect(controller.value.hasSlicer, isFalse, reason: body);
+        controller.dispose();
+      }
     });
   });
 
@@ -309,6 +358,18 @@ void main() {
       expect(find.byKey(const ValueKey('settings-sketcher')), findsOneWidget);
       expect(find.byKey(const ValueKey('settings-mesh-viewer')), findsOneWidget);
       expect(find.byKey(const ValueKey('settings-controls')), findsOneWidget);
+    });
+
+    testWidgets('leads to About and credits', (tester) async {
+      await _prefs(cad: false);
+      await _pump(tester, _Net());
+      await tester.tap(find.byKey(const ValueKey('home-settings')));
+      await _settle(tester);
+      await tester.ensureVisible(find.byKey(const ValueKey('settings-about')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('settings-about')));
+      await _settle(tester);
+      expect(find.byKey(const ValueKey('credit-orca')), findsOneWidget);
     });
 
     testWidgets('choosing a style changes the home screen, and is remembered', (tester) async {

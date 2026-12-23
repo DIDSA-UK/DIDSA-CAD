@@ -1,0 +1,180 @@
+// A made-up slicing server for the slicer tests. Its printers, filaments and numbers are invented: nothing here comes from a real one.
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:didsa_cad_client/config.dart';
+import 'package:didsa_cad_client/slicer/slicer_api.dart';
+import 'package:didsa_cad_client/slicer/slicer_controller.dart';
+import 'package:didsa_cad_client/slicer/slicer_part.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const testedName = 'Creality Ender-3 V2 Neo 0.4 nozzle';
+
+List<List<double>> circle(double radius, {int corners = 36}) => [
+      for (var i = 0; i < corners; i++) [radius * math.cos(2 * math.pi * i / corners), radius * math.sin(2 * math.pi * i / corners)],
+    ];
+
+class FakeSlicer {
+  /// The printers, by id: `square` first in the server's list on purpose, so that the tested one has to be moved up.
+  final Map<String, Map<String, dynamic>> printers = {
+    'square': _printer('square', 'Acme Boxy 0.6 nozzle', nozzle: 0.6, outline: [[0, 0], [300, 0], [300, 200], [0, 200]], excluded: [[[0, 0], [20, 0], [20, 30], [0, 30]]]),
+    'tested': _printer('tested', testedName, maker: 'Creality', outline: [[0, 0], [200, 0], [200, 200], [0, 200]]),
+    'round': _printer('round', 'Acme Disc 0.4 nozzle', outline: circle(100)),
+  };
+  final Map<String, bool> checked = {'square': false, 'tested': true, 'round': true};
+
+  Map<String, List<Map<String, dynamic>>> filaments = {
+    'square': [_filament('petg-b', 'Generic PETG', 'PETG', 225, 255)],
+    'tested': [_filament('abs', 'Acme ABS', 'ABS', 230, 250), _filament('pla', 'Creality Generic PLA', 'PLA', 185, 235), _filament('petg', 'Creality Generic PETG', 'PETG', 225, 255)],
+    'round': [_filament('pla-x', 'Acme Silk PLA', 'PLA', 185, 235), _filament('pla', 'Generic PLA', 'PLA', 185, 235)],
+  };
+
+  bool installed = true;
+  bool supportsNeeded = false;
+  String check = 'passed';
+  int seconds = 9600;
+
+  /// How many times a job answers "running" before it is done.
+  int runsFor = 0;
+  List<int> gcode = utf8.encode('; made up\nG28\n');
+
+  /// Answers to give instead, once each, in order: keyed by `METHOD /path` with ids left out (`GET /jobs/*`).
+  final Map<String, List<http.Response>> instead = {};
+
+  /// Answers held back until they are completed, keyed the same way.
+  final Map<String, Future<void>> hold = {};
+
+  /// Every request, as `METHOD /path`.
+  final List<String> calls = [];
+  final List<Uint8List> models = [];
+  final List<Map<String, dynamic>> orders = [];
+  final Set<String> knownModels = {};
+  final List<String> deleted = [];
+  final Map<String, int> _asked = {};
+
+  static http.Response json(Object? body, [int status = 200]) => http.Response.bytes(utf8.encode(jsonEncode(body)), status);
+
+  static http.Response refusal(String code, {String message = '', String? field, int status = 422}) =>
+      json({'detail': {'code': code, 'message': message, 'field': field}}, status);
+
+  late final MockClient client = MockClient((request) async {
+    final path = request.url.path.replaceFirst('/slicer', '');
+    calls.add('${request.method} $path');
+    final key = '${request.method} ${path.replaceFirst(RegExp(r'^/(jobs)/[^/]+'), r'/jobs/*')}';
+    await hold[key];
+    final other = instead[key];
+    if (other != null && other.isNotEmpty) return other.removeAt(0);
+    if (request.headers['X-API-Key'] != 'key') return json({'detail': 'no'}, 401);
+    return _answer(request, path);
+  });
+
+  http.Response _answer(http.Request request, String path) {
+    final parts = path.split('/').skip(1).toList();
+    switch ((request.method, parts.first)) {
+      case ('GET', 'info'):
+        return json({'available': installed, 'engine': 'OrcaSlicer', 'version': '9.9.9', 'licence': 'AGPL-3.0', 'source_url': 'https://example.test/orca/9.9.9'});
+      case ('GET', 'printers') when parts.length == 1:
+        return json([for (final p in printers.values) {'id': p['id'], 'maker': p['maker'], 'name': p['name'], 'nozzle_mm': p['nozzle_mm'], 'checked': checked[p['id']]}]);
+      case ('GET', 'printers') when parts.length == 2:
+        return json(printers[parts[1]]);
+      case ('GET', 'printers'):
+        return json(filaments[parts[1]]);
+      case ('GET', 'defaults'):
+        final petg = request.url.queryParameters['filament']!.startsWith('petg');
+        return json({
+          'settings': {
+            'layer_height_mm': request.url.queryParameters['quality'] == 'fine' ? 0.1 : 0.2,
+            'speed_mm_s': 60.0,
+            'walls': 3,
+            'infill_percent': 15.0,
+            'nozzle_c': petg ? 240.0 : 210.0,
+            'bed_c': petg ? 75.0 : 55.0,
+            'supports': 'off',
+            'bed_grip': 'auto',
+          },
+          'wall_line_mm': 0.42,
+          'filament_g_cm3': 1.24,
+        });
+      case ('POST', 'models'):
+        models.add(request.bodyBytes);
+        final id = 'model-${models.length}';
+        knownModels.add(id);
+        return json({'model_id': id, 'triangles': 12, 'size_mm': [1, 1, 1], 'closed': true});
+      case ('POST', 'jobs'):
+        final order = jsonDecode(request.body) as Map<String, dynamic>;
+        for (final item in order['items'] as List) {
+          if (!knownModels.contains((item as Map)['model_id'])) return refusal('model_expired', message: 'Gone.', field: 'items[0]', status: 404);
+        }
+        orders.add(order);
+        return json({'job_id': 'job-${orders.length}'});
+      case ('GET', 'jobs') when parts.length == 2:
+        final asked = _asked[parts[1]] = (_asked[parts[1]] ?? 0) + 1;
+        if (asked <= runsFor) return json({'state': asked == 1 ? 'queued' : 'running', 'error': null, 'result': null});
+        return json({
+          'state': 'done',
+          'error': null,
+          'result': {'seconds': seconds, 'grams': 20.0, 'filament_mm': 6000.0, 'layers': 100, 'gcode_bytes': gcode.length, 'supports_needed': supportsNeeded, 'check': check},
+        });
+      case ('GET', 'jobs'):
+        return http.Response.bytes(gcode, 200);
+      case ('DELETE', 'jobs'):
+        deleted.add(parts[1]);
+        return http.Response('', 204);
+    }
+    return json({'detail': 'Not Found'}, 404);
+  }
+}
+
+Map<String, dynamic> _printer(String id, String name, {String maker = 'Acme', double nozzle = 0.4, required List<List<double>> outline, List<List<List<double>>> excluded = const []}) => {
+      'id': id,
+      'maker': maker,
+      'name': name,
+      'nozzle_mm': nozzle,
+      'outline': outline,
+      'excluded': excluded,
+      'height_mm': 180.0,
+      'max_nozzle_c': 250,
+      'max_bed_c': 90,
+      'limits_confirmed': id == 'tested',
+      'qualities': [
+        {'id': 'fine', 'name': '0.10 Fine', 'layer_height_mm': 0.1},
+        {'id': 'normal', 'name': '0.20 Normal', 'layer_height_mm': 0.2},
+      ],
+      'default_quality': 'normal',
+    };
+
+Map<String, dynamic> _filament(String id, String name, String type, double low, double high) =>
+    {'id': id, 'name': name, 'type': type, 'nozzle_low_c': low, 'nozzle_high_c': high};
+
+/// A box as a binary STL: 12 triangles, one corner at [at].
+Uint8List boxStl(double x, double y, double z, {List<double> at = const [0, 0, 0]}) => encodeSliceStl(boxPositions(x, y, z, at: at));
+
+Float32List boxPositions(double x, double y, double z, {List<double> at = const [0, 0, 0]}) {
+  List<double> corner(int i) => [at[0] + (i & 1) * x, at[1] + (i >> 1 & 1) * y, at[2] + (i >> 2 & 1) * z];
+  const faces = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
+  return Float32List.fromList([
+    for (final f in faces)
+      for (final i in [f[0], f[1], f[2], f[0], f[2], f[3]]) ...corner(i),
+  ]);
+}
+
+/// Points the app at the made-up server, with nothing remembered but [remembered].
+Future<void> useFakeServer({Map<String, Object> remembered = const {}, bool connected = true}) async {
+  SharedPreferences.setMockInitialValues({if (connected) 'server_url': 'https://slicer.test', if (connected) 'api_key': 'key', ...remembered});
+  await ApiConfig.load();
+}
+
+/// The real loader without its isolate, which a widget test's clock would leave waiting.
+Future<LoadedModel> loadHere({required String path, required String name, required String extension, required ModelUnit unit, required Directory folder, required int maxDrawnTriangles}) async =>
+    loadModelHere(path: path, name: name, extension: extension, unit: unit, folder: folder, maxDrawnTriangles: maxDrawnTriangles);
+
+SlicerController controllerFor(FakeSlicer server, Directory folder, {Duration pollEvery = Duration.zero}) => SlicerController(
+      api: SlicerApi(httpClient: server.client),
+      pollEvery: pollEvery,
+      loader: loadHere,
+      temporaryFolder: () async => folder,
+    );
