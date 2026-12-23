@@ -31,7 +31,8 @@ Measured on 22 Dec 2026 with OrcaSlicer 2.4.2 on Ubuntu 24.04, x86-64. Do not re
 - Unpack with `--appimage-extract` (needs no FUSE): 380 MB, of which 256 MB is `resources/`. The program is `squashfs-root/bin/orca-slicer`; run it directly.
 - It needs glibc 2.38 or later, and these Ubuntu 24.04 packages, which bring the rest: `libwebkit2gtk-4.1-0 libgtk-3-0t64 libglu1-mesa libegl1 libopengl0 libmspack0t64
   libsecret-1-0 libgstreamer-plugins-base1.0-0 libsoup-3.0-0 libsm6 libice6`. Check with `ldd`. It needs no screen.
-- **ARM has been downloaded but never run.**
+- **ARM runs, under emulation only** (23 Dec 2026, qemu, Ubuntu 24.04 with the packages above): no missing libraries, and the bracket with supports came out at 2 h 40 and 19.3 g, the same as on a PC. It passed
+  `gcode_check.py` and used about 290 MB, emulator included. Real ARM hardware, and its speed, are still untested. `bracket.stl` is centred on 0,0: move it to the middle of the plate first, or Orca exits with 206.
 - **Docker works in a cloud session, but its daemon is not running:** start `dockerd` in the background first (tried 22 Dec 2026, x86-64 only). ARM can only be tried by CI, which runs on every push that
   changes `backend/`, with no PR needed.
 
@@ -315,7 +316,8 @@ The manager writes these when what they wait for is known.
 | **D** | Send to slicer from 3D modelling (placed assembly parts too) and the mesh viewer; several parts, copies and grids, Arrange, keep here, size, plates; Update when the design changes; saved plates and Recent prints; **our own overlap check** | B2. Touches `part_screen.dart`, so nothing else that does may run beside it. Probably two sessions, server and app. |
 | **F** | Offline: Kiri in the app, our own Ender profile | C and D, and the owner's view of Orca's prints to compare with |
 | **G** | AI profiles, all settings, layer preview, custom printers | C |
-| **Later** | OctoPrint and Klipper, Bambu Lab, VR, 3MF, "How did it go?", a countdown for a running print, settings for each part, Orca on the phone server (Termux), managing the server from the app (put off, `one-server-scope` section 10) | The owner asking for them |
+| **T** | Orca on the phone server (Termux), as an optional download | A merged, then a try on the owner's phone: does Android stop it, memory beside the CAD backend, speed. It needs glibc 2.38, so Debian 13; an older Debian in Termux may need redoing. Its packages on Debian are not tried. |
+| **Later** | OctoPrint and Klipper, Bambu Lab, VR, 3MF, "How did it go?", a countdown for a running print, settings for each part, managing the server from the app (put off, `one-server-scope` section 10) | The owner asking for them |
 | **H** | One server in both apps, then moving existing projects over (`one-server-scope` stages 2 to 4) | E |
 
 ## Hand-over
