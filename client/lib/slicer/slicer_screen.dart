@@ -6,6 +6,7 @@ library;
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/services.dart';
@@ -20,6 +21,8 @@ import 'all_settings_screen.dart';
 import 'copies_panel.dart';
 import 'design_link.dart';
 import 'incoming.dart';
+import 'layer_controls.dart';
+import 'layer_view.dart';
 import 'my_profiles.dart';
 import 'my_profiles_screen.dart';
 import 'part_placement.dart';
@@ -434,17 +437,27 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
         final desktop = LayoutModeScope.isDesktop(context);
         final ready = _slicer.stage == SlicerStage.ready;
         final canOpen = ready && !_slicer.opening;
-        return Scaffold(
+        final layers = ready ? _slicer.layers : null;
+        final screen = Scaffold(
           appBar: AppBar(
             toolbarHeight: 48,
-            title: const Text('Slicer'),
+            automaticallyImplyLeading: layers == null,
+            titleSpacing: layers == null ? null : 4,
+            title: layers == null
+                ? const Text('Slicer')
+                : Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(key: const ValueKey('back-to-plate'), onPressed: _slicer.hideLayers, icon: const Icon(Icons.arrow_back), label: const Text('Back to plate')),
+                  ),
             actions: [
-              if (_slicer.prints != null && _slicer.stage != SlicerStage.loading)
+              if (layers != null)
+                IconButton(key: const ValueKey('fit'), tooltip: 'Fit', onPressed: () => _plate.currentState?.fit(), icon: const Icon(Icons.fullscreen)),
+              if (layers == null && _slicer.prints != null && _slicer.stage != SlicerStage.loading)
                 if (desktop)
                   TextButton.icon(key: const ValueKey('recent'), onPressed: _showRecent, icon: const Icon(Icons.history), label: const Text('Recent prints'))
                 else
                   IconButton(key: const ValueKey('recent'), tooltip: 'Recent prints', onPressed: _showRecent, icon: const Icon(Icons.history)),
-              if (ready) ...[
+              if (ready && layers == null) ...[
                 if (desktop)
                   TextButton.icon(key: const ValueKey('open-part'), onPressed: canOpen ? _openPart : null, icon: const Icon(Icons.add), label: Text(_openLabel))
                 else
@@ -463,6 +476,7 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
               SlicerStage.unavailable => _unavailable(context),
               SlicerStage.ready => LayoutBuilder(
                   builder: (context, box) {
+                    if (layers != null) return _layersBody(context, box, layers);
                     if (desktop) return _withKeys(_wide(context, box, partsList: true));
                     // A phone on its side has no height for a plate above a panel.
                     return box.maxWidth > box.maxHeight && box.maxHeight < 520 ? _wide(context, box, partsList: false) : _tall(context, box);
@@ -471,7 +485,108 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
             },
           ),
         );
+        // The back button and gesture go to the plate first.
+        return PopScope(
+          canPop: layers == null,
+          onPopInvokedWithResult: (popped, _) {
+            if (!popped) _slicer.hideLayers();
+          },
+          child: screen,
+        );
       },
+    );
+  }
+
+  /// The plate with the print's layers on it and a slider down the side. The legend is over the plate and Save below it; on a wide screen
+  /// both are beside it.
+  Widget _layersBody(BuildContext context, BoxConstraints box, LayerView view) {
+    final cramped = _cramped(context, box);
+    final beside = LayoutModeScope.isDesktop(context) || (box.maxWidth > box.maxHeight && box.maxHeight < 520);
+    final keys = <ShortcutActivator, VoidCallback>{
+      const SingleActivator(LogicalKeyboardKey.arrowUp): () => view.step(1),
+      const SingleActivator(LogicalKeyboardKey.arrowDown): () => view.step(-1),
+      const SingleActivator(LogicalKeyboardKey.escape): _slicer.hideLayers,
+    };
+    // A save that did not work: the messages under the settings are not on the screen.
+    List<Widget> problems() => [
+          if (_slicer.sliceProblem case final problem? when view.problem == null)
+            Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 0), child: SlicerMessage(key: const ValueKey('slice-problem'), bad: true, text: problem.message)),
+        ];
+    Widget plate() => LayoutBuilder(
+          builder: (context, area) => Stack(
+            fit: StackFit.expand,
+            children: [
+              PlateView(key: _plate, slicer: _slicer, layers: view),
+              if (view.data != null) ...[
+                if (!beside)
+                  Positioned(
+                    left: 8,
+                    right: 76,
+                    top: 8,
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: ConstrainedBox(constraints: BoxConstraints(maxHeight: area.maxHeight * 0.4), child: LayerLegend(view: view)),
+                    ),
+                  ),
+                Positioned(right: 4, top: 8, bottom: 8, width: 64, child: LayerSlider(view: view)),
+              ] else
+                Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: view.problem == null
+                        ? const Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              CircularProgressIndicator(),
+                              SizedBox(height: 12),
+                              Text('Reading the layers…', key: ValueKey('reading-layers'), style: TextStyle(color: Colors.white)),
+                            ],
+                          )
+                        : Text(view.problem!, key: const ValueKey('layers-problem'), textAlign: TextAlign.center, style: const TextStyle(color: Colors.white)),
+                  ),
+                ),
+            ],
+          ),
+        );
+    return CallbackShortcuts(
+      bindings: keys,
+      child: Focus(
+        autofocus: true,
+        child: ListenableBuilder(
+          listenable: view,
+          builder: (context, _) => KeyedSubtree(
+            key: const ValueKey('layer-preview'),
+            child: beside
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(child: plate()),
+                      Container(
+                        width: math.min(320, box.maxWidth * 0.45),
+                        decoration: BoxDecoration(border: Border(left: BorderSide(color: Theme.of(context).dividerColor))),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(
+                              child: Align(
+                                alignment: Alignment.topLeft,
+                                child: view.data == null ? null : Padding(padding: const EdgeInsets.all(8), child: LayerLegend(view: view)),
+                              ),
+                            ),
+                            ...problems(),
+                            _resultBar(context, box.maxHeight * 0.3, cramped: cramped),
+                          ],
+                        ),
+                      ),
+                    ],
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [Expanded(child: plate()), ...problems(), _resultBar(context, box.maxHeight * 0.3, cramped: cramped)],
+                  ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -1056,13 +1171,37 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
         children: [
           if (_warnings.isNotEmpty) WorstWarning(key: const ValueKey('worst-warning'), warnings: _warnings, lines: cramped ? 1 : 2, onTap: _showWarnings),
           Row(children: [Expanded(child: ConstrainedBox(constraints: BoxConstraints(maxHeight: mostText), child: SingleChildScrollView(child: _resultText(context)))), const SizedBox(width: 8), ..._buttons()]),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: InkWell(
-              key: const ValueKey('slicing-by'),
-              onTap: _openAbout,
-              child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text('Slicing by ${_slicer.info?.engine ?? 'OrcaSlicer'}', style: _small(context))),
-            ),
+          // On one line, whatever the size of the text: a short screen has no height to spare.
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Flexible(
+                child: InkWell(
+                  key: const ValueKey('slicing-by'),
+                  onTap: _openAbout,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Text('Slicing by ${_slicer.info?.engine ?? 'OrcaSlicer'}', style: _small(context), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ),
+                ),
+              ),
+              if (_slicer.layers == null && _showsResult && _slicer.canSeeLayers)
+                Flexible(
+                  child: InkWell(
+                    key: const ValueKey('see-layers'),
+                    onTap: () => unawaited(_slicer.showLayers()),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 6, 0, 6),
+                      child: Text(
+                        'See layers ›',
+                        style: _small(context).copyWith(color: theme.colorScheme.primary, fontWeight: FontWeight.w600),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
           ),
         ],
       ),

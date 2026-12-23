@@ -17,7 +17,7 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **D3** | Send to slicer from 3D modelling and the mesh viewer; Update; saved plates | Strongest, high | Touches `part_screen.dart` | DIDSA-CAD | D2 merged | Merged, #515 (23 Dec 2026) |
 | **R2** | Review of the slicer so far as a whole (A to D3), its fixes, and the owner's change to the warping warning | Strongest, high | Problems between sessions, before more is built on it | DIDSA-CAD | D3 merged | Merged, #519 (23 Dec 2026) |
 | **G1** | All settings, and your own printers and filaments | Strongest, high | More settings reach the slicer; limits and start code are safety | DIDSA-CAD | D3 and the stage review | Merged, #522 (23 Dec 2026) |
-| **G2** | Layer preview | Mid-tier, high | One pure reader and one drawing, but big files | DIDSA-CAD | G1 merged | Started 23 Dec 2026 |
+| **G2** | Layer preview | Mid-tier, high | One pure reader and one drawing, but big files | DIDSA-CAD | G1 merged | Built, #525 (23 Dec 2026) |
 | **G3** | AI profiles | Strongest, medium | Untrusted input; follows the AI Modelling pattern | DIDSA-CAD | G1 merged (after G2) | Not started |
 | **F1** | Offline engine: Kiri inside the app, our own Ender profile, our own G-code check | Strongest, high | A web engine in a hidden view on three systems; safety code written twice | DIDSA-CAD | G1 merged | Started 23 Dec 2026, beside G2: it stays out of the Slicer screen |
 | **F2** | The Slicer screen with no server | Strongest, medium | Mostly joining up what exists | DIDSA-CAD | F1 and G3 merged | Not started |
@@ -161,6 +161,14 @@ out lumpy in the first print; damp filament or this speed, not known which.
 - **For G2:** an own printer's plate is in `PrinterDetails.outline` like any other. Lines can be of other widths than the profile's.
 - **Orca crashes on an empty setting** in a filament, and stops at one in a process. The server drops them (R2), and nothing of the user's is ever text.
 - **Not built:** "no supports in small sideways holes": Orca 2.4.2 has no setting that did it on the bracket. The yellow note on small holes: they cannot be found cheaply from triangles. "Hole size" is there.
+
+**Built by G2,** 23 Dec 2026, for G3, F1 and F2:
+
+- **`gcode_layers.dart`** reads a print file for drawing, in its own isolate, and checks nothing. It knows Orca's `;LAYER_CHANGE` and `;TYPE:`, and `; CHANGE_LAYER` and `; FEATURE:` of Bambu printers. A file with no marks gets a layer for each height, and lines of a
+  kind it does not know are "Other": **for F2,** Kiri's file opens in it as it is, with one colour until its type comments are added to `_kinds`.
+- **`layer_view.dart`** is the state and the drawing (flat lines on the canvas, so it needs no GPU), `layer_controls.dart` the slider and legend. `PlateView(layers:)` draws them on the same plate.
+- **`SlicerController.showLayers()`** and `fetchFile()` share one fetch for each result (`_printFile`), kept until the screen closes. An offline engine's file needs to reach `_printFile`.
+- **Measured** on a PC with a 114 MB file of nine brackets (333 layers): read in about 1 s, kept in 17.5 MB, under 45 MB of memory while reading. Nothing is thinned below 5 million points (`kMostPoints`).
 
 **Ready-made pieces:** `backend/tests/data/slicer/bracket.stl` is the test bracket (60 x 40 x 40 mm, 1,070 triangles, has an overhang). `backend/install_orca.sh` installs Orca on an Ubuntu 24.04 cloud session. Supports off: 1 h 38, 15.2 g.
 Supports on: 2 h 40, 19.3 g.
@@ -969,6 +977,7 @@ merged or is stuck.
 | Is 300 °C for the nozzle and 120 °C for the plate the right ceiling for a printer of your own (G1)? Nobody can go above it, whatever they type. A higher one lets very hot plastics be printed on a printer made for them. | Keep it: `HARDEST_...` in `backend/app/slicer/limits.py`, and `client/lib/slicer/my_profiles.dart` |
 | Above 260 °C the form for a printer warns about nozzles with a plastic liner, but does not stop it (G1). Enough? | A warning, and the user confirms |
 | Is there a printer of your own you would like to try it with (G1)? Only a made-up one was sliced, and nothing was printed. | Marked "Not tested by us" |
+| Is the layer preview smooth on your phone, with a big print (G2)? Only a PC was measured. | Keep the limits: `kMostLinesShown` and `kMostLinesBelow` in `client/lib/slicer/layer_view.dart` |
 | T: may we try Orca on your phone? It needs you and the phone. | Not started |
 
 **Accepted by the owner, 23 Dec 2026, "pending further test feedback"** (as built; do not ask again, change them if testing says so): copies that do not fit go on more plates, 200 parts at most; sending to a plate with parts offers this plate, a new plate or a new print; the Slicer opens with the last plate; the order of the home
