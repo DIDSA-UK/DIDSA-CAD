@@ -98,7 +98,9 @@ void main() {
       [0.6, 0, 0.8, 0, 1, 0, -0.8, 0, 0.6],
     ];
     final names = meshes.keys.toList();
-    var refused = 0, strict = 0, both = 0;
+    var refused = 0, both = 0;
+    const pushes = [0.001, -0.03, -0.06, -0.11, -0.3, 0.5, -8.0];
+    final strict = {for (final by in pushes) by: 0};
     final tries = int.parse(Platform.environment['DIDSA_LIVE_TRIES'] ?? '400');
     for (var i = 0; i < tries; i++) {
       Placement stand(String name, double x, double y) {
@@ -125,7 +127,7 @@ void main() {
         final middle = (near + far) / 2;
         one.overlaps(out(middle)) ? near = middle : far = middle;
       }
-      two = out(math.max(0, far + const [0.001, -0.03, -0.06, -0.11, -0.3, 0.5, -8.0][i % 7]));
+      two = out(math.max(0, far + pushes[i % pushes.length]));
       final here = one.overlaps(two);
       final answer = await call('/arrange', {
         'printer': printer,
@@ -137,11 +139,13 @@ void main() {
       if (there) expect((answer['detail'] as Map)['code'], 'overlap', reason: '$answer');
       if (there) refused++;
       if (here && there) both++;
-      if (here && !there) strict++;
+      if (here && !there) strict[pushes[i % pushes.length]] = strict[pushes[i % pushes.length]]! + 1;
       expect(there && !here, isFalse, reason: 'try $i: $a at ${one.rows} and $b at ${two.rows} overlap on the server only');
     }
     // ignore: avoid_print
-    print('$tries places: $refused refused there, $both of them here; $strict red here only');
+    print('$tries places: $refused refused there, $both of them here. Red here only, by how far they were pushed together (mm): $strict');
     expect(refused, greaterThan(tries ~/ 4));
+    // Nor red where the server sees nothing wrong for long: pushed a third of a millimetre into each other, it agrees.
+    expect(strict[-0.3]! + strict[-8.0]!, lessThan(tries / 25));
   }, skip: _skip, timeout: const Timeout(Duration(minutes: 10)));
 }

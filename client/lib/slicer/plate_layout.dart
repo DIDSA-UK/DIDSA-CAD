@@ -79,10 +79,11 @@ class FreeSpace {
           final row = r + dy;
           if (row < 0 || row >= _rows) continue;
           // Between two squares there is one less than the steps from one to the other.
-          final up = math.max<int>(dy.abs() - 1, 0) * cell;
+          final up = math.max(dy.abs() - 1, 0) * cell;
           final along = math.sqrt(math.max(gapMm * gapMm - up * up, 0.0));
           final int wide = gapMm == 0 ? 0 : (along / cell - 1e-6).ceil();
-          _taken.marks.fillRange(row * _columns + math.max(from - wide, 0), row * _columns + math.min(to + wide, _columns - 1) + 1, 1);
+          final first = math.max(from - wide, 0), last = math.min(to + wide, _columns - 1);
+          _taken.marks.fillRange(row * _columns + first, row * _columns + last + 1, 1);
         }
       }
     }
@@ -183,19 +184,15 @@ class FreeSpace {
   }
 }
 
-/// Where a part waits when there is no room: beside the plate, on the right, clear of the others there if it can be.
+/// Where a part waits when there is no room: beside the plate, on the right, clear of the others there.
 Placement besidePlate(PlateRules rules, Placement at, Iterable<Placement> others) {
   final b = rules.bounds, own = at.bounds;
-  final x = at.x + b.maxX + 10 - own.minX;
-  final step = own.depth + 5;
-  final places = math.max(1, (b.depth / step).floor());
-  Placement? first;
-  for (var i = 0; i < places; i++) {
-    final here = at.movedTo(x, at.y + b.minY + i * step - own.minY);
-    first ??= here;
+  final rows = math.max(1, (b.depth / (own.depth + 5)).floor());
+  // Each of the others can be in the way of so many places at most: this ends.
+  for (var i = 0;; i++) {
+    final here = at.movedTo(at.x + b.maxX + 10 - own.minX + i ~/ rows * (own.width + 5), at.y + b.minY + i % rows * (own.depth + 5) - own.minY);
     if (!others.any(here.overlaps)) return here;
   }
-  return first!;
 }
 
 // ------------------------------------------------------------------------------------------------ copies

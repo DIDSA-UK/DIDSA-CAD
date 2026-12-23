@@ -69,6 +69,7 @@ class FakeSlicer {
   final List<String> calls = [];
   final List<Uint8List> models = [];
   final List<Map<String, dynamic>> orders = [];
+  final List<Map<String, dynamic>> arranged = [];
   final Set<String> knownModels = {};
   final List<String> deleted = [];
   final Map<String, int> _asked = {};
@@ -132,6 +133,8 @@ class FakeSlicer {
       case ('POST', 'orient'):
         if (!knownModels.contains((jsonDecode(request.body) as Map)['model_id'])) return refusal('model_expired', message: 'Gone.', status: 404);
         return json({'candidates': waysUp});
+      case ('POST', 'arrange'):
+        return _arrange(jsonDecode(request.body) as Map<String, dynamic>);
       case ('POST', 'jobs') when parts.length == 1:
         final order = jsonDecode(request.body) as Map<String, dynamic>;
         for (final item in order['items'] as List) {
@@ -164,6 +167,68 @@ class FakeSlicer {
     }
     return json({'detail': 'Not Found'}, 404);
   }
+}
+
+/// Puts boxes on a rectangular plate at the first free spot of a coarse grid. Only as clever as the tests need.
+extension on FakeSlicer {
+  http.Response _arrange(Map<String, dynamic> asked) {
+    arranged.add(asked);
+    final outline = printers[asked['printer']]!['outline'] as List<List<double>>;
+    final wide = outline[2][0], deep = outline[2][1], gap = (asked['gap_mm'] as num).toDouble();
+    final items = (asked['items'] as List).cast<Map<String, dynamic>>();
+    List<double> box(Map<String, dynamic> item) {
+      final m = (item['matrix'] as List).cast<num>(), corners = stlCorners(models[int.parse('${item['model_id']}'.split('-').last) - 1]);
+      final b = [double.infinity, double.infinity, double.negativeInfinity, double.negativeInfinity];
+      for (var i = 0; i < corners.length; i += 3) {
+        for (var axis = 0; axis < 2; axis++) {
+          final v = m[axis * 4] * corners[i] + m[axis * 4 + 1] * corners[i + 1] + m[axis * 4 + 2] * corners[i + 2] + m[axis * 4 + 3];
+          b[axis] = math.min(b[axis], v);
+          b[axis + 2] = math.max(b[axis + 2], v);
+        }
+      }
+      return b;
+    }
+
+    bool meet(List<double> a, List<double> b, double room) => a[0] < b[2] + room && b[0] < a[2] + room && a[1] < b[3] + room && b[1] < a[3] + room;
+    final plates = <List<List<double>>>[[]], out = List<Map<String, dynamic>?>.filled(items.length, null), numbers = <int>[];
+    for (final (i, item) in items.indexed) {
+      if (!knownModels.contains(item['model_id'])) return FakeSlicer.refusal('model_expired', message: 'Gone.', field: 'items[$i]', status: 404);
+      if (item['keep'] != true) continue;
+      final b = box(item), other = plates[0].indexWhere((o) => meet(b, o, -0.05));
+      if (other >= 0) return FakeSlicer.refusal('overlap', message: 'Part ${i + 1} overlaps part ${numbers[other] + 1}. Move them apart.', field: 'items[$i]');
+      plates[0].add(b);
+      numbers.add(i);
+      out[i] = {'plate': 0, 'matrix': item['matrix']};
+    }
+    for (final (i, item) in items.indexed) {
+      if (item['keep'] == true) continue;
+      final b = box(item), m = [...(item['matrix'] as List).cast<num>()];
+      for (var plate = 0; out[i] == null; plate++) {
+        if (plate == plates.length) plates.add([]);
+        for (var y = 1.0; y + b[3] - b[1] <= deep && out[i] == null; y += 1) {
+          for (var x = 1.0; x + b[2] - b[0] <= wide; x += 1) {
+            final at = [x, y, x + b[2] - b[0], y + b[3] - b[1]];
+            if (plates[plate].any((o) => meet(at, o, gap))) continue;
+            plates[plate].add(at);
+            m[3] += x - b[0];
+            m[7] += y - b[1];
+            out[i] = {'plate': plate, 'matrix': m};
+            break;
+          }
+        }
+      }
+    }
+    return FakeSlicer.json({'items': out});
+  }
+}
+
+/// Every corner of a binary STL.
+List<double> stlCorners(Uint8List stl) {
+  final data = ByteData.sublistView(stl);
+  return [
+    for (var t = 0; t < data.getUint32(80, Endian.little); t++)
+      for (var i = 0; i < 9; i++) data.getFloat32(84 + t * 50 + 12 + i * 4, Endian.little),
+  ];
 }
 
 Map<String, dynamic> _printer(String id, String name, {String maker = 'Acme', double nozzle = 0.4, required List<List<double>> outline, List<List<List<double>>> excluded = const []}) => {

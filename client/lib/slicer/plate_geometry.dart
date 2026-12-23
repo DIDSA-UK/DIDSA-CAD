@@ -45,12 +45,6 @@ PlatePoint? rayAtHeight(vm.Ray ray, double z) {
   return t <= 0 ? null : (x: ray.origin.x + ray.direction.x * t, y: ray.origin.y + ray.direction.y * t);
 }
 
-/// Pulls a part's middle into line with the plate's, each way on its own, when it is within [within] mm.
-({PlatePoint at, bool x, bool y}) alignTo(PlatePoint middle, PlatePoint at, double within) {
-  final x = (at.x - middle.x).abs() <= within, y = (at.y - middle.y).abs() <= within;
-  return (at: (x: x ? middle.x : at.x, y: y ? middle.y : at.y), x: x, y: y);
-}
-
 /// The ring turns a part in steps of this many degrees. Any other angle is typed.
 const double kRingStep = 15;
 

@@ -619,7 +619,8 @@ void main() {
     expect(slicer.parts.single.placement.x, isNot(100));
     await three.cancel();
     expect(slicer.parts.single.placement.x, 100);
-    expect(slicer.canUndo, isFalse);
+    slicer.undo();
+    expect(slicer.hasParts, isFalse, reason: 'the only step was opening it');
     await close(tester);
   });
 

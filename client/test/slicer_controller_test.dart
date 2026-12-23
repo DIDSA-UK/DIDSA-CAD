@@ -204,9 +204,9 @@ void main() {
       expect(await openBox(x: 0.06, y: 0.04, z: 0.02, askUnit: (m) async => ModelUnit.metres), isTrue);
       expect(slicer.parts.single.model.size.x, closeTo(60, 1e-3));
       expect(await openBox(x: 2000, y: 30, z: 10, askUnit: (m) async => ModelUnit.millimetres), isTrue);
-      expect(slicer.parts.single.model.size.x, closeTo(2000, 1e-3));
+      expect(slicer.parts.last.model.size.x, closeTo(2000, 1e-3));
       expect(await openBox(x: 0.5, y: 0.5, z: 0.5, askUnit: (m) async => null), isFalse);
-      expect(slicer.parts.single.model.size.x, closeTo(2000, 1e-3), reason: 'the part there stays');
+      expect(slicer.parts, hasLength(2), reason: 'nothing was added');
       expect(slicer.opening, isFalse);
     });
 
@@ -247,7 +247,7 @@ void main() {
       slicer.select(part());
     }
 
-    test('nothing moves until a part is selected, and opening another leaves the tools', () async {
+    test('nothing moves until a part is selected, and opening another leaves the tools and the first where it is', () async {
       await ready();
       slicer.moveTo(x: 10);
       expect(at(), (100, 100, 0));
@@ -259,7 +259,11 @@ void main() {
       expect(slicer.canUndo, isTrue);
       await openBox(name: 'b.stl');
       expect(slicer.selected, isNull);
-      expect(slicer.canUndo, isFalse, reason: 'the old part is gone');
+      expect((slicer.parts.first.placement.x, slicer.parts.first.placement.y), (50, 100));
+      slicer.undo();
+      expect(at(), (50, 100, 0));
+      slicer.undo();
+      expect(at(), (100, 100, 0));
     });
 
     test('every tool is one undo step, and comes back exactly', () async {
@@ -290,13 +294,17 @@ void main() {
         slicer.undo();
         expect(part().rows, seen[i]);
       }
+      slicer.undo();
+      expect(slicer.hasParts, isFalse, reason: 'opening it was the first step');
       expect(slicer.canUndo, isFalse);
+      slicer.redo();
       for (var i = 1; i < seen.length; i++) {
         slicer.redo();
         expect(part().rows, seen[i]);
       }
       slicer
         ..undo()
+        ..select(part())
         ..moveTo(x: 40);
       expect(slicer.canRedo, isFalse);
     });
@@ -310,7 +318,8 @@ void main() {
         ..dragTo(part().placement.movedTo(20, 20))
         ..endDrag(keep: false);
       expect(at(), (100, 100, 0));
-      expect(slicer.canUndo, isFalse);
+      slicer.undo();
+      expect(slicer.hasParts, isFalse, reason: 'the only step was opening it');
     });
 
     test('the matrix sent is where the part stands', () async {
@@ -419,6 +428,7 @@ void main() {
       expect(part().topMm, 20);
       slicer.undo();
       expect(at(), (20, 30, 0));
+      slicer.remove(part());
       await openBox(x: 185, y: 185, z: 185);
       expect(part().problem, PlateProblem.tooTall);
       expect(slicer.canFix(part()), isFalse);
@@ -493,11 +503,12 @@ void main() {
         if (z < low) low = z;
       }
       expect(low, closeTo(0, 1e-4));
-      // A file opened while the next one is on its way wins.
-      final overtaken = slicer.tip(TipWay.sideways);
+      // A file opened meanwhile changes nothing for it.
+      final large = part(), before = large.topMm, both = slicer.tip(TipWay.sideways);
       await openBox();
-      await overtaken;
-      expect(part().topMm, 10);
+      await both;
+      expect(slicer.parts, hasLength(2));
+      expect(large.topMm, isNot(closeTo(before, 1)));
       expect(slicer.tipping, isFalse);
     });
   });
@@ -696,7 +707,9 @@ void main() {
       await slicer.slice();
       expect(slicer.supportsNeeded, isTrue, reason: 'with supports on the slicer has nothing to complain of');
       await openBox();
-      expect(slicer.supportsNeeded, isNull);
+      expect(slicer.supportsNeeded, isTrue, reason: 'one part that needs them is enough');
+      slicer.remove(slicer.parts.first);
+      expect(slicer.supportsNeeded, isNull, reason: 'nothing is known of the new one');
     });
 
     test('leaving the screen drops the job on the server', () async {
@@ -771,7 +784,6 @@ void main() {
       slicer.undo();
       expect(slicer.parts.single.placement, same(before));
       expect(slicer.supportsOn, isTrue);
-      expect(slicer.canUndo, isFalse);
       expect(slicer.canSave, isFalse);
       slicer.redo();
       expect(slicer.parts.single.placement, same(at));

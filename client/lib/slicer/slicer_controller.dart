@@ -640,6 +640,8 @@ class SlicerController extends ChangeNotifier {
     // An arrangement still being worked out is of the plate without this part.
     cancelArrange();
     endDrag();
+    _selected = null; // the settings and Slice come back
+    _tool = PartTool.move;
     _change(() {
       final middle = Placement(tilt: kUpright, foot: loaded.foot, x: _rules!.bounds.centre.x, y: _rules!.bounds.centre.y);
       _plate.parts = [
@@ -1001,7 +1003,7 @@ class SlicerController extends ChangeNotifier {
     _notify();
   }
 
-  (CopyChoice, PlateRules, PlatePart, Object)? _planOf;
+  (CopyChoice, PlateRules, PlatePart, int, Object)? _planOf;
   CopiesPlan? _plan;
 
   /// The copies as they would be, while that tool is open: ghosts until [addCopies].
@@ -1009,11 +1011,11 @@ class SlicerController extends ChangeNotifier {
     final part = selected, rules = _rules;
     if (part == null || rules == null || _tool != PartTool.copies || !canEdit) return null;
     final choice = copyChoice, standing = [for (final p in parts) p.placement];
-    if (_planOf case (final was, final before, final of, final List<Placement> stood)?
-        when was == choice && before == rules && of == part && listEquals(stood, standing)) {
+    if (_planOf case (final was, final before, final of, final many, final List<Placement> stood)?
+        when was == choice && before == rules && of == part && many == partsInAll && listEquals(stood, standing)) {
       return _plan;
     }
-    _planOf = (choice, rules, part, standing);
+    _planOf = (choice, rules, part, partsInAll, standing);
     final others = _othersOf(part), at = part.placement;
     return _plan = switch (choice.way) {
       CopyWay.number => planNumber(rules, at, others, math.min(choice.count, math.max(0, kMostInAll - partsInAll)), canMove: !part.kept),
@@ -1201,6 +1203,17 @@ class SlicerController extends ChangeNotifier {
         final ways = TipWay.values.where((way) => heightTipped(at, way) <= rules.printer.heightMm).toList();
         return ways.isEmpty ? null : ways;
       });
+
+  /// Whether the part would fit on this printer if nothing else stood on the plate, turned if need be.
+  bool fitsAlone(PlatePart part) {
+    final at = part.placement, rules = _rules!;
+    if (_alone[part.id] case (final was, final before, final fits)? when identical(was, at) && identical(before, rules)) return fits;
+    final fits = at.foot.height <= rules.printer.heightMm && rules.nearestFit(at) != null;
+    _alone[part.id] = (at, rules, fits);
+    return fits;
+  }
+
+  final Map<int, (Placement, PlateRules, bool)> _alone = {};
 
   bool canFix(PlatePart part) => part.problem != null && canEdit && _fixFor(part) != null;
 
@@ -1412,6 +1425,7 @@ class SlicerController extends ChangeNotifier {
         _plate.knowSupports(way.supports);
         if (_current == (printer: search.printer, filament: search.filament, quality: search.quality) && mapEquals(settings, search.settingsOf(way))) {
           if (search.takeJob(way) case final job?) _ahead.keep(_sliceOf(settings), done, job, took: way.took);
+          _showWhatIsDone(); // at once: looking ahead waits until the search is taken down
         }
       },
       supports: supportsBefore == supports ? null : supportsBefore,

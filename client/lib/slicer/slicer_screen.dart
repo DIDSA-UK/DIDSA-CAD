@@ -6,10 +6,8 @@ library;
 
 import 'dart:async';
 import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show mapEquals;
-import 'package:flutter/rendering.dart' show RenderProxyBox;
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
@@ -18,7 +16,9 @@ import '../home/home_theme.dart' show pushHomeRoute;
 import '../home/server_screen.dart';
 import '../layout/layout_mode.dart';
 import 'about_screen.dart';
+import 'copies_panel.dart';
 import 'part_placement.dart';
+import 'parts_list.dart';
 import 'plate_geometry.dart';
 import 'plate_view.dart';
 import 'print_warnings.dart';
@@ -28,6 +28,7 @@ import 'slicer_files.dart';
 import 'slicer_format.dart';
 import 'slicer_part.dart';
 import 'slicer_pickers.dart';
+import 'slicer_widgets.dart';
 import 'time_slider.dart';
 import 'warning_widgets.dart';
 import 'ways_up_sheet.dart';
@@ -264,8 +265,80 @@ class _SlicerScreenState extends State<SlicerScreen> {
     if (typed != null && _slicer.selected == part) _slicer.turnTo(typed);
   }
 
-  Future<double?> _typeNumber({required String title, required String unit, required String help, required double value, required String? Function(double) check}) async {
-    final answer = await editNumber(context, title: title, unit: unit, help: help, value: value, usual: null, changed: false, check: check, signed: true);
+  /// The part's own width, depth and height, however it is turned on the plate.
+  List<double> _sidesOf(PlatePart part) {
+    final box = part.placement.foot.bounds;
+    return [box.width, box.depth, part.topMm];
+  }
+
+  String? _sizeNote(PlatePart part) {
+    final scale = part.placement.scale, copies = _slicer.linkedTo(part).length;
+    final notes = [
+      if (scale != 1) '${formatNumber(scale * 100, decimals: 1)}% of the original. Holes and fits will change.',
+      if (part.placement.mirrored) 'Mirrored.',
+      if (copies > 0) copies == 1 ? 'Its copy changes with it.' : 'Its $copies copies change with it.',
+    ];
+    return notes.isEmpty ? null : notes.join(' ');
+  }
+
+  Future<void> _typePercent() async {
+    final part = _slicer.selected;
+    if (part == null) return;
+    final typed = await _typeNumber(
+      title: 'Size',
+      unit: '%',
+      help: '100% is as the file has it. All sides change together.',
+      value: part.placement.scale * 100,
+      signed: false,
+      check: (v) => v < kSmallestScale * 100 || v > kLargestScale * 100 ? 'Choose from ${formatNumber(kSmallestScale * 100)} to ${formatNumber(kLargestScale * 100)}%.' : null,
+    );
+    // As it was shown: nothing was typed.
+    if (typed != null && _slicer.selected == part && formatNumber(typed) != formatNumber(part.placement.scale * 100)) _slicer.resizeTo(typed / 100);
+  }
+
+  Future<void> _typeSide(int side, String label) async {
+    final part = _slicer.selected;
+    if (part == null) return;
+    final now = _sidesOf(part)[side], scale = part.placement.scale;
+    if (now <= 0) return;
+    final typed = await _typeNumber(
+      title: label,
+      unit: 'mm',
+      help: 'All sides change together, so the part keeps its shape.',
+      value: now,
+      signed: false,
+      check: (v) {
+        final low = now / scale * kSmallestScale, high = now / scale * kLargestScale;
+        return v < low || v > high ? 'Choose from ${formatNumber(low)} to ${formatNumber(high)} mm.' : null;
+      },
+      note: (v) => '${formatNumber(v / now * scale * 100, decimals: 1)}% of the original.',
+    );
+    // As it was shown: nothing was typed.
+    if (typed != null && _slicer.selected == part && formatNumber(typed) != formatNumber(now)) _slicer.resizeTo(typed / now * scale);
+  }
+
+  /// One plate at a time, unless there are more: then it asks.
+  Future<void> _arrange() async {
+    var all = false;
+    if (_slicer.plates.length > 1) {
+      final answer = await showDialog<bool>(
+        context: context,
+        builder: (context) => SimpleDialog(
+          title: const Text('Arrange'),
+          children: [
+            SimpleDialogOption(key: const ValueKey('arrange-one'), onPressed: () => Navigator.of(context).pop(false), child: Text('Only plate ${_slicer.numberOf(_slicer.plate)}')),
+            SimpleDialogOption(key: const ValueKey('arrange-all'), onPressed: () => Navigator.of(context).pop(true), child: const Text('All plates together')),
+          ],
+        ),
+      );
+      if (answer == null || !mounted) return;
+      all = answer;
+    }
+    await _slicer.arrange(all: all);
+  }
+
+  Future<double?> _typeNumber({required String title, required String unit, required String help, required double value, required String? Function(double) check, String? Function(double)? note, bool signed = true}) async {
+    final answer = await editNumber(context, title: title, unit: unit, help: help, value: value, usual: null, changed: false, check: check, note: note, signed: signed);
     return answer?.value as double?;
   }
 
@@ -382,7 +455,7 @@ class _SlicerScreenState extends State<SlicerScreen> {
     );
   }
 
-  String get _openLabel => _slicer.parts.isEmpty ? 'Open a part' : 'Open another part';
+  String get _openLabel => _slicer.hasParts ? 'Add part' : 'Open a part';
 
   Widget _unavailable(BuildContext context) {
     final problem = _slicer.setupProblem;
@@ -431,7 +504,7 @@ class _SlicerScreenState extends State<SlicerScreen> {
         ConstrainedBox(
           // The plate keeps at least a third of the screen; a longer panel scrolls.
           constraints: BoxConstraints(maxHeight: box.maxHeight * 0.55),
-          child: _Steady(hold: _slicer.dragging, child: Column(
+          child: Steady(hold: _slicer.dragging, child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -462,13 +535,13 @@ class _SlicerScreenState extends State<SlicerScreen> {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (partsList) Container(width: 220, decoration: BoxDecoration(border: Border(right: line)), child: _partsList(context)),
+        if (partsList) Container(width: 220, decoration: BoxDecoration(border: Border(right: line)), child: PartsList(slicer: _slicer, onArrange: _arrange)),
         Expanded(
           child: partsList
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (_slicer.parts.isNotEmpty) _Steady(hold: _slicer.dragging, child: _toolBar(context, box.maxHeight * 0.4)),
+                    if (_slicer.hasParts) Steady(hold: _slicer.dragging, child: _toolBar(context, box.maxHeight * 0.4)),
                     Expanded(child: _plateArea(context, undo: false)),
                   ],
                 )
@@ -509,33 +582,10 @@ class _SlicerScreenState extends State<SlicerScreen> {
         ),
       );
 
-  Widget _partsList(BuildContext context) => ListView(
-        padding: const EdgeInsets.all(12),
-        children: [
-          Text('On this plate', style: Theme.of(context).textTheme.titleSmall),
-          const SizedBox(height: 8),
-          if (_slicer.parts.isEmpty) Text('Nothing yet', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-          for (final part in _slicer.parts)
-            _Card(
-              key: ValueKey('part-${part.id}'),
-              border: part.problem != null ? Theme.of(context).colorScheme.error : (part == _slicer.selected ? Theme.of(context).colorScheme.primary : null),
-              onTap: () => _slicer.select(part),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(part.name, maxLines: 2, overflow: TextOverflow.ellipsis),
-                  const SizedBox(height: 2),
-                  Text(formatSize(part.model.size), style: _small(context)),
-                ],
-              ),
-            ),
-        ],
-      );
-
   Widget _printerCard() {
     final printer = _slicer.printer!;
     final notes = [if (!isTestedPrinter(printer.name)) kNotTested, if (!_slicer.printerFullyCheckable) kNotCheckable];
-    return _Choice(
+    return SlicerChoice(
       key: const ValueKey('choose-printer'),
       label: 'Printer · ${formatNumber(printer.nozzleMm)} mm nozzle',
       value: printerDisplayName(printer.name),
@@ -544,7 +594,7 @@ class _SlicerScreenState extends State<SlicerScreen> {
     );
   }
 
-  Widget _filamentCard() => _Choice(
+  Widget _filamentCard() => SlicerChoice(
         key: const ValueKey('choose-filament'),
         label: 'Filament',
         value: _slicer.filament!.name,
@@ -552,18 +602,67 @@ class _SlicerScreenState extends State<SlicerScreen> {
         onTap: _pickFilament,
       );
 
-  Widget _plateArea(BuildContext context, {bool undo = true}) => Stack(
-        fit: StackFit.expand,
-        children: [
-          PlateView(key: _plate, slicer: _slicer),
-          if (_slicer.opening || _slicer.settingUp || _slicer.tipping) const Positioned(left: 0, right: 0, top: 0, child: LinearProgressIndicator(key: ValueKey('slicer-busy'))),
-          if (_slicer.parts.isEmpty && !_slicer.opening)
-            Center(
-              child: FilledButton.icon(key: const ValueKey('open-first-part'), onPressed: _openPart, icon: const Icon(Icons.folder_open), label: const Text('Open a part to print')),
+  Widget _plateArea(BuildContext context, {bool undo = true}) {
+    final busy = _slicer.opening || _slicer.settingUp || _slicer.tipping || _slicer.arranging;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        PlateView(key: _plate, slicer: _slicer),
+        if (_slicer.parts.isEmpty && !_slicer.opening)
+          Center(
+            child: FilledButton.icon(
+              key: const ValueKey('open-first-part'),
+              onPressed: _openPart,
+              icon: const Icon(Icons.folder_open),
+              label: Text(_slicer.hasParts ? 'Add a part to this plate' : 'Open a part to print'),
             ),
-          if (undo && _slicer.parts.isNotEmpty) Positioned(left: 8, bottom: 8, child: Row(mainAxisSize: MainAxisSize.min, children: _undoButtons())),
-        ],
-      );
+          ),
+        Positioned(
+          left: 0,
+          right: 0,
+          top: 0,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (busy) const LinearProgressIndicator(key: ValueKey('slicer-busy')),
+              if (_slicer.plates.length > 1) PlateTabs(slicer: _slicer),
+              if (_slicer.arranging)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: ActionChip(key: const ValueKey('cancel-arrange'), avatar: const Icon(Icons.close, size: 18), label: const Text('Arranging… Cancel'), onPressed: _slicer.cancelArrange),
+                ),
+            ],
+          ),
+        ),
+        // Over the plate, so that they take nothing from the settings below it.
+        if (undo && _slicer.hasParts)
+          Positioned(
+            left: 8,
+            right: 8,
+            bottom: 8,
+            child: Row(
+              children: [
+                ..._undoButtons(),
+                if (_slicer.offersArrange && _slicer.partsInAll > 1)
+                  IconButton.filledTonal(key: const ValueKey('arrange'), tooltip: 'Arrange', onPressed: _slicer.canArrange ? _arrange : null, icon: const Icon(Icons.dashboard_outlined)),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: FilledButton.tonal(
+                      key: const ValueKey('parts'),
+                      style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 12)),
+                      onPressed: () => unawaited(showParts(context, _slicer, onArrange: _arrange)),
+                      child: Text(_slicer.parts.length == 1 ? '1 part' : '${_slicer.parts.length} parts', maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
 
   TextStyle _small(BuildContext context) => TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant);
 
@@ -582,6 +681,10 @@ class _SlicerScreenState extends State<SlicerScreen> {
           const SingleActivator(LogicalKeyboardKey.keyZ, control: true, shift: true): _slicer.redo,
           const SingleActivator(LogicalKeyboardKey.keyY, control: true): _slicer.redo,
           const SingleActivator(LogicalKeyboardKey.escape): () => _slicer.select(null),
+          for (final key in const [LogicalKeyboardKey.delete, LogicalKeyboardKey.backspace])
+            SingleActivator(key): () {
+              if (_slicer.selected case final part?) _slicer.remove(part);
+            },
         },
         child: Focus(autofocus: true, child: child),
       );
@@ -599,6 +702,8 @@ class _SlicerScreenState extends State<SlicerScreen> {
           (PartTool.move, 'Move', Icons.open_with),
           (PartTool.turn, 'Turn', Icons.rotate_left),
           (PartTool.layFlat, 'Lay flat', Icons.download_outlined),
+          (PartTool.size, 'Size', Icons.aspect_ratio),
+          (PartTool.copies, 'Copies', Icons.copy_all_outlined),
         ])
           ChoiceChip(
             key: ValueKey('tool-${tool.name}'),
@@ -617,12 +722,19 @@ class _SlicerScreenState extends State<SlicerScreen> {
           ),
       ];
 
+  Widget _arrangeChip() => ActionChip(
+        key: const ValueKey('arrange'),
+        avatar: const Icon(Icons.dashboard_outlined, size: 18),
+        label: const Text('Arrange'),
+        onPressed: _slicer.canArrange ? _arrange : null,
+      );
+
   /// The numbers and buttons of the chosen tool.
   List<Widget> _toolControls(BuildContext context) {
     final part = _slicer.selected;
-    if (part == null) return [Text('Click a part to move or turn it.', style: _small(context))];
+    if (part == null) return [Text(_slicer.parts.isEmpty ? 'This plate is empty.' : 'Click a part to change it.', style: _small(context))];
     Widget number(String key, String label, String value, VoidCallback onTap) =>
-        ConstrainedBox(constraints: const BoxConstraints(minWidth: 84), child: IntrinsicWidth(child: _Choice(key: ValueKey(key), label: label, value: value, onTap: onTap)));
+        ConstrainedBox(constraints: const BoxConstraints(minWidth: 84), child: IntrinsicWidth(child: SlicerChoice(key: ValueKey(key), label: label, value: value, onTap: onTap)));
     Widget button(String key, String label, VoidCallback action) => OutlinedButton(
           key: ValueKey(key),
           style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 14)),
@@ -643,6 +755,15 @@ class _SlicerScreenState extends State<SlicerScreen> {
           button('tip-sideways', 'Tip sideways', () => _slicer.tip(TipWay.sideways)),
         ],
       PartTool.layFlat => [Text('Tap the face that should go on the plate.', style: _small(context))],
+      PartTool.size => [
+          number('size-percent', 'Size', '${formatNumber(part.placement.scale * 100, decimals: 1)}%', _typePercent),
+          for (final (i, (key, label)) in const [('size-x', 'Width'), ('size-y', 'Depth'), ('size-z', 'Height')].indexed)
+            number(key, label, '${formatNumber(_sidesOf(part)[i], decimals: 1)} mm', () => _typeSide(i, label)),
+          button('mirror', 'Mirror', _slicer.mirror),
+          if (part.placement.scale != 1) button('size-reset', 'Original size', () => _slicer.resizeTo(1)),
+          if (_sizeNote(part) case final note?) Text(note, key: const ValueKey('size-note'), style: _small(context)),
+        ],
+      PartTool.copies => copiesControls(context, _slicer, number: number, small: _small(context)),
     };
   }
 
@@ -655,7 +776,9 @@ class _SlicerScreenState extends State<SlicerScreen> {
         children: [
           Row(
             children: [
+              if (_slicer.selected!.kept) const Padding(padding: EdgeInsets.only(right: 4), child: Icon(Icons.push_pin, size: 16, semanticLabel: 'Kept here')),
               Expanded(child: Text(_slicer.selected!.name, style: Theme.of(context).textTheme.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis)),
+              PartMenu(slicer: _slicer, part: _slicer.selected!),
               TextButton(key: const ValueKey('part-done'), onPressed: () => _slicer.select(null), child: const Text('Done')),
             ],
           ),
@@ -677,7 +800,7 @@ class _SlicerScreenState extends State<SlicerScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _wrap([..._toolButtons(context), ..._undoButtons()]),
+              _wrap([..._toolButtons(context), if (_slicer.offersArrange) _arrangeChip(), ..._undoButtons()]),
               const SizedBox(height: 6),
               // As tall as its tallest tool, so that the plate below does not jump.
               ConstrainedBox(constraints: const BoxConstraints(minHeight: 54), child: Align(alignment: Alignment.centerLeft, child: _wrap(_toolControls(context)))),
@@ -686,20 +809,58 @@ class _SlicerScreenState extends State<SlicerScreen> {
         ),
       );
 
-  /// What is wrong with where the parts stand, and why the last tap on a face did nothing.
-  List<Widget> _partMessages() => [
-        for (final part in _slicer.misplaced)
-          _Message(
-            key: ValueKey('misplaced-${part.id}'),
-            bad: true,
-            text: '${part.name} ${part.problem!.words}${_slicer.dragging || _slicer.canFix(part) ? '' : ' ${_noFix(part.problem!)}'}',
-            actions: [if (_slicer.canFix(part)) ('Fix', () => _slicer.fix(part))],
-          ),
-        if (_slicer.toolProblem case final problem?) _Message(key: const ValueKey('tool-problem'), text: problem),
-      ];
+  /// What is wrong with where the parts stand, and why the last thing asked for was not done.
+  List<Widget> _partMessages() {
+    const most = 3;
+    final said = <PlatePart>{}, bad = <PlatePart>[];
+    for (final part in _slicer.misplaced) {
+      // Two that overlap are one problem.
+      if (part.problem == PlateProblem.overlap && part.overlapping.every(said.contains)) continue;
+      said.add(part);
+      bad.add(part);
+    }
+    // The one in hand first.
+    final chosen = _slicer.selected;
+    if (chosen != null && bad.remove(chosen)) bad.insert(0, chosen);
+    return [
+      if (_slicer.tooMany)
+        SlicerMessage(
+          key: const ValueKey('too-many'),
+          bad: true,
+          text: 'There are ${_slicer.parts.length} parts on this plate, and one print can have $kMostOnPlate at most. Move some to another plate.',
+          actions: [if (_slicer.canArrange) ('Arrange', _arrange)],
+        ),
+      for (final part in bad.take(most))
+        SlicerMessage(key: ValueKey('misplaced-${part.id}'), bad: true, text: _whatIsWrong(part), actions: _slicer.dragging ? const [] : _waysOut(part)),
+      if (bad.length > most) SlicerMessage(key: const ValueKey('misplaced-more'), bad: true, text: 'And ${bad.length - most} more like this.', actions: [if (_slicer.canArrange) ('Arrange', _arrange)]),
+      if (_slicer.toolProblem case final problem?) SlicerMessage(key: const ValueKey('tool-problem'), text: problem),
+    ];
+  }
 
-  String _noFix(PlateProblem problem) =>
-      problem == PlateProblem.tooTall ? 'It is too tall whichever way it is tipped.' : 'There is no room for it this way up: tip it over, or choose a larger printer.';
+  String _whatIsWrong(PlatePart part) {
+    final problem = part.problem!;
+    if (problem == PlateProblem.overlap) {
+      final others = part.overlapping, more = others.length - 1;
+      return '${part.name} overlaps ${others.first.name}${more == 0 ? '' : ' and $more more'}.${_slicer.dragging || _slicer.canFix(part) ? '' : ' There is no room to move them apart.'}';
+    }
+    if (_slicer.dragging || _slicer.canFix(part)) return '${part.name} ${problem.words}';
+    final why = problem == PlateProblem.tooTall
+        ? 'It is too tall whichever way it is tipped.'
+        : _slicer.fitsAlone(part)
+            ? 'There is no room for it here.'
+            : 'It is too large this way up: tip it over, or choose a larger printer.';
+    return '${part.name} ${problem.words} $why';
+  }
+
+  List<(String, VoidCallback)> _waysOut(PlatePart part) => [
+        if (_slicer.canFix(part)) ('Fix', () => _slicer.fix(part)),
+        if (!_slicer.fitsAlone(part))
+          ('Shrink to fit', () => _slicer.shrinkToPlate(part))
+        else if (!_slicer.canFix(part)) ...[
+          ('Put it on a new plate', () => _slicer.moveToPlate(part, null)),
+          if (_slicer.canArrange) ('Arrange', _arrange),
+        ],
+      ];
 
   /// The settings and whatever needs saying about them.
   Widget _panel(BuildContext context) => Column(
@@ -746,7 +907,7 @@ class _SlicerScreenState extends State<SlicerScreen> {
         ),
       _ => ('Bed grip', switch (_slicer.setting(name)) { 'on' => 'On', 'off' => 'Off', _ => 'Auto' }),
     };
-    return _Choice(
+    return SlicerChoice(
       key: ValueKey('setting-$name'),
       label: label,
       value: value,
@@ -763,16 +924,18 @@ class _SlicerScreenState extends State<SlicerScreen> {
     return [
       ..._partMessages(),
       if (setup != null)
-        _Message(
+        SlicerMessage(
           key: const ValueKey('setup-problem'),
           bad: true,
           text: setup.message,
           actions: [('Try again', _slicer.retrySetup), ('Keep the old one', _slicer.dropSetupProblem)],
         ),
-      if (open != null) _Message(key: const ValueKey('open-problem'), bad: true, text: open, actions: [('OK', _slicer.dropOpenProblem)]),
-      if (slice != null) _Message(key: const ValueKey('slice-problem'), bad: true, text: slice.message),
+      if (result != null && _slicer.parts.length >= kManyParts)
+        SlicerMessage(key: const ValueKey('many-parts'), text: '${_slicer.parts.length} parts in one print of ${formatPrintTime(result.seconds)}. If one comes loose it can spoil the others.'),
+      if (open != null) SlicerMessage(key: const ValueKey('open-problem'), bad: true, text: open, actions: [('OK', _slicer.dropOpenProblem)]),
+      if (slice != null) SlicerMessage(key: const ValueKey('slice-problem'), bad: true, text: slice.message),
       if (_warnings.firstOrNull case final worst? when worst.level != WarningLevel.yellow)
-        _Message(
+        SlicerMessage(
           key: ValueKey('warning-${worst.id}'),
           level: worst.level,
           text: '${worst.text} ${worst.cost}',
@@ -783,12 +946,12 @@ class _SlicerScreenState extends State<SlicerScreen> {
           ],
         ),
       if (result != null && !result.fullyChecked)
-        const _Message(
+        const SlicerMessage(
           key: ValueKey('partly-checked'),
           text: "We checked what we could of this file. Some of its steps are stored in the printer, where we can't see them.",
         ),
       if (result != null && _slicer.asksPrice)
-        _Message(
+        SlicerMessage(
           key: const ValueKey('ask-price'),
           text: 'Add the price of this filament to see what a print costs.',
           actions: [('Add price', _setPrice), ('Not now', () => _slicer.setPrice(null))],
@@ -824,17 +987,20 @@ class _SlicerScreenState extends State<SlicerScreen> {
   Widget _resultText(BuildContext context) {
     final result = _slicer.result;
     final Widget child;
-    if (_slicer.slicing) {
+    final elsewhere = _slicer.slicingPlate != null && _slicer.slicingPlate != _slicer.plate;
+    if (elsewhere && !_showsResult) {
+      child = Text('Slicing plate ${_slicer.numberOf(_slicer.slicingPlate!)}…', key: const ValueKey('slice-progress'));
+    } else if (_slicer.slicing && !elsewhere) {
       child = Text(
         switch (_slicer.phase) {
-          SlicePhase.sending => 'Sending the part…',
-          SlicePhase.ordering => 'The server is checking the part…',
+          SlicePhase.sending => _slicer.parts.length > 1 ? 'Sending the parts…' : 'Sending the part…',
+          SlicePhase.ordering => _slicer.parts.length > 1 ? 'The server is checking the parts…' : 'The server is checking the part…',
           SlicePhase.waiting => 'Waiting for the server…',
           _ => 'Slicing…',
         },
         key: const ValueKey('slice-progress'),
       );
-    } else if (_slicer.misplaced.isNotEmpty) {
+    } else if (_slicer.misplaced.isNotEmpty || _slicer.tooMany) {
       child = Text('Fix the problem to slice', key: const ValueKey('fix-first'), style: _small(context));
     } else if (result == null) {
       child = Text(_slicer.parts.isEmpty ? 'Nothing on the plate' : 'Not sliced yet', style: _small(context));
@@ -871,10 +1037,13 @@ class _SlicerScreenState extends State<SlicerScreen> {
     return child;
   }
 
+  /// The plate on the screen has a finished file, whatever another one is doing.
+  bool get _showsResult => _slicer.result != null && !_slicer.outOfDate;
+
   List<Widget> _buttons() {
-    if (_slicer.slicing) return [const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)), const SizedBox(width: 12), OutlinedButton(key: const ValueKey('cancel-slice'), onPressed: _cancelSlice, child: const Text('Cancel'))];
+    if (_slicer.slicing && (_slicer.slicingPlate == _slicer.plate || !_showsResult)) return [const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)), const SizedBox(width: 12), OutlinedButton(key: const ValueKey('cancel-slice'), onPressed: _cancelSlice, child: const Text('Cancel'))];
     final save = widget.saveFile ?? savePrintFile, share = widget.shareFile ?? sharePrintFile;
-    if (_slicer.result != null && !_slicer.outOfDate) {
+    if (_showsResult) {
       return [
         if (canSharePrintFiles || widget.shareFile != null) ...[
           IconButton(key: const ValueKey('share'), tooltip: 'Share', onPressed: _slicer.canSave ? () => _keep(share) : null, icon: const Icon(Icons.share_outlined)),
@@ -925,193 +1094,5 @@ class _FinishTimeState extends State<_FinishTime> {
   Widget build(BuildContext context) {
     final done = 'one about ${formatFinish(widget.seconds, widget.now())} if you start now';
     return Text(widget.withDuration ? '${formatPrintTime(widget.seconds)}, d$done.' : 'D$done', key: const ValueKey('finish-time'), style: widget.style);
-  }
-}
-
-/// Keeps its height while [hold]: a number with one more digit, or a message, must not resize the plate under a finger that is dragging.
-class _Steady extends SingleChildRenderObjectWidget {
-  const _Steady({required this.hold, required super.child});
-
-  final bool hold;
-
-  @override
-  _RenderSteady createRenderObject(BuildContext context) => _RenderSteady(hold);
-
-  @override
-  void updateRenderObject(BuildContext context, _RenderSteady renderObject) => renderObject.hold = hold;
-}
-
-class _RenderSteady extends RenderProxyBox {
-  _RenderSteady(this._hold);
-
-  bool _hold;
-  double? _height;
-
-  set hold(bool value) {
-    if (value == _hold) return;
-    _hold = value;
-    markNeedsLayout();
-  }
-
-  @override
-  void performLayout() {
-    child!.layout(_hold ? constraints.tighten(height: _height) : constraints, parentUsesSize: true);
-    size = child!.size;
-    _height = size.height;
-  }
-}
-
-class _Card extends StatelessWidget {
-  const _Card({super.key, required this.child, this.border, this.onTap});
-
-  final Widget child;
-  final Color? border;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(8), side: BorderSide(color: border ?? theme.dividerColor));
-    return Material(
-      color: theme.colorScheme.surfaceContainerHigh,
-      shape: shape,
-      child: InkWell(
-        customBorder: shape,
-        onTap: onTap,
-        child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7), child: child),
-      ),
-    );
-  }
-}
-
-/// A small box with a name and a value, to tap and change.
-class _Choice extends StatelessWidget {
-  const _Choice({super.key, required this.label, required this.value, required this.onTap, this.note, this.changed = false, this.level, this.onUnlock});
-
-  final String label;
-  final String value;
-  final String? note;
-
-  /// Marked with a dot: it is not as the profile has it.
-  final bool changed;
-
-  /// The worst warning it causes, marked with a colour and an icon.
-  final WarningLevel? level;
-  final VoidCallback onTap;
-
-  /// Shows a padlock: the time slider leaves this alone until the padlock is tapped.
-  final VoidCallback? onUnlock;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final small = TextStyle(fontSize: 11, color: scheme.onSurfaceVariant);
-    final marked = level == null ? null : warningColor(context, level!);
-    final box = Semantics(
-      button: true,
-      label: '$label, $value${changed ? ', changed' : ''}${level == null ? '' : ', ${level!.word}'}${note == null ? '' : '. $note'}',
-      excludeSemantics: true,
-      onTap: onTap,
-      child: _Card(
-        border: marked,
-        onTap: onTap,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                Flexible(child: Text(label, style: small, maxLines: 1, overflow: TextOverflow.ellipsis)),
-                if (changed) Padding(padding: const EdgeInsets.only(left: 4), child: Icon(Icons.circle, size: 6, color: scheme.primary)),
-                if (level != null) Padding(padding: const EdgeInsets.only(left: 4), child: Icon(warningIcon(level!), size: 12, color: marked)),
-                if (onUnlock != null) const SizedBox(width: 18),
-              ],
-            ),
-            const SizedBox(height: 2),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: math.max(120, MediaQuery.sizeOf(context).width * 0.42)),
-                child: Text(value, style: TextStyle(fontWeight: FontWeight.w600, color: level == WarningLevel.red ? marked : null), maxLines: 1, overflow: TextOverflow.ellipsis),
-              ),
-            ),
-            if (note != null) Text(note!, style: small, maxLines: 3, overflow: TextOverflow.ellipsis),
-          ],
-        ),
-      ),
-    );
-    if (onUnlock == null) return box;
-    return Stack(
-      fit: StackFit.passthrough,
-      children: [
-        box,
-        Positioned(
-          top: 0,
-          right: 0,
-          child: Semantics(
-            button: true,
-            label: 'Unlock $label for the time slider',
-            onTap: onUnlock,
-            excludeSemantics: true,
-            // Larger than it looks, for a finger.
-            child: InkResponse(
-              key: ValueKey('unlock-$label'),
-              onTap: onUnlock,
-              radius: 18,
-              child: SizedBox.square(dimension: 38, child: Align(alignment: const Alignment(0.45, -0.6), child: Icon(Icons.lock, size: 14, color: scheme.primary))),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// Something to know, in words, with what can be done about it.
-class _Message extends StatelessWidget {
-  const _Message({super.key, required this.text, this.bad = false, this.level, this.actions = const []});
-
-  final String text;
-  final bool bad;
-
-  /// For a warning about the print, instead of [bad].
-  final WarningLevel? level;
-  final List<(String, VoidCallback)> actions;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = level != null ? warningColor(context, level!) : bad ? Theme.of(context).colorScheme.error : Theme.of(context).colorScheme.primary;
-    return Container(
-      margin: const EdgeInsets.only(top: 8),
-      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-      decoration: BoxDecoration(color: color.withValues(alpha: 0.12), border: Border.all(color: color), borderRadius: BorderRadius.circular(8)),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(level != null ? warningIcon(level!) : bad ? Icons.warning_amber : Icons.info_outline, size: 20, color: color),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(text, style: const TextStyle(fontSize: 13)),
-                if (actions.isNotEmpty)
-                  Wrap(
-                    children: [
-                      for (final (label, action) in actions)
-                        TextButton(
-                          style: TextButton.styleFrom(padding: const EdgeInsets.only(right: 16), minimumSize: const Size(0, 36), alignment: Alignment.centerLeft),
-                          onPressed: action,
-                          child: Text(label),
-                        ),
-                    ],
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
   }
 }
