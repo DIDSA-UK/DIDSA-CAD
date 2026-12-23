@@ -99,8 +99,6 @@ class _StorageScreenState extends State<StorageScreen> {
       _message = null;
     });
     await ApiConfig.saveStore(storeUrl: url, storeApiKey: key);
-    // A key carried over from another server is dropped when the address changes.
-    if (ApiConfig.storeApiKey != key) _keyController.text = ApiConfig.storeApiKey;
     // Offers the address + key to the password manager.
     if (url.isNotEmpty && key.isNotEmpty) TextInput.finishAutofillContext();
     await ApiConfig.saveDeviceName(_deviceController.text);

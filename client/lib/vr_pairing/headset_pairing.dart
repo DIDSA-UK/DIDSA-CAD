@@ -438,7 +438,9 @@ class HeadsetPairing {
     if (foundHubUrl.trim().isNotEmpty) {
       final wsUrl = checkHubAddress(foundHubUrl).$2;
       if (wsUrl != null) {
-        final (health, keep) = await checkHubHealth(client, wsUrl, apiKey.trim());
+        // Only a refused key matters here, so a hub that hangs must not hold the code back for long.
+        final (health, keep) = await checkHubHealth(client, wsUrl, apiKey.trim())
+            .timeout(const Duration(seconds: 4), onTimeout: () => (const PairingCheck('Session hub running', PairingCheckState.pass, ''), true));
         if (!keep) checks.add(health);
       }
     }

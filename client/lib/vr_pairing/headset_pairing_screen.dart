@@ -154,11 +154,6 @@ class _HeadsetPairingScreenState extends State<HeadsetPairingScreen> {
     setState(() {
       _relayUrl = url;
       _relayApiKey = key;
-      // What was really saved: a key carried over from another server is dropped when the address changes.
-      if (widget.saveRelay == null) {
-        _relayUrl = _relayUrlField.text = ApiConfig.relayUrl;
-        _relayApiKey = _relayKeyField.text = ApiConfig.relayApiKey;
-      }
     });
     await _runChecks();
   }
@@ -172,10 +167,8 @@ class _HeadsetPairingScreenState extends State<HeadsetPairingScreen> {
     setState(() {
       _hubUrl = url;
       _hubApiKey = key;
-      if (widget.saveHub == null) {
-        _hubUrl = _hubUrlField.text = ApiConfig.hubUrl;
-        _hubApiKey = _hubKeyField.text = ApiConfig.hubApiKey;
-      }
+      // As saved: without the trailing slash.
+      if (widget.saveHub == null) _hubUrl = _hubUrlField.text = ApiConfig.hubUrl;
     });
     await _runChecks();
   }
