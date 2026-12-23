@@ -12,6 +12,7 @@ import 'package:didsa_cad_client/slicer/slicer_controller.dart';
 import 'package:didsa_cad_client/slicer/slicer_files.dart';
 import 'package:didsa_cad_client/slicer/slicer_pickers.dart';
 import 'package:didsa_cad_client/slicer/slicer_screen.dart';
+import 'package:didsa_cad_client/slicer/time_ladder.dart';
 import 'package:didsa_cad_client/slicer/ways_up_sheet.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -804,6 +805,175 @@ void main() {
       await close(tester);
     });
   }
+
+  group('the time slider', () {
+    /// Quicker with thicker layers and more speed, and long enough for the widest words.
+    void slicesAhead({bool supportsNeeded = false}) => server
+      ..features = ['slicer', kSendFeature, kBackgroundFeature]
+      ..sliced = (order) {
+        final s = order['settings'] as Map;
+        return (seconds: (30000 / (s['layer_height_mm'] as num) - 300 * (s['speed_mm_s'] as num) + 1000 * (s['infill_percent'] as num)).round(), supportsNeeded: supportsNeeded);
+      };
+
+    Future<void> allKnown(WidgetTester tester) => until(tester, () => slicer.timeStops.isNotEmpty && slicer.timeStops.every((s) => s.real));
+    String words(WidgetTester tester, String name) => tester.widget<Text>(key(name)).data!;
+
+    for (final (label, size) in [('phone', _phone), ('PC', _pc)]) {
+      testWidgets('$label: real times by themselves; dragging it moves the settings, the time and the file', (tester) async {
+        slicesAhead();
+        await show(tester, size: size);
+        expect(words(tester, 'stop-time'), 'Print time');
+        await openPart(tester);
+        await allKnown(tester);
+        final middle = words(tester, 'stop-time');
+        expect(middle, isNot(contains('about')));
+        expect(words(tester, 'print-time'), middle);
+        expect(words(tester, 'fast-end'), startsWith('Faster · '));
+        expect(words(tester, 'slow-end'), startsWith('Finer · '));
+
+        await tester.ensureVisible(key('time-track'));
+        await tester.pump();
+        final track = tester.getRect(key('time-track'));
+        await tester.dragFrom(track.centerLeft + Offset(16 + (track.width - 32) * 4 / 7, 0), Offset(-track.width, 0));
+        await tester.pump();
+        expect(slicer.timeStops[slicer.stopIndex].stop.rung, kFastestRung);
+        expect(words(tester, 'stop-time'), isNot(middle));
+        expect(words(tester, 'print-time'), words(tester, 'stop-time'));
+        expect(find.descendant(of: key('setting-layer_height_mm'), matching: find.text('0.28 mm')), findsOneWidget);
+        expect(find.descendant(of: key('setting-layer_height_mm'), matching: find.byIcon(Icons.lock)), findsNothing);
+        expect(key('stop-mark-0'), findsOneWidget, reason: 'the fast end is to the left, and marked');
+        expect(key('stop-mark-7'), findsNothing);
+        await tester.pump(const Duration(seconds: 1));
+        await tap(tester, 'save');
+        await until(tester, () => saved.isNotEmpty);
+        await close(tester);
+      });
+    }
+
+    testWidgets('a padlock on what was set by hand; tapped, the slider has it back; with all of them locked it says so', (tester) async {
+      await show(tester);
+      slicer.setSettings({SettingName.layerHeight: 0.16, SettingName.speed: 50.0, SettingName.walls: 4, SettingName.infill: 30.0, SettingName.bed: 50.0});
+      await tester.pump();
+      expect(find.byIcon(Icons.lock), findsNWidgets(4));
+      expect(key('time-track'), findsNothing);
+      expect(key('all-locked'), findsOneWidget);
+      await tap(tester, 'unlock-Walls');
+      expect(slicer.isLocked(SettingName.walls), isFalse);
+      expect(slicer.number(SettingName.walls), 3);
+      expect(key('time-track'), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      await close(tester);
+    });
+
+    testWidgets('what matters most, and a typed time that is out of reach until something is handed back', (tester) async {
+      slicesAhead();
+      await show(tester);
+      await openPart(tester);
+      await allKnown(tester);
+      await tap(tester, 'matters');
+      await tester.tap(find.text('Strength'));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(slicer.priority.label, 'Strength');
+      expect(words(tester, 'slow-end'), startsWith('Stronger'));
+      await allKnown(tester);
+
+      await tap(tester, 'target-time');
+      await tester.enterText(key('target-hours'), '1');
+      await tester.enterText(key('target-minutes'), 'x');
+      await tester.pump();
+      expect(enabled(tester, 'target-ok'), isFalse);
+      await tester.enterText(key('target-minutes'), '');
+      await tester.pump();
+      await tap(tester, 'target-ok');
+      expect(slicer.timeStops[slicer.stopIndex].stop.rung, kFastestRung);
+      expect(words(tester, 'out-of-reach'), startsWith('1 h is out of reach for this part. The quickest is '));
+      slicer.chooseStop(slicer.timeStops[2].stop);
+      await tester.pump();
+      expect(key('out-of-reach'), findsNothing);
+      await close(tester);
+    });
+
+    testWidgets('a result that comes by itself puts Save where Slice was: a tap meant for Slice does not land on it', (tester) async {
+      slicesAhead();
+      server.busy = true;
+      await show(tester);
+      await openPart(tester);
+      expect(enabled(tester, 'slice'), isTrue);
+      final where = tester.getCenter(key('slice'));
+      server.busy = false;
+      for (var i = 0; i < 300 && key('save').evaluate().isEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 1)));
+        await tester.pump(const Duration(milliseconds: 5));
+      }
+      await tester.tapAt(where);
+      await tester.pump();
+      expect(slicer.saving, isFalse);
+      await tester.pump(const Duration(seconds: 1));
+      await tap(tester, 'save');
+      await until(tester, () => saved.isNotEmpty);
+      await close(tester);
+    });
+
+    testWidgets('an older server: no time until Slice, then about', (tester) async {
+      await show(tester);
+      await openPart(tester);
+      expect(words(tester, 'stop-time'), 'Slice to see the time');
+      await slice(tester);
+      expect(words(tester, 'stop-time'), '2 h 40');
+      expect(words(tester, 'fast-end'), startsWith('Faster · about '));
+      await close(tester);
+    });
+
+    for (final (label, size, text) in [
+      ('small phone', const Size(320, 568), 1.0),
+      ('phone', const Size(360, 640), 1.0),
+      ('phone with large text', const Size(360, 640), 1.6),
+      ('phone on its side', const Size(740, 340), 1.0),
+      ('phone on its side with large text', const Size(740, 340), 1.6),
+      ('tablet', const Size(800, 1200), 1.0),
+      ('PC', _pc, 1.0),
+      ('PC with large text', _pc, 1.6),
+    ]) {
+      testWidgets('$label: nothing overflows, whatever the slider says', (tester) async {
+        server
+          ..supportsNeeded = true
+          ..seconds = 47 * 3600 + 1800;
+        await show(tester, size: size, text: text);
+        await openPart(tester);
+        await slice(tester);
+        slicer.choosePriority(PrintPriority.leastPlastic);
+        expect(slicer.chooseTime(60), TargetReach.tooFast);
+        await tester.pump();
+        expect(tester.takeException(), isNull, reason: 'every stop marked');
+        // By its top: a small screen with large text shows only a strip of the settings.
+        await tester.ensureVisible(key('target-time'));
+        await tester.pump();
+        await tester.tapAt(tester.getTopLeft(key('target-time')) + const Offset(20, 12));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(tester.takeException(), isNull, reason: 'typing a time');
+        await tester.enterText(key('target-hours'), '1');
+        await tap(tester, 'target-ok');
+        expect(key('out-of-reach'), findsOneWidget);
+        expect(tester.takeException(), isNull, reason: 'out of reach');
+        await tester.ensureVisible(key('matters'));
+        await tester.pump();
+        await tester.tapAt(tester.getTopLeft(key('matters')) + const Offset(20, 12));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text('What matters most'), findsOneWidget);
+        expect(tester.takeException(), isNull, reason: 'what matters most');
+        Navigator.of(tester.element(find.byType(PlateView, skipOffstage: false))).pop();
+        await tester.pump(const Duration(milliseconds: 500));
+        slicer.setSettings({SettingName.layerHeight: 0.3, SettingName.speed: 200.0, SettingName.walls: 1});
+        await tester.pump();
+        expect(tester.takeException(), isNull, reason: 'padlocks');
+        slicer.setSetting(SettingName.infill, 0.0);
+        await tester.pump();
+        expect(tester.takeException(), isNull, reason: 'all locked');
+        expect(tester.getSize(find.byType(PlateView)).height, greaterThan(100));
+        await close(tester);
+      });
+    }
+  });
 
   group('about and credits', () {
     testWidgets('lists OrcaSlicer with its version, licence and source, and both of ours', (tester) async {

@@ -1056,6 +1056,7 @@ class _Choice extends StatelessWidget {
             excludeSemantics: true,
             // Larger than it looks, for a finger.
             child: InkResponse(
+              key: ValueKey('unlock-$label'),
               onTap: onUnlock,
               radius: 18,
               child: SizedBox.square(dimension: 38, child: Align(alignment: const Alignment(0.45, -0.6), child: Icon(Icons.lock, size: 14, color: scheme.primary))),
