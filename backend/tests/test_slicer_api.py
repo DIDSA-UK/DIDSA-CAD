@@ -2,6 +2,7 @@
 
 import json
 import os
+import threading
 
 import pytest
 from fastapi.testclient import TestClient
@@ -68,6 +69,14 @@ def refused(request, code: str, status: int = 422) -> dict:
     return detail
 
 
+def refused_later(request, code: str) -> dict:
+    """What only the job finds out: the order itself is answered at once."""
+    done = finish(start(request))
+    assert (done["state"], done["result"], done["error"]["code"]) == ("failed", None, code), done
+    assert set(done["error"]) == {"code", "message", "field"} and done["error"]["message"].endswith(".")
+    return done["error"]
+
+
 # --- with and without a slicer ---
 
 
@@ -78,13 +87,14 @@ def test_without_orca(monkeypatch, tmp_path):
         info = client.get("/slicer/info").json()
         assert info["available"] is False and info["engine"] == "OrcaSlicer"
         for method, address in [("GET", "printers"), ("GET", "printers/x"), ("GET", "printers/x/filaments"), ("GET", "defaults"), ("POST", "models"),
-                                ("POST", "jobs"), ("POST", "arrange"), ("POST", "orient"), ("GET", "jobs/x"), ("GET", "jobs/x/gcode"), ("DELETE", "jobs/x")]:  # fmt: skip
+                                ("POST", "jobs"), ("POST", "arrange"), ("POST", "orient"), ("GET", "jobs/x"), ("GET", "jobs/x/gcode"), ("DELETE", "jobs/x"),
+                                ("POST", "jobs/x/hurry")]:  # fmt: skip
             answer = client.request(method, f"/slicer/{address}", **({"json": {}} if method == "POST" else {}))
             assert answer.status_code == 503 and answer.json()["detail"]["code"] == "not_installed", address
 
 
 def test_with_orca(orca):
-    assert {"slicer", "slicer.send"} <= set(client.get("/health").json()["api_features"])
+    assert {"slicer", "slicer.send", "slicer.background"} <= set(client.get("/health").json()["api_features"])
     assert client.get("/slicer/info").json() == {
         "available": True,
         "engine": "OrcaSlicer",
@@ -97,7 +107,7 @@ def test_with_orca(orca):
 def test_no_key_is_refused(orca):
     with TestClient(app) as nobody:
         for method, address in [("GET", "info"), ("GET", "printers"), ("POST", "models"), ("POST", "jobs"), ("POST", "arrange"), ("POST", "orient"),
-                                ("GET", "jobs/x/gcode"), ("DELETE", "jobs/x")]:  # fmt: skip
+                                ("GET", "jobs/x/gcode"), ("DELETE", "jobs/x"), ("POST", "jobs/x/hurry")]:  # fmt: skip
             assert nobody.request(method, f"/slicer/{address}").status_code == 401, address
 
 
@@ -142,6 +152,7 @@ def test_defaults(orca):
         "wall_line_mm": 0.42,
         "filament_g_cm3": 1.25,
         "max_flow_mm3_s": 12,
+        "max_speed_mm_s": 200,
     }
     p = o["printer"]
     general = next(f["id"] for f in client.get(f"/slicer/printers/{p}/filaments").json() if f["name"] == "General PETG")
@@ -251,7 +262,7 @@ def test_two_parts(orca):
     assert finish(start(request))["state"] == "done"
     assert len(orca.seen["args"]) - orca.seen["args"].index("--outputdir") - 2 == 2
     request["items"][1]["matrix"] = at(-20, 20)  # Orca would print the first and say nothing
-    assert refused(request, "off_plate")["field"] == "items[1]"
+    assert refused_later(request, "off_plate")["field"] == "items[1]"
 
 
 # --- refused before slicing ---
@@ -304,6 +315,7 @@ def test_things_it_does_not_know(orca):
     for items in (None, [], ["x"]):
         refused({**good, "items": items}, "bad_request")
     refused([], "bad_request")
+    refused({**good, "background": "yes"}, "bad_request")
     refused({**good, "items": good["items"] * 51}, "too_large", 413)
     assert client.post("/slicer/jobs", content=b"{not json").json()["detail"]["code"] == "bad_request"
     assert client.post("/slicer/jobs", content=b"[" * 100_000).json()["detail"]["code"] == "bad_request"
@@ -312,11 +324,12 @@ def test_things_it_does_not_know(orca):
 def test_places_that_are_refused(orca):
     request = order()
     request["items"][0]["matrix"] = at(5, 50)
-    refused(request, "off_plate")
+    refused_later(request, "off_plate")
     request["items"][0]["matrix"] = at(15, 15)  # the corner this printer keeps clear
-    refused(request, "off_plate")
+    refused_later(request, "off_plate")
     request["items"][0] = {"model_id": upload(stl(box(z=101))), "matrix": at(50, 50)}
-    refused(request, "too_tall")
+    refused_later(request, "too_tall")
+    assert orca.runs == 0
     opened = client.post("/slicer/models", content=stl(box()[1:])).json()
     assert opened["closed"] is False
     request["items"][0] = {"model_id": opened["model_id"], "matrix": at(50, 50)}
@@ -398,6 +411,119 @@ def test_the_queue_and_cancelling(orca):
     assert all(finish(j)["state"] == "done" for j in waiting[1:])
     assert orca.runs == 10
     assert not (router.get_slicer().root / f"job-{running}").exists()
+
+
+def test_an_order_is_answered_before_its_model_is_looked_at(orca, monkeypatch):
+    """Looking takes ten seconds for a large one, and an app that never hears the job's name cannot stop it."""
+    look, looking, go_on = jobs.models.check_place, threading.Event(), threading.Event()
+
+    def slowly(*args):
+        looking.set()
+        assert go_on.wait(20)
+        return look(*args)
+
+    monkeypatch.setattr(jobs.models, "check_place", slowly)
+    job = start(order())
+    assert looking.wait(20) and state(job) == "running"
+    assert client.delete(f"/slicer/jobs/{job}").status_code == 204
+    go_on.set()
+    wait_for(lambda: router.get_slicer()._running is None)
+    assert state(job) == "cancelled" and orca.runs == 0
+
+
+# --- jobs in the background ---
+
+
+def test_a_background_job_gives_way_and_runs_again(orca):
+    orca.mode("hang")
+    request = order()
+    behind = [start({**request, "background": True}) for _ in range(2)]
+    pids = orca.pids()
+    assert [state(j) for j in behind] == ["running", "queued"]
+    asked = start(request)
+    wait_for(lambda: state(asked) == "running")
+    wait_for(lambda: not any(alive(p) for p in pids))
+    assert [state(j) for j in behind] == ["queued", "queued"]
+    wait_for(lambda: orca.runs == 2)  # a job is running a moment before Orca is
+    orca.mode("ok")
+    second = start(request)  # waits, and still goes before both
+    client.delete(f"/slicer/jobs/{asked}")
+    ended = [router.get_slicer().job(j) for j in (second, *behind)]
+    assert all(finish(j.id)["state"] == "done" for j in ended)
+    assert ended[0].used <= ended[1].used <= ended[2].used  # the one that gave way before the one that had not begun
+    assert orca.runs == 5
+
+
+def test_a_job_somebody_waits_for_does_not_give_way(orca):
+    orca.mode("hang")
+    request = order()
+    running = start(request)
+    wait_for(lambda: state(running) == "running")
+    start(request)
+    start({**request, "background": True})
+    assert not router.get_slicer().job(running).give_way.is_set() and state(running) == "running"
+
+
+def test_only_so_many_wait_in_the_background_and_none_in_anybodys_way(orca):
+    orca.mode("hang")
+    request = order()
+    running = start(request)
+    wait_for(lambda: state(running) == "running")
+    behind = [start({**request, "background": True}) for _ in range(8)]
+    refused({**request, "background": True}, "queue_full", 503)
+    waiting = [start(request) for _ in range(10)]
+    assert client.post(f"/slicer/jobs/{behind[0]}/hurry").json()["detail"]["code"] == "queue_full"
+    assert client.delete(f"/slicer/jobs/{behind[0]}").status_code == 204
+    assert state(behind[0]) == "cancelled"
+    start({**request, "background": True})
+    assert {state(j) for j in waiting + behind[1:]} == {"queued"}
+
+
+def test_hurry(orca):
+    orca.mode("hang")
+    request = order()
+    behind = [start({**request, "background": True}) for _ in range(3)]
+    wait_for(lambda: state(behind[0]) == "running")
+
+    def hurry(job: str) -> None:
+        assert client.post(f"/slicer/jobs/{job}/hurry").status_code == 204
+
+    # A waiting one takes the place of one nobody waits for.
+    hurry(behind[2])
+    wait_for(lambda: state(behind[2]) == "running")
+    assert [state(j) for j in behind[:2]] == ["queued", "queued"]
+    # A running one stays, whoever comes after.
+    after = start(request)
+    assert not router.get_slicer().job(behind[2]).give_way.is_set()
+    # One that has just been told to give way comes back among those somebody waits for.
+    client.delete(f"/slicer/jobs/{behind[2]}")
+    client.delete(f"/slicer/jobs/{after}")
+    wait_for(lambda: state(behind[0]) == "running")
+    slicer = router.get_slicer()
+    with slicer._lock:
+        first = slicer.submit(slicer.prepare(request))
+        slicer.hurry(behind[0])
+    wait_for(lambda: first.state == "running" and state(behind[0]) == "queued")
+    assert [j.id for j in slicer._waiting] == [behind[0]]
+    orca.mode("ok")
+    client.delete(f"/slicer/jobs/{first.id}")
+    assert finish(behind[0])["state"] == "done"
+    hurry(behind[0])  # done already: nothing to do
+    assert client.post("/slicer/jobs/nope/hurry").status_code == 404
+
+
+def test_a_background_job_that_gives_way_can_be_cancelled_and_keeps_its_model(orca):
+    orca.mode("hang")
+    request = order()
+    job = start({**request, "background": True})
+    wait_for(lambda: state(job) == "running")
+    asked = start(request)
+    wait_for(lambda: state(asked) == "running")
+    slicer = router.get_slicer()
+    model = slicer._models[request["items"][0]["model_id"]]
+    assert model.jobs == 2 and state(job) == "queued"
+    assert client.delete(f"/slicer/jobs/{job}").status_code == 204
+    assert state(job) == "cancelled" and model.jobs == 1 and not (slicer.root / f"job-{job}").exists()
 
 
 def test_stopping_the_server_stops_orca_and_deletes_everything(orca):

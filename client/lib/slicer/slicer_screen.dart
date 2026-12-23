@@ -8,6 +8,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/rendering.dart' show RenderProxyBox;
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -27,6 +28,7 @@ import 'slicer_files.dart';
 import 'slicer_format.dart';
 import 'slicer_part.dart';
 import 'slicer_pickers.dart';
+import 'time_slider.dart';
 import 'warning_widgets.dart';
 import 'ways_up_sheet.dart';
 
@@ -52,18 +54,32 @@ class _SlicerScreenState extends State<SlicerScreen> {
   /// Runs for a moment after Slice: Cancel appears in its place, and the second half of a double tap must not land on it.
   Timer? _justSliced;
 
+  /// Runs for a moment after Save has taken the place of Slice by itself: a tap meant for Slice must not land on it.
+  Timer? _justDone;
+  ({bool save, bool slicing, Map<String, Object> settings})? _before;
+
+  void _watchButton() {
+    final before = _before, now = _before = (save: _slicer.result != null && !_slicer.outOfDate, slicing: _slicer.slicing, settings: _slicer.settings);
+    if (before == null || before.save || before.slicing || !now.save || !mapEquals(before.settings, now.settings)) return;
+    _justDone?.cancel();
+    _justDone = Timer(const Duration(milliseconds: 600), () {});
+  }
+
   /// As of this build.
   List<PrintWarning> _warnings = const [];
 
   @override
   void initState() {
     super.initState();
+    _slicer.addListener(_watchButton);
     unawaited(_slicer.start());
   }
 
   @override
   void dispose() {
     _justSliced?.cancel();
+    _justDone?.cancel();
+    _slicer.removeListener(_watchButton);
     if (widget.controller == null) _slicer.dispose();
     super.dispose();
   }
@@ -261,6 +277,7 @@ class _SlicerScreenState extends State<SlicerScreen> {
   }
 
   Future<void> _keep(Future<SaveOutcome> Function(File, String) how) async {
+    if (_justDone?.isActive ?? false) return;
     final red = [for (final w in _slicer.warnings) if (w.level == WarningLevel.red) w];
     if (red.isNotEmpty && !await askPrintAnyway(context, red)) return;
     if (!mounted) return;
@@ -688,7 +705,7 @@ class _SlicerScreenState extends State<SlicerScreen> {
   Widget _panel(BuildContext context) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // The time slider and "What matters most" go here (session C), above the settings they move.
+          TimeSlider(slicer: _slicer),
           LayoutBuilder(
             builder: (context, box) {
               const gap = 8.0;
@@ -734,6 +751,7 @@ class _SlicerScreenState extends State<SlicerScreen> {
       label: label,
       value: value,
       changed: _slicer.isChanged(name),
+      onUnlock: _slicer.isLocked(name) ? () => _slicer.unlock(name) : null,
       level: _slicer.sliceProblem?.field == name ? WarningLevel.red : _levelOf(name),
       onTap: () => _edit(name),
     );
@@ -968,25 +986,28 @@ class _Card extends StatelessWidget {
 
 /// A small box with a name and a value, to tap and change.
 class _Choice extends StatelessWidget {
-  const _Choice({super.key, required this.label, required this.value, required this.onTap, this.note, this.changed = false, this.level});
+  const _Choice({super.key, required this.label, required this.value, required this.onTap, this.note, this.changed = false, this.level, this.onUnlock});
 
   final String label;
   final String value;
   final String? note;
 
-  /// Marked with a dot: the user moved it from what the profile has.
+  /// Marked with a dot: it is not as the profile has it.
   final bool changed;
 
   /// The worst warning it causes, marked with a colour and an icon.
   final WarningLevel? level;
   final VoidCallback onTap;
 
+  /// Shows a padlock: the time slider leaves this alone until the padlock is tapped.
+  final VoidCallback? onUnlock;
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final small = TextStyle(fontSize: 11, color: scheme.onSurfaceVariant);
     final marked = level == null ? null : warningColor(context, level!);
-    return Semantics(
+    final box = Semantics(
       button: true,
       label: '$label, $value${changed ? ', changed' : ''}${level == null ? '' : ', ${level!.word}'}${note == null ? '' : '. $note'}',
       excludeSemantics: true,
@@ -1003,6 +1024,7 @@ class _Choice extends StatelessWidget {
                 Flexible(child: Text(label, style: small, maxLines: 1, overflow: TextOverflow.ellipsis)),
                 if (changed) Padding(padding: const EdgeInsets.only(left: 4), child: Icon(Icons.circle, size: 6, color: scheme.primary)),
                 if (level != null) Padding(padding: const EdgeInsets.only(left: 4), child: Icon(warningIcon(level!), size: 12, color: marked)),
+                if (onUnlock != null) const SizedBox(width: 18),
               ],
             ),
             const SizedBox(height: 2),
@@ -1018,6 +1040,30 @@ class _Choice extends StatelessWidget {
           ],
         ),
       ),
+    );
+    if (onUnlock == null) return box;
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        box,
+        Positioned(
+          top: 0,
+          right: 0,
+          child: Semantics(
+            button: true,
+            label: 'Unlock $label for the time slider',
+            onTap: onUnlock,
+            excludeSemantics: true,
+            // Larger than it looks, for a finger.
+            child: InkResponse(
+              key: ValueKey('unlock-$label'),
+              onTap: onUnlock,
+              radius: 18,
+              child: SizedBox.square(dimension: 38, child: Align(alignment: const Alignment(0.45, -0.6), child: Icon(Icons.lock, size: 14, color: scheme.primary))),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

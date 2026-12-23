@@ -202,6 +202,13 @@ What that means for the design:
 6. The slider stops at the limits of the printer and filament: temperature, bed, top speed, and how fast the nozzle can melt plastic. Its last stops may still be red,
    and a typed value can go past what the slider would choose.
 
+**As built (C2, 23 Dec 2026).** The ladders are in `client/lib/slicer/time_ladder.dart`: three slower stops, the profile, four faster. Departures:
+
+- **Temperature is never moved:** no stop needs more flow than the filament's profile allows.
+- **No stop is faster than twice the profile's speed,** since three times saves little more (table above). So no stop goes red for its speed.
+- **Stops that come to the same settings are one stop,** so with settings locked, or a printer already near its limits, there are fewer than eight.
+- **Never one wall,** and infill never under 5% unless the profile's own is.
+
 ### Warnings
 
 Every compromise is named in plain words, with its cost and, where there is one, a one-tap fix. Each has a word and an icon as well as a colour, so it does not rely on

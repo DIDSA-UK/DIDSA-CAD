@@ -109,6 +109,7 @@ def defaults(printer: str = "", filament: str = "", quality: str = "") -> dict:
         "wall_line_mm": settings.wall_line_mm(profiles.process, p.nozzle_mm),
         "filament_g_cm3": settings.number(profiles.filament.get("filament_density")) or 1.24,
         "max_flow_mm3_s": settings.number(profiles.filament.get("filament_max_volumetric_speed")) or None,  # Orca slows down to it by itself
+        "max_speed_mm_s": settings.fastest_mm_s(profiles.machine, chosen),
     }
 
 
@@ -180,6 +181,15 @@ def job(job_id: str) -> dict:
     except SlicerError as exc:
         raise exc.http() from None
     return {"state": found.state, "error": found.error, "result": found.result}
+
+
+@router.post("/jobs/{job_id}/hurry", status_code=204)
+def hurry_job(job_id: str) -> Response:
+    try:
+        get_slicer().hurry(job_id)
+    except SlicerError as exc:
+        raise exc.http() from None
+    return Response(status_code=204)
 
 
 @router.get("/jobs/{job_id}/gcode")

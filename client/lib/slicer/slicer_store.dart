@@ -6,14 +6,18 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class SlicerChoice {
-  const SlicerChoice({this.printer, this.filament, this.quality, this.changed = const {}});
+  const SlicerChoice({this.printer, this.filament, this.quality, this.changed = const {}, this.rung = 0, this.matters});
 
   final String? printer;
   final String? filament;
   final String? quality;
 
-  /// Only the settings the user changed: the rest follow the server's profiles.
+  /// Only the settings the user changed by hand: the rest follow the server's profiles, and the time slider.
   final Map<String, Object> changed;
+
+  /// Where the time slider stands, and the name of what matters most (`time_ladder.dart`).
+  final int rung;
+  final String? matters;
 }
 
 class SlicerStore {
@@ -49,12 +53,14 @@ class SlicerStore {
           for (final e in changed.entries)
             if (e.value is num || e.value is String) e.key: e.value as Object,
       },
+      rung: json['rung'] is int ? json['rung'] as int : 0,
+      matters: text('matters'),
     );
   }
 
   Future<void> setChoice(SlicerChoice value) async => _prefs?.setString(
         choiceKey,
-        jsonEncode({'printer': value.printer, 'filament': value.filament, 'quality': value.quality, 'changed': value.changed}),
+        jsonEncode({'printer': value.printer, 'filament': value.filament, 'quality': value.quality, 'changed': value.changed, 'rung': value.rung, 'matters': value.matters}),
       );
 
   /// The price of a kilogram, or null when it is not known. [wasAsked] is true once the user has answered, even with "not now".

@@ -28,6 +28,9 @@ class WayUp {
   SliceResult? result;
   bool supports = false;
 
+  /// How long the server worked on it.
+  Duration took = Duration.zero;
+
   /// Why this one could not be sliced. The others may still be.
   SlicerApiException? problem;
 
@@ -51,6 +54,7 @@ class WaysUpSearch extends ChangeNotifier {
     required Map<String, Object> settings,
     required this.now,
     required this.stand,
+    this.onOver,
   }) : settings = Map.unmodifiable(settings);
 
   final SliceRunner runner;
@@ -66,6 +70,9 @@ class WaysUpSearch extends ChangeNotifier {
   /// Makes placements of a matrix from the server: the one to try, and the server's own if that is another.
   final Future<({Placement at, Placement? middle})> Function(List<double> matrix) stand;
 
+  /// Called when it has been stopped.
+  final void Function()? onOver;
+
   /// Null until the server has said which are worth trying. The first is how it stands now.
   List<WayUp>? ways;
   bool searching = false;
@@ -75,6 +82,9 @@ class WaysUpSearch extends ChangeNotifier {
 
   SliceRun? _run;
   bool _over = false;
+
+  /// Until [stop].
+  bool get running => !_over;
 
   Iterable<WayUp> get _sliced => (ways ?? const <WayUp>[]).where((w) => w.result != null);
 
@@ -175,6 +185,7 @@ class WaysUpSearch extends ChangeNotifier {
         way
           ..result = result
           ..supports = supports
+          ..took = run.took
           ..jobId = run.jobId;
         return;
       }
@@ -201,6 +212,7 @@ class WaysUpSearch extends ChangeNotifier {
     for (final way in ways ?? const <WayUp>[]) {
       runner.forget(takeJob(way));
     }
+    onOver?.call();
   }
 
   @override
