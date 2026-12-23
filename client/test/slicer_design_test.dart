@@ -1,4 +1,5 @@
 // Parts sent from a design: on the plate, and swapped for a newer version in place.
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -94,6 +95,23 @@ void main() {
       final dx = b.placement.x - a.placement.x, dy = b.placement.y - a.placement.y;
       expect(dx * dx + dy * dy, closeTo(100 * 100, 1e-2));
       expect(slicer.misplaced, isEmpty);
+    });
+
+    test('for a new plate that is left meanwhile: still on a plate of their own', () async {
+      await send([plate]);
+      final first = slicer.plate;
+      slicer.addPlate();
+      final gate = Completer<void>();
+      server.hold['POST /document/parts/design/slicer-models'] = gate.future;
+      final sent = send([left, right]);
+      slicer.showPlate(first);
+      expect(slicer.plates, [first]);
+      gate.complete();
+      expect(await sent, isTrue);
+      expect([for (final p in slicer.plates) p.parts.length], [1, 2]);
+      expect(slicer.parts, hasLength(2), reason: 'the plate they are on is shown');
+      slicer.undo();
+      expect([for (final p in slicer.plates) p.parts.length], [1]);
     });
 
     test('a surface is refused in words, and nothing is left behind', () async {

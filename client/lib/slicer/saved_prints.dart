@@ -171,7 +171,7 @@ SavedPart _part(Map<String, dynamic> json, int models) {
     link: json['link'] as int,
     kept: json['kept'] == true,
     tilt: _turn(json['tilt']),
-    scale: _number(json['scale'], low: 0.0099, high: 100.01),
+    scale: _number(json['scale'], low: 1e-6, high: 100.01),
     mirrored: json['mirrored'] == true,
     turn: _number(json['turn']),
     x: _number(json['x']),
@@ -351,9 +351,9 @@ class PrintStore {
   Future<void> delete(String id) => _inTurn(() async => _delete(await _folderOf(id)));
 
   /// Every one but [keep]; also those this app cannot read.
-  Future<void> deleteAll({String? keep}) => _inTurn(() async {
+  Future<void> deleteAll({Set<String> keep = const {}}) => _inTurn(() async {
         for (final folder in await _folders()) {
-          if (_nameOf(folder) != keep) await _delete(folder);
+          if (!keep.contains(_nameOf(folder))) await _delete(folder);
         }
       });
 

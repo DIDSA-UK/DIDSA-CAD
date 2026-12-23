@@ -13,6 +13,9 @@ import 'slicer_api.dart' show PlatePoint;
 const int kMostOnPlate = 50;
 const int kMostInAll = 200;
 
+/// How small and how large a part can be made, against its file.
+const double kSmallestScale = 0.01, kLargestScale = 100;
+
 /// How far apart parts are set down when nobody says otherwise: a rim round each would still not touch.
 const double kUsualGapMm = 2;
 
@@ -366,5 +369,5 @@ double? shrinkToFit(PlateRules rules, Placement at) {
   }
   // A whole tenth of a percent, so that the number shown is the size.
   final scale = (at.scale * small * 1000 + 1e-6).floor() / 1000;
-  return scale <= 0 ? null : scale / at.scale;
+  return scale < kSmallestScale ? null : scale / at.scale;
 }
