@@ -198,7 +198,8 @@ class SlicerController extends ChangeNotifier {
   /// Whether the printer's own list entry says its start code can be read in full.
   bool get printerFullyCheckable => printers.where((p) => p.id == printer?.id).firstOrNull?.checked ?? true;
 
-  Future<void> start() async {
+  /// With [printer], for that one instead of the one there is: how to get away from a printer that this server fails over.
+  Future<void> start({String? printer}) async {
     final turn = ++_setupTurn;
     stage = SlicerStage.loading;
     setupProblem = null;
@@ -225,8 +226,13 @@ class SlicerController extends ChangeNotifier {
       // What is on the screen stays. It is kept first: this server may not have its printer.
       final kept = await _keep();
       if (_disposed || turn != _setupTurn) return;
-      done = await _restore(here, fresh: true);
-      if (kept) _unsaved = false;
+      _replaced = null;
+      if (printer == null) {
+        done = await _restore(here, fresh: true);
+        if (kept) _unsaved = false;
+      } else {
+        done = await _choose((printer: printer, filament: here.filament.id, quality: null), made: _idsOf(here), type: here.filament.type, fresh: true);
+      }
       if (done == true && hasParts && _replaced != null) openProblem = _replaced;
     } else {
       final saved = store.choice;
@@ -277,15 +283,20 @@ class SlicerController extends ChangeNotifier {
       _dropSettingsThatNoLongerFit(ids);
       return true;
     }
-    bool has(String? id) => printers.any((p) => p.id == id);
-    final instead = has(_setup?.printer.id) ? _setup!.printer.id : printers.first.id;
+    final others = [for (final p in printers) if (p.id != ids.printer) p.id];
+    final instead = others.contains(_setup?.printer.id) ? _setup!.printer.id : others.firstOrNull;
     _restoring = true;
-    final done = await _choose(has(ids.printer) ? ids : (printer: instead, filament: ids.filament, quality: null), made: ids, type: made.filament.type, fresh: fresh);
+    bool? done = false;
+    if (others.length < printers.length) done = await _choose(ids, made: ids, type: made.filament.type, fresh: fresh);
+    // Not for a server that gives no answer: then the print is better off as it is.
+    if (done == false && instead != null && (setupProblem == null || !const {kNoAnswer, kKeyRefused, kNoServer}.contains(setupProblem!.code))) {
+      done = await _choose((printer: instead, filament: ids.filament, quality: null), made: ids, type: made.filament.type, fresh: fresh);
+    }
     _restoring = false;
     if (done != true) return done;
     final now = _setup!, plastic = now.filament.id == ids.filament ? '' : ', with ${now.filament.name} instead of ${made.filament.name}';
     if (now.printer.id != ids.printer) {
-      _replaced = "This print was made for ${made.printer.name}, which this server doesn't have. It is shown for ${now.printer.name}$plastic.";
+      _replaced = "This print was made for ${made.printer.name}, which can't be used on this server. It is shown for ${now.printer.name}$plastic.";
     } else if (plastic.isNotEmpty) {
       _replaced = "This print was made with ${made.filament.name}, which this server doesn't have. It is shown with ${now.filament.name}.";
     } else if (now.quality.id != ids.quality) {
@@ -296,8 +307,9 @@ class SlicerController extends ChangeNotifier {
 
   Future<void> choosePrinter(String id) async {
     final now = _wanted ?? _current;
-    if (now?.printer == id) return;
-    if (_fixed) return;
+    if (now?.printer == id || _restoring) return;
+    // The server was there, but failed over the printer on the screen.
+    if (offline != null) return printers.isEmpty ? null : start(printer: id);
     await _choose((printer: id, filament: now?.filament, quality: null));
   }
 
@@ -316,7 +328,7 @@ class SlicerController extends ChangeNotifier {
     await _choose((printer: now.printer, filament: now.filament, quality: id));
   }
 
-  /// No other printer, filament or quality now: there is no server to ask, or a saved print is getting its own.
+  /// No other filament or quality now: there is no server to ask, or a saved print is getting its own.
   bool get _fixed => offline != null || _restoring;
 
   Future<void> retrySetup() async {
@@ -1927,7 +1939,11 @@ class SlicerController extends ChangeNotifier {
     return true;
   }
 
-  Future<bool> _saveNow() => _saving = _write();
+  Future<bool> _saveNow() {
+    final before = _saving, now = _write();
+    // One that has nothing to write must not hide one that is still under way.
+    return _saving = before == null ? now : before.then((_) => now);
+  }
 
   /// Writes the plates as they are now. An emptied plate is not written over what it was: only the next visit begins with an empty one.
   /// False when they could not be written.
@@ -2204,6 +2220,8 @@ class SlicerController extends ChangeNotifier {
     _show(kept.contains(shown) ? shown : kept.first);
     _afterChange();
     if (lost > 0 || said != null || leave) _unsaved = false;
+    // Also when it is not written again: it is the one to come back to.
+    unawaited(store.setOpenPrint(print.id));
   }
 
   static String _shapeKey(SavedPart p) => '${p.model} ${p.tilt} ${p.scale} ${p.mirrored}';

@@ -34302,6 +34302,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                   onContextMenuRequested: (hit, at) => unawaited(_onViewportContextMenu(hit, at)),
                   onClearSelection: _onViewportEmptyClick,
                   onBoxSelect: _onBoxSelect,
+                  boxPicksPlacedBodies: _sending != null,
                   onSelectOtherRequested: _handleSelectOtherRequested,
                   highlightOverride: _selectOtherHighlight ?? _breadcrumbPreviewHighlight ?? _splitPieceHighlight,
                   suppressHoverFallback: _selectOtherSheetOpen,

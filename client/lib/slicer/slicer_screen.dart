@@ -203,7 +203,7 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
   }
 
   Future<void> _pickPrinter() async {
-    if (_noChoice()) return;
+    if (_slicer.printers.isEmpty && _noChoice()) return;
     final id = await pickPrinter(context, printers: _slicer.printers, chosen: _slicer.printer?.id);
     if (id != null) await _slicer.choosePrinter(id);
   }

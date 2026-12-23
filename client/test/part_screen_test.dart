@@ -15178,9 +15178,9 @@ void main() {
 
     group('Send to slicer', () {
       final mesh = {
-        'vertices': [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
-        'normals': [[0.0, 0.0, 1.0], [0.0, 0.0, 1.0], [0.0, 0.0, 1.0]],
-        'triangle_indices': [[0, 1, 2]],
+        'vertices': [[0.0, 0.0, 0.0], [8.0, 0.0, 0.0], [0.0, 8.0, 0.0], [0.0, 0.0, 8.0]],
+        'normals': [[0.0, 0.0, 1.0], [0.0, 0.0, 1.0], [0.0, 0.0, 1.0], [0.0, 0.0, 1.0]],
+        'triangle_indices': [[0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3]],
       };
       void withSlicer(_FakeDocumentBackend backend) => backend
         ..healthFeatures = ['occurrence_moves', 'slicer', 'slicer.send', 'slicer.model_files']
@@ -15200,6 +15200,14 @@ void main() {
       testWidgets('lists every body in every place; a tap in the viewport and the list are one choice, and Cancel leaves all as it was', (tester) async {
         await openNested(tester, configure: (backend) {
           withSlicer(backend);
+          // Beside each other, so that none hides another.
+          backend.extraAssemblyInstances = [
+            for (final (i, path) in [['asm-1', 'c1'], ['asm-1', 'c2'], ['asm-2', 'c1'], ['asm-2', 'c2']].indexed)
+              {
+                ...instance(path),
+                'world_transform': {'translation': [10.0 * (i % 2), 10.0 * (i ~/ 2), 0.0], 'rotation_axis': [0.0, 0.0, 1.0], 'rotation_angle_degrees': 0.0},
+              },
+          ];
           backend.occurrences.firstWhere((o) => o['id'] == 'plate')['hidden'] = true;
         });
         await settle(tester);
@@ -15220,7 +15228,8 @@ void main() {
         expect(viewport(tester).selectedEntities, hasLength(3));
         expect(find.text('Send 3 parts'), findsOneWidget);
         // A box round all of them only adds.
-        final shown = [for (final o in ['asm-1/c1', 'asm-1/c2', 'asm-2/c1', 'asm-2/c2']) SelectionEntityRef(kind: SelectionEntityKind.body, bodyId: 'b', occurrenceId: o)];
+        final shown = tester.state<PartViewportState>(find.byType(PartViewport)).boxSelectEntities(const Rect.fromLTWH(0, 0, 800, 600), crossing: true, size: const Size(800, 600));
+        expect(shown.map((e) => e.occurrenceId), unorderedEquals(['asm-1/c1', 'asm-1/c2', 'asm-2/c1', 'asm-2/c2']));
         viewport(tester).onBoxSelect!(shown);
         await settle(tester);
         expect(viewport(tester).selectedEntities, hasLength(4));

@@ -408,6 +408,65 @@ void main() {
       expect((slicer.printer!.id, slicer.number(SettingName.nozzle), slicer.offline, slicer.canSlice), ('square', 222.0, null, true));
     });
 
+    test('a printer the server lists but cannot set up: shown for another, and the slicer stays usable', () async {
+      await slicer.choosePrinter('square');
+      await open();
+      await saved();
+      final id = slicer.printId!, text = jsonOf(id).readAsStringSync();
+      await slicer.newPrint();
+      await slicer.choosePrinter('round');
+      server.filaments['square'] = [];
+      expect(await slicer.openPrint(id), isTrue);
+      expect((slicer.offline, slicer.setupProblem, slicer.printer!.id, slicer.canSlice), (null, null, 'round', true));
+      expect(slicer.openProblem, contains("can't be used on this server"));
+      await saved();
+      expect(jsonOf(id).readAsStringSync(), text);
+    });
+
+    test('a printer the server always fails over: another can be chosen', () async {
+      await slicer.choosePrinter('square');
+      await open();
+      final id = slicer.printId!;
+      await slicer.newPrint();
+      await slicer.choosePrinter('tested');
+      server.instead['GET /printers/square'] = [for (var i = 0; i < 9; i++) FakeSlicer.json({'detail': 'down'}, 500)];
+      await slicer.openPrint(id);
+      await slicer.start();
+      expect((slicer.offline == null, slicer.printer!.id), (false, 'square'));
+      await slicer.choosePrinter('tested');
+      expect((slicer.offline, slicer.printer!.id, slicer.canSlice, slicer.takesDesigns), (null, 'tested', true, true));
+      await saved();
+      expect((jsonDecode(jsonOf(id).readAsStringSync()) as Map)['setup'].toString(), contains(testedName), reason: 'the user chose it');
+    });
+
+    test('opened, shown for another printer and left: it is the one that comes back', () async {
+      await slicer.choosePrinter('square');
+      await open();
+      final id = slicer.printId!;
+      await slicer.newPrint();
+      await slicer.choosePrinter('tested');
+      await open(name: 'lid.stl');
+      server.printers.remove('square');
+      await slicer.start();
+      await slicer.openPrint(id);
+      await restart();
+      expect((slicer.printId, slicer.parts.single.name), (id, 'bracket.stl'));
+    });
+
+    test('a save that fails while the list is being read: the plate is still not put away', () async {
+      await open();
+      await saved();
+      final own = Directory('${kept.path}/${slicer.printId}')..deleteSync(recursive: true);
+      File(own.path).writeAsStringSync('');
+      slicer.rename(slicer.parts.single, 'arranged');
+      // The first is on its way, and the list finds nothing left to write.
+      final first = slicer.recentPrints(), second = slicer.recentPrints();
+      expect(await slicer.newPrint(), isFalse);
+      expect(slicer.parts.single.name, 'arranged');
+      await (first, second).wait;
+      File(own.path).deleteSync();
+    });
+
     test('a plate that could not be kept is not put away', () async {
       await open();
       await saved();
@@ -437,7 +496,7 @@ void main() {
       final id = slicer.printId!, text = jsonOf(id).readAsStringSync();
       final square = server.printers.remove('square')!;
       await restart();
-      expect(slicer.openProblem, contains("made for Acme Boxy 0.6 nozzle, which this server doesn't have"));
+      expect(slicer.openProblem, contains("made for Acme Boxy 0.6 nozzle, which can't be used on this server"));
       expect((slicer.printer!.id == 'square', slicer.number(SettingName.infill), slicer.number(SettingName.nozzle)), (false, 40.0, 240.0), reason: 'the same kind of plastic, at its own temperature');
       await saved();
       expect(jsonOf(id).readAsStringSync(), text);
