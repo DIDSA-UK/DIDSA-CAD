@@ -16,7 +16,7 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **D2** | Several parts on the plate: copies, grids, Arrange, size, more plates | Strongest, high | Many parts, many states, undo across all of it | DIDSA-CAD | C2 merged | Merged, #513 (23 Dec 2026) |
 | **D3** | Send to slicer from 3D modelling and the mesh viewer; Update; saved plates | Strongest, high | Touches `part_screen.dart` | DIDSA-CAD | D2 merged | Merged, #515 (23 Dec 2026) |
 | **R2** | Review of the slicer so far as a whole (A to D3), its fixes, and the owner's change to the warping warning | Strongest, high | Problems between sessions, before more is built on it | DIDSA-CAD | D3 merged | Merged, #519 (23 Dec 2026) |
-| **G1** | All settings, and your own printers and filaments | Strongest, high | More settings reach the slicer; limits and start code are safety | DIDSA-CAD | D3 and the stage review | Not started |
+| **G1** | All settings, and your own printers and filaments | Strongest, high | More settings reach the slicer; limits and start code are safety | DIDSA-CAD | D3 and the stage review | Started 23 Dec 2026 |
 | **G2** | Layer preview | Mid-tier, high | One pure reader and one drawing, but big files | DIDSA-CAD | G1 merged | Not started |
 | **G3** | AI profiles | Strongest, medium | Untrusted input; follows the AI Modelling pattern | DIDSA-CAD | G1 merged (after G2) | Not started |
 | **F1** | Offline engine: Kiri inside the app, our own Ender profile, our own G-code check | Strongest, high | A web engine in a hidden view on three systems; safety code written twice | DIDSA-CAD | G1 merged | Not started |
@@ -722,6 +722,7 @@ Drawing 50 brackets must stay smooth: measure it.
 4. **Export and import** of both as a small file: checked the same way, unknown fields refused, never a key or an address in it.
 5. **The hole that came out 4.99 for 5.2:** a "Hole size" setting, and a yellow note on small holes if they can be found cheaply. Else leave the note out and say so.
 6. `gcode_check.py` must know a custom printer's limits, not its base's.
+7. **From the review (R2):** an empty setting in any profile crashes Orca whatever the part, so a user's printer or filament must never be written with one, nor an import. The G-code check does not follow `M568` or chamber heaters: make it do so, or refuse files with them, before printers of the user's own can have either.
 
 **Tests:** every setting reaches the G-code (real Orca, one job each way); every range refused just outside; text that tries to be more than a number; a custom printer smaller than its base refuses a part that fits the base; 400 C refused by every route; imports that lie.
 
