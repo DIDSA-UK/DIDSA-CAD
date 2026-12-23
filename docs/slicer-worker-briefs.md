@@ -9,7 +9,7 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | Session | Work | Model, effort | Why | Repos | Starts when | State |
 |---|---|---|---|---|---|---|
 | **A** | Orca inside the backend, and its API | Strongest, high | Native program, new image base, safety code, an API everyone else uses | DIDSA-CAD | Documents merged | Merged, #496 (23 Dec 2026) |
-| **B1** | Slicer tile and screen, one part on the plate, save, About and credits | Strongest, high | New screen and a new 3D view | DIDSA-CAD | A merged | Started 23 Dec 2026 |
+| **B1** | Slicer tile and screen, one part on the plate, save, About and credits | Strongest, high | New screen and a new 3D view | DIDSA-CAD | A merged | Merged, #500 (23 Dec 2026) |
 | **B2** | Moving, turning and laying the part flat | Strongest, medium | Touch controls: feel and edge cases | DIDSA-CAD | B1 merged | Not started |
 | **C1** | Warnings, and better ways up | Strongest, medium | Rules in one table, but judgement in the wording | DIDSA-CAD | B2 and D1 merged | Not started |
 | **C2** | The print time slider | Strongest, high | Background slicing on a server other people use | DIDSA-CAD | C1 merged | Not started |
@@ -534,6 +534,8 @@ merged or is stuck.
 | Are the warnings' limits fair (session C)? They come from published guidance and one print. | One table, marked provisional |
 | Bodies hidden in the 3D view are sent to the slicer too, as in every export (D1). Should the app leave them unticked? | D2 leaves them unticked, with a way to tick them |
 | E: a mistake in `.env` stops the whole server, CAD included, so that storage is never off without a word. Would you rather CAD started anyway? | The whole start stops, with a message |
+| Is the new order of the six home tiles right (B1)? Mesh and Slicer, CAD and VR, Server and Storage. | Keep it |
+| Prices start in £ and can be changed when a price is typed (B1). Right start? | Keep £ |
 | T: may we try Orca on your phone? It needs you and the phone. | Not started |
 
 

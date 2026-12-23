@@ -1,0 +1,686 @@
+/// The slicer screen's state, with no widgets: printer, filament, settings, the parts on the plate, the slice and its result.
+///
+/// Two rules hold it together. Nothing old is ever saved: a result knows what it was sliced from, and [SlicerController.canSave] is false
+/// as soon as that is no longer what is on the screen. And answers may come late: every request carries a turn number, and one that has
+/// been overtaken is dropped.
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:vector_math/vector_math.dart' as vm;
+
+import '../config.dart';
+import '../mesh_viewer/mesh_viewer_preferences.dart';
+import 'plate_geometry.dart';
+import 'slicer_api.dart';
+import 'slicer_files.dart';
+import 'slicer_format.dart';
+import 'slicer_part.dart';
+import 'slicer_store.dart';
+
+/// Printers the owner has printed on and is happy with. All others say "Not tested by us".
+const Set<String> kTestedPrinters = {'Creality Ender-3 V2 Neo 0.4 nozzle'};
+
+bool isTestedPrinter(String name) => kTestedPrinters.contains(name);
+
+/// The printer list as shown: the ones we tested first, then the server's own order.
+List<PrinterSummary> orderedPrinters(List<PrinterSummary> all) => [
+      ...all.where((p) => isTestedPrinter(p.name)),
+      ...all.where((p) => !isTestedPrinter(p.name)),
+    ];
+
+/// The lines whose words all appear in [query], in any order and however they are written.
+List<T> search<T>(List<T> all, String query, String Function(T) text) {
+  final words = query.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+  if (words.isEmpty) return all;
+  String plain(String s) => s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9.]'), '');
+  return [
+    for (final item in all)
+      if (words.every((w) => text(item).toLowerCase().contains(w) || (plain(w).isNotEmpty && plain(text(item)).contains(plain(w))))) item,
+  ];
+}
+
+/// The filament to start with, or to move to when a printer cannot use [wanted]: the same kind of plastic, plain PLA before others.
+Filament? bestFilament(List<Filament> all, {String? wanted, String? type, String maker = ''}) {
+  if (all.isEmpty) return null;
+  final exact = all.where((f) => f.id == wanted).firstOrNull;
+  if (exact != null) return exact;
+  final kind = all.any((f) => f.type == type) ? type : 'PLA';
+  final same = all.where((f) => f.type == kind).toList();
+  // "Generic PLA", or the one for this nozzle ("Generic PLA 0.2 nozzle"), before "Generic PLA Silk", which prints differently.
+  final plain = RegExp('generic ${RegExp.escape('$kind')}( [0-9.]+ nozzle)?\$', caseSensitive: false);
+  final generic = same.where((f) => f.name.toLowerCase().contains('generic $kind'.toLowerCase())).toList();
+  for (final some in [generic.where((f) => plain.hasMatch(f.name)), generic]) {
+    final best = some.where((f) => f.name.startsWith(maker)).firstOrNull ?? some.firstOrNull;
+    if (best != null) return best;
+  }
+  return same.firstOrNull ?? all.first;
+}
+
+enum SlicerStage { loading, unavailable, ready }
+
+/// [ordering]: the server is looking the part over before it takes the job, which can take minutes for a large one.
+enum SlicePhase { idle, sending, ordering, waiting, slicing }
+
+typedef ModelLoader = Future<LoadedModel> Function({
+  required String path,
+  required String name,
+  required String extension,
+  required ModelUnit unit,
+  required Directory folder,
+  required int maxDrawnTriangles,
+});
+
+/// What is chosen: all of it changes at once, when the server has answered for all of it.
+class _Setup {
+  const _Setup({required this.printer, required this.filaments, required this.filament, required this.quality, required this.defaults});
+
+  final PrinterDetails printer;
+  final List<Filament> filaments;
+  final Filament filament;
+  final PrintQuality quality;
+  final SlicerDefaults defaults;
+}
+
+typedef _Wanted = ({String printer, String? filament, String? quality});
+
+class SlicerController extends ChangeNotifier {
+  SlicerController({
+    required this.api,
+    SlicerStore? store,
+    this.pollEvery = const Duration(milliseconds: 700),
+    this.patience = const Duration(minutes: 2),
+    ModelLoader? loader,
+    Future<Directory> Function()? temporaryFolder,
+  })  : store = store ?? SlicerStore(),
+        _loader = loader ?? loadModel,
+        _temporaryFolder = temporaryFolder ?? getTemporaryDirectory;
+
+  final SlicerApi api;
+  final SlicerStore store;
+  final Duration pollEvery;
+
+  /// How long the server may fail to answer while a slice runs before we give up: a phone changes networks, or is put away for a while.
+  final Duration patience;
+  final ModelLoader _loader;
+  final Future<Directory> Function() _temporaryFolder;
+
+  /// And how many times at least: time also passes while the system has the app asleep, asking nothing.
+  static const int _patientTries = 8;
+
+  bool _disposed = false;
+  Future<Directory>? _folder;
+
+  // ---------------------------------------------------------------------------------------------- printer, filament, quality
+
+  SlicerStage stage = SlicerStage.loading;
+  SlicerInfo? info;
+  List<PrinterSummary> printers = const [];
+  _Setup? _setup;
+  _Wanted? _wanted;
+  int _setupTurn = 0;
+
+  /// What went wrong while getting printers, filaments or settings. [retrySetup] tries again.
+  SlicerApiException? setupProblem;
+
+  PrinterDetails? get printer => _setup?.printer;
+  List<Filament> get filaments => _setup?.filaments ?? const [];
+  Filament? get filament => _setup?.filament;
+  PrintQuality? get quality => _setup?.quality;
+  double get wallLineMm => _setup?.defaults.wallLineMm ?? 0.4;
+
+  /// True while a new printer, filament or quality is being fetched. The old one stays on the screen until then.
+  bool get settingUp => _wanted != null && setupProblem == null;
+
+  /// Whether the printer's own list entry says its start code can be read in full.
+  bool get printerFullyCheckable => printers.where((p) => p.id == printer?.id).firstOrNull?.checked ?? true;
+
+  Future<void> start() async {
+    final turn = ++_setupTurn;
+    stage = SlicerStage.loading;
+    setupProblem = null;
+    _notify();
+    try {
+      await store.load();
+      if (!ApiConfig.isConfigured) throw SlicerApiException(kNoServer);
+      final about = await api.info();
+      if (!about.available) throw SlicerApiException('not_installed');
+      final found = await api.printers();
+      if (_disposed || turn != _setupTurn) return;
+      if (found.isEmpty) throw SlicerApiException(kBadAnswer);
+      info = about;
+      printers = orderedPrinters(found);
+    } on SlicerApiException catch (e) {
+      if (_disposed || turn != _setupTurn) return;
+      setupProblem = e;
+      stage = SlicerStage.unavailable;
+      _notify();
+      return;
+    }
+    final saved = store.choice;
+    final known = printers.any((p) => p.id == saved.printer);
+    _changed = known ? Map.of(saved.changed) : {};
+    await _choose((printer: known ? saved.printer! : printers.first.id, filament: saved.filament, quality: known ? saved.quality : null), restoring: known);
+  }
+
+  Future<void> choosePrinter(String id) async {
+    final now = _wanted ?? _current;
+    if (now?.printer == id) return;
+    await _choose((printer: id, filament: now?.filament, quality: null));
+  }
+
+  Future<void> chooseFilament(String id) async {
+    final now = _wanted ?? _current;
+    if (now == null || now.filament == id) return;
+    await _choose((printer: now.printer, filament: id, quality: now.quality));
+  }
+
+  Future<void> chooseQuality(String id) async {
+    final now = _wanted ?? _current;
+    if (now == null) return;
+    // Chosen again: back to that quality's own layer height.
+    if (now.quality == id) return resetSetting(SettingName.layerHeight);
+    await _choose((printer: now.printer, filament: now.filament, quality: id));
+  }
+
+  Future<void> retrySetup() async {
+    final wanted = _wanted;
+    if (stage != SlicerStage.ready || wanted == null) return start();
+    await _choose(wanted);
+  }
+
+  /// Gives up on a choice that could not be fetched, and stays with what is on the screen.
+  void dropSetupProblem() {
+    _setupTurn++;
+    _wanted = null;
+    setupProblem = null;
+    _notify();
+  }
+
+  _Wanted? get _current {
+    final now = _setup;
+    return now == null ? null : (printer: now.printer.id, filament: now.filament.id, quality: now.quality.id);
+  }
+
+  Future<void> _choose(_Wanted wanted, {bool restoring = false}) async {
+    final turn = ++_setupTurn;
+    _wanted = wanted;
+    setupProblem = null;
+    _notify();
+    try {
+      final before = _setup;
+      final samePrinter = before != null && before.printer.id == wanted.printer;
+      final details = samePrinter ? before.printer : await api.printer(wanted.printer);
+      final all = samePrinter ? before.filaments : await api.filaments(wanted.printer);
+      final chosen = bestFilament(all, wanted: wanted.filament, type: before?.filament.type, maker: details.maker);
+      final quality = details.qualities.where((q) => q.id == wanted.quality).firstOrNull ??
+          details.qualities.where((q) => q.id == details.defaultQuality).firstOrNull ??
+          details.qualities.firstOrNull;
+      if (details.outline.length < 3 || chosen == null || quality == null) {
+        throw SlicerApiException('no_profile', message: 'The slicer has no filament or print settings for this printer. Choose another.');
+      }
+      final defaults = await api.defaults(printer: details.id, filament: chosen.id, quality: quality.id);
+      if (_disposed || turn != _setupTurn) return;
+      final next = _Setup(printer: details, filaments: all, filament: chosen, quality: quality, defaults: defaults);
+      _movePartsToPlateOf(next.printer);
+      _setup = next;
+      _wanted = null;
+      stage = SlicerStage.ready;
+      _dropSettingsThatNoLongerFit(before: before, wanted: restoring ? wanted : null);
+      _afterChange();
+    } on SlicerApiException catch (e) {
+      if (_disposed || turn != _setupTurn) return;
+      setupProblem = e;
+      if (_setup == null) stage = SlicerStage.unavailable;
+      _notify();
+    }
+  }
+
+  /// A part stays where it was, measured from the middle of the plate.
+  void _movePartsToPlateOf(PrinterDetails next) {
+    final before = _setup?.printer;
+    if (before == null || before.id == next.id) return;
+    final from = PlateBounds.of(before.outline).centre, to = PlateBounds.of(next.outline).centre;
+    for (final part in parts) {
+      part.matrix = vm.Matrix4.translationValues(to.x - from.x, to.y - from.y, 0) * part.matrix as vm.Matrix4;
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------- settings
+
+  Map<String, Object> _changed = {};
+
+  /// Every setting as it will be sent.
+  Map<String, Object> get settings => {...?_setup?.defaults.settings, ..._changed};
+
+  Object? setting(String name) => _changed[name] ?? defaultFor(name);
+  double number(String name) => (setting(name) as num?)?.toDouble() ?? 0;
+  Object? defaultFor(String name) => _setup?.defaults.settings[name];
+  bool isChanged(String name) => _changed.containsKey(name);
+
+  bool get supportsOn => setting(SettingName.supports) == 'on';
+
+  /// Why [value] cannot be used, or null. The server checks again and knows more; this saves the round trip for the plain cases.
+  String? checkSetting(String name, double value) {
+    final p = printer;
+    String? between(double low, double high, String unit) =>
+        value < low || value > high ? 'Choose from ${formatNumber(low)} to ${formatNumber(high)}$unit.' : null;
+    return switch (name) {
+      SettingName.nozzle when p != null && value > p.maxNozzleC => "This printer's nozzle can go up to ${formatNumber(p.maxNozzleC)} °C.",
+      SettingName.bed when p != null && value > p.maxBedC => "This printer's plate can go up to ${formatNumber(p.maxBedC)} °C.",
+      SettingName.bed when value < 0 => 'Choose 0 or more.',
+      SettingName.infill => between(0, 100, '%'),
+      SettingName.walls => between(1, 10, ''),
+      SettingName.nozzle || SettingName.speed || SettingName.layerHeight when value <= 0 => 'Choose more than 0.',
+      _ => null,
+    };
+  }
+
+  void setSetting(String name, Object value) {
+    if (setting(name) == value) return;
+    if (defaultFor(name) == value) {
+      _changed.remove(name);
+    } else {
+      _changed[name] = value;
+    }
+    _afterChange();
+  }
+
+  void resetSetting(String name) {
+    if (_changed.remove(name) != null) _afterChange();
+  }
+
+  /// A typed temperature belongs to its filament, and a speed or layer height to its printer and quality: carried over, 260 °C for one
+  /// plastic would burn the next. The rest is about the part, and stays.
+  void _dropSettingsThatNoLongerFit({_Setup? before, _Wanted? wanted}) {
+    final now = _setup!;
+    final printerId = before?.printer.id ?? wanted?.printer;
+    final filamentId = before?.filament.id ?? wanted?.filament;
+    final qualityId = before?.quality.id ?? wanted?.quality;
+    if (printerId != now.printer.id || filamentId != now.filament.id) {
+      _changed
+        ..remove(SettingName.nozzle)
+        ..remove(SettingName.bed);
+    }
+    if (printerId != now.printer.id || qualityId != now.quality.id) {
+      _changed
+        ..remove(SettingName.speed)
+        ..remove(SettingName.layerHeight);
+    }
+    // Also anything an older or newer app saved that this server does not have.
+    _changed.removeWhere((name, value) => now.defaults.settings[name] == null || now.defaults.settings[name] == value);
+  }
+
+  // ---------------------------------------------------------------------------------------------- parts
+
+  /// What is on the plate. One part for now; the plate, the order and the checks already take several.
+  List<PlatePart> parts = const [];
+  int _nextPart = 0;
+  int _openTurn = 0;
+  bool opening = false;
+
+  /// Why the last file could not be opened.
+  String? openProblem;
+
+  /// Opens a model file and puts it in the middle of the plate, in place of the one there. [askUnit] is asked when its size looks wrong;
+  /// null from it means "leave it". False when nothing was opened.
+  Future<bool> openFile({
+    required String path,
+    required String name,
+    required String extension,
+    required Future<ModelUnit?> Function(LoadedModel model) askUnit,
+  }) async {
+    if (printer == null) return false;
+    final turn = ++_openTurn;
+    opening = true;
+    openProblem = null;
+    _notify();
+    LoadedModel? model;
+    try {
+      if (!kSlicerFileTypes.contains(extension)) throw const FormatException('Choose an STL, OBJ, PLY, glTF or GLB file.');
+      await MeshViewerPreferences.load(); // how many triangles this device can draw
+      Future<LoadedModel> load(ModelUnit unit) async => _loader(
+            path: path,
+            name: name,
+            extension: extension,
+            unit: unit,
+            folder: await _ourFolder(),
+            maxDrawnTriangles: MeshViewerPreferences.maxTriangles,
+          );
+      final first = model = await load(usualUnit(extension));
+      if (_overtaken(turn, model)) return false;
+      if (sizeLooksWrong(model.size)) {
+        final unit = await askUnit(model);
+        if (_overtaken(turn, model)) return false;
+        if (unit == null) {
+          _discard(model);
+          opening = false;
+          _notify();
+          return false;
+        }
+        if (unit != model.unit) {
+          model = await load(unit);
+          _discard(first);
+          if (_overtaken(turn, model)) return false;
+        }
+      }
+    } catch (e) {
+      if (_disposed || turn != _openTurn) return false;
+      opening = false;
+      openProblem = "Couldn't open $name. ${e is FormatException ? e.message : e}";
+      _notify();
+      return false;
+    }
+    for (final old in parts) {
+      _discard(old.model);
+    }
+    parts = [
+      PlatePart(id: _nextPart++, model: model, matrix: standingAt(model.min, model.max, PlateBounds.of(printer!.outline).centre)),
+    ];
+    supportsNeeded = null;
+    opening = false;
+    _afterChange();
+    return true;
+  }
+
+  void dropOpenProblem() {
+    openProblem = null;
+    _notify();
+  }
+
+  bool _overtaken(int turn, LoadedModel model) {
+    if (!_disposed && turn == _openTurn) return false;
+    _discard(model);
+    return true;
+  }
+
+  void _discard(LoadedModel model) => unawaited(model.stl.delete().then((_) {}, onError: (_) {}));
+
+  Future<Directory> _ourFolder() => _folder ??= _temporaryFolder().then((folder) async {
+        await clearOldSlicerFiles(folder, DateTime.now());
+        return folder.createTemp(kSlicerFolder);
+      });
+
+  // ---------------------------------------------------------------------------------------------- slicing
+
+  SlicePhase phase = SlicePhase.idle;
+  SliceResult? result;
+
+  /// Why the last slice or save did not work. Goes when anything is changed.
+  SlicerApiException? sliceProblem;
+
+  /// Whether the part needs supports, as far as the last slice without them could tell. Null: not known.
+  bool? supportsNeeded;
+
+  int _sliceTurn = 0;
+  String? _jobId;
+  String? _slicingWhat;
+  String? _resultOf;
+  Completer<void>? _stopSending;
+
+  bool get slicing => phase != SlicePhase.idle;
+  bool get canSlice => stage == SlicerStage.ready && _wanted == null && parts.isNotEmpty && !slicing && !opening;
+
+  /// The result is of something else than what is on the screen now.
+  bool get outOfDate => result != null && _resultOf != _whatIsShown;
+  bool get canSave => result != null && !outOfDate && !slicing && _wanted == null && !opening && !saving;
+
+  /// Everything the finished file depends on.
+  String get _whatIsShown => jsonEncode([
+        _current?.printer,
+        _current?.filament,
+        _current?.quality,
+        for (final name in settings.keys.toList()..sort()) [name, settings[name]],
+        for (final part in parts) [part.id, part.rows],
+      ]);
+
+  /// Every slice still on its way, stopped ones too: one whose order is being answered has a job to drop on the server.
+  Future<void> _running = Future.value();
+
+  Future<void> slice() {
+    if (!canSlice) return Future.value();
+    final run = _slice();
+    _running = Future.wait([_running, run.then((_) {}, onError: (_) {})]);
+    return run;
+  }
+
+  Future<void> _slice() async {
+    final turn = ++_sliceTurn;
+    final what = _slicingWhat = _whatIsShown;
+    final withSupports = supportsOn;
+    final previous = _jobId;
+    _jobId = null;
+    result = null;
+    sliceProblem = null;
+    phase = SlicePhase.sending;
+    _notify();
+    _forgetJob(previous);
+    try {
+      var job = await _sendAndWait(turn);
+      // The server keeps a model for an hour. If it has gone, send it again without bothering the user, once.
+      if (job == null) {
+        for (final part in parts) {
+          part.modelId = null;
+        }
+        job = await _sendAndWait(turn);
+        if (job == null) throw SlicerApiException('model_expired');
+      }
+      final done = job.result;
+      if (done == null) throw job.error ?? SlicerApiException(job.state == SliceJobState.cancelled ? 'unknown_job' : 'slicer_failed');
+      result = done;
+      _resultOf = what;
+      if (!withSupports || done.supportsNeeded) supportsNeeded = done.supportsNeeded;
+    } on _Overtaken {
+      return;
+    } on SlicerApiException catch (e) {
+      if (_disposed || turn != _sliceTurn) return;
+      sliceProblem = e;
+    }
+    phase = SlicePhase.idle;
+    _notify();
+  }
+
+  /// Sends what is missing, starts the job and follows it to its end. Null when the server no longer has a model.
+  Future<SliceJob?> _sendAndWait(int turn) async {
+    void check() {
+      if (_disposed || turn != _sliceTurn) throw const _Overtaken();
+    }
+
+    final setup = _setup!;
+    final sending = parts;
+    phase = SlicePhase.sending;
+    _notify();
+    for (final part in sending) {
+      if (part.modelId != null) continue;
+      final stop = _stopSending = Completer<void>();
+      final UploadedModel sent;
+      try {
+        sent = await api.addModel(part.model.stl, abort: stop.future);
+      } on SlicerApiException {
+        check();
+        rethrow;
+      }
+      part.modelId = sent.id;
+      check();
+    }
+    phase = SlicePhase.ordering;
+    _notify();
+    final String id;
+    try {
+      id = await api.addJob(SliceOrder(
+        printer: setup.printer.id,
+        filament: setup.filament.id,
+        quality: setup.quality.id,
+        settings: settings,
+        items: [for (final part in sending) SliceItem(modelId: part.modelId!, matrix: part.rows)],
+      ));
+    } on SlicerApiException catch (e) {
+      check();
+      if (e.code == 'model_expired') return null;
+      rethrow;
+    }
+    if (_disposed || turn != _sliceTurn) {
+      _forgetJob(id);
+      throw const _Overtaken();
+    }
+    _jobId = id;
+    var silent = 0;
+    final silence = Stopwatch();
+    while (true) {
+      try {
+        final job = await api.job(id);
+        check();
+        silent = 0;
+        silence
+          ..stop()
+          ..reset();
+        if (job.error?.code == 'model_expired') return null;
+        if (job.state != SliceJobState.queued && job.state != SliceJobState.running) return job;
+        final now = job.state == SliceJobState.queued ? SlicePhase.waiting : SlicePhase.slicing;
+        if (now != phase) {
+          phase = now;
+          _notify();
+        }
+      } on SlicerApiException catch (e) {
+        check();
+        if (e.code != kNoAnswer) rethrow;
+        silence.start();
+        if (++silent >= _patientTries && silence.elapsed >= patience) rethrow;
+      }
+      // With no network every try fails at once: ask less and less often.
+      await Future<void>.delayed(pollEvery * math.min(silent + 1, 7));
+      check();
+    }
+  }
+
+  /// Stops a slice, here and on the server.
+  void cancel() {
+    if (!slicing) return;
+    _stopSlice();
+    _notify();
+  }
+
+  void _stopSlice() {
+    _sliceTurn++;
+    phase = SlicePhase.idle;
+    final stop = _stopSending;
+    if (stop != null && !stop.isCompleted) stop.complete();
+    _forgetJob(_jobId);
+    _jobId = null;
+  }
+
+  /// The jobs the server is being told to drop: [dispose] lets that get through before it hangs up.
+  Future<void> _forgetting = Future.value();
+
+  void _forgetJob(String? id) {
+    if (id != null) _forgetting = Future.wait([_forgetting, api.deleteJob(id).then((_) {}, onError: (_) {})]);
+  }
+
+  /// After any change to what would be printed: remembers it, and stops a slice of what it was before.
+  void _afterChange() {
+    sliceProblem = null;
+    if (slicing && _slicingWhat != _whatIsShown) _stopSlice();
+    final now = _current;
+    if (now != null) {
+      unawaited(store.setChoice(SlicerChoice(printer: now.printer, filament: now.filament, quality: now.quality, changed: _changed)));
+    }
+    _notify();
+  }
+
+  // ---------------------------------------------------------------------------------------------- the file, and its cost
+
+  bool saving = false;
+
+  String get fileName => gcodeFileName(parts.isEmpty ? '' : parts.first.name);
+
+  /// Fetches the finished file. Null when it did not arrive ([sliceProblem] says why) or when something was changed meanwhile.
+  Future<File?> fetchFile() async {
+    final job = _jobId, done = result;
+    if (!canSave || job == null || done == null) return null;
+    final what = _resultOf;
+    saving = true;
+    sliceProblem = null;
+    _notify();
+    File? file;
+    try {
+      file = File('${(await _ourFolder()).path}${Platform.pathSeparator}$fileName');
+      await api.fetchGcode(job, file, expectedBytes: done.gcodeBytes);
+    } on SlicerApiException catch (e) {
+      file = null;
+      if (job == _jobId) {
+        sliceProblem = e;
+        // The server keeps a file for a while only. Slice is then the way on, not Save.
+        if (e.code == 'unknown_job') result = null;
+      }
+    } on FileSystemException catch (e) {
+      file = null;
+      sliceProblem = SlicerApiException('disk', message: "This device couldn't keep the file: ${e.osError?.message ?? e.message}.");
+    }
+    saving = false;
+    _notify();
+    return _disposed || job != _jobId || what != _whatIsShown ? null : file;
+  }
+
+  /// Whether this is the first file for this printer and filament: worth staying to watch.
+  bool get firstPrint => _setup != null && !store.usedBefore(printer!.id, filament!.id);
+
+  /// What a file is for, taken before the save dialog opens: the choices can change behind it.
+  ({String printer, String filament, double seconds, bool first})? get fileFacts {
+    final setup = _setup, done = result;
+    return setup == null || done == null ? null : (printer: setup.printer.id, filament: setup.filament.id, seconds: done.seconds, first: firstPrint);
+  }
+
+  Future<void> noteSaved({required String printer, required String filament}) => store.setUsed(printer, filament);
+
+  double? get pricePerKg => filament == null ? null : store.price(filament!.id);
+
+  /// Asked once for each filament, when there is a result to put a price on.
+  bool get asksPrice => result != null && filament != null && !store.wasAsked(filament!.id);
+
+  Future<void> setPrice(double? perKg, {String? currency}) async {
+    final id = filament?.id;
+    if (id == null) return;
+    if (currency != null) await store.setCurrency(currency.trim());
+    await store.setPrice(id, perKg);
+    _notify();
+  }
+
+  String? get costText {
+    final price = pricePerKg, done = result;
+    return price == null || done == null ? null : formatCost(done.grams, price, store.currency);
+  }
+
+  // ----------------------------------------------------------------------------------------------
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  Future<void> _hangUp() async {
+    Future<void> clear() async => _folder?.then((f) => f.delete(recursive: true)).then((_) {}, onError: (_) {});
+    // At once, since the app may be closed next; and again at the end, for what was still being written or read.
+    await clear();
+    await _running;
+    await _forgetting;
+    api.close();
+    await clear();
+  }
+
+  @override
+  void dispose() {
+    _stopSlice();
+    _disposed = true;
+    unawaited(_hangUp());
+    super.dispose();
+  }
+}
+
+/// This slice was cancelled, or something changed: whoever took over has already tidied up.
+class _Overtaken implements Exception {
+  const _Overtaken();
+}
