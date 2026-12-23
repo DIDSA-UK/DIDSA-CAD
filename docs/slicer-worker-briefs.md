@@ -18,12 +18,15 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **G1** | All settings, and your own printers and filaments | Strongest, high | More settings reach the slicer; limits and start code are safety | DIDSA-CAD | D3 and the stage review | Not started |
 | **G2** | Layer preview | Mid-tier, high | One pure reader and one drawing, but big files | DIDSA-CAD | G1 merged | Not started |
 | **G3** | AI profiles | Strongest, medium | Untrusted input; follows the AI Modelling pattern | DIDSA-CAD | G1 merged (after G2) | Not started |
+| **F1** | Offline engine: Kiri inside the app, our own Ender profile, our own G-code check | Strongest, high | A web engine in a hidden view on three systems; safety code written twice | DIDSA-CAD | G1 merged | Not started |
+| **F2** | The Slicer screen with no server | Strongest, medium | Mostly joining up what exists | DIDSA-CAD | F1 and G3 merged | Not started |
 | **E** | One address, one key (server side) | Mid-tier, high | The design is settled and tried; it handles keys, so careful | DIDSA-CAD | A merged (both change the set-up files and `/health`) | Built, #498. What H needs: `docs/one-server-scope.md` section 4, "As built" |
 | **D1** | Server side of Send to slicer: chosen bodies, Arrange, best way up, overlaps | Strongest, high | Reads CAD solids, adds to the shared API | DIDSA-CAD | A merged | Merged, #499 (23 Dec 2026) |
 | **H1** | One server in DIDSA CAD: extras found by themselves, one key | Mid-tier, high | The rules are written out; keys and project addresses need care | DIDSA-CAD | E merged | Merged, #502 (23 Dec 2026) |
 | **H2** | The same in DIDSA VR | Mid-tier, high | As H1 | DIDSA-VR | E merged | Merged, DIDSA-VR #134 (23 Dec 2026) |
 | **H3** | Moving to one address: the store's permanent ID, and DIDSA CAD | Strongest, high | Could strand someone's unsent work | DIDSA-CAD | H1 merged | Merged, #505 (23 Dec 2026) |
-| **H4** | The same in DIDSA VR | Strongest, high | As H3 | DIDSA-VR | H2 and H3 merged | Started 23 Dec 2026 |
+| **H4** | The same in DIDSA VR | Strongest, high | As H3 | DIDSA-VR | H2 and H3 merged | Merged, DIDSA-VR #135 (23 Dec 2026) |
+| **R1** | Review of One server as a whole, both repos, and its fixes | Strongest, high | Problems between sessions; keys and people's files | Both | H4 merged | Started 23 Dec 2026 |
 
 **E and D1 can run beside B1 and B2:** they share no code files. **None of these sessions touches `part_screen.dart`.**
 
@@ -764,13 +767,84 @@ moves off at first. The file is fetched once and used for Save too. A line it ca
 
 ---
 
+## Brief F1: the offline engine
+
+**Goal.** Inside the app, with no server: a model and our settings in, checked G-code, time and grams out. **Not yours:** the screen (F2). **Everything here is marked "Not yet tested on a printer" until the owner has printed with it.**
+
+**Read:** `docs/slicer-scope.md` sections 4, 5, 7, 9 and 10. `backend/app/slicer/gcode_check.py` for **what** is checked: the app's own check is written afresh from section 7, because no code goes from `backend/` to `client/`. `client/lib/slicer/slice_runner.dart` and `slicer_api.dart` for the shape to fit.
+
+**Known, 23 Dec 2026:** the app has no web view of any kind. Kiri:Moto (`GridSpace/grid-apps`, MIT) is not on npm; the scope was tested with 4.7.0. It hung on supports until its worker threads were on, "tree supports" does nothing, and its stock Ender profile lays down 131% of the plastic.
+
+**First, half a day at most: can it run?** Build the engine alone from one pinned commit, by a script in `tools/` that can be run again, and load it in a hidden web view from files inside the app (no network, no local server if it can be avoided). Compare the ways (a web view plugin for Android, iOS and Windows; anything else you find) by licence, size, upkeep and whether
+worker threads work. **If no way works on Android and Windows, stop and tell the manager:** the scope's other offline choice is "Open in another slicer".
+
+**Then build**
+
+1. **The bundle** and its notices: every package inside it, with its licence, in `NOTICE` and on the About screen. Nothing AGPL or GPL may be in it; the script fails if there is. No fonts, printers or pictures it does not need.
+2. **The view is a sealed box:** no network at all, no access to files, only messages in and out, its answers read as untrusted. It is closed after each job. A time limit, a memory limit where there is one, and Cancel that really stops it.
+3. **Our own Ender-3 V2 Neo profile,** PLA and PETG, from the maker's published figures and our first print, not copied from Orca, Prusa, Cura or Kiri. Start: home, level, heat, as in section 9. Settings under our own names; those Kiri cannot do are reported as not available, never dropped without a word.
+4. **Flow:** measure the plastic in a solid layer against the ideal at three layer heights and correct it to within 2%. Compare the bracket with Orca's: outline, weight, time.
+5. **Our own check of the G-code** before anything is offered for saving, with section 7's rules, and tests as strict as the server's: too hot, never homes, outside the plate, heaters left on, cut off half way.
+
+**Tests:** in headless Chromium in CI: the bracket with and without supports, 10 random solids, a mesh with holes, 300,000 triangles, cancel, the time limit. The web view itself: whatever CI can do on Windows, Linux and Android, and say what it could not.
+
+**Done when:** the Linux or Windows app slices the bracket with the network off, the file passes our check, and its outline is within 0.1 mm of Orca's.
+
+**Say you could not verify:** a phone, an iPhone, any print.
+
+**Reviews:** `high` (safety, and untrusted code), then `medium`.
+
+---
+
+## Brief F2: the Slicer screen with no server
+
+**Goal.** The same screen, saying **Offline slicer**, when no server is connected.
+
+**Read:** `docs/slicer-scope.md` section 5, "Which one is used"; `docs/slicer-ux-scope.md` section 9; "Built by D2" for the arranger; F1's code and the code in `client/lib/slicer/`.
+
+**Build**
+
+1. **Which one:** the server's when connected, else offline, always said on the screen and in the credits line. Losing the server in the middle offers the offline one; it never switches by itself with a result on the screen.
+2. **Printers and filaments offline:** ours only. If the chosen printer is only on the server, say so, never swap it for a similar one.
+3. **The plate offline:** our own arranger (`FreeSpace.nearest()`, largest first), several parts joined as one model. No Best way up; say it needs a server.
+4. **The slider:** the same ladders. Slice ahead only the stop chosen, unless the device is on mains power and quick.
+5. **"Offline profile, not yet tested on a printer"** beside the result until the owner says otherwise, and the first-print reminder to watch it.
+6. The home tile: "Offline slicer" instead of "Needs a server".
+
+**Tests:** connect and lose the server at each moment; a saved plate made with a server, opened without one; settings the offline engine does not have; the credits line names the engine that made **this** file.
+
+**Done when:** with the server off, a file goes from the tile to a saved, checked `.gcode` on the Linux or Windows build, and with it on nothing has changed.
+
+**Reviews:** `high`, then `medium`.
+
+---
+
+## Brief R1: One server, reviewed as a whole
+
+**Goal.** Sessions E, H1, H2, H3 and H4 each reviewed only their own change. Find what is wrong **between** them, fix it, and say what the scope promised and what is there. `docs/how-we-build.md` section 7.
+
+**Read:** `docs/one-server-scope.md`; the briefs E and H1 to H4 and "How an app finds the extras" above; the PRs' own texts (DIDSA-CAD #498, #502, #505; DIDSA-VR #134, #135).
+
+**Do**
+
+1. **`/code-review high`** on each repo as one change, this plan's files only: DIDSA-CAD from `e9ddca3` to `main` (`front-door/`, `docker-compose.example.yml`, `.env.example`, `backend/app/main.py`, `project-store/`, `session-hub/`, `browser-relay/`, and in `client/lib/`: `config.dart`, `server_extras.dart`, `home/`, `storage/`, `vr_pairing/`); DIDSA-VR from `9635753` to `main`.
+   Look hardest at: the same rule written in Dart and in GDScript (where an extra is, which key goes where, is it the same store); what a pairing code made by one app does in the other, before and after a move; `/health` of the store, the hub and the backend as each app reads it.
+2. **Already known, to fix in DIDSA CAD:** when another `store_id` answers at the address in use, stop sending and keep nothing from it, say why, and go on when the user confirms or the right store is back. DIDSA VR does this (`scripts/cloud/cloud_project.gd` `_ask_which`, `scripts/landing/store_settings.gd`): asked at the start of a sync, right before the queue is sent, right before a commit, and before a
+   download is kept; no answer means wait; no `store_id` means as before. The same test as there: one project, file name and version number in both stores.
+3. **Both apps on one real stack:** a CAD app and a headset on port 8200 with unsent changes each; one moves, then the other, in both orders; then the headset pairs again with the code the app makes. Nothing lost, nothing sent twice.
+4. **Line by line against the scope and the owner's decisions** (OS-2, OS-3, stages 1 to 4): built, built differently (then the scope says so), or missing. Each "Done when". Write it under "Whole-plan review" as "One server", with what was never tested or only on a computer.
+5. Fix the important findings, one PR for each repo you change. Then `/code-review medium` on each.
+
+**Not yours:** the folder of local copies on the headset (a known limit, older than this plan: roadmap), anything in `client/lib/slicer/` or `part_screen.dart` (D3 is working there).
+
+---
+
 ## Not yet briefed
 
 The manager writes these when what they wait for is known.
 
 | Session | Work | Waiting for |
 |---|---|---|
-| **F** | Offline: Kiri in the app, our own Ender profile, our own arranger | D3. Built and marked "not yet tested" until the owner has printed with it. |
 | **T** | Orca on the phone server (Termux), as an optional download | A merged, then a try on the owner's phone: does Android stop it, memory beside the CAD backend, speed. It needs glibc 2.38, so Debian 13; an older Debian in Termux may need redoing. Its packages on Debian are not tried. |
 | **Later** | OctoPrint and Klipper, Bambu Lab, VR, 3MF, "How did it go?", a countdown for a running print, settings for each part, managing the server from the app (put off, `one-server-scope` section 10) | The owner asking for them |
 
@@ -783,7 +857,7 @@ sessions, carries on after a usage limit resets, and reviews the whole implement
 
 **Before merging, a worker** brings `main` into its branch (others are merging too), and lets CI pass again if that changed any code.
 
-**Order:** A, then B1, E and D1 side by side. Then B2, C1, C2, D2, D3, G1, G2, G3 and F one after another, since all of them work in `client/lib/slicer/`. H1 and H2 beside them once E is in, then H3 and H4. The manager writes each brief when what comes before it has merged.
+**Order:** A, then B1, E and D1 side by side. Then B2, C1, C2, D2, D3, G1, G2, G3, F1 and F2 one after another, since all of them work in `client/lib/slicer/`. H1 and H2 beside them once E is in, then H3 and H4. The manager writes each brief when what comes before it has merged.
 **Reviews of a stage** (`how-we-build` section 7, for ten sessions or more): One server when H4 is in; its fix session also makes DIDSA CAD stop sending when another `store_id` answers at the address in use; the slicer when D3 is in, before G1; the whole plan at the end.
 
 **Sessions started by the manager** (`session_01UQ8ToLJr38aDs7y1T6psth`): B1 `session_01UQ8ToJV3QqGugQ7dDvu1nZ`, D1 `session_01UQ8ToN3935aGwtLhfiKqy9`, E `session_01UQ8ToJMSVse8Cd2g7mJG1d`. Each sends the manager a message when it has
@@ -798,14 +872,11 @@ merged or is stuck.
 | Parts up to 20 MB are sent to your server and sliced as soon as they stand on the plate, without tapping Slice, so that the slider has real times (C2). All right, also on mobile data? | Yes; bigger parts wait for Slice |
 | Are the slider's steps right (C2)? Three slower, the printer's own in the middle, four faster; never more than twice its own speed. Only prints can tell: `_ladders` in `client/lib/slicer/time_ladder.dart`. | Keep them |
 | Which of your printers have a box round them? ABS, ASA, nylon and PC are red only on the Ender, which we know is open; elsewhere the app says "if your printer is open" (C1). | Keep it |
-| A part that waits beside the plate, or overlaps another, stops its whole plate from being sliced, so that nothing is left out without a word (D2). Would you rather slice the rest? | It stops, with Fix, a new plate or Arrange one tap away |
 | Copies that do not fit on the plate go on more plates by themselves, up to 200 parts in all; those of a grid do not, and are red (D2). All right? | Yes |
-| Arrange with several plates asks "Only plate 2" or "All plates together" (D2). Or always all? | It asks |
 | Bodies hidden in the 3D view are sent to the slicer too, as in every export (D1). Should the app leave them unticked? | D3 leaves them unticked, with a way to tick them |
 | After moving to another server, the headset code still carries the old server's storage address and its key, with a warning on screen (H1). Leave it out instead? | Included, with the warning |
 | Do 15 degree steps, and the pull towards the middle (up to 3 mm), feel right in the hand (B2)? Needs your phone. | Keep them |
 | A session hub address the headset found by itself is kept, so if the server moves it you need **Remove hub** (H2). All right? | Yes, as for the store |
-| When the app notices that another storage now answers at the address in use, should it stop sending (H3)? Today it says so and goes on, as it always did. File versions are plain numbers, so a save could then replace a different file that has the same name and number. | **To be changed:** stop sending and say why, until the user confirms. The One server review fixes it in DIDSA CAD; H4 does it from the start |
 | E: a mistake in `.env` stops the whole server, CAD included, so that storage is never off without a word. Would you rather CAD started anyway? | The whole start stops, with a message |
 | Sending to a plate that has parts asks three things, not two: this plate, a new plate, or a new print (D3). All right? | Yes: a new print leaves the old one under Recent prints |
 | The Slicer screen opens with the last plate still on it (D3). Or start empty? | It opens the last one; **New print** is one tap away |
