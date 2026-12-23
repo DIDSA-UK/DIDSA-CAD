@@ -172,7 +172,7 @@ out lumpy in the first print; damp filament or this speed, not known which.
 - **You must check that parts do not overlap** (`FreeSpace` does): the offline slicer checks the plate's edges, the height, and that each part is closed and stands on the plate, not what is between them.
 - **One run at a time,** and none while the server slices for the same screen. Each opens a web view of its own and closes it. Time limit 15 minutes, a million triangles (30 s and about 660 MB on this computer; never tried on a phone).
 - **For the layer preview:** the file has `;LAYER_CHANGE`, `;Z:` and `;TYPE:` as Orca writes them, but **every wall is "Outer wall"**: the engine does not say which is which.
-- **The app has no other web view, and must not get one without care:** on Android and Windows all of the app's web views are cut off from the network (`OfflineEngineSeal.kt`, `windows/runner/main.cpp`).
+- **The app has no other web view, and must not get one without care:** on Android every web view of the app is cut off from the network (`OfflineEngineSeal.kt`).
 - **Tips and edges thinner than a line are left out,** as every slicer does, and a note says how much. A part that would be missing altogether, or on some layers, is refused.
 - **To change the engine:** `tools/offline_engine/build.mjs`; it stops at any licence it does not know. CI rebuilds it and compares.
 

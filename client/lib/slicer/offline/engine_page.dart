@@ -8,7 +8,6 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
-import 'package:webview_win_floating/webview_win_floating.dart';
 
 abstract interface class EnginePage {
   /// Shows [html], which sends its messages to `DidsaSlicer`. May fail, or never say anything, where there is no web view.
@@ -20,13 +19,14 @@ abstract interface class EnginePage {
   Future<void> close();
 }
 
-/// The web view of the system this runs on.
-EnginePage systemWebView() => Platform.isLinux ? GtkWebView() : HiddenWebView();
+/// The web view of the system this runs on, never shown. It loads nothing but the text it is given: the page itself forbids all network, and
+/// every attempt to go anywhere else is refused. **That is not enough:** a web view also opens connections ahead of time, and one package's
+/// refusal did not keep a request from going out. So the whole browser behind it has no way out either.
+EnginePage systemWebView() => Platform.isLinux || Platform.isWindows ? RunnerWebView() : HiddenWebView();
 
-/// The system's own web view, never shown. It loads nothing but the text it is given: the page itself forbids all network, and every
-/// attempt to go anywhere else is refused here. **Neither is enough:** WebView2 sends the request for a page before it asks, and a web view
-/// opens connections ahead of time. So the whole browser behind it has no way out either: `windows/runner/main.cpp`, `OfflineEngineSeal.kt`,
-/// and `linux/runner/offline_engine_view.cc` for the other one. iOS has no such lock (iOS 17 could have one).
+const MethodChannel _channel = MethodChannel('didsa/offline_engine');
+
+/// Android, where `OfflineEngineSeal.kt` closes the network, and iOS, which has no such lock here (iOS 17 could have one).
 class HiddenWebView implements EnginePage {
   late final WebViewController _view;
   bool _open = false;
@@ -34,21 +34,16 @@ class HiddenWebView implements EnginePage {
 
   @override
   Future<void> open(String html, void Function(String message) onMessage) async {
-    // Beside an app in "Program Files", where WebView2 would put its files by itself, nothing may be written.
-    final params = Platform.isWindows
-        ? WindowsWebViewControllerCreationParams(userDataFolder: '${(await getApplicationSupportDirectory()).path}${Platform.pathSeparator}offline_slicer')
-        : const PlatformWebViewControllerCreationParams();
     // Fails where it cannot be done, and then there is no offline slicer.
-    if (Platform.isAndroid) await const MethodChannel('didsa/offline_engine').invokeMethod<void>('seal');
+    if (Platform.isAndroid) await _channel.invokeMethod<void>('seal');
     if (_closed) return;
-    _view = WebViewController.fromPlatformCreationParams(params);
+    _view = WebViewController();
     _open = true;
     final platform = _view.platform;
     if (platform is AndroidWebViewController) {
       await platform.setAllowFileAccess(false);
       await platform.setAllowContentAccess(false);
     }
-    if (platform is WindowsPlatformWebViewController) unawaited(platform.controller.setVisibility(false).catchError((_) {}));
     await _view.setJavaScriptMode(JavaScriptMode.unrestricted);
     await _view.setNavigationDelegate(NavigationDelegate(
       onNavigationRequest: (request) => request.url == 'about:blank' ? NavigationDecision.navigate : NavigationDecision.prevent,
@@ -67,22 +62,16 @@ class HiddenWebView implements EnginePage {
     if (_closed) return;
     _closed = true;
     if (!_open) return;
-    final platform = _view.platform;
-    if (platform is WindowsPlatformWebViewController) {
-      await platform.controller.dispose();
-    } else {
-      // These are let go of when nothing refers to them any more, which can be much later. So the engine is ended by name, and then its page.
-      // Not waited for: a page that never came up may not answer.
-      unawaited(_view.runJavaScript('didsa.stop()').catchError((_) {}));
-      await _view.loadHtmlString('<!doctype html><title>closed</title>');
-    }
+    // These are let go of when nothing refers to them any more, which can be much later. So the engine is ended by name, and then its page.
+    // Not waited for: a page that never came up may not answer.
+    unawaited(_view.runJavaScript('didsa.stop()').catchError((_) {}));
+    await _view.loadHtmlString('<!doctype html><title>closed</title>');
   }
 }
 
-/// Linux: a view of our own (`linux/runner/offline_engine_view.cc`). The package that serves Windows takes Flutter's own view out of its
-/// window on Linux to put itself beside it, and the app then stops for good.
-class GtkWebView implements EnginePage {
-  static const MethodChannel _channel = MethodChannel('didsa/offline_engine');
+/// Windows and Linux: views of our own, in `windows/runner/offline_engine_view.cpp` and `linux/runner/offline_engine_view.cc`. The one package
+/// for both gives no way to close the network on Windows, and on Linux it takes Flutter's own view out of its window, which stops the app.
+class RunnerWebView implements EnginePage {
   static final Map<int, void Function(String message)> _listening = {};
   static int _last = 0;
 
@@ -100,7 +89,10 @@ class GtkWebView implements EnginePage {
   Future<void> open(String html, void Function(String message) onMessage) async {
     _channel.setMethodCallHandler(_heard);
     _listening[_id] = onMessage;
-    await _channel.invokeMethod<void>('open', {'id': _id, 'html': html});
+    // Beside an app in "Program Files", where WebView2 would put its files by itself, nothing may be written.
+    final folder = Platform.isWindows ? '${(await getApplicationSupportDirectory()).path}${Platform.pathSeparator}offline_slicer' : null;
+    if (!_listening.containsKey(_id)) return;
+    await _channel.invokeMethod<void>('open', {'id': _id, 'html': html, if (folder != null) 'folder': folder});
   }
 
   @override

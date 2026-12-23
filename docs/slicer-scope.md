@@ -110,9 +110,9 @@ Orca's or Kiri's, go in saved files. One saved profile then works with both engi
 - **On a phone (Termux):** worth trying, since it would give full Orca with no internet. Not tested. It should be an optional download there.
 
 **In the app: Kiri in a hidden web view,** on Android, Windows, Linux and iOS. **As built (session F1, 23 Dec 2026):** only Kiri's code for filament printers, 510 KB, 160 KB compressed, not the 3.7 MB first
-expected. The Android app grows by 0.21 MB, from 36.58 to 36.79 MB. It needs no network, no local server and no special set-up. **The page's own rules are not enough to seal it:** WebView2 sent the request for a page, address and all, before it asked the app whether it may, and all three
-opened connections ahead of time for a link. Only a script in the page could do that, not the engine, which is in a worker. Now the whole browser behind the view has no network either (a proxy that is not there), and a test tries 22 ways out on each system. It ran inside the app on Windows, Linux and an Android emulator in CI; **not on a phone, an iPhone or a Mac.** Linux has a web view of
-our own (`client/linux/runner/offline_engine_view.cc`), because the one plugin for it froze the app. A device without a web view, such as an old Windows 10 without WebView2, is told so.
+expected. The Android app grows by 0.21 MB, from 36.58 to 36.79 MB. It needs no network, no local server and no special set-up. **The page's own rules are not enough to seal it:** on Windows a script in the page
+got whole requests out, address and all, through the package we used at first, and every system opened connections ahead of time for a link. The engine itself, which is in a worker, reached nothing in any of seven ways. Now the whole browser behind the view has no network either (a proxy that is not there), and a test tries 22 ways out on each system. It ran inside the app on Windows, Linux and an Android emulator in CI; **not on a phone, an iPhone or a Mac.** Linux and Windows have web views of
+our own (`offline_engine_view` in their runners), because the one package for them froze the Linux app and could not close the network on Windows. A device without a web view, such as an old Windows 10 without WebView2, is told so.
 
 **Which one is used:** the server's when it is connected, otherwise Kiri. The screen always says which: **Full slicer** or **Offline slicer**. If a chosen printer is
 only on the server, the app says so rather than swapping it for a similar one.

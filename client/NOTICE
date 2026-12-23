@@ -9,6 +9,8 @@ Third-party material bundled with the client:
     JSPoly 1.0.1 (Boost Software License 1.0; both contain JSBN, Copyright (c) 2003-2005 Tom Wu), three.js 0.182.0 (MIT) and
     earcut 3.0.1 (ISC). Their notices are in assets/offline_engine/NOTICES.txt, written by the script that builds it
     (../tools/offline_engine/build.mjs), and are shown in the app under About and credits.
+  - The Windows app links Microsoft's WebView2 loader, from the Microsoft.Web.WebView2 package 1.0.1418.22 (BSD-3-Clause,
+    Copyright (C) Microsoft Corporation), fetched by windows/runner/CMakeLists.txt. Its notice is shown in the same place.
   - Packages listed in pubspec.yaml / pubspec.lock are used under their own licences.
 
 The client contains no GPL or AGPL code. It talks to the DIDSA-CAD backend (AGPL-3.0-only, see ../backend/LICENSE) only over
