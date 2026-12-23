@@ -4783,6 +4783,14 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - Tests: `test_slicer_custom.py`, `test_slicer_orca.py` (every setting each way with the real Orca), `slicer_my_profiles_test`, `slicer_own_test`, `slicer_own_screen_test`; the live test slices the bracket in the far corner of a made-up 300 mm printer, and the Ender refuses it.
 - Open: a phone, Windows, a real printer of somebody's own, and a print. No note on small holes, and no "no supports in small sideways holes".
 
+## 2026-12-23 — Layer preview (slicer session G2)
+
+- **See layers** under a result: the print on the same plate, coloured by kind of line with a legend, a slider and up/down buttons, travel moves off at first, **Back to plate** at the top, Save and Share below.
+- The file is fetched once, for the preview and Save. It is read in an isolate, within 5 million points; a line it cannot read is skipped and counted.
+- `client/lib/slicer/gcode_layers.dart`, `layer_view.dart`, `layer_controls.dart`.
+- Tests: `slicer_layers_test`, `slicer_layers_screen_test`, one more in the live test. A 114 MB file read in about 1 s on a PC.
+- Open: speed and memory on a phone, Windows.
+
 ## 2026-12-23 — The offline slicing engine (slicer session F1)
 
 - **Kiri:Moto runs inside the app,** in a hidden web view whose whole browser is cut off from the network, on Windows, Linux and an Android emulator. A part and our settings in; a checked file, time and grams out. No screen uses it yet: that is F2. Only About and credits shows it.

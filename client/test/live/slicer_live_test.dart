@@ -14,6 +14,7 @@ import 'dart:typed_data';
 import 'package:didsa_cad_client/api/document_api_client.dart';
 import 'package:didsa_cad_client/config.dart';
 import 'package:didsa_cad_client/slicer/design_link.dart';
+import 'package:didsa_cad_client/slicer/gcode_layers.dart';
 import 'package:didsa_cad_client/slicer/my_profiles.dart';
 import 'package:didsa_cad_client/slicer/part_placement.dart';
 import 'package:didsa_cad_client/slicer/plate_geometry.dart';
@@ -394,6 +395,55 @@ void main() {
     } finally {
       slicer.dispose();
       await Future<void>.delayed(const Duration(milliseconds: 300));
+      if (folder.existsSync()) folder.deleteSync(recursive: true);
+    }
+  }, skip: _skip, timeout: const Timeout(Duration(minutes: 3)));
+
+  test('the layers of the bracket with supports: 200 of them, 40 mm high, its supports told apart from its walls', () async {
+    SharedPreferences.setMockInitialValues({'server_url': _server!, 'api_key': _key});
+    await ApiConfig.load();
+    final folder = Directory.systemTemp.createTempSync('slicer-live-');
+    final slicer = SlicerController(api: SlicerApi(), temporaryFolder: () async => folder, pause: const Duration(hours: 1));
+    try {
+      await slicer.start();
+      // By name: the device remembers the printer of the test before.
+      await slicer.choosePrinter(slicer.printers.firstWhere((p) => p.name == 'Creality Ender-3 V2 Neo 0.4 nozzle').id);
+      expect(await slicer.openFile(path: _bracket.path, name: 'bracket.stl', extension: 'stl', askUnit: (_) async => null), isTrue);
+      slicer.setSetting(SettingName.supports, 'on');
+      await slicer.slice();
+      expect(slicer.sliceProblem, isNull);
+      final watch = Stopwatch()..start();
+      await slicer.showLayers();
+      final view = slicer.layers!;
+      final data = view.data!;
+      // ignore: avoid_print
+      print('${slicer.result!.gcodeBytes} bytes fetched and read in ${watch.elapsedMilliseconds} ms: ${data.layers} layers, ${data.runs} lines, ${data.points.length ~/ 2} points');
+      expect(data.layers, 200);
+      expect(data.layers, slicer.result!.layers);
+      expect(data.z.first, closeTo(0.2, 0.001));
+      expect(data.z.last, closeTo(40, 0.001));
+      expect(data.unreadable, 0);
+      expect(data.thinned, isFalse);
+      expect(view.kinds, containsAll([LineKind.outerWall, LineKind.innerWall, LineKind.infill, LineKind.support]));
+      // The outer walls are the bracket's 60 x 40 mm, less half a line each side and what the first layer is drawn in by.
+      var minX = double.infinity, minY = double.infinity, maxX = double.negativeInfinity, maxY = double.negativeInfinity;
+      for (var r = 0; r < data.runs; r++) {
+        if (data.runKind[r] != LineKind.outerWall.index) continue;
+        for (var p = data.runStart[r]; p < data.runStart[r + 1]; p++) {
+          final x = data.points[2 * p] * kPointStepMm, y = data.points[2 * p + 1] * kPointStepMm;
+          (minX, minY, maxX, maxY) = (math.min(minX, x), math.min(minY, y), math.max(maxX, x), math.max(maxY, y));
+        }
+      }
+      final drawn = slicer.parts.single.placement.bounds;
+      for (final (a, b) in [(minX, drawn.minX), (minY, drawn.minY), (maxX, drawn.maxX), (maxY, drawn.maxY)]) {
+        expect((a - b).abs(), lessThan(0.5), reason: 'printed $a, drawn $b');
+      }
+      final file = (await slicer.fetchFile())!;
+      expect(file.lengthSync(), slicer.result!.gcodeBytes);
+      expect(Directory(folder.path).listSync(recursive: true).where((f) => f.path.endsWith('.gcode')), hasLength(1), reason: 'fetched once');
+    } finally {
+      slicer.dispose();
+      await Future<void>.delayed(const Duration(seconds: 1));
       if (folder.existsSync()) folder.deleteSync(recursive: true);
     }
   }, skip: _skip, timeout: const Timeout(Duration(minutes: 3)));

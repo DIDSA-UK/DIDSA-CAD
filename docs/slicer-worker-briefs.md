@@ -17,8 +17,8 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **D3** | Send to slicer from 3D modelling and the mesh viewer; Update; saved plates | Strongest, high | Touches `part_screen.dart` | DIDSA-CAD | D2 merged | Merged, #515 (23 Dec 2026) |
 | **R2** | Review of the slicer so far as a whole (A to D3), its fixes, and the owner's change to the warping warning | Strongest, high | Problems between sessions, before more is built on it | DIDSA-CAD | D3 merged | Merged, #519 (23 Dec 2026) |
 | **G1** | All settings, and your own printers and filaments | Strongest, high | More settings reach the slicer; limits and start code are safety | DIDSA-CAD | D3 and the stage review | Merged, #522 (23 Dec 2026) |
-| **G2** | Layer preview | Mid-tier, high | One pure reader and one drawing, but big files | DIDSA-CAD | G1 merged | Started 23 Dec 2026 |
-| **G3** | AI profiles | Strongest, medium | Untrusted input; follows the AI Modelling pattern | DIDSA-CAD | G1 merged (after G2) | Not started |
+| **G2** | Layer preview | Mid-tier, high | One pure reader and one drawing, but big files | DIDSA-CAD | G1 merged | Merged, #525 (23 Dec 2026) |
+| **G3** | AI profiles | Strongest, medium | Untrusted input; follows the AI Modelling pattern | DIDSA-CAD | G1 merged (after G2) | Started 23 Dec 2026 |
 | **F1** | Offline engine: Kiri inside the app, our own Ender profile, our own G-code check | Strongest, high | A web engine in a hidden view on three systems; safety code written twice | DIDSA-CAD | G1 merged | Merged, #526 (23 Dec 2026) |
 | **F2** | The Slicer screen with no server | Strongest, medium | Mostly joining up what exists | DIDSA-CAD | F1 and G3 merged | Not started |
 | **E** | One address, one key (server side) | Mid-tier, high | The design is settled and tried; it handles keys, so careful | DIDSA-CAD | A merged (both change the set-up files and `/health`) | Built, #498. What H needs: `docs/one-server-scope.md` section 4, "As built" |
@@ -162,6 +162,14 @@ out lumpy in the first print; damp filament or this speed, not known which.
 - **Orca crashes on an empty setting** in a filament, and stops at one in a process. The server drops them (R2), and nothing of the user's is ever text.
 - **Not built:** "no supports in small sideways holes": Orca 2.4.2 has no setting that did it on the bracket. The yellow note on small holes: they cannot be found cheaply from triangles. "Hole size" is there.
 
+**Built by G2,** 23 Dec 2026, for G3, F1 and F2:
+
+- **`gcode_layers.dart`** reads a print file for drawing, in its own isolate, and checks nothing. It knows Orca's `;LAYER_CHANGE` and `;TYPE:`, and `; CHANGE_LAYER` and `; FEATURE:` of Bambu printers. A file with no marks gets a layer for each height, and lines of a
+  kind it does not know are "Other": **for F2,** Kiri's file opens in it as it is, with one colour until its type comments are added to `_kinds`.
+- **`layer_view.dart`** is the state and the drawing (flat lines on the canvas, so it needs no GPU), `layer_controls.dart` the slider and legend. `PlateView(layers:)` draws them on the same plate.
+- **`SlicerController.showLayers()`** and `fetchFile()` share one fetch for each result (`_printFile`), kept until the screen closes. An offline engine's file needs to reach `_printFile`.
+- **Measured** on a PC with a 114 MB file of nine brackets (333 layers): read in about 1 s, kept in 17.5 MB, under 45 MB of memory while reading. Nothing is thinned below 5 million points (`kMostPoints`).
+
 **Built by F1,** 23 Dec 2026, for F2 (all in `client/lib/slicer/offline/`; nothing in the app uses it yet but the credits):
 
 - **One call:** `OfflineSlicer().slice(EngineRun(onProgress:), printer:, filament:, quality:, settings:, parts:, folder:)`. A part is an STL file and the 12 numbers of its matrix, as in a `SliceJob`. It gives an `OfflineSlice`: the same `SliceResult` as the server's, the checked file in `folder` (yours to copy or delete), and `notes`. **Show the notes:** the first is always
@@ -171,7 +179,7 @@ out lumpy in the first print; damp filament or this speed, not known which.
 - **Settings it cannot follow are refused with a message,** never dropped. `kNotOffline` lists them with what happens instead: check the user's settings against it **before** slicing and ask whether to reset them. An own filament's are told in the notes.
 - **You must check that parts do not overlap** (`FreeSpace` does): the offline slicer checks the plate's edges, the height, and that each part is closed and stands on the plate, not what is between them.
 - **One run at a time,** and none while the server slices for the same screen. Each opens a web view of its own and closes it. Time limit 15 minutes, a million triangles (30 s and about 660 MB on this computer; never tried on a phone).
-- **For the layer preview:** the file has `;LAYER_CHANGE`, `;Z:` and `;TYPE:` as Orca writes them, but **every wall is "Outer wall"**: the engine does not say which is which.
+- **For the layer preview:** it reads the offline file as it is, in colours: the file has `;LAYER_CHANGE`, `;Z:` and `;TYPE:` as Orca writes them, but **every wall is "Outer wall"**: the engine does not say which is which.
 - **The app has no other web view, and must not get one without care:** on Android every web view of the app is cut off from the network (`OfflineEngineSeal.kt`).
 - **Tips and edges thinner than a line are left out,** as every slicer does, and a note says how much. A part that would be missing altogether, or on some layers, is refused.
 - **To change the engine:** `tools/offline_engine/build.mjs`; it stops at any licence it does not know. CI rebuilds it and compares.
@@ -900,6 +908,7 @@ worker threads work. **If no way works on Android and Windows, stop and tell the
 4. **The slider:** the same ladders. Slice ahead only the stop chosen, unless the device is on mains power and quick.
 5. **"Offline profile, not yet tested on a printer"** beside the result until the owner says otherwise, and the first-print reminder to watch it.
 6. The home tile: "Offline slicer" instead of "Needs a server".
+7. **The layer preview** (G2) for an offline file: it has to reach `SlicerController._printFile`, and `gcode_layers.dart` knows Orca's and Bambu's line-type comments only, so add the engine's own to `_kinds` (else everything is drawn as "Other").
 
 **Tests:** connect and lose the server at each moment; a saved plate made with a server, opened without one; settings the offline engine does not have; the credits line names the engine that made **this** file.
 
@@ -960,18 +969,42 @@ The manager writes these when what they wait for is known.
 
 ## Hand-over
 
-### Overnight run, from 23 Dec 2026
+**Written 23 Dec 2026, 23:00 UTC, by the first manager for the second.** The first one had grown long; nothing was wrong.
 
-**The owner's instruction:** the manager runs the rest of the implementation without them. Workers **merge their own PR** once both reviews are done, the fixes are in and CI is green on the latest commit. The manager starts the following
-sessions, carries on after a usage limit resets, and reviews the whole implementation at the end. Whatever needs the owner waits for the day, in the list below, and stops nothing else.
+**A new manager reads:** this section, the Progress table, "Whole-plan review" below, `how-we-build.md` sections 5 to 8, and briefs F1, F2 and G3. The rest of this file and the scopes only when something needs them.
 
-**Before merging, a worker** brings `main` into its branch (others are merging too), and lets CI pass again if that changed any code.
+**The owner's instruction, 23 Dec 2026, still in force:** the manager runs the rest without them. Workers **merge their own PR** once both reviews are done, the fixes are in and CI is green on the latest commit. The manager starts the following sessions, carries on after a usage limit resets, and reviews the whole implementation at the end.
+What needs the owner goes in the list below and stops nothing else. The manager opens and merges documents-only PRs of its own.
 
-**Order:** A, then B1, E and D1 side by side. Then B2, C1, C2, D2, D3, G1, G2, G3, F1 and F2 one after another, since all of them work in `client/lib/slicer/`. H1 and H2 beside them once E is in, then H3 and H4. The manager writes each brief when what comes before it has merged.
-**Reviews of a stage** (`how-we-build` section 7, for ten sessions or more): One server when H4 is in; its fix session also makes DIDSA CAD stop sending when another `store_id` answers at the address in use; the slicer when D3 is in, before G1; the whole plan at the end.
+**In flight**
 
-**Sessions started by the manager** (`session_01UQ8ToLJr38aDs7y1T6psth`): B1 `session_01UQ8ToJV3QqGugQ7dDvu1nZ`, D1 `session_01UQ8ToN3935aGwtLhfiKqy9`, E `session_01UQ8ToJMSVse8Cd2g7mJG1d`. Each sends the manager a message when it has
-merged or is stuck.
+| Session | State |
+|---|---|
+| **F1** `session_01UQ8ToLfZyF9kDESzuZpyDw`, PR #526 | Built, high review done, its 13 findings fixed. CI on Windows and Android is trying the sealed page (22 ways out); then the medium review. **Not to be merged while anything gets out of the page on any system,** and the test is not to be loosened. |
+| **G3** `session_01UQ8ToK7948DeqNLNd2f1rB` | Started 22:53 UTC |
+
+**Next, in this order**
+
+1. F1 merges: check it (the sealed page and the safety check are the risky claims). G3 merges: check it.
+2. Start **F2,** strongest, medium, when both are in.
+3. **The whole-plan review** (`how-we-build` section 7), from the base commits under Progress, both repos. One server (E, H1 to H4) and the slicer A to D3 already had a stage review, so look hardest at G1, G2, G3, F1, F2, and at what they share with the rest. Its fix session also does the two points from the owner's Pi (`DIDSA_PORT`, memory limits: `one-server-scope.md`, under OS-6),
+   and decides whether the live slicer test, or at least the comparison of the server's and the app's tables of settings, can run in CI.
+4. Close: scopes and `roadmap.md` true, the owner's list of checks written, the hourly check deleted.
+
+**Left by earlier reviews, small:** shading overhangs, turning the view when a warning is tapped and recent files under Add part are not built; a full queue is shown as a refusal when Slice is tapped; no Update after reopening for a single file on a phone, or for a part sent before the design's first save; two desktop windows on one server project can overwrite each other's
+unsent record; the headset's folder of local copies (roadmap); ports 8100, 8200 and 8300 stay open until the owner's devices have moved (OS-3).
+
+**The owner's own server** (Raspberry Pi) moved to the tracked compose file on 23 Dec 2026, with storage, the VR browser and the slicer on and live sessions off, on another port than 8000 through an override file. `/health` is right. **Not yet reported:** the apps against it, the first slice on a Pi and its time, the storage's move to the one address. It ran `2d8e75f`, from before G1, when last seen.
+
+**The owner still has to do, no hurry:** delete the branch `claude/slicer-f1-size` (sessions may not; never merge it, it takes out the CI workflows). Update the headset before or together with the phone app. Then the checks nobody else can do: a print from the app itself, a phone (touch, speed, the layer preview), Windows, a headset.
+
+**Learned the hard way**
+
+- Workers stop at "waiting for CI", and at the five-hour usage limit: after a reset, look at each and send a short message to go on. Read the red jobs first, so that the message says what is wrong.
+- A documents merge while a worker is about to merge costs it another CI run: hold it back.
+- After merging `main` into a documents branch, look for conflict markers before committing. #523 took some to `main`.
+- Say who a message is for: a worker's review once reported to the manager instead of to the worker.
+- Never read what a worker says as done: check the PR, its last commit and CI.
 
 **Questions for the owner** (each has a working answer, so nobody waits):
 
@@ -984,21 +1017,12 @@ merged or is stuck.
 | Above 260 °C the form for a printer warns about nozzles with a plastic liner, but does not stop it (G1). Enough? | A warning, and the user confirms |
 | Is there a printer of your own you would like to try it with (G1)? Only a made-up one was sliced, and nothing was printed. | Marked "Not tested by us" |
 | Would you print the bracket from the offline slicer (F1)? Its settings are our own: PLA at 210 °C and 60, PETG at 235 and 75, 80 mm/s, outside walls 40. Until then everything it makes says "not yet tested on a printer". | The label stays |
+| Is the layer preview smooth on your phone, with a big print (G2)? Only a PC was measured. | Keep the limits: `kMostLinesShown` and `kMostLinesBelow` in `client/lib/slicer/layer_view.dart` |
 | T: may we try Orca on your phone? It needs you and the phone. | Not started |
 
 **Accepted by the owner, 23 Dec 2026, "pending further test feedback"** (as built; do not ask again, change them if testing says so): copies that do not fit go on more plates, 200 parts at most; sending to a plate with parts offers this plate, a new plate or a new print; the Slicer opens with the last plate; the order of the home
 tiles; prices in £; the headset code still carries the old server's storage address and key after a change of server, with the warning; a session hub address the headset found stays until **Remove hub**; the Ender's limits of 260 °C and 100 °C, from a seller's sheet.
 
-
-**22 Dec 2026, manager.** Nothing is built and nothing is in flight. The plan was checked against DIDSA-CAD `e9ddca3`: the files and symbols the four briefs name exist, both Orca downloads and the new base image
-(PC and ARM) are there, and every decision the owner settled is in a brief or the list above. Changed in the briefs: E's Caddy file did not parse, and the documented start command would have left port
-8000 empty; the API had no size limit and did not say what happens to support speed; B1 had no source for the cost; workers can now test against a real Orca in a cloud session.
-
-**Next:** A. Then B1, with E beside it if wanted; then B2.
-
-**Owner owes:** nothing for now. The first print is done (below); one with dry filament would settle temperature and support speed. OS-2 and OS-3 were agreed on 22 Dec 2026, and managing the server from the app was put off on 23 Dec, so nothing holds E up but A.
-
-**To tell the owner at the end:** before the next update of the server, add the `DIDSA_...` lines and the two Compose lines to `.env` (R1; `docs/backend-setup.md`), and check `docker compose version` is 2.20.2 or later: a start stopped on a running server leaves CAD off until it is put right. update the headset before or together with the phone app. A headset without H2 that is paired from a fresh install gets only the server's address, so it will not find storage.
 
 ### First print: `BRACKET1.gcode`, 22 Dec 2026, stock Ender-3 V2 Neo, PLA
 

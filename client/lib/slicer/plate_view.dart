@@ -20,6 +20,7 @@ import '../viewport3d/gpu_unavailable.dart';
 import '../viewport3d/mouse_navigation.dart';
 import '../viewport3d/scene_preferences.dart';
 import '../viewport3d/view_preferences.dart' show vector4FromHex;
+import 'layer_view.dart';
 import 'part_placement.dart';
 import 'plate_geometry.dart';
 import 'plate_layout.dart' show CopiesPlan, lineUp;
@@ -44,7 +45,10 @@ double _reach(bool touch) => touch ? 24 : 10;
 double _slop(bool touch) => touch ? 10 : 3;
 
 class PlateView extends StatefulWidget {
-  const PlateView({super.key, required this.slicer});
+  const PlateView({super.key, required this.slicer, this.layers});
+
+  /// The print's layers, drawn in place of the parts while they are looked at. The view can then only be turned, moved and zoomed.
+  final LayerView? layers;
 
   /// Its owner builds this again whenever it changes.
   final SlicerController slicer;
@@ -95,6 +99,7 @@ class PlateViewState extends State<PlateView> {
   /// What each mesh was made into for the graphics chip, with one triangle drawn in so many. Copies share it.
   final Map<DecodedMesh, ({int every, List<Geometry> pieces})> _shapes = {};
   Size _size = Size.zero;
+  final LayerPainting _painting = LayerPainting();
 
   /// False until the user zooms or moves the view: until then a new size shows the whole plate again.
   bool _moved = false;
@@ -135,6 +140,8 @@ class PlateViewState extends State<PlateView> {
       _moved = false;
       _frame();
     }
+    // A finger that was dragging a part is not let go on the plate again.
+    if (widget.layers != null && oldWidget.layers == null) _endPress(keep: false);
     _syncParts();
   }
 
@@ -226,7 +233,7 @@ class PlateViewState extends State<PlateView> {
   /// Settles what a press that has begun to move drags: the ring, the selected part, or the view.
   _Drag _grip(Offset at, bool touch) {
     final slicer = widget.slicer, part = slicer.selected;
-    if (part == null || !slicer.canMove) return const _TurnView();
+    if (part == null || !slicer.canMove || widget.layers != null) return const _TurnView();
     final start = part.placement;
     if (slicer.tool == PartTool.turn) {
       final ring = PlateProjector(_camera.orbit, _size).polygon(ringPoints(start));
@@ -274,6 +281,7 @@ class PlateViewState extends State<PlateView> {
   }
 
   void _tap(Offset at, bool touch) {
+    if (widget.layers != null) return;
     final slicer = widget.slicer;
     final hit = _partAt(at, touch: touch);
     if (hit != null && hit.part.id == slicer.selected?.id && slicer.tool == PartTool.layFlat) {
@@ -408,11 +416,14 @@ class PlateViewState extends State<PlateView> {
                     turning: _press?.drag is _TurnPart,
                     lines: _lines,
                     copies: widget.slicer.copiesPlan,
+                    layers: widget.layers,
+                    painting: _painting,
                   ),
                 ),
               ),
             ),
-            if (_gpuUnavailable case final error?)
+            // The layers are drawn without it.
+            if (_gpuUnavailable case final error? when widget.layers == null)
               Align(alignment: Alignment.bottomCenter, child: IgnorePointer(child: SizedBox(height: 64, child: gpuUnavailableMessage(context, error)))),
           ],
         );
@@ -469,6 +480,8 @@ class PlatePainter extends CustomPainter {
     this.turning = false,
     this.lines = (x: null, y: null),
     this.copies,
+    this.layers,
+    this.painting,
   });
 
   final PlateCamera camera;
@@ -486,6 +499,9 @@ class PlatePainter extends CustomPainter {
 
   /// Copies that are not made yet: only their outlines, on the plate and at their full height.
   final CopiesPlan? copies;
+
+  final LayerView? layers;
+  final LayerPainting? painting;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -514,6 +530,12 @@ class PlatePainter extends CustomPainter {
     }
     canvas.drawPath(plate, _stroke(_edge, 1.5));
     _front(canvas, to);
+
+    if (layers case final view?) {
+      final right = vm.Vector3(-math.sin(camera.turn), math.cos(camera.turn), 0);
+      painting?.paint(canvas, size, camera.orbit, right, vm.Vector3(bounds.centre.x, bounds.centre.y, 0), view);
+      return;
+    }
 
     final guide = _stroke(_edge, 1.5);
     if (lines.x case final x? when dragging) line(at((x: x, y: bounds.minY)), at((x: x, y: bounds.maxY)), guide);
