@@ -15,8 +15,10 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **C2** | The print time slider | Strongest, high | Background slicing on a server other people use | DIDSA-CAD | C1 merged | Not started |
 | **E** | One address, one key (server side) | Mid-tier, high | The design is settled and tried; it handles keys, so careful | DIDSA-CAD | A merged (both change the set-up files and `/health`) | Built, #498. What H needs: `docs/one-server-scope.md` section 4, "As built" |
 | **D1** | Server side of Send to slicer: chosen bodies, Arrange, best way up, overlaps | Strongest, high | Reads CAD solids, adds to the shared API | DIDSA-CAD | A merged | Merged, #499 (23 Dec 2026) |
-| **H1** | One server in DIDSA CAD: extras found by themselves, one key | Mid-tier, high | The rules are written out; keys and project addresses need care | DIDSA-CAD | E merged | Built (23 Dec 2026). What differs: `docs/one-server-scope.md` section 4, "As built (stage 2)" |
+| **H1** | One server in DIDSA CAD: extras found by themselves, one key | Mid-tier, high | The rules are written out; keys and project addresses need care | DIDSA-CAD | E merged | Merged, #502 (23 Dec 2026) |
 | **H2** | The same in DIDSA VR | Mid-tier, high | As H1 | DIDSA-VR | E merged | Started 23 Dec 2026 |
+| **H3** | Moving to one address: the store's permanent ID, and DIDSA CAD | Strongest, high | Could strand someone's unsent work | DIDSA-CAD | H1 merged | Started 23 Dec 2026 |
+| **H4** | The same in DIDSA VR | Strongest, high | As H3 | DIDSA-VR | H2 and H3 merged | Not started |
 
 **E and D1 can run beside B1 and B2:** they share no code files. **None of these sessions touches `part_screen.dart`.**
 
@@ -294,7 +296,8 @@ undo; the panel swap; the matrix sent matches what is drawn.
 3. **Showing them:** the worst one beside the result, the rest a tap away. A word and an icon as well as the colour. The settings that cause one are marked where they are.
 4. **Red asks before saving:** "Print anyway". Blocked stays blocked, as today.
 5. **Best way up:** a button that asks `/slicer/orient`, slices each answer, and shows them side by side: time, plastic, supports or not. Picking one is one undo step. Only when `/health` lists `slicer.send`.
-6. The words follow section 6: "likely", never "will". No warning at all on the profile's own settings for a plain box, or people learn to ignore them.
+6. `slicer_screen_test` checks eight sizes for overflow: add the messages there. `test/support/fake_slicer.dart` is a made-up server.
+7. The words follow section 6: "likely", never "will". No warning at all on the profile's own settings for a plain box, or people learn to ignore them.
 
 **Tests:** each rule just inside and just outside its limit; the Ender's own defaults with the bracket give only "supports needed"; missing figures never crash or warn; fixes clear their warning; ways up with 0, 1 and 4 answers, cancelled half way, and
 with the queue full.
@@ -311,7 +314,7 @@ with the queue full.
 
 **Goal.** Drag one slider, or type a time, and the settings follow, with real times. **Not yours:** the warnings' limits (C1).
 
-**Read:** `docs/slicer-scope.md` section 6, "The print time slider". The code in `client/lib/slicer/`, C1's rules first. `backend/app/slicer/jobs.py`.
+**Read:** `docs/slicer-scope.md` section 6, "The print time slider". The code in `client/lib/slicer/`, C1's rules first (the slider goes at the top of `_panel` in `slicer_screen.dart`, where B1 left a comment). `backend/app/slicer/jobs.py`.
 
 **Build**
 
@@ -321,11 +324,13 @@ with the queue full.
    the stop chosen.
 3. **The queue must stay free for people.** It holds 10 jobs, one running at a time, for everybody. Add `background: true` to `POST /slicer/jobs`: such a job runs only when nothing else waits, gives way (stopped and tried again later) when a normal
    one arrives, and at most 8 may wait per server. Slicing the same thing the user then asks for must not be done twice. An older server has no such field, and answers it with `bad_request`: then slice only the stop chosen. Check that first.
-4. **The track is coloured** by C1's worst warning at each stop, with a mark as well as a colour.
-5. **Locks:** typing or changing a setting by hand locks it, shown with a padlock; the slider works round it. Tap the padlock to hand it back. If everything is locked, the slider says so.
-6. **Type a target time:** picks the nearest stop, and says so when it cannot be reached.
-7. Temperature is not moved by any ladder in this version. The scope allows it "only if the flow needs it": leave it out, and say so.
-8. Leaving the screen, or changing the part, stops what is being sliced ahead.
+4. **Answer `POST /slicer/jobs` at once.** Today the server checks every triangle first (10.7 s for 4 million, on a PC), and if the connection drops meanwhile the app never learns the job's id and cannot stop it. Check the model inside the job
+   instead; the same error codes then come from the job. The app already reads errors from both places: confirm it.
+5. **The track is coloured** by C1's worst warning at each stop, with a mark as well as a colour.
+6. **Locks:** typing or changing a setting by hand locks it, shown with a padlock; the slider works round it. Tap the padlock to hand it back. If everything is locked, the slider says so.
+7. **Type a target time:** picks the nearest stop, and says so when it cannot be reached.
+8. Temperature is not moved by any ladder in this version. The scope allows it "only if the flow needs it": leave it out, and say so.
+9. Leaving the screen, or changing the part, stops what is being sliced ahead.
 
 **Tests:** every stop of every ladder is inside the server's limits for the Ender, for a 0.2 and a 0.8 mm nozzle, and for a fast printer; times go down along each ladder for the bracket and the cube (a real-Orca test in `backend/tests`, marked like
 A's); locks; targets out of reach; late answers for an old part ignored; two apps at once, where the normal job goes first.
@@ -499,6 +504,39 @@ the Servers page in `launcher_window.gd` (search for `_form`); in `scripts/cloud
 
 ---
 
+## Brief H3: moving to one address, in DIDSA CAD
+
+**Goal.** Someone whose app uses `http://pi:8200` presses one button and it uses `http://pi:8000/store`, with every project, local copy and unsent change exactly as before. **Not yours:** DIDSA VR (H4).
+
+**The design, changed by the manager on 23 Dec 2026** from "carry the local copies over" (`one-server-scope` section 5). A project is remembered as `server:<address>|<name>` (`ServerProjectRoot.persistedKey`), and at least six places key on it: sync
+state, queued saves, "mine" copies, the file cache, remembered tree rows, recent projects. Copying all of that is where work gets lost. So **nothing is copied or renamed:** the store keeps the address it was first known by as its **name**, and only the address
+the app **connects** to changes. If you find this cannot work, stop and tell the manager before building anything else.
+
+**Read:** `docs/one-server-scope.md` section 5; "How an app finds the extras" above; `client/lib/server_extras.dart`, `config.dart`, `storage/project_root.dart`, `storage/server/remote_storage_service.dart` (where an address is read: `_settings`, `rootFor`, the root check),
+`sync_state.dart`, `home/storage_screen.dart`; `project-store/app/api.py` `/health` and `store.py` `__init__`.
+
+**Build**
+
+1. **The store's `/health` gains two fields:** `store_id`, made once and kept in its database; and `instance`, random at each start and never saved. The same `instance` at two addresses proves they reach the same running store. The same `store_id` alone does not: a copied
+   data folder has it too.
+2. **The app remembers** each store's `store_id` when it talks to it, beside its name and its connect address. An install from before has only an address: that is both, until it moves.
+3. **"Use the server's address",** on the Storage screen, when the saved store address is not the server's own and `/health` lists a store there. It asks both addresses. The same `instance`: switch. A different one: say it is another store and change nothing. The old address
+   does not answer but the `store_id` it had is the same: ask first, saying what is known. No ID (an older store): do not offer it.
+4. **Afterwards** everything sent and fetched goes to the new address, with the key rule of `ApiConfig.keyFor` for that address. Unsent changes go too. A way back: the old address can be typed again and is the same store.
+5. **Typing an address by hand** whose `store_id` is one the app knows: say it is the same store, and do the same thing. Otherwise today's behaviour, unchanged.
+6. **The pairing code** carries the connect address. Write down in `docs/vr-headset-pairing.md` and `docs/one-server-scope.md` what H4 needs.
+
+**Tests:** before and after a move, with unsent changes, a "mine" copy, a clash, a half-finished large upload and the project open: every one still there, and sent once. Killed at every step of the move (before, between and after each save of a setting). Two stores with the same project
+name. A copied store (same `store_id`, another `instance`). An older store. Offline during the move. A second project on the same store. Moving back. An app that never moves behaves exactly as today: run the whole storage suite.
+
+**Done when:** against the real stack, an app on port 8200 with unsent changes moves to the one address, sends them, and another app sees them.
+
+**Say you could not verify:** a real phone, a Pi, a tunnel.
+
+**Reviews:** `high`, fix, then a second full `high`, fix, then `medium` on the last fixes. Ask each for ways to lose or duplicate a file.
+
+---
+
 ## Not yet briefed
 
 The manager writes these when what they wait for is known.
@@ -510,7 +548,6 @@ The manager writes these when what they wait for is known.
 | **G** | AI profiles, all settings, layer preview, custom printers | C2 |
 | **T** | Orca on the phone server (Termux), as an optional download | A merged, then a try on the owner's phone: does Android stop it, memory beside the CAD backend, speed. It needs glibc 2.38, so Debian 13; an older Debian in Termux may need redoing. Its packages on Debian are not tried. |
 | **Later** | OctoPrint and Klipper, Bambu Lab, VR, 3MF, "How did it go?", a countdown for a running print, settings for each part, managing the server from the app (put off, `one-server-scope` section 10) | The owner asking for them |
-| **H3** | Moving existing projects over: a permanent ID for the store and a Move button in both apps (`one-server-scope` section 5, stage 4) | H1 and H2. Could lose someone's work, so it gets a second full review. |
 
 ## Hand-over
 
@@ -521,7 +558,7 @@ sessions, carries on after a usage limit resets, and reviews the whole implement
 
 **Before merging, a worker** brings `main` into its branch (others are merging too), and lets CI pass again if that changed any code.
 
-**Order:** A, then B1, E and D1 side by side. Then B2, C1, C2, D2, G and F one after another, since all five work in `client/lib/slicer/`. H1 and H2 beside them once E is in, then H3. The manager writes each brief when what comes before it has merged.
+**Order:** A, then B1, E and D1 side by side. Then B2, C1, C2, D2, G and F one after another, since all five work in `client/lib/slicer/`. H1 and H2 beside them once E is in, then H3 and H4. The manager writes each brief when what comes before it has merged.
 
 **Sessions started by the manager** (`session_01UQ8ToLJr38aDs7y1T6psth`): B1 `session_01UQ8ToJV3QqGugQ7dDvu1nZ`, D1 `session_01UQ8ToN3935aGwtLhfiKqy9`, E `session_01UQ8ToJMSVse8Cd2g7mJG1d`. Each sends the manager a message when it has
 merged or is stuck.

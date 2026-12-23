@@ -131,7 +131,8 @@ different one, and leave unsent changes behind under the old address.
 So:
 
 1. **Nothing moves by itself.** A store address already saved stays, and port 8200 stays open until the user moves.
-2. **Moving is a button,** offered once everything is sent. It checks both addresses reach the same store, then carries the local copies and history over.
+2. **Moving is a button.** It checks both addresses reach the same store. Then only the address the app connects to changes: the store goes on being known by its old address, so nothing is copied or renamed
+   (changed 23 Dec 2026; the first plan carried the local copies over, which is where work could be lost).
 3. To make that check safe, **the store gets a permanent ID** in its `/health`. Later, projects can be remembered by ID, so an address change never matters again.
 
 A new user has none of this to do.
