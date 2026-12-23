@@ -5,7 +5,6 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:didsa_cad_client/slicer/offline/engine_page.dart';
-import 'package:didsa_cad_client/slicer/offline/offline_engine.dart';
 import 'package:didsa_cad_client/slicer/offline/offline_profiles.dart';
 import 'package:didsa_cad_client/slicer/offline/offline_slicer.dart';
 import 'package:didsa_cad_client/slicer/slice_runner.dart' show SliceStopped;

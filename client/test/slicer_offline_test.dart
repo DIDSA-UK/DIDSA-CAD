@@ -4,7 +4,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:didsa_cad_client/slicer/about_screen.dart';
 import 'package:didsa_cad_client/slicer/my_profiles.dart';
+import 'package:didsa_cad_client/slicer/offline/engine_notices.dart';
 import 'package:didsa_cad_client/slicer/offline/engine_page.dart';
 import 'package:didsa_cad_client/slicer/offline/offline_engine.dart';
 import 'package:didsa_cad_client/slicer/offline/offline_profiles.dart';
@@ -14,6 +16,7 @@ import 'package:didsa_cad_client/slicer/setting_table.dart';
 import 'package:didsa_cad_client/slicer/slice_runner.dart' show SliceStopped;
 import 'package:didsa_cad_client/slicer/slicer_api.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'slicer_offline_shapes.dart';
 
@@ -183,6 +186,30 @@ void main() {
       final said = jsonEncode(engineSettings(check(const {}), ender, maxFlowMm3S: 9, min: (x: 0, y: 0, z: 0), max: (x: 9, y: 9, z: 9), rim: false));
       expect(RegExp('M10[49]|M1[49]0|G28').hasMatch(said), isFalse);
     });
+  });
+
+  test('the licence of everything in the engine is there to be shown', () {
+    final notices = readEngineNotices(File('assets/offline_engine/NOTICES.txt').readAsStringSync());
+    expect([for (final n in notices) n.packages.single], [startsWith('Kiri:Moto 4.7.0'), startsWith('Clipper'), startsWith('JSPoly'), startsWith('three.js'), startsWith('earcut')]);
+    final text = [for (final n in notices) n.paragraphs.map((p) => p.text).join(' ')];
+    expect(text[0], contains('Stewart Allen'));
+    expect(text[1], allOf(contains('Boost Software License'), contains('Tom Wu')));
+    expect(text.join().toUpperCase(), isNot(contains('GPL')));
+    final notice = File('NOTICE').readAsStringSync();
+    for (final name in ['Kiri:Moto 4.7.0', 'Clipper 6.4.2', 'JSPoly 1.0.1', 'three.js 0.182.0', 'earcut 3.0.1']) {
+      expect(notice, contains(name));
+    }
+  });
+
+  testWidgets('the engine is credited, beside the one on the server', (tester) async {
+    final opened = <Uri>[];
+    const server = SlicerInfo(available: true, engine: 'OrcaSlicer', version: '2.4.2', licence: 'AGPL-3.0', sourceUrl: 'https://example.test/orca');
+    await tester.pumpWidget(MaterialApp(home: AboutCreditsScreen(info: server, openLink: (link) async => opened.add(link))));
+    final credit = find.byKey(const ValueKey('credit-kiri'));
+    expect(find.descendant(of: credit, matching: find.text('Kiri:Moto 4.7.0')), findsOneWidget);
+    expect(find.descendant(of: credit, matching: find.textContaining('Licence: MIT')), findsOneWidget);
+    await tester.tap(credit);
+    expect(opened.single.toString(), 'https://github.com/GridSpace/grid-apps');
   });
 
   group('parts', () {
