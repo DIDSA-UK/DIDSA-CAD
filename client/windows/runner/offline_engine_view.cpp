@@ -25,10 +25,11 @@ using Microsoft::WRL::ComPtr;
 
 // The page's own rules do not stop everything: a browser goes to a new page, opens connections ahead of time and asks for names by itself.
 // So this one has no way out at all: no names are looked up, all traffic goes to a proxy that is not there, this computer's own addresses
-// too, and nothing goes round it.
+// too, and nothing goes round it. The rule for WebRTC has two names: a whole browser knows only the first, a smaller build of it the second.
 constexpr wchar_t kNoNetwork[] =
     L"--host-resolver-rules=\"MAP * ~NOTFOUND\" --proxy-server=http://127.0.0.1:1 --proxy-bypass-list=<-loopback> "
-    L"--force-webrtc-ip-handling-policy=disable_non_proxied_udp --disable-background-networking --disable-component-update";
+    L"--webrtc-ip-handling-policy=disable_non_proxied_udp --force-webrtc-ip-handling-policy=disable_non_proxied_udp "
+    L"--disable-background-networking --disable-component-update";
 
 constexpr wchar_t kBridge[] =
     L"window.DidsaSlicer = {postMessage: (text) => window.chrome.webview.postMessage(text)};";
