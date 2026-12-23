@@ -12,6 +12,7 @@ import 'package:didsa_cad_client/slicer/slicer_controller.dart';
 import 'package:didsa_cad_client/slicer/slicer_files.dart';
 import 'package:didsa_cad_client/slicer/slicer_pickers.dart';
 import 'package:didsa_cad_client/slicer/slicer_screen.dart';
+import 'package:didsa_cad_client/slicer/ways_up_sheet.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -281,7 +282,10 @@ void main() {
       if (size == _phone) slicer.select(slicer.parts.single);
       await tester.pump();
       await tap(tester, 'best-way-up');
+      await until(tester, () => find.byType(PartPicture).evaluate().length == 3);
+      final picture = tester.state(find.byType(PartPicture).first);
       await until(tester, () => key('ways-up-verdict').evaluate().isNotEmpty);
+      expect(tester.state(find.byType(PartPicture).first), same(picture), reason: 'not drawn again');
       Finder on(int card, String text) => find.descendant(of: key('way-up-$card'), matching: find.text(text));
       expect(on(0, 'How it stands now'), findsOneWidget);
       expect(on(0, 'With supports'), findsOneWidget);

@@ -827,12 +827,13 @@ class SlicerController extends ChangeNotifier {
     );
   }
 
-  /// The placement a matrix from the server gives, but where the part is now if it fits there.
-  Future<Placement> _standAs(PlatePart part, List<double> m) async {
+  /// The placement a matrix from the server gives, and before it the same where the part is now, if it fits there.
+  Future<({Placement at, Placement? middle})> _standAs(PlatePart part, List<double> m) async {
     final tilt = [m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10]];
     final foot = await part.model.footprint(tilt);
     final here = Placement(tilt: tilt, foot: foot, x: part.placement.x, y: part.placement.y);
-    return _rules!.problem(here, part.model.mesh.positions) == null ? here : here.movedTo(m[3] + foot.middle.x, m[7] + foot.middle.y);
+    final middle = here.movedTo(m[3] + foot.middle.x, m[7] + foot.middle.y);
+    return _rules!.problem(here, part.model.mesh.positions) == null ? (at: here, middle: middle) : (at: middle, middle: null);
   }
 
   /// Stands the part as [way] has it, with supports on or off as it was sliced: one undo step for both. Its result is then the result on

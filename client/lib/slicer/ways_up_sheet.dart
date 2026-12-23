@@ -66,7 +66,8 @@ class _WaysUpSheetState extends State<_WaysUpSheet> {
                   if (_search.searching) const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator(key: ValueKey('ways-up-busy'))),
                   if (_search.ways == null && _search.searching) Padding(padding: const EdgeInsets.only(top: 12), child: Text('Looking for ways up…', style: quiet)),
                   const SizedBox(height: 12),
-                  LayoutBuilder(builder: (context, box) {
+                  // Named, so that the pictures are not drawn again when the lines round them come and go.
+                  LayoutBuilder(key: const ValueKey('ways-up-cards'), builder: (context, box) {
                     const gap = 10.0;
                     final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
                     final columns = (box.maxWidth / (140 * scale)).floor().clamp(1, 3);
@@ -152,7 +153,7 @@ class _WaysUpSheetState extends State<_WaysUpSheet> {
   }
 }
 
-/// A small still picture of a part on its patch of plate, from the same side as the plate is first seen. Plain canvas, no 3D.
+/// A small still picture of a part on its patch of plate, from the same side as the plate is first seen. No 3D needed.
 class PartPicture extends StatefulWidget {
   const PartPicture({super.key, required this.positions, required this.placement});
 
@@ -164,97 +165,143 @@ class PartPicture extends StatefulWidget {
 }
 
 class _PartPictureState extends State<PartPicture> {
-  late final _Picture _picture = _Picture(widget.positions, widget.placement);
+  late final PictureOf _of = PictureOf(widget.placement);
+  ui.Image? _image;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_draw());
+  }
+
+  Future<void> _draw() async {
+    final pixels = await _of.draw(widget.positions, stop: () => !mounted);
+    if (!mounted) return;
+    ui.decodeImageFromPixels(pixels, PictureOf.width, PictureOf.height, ui.PixelFormat.rgba8888, (image) {
+      if (!mounted) return image.dispose();
+      setState(() => _image = image);
+    });
+  }
 
   @override
   void dispose() {
-    _picture.vertices.dispose();
+    _image?.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => CustomPaint(painter: _PicturePainter(_picture), size: Size.infinite);
+  Widget build(BuildContext context) => CustomPaint(painter: _PicturePainter(_of, _image), size: Size.infinite);
 }
 
-class _Picture {
-  _Picture(Float32List mesh, Placement at) {
-    const turn = -2.05, tilt = 0.5;
-    final right = [-math.sin(turn), math.cos(turn), 0.0];
-    final toEye = [math.cos(tilt) * math.cos(turn), math.cos(tilt) * math.sin(turn), math.sin(tilt)];
-    final up = [
-      toEye[1] * right[2] - toEye[2] * right[1],
-      toEye[2] * right[0] - toEye[0] * right[2],
-      toEye[0] * right[1] - toEye[1] * right[0],
+/// Draws a part into pixels, the nearest surface in front. Every triangle is used: some of them would look like dust for a detailed part.
+class PictureOf {
+  PictureOf(this.placement) {
+    final corners = [
+      for (final p in placement.outline)
+        for (final z in [0.0, placement.foot.height]) _spot(p.x, p.y, z),
     ];
-    double along(List<double> way, double x, double y, double z) => way[0] * x + way[1] * y + way[2] * z;
-    Offset spot(double x, double y, double z) {
-      final p = Offset(along(right, x, y, z), -along(up, x, y, z));
-      bounds = bounds == null ? Rect.fromPoints(p, p) : bounds!.expandToInclude(Rect.fromPoints(p, p));
-      return p;
+    var box = corners.isEmpty ? Rect.zero : Rect.fromPoints(corners.first, corners.first);
+    for (final p in corners) {
+      box = box.expandToInclude(Rect.fromPoints(p, p));
     }
-
-    patch = [for (final p in at.outline) spot(p.x, p.y, 0)];
-    // A large mesh shows well enough by some of its triangles.
-    const most = 20000;
-    final triangles = mesh.length ~/ 9, step = math.max(1, (triangles / most).ceil()), count = (triangles / step).ceil();
-    final m = at.rows;
-    final points = Float32List(count * 6), depths = Float64List(count), shades = Int32List(count);
-    final c = List.filled(9, 0.0);
-    for (var i = 0; i < count; i++) {
-      final from = i * step * 9;
-      for (var k = 0; k < 3; k++) {
-        final x = mesh[from + k * 3], y = mesh[from + k * 3 + 1], z = mesh[from + k * 3 + 2];
-        for (var row = 0; row < 3; row++) {
-          c[k * 3 + row] = m[row * 4] * x + m[row * 4 + 1] * y + m[row * 4 + 2] * z + m[row * 4 + 3];
-        }
-        final p = spot(c[k * 3], c[k * 3 + 1], c[k * 3 + 2]);
-        points[i * 6 + k * 2] = p.dx;
-        points[i * 6 + k * 2 + 1] = p.dy;
-        depths[i] += along(toEye, c[k * 3], c[k * 3 + 1], c[k * 3 + 2]);
-      }
-      final ax = c[3] - c[0], ay = c[4] - c[1], az = c[5] - c[2], bx = c[6] - c[0], by = c[7] - c[1], bz = c[8] - c[2];
-      final nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
-      final length = math.sqrt(nx * nx + ny * ny + nz * nz);
-      // Lit from above and the left. Which way a triangle is wound does not matter: only the side towards the eye is ever seen.
-      final facing = along(toEye, nx, ny, nz) < 0 ? -1 : 1;
-      final light = length == 0 ? 0.5 : 0.62 + facing * (0.33 * nz - 0.18 * nx - 0.05 * ny) / length;
-      final grey = (light.clamp(0.2, 1.0) * 215).round();
-      shades[i] = 0xFF000000 | grey << 16 | (grey + 6) << 8 | (grey + 12);
-    }
-    final order = List.generate(count, (i) => i)..sort((a, b) => depths[a].compareTo(depths[b]));
-    final sorted = Float32List(count * 6), colors = Int32List(count * 3);
-    for (final (to, i) in order.indexed) {
-      sorted.setRange(to * 6, to * 6 + 6, points, i * 6);
-      colors.fillRange(to * 3, to * 3 + 3, shades[i]);
-    }
-    vertices = ui.Vertices.raw(ui.VertexMode.triangles, sorted, colors: colors);
+    _scale = math.min((width - 2 * _margin) / math.max(box.width, 1e-6), (height - 2 * _margin) / math.max(box.height, 1e-6));
+    _move = const Offset(width / 2, height / 2) - box.center * _scale;
+    patch = [for (final p in placement.outline) _spot(p.x, p.y, 0) * _scale + _move];
   }
 
-  late final ui.Vertices vertices;
+  static const int width = 400, height = 212, _margin = 14;
+
+  /// As many triangles as fit between two pictures of the screen.
+  static const int _atOnce = 40000;
+
+  static const double _turn = -2.05, _tilt = 0.5;
+  static final double _rx = -math.sin(_turn), _ry = math.cos(_turn);
+  static final double _ex = math.cos(_tilt) * math.cos(_turn), _ey = math.cos(_tilt) * math.sin(_turn), _ez = math.sin(_tilt);
+  static final double _ux = -_ez * _ry, _uy = _ez * _rx, _uz = _ex * _ry - _ey * _rx;
+
+  static Offset _spot(double x, double y, double z) => Offset(_rx * x + _ry * y, -(_ux * x + _uy * y + _uz * z));
+
+  final Placement placement;
+
+  /// The ground it covers, in the picture's pixels.
   late final List<Offset> patch;
-  Rect? bounds;
+  late final double _scale;
+  late final Offset _move;
+
+  /// RGBA, clear where the part is not.
+  Future<Uint8List> draw(Float32List mesh, {bool Function()? stop}) async {
+    final colors = Uint32List(width * height), near = Float64List(width * height)..fillRange(0, width * height, double.negativeInfinity);
+    final m = placement.rows;
+    final sx = Float64List(3), sy = Float64List(3), depth = Float64List(3), at = Float64List(9);
+    for (var t = 0; t * 9 + 8 < mesh.length; t++) {
+      if (t > 0 && t % _atOnce == 0) {
+        await Future<void>.delayed(Duration.zero);
+        if (stop?.call() ?? false) return Uint8List.sublistView(colors);
+      }
+      for (var k = 0; k < 3; k++) {
+        final i = t * 9 + k * 3, x = mesh[i], y = mesh[i + 1], z = mesh[i + 2];
+        final px = m[0] * x + m[1] * y + m[2] * z + m[3], py = m[4] * x + m[5] * y + m[6] * z + m[7], pz = m[8] * x + m[9] * y + m[10] * z + m[11];
+        at[k * 3] = px;
+        at[k * 3 + 1] = py;
+        at[k * 3 + 2] = pz;
+        sx[k] = (_rx * px + _ry * py) * _scale + _move.dx;
+        sy[k] = -(_ux * px + _uy * py + _uz * pz) * _scale + _move.dy;
+        depth[k] = _ex * px + _ey * py + _ez * pz;
+      }
+      final ax = at[3] - at[0], ay = at[4] - at[1], az = at[5] - at[2], bx = at[6] - at[0], by = at[7] - at[1], bz = at[8] - at[2];
+      final nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+      final length = math.sqrt(nx * nx + ny * ny + nz * nz);
+      if (length == 0) continue;
+      // Lit from above and the left. Which way a triangle is wound does not matter: only the side towards the eye is seen.
+      final facing = _ex * nx + _ey * ny + _ez * nz < 0 ? -1 : 1;
+      final grey = ((0.62 + facing * (0.33 * nz - 0.18 * nx - 0.05 * ny) / length).clamp(0.2, 1.0) * 215).round();
+      final color = 0xFF000000 | (grey + 12) << 16 | (grey + 6) << 8 | grey; // the bytes in memory are red, green, blue, alpha
+      void put(int x, int y, double z) {
+        final i = y * width + x;
+        if (z <= near[i]) return;
+        near[i] = z;
+        colors[i] = color;
+      }
+
+      // Its middle always, so that a mesh thinned for drawing still closes up.
+      final mx = (sx[0] + sx[1] + sx[2]) / 3, my = (sy[0] + sy[1] + sy[2]) / 3;
+      if (mx >= 0 && mx < width && my >= 0 && my < height) put(mx.floor(), my.floor(), (depth[0] + depth[1] + depth[2]) / 3);
+      final area = (sx[1] - sx[0]) * (sy[2] - sy[0]) - (sy[1] - sy[0]) * (sx[2] - sx[0]);
+      if (area.abs() < 1e-9) continue;
+      final left = math.max(0, (math.min(sx[0], math.min(sx[1], sx[2])) - 0.5).ceil()), right = math.min(width - 1, (math.max(sx[0], math.max(sx[1], sx[2])) - 0.5).floor());
+      final top = math.max(0, (math.min(sy[0], math.min(sy[1], sy[2])) - 0.5).ceil()), bottom = math.min(height - 1, (math.max(sy[0], math.max(sy[1], sy[2])) - 0.5).floor());
+      for (var y = top; y <= bottom; y++) {
+        for (var x = left; x <= right; x++) {
+          final cx = x + 0.5, cy = y + 0.5;
+          final b = ((cx - sx[0]) * (sy[2] - sy[0]) - (cy - sy[0]) * (sx[2] - sx[0])) / area;
+          final c = ((sx[1] - sx[0]) * (cy - sy[0]) - (sy[1] - sy[0]) * (cx - sx[0])) / area;
+          if (b < -1e-9 || c < -1e-9 || b + c > 1 + 1e-9) continue;
+          put(x, y, depth[0] + b * (depth[1] - depth[0]) + c * (depth[2] - depth[0]));
+        }
+      }
+    }
+    return Uint8List.sublistView(colors);
+  }
 }
 
 class _PicturePainter extends CustomPainter {
-  const _PicturePainter(this.picture);
+  const _PicturePainter(this.of, this.image);
 
-  final _Picture picture;
+  final PictureOf of;
+  final ui.Image? image;
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xFF1B2128));
-    final bounds = picture.bounds;
-    if (bounds == null || bounds.longestSide <= 0) return;
-    final scale = math.min((size.width - 16) / math.max(bounds.width, 1e-6), (size.height - 16) / math.max(bounds.height, 1e-6));
+    final scale = math.min(size.width / PictureOf.width, size.height / PictureOf.height);
     if (scale <= 0) return;
     canvas
-      ..translate(size.width / 2, size.height / 2)
+      ..translate((size.width - PictureOf.width * scale) / 2, (size.height - PictureOf.height * scale) / 2)
       ..scale(scale)
-      ..translate(-bounds.center.dx, -bounds.center.dy)
-      ..drawPath(Path()..addPolygon(picture.patch, true), Paint()..color = const Color(0xFF3AA7DC).withValues(alpha: 0.45))
-      ..drawVertices(picture.vertices, BlendMode.dst, Paint());
+      ..drawPath(Path()..addPolygon(of.patch, true), Paint()..color = const Color(0xFF3AA7DC).withValues(alpha: 0.45));
+    if (image case final image?) canvas.drawImage(image, Offset.zero, Paint()..filterQuality = FilterQuality.medium);
   }
 
   @override
-  bool shouldRepaint(_PicturePainter old) => old.picture != picture;
+  bool shouldRepaint(_PicturePainter old) => old.image != image;
 }

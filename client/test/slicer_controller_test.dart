@@ -847,6 +847,7 @@ void main() {
       final search = slicer.findWaysUp()!;
       server.instead['POST /jobs'] = [
         FakeSlicer.refusal('slicer_failed', message: 'It broke.'),
+        FakeSlicer.refusal('slicer_failed', message: 'It broke.'), // with supports too
         FakeSlicer.refusal('queue_full', status: 503),
       ];
       await search.search();
@@ -857,6 +858,37 @@ void main() {
       expect(search.finished, isTrue);
       expect(search.ways!.map((w) => w.result?.seconds), [null, 2000, 1000]);
       expect(server.calls.where((c) => c == 'POST /orient'), hasLength(1));
+      search.dispose();
+    });
+
+    test('one that only works with supports is sliced with them; one whose rim goes off the plate is tried in the middle', () async {
+      await ready();
+      slicer
+        ..select(slicer.parts.single)
+        ..moveTo(x: 16);
+      server.waysUp = [left];
+      server.instead['POST /jobs'] = [
+        FakeSlicer.refusal('slicer_failed'), // as it stands, without supports
+        FakeSlicer.json({'job_id': 'job-1'}),
+        FakeSlicer.refusal('off_plate'),
+      ];
+      server.orders.add({'items': [{'matrix': List.filled(12, 0)}], 'settings': {'supports': 'on'}});
+      final search = slicer.findWaysUp()!;
+      await search.search();
+      expect(search.ways!.map((w) => (w.result?.seconds, w.supports)), [(2000, true), (1000, false)]);
+      expect(search.ways!.last.placement.x, closeTo(100, 1), reason: "the server's own place");
+      search.dispose();
+    });
+
+    test('a job the app lost sight of is dropped on the server', () async {
+      await ready();
+      server
+        ..waysUp = [left]
+        ..instead['GET /jobs/*'] = List.generate(8, (_) => http.Response('', 502));
+      final search = slicer.findWaysUp()!;
+      await search.search();
+      expect(search.problem!.code, kNoAnswer);
+      await until(() => server.deleted.contains('job-1'));
       search.dispose();
     });
 

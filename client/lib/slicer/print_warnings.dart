@@ -289,8 +289,11 @@ class _Rules {
   }
 
   PrintWarning? temperature() {
-    final heat = now(SettingName.nozzle), own = usual(SettingName.nozzle), low = filament.nozzleLowC, high = filament.nozzleHighC;
-    if (heat == null || own == null || low == null || high == null || low > high || heat == own) return null;
+    final heat = now(SettingName.nozzle), own = usual(SettingName.nozzle), given = (filament.nozzleLowC, filament.nozzleHighC);
+    // The server gives a filament with no range of its own the same figure twice.
+    if (heat == null || own == null || given.$1 == null || given.$2 == null || given.$1! >= given.$2!) return null;
+    // Some profiles print outside their own range: what they do is never odd.
+    final low = math.min(given.$1!, own), high = math.max(given.$2!, own);
     final outside = math.max(low - heat, heat - high);
     if (outside <= 0) return null;
     final cold = heat < low;

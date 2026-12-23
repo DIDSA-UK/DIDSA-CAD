@@ -12,9 +12,13 @@ import 'slicer_api.dart';
 import 'slicer_part.dart';
 
 class WayUp {
-  WayUp({required this.placement, required this.note, this.isNow = false});
+  WayUp({required this.placement, required this.note, this.isNow = false, this.middle});
 
-  final Placement placement;
+  /// Where it was sliced, or will be.
+  Placement placement;
+
+  /// The server's own place for it, in the middle of the plate, when [placement] is another: a rim or supports may not fit there.
+  Placement? middle;
   final String note;
 
   /// How the part stands on the plate already.
@@ -59,8 +63,8 @@ class WaysUpSearch extends ChangeNotifier {
   /// How it stands, or null when it does not fit there.
   final Placement? now;
 
-  /// Makes a placement of a matrix from the server.
-  final Future<Placement> Function(List<double> matrix) stand;
+  /// Makes placements of a matrix from the server: the one to try, and the server's own if that is another.
+  final Future<({Placement at, Placement? middle})> Function(List<double> matrix) stand;
 
   /// Null until the server has said which are worth trying. The first is how it stands now.
   List<WayUp>? ways;
@@ -96,7 +100,7 @@ class WaysUpSearch extends ChangeNotifier {
       for (final way in all.length < 2 && now != null ? const <WayUp>[] : all) {
         if (way.result != null || way.problem != null) continue;
         try {
-          await _slice(way);
+          await _sliceWhereItFits(way);
         } on SlicerApiException catch (e) {
           if (!_onlyThisWay.contains(e.code)) rethrow;
           way.problem = e;
@@ -122,24 +126,47 @@ class WaysUpSearch extends ChangeNotifier {
     for (final answer in answers) {
       final m = answer.matrix, up = standing?.tilt;
       if (up != null && m[8] * up[6] + m[9] * up[7] + m[10] * up[8] > _sameWay) continue;
-      found.add(WayUp(placement: await stand(m), note: answer.note));
+      final place = await stand(m);
+      found.add(WayUp(placement: place.at, middle: place.middle, note: answer.note));
       if (_over) throw const SliceStopped();
     }
     return found;
+  }
+
+  Future<void> _sliceWhereItFits(WayUp way) async {
+    try {
+      await _slice(way);
+    } on SlicerApiException catch (e) {
+      final middle = way.middle;
+      if (middle == null || (e.code != 'off_plate' && e.code != 'unsafe_gcode')) rethrow;
+      way
+        ..placement = middle
+        ..middle = null;
+      await _slice(way);
+    }
   }
 
   /// Without supports first, since that is quicker and says whether they are needed; then with them, for the time it would really take.
   Future<void> _slice(WayUp way) async {
     for (final supports in [false, true]) {
       final run = _run = SliceRun();
-      final result = await runner.slice(
-        run,
-        printer: printer,
-        filament: filament,
-        quality: quality,
-        settings: _with(supports: supports),
-        items: [(part: part, rows: way.placement.rows)],
-      );
+      final SliceResult result;
+      try {
+        result = await runner.slice(
+          run,
+          printer: printer,
+          filament: filament,
+          quality: quality,
+          settings: _with(supports: supports),
+          items: [(part: part, rows: way.placement.rows)],
+        );
+      } on SlicerApiException catch (e) {
+        // It may still be running, if it was the connection that failed.
+        runner.forget(run.jobId);
+        // A gap with nothing in it stops Orca, where supports would fill it.
+        if (!supports && e.code == 'slicer_failed') continue;
+        rethrow;
+      }
       if (_over) {
         runner.forget(run.jobId);
         throw const SliceStopped();

@@ -130,6 +130,12 @@ void main() {
     expect(warn({'nozzle_c': 230.0}), isEmpty);
     expect(ids(warn({'nozzle_c': 231.0})), ['temperature orange']);
     expect(ids(warn({'nozzle_c': 241.0})), ['temperature red']);
+    // No range in its profile: the server gives the usual temperature twice.
+    expect(warn({'nozzle_c': 245.0}, filament: _filament('TPU', 220, 220)), isEmpty);
+    // A profile that prints above its own range: cooler, towards the range, is not odd.
+    final silk = _filament('PLA', 190, 210);
+    expect(warn({'nozzle_c': 215.0}, filament: silk), isEmpty);
+    expect(ids(warn({'nozzle_c': 221.0}, filament: silk)), ['temperature orange']);
   });
 
   test('the shape: tall and narrow, and thinner than the nozzle', () {
