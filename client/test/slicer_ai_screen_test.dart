@@ -6,6 +6,7 @@ import 'package:archive/archive.dart';
 import 'package:didsa_cad_client/ai/ai_provider.dart';
 import 'package:didsa_cad_client/layout/layout_mode.dart';
 import 'package:didsa_cad_client/slicer/ai_ask_screen.dart';
+import 'package:didsa_cad_client/slicer/ai_review_screen.dart';
 import 'package:didsa_cad_client/slicer/my_profiles.dart';
 import 'package:didsa_cad_client/slicer/slice_runner.dart';
 import 'package:didsa_cad_client/slicer/slicer_api.dart';
@@ -445,6 +446,20 @@ void main() {
     await until(tester, () => there('ask-ai'));
     expect(slicer.setting('infill_percent'), 30);
     await close(tester);
+  });
+
+  test('a filament kept after a slice prints as the slice did', () {
+    const usual = {'nozzle_c': 210.0, 'bed_c': 60.0}, hottest = {'nozzle_c': 250.0, 'bed_c': 90.0};
+    Map<String, double> tuned(Map<String, double> own, Map<String, double> settings) => tunedNumbers(own, settings, usual: usual, hottest: hottest);
+    const own = {'nozzle_c': 210.0, 'first_layer_nozzle_c': 220.0, 'first_layer_bed_c': 65.0, 'fan_low_percent': 60.0};
+    expect(tuned(own, {'nozzle_c': 230}), {...own, 'nozzle_c': 230, 'first_layer_nozzle_c': 240});
+    expect(tuned(own, {'nozzle_c': 245})['first_layer_nozzle_c'], 250);
+    expect(tuned(own, {'bed_c': 70})['first_layer_bed_c'], 75);
+    expect(tuned(own, {'bed_c': 0})['first_layer_bed_c'], 0);
+    expect(tuned({...own, 'first_layer_bed_c': 0}, {'bed_c': 70})['first_layer_bed_c'], 0, reason: 'cold if it was');
+    expect(tuned(own, {'fan_percent': 40})['fan_low_percent'], 40);
+    expect(tuned(const {'fan_percent': 50}, {'fan_low_percent': 70})['fan_percent'], 70);
+    expect(tuned(const {}, {'nozzle_c': 230}), {'nozzle_c': 230});
   });
 
   test('what was tried is used only while everything else is as it was, also when the time slider has moved', () async {

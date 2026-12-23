@@ -3,6 +3,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -86,6 +87,23 @@ String _withUnit(Object? value, String unit) => switch (value) {
       final num n => '${formatNumber(n, decimals: 3)}${unit.isEmpty || unit == '%' || unit == '°' ? '' : ' '}$unit',
       final other => '$other',
     };
+
+/// The numbers of a filament that prints as [own] does with [settings] on top, which is what was tried. Settings lean on each other where a
+/// filament's numbers do not: the first layer's heat moves along with the rest, and of the two fan speeds the one not set gives way.
+/// [usual] is the heat before, and [hottest] what the printer may have.
+Map<String, double> tunedNumbers(Map<String, double> own, Map<String, double> settings, {required Map<String, double> usual, required Map<String, double> hottest}) {
+  final all = {...own, ...settings};
+  for (final name in const ['nozzle_c', 'bed_c']) {
+    final to = settings[name], was = usual[name], start = own['first_layer_$name'];
+    if (to == null || was == null || start == null) continue;
+    final range = kMyFilamentRanges[name]!, high = math.min(range.high, hottest[name] ?? range.high);
+    all['first_layer_$name'] = name == 'bed_c' && (to == 0 || (start == 0 && was != 0)) ? 0 : (was == 0 ? to : to + start - was).clamp(range.low, math.max(range.low, high)).toDouble();
+  }
+  if ((all['fan_percent'], all['fan_low_percent']) case (final fast?, final slow?) when slow > fast) {
+    settings.containsKey('fan_percent') ? all['fan_low_percent'] = fast : all['fan_percent'] = slow;
+  }
+  return all;
+}
 
 /// Other settings for what is on the plate. True when they are in use.
 class AiTuneScreen extends StatefulWidget {
@@ -194,7 +212,12 @@ class _AiTuneScreenState extends State<AiTuneScreen> {
         name: name.length > kLongestName ? 'My ${now.type}, tuned' : name,
         base: now.own?.base ?? now.id,
         baseName: now.own?.baseName ?? now.name,
-        numbers: {...?now.own?.numbers, ...byHand, ..._ofFilament},
+        numbers: tunedNumbers(
+          {...?now.own?.numbers},
+          {...byHand, ..._ofFilament},
+          usual: {for (final name in const ['nozzle_c', 'bed_c']) if (_slicer.defaultFor(name) case final num n) name: n.toDouble()},
+          hottest: {'nozzle_c': _slicer.printer!.maxNozzleC, 'bed_c': _slicer.printer!.maxBedC},
+        ),
       );
     } on FormatException catch (e) {
       return setState(() => _problem = "This can't be kept as a filament: ${e.message}");
