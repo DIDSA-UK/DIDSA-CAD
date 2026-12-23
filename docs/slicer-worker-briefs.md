@@ -910,7 +910,7 @@ tiles; prices in £; the headset code still carries the old server's storage add
 
 **Owner owes:** nothing for now. The first print is done (below); one with dry filament would settle temperature and support speed. OS-2 and OS-3 were agreed on 22 Dec 2026, and managing the server from the app was put off on 23 Dec, so nothing holds E up but A.
 
-**To tell the owner at the end:** update the headset before or together with the phone app. A headset without H2 that is paired from a fresh install gets only the server's address, so it will not find storage.
+**To tell the owner at the end:** before the next update of the server, add the `DIDSA_...` lines and the two Compose lines to `.env` (R1; `docs/backend-setup.md`), and check `docker compose version` is 2.20.2 or later: a start stopped on a running server leaves CAD off until it is put right. update the headset before or together with the phone app. A headset without H2 that is paired from a fresh install gets only the server's address, so it will not find storage.
 
 ### First print: `BRACKET1.gcode`, 22 Dec 2026, stock Ender-3 V2 Neo, PLA
 
