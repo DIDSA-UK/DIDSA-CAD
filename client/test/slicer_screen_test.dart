@@ -995,6 +995,8 @@ void main() {
       expect(find.descendant(of: key('credit-didsa'), matching: find.textContaining('Apache License 2.0')), findsOneWidget);
       await tester.tap(key('credit-orca'));
       expect(opened.single.toString(), 'https://example.test/orca/9.9.9');
+      // Below the edge of the screen until it is scrolled to.
+      await tester.scrollUntilVisible(key('credit-packages'), 200);
       await tester.tap(key('credit-packages'));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));

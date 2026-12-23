@@ -1,0 +1,14 @@
+{
+  "name": "didsa-offline-engine-build",
+  "private": true,
+  "description": "Builds the offline slicing engine from Kiri:Moto. Nothing here is part of the app; its output is.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "dependencies": {
+    "earcut": "3.0.1",
+    "three": "0.182.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.5"
+  }
+}

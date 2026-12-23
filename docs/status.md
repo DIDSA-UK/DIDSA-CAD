@@ -4798,3 +4798,12 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - `client/lib/slicer/ai_answer.dart`, `ai_request.dart`, `ai_about_print.dart`, `ai_ask_screen.dart`, `ai_review_screen.dart`.
 - Tests: `slicer_ai_answer_test`, `slicer_ai_screen_test`, one more in the live test, with the real Orca and made-up answers.
 - Open: an answer from a real AI, a phone, Windows, and a print.
+
+## 2026-12-23 — The offline slicing engine (slicer session F1)
+
+- **Kiri:Moto runs inside the app,** in a hidden web view whose whole browser is cut off from the network, on Windows, Linux and an Android emulator. A part and our settings in; a checked file, time and grams out. No screen uses it yet: that is F2. Only About and credits shows it.
+- **Our own Ender-3 V2 Neo profile** (PLA, PETG, three qualities), our own start and end code, and our own G-code check, which reads the finished file back. All marked "not yet tested on a printer".
+- The bracket against Orca's: outline within 0.07 mm, 15.1 g against 15.2 g, 96 minutes against 98. Solid layers 101.2% of the ideal at three heights.
+- `client/lib/slicer/offline/`, `client/offline_engine/`, `offline_engine_view` in the Windows and Linux runners, `OfflineEngineSeal.kt`; `tools/offline_engine/build.mjs` makes the engine and stops at a licence it does not know. Linux builds now need `libwebkit2gtk-4.1-dev`.
+- Tests: `slicer_offline_safety_test`, `slicer_offline_test`, `client/test/live/offline_engine_live_test.dart` (Chromium), `client/integration_test/offline_engine_test.dart` (the real web views); workflow `client-offline-slicer.yml`.
+- Open: a phone, an iPhone, and any print from it.

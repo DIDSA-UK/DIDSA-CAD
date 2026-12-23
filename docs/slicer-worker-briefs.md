@@ -19,7 +19,7 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **G1** | All settings, and your own printers and filaments | Strongest, high | More settings reach the slicer; limits and start code are safety | DIDSA-CAD | D3 and the stage review | Merged, #522 (23 Dec 2026) |
 | **G2** | Layer preview | Mid-tier, high | One pure reader and one drawing, but big files | DIDSA-CAD | G1 merged | Merged, #525 (23 Dec 2026) |
 | **G3** | AI profiles | Strongest, medium | Untrusted input; follows the AI Modelling pattern | DIDSA-CAD | G1 merged (after G2) | Merged, #529 (23 Dec 2026) |
-| **F1** | Offline engine: Kiri inside the app, our own Ender profile, our own G-code check | Strongest, high | A web engine in a hidden view on three systems; safety code written twice | DIDSA-CAD | G1 merged | Started 23 Dec 2026, beside G2: it stays out of the Slicer screen |
+| **F1** | Offline engine: Kiri inside the app, our own Ender profile, our own G-code check | Strongest, high | A web engine in a hidden view on three systems; safety code written twice | DIDSA-CAD | G1 merged | Merged, #526 (23 Dec 2026) |
 | **F2** | The Slicer screen with no server | Strongest, medium | Mostly joining up what exists | DIDSA-CAD | F1 and G3 merged | Not started |
 | **E** | One address, one key (server side) | Mid-tier, high | The design is settled and tried; it handles keys, so careful | DIDSA-CAD | A merged (both change the set-up files and `/health`) | Built, #498. What H needs: `docs/one-server-scope.md` section 4, "As built" |
 | **D1** | Server side of Send to slicer: chosen bodies, Arrange, best way up, overlaps | Strongest, high | Reads CAD solids, adds to the shared API | DIDSA-CAD | A merged | Merged, #499 (23 Dec 2026) |
@@ -179,6 +179,20 @@ out lumpy in the first print; damp filament or this speed, not known which.
 - **A printer or a filament** ends in G1's form, unconfirmed. Only the form writes to the store.
 - **What goes out** (`ai_request.dart`, `ai_about_print.dart`) is shown whole first. It has no part or file name; what the user typed, and the names of their own profiles, are searched for keys, addresses and paths (`whatMustNotGo`).
 - **For F2:** the button is hidden when `offline` is set. `trySettings()` slices on the server through `SliceRunner`, so an offline engine needs its own way in there. An answer checked against the server's settings may name some the offline engine does not have: `checkSettings()` goes by `allSettings`.
+
+**Built by F1,** 23 Dec 2026, for F2 (all in `client/lib/slicer/offline/`; nothing in the app uses it yet but the credits):
+
+- **One call:** `OfflineSlicer().slice(EngineRun(onProgress:), printer:, filament:, quality:, settings:, parts:, folder:)`. A part is an STL file and the 12 numbers of its matrix, as in a `SliceJob`. It gives an `OfflineSlice`: the same `SliceResult` as the server's, the checked file in `folder` (yours to copy or delete), and `notes`. **Show the notes:** the first is always
+  "Offline profile, not yet tested on a printer" (`kNotYetPrinted`). `run.stop()` really stops it; the call then throws `SliceStopped`.
+- **Errors are `SlicerApiException`s,** with the server's codes, so `slicer_api.dart` already has words for them. New: `no_offline_engine`, when the system has no web view (its message says what to do).
+- **What to offer:** `kOfflineSlicer` (a `SlicerInfo` for the credits), `kOfflinePrinters` and `offlinePrinter(id)`, `offlineFilaments(printer)`, `offlineDefaults(printer, filament, quality)`. The ids start with `offline-`, so a saved print made with the server's printer is never taken for ours. An own printer: `whyNotOffline(mine)` is the reason to show, or null; then `offlineOwnPrinter(mine)`.
+- **Settings it cannot follow are refused with a message,** never dropped. `kNotOffline` lists them with what happens instead: check the user's settings against it **before** slicing and ask whether to reset them. An own filament's are told in the notes.
+- **You must check that parts do not overlap** (`FreeSpace` does): the offline slicer checks the plate's edges, the height, and that each part is closed and stands on the plate, not what is between them.
+- **One run at a time,** and none while the server slices for the same screen. Each opens a web view of its own and closes it. Time limit 15 minutes, a million triangles (30 s and about 660 MB on this computer; never tried on a phone).
+- **For the layer preview:** it reads the offline file as it is, in colours: the file has `;LAYER_CHANGE`, `;Z:` and `;TYPE:` as Orca writes them, but **every wall is "Outer wall"**: the engine does not say which is which.
+- **The app has no other web view, and must not get one without care:** on Android every web view of the app is cut off from the network (`OfflineEngineSeal.kt`).
+- **Tips and edges thinner than a line are left out,** as every slicer does, and a note says how much. A part that would be missing altogether, or on some layers, is refused.
+- **To change the engine:** `tools/offline_engine/build.mjs`; it stops at any licence it does not know. CI rebuilds it and compares.
 
 **Ready-made pieces:** `backend/tests/data/slicer/bracket.stl` is the test bracket (60 x 40 x 40 mm, 1,070 triangles, has an overhang). `backend/install_orca.sh` installs Orca on an Ubuntu 24.04 cloud session. Supports off: 1 h 38, 15.2 g.
 Supports on: 2 h 40, 19.3 g.
@@ -1012,6 +1026,7 @@ unsent record; the headset's folder of local copies (roadmap); ports 8100, 8200 
 | Is 300 °C for the nozzle and 120 °C for the plate the right ceiling for a printer of your own (G1)? Nobody can go above it, whatever they type. A higher one lets very hot plastics be printed on a printer made for them. | Keep it: `HARDEST_...` in `backend/app/slicer/limits.py`, and `client/lib/slicer/my_profiles.dart` |
 | Above 260 °C the form for a printer warns about nozzles with a plastic liner, but does not stop it (G1). Enough? | A warning, and the user confirms |
 | Is there a printer of your own you would like to try it with (G1)? Only a made-up one was sliced, and nothing was printed. | Marked "Not tested by us" |
+| Would you print the bracket from the offline slicer (F1)? Its settings are our own: PLA at 210 °C and 60, PETG at 235 and 75, 60 mm/s, outside walls 30. Until then everything it makes says "not yet tested on a printer". | The label stays |
 | Is the layer preview smooth on your phone, with a big print (G2)? Only a PC was measured. | Keep the limits: `kMostLinesShown` and `kMostLinesBelow` in `client/lib/slicer/layer_view.dart` |
 | Which AI answers best (G3)? No real one was asked, because there was no key here. Try **Ask an AI** once with yours: does it answer in the shape asked for, and are its settings sensible? | The app refuses whatever is not in that shape, and says why |
 | The parts themselves go into the zip for another AI app (up to 20 MB), without their names (G3). All right, or only their pictures and sizes? | They go, and the list of what is in the zip says so first |

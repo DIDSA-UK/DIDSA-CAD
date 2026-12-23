@@ -109,8 +109,11 @@ Orca's or Kiri's, go in saved files. One saved profile then works with both engi
   it may trim down. Make it possible to build the backend without it.
 - **On a phone (Termux):** worth trying, since it would give full Orca with no internet. Not tested. It should be an optional download there.
 
-**In the app: Kiri in a hidden web view,** on Android, Windows and iOS, about 3.7 MB compressed. It worked in a plain browser page with no special set-up. It has not
-been tried in a real app on any platform.
+**In the app: Kiri in a hidden web view,** on Android, Windows, Linux and iOS. **As built (session F1, 23 Dec 2026):** only Kiri's code for filament printers, 510 KB, 160 KB compressed, not the 3.7 MB first
+expected. The Android app grows by 0.21 MB, from 36.58 to 36.79 MB. It needs no network, no local server and no special set-up. **The page's own rules are not enough to seal it:** on Windows a script in the page
+got whole requests out, address and all, through the package we used at first, and every system opened connections ahead of time for a link. The engine itself, which is in a worker, reached nothing in any of seven ways. Now the page throws away everything a script could build a
+way out with, and behind it the whole browser has no network either (a proxy that is not there). A test tries more than 20 ways out, one by one, on Windows, Linux and Android, with and without the first of the two. **iOS and a Mac have only the first:** add the other before an iPhone build is released (iOS 17 has a proxy setting for it). It ran inside the app on Windows, Linux and an Android emulator in CI; **not on a phone, an iPhone or a Mac.** Linux and Windows have web views of
+our own (`offline_engine_view` in their runners), because the one package for them froze the Linux app and could not close the network on Windows. A device without a web view, such as an old Windows 10 without WebView2, is told so.
 
 **Which one is used:** the server's when it is connected, otherwise Kiri. The screen always says which: **Full slicer** or **Offline slicer**. If a chosen printer is
 only on the server, the app says so rather than swapping it for a similar one.
@@ -337,10 +340,14 @@ The bracket is 60 x 40 x 40 mm, 1,070 triangles. The slider figures are 17 setti
 **Not verified**
 
 - Nothing was printed for these tests. Good numbers do not prove a good print. The first real print is recorded in `docs/slicer-worker-briefs.md`, Hand-over.
-- Nothing ran on a phone, on Windows, on iOS or inside a Flutter app. Orca was not run on ARM, in Docker or from the backend.
+- At the time of these tests nothing ran on a phone, on Windows, on iOS or inside a Flutter app. Orca was not run on ARM, in Docker or from the backend.
 - The slider ladder was not tried in Kiri, whose times and limits will differ.
 - No warning rule exists yet, so none has been tested.
 - Flow was tuned on one layer of one part. Kiri's flow did not rise in proportion to the setting, so it needs proper calibration.
+- **Settled by F1:** the 131% came from Kiri's own sums: it counts a line as pi/4 of its box, and one setting for solid layers twice. Corrected in our code, a solid layer is 101.2% of the ideal at 0.12, 0.2 and 0.28 mm. The hang with supports came
+  from Kiri's helper threads: started in a way a page without an address may not use, and Kiri is not told when one fails, so it waited for ever. Ours start in another way, and a failure ends the job. The infill percentage meant something else for each pattern, and is now right for five. **Gyroid is not offered offline:** it does not follow its percentage, and never ends when dense.
+- **Against Orca's own Ender profile,** both at 220 °C, the bracket without supports: outline within 0.001 mm from the second layer up and within 0.07 mm on the first, which Orca draws in on purpose; 15.1 g against 15.2 g; 96 minutes against 98. With supports 20.1 g against 19.3 g, and 127 minutes against 160: Orca prints supports
+  more slowly.
 - SlicerX was not run. What is said about it comes from its own README.
 - A large part's G-code reached 33 MB, so the preview must load in the background.
 
