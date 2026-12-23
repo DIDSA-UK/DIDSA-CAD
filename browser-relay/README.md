@@ -56,7 +56,7 @@ process inside that one:
 
 | Variable | Required | Default | Meaning |
 |---|---|---|---|
-| `BROWSER_RELAY_API_KEY` | yes | - | Shared secret clients send as `X-API-Key`. Service refuses to start without it (same fail-fast posture as `backend/app/auth.py`). |
+| `BROWSER_RELAY_API_KEY` | yes | - | Shared secret clients send as `X-API-Key`. Service refuses to start without it (same fail-fast posture as `backend/app/auth.py`). Under `docker-compose.example.yml` it is `CAD_API_KEY` unless set. |
 | `BROWSER_RELAY_MAX_SESSIONS` | no | `2` | Max concurrent Chrome tabs. |
 | `BROWSER_RELAY_CDP_PORT` | no | `9333` | Local-only port Chrome's own CDP HTTP/WebSocket endpoint listens on. Never published outside the container. |
 | `BROWSER_RELAY_CHROME_BINARY` | no | `chromium` | Binary name/path launched. The Dockerfile installs Debian's `chromium` apt package and sets this to match. |
@@ -70,6 +70,9 @@ BROWSER_RELAY_API_KEY=dev-key BROWSER_RELAY_CHROME_BINARY=/path/to/chromium \
 ```
 
 ## Pointing a headset at it
+
+Under Docker the relay is off until `.env` says `DIDSA_BROWSER=on` (`docs/backend-setup.md`), and uses `CAD_API_KEY` unless
+`BROWSER_RELAY_API_KEY` is set. The front door also serves it at `ws://<server>:8000/browser`; today's apps use port 8100.
 
 DIDSA-VR needs this service's address (`ws://<host>:8100`, or `wss://` behind an https tunnel; no `/ws`, the client adds it) and
 `BROWSER_RELAY_API_KEY`. Put them in the flat app's File > Connect a VR headset... > **Browser relay (optional)** and they ride in the

@@ -4679,3 +4679,10 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - The image is now on Ubuntu 24.04 with OrcaSlicer 2.4.2 (`backend/install_orca.sh`, build argument `WITH_SLICER`). `/health` lists `slicer` when it is there.
 - Tests: `test_slicer_*`; CI slices the test bracket on x86-64 and ARM.
 - Open: not run on the owner's Raspberry Pi, and nothing printed from it. The Ender's limits come from a seller's sheet, not Creality's own page.
+
+## 2026-12-23 — One server, stage 1 (slicer session E)
+
+- `docker-compose.example.yml`: a front door (`front-door/`, Caddy) on port 8000; extras off until `.env` (copy `.env.example`) says `on`; one key unless given more. `/health` lists `services`.
+- Upgrading needs the lines in `docs/backend-setup.md`, "Upgrading a server set up before the front door". Departures: `docs/one-server-scope.md` section 4.
+- Tests: `front-door/tests/`, `test_health_services.py`; CI `one-server.yml` updates a four-key server in place on x86-64 and ARM.
+- Open: not run on the owner's Raspberry Pi, a tunnel, HTTPS or either app; no long live session with voice; Docker Desktop not tried.

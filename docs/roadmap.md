@@ -112,7 +112,7 @@ the Ender-3 V2 Neo. Sessions and progress: `docs/slicer-worker-briefs.md`.
 
 ## One server
 
-Scoped 22 Dec 2026, nothing built: `docs/one-server-scope.md`. One address and, by default, one key for the CAD backend, project
+Server side built 23 Dec 2026, the apps not yet: `docs/one-server-scope.md`. One address and, by default, one key for the CAD backend, project
 store, session hub and browser relay, with only the CAD backend on unless the others are asked for. Independent of the slicer.
 
 ## AI Modelling
