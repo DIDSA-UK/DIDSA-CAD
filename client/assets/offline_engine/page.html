@@ -7,6 +7,8 @@
 // The engine only ever runs in a worker, which has no page to change, no way to the app but this script, and by the line above no network.
 (() => {
     'use strict';
+    // The one way out the rule above says nothing about. A worker does not have it.
+    for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection']) delete window[name];
     const parts = new Map();
     const waiting = [];
     let worker, onTheWay = 0;

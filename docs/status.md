@@ -4785,7 +4785,7 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 
 ## 2026-12-23 — The offline slicing engine (slicer session F1)
 
-- **Kiri:Moto runs inside the app,** in a hidden web view with no network, on Windows, Linux and an Android emulator. A part and our settings in; a checked file, time and grams out. No screen uses it yet: that is F2. Only About and credits shows it.
+- **Kiri:Moto runs inside the app,** in a hidden web view whose whole browser is cut off from the network, on Windows, Linux and an Android emulator. A part and our settings in; a checked file, time and grams out. No screen uses it yet: that is F2. Only About and credits shows it.
 - **Our own Ender-3 V2 Neo profile** (PLA, PETG, three qualities), our own start and end code, and our own G-code check, which reads the finished file back. All marked "not yet tested on a printer".
 - The bracket against Orca's: outline within 0.07 mm, 15.1 g against 15.2 g, 96 minutes against 98. Solid layers 101.2% of the ideal at three heights.
 - `client/lib/slicer/offline/`, `client/offline_engine/`, `client/linux/runner/offline_engine_view.cc`; `tools/offline_engine/build.mjs` makes the engine and stops at a licence it does not know. Linux builds now need `libwebkit2gtk-4.1-dev`.

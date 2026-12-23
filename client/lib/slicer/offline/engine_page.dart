@@ -24,7 +24,9 @@ abstract interface class EnginePage {
 EnginePage systemWebView() => Platform.isLinux ? GtkWebView() : HiddenWebView();
 
 /// The system's own web view, never shown. It loads nothing but the text it is given: the page itself forbids all network, and every
-/// attempt to go anywhere else is refused here.
+/// attempt to go anywhere else is refused here. **Neither is enough:** WebView2 sends the request for a page before it asks, and a web view
+/// opens connections ahead of time. So the whole browser behind it has no way out either: `windows/runner/main.cpp`, `OfflineEngineSeal.kt`,
+/// and `linux/runner/offline_engine_view.cc` for the other one. iOS has no such lock (iOS 17 could have one).
 class HiddenWebView implements EnginePage {
   late final WebViewController _view;
   bool _open = false;
@@ -36,6 +38,8 @@ class HiddenWebView implements EnginePage {
     final params = Platform.isWindows
         ? WindowsWebViewControllerCreationParams(userDataFolder: '${(await getApplicationSupportDirectory()).path}${Platform.pathSeparator}offline_slicer')
         : const PlatformWebViewControllerCreationParams();
+    // Fails where it cannot be done, and then there is no offline slicer.
+    if (Platform.isAndroid) await const MethodChannel('didsa/offline_engine').invokeMethod<void>('seal');
     if (_closed) return;
     _view = WebViewController.fromPlatformCreationParams(params);
     _open = true;

@@ -19,7 +19,7 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **G1** | All settings, and your own printers and filaments | Strongest, high | More settings reach the slicer; limits and start code are safety | DIDSA-CAD | D3 and the stage review | Merged, #522 (23 Dec 2026) |
 | **G2** | Layer preview | Mid-tier, high | One pure reader and one drawing, but big files | DIDSA-CAD | G1 merged | Started 23 Dec 2026 |
 | **G3** | AI profiles | Strongest, medium | Untrusted input; follows the AI Modelling pattern | DIDSA-CAD | G1 merged (after G2) | Not started |
-| **F1** | Offline engine: Kiri inside the app, our own Ender profile, our own G-code check | Strongest, high | A web engine in a hidden view on three systems; safety code written twice | DIDSA-CAD | G1 merged | Merged, #PRNUM (23 Dec 2026) |
+| **F1** | Offline engine: Kiri inside the app, our own Ender profile, our own G-code check | Strongest, high | A web engine in a hidden view on three systems; safety code written twice | DIDSA-CAD | G1 merged | Merged, #526 (23 Dec 2026) |
 | **F2** | The Slicer screen with no server | Strongest, medium | Mostly joining up what exists | DIDSA-CAD | F1 and G3 merged | Not started |
 | **E** | One address, one key (server side) | Mid-tier, high | The design is settled and tried; it handles keys, so careful | DIDSA-CAD | A merged (both change the set-up files and `/health`) | Built, #498. What H needs: `docs/one-server-scope.md` section 4, "As built" |
 | **D1** | Server side of Send to slicer: chosen bodies, Arrange, best way up, overlaps | Strongest, high | Reads CAD solids, adds to the shared API | DIDSA-CAD | A merged | Merged, #499 (23 Dec 2026) |
@@ -172,6 +172,8 @@ out lumpy in the first print; damp filament or this speed, not known which.
 - **You must check that parts do not overlap** (`FreeSpace` does): the offline slicer checks the plate's edges, the height, and that each part is closed and stands on the plate, not what is between them.
 - **One run at a time,** and none while the server slices for the same screen. Each opens a web view of its own and closes it. Time limit 15 minutes, a million triangles (30 s and about 660 MB on this computer; never tried on a phone).
 - **For the layer preview:** the file has `;LAYER_CHANGE`, `;Z:` and `;TYPE:` as Orca writes them, but **every wall is "Outer wall"**: the engine does not say which is which.
+- **The app has no other web view, and must not get one without care:** on Android and Windows all of the app's web views are cut off from the network (`OfflineEngineSeal.kt`, `windows/runner/main.cpp`).
+- **Tips and edges thinner than a line are left out,** as every slicer does, and a note says how much. A part that would be missing altogether, or on some layers, is refused.
 - **To change the engine:** `tools/offline_engine/build.mjs`; it stops at any licence it does not know. CI rebuilds it and compares.
 
 **Ready-made pieces:** `backend/tests/data/slicer/bracket.stl` is the test bracket (60 x 40 x 40 mm, 1,070 triangles, has an overhang). `backend/install_orca.sh` installs Orca on an Ubuntu 24.04 cloud session. Supports off: 1 h 38, 15.2 g.
