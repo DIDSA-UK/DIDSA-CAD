@@ -163,7 +163,7 @@ class _StorageScreenState extends State<StorageScreen> {
             if (stayed.isNotEmpty) {
               return (
                 text: 'Not everything could be handed over. ${[for (final MapEntry(key: project, value: why) in stayed.entries) '$project: $why.'].join(' ')} '
-                    'What could not is kept, and still listed. The rest is sent when you open its project.',
+                    'Whatever is still on this device is kept, and still listed on this screen. The rest is sent when you open its project.',
                 isError: true,
               );
             }

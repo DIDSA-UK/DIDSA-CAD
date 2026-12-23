@@ -276,8 +276,8 @@ class StoreMover {
     }
     if (maybe != null) {
       final seenAt = ApiConfig.storeAddressesOf(maybe).where((other) => other != url).firstOrNull ?? maybe.split('#').first;
-      // First known here, by this ID, and nowhere else since: it is back, so there is nothing to ask.
-      return _link(url, key, identity, there, name: maybe, seenAt: seenAt, not: not, ask: seenAt == url ? null : _sameId(url, seenAt));
+      final question = seenAt != url ? _sameId(url, seenAt) : (await _holdsUnsent(maybe) ? _backAgain(url) : null);
+      return _link(url, key, identity, there, name: maybe, seenAt: seenAt, not: not, ask: question);
     }
 
     // None the app knows. The address's own name is not for it when that belongs to another store: the versions, copies and changes filed
@@ -484,7 +484,8 @@ class StoreMover {
       return const _Hidden(why: 'A project was opened at this address since the app was started. Send its changes, close it, and start the app again.');
     }
     try {
-      final all = await _syncStore.unsent();
+      // A copy kept after Take theirs is not in the way: it is never sent, stays on the disk, and syncing first would drop it.
+      final all = [for (final unsent in await _syncStore.unsent()) if (unsent.hasQueue) unsent];
       final named = {
         for (final unsent in all)
           if (unsent.root case final root? when root.serverUrl == name) root.project,
@@ -528,6 +529,10 @@ class StoreMover {
   static String _sameId(String address, String from) =>
       '$from cannot be asked just now. Storage at $address has the ID that $from had the last time it answered, so it is either the same '
       'storage or a copy of its folder.\n\nIs it the same one? $_onlyYes';
+
+  static String _backAgain(String address) =>
+      'Storage at $address has the ID of the storage this app has unsent changes for, which was first used here. So it is either that storage, '
+      'back again, or an older copy of its folder.\n\nIs it the same one? $_onlyYes';
 
   static String _neverLearnt(String address, String from) =>
       '$from cannot be asked just now, and this app never learnt which storage it was. There may be unsent changes from there.\n\n'

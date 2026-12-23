@@ -325,7 +325,7 @@ class SyncStore {
   }
 
   /// Files [from]'s unsent saves under [to]. Returns null when that was all of them, else why something stayed: [to] has a save for the same
-  /// path, or a record cannot be read. Everything else of [from] stays as it is, also its copies kept after Take theirs: the next sync of
+  /// path, or a record cannot be read; or that the bytes of a save were gone. Everything else of [from] stays as it is, also its copies kept after Take theirs: the next sync of
   /// [to] would drop them. **For projects this run of the app has not opened.**
   ///
   /// Unless it is the [sameStore], the versions the saves are based on mean nothing there, and could match by chance and replace a file
@@ -339,11 +339,13 @@ class SyncStore {
       final source = await load(from);
       final target = await load(to);
       final moved = <String>[];
+      final gone = <String>[];
       for (final save in source.queue.values.toList()) {
         if (target.queue.containsKey(save.path)) continue;
         final bytes = await getQueued(from, save.path);
         if (bytes == null) {
           source.queue.remove(save.path); // Nothing is left to send, as when a sync finds this.
+          gone.add(save.path);
           continue;
         }
         await putQueued(to, save.path, bytes);
@@ -360,6 +362,7 @@ class SyncStore {
       for (final path in moved) {
         await deleteQueued(from, path);
       }
+      if (gone.isNotEmpty) return 'the contents of ${gone.join(', ')} are not on this device any more, so there was nothing to send for that';
       return source.queue.isEmpty ? null : 'another change of ${source.queue.keys.join(', ')} is waiting already. Send that one first';
     } finally {
       _loaded

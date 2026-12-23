@@ -1112,6 +1112,16 @@ void main() {
       expect(utf8.decode((await newApp().keptCopy(root, 'Mine.didsa'))!), 'Mine.didsa mine');
     });
 
+    test('a copy kept after Take theirs does not keep two names of one store apart', () async {
+      final mine = SyncStore(directory: Directory('${temp.path}/sync'));
+      final root = ServerProjectRoot(serverUrl: _new, project: 'Gearbox');
+      (await mine.load(root)).mine['Mine.didsa'] = DateTime(2026);
+      await mine.putMine(root, 'Mine.didsa', _bytes('mine'));
+      await mine.save(root);
+      await moveTo(_new);
+      expect(utf8.decode((await mine.getMine(root, 'Mine.didsa'))!), 'mine');
+    });
+
     test('a save whose bytes are gone does not stay listed for good', () async {
       await offer();
       final first = ServerProjectRoot(serverUrl: _old, project: 'Gearbox');
@@ -1120,11 +1130,12 @@ void main() {
       await restart();
       madeAnew([_old]);
       await type(_old);
-      await takeOver(_old);
+      final stayed = await mover.takeOver(_old, await mover.checkTakeOver(_old) as TakeOverAllowed);
+      expect(stayed['Gearbox'], contains('Part.didsa are not on this device any more'));
       expect(await mover.leftBehind(), isEmpty);
     });
 
-    test('another store answered for a while, and then the first one is back at its address: no question', () async {
+    test('another store answered for a while, and then the first one is back at its address: asked, since something is unsent', () async {
       await offer();
       await writeOffline(newApp(), ServerProjectRoot(serverUrl: _old, project: 'Gearbox'), 'Part.didsa', 'unsent');
       await restart();
@@ -1132,7 +1143,7 @@ void main() {
       await type(_old);
       net.stores[_old] = store;
       expect(await isUnsettled(), isTrue);
-      await type(_old);
+      expect((await type(_old, answer: true))!.question, contains('back again, or an older copy'));
       expect((ApiConfig.storeName, await isUnsettled()), (_old, false));
       await sendUnsent();
       expect(store.livePaths('Gearbox'), ['Part.didsa']);
