@@ -47,6 +47,7 @@ class _MyProfilesScreenState extends State<MyProfilesScreen> {
 
   /// The form for [one], or for a new one. It keeps what it is given only when the server takes it.
   Future<void> _edit(MyProfile? one, {bool isNew = false}) async {
+    ScaffoldMessenger.of(context).removeCurrentSnackBar(); // it would lie over the form's Save
     final MyProfile? kept = await pushHomeRoute<MyProfile>(
       context,
       (_) => (one == null ? widget.printers : one is MyPrinter)

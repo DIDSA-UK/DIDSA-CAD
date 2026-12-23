@@ -582,7 +582,8 @@ class SlicerController extends ChangeNotifier {
     const outer = 'outer_wall_line_mm', inner = 'inner_wall_line_mm';
     final all = _setup?.defaults;
     if (all == null || !(_changed.containsKey(outer) || _changed.containsKey(inner))) return all;
-    return switch ((setting(outer), setting(inner))) { (final num a, final num b) => all.withWallLine((a + b) / 2), _ => all };
+    // Not by [setting], which asks the ladder, which asks this.
+    return switch ((_changed[outer] ?? all.more[outer]?.value, _changed[inner] ?? all.more[inner]?.value)) { (final num a, final num b) => all.withWallLine((a + b) / 2), _ => all };
   }
 
   /// Set by hand also when it is just what it would have been: the slider moves it, or it moves with another.

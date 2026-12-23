@@ -1,0 +1,371 @@
+// All settings, and printers and filaments of the user's own, in the slicer's state: what is sent, what is saved, and when a result stops counting.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:didsa_cad_client/slicer/my_profiles.dart';
+import 'package:didsa_cad_client/slicer/saved_prints.dart';
+import 'package:didsa_cad_client/slicer/slicer_api.dart';
+import 'package:didsa_cad_client/slicer/slicer_controller.dart';
+import 'package:didsa_cad_client/slicer/time_ladder.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+
+import 'support/fake_slicer.dart';
+import 'support/own_profiles.dart';
+
+void main() {
+  late Directory folder, kept;
+  late FakeSlicer server;
+  late PrintStore prints;
+  late SlicerController slicer;
+
+  setUp(() async {
+    await useFakeServer();
+    folder = Directory.systemTemp.createTempSync('slicer-own-');
+    kept = Directory('${folder.path}/kept');
+    server = FakeSlicer()
+      ..more = {...kMadeUpSettings}
+      ..features.add(kOwnProfilesFeature);
+    prints = PrintStore(folder: () async => kept);
+    slicer = controllerFor(server, folder, prints: prints);
+    await slicer.start();
+  });
+
+  tearDown(() async {
+    slicer.dispose();
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    await prints.settled();
+    if (folder.existsSync()) folder.deleteSync(recursive: true);
+  });
+
+  Future<void> open({double x = 30}) async {
+    final file = File('${folder.path}/bracket.stl')..writeAsBytesSync(boxStl(x, 20, 10));
+    expect(await slicer.openFile(path: file.path, name: 'bracket.stl', extension: 'stl', askUnit: (_) async => null), isTrue);
+  }
+
+  Future<void> restart() async {
+    slicer.dispose();
+    await prints.settled();
+    prints = PrintStore(folder: () async => kept);
+    slicer = controllerFor(server, folder, prints: prints);
+    await slicer.start();
+  }
+
+  Future<void> saved() async {
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    await prints.settled();
+  }
+
+  File printFile() => kept.listSync().whereType<Directory>().expand((d) => d.listSync()).whereType<File>().firstWhere((f) => f.path.endsWith('print.json'));
+  Map<String, dynamic> printJson() => jsonDecode(printFile().readAsStringSync()) as Map<String, dynamic>;
+
+  group('all settings', () {
+    test('only those the server has and the app knows are there', () {
+      final names = slicer.allSettings.map((s) => s.name).toSet();
+      expect(names, containsAll([...SettingName.all, 'hole_size_mm', 'infill_pattern']));
+      expect(names, isNot(contains('start_code')));
+      expect(names, isNot(contains('brim_width_mm')));
+    });
+
+    test('only what the user set is sent beside the usual eight, and it goes into the print', () async {
+      await open();
+      slicer
+        ..setSetting('hole_size_mm', 0.2)
+        ..setSetting('infill_pattern', 'gyroid');
+      await slicer.slice();
+      expect((server.orders.last['settings'] as Map).keys, unorderedEquals([...SettingName.all, 'hole_size_mm', 'infill_pattern']));
+      expect(slicer.canSave, isTrue);
+      slicer.setSetting('hole_size_mm', 0.3);
+      expect(slicer.outOfDate, isTrue);
+      await saved();
+      await restart();
+      expect((slicer.setting('hole_size_mm'), slicer.setting('infill_pattern')), (0.3, 'gyroid'));
+      slicer.resetSetting('hole_size_mm');
+      expect(slicer.isChanged('hole_size_mm'), isFalse);
+      slicer.setSetting('infill_pattern', 'grid');
+      expect(slicer.settings.keys, unorderedEquals(SettingName.all), reason: 'back at the usual ones, nothing is sent');
+    });
+
+    test('a speed that follows moves with the slider until it is set, even to what it is', () {
+      expect(slicer.setting('outer_wall_speed_mm_s'), 30);
+      slicer.setSetting(SettingName.speed, 90.0);
+      expect(slicer.setting('outer_wall_speed_mm_s'), 45);
+      expect(slicer.isChanged('outer_wall_speed_mm_s'), isFalse);
+      slicer.setSetting(SettingName.speed, 300.0);
+      expect(slicer.setting('outer_wall_speed_mm_s'), 100, reason: 'no faster than the printer');
+      slicer.setSetting('outer_wall_speed_mm_s', 100.0);
+      slicer.setSetting(SettingName.speed, 60.0);
+      expect(slicer.setting('outer_wall_speed_mm_s'), 100);
+      slicer.resetSetting('outer_wall_speed_mm_s');
+      expect(slicer.setting('outer_wall_speed_mm_s'), 30);
+      slicer.setSetting('acceleration_mm_s2', 2000.0);
+      expect(slicer.setting('outer_wall_acceleration_mm_s2'), 1000);
+    });
+
+    test('the slider leaves alone what it does not know', () {
+      slicer.setSetting('top_layers', 7);
+      for (final stop in [...slicer.timeStops]) {
+        slicer.chooseStop(stop.stop);
+        expect(slicer.setting('top_layers'), 7);
+        expect(slicer.isLocked('top_layers'), isFalse);
+      }
+      expect(slicer.timeStops, hasLength(greaterThan(4)));
+      expect(slicer.timeStops.first.stop.settings.keys, unorderedEquals(kLadderSettings));
+    });
+
+    test('wider lines make a wall thicker, and leave the ladder its stops', () {
+      expect(slicer.wallLineMm, 0.42);
+      slicer.setSetting('outer_wall_line_mm', 0.5);
+      expect(slicer.wallLineMm, closeTo(0.46, 1e-9));
+      expect(slicer.timeStops, isNotEmpty);
+    });
+
+    test('out of range, not whole, a slow fan above the fast one, a line no wider than its layer', () {
+      expect(slicer.checkSetting('hole_size_mm', 1.01), contains('-1 to 1'));
+      expect(slicer.checkSetting('hole_size_mm', -1), isNull);
+      expect(slicer.checkSetting('top_layers', 4.5), contains('whole'));
+      expect(slicer.checkSetting('top_layers', 51), isNotNull);
+      slicer.setSetting('fan_percent', 40.0);
+      expect(slicer.checkSetting('fan_low_percent', 60), contains('40'));
+      expect(slicer.checkSetting('fan_low_percent', 40), isNull);
+      expect(slicer.checkSetting('outer_wall_line_mm', 0.2), contains('wider'));
+    });
+
+    test('a fan stays with its filament, a speed with its quality, a hole with the part', () async {
+      void set() => slicer.setSettings({'fan_percent': 60.0, 'outer_wall_speed_mm_s': 20.0, 'hole_size_mm': 0.2});
+      set();
+      await slicer.chooseFilament('petg');
+      expect((slicer.isChanged('fan_percent'), slicer.isChanged('outer_wall_speed_mm_s'), slicer.isChanged('hole_size_mm')), (false, true, true));
+      set();
+      await slicer.chooseQuality('fine');
+      expect((slicer.isChanged('fan_percent'), slicer.isChanged('outer_wall_speed_mm_s'), slicer.isChanged('hole_size_mm')), (true, false, true));
+    });
+
+    test('a print whose settings this server lacks says so, and is not written over', () async {
+      await open();
+      slicer.setSetting('hole_size_mm', 0.2);
+      await saved();
+      final before = printFile().readAsStringSync();
+      server.more = {};
+      await restart();
+      expect(slicer.setupNotice, contains('Hole size'));
+      expect(slicer.settings.keys, unorderedEquals(SettingName.all));
+      await saved();
+      expect(printFile().readAsStringSync(), before);
+      server.more = {...kMadeUpSettings};
+      await restart();
+      expect((slicer.setting('hole_size_mm'), slicer.setupNotice), (0.2, null));
+    });
+
+    test('a saved value beyond the range is dropped, not sent', () async {
+      await open();
+      slicer.setSetting('hole_size_mm', 0.2);
+      await saved();
+      printFile().writeAsStringSync(printFile().readAsStringSync().replaceAll('"hole_size_mm":0.2', '"hole_size_mm":50'));
+      await restart();
+      expect(slicer.setting('hole_size_mm'), 0);
+      expect(slicer.setupNotice, contains('Hole size'));
+    });
+  });
+
+  group("a printer of the user's own", () {
+    test('is sent whole with everything that names a printer', () async {
+      server.features.add(kSendFeature);
+      await slicer.keepMine(ownPrinter());
+      await slicer.choosePrinter('my-a');
+      expect((slicer.printer!.name, slicer.printer!.maxNozzleC, slicer.filament!.id), ('Shed printer', 260, 'pla'));
+      await open(x: 280);
+      expect(slicer.misplaced, isEmpty, reason: 'it fits a plate of 300 mm');
+      await slicer.slice();
+      expect(server.orders.last['printer'], ownPrinter().toOrder());
+      expect(jsonEncode(server.orders), isNot(contains('Shed')));
+      server.instead['POST /arrange'] = [FakeSlicer.refusal('off_plate', message: 'No room.')];
+      await slicer.arrange();
+      expect(server.calls, contains('POST /arrange'));
+      expect(server.calls.where((c) => c.contains('my-a')), isEmpty);
+    });
+
+    test('one that is not confirmed is neither asked about nor kept', () async {
+      final open = ownPrinter(confirmed: false);
+      await expectLater(slicer.tryMine(open), throwsA(isA<SlicerApiException>()));
+      await slicer.keepMine(open);
+      expect(slicer.myPrinters, isEmpty);
+      expect(server.own, isEmpty);
+    });
+
+    test('is there after a restart, with the print', () async {
+      await slicer.keepMine(ownPrinter());
+      await slicer.choosePrinter('my-a');
+      await open();
+      await saved();
+      await restart();
+      expect((slicer.printer!.id, slicer.parts.length, slicer.setupNotice), ('my-a', 1, null));
+    });
+
+    test('changed, it makes the result old, moves the parts, and is new again', () async {
+      await slicer.keepMine(ownPrinter());
+      await slicer.choosePrinter('my-a');
+      await open();
+      await slicer.slice();
+      final facts = slicer.fileFacts!;
+      await slicer.noteSaved(printer: facts.printer, filament: facts.filament);
+      expect((slicer.canSave, slicer.firstPrint), (true, false));
+      slicer.setSetting(SettingName.nozzle, 255.0);
+      slicer.setSetting(SettingName.nozzle, 255.0);
+      final x = slicer.parts.single.placement.x;
+      await slicer.keepMine(ownPrinter(width: 200, nozzleC: 240));
+      expect((slicer.printer!.maxNozzleC, slicer.canSave, slicer.firstPrint), (240, false, true));
+      expect(slicer.parts.single.placement.x, x - 50);
+      expect(slicer.number(SettingName.nozzle), 210, reason: 'hotter than the printer may get now');
+    });
+
+    test('it cannot go while it is chosen, and its prints keep a copy when it does', () async {
+      await slicer.keepMine(ownPrinter());
+      await slicer.choosePrinter('my-a');
+      expect(await slicer.dropMine(ownPrinter()), isFalse);
+      await open();
+      await saved();
+      final id = (await slicer.recentPrints()).prints.single.id;
+      expect(await slicer.newPrint(), isTrue);
+      await slicer.choosePrinter('tested');
+      expect(await slicer.dropMine(ownPrinter()), isTrue);
+      expect(slicer.myPrinters, isEmpty);
+      expect(await slicer.openPrint(id), isTrue);
+      expect((slicer.printer!.id, slicer.printer!.maxNozzleC, slicer.setupNotice), ('my-a', 260, null));
+      await slicer.slice();
+      expect(server.orders.last['printer'], ownPrinter().toOrder());
+    });
+
+    test("a print takes the device's printer when that was put right since", () async {
+      await slicer.keepMine(ownPrinter());
+      await slicer.choosePrinter('my-a');
+      await open();
+      await saved();
+      final id = (await slicer.recentPrints()).prints.single.id;
+      await slicer.newPrint();
+      await slicer.choosePrinter('tested');
+      await slicer.keepMine(ownPrinter(nozzleC: 230));
+      await slicer.openPrint(id);
+      expect(slicer.printer!.maxNozzleC, 230);
+    });
+
+    test('a print that was tampered with to go hotter is not opened', () async {
+      await slicer.keepMine(ownPrinter());
+      await slicer.choosePrinter('my-a');
+      await open();
+      await saved();
+      final json = printJson();
+      ((json['setup'] as Map)['printer'] as Map)['own']['max_nozzle_c'] = 400;
+      printFile().writeAsStringSync(jsonEncode(json));
+      server.own.clear();
+      await restart();
+      expect(slicer.parts, isEmpty);
+      expect((await slicer.recentPrints()).unreadable, 1);
+      expect(server.own.where((p) => p['max_nozzle_c'] == 400), isEmpty);
+    });
+
+    test('a server that does not take them: its base is chosen, it says so, and the print stays as it was', () async {
+      await slicer.keepMine(ownPrinter(base: 'round'));
+      await slicer.choosePrinter('my-a');
+      await open();
+      await saved();
+      final before = printFile().readAsStringSync();
+      server.features.remove(kOwnProfilesFeature);
+      await restart();
+      expect(slicer.takesOwn, isFalse);
+      expect(slicer.printer!.id, 'round');
+      expect(slicer.setupNotice, contains('Shed printer'));
+      await saved();
+      expect(printFile().readAsStringSync(), before);
+    });
+
+    test('one the server refuses at the start does not lock the screen', () async {
+      await slicer.keepMine(ownPrinter());
+      await slicer.choosePrinter('my-a');
+      server.instead['POST /printer'] = [FakeSlicer.refusal('over_temperature', message: 'Too hot.')];
+      await restart();
+      expect((slicer.stage, slicer.printer!.id), (SlicerStage.ready, 'tested'));
+      expect(slicer.setupNotice, contains('Shed printer'));
+    });
+
+    test('with no server the plate is shown for it', () async {
+      await slicer.keepMine(ownPrinter());
+      await slicer.choosePrinter('my-a');
+      await open(x: 280);
+      await saved();
+      server.instead['GET /info'] = [http.Response('', 503)];
+      await restart();
+      expect((slicer.offline != null, slicer.printer!.id, slicer.misplaced.length), (true, 'my-a', 0));
+      await slicer.start();
+      expect((slicer.offline, slicer.printer!.id), (null, 'my-a'));
+    });
+  });
+
+  group("a filament of the user's own", () {
+    test('stands among those of its printer, is sent whole, and gives its own temperatures', () async {
+      await slicer.keepMine(ownFilament());
+      expect(slicer.filaments.map((f) => f.id), contains('my-f'));
+      await slicer.chooseFilament('my-f');
+      expect((slicer.filament!.name, slicer.filament!.type, slicer.number(SettingName.nozzle)), ('Shed PLA', 'PLA', 205));
+      await open();
+      await slicer.slice();
+      expect(server.orders.last['filament'], ownFilament().toOrder());
+      expect(server.orders.last['printer'], 'tested');
+      await slicer.keepMine(ownFilament(nozzle: 215));
+      expect((slicer.number(SettingName.nozzle), slicer.canSave), (215, false));
+      await slicer.choosePrinter('square');
+      expect(slicer.filaments.map((f) => f.id), isNot(contains('my-f')), reason: 'this printer has nothing it is based on');
+    });
+
+    test('a print keeps it after it was deleted', () async {
+      await slicer.keepMine(ownFilament());
+      await slicer.chooseFilament('my-f');
+      await open();
+      await saved();
+      final id = (await slicer.recentPrints()).prints.single.id;
+      await slicer.newPrint();
+      await slicer.chooseFilament('pla');
+      expect(await slicer.dropMine(ownFilament()), isTrue);
+      expect(slicer.filaments.map((f) => f.id), isNot(contains('my-f')));
+      await slicer.openPrint(id);
+      expect((slicer.filament!.id, slicer.number(SettingName.nozzle), slicer.setupNotice), ('my-f', 205, null));
+    });
+
+    test('refused by the server, its base takes its place', () async {
+      await slicer.keepMine(ownFilament());
+      await slicer.chooseFilament('my-f');
+      await open();
+      await saved();
+      server.instead['POST /defaults'] = [for (var i = 0; i < 2; i++) FakeSlicer.refusal('over_temperature', message: 'Too hot.')];
+      await restart();
+      expect((slicer.stage, slicer.printer!.id, slicer.filament!.id, slicer.parts.length), (SlicerStage.ready, 'tested', 'pla', 1));
+    });
+  });
+
+  test('an older print, with none of this in it, still opens', () async {
+    await open();
+    await saved();
+    final setup = printJson()['setup'] as Map<String, dynamic>;
+    expect((setup['printer'] as Map).containsKey('own') || (setup['filament'] as Map).containsKey('own'), isFalse);
+    final json = printJson();
+    ((json['setup'] as Map)['defaults'] as Map).remove('more');
+    (json['setup']['printer'] as Map)
+      ..remove('max_speed_mm_s')
+      ..remove('max_acceleration_mm_s2');
+    printFile().writeAsStringSync(jsonEncode(json));
+    server.instead['GET /info'] = [http.Response('', 503)];
+    await restart();
+    expect((slicer.parts.length, slicer.offline != null, slicer.printer!.id), (1, true, 'tested'));
+  });
+
+  test('no order names an own printer or filament by its id', () async {
+    await slicer.keepMine(ownPrinter());
+    await slicer.keepMine(ownFilament());
+    await slicer.choosePrinter('my-a');
+    await slicer.chooseFilament('my-f');
+    await open();
+    await slicer.slice();
+    expect([server.orders.last['printer'], server.orders.last['filament']], everyElement(isA<Map<String, dynamic>>()));
+    expect(jsonEncode(server.orders), isNot(contains('my-')));
+  });
+}
