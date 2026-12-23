@@ -128,11 +128,9 @@ class GcodeReader {
   // Where the printer is.
   double _x = 0, _y = 0, _z = 0, _e = 0;
   bool _xKnown = false, _yKnown = false;
+  // The extruder counts by itself after G91 or M83, whichever of the two still holds, as on Klipper: a lift with G91 and G90 then does
+  // not undo M83. (Marlin's G90 would, and a file for Marlin says M83 again after it.)
   bool _xyzAbsolute = true, _eAbsolute = true;
-
-  /// The file has said with M82 or M83 how it counts the extruder. G90 and G91 then leave that alone, as Klipper and RepRapFirmware do.
-  /// Marlin does not, but a file for Marlin says it again after them.
-  bool _eSaid = false;
   double _scale = 1;
   LineKind _kind = LineKind.other;
 
@@ -269,15 +267,17 @@ class GcodeReader {
           _scale = 1;
         case 28:
           _home(b, at, to);
-        case 90 || 91:
-          _xyzAbsolute = number == 90;
-          if (!_eSaid) _eAbsolute = _xyzAbsolute;
+        case 90:
+          _xyzAbsolute = true;
+        case 91:
+          _xyzAbsolute = false;
         case 92:
           _set(b, at, to);
       }
-    } else if (number == 82 || number == 83) {
-      _eAbsolute = number == 82;
-      _eSaid = true;
+    } else if (number == 82) {
+      _eAbsolute = true;
+    } else if (number == 83) {
+      _eAbsolute = false;
     }
   }
 
@@ -388,7 +388,7 @@ class GcodeReader {
     if (_wz case final w?) _z = _xyzAbsolute ? w * _scale : _z + w * _scale;
     var pushed = 0.0;
     if (_we case final w?) {
-      pushed = _eAbsolute ? w * _scale - _e : w * _scale;
+      pushed = _eAbsolute && _xyzAbsolute ? w * _scale - _e : w * _scale;
       _e += pushed;
     }
     _x = x;

@@ -112,13 +112,24 @@ class LayerView extends ChangeNotifier {
   }
 }
 
-/// When a layer has more lines to draw than [most], only one run in this many is drawn. Only what is [shown] counts.
-int oneRunIn(GcodeLayers data, int layer, Set<LineKind> shown, {int most = kMostLinesShown}) {
-  var count = 0;
+/// How a layer with more lines to draw than [most] is thinned: one run in [others] of the rest is drawn, and the outer walls, which give
+/// the shape, all of them unless they are too many by themselves ([outer]). Their points are also thinned on the screen to be [apart]
+/// pixels from each other, which is all that helps with one very long line. Only what is [shown] counts.
+({int outer, int others, double apart}) thinningOf(GcodeLayers data, int layer, Set<LineKind> shown, {int most = kMostLinesShown}) {
+  var outer = 0, others = 0;
   for (var r = data.firstRun[layer]; r < data.firstRun[layer + 1]; r++) {
-    if (shown.contains(LineKind.values[data.runKind[r]])) count += data.runStart[r + 1] - data.runStart[r] - 1;
+    final kind = LineKind.values[data.runKind[r]], lines = data.runStart[r + 1] - data.runStart[r] - 1;
+    if (kind == LineKind.outerWall) {
+      outer += lines;
+    } else if (shown.contains(kind)) {
+      others += lines;
+    }
   }
-  return math.max(1, (count / most).ceil());
+  if (!shown.contains(LineKind.outerWall)) outer = 0;
+  // What the walls leave, but never less than a quarter: the inside is not lost altogether.
+  final left = math.max(most - outer, math.max(1, most ~/ 4));
+  final total = outer + others;
+  return (outer: math.max(1, (outer / most).ceil()), others: math.max(1, (others / left).ceil()), apart: total <= most ? 0 : math.min(8, 1.5 * total / most));
 }
 
 /// Draws a [LayerView] on the plate. Kept by the view that paints, for its buffers.
@@ -141,7 +152,7 @@ class LayerPainting {
         lines.clear();
       }
       for (final i in below) {
-        _gather(data, i, to, view._below, 1, apart);
+        _gather(data, i, to, view._below, (outer: 1, others: 1, apart: apart));
       }
       // Thick enough to close the gap between one drawn layer and the next.
       final gap = data.z[view.layer] / (view.layer + 1) * every;
@@ -154,7 +165,7 @@ class LayerPainting {
       lines.clear();
     }
     final shown = {...view.kinds, if (view.travel) LineKind.travel};
-    _gather(data, view.layer, to, shown, oneRunIn(data, view.layer, shown), 0);
+    _gather(data, view.layer, to, shown, thinningOf(data, view.layer, shown));
     // Travel underneath, and the outer walls, which give the shape, on top.
     for (final kind in [LineKind.travel, ...LineKind.values.reversed.where((k) => k != LineKind.travel)]) {
       if (!shown.contains(kind)) continue;
@@ -167,18 +178,20 @@ class LayerPainting {
     ..strokeCap = StrokeCap.round
     ..strokeWidth = width;
 
-  /// Adds one layer's lines: all of the outer walls, which give the shape, one other run in [every], and of each run the points at least [apart] pixels from each other, and its last.
-  void _gather(GcodeLayers data, int layer, _Projection to, Set<LineKind> kinds, int every, double apart) {
-    final near = apart * apart;
+  /// Adds one layer's lines, thinned as [thin] says. A run keeps its last point.
+  void _gather(GcodeLayers data, int layer, _Projection to, Set<LineKind> kinds, ({int outer, int others, double apart}) thin) {
+    final near = thin.apart * thin.apart;
+
     final m = to.m, z = data.z[layer];
     // The part of the sum that is the same for the whole layer.
     final x0 = m[8] * z + m[12], y0 = m[9] * z + m[13], w0 = m[11] * z + m[15];
     final halfWidth = to.size.width / 2, halfHeight = to.size.height / 2;
     final points = data.points;
-    var run = 0;
+    var walls = 0, rest = 0;
     for (var r = data.firstRun[layer]; r < data.firstRun[layer + 1]; r++) {
       final kind = LineKind.values[data.runKind[r]];
-      if (!kinds.contains(kind) || (kind != LineKind.outerWall && run++ % every != 0)) continue;
+      if (!kinds.contains(kind)) continue;
+      if (kind == LineKind.outerWall ? walls++ % thin.outer != 0 : rest++ % thin.others != 0) continue;
       final start = data.runStart[r], end = data.runStart[r + 1];
       final lines = _lines[kind]!..room(4 * (end - start));
       final out = lines.buffer;

@@ -1876,8 +1876,10 @@ class SlicerController extends ChangeNotifier {
     _notify();
     final file = await _printFile(plate);
     // Sharing moves the file away, so whatever is reading it finishes first. Asked for after the file: the layers may have been asked
-    // for while it was on its way.
-    await _reading;
+    // for while it was on its way, or again for another plate.
+    while (_reading != null) {
+      await _reading;
+    }
     saving = false;
     _notify();
     return _disposed || plate != _plate || job != plate.jobId || what != _whatIsShown ? null : file;
@@ -1987,6 +1989,8 @@ class SlicerController extends ChangeNotifier {
           view.fail(plate.problem?.message ?? "The print file couldn't be fetched.");
           return _notify();
         }
+        // Let go of before, so that two files' lines are not held at once.
+        _lastRead = null;
         try {
           final data = await _readLayers(file.path);
           if (_disposed) return;
@@ -1995,7 +1999,7 @@ class SlicerController extends ChangeNotifier {
           if (_layers != view) return;
           view.ready(data);
         } catch (error) {
-          if (again && !await file.exists()) continue;
+          if (again && !_disposed && _layers == view && !await file.exists()) continue;
           // Such as a file that does not fit in this device's memory.
           view.fail("This device couldn't read the print file: $error");
         }

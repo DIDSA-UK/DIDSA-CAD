@@ -168,6 +168,13 @@ void main() {
     expect(_runs(data, 0).where((r) => r.$1 == LineKind.travel), isEmpty);
   });
 
+  test('either of G91 and M83 makes the extruder count by itself, as on Klipper', () {
+    // Counting on, then a lift and a move with G91: what it gives is so much more, not the new count.
+    final data = _read('M82\n;LAYER_CHANGE\nG92 E0\nG1 X0 Y0\n;TYPE:Outer wall\nG1 X10 E500\nG91\nG1 X10 E10\nG90\nG1 X30 E520\n');
+    expect(_runs(data, 0).map((r) => r.$1), [LineKind.outerWall]);
+    expect(_printed(data, 0).single.$2.map((p) => p.$1.round()), [0, 10, 20, 30]);
+  });
+
   test('moves that count from where the printer is, inches, and home', () {
     final data = _read('M83\nG90\nG1 X10 Y10\nG91\nM83\n;TYPE:Outer wall\nG1 X5 E1\nG90\nM83\nG20\nG1 X1 Y1 E1\nG21\nG28 X\nG1 X40\nG1 X50 E1\n');
     final lines = [for (final run in _printed(data, 0)) [for (final p in run.$2) ((p.$1 * 100).round() / 100, (p.$2 * 100).round() / 100)]];
@@ -295,13 +302,26 @@ void main() {
   });
 
   group('what is shown', () {
-    test('a very dense layer is thinned by what is drawn of it, and no more', () {
+    test('a very dense layer is thinned by what is drawn of it, its outer walls last of all', () {
       final data = _read(madeUpBracket(layers: 4));
       final all = LineKind.values.toSet(), printed = all.difference({LineKind.travel});
-      expect(oneRunIn(data, 2, all), 1);
-      final lines = oneRunIn(data, 2, printed, most: 1), withTravel = oneRunIn(data, 2, all, most: 1);
-      expect(withTravel, greaterThan(lines));
-      expect(oneRunIn(data, 2, printed, most: lines), 1);
+      expect(thinningOf(data, 2, all), (outer: 1, others: 1, apart: 0.0));
+      var walls = 0, rest = 0;
+      for (var r = data.firstRun[2]; r < data.firstRun[3]; r++) {
+        final lines = data.runStart[r + 1] - data.runStart[r] - 1, kind = LineKind.values[data.runKind[r]];
+        if (kind == LineKind.outerWall) {
+          walls += lines;
+        } else if (kind != LineKind.travel) {
+          rest += lines;
+        }
+      }
+      expect(thinningOf(data, 2, printed, most: walls + rest).others, 1);
+      // Room for the walls and half the rest.
+      final half = thinningOf(data, 2, printed, most: walls + (rest + 1) ~/ 2);
+      expect((half.outer, half.others), (1, 2));
+      expect(half.apart, greaterThan(1));
+      expect(thinningOf(data, 2, all, most: walls + rest).apart, greaterThan(1), reason: 'travel is drawn too');
+      expect(thinningOf(data, 2, printed, most: 1).outer, walls, reason: 'walls alone over the limit are thinned too');
     });
 
     test('the top layer at first, then any, never outside the print', () {
