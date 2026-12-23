@@ -422,7 +422,8 @@ class PlateViewState extends State<PlateView> {
                 ),
               ),
             ),
-            if (_gpuUnavailable case final error?)
+            // The layers are drawn without it.
+            if (_gpuUnavailable case final error? when widget.layers == null)
               Align(alignment: Alignment.bottomCenter, child: IgnorePointer(child: SizedBox(height: 64, child: gpuUnavailableMessage(context, error)))),
           ],
         );

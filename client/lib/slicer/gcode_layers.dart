@@ -566,21 +566,25 @@ class GcodeReader {
     if (_count > mostPoints) _thin();
   }
 
-  /// Once thinning has gone beyond spacing the points out, only one line in so many is kept; outer walls, which give the shape, last of all.
+  /// The points are spaced out as far as 1.6 mm before any line is left out. Then only one in so many is kept; outer walls, which give
+  /// the shape, last of all.
+  static int _firstLeftOut(bool outer) => outer ? 11 : 7;
+
   bool _leftOut(LineKind kind) {
     final outer = kind == LineKind.outerWall;
-    final past = _level - (outer ? 8 : 4);
+    final past = _level - _firstLeftOut(outer);
     if (past < 0) return false;
     final one = 1 << math.min(past + 1, 20);
     return (outer ? _seenOuter++ : _seen++) % one != 0;
   }
 
   /// Makes room, until a quarter of the limit is free again: points further apart (0.05 mm, then twice that and so on), then fewer lines.
+  /// Each level keeps half as many lines as the one before, of those still there.
   void _thin() {
     while (_count > mostPoints * 3 ~/ 4 && _level < 30) {
       _level++;
       // 1.6 mm at most, unless even the fewer lines below are not enough.
-      _spacing = _level <= 10 ? math.min(1 << (_level - 1), 32) : 1 << math.min(_level - 5, 14);
+      _spacing = _level <= 14 ? math.min(1 << (_level - 1), 32) : 1 << math.min(_level - 9, 14);
       var count = 0, runs = 0, seen = 0, seenOuter = 0, layer = 0;
       for (var r = 0; r < _runs; r++) {
         while (layer < _firstRun.length && _firstRun[layer] == r) {
@@ -589,7 +593,7 @@ class GcodeReader {
         final start = _runStart[r], end = r + 1 < _runs ? _runStart[r + 1] : _count;
         final open = _open && r == _runs - 1;
         final outer = _runKind[r] == LineKind.outerWall.index;
-        if (!open && _level >= (outer ? 8 : 4) && (outer ? seenOuter++ : seen++).isOdd) continue;
+        if (!open && _level >= _firstLeftOut(outer) && (outer ? seenOuter++ : seen++).isOdd) continue;
         // The first and last points stay where they are.
         final first = count;
         _points[2 * count] = _points[2 * start];

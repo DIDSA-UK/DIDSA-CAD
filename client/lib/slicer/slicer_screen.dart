@@ -6,6 +6,7 @@ library;
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/services.dart';
@@ -496,65 +497,93 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
     );
   }
 
-  /// The plate with the print's layers on it, a slider down the side, and Save below.
+  /// The plate with the print's layers on it and a slider down the side. The legend is over the plate and Save below it; on a wide screen
+  /// both are beside it.
   Widget _layersBody(BuildContext context, BoxConstraints box, LayerView view) {
     final cramped = _cramped(context, box);
+    final beside = LayoutModeScope.isDesktop(context) || (box.maxWidth > box.maxHeight && box.maxHeight < 520);
     final keys = <ShortcutActivator, VoidCallback>{
       const SingleActivator(LogicalKeyboardKey.arrowUp): () => view.step(1),
       const SingleActivator(LogicalKeyboardKey.arrowDown): () => view.step(-1),
       const SingleActivator(LogicalKeyboardKey.escape): _slicer.hideLayers,
     };
+    // A save that did not work: the messages under the settings are not on the screen.
+    List<Widget> problems() => [
+          if (_slicer.sliceProblem case final problem? when view.problem == null)
+            Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 0), child: SlicerMessage(key: const ValueKey('slice-problem'), bad: true, text: problem.message)),
+        ];
+    Widget plate() => LayoutBuilder(
+          builder: (context, area) => Stack(
+            fit: StackFit.expand,
+            children: [
+              PlateView(key: _plate, slicer: _slicer, layers: view),
+              if (view.data != null) ...[
+                if (!beside)
+                  Positioned(
+                    left: 8,
+                    right: 76,
+                    top: 8,
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: ConstrainedBox(constraints: BoxConstraints(maxHeight: area.maxHeight * 0.4), child: LayerLegend(view: view)),
+                    ),
+                  ),
+                Positioned(right: 4, top: 8, bottom: 8, width: 64, child: LayerSlider(view: view)),
+              ] else
+                Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: view.problem == null
+                        ? const Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              CircularProgressIndicator(),
+                              SizedBox(height: 12),
+                              Text('Reading the layers…', key: ValueKey('reading-layers'), style: TextStyle(color: Colors.white)),
+                            ],
+                          )
+                        : Text(view.problem!, key: const ValueKey('layers-problem'), textAlign: TextAlign.center, style: const TextStyle(color: Colors.white)),
+                  ),
+                ),
+            ],
+          ),
+        );
     return CallbackShortcuts(
       bindings: keys,
       child: Focus(
         autofocus: true,
         child: ListenableBuilder(
           listenable: view,
-          builder: (context, _) => Column(
+          builder: (context, _) => KeyedSubtree(
             key: const ValueKey('layer-preview'),
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, area) => Stack(
-                    fit: StackFit.expand,
+            child: beside
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      PlateView(key: _plate, slicer: _slicer, layers: view),
-                      if (view.data != null) ...[
-                        Positioned(
-                          left: 8,
-                          right: 76,
-                          top: 8,
-                          child: Align(
-                            alignment: Alignment.topLeft,
-                            child: ConstrainedBox(constraints: BoxConstraints(maxHeight: area.maxHeight * 0.4), child: LayerLegend(view: view)),
-                          ),
+                      Expanded(child: plate()),
+                      Container(
+                        width: math.min(320, box.maxWidth * 0.45),
+                        decoration: BoxDecoration(border: Border(left: BorderSide(color: Theme.of(context).dividerColor))),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(
+                              child: Align(
+                                alignment: Alignment.topLeft,
+                                child: view.data == null ? null : Padding(padding: const EdgeInsets.all(8), child: LayerLegend(view: view)),
+                              ),
+                            ),
+                            ...problems(),
+                            _resultBar(context, box.maxHeight * 0.3, cramped: cramped),
+                          ],
                         ),
-                        Positioned(right: 4, top: 8, bottom: 8, width: 64, child: LayerSlider(view: view)),
-                      ] else
-                        Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: view.problem == null
-                                ? const Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      CircularProgressIndicator(),
-                                      SizedBox(height: 12),
-                                      Text('Reading the layers…', key: ValueKey('reading-layers'), style: TextStyle(color: Colors.white)),
-                                    ],
-                                  )
-                                : Text(view.problem!, key: const ValueKey('layers-problem'), textAlign: TextAlign.center, style: const TextStyle(color: Colors.white)),
-                          ),
-                        ),
+                      ),
                     ],
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [Expanded(child: plate()), ...problems(), _resultBar(context, box.maxHeight * 0.3, cramped: cramped)],
                   ),
-                ),
-              ),
-              if (_slicer.sliceProblem case final problem? when view.problem == null)
-                Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 0), child: SlicerMessage(key: const ValueKey('slice-problem'), bad: true, text: problem.message)),
-              _resultBar(context, box.maxHeight * 0.3, cramped: cramped),
-            ],
           ),
         ),
       ),
