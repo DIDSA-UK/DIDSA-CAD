@@ -844,6 +844,12 @@ void main() {
         expect(key('stop-mark-0'), findsOneWidget, reason: 'the fast end is to the left, and marked');
         expect(key('stop-mark-7'), findsNothing);
         await tester.pump(const Duration(seconds: 1));
+        final thumb = find.descendant(of: key('time-track'), matching: find.byWidgetPredicate((w) => w.runtimeType.toString() == '_SliderRenderObjectWidget'));
+        expect(
+          tester.renderObject(thumb),
+          paints..something((method, args) => method == #drawCircle && args[1] == 11.0 && ((args[0] as Offset).dx - 16).abs() < 1.5),
+          reason: 'the thumb stands on the fastest stop, at the left end',
+        );
         await tap(tester, 'save');
         await until(tester, () => saved.isNotEmpty);
         await close(tester);

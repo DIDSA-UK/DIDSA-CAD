@@ -3,7 +3,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:didsa_cad_client/mesh_viewer/mesh_data.dart';
-import 'package:didsa_cad_client/slicer/part_placement.dart';
 import 'package:didsa_cad_client/slicer/print_warnings.dart';
 import 'package:didsa_cad_client/slicer/slicer_api.dart';
 import 'package:didsa_cad_client/slicer/slicer_controller.dart';
