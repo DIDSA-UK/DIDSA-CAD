@@ -17,7 +17,8 @@ def build_from_env():
         max_rooms=int(os.environ.get("SESSION_HUB_MAX_ROOMS", "16")),
         max_participants=int(os.environ.get("SESSION_HUB_MAX_PARTICIPANTS", "7")),
     )
-    return create_app(Hub(limits=limits, public_url=os.environ.get("SESSION_HUB_PUBLIC_URL", "").strip()), api_key)
+    hub = Hub(limits=limits, public_url=os.environ.get("SESSION_HUB_PUBLIC_URL", "").strip())
+    return create_app(hub, api_key, front_door=os.environ.get("SESSION_HUB_FRONT_DOOR", "").strip())
 
 
 app = build_from_env()
