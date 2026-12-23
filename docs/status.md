@@ -4694,3 +4694,11 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - A job whose parts overlap is now refused. Judged on real outlines (`app/slicer/outline.py`), so nested parts are fine.
 - What was learnt: "Found by D1" in `docs/slicer-worker-briefs.md`. Tests: `test_slicer_arrange`, `test_slicer_from_design`, `test_slicer_orca`.
 - Open: not run on a Raspberry Pi, and nothing printed from it.
+
+## 2026-12-23 — The Slicer screen (slicer session B1)
+
+- `client/lib/slicer/`: open an STL, OBJ, PLY or glTF, see it on the printer's plate, change the settings, slice on the server, save or share the `.gcode`. Phone and PC layouts. The Slicer tile is on all three home styles, which now hold six tiles.
+- `slicer_controller.dart` holds the state (any change puts the result out of date, late answers are dropped); `plate_geometry.dart` the sums; `plate_view.dart` the drawing. The full mesh is sent, the drawn one may be thinned.
+- Home settings lead to About and credits.
+- Tests: `slicer_controller_test`, `slicer_sums_test`, `slicer_screen_test`, `home_screen_test`. Run on the Linux release build against a real backend with Orca. Pictures: `docs/slicer-ux/built/`.
+- Open: not run on a phone or Windows; nothing printed from it.

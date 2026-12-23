@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../mesh_viewer/mesh_viewer_settings_screen.dart';
 import '../sketch/sketcher_settings_screen.dart';
+import '../slicer/about_screen.dart';
 import '../viewport3d/controls_settings_screen.dart';
 import 'home_theme.dart';
 
@@ -61,6 +62,14 @@ class HomeSettingsScreen extends StatelessWidget {
                   title: const Text('Mouse and keyboard'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => pushHomeRoute<void>(context, (_) => const ControlsSettingsScreen()),
+                ),
+                heading('About'),
+                ListTile(
+                  key: const ValueKey('settings-about'),
+                  leading: const Icon(Icons.info_outline),
+                  title: const Text('About and credits'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => pushHomeRoute<void>(context, (_) => const AboutCreditsScreen()),
                 ),
               ],
             ),
