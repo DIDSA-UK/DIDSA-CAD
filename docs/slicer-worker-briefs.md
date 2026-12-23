@@ -15,7 +15,7 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **C2** | The print time slider | Strongest, high | Background slicing on a server other people use | DIDSA-CAD | C1 merged | Merged, #511 (23 Dec 2026) |
 | **D2** | Several parts on the plate: copies, grids, Arrange, size, more plates | Strongest, high | Many parts, many states, undo across all of it | DIDSA-CAD | C2 merged | Merged, #513 (23 Dec 2026) |
 | **D3** | Send to slicer from 3D modelling and the mesh viewer; Update; saved plates | Strongest, high | Touches `part_screen.dart` | DIDSA-CAD | D2 merged | Merged, #515 (23 Dec 2026) |
-| **R2** | Review of the slicer so far as a whole (A to D3), its fixes, and the owner's change to the warping warning | Strongest, high | Problems between sessions, before more is built on it | DIDSA-CAD | D3 merged | Not started |
+| **R2** | Review of the slicer so far as a whole (A to D3), its fixes, and the owner's change to the warping warning | Strongest, high | Problems between sessions, before more is built on it | DIDSA-CAD | D3 merged | Started 23 Dec 2026 |
 | **G1** | All settings, and your own printers and filaments | Strongest, high | More settings reach the slicer; limits and start code are safety | DIDSA-CAD | D3 and the stage review | Not started |
 | **G2** | Layer preview | Mid-tier, high | One pure reader and one drawing, but big files | DIDSA-CAD | G1 merged | Not started |
 | **G3** | AI profiles | Strongest, medium | Untrusted input; follows the AI Modelling pattern | DIDSA-CAD | G1 merged (after G2) | Not started |
@@ -889,22 +889,17 @@ merged or is stuck.
 
 | Question | What we do meanwhile |
 |---|---|
-| Does the Ender's own manual give a highest nozzle and bed temperature? A used a seller's sheet, not Creality's own page. | Keep A's limits |
 | Are the warnings' limits fair (C1)? Most are our guesses: `WarningLimits`, at the top of `client/lib/slicer/print_warnings.dart`. Speed warns from 1.3 times the profile's, and is red from 2.5 times. | One table, marked provisional |
 | Parts up to 20 MB are sent to your server and sliced as soon as they stand on the plate, without tapping Slice, so that the slider has real times (C2). All right, also on mobile data? | Yes; bigger parts wait for Slice |
 | Are the slider's steps right (C2)? Three slower, the printer's own in the middle, four faster; never more than twice its own speed. Only prints can tell: `_ladders` in `client/lib/slicer/time_ladder.dart`. | Keep them |
-| Copies that do not fit on the plate go on more plates by themselves, up to 200 parts in all; those of a grid do not, and are red (D2). All right? | Yes |
 | Bodies hidden in the 3D view are sent to the slicer too, as in every export (D1). Should the app leave them unticked? | D3 leaves them unticked, with a way to tick them |
-| After moving to another server, the headset code still carries the old server's storage address and its key, with a warning on screen (H1). Leave it out instead? | Included, with the warning |
 | Do 15 degree steps, and the pull towards the middle (up to 3 mm), feel right in the hand (B2)? Needs your phone. | Keep them |
-| A session hub address the headset found by itself is kept, so if the server moves it you need **Remove hub** (H2). All right? | Yes, as for the store |
-| Sending to a plate that has parts asks three things, not two: this plate, a new plate, or a new print (D3). All right? | Yes: a new print leaves the old one under Recent prints |
-| The Slicer screen opens with the last plate still on it (D3). Or start empty? | It opens the last one; **New print** is one tap away |
 | Recent prints keeps 30 prints and 500 MB on the device; beyond that the oldest are deleted without asking, never the open one (D3). Enough? | Keep both limits: `kMostPrints` and `kMostPrintBytes` in `client/lib/slicer/saved_prints.dart` |
 | A design closed and opened again counts as another one, so its parts on the plate get no more updates (D3). Should the app recognise it by its file instead? | No updates, since a wrong match would swap in the wrong body; send it again |
-| Is the new order of the six home tiles right (B1)? Mesh and Slicer, CAD and VR, Server and Storage. | Keep it |
-| Prices start in £ and can be changed when a price is typed (B1). Right start? | Keep £ |
 | T: may we try Orca on your phone? It needs you and the phone. | Not started |
+
+**Accepted by the owner, 23 Dec 2026, "pending further test feedback"** (as built; do not ask again, change them if testing says so): copies that do not fit go on more plates, 200 parts at most; sending to a plate with parts offers this plate, a new plate or a new print; the Slicer opens with the last plate; the order of the home
+tiles; prices in £; the headset code still carries the old server's storage address and key after a change of server, with the warning; a session hub address the headset found stays until **Remove hub**; the Ender's limits of 260 °C and 100 °C, from a seller's sheet.
 
 
 **22 Dec 2026, manager.** Nothing is built and nothing is in flight. The plan was checked against DIDSA-CAD `e9ddca3`: the files and symbols the four briefs name exist, both Orca downloads and the new base image
@@ -915,7 +910,7 @@ merged or is stuck.
 
 **Owner owes:** nothing for now. The first print is done (below); one with dry filament would settle temperature and support speed. OS-2 and OS-3 were agreed on 22 Dec 2026, and managing the server from the app was put off on 23 Dec, so nothing holds E up but A.
 
-**To tell the owner at the end:** update the headset before or together with the phone app. A headset without H2 that is paired from a fresh install gets only the server's address, so it will not find storage.
+**To tell the owner at the end:** before the next update of the server, add the `DIDSA_...` lines and the two Compose lines to `.env` (R1; `docs/backend-setup.md`), and check `docker compose version` is 2.20.2 or later: a start stopped on a running server leaves CAD off until it is put right. update the headset before or together with the phone app. A headset without H2 that is paired from a fresh install gets only the server's address, so it will not find storage.
 
 ### First print: `BRACKET1.gcode`, 22 Dec 2026, stock Ender-3 V2 Neo, PLA
 
