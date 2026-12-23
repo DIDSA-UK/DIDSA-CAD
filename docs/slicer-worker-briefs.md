@@ -12,8 +12,9 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **B1** | Slicer tile and screen, one part on the plate, save, About and credits | Strongest, high | New screen and a new 3D view | DIDSA-CAD | A merged | Not started |
 | **B2** | Moving, turning and laying the part flat | Strongest, medium | Touch controls: feel and edge cases | DIDSA-CAD | B1 merged | Not started |
 | **E** | One address, one key (server side) | Mid-tier, high | The design is settled and tried; it handles keys, so careful | DIDSA-CAD | A merged (both change the set-up files and `/health`) | Not started |
+| **D1** | Server side of Send to slicer: chosen bodies, Arrange, best way up, overlaps | Strongest, high | Reads CAD solids, adds to the shared API | DIDSA-CAD | A merged | Not started |
 
-**E can run beside B1 and B2:** they share no files. **None of these sessions touches `part_screen.dart`.**
+**E and D1 can run beside B1 and B2:** they share no code files. **None of these sessions touches `part_screen.dart`.**
 
 **Owner, before A or during it:** print `BRACKET1.gcode` on the Ender. A poor print changes what A's defaults should be; it does not stop A starting. Results so far are under Hand-over.
 
@@ -84,6 +85,16 @@ Every `id` is safe to put in an address as it is (Orca's own names have spaces, 
 | `GET /slicer/jobs/{id}` | `{state: queued\|running\|done\|failed\|cancelled, error, result}`. `result`: `{seconds, grams, filament_mm, layers, gcode_bytes, supports_needed, check: passed\|partial}` |
 | `GET /slicer/jobs/{id}/gcode` | The file |
 | `DELETE /slicer/jobs/{id}` | Cancels it if it is running and deletes its files |
+
+**Added by D1:**
+
+| Request | Answer |
+|---|---|
+| `POST /document/parts/{part_id}/slicer-models` | Uses the `X-Document-Session`, like the rest of `/document`. Body: `{bodies: [{occurrence_path: [], body_id}]}`, or `{}` for every solid. Answer, in the order asked: `[{occurrence_path, body_id, name, fingerprint, model_id, triangles, size_mm, closed}]`. Each body is its own model in millimetres, placed as in the assembly. `fingerprint` changes when the solid's shape does and not when it is only moved: the app compares it to offer **Update**. |
+| `POST /slicer/arrange` | `{printer, gap_mm, items: [{model_id, matrix, keep}]}` gives `{items: [{plate, matrix}]}`, in the order asked, `plate` from 0. `keep: true` parts stay exactly where they are, on plate 0. Parts turn only about the upright axis, if at all. A part too big for any plate answers `off_plate`. |
+| `POST /slicer/orient` | `{printer, model_id}` gives `{candidates: [{matrix, note}]}`: up to 4 ways up worth trying, best guess first, each standing in the middle of the plate. It does not slice them: the app does, and compares the times. |
+
+New error codes: `overlap` (`field` is one part, the message names both), `not_solid` (a surface body, `field` is `bodies[0]`), `unknown_body`.
 
 **Errors:** `{detail: {code, message, field}}`, with a message a person can read. Codes: `unknown_printer`, `unknown_filament`, `unknown_setting`, `out_of_range`, `over_temperature`, `off_plate`, `too_tall`,
 `mesh_open`, `too_large`, `model_expired`, `slicer_failed`, `unsafe_gcode`, `timed_out`.
@@ -229,6 +240,38 @@ undo; the panel swap; the matrix sent matches what is drawn.
 
 ---
 
+## Brief D1: the server side of Send to slicer
+
+**Goal.** The server can turn chosen CAD bodies into models, arrange several parts, suggest ways up, and refuse overlapping parts, through the API marked "Added by D1". **Not yours:** anything in `client/`; the
+time slider; more than one plate in one job (the app sends one job for each plate).
+
+**Read:** this file's Facts and API sections. `docs/slicer-ux-scope.md` sections 4 to 7, 9 and 10. All of `backend/app/slicer/`. In `backend/app/document/router.py` only `_export_bodies_or_400`, `_merged_body_mesh_data`,
+`_walk_assembly_export_bodies` and `_assembly_export_bodies_or_400`; in `mesh.py`, `tessellate_shape` and `MeshQuality`.
+
+**Build**
+
+1. **Bodies to models.** A new small module with its own router under `/document`, so it gets the document session; add only the lines `router.py` or `main.py` needs. Reuse `_assembly_export_bodies_or_400`, whose `sources` gives
+   each body's occurrence path and id. Only solids. Mesh finely enough for printing: no more than about 0.01 mm from the true shape on a 60 mm part, and say in the PR what a gear costs in triangles and time.
+2. **Fingerprint** from the solid in its own place, before the assembly moves it. The same solid must give the same answer after a restart.
+3. **Hand the mesh to `Slicer.add_model`** without a trip through the client. CAD work must not wait for it, nor it for a running slice.
+4. **Overlap check** in `Slicer.prepare`: two parts whose outlines seen from above overlap by more than 0.05 mm are refused with `overlap`. Use the real outline, not its box or hull, or parts that nest are refused wrongly.
+5. **Arrange** with Orca, positions only, no slicing (0.1 s for 60 parts here). Two traps are in the UX scope section 10: in its placement list only the first copy is absolute, and there is no field for turning. Try whether it
+   respects parts that must stay put; nobody has. If it does not, place the rest with a simple packer of our own on the real outlines. Everything it answers must pass the overlap and plate checks before it is sent.
+   Round plates and excluded areas included.
+6. **Ways up:** Orca's own choice, plus the largest flat faces of the part. Drop near duplicates and any that do not fit the printer.
+7. These three must not sit in the slicing queue behind a five-minute job, and must still have a time limit, a memory limit and the process-group stop A built.
+
+**Tests:** a box, a gear and an assembly with a moved and a patterned part, each landing in the G-code where the CAD says; a hidden body, a surface body, an unknown body; two documents open in two sessions; the fingerprint after a move,
+an edit and a restart; overlapping, touching and nested parts; arranging copies, kept parts, a round plate, an excluded area, too many for one plate; ways up for the bracket (Orca stood it on end).
+
+**Done when:** two bodies of a real assembly are sent, arranged and sliced through the API, and the G-code is within 0.1 mm of where it should be. CI is green on both platforms.
+
+**Say you could not verify:** a Raspberry Pi, and any print.
+
+**Reviews:** `high`, then `medium`. Ask the reviewer to look hardest at steps 1, 4 and 5.
+
+---
+
 ## Brief E: one address, one key (server side)
 
 **Goal.** A short `.env`, copied from a tracked example, starts the server, extras are optional, and everything is reached at one address with one key. **Not yours:** either app, or moving existing projects to a new address.
@@ -313,14 +356,32 @@ The manager writes these when what they wait for is known.
 | Session | Work | Waiting for |
 |---|---|---|
 | **C** | Time slider, priorities, typed target time, locks, coloured warnings, better ways up (`slicer-scope` section 6) | Real prints from B1: the warnings' limits should come from them. How long a slice takes on the Pi, which decides how many slider stops are sliced ahead there. |
-| **D** | Send to slicer from 3D modelling (placed assembly parts too) and the mesh viewer; several parts, copies and grids, Arrange, keep here, size, plates; Update when the design changes; saved plates and Recent prints; **our own overlap check** | B2. Touches `part_screen.dart`, so nothing else that does may run beside it. Probably two sessions, server and app. |
-| **F** | Offline: Kiri in the app, our own Ender profile | C and D, and the owner's view of Orca's prints to compare with |
+| **D2** | The app side of Send to slicer: from 3D modelling (placed assembly parts too) and the mesh viewer; several parts, copies and grids, Arrange, keep here, size, plates; Update when the design changes; saved plates and Recent prints; our own overlap check while dragging | B2, C and D1. Touches `part_screen.dart`, so nothing else that does may run beside it. |
+| **F** | Offline: Kiri in the app, our own Ender profile, our own arranger | D2. Built and marked "not yet tested" until the owner has printed with it. |
 | **G** | AI profiles, all settings, layer preview, custom printers | C |
 | **T** | Orca on the phone server (Termux), as an optional download | A merged, then a try on the owner's phone: does Android stop it, memory beside the CAD backend, speed. It needs glibc 2.38, so Debian 13; an older Debian in Termux may need redoing. Its packages on Debian are not tried. |
 | **Later** | OctoPrint and Klipper, Bambu Lab, VR, 3MF, "How did it go?", a countdown for a running print, settings for each part, managing the server from the app (put off, `one-server-scope` section 10) | The owner asking for them |
 | **H** | One server in both apps, then moving existing projects over (`one-server-scope` stages 2 to 4) | E |
 
 ## Hand-over
+
+### Overnight run, from 23 Dec 2026
+
+**The owner's instruction:** the manager runs the rest of the implementation without them. Workers **merge their own PR** once both reviews are done, the fixes are in and CI is green on the latest commit. The manager starts the following
+sessions, carries on after a usage limit resets, and reviews the whole implementation at the end. Whatever needs the owner waits for the day, in the list below, and stops nothing else.
+
+**Before merging, a worker** brings `main` into its branch (others are merging too), and lets CI pass again if that changed any code.
+
+**Order:** A, then B1, E and D1 side by side. Then B2, C, D2, G and F one after another, since all five work in `client/lib/slicer/`. H beside them once E is in. The manager writes each brief when what comes before it has merged.
+
+**Questions for the owner** (each has a working answer, so nobody waits):
+
+| Question | What we do meanwhile |
+|---|---|
+| Does the Ender's own manual give a highest nozzle and bed temperature? A used a seller's sheet, not Creality's own page. | Keep A's limits |
+| Are the warnings' limits fair (session C)? They come from published guidance and one print. | One table, marked provisional |
+| T: may we try Orca on your phone? It needs you and the phone. | Not started |
+
 
 **22 Dec 2026, manager.** Nothing is built and nothing is in flight. The plan was checked against DIDSA-CAD `e9ddca3`: the files and symbols the four briefs name exist, both Orca downloads and the new base image
 (PC and ARM) are there, and every decision the owner settled is in a brief or the list above. Changed in the briefs: E's Caddy file did not parse, and the documented start command would have left port
