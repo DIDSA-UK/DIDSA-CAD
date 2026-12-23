@@ -148,7 +148,17 @@ void main() {
     await install({'server_url': 'http://pi:8000', 'api_key': 'server-key', 'project_store_url': _old, 'project_store_api_key': 'store-key'});
   });
 
-  tearDown(() => temp.delete(recursive: true));
+  // The local copies are written on the side, and one may still be landing.
+  tearDown(() async {
+    for (var tries = 0; temp.existsSync(); tries++) {
+      try {
+        await temp.delete(recursive: true);
+      } on FileSystemException {
+        if (tries == 20) rethrow;
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+    }
+  });
 
   /// Everything a device can hold for a project: a copy read, a kept "mine", a clash, a save not sent, and a large upload cut off half way.
   Future<({RemoteStorageService app, ServerProjectRoot root, Uint8List big})> busyDevice() async {
@@ -863,6 +873,107 @@ void main() {
       await type(_new); // settled
     });
 
+    /// B is in use and kept apart from A, whose ID was never learnt, which is gone, and which has an unsent change.
+    Future<ServerProjectRoot> keptApart() async {
+      final first = ServerProjectRoot(serverUrl: _old, project: 'Gearbox');
+      await writeOffline(newApp(), first, 'Old.didsa', 'under the old name');
+      await unsentAtNew('Gearbox');
+      net.down.add(_old);
+      await type(_new);
+      await restart();
+      final app = newApp();
+      await app.sync(app.rootFor('Gearbox'));
+      await restart();
+      expect(await isUnsettled(), isTrue);
+      return first;
+    }
+
+    test('kept apart, and gone to a third address of the same store and back: not forgotten', () async {
+      final first = await keptApart();
+      net.stores['http://third'] = store;
+      await type('http://third');
+      expect((ApiConfig.storeName, await isUnsettled()), (_new, true));
+      await type(_new);
+      expect(await isUnsettled(), isTrue);
+      await type('http://third');
+      await type('http://third', answer: true);
+      expect((ApiConfig.storeName, await isUnsettled()), (_old, false));
+      await newApp().sync(first);
+      expect(store.livePaths('Gearbox'), contains('Old.didsa'));
+    });
+
+    test('kept apart, and moved with the button: not forgotten', () async {
+      await keptApart();
+      net.stores['http://pi:8000/files'] = store;
+      net.services = {'store': '/files'};
+      expect(await offer(), 'http://pi:8000/files');
+      await moveTo('http://pi:8000/files');
+      expect(await isUnsettled(), isTrue);
+      await type('http://pi:8000/files', answer: true);
+      expect((ApiConfig.storeName, await isUnsettled()), (_old, false));
+    });
+
+    test('kept apart, and "no" when asked again: settled', () async {
+      await keptApart();
+      await type(_new, answer: false);
+      expect((ApiConfig.storeName, await isUnsettled()), (_new, false));
+    });
+
+    test('made anew, and kept apart at its other address: asked again once that is sent', () async {
+      await offer();
+      final first = ServerProjectRoot(serverUrl: _old, project: 'Gearbox');
+      await writeOffline(newApp(), first, 'Old.didsa', 'for the first store');
+      await unsentAtNew('Gearbox');
+      final second = FakeProjectStore()..createProject('Gearbox');
+      net.stores
+        ..[_old] = second
+        ..[_new] = second;
+      expect((await type(_new))!.note, contains('kept apart for now'));
+      expect(await isUnsettled(), isTrue);
+      final app = newApp();
+      await app.sync(app.rootFor('Gearbox'));
+      await restart();
+      expect((await type(_new, answer: true))!.question, contains('Was it set up anew'));
+      expect((ApiConfig.storeName, ApiConfig.storeIdOf(_old)), (_old, second.storeId));
+    });
+
+    test('joined although something that can never be sent stays behind: not asked again, and the name stays', () async {
+      await unsentAtNew('Deleted on the server');
+      await type(_new, answer: true);
+      expect(ApiConfig.storeName, _old);
+      await type(_new);
+      await type(_old);
+      await type(_new);
+      expect(ApiConfig.storeName, _old);
+    });
+
+    test('the moved store is only offline, and its old address reaches another one: never asked to send there', () async {
+      final app = newApp();
+      final root = app.rootFor('Gearbox');
+      await moveTo(_new);
+      await writeOffline(app, root, 'Part.didsa', 'unsent');
+      net.stores[_old] = FakeProjectStore()..createProject('Gearbox');
+      net.down.add(_new);
+      expect((await type(_old))!.note, contains('Another storage answers'));
+      expect(ApiConfig.storeName, isNot(_old));
+      net.down.clear();
+      await type(_new);
+      await app.sync(root);
+      expect(store.livePaths('Gearbox'), ['Part.didsa']);
+    });
+
+    test('an ID learnt while an address is being named: both are kept', () async {
+      net.stores['http://third'] = store;
+      await Future.wait([
+        ApiConfig.nameStore(address: _new, name: _old, id: store.storeId!),
+        ApiConfig.rememberStoreId('http://other', 'another-id'),
+        ApiConfig.keepStoresApart(_old, 'http://third'),
+      ]);
+      await restart();
+      expect((ApiConfig.storeNameOf(_new), ApiConfig.storeIdOf('http://other')), (_old, 'another-id'));
+      expect(ApiConfig.storesKeptApartFrom(_old), {'http://third'});
+    });
+
     test('a move whose first write failed can be tried again, and the name reaches the disk', () async {
       final check = await mover.checkMove(_new) as MoveAllowed;
       disk.writesLeft = 0;
@@ -901,7 +1012,7 @@ void main() {
     });
 
     test('damaged names are ignored', () async {
-      for (final damaged in ['{', '[]', '{"at":1,"ids":2}', '{"at":{"$_old":{"name":1}},"ids":{"$_old":[]}}']) {
+      for (final damaged in ['{', '[]', '{"at":1,"ids":2}', '{"at":{"$_old":{"name":1}},"ids":{"$_old":[]},"apart":{"$_old":1}}']) {
         await install({'project_store_url': _old, 'project_store_names': damaged});
         expect(ApiConfig.storeName, _old, reason: damaged);
       }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Platform;
 import 'dart:math';
@@ -63,7 +64,8 @@ class ApiConfig {
   static Map<String, String> _previousServerKeys = {};
   static Map<String, String> _storeNames = {};
   static Map<String, String> _storeIds = {};
-  static Map<String, String> _storesApart = {};
+  static Map<String, Set<String>> _storesApart = {};
+  static Future<void>? _savingStoreNames;
   static String? _sessionId;
 
   /// The backend base URL, e.g. `https://cad-api.snail-shell.uk` - empty
@@ -144,9 +146,9 @@ class ApiConfig {
         if (!_storeNames.containsKey(name) && !name.contains('#')) name,
       ];
 
-  /// The name the store at [address] should have had, but did not get because unsent changes or an open project were in the way
-  /// ([keepStoreApart]). Null: nothing is left to do.
-  static String? storeKeptApartFrom(String address) => _storesApart[withoutTrailingSlash(address)];
+  /// The names that are, or may be, the same store as [name], but were kept apart because unsent changes or an open project were in the way
+  /// ([keepStoresApart]). Empty: nothing is left to do.
+  static Set<String> storesKeptApartFrom(String name) => _storesApart[name] ?? const {};
 
   /// Whether any store is known.
   static bool get knowsStores => _storeIds.isNotEmpty;
@@ -170,34 +172,71 @@ class ApiConfig {
   static Future<bool> rememberStoreId(String address, String id) async {
     final url = withoutTrailingSlash(address);
     if (url.isEmpty) return true;
-    final name = storeNameOf(url);
-    if (_storeIds[name] case final known?) return known == id;
-    if (storeNamesWithId(id).isNotEmpty) return false;
-    // Not [nameStore]: learning the ID does not settle what was kept apart.
-    await _saveStoreNames(names: {..._storeNames, url: name}, ids: {..._storeIds, name: id}, apart: _storesApart);
-    return true;
+    var isThatOne = true;
+    await _changeStoreNames(() {
+      final name = storeNameOf(url);
+      if (_storeIds[name] case final known?) {
+        isThatOne = known == id;
+        return null;
+      }
+      isThatOne = storeNamesWithId(id).isEmpty;
+      return isThatOne ? (at: {..._storeNames, url: name}, ids: {..._storeIds, name: id}, apart: _storesApart) : null;
+    });
+    return isThatOne;
   }
 
   /// From now on the store reached at [address] is the one called [name], which has this ID. One write; the saved address does not change.
-  static Future<void> nameStore({required String address, required String name, required String id}) async {
+  /// What was kept apart stays so, except the names in [settled].
+  static Future<void> nameStore({required String address, required String name, required String id, Set<String> settled = const {}}) {
     final url = withoutTrailingSlash(address);
-    if (storeNameOf(url) == name && _storeIds[name] == id && !_storesApart.containsKey(url)) return;
-    await _saveStoreNames(names: {..._storeNames, url: name}, ids: {..._storeIds, name: id}, apart: {..._storesApart}..remove(url));
+    return _changeStoreNames(() {
+      final before = storeNameOf(url);
+      final wasThisStore = (_storeIds[before] ?? id) == id;
+      final apart = {...storesKeptApartFrom(name), if (wasThisStore) ...storesKeptApartFrom(before)}..removeAll({...settled, name, if (before != name) before});
+      final marks = storesKeptApartFrom(name);
+      if (before == name && _storeIds[name] == id && marks.length == apart.length) return null;
+      return (at: {..._storeNames, url: name}, ids: {..._storeIds, name: id}, apart: {..._storesApart, name: apart});
+    });
   }
 
-  /// The store at [address] is, or may be, the one called [name], but keeps its own name until what is in the way is sent.
-  static Future<void> keepStoreApart({required String address, required String name}) =>
-      _saveStoreNames(names: _storeNames, ids: _storeIds, apart: {..._storesApart, withoutTrailingSlash(address): name});
+  /// The store called [name] is, or may be, also the one called [other], but the two keep their names until what is in the way is sent.
+  static Future<void> keepStoresApart(String name, String other) => _changeStoreNames(() => (
+        at: _storeNames,
+        ids: _storeIds,
+        apart: {
+          ..._storesApart,
+          name: {...storesKeptApartFrom(name), other},
+        },
+      ));
 
+  /// One change at a time, each made from what the one before it left: the home screen may learn an ID while an address is being saved.
   /// The disk first: names that are only in memory would be gone after a restart, with the address saved and the work under them hidden.
-  static Future<void> _saveStoreNames({required Map<String, String> names, required Map<String, String> ids, required Map<String, String> apart}) async {
-    final prefs = await SharedPreferences.getInstance();
-    if (!await prefs.setString(storeNamesPrefKey, jsonEncode({'at': names, 'ids': ids, 'apart': apart}))) {
-      throw StateError('the settings could not be written');
+  static Future<void> _changeStoreNames(
+    ({Map<String, String> at, Map<String, String> ids, Map<String, Set<String>> apart})? Function() change,
+  ) async {
+    while (_savingStoreNames != null) {
+      await _savingStoreNames;
     }
-    _storeNames = names;
-    _storeIds = ids;
-    _storesApart = apart;
+    final next = change();
+    if (next == null) return;
+    final done = Completer<void>();
+    _savingStoreNames = done.future;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final apart = {
+        for (final entry in next.apart.entries)
+          if (entry.value.isNotEmpty) entry.key: entry.value.toList(),
+      };
+      if (!await prefs.setString(storeNamesPrefKey, jsonEncode({'at': next.at, 'ids': next.ids, 'apart': apart}))) {
+        throw StateError('the settings could not be written');
+      }
+      _storeNames = next.at;
+      _storeIds = next.ids;
+      _storesApart = next.apart;
+    } finally {
+      _savingStoreNames = null;
+      done.complete();
+    }
   }
 
   static void _readStoreNames(SharedPreferences prefs) {
@@ -214,7 +253,12 @@ class ApiConfig {
         };
     _storeNames = texts(decoded is Map ? decoded['at'] : null);
     _storeIds = texts(decoded is Map ? decoded['ids'] : null);
-    _storesApart = texts(decoded is Map ? decoded['apart'] : null);
+    final apart = decoded is Map ? decoded['apart'] : null;
+    _storesApart = {
+      if (apart is Map)
+        for (final entry in apart.entries)
+          if ((entry.key, entry.value) case (final String name, final List<Object?> others)) name: others.whereType<String>().toSet(),
+    };
   }
 
   /// The store the app uses is reached at [address], the server's own, from now on. [id] is the ID it gave there; the caller has
