@@ -93,10 +93,10 @@ OfflineModel readParts(List<OfflinePart> parts, PrinterDetails printer, {double 
       final (nx, ny, nz) = _normal(mesh, o);
       final double area = math.sqrt(nx * nx + ny * ny + nz * nz) / 2;
       if (area == 0 || nz >= 0) continue;
-      final low = math.min(mesh[o + 2], math.min(mesh[o + 5], mesh[o + 8])), high = math.max(mesh[o + 2], math.max(mesh[o + 5], mesh[o + 8]));
+      final high = math.max(mesh[o + 2], math.max(mesh[o + 5], mesh[o + 8]));
       if (high < lowZ + 0.1) {
         standing += -nz / 2;
-      } else if (low > lowZ + 0.3 && -nz / 2 > flat * area) {
+      } else if (high > lowZ + 0.3 && -nz / 2 > flat * area) {
         hanging += area;
       }
     }

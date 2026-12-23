@@ -18,8 +18,8 @@ import 'engine_page.dart';
 /// This device has no web view that can run the engine, or it did not start.
 const String kNoEngine = 'no_offline_engine';
 
-/// The most G-code taken. A plate full of fine layers is about 100 MB.
-const int kMostGcodeBytes = 250 * 1000 * 1000;
+/// The most G-code taken: a phone has to hold it a few times over. The largest file seen from the server was 33 MB.
+const int kMostGcodeBytes = 120 * 1000 * 1000;
 
 const int _piece = 384 * 1024;
 

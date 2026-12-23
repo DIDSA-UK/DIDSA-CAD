@@ -5,6 +5,10 @@ Licensed under the Apache License, Version 2.0 (see LICENSE).
 
 Third-party material bundled with the client:
   - Fonts under assets/fonts/ are each under the SIL Open Font License 1.1; every font folder carries its own OFL.txt.
+  - The offline slicing engine, assets/offline_engine/engine.js, is built from Kiri:Moto 4.7.0 (GridSpace, MIT) with Clipper 6.4.2 and
+    JSPoly 1.0.1 (Boost Software License 1.0; both contain JSBN, Copyright (c) 2003-2005 Tom Wu), three.js 0.182.0 (MIT) and
+    earcut 3.0.1 (ISC). Their notices are in assets/offline_engine/NOTICES.txt, written by the script that builds it
+    (../tools/offline_engine/build.mjs), and are shown in the app under About and credits.
   - Packages listed in pubspec.yaml / pubspec.lock are used under their own licences.
 
 The client contains no GPL or AGPL code. It talks to the DIDSA-CAD backend (AGPL-3.0-only, see ../backend/LICENSE) only over

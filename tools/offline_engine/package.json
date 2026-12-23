@@ -6,8 +6,7 @@
   "type": "module",
   "dependencies": {
     "earcut": "3.0.1",
-    "three": "0.182.0",
-    "three-mesh-bvh": "0.7.6"
+    "three": "0.182.0"
   },
   "devDependencies": {
     "esbuild": "0.25.5"

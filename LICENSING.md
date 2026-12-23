@@ -12,6 +12,8 @@ full texts are also in [`LICENSES/`](LICENSES/) and the folder-to-licence map is
 | `backend/third_party/py-slvs/` | `GPL-3.0-only` | A patch to py-slvs (GPL v3) and the script that builds the backend's py-slvs from its PyPI sdist with it. The source of the solver the backend links is therefore that sdist plus this patch. |
 | `tools/solvespace-reference/` | `GPL-3.0-only` | Test-only reference solver built from SolveSpace (GPL v3). Never part of the app. |
 | `client/assets/fonts/`, `backend/app/sketch/fonts/` | `OFL-1.1` | Third-party fonts, each with its own `OFL.txt`. |
+| `client/assets/offline_engine/engine.js` | `MIT AND BSL-1.0 AND ISC AND Apache-2.0` | The offline slicing engine, built from Kiri:Moto and the libraries it uses by the script below. The notices are beside it, in `NOTICES.txt`. |
+| `tools/offline_engine/` | `Apache-2.0` | Builds that engine. It stops when anything under a licence not on its short list gets in, the GPL and AGPL above all. |
 | `browser-relay/`, `front-door/`, `project-store/`, `session-hub/`, `docs/`, `tools/motion_*`, root files | `GPL-3.0-only` | Unchanged from before the split; **see open decisions below**. |
 
 ## Why this split

@@ -64,6 +64,9 @@ class FileSums {
 /// Plastic below this is too stiff to push, and grinds the filament away.
 const double _coldestC = 150;
 
+/// So many degrees more are no reason to stop and wait in the middle of a print.
+const double kNoNeedToWaitC = 15;
+
 /// Room for rounding, in mm.
 const double _slack = 0.005;
 
@@ -91,7 +94,7 @@ class _Check {
   bool homed = false, motorsOff = false, accelerationSet = false;
   double? x, y, z, speed;
   double nozzle = 0, bed = 0; // what they are told to be
-  bool nozzleReady = false, bedReady = false;
+  double? nozzleWaited, bedWaited; // and what was last waited for
   double pulledBack = 0;
   double used = 0;
   bool fan = false, ended = false;
@@ -175,12 +178,11 @@ class _Check {
         if (s! < 0 || s > limits.nozzleC) no('heats the nozzle to ${formatNumber(s)} °C, and this printer may go to ${formatNumber(limits.nozzleC)}');
         if (name == 'M109' && s < _coldestC) no('waits for a cold nozzle');
         nozzle = s;
-        // A few degrees more or less on the way are no reason to wait.
-        nozzleReady = name == 'M109' || (nozzleReady && s >= _coldestC);
+        if (name == 'M109') nozzleWaited = s;
       case 'M140' || 'M190':
         if (s! < 0 || s > limits.bedC) no('heats the plate to ${formatNumber(s)} °C, and this printer may go to ${formatNumber(limits.bedC)}');
         bed = s;
-        bedReady = name == 'M190' || (bedReady && s > 0);
+        if (name == 'M190') bedWaited = s;
       case 'M106':
         if (s! < 0 || s > 255) no('sets the fan to something it does not have');
         fan = s > 0;
@@ -195,6 +197,10 @@ class _Check {
         motorsOff = true;
     }
   }
+
+  /// Hot enough to push filament. It may be told to go a little hotter on the way without waiting again.
+  bool get nozzleReady => nozzle >= _coldestC && nozzleWaited != null && nozzle <= nozzleWaited! + kNoNeedToWaitC;
+  bool get bedReady => bedWaited != null && bed <= bedWaited! + kNoNeedToWaitC;
 
   void _move(Map<String, double> to) {
     if (motorsOff) no('moves after the motors are off');
@@ -244,8 +250,8 @@ class _Check {
       if (pulledBack > limits.retractionMm + 2 + _slack) no('pulls the filament back too far');
       return;
     }
-    if (nozzle < _coldestC || !nozzleReady) no('prints before the nozzle is hot');
-    if (!bedReady && bed > 0) no('prints before the plate is warm');
+    if (!nozzleReady) no('prints before the nozzle is hot');
+    if (!bedReady) no('prints before the plate is warm');
     if (!along) {
       if (push > pulledBack + _slack) no('pushes filament out without moving');
       pulledBack = math.max(0, pulledBack - push);

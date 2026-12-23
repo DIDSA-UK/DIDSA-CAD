@@ -33,6 +33,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The engine is just what its source makes, and has nothing in it that may not be there
+        working-directory: tools/offline_engine
+        run: npm ci && node build.mjs --check
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.47.9
+          cache: true
+      - run: mkdir "$RUNNER_TEMP/browser" && cd "$RUNNER_TEMP/browser" && npm init -y >/dev/null && npm install playwright@1.63.0 && npx playwright install --with-deps --only-shell chromium
+      - name: From parts to checked files, with the engine in Chromium
+        working-directory: client
+        run: flutter pub get && flutter test test/live/offline_engine_live_test.dart
+        env:
+          DIDSA_LIVE_OFFLINE: "1"
+          DIDSA_PLAYWRIGHT: ${{ runner.temp }}/browser
+
   windows:
     runs-on: windows-latest
     timeout-minutes: 45

@@ -9,7 +9,7 @@ import 'dart:math' as math;
 
 import '../slicer_api.dart';
 import '../slicer_format.dart' show formatNumber;
-import 'gcode_safety.dart' show kLastLine;
+import 'gcode_safety.dart' show kLastLine, kNoNeedToWaitC;
 import 'offline_profiles.dart' show kNotYetPrinted;
 import 'offline_settings.dart';
 
@@ -153,8 +153,8 @@ class _Writer {
       ..add(';LAYER_CHANGE')
       ..add(';Z:${_n(z)}');
     if (layer == 1) {
-      if (nozzle != firstNozzle) out.add('M104 S${_n(nozzle)}');
-      if (bed != firstBed) out.add('M140 S${_n(bed)}');
+      if (nozzle != firstNozzle) out.add('${nozzle > firstNozzle + kNoNeedToWaitC ? 'M109' : 'M104'} S${_n(nozzle)}');
+      if (bed != firstBed) out.add('${bed > firstBed + kNoNeedToWaitC ? 'M190' : 'M140'} S${_n(bed)}');
       final quick = _n(s.number('acceleration_mm_s2'));
       out.add('M204 P$quick T$quick');
     }
