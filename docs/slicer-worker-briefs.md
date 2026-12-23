@@ -22,8 +22,8 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **D1** | Server side of Send to slicer: chosen bodies, Arrange, best way up, overlaps | Strongest, high | Reads CAD solids, adds to the shared API | DIDSA-CAD | A merged | Merged, #499 (23 Dec 2026) |
 | **H1** | One server in DIDSA CAD: extras found by themselves, one key | Mid-tier, high | The rules are written out; keys and project addresses need care | DIDSA-CAD | E merged | Merged, #502 (23 Dec 2026) |
 | **H2** | The same in DIDSA VR | Mid-tier, high | As H1 | DIDSA-VR | E merged | Merged, DIDSA-VR #134 (23 Dec 2026) |
-| **H3** | Moving to one address: the store's permanent ID, and DIDSA CAD | Strongest, high | Could strand someone's unsent work | DIDSA-CAD | H1 merged | Merged, 23 Dec 2026 (#505). What H4 needs: `docs/one-server-scope.md` section 5, "As built" |
-| **H4** | The same in DIDSA VR | Strongest, high | As H3 | DIDSA-VR | H2 and H3 merged | Not started |
+| **H3** | Moving to one address: the store's permanent ID, and DIDSA CAD | Strongest, high | Could strand someone's unsent work | DIDSA-CAD | H1 merged | Merged, #505 (23 Dec 2026) |
+| **H4** | The same in DIDSA VR | Strongest, high | As H3 | DIDSA-VR | H2 and H3 merged | Started 23 Dec 2026 |
 
 **E and D1 can run beside B1 and B2:** they share no code files. **None of these sessions touches `part_screen.dart`.**
 
@@ -573,6 +573,9 @@ name. A copied store (same `store_id`, another `instance`). An older store. Offl
 **Read:** `docs/one-server-scope.md` section 5, "As built (stage 4)", above all "What DIDSA VR needs"; DIDSA-CAD's `client/lib/storage/server/store_mover.dart` for the rules (both apps are Apache-2.0). In DIDSA-VR: `scripts/cloud/cloud_paths.gd`, `cloud_manager.gd`, `cloud_state.gd`;
 `scripts/landing/server_store.gd`, `server_extras.gd`; `main.gd` only where `store_url` is; `docs/server-projects.md`.
 
+**From H3, learnt in its reviews:** build the list of unsent work kept in other folders **first**: it made the rest simple, because no rare case then hides anything. Hand it over by copying the unsent files into the project in use, never by renaming a folder, and drop their base versions unless it is proved to be the same store (version 1
+in two stores is not the same file). "Mine" copies are not unsent changes: leave them where they are. Two tables, address to name and name to ID; a name's ID never changes.
+
 **Build**
 
 1. **Name and address apart.** `mirror_dir`, `state_dir`, `host_folder` and `CloudState.store_url` go on using the store's **name** (the address it was first known by). Only `CloudStoreClient` gets the address. Nothing on the headset is moved, copied or renamed: people have the folder in Documents open on a PC.
@@ -748,6 +751,7 @@ merged or is stuck.
 | After moving to another server, the headset code still carries the old server's storage address and its key, with a warning on screen (H1). Leave it out instead? | Included, with the warning |
 | Do 15 degree steps, and the pull towards the middle (up to 3 mm), feel right in the hand (B2)? Needs your phone. | Keep them |
 | A session hub address the headset found by itself is kept, so if the server moves it you need **Remove hub** (H2). All right? | Yes, as for the store |
+| When the app notices that another storage now answers at the address in use, should it stop sending (H3)? | It says so, and goes on sending; a file already there gives a clash, never a replacement |
 | E: a mistake in `.env` stops the whole server, CAD included, so that storage is never off without a word. Would you rather CAD started anyway? | The whole start stops, with a message |
 | Is the new order of the six home tiles right (B1)? Mesh and Slicer, CAD and VR, Server and Storage. | Keep it |
 | Prices start in £ and can be changed when a price is typed (B1). Right start? | Keep £ |
