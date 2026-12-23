@@ -149,7 +149,12 @@ class RemoteStorageService implements StorageService, PartIdIndex {
         _clock = clock ?? DateTime.now;
 
   static StoreSettings _settingsFromConfig() =>
-      StoreSettings(url: ApiConfig.storeUrl, apiKey: ApiConfig.effectiveStoreApiKey, deviceName: ApiConfig.effectiveDeviceName);
+      StoreSettings(
+        url: ApiConfig.storeUrl,
+        apiKey: ApiConfig.effectiveStoreApiKey,
+        deviceName: ApiConfig.effectiveDeviceName,
+        name: ApiConfig.storeName,
+      );
 
   final StoreSettings Function() _settings;
   final http.Client? _httpClient;
@@ -184,6 +189,10 @@ class RemoteStorageService implements StorageService, PartIdIndex {
 
   StoreSettings get settings => _settings();
 
+  /// The names of the stores whose projects this run of the app has used. One may still be open, with its saves filed under that name, so
+  /// the name must not be given to another address's store before the app is started again (`StoreMover`).
+  static final Set<String> namesInUse = {};
+
   String _deviceName() {
     final name = _settings().deviceName;
     return name.isEmpty ? ApiConfig.defaultDeviceName() : name;
@@ -192,14 +201,19 @@ class RemoteStorageService implements StorageService, PartIdIndex {
   /// The store's address and key are both set.
   bool get isConfigured => _settings().isConfigured;
 
+  /// The client for the store a project is filed under ([ServerProjectRoot.serverUrl], the store's name). It is called at the address in
+  /// the settings, which may be another address of the same store.
   StoreClient _clientFor(String serverUrl) {
     final current = _settings();
     if (!current.isConfigured) {
       throw StorageException('Set the project store address and key in the server settings first.');
     }
-    if (_normalise(current.url) != _normalise(serverUrl)) {
+    if (_normalise(current.name) != _normalise(serverUrl)) {
+      if (_normalise(serverUrl.split('#').first) == _normalise(current.url)) {
+        throw StorageException('This project is of the storage that was at ${current.url} before. Another storage is there now. See Storage in the settings.');
+      }
       throw StorageException(
-        'This project is on $serverUrl but the server settings point at ${current.url}. Change the store address back, or open the project from the store that is set.',
+        'This project is on ${serverUrl.split('#').first} but the server settings point at ${current.url}. Change the store address back, or open the project from the store that is set.',
       );
     }
     return StoreClient(current, httpClient: _httpClient);
@@ -219,15 +233,16 @@ class RemoteStorageService implements StorageService, PartIdIndex {
   Future<T> _callFor<T>(ServerProjectRoot root, Future<T> Function(StoreClient client) action) => _call(root.serverUrl, action);
 
   /// The root for [project] on the store set in the server settings.
-  ServerProjectRoot rootFor(String project) => ServerProjectRoot(serverUrl: _normaliseKeepCase(_settings().url), project: project);
+  ServerProjectRoot rootFor(String project) => ServerProjectRoot(serverUrl: _storeName, project: project);
+
+  String get _storeName => _normaliseKeepCase(_settings().name);
 
   static String _normaliseKeepCase(String url) => url.trim().replaceAll(RegExp(r'/+$'), '');
 
   /// `GET /projects`. Throws `StoreOfflineException` when the store cannot be reached.
   Future<List<StoreProject>> listProjects() async {
-    final url = _normaliseKeepCase(_settings().url);
     try {
-      return await _call(url, (client) => client.listProjects());
+      return await _call(_storeName, (client) => client.listProjects());
     } on StoreUnreachable catch (error) {
       throw StoreOfflineException('The project store could not be reached.', cause: error);
     } on StoreError catch (error) {
@@ -237,15 +252,15 @@ class RemoteStorageService implements StorageService, PartIdIndex {
 
   /// `POST /projects`. A name that is taken (or one the store refuses) throws a `StorageException` with the store's message.
   Future<ServerProjectRoot> createProject(String name) async {
-    final url = _normaliseKeepCase(_settings().url);
+    final root = rootFor(name.trim());
     try {
-      await _call(url, (client) => client.createProject(name.trim()));
+      await _call(root.serverUrl, (client) => client.createProject(name.trim()));
     } on StoreUnreachable catch (error) {
       throw StoreOfflineException('The project store could not be reached.', cause: error);
     } on StoreError catch (error) {
       throw _asStorage(error);
     }
-    return ServerProjectRoot(serverUrl: url, project: name.trim());
+    return root;
   }
 
   /// Checks the address and key (`GET /health`). Null when it answered, else the message to show.
@@ -306,6 +321,7 @@ class RemoteStorageService implements StorageService, PartIdIndex {
 
   /// Starts a session on [root] (a project is opened): from now the base version of a file is the version of its first read.
   void beginSession(ServerProjectRoot root) {
+    namesInUse.add(root.serverUrl);
     _touched[root.persistedKey] = {};
     _treeAt.remove(root.persistedKey);
   }
@@ -321,10 +337,14 @@ class RemoteStorageService implements StorageService, PartIdIndex {
 
   ServerProjectRoot _server(ProjectRoot root) {
     if (root is! ServerProjectRoot) throw StorageException('RemoteStorageService given a non-server ProjectRoot: $root');
+    namesInUse.add(root.serverUrl);
     return root;
   }
 
-  _Mutex _lock(ServerProjectRoot root) => _locks.putIfAbsent(root.persistedKey, _Mutex.new);
+  _Mutex _lock(ServerProjectRoot root) {
+    namesInUse.add(root.serverUrl);
+    return _locks.putIfAbsent(root.persistedKey, _Mutex.new);
+  }
 
   /// Fetches the file list unless a fresh one is held. False: the store could not be reached (the list kept at the last contact is used).
   Future<bool> _ensureTree(ServerProjectRoot root, {bool force = false}) async {
@@ -838,7 +858,7 @@ class RemoteStorageService implements StorageService, PartIdIndex {
     }
   }
 
-  Future<bool> _canChunk(StoreClient client) async => (await client.health()).contains('uploads.chunked');
+  Future<bool> _canChunk(StoreClient client) async => (await client.health()).features.contains('uploads.chunked');
 
   /// The bytes of one queued file are on the store, ready for a commit: the id. Up to [chunkThresholdBytes] in one request; a bigger file,
   /// or one a tunnel refused, in chunks that resume where the store says it got to (S4).

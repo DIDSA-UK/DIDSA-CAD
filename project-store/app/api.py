@@ -136,7 +136,13 @@ def create_app(store: Store, api_key: str) -> FastAPI:
 
     @app.get("/health")
     def health() -> dict:
-        return {"status": "ok", "api_features": API_FEATURES, "version": APP_VERSION}
+        return {
+            "status": "ok",
+            "api_features": API_FEATURES,
+            "version": APP_VERSION,
+            "store_id": store.store_id,
+            "instance": store.instance,
+        }
 
     @app.get("/projects")
     def list_projects() -> dict:

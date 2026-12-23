@@ -17,9 +17,16 @@ import 'package:http/http.dart' as http;
 
 /// Where the store is and who is calling it. Read from the server settings each time (`ApiConfig`), never kept in a root.
 class StoreSettings {
-  const StoreSettings({required this.url, required this.apiKey, required this.deviceName});
+  const StoreSettings({required this.url, required this.apiKey, required this.deviceName, String? name}) : _name = name;
 
+  /// Where the store is reached.
   final String url;
+
+  final String? _name;
+
+  /// What the app calls the store: the address it was first known by (`ApiConfig.storeName`), which projects are filed under.
+  String get name => _name ?? url;
+
   final String apiKey;
 
   /// Sent as `X-Device-Name`. Shown to other devices as "who changed it"; the store trusts it for nothing else.
@@ -242,6 +249,35 @@ class StoreCommitResult {
   final String cursor;
 }
 
+/// What a store's `/health` says.
+class StoreHealth {
+  const StoreHealth({this.features = const [], this.identity});
+
+  final List<String> features;
+
+  /// Null for a store too old to say which one it is.
+  final StoreIdentity? identity;
+}
+
+/// Which store answered. **The same [instance] at two addresses proves they reach the same running store;** the same [id] alone does
+/// not, because a copied data folder has it too.
+class StoreIdentity {
+  const StoreIdentity({required this.id, required this.instance});
+
+  static final RegExp _value = RegExp(r'^[A-Za-z0-9_-]{8,128}$');
+
+  static StoreIdentity? fromJson(Map<String, dynamic> json) {
+    final (id, instance) = (json['store_id'], json['instance']);
+    if (id is! String || instance is! String || !_value.hasMatch(id) || !_value.hasMatch(instance)) return null;
+    return StoreIdentity(id: id, instance: instance);
+  }
+
+  final String id;
+  final String instance;
+
+  bool isSameStoreAs(StoreIdentity other) => id == other.id && instance == other.instance;
+}
+
 class StoreClient {
   StoreClient(this.settings, {http.Client? httpClient, this.timeout = const Duration(seconds: 30), this.uploadTimeout = const Duration(minutes: 10)})
       : _http = httpClient ?? http.Client(),
@@ -339,11 +375,15 @@ class StoreClient {
     throw StoreError(status, code, detail, body: body);
   }
 
-  Future<List<String>> health() async {
+  Future<StoreHealth> health() async {
     final response = await _send(() => _http.get(_uri('/health'), headers: _headers()));
     if (response.statusCode != 200) _fail(response);
-    final features = _json(response)['api_features'];
-    return [if (features is List) for (final f in features) f.toString()];
+    final body = _json(response);
+    final features = body['api_features'];
+    return StoreHealth(
+      features: [if (features is List) for (final f in features) f.toString()],
+      identity: StoreIdentity.fromJson(body),
+    );
   }
 
   Future<List<StoreProject>> listProjects() async {

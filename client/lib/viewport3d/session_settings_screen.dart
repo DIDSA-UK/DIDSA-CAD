@@ -98,16 +98,20 @@ class _SessionSettingsScreenState extends State<SessionSettingsScreen> {
       );
       if (go != true || !context.mounted) return;
     }
-    final before = (url: ApiConfig.storeUrl, key: ApiConfig.storeApiKey);
+    final before = (
+      url: ApiConfig.storeUrl,
+      key: ApiConfig.storeApiKey,
+      name: ApiConfig.storeName
+    );
     await _push(
         context,
         (_) => StorageScreen(
             httpClient: widget.httpClient,
             storageServiceFactory: widget.storageServiceFactory));
     // The Storage screen saves on its own, so the guard is held here too: a save may have been queued while it was open. If the
-    // address or key changed meanwhile, put them back.
-    final changed =
-        ApiConfig.storeUrl != before.url || ApiConfig.storeApiKey != before.key;
+    // store or key changed meanwhile, put them back. Another address of the same store (same name) strands nothing and stays.
+    final changed = ApiConfig.storeName != before.name ||
+        ApiConfig.storeApiKey != before.key;
     final lateRefusal = changed
         ? SessionSettingsScreen.cloudStorageRefusal(
             widget.remote, widget.projectRoot)

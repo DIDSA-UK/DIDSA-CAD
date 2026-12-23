@@ -1,4 +1,7 @@
 import importlib
+import re
+import shutil
+import sqlite3
 import sys
 
 import pytest
@@ -40,6 +43,53 @@ def test_health_body(client):
     assert body["status"] == "ok"
     assert isinstance(body["version"], str) and "commit.all_or_nothing" in body["api_features"]
     assert "key" not in str(body).lower()
+
+
+def _health(root, clock):
+    from fastapi.testclient import TestClient
+
+    from app.api import create_app
+    from app.store import Store
+
+    store = Store(root, clock=clock)
+    try:
+        body = TestClient(create_app(store, "k"), headers={"X-API-Key": "k"}).get("/health").json()
+    finally:
+        store.close()
+    return body["store_id"], body["instance"]
+
+
+def test_the_store_id_survives_a_restart_and_the_instance_does_not(tmp_path, clock):
+    root = str(tmp_path / "root")
+    first, second = _health(root, clock), _health(root, clock)
+    assert first[0] == second[0]
+    assert first[1] != second[1]
+    assert all(re.fullmatch(r"[0-9a-f]{32}", value) for value in (*first, *second))
+
+
+def test_a_copied_store_has_the_same_id_and_another_instance_and_a_new_store_neither(tmp_path, clock):
+    original = _health(str(tmp_path / "root"), clock)
+    shutil.copytree(tmp_path / "root", tmp_path / "copy")
+    copy = _health(str(tmp_path / "copy"), clock)
+    other = _health(str(tmp_path / "other"), clock)
+    assert copy[0] == original[0] and copy[1] != original[1]
+    assert other[0] != original[0] and other[1] != original[1]
+
+
+def test_a_store_made_before_ids_gets_one_and_keeps_it(tmp_path, clock):
+    root = tmp_path / "root"
+    _health(str(root), clock)
+    db = sqlite3.connect(root / ".didsa-store" / "store.sqlite")
+    db.execute("DROP TABLE about")
+    db.commit()
+    db.close()
+    made = _health(str(root), clock)[0]
+    assert made and _health(str(root), clock)[0] == made
+
+
+def test_the_id_and_instance_do_not_change_while_it_runs(client):
+    first, second = client.get("/health").json(), client.get("/health").json()
+    assert (first["store_id"], first["instance"]) == (second["store_id"], second["instance"])
 
 
 def _fresh_main(monkeypatch, **env):
