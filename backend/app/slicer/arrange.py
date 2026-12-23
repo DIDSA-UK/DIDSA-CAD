@@ -19,7 +19,7 @@ from app.slicer.outline import UM, Outline
 
 ORCA_GAP_MM = 2.0  # what Orca leaves, whatever its profiles say
 MOST_PLATES = 50
-_TURNS = ((0, 90), (45, 135))  # the second pair only for a part that fits no other way
+MOST_ON_PLATE = 50  # what one slicing job takes
 
 
 @dataclass(frozen=True)
@@ -66,6 +66,8 @@ def with_orca(run: Callable[[list[Path], list[str]], list[engine.Laid]], folder:
     plates = max((spot.plate for spot in laid if spot.plate is not None), default=-1) + 1
     if not plates or any(spot.plate is None for spot in laid):
         return None
+    if max(sum(spot.plate == number for spot in laid) for number in range(plates)) > MOST_ON_PLATE:
+        return None
     edge = np.array(printer.outline, float)
     size = edge.max(0) - edge.min(0)
     columns = math.ceil(math.sqrt(plates))
@@ -88,8 +90,9 @@ def with_orca(run: Callable[[list[Path], list[str]], list[engine.Laid]], folder:
 class _Plate:
     """The squares of the plate that are taken, and where a part's squares would hit none of them."""
 
-    def __init__(self, blocked: np.ndarray):
+    def __init__(self, blocked: np.ndarray, parts: int = 0):
         self.taken = blocked.copy()
+        self.parts = parts
         self._seen: np.ndarray | None = None
         self.full_for: set = set()  # shapes that no longer fit; a plate only gets fuller
 
@@ -100,6 +103,7 @@ class _Plate:
         r1, c1 = min(row + squares.shape[0], rows), min(column + squares.shape[1], columns)
         if r1 > r0 and c1 > c0:
             self.taken[r0:r1, c0:c1] |= squares[r0 - row : r1 - row, c0 - column : c1 - column]
+        self.parts += 1
         self._seen = None
 
     def free(self, squares: np.ndarray, seen: np.ndarray) -> np.ndarray:
@@ -119,6 +123,16 @@ def _grown(squares: np.ndarray, gap: float) -> tuple[np.ndarray, int]:
     near = np.hypot(away[:, None], away[None]) < gap - 1e-6
     size = (squares.shape[0] + 2 * reach, squares.shape[1] + 2 * reach)
     return np.fft.irfft2(np.fft.rfft2(squares, size) * np.fft.rfft2(near, size), size) > 0.5, reach
+
+
+def _other_turns(part: Outline) -> list[float]:
+    """For a part that fits neither as it is nor a quarter turned: every 15 degrees from where its smallest box is upright, so that a long part
+    can go from corner to corner however it was lying."""
+    corners = outline.hull(part).astype(float)
+    sides = np.roll(corners, -1, axis=0) - corners
+    angles = -np.degrees(np.arctan2(sides[:, 1], sides[:, 0]))
+    boxes = [float(np.prod(np.ptp(corners @ outline.turn_matrix(a)[:2, :2].T, axis=0))) for a in angles]
+    return [float(angles[int(np.argmin(boxes))] + step) for step in range(0, 180, 15)]
 
 
 @dataclass(eq=False)
@@ -172,13 +186,15 @@ def pack(
     order = sorted(range(len(parts)), key=lambda i: -float(np.prod((parts[i].high - parts[i].low).astype(float))))
 
     def attempt(from_corner: bool) -> list[Spot]:
-        plates, spots = [_Plate(first.taken)], {}
+        plates, spots = [_Plate(first.taken, len(kept))], {}
 
         def place(i: int, number: int) -> bool:
             plate = plates[number]
-            for turns in _TURNS if not plate.taken[~empty].any() else _TURNS[:1]:
+            if plate.parts >= MOST_ON_PLATE:
+                return False
+            for otherwise in (False, True) if not plate.parts else (False,):
                 best = None
-                for turn in turns:
+                for turn in _other_turns(parts[i]) if otherwise else (0.0, 90.0):
                     s = shape(i, turn)
                     if s is None or (names[i], turn) in plate.full_for:
                         continue

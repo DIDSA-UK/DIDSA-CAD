@@ -223,7 +223,45 @@ def test_shapes_that_differ_a_little():
     assert solid_mesher.fingerprint(BRepPrimAPI_MakeBox(gp_Pnt(3.3, 4.1, -7.7), 5, 5, 5).Shape()) == prints[3]  # shifted, not changed
 
 
+def test_an_edge_that_bulges_the_other_way():
+    """The same ends, middle, volume and surface as before."""
+    from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeWire
+    from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakePrism
+    from OCC.Core.Geom import Geom_BezierCurve
+    from OCC.Core.gp import gp_Pnt, gp_Vec
+    from OCC.Core.TColgp import TColgp_Array1OfPnt
+
+    def bulging(out: float):
+        poles = TColgp_Array1OfPnt(1, 4)
+        for i, (x, y) in enumerate([(40, 0), (40 + out, 10), (40 - out, 20), (40, 30)], 1):
+            poles.SetValue(i, gp_Pnt(x, y, 0))
+        wire = BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(Geom_BezierCurve(poles)).Edge())
+        corners = [gp_Pnt(40, 30, 0), gp_Pnt(0, 30, 0), gp_Pnt(0, 0, 0), gp_Pnt(40, 0, 0)]
+        for a, b in zip(corners, corners[1:]):
+            wire.Add(BRepBuilderAPI_MakeEdge(a, b).Edge())
+        return BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(wire.Wire()).Face(), gp_Vec(0, 0, 5)).Shape()
+
+    assert solid_mesher.fingerprint(bulging(12)) != solid_mesher.fingerprint(bulging(-12))
+    assert solid_mesher.fingerprint(bulging(12)) == solid_mesher.fingerprint(bulging(12))
+
+
 # --- the mesh ---
+
+
+def test_loose_surfaces_beside_a_solid_are_left_out(tmp_path):
+    from OCC.Core.BRep import BRep_Builder
+    from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+    from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox
+    from OCC.Core.gp import gp_Dir, gp_Pln, gp_Pnt
+    from OCC.Core.TopoDS import TopoDS_Compound
+
+    both, builder, cube = TopoDS_Compound(), BRep_Builder(), BRepPrimAPI_MakeBox(10, 10, 10).Shape()
+    builder.MakeCompound(both)
+    builder.Add(both, cube)
+    builder.Add(both, BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(30, 0, 0), gp_Dir(0, 0, 1)), 0, 5, 0, 5).Face())
+    only = solid_mesher.only_solids(both)
+    assert len(solid_mesher.mesh(both, tmp_path / "a.stl")) == 14 and len(solid_mesher.mesh(only, tmp_path / "b.stl")) == 12
+    assert solid_mesher.fingerprint(only) == solid_mesher.fingerprint(cube)
 
 
 def test_the_mesh_is_fine_enough(tmp_path):

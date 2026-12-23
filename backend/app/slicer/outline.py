@@ -144,7 +144,7 @@ def _all_share(sets: list, width: float) -> bool:
     return bool(((inside[:-1] == len(sets)) & (np.diff(x) > width)).any())
 
 
-def overlap(a: Outline, b: Outline) -> bool:
+def overlap(a: Outline, b: Outline, tick: Callable[[], None] = lambda: None) -> bool:
     """Whether two parts share ground: always when it is 0.1 mm each way, never when it is less than 0.05 mm, however long.
 
     Looks along lines 0.025 mm apart. Shared ground counts when it is wide enough on one line and in the same place 0.05 mm further on."""
@@ -158,6 +158,7 @@ def overlap(a: Outline, b: Outline) -> bool:
     crossings = sum(float((np.minimum(s.max(1), high[1]) - np.maximum(s.min(1), low[1])).clip(0).sum()) / _STEP_UM for s in (a.sides[:, 1::2], b.sides[:, 1::2]))
     at_once = max(int((last - first + 1) / (crossings / _MOST_CROSSINGS + 1)), 1)
     for start in range(first, last + 1, at_once):
+        tick()
         end = min(start + at_once - 1 + apart, last)
         found = [stretches(o, _STEP_UM, _OFF, start, end) for o in (a, b)]
         if _all_share([*found, *((line - apart, x0, x1) for line, x0, x1 in found)], OVERLAP_UM):

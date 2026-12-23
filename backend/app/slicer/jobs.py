@@ -28,7 +28,7 @@ log = logging.getLogger(__name__)
 
 KEEP_S = 3600.0
 MAX_WAITING = 10
-MAX_PARTS = 50
+MAX_PARTS = arrange.MOST_ON_PLATE
 MAX_ARRANGED = 200  # parts on all the plates together
 MAX_GAP_MM = 100
 MAX_MODEL_BYTES = 200 * 1024 * 1024
@@ -279,7 +279,12 @@ class Slicer:
             raise SlicerError("bad_request", "There is nothing on the plate to slice.", "items")
         if len(items) > MAX_PARTS:
             raise SlicerError("too_large", f"No more than {MAX_PARTS} parts can be sliced at once.", "items")
-        parts = []
+        deadline, parts = time.monotonic() + self.quick_limit, []
+
+        def tick() -> None:
+            if time.monotonic() > deadline:
+                raise engine.timed_out()
+
         for i, item in enumerate(items):
             where = f"items[{i}]"
             if not isinstance(item, dict):
@@ -296,7 +301,7 @@ class Slicer:
                 placed.append(models.check_place(model.path, matrix, printer, f"items[{i}]"))
             except FileNotFoundError:
                 raise _expired(f"items[{i}]") from None
-        _refuse_overlaps(parts, placed, [f"items[{i}]" for i in range(len(parts))])
+        _refuse_overlaps(parts, placed, [f"items[{i}]" for i in range(len(parts))], tick)
         everything = models.Placed(np.min([p.low for p in placed], 0), np.max([p.high for p in placed], 0))
         if room and not _has_room(printer, everything, room):
             # The line Orca draws round all the parts first would leave the plate or cross an area kept clear, though the parts themselves fit.
@@ -328,10 +333,13 @@ class Slicer:
     def _arrange(self, printer: Printer, gap: float, parts: list, keep: list, fields: list, deadline: float, tick: Callable[[], None]) -> list[dict]:
         kept, others = [i for i in range(len(parts)) if keep[i]], [i for i in range(len(parts)) if not keep[i]]
         _refuse_misplaced([parts[i] for i in kept], printer, [fields[i] for i in kept], tick)
+        if len(kept) > MAX_PARTS:
+            raise SlicerError("too_large", f"No more than {MAX_PARTS} parts can stay on one plate.", "items")
         outlines = _outlines(parts, fields, tick)
+        for part, where in zip(outlines, fields):
+            if not len(part.sides):
+                raise SlicerError("bad_model", "This part has no thickness.", where)
         for i in others:
-            if not len(outlines[i].sides):
-                raise SlicerError("bad_model", "This part has no thickness.", fields[i])
             if outlines[i].high_z - outlines[i].low_z > printer.height_mm + 0.01:
                 raise SlicerError("too_tall", f"This part is taller than the {printer.height_mm:g} mm the printer can print.", fields[i])
 
@@ -599,7 +607,7 @@ def _refuse_overlaps(parts: list, placed: list[models.Placed], fields: list[str]
     outlines = dict(zip(wanted, _outlines([parts[i] for i in wanted], [fields[i] for i in wanted], tick)))
     for a, b in pairs.tolist():
         tick()
-        if outline.overlap(outlines[a], outlines[b]):
+        if outline.overlap(outlines[a], outlines[b], tick):
             numbers = [int(fields[i][6:-1]) + 1 for i in (a, b)]
             raise SlicerError("overlap", f"Part {numbers[1]} overlaps part {numbers[0]}. Move them apart.", fields[b])
 

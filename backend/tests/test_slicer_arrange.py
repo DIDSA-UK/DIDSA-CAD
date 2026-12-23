@@ -286,3 +286,25 @@ def test_unknown_parts_and_printers(orca):
 def test_a_part_without_thickness(orca):
     flat = upload(stl([((0, 0, 0), (10, 0, 0), (10, 0, 10)), ((0, 0, 0), (10, 0, 10), (10, 0, 0))]))
     assert put([(flat, at(0, 0), False)], status=422)["code"] == "bad_model"
+    detail = put([(upload(stl(box())), at(0, 0), False), (flat, at(50, 50), True)], status=422)
+    assert (detail["code"], detail["field"]) == ("bad_model", "items[1]")
+
+
+@pytest.mark.parametrize("degrees", [0, 20, 45, 71.3])
+def test_a_long_part_goes_corner_to_corner_however_it_was_lying(orca, degrees):
+    assert put([(upload(stl(box(122, 4))), turned(0, 0, degrees), False)])[0]["plate"] == 0
+
+
+def test_no_plate_gets_more_parts_than_a_job_takes(orca):
+    pin = upload(stl(box(5, 5)))
+    places = put([(pin, at(50, 50), True)] + [(pin, at(0, 0), False)] * 79)
+    assert sorted(sum(p["plate"] == n for p in places) for n in (0, 1)) == [30, 50]
+    answer = client.post("/slicer/jobs", json=order([(pin, p["matrix"]) for p in places if p["plate"] == 0]))
+    assert answer.status_code == 200, answer.text
+
+
+def test_the_overlap_check_has_a_time_limit(orca, monkeypatch):
+    tube, small = upload(stl(ring(30, 20))), upload(stl(box(10, 10)))
+    monkeypatch.setattr(router.get_slicer(), "quick_limit", -1)
+    answer = client.post("/slicer/jobs", json=order([(tube, at(50, 50)), (small, at(50, 50))]))
+    assert answer.json()["detail"]["code"] == "timed_out"
