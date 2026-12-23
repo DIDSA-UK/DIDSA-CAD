@@ -118,7 +118,7 @@ def assembly(design: Design) -> dict:
 def test_every_solid_of_an_assembly_where_the_design_puts_it(design):
     made = assembly(design)
     sent = design.send(made["root"])
-    assert set(sent[0]) == {"occurrence_path", "body_id", "name", "fingerprint", "model_id", "triangles", "size_mm", "closed"}
+    assert set(sent[0]) == {"occurrence_path", "body_id", "name", "matrix", "fingerprint", "model_id", "triangles", "size_mm", "closed"}
     assert [len(s["occurrence_path"]) for s in sent] == [0, 1, 2, 2, 2] and all(s["closed"] for s in sent)
     assert [s["name"] for s in sent] == ["Machine", "Plate", "Gear", "Gear", "Gear"]
     assert box_of(sent[0]) == pytest.approx([0, 0, 0, 4, 4, 4], abs=1e-5)
@@ -128,6 +128,10 @@ def test_every_solid_of_an_assembly_where_the_design_puts_it(design):
         box = box_of(gear)
         assert (box[0] + box[3]) / 2 == pytest.approx(60 * i, abs=0.05) and box[3] - box[0] == pytest.approx(44, abs=0.6)
         assert [box[1], box[4]] == pytest.approx([82, 90], abs=1e-4)
+    assert sent[0]["matrix"] == [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]
+    assert sent[1]["matrix"] == pytest.approx([c, -s, 0, 50, s, c, 0, 0, 0, 0, 1, 7], abs=1e-9)
+    fetched = plain.get(f"/slicer/models/{sent[1]['model_id']}").content  # what the app draws
+    assert np.array_equal(np.frombuffer(fetched[84:], models.TRIANGLE)["v"].reshape(-1, 3), corners(sent[1]["model_id"]))
     everything = np.concatenate([corners(s["model_id"]) for s in sent])
     old = exported(design, made["root"])
     assert everything.min(0) == pytest.approx(old.min(0), abs=0.05) and everything.max(0) == pytest.approx(old.max(0), abs=0.05)

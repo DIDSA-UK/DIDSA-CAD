@@ -94,7 +94,7 @@ def test_without_orca(monkeypatch, tmp_path):
 
 
 def test_with_orca(orca):
-    assert {"slicer", "slicer.send", "slicer.background"} <= set(client.get("/health").json()["api_features"])
+    assert {"slicer", "slicer.send", "slicer.background", "slicer.model_files"} <= set(client.get("/health").json()["api_features"])
     assert client.get("/slicer/info").json() == {
         "available": True,
         "engine": "OrcaSlicer",
@@ -343,6 +343,23 @@ def test_models_that_are_refused(orca, monkeypatch):
     answer = client.post("/slicer/models", content=stl(box()))
     assert answer.status_code == 413 and answer.json()["detail"]["code"] == "too_large"
     assert not list(router.get_slicer().root.iterdir())
+
+
+def test_a_model_can_be_fetched_again(orca):
+    now = [1000.0]
+    router.get_slicer().clock = lambda: now[0]
+    sent = stl(box())
+    model_id = client.post("/slicer/models", content=sent).json()["model_id"]
+    now[0] += 3500
+    answer = client.get(f"/slicer/models/{model_id}")
+    assert answer.status_code == 200 and len(answer.content) == len(sent) and answer.content[84:] == sent[84:]
+    now[0] += 3500  # asking for it counted as using it
+    assert client.get(f"/slicer/models/{model_id}").status_code == 200
+    now[0] += 3700
+    gone = client.get(f"/slicer/models/{model_id}")
+    assert gone.status_code == 404 and gone.json()["detail"]["code"] == "model_expired"
+    assert client.get("/slicer/models/no-such").json()["detail"]["code"] == "model_expired"
+    assert TestClient(app).get(f"/slicer/models/{model_id}").status_code == 401
 
 
 # --- when slicing goes wrong ---

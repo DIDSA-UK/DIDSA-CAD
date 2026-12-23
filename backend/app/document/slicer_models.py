@@ -110,7 +110,7 @@ def _write_solids(part_id: str, asked: list | None, folder: Path) -> list[dict]:
         parts.append({"solid": files[id(shape)], "matrix": _matrix(transform)})
     job = {"solids": [f"{n}.brep" for n in range(len(files))], "parts": parts, "most_bytes": jobs.MAX_MODEL_BYTES}
     (folder / "job.json").write_text(json.dumps(job))
-    return [{"occurrence_path": list(key[0]), "body_id": key[1], "name": names[key], "solid": p["solid"]} for key, p in zip(asked, parts)]
+    return [{"occurrence_path": list(key[0]), "body_id": key[1], "name": names[key], "matrix": p["matrix"], "solid": p["solid"]} for key, p in zip(asked, parts)]
 
 
 def _to_models(slicer: jobs.Slicer, folder: Path, about: list[dict]) -> list[dict]:

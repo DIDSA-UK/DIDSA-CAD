@@ -163,6 +163,13 @@ Every `id` is safe to put in an address as it is (Orca's own names have spaces, 
 | `POST /slicer/arrange` | `{printer, gap_mm, items: [{model_id, matrix, keep}]}` gives `{items: [{plate, matrix}]}`, in the order asked, `plate` from 0. `keep: true` parts stay exactly where they are, on plate 0; if they overlap or are off the plate, that is the answer. The others are set down on the plate. `gap_mm` 0 to 100, 2 if left out. Up to 200 parts. Parts turn only about the upright axis, if at all. A part too big for any plate answers `off_plate`. |
 | `POST /slicer/orient` | `{printer, model_id}` gives `{candidates: [{matrix, note}]}`: up to 4 ways up worth trying, best guess first, each standing in the middle of the plate. It does not slice them: the app does, and compares the times. `note` is a few words for the user. The list is empty when no way up fits. |
 
+**Added by D3:**
+
+| Request | Answer |
+|---|---|
+| `GET /slicer/models/{id}` | The model as binary STL, in millimetres: how the app gets the shape of a body to draw it. 404 `model_expired` when it has gone. Asking counts as use. `/health` lists `slicer.model_files` when the server has it; without that the app does not offer Send to slicer. |
+| `POST /document/parts/{part_id}/slicer-models` | Each answer now also has `matrix`, 12 numbers as elsewhere: where the assembly puts the body, already in the model. The app needs it so that **Update** keeps a part the same way up when its component was turned in the design meanwhile. An older server leaves it out. |
+
 **Added by C1:** error code `empty_layer`: a height with nothing in it to print, which supports may fill. It was `slicer_failed` before.
 
 **Added by C2: slicing ahead.** `background: true` on `POST /slicer/jobs` is for slices nobody has asked for yet. Such a job runs only when no ordinary one waits; it is stopped, and later started afresh, when one arrives. At most 8 wait per server, for all apps
