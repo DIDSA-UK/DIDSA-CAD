@@ -399,8 +399,12 @@ def test_a_slow_printer_whose_base_writes_speeds_as_a_share(name, fastest):
     assert result["check"] in ("passed", "partial")
 
 
-def test_supports_from_a_wide_nozzle():
-    printer = own_printer(nozzle_mm=1.0)
+@pytest.mark.parametrize("nozzle, base", [(1.0, None), (1.1, None), (1.2, None), (1.2, "Creality CR-10 V2 0.4 nozzle"), (1.0, "Creality CR-10 V2 0.4 nozzle")])
+def test_supports_from_a_wide_nozzle(nozzle, base):
+    printer = own_printer(nozzle_mm=nozzle)
+    if base:
+        other = named("/slicer/printers", base)["id"]
+        printer = own_printer(nozzle_mm=nozzle, base=other) | {"id": other}
     assert ";TYPE:Support" in slice_it(settings={"supports": "on"}, matrix=at(150, 150), printer=printer)[1]
 
 

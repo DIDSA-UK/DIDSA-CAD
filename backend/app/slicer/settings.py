@@ -171,7 +171,7 @@ def build(p: Profiles, chosen: Settings, limits) -> Profiles:
     more_settings.write_filament(filament, chosen.more)
     if process["enable_support"] == "1":  # Orca stops at a branch thinner than the line it is drawn with, as any is with a wide nozzle
         line = more_settings.line_mm(process, "support_line_width", number(first(machine.get("nozzle_diameter"))) or 0.4)
-        for key, usual, least in (("tree_support_tip_diameter", 0.8, line), ("tree_support_branch_diameter", 5, 2 * line)):
+        for key, usual, least in (("tree_support_tip_diameter", 0.8, line), ("tree_support_branch_diameter", 5, 2 * line), ("tree_support_branch_diameter_organic", 2, 2 * line)):
             if (number(first(process.get(key))) or usual) < least:
                 process[key] = _same_shape(process.get(key), _text(least))
     process.pop("post_process", None)  # programs to run on the file: never
