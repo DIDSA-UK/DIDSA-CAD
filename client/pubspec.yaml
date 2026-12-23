@@ -113,6 +113,11 @@ dependencies:
   uuid: ^4.5.3
   # QR code for Connect a VR headset (vr_pairing/). BSD-3-Clause.
   qr_flutter: ^4.1.0
+  # The offline slicer runs in a hidden web view (lib/slicer/offline/): Android's and iOS's own, WebView2 on Windows, WebKitGTK on Linux.
+  # All BSD-3-Clause. A Linux build needs libwebkit2gtk-4.1-dev.
+  webview_flutter: ^4.14.1
+  webview_win_floating: ^3.0.4
+  webview_flutter_android: ^4.14.1
 
 dev_dependencies:
   flutter_test:
@@ -130,6 +135,8 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^5.0.0
+  integration_test:
+    sdk: flutter
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
@@ -152,6 +159,8 @@ flutter:
     - assets/icons/feature/
     - assets/icons/viewport/
     - assets/icons/mesh/
+    # The offline slicer. engine.js is built by tools/offline_engine: never edit it.
+    - assets/offline_engine/
 
   # To add assets to your application, add an assets section, like this:
   # assets:
