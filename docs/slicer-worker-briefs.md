@@ -17,9 +17,9 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **D3** | Send to slicer from 3D modelling and the mesh viewer; Update; saved plates | Strongest, high | Touches `part_screen.dart` | DIDSA-CAD | D2 merged | Merged, #515 (23 Dec 2026) |
 | **R2** | Review of the slicer so far as a whole (A to D3), its fixes, and the owner's change to the warping warning | Strongest, high | Problems between sessions, before more is built on it | DIDSA-CAD | D3 merged | Merged, #519 (23 Dec 2026) |
 | **G1** | All settings, and your own printers and filaments | Strongest, high | More settings reach the slicer; limits and start code are safety | DIDSA-CAD | D3 and the stage review | Merged, #522 (23 Dec 2026) |
-| **G2** | Layer preview | Mid-tier, high | One pure reader and one drawing, but big files | DIDSA-CAD | G1 merged | Not started |
+| **G2** | Layer preview | Mid-tier, high | One pure reader and one drawing, but big files | DIDSA-CAD | G1 merged | Started 23 Dec 2026 |
 | **G3** | AI profiles | Strongest, medium | Untrusted input; follows the AI Modelling pattern | DIDSA-CAD | G1 merged (after G2) | Not started |
-| **F1** | Offline engine: Kiri inside the app, our own Ender profile, our own G-code check | Strongest, high | A web engine in a hidden view on three systems; safety code written twice | DIDSA-CAD | G1 merged | Not started |
+| **F1** | Offline engine: Kiri inside the app, our own Ender profile, our own G-code check | Strongest, high | A web engine in a hidden view on three systems; safety code written twice | DIDSA-CAD | G1 merged | Started 23 Dec 2026, beside G2: it stays out of the Slicer screen |
 | **F2** | The Slicer screen with no server | Strongest, medium | Mostly joining up what exists | DIDSA-CAD | F1 and G3 merged | Not started |
 | **E** | One address, one key (server side) | Mid-tier, high | The design is settled and tried; it handles keys, so careful | DIDSA-CAD | A merged (both change the set-up files and `/health`) | Built, #498. What H needs: `docs/one-server-scope.md` section 4, "As built" |
 | **D1** | Server side of Send to slicer: chosen bodies, Arrange, best way up, overlaps | Strongest, high | Reads CAD solids, adds to the shared API | DIDSA-CAD | A merged | Merged, #499 (23 Dec 2026) |
@@ -863,6 +863,9 @@ worker threads work. **If no way works on Android and Windows, stop and tell the
 
 **Done when:** the Linux or Windows app slices the bracket with the network off, the file passes our check, and its outline is within 0.1 mm of Orca's.
 
+6. **From G1:** the app's ceilings and ranges are in `client/lib/slicer/my_profiles.dart`. Our own check must also cover chamber heaters, `M568`, `M303`, every speed and where the start code goes. A printer of the user's own carries only its base's id, so offline it is refused with a plain message unless its base is ours.
+7. **G2 (layer preview) runs at the same time** and owns `plate_view.dart`, `slicer_controller.dart` and `slicer_screen.dart`: do not change them. Its G-code reader is for drawing, yours is for safety: keep them apart.
+
 **Say you could not verify:** a phone, an iPhone, any print.
 
 **Reviews:** `high` (safety, and untrusted code), then `medium`.
@@ -964,10 +967,13 @@ merged or is stuck.
 | Are the slider's steps right (C2)? Three slower, the printer's own in the middle, four faster; never more than twice its own speed. Only prints can tell: `_ladders` in `client/lib/slicer/time_ladder.dart`. | Keep them |
 | Do 15 degree steps, and the pull towards the middle (up to 3 mm), feel right in the hand (B2)? Needs your phone. | Keep them |
 | A design opened again from the same file is known by it, so Update works (R2). Another design saved over that file, with the same bodies inside, would be taken for it. All right? | Yes: Update is only offered, never done by itself, and can be undone |
+<<<<<<< HEAD
+=======
 | ABS, ASA, nylon and PC warn in yellow, and in orange when a part's longest side is over 100 mm (R2). Is 100 mm about right? | Keep it: `warpsMoreMm` in `client/lib/slicer/print_warnings.dart`. Only prints can tell |
 | Is 300 °C for the nozzle and 120 °C for the plate the right ceiling for a printer of your own (G1)? Nobody can go above it, whatever they type. A higher one lets very hot plastics be printed on a printer made for them. | Keep it: `HARDEST_...` in `backend/app/slicer/limits.py`, and `client/lib/slicer/my_profiles.dart` |
 | Above 260 °C the form for a printer warns about nozzles with a plastic liner, but does not stop it (G1). Enough? | A warning, and the user confirms |
 | Is there a printer of your own you would like to try it with (G1)? Only a made-up one was sliced, and nothing was printed. | Marked "Not tested by us" |
+>>>>>>> origin/main
 | T: may we try Orca on your phone? It needs you and the phone. | Not started |
 
 **Accepted by the owner, 23 Dec 2026, "pending further test feedback"** (as built; do not ask again, change them if testing says so): copies that do not fit go on more plates, 200 parts at most; sending to a plate with parts offers this plate, a new plate or a new print; the Slicer opens with the last plate; the order of the home
