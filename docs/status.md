@@ -4686,3 +4686,10 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - Upgrading needs the lines in `docs/backend-setup.md`, "Upgrading a server set up before the front door". Departures: `docs/one-server-scope.md` section 4.
 - Tests: `front-door/tests/`, `test_health_services.py`; CI `one-server.yml` updates a four-key server in place on x86-64 and ARM.
 - Open: not run on the owner's Raspberry Pi, a tunnel, HTTPS or either app; no long live session with voice; Docker Desktop not tried.
+
+## 2026-12-23 — One server, stage 2: DIDSA CAD (session H1)
+
+- Connect on the Server screen finds storage, live sessions and the VR browser; one address and one key. Rules in `client/lib/server_extras.dart`.
+- An address already saved is never changed; the server's key goes only to its own scheme, host and port. Departures: `docs/one-server-scope.md` section 4.
+- Tests: `server_extras_test.dart`, `server_extras_widget_test.dart`, `test/live/one_server_live_test.dart` (real stack; CI `client-one-server-e2e.yml`).
+- Open: not tried on a real phone, a Pi, a tunnel or a headset. A headset needs DIDSA VR's matching update (H2) to find extras from a new code.
