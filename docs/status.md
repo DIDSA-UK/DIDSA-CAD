@@ -4687,6 +4687,14 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - Tests: `front-door/tests/`, `test_health_services.py`; CI `one-server.yml` updates a four-key server in place on x86-64 and ARM.
 - Open: not run on the owner's Raspberry Pi, a tunnel, HTTPS or either app; no long live session with voice; Docker Desktop not tried.
 
+## 2026-12-23 — Server side of Send to slicer (slicer session D1)
+
+- `POST /document/parts/{id}/slicer-models` turns chosen solids into models, placed as in the assembly, with a fingerprint of each shape. The meshing is a program of its own, so CAD work goes on beside it.
+- `POST /slicer/arrange` (Orca, or our own packer where Orca cannot) and `POST /slicer/orient` (Orca's choice and the largest flat faces). They run beside the slicing queue.
+- A job whose parts overlap is now refused. Judged on real outlines (`app/slicer/outline.py`), so nested parts are fine.
+- What was learnt: "Found by D1" in `docs/slicer-worker-briefs.md`. Tests: `test_slicer_arrange`, `test_slicer_from_design`, `test_slicer_orca`.
+- Open: not run on a Raspberry Pi, and nothing printed from it.
+
 ## 2026-12-23 — One server, stage 2: DIDSA CAD (session H1)
 
 - Connect on the Server screen finds storage, live sessions and the VR browser; one address and one key. Rules in `client/lib/server_extras.dart`.

@@ -135,27 +135,41 @@ async def add_model(request: Request) -> dict:
     finally:
         if path:
             path.unlink(missing_ok=True)  # also when the sender went away half way
-    return {"model_id": model.id, "triangles": model.info.triangles, "size_mm": model.info.size_mm, "closed": model.info.closed}
+    return {"model_id": model.id, **asdict(model.info)}
+
+
+async def read_json(request: Request):
+    """Read by hand, not by a model class, so that every mistake is answered in the slicer's own error shape."""
+    body = bytearray()
+    await _read_body(request, _MAX_REQUEST_BYTES, body.extend)
+    try:
+        return json.loads(bytes(body))
+    except (ValueError, RecursionError):
+        raise SlicerError("bad_request", "The request is not in a form the slicer can read.") from None
+
+
+async def _answer(request: Request, work):
+    """What `work(slicer, the request's JSON)` gives, done in a thread."""
+    try:
+        slicer = await run_in_threadpool(get_slicer)
+        return await run_in_threadpool(work, slicer, await read_json(request))
+    except SlicerError as exc:
+        raise exc.http() from None
 
 
 @router.post("/jobs")
 async def add_job(request: Request) -> dict:
-    # Read by hand, not by a model class, so that every mistake is answered in the slicer's own error shape.
-    def submit(body: bytes) -> jobs.Job:
-        slicer = get_slicer()
-        try:
-            order = json.loads(body)
-        except (ValueError, RecursionError):
-            raise SlicerError("bad_request", "The request is not in a form the slicer can read.") from None
-        return slicer.submit(slicer.prepare(order))
+    return {"job_id": (await _answer(request, lambda slicer, order: slicer.submit(slicer.prepare(order)))).id}
 
-    try:
-        body = bytearray()
-        await _read_body(request, _MAX_REQUEST_BYTES, body.extend)
-        job = await run_in_threadpool(submit, bytes(body))
-    except SlicerError as exc:
-        raise exc.http() from None
-    return {"job_id": job.id}
+
+@router.post("/arrange")
+async def arrange(request: Request) -> dict:
+    return {"items": await _answer(request, jobs.Slicer.arrange)}
+
+
+@router.post("/orient")
+async def orient(request: Request) -> dict:
+    return {"candidates": await _answer(request, jobs.Slicer.orient)}
 
 
 @router.get("/jobs/{job_id}")

@@ -6,7 +6,7 @@
    one request at a time. An observer's glb GET (a view token, `app.view_tokens`) is the first request that can run while the
    presenter's edit is mutating the same `Document` in another worker thread. So a token GET and every non-GET of the same session
    take that session's lock; the presenter's own GETs do not (unchanged behaviour), nor does a job cancel (it must reach a running
-   request). Known gap: a background job (`app.document.jobs`) adds its Feature from its own thread, outside any request; it bumps
+   request), nor sending bodies to the slicer (it takes the lock itself, for as long as it reads the document). Known gap: a background job (`app.document.jobs`) adds its Feature from its own thread, outside any request; it bumps
    the revision when it does, but does not take this lock.
 
 Pure ASGI rather than `BaseHTTPMiddleware`, so the response is not buffered and contextvars behave as in a plain app.
@@ -24,8 +24,10 @@ REVISION_HEADER = b"x-document-revision"
 
 # Non-GET routes that never change the document: a spare bump only costs observers a 304, a missed one shows stale geometry, so
 # only routes whose name says "preview" / "measure" / "probe" / "validate" / "cancel" are left out, and minting / revoking a view
-# token (it changes who may read, not the document).
-_NON_MUTATING = re.compile(r"(preview|/measure$|/import/probe$|/ai-plan/validate$|/jobs/[^/]+/cancel$|^/document/view-tokens)")
+# token (it changes who may read, not the document); so is sending bodies to the slicer, which only reads them.
+_NON_MUTATING = re.compile(r"(preview|/measure$|/import/probe$|/ai-plan/validate$|/jobs/[^/]+/cancel$|^/document/view-tokens|/slicer-models$)")
+# Takes the lock itself (`document_lock`), only while it reads the document: an edit must not wait for the meshing after it.
+_LOCKS_FOR_ITSELF = re.compile(r"/slicer-models$")
 _TRACKED_PREFIXES = ("/document", "/sketch")
 
 _locks: dict[tuple[int, str], asyncio.Lock] = {}
@@ -43,6 +45,11 @@ def _lock_for(session_id: str) -> asyncio.Lock:
                 if not _locks[key].locked():
                     del _locks[key]
     return lock
+
+
+def document_lock(session_id: str) -> asyncio.Lock:
+    """For a route in `_LOCKS_FOR_ITSELF`: `async with` it while the document is read."""
+    return _lock_for(session_id)
 
 
 # The strings FastAPI (pydantic) reads as a true bool query parameter.
@@ -97,7 +104,7 @@ class SessionHooks:
                 message = {**message, "headers": headers}
             await send(message)
 
-        serialise = token_request or (has_key and method not in ("GET", "HEAD", "OPTIONS") and not path.endswith("/cancel"))
+        serialise = token_request or (has_key and method not in ("GET", "HEAD", "OPTIONS") and not path.endswith("/cancel") and not _LOCKS_FOR_ITSELF.search(path))
         if serialise:
             async with _lock_for(session_id):
                 await self.app(scope, receive, send_with_revision)
