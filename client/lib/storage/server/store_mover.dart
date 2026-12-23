@@ -60,6 +60,18 @@ class MoveAllowed extends MoveCheck {
   final String? question;
 }
 
+/// The result of [StoreMover.checkTakeOver] when it may be done.
+class TakeOverAllowed extends MoveAllowed {
+  const TakeOverAllowed({required super.address, required super.id, super.question, required this.isProved, required this.projects, required this.missing});
+
+  /// Whether it is proved to be the store the changes were made for.
+  final bool isProved;
+
+  /// The projects with unsent changes, and those of them the store does not have.
+  final Set<String> projects;
+  final Set<String> missing;
+}
+
 /// What is known about an address typed by hand.
 class TypedAddress {
   const TypedAddress({required this.answer, this.name, this.note, this.question, this.nameIfNo});
@@ -328,14 +340,14 @@ class StoreMover {
   /// and it is not known for which storage.
   Future<Map<String, Set<String>>> leftBehind() async {
     final found = <String, Set<String>>{};
-    if (ApiConfig.storeUrl.isEmpty) return found;
     try {
-      final all = await _syncStore.unsent();
+      final all = [for (final unsent in await _syncStore.unsent()) if (unsent.hasQueue) unsent];
       final inUse = ApiConfig.storeName;
       for (final unsent in all) {
         if (unsent.root case final root? when root.serverUrl != inUse) (found[root.serverUrl] ??= {}).add(root.project);
       }
       final unnamed = [for (final unsent in all) if (unsent.root == null) unsent];
+      if (unnamed.isNotEmpty && ApiConfig.storeUrl.isEmpty) found[''] = {};
       if (unnamed.isEmpty || !ApiConfig.storeConfigured) return found;
       final listed = await _call(ApiConfig.storeUrl, ApiConfig.effectiveStoreApiKey, (client) => client.listProjects());
       for (final unsent in unnamed) {
@@ -356,6 +368,7 @@ class StoreMover {
 
   /// Whether the unsent changes filed under [name] ([leftBehind]) may be sent to the storage in use, by giving it that name. Unless it is
   /// proved now that they are one store, there is a question, and only the user can answer it. Changes nothing: [takeOver] does.
+  /// Then every file already there is asked about, and a project that is not there is made ([takeOver]).
   Future<MoveCheck> checkTakeOver(String name) async {
     final url = ApiConfig.storeUrl;
     final key = ApiConfig.effectiveStoreApiKey;
@@ -367,6 +380,7 @@ class StoreMover {
     }
     final itsId = ApiConfig.storeIdOf(name);
     var isProved = false;
+    final said = <String>[];
     for (final other in ApiConfig.storeAddressesOf(name)) {
       if (other == url) continue;
       final otherKey = ApiConfig.keyFor(url: other, ownKey: '');
@@ -375,25 +389,59 @@ class StoreMover {
       if (same == _Same.copy || (same == _Same.another && answer.identity?.id == itsId)) {
         return MoveRefused('Those changes are for the storage at $other, which is another one and answers. Nothing was changed. Use that address to send them.');
       }
-      isProved |= same == _Same.yes && (itsId == null || itsId == identity.id);
+      if (same == _Same.yes && (itsId == null || itsId == identity.id)) isProved = true;
+      if (same == _Same.another) said.add('$other answers just now, as another storage than this one.');
+      if (same == _Same.unknown) said.add('$other could not be asked just now.');
+    }
+    if (!isProved && RemoteStorageService.namesInUse.contains(name)) {
+      return const MoveRefused('Nothing was changed. Projects of that storage were used since the app was started. Start the app again, then try again.');
     }
     final hidden = await _hiddenBy(url, key, identity, name);
     if (hidden.why case final why?) return MoveRefused('Nothing was changed. $why Then try again.');
-    final known = itsId == null
+
+    final Set<String> projects;
+    final Set<String> missing;
+    try {
+      projects = (await leftBehind())[name] ?? const {};
+      missing = projects.difference({for (final project in await _call(url, key, (client) => client.listProjects())) project.name});
+    } on StoreError catch (error) {
+      return MoveRefused('Storage at $url could not list its projects (${error.detail}), so nothing was changed.');
+    }
+    said.add(itsId == null
         ? 'This app never learnt which storage that was.'
-        : (itsId == identity.id ? 'It had the same ID as this one, so it is this storage or a copy of it.' : 'It had another ID than this one, so it was another storage, or this one was set up anew.');
-    return MoveAllowed(
+        : itsId == identity.id
+            ? 'It had the same ID as this one, so it is this storage or a copy of it.'
+            : 'It had another ID than this one, so it was another storage, or this one was set up anew.');
+    return TakeOverAllowed(
       address: url,
       id: identity.id,
+      isProved: isProved,
+      projects: projects,
+      missing: missing,
       question: _join([
-        if (!isProved) 'The changes were made for the storage first used at ${name.split('#').first}. $known\n\nSend them to $url? Say yes only if this is the same storage, or has taken its place.',
+        if (!isProved)
+          'The changes were made for the storage first used at ${name.split('#').first}. ${said.join(' ')}\n\n'
+              'Send them to $url? Say yes only if this is the same storage, or has taken its place. '
+              'A file that is there already is not replaced: you are asked which one to keep.',
+        if (missing.isNotEmpty) 'Not on this storage now: ${missing.join(', ')}. It will be made there again, with only the unsent files in it.',
         hidden.question,
       ]),
     );
   }
 
-  /// The storage in use takes the name [name]. Only for a [check] that was allowed, and whose question the user answered with yes.
-  Future<void> takeOver(String name, MoveAllowed check) => ApiConfig.nameStore(address: check.address, name: name, id: check.id);
+  /// The storage in use takes the name [name], and with it the changes. Only for a [check] whose question, if any, the user answered with yes.
+  /// The name comes last: stopped before that, the changes are still listed, and it can be done again.
+  Future<void> takeOver(String name, TakeOverAllowed check) async {
+    for (final project in check.missing) {
+      await _call(check.address, ApiConfig.effectiveStoreApiKey, (client) => client.createProject(project));
+    }
+    if (!check.isProved) {
+      for (final project in check.projects) {
+        await _syncStore.rebase(ServerProjectRoot(serverUrl: name, project: project));
+      }
+    }
+    await ApiConfig.nameStore(address: check.address, name: name, id: check.id, alone: !check.isProved);
+  }
 
   // ------------------------------------------------------------------------------------------ shared
 

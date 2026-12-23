@@ -184,11 +184,25 @@ class ApiConfig {
   }
 
   /// From now on the store reached at [address] is the one called [name], which has this ID. One write; the saved address does not change.
-  static Future<void> nameStore({required String address, required String name, required String id}) {
+  /// [alone]: it takes the place of the store that had the name. The other addresses of that one get another name, with the ID it had, so that
+  /// nothing of this store is sent there should it come back.
+  static Future<void> nameStore({required String address, required String name, required String id, bool alone = false}) {
     final url = withoutTrailingSlash(address);
-    return _changeStoreNames(() => storeNameOf(url) == name && _storeIds[name] == id
-        ? null
-        : (at: {..._storeNames, url: name}, ids: {..._storeIds, name: id}));
+    return _changeStoreNames(() {
+      final others = alone ? [for (final other in storeAddressesOf(name)) if (other != url) other] : const <String>[];
+      if (others.isEmpty && storeNameOf(url) == name && _storeIds[name] == id) return null;
+      final names = {..._storeNames, url: name};
+      final ids = {..._storeIds, name: id};
+      for (final other in others) {
+        var i = 1;
+        while (storeNames.contains('$other#before$i')) {
+          i++;
+        }
+        names[other] = '$other#before$i';
+        if (_storeIds[name] case final before?) ids['$other#before$i'] = before;
+      }
+      return (at: names, ids: ids);
+    });
   }
 
   /// One change at a time, each made from what the one before it left: the home screen may learn an ID while an address is being saved.

@@ -202,13 +202,16 @@ class ProjectSyncState {
 
 /// A project with something on this device that the store may not have ([SyncStore.unsent]).
 class UnsentProject {
-  const UnsentProject(this.key, this.root);
+  const UnsentProject(this.key, this.root, {this.hasQueue = true});
 
   /// Its folder's name.
   final String key;
 
   /// Null when its record does not say (one last written before records did).
   final ServerProjectRoot? root;
+
+  /// Whether a save waits to be sent. False: only copies kept after Take theirs, which the next sync drops.
+  final bool hasQueue;
 }
 
 /// Reads and writes a project's [ProjectSyncState] and the bytes of its queued saves and kept "mine" copies.
@@ -289,18 +292,46 @@ class SyncStore {
           root = ServerProjectRoot(serverUrl: store, project: project);
         }
         final state = ProjectSyncState.fromJson(json);
-        return state.queue.isEmpty && state.mine.isEmpty ? null : UnsentProject(p.basename(dir.path), root);
+        return state.queue.isEmpty && state.mine.isEmpty ? null : UnsentProject(p.basename(dir.path), root, hasQueue: state.queue.isNotEmpty);
       } on FormatException {
         // Damaged: look for the bytes themselves.
       } on TypeError {
         // The same.
+      } on FileSystemException {
+        // The same: not text any more, or not readable.
       }
     }
-    for (final kind in const ['queue', 'mine']) {
-      final bytes = Directory(p.join(dir.path, kind));
-      if (await bytes.exists() && !await bytes.list().isEmpty) return UnsentProject(p.basename(dir.path), root);
+    try {
+      for (final kind in const ['queue', 'mine']) {
+        final bytes = Directory(p.join(dir.path, kind));
+        if (await bytes.exists() && !await bytes.list().isEmpty) return UnsentProject(p.basename(dir.path), root);
+      }
+    } on FileSystemException {
+      return UnsentProject(p.basename(dir.path), root); // One folder that cannot be read must not hide the others.
     }
     return null;
+  }
+
+  /// [root]'s unsent saves will go to another store than they were made for. The versions they are based on mean nothing there, and could
+  /// match by chance and replace a file unseen: so each becomes a new file, and is asked about when the store has one at that path.
+  Future<void> rebase(ServerProjectRoot root) async {
+    _loaded.remove(root.persistedKey);
+    final state = await load(root);
+    if (state.queue.isNotEmpty) {
+      for (final saved in state.queue.values) {
+        saved
+          ..baseVersion = null
+          ..clash = null
+          ..reconciled = null;
+      }
+      state
+        ..tree.clear()
+        ..bases.clear()
+        ..uploadSessions.clear()
+        ..cursor = null;
+      await save(root);
+    }
+    _loaded.remove(root.persistedKey);
   }
 
   /// Whether [unsent] is [root]'s.

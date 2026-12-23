@@ -159,7 +159,7 @@ class _StorageScreenState extends State<StorageScreen> {
             return (text: why, isError: true);
           case MoveAllowed(question: final question):
             if (question != null && await _askFirst(question, canKeepApart: false) != true) return (text: 'Nothing was changed.', isError: false);
-            await _mover.takeOver(name, check);
+            await _mover.takeOver(name, check as TakeOverAllowed);
             return (text: 'Done. Open each project to send its changes.', isError: false);
         }
       });
@@ -281,11 +281,11 @@ class _StorageScreenState extends State<StorageScreen> {
                         ? 'This device also holds unsent changes from an older version of the app, which did not note the storage they are for. '
                             'If you used another address before, type it under Advanced and save.'
                         : 'This device also holds unsent changes for storage first used at ${name.split('#').first}: ${projects.join(', ')}. '
-                            'They are kept, and are not sent to the storage in use now.',
+                            '${ApiConfig.storeUrl.isEmpty ? 'They are kept until that address is used again.' : 'They are kept, and are not sent to the storage in use now.'}',
                     key: ValueKey('store-left-behind-$name'),
                     style: home.caption(size: 12, color: home.accent),
                   ),
-                  if (name.isNotEmpty)
+                  if (name.isNotEmpty && ApiConfig.storeUrl.isNotEmpty)
                     Align(
                       alignment: Alignment.centerLeft,
                       child: TextButton(
