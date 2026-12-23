@@ -8,7 +8,7 @@ from fastapi import APIRouter, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 
-from app.slicer import engine, jobs, settings
+from app.slicer import engine, jobs, more_settings, profiles, settings
 from app.slicer.errors import SlicerError
 
 _MAX_REQUEST_BYTES = 1024 * 1024
@@ -61,14 +61,10 @@ def printers() -> list[dict]:
     return [{"id": p.id, "maker": p.maker, "name": p.name, "nozzle_mm": p.nozzle_mm, "checked": p.checked} for p in found]
 
 
-@router.get("/printers/{printer_id}")
-def printer(printer_id: str) -> dict:
-    try:
-        library = get_slicer().library
-        p = library.printer(printer_id)
-        qualities, default = library.qualities(p)
-    except SlicerError as exc:
-        raise exc.http() from None
+def _printer(library: profiles.Library, given) -> dict:
+    p = library.printer(given)
+    qualities, default = library.qualities(p)
+    machine = library.machine(p)
     return {
         "id": p.id,
         "maker": p.maker,
@@ -80,37 +76,64 @@ def printer(printer_id: str) -> dict:
         "max_nozzle_c": p.limits.max_nozzle_c,
         "max_bed_c": p.limits.max_bed_c,
         "limits_confirmed": p.limits.confirmed,
+        "max_speed_mm_s": settings.number(machine.get("machine_max_speed_x")) or 500,
+        "max_acceleration_mm_s2": more_settings.highest_acceleration(machine),
         "qualities": [{"id": q.id, "name": q.name, "layer_height_mm": q.layer_height_mm} for q in qualities],
         "default_quality": default,
     }
 
 
-@router.get("/printers/{printer_id}/filaments")
-def filaments(printer_id: str) -> list[dict]:
+def _filaments(library: profiles.Library, given) -> list[dict]:
+    found = library.filaments(library.printer(given))
+    return [{"id": f.id, "name": f.name, "type": f.type, "nozzle_low_c": f.nozzle_low_c, "nozzle_high_c": f.nozzle_high_c} for f in found]
+
+
+def _defaults(library: profiles.Library, printer, filament, quality) -> dict:
+    p = library.printer(printer)
+    chosen = jobs.chosen_profiles(library, p, library.filament(p, filament), library.quality(p, quality))
+    usual = settings.defaults(chosen)
+    fastest = settings.fastest_mm_s(chosen.machine, usual)
+    return {
+        "settings": usual.agreed(),
+        "more": more_settings.offered(chosen, more_settings.room_of(p, chosen.machine, fastest)),
+        "wall_line_mm": settings.wall_line_mm(chosen.process, p.nozzle_mm),
+        "filament_g_cm3": settings.number(chosen.filament.get("filament_density")) or 1.24,
+        "max_flow_mm3_s": settings.number(chosen.filament.get("filament_max_volumetric_speed")) or None,  # Orca slows down to it by itself
+        "max_speed_mm_s": fastest,
+    }
+
+
+def _from_library(work) -> dict | list:
     try:
-        library = get_slicer().library
-        found = library.filaments(library.printer(printer_id))
+        return work(get_slicer().library)
     except SlicerError as exc:
         raise exc.http() from None
-    return [{"id": f.id, "name": f.name, "type": f.type, "nozzle_low_c": f.nozzle_low_c, "nozzle_high_c": f.nozzle_high_c} for f in found]
+
+
+@router.get("/printers/{printer_id}")
+def printer(printer_id: str) -> dict:
+    return _from_library(lambda library: _printer(library, printer_id))
+
+
+@router.get("/printers/{printer_id}/filaments")
+def filaments(printer_id: str) -> list[dict]:
+    return _from_library(lambda library: _filaments(library, printer_id))
+
+
+@router.get("/printers/{printer_id}/code")
+def code(printer_id: str) -> dict:
+    """The maker's own start and end code as it is in Orca, to be shown to somebody who bases a printer on this one."""
+
+    def read(library: profiles.Library) -> dict:
+        machine = library.machine(library.printer(printer_id))
+        return {end: profiles.first_text(machine.get(f"machine_{end}_gcode")) for end in ("start", "end")}
+
+    return _from_library(read)
 
 
 @router.get("/defaults")
 def defaults(printer: str = "", filament: str = "", quality: str = "") -> dict:
-    try:
-        library = get_slicer().library
-        p = library.printer(printer)
-        profiles = jobs.chosen_profiles(library, p, library.filament(p, filament), library.quality(p, quality))
-        chosen = settings.defaults(profiles)
-    except SlicerError as exc:
-        raise exc.http() from None
-    return {
-        "settings": asdict(chosen),
-        "wall_line_mm": settings.wall_line_mm(profiles.process, p.nozzle_mm),
-        "filament_g_cm3": settings.number(profiles.filament.get("filament_density")) or 1.24,
-        "max_flow_mm3_s": settings.number(profiles.filament.get("filament_max_volumetric_speed")) or None,  # Orca slows down to it by itself
-        "max_speed_mm_s": settings.fastest_mm_s(profiles.machine, chosen),
-    }
+    return _from_library(lambda library: _defaults(library, printer, filament, quality))
 
 
 async def _read_body(request: Request, most: int, write) -> None:
@@ -167,6 +190,30 @@ async def _answer(request: Request, work):
         return await run_in_threadpool(work, slicer, await read_json(request))
     except SlicerError as exc:
         raise exc.http() from None
+
+
+def _asked(order) -> dict:
+    if not isinstance(order, dict):
+        raise SlicerError("bad_request", "The request is not in a form the slicer can read.")
+    return order
+
+
+# The same three for a printer or filament of the user's own, which is sent whole.
+
+
+@router.post("/printer")
+async def printer_of_ones_own(request: Request) -> dict:
+    return await _answer(request, lambda slicer, asked: _printer(slicer.library, _asked(asked).get("printer")))
+
+
+@router.post("/filaments")
+async def filaments_of_ones_own(request: Request) -> list[dict]:
+    return await _answer(request, lambda slicer, asked: _filaments(slicer.library, _asked(asked).get("printer")))
+
+
+@router.post("/defaults")
+async def defaults_of_ones_own(request: Request) -> dict:
+    return await _answer(request, lambda slicer, asked: _defaults(slicer.library, *(_asked(asked).get(k) for k in ("printer", "filament", "quality"))))
 
 
 @router.post("/jobs")

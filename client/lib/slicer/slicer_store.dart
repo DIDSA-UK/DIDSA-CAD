@@ -1,9 +1,12 @@
-/// What the slicer remembers on this device: the last printer, filament and settings, filament prices, and what has been printed before.
+/// What the slicer remembers on this device: the last printer, filament and settings, the user's own printers and filaments, filament prices,
+/// and what has been printed before.
 library;
 
 import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'my_profiles.dart';
 
 class SlicerChoice {
   const SlicerChoice({this.printer, this.filament, this.quality, this.changed = const {}, this.rung = 0, this.matters});
@@ -26,6 +29,8 @@ class SlicerStore {
   static const currencyKey = 'slicer_currency';
   static const savedKey = 'slicer_saved_with';
   static const printKey = 'slicer_open_print';
+  static const ownPrintersKey = 'slicer_my_printers';
+  static const ownFilamentsKey = 'slicer_my_filaments';
   static const defaultCurrency = '£';
 
   SharedPreferences? _prefs;
@@ -71,6 +76,41 @@ class SlicerStore {
     if (id == openPrint) return;
     await (id == null ? _prefs?.remove(printKey) : _prefs?.setString(printKey, id));
   }
+
+  /// The user's own, in the order they were made.
+  List<MyPrinter> get myPrinters => _mine(ownPrintersKey, MyPrinter.fromJson).$1;
+  List<MyFilament> get myFilaments => _mine(ownFilamentsKey, MyFilament.fromJson).$1;
+
+  /// And the lines that cannot be read, or that say what no printer may do: never used, but not thrown away.
+  (List<T>, List<String>) _mine<T extends MyProfile>(String key, T Function(Map<String, dynamic>) read) {
+    final all = <T>[], others = <String>[];
+    for (final line in _prefs?.getStringList(key) ?? const <String>[]) {
+      try {
+        all.add(read(jsonDecode(line) as Map<String, dynamic>));
+      } catch (_) {
+        others.add(line);
+      }
+    }
+    return (all, others);
+  }
+
+  Future<void> _setMine<T extends MyProfile>(String key, T Function(Map<String, dynamic>) read, List<T> Function(List<T>) change) async {
+    final (all, others) = _mine(key, read);
+    await _prefs?.setStringList(key, [for (final one in change(all)) jsonEncode(one.toJson()), ...others]);
+  }
+
+  static List<T> _with<T extends MyProfile>(List<T> all, T one) => all.any((o) => o.id == one.id) ? [for (final o in all) o.id == one.id ? one : o] : [...all, one];
+
+  /// Adds it, or puts it in the place of the one with the same id.
+  Future<void> keepMine(MyProfile one) => switch (one) {
+        MyPrinter() => _setMine(ownPrintersKey, MyPrinter.fromJson, (all) => _with(all, one)),
+        MyFilament() => _setMine(ownFilamentsKey, MyFilament.fromJson, (all) => _with(all, one)),
+      };
+
+  Future<void> dropMine(MyProfile one) => switch (one) {
+        MyPrinter() => _setMine(ownPrintersKey, MyPrinter.fromJson, (all) => [...all.where((o) => o.id != one.id)]),
+        MyFilament() => _setMine(ownFilamentsKey, MyFilament.fromJson, (all) => [...all.where((o) => o.id != one.id)]),
+      };
 
   /// The price of a kilogram, or null when it is not known. [wasAsked] is true once the user has answered, even with "not now".
   double? price(String filament) => (_map(pricesKey)[filament] as num?)?.toDouble();

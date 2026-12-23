@@ -268,6 +268,8 @@ So the app checks everything itself, whichever engine is used and wherever the p
 2. **After slicing,** the G-code is read back: it homes first, stays inside the printer, never goes over temperature, and turns the heaters off at the end.
    A failure blocks Save and says why.
 
+**Since G1** the check also follows chamber heaters (80 °C at most, off at the end), refuses the heating commands it does not follow (`M568`, `M303`), and for a printer of the user's own holds every move to that printer's highest speed, and its base's start and end code to the user's plate.
+
 These lower the risk; they do not make an unknown profile safe. The first print on any new profile should be watched, and the app should say so.
 
 ## 8. Profiles
@@ -275,6 +277,8 @@ These lower the risk; they do not make an unknown profile safe. The first print 
 - **Stored on the device:** the offline pack (read-only) and **My printers / My filaments**, which can be exported and shared. With a server connected, Orca's
   list is added to the choices.
 - **Kept as differences:** a user or AI profile is "based on X, with these changes", so it stays small, readable and reversible.
+- **As built (G1, 23 Dec 2026):** an own printer sets size, shape, height, nozzle, zero point, highest temperatures, speed and acceleration, and is kept only once the user has confirmed the size and the temperatures. The start and end code is the base's, is shown, and cannot be changed. Nothing goes above 300 °C (nozzle) or 120 °C (plate), whoever asks.
+  They are sent whole with each job; the server keeps none.
 - **What ships offline:** the Ender-3 V2 Neo first, tested on the real machine. Then a dozen or so popular printers, clearly marked **not yet tested** until someone
   has printed with them. Bambu Lab, Creality, Elegoo and Anycubic cover most of what is sold (section 3).
 - **Everything else** starts from the nearest printer or a generic one, by hand or by AI.

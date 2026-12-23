@@ -147,6 +147,7 @@ def test_only_filaments_within_the_limits(orca):
 def test_defaults(orca):
     o = order()
     found = client.get("/slicer/defaults", params={k: o[k] for k in ("printer", "filament", "quality")}).json()
+    assert found.pop("more")  # in test_slicer_custom
     assert found == {
         "settings": {"layer_height_mm": 0.2, "speed_mm_s": 50, "walls": 3, "infill_percent": 15, "nozzle_c": 200, "bed_c": 60, "supports": "off", "bed_grip": "auto"},
         "wall_line_mm": 0.42,

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../layout/adaptive_sheet.dart';
 import '../layout/layout_mode.dart';
+import 'my_profiles.dart';
 import 'slicer_api.dart';
 import 'slicer_controller.dart';
 import 'slicer_format.dart';
@@ -20,13 +21,16 @@ const String kNotCheckable = "We can't fully check this printer's file";
 
 /// A long list with a search box above it.
 class _SearchList<T> extends StatefulWidget {
-  const _SearchList({required this.title, required this.hint, required this.all, required this.text, required this.line});
+  const _SearchList({required this.title, required this.hint, required this.all, required this.text, required this.line, this.own});
 
   final String title;
   final String hint;
   final List<T> all;
   final String Function(T) text;
   final Widget Function(BuildContext, T) line;
+
+  /// The way to the user's own, and what it is called. Null when there is none.
+  final String? own;
 
   @override
   State<_SearchList<T>> createState() => _SearchListState<T>();
@@ -58,6 +62,15 @@ class _SearchListState<T> extends State<_SearchList<T>> {
                   onChanged: (query) => setState(() => _found = search(widget.all, query, widget.text)),
                 ),
               ),
+              if (widget.own case final own?)
+                ListTile(
+                  key: const ValueKey('picker-own'),
+                  leading: const Icon(Icons.edit_note),
+                  title: Text(own),
+                  subtitle: const Text('Add, change or share'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).pop(kOpenMine),
+                ),
               Expanded(
                 child: _found.isEmpty
                     ? const Center(child: Text('Nothing matches. Try fewer words.'))
@@ -71,16 +84,24 @@ class _SearchListState<T> extends State<_SearchList<T>> {
   }
 }
 
-Future<String?> pickPrinter(BuildContext context, {required List<PrinterSummary> printers, String? chosen}) => showAdaptiveSheet<String>(
+/// The answer of [pickPrinter] and [pickFilament] for "show me my own". No id has a space in it.
+const String kOpenMine = 'open mine';
+
+/// "Based on Acme Boxy". Null for one of the server's.
+String? _basedOn(MyProfile? own) => own == null ? null : ['Yours', if (own.baseName.isNotEmpty) 'based on ${printerDisplayName(own.baseName)}'].join(', ');
+
+/// An id, or [kOpenMine]. The user's own, [mine], come first.
+Future<String?> pickPrinter(BuildContext context, {required List<PrinterSummary> printers, List<MyPrinter> mine = const [], String? chosen, bool offersOwn = false}) => showAdaptiveSheet<String>(
       context: context,
       isScrollControlled: true,
       builder: (context) => _SearchList<PrinterSummary>(
         title: 'Printer',
         hint: 'Maker, model or nozzle size',
-        all: printers,
+        own: offersOwn ? 'My printers' : null,
+        all: [for (final own in mine) PrinterSummary.own(own, printers.where((p) => p.id == own.base).firstOrNull), ...printers],
         text: (p) => '${p.maker} ${p.name}',
         line: (context, p) {
-          final notes = [if (!isTestedPrinter(p.name)) kNotTested, if (!p.checked) kNotCheckable];
+          final notes = [if (_basedOn(p.own) case final own?) own, if (p.own != null || !isTestedPrinter(p.name)) kNotTested, if (!p.checked) kNotCheckable];
           return ListTile(
             key: ValueKey('printer-${p.id}'),
             title: Text(printerDisplayName(p.name)),
@@ -93,18 +114,20 @@ Future<String?> pickPrinter(BuildContext context, {required List<PrinterSummary>
       ),
     );
 
-Future<String?> pickFilament(BuildContext context, {required List<Filament> filaments, String? chosen}) => showAdaptiveSheet<String>(
+/// An id, or [kOpenMine].
+Future<String?> pickFilament(BuildContext context, {required List<Filament> filaments, String? chosen, bool offersOwn = false}) => showAdaptiveSheet<String>(
       context: context,
       isScrollControlled: true,
       builder: (context) => _SearchList<Filament>(
         title: 'Filament',
         hint: 'Maker or type, such as PLA or PETG',
-        all: filaments,
+        own: offersOwn ? 'My filaments' : null,
+        all: [...filaments.where((f) => f.own != null), ...filaments.where((f) => f.own == null)],
         text: (f) => '${f.type} ${f.name}',
         line: (context, f) => ListTile(
           key: ValueKey('filament-${f.id}'),
           title: Text(f.name),
-          subtitle: Text([f.type, if (nozzleRange(f) case final range?) 'nozzle $range'].join(' · ')),
+          subtitle: Text([if (_basedOn(f.own) case final own?) own, f.type, if (nozzleRange(f) case final range?) 'nozzle $range'].join(' · ')),
           selected: f.id == chosen,
           trailing: f.id == chosen ? const Icon(Icons.check) : null,
           onTap: () => Navigator.of(context).pop(f.id),
@@ -275,7 +298,7 @@ class _NumberDialogState extends State<_NumberDialog> {
 }
 
 /// Asks for one of a few words, each with a line on what it does.
-Future<String?> pickWord(BuildContext context, {required String title, required String chosen, required List<({String value, String label, String help})> words}) =>
+Future<String?> pickWord(BuildContext context, {required String title, String about = '', required String chosen, required List<({String value, String label, String help})> words}) =>
     showAdaptiveSheet<String>(
       context: context,
       isScrollControlled: true,
@@ -286,11 +309,12 @@ Future<String?> pickWord(BuildContext context, {required String title, required 
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 4), child: Text(title, style: Theme.of(context).textTheme.titleLarge)),
+              if (about.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 4), child: Text(about)),
               for (final word in words)
                 ListTile(
                   key: ValueKey('word-${word.value}'),
                   title: Text(word.label),
-                  subtitle: Text(word.help),
+                  subtitle: word.help.isEmpty ? null : Text(word.help),
                   selected: word.value == chosen,
                   trailing: word.value == chosen ? const Icon(Icons.check) : null,
                   onTap: () => Navigator.of(context).pop(word.value),

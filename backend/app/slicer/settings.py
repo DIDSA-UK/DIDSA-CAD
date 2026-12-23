@@ -4,11 +4,14 @@ A client's values reach Orca only from here: numbers we have checked and a few f
 """
 
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 
-from app.slicer import profiles
+from app.slicer import more_settings, profiles
 from app.slicer.errors import SlicerError
 from app.slicer.models import usable
+from app.slicer.more_settings import same_shape as _same_shape
+from app.slicer.more_settings import scaled as _scaled
+from app.slicer.more_settings import text as _text
 from app.slicer.profiles import first, number
 from app.slicer.words import BODY_MARK, END_MARK, MAKER_MARK, START_MARK
 
@@ -33,6 +36,11 @@ class Settings:
     bed_c: float
     supports: str
     bed_grip: str
+    more: dict = field(default_factory=dict)  # those of `more_settings.TABLE` that the client set, and no others
+
+    def agreed(self) -> dict:
+        """The eight that every client knows."""
+        return {name: value for name, value in asdict(self).items() if name != "more"}
 
 
 @dataclass(frozen=True)
@@ -42,6 +50,12 @@ class Profiles:
     machine: dict
     process: dict
     filament: dict
+    own_bed: tuple[float, float] | None = None  # of a filament of the user's own, where 0 is a cold bed
+
+    @property
+    def bed(self) -> tuple[float, float]:
+        """(usual, first layer)"""
+        return self.own_bed or profiles.bed_temperatures(self.filament, self.machine)
 
 
 def _with_heat(code: str, nozzle: float, bed: float) -> str:
@@ -72,7 +86,7 @@ def defaults(p: Profiles) -> Settings:
         walls=min(max(int(walls), 1), 10),
         infill_percent=min(max(infill, 0), 100),
         nozzle_c=profiles.nozzle_temperatures(p.filament)[0],
-        bed_c=profiles.bed_temperatures(p.filament, p.machine)[0],
+        bed_c=p.bed[0],
         supports="on" if first(p.process.get("enable_support")) == "1" else "off",
         bed_grip=brim,
     )
@@ -80,16 +94,7 @@ def defaults(p: Profiles) -> Settings:
 
 def wall_line_mm(process: dict, nozzle_mm: float) -> float:
     """About how thick one wall is: the mean of the outer and inner lines."""
-
-    def width(key: str) -> float:
-        for name in (key, "line_width"):
-            text = first(process.get(name))
-            value = number(text.rstrip("%"))
-            if value:
-                return value * nozzle_mm / 100 if text.endswith("%") else value
-        return nozzle_mm * 1.125
-
-    return round((width("outer_wall_line_width") + width("inner_wall_line_width")) / 2, 3)
+    return round(sum(more_settings.line_mm(process, key, nozzle_mm) for key in ("outer_wall_line_width", "inner_wall_line_width")) / 2, 3)
 
 
 def fastest_mm_s(machine: dict, base: Settings) -> float:
@@ -97,18 +102,18 @@ def fastest_mm_s(machine: dict, base: Settings) -> float:
     return max(number(machine.get("machine_max_speed_x")) or 500, base.speed_mm_s)
 
 
-def read(given, base: Settings, printer, machine: dict) -> Settings:
+def read(given, base: Settings, printer, p: Profiles) -> Settings:
     """The client's settings, checked, over the defaults."""
     if not isinstance(given, dict):
         raise SlicerError("out_of_range", "The settings are not in a form the slicer can read.", "settings")
-    known = asdict(base)
+    known = base.agreed()
     for name in given:
-        if name not in known:
+        if name not in known and name not in more_settings.TABLE:
             raise SlicerError("unknown_setting", "The slicer does not have one of these settings.", str(name)[:60])
 
     ranges = {
         "layer_height_mm": (min(0.04, base.layer_height_mm), max(round(printer.nozzle_mm * 0.8, 3), base.layer_height_mm), "mm"),
-        "speed_mm_s": (min(5, base.speed_mm_s), fastest_mm_s(machine, base), "mm/s"),
+        "speed_mm_s": (min(5, base.speed_mm_s), fastest_mm_s(p.machine, base), "mm/s"),
         "walls": (1, 10, "walls"),
         "infill_percent": (0, 100, "%"),
         "nozzle_c": (COLDEST_NOZZLE_C, printer.limits.max_nozzle_c, "C"),
@@ -117,7 +122,9 @@ def read(given, base: Settings, printer, machine: dict) -> Settings:
     words = {"supports": _SUPPORTS, "bed_grip": _BRIM}
     out = dict(known)
     for name, value in given.items():
-        label = name.rsplit("_", 1)[0].replace("_", " ") if name in ranges and name != "walls" else name.replace("_", " ")
+        if name not in known:
+            continue
+        label = more_settings.label(name)[0]
         if name in words:
             if not isinstance(value, str) or value not in words[name]:
                 raise SlicerError("out_of_range", f"The {label} setting must be one of: {', '.join(words[name])}.", name)
@@ -132,34 +139,18 @@ def read(given, base: Settings, printer, machine: dict) -> Settings:
         if not low <= value <= high:
             raise SlicerError("out_of_range", f"The {label} must be between {low:g} and {high:g} {unit}.", name)
         out[name] = int(value) if name == "walls" else float(value)
-    return Settings(**out)
+    return Settings(**out, more=more_settings.read(given, p, more_settings.room_of(printer, p.machine, fastest_mm_s(p.machine, base)), out["layer_height_mm"]))
 
 
-def _text(value: float) -> str:
-    return f"{value:.6f}".rstrip("0").rstrip(".")
-
-
-def _scaled(value, factor: float):
-    """A speed, or one for each nozzle. A percentage follows another speed by itself."""
-    if isinstance(value, list):
-        return [_scaled(v, factor) for v in value]
-    speed = number(value)
-    return value if speed is None else _text(speed * factor)
-
-
-def _same_shape(old, value: str):
-    return [value] * max(len(old), 1) if isinstance(old, list) else value
-
-
-def _heaters_off(end_code: str) -> list[str]:
+def _heaters_off(end_code: str, chamber: bool) -> list[str]:
     """What the maker's end code leaves out. Over forty profiles (Flashforge's, for one) rely on the printer to turn its bed off."""
     if re.search(r"^\s*TURN_OFF_HEATERS\b", end_code, re.M):
         return []
-    return [f"{word} S0" for word in ("M104", "M140") if not re.search(rf"^[^;\n]*\b{word}\b[^;\n]*\bS0\b", end_code, re.M)]
+    return [f"{word} S0" for word in ("M104", "M140", *(("M141",) if chamber else ())) if not re.search(rf"^[^;\n]*\b{word}\b[^;\n]*\bS0\b", end_code, re.M)]
 
 
 def build(p: Profiles, chosen: Settings, limits) -> Profiles:
-    """The profiles Orca gets: the maker's, with the chosen settings written in."""
+    """The profiles Orca gets: the maker's, with the chosen settings written in. Nothing may be written as empty text: Orca crashes on it."""
     machine, process, filament = dict(p.machine), dict(p.process), dict(p.filament)
 
     process["layer_height"] = _text(chosen.layer_height_mm)
@@ -170,20 +161,31 @@ def build(p: Profiles, chosen: Settings, limits) -> Profiles:
     process["brim_type"] = _BRIM[chosen.bed_grip]
     if chosen.bed_grip == "on" and not (number(process.get("brim_width")) or 0) > 0:
         process["brim_width"] = str(_BRIM_MM)  # many profiles say 0, and then there would be none
-    usual_speed = _speed(process)
+    usual_speed, fastest = _speed(process), fastest_mm_s(machine, chosen)
     if usual_speed and usual_speed != chosen.speed_mm_s:
         for key in _SCALED_SPEEDS:
             if key in process:
-                process[key] = _scaled(process[key], chosen.speed_mm_s / usual_speed)
+                process[key] = _scaled(process[key], chosen.speed_mm_s / usual_speed, fastest)
     process["sparse_infill_speed"] = _same_shape(process.get("sparse_infill_speed"), _text(chosen.speed_mm_s))
+    more_settings.write_process(process, chosen.more, fastest, more_settings.highest_acceleration(machine))
+    more_settings.write_filament(filament, chosen.more)
+    if process["enable_support"] == "1":  # Orca stops at a branch thinner than the line it is drawn with, as any is with a wide nozzle
+        line = more_settings.line_mm(process, "support_line_width", number(first(machine.get("nozzle_diameter"))) or 0.4)
+        for key, usual, least in (("tree_support_tip_diameter", 0.8, line), ("tree_support_branch_diameter", 5, 2 * line), ("tree_support_branch_diameter_organic", 2, 2 * line)):
+            if (number(first(process.get(key))) or usual) < least:
+                process[key] = _same_shape(process.get(key), _text(least))
     process.pop("post_process", None)  # programs to run on the file: never
 
     usual, start = profiles.nozzle_temperatures(p.filament)
     first_layer_nozzle = min(max(chosen.nozzle_c + start - usual, COLDEST_NOZZLE_C), limits.max_nozzle_c)
     filament["nozzle_temperature"] = _same_shape(filament.get("nozzle_temperature"), _text(round(chosen.nozzle_c)))
     filament["nozzle_temperature_initial_layer"] = _same_shape(filament.get("nozzle_temperature_initial_layer"), _text(round(first_layer_nozzle)))
-    usual, start = profiles.bed_temperatures(p.filament, p.machine)
-    first_layer_bed = min(max(chosen.bed_c + start - usual, 0), limits.max_bed_c) if chosen.bed_c else 0
+    usual, start = p.bed
+    if chosen.bed_c == usual:
+        first_layer_bed = start
+    else:  # as much warmer than the rest as it was, and cold if it was
+        first_layer_bed = 0 if not chosen.bed_c or (usual and not start) else chosen.bed_c + (start - usual if usual else 0)
+    first_layer_bed = min(max(first_layer_bed, 0), limits.max_bed_c)
     for key in profiles.PLATE_KEYS:  # the same on every kind of plate, and the plate named, so it cannot matter which one Orca takes
         filament[key] = _same_shape(filament.get(key), _text(round(chosen.bed_c)))
         filament[f"{key}_initial_layer"] = _same_shape(filament.get(f"{key}_initial_layer"), _text(round(first_layer_bed)))
@@ -204,6 +206,8 @@ def build(p: Profiles, chosen: Settings, limits) -> Profiles:
         code = profiles.first_text(machine.get(key))
         if re.search(r"^\s*G[0-3]\b", code, re.M):
             machine[key] = f"{MAKER_MARK}\n{code}\n{BODY_MARK}"
+    heats = [machine["machine_start_gcode"], filament["filament_start_gcode"][0]]
+    chamber = first(filament.get("activate_chamber_temp_control")) == "1" or any(re.search(r"^[^;\n]*\bM1[49]1\b", c, re.M) for c in heats)
     code = profiles.first_text(machine.get("machine_end_gcode"))
-    machine["machine_end_gcode"] = "\n".join([END_MARK, code, *_heaters_off(code)])
+    machine["machine_end_gcode"] = "\n".join([END_MARK, code, *_heaters_off(code, chamber)])
     return Profiles(machine, process, filament)

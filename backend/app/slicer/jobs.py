@@ -93,8 +93,9 @@ class Order:
 def chosen_profiles(library: Library, printer: Printer, filament: Filament, quality: Quality) -> settings.Profiles:
     return settings.Profiles(
         machine=library.machine(printer),
-        process=library.flatten(printer.maker_key, "process", quality.key),
-        filament=library.flatten(filament.maker_key, "filament", filament.key),
+        process=library.process(printer, quality.key),
+        filament=library.filament_profile(printer, filament),
+        own_bed=library.own_bed(printer, filament),
     )
 
 
@@ -282,7 +283,7 @@ class Slicer:
         filament = self.library.filament(printer, request.get("filament"))
         quality = self.library.quality(printer, request.get("quality"))
         profiles = chosen_profiles(self.library, printer, filament, quality)
-        chosen = settings.read(request.get("settings") or {}, settings.defaults(profiles), printer, profiles.machine)
+        chosen = settings.read(request.get("settings") or {}, settings.defaults(profiles), printer, profiles)
         ready = settings.build(profiles, chosen, printer.limits)
 
         items = request.get("items")
@@ -593,6 +594,8 @@ class Slicer:
                 excluded=printer.excluded,
                 klipper_like=printer.klipper_like,
                 macros_expected=not printer.checked,
+                fastest=printer.custom.max_speed_mm_s if printer.custom else None,
+                strict=printer.other_plate,
                 tick=tick,
             )
         if report.problems:
@@ -683,11 +686,13 @@ def _skirt_mm(process: dict) -> float:
     loops = settings.number(process.get("skirt_loops"), 1) or 0
     if not loops:
         return 0.0
-    room = (settings.number(process.get("skirt_distance"), 2) or 0) + loops + 0.5
+    room = (settings.number(process.get("skirt_distance"), 2) or 0) + loops * max(settings.number(process.get("initial_layer_line_width"), 0) or 0, 1) + 0.5
     if process["brim_type"] == "auto_brim":
         room += _WIDEST_AUTO_BRIM_MM  # Orca picks the width itself, whatever the profile says
     elif process["brim_type"] != "no_brim":
         room += settings.number(process.get("brim_width"), 0) or 0
+    if process["brim_type"] != "no_brim":
+        room += max(settings.number(process.get("brim_object_gap"), 0) or 0, 0)
     return room + (10 if process["enable_support"] == "1" else 0)
 
 

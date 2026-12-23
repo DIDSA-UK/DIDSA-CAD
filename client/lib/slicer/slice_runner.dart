@@ -101,8 +101,8 @@ class SliceRunner {
   /// The result. Throws a [SlicerApiException] when there is none, and [SliceStopped] when [run] was stopped.
   Future<SliceResult> slice(
     SliceRun run, {
-    required String printer,
-    required String filament,
+    required Object printer,
+    required Object filament,
     required String quality,
     required Map<String, Object> settings,
     required List<({PlatePart part, List<double> rows})> items,
