@@ -39,7 +39,8 @@ PROFILES = {
     "filament": [
         {"name": "Plastic @Square", "instantiation": "true", "compatible_printers": ["Square 0.4"], "filament_type": ["PLA"], "nozzle_temperature": ["200"],
          "nozzle_temperature_initial_layer": ["205"], "nozzle_temperature_range_low": ["190"], "nozzle_temperature_range_high": ["230"],
-         "hot_plate_temp": ["60"], "hot_plate_temp_initial_layer": ["65"], "cool_plate_temp": ["35"], "filament_density": ["1.25"]},
+         "hot_plate_temp": ["60"], "hot_plate_temp_initial_layer": ["65"], "cool_plate_temp": ["35"], "filament_density": ["1.25"],
+         "filament_max_volumetric_speed": ["12"]},
         {"name": "Too hot", "instantiation": "true", "compatible_printers": ["Square 0.4"], "filament_type": ["PA-CF"], "nozzle_temperature": ["290"]},
         {"name": "Hot first layer", "instantiation": "true", "compatible_printers": ["Square 0.4"], "nozzle_temperature": ["250"],
          "nozzle_temperature_initial_layer": ["270"]},

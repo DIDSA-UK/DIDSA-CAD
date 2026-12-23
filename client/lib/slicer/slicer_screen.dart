@@ -20,12 +20,15 @@ import 'about_screen.dart';
 import 'part_placement.dart';
 import 'plate_geometry.dart';
 import 'plate_view.dart';
+import 'print_warnings.dart';
 import 'slicer_api.dart';
 import 'slicer_controller.dart';
 import 'slicer_files.dart';
 import 'slicer_format.dart';
 import 'slicer_part.dart';
 import 'slicer_pickers.dart';
+import 'warning_widgets.dart';
+import 'ways_up_sheet.dart';
 
 class SlicerScreen extends StatefulWidget {
   const SlicerScreen({super.key, this.httpClient, this.controller, this.pickModel, this.saveFile, this.shareFile, this.now = DateTime.now});
@@ -48,6 +51,9 @@ class _SlicerScreenState extends State<SlicerScreen> {
 
   /// Runs for a moment after Slice: Cancel appears in its place, and the second half of a double tap must not land on it.
   Timer? _justSliced;
+
+  /// As of this build.
+  List<PrintWarning> _warnings = const [];
 
   @override
   void initState() {
@@ -255,6 +261,9 @@ class _SlicerScreenState extends State<SlicerScreen> {
   }
 
   Future<void> _keep(Future<SaveOutcome> Function(File, String) how) async {
+    final red = [for (final w in _slicer.warnings) if (w.level == WarningLevel.red) w];
+    if (red.isNotEmpty && !await askPrintAnyway(context, red)) return;
+    if (!mounted) return;
     final name = _slicer.fileName;
     final file = await _slicer.fetchFile();
     // Now, not after the dialog: a PC's save dialog leaves the app usable behind it.
@@ -316,6 +325,7 @@ class _SlicerScreenState extends State<SlicerScreen> {
     return ListenableBuilder(
       listenable: _slicer,
       builder: (context, _) {
+        _warnings = _slicer.warnings;
         final desktop = LayoutModeScope.isDesktop(context);
         final ready = _slicer.stage == SlicerStage.ready;
         final canOpen = ready && !_slicer.opening;
@@ -420,7 +430,7 @@ class _SlicerScreenState extends State<SlicerScreen> {
                   ),
                 ),
               ),
-              _resultBar(context, box.maxHeight * 0.3),
+              _resultBar(context, box.maxHeight * 0.3, cramped: cramped),
             ],
           )),
         ),
@@ -467,7 +477,7 @@ class _SlicerScreenState extends State<SlicerScreen> {
                   ),
                 ),
               ),
-              _resultBar(context, box.maxHeight * 0.4),
+              _resultBar(context, box.maxHeight * 0.4, cramped: cramped),
             ],
           ),
         ),
@@ -521,6 +531,7 @@ class _SlicerScreenState extends State<SlicerScreen> {
         key: const ValueKey('choose-filament'),
         label: 'Filament',
         value: _slicer.filament!.name,
+        level: _levelOf(kFilamentCause),
         onTap: _pickFilament,
       );
 
@@ -538,6 +549,13 @@ class _SlicerScreenState extends State<SlicerScreen> {
       );
 
   TextStyle _small(BuildContext context) => TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant);
+
+  /// The worst that is said about a setting.
+  WarningLevel? _levelOf(String cause) => _warnings.where((w) => w.causes.contains(cause)).firstOrNull?.level;
+
+  void _showWarnings() => unawaited(showWarnings(context, _slicer));
+
+  void _showWaysUp() => unawaited(showWaysUp(context, _slicer));
 
   // ---------------------------------------------------------------------------------------------- the part's tools
 
@@ -572,6 +590,13 @@ class _SlicerScreenState extends State<SlicerScreen> {
             label: Text(label),
             selected: _slicer.selected != null && _slicer.tool == tool,
             onSelected: _slicer.selected == null ? null : (_) => _slicer.chooseTool(tool),
+          ),
+        if (_slicer.offersWaysUp)
+          ActionChip(
+            key: const ValueKey('best-way-up'),
+            avatar: const Icon(Icons.threed_rotation, size: 18),
+            label: const Text('Best way up'),
+            onPressed: _slicer.canFindWaysUp ? _showWaysUp : null,
           ),
       ];
 
@@ -709,7 +734,7 @@ class _SlicerScreenState extends State<SlicerScreen> {
       label: label,
       value: value,
       changed: _slicer.isChanged(name),
-      wrong: _slicer.sliceProblem?.field == name || (name == SettingName.supports && needed == true && !_slicer.supportsOn),
+      level: _slicer.sliceProblem?.field == name ? WarningLevel.red : _levelOf(name),
       onTap: () => _edit(name),
     );
   }
@@ -728,12 +753,16 @@ class _SlicerScreenState extends State<SlicerScreen> {
         ),
       if (open != null) _Message(key: const ValueKey('open-problem'), bad: true, text: open, actions: [('OK', _slicer.dropOpenProblem)]),
       if (slice != null) _Message(key: const ValueKey('slice-problem'), bad: true, text: slice.message),
-      if (_slicer.supportsNeeded == true && !_slicer.supportsOn)
+      if (_warnings.firstOrNull case final worst? when worst.level != WarningLevel.yellow)
         _Message(
-          key: const ValueKey('supports-needed'),
-          bad: true,
-          text: 'Supports needed: part of this has nothing under it, and would be printed in the air.',
-          actions: [('Turn on', () => _slicer.setSetting(SettingName.supports, 'on'))],
+          key: ValueKey('warning-${worst.id}'),
+          level: worst.level,
+          text: '${worst.text} ${worst.cost}',
+          actions: [
+            if (worst.fix case final fix?) (fix.label, () => _slicer.setSettings(fix.changes)),
+            if (worst.causes.contains(SettingName.supports) && _slicer.canFindWaysUp) ('Try other ways up', _showWaysUp),
+            if (_warnings.length > 1) ('See all ${_warnings.length}', _showWarnings),
+          ],
         ),
       if (result != null && !result.fullyChecked)
         const _Message(
@@ -750,7 +779,7 @@ class _SlicerScreenState extends State<SlicerScreen> {
   }
 
   /// The time, weight and buttons. Large text scrolls inside [mostText], so that the buttons are always there.
-  Widget _resultBar(BuildContext context, double mostText) {
+  Widget _resultBar(BuildContext context, double mostText, {required bool cramped}) {
     final theme = Theme.of(context);
     return Container(
       decoration: BoxDecoration(border: Border(top: BorderSide(color: theme.dividerColor))),
@@ -759,6 +788,7 @@ class _SlicerScreenState extends State<SlicerScreen> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (_warnings.isNotEmpty) WorstWarning(key: const ValueKey('worst-warning'), warnings: _warnings, lines: cramped ? 1 : 2, onTap: _showWarnings),
           Row(children: [Expanded(child: ConstrainedBox(constraints: BoxConstraints(maxHeight: mostText), child: SingleChildScrollView(child: _resultText(context)))), const SizedBox(width: 8), ..._buttons()]),
           Align(
             alignment: Alignment.centerLeft,
@@ -938,7 +968,7 @@ class _Card extends StatelessWidget {
 
 /// A small box with a name and a value, to tap and change.
 class _Choice extends StatelessWidget {
-  const _Choice({super.key, required this.label, required this.value, required this.onTap, this.note, this.changed = false, this.wrong = false});
+  const _Choice({super.key, required this.label, required this.value, required this.onTap, this.note, this.changed = false, this.level});
 
   final String label;
   final String value;
@@ -946,20 +976,23 @@ class _Choice extends StatelessWidget {
 
   /// Marked with a dot: the user moved it from what the profile has.
   final bool changed;
-  final bool wrong;
+
+  /// The worst warning it causes, marked with a colour and an icon.
+  final WarningLevel? level;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final small = TextStyle(fontSize: 11, color: scheme.onSurfaceVariant);
+    final marked = level == null ? null : warningColor(context, level!);
     return Semantics(
       button: true,
-      label: '$label, $value${changed ? ', changed' : ''}${note == null ? '' : '. $note'}',
+      label: '$label, $value${changed ? ', changed' : ''}${level == null ? '' : ', ${level!.word}'}${note == null ? '' : '. $note'}',
       excludeSemantics: true,
       onTap: onTap,
       child: _Card(
-        border: wrong ? scheme.error : null,
+        border: marked,
         onTap: onTap,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -969,6 +1002,7 @@ class _Choice extends StatelessWidget {
               children: [
                 Flexible(child: Text(label, style: small, maxLines: 1, overflow: TextOverflow.ellipsis)),
                 if (changed) Padding(padding: const EdgeInsets.only(left: 4), child: Icon(Icons.circle, size: 6, color: scheme.primary)),
+                if (level != null) Padding(padding: const EdgeInsets.only(left: 4), child: Icon(warningIcon(level!), size: 12, color: marked)),
               ],
             ),
             const SizedBox(height: 2),
@@ -977,7 +1011,7 @@ class _Choice extends StatelessWidget {
               alignment: Alignment.centerLeft,
               child: ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: math.max(120, MediaQuery.sizeOf(context).width * 0.42)),
-                child: Text(value, style: TextStyle(fontWeight: FontWeight.w600, color: wrong ? scheme.error : null), maxLines: 1, overflow: TextOverflow.ellipsis),
+                child: Text(value, style: TextStyle(fontWeight: FontWeight.w600, color: level == WarningLevel.red ? marked : null), maxLines: 1, overflow: TextOverflow.ellipsis),
               ),
             ),
             if (note != null) Text(note!, style: small, maxLines: 3, overflow: TextOverflow.ellipsis),
@@ -990,15 +1024,18 @@ class _Choice extends StatelessWidget {
 
 /// Something to know, in words, with what can be done about it.
 class _Message extends StatelessWidget {
-  const _Message({super.key, required this.text, this.bad = false, this.actions = const []});
+  const _Message({super.key, required this.text, this.bad = false, this.level, this.actions = const []});
 
   final String text;
   final bool bad;
+
+  /// For a warning about the print, instead of [bad].
+  final WarningLevel? level;
   final List<(String, VoidCallback)> actions;
 
   @override
   Widget build(BuildContext context) {
-    final color = bad ? Theme.of(context).colorScheme.error : Theme.of(context).colorScheme.primary;
+    final color = level != null ? warningColor(context, level!) : bad ? Theme.of(context).colorScheme.error : Theme.of(context).colorScheme.primary;
     return Container(
       margin: const EdgeInsets.only(top: 8),
       padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
@@ -1006,7 +1043,7 @@ class _Message extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(bad ? Icons.warning_amber : Icons.info_outline, size: 20, color: color),
+          Icon(level != null ? warningIcon(level!) : bad ? Icons.warning_amber : Icons.info_outline, size: 20, color: color),
           const SizedBox(width: 10),
           Expanded(
             child: Column(

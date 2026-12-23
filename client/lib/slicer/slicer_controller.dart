@@ -8,7 +8,6 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
@@ -18,11 +17,16 @@ import '../config.dart';
 import '../mesh_viewer/mesh_viewer_preferences.dart';
 import 'part_placement.dart';
 import 'plate_geometry.dart';
+import 'print_warnings.dart';
+import 'slice_runner.dart';
 import 'slicer_api.dart';
 import 'slicer_files.dart';
 import 'slicer_format.dart';
 import 'slicer_part.dart';
 import 'slicer_store.dart';
+import 'ways_up.dart';
+
+export 'slice_runner.dart' show SlicePhase;
 
 /// Printers the owner has printed on and is happy with. All others say "Not tested by us".
 const Set<String> kTestedPrinters = {'Creality Ender-3 V2 Neo 0.4 nozzle'};
@@ -68,9 +72,6 @@ enum SlicerStage { loading, unavailable, ready }
 /// What the part's tools show. Dragging the part always moves it.
 enum PartTool { move, turn, layFlat }
 
-/// [ordering]: the server is looking the part over before it takes the job, which can take minutes for a large one.
-enum SlicePhase { idle, sending, ordering, waiting, slicing }
-
 typedef ModelLoader = Future<LoadedModel> Function({
   required String path,
   required String name,
@@ -91,31 +92,29 @@ class _Setup {
   final SlicerDefaults defaults;
 }
 
+/// Where every part stood. [supports] is there when the step also changed that setting: choosing a way up can.
+typedef _Step = ({Map<int, Placement> at, Object? supports});
+
 typedef _Wanted = ({String printer, String? filament, String? quality});
 
 class SlicerController extends ChangeNotifier {
   SlicerController({
     required this.api,
     SlicerStore? store,
-    this.pollEvery = const Duration(milliseconds: 700),
-    this.patience = const Duration(minutes: 2),
+    Duration pollEvery = const Duration(milliseconds: 700),
+    Duration patience = const Duration(minutes: 2),
     ModelLoader? loader,
     Future<Directory> Function()? temporaryFolder,
   })  : store = store ?? SlicerStore(),
+        _runner = SliceRunner(api, pollEvery: pollEvery, patience: patience),
         _loader = loader ?? loadModel,
         _temporaryFolder = temporaryFolder ?? getTemporaryDirectory;
 
   final SlicerApi api;
   final SlicerStore store;
-  final Duration pollEvery;
-
-  /// How long the server may fail to answer while a slice runs before we give up: a phone changes networks, or is put away for a while.
-  final Duration patience;
+  final SliceRunner _runner;
   final ModelLoader _loader;
   final Future<Directory> Function() _temporaryFolder;
-
-  /// And how many times at least: time also passes while the system has the app asleep, asking nothing.
-  static const int _patientTries = 8;
 
   bool _disposed = false;
   Future<Directory>? _folder;
@@ -125,6 +124,9 @@ class SlicerController extends ChangeNotifier {
   SlicerStage stage = SlicerStage.loading;
   SlicerInfo? info;
   List<PrinterSummary> printers = const [];
+
+  /// What the server says it can do. Empty when it did not say.
+  Set<String> _features = const {};
   _Setup? _setup;
   _Wanted? _wanted;
   int _setupTurn = 0;
@@ -154,10 +156,13 @@ class SlicerController extends ChangeNotifier {
       if (!ApiConfig.isConfigured) throw SlicerApiException(kNoServer);
       final about = await api.info();
       if (!about.available) throw SlicerApiException('not_installed');
+      // Only for what may be offered: a server that does not say is no reason to stop.
+      final can = await api.features().then((all) => all, onError: (_) => const <String>{});
       final found = await api.printers();
       if (_disposed || turn != _setupTurn) return;
       if (found.isEmpty) throw SlicerApiException(kBadAnswer);
       info = about;
+      _features = can;
       printers = orderedPrinters(found);
     } on SlicerApiException catch (e) {
       if (_disposed || turn != _setupTurn) return;
@@ -259,7 +264,7 @@ class SlicerController extends ChangeNotifier {
       part.placement = moved(part.placement);
     }
     for (final steps in [_undo, _redo]) {
-      steps.setAll(0, [for (final step in steps.toList()) step.map((id, p) => MapEntry(id, moved(p)))]);
+      steps.setAll(0, [for (final step in steps.toList()) (at: step.at.map((id, p) => MapEntry(id, moved(p))), supports: step.supports)]);
     }
   }
 
@@ -294,13 +299,22 @@ class SlicerController extends ChangeNotifier {
   }
 
   void setSetting(String name, Object value) {
-    if (setting(name) == value) return;
+    setSettings({name: value});
+  }
+
+  /// Several at once, as a warning's fix does.
+  void setSettings(Map<String, Object> values) {
+    final before = Map.of(_changed);
+    values.forEach(_put);
+    if (!mapEquals(before, _changed)) _afterChange();
+  }
+
+  void _put(String name, Object value) {
     if (defaultFor(name) == value) {
       _changed.remove(name);
     } else {
       _changed[name] = value;
     }
-    _afterChange();
   }
 
   void resetSetting(String name) {
@@ -326,6 +340,20 @@ class SlicerController extends ChangeNotifier {
     }
     // Also anything an older or newer app saved that this server does not have.
     _changed.removeWhere((name, value) => now.defaults.settings[name] == null || now.defaults.settings[name] == value);
+  }
+
+  /// What is likely to go wrong with what is on the screen, the worst first.
+  List<PrintWarning> get warnings {
+    final setup = _setup;
+    if (setup == null) return const [];
+    return printWarnings(
+      printer: setup.printer,
+      filament: setup.filament,
+      defaults: setup.defaults,
+      settings: settings,
+      parts: [for (final part in parts) (name: part.name, heightMm: part.topMm, narrowestMm: part.placement.foot.narrowest)],
+      supportsNeeded: supportsNeeded,
+    );
   }
 
   // ---------------------------------------------------------------------------------------------- parts
@@ -453,8 +481,8 @@ class SlicerController extends ChangeNotifier {
   /// Why the last tap on a face did nothing.
   String? toolProblem;
 
-  /// Each step holds where every part stood before it.
-  final List<Map<int, Placement>> _undo = [], _redo = [];
+  /// Each step holds how things were before it.
+  final List<_Step> _undo = [], _redo = [];
   static const int _mostSteps = 200;
 
   /// The part being dragged, and where everything stood before.
@@ -479,18 +507,19 @@ class SlicerController extends ChangeNotifier {
     if (canRedo) _step(_redo, _undo);
   }
 
-  void _step(List<Map<int, Placement>> from, List<Map<int, Placement>> to) {
-    to.add(_standing);
+  void _step(List<_Step> from, List<_Step> to) {
     final step = from.removeLast();
+    to.add((at: _standing, supports: step.supports == null ? null : setting(SettingName.supports)));
     for (final part in parts) {
-      part.placement = step[part.id] ?? part.placement;
+      part.placement = step.at[part.id] ?? part.placement;
     }
+    if (step.supports case final supports?) _put(SettingName.supports, supports);
     toolProblem = null;
     _afterChange();
   }
 
-  void _remember(Map<int, Placement> before) {
-    _undo.add(before);
+  void _remember(Map<int, Placement> before, {Object? supports}) {
+    _undo.add((at: before, supports: supports));
     if (_undo.length > _mostSteps) _undo.removeAt(0);
     _redo.clear();
   }
@@ -674,11 +703,12 @@ class SlicerController extends ChangeNotifier {
   List<Footprint> _supportsFor = const [];
   List<Footprint> get _waysUp => [for (final part in parts) part.placement.foot];
 
-  int _sliceTurn = 0;
+  SliceRun? _run;
+
+  /// The finished job that [result] is of.
   String? _jobId;
   String? _slicingWhat;
   String? _resultOf;
-  Completer<void>? _stopSending;
 
   bool get slicing => phase != SlicePhase.idle;
   bool get canSlice => stage == SlicerStage.ready && _wanted == null && parts.isNotEmpty && !slicing && !opening && !dragging && !tipping && misplaced.isEmpty;
@@ -696,129 +726,51 @@ class SlicerController extends ChangeNotifier {
         for (final part in parts) [part.id, part.rows],
       ]);
 
-  /// Every slice still on its way, stopped ones too: one whose order is being answered has a job to drop on the server.
-  Future<void> _running = Future.value();
-
-  Future<void> slice() {
-    if (!canSlice) return Future.value();
-    final run = _slice();
-    _running = Future.wait([_running, run.then((_) {}, onError: (_) {})]);
-    return run;
-  }
-
-  Future<void> _slice() async {
-    final turn = ++_sliceTurn;
+  Future<void> slice() async {
+    if (!canSlice) return;
+    final setup = _setup!;
     final what = _slicingWhat = _whatIsShown;
     final withSupports = supportsOn;
     final waysUp = _waysUp;
-    // Taken now: the part may be in the user's hand, and put back again, before the order is sent.
-    final rows = {for (final part in parts) part.id: part.rows};
+    late final SliceRun run;
+    run = _run = SliceRun(onPhase: (now) {
+      if (run.stopped) return;
+      phase = now;
+      _notify();
+    });
     final previous = _jobId;
     _jobId = null;
     result = null;
     sliceProblem = null;
     phase = SlicePhase.sending;
     _notify();
-    _forgetJob(previous);
+    _runner.forget(previous);
     try {
-      var job = await _sendAndWait(turn, rows);
-      // The server keeps a model for an hour. If it has gone, send it again without bothering the user, once.
-      if (job == null) {
-        for (final part in parts) {
-          part.modelId = null;
-        }
-        job = await _sendAndWait(turn, rows);
-        if (job == null) throw SlicerApiException('model_expired');
-      }
-      final done = job.result;
-      if (done == null) throw job.error ?? SlicerApiException(job.state == SliceJobState.cancelled ? 'unknown_job' : 'slicer_failed');
+      final done = await _runner.slice(
+        run,
+        printer: setup.printer.id,
+        filament: setup.filament.id,
+        quality: setup.quality.id,
+        settings: settings,
+        // Taken now: the part may be in the user's hand, and put back again, before the order is sent.
+        items: [for (final part in parts) (part: part, rows: part.rows)],
+      );
+      if (run.stopped) return;
       result = done;
       _resultOf = what;
       if (!withSupports || done.supportsNeeded) {
         _supportsKnown = done.supportsNeeded;
         _supportsFor = waysUp;
       }
-    } on _Overtaken {
+    } on SliceStopped {
       return;
     } on SlicerApiException catch (e) {
-      if (_disposed || turn != _sliceTurn) return;
+      if (run.stopped) return;
       sliceProblem = e;
     }
+    _jobId = run.jobId;
     phase = SlicePhase.idle;
     _notify();
-  }
-
-  /// Sends what is missing, starts the job and follows it to its end. Null when the server no longer has a model.
-  Future<SliceJob?> _sendAndWait(int turn, Map<int, List<double>> rows) async {
-    void check() {
-      if (_disposed || turn != _sliceTurn) throw const _Overtaken();
-    }
-
-    final setup = _setup!;
-    final sending = parts;
-    phase = SlicePhase.sending;
-    _notify();
-    for (final part in sending) {
-      if (part.modelId != null) continue;
-      final stop = _stopSending = Completer<void>();
-      final UploadedModel sent;
-      try {
-        sent = await api.addModel(part.model.stl, abort: stop.future);
-      } on SlicerApiException {
-        check();
-        rethrow;
-      }
-      part.modelId = sent.id;
-      check();
-    }
-    phase = SlicePhase.ordering;
-    _notify();
-    final String id;
-    try {
-      id = await api.addJob(SliceOrder(
-        printer: setup.printer.id,
-        filament: setup.filament.id,
-        quality: setup.quality.id,
-        settings: settings,
-        items: [for (final part in sending) SliceItem(modelId: part.modelId!, matrix: rows[part.id]!)],
-      ));
-    } on SlicerApiException catch (e) {
-      check();
-      if (e.code == 'model_expired') return null;
-      rethrow;
-    }
-    if (_disposed || turn != _sliceTurn) {
-      _forgetJob(id);
-      throw const _Overtaken();
-    }
-    _jobId = id;
-    var silent = 0;
-    final silence = Stopwatch();
-    while (true) {
-      try {
-        final job = await api.job(id);
-        check();
-        silent = 0;
-        silence
-          ..stop()
-          ..reset();
-        if (job.error?.code == 'model_expired') return null;
-        if (job.state != SliceJobState.queued && job.state != SliceJobState.running) return job;
-        final now = job.state == SliceJobState.queued ? SlicePhase.waiting : SlicePhase.slicing;
-        if (now != phase) {
-          phase = now;
-          _notify();
-        }
-      } on SlicerApiException catch (e) {
-        check();
-        if (e.code != kNoAnswer) rethrow;
-        silence.start();
-        if (++silent >= _patientTries && silence.elapsed >= patience) rethrow;
-      }
-      // With no network every try fails at once: ask less and less often.
-      await Future<void>.delayed(pollEvery * math.min(silent + 1, 7));
-      check();
-    }
   }
 
   /// Stops a slice, here and on the server.
@@ -829,19 +781,8 @@ class SlicerController extends ChangeNotifier {
   }
 
   void _stopSlice() {
-    _sliceTurn++;
+    if (_run case final run? when slicing) _runner.stop(run);
     phase = SlicePhase.idle;
-    final stop = _stopSending;
-    if (stop != null && !stop.isCompleted) stop.complete();
-    _forgetJob(_jobId);
-    _jobId = null;
-  }
-
-  /// The jobs the server is being told to drop: [dispose] lets that get through before it hangs up.
-  Future<void> _forgetting = Future.value();
-
-  void _forgetJob(String? id) {
-    if (id != null) _forgetting = Future.wait([_forgetting, api.deleteJob(id).then((_) {}, onError: (_) {})]);
   }
 
   /// After any change to what would be printed: remembers it, and stops a slice of what it was before.
@@ -854,6 +795,73 @@ class SlicerController extends ChangeNotifier {
       unawaited(store.setChoice(SlicerChoice(printer: now.printer, filament: now.filament, quality: now.quality, changed: _changed)));
     }
     _notify();
+  }
+
+  // ---------------------------------------------------------------------------------------------- the best way up
+
+  /// Whether this server can look for ways up at all.
+  bool get offersWaysUp => _features.contains(kSendFeature);
+
+  PlatePart? get _partToTurn => selected ?? (parts.length == 1 ? parts.single : null);
+
+  /// Also for a part that does not fit where it stands: another way up may.
+  bool get canFindWaysUp =>
+      offersWaysUp && stage == SlicerStage.ready && _wanted == null && _partToTurn != null && !slicing && !opening && !dragging && !tipping && !saving;
+
+  WaysUpSearch? _search;
+
+  /// Whoever asks must dispose of it. Nothing else on this screen should change meanwhile: it is made to be shown over it.
+  WaysUpSearch? findWaysUp() {
+    final part = _partToTurn, setup = _setup;
+    if (part == null || setup == null || !canFindWaysUp) return null;
+    _search?.stop();
+    return _search = WaysUpSearch(
+      runner: _runner,
+      part: part,
+      printer: setup.printer.id,
+      filament: setup.filament.id,
+      quality: setup.quality.id,
+      settings: settings,
+      now: part.problem == null ? part.placement : null,
+      stand: (matrix) => _standAs(part, matrix),
+    );
+  }
+
+  /// The placement a matrix from the server gives, and before it the same where the part is now, if it fits there.
+  Future<({Placement at, Placement? middle})> _standAs(PlatePart part, List<double> m) async {
+    final tilt = [m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10]];
+    final foot = await part.model.footprint(tilt);
+    final here = Placement(tilt: tilt, foot: foot, x: part.placement.x, y: part.placement.y);
+    final middle = here.movedTo(m[3] + foot.middle.x, m[7] + foot.middle.y);
+    if (_rules!.problem(here, part.model.mesh.positions) != null) return (at: middle, middle: null);
+    // The middle is no second chance when the part is there already, or when another part may be.
+    final another = (middle.x - here.x).abs() > 1 || (middle.y - here.y).abs() > 1;
+    return (at: here, middle: another && parts.length == 1 ? middle : null);
+  }
+
+  /// Stands the part as [way] has it, with supports on or off as it was sliced: one undo step for both. Its result is then the result on
+  /// the screen, unless something else is not as it was.
+  void chooseWayUp(WaysUpSearch search, WayUp way) {
+    final part = search.part, done = way.result;
+    if (done == null || !parts.contains(part) || slicing || dragging || tipping || saving) return;
+    final before = _standing, supportsBefore = setting(SettingName.supports), supports = way.supports ? 'on' : 'off';
+    if (!part.placement.sameAs(way.placement) || supportsBefore != supports) {
+      _remember(before, supports: supportsBefore);
+      part.placement = way.placement;
+      _put(SettingName.supports, supports);
+    }
+    if (parts.length == 1) {
+      _supportsKnown = way.supports;
+      _supportsFor = _waysUp;
+      if (_current == (printer: search.printer, filament: search.filament, quality: search.quality) && mapEquals(settings, search.settingsOf(way))) {
+        _runner.forget(_jobId);
+        _jobId = search.takeJob(way);
+        result = done;
+        _resultOf = _whatIsShown;
+      }
+    }
+    toolProblem = null;
+    _afterChange();
   }
 
   // ---------------------------------------------------------------------------------------------- the file, and its cost
@@ -929,8 +937,7 @@ class SlicerController extends ChangeNotifier {
     Future<void> clear() async => _folder?.then((f) => f.delete(recursive: true)).then((_) {}, onError: (_) {});
     // At once, since the app may be closed next; and again at the end, for what was still being written or read.
     await clear();
-    await _running;
-    await _forgetting;
+    await _runner.settled();
     api.close();
     await clear();
   }
@@ -938,13 +945,10 @@ class SlicerController extends ChangeNotifier {
   @override
   void dispose() {
     _stopSlice();
+    _search?.stop();
+    _runner.forget(_jobId);
     _disposed = true;
     unawaited(_hangUp());
     super.dispose();
   }
-}
-
-/// This slice was cancelled, or something changed: whoever took over has already tidied up.
-class _Overtaken implements Exception {
-  const _Overtaken();
 }
