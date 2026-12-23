@@ -61,6 +61,8 @@ didsa-vr:1?n=<name>&u=<base url>&k=<api key>
 - Optional, for server projects (S3): `p` (the project store's address) and `pk` (its key), percent-encoded like the other values. The headset
   reads them (DIDSA-VR, 14 Nov 2026) and saves them with the server; an older headset ignores both. Written under the rule above, from the
   Storage screen's address and key, and the screen then says that the code carries the store key. They are not `s` / `sk`.
+  `p` is the address the store is **reached at now**. After "Use the server's address" (`docs/one-server-scope.md` section 5) that is not the
+  one it was first known by, so a headset that knows the store at an older address must compare the two before changing anything (brief H4).
 - Optional, for live sessions (LS-11): `h` (the session hub's `ws://` or `wss://` address) and `hk` (its key), percent-encoded like the others.
   They let the headset **host** a session (joining needs neither: the join QR carries the hub). Written under the rule above, from what is
   typed under **Advanced** on this screen or an address the server gave elsewhere. The address is checked like the relay's

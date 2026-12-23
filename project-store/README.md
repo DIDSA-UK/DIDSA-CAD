@@ -34,7 +34,7 @@ trusted for nothing else.
 
 | | |
 |---|---|
-| `GET /health` | `{status, api_features, version}` |
+| `GET /health` | `{status, api_features, version, store_id, instance}`. `store_id` is made once and kept in the database; `instance` is new at every start. **The same `instance` at two addresses proves they reach the same running store.** The same `store_id` alone does not: a copied data folder has it too |
 | `GET /projects`, `POST /projects {name}` | list; create (201, 409 if the name is taken, 400 for a bad name) |
 | `GET /projects/{p}/tree` | every file: `path, size, sha256, version, modified_at, modified_by, part_id`; also `cursor` |
 | `GET /projects/{p}/files/{path}` | the bytes; `ETag: "<version>"`, `X-Sha256` |

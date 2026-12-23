@@ -4710,6 +4710,15 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - Tests: `server_extras_test.dart`, `server_extras_widget_test.dart`, `test/live/one_server_live_test.dart` (real stack; CI `client-one-server-e2e.yml`).
 - Open: not tried on a real phone, a Pi, a tunnel or a headset. A headset needs DIDSA VR's matching update (H2) to find extras from a new code.
 
+## 2026-12-23 — Moving to one address, DIDSA CAD (session H3)
+
+- The project store's `/health` gains `store_id` (kept) and `instance` (new at each start). The same `instance` at two addresses proves they are one store.
+- "Use the server's address" on the Storage screen goes from port 8200 to the server's own address. Nothing is copied or renamed: the store keeps its first address as its name, and only the address the app connects to changes.
+- The Storage screen lists every unsent change kept for another storage, and can send it to the one in use after a question.
+- Rules: `client/lib/storage/server/store_mover.dart`. Departures, and what DIDSA VR needs: `docs/one-server-scope.md` section 5.
+- Tests: `store_move_test.dart` (cut off at every settings write, copies, two stores, offline), `server_extras_widget_test.dart`, `test/live/one_server_live_test.dart` on the real stack.
+- Open: not tried on a real phone, a Pi or a tunnel.
+
 ## 2026-12-23 — Moving and turning the part (slicer session B2)
 
 - Tap the part: slide it, turn it by a ring or a number, tip it over, lay it on a tapped face; undo and redo. On a phone its tools take the settings' place, on a PC they sit above the plate.

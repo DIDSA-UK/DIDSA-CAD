@@ -59,6 +59,12 @@ class FakeProjectStore {
 
   final String apiKey;
   final DateTime Function() _clock;
+
+  static int _made = 0;
+
+  /// What `/health` says about which store this is; [storeId] null is a store from before that. [restart] makes a new [instance].
+  String? storeId = 'fake-store-${++_made}';
+  String instance = 'fake-run-${++_made}';
   late final MockClient client;
 
   /// While true every call fails the way an unreachable server does (a connection error, not an HTTP status).
@@ -92,6 +98,7 @@ class FakeProjectStore {
   void restart() {
     offline = false;
     dieAfter = null;
+    instance = 'fake-run-${++_made}';
   }
 
   /// The store forgets its uploads and upload sessions (they expire after an hour).
@@ -260,7 +267,7 @@ class FakeProjectStore {
     }
     final segments = request.url.pathSegments;
     if (path == '/health') {
-      return _json(200, {'status': 'ok', 'api_features': ['files.if_match', 'commit.all_or_nothing', 'uploads', 'changes.cursor', 'parts.index', if (chunked) 'uploads.chunked'], 'version': 'fake'});
+      return _json(200, {'status': 'ok', 'api_features': ['files.if_match', 'commit.all_or_nothing', 'uploads', 'changes.cursor', 'parts.index', if (chunked) 'uploads.chunked'], 'version': 'fake', if (storeId != null) ...{'store_id': storeId, 'instance': instance}});
     }
     if (path == '/projects') {
       if (request.method == 'GET') {

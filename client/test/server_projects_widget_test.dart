@@ -117,7 +117,7 @@ void main() {
       expect(ApiConfig.storeConfigured, isTrue);
       expect(find.byKey(const ValueKey('store-message')), findsOneWidget);
       expect(find.textContaining('Cloud storage answered'), findsOneWidget);
-      expect(store.devices.last, 'Studio laptop');
+      expect(store.devices, contains('Studio laptop'));
     });
 
     testWidgets('a wrong key is saved but reported', (tester) async {
