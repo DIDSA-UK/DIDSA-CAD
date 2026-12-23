@@ -326,7 +326,11 @@ _Read _loadBinaryStl(Uint8List bytes, _LoadRequest request) {
   return (drawn, min, max, footprintOf(stlPieces(File(request.stlPath)), kUpright));
 }
 
+/// The corners at [at]. The facet normal before them is dropped: it is not turned with them, and is worked out from them when it is zero.
 void _poseTriangle(ByteData data, int at, ModelPose pose) {
+  for (var i = 1; i <= 3; i++) {
+    data.setFloat32(at - i * 4, 0, Endian.little);
+  }
   final p = [for (var i = 0; i < 9; i++) data.getFloat32(at + i * 4, Endian.little)];
   for (var corner = 0; corner < 3; corner++) {
     // The other way round when mirrored, as in [toPrintSpace].

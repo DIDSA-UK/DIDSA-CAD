@@ -458,18 +458,23 @@ class SlicerApi {
   }
 
   /// Makes a model of each of these bodies of [design], as they are now. The server may take a minute over many.
-  Future<List<DesignModel>> designModels(OpenDesign design, List<BodyRef> bodies) async {
-    final List<DesignModel> made;
+  Future<List<DesignModel>> designModels(OpenDesign design, List<BodyRef> bodies) => _design(design, bodies, DesignModel.fromJson);
+
+  /// Only the fingerprints of these bodies as they are now: no models are made for it.
+  Future<List<String>> designFingerprints(OpenDesign design, List<BodyRef> bodies) => _design(design, bodies, (json) => json['fingerprint'] as String, more: const {'fingerprints_only': true});
+
+  Future<List<T>> _design<T>(OpenDesign design, List<BodyRef> bodies, T Function(Map<String, dynamic>) read, {Map<String, Object> more = const {}}) async {
+    final List<T> made;
     try {
       made = _read(
         await _send(
           'POST',
           Uri.parse('${ApiConfig.baseUrl}/document/parts/${Uri.encodeComponent(design.partId)}/slicer-models'),
-          body: jsonEncode({'bodies': [for (final body in bodies) body.toJson()]}),
+          body: jsonEncode({'bodies': [for (final body in bodies) body.toJson()], ...more}),
           within: orderTimeout,
           more: {'X-Document-Session': design.sessionId},
         ),
-        (json) => [for (final body in json as List) DesignModel.fromJson(body as Map<String, dynamic>)],
+        (json) => [for (final body in json as List) read(body as Map<String, dynamic>)],
       );
     } on SlicerApiException catch (e) {
       // What an unknown part is answered with: not in the slicer's own form.

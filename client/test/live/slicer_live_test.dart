@@ -240,6 +240,7 @@ void main() {
       await restart();
       expect([for (final part in slicer.parts) part.rows], [for (final row in rows) [for (final v in row) closeTo(v, 1e-6)]]);
       expect([for (final part in slicer.parts) part.name], ['Rack', 'Peg']);
+      await slicer.checkDesign();
       expect(slicer.partsWith(DesignNews.newer), isEmpty);
       await slicer.slice();
       expect(slicer.sliceProblem, isNull, reason: slicer.sliceProblem?.message);

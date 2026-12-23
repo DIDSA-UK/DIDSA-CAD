@@ -195,6 +195,17 @@ def test_two_documents_in_two_sessions(orca):
 # --- fingerprints ---
 
 
+def test_only_the_fingerprints_makes_no_models(design):
+    made = assembly(design)
+    before = design.send(made["root"])
+    held = set(router.get_slicer()._models)
+    only = design.post(f"/document/parts/{made['root']}/slicer-models", {"fingerprints_only": True}, 200)
+    assert only == [{k: one[k] for k in ("occurrence_path", "body_id", "name", "matrix", "fingerprint")} for one in before]
+    assert set(router.get_slicer()._models) == held
+    gone = design.http.post(f"/document/parts/{made['root']}/slicer-models", json={"fingerprints_only": True, "bodies": [{"body_id": "gone"}]})
+    assert (gone.status_code, gone.json()["detail"]["code"]) == (422, "unknown_body")
+
+
 def test_a_fingerprint_follows_the_shape_and_nothing_else(design):
     made = assembly(design)
     before = [s["fingerprint"] for s in design.send(made["root"])]

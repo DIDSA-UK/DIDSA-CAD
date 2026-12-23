@@ -200,6 +200,7 @@ extension on FakeSlicer {
   /// As `POST /document/parts/{id}/slicer-models` answers.
   http.Response _bodies(http.Request request, String part) {
     final session = request.headers['X-Document-Session'];
+    final only = (jsonDecode(request.body) as Map)['fingerprints_only'] == true;
     final wanted = [for (final body in ((jsonDecode(request.body) as Map)['bodies'] as List).cast<Map<String, dynamic>>()) '${(body['occurrence_path'] as List).join('/')}|${body['body_id']}'];
     asked.add((session, wanted));
     if ('$session|$part' != openDesign) return FakeSlicer.json({'detail': 'No such part'}, 404);
@@ -215,8 +216,8 @@ extension on FakeSlicer {
         'body_id': id,
         'name': body.name,
         'fingerprint': body.fingerprint,
-        'model_id': _keep(stl),
-        'triangles': (stl.length - 84) ~/ 50,
+        if (!only) 'model_id': _keep(stl),
+        if (!only) 'triangles': (stl.length - 84) ~/ 50,
         'matrix': body.matrix,
       });
     }
@@ -346,7 +347,7 @@ Future<LoadedModel> loadHere({required String path, required String name, requir
 Future<LoadedModel> reopenHere(File stl, {required String name, required ModelUnit unit, required int maxDrawnTriangles}) async =>
     reopenModelHere(stl, name: name, unit: unit, maxDrawnTriangles: maxDrawnTriangles);
 
-SlicerController controllerFor(FakeSlicer server, Directory folder, {Duration pollEvery = Duration.zero, Duration patience = Duration.zero, Duration pause = Duration.zero, Duration bigFrom = const Duration(seconds: 10), ModelLoader loader = loadHere, PrintStore? prints}) => SlicerController(
+SlicerController controllerFor(FakeSlicer server, Directory folder, {Duration pollEvery = Duration.zero, Duration patience = Duration.zero, Duration pause = Duration.zero, Duration bigFrom = const Duration(seconds: 10), ModelLoader loader = loadHere, PrintStore? prints, Duration designPause = Duration.zero}) => SlicerController(
       api: SlicerApi(httpClient: server.client),
       pollEvery: pollEvery,
       patience: patience,
@@ -356,5 +357,6 @@ SlicerController controllerFor(FakeSlicer server, Directory folder, {Duration po
       reopener: reopenHere,
       prints: prints,
       saveAfter: Duration.zero,
+      designPause: designPause,
       temporaryFolder: () async => folder,
     );

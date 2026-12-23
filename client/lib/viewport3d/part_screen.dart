@@ -4114,6 +4114,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// A plain box replaces the selection, Ctrl adds, and a box over nothing clears it (as an empty click does).
   /// Inside a tool each entity goes through the normal pick so the tool's own rules and previews apply.
   void _onBoxSelect(List<SelectionEntityRef> entities, {bool crossing = false, bool additive = false}) {
+    if (_sending case final sending?) return sending.boxed(entities, _focusStack?.currentOccurrencePath ?? const []);
     if (_anyToolSessionActive) {
       for (final entity in entities) {
         if (!_selectedEntities.contains(entity)) _toggleSelectedEntity(entity);

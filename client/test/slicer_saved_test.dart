@@ -131,12 +131,14 @@ void main() {
     await slicer.addFromDesign(design, [BodyRef(const [], 'b')]);
     server.design['|b'] = DesignBody('Plate', 'f2', boxStl(30, 20, 15));
     await restart();
+    await slicer.checkDesign();
     expect(slicer.partsWith(DesignNews.newer), hasLength(1));
     await slicer.updateFromDesign();
     expect(slicer.parts.single.topMm, closeTo(15, 1e-3));
     server.design['|b'] = DesignBody('Plate', 'f3', boxStl(30, 20, 25));
     OpenDesign.current = OpenDesign('design', sessionId: 'session');
     await restart();
+    await slicer.checkDesign();
     expect(slicer.parts.single.topMm, closeTo(15, 1e-3));
     expect(slicer.newsOf(slicer.parts.single), DesignNews.none);
   });
@@ -172,6 +174,32 @@ void main() {
       server.instead['GET /defaults'] = [down()];
       await slicer.start();
       expect((slicer.stage, slicer.offline == null, slicer.parts.length), (SlicerStage.ready, false, 1));
+    });
+
+    test('it fails one step later: the plate is there all the same, and nothing looks busy', () async {
+      for (final late in ['GET /printers', 'GET /defaults']) {
+        if (!slicer.hasParts) await open();
+        server.instead[late] = [down()];
+        await restart();
+        expect((slicer.stage, slicer.offline == null, slicer.parts.length, slicer.settingUp, slicer.canChangePrint), (SlicerStage.ready, false, 1, false, true), reason: late);
+        // Half connected is worse than not: only Try again asks the server.
+        final calls = server.calls.length;
+        await slicer.chooseQuality('fine');
+        await slicer.chooseFilament('petg');
+        expect((server.calls.length, slicer.offline == null), (calls, false));
+        await slicer.start();
+        expect((slicer.offline, slicer.printers.length), (null, 3));
+      }
+      // The same with nothing on the plate: the others can be opened.
+      final id = slicer.printId!;
+      await slicer.newPrint();
+      server.instead['GET /defaults'] = [down()];
+      await restart();
+      expect((slicer.stage, slicer.canChangePrint, slicer.settingUp), (SlicerStage.unavailable, true, false));
+      server.instead['GET /info'] = [down()];
+      await slicer.start();
+      expect(await slicer.openPrint(id), isTrue);
+      expect((slicer.stage, slicer.settingUp), (SlicerStage.ready, false));
     });
 
     test('nothing saved: the screen says what is wrong, as before', () async {
@@ -343,6 +371,99 @@ void main() {
       expect(slicer.hasParts, isFalse);
       expect(await slicer.openPrint(id), isTrue);
       expect(slicer.parts, hasLength(1));
+    });
+
+    test('opened beside another filament: its own temperatures, speed and slider stay', () async {
+      await slicer.chooseFilament('petg');
+      await slicer.chooseQuality('fine');
+      slicer.setSettings({SettingName.nozzle: 250.0, SettingName.speed: 44.0});
+      await open();
+      final id = slicer.printId!, was = slicer.settings;
+      await slicer.newPrint();
+      await slicer.chooseFilament('pla');
+      await slicer.chooseQuality('normal');
+      await open();
+      expect(await slicer.openPrint(id), isTrue);
+      expect((slicer.filament!.id, slicer.quality!.id), ('petg', 'fine'));
+      expect(slicer.settings, was);
+      expect(slicer.openProblem, isNull);
+    });
+
+    test('the server fails while one is opened: shown as it was saved, and not written over', () async {
+      await slicer.choosePrinter('square');
+      slicer.setSetting(SettingName.nozzle, 222.0);
+      await open();
+      final id = slicer.printId!;
+      await slicer.newPrint();
+      await slicer.choosePrinter('tested');
+      final text = jsonOf(id).readAsStringSync();
+      server.instead['GET /printers/square'] = [FakeSlicer.json({'detail': 'down'}, 503)];
+      expect(await slicer.openPrint(id), isTrue);
+      expect((slicer.printer!.id, slicer.number(SettingName.nozzle), slicer.offline == null, slicer.setupProblem, slicer.settingUp), ('square', 222.0, false, null, false));
+      expect((slicer.canSlice, slicer.canChangePrint), (false, true));
+      await saved();
+      Object setupIn(String text) => (jsonDecode(text) as Map)['setup'].toString();
+      expect(setupIn(jsonOf(id).readAsStringSync()), setupIn(text));
+      await slicer.start();
+      expect((slicer.printer!.id, slicer.number(SettingName.nozzle), slicer.offline, slicer.canSlice), ('square', 222.0, null, true));
+    });
+
+    test('a plate that could not be kept is not put away', () async {
+      await open();
+      await saved();
+      final other = slicer.printId!;
+      await slicer.newPrint();
+      await open(name: 'lid.stl');
+      await saved();
+      // From now on nothing can be written for this print.
+      final own = Directory('${kept.path}/${slicer.printId}')..deleteSync(recursive: true);
+      File(own.path).writeAsStringSync('');
+      slicer.rename(slicer.parts.single, 'arranged');
+      expect(await slicer.newPrint(), isFalse);
+      expect(slicer.parts.single.name, 'arranged');
+      expect(slicer.keepProblem, contains("can't be kept"));
+      slicer.dropKeepProblem();
+      expect(await slicer.openPrint(other), isFalse);
+      expect(slicer.parts.single.name, 'arranged');
+      expect(slicer.keepProblem, contains("can't be kept"));
+      File(own.path).deleteSync();
+    });
+
+    test('a printer or a filament that this server does not have: said, also when it comes back by itself, and only a change writes it over', () async {
+      await slicer.choosePrinter('square');
+      slicer.setSettings({SettingName.infill: 40.0, SettingName.nozzle: 222.0});
+      await open();
+      await saved();
+      final id = slicer.printId!, text = jsonOf(id).readAsStringSync();
+      final square = server.printers.remove('square')!;
+      await restart();
+      expect(slicer.openProblem, contains("made for Acme Boxy 0.6 nozzle, which this server doesn't have"));
+      expect((slicer.printer!.id == 'square', slicer.number(SettingName.infill), slicer.number(SettingName.nozzle)), (false, 40.0, 240.0), reason: 'the same kind of plastic, at its own temperature');
+      await saved();
+      expect(jsonOf(id).readAsStringSync(), text);
+      server.printers['square'] = square;
+      await restart();
+      expect((slicer.printer!.id, slicer.number(SettingName.nozzle), slicer.openProblem), ('square', 222.0, null));
+
+      // The same kind of plastic, not the kind on the screen.
+      await slicer.choosePrinter('tested');
+      await slicer.chooseFilament('petg');
+      slicer.setSetting(SettingName.nozzle, 249.0);
+      await saved();
+      final plates = jsonOf(id).readAsStringSync();
+      await slicer.newPrint();
+      await slicer.chooseFilament('pla');
+      final all = server.filaments['tested']!;
+      server.filaments['tested'] = [for (final f in all) f['id'] == 'petg' ? {...f, 'id': 'petg-other', 'name': 'Other PETG'} : f];
+      await slicer.start();
+      expect(await slicer.openPrint(id), isTrue);
+      expect((slicer.filament!.id, slicer.number(SettingName.nozzle)), ('petg-other', 240.0));
+      expect(slicer.openProblem, contains('Other PETG'));
+      await saved();
+      expect(jsonOf(id).readAsStringSync(), plates);
+      slicer.setSetting(SettingName.infill, 55.0);
+      await saved();
+      expect(jsonOf(id).readAsStringSync(), contains('petg-other'));
     });
 
     test('a print for a printer this server does not have: shown for the one chosen, and said', () async {

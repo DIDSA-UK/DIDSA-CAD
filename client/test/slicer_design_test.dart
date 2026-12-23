@@ -1,5 +1,6 @@
 // Parts sent from a design: on the plate, and swapped for a newer version in place.
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:didsa_cad_client/api/document_api_client.dart';
@@ -333,6 +334,62 @@ void main() {
       expect(session.chosen, hasLength(5));
       session.dispose();
     });
+  });
+
+  test('looking for newer versions makes no models, and not at every turn', () async {
+    slicer.dispose();
+    slicer = controllerFor(server, folder, designPause: const Duration(minutes: 1));
+    await slicer.start();
+    server.design['|b'] = DesignBody('Plate', 'f1', boxStl(30, 20, 10));
+    final design = OpenDesign.current = OpenDesign('design', sessionId: 'session');
+    await slicer.addFromDesign(design, [BodyRef(const [], 'b')]);
+    final models = server.models.length, asked = server.asked.length;
+    await slicer.checkDesign();
+    await slicer.checkDesign(unlessJustNow: true);
+    expect((server.models.length, server.asked.length), (models, asked + 1));
+    await slicer.checkDesign();
+    expect(server.asked, hasLength(asked + 2));
+  });
+
+  test('a box drawn round bodies adds them, and takes none away', () async {
+    final a = BodyRef(const ['x'], 'b'), b = BodyRef(const [], 'b'), skin = BodyRef(const [], 'skin');
+    final session = SendSession(OpenDesign('design', sessionId: 'session'), () async => [
+          (ref: a, name: 'A', shown: true, solid: true),
+          (ref: b, name: 'B', shown: false, solid: true),
+          (ref: skin, name: 'Skin', shown: true, solid: false),
+        ]);
+    await Future<void>.delayed(Duration.zero);
+    expect(session.chosen, {a});
+    session.boxed(const [
+      SelectionEntityRef(kind: SelectionEntityKind.body, bodyId: 'b', occurrenceId: 'x'),
+      SelectionEntityRef(kind: SelectionEntityKind.body, bodyId: 'b'),
+      SelectionEntityRef(kind: SelectionEntityKind.body, bodyId: 'skin'),
+      SelectionEntityRef(kind: SelectionEntityKind.face, bodyId: 'b', id: 1),
+    ], const []);
+    expect(session.chosen, {a, b});
+    session.dispose();
+  });
+
+  test('a turned or mirrored STL is lit as it stands, not as its file has it', () async {
+    final bytes = boxStl(30, 20, 10), data = ByteData.sublistView(bytes);
+    // As a CAD program writes it: with facet normals.
+    final corners = decodeStl(bytes);
+    for (var t = 0; t < corners.triangleCount; t++) {
+      for (var i = 0; i < 3; i++) {
+        data.setFloat32(84 + t * 50 + i * 4, corners.normals[t * 9 + i], Endian.little);
+      }
+    }
+    final file = File('${folder.path}/box.stl')..writeAsBytesSync(bytes);
+    for (final pose in const [ModelPose(yUp: true), ModelPose(yUp: false, mirrored: true), ModelPose(yUp: true, mirrored: true)]) {
+      await slicer.openFile(path: file.path, name: 'box.stl', extension: 'stl', pose: pose, unit: ModelUnit.millimetres, askUnit: (_) async => null);
+      final drawn = slicer.parts.last.model.mesh, p = drawn.positions, n = drawn.normals;
+      for (var i = 0; i < p.length; i += 9) {
+        final a = [for (var k = 0; k < 3; k++) p[i + 3 + k] - p[i + k]], b = [for (var k = 0; k < 3; k++) p[i + 6 + k] - p[i + k]];
+        final up = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+        final size = math.sqrt(up[0] * up[0] + up[1] * up[1] + up[2] * up[2]);
+        expect([n[i], n[i + 1], n[i + 2]], [for (final v in up) closeTo(v / size, 1e-4)]);
+      }
+    }
   });
 
   group('from the mesh viewer', () {

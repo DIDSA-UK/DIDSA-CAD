@@ -15219,6 +15219,13 @@ void main() {
         await settle(tester);
         expect(viewport(tester).selectedEntities, hasLength(3));
         expect(find.text('Send 3 parts'), findsOneWidget);
+        // A box round all of them only adds.
+        final shown = [for (final o in ['asm-1/c1', 'asm-1/c2', 'asm-2/c1', 'asm-2/c2']) SelectionEntityRef(kind: SelectionEntityKind.body, bodyId: 'b', occurrenceId: o)];
+        viewport(tester).onBoxSelect!(shown);
+        await settle(tester);
+        expect(viewport(tester).selectedEntities, hasLength(4));
+        viewport(tester).onSelectionToggle!(tapped);
+        await settle(tester);
         // A tap beside everything, or on something else, changes nothing.
         viewport(tester).onClearSelection!();
         await _tapFace(tester, 'b', 1);

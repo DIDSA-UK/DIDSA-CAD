@@ -146,6 +146,44 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('sent while only the kept plate can be shown: waits for Try again, and asks then', (tester) async {
+    await show(tester, incoming: IncomingBodies(design, [BodyRef(const [], 'plate')]));
+    await until(tester, () => slicer.parts.length == 1);
+    await rest(tester);
+    await close(tester);
+    server.installed = false;
+    await show(tester, incoming: both(), fresh: false);
+    expect(find.text('Where should it go?'), findsNothing);
+    expect(find.textContaining('once the server can be reached'), findsOneWidget);
+    server.installed = true;
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(seconds: 1));
+    await tap(tester, find.text('Try again'));
+    await until(tester, () => find.text('Where should it go?').evaluate().isNotEmpty);
+    await tap(tester, key('send-thisPlate'));
+    await until(tester, () => slicer.parts.length == 3);
+    await close(tester);
+  });
+
+  testWidgets('a new print when this one cannot be kept: asks again, says why, and loses neither', (tester) async {
+    await show(tester, incoming: IncomingBodies(design, [BodyRef(const [], 'plate')]));
+    await until(tester, () => slicer.parts.length == 1);
+    await rest(tester);
+    final id = slicer.printId!;
+    await close(tester);
+    await show(tester, incoming: both(), fresh: false);
+    await rest(tester);
+    final own = Directory('${folder.path}/kept/$id')..deleteSync(recursive: true);
+    File(own.path).writeAsStringSync('');
+    slicer.rename(slicer.parts.single, 'arranged');
+    await tap(tester, key('send-newPrint'));
+    await until(tester, () => key('send-where-problem').evaluate().isNotEmpty);
+    expect(slicer.parts.single.name, 'arranged');
+    await tap(tester, key('send-thisPlate'));
+    await until(tester, () => slicer.parts.length == 3);
+    await close(tester);
+  });
+
   for (final (label, size) in [('phone', _phone), ('PC', _pc)]) {
     testWidgets('$label: a newer version is offered when the app comes back, and taken', (tester) async {
       await show(tester, incoming: both(), size: size);

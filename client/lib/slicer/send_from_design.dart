@@ -105,8 +105,17 @@ class SendSession extends ChangeNotifier {
 
   /// A tap in the 3D view. A body of the component being edited has no path of its own there: it is at [focus].
   void tapped(SelectionEntityRef entity, List<String> focus) {
-    if (entity.kind == SelectionEntityKind.body) toggle(BodyRef(entity.occurrenceId.isEmpty ? focus : entity.occurrenceId.split('/'), entity.bodyId));
+    if (entity.kind == SelectionEntityKind.body) toggle(_refOf(entity, focus));
   }
+
+  /// A box drawn round them in the 3D view: it only adds.
+  void boxed(Iterable<SelectionEntityRef> entities, List<String> focus) {
+    for (final entity in entities) {
+      if (entity.kind == SelectionEntityKind.body && !chosen.contains(_refOf(entity, focus))) toggle(_refOf(entity, focus));
+    }
+  }
+
+  static BodyRef _refOf(SelectionEntityRef entity, List<String> focus) => BodyRef(entity.occurrenceId.isEmpty ? focus : entity.occurrenceId.split('/'), entity.bodyId);
 
   /// What the 3D view lights up.
   Set<SelectionEntityRef> lit(List<String> focus) => {

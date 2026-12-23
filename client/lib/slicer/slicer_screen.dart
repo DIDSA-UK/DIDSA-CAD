@@ -88,12 +88,14 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
   /// Back in the app: the design may have been changed elsewhere meanwhile.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(_slicer.checkDesign());
+    if (state == AppLifecycleState.resumed) unawaited(_slicer.checkDesign(unlessJustNow: true));
   }
 
   Future<void> _start() async {
     await _slicer.start();
     await _takeIncoming();
+    // Last, since the server does one thing at a time.
+    if (mounted) await _slicer.checkDesign();
   }
 
   @override
@@ -112,14 +114,18 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
   Future<void> _takeIncoming() async {
     final sent = _incoming;
     if (sent == null || !mounted || _slicer.stage != SlicerStage.ready) return;
+    if (sent is IncomingBodies && _slicer.offline != null) return _say('What you sent is put on the plate once the server can be reached.');
     _incoming = null;
-    if (_slicer.hasParts) {
-      final where = await _askWhere();
+    String? problem;
+    while (_slicer.hasParts) {
+      final where = await _askWhere(problem);
       if (where == null || !mounted) return;
       if (where == _Where.newPlate) _slicer.addPlate();
-      if (where == _Where.newPrint) await _slicer.newPrint();
+      if (where != _Where.newPrint || await _slicer.newPrint()) break;
       if (!mounted) return;
+      problem = _slicer.keepProblem ?? 'The plate is still busy. Try again in a moment.';
     }
+    if (!mounted) return;
     switch (sent) {
       case IncomingBodies():
         await _slicer.addFromDesign(sent.design, sent.bodies, together: sent.together);
@@ -128,7 +134,7 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
     }
   }
 
-  Future<_Where?> _askWhere() {
+  Future<_Where?> _askWhere(String? problem) {
     final parts = _slicer.partsInAll;
     Widget line(BuildContext context, _Where where, String title, String help) => SimpleDialogOption(
           key: ValueKey('send-${where.name}'),
@@ -140,6 +146,7 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
       builder: (context) => SimpleDialog(
         title: const Text('Where should it go?'),
         children: [
+          if (problem != null) Padding(padding: const EdgeInsets.fromLTRB(24, 0, 24, 8), child: Text(problem, key: const ValueKey('send-where-problem'), style: TextStyle(color: Theme.of(context).colorScheme.error))),
           line(context, _Where.thisPlate, 'Add to this plate', parts == 1 ? 'Beside the part that is there.' : 'Beside the parts that are there.'),
           line(context, _Where.newPlate, 'Start a new plate', 'A second plate in the same print, sliced and saved by itself.'),
           if (_slicer.prints != null) line(context, _Where.newPrint, 'Start a new print', 'What is there now stays under Recent prints.'),
@@ -260,7 +267,7 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
           title: 'Layer height',
           unit: 'mm',
           help: 'Thin layers look better and take longer. Choose one of the settings made for this printer, or type your own height.',
-          qualities: _slicer.printer?.qualities ?? const [],
+          qualities: _slicer.offline == null ? _slicer.printer?.qualities ?? const [] : const [],
           quality: _slicer.quality?.id,
         );
     }

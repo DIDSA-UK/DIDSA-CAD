@@ -124,6 +124,7 @@ class _RecentPrintsState extends State<RecentPrints> {
           ],
         ),
         if (_problem case final problem?) SlicerMessage(key: const ValueKey('prints-problem'), bad: true, text: problem),
+        if (_slicer.keepProblem case final problem?) SlicerMessage(bad: true, text: problem, actions: [('OK', _slicer.dropKeepProblem)]),
         if (_slicer.openProblem case final problem?) SlicerMessage(bad: true, text: problem, actions: [('OK', _slicer.dropOpenProblem)]),
         if (found == null && _problem == null) const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator())),
         if (found != null && prints.isEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Text('Nothing yet. A plate is kept here by itself.', style: small)),
