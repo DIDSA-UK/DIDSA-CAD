@@ -14,10 +14,12 @@ import 'dart:typed_data';
 import 'package:didsa_cad_client/api/document_api_client.dart';
 import 'package:didsa_cad_client/config.dart';
 import 'package:didsa_cad_client/slicer/design_link.dart';
+import 'package:didsa_cad_client/slicer/my_profiles.dart';
 import 'package:didsa_cad_client/slicer/part_placement.dart';
 import 'package:didsa_cad_client/slicer/plate_geometry.dart';
 import 'package:didsa_cad_client/slicer/saved_prints.dart';
 import 'package:didsa_cad_client/slicer/send_from_design.dart';
+import 'package:didsa_cad_client/slicer/setting_table.dart';
 import 'package:didsa_cad_client/slicer/slicer_api.dart';
 import 'package:didsa_cad_client/slicer/slicer_controller.dart';
 import 'package:didsa_cad_client/slicer/slicer_part.dart';
@@ -323,6 +325,78 @@ void main() {
       if (folder.existsSync()) folder.deleteSync(recursive: true);
     }
   }, skip: _skip, timeout: const Timeout(Duration(minutes: 10)));
+
+  test("a 300 mm printer of the user's own slices the bracket in its far corner, and the Ender does not; every setting the server has is one we know", () async {
+    SharedPreferences.setMockInitialValues({'server_url': _server!, 'api_key': _key});
+    await ApiConfig.load();
+    final folder = Directory.systemTemp.createTempSync('slicer-live-');
+    final slicer = SlicerController(api: SlicerApi(), temporaryFolder: () async => folder, pause: const Duration(hours: 1));
+    try {
+      await slicer.start();
+      expect(slicer.takesOwn, isTrue, reason: '${slicer.setupProblem}');
+      final ender = slicer.printers.firstWhere((p) => p.name == 'Creality Ender-3 V2 Neo 0.4 nozzle');
+      await slicer.choosePrinter(ender.id);
+      final has = slicer.printer!, more = {for (final about in kSettingTable) if (slicer.offeredFor(about.name) case final offered?) about.name: offered};
+      final all = (await call('/defaults?printer=${ender.id}&filament=${slicer.filament!.id}&quality=${slicer.quality!.id}', null) as Map)['more'] as Map;
+      expect(more.keys, unorderedEquals(all.keys));
+      for (final MapEntry(key: name, value: offered) in more.entries) {
+        if (offered.choices case final words?) expect(aboutSetting(name)!.words.map((w) => w.value), unorderedEquals(words), reason: name);
+        expect(aboutSetting(name)!.words.isEmpty, offered.choices == null, reason: name);
+      }
+      expect((await slicer.api.printerCode(ender.id)).start, contains('G28'));
+
+      final own = MyPrinter(id: 'my-live', name: 'Live', base: ender.id, confirmed: true, numbers: {
+        'width_mm': 300,
+        'depth_mm': 300,
+        'height_mm': 300,
+        'nozzle_mm': 0.4,
+        'max_nozzle_c': has.maxNozzleC,
+        'max_bed_c': has.maxBedC,
+        'max_speed_mm_s': 200,
+        'max_acceleration_mm_s2': 1000,
+      });
+      await slicer.tryMine(own);
+      await slicer.keepMine(own);
+      await slicer.choosePrinter('my-live');
+      await slicer.keepMine(MyFilament(id: 'my-plastic', name: 'Plastic', base: slicer.filament!.id, numbers: const {'nozzle_c': 205, 'bed_c': 50, 'fan_percent': 80}));
+      await slicer.chooseFilament('my-plastic');
+      expect((slicer.setupProblem, slicer.number(SettingName.nozzle), slicer.number('fan_percent')), (null, 205, 80));
+      expect(await slicer.openFile(path: _bracket.path, name: 'bracket.stl', extension: 'stl', askUnit: (_) async => null), isTrue);
+      final part = slicer.parts.single;
+      part.placement = part.placement.movedTo(300 - part.placement.foot.bounds.width / 2 - 6, 300 - part.placement.foot.bounds.depth / 2 - 6);
+      slicer
+        ..setSetting(SettingName.bedGrip, 'off')
+        ..setSettings({'hole_size_mm': 0.2, 'infill_pattern': 'gyroid', 'top_layers': 6});
+      expect(slicer.misplaced, isEmpty);
+      await slicer.slice();
+      expect(slicer.sliceProblem, isNull);
+      final file = (await slicer.fetchFile())!.readAsStringSync();
+      expect(file, allOf(contains('M109 S205'), contains('sparse_infill_pattern = gyroid')));
+      final far = RegExp(r'^G1 X([\d.]+) Y([\d.]+) E[\d.]', multiLine: true).allMatches(file).map((m) => double.parse(m[1]!)).reduce(math.max);
+      expect(far, inInclusiveRange(285, 300));
+      // The same place on the Ender itself, asked of the server past the app.
+      final model = part.model.modelId!, order = SliceOrder(printer: ender.id, filament: slicer.filament!.own!.base, quality: has.defaultQuality, settings: const {}, items: [SliceItem(modelId: model, matrix: part.rows)]);
+      final id = await slicer.api.addJob(order);
+      var job = await slicer.api.job(id);
+      for (var i = 0; i < 100 && (job.state == SliceJobState.queued || job.state == SliceJobState.running); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        job = await slicer.api.job(id);
+      }
+      expect(job.error?.code, 'off_plate');
+      for (final hot in [
+        {...own.toOrder(), 'max_nozzle_c': 400},
+        {...own.toOrder(), 'max_bed_c': 121},
+        {...own.toOrder(), 'machine_start_gcode': 'M104 S400'},
+        {...own.toOrder(), 'confirmed': false},
+      ]) {
+        await expectLater(slicer.api.addJob(SliceOrder(printer: hot, filament: order.filament, quality: order.quality, settings: const {}, items: order.items)), throwsA(isA<SlicerApiException>()));
+      }
+    } finally {
+      slicer.dispose();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      if (folder.existsSync()) folder.deleteSync(recursive: true);
+    }
+  }, skip: _skip, timeout: const Timeout(Duration(minutes: 3)));
 }
 
 /// The box round the outside walls printed for each part, with half a line added all round. A wall belongs to the part whose outline it is in.
