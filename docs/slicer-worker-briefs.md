@@ -10,7 +10,7 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 |---|---|---|---|---|---|---|
 | **A** | Orca inside the backend, and its API | Strongest, high | Native program, new image base, safety code, an API everyone else uses | DIDSA-CAD | Documents merged | Merged, #496 (23 Dec 2026) |
 | **B1** | Slicer tile and screen, one part on the plate, save, About and credits | Strongest, high | New screen and a new 3D view | DIDSA-CAD | A merged | Merged, #500 (23 Dec 2026) |
-| **B2** | Moving, turning and laying the part flat | Strongest, medium | Touch controls: feel and edge cases | DIDSA-CAD | B1 merged | Started 23 Dec 2026 |
+| **B2** | Moving, turning and laying the part flat | Strongest, medium | Touch controls: feel and edge cases | DIDSA-CAD | B1 merged | Merged, #506 (23 Dec 2026) |
 | **C1** | Warnings, and better ways up | Strongest, medium | Rules in one table, but judgement in the wording | DIDSA-CAD | B2 and D1 merged | Not started |
 | **C2** | The print time slider | Strongest, high | Background slicing on a server other people use | DIDSA-CAD | C1 merged | Not started |
 | **E** | One address, one key (server side) | Mid-tier, high | The design is settled and tried; it handles keys, so careful | DIDSA-CAD | A merged (both change the set-up files and `/health`) | Built, #498. What H needs: `docs/one-server-scope.md` section 4, "As built" |
@@ -86,6 +86,13 @@ out lumpy in the first print; damp filament or this speed, not known which.
 - **OpenCASCADE stops all other Python while it meshes,** so the meshing is a program of its own (`app/document/solid_mesher.py`): about 0.7 s and 100 MB for a gear, most of it starting up.
 - Gears at 0.01 mm: 20 teeth 6,100 triangles, 60 teeth 9,800, helical 40 teeth 11,100, all closed.
 - A part of 2 million triangles takes 3 s to outline, 10 s to arrange five of, and 31 s for ways up (on a PC). The limit for all three is 60 s (`SLICER_QUICK_LIMIT_S`), one at a time, beside the slicing queue.
+
+**Built by B2,** 23 Dec 2026, for C1 and D2:
+
+- **`PlatePart.placement`** (`part_placement.dart`) replaces the matrix that could be set: which way up (`tilt`, with its `Footprint`), the turn, and where the middle is. The height is worked out, so it always stands on the plate.
+- **A matrix from `/slicer/arrange` or `/slicer/orient`:** take its rotation as the tilt, get the footprint with `part.model.footprint(tilt)`, put the part's middle where the matrix puts `foot.middle`, and hand it to `SlicerController._place` (one undo step).
+- **A result belongs to where the parts stood when Slice was tapped,** and `supportsNeeded` to which way up they were.
+- Overlap between parts, resizing and mirroring are not there. Lay flat takes `tilt` to be a pure rotation.
 
 **Ready-made pieces:** `backend/tests/data/slicer/bracket.stl` is the test bracket (60 x 40 x 40 mm, 1,070 triangles, has an overhang). `backend/install_orca.sh` installs Orca on an Ubuntu 24.04 cloud session. Supports off: 1 h 38, 15.2 g.
 Supports on: 2 h 40, 19.3 g.

@@ -37,6 +37,37 @@ class PlateBounds {
   PlatePoint get centre => (x: (minX + maxX) / 2, y: (minY + maxY) / 2);
 }
 
+/// Where a ray from the screen meets the level [z], or null when it never comes down (or up) to it.
+PlatePoint? rayAtHeight(vm.Ray ray, double z) {
+  final fall = ray.direction.z;
+  if (fall.abs() < 1e-9) return null;
+  final t = (z - ray.origin.z) / fall;
+  return t <= 0 ? null : (x: ray.origin.x + ray.direction.x * t, y: ray.origin.y + ray.direction.y * t);
+}
+
+/// Pulls a part's middle into line with the plate's, each way on its own, when it is within [within] mm.
+({PlatePoint at, bool x, bool y}) alignTo(PlatePoint middle, PlatePoint at, double within) {
+  final x = (at.x - middle.x).abs() <= within, y = (at.y - middle.y).abs() <= within;
+  return (at: (x: x ? middle.x : at.x, y: y ? middle.y : at.y), x: x, y: y);
+}
+
+/// The ring turns a part in steps of this many degrees. Any other angle is typed.
+const double kRingStep = 15;
+
+/// The angle the ring gives: from [start], by how far the finger has gone round, on the nearest step.
+double ringAngle(double start, double from, double to) => ((start + (to - from) * 180 / math.pi) / kRingStep).roundToDouble() * kRingStep;
+
+/// How far a point on the screen is from a closed line on it.
+double distanceToRing(List<Offset> ring, Offset p) {
+  var nearest = double.infinity;
+  for (var i = 0; i < ring.length; i++) {
+    final a = ring[i], ab = ring[(i + 1) % ring.length] - a;
+    final along = ab.distanceSquared == 0 ? 0.0 : (((p - a).dx * ab.dx + (p - a).dy * ab.dy) / ab.distanceSquared).clamp(0.0, 1.0);
+    nearest = math.min(nearest, (p - a - ab * along).distance);
+  }
+  return nearest;
+}
+
 typedef PlateLine = ({PlatePoint a, PlatePoint b});
 
 /// The grid lines inside [outline], every [step] mm, whatever its shape. A line that only runs along an edge is left out.

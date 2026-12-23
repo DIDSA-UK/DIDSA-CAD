@@ -144,6 +144,7 @@ Future<SettingAnswer?> editNumber(
   Object Function(double)? convert,
   List<PrintQuality> qualities = const [],
   String? quality,
+  bool signed = false,
 }) =>
     showDialog<SettingAnswer>(
       context: context,
@@ -159,6 +160,7 @@ Future<SettingAnswer?> editNumber(
         convert: convert ?? (v) => v,
         qualities: qualities,
         quality: quality,
+        signed: signed,
       ),
     );
 
@@ -175,6 +177,7 @@ class _NumberDialog extends StatefulWidget {
     required this.convert,
     required this.qualities,
     required this.quality,
+    required this.signed,
   });
 
   final String title;
@@ -188,6 +191,9 @@ class _NumberDialog extends StatefulWidget {
   final Object Function(double) convert;
   final List<PrintQuality> qualities;
   final String? quality;
+
+  /// Some phones' number keys have no minus unless asked.
+  final bool signed;
 
   @override
   State<_NumberDialog> createState() => _NumberDialogState();
@@ -247,7 +253,7 @@ class _NumberDialogState extends State<_NumberDialog> {
             key: const ValueKey('setting-field'),
             controller: _text,
             autofocus: true,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            keyboardType: TextInputType.numberWithOptions(decimal: true, signed: widget.signed),
             decoration: InputDecoration(suffixText: widget.unit, errorText: wrong, errorMaxLines: 3, helperText: value == null ? null : widget.note?.call(value), helperMaxLines: 3),
             onChanged: (_) => setState(() {}),
             onSubmitted: (_) => _done(),

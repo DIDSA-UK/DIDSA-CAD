@@ -4709,3 +4709,11 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - An address already saved is never changed; the server's key goes only to its own scheme, host and port. Departures: `docs/one-server-scope.md` section 4.
 - Tests: `server_extras_test.dart`, `server_extras_widget_test.dart`, `test/live/one_server_live_test.dart` (real stack; CI `client-one-server-e2e.yml`).
 - Open: not tried on a real phone, a Pi, a tunnel or a headset. A headset needs DIDSA VR's matching update (H2) to find extras from a new code.
+
+## 2026-12-23 — Moving and turning the part (slicer session B2)
+
+- Tap the part: slide it, turn it by a ring or a number, tip it over, lay it on a tapped face; undo and redo. On a phone its tools take the settings' place, on a PC they sit above the plate.
+- `client/lib/slicer/part_placement.dart` has the sums: a `Placement` always stands on the plate, and its outline and lowest point come from every triangle, not the drawn mesh. The controller has the steps, the plate view the gestures.
+- Off the plate, over an area to keep clear, or too tall: red, no Slice, and **Fix** where there is one. The server still has the last word.
+- Tests: `slicer_placement_test`, and more in `slicer_controller_test` and `slicer_screen_test`. Against a real backend with Orca, the bracket moved, turned 37 degrees, tipped, laid flat and fixed came out within 0.15 mm on every layer.
+- Open: touch feel on a real phone; not run on Windows; nothing printed from it.

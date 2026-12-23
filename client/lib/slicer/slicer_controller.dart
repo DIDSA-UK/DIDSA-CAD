@@ -16,6 +16,7 @@ import 'package:vector_math/vector_math.dart' as vm;
 
 import '../config.dart';
 import '../mesh_viewer/mesh_viewer_preferences.dart';
+import 'part_placement.dart';
 import 'plate_geometry.dart';
 import 'slicer_api.dart';
 import 'slicer_files.dart';
@@ -63,6 +64,9 @@ Filament? bestFilament(List<Filament> all, {String? wanted, String? type, String
 }
 
 enum SlicerStage { loading, unavailable, ready }
+
+/// What the part's tools show. Dragging the part always moves it.
+enum PartTool { move, turn, layFlat }
 
 /// [ordering]: the server is looking the part over before it takes the job, which can take minutes for a large one.
 enum SlicePhase { idle, sending, ordering, waiting, slicing }
@@ -229,6 +233,7 @@ class SlicerController extends ChangeNotifier {
       final next = _Setup(printer: details, filaments: all, filament: chosen, quality: quality, defaults: defaults);
       _movePartsToPlateOf(next.printer);
       _setup = next;
+      if (before?.printer.id != next.printer.id) _rules = PlateRules(next.printer);
       _wanted = null;
       stage = SlicerStage.ready;
       _dropSettingsThatNoLongerFit(before: before, wanted: restoring ? wanted : null);
@@ -245,9 +250,16 @@ class SlicerController extends ChangeNotifier {
   void _movePartsToPlateOf(PrinterDetails next) {
     final before = _setup?.printer;
     if (before == null || before.id == next.id) return;
+    // A drag still under way goes back to where it began, and moves with the rest.
+    if (_dragged case final drag?) drag.part.placement = drag.before[drag.part.id]!;
+    _dragged = null;
     final from = PlateBounds.of(before.outline).centre, to = PlateBounds.of(next.outline).centre;
+    Placement moved(Placement p) => p.movedTo(p.x + to.x - from.x, p.y + to.y - from.y);
     for (final part in parts) {
-      part.matrix = vm.Matrix4.translationValues(to.x - from.x, to.y - from.y, 0) * part.matrix as vm.Matrix4;
+      part.placement = moved(part.placement);
+    }
+    for (final steps in [_undo, _redo]) {
+      steps.setAll(0, [for (final step in steps.toList()) step.map((id, p) => MapEntry(id, moved(p)))]);
     }
   }
 
@@ -380,9 +392,15 @@ class SlicerController extends ChangeNotifier {
       _discard(old.model);
     }
     parts = [
-      PlatePart(id: _nextPart++, model: model, matrix: standingAt(model.min, model.max, PlateBounds.of(printer!.outline).centre)),
+      PlatePart(id: _nextPart++, model: model, placement: Placement(tilt: kUpright, foot: model.foot, x: _rules!.bounds.centre.x, y: _rules!.bounds.centre.y)),
     ];
-    supportsNeeded = null;
+    _dragged = null;
+    _undo.clear();
+    _redo.clear();
+    _tipTurn++;
+    tipping = false;
+    toolProblem = null;
+    _selected = null;
     opening = false;
     _afterChange();
     return true;
@@ -406,6 +424,240 @@ class SlicerController extends ChangeNotifier {
         return folder.createTemp(kSlicerFolder);
       });
 
+  // ---------------------------------------------------------------------------------------------- moving and turning
+
+  PlateRules? _rules;
+  int? _selected;
+  PartTool _tool = PartTool.move;
+
+  /// The part the tools work on.
+  PlatePart? get selected => parts.where((p) => p.id == _selected).firstOrNull;
+  PartTool get tool => _tool;
+
+  /// Null leaves the part's tools.
+  void select(PlatePart? part) {
+    if (part?.id == _selected) return;
+    endDrag(keep: false);
+    _selected = part?.id;
+    _tool = PartTool.move;
+    toolProblem = null;
+    _notify();
+  }
+
+  void chooseTool(PartTool tool) {
+    _tool = tool;
+    toolProblem = null;
+    _notify();
+  }
+
+  /// Why the last tap on a face did nothing.
+  String? toolProblem;
+
+  /// Each step holds where every part stood before it.
+  final List<Map<int, Placement>> _undo = [], _redo = [];
+  static const int _mostSteps = 200;
+
+  /// The part being dragged, and where everything stood before.
+  ({PlatePart part, Map<int, Placement> before})? _dragged;
+
+  /// True while a large part's new footprint is being worked out.
+  bool tipping = false;
+  int _tipTurn = 0;
+
+  bool get dragging => _dragged != null;
+  bool get canMove => selected != null && !dragging && !tipping;
+  bool get canUndo => _undo.isNotEmpty && !dragging && !tipping;
+  bool get canRedo => _redo.isNotEmpty && !dragging && !tipping;
+
+  Map<int, Placement> get _standing => {for (final part in parts) part.id: part.placement};
+
+  void undo() {
+    if (canUndo) _step(_undo, _redo);
+  }
+
+  void redo() {
+    if (canRedo) _step(_redo, _undo);
+  }
+
+  void _step(List<Map<int, Placement>> from, List<Map<int, Placement>> to) {
+    to.add(_standing);
+    final step = from.removeLast();
+    for (final part in parts) {
+      part.placement = step[part.id] ?? part.placement;
+    }
+    toolProblem = null;
+    _afterChange();
+  }
+
+  void _remember(Map<int, Placement> before) {
+    _undo.add(before);
+    if (_undo.length > _mostSteps) _undo.removeAt(0);
+    _redo.clear();
+  }
+
+  /// One undo step.
+  void _place(PlatePart part, Placement to) {
+    toolProblem = null;
+    if (part.placement.sameAs(to)) return _notify();
+    _remember(_standing);
+    part.placement = to;
+    _afterChange();
+  }
+
+  /// The part may be put a little off the plate, and is shown in red there, but not out of sight.
+  Placement _inReach(Placement at) {
+    final b = _rules!.bounds;
+    return at.movedTo(at.x.clamp(b.minX - b.width / 2, b.maxX + b.width / 2), at.y.clamp(b.minY - b.depth / 2, b.maxY + b.depth / 2));
+  }
+
+  void moveTo({double? x, double? y}) {
+    final part = selected;
+    if (part == null || !canMove) return;
+    _place(part, _inReach(part.placement.movedTo(x ?? part.placement.x, y ?? part.placement.y)));
+  }
+
+  void centre() => moveTo(x: _rules?.bounds.centre.x, y: _rules?.bounds.centre.y);
+
+  void turnTo(double degrees) {
+    final part = selected;
+    if (part != null && canMove) _place(part, part.placement.turnedTo(degrees));
+  }
+
+  void turnBy(double degrees) => turnTo((selected?.placement.turn ?? 0) + degrees);
+
+  /// A drag is one undo step, however many places it passes. Until [endDrag] nothing is remembered, and a running slice goes on: a pinch
+  /// can begin as a drag, and is then put back.
+  void beginDrag(PlatePart part) {
+    if (dragging || tipping || !parts.contains(part)) return;
+    _dragged = (part: part, before: _standing);
+  }
+
+  /// Ignored when the drag was ended by something else: another printer, or another part opened.
+  void dragTo(Placement to) {
+    final part = _dragged?.part;
+    if (part == null) return;
+    final next = _inReach(to);
+    if (part.placement.sameAs(next)) return;
+    part.placement = next;
+    toolProblem = null;
+    _check(rough: part.model.mesh.triangleCount > kLightTriangles);
+    _notify();
+  }
+
+  void endDrag({bool keep = true}) {
+    final drag = _dragged;
+    if (drag == null) return;
+    _dragged = null;
+    final before = drag.before[drag.part.id]!;
+    if (keep && !drag.part.placement.sameAs(before)) {
+      _remember(drag.before);
+      return _afterChange();
+    }
+    // Put back: nothing changed, so a running slice goes on, and what the last one said still stands.
+    drag.part.placement = before;
+    _check();
+    _notify();
+  }
+
+  /// A quarter turn onto another side.
+  Future<void> tip(TipWay way) => _tipTo((part) async => _tippedOver(part, way));
+
+  FutureOr<Placement> _tippedOver(PlatePart part, TipWay way) {
+    final tilt = tippedOver(part.placement, way);
+    final foot = part.model.footprint(tilt);
+    return foot is Future<Footprint> ? foot.then((f) => part.placement.tipped(tilt, f)) : part.placement.tipped(tilt, foot);
+  }
+
+  /// Puts the face that a ray meets on the plate. The ray is in plate millimetres. [toolProblem] says why when it cannot.
+  Future<void> layOnFace(vm.Ray ray) async {
+    final done = await _tipTo((part) async {
+      final toModel = part.matrix.clone()..invert();
+      final laid = await part.model.laidOn(part.placement.tilt, toModel.transformed3(ray.origin), toModel.rotated3(ray.direction));
+      if (laid.problem case final problem?) return problem.words;
+      // Already on that face: nothing to undo.
+      return listEquals(laid.tilt, part.placement.tilt) ? part.placement : part.placement.tipped(laid.tilt!, laid.foot!);
+    });
+    // One tap, one face: the next tap should not tip it again.
+    if (done && _tool == PartTool.layFlat) chooseTool(PartTool.move);
+  }
+
+  /// [work] gives the new placement, or words that say why there is none. It must read the part's place after any waiting, since another
+  /// printer chosen meanwhile moves the part. False when nothing came of it.
+  Future<bool> _tipTo(Future<Object> Function(PlatePart part) work) async {
+    final part = selected;
+    if (part == null || !canMove) return false;
+    final turn = ++_tipTurn;
+    tipping = true;
+    toolProblem = null;
+    _notify();
+    Object done;
+    try {
+      done = await work(part);
+    } catch (error) {
+      done = "Couldn't read the part again: $error";
+    }
+    if (_disposed || turn != _tipTurn) return false;
+    tipping = false;
+    if (done is! Placement) {
+      toolProblem = '$done';
+      _notify();
+      return false;
+    }
+    _place(part, done);
+    return true;
+  }
+
+  /// The parts that do not fit where they stand. Slice waits until there are none.
+  List<PlatePart> get misplaced => [
+        for (final part in parts)
+          if (part.problem != null) part,
+      ];
+
+  /// [rough]: while a very large part is dragged, only by its outline.
+  void _check({bool rough = false}) {
+    final rules = _rules;
+    if (rules == null) return;
+    for (final part in parts) {
+      final now = (part.placement, rules, rough);
+      if (_checked[part.id] == now) continue;
+      _checked[part.id] = now;
+      _fixes.remove(part.id);
+      part.problem = rules.problem(part.placement, rough ? null : part.model.mesh.positions);
+    }
+  }
+
+  /// What each part was last checked as: a setting changed is no reason to go through its triangles again.
+  final Map<int, (Placement, PlateRules, bool)> _checked = {};
+  final Map<int, Object?> _fixes = {};
+
+  /// Where the part would fit, or the ways to tip it that make it low enough, or null. Worked out once, when first asked for.
+  Object? _fixFor(PlatePart part) => _fixes.putIfAbsent(part.id, () {
+        final rules = _rules!, at = part.placement;
+        if (part.problem != PlateProblem.tooTall) return rules.nearestFit(at);
+        final ways = TipWay.values.where((way) => heightTipped(at, way) <= rules.printer.heightMm).toList();
+        return ways.isEmpty ? null : ways;
+      });
+
+  bool canFix(PlatePart part) => part.problem != null && !dragging && !tipping && _fixFor(part) != null;
+
+  /// Slides the part back on, turned if it has to be, or tips it over when it is too tall. One undo step.
+  Future<void> fix(PlatePart part) async {
+    if (!canFix(part)) return;
+    final how = _fixFor(part);
+    select(part);
+    if (how is Placement) return _place(part, how);
+    await _tipTo((part) async {
+      Placement? first; // only which way up: its place may be out of date after the next wait
+      for (final way in how as List<TipWay>) {
+        final tipped = await _tippedOver(part, way);
+        first ??= tipped;
+        if (_rules!.problem(tipped, part.model.mesh.positions) == null) return tipped;
+        if (_rules!.nearestFit(tipped) case final fits?) return fits;
+      }
+      return part.placement.tipped(first!.tilt, first.foot);
+    });
+  }
+
   // ---------------------------------------------------------------------------------------------- slicing
 
   SlicePhase phase = SlicePhase.idle;
@@ -415,7 +667,12 @@ class SlicerController extends ChangeNotifier {
   SlicerApiException? sliceProblem;
 
   /// Whether the part needs supports, as far as the last slice without them could tell. Null: not known.
-  bool? supportsNeeded;
+  bool? get supportsNeeded => _supportsKnown != null && listEquals(_supportsFor, _waysUp) ? _supportsKnown : null;
+  bool? _supportsKnown;
+
+  /// The ways up that answer is for: moving a part or turning it on the plate does not change it.
+  List<Footprint> _supportsFor = const [];
+  List<Footprint> get _waysUp => [for (final part in parts) part.placement.foot];
 
   int _sliceTurn = 0;
   String? _jobId;
@@ -424,7 +681,7 @@ class SlicerController extends ChangeNotifier {
   Completer<void>? _stopSending;
 
   bool get slicing => phase != SlicePhase.idle;
-  bool get canSlice => stage == SlicerStage.ready && _wanted == null && parts.isNotEmpty && !slicing && !opening;
+  bool get canSlice => stage == SlicerStage.ready && _wanted == null && parts.isNotEmpty && !slicing && !opening && !dragging && !tipping && misplaced.isEmpty;
 
   /// The result is of something else than what is on the screen now.
   bool get outOfDate => result != null && _resultOf != _whatIsShown;
@@ -453,6 +710,9 @@ class SlicerController extends ChangeNotifier {
     final turn = ++_sliceTurn;
     final what = _slicingWhat = _whatIsShown;
     final withSupports = supportsOn;
+    final waysUp = _waysUp;
+    // Taken now: the part may be in the user's hand, and put back again, before the order is sent.
+    final rows = {for (final part in parts) part.id: part.rows};
     final previous = _jobId;
     _jobId = null;
     result = null;
@@ -461,20 +721,23 @@ class SlicerController extends ChangeNotifier {
     _notify();
     _forgetJob(previous);
     try {
-      var job = await _sendAndWait(turn);
+      var job = await _sendAndWait(turn, rows);
       // The server keeps a model for an hour. If it has gone, send it again without bothering the user, once.
       if (job == null) {
         for (final part in parts) {
           part.modelId = null;
         }
-        job = await _sendAndWait(turn);
+        job = await _sendAndWait(turn, rows);
         if (job == null) throw SlicerApiException('model_expired');
       }
       final done = job.result;
       if (done == null) throw job.error ?? SlicerApiException(job.state == SliceJobState.cancelled ? 'unknown_job' : 'slicer_failed');
       result = done;
       _resultOf = what;
-      if (!withSupports || done.supportsNeeded) supportsNeeded = done.supportsNeeded;
+      if (!withSupports || done.supportsNeeded) {
+        _supportsKnown = done.supportsNeeded;
+        _supportsFor = waysUp;
+      }
     } on _Overtaken {
       return;
     } on SlicerApiException catch (e) {
@@ -486,7 +749,7 @@ class SlicerController extends ChangeNotifier {
   }
 
   /// Sends what is missing, starts the job and follows it to its end. Null when the server no longer has a model.
-  Future<SliceJob?> _sendAndWait(int turn) async {
+  Future<SliceJob?> _sendAndWait(int turn, Map<int, List<double>> rows) async {
     void check() {
       if (_disposed || turn != _sliceTurn) throw const _Overtaken();
     }
@@ -517,7 +780,7 @@ class SlicerController extends ChangeNotifier {
         filament: setup.filament.id,
         quality: setup.quality.id,
         settings: settings,
-        items: [for (final part in sending) SliceItem(modelId: part.modelId!, matrix: part.rows)],
+        items: [for (final part in sending) SliceItem(modelId: part.modelId!, matrix: rows[part.id]!)],
       ));
     } on SlicerApiException catch (e) {
       check();
@@ -584,6 +847,7 @@ class SlicerController extends ChangeNotifier {
   /// After any change to what would be printed: remembers it, and stops a slice of what it was before.
   void _afterChange() {
     sliceProblem = null;
+    _check();
     if (slicing && _slicingWhat != _whatIsShown) _stopSlice();
     final now = _current;
     if (now != null) {
