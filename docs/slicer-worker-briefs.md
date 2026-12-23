@@ -195,6 +195,61 @@ together; the next gets `queue_full`, which the app keeps to itself and tries ag
 **Error codes added by D1:** `overlap` (`field` is one part, the message names both), `not_solid` (a surface body, `field` is `bodies[0]`), `unknown_body`.
 Overlap is judged on the real outlines from above: always refused at 0.1 mm, never below 0.05. `/health` lists `slicer.send` when these three are there.
 
+**Added by G1: all settings.** `/health` lists `slicer.settings`. `GET /slicer/defaults` also answers `more`: `{name: {value, low, high}}` for a number and `{name: {value, choices: [...]}}` for a word, for every setting of the table below that this printer and
+filament have. `value` is what the profile comes to. **Send only those the user set.** One that is left out follows the profile; those marked "follows" then also change in proportion to the setting named. An older app does not see `more`, and nothing
+changes for it. One whose profile says something our names have no word for is not offered.
+
+| Name | Range or words | In Orca, and what to know |
+|---|---|---|
+| `outer_wall_speed_mm_s`, `inner_wall_speed_mm_s`, `solid_infill_speed_mm_s`, `top_speed_mm_s` | 1 to the printer's fastest | Follow `speed_mm_s` |
+| `support_speed_mm_s`, `bridge_speed_mm_s`, `first_layer_speed_mm_s`, `travel_speed_mm_s` | the same | The first layer's infill changes with its walls |
+| `acceleration_mm_s2` | 50 to the printer's highest | `default_acceleration`; walls and top change in proportion, the first layer and travel do not |
+| `outer_wall_acceleration_mm_s2` | the same | Follows `acceleration_mm_s2` |
+| `first_layer_acceleration_mm_s2` | the same | |
+| `first_layer_height_mm` | 0.04 to 0.8 of the nozzle | |
+| `outer_wall_line_mm`, `inner_wall_line_mm`, `infill_line_mm`, `top_line_mm`, `first_layer_line_mm` | 0.5 to 2 times the nozzle | The two walls change what `walls` comes to in mm: the mean of the two |
+| `top_layers`, `bottom_layers` | 0 to 50, whole | Exactly this many: the profile's least thickness is then dropped |
+| `infill_pattern` | `grid`, `gyroid`, `cubic`, `crosshatch`, `honeycomb`, `triangles`, `lines`, `lightning`, `concentric`, ... | |
+| `infill_overlap_percent` | 0 to 60 | |
+| `seam` | `aligned`, `aligned_back`, `back`, `nearest`, `random` | |
+| `wall_order` | `inner_first`, `outer_first`, `inner_outer_inner` | |
+| `top_smoothing` | `off`, `last`, `top`, `all` | Ironing |
+| `hole_size_mm`, `outer_size_mm` | -1 to 1 | Across: 0.2 makes a hole 0.2 mm wider, or the part 0.2 mm wider. Orca counts from each side, so half of it |
+| `first_layer_shrink_mm` | 0 to 1 | On each side |
+| `support_shape` | `tree`, `normal` | |
+| `support_from_plate_only` | `off`, `on` | |
+| `support_angle_deg` | 1 to 89 | |
+| `support_gap_mm`, `support_gap_below_mm` | 0 to 2 | Between a support and what it holds up, and what it stands on |
+| `support_side_gap_mm` | 0 to 5 | |
+| `brim_width_mm`, `brim_gap_mm` | 0.4 to 30, 0 to 2 | The width counts when `bed_grip` is `on`; Orca picks its own for `auto` |
+| `skirt_loops`, `skirt_distance_mm` | 0 to 10 whole, 0 to 20 | Left out by itself where there is no room, as before |
+| `fan_percent`, `fan_low_percent`, `bridge_fan_percent` | 0 to 100 | On quick layers, on slow ones, on bridges. If only one of the first two is sent the other gives way; both, and the low one higher, is `out_of_range` |
+| `fan_off_layers`, `layer_time_s` | 0 to 100 whole, 0 to 300 | |
+| `retraction_mm`, `retraction_speed_mm_s`, `lift_mm` | 0 to 15, 1 to 200, 0 to 5 | The speed is for both ways |
+| `flow_percent` | 70 to 130 | |
+
+**Nothing that holds a program, a path or free text is a setting,** in any request.
+
+**Added by G1: printers and filaments of the user's own.** `/health` lists `slicer.custom`. The server keeps none: they are sent whole each time. Wherever a request has `printer` or `filament` (`/slicer/jobs`, `/slicer/arrange`, `/slicer/orient` and the three below), it may be an id or an
+object. **A field that is not listed is refused,** and so is one that is missing from a printer. Names stay in the app.
+
+| Object | Fields |
+|---|---|
+| A printer | `base` (the id of one of the server's), `shape` (`rectangle`, `round`), `width_mm`, `depth_mm` (for `round` left out: the width is the diameter), `height_mm`, `zero` (`corner`, `centre`), `nozzle_mm`, `max_nozzle_c`, `max_bed_c`, `max_speed_mm_s`, `max_acceleration_mm_s2`, `confirmed` (must be `true`: the user has confirmed the size and the temperatures) |
+| A filament | `base` (the id of one this printer can use), and any of: `nozzle_c`, `first_layer_nozzle_c`, `bed_c`, `first_layer_bed_c`, `nozzle_low_c`, `nozzle_high_c`, `density_g_cm3`, `max_flow_mm3_s`, `flow_percent`, `fan_percent`, `fan_low_percent`, `bridge_fan_percent`, `fan_off_layers`, `layer_time_s`, `retraction_mm`, `retraction_speed_mm_s`, `lift_mm` |
+
+**The ceiling** is `HARDEST` in `backend/app/slicer/limits.py`: 300 °C nozzle, 120 °C bed. Nothing raises it, and every limit of every printer is checked against it when it is made. Ranges: sides and height 50 to 1000 mm, nozzle 0.1 to 1.2 mm, speed 10 to 1000 mm/s, acceleration 50 to 50000 mm/s².
+**Start and end code** is the base's. Its moves must stay on the user's plate, unlike a printer of Orca's own, whose code may use a chute beside it: if they do not, the file is `unsafe_gcode` and the message says to choose another base. Another nozzle size than the base's scales the line widths and layer heights.
+
+| Request | Answer |
+|---|---|
+| `POST /slicer/printer` | `{printer}` gives what `GET /slicer/printers/{id}` gives. `id` is empty for one of the user's own |
+| `POST /slicer/filaments` | `{printer}` gives what `GET /slicer/printers/{id}/filaments` gives |
+| `POST /slicer/defaults` | `{printer, filament, quality}` gives what `GET /slicer/defaults` gives |
+| `GET /slicer/printers/{id}/code` | `{start, end}`, the maker's own code as text, to be shown |
+
+`GET /slicer/printers/{id}` also answers `max_speed_mm_s` and `max_acceleration_mm_s2`, for filling in the form. The file check now also refuses `M568` and `M303`, follows `M141`, `M191` and Klipper's chamber heater (80 °C at most, off at the end), and for a printer of the user's own checks the speed of every move.
+
 **Errors:** `{detail: {code, message, field}}`, with a message a person can read. Codes: `unknown_printer`, `unknown_filament`, `unknown_setting`, `out_of_range`, `over_temperature`, `off_plate`, `too_tall`,
 `mesh_open`, `too_large`, `model_expired`, `slicer_failed`, `unsafe_gcode`, `timed_out`. **Added (A):** `not_installed` (503), `queue_full` (503), `unknown_quality`, `unknown_job`, `bad_model` (not a usable STL),
 `bad_request`, `not_ready` (G-code asked for before it is done). `field` is a setting's name, `printer`, `filament`, `quality`, or a part as `items[0]`. `too_large` also means too much memory.
