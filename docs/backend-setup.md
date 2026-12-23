@@ -73,8 +73,11 @@ Three extras are off until you switch them on. In `.env`, remove the `#` from th
 - **Turning one off** takes two steps, because Compose leaves a running service alone when its switch goes away. Put the `#` back, then
   `docker compose rm -sf project-store` (or `session-hub`, `browser-relay`), then `docker compose up -d`. The projects stay in their folder.
   In the same way, a plain `docker compose down` leaves a switched-off extra running; `docker compose --profile "*" down` stops everything.
-- **The apps today** are still set up with each extra's own address: use the old port (for storage, `http://<server>:8200`) with the key that
-  extra uses. Finding the extras from the one address is a later app update; `/health` already lists what is on, as `services`.
+- **DIDSA CAD needs only port 8000's address and key.** Press **Connect** on the Server screen: it says which extras are on and keeps storage's
+  address itself. After switching an extra on later, press Connect again. An extra with a key of its own: type that key under **Advanced**
+  (Storage screen, or Connect a VR headset). An address the app already has is never changed, so an app set up for port 8200 stays there.
+- **DIDSA VR** still needs each extra's own address until its matching update (use the old port, with the key that extra uses), and a pairing
+  code from a newer DIDSA CAD leaves out the extras the headset is to find by itself.
 - **With a tunnel,** one public address to port 8000 reaches everything the front door serves. Addresses you already have keep working.
 - **Live sessions through the front door and a tunnel:** every outside device looks like one address to the hub, so ten wrong join codes
   in a minute, from anyone, stop all of them joining for ten minutes. The same is true of a tunnel to port 8300, and may be of every device

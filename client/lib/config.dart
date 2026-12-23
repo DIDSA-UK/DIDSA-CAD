@@ -3,6 +3,8 @@ import 'dart:math';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'server_extras.dart';
+
 /// Single source of truth for backend connection details, per the project
 /// brief's instruction not to scatter the base URL/key through the codebase.
 ///
@@ -28,6 +30,23 @@ class ApiConfig {
   static const String deviceNamePrefKey = 'project_store_device_name';
   static const String cacheLimitMbPrefKey = 'project_store_cache_limit_mb';
 
+  /// For each extra: the address that was found on the server rather than typed (kept beside the saved address; the two differ once
+  /// something else is typed), and whether its saved key is one carried over from a server the app has since left (see [save]).
+  static String foundUrlPrefKey(ServerExtra extra) => '${_urlPrefKey(extra)}_found';
+  static String carriedKeyPrefKey(ServerExtra extra) => '${_keyPrefKey(extra)}_carried';
+
+  static String _urlPrefKey(ServerExtra extra) => switch (extra) {
+        ServerExtra.store => storeUrlPrefKey,
+        ServerExtra.sessions => hubUrlPrefKey,
+        ServerExtra.browser => relayUrlPrefKey,
+      };
+
+  static String _keyPrefKey(ServerExtra extra) => switch (extra) {
+        ServerExtra.store => storeApiKeyPrefKey,
+        ServerExtra.sessions => hubApiKeyPrefKey,
+        ServerExtra.browser => relayApiKeyPrefKey,
+      };
+
   static String _baseUrl = '';
   static String _apiKey = '';
   static String _localApiKey = '';
@@ -40,6 +59,8 @@ class ApiConfig {
   static String _storeApiKey = '';
   static String _deviceName = '';
   static int _cacheLimitMb = 1024;
+  static final Map<ServerExtra, String> _foundUrls = {};
+  static final Set<ServerExtra> _carriedKeys = {};
   static String? _sessionId;
 
   /// The backend base URL, e.g. `https://cad-api.snail-shell.uk` - empty
@@ -70,7 +91,7 @@ class ApiConfig {
   /// headset's Browser window works without typing. This app never connects to it; it only hands it on. Empty when not set.
   static String get relayUrl => _relayUrl;
 
-  /// The relay's own key (`BROWSER_RELAY_API_KEY`), not the CAD key.
+  /// The relay's own key (`BROWSER_RELAY_API_KEY`) as saved; empty when it has none. What to send is [keyOf].
   static String get relayApiKey => _relayApiKey;
 
   /// The session hub (`session-hub/`, live sessions, `docs/live-sessions-scope.md`, LS-11; a `ws://` or `wss://` address) that Connect a
@@ -78,16 +99,47 @@ class ApiConfig {
   /// (the flat app does not join sessions yet, plan P6); it only hands it on. Empty when not set.
   static String get hubUrl => _hubUrl;
 
-  /// The hub's own key (`SESSION_HUB_API_KEY`), not the CAD key.
+  /// The hub's own key (`SESSION_HUB_API_KEY`) as saved; empty when it has none. What to send is [keyOf].
   static String get hubApiKey => _hubApiKey;
 
-  /// The project store (`project-store/`, shared storage, `docs/shared-storage-scope.md`): its address and its own key
-  /// (`PROJECT_STORE_API_KEY`, never the CAD key). Entered once in the server settings. Empty until set.
+  /// The project store (`project-store/`, shared storage, `docs/shared-storage-scope.md`): its address, and its own key
+  /// (`PROJECT_STORE_API_KEY`) as saved. Found on the server or typed. Empty until set.
   static String get storeUrl => _storeUrl;
   static String get storeApiKey => _storeApiKey;
 
-  /// Whether the store can be called at all: both its address and its key are set.
-  static bool get storeConfigured => _storeUrl.isNotEmpty && _storeApiKey.isNotEmpty;
+  /// The key to send to the store: see [keyOf]. **Use this, not [storeApiKey], for anything that calls the store.**
+  static String get effectiveStoreApiKey => keyOf(ServerExtra.store);
+
+  /// Whether the store can be called at all: it has an address and a key that may be sent there.
+  static bool get storeConfigured => _storeUrl.isNotEmpty && effectiveStoreApiKey.isNotEmpty;
+
+  /// The saved address of [extra], empty when none.
+  static String urlOf(ServerExtra extra) => switch (extra) {
+        ServerExtra.store => _storeUrl,
+        ServerExtra.sessions => _hubUrl,
+        ServerExtra.browser => _relayUrl,
+      };
+
+  /// The saved key of [extra] itself, empty when it has none.
+  static String ownKeyOf(ServerExtra extra) => switch (extra) {
+        ServerExtra.store => _storeApiKey,
+        ServerExtra.sessions => _hubApiKey,
+        ServerExtra.browser => _relayApiKey,
+      };
+
+  /// The key to send to [extra] ([keyForExtra]): its own, else the server's when it is at the server's own address, else none.
+  static String keyOf(ServerExtra extra) =>
+      keyForExtra(url: urlOf(extra), ownKey: ownKeyOf(extra), serverUrl: _baseUrl, serverKey: _apiKey);
+
+  /// Whether [url] (default: the saved one) is the address of [extra] that was found on the server.
+  static bool isFound(ServerExtra extra, [String? url]) {
+    final address = url ?? urlOf(extra);
+    return address.isNotEmpty && address == _foundUrls[extra];
+  }
+
+  /// Whether something typed by hand is in use for [extra]: its address, or a key of its own. Decides whether "Advanced" starts open.
+  static bool isTyped(ServerExtra extra) =>
+      (urlOf(extra).isNotEmpty && !isFound(extra)) || (ownKeyOf(extra).isNotEmpty && !_carriedKeys.contains(extra));
 
   /// The name this device gives the store (`X-Device-Name`): what other devices see as "who changed it". Settable; blank means the
   /// platform default ([defaultDeviceName]). Never used as identity.
@@ -160,16 +212,90 @@ class ApiConfig {
     _storeApiKey = prefs.getString(storeApiKeyPrefKey) ?? '';
     _deviceName = prefs.getString(deviceNamePrefKey) ?? '';
     _cacheLimitMb = prefs.getInt(cacheLimitMbPrefKey) ?? 1024;
+    _foundUrls.clear();
+    _carriedKeys.clear();
+    for (final extra in ServerExtra.values) {
+      final found = prefs.getString(foundUrlPrefKey(extra));
+      if (found != null) _foundUrls[extra] = found;
+      if (prefs.getBool(carriedKeyPrefKey(extra)) ?? false) _carriedKeys.add(extra);
+    }
+  }
+
+  /// Saves what the server's `/health` says about its extras, **only where nothing is saved** for one (what is saved wins). The extra's
+  /// key, if one is saved, is left alone; with none, [keyOf] sends the server's key where that is allowed.
+  static Future<void> adoptExtras(ServerExtrasHealth health) async {
+    final prefs = await SharedPreferences.getInstance();
+    for (final extra in ServerExtra.values) {
+      if (urlOf(extra).isNotEmpty) continue;
+      final address = health.addressOf(extra, _baseUrl);
+      if (address == null || address.isEmpty) continue;
+      // The note first: if the app stops between the two writes, an address is never taken for a typed one.
+      await prefs.setString(foundUrlPrefKey(extra), address);
+      _foundUrls[extra] = address;
+      await prefs.setString(_urlPrefKey(extra), address);
+      switch (extra) {
+        case ServerExtra.store:
+          _storeUrl = address;
+        case ServerExtra.sessions:
+          _hubUrl = address;
+        case ServerExtra.browser:
+          _relayUrl = address;
+      }
+    }
+  }
+
+  static Future<void> _setOwnKey(SharedPreferences prefs, ServerExtra extra, String key, {required bool carried}) async {
+    await prefs.setString(_keyPrefKey(extra), key);
+    await prefs.setBool(carriedKeyPrefKey(extra), carried);
+    carried ? _carriedKeys.add(extra) : _carriedKeys.remove(extra);
+    switch (extra) {
+      case ServerExtra.store:
+        _storeApiKey = key;
+      case ServerExtra.sessions:
+        _hubApiKey = key;
+      case ServerExtra.browser:
+        _relayApiKey = key;
+    }
+  }
+
+  /// The server is about to change. An extra that was opened by the server's key (no key of its own, at the server's address) keeps
+  /// that key as its own when the app moves to another address, so it goes on working, with its unsent changes; the new server's key is
+  /// still never sent to it. Coming back to that address, the carried key is dropped and it follows the server's key again.
+  static Future<void> _carryExtraKeys(SharedPreferences prefs, {required String newBaseUrl}) async {
+    final oldBaseUrl = _baseUrl;
+    final oldKey = _apiKey;
+    final oldOrigin = originOf(oldBaseUrl);
+    final newOrigin = originOf(newBaseUrl);
+    for (final extra in ServerExtra.values) {
+      final url = urlOf(extra);
+      if (url.isEmpty) continue;
+      if (_carriedKeys.contains(extra) && originOf(url) == newOrigin) {
+        await _setOwnKey(prefs, extra, '', carried: false);
+      } else if (oldOrigin != newOrigin && ownKeyOf(extra).isEmpty && oldKey.isNotEmpty && isAtServersOrigin(url, oldBaseUrl)) {
+        await _setOwnKey(prefs, extra, oldKey, carried: true);
+      }
+    }
+  }
+
+  /// What [saveStore] and friends write as the key. A carried key was never typed: it stays with the address it was for, and is dropped
+  /// when the address is changed to another one.
+  static Future<String> _keyToSave(SharedPreferences prefs, ServerExtra extra, {required String url, required String key}) async {
+    if (!_carriedKeys.contains(extra)) return key;
+    if (key == ownKeyOf(extra) && originOf(url) == originOf(urlOf(extra))) return key;
+    await prefs.setBool(carriedKeyPrefKey(extra), false);
+    _carriedKeys.remove(extra);
+    return key == ownKeyOf(extra) ? '' : key;
   }
 
   /// Saves (or, with empty strings, clears) the project store's address and key.
   static Future<void> saveStore({required String storeUrl, required String storeApiKey}) async {
     final prefs = await SharedPreferences.getInstance();
-    final url = storeUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    final url = withoutTrailingSlash(storeUrl);
+    final key = await _keyToSave(prefs, ServerExtra.store, url: url, key: storeApiKey.trim());
     await prefs.setString(storeUrlPrefKey, url);
-    await prefs.setString(storeApiKeyPrefKey, storeApiKey.trim());
+    await prefs.setString(storeApiKeyPrefKey, key);
     _storeUrl = url;
-    _storeApiKey = storeApiKey.trim();
+    _storeApiKey = key;
   }
 
   /// Saves the device name sent to the store (blank: use the platform default).
@@ -189,20 +315,23 @@ class ApiConfig {
   /// Saves (or, with empty strings, clears) the session hub handed to a VR headset when pairing.
   static Future<void> saveHub({required String hubUrl, required String hubApiKey}) async {
     final prefs = await SharedPreferences.getInstance();
-    final url = hubUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    final url = withoutTrailingSlash(hubUrl);
+    final key = await _keyToSave(prefs, ServerExtra.sessions, url: url, key: hubApiKey.trim());
     await prefs.setString(hubUrlPrefKey, url);
-    await prefs.setString(hubApiKeyPrefKey, hubApiKey.trim());
+    await prefs.setString(hubApiKeyPrefKey, key);
     _hubUrl = url;
-    _hubApiKey = hubApiKey.trim();
+    _hubApiKey = key;
   }
 
   /// Saves (or, with empty strings, clears) the browser relay handed to a VR headset when pairing.
   static Future<void> saveRelay({required String relayUrl, required String relayApiKey}) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(relayUrlPrefKey, relayUrl.trim());
-    await prefs.setString(relayApiKeyPrefKey, relayApiKey.trim());
-    _relayUrl = relayUrl.trim();
-    _relayApiKey = relayApiKey.trim();
+    final url = relayUrl.trim();
+    final key = await _keyToSave(prefs, ServerExtra.browser, url: url, key: relayApiKey.trim());
+    await prefs.setString(relayUrlPrefKey, url);
+    await prefs.setString(relayApiKeyPrefKey, key);
+    _relayUrl = url;
+    _relayApiKey = key;
   }
 
   /// Persists [baseUrl]/[apiKey] to `shared_preferences` and updates the
@@ -211,6 +340,7 @@ class ApiConfig {
   /// succeeds, never speculatively.
   static Future<void> save({required String baseUrl, required String apiKey}) async {
     final prefs = await SharedPreferences.getInstance();
+    await _carryExtraKeys(prefs, newBaseUrl: baseUrl);
     await prefs.setString(serverUrlPrefKey, baseUrl);
     await prefs.setString(apiKeyPrefKey, apiKey);
     _baseUrl = baseUrl;

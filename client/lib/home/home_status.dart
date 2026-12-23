@@ -109,7 +109,7 @@ class HomeStatusController extends ChangeNotifier {
   Future<(Object, String)> _probeStorage() async {
     if (!ApiConfig.storeConfigured) return (StorageLight.localOnly, 'Local folder');
     final client = StoreClient(
-      StoreSettings(url: ApiConfig.storeUrl, apiKey: ApiConfig.storeApiKey, deviceName: ApiConfig.effectiveDeviceName),
+      StoreSettings(url: ApiConfig.storeUrl, apiKey: ApiConfig.effectiveStoreApiKey, deviceName: ApiConfig.effectiveDeviceName),
       httpClient: _http,
       timeout: timeout,
     );

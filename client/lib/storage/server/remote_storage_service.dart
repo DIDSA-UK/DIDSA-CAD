@@ -149,7 +149,7 @@ class RemoteStorageService implements StorageService, PartIdIndex {
         _clock = clock ?? DateTime.now;
 
   static StoreSettings _settingsFromConfig() =>
-      StoreSettings(url: ApiConfig.storeUrl, apiKey: ApiConfig.storeApiKey, deviceName: ApiConfig.effectiveDeviceName);
+      StoreSettings(url: ApiConfig.storeUrl, apiKey: ApiConfig.effectiveStoreApiKey, deviceName: ApiConfig.effectiveDeviceName);
 
   final StoreSettings Function() _settings;
   final http.Client? _httpClient;
@@ -262,7 +262,7 @@ class RemoteStorageService implements StorageService, PartIdIndex {
     } on StoreUnreachable {
       return 'The project store could not be reached at $tryUrl.';
     } on StoreAuthError {
-      return 'The project store refused the key.';
+      return 'The project store refused the key. It has a key of its own: type it under Storage > Advanced.';
     } on StoreError catch (error) {
       return 'The project store answered: ${error.detail}';
     } finally {
@@ -1374,7 +1374,10 @@ class RemoteStorageService implements StorageService, PartIdIndex {
   StorageException _asStorage(StoreError error, {String? path}) {
     final where = path == null ? '' : '$path: ';
     if (error is StoreAuthError) {
-      return StorageException('The project store refused the key (401). Check the store key in the server settings.', cause: error);
+      return StorageException(
+        'The project store refused the key (401). It has a key of its own: type it on the Storage screen, under Advanced.',
+        cause: error,
+      );
     }
     if (error is StorePreconditionRequired) {
       return StorageException(

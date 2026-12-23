@@ -1,18 +1,20 @@
 import 'dart:async' show unawaited;
-import 'dart:convert';
 
 import 'package:flutter/services.dart' show TextInput;
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
 import '../config.dart';
+import '../server_extras.dart';
 import '../server_management/server_management_screen.dart';
 import '../server_management/termux_controller.dart';
+import 'extra_status.dart';
 import 'home_theme.dart';
 
 /// The home screen's Server tile: define the CAD server (address and API key), connect to it, or use the on-device server. This is
 /// the old connection screen's server half, unchanged in behaviour: **nothing is saved until a `GET /health` against the entered
-/// address and key succeeds**. A successful Connect returns to the home screen (`true`), whose light turns green.
+/// address and key succeeds**. A successful Connect returns to the home screen (`true`), whose light turns green; a server that lists
+/// its extras (`services`) first shows a line for each, and Done returns.
 class ServerScreen extends StatefulWidget {
   const ServerScreen({super.key, this.httpClient, this.note});
 
@@ -32,6 +34,9 @@ class _ServerScreenState extends State<ServerScreen> {
   bool _obscureKey = true;
   bool _busy = false;
   String? _error;
+
+  /// What the last Connect found, for the fields as they were then.
+  ({String url, String key, List<ExtraStatus> extras})? _connected;
 
   @override
   void initState() {
@@ -74,6 +79,7 @@ class _ServerScreenState extends State<ServerScreen> {
   }
 
   Future<void> _connect() async {
+    _connected = null;
     final url = _urlController.text.trim();
     final key = _keyController.text.trim();
     setState(() {
@@ -87,45 +93,25 @@ class _ServerScreenState extends State<ServerScreen> {
         throw Exception('health check returned ${response.statusCode}');
       }
       await ApiConfig.save(baseUrl: url, apiKey: key);
-      await _offerStoreFromHealth(response.body);
-      await _offerHubFromHealth(response.body);
+      // Extras the server says it has are saved where nothing is saved for them yet (what is saved wins).
+      final health = ServerExtrasHealth.parse(response.body);
+      await ApiConfig.adoptExtras(health);
       TextInput.finishAutofillContext();
       if (!mounted) return;
-      Navigator.of(context).pop(true);
+      // An older server says nothing about extras: nothing to show, so straight home as before.
+      if (!health.listsServices) {
+        Navigator.of(context).pop(true);
+        return;
+      }
+      final extras = await describeExtras(health, serverUrl: url, client: client);
+      if (!mounted) return;
+      setState(() => _connected = (url: url, key: key, extras: extras));
     } catch (_) {
       if (!mounted) return;
       setState(() => _error = 'Could not reach server — check the URL and API key');
     } finally {
       if (widget.httpClient == null) client.close();
       if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  /// The backend's `/health` says where its project store is (`project_store`, never a key) when it was told: kept as the default
-  /// cloud storage address when none is set. The key is still typed once, on the Storage screen.
-  Future<void> _offerStoreFromHealth(String body) async {
-    try {
-      final decoded = jsonDecode(body);
-      final offered = decoded is Map ? decoded['project_store'] : null;
-      if (offered is String && offered.trim().isNotEmpty && ApiConfig.storeUrl.isEmpty) {
-        await ApiConfig.saveStore(storeUrl: offered.trim(), storeApiKey: ApiConfig.storeApiKey);
-      }
-    } on FormatException {
-      // An older backend, or a proxy page: nothing is offered.
-    }
-  }
-
-  /// The backend's `/health` says where its session hub is (`session_hub`, never a key) when it was told `SESSION_HUB_URL`: kept as
-  /// the default hub address when none is set, for Connect a VR headset (LS-11). The key is typed once, on that screen.
-  Future<void> _offerHubFromHealth(String body) async {
-    try {
-      final decoded = jsonDecode(body);
-      final offered = decoded is Map ? decoded['session_hub'] : null;
-      if (offered is String && offered.trim().isNotEmpty && ApiConfig.hubUrl.isEmpty) {
-        await ApiConfig.saveHub(hubUrl: offered.trim(), hubApiKey: ApiConfig.hubApiKey);
-      }
-    } on FormatException {
-      // An older backend, or a proxy page: nothing is offered.
     }
   }
 
@@ -147,7 +133,11 @@ class _ServerScreenState extends State<ServerScreen> {
                     padding: const EdgeInsets.only(bottom: 16),
                     child: Text(widget.note!, key: const ValueKey('server-note'), style: home.caption(color: home.accent, size: 12)),
                   ),
-                Text('The CAD server does the modelling. Enter its address and API key.', style: home.caption(size: 12)),
+                Text(
+                  'The CAD server does the modelling. Enter its address and API key. Its storage, live sessions and VR browser, when '
+                  'switched on, are found by themselves.',
+                  style: home.caption(size: 12),
+                ),
                 const SizedBox(height: 16),
                 AutofillGroup(
                   child: Column(
@@ -201,6 +191,19 @@ class _ServerScreenState extends State<ServerScreen> {
                 if (_error != null) ...[
                   const SizedBox(height: 16),
                   Text(_error!, key: const ValueKey('server-error'), style: TextStyle(color: theme.colorScheme.error), textAlign: TextAlign.center),
+                ],
+                if (_connected case final connected?
+                    when connected.url == _urlController.text.trim() && connected.key == _keyController.text.trim()) ...[
+                  const SizedBox(height: 16),
+                  Text('Connected.', key: const ValueKey('server-connected'), textAlign: TextAlign.center, style: home.caption(color: home.accent, size: 12)),
+                  const SizedBox(height: 8),
+                  for (final status in connected.extras)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text(status.text, key: ValueKey('server-extra-${status.extra.serviceName}'), style: home.caption(size: 12, color: home.foreground)),
+                    ),
+                  const SizedBox(height: 8),
+                  OutlinedButton(key: const ValueKey('server-done'), onPressed: () => Navigator.of(context).pop(true), child: const Text('Done')),
                 ],
                 const SizedBox(height: 28),
                 Divider(color: home.line),

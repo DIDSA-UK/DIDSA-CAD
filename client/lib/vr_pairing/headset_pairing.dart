@@ -237,7 +237,8 @@ class HeadsetPairing {
           const PairingCheck(
             title,
             PairingCheckState.warn,
-            'The hub refused the key (SESSION_HUB_API_KEY on the hub\'s machine, not the CAD key), so the hub is left out of the code.',
+            'The hub refused the key: it has a key of its own (SESSION_HUB_API_KEY), to be typed under Advanced. The hub is left out '
+            'of the code.',
           ),
           false,
         );
@@ -405,7 +406,8 @@ class HeadsetPairing {
         checks.add(const PairingCheck(
           'Browser relay key',
           PairingCheckState.warn,
-          'No relay key set (BROWSER_RELAY_API_KEY on the relay\'s machine), so the relay is left out of the code.',
+          'The relay is not at this server\'s address, so it needs its own key (BROWSER_RELAY_API_KEY). None is set, so the relay is '
+          'left out of the code.',
         ));
       } else if (wsUrl != null) {
         checks.add(await checkRelayHealth(client, wsUrl));
@@ -421,7 +423,8 @@ class HeadsetPairing {
         checks.add(const PairingCheck(
           'Session hub key',
           PairingCheckState.warn,
-          'No hub key set (SESSION_HUB_API_KEY on the hub\'s machine), so the hub is left out of the code.',
+          'The hub is not at this server\'s address, so it needs its own key (SESSION_HUB_API_KEY). None is set, so the hub is left '
+          'out of the code.',
         ));
       } else if (wsUrl != null) {
         final (health, keep) = await checkHubHealth(client, wsUrl, hubApiKey.trim());
@@ -456,6 +459,9 @@ class HeadsetPairing {
     return [...wifi, ...other];
   }
 
+  /// The QR code carries the server's address and key; an extra (`p`, `h`, `r`) is added only when the caller passes it, which it does
+  /// for one typed by hand or not at the server's own address (`extraGoesInCode`): a headset finds the server's own extras by itself.
+  ///
   /// The QR code's text: `didsa-vr:1?n=<name>&u=<url>&k=<key>`, each value percent-encoded, plus `r=<relay>&rk=<relay key>` when a
   /// browser relay is given (both, or neither: DIDSA-VR's `pairing_payload.gd` reads them), plus `p=<store address>&pk=<store key>` when
   /// the cloud storage (project store) is set up (both, or neither; S4: DIDSA-VR reads them and saves them with the server. They are not

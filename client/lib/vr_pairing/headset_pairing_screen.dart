@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../config.dart';
+import '../server_extras.dart';
 import 'headset_pairing.dart';
 import '../layout/desktop_width.dart';
 
@@ -87,8 +88,24 @@ class _HeadsetPairingScreenState extends State<HeadsetPairingScreen> {
 
   bool get _compatible => _result?.compatible ?? false;
 
-  bool get _storeInCode =>
-      (widget.storeUrl ?? ApiConfig.storeUrl).trim().isNotEmpty && (widget.storeApiKey ?? ApiConfig.storeApiKey).trim().isNotEmpty;
+  String get _storeUrl => widget.storeUrl ?? ApiConfig.storeUrl;
+  String get _storeOwnKey => widget.storeApiKey ?? ApiConfig.storeApiKey;
+
+  /// The key that may be sent to an extra: its own, else this server's when it is at this server's own address.
+  String _keyFor(String url, String ownKey) => keyForExtra(url: url, ownKey: ownKey, serverUrl: _baseUrl, serverKey: _apiKey);
+
+  /// Whether an extra goes into the code: not when the headset will find it by itself on this server.
+  bool _inCode(ServerExtra extra, String url, String ownKey) =>
+      extraGoesInCode(url: url, ownKey: ownKey, found: ApiConfig.isFound(extra, url), serverUrl: _baseUrl);
+
+  bool get _storeInCode => _inCode(ServerExtra.store, _storeUrl, _storeOwnKey) && _keyFor(_storeUrl, _storeOwnKey).isNotEmpty;
+
+  /// What the relay's or hub's section says when the address in it needs no typing.
+  String? _extraStatus(ServerExtra extra, String url, String ownKey) {
+    if (url.isEmpty) return 'Nothing typed here. If this server has it switched on, the headset finds it by itself.';
+    if (!_inCode(extra, url, ownKey)) return 'Found on this server ($url): the headset finds it by itself, so it is not in the code.';
+    return ApiConfig.isFound(extra, url) && !isAtServersOrigin(url, _baseUrl) ? 'Found on a server you used before: $url.' : null;
+  }
 
   @override
   void initState() {
@@ -124,6 +141,11 @@ class _HeadsetPairingScreenState extends State<HeadsetPairingScreen> {
     setState(() {
       _relayUrl = url;
       _relayApiKey = key;
+      // What was really saved: a key carried over from another server is dropped when the address changes.
+      if (widget.saveRelay == null) {
+        _relayUrl = _relayUrlField.text = ApiConfig.relayUrl;
+        _relayApiKey = _relayKeyField.text = ApiConfig.relayApiKey;
+      }
     });
     await _runChecks();
   }
@@ -137,6 +159,10 @@ class _HeadsetPairingScreenState extends State<HeadsetPairingScreen> {
     setState(() {
       _hubUrl = url;
       _hubApiKey = key;
+      if (widget.saveHub == null) {
+        _hubUrl = _hubUrlField.text = ApiConfig.hubUrl;
+        _hubApiKey = _hubKeyField.text = ApiConfig.hubApiKey;
+      }
     });
     await _runChecks();
   }
@@ -152,10 +178,10 @@ class _HeadsetPairingScreenState extends State<HeadsetPairingScreen> {
         apiKey: _apiKey,
         localServerOnWifi: widget.localServerOnWifi,
         wifiAddresses: widget.wifiAddresses,
-        relayUrl: _relayUrl,
-        relayApiKey: _relayApiKey,
-        hubUrl: _hubUrl,
-        hubApiKey: _hubApiKey,
+        relayUrl: _inCode(ServerExtra.browser, _relayUrl, _relayApiKey) ? _relayUrl : '',
+        relayApiKey: _keyFor(_relayUrl, _relayApiKey),
+        hubUrl: _inCode(ServerExtra.sessions, _hubUrl, _hubApiKey) ? _hubUrl : '',
+        hubApiKey: _keyFor(_hubUrl, _hubApiKey),
       );
       if (!mounted) return;
       setState(() => _result = result);
@@ -227,11 +253,11 @@ class _HeadsetPairingScreenState extends State<HeadsetPairingScreen> {
                           baseUrl: result.pairUrl!,
                           apiKey: _apiKey,
                           relayUrl: result.relayUrl,
-                          relayApiKey: _relayApiKey,
+                          relayApiKey: _keyFor(_relayUrl, _relayApiKey),
                           hubUrl: result.hubUrl,
-                          hubApiKey: _hubApiKey,
-                          storeUrl: widget.storeUrl ?? ApiConfig.storeUrl,
-                          storeApiKey: widget.storeApiKey ?? ApiConfig.storeApiKey,
+                          hubApiKey: _keyFor(_hubUrl, _hubApiKey),
+                          storeUrl: _storeInCode ? _storeUrl : null,
+                          storeApiKey: _keyFor(_storeUrl, _storeOwnKey),
                         );
                         // MetaData: lets a widget test read what the code says (QrImageView does not expose it); invisible.
                         return MetaData(
@@ -275,93 +301,110 @@ class _HeadsetPairingScreenState extends State<HeadsetPairingScreen> {
                   ),
                 const SizedBox(height: 16),
                 ExpansionTile(
-                  key: const ValueKey('headset-pairing-relay'),
+                  key: const ValueKey('headset-pairing-advanced'),
                   tilePadding: EdgeInsets.zero,
-                  title: const Text('Browser relay (optional)'),
-                  subtitle: Text(_relayUrl.isEmpty ? 'Not set: the headset\'s Browser window will not work.' : _relayUrl),
+                  title: const Text('Advanced'),
+                  subtitle: const Text('Separate addresses and keys for the Browser window and live sessions'),
+                  initiallyExpanded: ApiConfig.isTyped(ServerExtra.browser) || ApiConfig.isTyped(ServerExtra.sessions),
                   children: [
-                    const Text(
-                      'The headset\'s Browser window needs the browser-relay service (browser-relay/ in DIDSA-CAD; port 8100 by '
-                      'default). Its address, for example ws://192.168.1.20:8100, and its own key (BROWSER_RELAY_API_KEY, not the '
-                      'CAD key) go in the code with the server.',
-                      style: TextStyle(fontSize: 12),
-                    ),
-                    // A password manager fills these as a username (the address) + password (the key) pair.
-                    AutofillGroup(
-                      child: Column(
-                        children: [
-                          TextField(
-                            key: const ValueKey('headset-pairing-relay-url'),
-                            controller: _relayUrlField,
-                            decoration: const InputDecoration(labelText: 'Relay address (ws:// or wss://)'),
-                            keyboardType: TextInputType.url,
-                            autocorrect: false,
-                            autofillHints: const [AutofillHints.username, AutofillHints.url],
+                    Column(
+                      key: const ValueKey('headset-pairing-relay'),
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const SizedBox(height: 8),
+                        Text('Browser relay', style: Theme.of(context).textTheme.titleSmall),
+                        if (_extraStatus(ServerExtra.browser, _relayUrl, _relayApiKey) case final status?)
+                          Padding(padding: const EdgeInsets.only(top: 4), child: Text(status, key: const ValueKey('headset-pairing-relay-status'), style: const TextStyle(fontSize: 12))),
+                        const SizedBox(height: 4),
+                        const Text(
+                          'For a browser-relay service (browser-relay/ in DIDSA-CAD; port 8100 by default) somewhere else, or with a key of its '
+                          'own (BROWSER_RELAY_API_KEY): its address, for example ws://192.168.1.20:8100. An empty key means the server\'s key, '
+                          'which is only used at the server\'s own address.',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        // A password manager fills these as a username (the address) + password (the key) pair.
+                        AutofillGroup(
+                          child: Column(
+                            children: [
+                              TextField(
+                                key: const ValueKey('headset-pairing-relay-url'),
+                                controller: _relayUrlField,
+                                decoration: const InputDecoration(labelText: 'Relay address (ws:// or wss://)'),
+                                keyboardType: TextInputType.url,
+                                autocorrect: false,
+                                autofillHints: const [AutofillHints.username, AutofillHints.url],
+                              ),
+                              TextField(
+                                key: const ValueKey('headset-pairing-relay-key'),
+                                controller: _relayKeyField,
+                                decoration: const InputDecoration(labelText: 'Relay key'),
+                                obscureText: true,
+                                autocorrect: false,
+                                autofillHints: const [AutofillHints.password],
+                              ),
+                            ],
                           ),
-                          TextField(
-                            key: const ValueKey('headset-pairing-relay-key'),
-                            controller: _relayKeyField,
-                            decoration: const InputDecoration(labelText: 'Relay key'),
-                            obscureText: true,
-                            autocorrect: false,
-                            autofillHints: const [AutofillHints.password],
+                        ),
+                        const SizedBox(height: 8),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: OutlinedButton(onPressed: _saveRelay, child: const Text('Save relay and check again')),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    Column(
+                      key: const ValueKey('headset-pairing-hub'),
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const SizedBox(height: 8),
+                        Text('Live sessions', style: Theme.of(context).textTheme.titleSmall),
+                        if (_extraStatus(ServerExtra.sessions, _hubUrl, _hubApiKey) case final status?)
+                          Padding(padding: const EdgeInsets.only(top: 4), child: Text(status, key: const ValueKey('headset-pairing-hub-status'), style: const TextStyle(fontSize: 12))),
+                        const SizedBox(height: 4),
+                        const Text(
+                          'For a session-hub service (session-hub/ in DIDSA-CAD; port 8300 by default) somewhere else, or with a key of its own '
+                          '(SESSION_HUB_API_KEY): its address, for example wss://sessions.example.net. An empty key means the server\'s key, '
+                          'which is only used at the server\'s own address. People who only join a session need neither: the join code carries the hub.',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        AutofillGroup(
+                          child: Column(
+                            children: [
+                              TextField(
+                                key: const ValueKey('headset-pairing-hub-url'),
+                                controller: _hubUrlField,
+                                decoration: const InputDecoration(labelText: 'Hub address (ws:// or wss://)'),
+                                keyboardType: TextInputType.url,
+                                autocorrect: false,
+                                autofillHints: const [AutofillHints.username, AutofillHints.url],
+                              ),
+                              TextField(
+                                key: const ValueKey('headset-pairing-hub-key'),
+                                controller: _hubKeyField,
+                                decoration: const InputDecoration(labelText: 'Hub key'),
+                                obscureText: true,
+                                autocorrect: false,
+                                autofillHints: const [AutofillHints.password],
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: OutlinedButton(onPressed: _saveRelay, child: const Text('Save relay and check again')),
-                    ),
-                  ],
-                ),
-                ExpansionTile(
-                  key: const ValueKey('headset-pairing-hub'),
-                  tilePadding: EdgeInsets.zero,
-                  title: const Text('Live sessions (optional)'),
-                  subtitle: Text(_hubUrl.isEmpty ? 'Not set: the headset cannot host a session until it is given the hub.' : _hubUrl),
-                  children: [
-                    const Text(
-                      'Hosting a live session in the headset needs the session-hub service (session-hub/ in DIDSA-CAD; port 8300 by '
-                      'default). Its address, for example wss://sessions.example.net, and its own key (SESSION_HUB_API_KEY, not the '
-                      'CAD key) go in the code with the server. People who only join a session need neither: the join code carries the hub.',
-                      style: TextStyle(fontSize: 12),
-                    ),
-                    AutofillGroup(
-                      child: Column(
-                        children: [
-                          TextField(
-                            key: const ValueKey('headset-pairing-hub-url'),
-                            controller: _hubUrlField,
-                            decoration: const InputDecoration(labelText: 'Hub address (ws:// or wss://)'),
-                            keyboardType: TextInputType.url,
-                            autocorrect: false,
-                            autofillHints: const [AutofillHints.username, AutofillHints.url],
-                          ),
-                          TextField(
-                            key: const ValueKey('headset-pairing-hub-key'),
-                            controller: _hubKeyField,
-                            decoration: const InputDecoration(labelText: 'Hub key'),
-                            obscureText: true,
-                            autocorrect: false,
-                            autofillHints: const [AutofillHints.password],
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: OutlinedButton(onPressed: _saveHub, child: const Text('Save hub and check again')),
+                        ),
+                        const SizedBox(height: 8),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: OutlinedButton(onPressed: _saveHub, child: const Text('Save hub and check again')),
+                        ),
+                      ],
                     ),
                   ],
                 ),
                 if (_compatible) ...[
                   const SizedBox(height: 16),
                   const Text(
-                    'The code contains this server\'s API key (and the relay\'s, hub\'s and store\'s, when set). Anyone who photographs it can use your '
-                    'server, so show it only to your own headset.',
+                    'The code contains this server\'s API key, which also opens its storage and live sessions unless they have keys of their own, '
+                    'and the keys of anything typed under Advanced or on the Storage screen. Anyone who photographs it can use your server, so '
+                    'show it only to your own headset.',
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 12),
                   ),

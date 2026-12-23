@@ -1,6 +1,6 @@
 # One server: one address, one key — scope
 
-**Status:** stage 1 (the server) built, 23 Dec 2026; stages 2 to 4 not. Written 22 Dec 2026. The core idea was tried with the real project store and session hub (section 6). Touches this repo and DIDSA-VR.
+**Status:** stages 1 (the server) and 2 (DIDSA CAD) built, 23 Dec 2026; stages 3 and 4 not. Written 22 Dec 2026. The core idea was tried with the real project store and session hub (section 6). Touches this repo and DIDSA-VR.
 
 ## 1. The problem
 
@@ -108,6 +108,18 @@ For the apps (stages 2 and 3):
 - WebSockets are `/sessions/ws` and `/browser/ws`. Join codes and view tokens work as before.
 - The store's and hub's own redirects do not know the prefix: ask for each path exactly, with no slash on the end.
 - The pairing screen still says the relay and hub keys are "not the CAD key" (`client/lib/vr_pairing/headset_pairing_screen.dart`).
+
+### As built (stage 2, DIDSA CAD, 23 Dec 2026)
+
+The rules are in `docs/slicer-worker-briefs.md`, "How an app finds the extras"; the app's one copy of them is `client/lib/server_extras.dart`.
+
+- **Extras are read at Connect** on the Server screen, not by the home screen's status lights: an extra switched on later needs one more Connect.
+  So a cloud storage address the user has cleared does not come back by itself.
+- **Moving to another server keeps the old extras working.** An extra opened by the server's key has no key of its own, and the old key would be
+  replaced. When the server's scheme, host or port changes, the app saves the old key as that extra's own, so it stays usable (unsent changes
+  included) and never gets the new key. Coming back drops it again. This covers the phone server and a tunnel address for the same machine.
+- **The Server screen says when storage is elsewhere:** "Storage: on. This app keeps using ...". Changing over is stage 4.
+- **Advanced** holds the address and key on the Storage screen, and the relay's and hub's on Connect a VR headset.
 
 ## 5. Moving over without losing anything
 

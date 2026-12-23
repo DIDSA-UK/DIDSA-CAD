@@ -47,19 +47,31 @@ didsa-vr:1?n=<name>&u=<base url>&k=<api key>
 
 - `1` is the payload version. The headset refuses a version it does not know.
 - Each value is percent-encoded (`Uri.encodeQueryComponent`); `u` has no trailing slash. `n` is the server's host name.
-- Optional: `r` / `rk`, the browser relay (`browser-relay/`) the headset's Browser window uses, and its key (`BROWSER_RELAY_API_KEY`, not the CAD
-  key). Written only when both are set under **Browser relay (optional)** on this screen (saved in the app's preferences, `ApiConfig.relayUrl` /
-  `relayApiKey`). `r` is a `ws://` or `wss://` base address with no `/ws` (an `http(s)://` one typed there is written as `ws(s)://`). The relay is
-  checked like the server's address (`HeadsetPairing.checkRelayAddress`: plain `ws://` only on a local network) and by its unauthenticated
-  `/health`; a relay problem is only ever a warning, and a relay the headset would refuse is left out of the code so the rest still pairs. (The
-  headset accepts `ws://` / `wss://` here from DIDSA-VR's 10 Nov 2026 build; an older build refuses a code that has `r`.)
-- Optional, for server projects (S3): `p` (the project store's address) and `pk` (its key, `PROJECT_STORE_API_KEY`, not the CAD key), percent-encoded like the other values. The headset reads them (DIDSA-VR, 14 Nov 2026) and saves them with the server; an older headset ignores both. **The Connect a VR headset screen writes them since S4** (`ApiConfig.storeUrl` / `storeApiKey`, only when both are set, and it says on screen that the code then carries the store key); a code without them still pairs. They are not `s` / `sk`.
-- Optional, for live sessions (LS-11): `h` (the session hub's `ws://` or `wss://` address) and `hk` (its key, `SESSION_HUB_API_KEY`, not the CAD key), percent-encoded like the others. They let the headset **host** a session (joining needs neither: the join QR carries the hub). **The Connect a VR headset screen writes them** when the hub is set (its "Live sessions (optional)" section, or the address `/health`'s `session_hub` offered when the server was connected; `ApiConfig.hubUrl` / `hubApiKey`, only when both are set, and it says on screen that the code then carries the hub key). The address is checked like the relay's (`HeadsetPairing.checkHubAddress`), and the hub's own `/health` is asked with its key (`checkHubHealth`): a hub that refuses the key is left out with a warning, an unreachable one only warns and is still put in. DIDSA-VR reads them (`pairing_payload.gd`) and saves them with the server; an older headset ignores both keys. They are not `s` / `sk`.
+- **The code normally holds only the server's address and key** (`n`, `u`, `k`): a headset finds that server's extras itself, from `/health`'s
+  `services` (`docs/slicer-worker-briefs.md`, "How an app finds the extras"). An extra is added only when its address or key was **typed by
+  hand**, or its address is **not at the server's own** scheme, host and port (`extraGoesInCode`). A headset that already knows the server
+  keeps the extras it has when the code does not mention them. A DIDSA VR build from before that rule finds only what the code holds.
+- Optional: `r` / `rk`, the browser relay (`browser-relay/`) the headset's Browser window uses, and its key. Typed under **Advanced** on this
+  screen (`ApiConfig.relayUrl` / `relayApiKey`). With no key of its own, the server's key is written, and only for a relay at the server's own
+  address; elsewhere a relay without a key is left out. `r` is a `ws://` or `wss://` base address with no `/ws` (an `http(s)://` one typed there
+  is written as `ws(s)://`). The relay is checked like the server's address (`HeadsetPairing.checkRelayAddress`: plain `ws://` only on a local
+  network) and by its unauthenticated `/health`; a relay problem is only ever a warning, and a relay the headset would refuse is left out of
+  the code so the rest still pairs. (The headset accepts `ws://` / `wss://` here from DIDSA-VR's 10 Nov 2026 build; an older build refuses a
+  code that has `r`.)
+- Optional, for server projects (S3): `p` (the project store's address) and `pk` (its key), percent-encoded like the other values. The headset
+  reads them (DIDSA-VR, 14 Nov 2026) and saves them with the server; an older headset ignores both. Written under the rule above, from the
+  Storage screen's address and key, and the screen then says that the code carries the store key. They are not `s` / `sk`.
+- Optional, for live sessions (LS-11): `h` (the session hub's `ws://` or `wss://` address) and `hk` (its key), percent-encoded like the others.
+  They let the headset **host** a session (joining needs neither: the join QR carries the hub). Written under the rule above, from what is
+  typed under **Advanced** on this screen or an address the server gave elsewhere. The address is checked like the relay's
+  (`HeadsetPairing.checkHubAddress`), and the hub's own `/health` is asked with the key (`checkHubHealth`): a hub that refuses it is left out
+  with a warning, an unreachable one only warns and is still put in. They are not `s` / `sk`.
 - Reserved for later, optional: `s` (document session).
 
 ## Safety
 
-The code carries the backend's single `CAD_API_KEY` (and the relay's key, when set): anyone who photographs it can use the server. So it appears only on this
+The code carries the backend's `CAD_API_KEY`, which also opens its extras unless they have keys of their own (and any extra's key that is in
+the code): anyone who photographs it can use the server. So it appears only on this
 screen, hides itself after 60 s (Show the code brings it back), and the screen says so. A short-lived pairing token exchanged for a
 per-device key would need backend work (per-device keys do not exist yet).
 
