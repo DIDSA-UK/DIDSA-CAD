@@ -35,7 +35,7 @@ surface: for getting ideas into the real world, not for becoming a pro at 3D pri
 | Does this add another service to run? | No. The backend starts Orca for each job and it closes afterwards. Same address, same key. |
 | Does the app become AGPL? | No. No AGPL code or profiles go in the app; the backend is AGPL already (section 5). |
 | Is the time slider realistic? | Yes, and measured. How far it can go depends on the part (section 6). |
-| Biggest risk | Little has been proved on a real printer. The first print was under way on 22 Dec 2026 (results in `docs/slicer-worker-briefs.md`, Hand-over); no warning has been tested. |
+| Biggest risk | Only one part has been printed. It finished, to size and close to Orca's time (22 Dec 2026, results in `docs/slicer-worker-briefs.md`, Hand-over); no warning has been tested. |
 
 ## 3. The market
 
