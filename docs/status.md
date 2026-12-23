@@ -4671,3 +4671,11 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - `GET /parts/{id}/assembly-mesh.glb?include_hidden_bodies=true` keeps every hidden Body (the Part's saved Hide / Show set, for every Part in the scene, and the query's `hidden_feature_ids`) and names them in the first primitive's `extras.hidden_body_ids`. Without the parameter the answer is as before.
 - With `include_hidden=true`, the node of a hidden instance now says so: `extras.hidden: true`.
 - Tests: `test_assembly_mesh_glb`. The VR half is in DIDSA-VR's changelog.
+
+## 2026-12-23 — OrcaSlicer inside the backend (slicer session A)
+
+- `backend/app/slicer/` and `/slicer`: printers, filaments, defaults, models, a queue of slicing jobs. The API and what was learnt about Orca: `docs/slicer-worker-briefs.md`.
+- Our own checks before slicing (`jobs.prepare`) and on the finished file (`gcode_check`). Limits and our own profile changes: `limits.py`, one line each.
+- The image is now on Ubuntu 24.04 with OrcaSlicer 2.4.2 (`backend/install_orca.sh`, build argument `WITH_SLICER`). `/health` lists `slicer` when it is there.
+- Tests: `test_slicer_*`; CI slices the test bracket on x86-64 and ARM.
+- Open: not run on the owner's Raspberry Pi, and nothing printed from it. The Ender's limits come from a seller's sheet, not Creality's own page.
