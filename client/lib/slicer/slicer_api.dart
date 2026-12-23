@@ -297,25 +297,37 @@ abstract final class SettingName {
 
 /// A setting beyond the usual eight, as the server offers it for what is chosen: a number between [low] and [high], or one of [choices].
 class OfferedSetting {
-  const OfferedSetting.number(num this.value, {required double this.low, required double this.high}) : choices = null;
+  const OfferedSetting.number(num this.value, {required double this.low, required double this.high, this.atLeast, this.leastMm}) : choices = null;
   const OfferedSetting.word(String this.value, List<String> this.choices)
       : low = null,
-        high = null;
+        high = null,
+        atLeast = null,
+        leastMm = null;
 
   /// Null for one this app cannot make sense of.
   static OfferedSetting? read(Object? json) => switch (json) {
-        {'value': final num value, 'low': final num low, 'high': final num high} when value.isFinite => OfferedSetting.number(value, low: low.toDouble(), high: high.toDouble()),
+        {'value': final num value, 'low': final num low, 'high': final num high} when value.isFinite => OfferedSetting.number(
+            value,
+            low: low.toDouble(),
+            high: high.toDouble(),
+            atLeast: switch (json['at_least']) { final num n when n.isFinite => n.round(), _ => null },
+            leastMm: switch (json['least_mm']) { final num n when n.isFinite && n >= 0 => n.toDouble(), _ => null },
+          ),
         {'value': final String value, 'choices': final List<dynamic> choices} => OfferedSetting.word(value, [...choices.whereType<String>()]),
         _ => null,
       };
 
-  Map<String, dynamic> toJson() => choices == null ? {'value': value, 'low': low, 'high': high} : {'value': value, 'choices': choices};
+  Map<String, dynamic> toJson() => choices == null ? {'value': value, 'low': low, 'high': high, if (atLeast != null) 'at_least': atLeast, if (leastMm != null) 'least_mm': leastMm} : {'value': value, 'choices': choices};
 
   /// What the profile has.
   final Object value;
   final double? low;
   final double? high;
   final List<String>? choices;
+
+  /// For a number of layers: what the profile says, and the thickness they have to make up at any layer height.
+  final int? atLeast;
+  final double? leastMm;
 
   bool takes(Object value) => choices != null ? choices!.contains(value) : value is num && value >= low! && value <= high!;
 }

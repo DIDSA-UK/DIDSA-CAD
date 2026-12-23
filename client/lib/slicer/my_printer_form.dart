@@ -59,6 +59,7 @@ class _MyPrinterFormState extends State<MyPrinterForm> {
   String? _problem;
   bool _busy = false;
   int _turn = 0;
+  bool _fillLast = false;
 
   @override
   void initState() {
@@ -77,12 +78,14 @@ class _MyPrinterFormState extends State<MyPrinterForm> {
 
   Future<void> _chooseBase() async {
     final id = await pickPrinter(context, printers: widget.slicer.printers, chosen: _base);
-    if (id != null && id != _base && mounted) await _load(id, fill: true);
+    // Also the same again, when it could not be had.
+    if (id != null && mounted && (id != _base || _about == null)) await _load(id, fill: id != _base || _fillLast);
   }
 
   /// With [fill] its numbers are put into the form, in place of what is there.
   Future<void> _load(String id, {required bool fill}) async {
     final turn = ++_turn;
+    _fillLast = fill;
     setState(() {
       _base = id;
       _about = null;

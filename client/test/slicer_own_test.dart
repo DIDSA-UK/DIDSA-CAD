@@ -119,6 +119,34 @@ void main() {
       expect(slicer.timeStops, isNotEmpty);
     });
 
+    test('solid layers: more of thinner ones, unless they were set', () {
+      expect(slicer.setting('top_layers'), 4);
+      slicer.setSetting(SettingName.layerHeight, 0.1);
+      expect(slicer.setting('top_layers'), 8);
+      slicer.setSetting('top_layers', 4);
+      expect((slicer.settings['top_layers'], slicer.isChanged('top_layers')), (4, true));
+      slicer
+        ..setSetting('top_layers', 8)
+        ..setSetting(SettingName.layerHeight, 0.2);
+      expect(slicer.settings['top_layers'], 8, reason: 'set by hand, though it was the usual then');
+      slicer.resetSetting('top_layers');
+      expect((slicer.setting('top_layers'), slicer.settings.containsKey('top_layers')), (4, false));
+    });
+
+    test('no layer as thick as a line set by hand is wide, by typing or by the slider', () {
+      final before = slicer.timeStops.length;
+      slicer.setSetting('outer_wall_line_mm', 0.22);
+      expect(slicer.checkSetting(SettingName.layerHeight, 0.22), 'A layer must be thinner than its lines are wide, and you set those to 0.22 mm.');
+      expect(slicer.checkSetting(SettingName.layerHeight, 0.21), isNull);
+      expect(slicer.timeStops.length, inExclusiveRange(0, before));
+      for (final stop in [...slicer.timeStops]) {
+        slicer.chooseStop(stop.stop);
+        expect(slicer.number(SettingName.layerHeight), lessThan(0.22));
+      }
+      slicer.resetSetting('outer_wall_line_mm');
+      expect(slicer.timeStops, hasLength(before));
+    });
+
     test('out of range, not whole, a slow fan above the fast one, a line no wider than its layer', () {
       expect(slicer.checkSetting('hole_size_mm', 1.01), contains('-1 to 1'));
       expect(slicer.checkSetting('hole_size_mm', -1), isNull);
@@ -278,6 +306,64 @@ void main() {
       expect(printFile().readAsStringSync(), before);
     });
 
+    test('nor when no print was open, and then with the same settings for the part', () async {
+      await slicer.keepMine(ownPrinter(base: 'round'));
+      await slicer.choosePrinter('my-a');
+      slicer
+        ..setSetting('hole_size_mm', 0.2)
+        ..setSetting(SettingName.speed, 140);
+      await saved();
+      server.features.remove(kOwnProfilesFeature);
+      await restart();
+      expect((slicer.printer!.id, slicer.setting('hole_size_mm')), ('round', 0.2));
+      expect(slicer.number(SettingName.speed), isNot(140), reason: 'that was for the other');
+      expect(slicer.setupNotice, contains('Shed printer'));
+    });
+
+    test('a server that once does not say what it can keeps it', () async {
+      await slicer.keepMine(ownPrinter());
+      await slicer.choosePrinter('my-a');
+      slicer.setSetting('hole_size_mm', 0.2);
+      server.instead['GET /health'] = [http.Response('', 503)];
+      await restart();
+      expect((slicer.printer!.id, slicer.setting('hole_size_mm'), slicer.setupNotice), ('my-a', 0.2, null));
+    });
+
+    test('nor is one that has no way in for it, when it did not say so', () async {
+      await slicer.keepMine(ownPrinter(base: 'round'));
+      await slicer.choosePrinter('my-a');
+      server.instead['GET /health'] = [http.Response('', 404)];
+      server.instead['POST /printer'] = [http.Response('', 405)];
+      await restart();
+      expect((slicer.stage, slicer.printer!.id), (SlicerStage.ready, 'round'));
+      expect(slicer.setupNotice, contains('Shed printer'));
+    });
+
+    test('changed, what was typed for the old one goes, but not for a new name or size', () async {
+      await slicer.keepMine(ownPrinter());
+      await slicer.choosePrinter('my-a');
+      slicer
+        ..setSetting(SettingName.speed, 140)
+        ..setSetting('hole_size_mm', 0.2);
+      await slicer.keepMine(ownPrinter(name: 'Loft', width: 290));
+      expect(slicer.number(SettingName.speed), 140);
+      await slicer.keepMine(ownPrinter(speed: 100));
+      expect((slicer.isLocked(SettingName.speed), slicer.setting('hole_size_mm')), (false, 0.2));
+    });
+
+    test('a print made with it as it was does not carry its speed over', () async {
+      await slicer.keepMine(ownPrinter());
+      await slicer.choosePrinter('my-a');
+      await open();
+      slicer.setSetting(SettingName.speed, 140);
+      await saved();
+      final id = (await slicer.recentPrints()).prints.single.id;
+      await slicer.newPrint();
+      await slicer.keepMine(ownPrinter(speed: 100));
+      await slicer.openPrint(id);
+      expect((slicer.printer!.own!.numbers['max_speed_mm_s'], slicer.isLocked(SettingName.speed)), (100, false));
+    });
+
     test('one the server refuses at the start does not lock the screen', () async {
       await slicer.keepMine(ownPrinter());
       await slicer.choosePrinter('my-a');
@@ -314,6 +400,28 @@ void main() {
       expect((slicer.number(SettingName.nozzle), slicer.canSave), (215, false));
       await slicer.choosePrinter('square');
       expect(slicer.filaments.map((f) => f.id), isNot(contains('my-f')), reason: 'this printer has nothing it is based on');
+    });
+
+    test('changed, what was typed for the old one goes', () async {
+      await slicer.keepMine(ownFilament());
+      await slicer.chooseFilament('my-f');
+      slicer
+        ..setSetting(SettingName.nozzle, 230)
+        ..setSetting('fan_percent', 30)
+        ..setSetting('hole_size_mm', 0.2);
+      await slicer.keepMine(ownFilament(name: 'Loft PLA'));
+      expect(slicer.number(SettingName.nozzle), 230);
+      await slicer.keepMine(ownFilament(nozzle: 200));
+      expect((slicer.number(SettingName.nozzle), slicer.setting('fan_percent'), slicer.setting('hole_size_mm')), (200, 100, 0.2));
+    });
+
+    test('a server that does not take it: its base, and it says so', () async {
+      await slicer.keepMine(ownFilament());
+      await slicer.chooseFilament('my-f');
+      server.features.remove(kOwnProfilesFeature);
+      await restart();
+      expect(slicer.filament!.id, 'pla');
+      expect(slicer.setupNotice, contains('Shed PLA'));
     });
 
     test('a print keeps it after it was deleted', () async {

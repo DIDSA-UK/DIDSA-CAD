@@ -101,6 +101,9 @@ sealed class MyProfile {
   final String base;
   final String baseName;
 
+  /// What the user gave, by the server's names.
+  Map<String, double> get numbers;
+
   /// As the server takes it. It never learns the name.
   Map<String, Object> toOrder();
 
@@ -163,6 +166,7 @@ class MyPrinter extends MyProfile {
   final bool confirmed;
 
   /// All of [kMyPrinterRanges].
+  @override
   final Map<String, double> numbers;
 
   double get nozzleMm => numbers['nozzle_mm']!;
@@ -192,6 +196,7 @@ class MyFilament extends MyProfile {
   }
 
   /// Any of [kMyFilamentRanges]. The rest is as the base has it.
+  @override
   final Map<String, double> numbers;
 
   @override

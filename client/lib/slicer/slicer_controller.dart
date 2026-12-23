@@ -286,8 +286,9 @@ class SlicerController extends ChangeNotifier {
       if (!ApiConfig.isConfigured) throw SlicerApiException(kNoServer);
       final about = await api.info();
       if (!about.available) throw SlicerApiException('not_installed');
-      // Only for what may be offered: a server that does not say is no reason to stop.
-      final can = await api.features().then((all) => all, onError: (_) => const <String>{});
+      // Only for what may be offered: a server that does not say is no reason to stop. Nor to put the user's own printer aside: if it cannot take
+      // one, it says so when asked.
+      final can = await api.features().then((all) => all, onError: (_) => const {kOwnProfilesFeature});
       final found = await api.printers();
       if (_disposed || turn != _setupTurn) return;
       if (found.isEmpty) throw SlicerApiException(kBadAnswer);
@@ -312,21 +313,33 @@ class SlicerController extends ChangeNotifier {
       if (done == true) _sayReplaced();
     } else {
       final saved = store.choice;
-      final known = _hasPrinter(saved.printer);
+      final myPrinter = _myPrinter(saved.printer), myFilament = _myFilament(saved.filament);
+      String? there(String? id) => printers.any((p) => p.id == id) ? id : null;
+      // A printer or filament of the user's own that this server cannot take: the one it is based on comes nearest.
+      final from = _hasPrinter(saved.printer) ? saved.printer : there(myPrinter?.base), known = from != null;
       _changed = known ? Map.of(saved.changed) : {};
       _rung = known ? saved.rung.clamp(kSlowestRung, kFastestRung) : 0;
       _priority = _priorityNamed(saved.matters);
-      var wanted = (printer: known ? saved.printer! : printers.first.id, filament: saved.filament, quality: known ? saved.quality : null);
-      var first = await _choose(wanted, made: wanted);
-      if (first == false && _refusesMine && _myFilament(wanted.filament) != null) first = await _choose(wanted = (printer: wanted.printer, filament: _myFilament(wanted.filament)!.base, quality: wanted.quality), made: wanted);
-      final other = printers.where((p) => p.id != wanted.printer).firstOrNull;
+      var wanted = (printer: from ?? printers.first.id, filament: _features.contains(kOwnProfilesFeature) ? saved.filament : myFilament?.base ?? saved.filament, quality: known ? saved.quality : null);
+      final made = known ? (printer: saved.printer!, filament: saved.filament, quality: saved.quality) : wanted;
+      var first = await _choose(wanted, made: made);
+      if (first == false && _refusesMine && myFilament != null && wanted.filament == myFilament.id) first = await _choose(wanted = (printer: wanted.printer, filament: myFilament.base, quality: wanted.quality), made: made);
+      final other = there(myPrinter?.base == wanted.printer ? null : myPrinter?.base) ?? printers.where((p) => p.id != wanted.printer).firstOrNull?.id;
       // The screen without a printer has no way to choose another, so one that this server can never set up must not be asked for each time.
       if (first == false && other != null && (_refusesMine && _myPrinter(wanted.printer) != null || const {'unknown_printer', 'unknown_quality', 'unknown_filament', 'no_profile'}.contains(setupProblem!.code))) {
-        done = await _choose((printer: other.id, filament: wanted.filament, quality: null), made: wanted);
+        done = await _choose((printer: other, filament: wanted.filament, quality: null), made: made);
         final not = printers.where((p) => p.id == wanted.printer).firstOrNull;
         if (done == true) _instead = (what: _thePrinter, was: not?.name ?? _myPrinter(wanted.printer)?.name ?? 'Your printer', now: _setup!.printer.name, print: null, setup: _current!);
       } else {
         done = first;
+        final now = _setup;
+        if (done == true && now != null) {
+          if (myPrinter != null && now.printer.id != myPrinter.id) {
+            _instead = (what: _thePrinter, was: myPrinter.name, now: now.printer.name, print: null, setup: _current!);
+          } else if (myFilament != null && now.filament.id != myFilament.id) {
+            _instead = (what: (it) => (it.printer, it.filament ?? ''), was: myFilament.name, now: now.filament.name, print: null, setup: _current!);
+          }
+        }
       }
     }
     if (_disposed || done == null) return;
@@ -402,7 +415,7 @@ class SlicerController extends ChangeNotifier {
     _printsFilament = made.filament.own;
     _gone = const [];
     if (!fresh && offline == null && _wanted == null && _current == ids && MyProfile.same(_setup!.printer.own, _myPrinter(ids.printer)) && MyProfile.same(_setup!.filament.own, _myFilament(ids.filament))) {
-      _dropSettingsThatNoLongerFit(ids);
+      _dropSettingsThatNoLongerFit(ids, made);
       _sayGone();
       return true;
     }
@@ -410,12 +423,12 @@ class SlicerController extends ChangeNotifier {
     final instead = others.contains(base) ? base : here != ids.printer && _hasPrinter(here) ? here : others.firstOrNull;
     _restoring = true;
     bool? done = false;
-    if (_hasPrinter(ids.printer)) done = await _choose(ids, made: ids, type: made.filament.type, fresh: fresh, quiet: quiet);
+    if (_hasPrinter(ids.printer)) done = await _choose(ids, made: ids, by: made, type: made.filament.type, fresh: fresh, quiet: quiet);
     final plain = made.filament.own?.base ?? ids.filament;
-    if (done == false && plain != ids.filament && _refusesMine) done = await _choose((printer: ids.printer, filament: plain, quality: ids.quality), made: ids, type: made.filament.type, fresh: fresh, quiet: quiet);
+    if (done == false && plain != ids.filament && _refusesMine) done = await _choose((printer: ids.printer, filament: plain, quality: ids.quality), made: ids, by: made, type: made.filament.type, fresh: fresh, quiet: quiet);
     // Not for a server that gives no answer: then the print is better off as it is.
     if (done == false && instead != null && (setupProblem == null || !const {kNoAnswer, kKeyRefused, kNoServer}.contains(setupProblem!.code))) {
-      done = await _choose((printer: instead, filament: setupProblem == null ? ids.filament : plain, quality: null), made: ids, type: made.filament.type, fresh: fresh, quiet: quiet);
+      done = await _choose((printer: instead, filament: setupProblem == null ? ids.filament : plain, quality: null), made: ids, by: made, type: made.filament.type, fresh: fresh, quiet: quiet);
     }
     _restoring = false;
     if (done != true) return done;
@@ -487,7 +500,7 @@ class SlicerController extends ChangeNotifier {
   /// False when the server failed: [setupProblem] says why. Null when something else was chosen meanwhile. [made] is what the settings by hand
   /// were set for, when that is not what is on the screen, and [type] its plastic. [fresh]: perhaps another server than the last time.
   /// [quiet]: this alone is no reason to write the saved print again, but what the user did meanwhile is.
-  Future<bool?> _choose(_Wanted wanted, {_Wanted? made, String? type, bool fresh = false, bool quiet = false}) async {
+  Future<bool?> _choose(_Wanted wanted, {_Wanted? made, _Setup? by, String? type, bool fresh = false, bool quiet = false}) async {
     final turn = ++_setupTurn;
     _wanted = wanted;
     setupProblem = null;
@@ -517,13 +530,15 @@ class SlicerController extends ChangeNotifier {
       _wanted = null;
       offline = null;
       stage = SlicerStage.ready;
-      _dropSettingsThatNoLongerFit(made ?? (before == null ? wanted : _idsOf(before)));
+      _dropSettingsThatNoLongerFit(made ?? (before == null ? wanted : _idsOf(before)), by ?? before);
       _afterChange();
       if (quiet) _unsaved = unsaved;
       return true;
     } on SlicerApiException catch (e) {
       if (_disposed || turn != _setupTurn) return null;
-      setupProblem = e;
+      // A slicer that is there, but not the way in for these: it is older than they are.
+      final mine = _myPrinter(wanted.printer) != null || _myFilament(wanted.filament) != null;
+      setupProblem = mine && e.code == kNoSlicer ? SlicerApiException('unknown_printer', message: "This server can't use printers and filaments of your own. Update it, or choose another.") : e;
       _notify();
       return false;
     }
@@ -562,11 +577,18 @@ class SlicerController extends ChangeNotifier {
   Object? defaultFor(String name) {
     final all = _setup?.defaults, offered = all?.more[name];
     if (all == null || offered == null) return all?.settings[name];
+    if (offered.leastMm case final least?) return _solidLayers(offered, least);
     final own = offered.value, leader = aboutSetting(name)?.follows;
     if (leader == null || own is! num) return own;
     final now = setting(leader), was = all.settings[leader] ?? all.more[leader]?.value;
     if (now is! num || was is! num || was <= 0 || now == was) return own;
     return math.min(own * now / was, math.max(offered.high!, own));
+  }
+
+  /// The slicer lays as many as make up the profile's least thickness: more of them when they are thinner.
+  int _solidLayers(OfferedSetting offered, double least) {
+    final layer = number(SettingName.layerHeight), said = offered.atLeast ?? 0;
+    return said <= 0 || layer <= 0 ? said : math.max(said, (least / layer - 1e-6).ceil());
   }
 
   /// Every setting this server has for what is chosen, as far as this app knows them.
@@ -614,6 +636,7 @@ class SlicerController extends ChangeNotifier {
       final fast = _changed['fan_percent'], slow = _changed['fan_low_percent'];
       if (name == 'fan_low_percent' && fast is num && value > fast) return 'The fan is set to ${formatNumber(fast)}% at most.';
       if (name == 'fan_percent' && slow is num && value < slow) return 'The fan on slow layers is set to ${formatNumber(slow)}%.';
+      if (name == 'first_layer_height_mm' && value >= (_thinnestLine(first: true) ?? double.infinity)) return _tooThick(_thinnestLine(first: true)!);
       final layer = setting(name == 'first_layer_line_mm' ? 'first_layer_height_mm' : SettingName.layerHeight);
       if (name.endsWith('_line_mm') && layer is num && value <= layer) return 'A line must be wider than its layer is thick: ${formatNumber(layer)} mm.';
       return null;
@@ -625,8 +648,20 @@ class SlicerController extends ChangeNotifier {
       SettingName.infill => between(0, 100, '%'),
       SettingName.walls => between(1, 10, ''),
       SettingName.nozzle || SettingName.speed || SettingName.layerHeight when value <= 0 => 'Choose more than 0.',
+      SettingName.layerHeight when value >= (_thinnestLine() ?? double.infinity) => _tooThick(_thinnestLine()!),
       _ => null,
     };
+  }
+
+  static String _tooThick(double line) => 'A layer must be thinner than its lines are wide, and you set those to ${formatNumber(line)} mm.';
+
+  /// Of the line widths set by hand, for the first layer or for the others. The server refuses a layer as thick as that.
+  double? _thinnestLine({bool first = false}) {
+    final all = [
+      for (final MapEntry(:key, :value) in _changed.entries)
+        if (key.endsWith('_line_mm') && (key == 'first_layer_line_mm') == first && value is num) value.toDouble(),
+    ];
+    return all.isEmpty ? null : all.reduce(math.min);
   }
 
   void setSetting(String name, Object value) {
@@ -657,10 +692,17 @@ class SlicerController extends ChangeNotifier {
   }
 
   /// A typed temperature belongs to its filament, and a speed or layer height to its printer and quality: carried over, 260 °C for one
-  /// plastic would burn the next. The rest is about the part, and stays. [made] is what they were set for.
-  void _dropSettingsThatNoLongerFit(_Wanted made) {
+  /// plastic would burn the next. The rest is about the part, and stays. [made] is what they were set for, and [by] what that was then: one of the
+  /// user's own may have been changed since.
+  void _dropSettingsThatNoLongerFit(_Wanted made, _Setup? by) {
     final now = _setup!;
-    if (made.printer != now.printer.id || made.filament != now.filament.id) {
+    bool changed(MyProfile? was, MyProfile? own, [List<String>? only]) {
+      if (was == null || own == null || was.id != own.id) return false;
+      return was.base != own.base || (only ?? {...was.numbers.keys, ...own.numbers.keys}).any((name) => was.numbers[name] != own.numbers[name]);
+    }
+
+    final otherPrinter = made.printer != now.printer.id || changed(by?.printer.own, now.printer.own, const ['nozzle_mm', 'max_speed_mm_s', 'max_acceleration_mm_s2']);
+    if (otherPrinter || made.filament != now.filament.id || changed(by?.filament.own, now.filament.own)) {
       _changed
         ..remove(SettingName.nozzle)
         ..remove(SettingName.bed)
@@ -669,7 +711,7 @@ class SlicerController extends ChangeNotifier {
     // The printer may be the user's own, and its limits lower than they were.
     if (_changed[SettingName.nozzle] case final num c when c > now.printer.maxNozzleC) _changed.remove(SettingName.nozzle);
     if (_changed[SettingName.bed] case final num c when c > now.printer.maxBedC) _changed.remove(SettingName.bed);
-    if (made.printer != now.printer.id || made.quality != now.quality.id) {
+    if (otherPrinter || made.quality != now.quality.id) {
       _changed
         ..remove(SettingName.speed)
         ..remove(SettingName.layerHeight)
@@ -727,20 +769,23 @@ class SlicerController extends ChangeNotifier {
     final setup = _setup;
     if (setup == null) return const [];
     final locked = {for (final e in _changed.entries) if (kLadderSettings.contains(e.key)) e.key: e.value};
-    final line = wallLineMm;
-    if (_ladderOf case (final before, final priority, final was, final wide)? when identical(before, setup) && priority == _priority && wide == line && mapEquals(was, locked)) return _ladder;
-    _ladderOf = (setup, _priority, locked, line);
-    return _ladder = printLadder(priority: _priority, nozzleMm: setup.printer.nozzleMm, defaults: setup.defaults.withWallLine(line), locked: locked);
+    final line = wallLineMm, thinnest = _thinnestLine();
+    if (_ladderOf case (final before, final priority, final was, final wide, final thin)? when identical(before, setup) && priority == _priority && wide == line && thin == thinnest && mapEquals(was, locked)) return _ladder;
+    _ladderOf = (setup, _priority, locked, line, thinnest);
+    final all = printLadder(priority: _priority, nozzleMm: setup.printer.nozzleMm, defaults: setup.defaults.withWallLine(line), locked: locked);
+    // Not the ones with layers too thick for a line width set by hand. With none left, what is wrong shows when it is sliced.
+    final fit = [for (final stop in all) if (thinnest == null || (stop.settings[SettingName.layerHeight]! as num) < thinnest) stop];
+    return _ladder = fit.isEmpty ? all : fit;
   }
 
-  (_Setup, PrintPriority, Map<String, Object>, double)? _ladderOf;
+  (_Setup, PrintPriority, Map<String, Object>, double, double?)? _ladderOf;
   List<LadderStop> _ladder = const [];
 
   /// The stop the slider is on: its own rung, or the one that rung has become one with. That is always the next one towards the profile.
   LadderStop? get _stop {
     final all = _stops;
-    if (_rung <= 0) return all.where((s) => s.rung >= _rung).firstOrNull;
-    return all.where((s) => s.rung <= _rung).lastOrNull;
+    if (_rung <= 0) return all.where((s) => s.rung >= _rung).firstOrNull ?? all.lastOrNull;
+    return all.where((s) => s.rung <= _rung).lastOrNull ?? all.firstOrNull;
   }
 
   /// Every stop with its time and its worst warning, slowest first.

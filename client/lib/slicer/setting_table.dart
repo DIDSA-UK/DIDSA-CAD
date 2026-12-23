@@ -71,8 +71,8 @@ const List<SettingAbout> kSettingTable = [
     (value: 'outer_first', label: 'Outside first', help: 'Truest to size, but slopes come out worse.'),
     (value: 'inner_outer_inner', label: 'Inside, outside, inside', help: 'Close to true size, with a cleaner surface. Needs three walls or more.'),
   ]),
-  SettingAbout('top_layers', 'Top layers', SettingGroup.walls, 'How many solid layers close the top. More if you can see the infill through it.', whole: true, also: 'shell roof'),
-  SettingAbout('bottom_layers', 'Bottom layers', SettingGroup.walls, 'How many solid layers there are under the part.', whole: true, also: 'shell floor'),
+  SettingAbout('top_layers', 'Top layers', SettingGroup.walls, 'How many solid layers close the top. More if you can see the infill through it.', whole: true, follows: SettingName.layerHeight, also: 'shell roof'),
+  SettingAbout('bottom_layers', 'Bottom layers', SettingGroup.walls, 'How many solid layers there are under the part.', whole: true, follows: SettingName.layerHeight, also: 'shell floor'),
   SettingAbout('top_smoothing', 'Smooth the top', SettingGroup.walls, 'Goes over flat tops again with a hot nozzle and very little plastic. Smoother, and slower.', also: 'ironing', words: [
     (value: 'off', label: 'Off', help: ''),
     (value: 'last', label: 'Only the very top', help: 'The highest flat face of the part.'),

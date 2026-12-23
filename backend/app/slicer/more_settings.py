@@ -189,10 +189,13 @@ def _own(row: More, profiles, nozzle_mm: float) -> float | str | None:
     if row.name == "brim_width_mm" and value <= 0:
         value = 5  # what `settings.build` writes for a profile without a width
     if row.name in ("top_layers", "bottom_layers"):  # Orca lays as many as make up the least thickness, if that is more
-        least, layer = number(data.get(row.key.replace("layers", "thickness")), 0) or 0, number(data.get("layer_height"), 0.2) or 0.2
-        value = max(value, math.ceil(least / layer - 1e-6) if value else 0)
+        value = max(value, math.ceil(_least_mm(row, data) / (number(data.get("layer_height"), 0.2) or 0.2) - 1e-6) if value else 0)
     value = round(value / row.times, 4)
     return int(value) if row.whole else value
+
+
+def _least_mm(row: More, process: dict) -> float:
+    return number(process.get(row.key.replace("layers", "thickness")), 0) or 0
 
 
 def _bounds(row: More, own: float, room: Room) -> tuple[float, float]:
@@ -223,6 +226,8 @@ def offered(profiles, room: Room) -> dict:
         else:
             low, high = _bounds(row, own, room)
             out[row.name] = {"value": own, "low": low, "high": high}
+        if row.name in ("top_layers", "bottom_layers"):  # what `value` comes from, for another layer height
+            out[row.name] |= {"at_least": int(number(first(profiles.process.get(row.key))) or 0), "least_mm": _least_mm(row, profiles.process)}
     return out
 
 

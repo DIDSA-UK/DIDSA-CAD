@@ -188,7 +188,7 @@ const Map<String, Object> kMadeUpSettings = {
   'outer_wall_acceleration_mm_s2': {'value': 500.0, 'low': 50, 'high': 3000},
   'outer_wall_line_mm': {'value': 0.42, 'low': 0.2, 'high': 0.8},
   'inner_wall_line_mm': {'value': 0.42, 'low': 0.2, 'high': 0.8},
-  'top_layers': {'value': 4, 'low': 0, 'high': 50},
+  'top_layers': {'value': 4, 'low': 0, 'high': 50, 'at_least': 3, 'least_mm': 0.8},
   'infill_pattern': {'value': 'grid', 'choices': ['grid', 'gyroid', 'something_new']},
   'hole_size_mm': {'value': 0.0, 'low': -1, 'high': 1},
   'fan_percent': {'value': 100.0, 'low': 0, 'high': 100},

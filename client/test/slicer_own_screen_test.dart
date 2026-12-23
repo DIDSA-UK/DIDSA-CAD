@@ -200,6 +200,22 @@ void main() {
     });
   }
 
+  testWidgets('a base that could not be had can be chosen again', (tester) async {
+    await show(tester);
+    await openMine(tester);
+    await tap(tester, 'add-mine');
+    server.instead['GET /printers/tested'] = [FakeSlicer.refusal('engine_failed', message: 'Not now.')];
+    await tap(tester, 'form-base');
+    await tap(tester, 'printer-tested');
+    await until(tester, () => key('form-problem').evaluate().isNotEmpty);
+    expect(key('form-name'), findsNothing);
+    await tap(tester, 'form-base');
+    await tap(tester, 'printer-tested');
+    await until(tester, () => key('form-name').evaluate().isNotEmpty);
+    expect(tester.widget<TextField>(key('field-width_mm')).controller!.text, '200');
+    await close(tester);
+  });
+
   testWidgets('what the server has against a printer is said, and nothing is kept', (tester) async {
     await show(tester, mine: [ownPrinter()]);
     await openMine(tester);

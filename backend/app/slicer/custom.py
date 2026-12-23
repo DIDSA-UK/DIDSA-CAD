@@ -119,7 +119,7 @@ def _points(area: list) -> list[str]:
     return [f"{text(x) or '0'}x{text(y) or '0'}" for x, y in area]
 
 
-def machine(base: dict, custom: CustomPrinter, base_nozzle_mm: float, excluded: list) -> dict:
+def machine(base: dict, custom: CustomPrinter, base_nozzle_mm: float, base_outline: list, excluded: list) -> dict:
     """The base's machine profile with the user's size, nozzle and highest speeds. Its name stays: Orca matches the other profiles by it."""
     out = dict(base)
     out["printable_area"] = _points(custom.outline)
@@ -141,11 +141,12 @@ def machine(base: dict, custom: CustomPrinter, base_nozzle_mm: float, excluded: 
     for key in ("extruder_printable_area", "extruder_printable_height"):
         out.pop(key, None)
     xs, ys = [p[0] for p in custom.outline], [p[1] for p in custom.outline]
+    shift = [a - b for a, b in zip(_low(custom.outline), _low(base_outline))]  # the same place, seen from the front left corner
     for key, edge, pick in (("bed_mesh_min", (min(xs), min(ys)), max), ("bed_mesh_max", (max(xs), max(ys)), min)):
         said = base.get(key)
         own = [number(v) for v in (said if isinstance(said, list) else str(said or "").split(","))]
         if len(own) == 2 and None not in own:
-            ends = [text(pick(a, b)) for a, b in zip(own, edge)]
+            ends = [text(pick(a + by, b)) or "0" for a, b, by in zip(own, edge, shift)]
             out[key] = ends if isinstance(said, list) else ",".join(ends)
     return out
 
@@ -171,6 +172,10 @@ _SILENT = {
 }  # fmt: skip
 
 
+# Orca takes a share of another speed only for these. In any other it reads "35%" as 35 mm/s, or takes its own figure from `_SILENT`.
+_SHARES = re.compile(r"^(small_perimeter_speed|overhang_[1-4]_4_speed|overhang_totally_speed|internal_bridge_speed|initial_layer_travel_speed|scarf_joint_speed)$|_acceleration$")
+
+
 def same_plate(base_outline: list, base_height: float, custom: CustomPrinter) -> bool:
     """Whether the base's start and end code was written for a plate just like this one."""
 
@@ -190,17 +195,21 @@ def process(base: dict, custom: CustomPrinter, base_nozzle_mm: float) -> dict:
         if factor != 1 and (_WIDTH.search(key) or key in ("layer_height", "initial_layer_print_height")):
             out[key] = more_settings.scaled(value, factor)
         elif _SPEED.search(key):
-            out[key] = _slowed(value, custom.max_speed_mm_s)
+            out[key] = _slowed(value, custom.max_speed_mm_s, None if _SHARES.search(key) else number(_SILENT.get(key)) or 0)
         elif key.endswith("_acceleration"):
             out[key] = _slowed(value, custom.max_acceleration_mm_s2)
     return out
 
 
-def _slowed(value, most: float):
+def _slowed(value, most: float, silent: float | None = None):
+    """`silent` is what Orca may take in place of a percentage. None where it knows them."""
     if isinstance(value, list):
-        return [_slowed(v, most) for v in value]
-    if str(value).endswith("%"):  # of another speed, which may be the highest already
-        return "100%" if (number(str(value)[:-1]) or 0) > 100 else value
+        return [_slowed(v, most, silent) for v in value]
+    if str(value).endswith("%"):
+        share = number(str(value)[:-1]) or 0
+        if silent is None:  # of another speed, which may be the highest already
+            return "100%" if share > 100 else value
+        return value if max(share, silent) <= most else text(most)
     own = number(value)
     return value if own is None or own <= most else text(most)
 
@@ -227,10 +236,19 @@ def filament_for_nozzle(base: dict, custom: CustomPrinter, base_nozzle_mm: float
     return base | {key: more_settings.scaled(base[key], factor**2)} if factor < 1 and key in base else base
 
 
-def filament(base: dict, values: dict, machine: dict) -> dict:
-    """The base's filament profile with the user's values. The first layer keeps its difference when only the usual temperature was given."""
+def own_bed(base: dict, values: dict, machine: dict) -> tuple[float, float] | None:
+    """(usual, first layer) when the user said either. Here 0 is a cold bed; in Orca's profiles it is "not stated"."""
     from app.slicer.profiles import bed_temperatures
 
+    if "bed_c" not in values and "first_layer_bed_c" not in values:
+        return None
+    usual, start = bed_temperatures(base, machine)
+    now = values.get("bed_c", usual)
+    return now, values.get("first_layer_bed_c", max(now + start - usual, 0) if now else 0)
+
+
+def filament(base: dict, values: dict, machine: dict) -> dict:
+    """The base's filament profile with the user's values. The first layer keeps its difference when only the usual temperature was given."""
     out = dict(base)
 
     def put(key: str, value: float) -> None:
@@ -241,12 +259,10 @@ def filament(base: dict, values: dict, machine: dict) -> dict:
         now = values.get("nozzle_c", usual)
         put("nozzle_temperature", now)
         put("nozzle_temperature_initial_layer", values.get("first_layer_nozzle_c", now + start - usual))
-    usual, start = bed_temperatures(base, machine)
-    if "bed_c" in values or "first_layer_bed_c" in values:
-        now = values.get("bed_c", usual)
+    if bed := own_bed(base, values, machine):
         for key in PLATE_KEYS:
-            put(key, now)
-            put(f"{key}_initial_layer", values.get("first_layer_bed_c", max(now + start - usual, 0) if now else 0))
+            put(key, bed[0])
+            put(f"{key}_initial_layer", bed[1])
     for name, key in (
         ("nozzle_low_c", "nozzle_temperature_range_low"),
         ("nozzle_high_c", "nozzle_temperature_range_high"),

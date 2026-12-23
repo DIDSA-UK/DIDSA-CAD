@@ -211,6 +211,21 @@ def test_what_orca_gets(orca):
     assert not [k for k, v in (machine | process | orca.seen["filament"]).items() if v == ""]
 
 
+def test_where_the_bed_is_probed_moves_with_the_zero_point(orca):
+    own = custom.read_printer(mine(zero="centre"))
+    base = {"bed_mesh_min": "10,10", "bed_mesh_max": ["290", "310"], "nozzle_diameter": ["0.4"]}
+    made = custom.machine(base, own, 0.4, [[0, 0], [300, 0], [300, 300], [0, 300]], [])
+    assert (made["bed_mesh_min"], made["bed_mesh_max"]) == ("-140,-140", ["140", "150"])
+
+
+def test_a_share_that_orca_reads_as_a_speed(orca):
+    slow, quick = (custom.read_printer(mine(max_speed_mm_s=v)) for v in (30, 300))
+    said = {"initial_layer_speed": "35%", "support_interface_speed": ["100%"], "internal_bridge_speed": "150%", "small_perimeter_speed": "50%"}
+    made = custom.process(said, slow, 0.4)
+    assert [made[k] for k in said] == ["30", ["30"], "100%", "50%"]
+    assert custom.process(said, quick, 0.4)["initial_layer_speed"] == "35%"
+
+
 def test_another_nozzle_scales_the_lines_and_layers(orca):
     found = client.post("/slicer/printer", json={"printer": mine(nozzle_mm=0.6)}).json()
     usual = next(q for q in found["qualities"] if q["id"] == found["default_quality"])

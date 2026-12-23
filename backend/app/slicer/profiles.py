@@ -271,7 +271,7 @@ class Library:
         from app.slicer import custom
 
         base = self._base_machine(printer)
-        return custom.machine(base, printer.custom, number(base.get("nozzle_diameter")), printer.excluded) if printer.custom else base
+        return custom.machine(base, printer.custom, number(base.get("nozzle_diameter")), points(base.get("printable_area")), printer.excluded) if printer.custom else base
 
     def process(self, printer: Printer, name: str) -> dict:
         """The same for one of its print settings."""
@@ -287,6 +287,14 @@ class Library:
         if printer.custom:
             base = custom.filament_for_nozzle(base, printer.custom, number(machine.get("nozzle_diameter")))
         return base if filament.custom is None else custom.filament(base, filament.custom, machine)
+
+    def own_bed(self, printer: Printer, filament: "Filament") -> tuple[float, float] | None:
+        """The bed temperatures the user gave a filament of their own."""
+        from app.slicer import custom
+
+        if filament.custom is None:
+            return None
+        return custom.own_bed(self.flatten(filament.maker_key, "filament", filament.key), filament.custom, self._base_machine(printer))
 
     # --- what fits a printer ---
 

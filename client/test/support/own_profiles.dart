@@ -1,7 +1,7 @@
 // A made-up printer and filament of the user's own, for the slicer tests.
 import 'package:didsa_cad_client/slicer/my_profiles.dart';
 
-MyPrinter ownPrinter({String id = 'my-a', String name = 'Shed printer', String base = 'tested', double width = 300, double depth = 300, double nozzleC = 260, bool confirmed = true}) => MyPrinter(
+MyPrinter ownPrinter({String id = 'my-a', String name = 'Shed printer', String base = 'tested', double width = 300, double depth = 300, double nozzleC = 260, double speed = 150, bool confirmed = true}) => MyPrinter(
       id: id,
       name: name,
       base: base,
@@ -14,7 +14,7 @@ MyPrinter ownPrinter({String id = 'my-a', String name = 'Shed printer', String b
         'nozzle_mm': 0.4,
         'max_nozzle_c': nozzleC,
         'max_bed_c': 100,
-        'max_speed_mm_s': 150,
+        'max_speed_mm_s': speed,
         'max_acceleration_mm_s2': 1000,
       },
     );

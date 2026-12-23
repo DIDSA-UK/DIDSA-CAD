@@ -377,6 +377,52 @@ def test_a_filament_of_ones_own_reaches_the_file():
     assert result["grams"] == pytest.approx(2 * usual["grams"], rel=0.02)
 
 
+@pytest.mark.parametrize("usual, start", [(0, 60), (60, 0), (0, 0)])
+def test_a_cold_bed_on_one_side_of_the_first_layer(usual, start):
+    base = named(f"/slicer/printers/{ender()['id']}/filaments", "Creality Generic PLA")["id"]
+    own = {"base": base, "bed_c": usual, "first_layer_bed_c": start}
+    result, gcode = slice_it(filament=own, data=stl(box(20, 20, 5)))
+    heats = [float(c) for c in re.findall(r"^M1[49]0 S([\d.]+)", gcode, re.M)]
+    assert result["check"] == "passed" and max(heats) == max(usual, start)
+    begins = gcode.index("G1 Z")
+    assert f"M140 S{usual}" in gcode[begins:] or usual == start
+
+
+@pytest.mark.parametrize("name, fastest", [("Sovol SV01 0.4 nozzle", 30), ("Creality CR-10 SE 0.4 nozzle", 60)])
+def test_a_slow_printer_whose_base_writes_speeds_as_a_share(name, fastest):
+    base = named("/slicer/printers", name)
+    has = client.get(f"/slicer/printers/{base['id']}").json()
+    xs, ys = [x for x, _ in has["outline"]], [y for _, y in has["outline"]]
+    printer = own_printer(base=base["id"], width_mm=max(xs), depth_mm=max(ys), height_mm=has["height_mm"], max_speed_mm_s=fastest) | {"id": base["id"]}
+    filament = next(f["name"] for f in client.get(f"/slicer/printers/{base['id']}/filaments").json() if "PLA" in f["name"])
+    result, _ = slice_it(settings={"supports": "on"}, matrix=at(max(xs) / 2, max(ys) / 2), printer=printer, filament=filament)
+    assert result["check"] in ("passed", "partial")
+
+
+def test_supports_from_a_wide_nozzle():
+    printer = own_printer(nozzle_mm=1.0)
+    assert ";TYPE:Support" in slice_it(settings={"supports": "on"}, matrix=at(150, 150), printer=printer)[1]
+
+
+def test_the_outline_makes_room_for_the_gap_round_the_part():
+    near = {"bed_grip": "on", "brim_width_mm": 5, "skirt_loops": 1, "skirt_distance_mm": 2, "brim_gap_mm": 2}
+    result, _ = slice_it(settings=near, matrix=at(18.6, 110), data=stl(box(20, 20, 5)))
+    assert result["check"] == "passed"
+
+
+def test_as_many_top_layers_as_said_when_the_layers_get_thinner():
+    data = stl(box(20, 20, 6))
+    offers = client.get("/slicer/defaults", params={"printer": ender()["id"], "filament": named(f"/slicer/printers/{ender()['id']}/filaments", "Creality Generic PLA")["id"], "quality": ender()["default_quality"]}).json()["more"]
+    assert offers["top_layers"]["least_mm"] == 0.8 and offers["top_layers"]["value"] == 4
+    _, usual = slice_it({"layer_height_mm": 0.1}, data=data)
+    _, four = slice_it({"layer_height_mm": 0.1, "top_layers": 4, "bottom_layers": 3}, data=data)
+
+    def solid(gcode: str) -> int:
+        return sum(any(f";TYPE:{kind}" in layer for kind in ("Top surface", "Bottom surface", "Internal solid infill")) for layer in gcode.split(";LAYER_CHANGE")[1:])
+
+    assert solid(four) == 7 and solid(usual) > 7
+
+
 @pytest.fixture(scope="module")
 def test_part(tmp_path_factory):
     """Small, and with something for every setting to show in: a slab with a hole, and a roof that needs supports from both the plate and the slab."""
@@ -444,7 +490,7 @@ def test_the_table_of_settings_is_complete():
 
 
 @pytest.mark.parametrize("name", [name for name, ways in EACH_WAY.items() if ways])
-def test_every_setting_reaches_the_file(name, test_part, tmp_path):
+def test_each_of_the_other_settings_reaches_the_file(name, test_part, tmp_path):
     from concurrent.futures import ThreadPoolExecutor
 
     part = BRACKET if name == "support_angle_deg" else test_part  # which has slopes

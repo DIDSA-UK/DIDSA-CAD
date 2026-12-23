@@ -95,6 +95,7 @@ def chosen_profiles(library: Library, printer: Printer, filament: Filament, qual
         machine=library.machine(printer),
         process=library.process(printer, quality.key),
         filament=library.filament_profile(printer, filament),
+        own_bed=library.own_bed(printer, filament),
     )
 
 
@@ -690,6 +691,8 @@ def _skirt_mm(process: dict) -> float:
         room += _WIDEST_AUTO_BRIM_MM  # Orca picks the width itself, whatever the profile says
     elif process["brim_type"] != "no_brim":
         room += settings.number(process.get("brim_width"), 0) or 0
+    if process["brim_type"] != "no_brim":
+        room += max(settings.number(process.get("brim_object_gap"), 0) or 0, 0)
     return room + (10 if process["enable_support"] == "1" else 0)
 
 

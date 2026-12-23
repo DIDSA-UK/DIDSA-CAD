@@ -50,6 +50,12 @@ class Profiles:
     machine: dict
     process: dict
     filament: dict
+    own_bed: tuple[float, float] | None = None  # of a filament of the user's own, where 0 is a cold bed
+
+    @property
+    def bed(self) -> tuple[float, float]:
+        """(usual, first layer)"""
+        return self.own_bed or profiles.bed_temperatures(self.filament, self.machine)
 
 
 def _with_heat(code: str, nozzle: float, bed: float) -> str:
@@ -80,7 +86,7 @@ def defaults(p: Profiles) -> Settings:
         walls=min(max(int(walls), 1), 10),
         infill_percent=min(max(infill, 0), 100),
         nozzle_c=profiles.nozzle_temperatures(p.filament)[0],
-        bed_c=profiles.bed_temperatures(p.filament, p.machine)[0],
+        bed_c=p.bed[0],
         supports="on" if first(p.process.get("enable_support")) == "1" else "off",
         bed_grip=brim,
     )
@@ -163,14 +169,23 @@ def build(p: Profiles, chosen: Settings, limits) -> Profiles:
     process["sparse_infill_speed"] = _same_shape(process.get("sparse_infill_speed"), _text(chosen.speed_mm_s))
     more_settings.write_process(process, chosen.more, fastest, more_settings.highest_acceleration(machine))
     more_settings.write_filament(filament, chosen.more)
+    if process["enable_support"] == "1":  # Orca stops at a branch thinner than the line it is drawn with, as any is with a wide nozzle
+        line = more_settings.line_mm(process, "support_line_width", number(first(machine.get("nozzle_diameter"))) or 0.4)
+        for key, usual, least in (("tree_support_tip_diameter", 0.8, line), ("tree_support_branch_diameter", 5, 2 * line)):
+            if (number(first(process.get(key))) or usual) < least:
+                process[key] = _same_shape(process.get(key), _text(least))
     process.pop("post_process", None)  # programs to run on the file: never
 
     usual, start = profiles.nozzle_temperatures(p.filament)
     first_layer_nozzle = min(max(chosen.nozzle_c + start - usual, COLDEST_NOZZLE_C), limits.max_nozzle_c)
     filament["nozzle_temperature"] = _same_shape(filament.get("nozzle_temperature"), _text(round(chosen.nozzle_c)))
     filament["nozzle_temperature_initial_layer"] = _same_shape(filament.get("nozzle_temperature_initial_layer"), _text(round(first_layer_nozzle)))
-    usual, start = profiles.bed_temperatures(p.filament, p.machine)
-    first_layer_bed = min(max(chosen.bed_c + start - usual, 0), limits.max_bed_c) if chosen.bed_c else 0
+    usual, start = p.bed
+    if chosen.bed_c == usual:
+        first_layer_bed = start
+    else:  # as much warmer than the rest as it was, and cold if it was
+        first_layer_bed = 0 if not chosen.bed_c or (usual and not start) else chosen.bed_c + (start - usual if usual else 0)
+    first_layer_bed = min(max(first_layer_bed, 0), limits.max_bed_c)
     for key in profiles.PLATE_KEYS:  # the same on every kind of plate, and the plate named, so it cannot matter which one Orca takes
         filament[key] = _same_shape(filament.get(key), _text(round(chosen.bed_c)))
         filament[f"{key}_initial_layer"] = _same_shape(filament.get(f"{key}_initial_layer"), _text(round(first_layer_bed)))

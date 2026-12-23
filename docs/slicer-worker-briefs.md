@@ -212,6 +212,8 @@ Overlap is judged on the real outlines from above: always refused at 0.1 mm, nev
 filament have. `value` is what the profile comes to. **Send only those the user set.** One that is left out follows the profile; those marked "follows" then also change in proportion to the setting named. An older app does not see `more`, and nothing
 changes for it. One whose profile says something our names have no word for is not offered.
 
+`top_layers` and `bottom_layers` also have `at_least` and `least_mm`: the slicer lays as many layers as make up that thickness, and never fewer than `at_least` (none if that is 0). `value` is for the profile's own layer height. Once sent, the number is exact.
+
 | Name | Range or words | In Orca, and what to know |
 |---|---|---|
 | `outer_wall_speed_mm_s`, `inner_wall_speed_mm_s`, `solid_infill_speed_mm_s`, `top_speed_mm_s` | 1 to the printer's fastest | Follow `speed_mm_s` |
