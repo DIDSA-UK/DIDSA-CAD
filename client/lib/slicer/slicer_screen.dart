@@ -17,6 +17,8 @@ import '../home/home_theme.dart' show pushHomeRoute;
 import '../home/server_screen.dart';
 import '../layout/layout_mode.dart';
 import 'about_screen.dart';
+import 'ai_answer.dart' show AiJob;
+import 'ai_ask_screen.dart';
 import 'all_settings_screen.dart';
 import 'copies_panel.dart';
 import 'design_link.dart';
@@ -46,7 +48,7 @@ import 'warning_widgets.dart';
 import 'ways_up_sheet.dart';
 
 class SlicerScreen extends StatefulWidget {
-  const SlicerScreen({super.key, this.incoming, this.httpClient, this.controller, this.pickModel, this.pickProfile, this.saveFile, this.shareFile, this.now = DateTime.now});
+  const SlicerScreen({super.key, this.incoming, this.httpClient, this.controller, this.pickModel, this.pickProfile, this.saveFile, this.shareFile, this.ai = const AiDoors(), this.now = DateTime.now});
 
   /// What another screen sends here, to be put on the plate once there is one.
   final SlicerIncoming? incoming;
@@ -58,6 +60,7 @@ class SlicerScreen extends StatefulWidget {
   final Future<String?> Function()? pickProfile;
   final Future<SaveOutcome> Function(File file, String name)? saveFile;
   final Future<SaveOutcome> Function(File file, String name)? shareFile;
+  final AiDoors ai;
   final DateTime Function() now;
 
   @override
@@ -235,7 +238,7 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
 
   Future<void> _showMine({required bool printers}) async {
     if (!mounted) return;
-    final MyProfile? one = await pushHomeRoute<MyProfile>(context, (_) => MyProfilesScreen(slicer: _slicer, printers: printers, saveFile: widget.saveFile, pickText: widget.pickProfile));
+    final MyProfile? one = await pushHomeRoute<MyProfile>(context, (_) => MyProfilesScreen(slicer: _slicer, printers: printers, saveFile: widget.saveFile, pickText: widget.pickProfile, ai: widget.ai));
     switch (one) {
       case MyPrinter():
         await _slicer.choosePrinter(one.id);
@@ -1052,7 +1055,7 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
               );
             },
           ),
-          _allSettingsButton(context),
+          Wrap(children: [_allSettingsButton(context), _askAiButton()]),
           ..._messages(context),
           const SizedBox(height: 10),
         ],
@@ -1096,16 +1099,26 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
     final others = _slicer.allSettings.where((about) => !SettingName.all.contains(about.name));
     if (others.isEmpty) return const SizedBox.shrink();
     final changed = others.where((about) => _slicer.isChanged(about.name)).length, wrong = others.any((about) => about.name == _slicer.sliceProblem?.field);
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: TextButton.icon(
-        key: const ValueKey('all-settings'),
-        style: wrong ? TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error) : null,
-        onPressed: () => pushHomeRoute<void>(context, (_) => AllSettingsScreen(slicer: _slicer)),
-        icon: const Icon(Icons.tune, size: 18),
-        label: Text(changed == 0 ? 'All settings' : 'All settings · $changed more changed'),
-      ),
+    return TextButton.icon(
+      key: const ValueKey('all-settings'),
+      style: wrong ? TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error) : null,
+      onPressed: () => pushHomeRoute<void>(context, (_) => AllSettingsScreen(slicer: _slicer)),
+      icon: const Icon(Icons.tune, size: 18),
+      label: Text(changed == 0 ? 'All settings' : 'All settings · $changed more changed'),
     );
+  }
+
+  Widget _askAiButton() => _slicer.offline != null || _slicer.stage != SlicerStage.ready
+      ? const SizedBox.shrink()
+      : TextButton.icon(
+          key: const ValueKey('ask-ai'),
+          onPressed: _slicer.settingUp ? null : _askAi,
+          icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+          label: const Text('Ask an AI'),
+        );
+
+  Future<void> _askAi() async {
+    if (await askAi(context, _slicer, AiJob.tune, doors: widget.ai) != null) _say('The new settings are in. Each one can be put back under All settings.');
   }
 
   List<Widget> _messages(BuildContext context) {

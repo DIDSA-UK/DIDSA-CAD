@@ -300,7 +300,7 @@ This follows the AI Modelling hand-off ("Share with external AI" / "Import plan"
 | `request.json` | Printer, filament and goal as typed, the nearest built-in match, and the part's size, volume and overhangs |
 | `base_profile.json` | The resolved starting profile |
 | `settings_reference.json` | Each setting it may change: meaning, unit, limits |
-| `model.stl` and pictures | The part. Most chat AIs read pictures far better than an STL. |
+| `part-1.stl` and pictures | The part. **The model only if the user turns it on,** since a design may be sensitive; the pictures can be turned off. Most chat AIs read pictures far better than an STL. |
 
 3. The AI returns one `slicer_profile.json`: what it is based on, only the changes, and a one-line reason for each.
 4. **Import profile** runs the checks in section 7, shows "changed from, to, why", test-slices, and saves only when the user agrees.
@@ -310,6 +310,9 @@ This follows the AI Modelling hand-off ("Share with external AI" / "Import plan"
 - **Tune for this part or filament:** changes a few numbers on a known printer. Low risk, build this first.
 - **A new printer:** also needs bed size, limits and start / end G-code. Start from the nearest built-in printer or a generic one, and show the start / end
   G-code for approval. An AI can state a wrong bed size with confidence, so the user confirms the size and temperature limits themselves.
+
+**As built (G3, 23 Dec 2026):** both jobs, and a filament of the user's own. **An AI gives no start or end code in this version:** it comes from the base printer, and an answer with any is refused. An answer that changes anything the app or the printer does not know is refused whole.
+New settings are used in the print they were tried on; a filament or printer goes into its form, where the user confirms it. The request holds no key, address or file name, and is shown before it goes. Tested with made-up answers only.
 
 With an AI provider already set up in the app, the same request can go direct, with no zip. The offline promise is for slicing; making a new profile with AI
 needs the internet.

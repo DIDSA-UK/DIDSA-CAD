@@ -4,11 +4,12 @@
 library;
 
 import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
 import '../home/home_theme.dart' show pushHomeRoute;
+import 'ai_answer.dart' show AiJob;
+import 'ai_ask_screen.dart';
 import 'my_filament_form.dart';
 import 'my_printer_form.dart';
 import 'my_profiles.dart';
@@ -16,13 +17,9 @@ import 'slicer_controller.dart';
 import 'slicer_files.dart';
 import 'slicer_format.dart';
 
-final math.Random _random = math.Random.secure();
-
-String newOwnId() => 'my-${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}${_random.nextInt(1 << 30).toRadixString(36)}';
-
 /// Answers with the one to use, or null.
 class MyProfilesScreen extends StatefulWidget {
-  const MyProfilesScreen({super.key, required this.slicer, required this.printers, this.saveFile, this.pickText});
+  const MyProfilesScreen({super.key, required this.slicer, required this.printers, this.saveFile, this.pickText, this.ai = const AiDoors()});
 
   final SlicerController slicer;
 
@@ -32,6 +29,7 @@ class MyProfilesScreen extends StatefulWidget {
   /// Overridable for tests: the system's file dialogs.
   final Future<SaveOutcome> Function(File file, String name)? saveFile;
   final Future<String?> Function()? pickText;
+  final AiDoors ai;
 
   @override
   State<MyProfilesScreen> createState() => _MyProfilesScreenState();
@@ -55,6 +53,12 @@ class _MyProfilesScreenState extends State<MyProfilesScreen> {
           : MyFilamentForm(slicer: _slicer, start: one as MyFilament?, isNew: isNew || one == null, id: one?.id ?? newOwnId()),
     );
     if (kept != null) _say('${kept.name} is kept on this device. Tap it to use it.');
+  }
+
+  Future<void> _askAi() async {
+    ScaffoldMessenger.of(context).removeCurrentSnackBar();
+    final kept = await askAi(context, _slicer, widget.printers ? AiJob.printer : AiJob.filament, doors: widget.ai);
+    if (kept is MyProfile) _say('${kept.name} is kept on this device. Tap it to use it.');
   }
 
   Future<void> _import() async {
@@ -96,17 +100,16 @@ class _MyProfilesScreenState extends State<MyProfilesScreen> {
   Future<void> _export(MyProfile one, {bool share = false}) async {
     final plain = one.name.replaceAll(RegExp(r'[^A-Za-z0-9]+'), '-').replaceAll(RegExp(r'^-+|-+$'), '');
     final name = '${plain.isEmpty ? 'my' : plain}.didsa-${one is MyPrinter ? 'printer' : 'filament'}.json';
-    Directory? folder;
     try {
-      folder = await (await _slicer.temporaryFolder()).createTemp(kSlicerFolder);
-      final file = await File('${folder.path}${Platform.pathSeparator}$name').writeAsString(one.toFile());
-      final outcome = await (widget.saveFile ?? (share ? sharePrintFile : (file, name) => savePrintFile(file, name, title: 'Save the $_what')))(file, name);
+      final outcome = await giveFile(
+        await _slicer.temporaryFolder(),
+        name,
+        (file) => file.writeAsString(one.toFile()),
+        widget.saveFile ?? (share ? sharePrintFile : (file, name) => savePrintFile(file, name, title: 'Save the $_what')),
+      );
       if (outcome == SaveOutcome.saved) _say('Saved as $name.');
     } catch (error) {
       _say("Couldn't save the file: $error");
-    } finally {
-      // Shared files have been moved out of it.
-      await folder?.delete(recursive: true).then((_) {}, onError: (_) {});
     }
   }
 
@@ -167,6 +170,7 @@ class _MyProfilesScreenState extends State<MyProfilesScreen> {
                           children: [
                             FilledButton.icon(key: const ValueKey('add-mine'), onPressed: can ? () => _edit(null) : null, icon: const Icon(Icons.add), label: Text('Add a $_what')),
                             OutlinedButton.icon(key: const ValueKey('import-mine'), onPressed: can ? _import : null, icon: const Icon(Icons.file_open_outlined), label: const Text('From a file')),
+                            OutlinedButton.icon(key: const ValueKey('ai-mine'), onPressed: can ? _askAi : null, icon: const Icon(Icons.auto_awesome_outlined), label: const Text('Ask an AI')),
                           ],
                         ),
                       ),

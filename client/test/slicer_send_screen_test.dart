@@ -43,7 +43,9 @@ void main() {
   Finder key(String name) => find.byKey(ValueKey(name));
 
   Future<void> until(WidgetTester tester, bool Function() done) async {
-    for (var i = 0; i < 400 && !done(); i++) {
+    // By the clock: on a busy machine real file work can take longer than any number of short steps.
+    final waited = Stopwatch()..start();
+    while (!done() && waited.elapsed < const Duration(seconds: 20)) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 1)));
       await tester.pump(const Duration(milliseconds: 20));
     }

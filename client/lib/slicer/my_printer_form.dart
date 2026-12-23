@@ -25,6 +25,29 @@ const Map<String, FieldAbout> _fields = {
   'max_acceleration_mm_s2': (label: 'Highest acceleration', unit: 'mm/s²', help: ''),
 };
 
+/// What [about] has, by the names of [kMyPrinterRanges].
+Map<String, double?> printerNumbers(PrinterDetails about) {
+  final box = PlateBounds.of(about.outline);
+  return {
+    'width_mm': box.width,
+    'depth_mm': box.depth,
+    'height_mm': about.heightMm,
+    'nozzle_mm': about.nozzleMm,
+    'max_nozzle_c': about.maxNozzleC,
+    'max_bed_c': about.maxBedC,
+    'max_speed_mm_s': about.maxSpeedMmS,
+    'max_acceleration_mm_s2': about.maxAccelerationMmS2,
+  };
+}
+
+({bool round, bool zeroInCentre}) plateOf(PrinterDetails about) {
+  final middle = PlateBounds.of(about.outline).centre;
+  return (round: about.outline.length > 8, zeroInCentre: middle.x.abs() < 1 && middle.y.abs() < 1);
+}
+
+/// What a field of the form is called, by its name.
+FieldAbout printerField(String name) => _fields[name]!;
+
 /// Changing one of these makes it another machine: the user has to look again.
 const Set<String> _toConfirm = {'width_mm', 'depth_mm', 'height_mm', 'max_nozzle_c', 'max_bed_c'};
 
@@ -107,25 +130,11 @@ class _MyPrinterFormState extends State<MyPrinterForm> {
     }
   }
 
-  Map<String, double?> _of(PrinterDetails about) {
-    final box = PlateBounds.of(about.outline);
-    return {
-      'width_mm': box.width,
-      'depth_mm': box.depth,
-      'height_mm': about.heightMm,
-      'nozzle_mm': about.nozzleMm,
-      'max_nozzle_c': about.maxNozzleC,
-      'max_bed_c': about.maxBedC,
-      'max_speed_mm_s': about.maxSpeedMmS,
-      'max_acceleration_mm_s2': about.maxAccelerationMmS2,
-    };
-  }
-
   void _fill(PrinterDetails about) {
-    final box = PlateBounds.of(about.outline);
-    _round = about.outline.length > 8;
-    _centre = box.centre.x.abs() < 1 && box.centre.y.abs() < 1;
-    _of(about).forEach((name, value) {
+    final (:round, :zeroInCentre) = plateOf(about);
+    _round = round;
+    _centre = zeroInCentre;
+    printerNumbers(about).forEach((name, value) {
       final range = kMyPrinterRanges[name]!;
       _numbers[name]!.text = value == null ? '' : formatNumber(value.clamp(range.low, range.high), decimals: 3);
     });
@@ -173,7 +182,7 @@ class _MyPrinterFormState extends State<MyPrinterForm> {
   }
 
   Widget _field(String name) {
-    final value = parseNumber(_numbers[name]!.text), about = _fields[name]!, base = _about == null ? null : _of(_about!)[name];
+    final value = parseNumber(_numbers[name]!.text), about = _fields[name]!, base = _about == null ? null : printerNumbers(_about!)[name];
     final note = switch (name) {
       'max_nozzle_c' when value != null && value > kLinerC =>
         'Above ${formatNumber(kLinerC)} °C only with an all-metal hot end. A nozzle with a plastic (PTFE) liner is damaged by it, and gives off harmful fumes.',
