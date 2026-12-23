@@ -10,11 +10,11 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 |---|---|---|---|---|---|---|
 | **A** | Orca inside the backend, and its API | Strongest, high | Native program, new image base, safety code, an API everyone else uses | DIDSA-CAD | Documents merged | Merged, #496 (23 Dec 2026) |
 | **B1** | Slicer tile and screen, one part on the plate, save, About and credits | Strongest, high | New screen and a new 3D view | DIDSA-CAD | A merged | Merged, #500 (23 Dec 2026) |
-| **B2** | Moving, turning and laying the part flat | Strongest, medium | Touch controls: feel and edge cases | DIDSA-CAD | B1 merged | Not started |
+| **B2** | Moving, turning and laying the part flat | Strongest, medium | Touch controls: feel and edge cases | DIDSA-CAD | B1 merged | Started 23 Dec 2026 |
 | **C1** | Warnings, and better ways up | Strongest, medium | Rules in one table, but judgement in the wording | DIDSA-CAD | B2 and D1 merged | Not started |
 | **C2** | The print time slider | Strongest, high | Background slicing on a server other people use | DIDSA-CAD | C1 merged | Not started |
 | **E** | One address, one key (server side) | Mid-tier, high | The design is settled and tried; it handles keys, so careful | DIDSA-CAD | A merged (both change the set-up files and `/health`) | Built, #498. What H needs: `docs/one-server-scope.md` section 4, "As built" |
-| **D1** | Server side of Send to slicer: chosen bodies, Arrange, best way up, overlaps | Strongest, high | Reads CAD solids, adds to the shared API | DIDSA-CAD | A merged | Built 23 Dec 2026, #499 |
+| **D1** | Server side of Send to slicer: chosen bodies, Arrange, best way up, overlaps | Strongest, high | Reads CAD solids, adds to the shared API | DIDSA-CAD | A merged | Merged, #499 (23 Dec 2026) |
 | **H1** | One server in DIDSA CAD: extras found by themselves, one key | Mid-tier, high | The rules are written out; keys and project addresses need care | DIDSA-CAD | E merged | Started 23 Dec 2026 |
 | **H2** | The same in DIDSA VR | Mid-tier, high | As H1 | DIDSA-VR | E merged | Started 23 Dec 2026 |
 
@@ -533,6 +533,7 @@ merged or is stuck.
 | Does the Ender's own manual give a highest nozzle and bed temperature? A used a seller's sheet, not Creality's own page. | Keep A's limits |
 | Are the warnings' limits fair (session C)? They come from published guidance and one print. | One table, marked provisional |
 | Bodies hidden in the 3D view are sent to the slicer too, as in every export (D1). Should the app leave them unticked? | D2 leaves them unticked, with a way to tick them |
+| After moving to another server, the headset code still carries the old server's storage address and its key, with a warning on screen (H1). Leave it out instead? | Included, with the warning |
 | E: a mistake in `.env` stops the whole server, CAD included, so that storage is never off without a word. Would you rather CAD started anyway? | The whole start stops, with a message |
 | Is the new order of the six home tiles right (B1)? Mesh and Slicer, CAD and VR, Server and Storage. | Keep it |
 | Prices start in £ and can be changed when a price is typed (B1). Right start? | Keep £ |
@@ -546,6 +547,8 @@ merged or is stuck.
 **Next:** A. Then B1, with E beside it if wanted; then B2.
 
 **Owner owes:** nothing for now. The first print is done (below); one with dry filament would settle temperature and support speed. OS-2 and OS-3 were agreed on 22 Dec 2026, and managing the server from the app was put off on 23 Dec, so nothing holds E up but A.
+
+**To tell the owner at the end:** update the headset before or together with the phone app. A headset without H2 that is paired from a fresh install gets only the server's address, so it will not find storage.
 
 ### First print: `BRACKET1.gcode`, 22 Dec 2026, stock Ender-3 V2 Neo, PLA
 
