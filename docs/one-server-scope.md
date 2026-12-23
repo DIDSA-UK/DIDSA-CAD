@@ -219,6 +219,12 @@ every key that is set anyway. Set a separate key when someone should host sessio
 | OS-5 | Manage the server's services from the app? | **Not for now (owner, 23 Dec 2026).** Use `.env` instead. The ideas are kept in section 10. |
 | OS-6 | A mistake in `.env`, or an extra that does not come up: start CAD anyway? | **Owner, 23 Dec 2026:** no, the start fails unless everything that is on starts, and the message helps the person put it right |
 
+**On the owner's Raspberry Pi, 23 Dec 2026** (the owner's own output): moved from a `docker-compose.yml` of their own to the tracked file with storage and the VR browser on and four keys kept. It started first time, and `/health` answers with both paths and the slicer. No app has been pointed at it yet.
+Two things to put right in the next change here:
+
+- **Port 8000 was taken** (Portainer publishes it, as do other home servers' tools), and the example cannot use another port without an override file. Add `DIDSA_PORT` (default 8000; it must also take an address and a port, `192.168.50.100:8001`) and say so in `docs/backend-setup.md`, with what to do for "port is already allocated".
+- **Memory limits do nothing on Raspberry Pi OS as it comes:** Docker says "Your kernel does not support memory limit capabilities". Say so in the guide, with the fix.
+
 **An upgrade catch:** with extras off by default, someone who updates an existing set-up must add the `DIDSA_STORAGE=on` and `COMPOSE_PROFILES` lines or their storage will not start. No files are
 lost, but it needs to be the first line of the upgrade notes.
 
