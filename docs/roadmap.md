@@ -655,6 +655,9 @@ New suggestions, not from any doc, flagged as such:
 
 Anything promoted out of this list should get its own scoping doc before it is built, as the two above did.
 
+- **The headset's folder of local copies: changing it and going back can lose a change** (found 23 Dec 2026 by session H4, older than that work, not fixed). After changing the folder of local copies of server projects and later setting the old one again, an old copy there can be sent as a change of the
+  newest version, or a waiting save can be dropped. Until it is fixed: sync everything before changing the folder. A tried version is in DIDSA-VR's history, commits `27fdc85` to `930d883`.
+
 ## Other open items
 
 - **Mouse, keyboard and big-screen use (Samsung DeX, Android desktop mode, Windows):** SOLIDWORKS-style mouse navigation in every
