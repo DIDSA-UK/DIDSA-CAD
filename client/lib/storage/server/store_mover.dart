@@ -276,7 +276,8 @@ class StoreMover {
     }
     if (maybe != null) {
       final seenAt = ApiConfig.storeAddressesOf(maybe).where((other) => other != url).firstOrNull ?? maybe.split('#').first;
-      return _link(url, key, identity, there, name: maybe, seenAt: seenAt, not: not, ask: _sameId(url, seenAt));
+      // First known here, by this ID, and nowhere else since: it is back, so there is nothing to ask.
+      return _link(url, key, identity, there, name: maybe, seenAt: seenAt, not: not, ask: seenAt == url ? null : _sameId(url, seenAt));
     }
 
     // None the app knows. The address's own name is not for it when that belongs to another store: the versions, copies and changes filed

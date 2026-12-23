@@ -1100,7 +1100,7 @@ void main() {
       expect(await mover.leftBehind(), {_old: {'Gearbox'}});
     });
 
-    test('a copy kept after Take theirs goes along', () async {
+    test('a copy kept after Take theirs stays where it is, and no sync drops it', () async {
       final (:app, :root, big: _) = await busyDevice();
       expect(await app.keptCopies(root), ['Mine.didsa']);
       await offer();
@@ -1108,8 +1108,34 @@ void main() {
       madeAnew([_old]);
       await type(_old);
       await takeOver(_old);
-      final again = newApp();
-      expect(utf8.decode((await again.keptCopy(again.rootFor('Gearbox'), 'Mine.didsa'))!), 'Mine.didsa mine');
+      await sendUnsent();
+      expect(utf8.decode((await newApp().keptCopy(root, 'Mine.didsa'))!), 'Mine.didsa mine');
+    });
+
+    test('a save whose bytes are gone does not stay listed for good', () async {
+      await offer();
+      final first = ServerProjectRoot(serverUrl: _old, project: 'Gearbox');
+      await writeOffline(newApp(), first, 'Part.didsa', 'x');
+      await SyncStore(directory: Directory('${temp.path}/sync')).deleteQueued(first, 'Part.didsa');
+      await restart();
+      madeAnew([_old]);
+      await type(_old);
+      await takeOver(_old);
+      expect(await mover.leftBehind(), isEmpty);
+    });
+
+    test('another store answered for a while, and then the first one is back at its address: no question', () async {
+      await offer();
+      await writeOffline(newApp(), ServerProjectRoot(serverUrl: _old, project: 'Gearbox'), 'Part.didsa', 'unsent');
+      await restart();
+      madeAnew([_old]);
+      await type(_old);
+      net.stores[_old] = store;
+      expect(await isUnsettled(), isTrue);
+      await type(_old);
+      expect((ApiConfig.storeName, await isUnsettled()), (_old, false));
+      await sendUnsent();
+      expect(store.livePaths('Gearbox'), ['Part.didsa']);
     });
 
     test('proved to be the same store: no question, and a save keeps the version it replaces', () async {

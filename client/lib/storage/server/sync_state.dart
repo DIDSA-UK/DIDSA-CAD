@@ -324,8 +324,9 @@ class SyncStore {
     }
   }
 
-  /// Files [from]'s unsent saves, and its copies kept after Take theirs, under [to]. Returns null when that was all of them, else why
-  /// something stayed: [to] has a save for the same path, or something cannot be read. Everything else of [from] stays as it is. **For projects this run of the app has not opened.**
+  /// Files [from]'s unsent saves under [to]. Returns null when that was all of them, else why something stayed: [to] has a save for the same
+  /// path, or a record cannot be read. Everything else of [from] stays as it is, also its copies kept after Take theirs: the next sync of
+  /// [to] would drop them. **For projects this run of the app has not opened.**
   ///
   /// Unless it is the [sameStore], the versions the saves are based on mean nothing there, and could match by chance and replace a file
   /// unseen: so each becomes a new file, and is asked about when the store has one at that path.
@@ -338,20 +339,16 @@ class SyncStore {
       final source = await load(from);
       final target = await load(to);
       final moved = <String>[];
-      for (final save in source.queue.values) {
-        final bytes = target.queue.containsKey(save.path) ? null : await getQueued(from, save.path);
-        if (bytes == null) continue;
+      for (final save in source.queue.values.toList()) {
+        if (target.queue.containsKey(save.path)) continue;
+        final bytes = await getQueued(from, save.path);
+        if (bytes == null) {
+          source.queue.remove(save.path); // Nothing is left to send, as when a sync finds this.
+          continue;
+        }
         await putQueued(to, save.path, bytes);
         target.queue[save.path] = QueuedSave(path: save.path, baseVersion: sameStore ? save.baseVersion : null, queuedAt: save.queuedAt);
         moved.add(save.path);
-      }
-      final kept = <String>[];
-      for (final MapEntry(key: path, value: at) in source.mine.entries) {
-        final bytes = target.mine.containsKey(path) ? null : await getMine(from, path);
-        if (bytes == null) continue;
-        await putMine(to, path, bytes);
-        target.mine[path] = at;
-        kept.add(path);
       }
       // Written there before it is taken away here: cut off in between, it is in both, and the second is asked about.
       await save(to);
@@ -359,13 +356,9 @@ class SyncStore {
         source.queue.remove(path);
         source.uploadSessions.remove(path);
       }
-      kept.forEach(source.mine.remove);
       await save(from);
       for (final path in moved) {
         await deleteQueued(from, path);
-      }
-      for (final path in kept) {
-        await deleteMine(from, path);
       }
       return source.queue.isEmpty ? null : 'another change of ${source.queue.keys.join(', ')} is waiting already. Send that one first';
     } finally {
