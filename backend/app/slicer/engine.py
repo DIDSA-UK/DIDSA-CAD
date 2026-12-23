@@ -6,9 +6,13 @@ import re
 import signal
 import subprocess
 import time
+import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from xml.etree import ElementTree
+
+import numpy as np
 
 from app.slicer.errors import SlicerError
 
@@ -73,22 +77,9 @@ def _stop(process: subprocess.Popen) -> None:
     process.wait()
 
 
-def run(orca: Orca, folder: Path, parts: list[Path], deadline: float, max_bytes: int, cancelled: Callable[[], bool]) -> tuple[Path, dict]:
-    """Slices `parts`, which are already in plate millimetres. `folder` holds machine.json, process.json and filament.json.
-    Answers the G-code's path and Orca's own `result.json`."""
-    home, out = folder / "home", folder / "out"
-    home.mkdir()
-    out.mkdir()
-    command = [
-        str(orca.program),
-        "--load-settings", f"{folder / 'machine.json'};{folder / 'process.json'}",
-        "--load-filaments", str(folder / "filament.json"),
-        "--arrange", "0",
-        "--slice", "0",
-        "--outputdir", str(out),
-        *map(str, parts),
-    ]  # fmt: skip
-    environment = {"HOME": str(home), "TMPDIR": str(home), "PATH": "/usr/bin:/bin", "LC_ALL": "C"}  # nothing of ours: the key is in it
+def supervise(command: list[str], home: Path, deadline: float, max_bytes: int, cancelled: Callable[[], bool], more: dict | None = None) -> int:
+    """Runs a program in `home`, in a process group of its own, within the time and memory it is allowed. Answers its exit code."""
+    environment = {"HOME": str(home), "TMPDIR": str(home), "PATH": "/usr/bin:/bin", "LC_ALL": "C", **(more or {})}  # nothing else of ours: the key is in it
     try:
         process = subprocess.Popen(
             command, cwd=home, env=environment, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True
@@ -96,20 +87,42 @@ def run(orca: Orca, folder: Path, parts: list[Path], deadline: float, max_bytes:
     except OSError as exc:
         raise SlicerError("slicer_failed", "The slicer could not be started on the server.") from exc
     try:
+        wait = 0.01  # a short job is not kept waiting
         while True:
             if cancelled():
                 raise Cancelled
             if time.monotonic() > deadline:
                 raise timed_out()
             if _memory_used(process.pid) > max_bytes:
-                raise SlicerError("too_large", "Slicing this needs more memory than the server allows. Try a simpler model or thicker layers.")
+                raise SlicerError("too_large", "This needs more memory than the server allows. Try a simpler model, or thicker layers.")
             try:
-                code = process.wait(_POLL_S)
-                break
+                return process.wait(wait)
             except subprocess.TimeoutExpired:
-                continue
+                wait = min(wait * 2, _POLL_S)
     finally:
         _stop(process)
+
+
+def _command(orca: Orca, folder: Path, options: list[str], parts: list[Path]) -> tuple[list[str], Path, Path]:
+    home, out = folder / "home", folder / "out"
+    home.mkdir()
+    out.mkdir()
+    command = [
+        str(orca.program),
+        "--load-settings", f"{folder / 'machine.json'};{folder / 'process.json'}",
+        "--load-filaments", str(folder / "filament.json"),
+        *options,
+        "--outputdir", str(out),
+        *map(str, parts),
+    ]  # fmt: skip
+    return command, home, out
+
+
+def run(orca: Orca, folder: Path, parts: list[Path], deadline: float, max_bytes: int, cancelled: Callable[[], bool]) -> tuple[Path, dict]:
+    """Slices `parts`, which are already in plate millimetres. `folder` holds machine.json, process.json and filament.json.
+    Answers the G-code's path and Orca's own `result.json`."""
+    command, home, out = _command(orca, folder, ["--arrange", "0", "--slice", "0"], parts)
+    code = supervise(command, home, deadline, max_bytes, cancelled)
     try:
         result = json.loads((out / "result.json").read_text(encoding="utf-8", errors="replace"))
     except (OSError, ValueError):
@@ -120,8 +133,52 @@ def run(orca: Orca, folder: Path, parts: list[Path], deadline: float, max_bytes:
     return gcode, result
 
 
+@dataclass(frozen=True)
+class Laid:
+    """Where Orca put a part: the plate from 0 (None when it found no room), and its place on Orca's one big table of plates."""
+
+    plate: int | None
+    matrix: np.ndarray  # 3x4
+
+
+def lay_out(
+    orca: Orca, folder: Path, parts: list[Path], options: list[str], deadline: float, max_bytes: int, cancelled: Callable[[], bool]
+) -> list[Laid]:
+    """Lets Orca arrange or turn `parts` without slicing them, and reads where they are from the project file it writes. Each part's box must have
+    its middle at 0,0. The answer is in the order of `parts`, whose file names must differ."""
+    command, home, out = _command(orca, folder, [*options, "--export-3mf", "laid.3mf"], parts)
+    code = supervise(command, home, deadline, max_bytes, cancelled)
+    try:
+        found = _read_3mf(out / "laid.3mf")
+        return [found[part.name] for part in parts]
+    except (OSError, KeyError, ValueError, zipfile.BadZipFile, ElementTree.ParseError) as exc:
+        raise SlicerError("slicer_failed", f"The slicer could not work out where to put this (its error {code}).") from exc
+
+
+def _read_3mf(path: Path) -> dict[str, Laid]:
+    with zipfile.ZipFile(path) as z:
+        model = ElementTree.fromstring(z.read("3D/3dmodel.model"))
+        about = ElementTree.fromstring(z.read("Metadata/model_settings.config"))
+
+    def matrix(element) -> np.ndarray:
+        rows = np.array((element.get("transform") or "1 0 0 0 1 0 0 0 1 0 0 0").split(), float).reshape(4, 3)
+        return np.vstack([rows.T, [0, 0, 0, 1]])
+
+    core = "{http://schemas.microsoft.com/3dmanufacturing/core/2015/02}"
+    inner = {o.get("id"): matrix(c) for o in model.iter(f"{core}object") for c in o.iter(f"{core}component")}
+    placed = {item.get("objectid"): matrix(item) @ inner.get(item.get("objectid"), np.eye(4)) for item in model.iter(f"{core}item")}
+    plates = {
+        data.get("value"): number
+        for number, plate in enumerate(about.iter("plate"))
+        for data in plate.iter("metadata")
+        if data.get("key") == "object_id"
+    }
+    names = {o.get("id"): next((m.get("value") for m in o.iter("metadata") if m.get("key") == "name"), "") for o in about.iter("object")}
+    return {name: Laid(plates.get(key), placed[key][:3]) for key, name in names.items()}
+
+
 def timed_out() -> SlicerError:
-    return SlicerError("timed_out", "Slicing took too long and was stopped. Try a simpler model or thicker layers.")
+    return SlicerError("timed_out", "This took the server too long and was stopped. Try a simpler model, or thicker layers.")
 
 
 def _warnings(result: dict) -> str:

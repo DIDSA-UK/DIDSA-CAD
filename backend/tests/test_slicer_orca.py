@@ -5,12 +5,14 @@ import os
 import re
 import time
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.slicer import engine, router
+from app.slicer import arrange, engine, router
 from tests.slicer_support import BRACKET, KEY, at, box, stl, wait_for
+from tests.test_slicer_from_design import Design, assembly, corners
 
 if not engine.find() and os.path.isdir("/opt/orca-slicer"):
     os.environ["ORCA_SLICER_DIR"] = "/opt/orca-slicer"
@@ -170,3 +172,103 @@ def test_other_kinds_of_printer(name, check):
     pla = next(f["name"] for f in filaments if f["type"] == "PLA")
     result, _ = slice_it(matrix=at(*middle), filament=pla, data=stl(box(z=2)), printer=printer)
     assert result["check"] == check and result["seconds"] > 0 and result["grams"] > 0
+
+
+# --- from the design to the plate ---
+
+
+def ordered(printer: dict, items: list, filament: str = "Creality Generic PLA", settings=None) -> str:
+    """Slices what has been arranged and gives the G-code."""
+    body = {"printer": printer["id"], "quality": printer["default_quality"], "settings": settings or {}, "items": items}
+    body["filament"] = named(f"/slicer/printers/{printer['id']}/filaments", filament)["id"]
+    answer = client.post("/slicer/jobs", json=body)
+    assert answer.status_code == 200, answer.text
+    address = f"/slicer/jobs/{answer.json()['job_id']}"
+    done = wait_for(lambda: (j := client.get(address).json())["state"] not in ("queued", "running") and j, 300)
+    assert done["state"] == "done", done
+    return client.get(f"{address}/gcode").text
+
+
+def arranged(printer: dict, models: list, gap: float = 2) -> list:
+    items = [{"model_id": m, "matrix": at(0, 0), "keep": False} for m in models]
+    answer = client.post("/slicer/arrange", json={"printer": printer["id"], "gap_mm": gap, "items": items})
+    assert answer.status_code == 200, answer.text
+    return answer.json()["items"]
+
+
+def send(data: bytes) -> str:
+    return client.post("/slicer/models", content=data).json()["model_id"]
+
+
+def test_two_bodies_of_an_assembly_all_the_way_to_the_file():
+    design = Design("slicer-orca")
+    made = assembly(design)
+    sent = design.send(made["root"])
+    printer = ender()
+    chosen = [sent[1], sent[3]]  # the turned plate, and a patterned gear that lies on its side in the design
+    ways = client.post("/slicer/orient", json={"printer": printer["id"], "model_id": chosen[1]["model_id"]}).json()["candidates"]
+    flat = next(w["matrix"] for w in ways if abs(w["matrix"][9]) > 0.999)  # on a face of the gear, whose axis is along Y
+    items = [{"model_id": chosen[0]["model_id"], "matrix": at(0, 0)}, {"model_id": chosen[1]["model_id"], "matrix": flat}]
+    places = client.post("/slicer/arrange", json={"printer": printer["id"], "gap_mm": 5, "items": items}).json()["items"]
+    assert [p["plate"] for p in places] == [0, 0]
+    ready = [{"model_id": i["model_id"], "matrix": p["matrix"]} for i, p in zip(items, places)]
+    gcode = ordered(printer, ready, settings={"bed_grip": "off"})
+    walls, half = np.array(printed(gcode)), float(config(gcode, "outer_wall_line_width")) / 2
+    boxes = []
+    for item in ready:
+        matrix = np.array(item["matrix"]).reshape(3, 4)
+        v = corners(item["model_id"]) @ matrix[:, :3].T + matrix[:, 3]
+        low, high = v.min(0)[:2], v.max(0)[:2]
+        boxes.append((low, high))
+        here = walls[((walls > low - 1) & (walls < high + 1)).all(1)]
+        assert here.min(0) - half == pytest.approx(low, abs=0.1) and here.max(0) + half == pytest.approx(high, abs=0.1)
+    inside = [((walls > low - 0.1) & (walls < high + 0.1)).all(1) for low, high in boxes]
+    assert (inside[0] | inside[1]).all()
+
+
+def only_orca(monkeypatch) -> None:
+    monkeypatch.setattr(arrange, "pack", lambda *args: pytest.fail("Orca did not arrange this"))
+
+
+@pytest.mark.parametrize("gap", [2, 6])
+def test_orca_arranges_on_several_plates(monkeypatch, gap):
+    only_orca(monkeypatch)
+    printer = ender()
+    started = time.monotonic()
+    places = arranged(printer, [send(BRACKET.read_bytes())] * 40, gap)
+    print(f"\nARRANGED 40 brackets in {time.monotonic() - started:.2f} s")
+    each = 15 if gap == 2 else 12
+    assert max(p["plate"] for p in places) == math.ceil(40 / each) - 1  # each has been checked against the plate and the others already
+    for plate in range(max(p["plate"] for p in places) + 1):
+        here = [p["matrix"] for p in places if p["plate"] == plate]
+        for i, a in enumerate(here):
+            for b in here[:i]:
+                size = (60, 40) if abs(a[0]) > 0.5 and abs(b[0]) > 0.5 else (0, 0)
+                assert abs(a[3] - b[3]) >= size[0] + gap - 0.01 or abs(a[7] - b[7]) >= size[1] + gap - 0.01
+
+
+@pytest.mark.parametrize("name", ["Anycubic Predator 0.4 nozzle", "Bambu Lab X1 Carbon 0.4 nozzle", "Voron 2.4 350 0.4 nozzle"])
+def test_other_plates(monkeypatch, name):
+    """A round one with zero in the middle, one with areas kept clear, and a large one: mixed parts, on more than one plate. On the round one
+    Orca puts some over the edge, which our check finds, and then our own packer does it."""
+    if "Predator" not in name:
+        only_orca(monkeypatch)
+    printer = client.get(f"/slicer/printers/{named('/slicer/printers', name)['id']}").json()
+    size = max(p[0] for p in printer["outline"]) - min(p[0] for p in printer["outline"])
+    parts = [send(stl(box(size / 3, size / 5, 5))), send(stl(box(size / 2, size / 9, 5))), send(BRACKET.read_bytes())]
+    assert max(p["plate"] for p in arranged(printer, parts * 9)) >= 1
+
+
+def test_what_orca_cannot_arrange_we_do():
+    printer = ender()
+    assert arranged(printer, [send(stl(box(219.5, 219.5, 3)))])[0]["plate"] == 0  # Orca wants 5 mm to spare
+    assert {p["plate"] for p in arranged(printer, [send(BRACKET.read_bytes())] * 15, gap=0.5)} == {0}
+
+
+def test_orcas_way_up_for_the_bracket():
+    answer = client.post("/slicer/orient", json={"printer": ender()["id"], "model_id": send(BRACKET.read_bytes())}).json()["candidates"]
+    assert answer[0]["note"] == "The slicer's own choice" and len(answer) == 4
+    data = np.frombuffer(BRACKET.read_bytes()[84:], np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")]))["v"]
+    first = np.array(answer[0]["matrix"]).reshape(3, 4)
+    z = data @ first[2, :3] + first[2, 3]
+    assert (z.min(), z.max()) == pytest.approx((0, 60), abs=1e-4)  # on end, as measured on 22 December

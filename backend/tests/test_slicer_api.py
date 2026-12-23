@@ -78,13 +78,13 @@ def test_without_orca(monkeypatch, tmp_path):
         info = client.get("/slicer/info").json()
         assert info["available"] is False and info["engine"] == "OrcaSlicer"
         for method, address in [("GET", "printers"), ("GET", "printers/x"), ("GET", "printers/x/filaments"), ("GET", "defaults"), ("POST", "models"),
-                                ("POST", "jobs"), ("GET", "jobs/x"), ("GET", "jobs/x/gcode"), ("DELETE", "jobs/x")]:  # fmt: skip
+                                ("POST", "jobs"), ("POST", "arrange"), ("POST", "orient"), ("GET", "jobs/x"), ("GET", "jobs/x/gcode"), ("DELETE", "jobs/x")]:  # fmt: skip
             answer = client.request(method, f"/slicer/{address}", **({"json": {}} if method == "POST" else {}))
             assert answer.status_code == 503 and answer.json()["detail"]["code"] == "not_installed", address
 
 
 def test_with_orca(orca):
-    assert "slicer" in client.get("/health").json()["api_features"]
+    assert {"slicer", "slicer.send"} <= set(client.get("/health").json()["api_features"])
     assert client.get("/slicer/info").json() == {
         "available": True,
         "engine": "OrcaSlicer",
@@ -96,7 +96,8 @@ def test_with_orca(orca):
 
 def test_no_key_is_refused(orca):
     with TestClient(app) as nobody:
-        for method, address in [("GET", "info"), ("GET", "printers"), ("POST", "models"), ("POST", "jobs"), ("GET", "jobs/x/gcode"), ("DELETE", "jobs/x")]:
+        for method, address in [("GET", "info"), ("GET", "printers"), ("POST", "models"), ("POST", "jobs"), ("POST", "arrange"), ("POST", "orient"),
+                                ("GET", "jobs/x/gcode"), ("DELETE", "jobs/x")]:  # fmt: skip
             assert nobody.request(method, f"/slicer/{address}").status_code == 401, address
 
 
@@ -400,7 +401,8 @@ def test_stopping_the_server_stops_orca_and_deletes_everything(orca):
     pids = orca.pids()
     root = router.get_slicer().root
     router.reset()
-    assert not root.exists() and not any(alive(p) for p in pids)
+    assert not root.exists()
+    wait_for(lambda: not any(alive(p) for p in pids))  # killed already, but the child it started may take a moment to go
 
 
 # --- clearing up ---
