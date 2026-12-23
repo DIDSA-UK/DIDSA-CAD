@@ -11,9 +11,13 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:didsa_cad_client/api/document_api_client.dart';
 import 'package:didsa_cad_client/config.dart';
+import 'package:didsa_cad_client/slicer/design_link.dart';
 import 'package:didsa_cad_client/slicer/part_placement.dart';
 import 'package:didsa_cad_client/slicer/plate_geometry.dart';
+import 'package:didsa_cad_client/slicer/saved_prints.dart';
+import 'package:didsa_cad_client/slicer/send_from_design.dart';
 import 'package:didsa_cad_client/slicer/slicer_api.dart';
 import 'package:didsa_cad_client/slicer/slicer_controller.dart';
 import 'package:didsa_cad_client/slicer/slicer_part.dart';
@@ -153,6 +157,108 @@ void main() {
     // Nor red where the server sees nothing wrong for long: pushed a third of a millimetre into each other, it agrees.
     expect(strict[-0.3]! + strict[-8.0]!, lessThan(tries / 25));
   }, skip: _skip, timeout: const Timeout(Duration(minutes: 10)));
+
+  test('two bodies of an assembly to the plate, one edited and updated in place, and all of it back after a restart, also with no server', () async {
+    SharedPreferences.setMockInitialValues({'server_url': _server!, 'api_key': _key});
+    await ApiConfig.load();
+    Future<Map<String, dynamic>> post(String path, Map<String, Object?> body, {String method = 'POST'}) async {
+      final request = http.Request(method, Uri.parse('$_server$path'))
+        ..headers.addAll({'X-API-Key': _key, 'X-Document-Session': ApiConfig.sessionId, 'Content-Type': 'application/json'})
+        ..body = jsonEncode(body);
+      final answer = await http.Response.fromStream(await client.send(request));
+      expect(answer.statusCode, inInclusiveRange(200, 299), reason: '$path: ${answer.body}');
+      return jsonDecode(answer.body) as Map<String, dynamic>;
+    }
+
+    /// A box drawn as a user draws it. Its extrusion's id.
+    Future<String> box(String part, double x, double y, double z) async {
+      final sketch = await post('/document/parts/$part/features/sketch', {'plane': 'XY'}), at = '/sketch/sketches/${sketch['sketch_id']}';
+      final corners = [for (final (a, b) in [(0.0, 0.0), (x, 0.0), (x, y), (0.0, y)]) (await post('$at/points', {'x': a, 'y': b}))['id']];
+      for (var i = 0; i < 4; i++) {
+        await post('$at/lines', {'start_point_id': corners[i], 'end_point_id': corners[(i + 1) % 4]});
+      }
+      return (await post('/document/parts/$part/extrude-features', {
+        'sketch_feature_id': sketch['id'],
+        'extrude_type': 'boss',
+        'start_distance': 0.0,
+        'end_distance': z,
+        'target_body_ids': <String>[],
+      }))['id'] as String;
+    }
+
+    final root = (await post('/document/parts', {'name': 'Rack'}))['id'] as String, peg = (await post('/document/parts', {'name': 'Peg'}))['id'] as String;
+    await box(root, 60, 40, 5);
+    final pegBoss = await box(peg, 12, 8, 30);
+    Map<String, Object?> lying(List<double> move) => {'translation': move, 'rotation_axis': [1.0, 0.0, 0.0], 'rotation_angle_degrees': 90.0};
+    for (final (id, x) in [('left', 5.0), ('right', 40.0)]) {
+      await post('/document/parts/$root/occurrences', {'id': id, 'external_ref': 'peg.didsa', 'resolved_part_id': peg, 'transform': lying([x, 35, 5])});
+    }
+
+    final folder = Directory.systemTemp.createTempSync('slicer-live-'), kept = Directory('${folder.path}/kept');
+    final cad = DocumentApiClient();
+    SlicerController make() => SlicerController(api: SlicerApi(), temporaryFolder: () async => folder, pause: const Duration(hours: 1), prints: PrintStore(folder: () async => kept));
+    var slicer = make();
+    Future<void> restart() async {
+      slicer.dispose();
+      await slicer.prints!.settled();
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      slicer = make();
+      await slicer.start();
+    }
+
+    try {
+      final design = OpenDesign.current = OpenDesign(root, name: 'Rack');
+      final list = sendableBodies(await cad.getAssemblyMesh(root), rootName: 'Rack');
+      expect([for (final body in list) (body.ref.path.join('/'), body.shown, body.solid)], [('', true, true), ('left', true, true), ('right', true, true)]);
+      await slicer.start();
+      expect(slicer.takesDesigns, isTrue, reason: '${slicer.setupProblem}');
+      expect(await slicer.addFromDesign(design, [list[0].ref, list[1].ref]), isTrue, reason: slicer.openProblem);
+      expect([for (final part in slicer.parts) part.name], ['Rack', 'Peg']);
+      expect(slicer.misplaced, isEmpty);
+      final [plate, pin] = slicer.parts;
+      expect([plate.topMm, pin.topMm], [closeTo(5, 1e-3), closeTo(8, 1e-3)], reason: 'the peg lies in the design');
+      slicer
+        ..select(pin)
+        ..moveTo(x: 60, y: 70)
+        ..turnTo(30);
+      await slicer.checkDesign();
+      expect(slicer.partsWith(DesignNews.newer), isEmpty);
+
+      // Moved only, then edited.
+      await post('/document/parts/$root/occurrences/left', {'transform': lying([8, 30, 5])}, method: 'PATCH');
+      await slicer.checkDesign();
+      expect(slicer.partsWith(DesignNews.newer), isEmpty, reason: 'only moved');
+      await post('/document/parts/$peg/extrude-features/$pegBoss', {'end_distance': 44.0}, method: 'PATCH');
+      await slicer.checkDesign();
+      expect(slicer.partsWith(DesignNews.newer), [pin]);
+      await slicer.updateFromDesign();
+      expect(slicer.toolProblem, isNull);
+      expect((pin.placement.x, pin.placement.y, pin.placement.turn), (60, 70, 30));
+      expect(pin.model.size.y, closeTo(44, 1e-3));
+      final rows = [for (final part in slicer.parts) part.rows];
+
+      await restart();
+      expect([for (final part in slicer.parts) part.rows], [for (final row in rows) [for (final v in row) closeTo(v, 1e-6)]]);
+      expect([for (final part in slicer.parts) part.name], ['Rack', 'Peg']);
+      expect(slicer.partsWith(DesignNews.newer), isEmpty);
+      await slicer.slice();
+      expect(slicer.sliceProblem, isNull, reason: slicer.sliceProblem?.message);
+      expect(slicer.canSave, isTrue);
+      // ignore: avoid_print
+      print('sliced after the restart: ${slicer.result!.seconds.round()} s, ${slicer.result!.grams} g');
+
+      SharedPreferences.setMockInitialValues({...{'slicer_open_print': slicer.printId!}, 'server_url': 'http://127.0.0.1:9', 'api_key': _key});
+      await ApiConfig.load();
+      await restart();
+      expect((slicer.offline == null, slicer.parts.length, slicer.canSlice), (false, 2, false));
+    } finally {
+      OpenDesign.current = null;
+      cad.close();
+      slicer.dispose();
+      await Future<void>.delayed(const Duration(seconds: 1));
+      if (folder.existsSync()) folder.deleteSync(recursive: true);
+    }
+  }, skip: _skip, timeout: const Timeout(Duration(minutes: 5)));
 
   test('ten brackets and a second part, one kept where it is: arranged, and each file has them where they are drawn', () async {
     SharedPreferences.setMockInitialValues({'server_url': _server!, 'api_key': _key});
