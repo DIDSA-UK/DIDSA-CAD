@@ -32,8 +32,8 @@ class SliceOf {
   final List<({PlatePart part, List<double> rows})> items;
 }
 
-/// A finished slice, whose file is still on the server.
-typedef DoneSlice = ({String ground, SliceResult result, String jobId});
+/// A finished slice, whose file is still on the server. [big] is what was known of [SliceAhead.big] with it.
+typedef DoneSlice = ({String ground, SliceResult result, String jobId, bool? big});
 
 /// A slice on its way.
 typedef SliceUnderWay = ({SliceRun run, Future<SliceResult> result});
@@ -82,8 +82,8 @@ class SliceAhead {
 
   DoneSlice? operator [](String what) => _done[what];
 
-  /// What is being sliced ahead just now.
-  String? get slicing => _now?.what;
+  /// What is being sliced ahead just now, or in a moment.
+  String? get slicing => _now?.what ?? (_soon == null ? null : _next?.what);
 
   /// What to slice, the most wanted first. What is being sliced goes on if it is among them, and is stopped if not.
   void want(List<SliceOf> wanted) {
@@ -164,12 +164,12 @@ class SliceAhead {
   }
 
   /// Keeps a finished slice, whoever asked for it.
-  void keep(SliceOf of, SliceResult result, String jobId, {Duration? took}) {
+  void keep(SliceOf of, SliceResult result, String jobId, {required Duration took}) {
     _enter(of.ground);
-    if (took != null) _big ??= took > bigFrom;
+    _big ??= took > bigFrom;
     final old = _done.remove(of.what);
     if (old != null && old.jobId != jobId) _runner.forget(old.jobId);
-    _done[of.what] = (ground: of.ground, result: result, jobId: jobId);
+    _done[of.what] = (ground: of.ground, result: result, jobId: jobId, big: _big);
   }
 
   /// The server no longer has it.
@@ -189,7 +189,8 @@ class SliceAhead {
   void _enter(String ground) {
     if (ground == _ground) return;
     _ground = ground;
-    _big = null;
+    // Back where something was sliced already, there may be nothing left to slice that would tell.
+    _big = _done.values.where((done) => done.ground == ground).firstOrNull?.big;
     _failed.clear();
   }
 

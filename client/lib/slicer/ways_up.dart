@@ -28,6 +28,9 @@ class WayUp {
   SliceResult? result;
   bool supports = false;
 
+  /// How long the server worked on it.
+  Duration took = Duration.zero;
+
   /// Why this one could not be sliced. The others may still be.
   SlicerApiException? problem;
 
@@ -182,6 +185,7 @@ class WaysUpSearch extends ChangeNotifier {
         way
           ..result = result
           ..supports = supports
+          ..took = run.took
           ..jobId = run.jobId;
         return;
       }

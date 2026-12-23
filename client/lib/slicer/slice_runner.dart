@@ -10,6 +10,12 @@ import 'dart:math' as math;
 import 'slicer_api.dart';
 import 'slicer_part.dart';
 
+/// A model with more triangles than this (20 MB) is not sent before the user asks for a slice: it may be a phone's own data they pay for.
+const int kMostSentUnasked = 400000;
+
+/// Whether [part] would have to be sent, and is too large to send without being asked.
+bool waitsToBeSent(PlatePart part) => part.modelId == null && part.model.mesh.sourceTriangleCount > kMostSentUnasked;
+
 /// [ordering]: the server is looking the part over before it takes the job, which can take minutes for a large one.
 enum SlicePhase { idle, sending, ordering, waiting, slicing }
 
@@ -149,6 +155,8 @@ class SliceRunner {
     run._enter(SlicePhase.sending);
     for (final part in parts) {
       if (part.modelId != null) continue;
+      // The server had it, and has cleared it away.
+      if (run._background && waitsToBeSent(part)) throw SlicerApiException('model_expired');
       final upload = run._upload = _uploads[part] ??= _begin(part);
       upload.users.add(run);
       try {

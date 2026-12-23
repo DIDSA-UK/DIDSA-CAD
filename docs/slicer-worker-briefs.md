@@ -12,7 +12,7 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **B1** | Slicer tile and screen, one part on the plate, save, About and credits | Strongest, high | New screen and a new 3D view | DIDSA-CAD | A merged | Merged, #500 (23 Dec 2026) |
 | **B2** | Moving, turning and laying the part flat | Strongest, medium | Touch controls: feel and edge cases | DIDSA-CAD | B1 merged | Merged, #506 (23 Dec 2026) |
 | **C1** | Warnings, and better ways up | Strongest, medium | Rules in one table, but judgement in the wording | DIDSA-CAD | B2 and D1 merged | Merged, #508 (23 Dec 2026) |
-| **C2** | The print time slider | Strongest, high | Background slicing on a server other people use | DIDSA-CAD | C1 merged | Built, #PRNUM (23 Dec 2026) |
+| **C2** | The print time slider | Strongest, high | Background slicing on a server other people use | DIDSA-CAD | C1 merged | Built, #511 (23 Dec 2026) |
 | **D2** | Several parts on the plate: copies, grids, Arrange, size, more plates | Strongest, high | Many parts, many states, undo across all of it | DIDSA-CAD | C2 merged | Not started |
 | **D3** | Send to slicer from 3D modelling and the mesh viewer; Update; saved plates | Strongest, high | Touches `part_screen.dart` | DIDSA-CAD | D2 merged | Not started |
 | **G1** | All settings, and your own printers and filaments | Strongest, high | More settings reach the slicer; limits and start code are safety | DIDSA-CAD | D3 and the stage review | Not started |

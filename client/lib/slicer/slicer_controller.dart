@@ -29,10 +29,7 @@ import 'slicer_store.dart';
 import 'time_ladder.dart';
 import 'ways_up.dart';
 
-export 'slice_runner.dart' show SlicePhase;
-
-/// A model with more triangles than this (20 MB) is not sent before the user asks for a slice: it may be a phone's own data they pay for.
-const int kMostSentUnasked = 400000;
+export 'slice_runner.dart' show SlicePhase, kMostSentUnasked;
 
 /// A stop of the time slider as shown. [seconds] is from a real slice when [real], otherwise worked out from others, or not known yet.
 typedef TimeStop = ({LadderStop stop, double? seconds, bool real, WarningLevel? level});
@@ -478,8 +475,7 @@ class SlicerController extends ChangeNotifier {
     if (slicing || dragging || saving || (_search?.running ?? false)) return _ahead.hold();
     _showWhatIsDone();
     final ready = stage == SlicerStage.ready && _wanted == null && parts.isNotEmpty && !opening && !tipping && misplaced.isEmpty && !_cancelled;
-    final large = parts.any((p) => p.modelId == null && p.model.mesh.sourceTriangleCount > kMostSentUnasked);
-    if (!slicesAhead || !ready || large) return _ahead.want(const []);
+    if (!slicesAhead || !ready || parts.any(waitsToBeSent)) return _ahead.want(const []);
     final stops = _stops, at = stopIndex;
     // The one chosen, then its neighbours. A large part takes long: only the one chosen. The first slice tells.
     final order = [for (var i = 0; i < stops.length; i++) i]..sort((a, b) => (a - at).abs() != (b - at).abs() ? (a - at).abs() - (b - at).abs() : b - a);
@@ -1017,7 +1013,7 @@ class SlicerController extends ChangeNotifier {
       _supportsKnown = way.supports;
       _supportsFor = _waysUp;
       if (_current == (printer: search.printer, filament: search.filament, quality: search.quality) && mapEquals(settings, search.settingsOf(way))) {
-        if (search.takeJob(way) case final job?) _ahead.keep(_sliceOf(settings), done, job);
+        if (search.takeJob(way) case final job?) _ahead.keep(_sliceOf(settings), done, job, took: way.took);
         _showWhatIsDone();
       }
     }

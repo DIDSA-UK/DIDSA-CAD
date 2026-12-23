@@ -444,6 +444,7 @@ def test_a_background_job_gives_way_and_runs_again(orca):
     wait_for(lambda: state(asked) == "running")
     wait_for(lambda: not any(alive(p) for p in pids))
     assert [state(j) for j in behind] == ["queued", "queued"]
+    wait_for(lambda: orca.runs == 2)  # a job is running a moment before Orca is
     orca.mode("ok")
     second = start(request)  # waits, and still goes before both
     client.delete(f"/slicer/jobs/{asked}")

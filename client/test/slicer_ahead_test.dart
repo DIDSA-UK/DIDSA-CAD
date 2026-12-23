@@ -152,6 +152,61 @@ void main() {
       await slicer.slice();
       await until(() => real() == 8);
       expect(server.models, hasLength(1));
+
+      // The server clears it away. Moving things about does not send it again; Slice does.
+      server.knownModels.clear();
+      slicer.setSetting(SettingName.supports, 'on');
+      await until(() => slicer.parts.single.modelId == null);
+      await quiet();
+      slicer.chooseStop(stop(2));
+      await quiet();
+      expect(server.models, hasLength(1));
+      expect(slicer.timing, isFalse);
+      await slicer.slice();
+      expect(slicer.canSave, isTrue);
+      expect(server.models, hasLength(2));
+    });
+
+    test('while the first slice is on its way, the screen has been told so', () async {
+      slicer.dispose();
+      slicer = controllerFor(server, folder, pause: const Duration(milliseconds: 20));
+      server.busy = true;
+      await slicer.start();
+      bool? told;
+      slicer.addListener(() => told = slicer.timing);
+      await openBox();
+      expect(told, isTrue, reason: 'also in the moment before it is sent');
+      await until(() => server.orders.length == 1);
+      await quiet();
+      expect(told, isTrue);
+    });
+
+    test('changed and put back before the new slice is done: the other stops still get their times', () async {
+      await allReal();
+      server.busy = true;
+      final part = slicer.parts.single, at = part.placement;
+      slicer
+        ..beginDrag(part)
+        ..dragTo(at.movedTo(at.x + 9, at.y))
+        ..endDrag();
+      await until(() => server.orders.length == 9);
+      slicer.undo();
+      server.busy = false;
+      await until(() => real() == 8);
+    });
+
+    test('a way up that was picked: its own slice is kept, and the other stops get their times', () async {
+      await allReal();
+      server.waysUp = [
+        {'matrix': [1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0], 'note': 'On its side'},
+      ];
+      final search = slicer.findWaysUp()!;
+      await search.search();
+      final way = search.ways!.singleWhere((w) => !w.isNow);
+      slicer.chooseWayUp(search, way);
+      expect(slicer.canSave, isTrue);
+      search.dispose();
+      await until(() => real() == 8);
     });
 
     test('Slice, while just that is being sliced ahead: the same job, hurried', () async {
