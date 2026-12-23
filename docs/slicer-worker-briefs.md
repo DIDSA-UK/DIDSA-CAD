@@ -894,7 +894,6 @@ merged or is stuck.
 | Are the slider's steps right (C2)? Three slower, the printer's own in the middle, four faster; never more than twice its own speed. Only prints can tell: `_ladders` in `client/lib/slicer/time_ladder.dart`. | Keep them |
 | Do 15 degree steps, and the pull towards the middle (up to 3 mm), feel right in the hand (B2)? Needs your phone. | Keep them |
 | A design opened again from the same file is known by it, so Update works (R2). Another design saved over that file, with the same bodies inside, would be taken for it. All right? | Yes: Update is only offered, never done by itself, and can be undone |
-| ABS, ASA, nylon and PC warn in yellow, and in orange when a part's longest side is over 100 mm (R2). Is 100 mm about right? | Keep it: `warpsMoreMm` in `client/lib/slicer/print_warnings.dart`. Only prints can tell |
 | T: may we try Orca on your phone? It needs you and the phone. | Not started |
 
 **Accepted by the owner, 23 Dec 2026, "pending further test feedback"** (as built; do not ask again, change them if testing says so): copies that do not fit go on more plates, 200 parts at most; sending to a plate with parts offers this plate, a new plate or a new print; the Slicer opens with the last plate; the order of the home

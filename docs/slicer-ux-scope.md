@@ -174,6 +174,7 @@ settings are tight on a small phone, so try that early.
 | UX-9 | Bodies hidden in 3D modelling, when sending to the slicer | **Owner, 23 Dec 2026** (passed on by the manager)**:** not ticked by default is right |
 | UX-10 | How many recent prints are kept on the device | **Owner, 23 Dec 2026** (passed on by the manager)**:** 30 prints and 500 MB is enough |
 | UX-11 | Parts up to 20 MB are sent and sliced as soon as they are on the plate: also on mobile data? | **Owner, 23 Dec 2026** (passed on by the manager)**:** yes, no need to wait for Wi-Fi |
+| UX-12 | From what size is the warping warning orange? | **Owner, 23 Dec 2026:** over 100 mm is fine |
 
 **Built by D2, 23 Dec 2026,** and different from the above:
 
