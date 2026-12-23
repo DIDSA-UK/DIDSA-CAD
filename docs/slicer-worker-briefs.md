@@ -15,6 +15,7 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **C2** | The print time slider | Strongest, high | Background slicing on a server other people use | DIDSA-CAD | C1 merged | Merged, #511 (23 Dec 2026) |
 | **D2** | Several parts on the plate: copies, grids, Arrange, size, more plates | Strongest, high | Many parts, many states, undo across all of it | DIDSA-CAD | C2 merged | Merged, #513 (23 Dec 2026) |
 | **D3** | Send to slicer from 3D modelling and the mesh viewer; Update; saved plates | Strongest, high | Touches `part_screen.dart` | DIDSA-CAD | D2 merged | Merged, #515 (23 Dec 2026) |
+| **R2** | Review of the slicer so far as a whole (A to D3), its fixes, and the owner's change to the warping warning | Strongest, high | Problems between sessions, before more is built on it | DIDSA-CAD | D3 merged | Not started |
 | **G1** | All settings, and your own printers and filaments | Strongest, high | More settings reach the slicer; limits and start code are safety | DIDSA-CAD | D3 and the stage review | Not started |
 | **G2** | Layer preview | Mid-tier, high | One pure reader and one drawing, but big files | DIDSA-CAD | G1 merged | Not started |
 | **G3** | AI profiles | Strongest, medium | Untrusted input; follows the AI Modelling pattern | DIDSA-CAD | G1 merged (after G2) | Not started |
@@ -839,6 +840,26 @@ worker threads work. **If no way works on Android and Windows, stop and tell the
 
 ---
 
+## Brief R2: the slicer so far, reviewed as a whole
+
+**Goal.** Sessions A, B1, B2, C1, C2, D1, D2 and D3 each reviewed only their own change. Find what is wrong between them, before G1 builds on it. `docs/how-we-build.md` section 7.
+
+**Read:** `docs/slicer-scope.md`, `docs/slicer-ux-scope.md`, the Facts above, and the PRs' own texts.
+
+**Do**
+
+1. **The owner's change to the warping warning** (UX-8). No printer of theirs has a box round it, and printing ABS and the like without one must be allowed. So `warping()` in `client/lib/slicer/print_warnings.dart` is never red: a small part gives **yellow,** a large one **orange,** on every printer. The text recommends an enclosed printer, says small parts usually suffer less, and says what
+   helps without one (bed grip, no moving air). Judge the size by the longest side of the footprint of the largest part; the limit is our guess, in `WarningLimits`, marked as one. `openPrinters` goes. Bed grip off with such a plastic: offer to turn it on.
+2. **`/code-review high`** on the slicer as one change, from `e9ddca3` to `main`: `backend/app/slicer/`, `client/lib/slicer/`, and only this plan's lines in `part_screen.dart`, `home/` and the rest. Look hardest at: undo across plates, copies, Update and settings; a result shown for something that has since changed; what is saved and opened again; many parts on a slow server; the
+   G-code check, for anything it lets through.
+3. **The whole way through on a real backend with Orca:** a design, Send to slicer, two parts, copies, the time slider, slice, Save, save the plate, close, open it, change the design, Update, slice again. On the Linux build, with pictures at phone and PC size.
+4. **Line by line against both scopes and the owner's decisions** (S-, UX-): built, built differently (then the scope says so), or missing. Write it under "Whole-plan review" as "The slicer, A to D3", with what was never tested or only on a computer.
+5. Fix the important findings in one PR, then `/code-review medium` on it.
+
+**Not yours:** new features (G1 to G3, F1, F2), and the server's start and storage (R1).
+
+---
+
 ## Not yet briefed
 
 The manager writes these when what they wait for is known.
@@ -871,13 +892,11 @@ merged or is stuck.
 | Are the warnings' limits fair (C1)? Most are our guesses: `WarningLimits`, at the top of `client/lib/slicer/print_warnings.dart`. Speed warns from 1.3 times the profile's, and is red from 2.5 times. | One table, marked provisional |
 | Parts up to 20 MB are sent to your server and sliced as soon as they stand on the plate, without tapping Slice, so that the slider has real times (C2). All right, also on mobile data? | Yes; bigger parts wait for Slice |
 | Are the slider's steps right (C2)? Three slower, the printer's own in the middle, four faster; never more than twice its own speed. Only prints can tell: `_ladders` in `client/lib/slicer/time_ladder.dart`. | Keep them |
-| Which of your printers have a box round them? ABS, ASA, nylon and PC are red only on the Ender, which we know is open; elsewhere the app says "if your printer is open" (C1). | Keep it |
 | Copies that do not fit on the plate go on more plates by themselves, up to 200 parts in all; those of a grid do not, and are red (D2). All right? | Yes |
 | Bodies hidden in the 3D view are sent to the slicer too, as in every export (D1). Should the app leave them unticked? | D3 leaves them unticked, with a way to tick them |
 | After moving to another server, the headset code still carries the old server's storage address and its key, with a warning on screen (H1). Leave it out instead? | Included, with the warning |
 | Do 15 degree steps, and the pull towards the middle (up to 3 mm), feel right in the hand (B2)? Needs your phone. | Keep them |
 | A session hub address the headset found by itself is kept, so if the server moves it you need **Remove hub** (H2). All right? | Yes, as for the store |
-| E: a mistake in `.env` stops the whole server, CAD included, so that storage is never off without a word. Would you rather CAD started anyway? | The whole start stops, with a message |
 | Sending to a plate that has parts asks three things, not two: this plate, a new plate, or a new print (D3). All right? | Yes: a new print leaves the old one under Recent prints |
 | The Slicer screen opens with the last plate still on it (D3). Or start empty? | It opens the last one; **New print** is one tap away |
 | Recent prints keeps 30 prints and 500 MB on the device; beyond that the oldest are deleted without asking, never the open one (D3). Enough? | Keep both limits: `kMostPrints` and `kMostPrintBytes` in `client/lib/slicer/saved_prints.dart` |
