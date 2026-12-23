@@ -1,0 +1,73 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:">
+<title>offline slicer</title>
+<script>
+// The box round the engine. The app puts the engine's code and the model in, in pieces, and gets messages out; nothing else goes either way.
+// The engine only ever runs in a worker, which has no page to change, no way to the app but this script, and by the line above no network.
+(() => {
+    'use strict';
+    const parts = new Map();
+    const waiting = [];
+    let worker, onTheWay = 0;
+
+    const send = message => window.DidsaSlicer.postMessage(JSON.stringify(message));
+
+    // The app says how much it has taken, so a slow phone is not buried under a large file.
+    function next() {
+        while (waiting.length && onTheWay < 16) {
+            const message = waiting.shift();
+            if (message.lines !== undefined) onTheWay++;
+            send(message);
+        }
+    }
+
+    function bytes(name) {
+        const pieces = parts.get(name) ?? [];
+        parts.delete(name);
+        const all = new Uint8Array(pieces.reduce((sum, piece) => sum + piece.length, 0));
+        let at = 0;
+        for (const piece of pieces) {
+            all.set(piece, at);
+            at += piece.length;
+        }
+        return all;
+    }
+
+    window.didsa = {
+        put(name, base64) {
+            const text = atob(base64);
+            const piece = new Uint8Array(text.length);
+            for (let i = 0; i < text.length; i++) piece[i] = text.charCodeAt(i);
+            if (!parts.has(name)) parts.set(name, []);
+            parts.get(name).push(piece);
+        },
+        took() {
+            onTheWay--;
+            next();
+        },
+        start(settings) {
+            try {
+                const code = bytes('engine');
+                const link = (...pieces) => URL.createObjectURL(new Blob(pieces, { type: 'text/javascript' }));
+                const vertices = new Float32Array(bytes('model').buffer);
+                worker = new Worker(link(code));
+                worker.onmessage = event => {
+                    waiting.push(event.data);
+                    next();
+                };
+                worker.onerror = event => send({ error: String(event.message ?? 'the engine did not start') });
+                worker.postMessage({ settings, vertices, helpers: link('self.didsaHelper = true;', code) }, [vertices.buffer]);
+            } catch (error) {
+                send({ error: String(error) });
+            }
+        },
+        stop() {
+            worker?.terminate();
+            worker = undefined;
+            waiting.length = 0;
+        },
+    };
+    send({ ready: true, workers: typeof Worker === 'function' });
+})();
+</script>
