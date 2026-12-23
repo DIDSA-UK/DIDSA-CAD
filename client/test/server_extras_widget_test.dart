@@ -303,24 +303,27 @@ void main() {
       expect(button, findsNothing);
     });
 
-    testWidgets('from File > Settings with the project open, it is not undone', (tester) async {
-      final remote = RemoteStorageService(httpClient: net.client, syncStore: syncStore, fileCache: InMemoryFileCache());
-      final root = remote.rootFor('Gearbox');
-      await _show(tester, SessionSettingsScreen(remote: remote, projectRoot: root, httpClient: net.client), size: const Size(500, 1600));
-      await tester.tap(find.byKey(const ValueKey('settings-cloud-storage')));
-      await _settle(tester);
-      await tester.tap(find.text('Continue'));
-      await _settle(tester);
-      await ApiConfig.moveStore(address: own, id: net.stores[own]!.storeId!, ownKey: ApiConfig.storeApiKey);
-      net.stores[old]!.offline = true;
-      await remote.writeFile(root, 'Part.didsa', Uint8List.fromList([1]));
-      await tester.pump();
-      expect(remote.statusOf(root).value.toSend, 1);
-      Navigator.of(tester.element(find.byType(StorageScreen))).pop();
-      await _settle(tester);
-      expect(ApiConfig.storeUrl, own);
-      expect(find.textContaining('was undone'), findsNothing);
-    });
+    for (final keepsKey in [true, false]) {
+      testWidgets('from File > Settings with the project open, it is not undone (its own key goes along: $keepsKey)', (tester) async {
+        await ApiConfig.saveStore(storeUrl: old, storeApiKey: 'store-key');
+        final remote = RemoteStorageService(httpClient: net.client, syncStore: syncStore, fileCache: InMemoryFileCache());
+        final root = remote.rootFor('Gearbox');
+        await _show(tester, SessionSettingsScreen(remote: remote, projectRoot: root, httpClient: net.client), size: const Size(500, 1600));
+        await tester.tap(find.byKey(const ValueKey('settings-cloud-storage')));
+        await _settle(tester);
+        await tester.tap(find.text('Continue'));
+        await _settle(tester);
+        await ApiConfig.moveStore(address: own, id: net.stores[own]!.storeId!, ownKey: keepsKey ? ApiConfig.storeApiKey : '');
+        net.stores[old]!.offline = true;
+        await remote.writeFile(root, 'Part.didsa', Uint8List.fromList([1]));
+        await tester.pump();
+        expect(remote.statusOf(root).value.toSend, 1);
+        Navigator.of(tester.element(find.byType(StorageScreen))).pop();
+        await _settle(tester);
+        expect(ApiConfig.storeUrl, own);
+        expect(find.textContaining('was undone'), findsNothing);
+      });
+    }
 
     testWidgets('afterwards the pairing code holds the address now in use, or leaves it to the headset', (tester) async {
       await tester.binding.setSurfaceSize(const Size(500, 2000));

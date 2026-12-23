@@ -27,7 +27,7 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **H2** | The same in DIDSA VR | Mid-tier, high | As H1 | DIDSA-VR | E merged | Merged, DIDSA-VR #134 (23 Dec 2026) |
 | **H3** | Moving to one address: the store's permanent ID, and DIDSA CAD | Strongest, high | Could strand someone's unsent work | DIDSA-CAD | H1 merged | Merged, #505 (23 Dec 2026) |
 | **H4** | The same in DIDSA VR | Strongest, high | As H3 | DIDSA-VR | H2 and H3 merged | Merged, DIDSA-VR #135 (23 Dec 2026) |
-| **R1** | Review of One server as a whole, both repos, and its fixes | Strongest, high | Problems between sessions; keys and people's files | Both | H4 merged | Started 23 Dec 2026 |
+| **R1** | Review of One server as a whole, both repos, and its fixes | Strongest, high | Problems between sessions; keys and people's files | Both | H4 merged | Merged, #518 and DIDSA-VR #136 (23 Dec 2026) |
 
 **E and D1 can run beside B1 and B2:** they share no code files. **None of these sessions touches `part_screen.dart`.**
 

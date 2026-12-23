@@ -336,6 +336,7 @@ class StoreClient {
     }
   }
 
+  /// The answer's JSON. A success that is not JSON never came from the store (a sign-in page of a hotel's Wi-Fi, say): no answer.
   Map<String, dynamic> _json(http.Response response) {
     try {
       final decoded = jsonDecode(utf8.decode(response.bodyBytes));
@@ -343,6 +344,7 @@ class StoreClient {
     } on FormatException {
       // Not JSON: a proxy's own error page, say.
     }
+    if (response.statusCode < 300 && response.bodyBytes.isNotEmpty) throw StoreUnreachable('an answer that is not the store\'s');
     return const {};
   }
 

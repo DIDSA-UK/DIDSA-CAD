@@ -149,6 +149,20 @@ jobs:
           curl -sSf --retry 30 --retry-delay 2 --retry-all-errors -H 'X-API-Key: ci-cad-key' http://localhost:8000/health
           docker compose up -d --build --force-recreate project-store
           test "$(since)" = "$before"
+
+      - name: On a running server too, an extra that breaks when switched on stops the start and says so
+        env:
+          COMPOSE_FILE: docker-compose.example.yml:docker-compose.broken.yml
+          DIDSA_START_WAIT: 10
+        run: |
+          sed -i 's/^DIDSA_STORAGE=on/DIDSA_STORAGE=off/' .env
+          docker compose rm -sf project-store
+          docker compose up -d
+          sed -i 's/^DIDSA_STORAGE=off/DIDSA_STORAGE=on/' .env
+          if docker compose up -d; then echo "up should have failed"; exit 1; fi
+          docker compose logs --no-log-prefix | tee said.txt
+          grep -q "Storage (DIDSA_STORAGE=on) did not answer" said.txt
+          grep -q "CAD included" said.txt
           docker compose --profile '*' down
 
       - name: The example's key stops the start, and nothing is left listening

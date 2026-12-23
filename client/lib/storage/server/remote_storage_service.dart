@@ -269,9 +269,9 @@ class RemoteStorageService implements StorageService, PartIdIndex {
       identity = (await client.health()).identity;
     } on StoreError catch (error) {
       if (ApiConfig.storeIdOf(name) == null) return;
-      // Not a file that was not found: whatever answers there, it is not the store.
-      if (error is StoreNotFound) throw StoreUnreachable(error);
-      rethrow;
+      if (error is StoreAuthError || error is StoreUnreachable) rethrow;
+      // About /health, not about what was going to be sent: a "bad request" here must not read as the store refusing the save.
+      throw StoreUnreachable(error);
     }
     if (identity == null || await isItsStore(client.settings.url, name, identity)) {
       _otherStore.remove(name);

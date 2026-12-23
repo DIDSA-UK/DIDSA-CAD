@@ -14,7 +14,7 @@ extra() { # $1 the switch, $2 its value, $3 the service, $4 its port, $5 its key
     [ "$(date +%s)" -ge "$until" ] && break
     sleep 1
   done
-  [ $n = 0 ] && printf '\n=== The start was stopped: something that is switched on did not come up. (What was running before carries on.) ===\n'
+  [ $n = 0 ] && printf '\n=== The start was stopped: something that is switched on did not come up. ===\nThe server may not answer, CAD included, until this is put right.\n'
   n=$((n + 1))
   printf '\n%s. %s (%s=on) did not answer within %s seconds.\n   Last try: %s\n   To see why:         %slogs --tail 30 %s\n   To do without it:   write %s=off in the file .env\n' \
     "$n" "$6" "$1" "$wait" "${said:-no answer}" "$up" "$3" "$1"

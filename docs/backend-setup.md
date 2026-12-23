@@ -72,8 +72,8 @@ and the reason is there, with what to write in `.env` and the command to start a
 | `Additional property required is not allowed` | Docker Compose is older than 2.20.2 (July 2023). Update Docker; `docker compose version` shows yours. |
 
 This is about starting only. An extra that stops later leaves the rest running, rebuilding one service does not restart the others, and after a
-reboot Docker brings back what was running without these checks. On a server that is already running, a mistake in `.env` can stop CAD until the line is right;
-an extra that does not come up leaves CAD as it was.
+reboot Docker brings back what was running without these checks. **Updating or changing `.env` on a running server is a start too:** Compose takes the old
+containers away before the checks run, so if one stops the start, CAD is off until it is put right. Pick a quiet moment to switch an extra on.
 
 ## The extras: storage, live sessions, the VR browser
 

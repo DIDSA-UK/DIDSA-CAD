@@ -102,7 +102,8 @@ Setting it up: `docs/backend-setup.md`. Where it differs from the plan above, an
     from before the switches, when every extra started). Every mistake is listed at once, with the line as it is and the line to write. Keys are never printed.
   - **The extras:** each one that is on must answer its `/health` within 3 minutes, or it is named, with the command that shows why. Asked once, not a Docker health check, which would run for ever on a small Pi.
   - Compose shows only the name of what failed, so the steps are named `check-settings.to-see-why-run.docker-compose-logs` and the like. Needs Compose 2.20.2 or later, for `required: false`.
-  - Starting only: an extra that stops later, a rebuild of one service, and a reboot leave the others alone.
+  - Starting only: an extra that stops later, a rebuild of one service, and a reboot leave the others alone. An update of a running server is a start: Compose removes the old containers first, so CAD is
+    off until what stopped it is put right.
 - **The Caddy file is built into the front door's image** (`front-door/`): a changed mounted file would not restart it.
 - **The session hub does change a little:** from the front door, it counts wrong join codes against the address the door forwards. Otherwise one device's mistakes would block everyone. A tunnel still looks like one address.
 
@@ -165,7 +166,7 @@ Not in the first plan, and needed:
 
 - **Until that is settled nothing goes to the other store or is kept from it** (since the whole-plan review; DIDSA VR did so first). The store's `/health` is asked at the start of a sync, before a listing or a
   download is kept, right before the queue is sent and right before a commit. Projects work from their copies meanwhile, and saves wait. No answer: it waits, as offline. A store that gives no ID: as before.
-- **An answer from in front of the store is no answer:** 502 to 504 and 520 to 530 (the front door or a tunnel), and a 404 that is not the store's own (storage switched off). The project opens from its copies and saves wait. Both apps.
+- **An answer from in front of the store is no answer:** 502 to 504 and 520 to 530 (the front door or a tunnel), and a 404 that is not the store's own (storage switched off), or a page that is not the store's (a Wi-Fi sign-in). The project opens from its copies and saves wait. Both apps.
 - **The storage's own key goes to a new address only on the same host.** Storage on another machine with a key of its own cannot be moved with the button: type the new address and key by hand.
 
 Known limits: a store swapped in the moment between `/health` and the next request is not seen, and a restored copy of the same store at the same address has the same ID.

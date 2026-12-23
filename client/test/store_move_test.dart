@@ -1390,7 +1390,7 @@ void main() {
 
     test('one whose ID is known and that cannot say it now: the save waits', () async {
       final (:app, :root) = await opened();
-      for (final (status, body) in [(500, '{"detail":"broken"}'), (404, '{"detail":"Not Found"}'), (502, '')]) {
+      for (final (status, body) in [(500, '{"detail":"broken"}'), (404, '{"detail":"Not Found"}'), (502, ''), (400, '{"detail":"Bad Host"}'), (200, '<html>Sign in to the Wi-Fi</html>')]) {
         net.intercept = (_, path) => path == '/health' ? http.Response(body, status) : null;
         try {
           await app.writeFile(root, 'Part.didsa', _bytes('edit'));
@@ -1398,6 +1398,7 @@ void main() {
           // Said, and kept.
         }
         expect(store.historyLength('Gearbox', 'Part.didsa'), 1, reason: '$status');
+        expect((await SyncStore(directory: Directory('${temp.path}/sync')).load(root)).queue.keys, ['Part.didsa'], reason: '$status: kept');
       }
       net.intercept = null;
       expect((await app.sync(root)).sent, ['Part.didsa']);
@@ -1433,6 +1434,18 @@ void main() {
         expect(utf8.decode(store.bytesOf('Gearbox', 'Part.didsa')!), 'mine');
       });
     }
+  });
+
+  test("a page that is not the store's is no answer: the files stay listed, and none is replaced by it", () async {
+    store.write('Gearbox', 'Part.didsa', _bytes('one'));
+    final app = newApp();
+    final root = app.rootFor('Gearbox');
+    await read(app, root, 'Part.didsa');
+    net.intercept = (_, __) => http.Response('<html>Sign in to the Wi-Fi</html>', 200);
+    final again = newApp();
+    expect(await again.listFiles(root), ['Part.didsa']);
+    expect(await read(again, root, 'Part.didsa'), 'one');
+    expect((await again.sync(root)).reachable, isFalse);
   });
 
   group('the key of the storage', () {
