@@ -149,13 +149,13 @@ Not in the first plan, and needed:
 
 - **An app that used both addresses before** may have unsent changes filed under the second one's own name, and another name would hide them. The move is then refused, naming the projects, until they are sent. Each project's record on the device now says whose it is; for unsent changes
   of a project the server no longer lists, which could never be sent, the user is asked instead.
-  Typed by hand, such an address is used under its own name, and a mark that the two belong together is kept: the Storage screen goes on saying so until "Save and check" has joined them.
 - **A name used since the app was started is not given away** (a project may be open under it): the app has to be started again first.
 - **An address that could not be compared** (no answer, no key or a wrong one) is saved as before, and marked: the home and Storage screens say so, and "Save and check" compares it.
 - **An address that now reaches another store** (the old port reused, or a copy) gets another name when it is typed again, so it is never sent the first store's changes. Those stay findable by the first store's ID.
 - **Pairing** warns that a headset which used the old address should send its changes first, because a headset without H4 starts an empty folder for the new one.
 
-- **A store made anew at the address in use** is noticed by its ID. The home and Storage screens say so, and "Save and check" asks whether it took the old one's place, when something is unsent or a project is open.
+- **Unsent changes under any other name than the one in use are always listed on the Storage screen**, read from the disk, however they came to be there. "Send them to this storage…" gives the storage in use that name, after a question unless the two are proved to be one. So no rule here has to guess right for unsent work to be found.
+- **A store made anew at the address in use** is noticed by its ID. The home and Storage screens say so. "Save and check" then gives it a name of its own if anything is unsent for the old one, and the list above offers to send that.
 
 As before, and not solved here: until that is settled, a project opened there still sends its unsent changes to the store that answers, as the app always did.
 
@@ -164,6 +164,7 @@ As before, and not solved here: until that is settled, a project opened there st
 - The fields: both are text, 8 to 128 letters, digits, dashes or underscores. If either is missing, treat the store as an older one: offer nothing.
 - Keep the folder of local copies under the name it has; change only the address connected to. Keep one table of address to name and one of name to ID, and write them before the address. Never change a name's ID without asking.
 - Compare `instance` with both addresses asked at the same time. Only `store_id` the same: ask the user. Before giving an address a name, look for unsent changes in the folder that address had until now.
+- **List every folder with unsent changes that is not the one in use, and let the user send them here.** Four reviews found new ways to strand work while DIDSA CAD tried to foresee each one; this list covers them all.
 - **Pairing:** the code's `p` is the address the phone connects to now, never the old one. It is there only if the storage has a key of its own, was typed, or is not at the server's scheme, host and port. So a headset set up for `http://pi:8200` may be given
   `p=http://pi:8000/store` when it pairs again: that must go through the same check, not replace the store. When the code has no `p`, the headset keeps the store it has.
 

@@ -53,6 +53,9 @@ class _StorageScreenState extends State<StorageScreen> {
   /// The storage in use may be one the app used before at another address: "Save and check" finds out.
   bool _unsettled = false;
 
+  /// Unsent changes for another storage than the one in use ([StoreMover.leftBehind]).
+  Map<String, Set<String>> _leftBehind = const {};
+
   /// Open when something typed is in use, or the saved address has no key that may be sent to it. Fixed when the screen opens.
   late final bool _openAdvanced = ApiConfig.isTyped(ServerExtra.store) || (ApiConfig.storeUrl.isNotEmpty && !ApiConfig.storeConfigured);
 
@@ -81,9 +84,10 @@ class _StorageScreenState extends State<StorageScreen> {
 
   Future<void> _lookForOffer() async {
     final saved = ApiConfig.storeUrl;
-    final (:unsettled, offer: offered) = await _mover.look();
-    if (!mounted || ApiConfig.storeUrl != saved || (offered == _offered && unsettled == _unsettled)) return;
+    final ((:unsettled, offer: offered), left) = await (_mover.look(), _mover.leftBehind()).wait;
+    if (!mounted || ApiConfig.storeUrl != saved) return;
     setState(() {
+      _leftBehind = left;
       _offered = offered;
       _unsettled = unsettled;
     });
@@ -147,6 +151,19 @@ class _StorageScreenState extends State<StorageScreen> {
         }
       });
 
+  Future<void> _takeOver(String name) => _whileBusy(() async {
+        final check = await _mover.checkTakeOver(name);
+        if (!mounted) return null;
+        switch (check) {
+          case MoveRefused(message: final why):
+            return (text: why, isError: true);
+          case MoveAllowed(question: final question):
+            if (question != null && await _askFirst(question, canKeepApart: false) != true) return (text: 'Nothing was changed.', isError: false);
+            await _mover.takeOver(name, check);
+            return (text: 'Done. Open each project to send its changes.', isError: false);
+        }
+      });
+
   /// True: the same storage, go on. False: keep it apart, as one of its own. Null: change nothing.
   Future<bool?> _askFirst(String question, {required bool canKeepApart}) => showDialog<bool>(
         context: context,
@@ -188,8 +205,7 @@ class _StorageScreenState extends State<StorageScreen> {
 
         final saved = ApiConfig.storeUrl;
         final sent = ApiConfig.effectiveStoreApiKey;
-        final said = yes ? typed?.note : typed?.noteIfNo;
-        final note = said == null ? '' : ' $said';
+        final note = yes && typed?.note != null ? ' ${typed!.note}' : '';
         if (sent.isEmpty) {
           return (text: "Saved. This address is not your server's, so the server's key is not sent there: type the storage key too.$note", isError: true);
         }
@@ -259,6 +275,27 @@ class _StorageScreenState extends State<StorageScreen> {
                       style: home.caption(size: 12, color: home.accent),
                     ),
                   ),
+                for (final MapEntry(key: name, value: projects) in _leftBehind.entries) ...[
+                  Text(
+                    name.isEmpty
+                        ? 'This device also holds unsent changes from an older version of the app, which did not note the storage they are for. '
+                            'If you used another address before, type it under Advanced and save.'
+                        : 'This device also holds unsent changes for storage first used at ${name.split('#').first}: ${projects.join(', ')}. '
+                            'They are kept, and are not sent to the storage in use now.',
+                    key: ValueKey('store-left-behind-$name'),
+                    style: home.caption(size: 12, color: home.accent),
+                  ),
+                  if (name.isNotEmpty)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton(
+                        key: ValueKey('store-take-over-$name'),
+                        onPressed: _busy ? null : () => _takeOver(name),
+                        child: const Text('Send them to this storage…'),
+                      ),
+                    ),
+                  const SizedBox(height: 8),
+                ],
                 if (_offered case final offered?) ...[
                   Text(
                     'Your server also has its storage at its own address, $offered. With that, one address is enough for everything. '

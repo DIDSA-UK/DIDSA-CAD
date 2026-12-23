@@ -11,6 +11,9 @@
 ///
 /// An address the app used before may have unsent changes filed under a name of its own, or a project open under it. Giving it another
 /// name would hide those, so then the two are kept apart until they are sent and the app has been started again.
+///
+/// However unsent changes came to be under another name than the one in use, the Storage screen lists them ([StoreMover.leftBehind]), and the
+/// user can have them sent to the storage in use ([StoreMover.checkTakeOver]). So no case above has to guess right for them to be found.
 library;
 
 import 'package:http/http.dart' as http;
@@ -59,26 +62,19 @@ class MoveAllowed extends MoveCheck {
 
 /// What is known about an address typed by hand.
 class TypedAddress {
-  const TypedAddress({required this.answer, this.name, this.settled = const {}, this.apartFrom, this.note, this.question, this.nameIfNo, this.noteIfNo});
+  const TypedAddress({required this.answer, this.name, this.note, this.question, this.nameIfNo});
 
   final StoreAnswer answer;
 
   /// The name to give the store there before the address is saved; null: leave it as it is, still to be found out.
   final String? name;
 
-  /// Names it was kept apart from (`ApiConfig.storesKeptApartFrom`) and need not be any more, whatever the answer.
-  final Set<String> settled;
-
-  /// The name it should have, but cannot get before something is sent (`ApiConfig.keepStoresApart`).
-  final String? apartFrom;
-
   /// What to tell the user once it is saved.
   final String? note;
 
-  /// Not null: [name] and [note] are right only if the user answers yes. After a no, [nameIfNo] and [noteIfNo] are.
+  /// Not null: [name] and [note] are right only if the user answers yes. After a no it gets the name [nameIfNo].
   final String? question;
   final String? nameIfNo;
-  final String? noteIfNo;
 }
 
 /// [copy]: the same ID, but not the same running store.
@@ -123,15 +119,14 @@ class StoreMover {
   /// What the Storage screen has to say about the storage in use.
   ///
   /// `unsettled`: the store there now is another one than its projects are filed for, or one the app also knows by another name, so unsent
-  /// changes may be waiting; or the two names were kept apart until something was sent. "Save and check" settles it.
+  /// changes may be waiting. "Save and check" settles it.
   ///
   /// `offer`: the address "Use the server's address" would move to. Null when there is nothing to offer: no store is saved or no server is
   /// connected, the saved address is already the server's own, the server lists no store at its own address, or the saved store cannot say
   /// which one it is. That address is not asked yet: a key of the store's own goes there only once the user presses the button.
   Future<({bool unsettled, String? offer})> look() async {
     final saved = ApiConfig.storeUrl;
-    final isApart = ApiConfig.storesKeptApartFrom(ApiConfig.storeNameOf(saved)).isNotEmpty;
-    final nothing = (unsettled: isApart, offer: null);
+    const nothing = (unsettled: false, offer: null);
     if (saved.isEmpty) return nothing;
     final here = await ask(saved, ApiConfig.effectiveStoreApiKey);
     if (here.identity case final identity?) {
@@ -146,7 +141,7 @@ class StoreMover {
       final response = await client.get(Uri.parse('$server/health'), headers: {'X-API-Key': ApiConfig.apiKey}).timeout(timeout);
       if (response.statusCode < 200 || response.statusCode >= 300) return nothing;
       final own = ServerExtrasHealth.parse(response.body).ownAddressOf(ServerExtra.store, server);
-      return own == null || own.toLowerCase() == saved.toLowerCase() ? nothing : (unsettled: isApart, offer: own);
+      return own == null || own.toLowerCase() == saved.toLowerCase() ? nothing : (unsettled: false, offer: own);
     } catch (_) {
       return nothing;
     } finally {
@@ -240,9 +235,6 @@ class StoreMover {
       switch (await _compare(url, key, there, current, currentKey, here)) {
         case _Same.yes when itsId == null || itsId == id:
           return _link(url, key, identity, there, name: currentName, seenAt: current, not: not);
-        case _Same.yes when currentName != own && ApiConfig.storeNamesWithId(id).isEmpty && await _isNeeded(currentName):
-          // The store in use was made anew since its name was given.
-          return _link(url, key, identity, there, name: currentName, seenAt: current, not: not, ask: _replaced(current));
         case _Same.copy:
           not.add(currentName);
         case _Same.unknown when !here.answered && currentName != own:
@@ -254,68 +246,46 @@ class StoreMover {
       }
     }
 
-    // Any other name the app has for this store: by its ID, or because the two were kept apart before. An address that has this store's
-    // name already is only asked about another one when something would be left behind there.
-    final apart = {
-      for (final name in ApiConfig.storesKeptApartFrom(own))
-        if (await _isNeeded(name)) name,
-    };
-    final names = {
-      ...apart,
-      for (final name in ApiConfig.storeNamesWithId(id))
-        if (ownId != id || (ApiConfig.storeAddressesOf(name).isNotEmpty && await _holdsUnsent(name, orMay: false))) name,
-    }..removeAll({own, ...not});
+    if (ownId == id && !not.contains(own)) return TypedAddress(answer: there, name: own);
+
+    // Any other name the app has for the store with this ID.
     String? maybe;
-    for (final name in names) {
-      final itsId = ApiConfig.storeIdOf(name);
-      final fits = itsId == null || itsId == id;
+    for (final name in ApiConfig.storeNamesWithId(id)) {
+      if (name == own || not.contains(name)) continue;
       var isCopy = false;
-      var isElsewhere = false;
       for (final other in ApiConfig.storeAddressesOf(name)) {
-        if (other == url) continue;
-        final otherKey = other == current ? currentKey : ApiConfig.keyFor(url: other, ownKey: '');
-        final answer = other == current ? here : await ask(other, otherKey);
-        final same = await _compare(url, key, there, other, otherKey, answer);
-        if (same == _Same.yes && fits) return _link(url, key, identity, there, name: name, seenAt: other, not: not);
+        if (other == url || other == current) continue;
+        final otherKey = ApiConfig.keyFor(url: other, ownKey: '');
+        final same = await _compare(url, key, there, other, otherKey, await ask(other, otherKey));
+        if (same == _Same.yes) return _link(url, key, identity, there, name: name, seenAt: other, not: not);
         if (same == _Same.copy) isCopy = true;
-        // The store it was made for, or for want of an ID the one that answers where it was made, is another one.
-        if (same == _Same.another && itsId != id && (itsId ?? answer.identity?.id) == answer.identity?.id) isElsewhere = true;
       }
-      if (isCopy) not.add(name);
-      if (!isCopy && !isElsewhere) maybe ??= name;
+      isCopy ? not.add(name) : maybe ??= name;
     }
     if (maybe != null) {
-      final itsId = ApiConfig.storeIdOf(maybe);
       final seenAt = ApiConfig.storeAddressesOf(maybe).where((other) => other != url).firstOrNull ?? maybe.split('#').first;
-      final question = itsId == null ? _neverLearnt(url, seenAt) : (itsId == id ? _sameId(url, seenAt) : _replaced(seenAt));
-      return _link(url, key, identity, there, name: maybe, seenAt: seenAt, not: not, ask: question);
+      return _link(url, key, identity, there, name: maybe, seenAt: seenAt, not: not, ask: _sameId(url, seenAt));
     }
 
-    // None the app knows by another name.
-    if ((ownId ?? id) == id && !not.contains(own)) return TypedAddress(answer: there, name: own, settled: ApiConfig.storesKeptApartFrom(own));
-    final separate = TypedAddress(answer: there, name: ApiConfig.newStoreName(url, id, not: {...not, own}), note: _otherStays);
-    if (not.contains(own)) return separate;
-    // Another store than the one this address was known for. Either that one is elsewhere now, or this one has taken its place.
-    final others = ApiConfig.storeAddressesOf(own).where((other) => other != url).toList();
-    for (final other in others) {
-      final answer = other == current ? here : await ask(other, ApiConfig.keyFor(url: other, ownKey: ''));
-      if (answer.identity?.id == ownId) return separate;
-      // In use until now, and only not answering: what is unsent is for the store there.
-      if (other == current && answer.identity == null) return separate;
+    // None the app knows. It may have the address's own name when nothing is, or may come to be, filed for another store under that.
+    if (!not.contains(own)) {
+      if (ownId == null) return TypedAddress(answer: there, name: own);
+      final onlyHere = own == url && ApiConfig.storeAddressesOf(own).every((address) => address == url);
+      if (onlyHere && !RemoteStorageService.namesInUse.contains(own) && !await _holdsUnsent(own)) return TypedAddress(answer: there, name: own);
     }
-    if (await _isNeeded(own)) {
-      return TypedAddress(answer: there, name: own, question: _replaced(url, others), nameIfNo: separate.name, noteIfNo: _otherStays);
-    }
-    return own == url && others.isEmpty ? TypedAddress(answer: there, name: own) : separate;
+    return TypedAddress(
+      answer: there,
+      name: ApiConfig.newStoreName(url, id, not: {...not, own}),
+      note: 'Another storage answers at this address than the one this app knew there. What belongs to the other one is kept, and is not sent here.',
+    );
   }
 
   /// Saves an address typed by hand, and what [checkTyped] found out about it ([typed]; null when it needed no check). The name first: if
   /// the app is stopped in between, the address is never in use under the wrong name. [yes] is the user's answer to its question.
   static Future<void> saveTyped(String address, String ownKey, TypedAddress? typed, {bool yes = true}) async {
     if ((typed?.answer.identity, yes ? typed?.name : typed?.nameIfNo) case (final identity?, final name?)) {
-      await ApiConfig.nameStore(address: address, name: name, id: identity.id, settled: typed!.settled);
+      await ApiConfig.nameStore(address: address, name: name, id: identity.id);
     }
-    if (typed?.apartFrom case final other?) await ApiConfig.keepStoresApart(ApiConfig.storeNameOf(address), other);
     await ApiConfig.saveStore(storeUrl: address, storeApiKey: ownKey);
   }
 
@@ -338,23 +308,92 @@ class StoreMover {
     if (hidden.why case final why?) {
       return TypedAddress(
         answer: there,
-        apartFrom: name,
         note: '$isSame, but the two are kept apart for now. $why Then save here again. What was not sent from $seenAt is kept for that address.',
       );
     }
-    final ownFits = (ApiConfig.storeIdOf(own) ?? identity.id) == identity.id;
-    final ownIsFree = !not.contains(own) && ownFits;
-    final leaves = !ownFits && await _isNeeded(own) ? ' What belongs to the storage that was at this address before is kept, and is not sent here.' : '';
+    final ownIsFree = !not.contains(own) && (ApiConfig.storeIdOf(own) ?? identity.id) == identity.id;
     return TypedAddress(
       answer: there,
       name: name,
-      settled: {name},
-      note: 'It is the same storage as $seenAt: your projects and unsent changes are as they were.$leaves',
+      note: 'It is the same storage as $seenAt: your projects and unsent changes are as they were.',
       question: _join([ask, hidden.question]),
-      noteIfNo: 'What was not sent from $seenAt is kept, and is not sent here.',
       nameIfNo: ownIsFree ? own : ApiConfig.newStoreName(url, identity.id, not: {...not, own, name}),
     );
   }
+
+  // ------------------------------------------------------------------------------------------ unsent changes under another name
+
+  /// The unsent changes on this device that are not for the storage in use: by the name they are filed under, with the projects. Read from
+  /// the disk, so **whatever way they came to be there, they are never out of sight**. The empty name: made by an older version of the app,
+  /// and it is not known for which storage.
+  Future<Map<String, Set<String>>> leftBehind() async {
+    final found = <String, Set<String>>{};
+    if (ApiConfig.storeUrl.isEmpty) return found;
+    try {
+      final all = await _syncStore.unsent();
+      final inUse = ApiConfig.storeName;
+      for (final unsent in all) {
+        if (unsent.root case final root? when root.serverUrl != inUse) (found[root.serverUrl] ??= {}).add(root.project);
+      }
+      final unnamed = [for (final unsent in all) if (unsent.root == null) unsent];
+      if (unnamed.isEmpty || !ApiConfig.storeConfigured) return found;
+      final listed = await _call(ApiConfig.storeUrl, ApiConfig.effectiveStoreApiKey, (client) => client.listProjects());
+      for (final unsent in unnamed) {
+        ServerProjectRoot? whose;
+        for (final name in {inUse, ...ApiConfig.storeNames}) {
+          for (final project in listed) {
+            final root = ServerProjectRoot(serverUrl: name, project: project.name);
+            if (whose == null && _syncStore.isOf(unsent, root)) whose = root;
+          }
+        }
+        if (whose?.serverUrl != inUse) (found[whose?.serverUrl ?? ''] ??= {}).addAll([if (whose != null) whose.project]);
+      }
+    } catch (_) {
+      // What could be read is told; the rest when the storage answers.
+    }
+    return found;
+  }
+
+  /// Whether the unsent changes filed under [name] ([leftBehind]) may be sent to the storage in use, by giving it that name. Unless it is
+  /// proved now that they are one store, there is a question, and only the user can answer it. Changes nothing: [takeOver] does.
+  Future<MoveCheck> checkTakeOver(String name) async {
+    final url = ApiConfig.storeUrl;
+    final key = ApiConfig.effectiveStoreApiKey;
+    final there = await ask(url, key);
+    final identity = there.identity;
+    if (identity == null) return MoveRefused('Storage at $url ${there.answered ? 'is too old to say which one it is' : 'did not answer'}, so nothing was changed.');
+    if (!await ApiConfig.rememberStoreId(url, identity.id) && ApiConfig.storeIdOf(ApiConfig.storeName) != null) {
+      return const MoveRefused('Nothing was changed. Press "Save and check" first: another storage answers here than before.');
+    }
+    final itsId = ApiConfig.storeIdOf(name);
+    var isProved = false;
+    for (final other in ApiConfig.storeAddressesOf(name)) {
+      if (other == url) continue;
+      final otherKey = ApiConfig.keyFor(url: other, ownKey: '');
+      final answer = await ask(other, otherKey);
+      final same = await _compare(url, key, there, other, otherKey, answer);
+      if (same == _Same.copy || (same == _Same.another && answer.identity?.id == itsId)) {
+        return MoveRefused('Those changes are for the storage at $other, which is another one and answers. Nothing was changed. Use that address to send them.');
+      }
+      isProved |= same == _Same.yes && (itsId == null || itsId == identity.id);
+    }
+    final hidden = await _hiddenBy(url, key, identity, name);
+    if (hidden.why case final why?) return MoveRefused('Nothing was changed. $why Then try again.');
+    final known = itsId == null
+        ? 'This app never learnt which storage that was.'
+        : (itsId == identity.id ? 'It had the same ID as this one, so it is this storage or a copy of it.' : 'It had another ID than this one, so it was another storage, or this one was set up anew.');
+    return MoveAllowed(
+      address: url,
+      id: identity.id,
+      question: _join([
+        if (!isProved) 'The changes were made for the storage first used at ${name.split('#').first}. $known\n\nSend them to $url? Say yes only if this is the same storage, or has taken its place.',
+        hidden.question,
+      ]),
+    );
+  }
+
+  /// The storage in use takes the name [name]. Only for a [check] that was allowed, and whose question the user answered with yes.
+  Future<void> takeOver(String name, MoveAllowed check) => ApiConfig.nameStore(address: check.address, name: name, id: check.id);
 
   // ------------------------------------------------------------------------------------------ shared
 
@@ -372,17 +411,14 @@ class StoreMover {
     return decide(again.identity, againTwo.identity) ?? _Same.copy;
   }
 
-  /// Whether this device has unsent changes that are, or ([orMay]) may be, filed under [name].
-  Future<bool> _holdsUnsent(String name, {bool orMay = true}) async {
+  /// Whether this device has unsent changes that are, or may be, filed under [name].
+  Future<bool> _holdsUnsent(String name) async {
     try {
-      return (await _syncStore.unsent()).any((unsent) => unsent.root == null ? orMay : unsent.root!.serverUrl == name);
+      return (await _syncStore.unsent()).any((unsent) => unsent.root == null || unsent.root!.serverUrl == name);
     } catch (_) {
       return true;
     }
   }
-
-  /// Whether something would go to the wrong store if [name] were given to another one.
-  Future<bool> _isNeeded(String name) async => RemoteStorageService.namesInUse.contains(name) || await _holdsUnsent(name);
 
   /// What giving [address] the name [newName] would hide: a project in use, or unsent work, filed under the name it has now. When that name
   /// belongs to another store than [identity] nothing is in the way: it stays that store's, found again by its ID.
@@ -420,7 +456,7 @@ class StoreMover {
       return _Hidden(
         question: 'This device also holds unsent changes of projects that are not on the server now'
             '${gone.isEmpty ? '' : ' (${gone.join(', ')})'}, perhaps renamed or deleted there. '
-            '${gone.isEmpty ? 'If they were made while the app used $address, they' : 'They'} will not be found again after this. Go on?',
+            '${gone.isEmpty ? 'If they were made while the app used $address, they' : 'They'} stay on this device, but cannot be sent. Go on?',
       );
     } catch (_) {
       return const _Hidden(why: 'This app could not check for unsent changes from when it used this address before. Make sure the storage answers.');
@@ -432,9 +468,6 @@ class StoreMover {
     return asked.isEmpty ? null : asked;
   }
 
-  static const String _otherStays =
-      'Another storage answers at this address than the one this app knew there. What belongs to the other one is kept, and is not sent here.';
-
   static const String _onlyYes = 'Only say yes if you know: your unsent changes will be sent there.';
 
   static String _sameId(String address, String from) =>
@@ -444,11 +477,6 @@ class StoreMover {
   static String _neverLearnt(String address, String from) =>
       '$from cannot be asked just now, and this app never learnt which storage it was. There may be unsent changes from there.\n\n'
       'Is storage at $address the same one? $_onlyYes';
-
-  static String _replaced(String address, [List<String> others = const []]) =>
-      'Storage at $address is not the one this app used there before, and there may be unsent changes, or an open project, from that one.'
-      '${others.isEmpty ? '' : ' It was also used at ${others.join(', ')}, which does not answer as that storage now.'}\n\n'
-      'Was it set up anew, to take the place of the old one? $_onlyYes';
 }
 
 /// What a change of name would hide ([StoreMover._hiddenBy]).
