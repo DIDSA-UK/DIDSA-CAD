@@ -551,10 +551,12 @@ class SlicerController extends ChangeNotifier {
     final before = drag.before[drag.part.id]!;
     if (keep && !drag.part.placement.sameAs(before)) {
       _remember(drag.before);
-    } else {
-      drag.part.placement = before;
+      return _afterChange();
     }
-    _afterChange();
+    // Put back: nothing changed, so a running slice goes on, and what the last one said still stands.
+    drag.part.placement = before;
+    _check();
+    _notify();
   }
 
   /// A quarter turn onto another side.
@@ -645,14 +647,14 @@ class SlicerController extends ChangeNotifier {
     select(part);
     if (how is Placement) return _place(part, how);
     await _tipTo((part) async {
-      Placement? first;
+      Placement? first; // only which way up: its place may be out of date after the next wait
       for (final way in how as List<TipWay>) {
         final tipped = await _tippedOver(part, way);
         first ??= tipped;
         if (_rules!.problem(tipped, part.model.mesh.positions) == null) return tipped;
         if (_rules!.nearestFit(tipped) case final fits?) return fits;
       }
-      return first!;
+      return part.placement.tipped(first!.tilt, first.foot);
     });
   }
 
@@ -709,6 +711,8 @@ class SlicerController extends ChangeNotifier {
     final what = _slicingWhat = _whatIsShown;
     final withSupports = supportsOn;
     final waysUp = _waysUp;
+    // Taken now: the part may be in the user's hand, and put back again, before the order is sent.
+    final rows = {for (final part in parts) part.id: part.rows};
     final previous = _jobId;
     _jobId = null;
     result = null;
@@ -717,13 +721,13 @@ class SlicerController extends ChangeNotifier {
     _notify();
     _forgetJob(previous);
     try {
-      var job = await _sendAndWait(turn);
+      var job = await _sendAndWait(turn, rows);
       // The server keeps a model for an hour. If it has gone, send it again without bothering the user, once.
       if (job == null) {
         for (final part in parts) {
           part.modelId = null;
         }
-        job = await _sendAndWait(turn);
+        job = await _sendAndWait(turn, rows);
         if (job == null) throw SlicerApiException('model_expired');
       }
       final done = job.result;
@@ -745,7 +749,7 @@ class SlicerController extends ChangeNotifier {
   }
 
   /// Sends what is missing, starts the job and follows it to its end. Null when the server no longer has a model.
-  Future<SliceJob?> _sendAndWait(int turn) async {
+  Future<SliceJob?> _sendAndWait(int turn, Map<int, List<double>> rows) async {
     void check() {
       if (_disposed || turn != _sliceTurn) throw const _Overtaken();
     }
@@ -776,7 +780,7 @@ class SlicerController extends ChangeNotifier {
         filament: setup.filament.id,
         quality: setup.quality.id,
         settings: settings,
-        items: [for (final part in sending) SliceItem(modelId: part.modelId!, matrix: part.rows)],
+        items: [for (final part in sending) SliceItem(modelId: part.modelId!, matrix: rows[part.id]!)],
       ));
     } on SlicerApiException catch (e) {
       check();

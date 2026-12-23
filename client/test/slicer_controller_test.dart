@@ -348,6 +348,37 @@ void main() {
       await until(() => server.deleted.isNotEmpty);
     });
 
+    test('a drag that is put back while the part is being sent: sliced where it stood', () async {
+      await chosen();
+      final sent = Completer<void>();
+      server.hold['POST /models'] = sent.future;
+      final rows = part().rows;
+      final slicing = slicer.slice();
+      await until(() => server.calls.contains('POST /models'));
+      slicer
+        ..beginDrag(part())
+        ..dragTo(part().placement.movedTo(50, 50));
+      sent.complete();
+      await until(() => server.orders.isNotEmpty);
+      slicer.endDrag(keep: false);
+      await slicing;
+      expect(((server.orders.single['items'] as List).single as Map)['matrix'], rows);
+      expect(slicer.canSave, isTrue);
+    });
+
+    test('an error that comes in the middle of a drag outlives it, if the part is put back', () async {
+      await chosen();
+      server.instead['POST /jobs'] = [FakeSlicer.refusal('slicer_failed')];
+      final slicing = slicer.slice();
+      slicer
+        ..beginDrag(part())
+        ..dragTo(part().placement.movedTo(50, 50));
+      await slicing;
+      slicer.endDrag(keep: false);
+      expect(slicer.sliceProblem?.code, 'slicer_failed');
+      expect(part().placement.x, 100);
+    });
+
     test('supports needed is about which way up, not where', () async {
       await chosen();
       server.supportsNeeded = true;

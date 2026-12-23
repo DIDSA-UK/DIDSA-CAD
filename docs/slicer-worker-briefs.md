@@ -87,6 +87,13 @@ out lumpy in the first print; damp filament or this speed, not known which.
 - Gears at 0.01 mm: 20 teeth 6,100 triangles, 60 teeth 9,800, helical 40 teeth 11,100, all closed.
 - A part of 2 million triangles takes 3 s to outline, 10 s to arrange five of, and 31 s for ways up (on a PC). The limit for all three is 60 s (`SLICER_QUICK_LIMIT_S`), one at a time, beside the slicing queue.
 
+**Built by B2,** 23 Dec 2026, for C1 and D2:
+
+- **`PlatePart.placement`** (`part_placement.dart`) replaces the matrix that could be set: which way up (`tilt`, with its `Footprint`), the turn, and where the middle is. The height is worked out, so it always stands on the plate.
+- **A matrix from `/slicer/arrange` or `/slicer/orient`:** take its rotation as the tilt, get the footprint with `part.model.footprint(tilt)`, put the part's middle where the matrix puts `foot.middle`, and hand it to `SlicerController._place` (one undo step).
+- **A result belongs to where the parts stood when Slice was tapped,** and `supportsNeeded` to which way up they were.
+- Overlap between parts, resizing and mirroring are not there. Lay flat takes `tilt` to be a pure rotation.
+
 **Ready-made pieces:** `backend/tests/data/slicer/bracket.stl` is the test bracket (60 x 40 x 40 mm, 1,070 triangles, has an overhang). `backend/install_orca.sh` installs Orca on an Ubuntu 24.04 cloud session. Supports off: 1 h 38, 15.2 g.
 Supports on: 2 h 40, 19.3 g.
 
