@@ -4679,3 +4679,11 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - The image is now on Ubuntu 24.04 with OrcaSlicer 2.4.2 (`backend/install_orca.sh`, build argument `WITH_SLICER`). `/health` lists `slicer` when it is there.
 - Tests: `test_slicer_*`; CI slices the test bracket on x86-64 and ARM.
 - Open: not run on the owner's Raspberry Pi, and nothing printed from it. The Ender's limits come from a seller's sheet, not Creality's own page.
+
+## 2026-12-23 — The Slicer screen (slicer session B1)
+
+- `client/lib/slicer/`: open an STL, OBJ, PLY or glTF, see it on the printer's plate, change the settings, slice on the server, save or share the `.gcode`. Phone and PC layouts. The Slicer tile is on all three home styles, which now hold six tiles.
+- `slicer_controller.dart` holds the state (any change puts the result out of date, late answers are dropped); `plate_geometry.dart` the sums; `plate_view.dart` the drawing. The full mesh is sent, the drawn one may be thinned.
+- Home settings lead to About and credits.
+- Tests: `slicer_controller_test`, `slicer_sums_test`, `slicer_screen_test`, `home_screen_test`. Run on the Linux release build against a real backend with Orca. Pictures: `docs/slicer-ux/built/`.
+- Open: not run on a phone or Windows; nothing printed from it.

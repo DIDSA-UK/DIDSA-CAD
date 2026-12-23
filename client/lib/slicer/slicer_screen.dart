@@ -77,7 +77,7 @@ class _SlicerScreenState extends State<SlicerScreen> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-            child: Text('${model.name} does not say which unit it is in, and read the usual way it comes out as ${formatSize(model.size)}.'),
+            child: Text('Read the usual way, ${model.name} comes out as ${formatSize(model.size)}. Choose the size it should be.'),
           ),
           for (final unit in ModelUnit.values)
             SimpleDialogOption(
