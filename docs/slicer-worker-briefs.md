@@ -979,6 +979,7 @@ real Linux app with a real backend and Orca, at PC and phone size: `docs/slicer-
 | The G-code check followed only one nozzle when the heaters are turned off, and could pass a file that calls a macro late | Review |
 | A change made while another print was being read was lost | Review |
 | A print could be deleted while it was being opened | Review |
+| New print, or opening another one, threw the last change away without a word when its save was still under way and then failed | A test that failed now and then in CI |
 | Parts sent to the slicer could land on another plate if the plate shown was changed or removed meanwhile, and were not taken at all after the app had been offline | Review |
 | A saved print was replaced with another printer's setup after any error, not just when the server lacks the printer | Review |
 | Shrink to fit, and a saved size, could go under the smallest size allowed | Review |

@@ -386,6 +386,39 @@ void main() {
   });
 
   group('recent prints', () {
+    test('a change made while New print waits for a slow save: not thrown away when it cannot be kept', () async {
+      await open();
+      await saved();
+      slicer.dispose();
+      Completer<void>? slow;
+      var full = false;
+      prints = PrintStore(folder: () async {
+        if (full) throw const FileSystemException('full');
+        if (slow case final wait?) {
+          await wait.future;
+          full = true;
+        }
+        return kept;
+      });
+      slicer = controllerFor(server, folder, prints: prints);
+      await slicer.start();
+      expect(slicer.parts, hasLength(1));
+      // The first save of a store also tidies up.
+      slicer.rename(slicer.parts.single, 'as it was');
+      await saved();
+      slow = Completer();
+      slicer.rename(slicer.parts.single, 'first');
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      final gone = slicer.newPrint();
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      slicer.rename(slicer.parts.single, 'second');
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      slow.complete();
+      expect(await gone, isFalse);
+      expect(slicer.parts.single.name, 'second');
+      expect(slicer.keepProblem, contains("can't be kept"));
+    });
+
     test('a new print, back to the first, a name, and deleting', () async {
       await open();
       final first = slicer.printId!;

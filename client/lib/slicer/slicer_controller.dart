@@ -1959,12 +1959,22 @@ class SlicerController extends ChangeNotifier {
 
   /// Whether the plates are safely kept as they are now, so that others may take their place. When not, [keepProblem] says why.
   Future<bool> _keep() async {
-    await _saving;
+    await _savesDone();
     _keepFails = 0;
     while (_unsaved && hasParts && _setup != null && !_disposed) {
       if (!await _saveNow()) return false;
+      await _savesDone();
     }
     return true;
+  }
+
+  /// Also those that begin while waiting: nothing is unsaved while one is under way, though it can still fail.
+  Future<void> _savesDone() async {
+    Future<bool>? last;
+    while (last != _saving) {
+      last = _saving;
+      await last;
+    }
   }
 
   Future<bool> _saveNow() {
