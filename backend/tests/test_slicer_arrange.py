@@ -295,6 +295,19 @@ def test_a_long_part_goes_corner_to_corner_however_it_was_lying(orca, degrees):
     assert put([(upload(stl(box(122, 4))), turned(0, 0, degrees), False)])[0]["plate"] == 0
 
 
+def test_an_odd_shape_that_only_just_fits(orca):
+    """Found by the review: it needs a 67 mm square turned 45 degrees, and more in line with its smallest box."""
+    corners = np.array([(68.4, 3.3), (98.4, 62.2), (70.5, 96.1), (43.5, 56.6)]) * 99 / 67.1
+    n = len(corners)
+    fan = [(0, i, i + 1) for i in range(1, n - 1)]
+    low, high = np.column_stack([corners, np.zeros(n)]), np.column_stack([corners, np.full(n, 5)])
+    sides = [t for i in range(n) for j in [(i + 1) % n] for t in ((low[i], low[j], high[j]), (low[i], high[j], high[i]))]
+    triangles = [(low[c], low[b], low[a]) for a, b, c in fan] + [(high[a], high[b], high[c]) for a, b, c in fan] + sides
+    part = upload(stl([tuple(map(tuple, t)) for t in triangles]))
+    around = {"printer": printer("Macro 0.4"), "gap_mm": 1, "items": [{"model_id": part, "matrix": at(0, 0)}]}  # nothing kept clear there
+    assert client.post("/slicer/arrange", json=around).status_code == 200
+
+
 def test_no_plate_gets_more_parts_than_a_job_takes(orca):
     pin = upload(stl(box(5, 5)))
     places = put([(pin, at(50, 50), True)] + [(pin, at(0, 0), False)] * 79)

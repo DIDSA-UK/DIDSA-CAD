@@ -401,7 +401,8 @@ def test_stopping_the_server_stops_orca_and_deletes_everything(orca):
     pids = orca.pids()
     root = router.get_slicer().root
     router.reset()
-    assert not root.exists() and not any(alive(p) for p in pids)
+    assert not root.exists()
+    wait_for(lambda: not any(alive(p) for p in pids))  # killed already, but the child it started may take a moment to go
 
 
 # --- clearing up ---

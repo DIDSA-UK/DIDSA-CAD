@@ -19,13 +19,15 @@ from OCC.Core.BinTools import bintools
 from OCC.Core.BRep import BRep_Builder, BRep_Tool
 from OCC.Core.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCC.Core.BRepBndLib import brepbndlib
+from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_MakeSolid
 from OCC.Core.BRepGProp import brepgprop
+from OCC.Core.BRepLib import breplib
 from OCC.Core.BRepMesh import BRepMesh_IncrementalMesh
 from OCC.Core.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_Sphere, GeomAbs_Torus
 from OCC.Core.GProp import GProp_GProps
 from OCC.Core.StlAPI import StlAPI_Writer
-from OCC.Core.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_SOLID, TopAbs_VERTEX
-from OCC.Core.TopExp import topexp
+from OCC.Core.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_SHELL, TopAbs_SOLID, TopAbs_VERTEX
+from OCC.Core.TopExp import TopExp_Explorer, topexp
 from OCC.Core.TopoDS import TopoDS_Compound, TopoDS_Shape, topods
 from OCC.Core.TopTools import TopTools_IndexedMapOfShape
 
@@ -49,11 +51,19 @@ def _all(shape: TopoDS_Shape, kind) -> list[TopoDS_Shape]:
 
 
 def only_solids(shape: TopoDS_Shape) -> TopoDS_Shape:
-    """Without the loose surfaces an imported file may have beside its solids: they cannot be printed, and leave the mesh open."""
+    """Without the loose surfaces an imported file may have beside its solids: they cannot be printed, and leave the mesh open.
+    A closed shell is as good as a solid, and is made one."""
     out, builder = TopoDS_Compound(), BRep_Builder()
     builder.MakeCompound(out)
     for solid in _all(shape, TopAbs_SOLID):
         builder.Add(out, solid)
+    shells = TopExp_Explorer(shape, TopAbs_SHELL, TopAbs_SOLID)  # those that are in no solid
+    while shells.More():
+        if BRep_Tool.IsClosed(shells.Current()):
+            solid = BRepBuilderAPI_MakeSolid(topods.Shell(shells.Current())).Solid()
+            breplib.OrientClosedSolid(solid)
+            builder.Add(out, solid)
+        shells.Next()
     return out
 
 

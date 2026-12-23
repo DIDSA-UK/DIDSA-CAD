@@ -253,6 +253,8 @@ def test_loose_surfaces_beside_a_solid_are_left_out(tmp_path):
     from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_MakeFace
     from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox
     from OCC.Core.gp import gp_Dir, gp_Pln, gp_Pnt
+    from OCC.Core.TopAbs import TopAbs_SHELL
+    from OCC.Core.TopExp import TopExp_Explorer
     from OCC.Core.TopoDS import TopoDS_Compound
 
     both, builder, cube = TopoDS_Compound(), BRep_Builder(), BRepPrimAPI_MakeBox(10, 10, 10).Shape()
@@ -262,6 +264,10 @@ def test_loose_surfaces_beside_a_solid_are_left_out(tmp_path):
     only = solid_mesher.only_solids(both)
     assert len(solid_mesher.mesh(both, tmp_path / "a.stl")) == 14 and len(solid_mesher.mesh(only, tmp_path / "b.stl")) == 12
     assert solid_mesher.fingerprint(only) == solid_mesher.fingerprint(cube)
+
+    shell = TopExp_Explorer(BRepPrimAPI_MakeBox(gp_Pnt(50, 0, 0), 10, 10, 10).Shape(), TopAbs_SHELL).Current()
+    builder.Add(both, shell)  # closed, though the file does not call it a solid
+    assert len(solid_mesher.mesh(solid_mesher.only_solids(both), tmp_path / "c.stl")) == 24
 
 
 def test_the_mesh_is_fine_enough(tmp_path):

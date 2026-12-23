@@ -125,14 +125,18 @@ def _grown(squares: np.ndarray, gap: float) -> tuple[np.ndarray, int]:
     return np.fft.irfft2(np.fft.rfft2(squares, size) * np.fft.rfft2(near, size), size) > 0.5, reach
 
 
-def _other_turns(part: Outline) -> list[float]:
-    """For a part that fits neither as it is nor a quarter turned: every 15 degrees from where its smallest box is upright, so that a long part
-    can go from corner to corner however it was lying."""
+def _other_turns(part: Outline, size: np.ndarray) -> list[float]:
+    """For a part that fits neither as it is nor a quarter turned: the turn that leaves the most room on a plate of this size, and for plates that
+    are not plain rectangles every 15 degrees from where its smallest box is upright. So a long part can go from corner to corner however it lay."""
     corners = outline.hull(part).astype(float)
     sides = np.roll(corners, -1, axis=0) - corners
     angles = -np.degrees(np.arctan2(sides[:, 1], sides[:, 0]))
-    boxes = [float(np.prod(np.ptp(corners @ outline.turn_matrix(a)[:2, :2].T, axis=0))) for a in angles]
-    return [float(angles[int(np.argmin(boxes))] + step) for step in range(0, 180, 15)]
+
+    def box(angle: float) -> np.ndarray:
+        return np.ptp(corners @ outline.turn_matrix(angle)[:2, :2].T, axis=0)
+
+    upright = float(min(angles, key=lambda a: float(np.prod(box(a)))))
+    return [min(np.arange(0, 180, 0.5).tolist(), key=lambda a: float((box(a) / size).max())), *(upright + step for step in range(0, 180, 15))]
 
 
 @dataclass(eq=False)
@@ -194,7 +198,7 @@ def pack(
                 return False
             for otherwise in (False, True) if not plate.parts else (False,):
                 best = None
-                for turn in _other_turns(parts[i]) if otherwise else (0.0, 90.0):
+                for turn in _other_turns(parts[i], size) if otherwise else (0.0, 90.0):
                     s = shape(i, turn)
                     if s is None or (names[i], turn) in plate.full_for:
                         continue
