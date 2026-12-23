@@ -200,6 +200,17 @@ class ProjectSyncState {
       };
 }
 
+/// A project with something on this device that the store may not have ([SyncStore.unsent]).
+class UnsentProject {
+  const UnsentProject(this.key, this.root);
+
+  /// Its folder's name.
+  final String key;
+
+  /// Null when its record does not say (one last written before records did).
+  final ServerProjectRoot? root;
+}
+
 /// Reads and writes a project's [ProjectSyncState] and the bytes of its queued saves and kept "mine" copies.
 class SyncStore {
   SyncStore({Directory? directory}) : _directoryOverride = directory;
@@ -252,20 +263,33 @@ class SyncStore {
     if (state == null) return;
     final dir = await _projectDir(root);
     final temp = File(p.join(dir.path, 'sync.json.tmp'));
-    await temp.writeAsString(jsonEncode(state.toJson()), flush: true);
+    await temp.writeAsString(jsonEncode({
+      // Whose it is: the folder's name is a hash, which cannot be turned back.
+      'root': {'store': root.serverUrl, 'project': root.project},
+      ...state.toJson(),
+    }), flush: true);
     await temp.rename(p.join(dir.path, 'sync.json'));
   }
 
-  /// Whether this device holds anything for [root] that the store may not have: a save not sent, or a copy kept after Take theirs. Reads
-  /// the disk, changes nothing there, and says yes when it cannot tell.
-  Future<bool> hasUnsent(ServerProjectRoot root) async {
-    final dir = Directory(p.join((await _dir()).path, _projectKey(root)));
-    if (!await dir.exists()) return false;
+  /// The projects for which this device holds something the store may not have: a save not sent, or a copy kept after Take theirs. Reads
+  /// the disk, changes nothing there, and counts a record it cannot read when there are bytes beside it.
+  Future<List<UnsentProject>> unsent() async => [
+        await for (final entry in (await _dir()).list())
+          if (entry is Directory)
+            if (await _unsentIn(entry) case final found?) found,
+      ];
+
+  static Future<UnsentProject?> _unsentIn(Directory dir) async {
+    ServerProjectRoot? root;
     final file = File(p.join(dir.path, 'sync.json'));
     if (await file.exists()) {
       try {
-        final state = ProjectSyncState.fromJson(jsonDecode(await file.readAsString()) as Map<String, dynamic>);
-        return state.queue.isNotEmpty || state.mine.isNotEmpty;
+        final json = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+        if (json['root'] case {'store': final String store, 'project': final String project}) {
+          root = ServerProjectRoot(serverUrl: store, project: project);
+        }
+        final state = ProjectSyncState.fromJson(json);
+        return state.queue.isEmpty && state.mine.isEmpty ? null : UnsentProject(p.basename(dir.path), root);
       } on FormatException {
         // Damaged: look for the bytes themselves.
       } on TypeError {
@@ -274,10 +298,13 @@ class SyncStore {
     }
     for (final kind in const ['queue', 'mine']) {
       final bytes = Directory(p.join(dir.path, kind));
-      if (await bytes.exists() && !await bytes.list().isEmpty) return true;
+      if (await bytes.exists() && !await bytes.list().isEmpty) return UnsentProject(p.basename(dir.path), root);
     }
-    return false;
+    return null;
   }
+
+  /// Whether [unsent] is [root]'s.
+  bool isOf(UnsentProject unsent, ServerProjectRoot root) => unsent.root == null ? unsent.key == _projectKey(root) : unsent.root == root;
 
   Future<File> _bytesFile(ServerProjectRoot root, String kind, String path) async {
     final dir = Directory(p.join((await _projectDir(root)).path, kind));

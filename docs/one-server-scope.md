@@ -143,9 +143,17 @@ A new user has none of this to do.
 - **The app keeps one table, address to name and ID** (`ApiConfig.storeNameOf`, setting `project_store_names`). A store's name is the address it was first known by, and everything on the device is filed under it. A move writes the name first, the address last.
 - **"Use the server's address"** is on the Storage screen. The rules are `client/lib/storage/server/store_mover.dart`. The new address gets the storage's own key only when the button is pressed, and an address with no key is not asked.
 - **Typing an address by hand** goes through the same check before it is saved, so with a slow or absent server the Storage screen waits up to about 8 seconds an answer, and cannot be left meanwhile.
-- **Not in the first plan, and needed: an app that used both addresses before.** Unsent changes may be filed under the second address's own name, and giving that address another name would hide them. The move is then refused, naming the projects, until they are sent.
-- **An address that now reaches another store** (the old port reused, or a copy) gets a name of its own when it is typed again, so it is never sent the first store's changes.
-- **As before, and not solved here:** a store made anew at an address already in use, without the address being typed again, is still taken for the old one.
+
+Not in the first plan, and needed:
+
+- **An app that used both addresses before** may have unsent changes filed under the second one's own name, and another name would hide them. The move is then refused, naming the projects, until they are sent. Each project's record on the device now says whose it is; for unsent changes
+  from before that, which match no project on the server, the user is asked.
+- **A name used since the app was started is not given away** (a project may be open under it): the app has to be started again first.
+- **An address that could not be compared** (no answer, no key or a wrong one) is saved as before, and marked: the home and Storage screens say so, and "Save and check" compares it.
+- **An address that now reaches another store** (the old port reused, or a copy) gets another name when it is typed again, so it is never sent the first store's changes. Those stay findable by the first store's ID.
+- **Pairing** warns that a headset which used the old address should send its changes first, because a headset without H4 starts an empty folder for the new one.
+
+As before, and not solved here: a store made anew at an address already in use is still taken for the old one.
 
 **What DIDSA VR needs (H4):**
 

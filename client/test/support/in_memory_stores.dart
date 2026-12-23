@@ -17,10 +17,11 @@ class InMemorySyncStore extends SyncStore {
   Future<void> save(ServerProjectRoot root) async {}
 
   @override
-  Future<bool> hasUnsent(ServerProjectRoot root) async {
-    final state = _states[root.persistedKey];
-    return state != null && (state.queue.isNotEmpty || state.mine.isNotEmpty);
-  }
+  Future<List<UnsentProject>> unsent() async => [
+        for (final MapEntry(:key, value: state) in _states.entries)
+          if (state.queue.isNotEmpty || state.mine.isNotEmpty)
+            UnsentProject(key, ServerProjectRoot(serverUrl: key.substring('server:'.length, key.indexOf('|')), project: key.substring(key.indexOf('|') + 1))),
+      ];
 
   String _k(ServerProjectRoot root, String kind, String path) => '${root.persistedKey}|$kind|$path';
 

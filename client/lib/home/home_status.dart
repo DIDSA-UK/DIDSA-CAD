@@ -137,7 +137,9 @@ class HomeStatusController extends ChangeNotifier {
     );
     try {
       final identity = (await client.health()).identity;
-      if (identity != null) await ApiConfig.rememberStoreId(url, identity.id);
+      if (identity != null && !await ApiConfig.rememberStoreId(url, identity.id)) {
+        return (StorageLight.online, 'Cloud storage · open Storage to check it');
+      }
       return (StorageLight.online, 'Cloud storage · online');
     } on StoreAuthError {
       return (StorageLight.offline, 'Cloud storage refused the key');

@@ -17,7 +17,7 @@ import 'package:http/http.dart' as http;
 
 /// Where the store is and who is calling it. Read from the server settings each time (`ApiConfig`), never kept in a root.
 class StoreSettings {
-  const StoreSettings({required this.url, required this.apiKey, required this.deviceName, String? name, this.otherNames = const {}}) : _name = name;
+  const StoreSettings({required this.url, required this.apiKey, required this.deviceName, String? name}) : _name = name;
 
   /// Where the store is reached.
   final String url;
@@ -26,9 +26,6 @@ class StoreSettings {
 
   /// What the app calls the store: the address it was first known by (`ApiConfig.storeName`), which projects are filed under.
   String get name => _name ?? url;
-
-  /// Other addresses proved to reach this store: a project opened under one of them is on it too.
-  final Set<String> otherNames;
 
   final String apiKey;
 

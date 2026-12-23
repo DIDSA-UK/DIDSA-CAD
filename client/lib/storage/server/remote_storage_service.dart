@@ -154,7 +154,6 @@ class RemoteStorageService implements StorageService, PartIdIndex {
         apiKey: ApiConfig.effectiveStoreApiKey,
         deviceName: ApiConfig.effectiveDeviceName,
         name: ApiConfig.storeName,
-        otherNames: ApiConfig.otherNamesOf(ApiConfig.storeName),
       );
 
   final StoreSettings Function() _settings;
@@ -190,6 +189,10 @@ class RemoteStorageService implements StorageService, PartIdIndex {
 
   StoreSettings get settings => _settings();
 
+  /// The names of the stores whose projects this run of the app has used. One may still be open, with its saves filed under that name, so
+  /// the name must not be given to another address's store before the app is started again (`StoreMover`).
+  static final Set<String> namesInUse = {};
+
   String _deviceName() {
     final name = _settings().deviceName;
     return name.isEmpty ? ApiConfig.defaultDeviceName() : name;
@@ -205,7 +208,7 @@ class RemoteStorageService implements StorageService, PartIdIndex {
     if (!current.isConfigured) {
       throw StorageException('Set the project store address and key in the server settings first.');
     }
-    if (![current.name, ...current.otherNames].map(_normalise).contains(_normalise(serverUrl))) {
+    if (_normalise(current.name) != _normalise(serverUrl)) {
       throw StorageException(
         'This project is on $serverUrl but the server settings point at ${current.url}. Change the store address back, or open the project from the store that is set.',
       );
@@ -315,6 +318,7 @@ class RemoteStorageService implements StorageService, PartIdIndex {
 
   /// Starts a session on [root] (a project is opened): from now the base version of a file is the version of its first read.
   void beginSession(ServerProjectRoot root) {
+    namesInUse.add(root.serverUrl);
     _touched[root.persistedKey] = {};
     _treeAt.remove(root.persistedKey);
   }
@@ -330,10 +334,14 @@ class RemoteStorageService implements StorageService, PartIdIndex {
 
   ServerProjectRoot _server(ProjectRoot root) {
     if (root is! ServerProjectRoot) throw StorageException('RemoteStorageService given a non-server ProjectRoot: $root');
+    namesInUse.add(root.serverUrl);
     return root;
   }
 
-  _Mutex _lock(ServerProjectRoot root) => _locks.putIfAbsent(root.persistedKey, _Mutex.new);
+  _Mutex _lock(ServerProjectRoot root) {
+    namesInUse.add(root.serverUrl);
+    return _locks.putIfAbsent(root.persistedKey, _Mutex.new);
+  }
 
   /// Fetches the file list unless a fresh one is held. False: the store could not be reached (the list kept at the last contact is used).
   Future<bool> _ensureTree(ServerProjectRoot root, {bool force = false}) async {

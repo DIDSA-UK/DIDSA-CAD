@@ -289,6 +289,14 @@ class _HeadsetPairingScreenState extends State<HeadsetPairingScreen> {
                       textAlign: TextAlign.center,
                       style: const TextStyle(fontSize: 12),
                     ),
+                  if (_storeInCode && ApiConfig.storeNameOf(_storeUrl) != _storeUrl)
+                    Text(
+                      'Your storage has moved to a new address, which is in this code. If the headset used it at the old one and has changes '
+                      'not sent yet, send them before you scan.',
+                      key: const ValueKey('headset-pairing-store-moved-note'),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 12, color: Colors.orange),
+                    ),
                   if (result.hubUrl != null)
                     const Text(
                       'The code includes your session hub address and key, so the headset can host live sessions. Anyone who photographs it can host on your hub.',

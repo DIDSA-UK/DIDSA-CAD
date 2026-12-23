@@ -50,6 +50,7 @@ Future<Map<ServerExtra, String>> _connect(http.Client client) async {
 void main() {
   final skip = _server == null ? 'DIDSA_LIVE_SERVER is not set' : null;
   final stamp = DateTime.now().millisecondsSinceEpoch;
+  setUp(RemoteStorageService.namesInUse.clear); // each test is the app started anew
 
   test('a fresh app reaches storage with one address and one key', () async {
     SharedPreferences.setMockInitialValues({});

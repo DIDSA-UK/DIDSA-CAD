@@ -7,9 +7,11 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:didsa_cad_client/config.dart';
+import 'package:didsa_cad_client/home/storage_screen.dart';
 import 'package:didsa_cad_client/server_extras.dart';
 import 'package:didsa_cad_client/storage/file_cache.dart';
 import 'package:didsa_cad_client/storage/project_root.dart';
@@ -21,6 +23,7 @@ import 'package:didsa_cad_client/storage/storage_service.dart';
 
 import 'support/fake_project_store.dart';
 import 'support/fake_store_network.dart';
+import 'support/in_memory_stores.dart';
 
 const _old = 'http://pi:8200';
 const _new = 'http://pi:8000/store';
@@ -68,6 +71,7 @@ void main() {
   /// The app is started again: only what reached the disk is left.
   Future<void> restart() async {
     disk.writesLeft = null;
+    RemoteStorageService.namesInUse.clear();
     await (await SharedPreferences.getInstance()).reload();
     await ApiConfig.load();
   }
@@ -106,10 +110,25 @@ void main() {
   Future<String> read(RemoteStorageService app, ServerProjectRoot root, String path) async =>
       utf8.decode(await app.readFile((await app.resolve(root, path))!));
 
+  /// Records as they were before they said whose they are.
+  void dropRootsFromRecords() {
+    for (final file in Directory('${temp.path}/sync').listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('sync.json'))) {
+      file.writeAsStringSync(jsonEncode((jsonDecode(file.readAsStringSync()) as Map)..remove('root')));
+    }
+  }
+
   Future<void> writeOffline(RemoteStorageService app, ServerProjectRoot root, String path, String text) async {
     net.down.addAll([_old, _new]);
     await app.writeFile(root, path, _bytes(text));
     net.down.clear();
+  }
+
+  /// The app was used at the new address before, by a version that kept no names, and has an unsent change from then.
+  Future<void> unsentAtNew(String project) async {
+    await ApiConfig.saveStore(storeUrl: _new, storeApiKey: 'store-key');
+    await writeOffline(newApp(), ServerProjectRoot(serverUrl: _new, project: project), 'Part.didsa', 'unsent');
+    await ApiConfig.saveStore(storeUrl: _old, storeApiKey: 'store-key');
+    await restart();
   }
 
   setUp(() async {
@@ -386,11 +405,13 @@ void main() {
       expect(await refusal(_new), contains('is another one'));
     });
 
-    test('while the list of projects is fetched for the check: refused', () async {
-      await ApiConfig.nameStore(address: _new, name: 'http://pi:9999', id: store.storeId!);
+    test('while the projects are listed, to tell whose an old record is: refused', () async {
+      await unsentAtNew('Gearbox');
+      dropRootsFromRecords();
       net.intercept = (_, path) => path == '/projects' ? http.Response('{}', 500) : null;
       expect(await refusal(_new), contains('could not check for unsent changes'));
-      expect(ApiConfig.storeNameOf(_new), 'http://pi:9999');
+      net.intercept = null;
+      expect(await refusal(_new), allOf(contains('unsent changes'), contains('Gearbox')));
     });
   });
 
@@ -402,20 +423,26 @@ void main() {
       await writeOffline(app, b, 'New.didsa', 'saved at the new address');
       await ApiConfig.saveStore(storeUrl: _old, storeApiKey: 'store-key');
       await writeOffline(app, a, 'Old.didsa', 'saved at the old address');
+      await restart();
       return (a, b);
     }
 
     test('unsent changes under both: refused until they are sent, then both are sent once', () async {
-      final app = newApp();
+      var app = newApp();
       final (a, b) = await bothUsed(app);
       expect(await refusal(_new), allOf(contains('unsent changes'), contains('Gearbox')));
 
       final typed = await type(_new);
       expect(typed!.note, allOf(contains('kept apart'), contains('Gearbox')));
       expect(ApiConfig.storeName, _new);
+      app = newApp();
       await app.sync(b);
-      await type(_old);
+      final back = await type(_old);
+      expect(back!.note, contains('kept apart'));
       expect(ApiConfig.storeName, _old, reason: 'it has unsent changes of its own');
+      expect(await refusal(_new), contains('start the app again'), reason: 'its project may still be open');
+      await restart();
+      app = newApp();
       await moveTo(_new);
       expect(ApiConfig.storeName, _old);
       await app.sync(a);
@@ -424,12 +451,64 @@ void main() {
       expect([store.historyLength('Gearbox', 'New.didsa'), store.historyLength('Gearbox', 'Old.didsa')], [1, 1]);
     });
 
-    test('a project left open under the other name goes on working after the move', () async {
+    test('a project opened under the name an address would lose: kept apart, and its later saves are sent', () async {
+      await ApiConfig.rememberStoreId(_old, store.storeId!);
+      net.down.add(_old);
+      await type(_new, answer: false);
       final app = newApp();
-      final b = ServerProjectRoot(serverUrl: _new, project: 'Gearbox');
-      await moveTo(_new);
-      await app.writeFile(b, 'Part.didsa', _bytes('from the open project'));
+      final root = app.rootFor('Gearbox');
+      app.beginSession(root);
+      net.down.clear();
+      final typed = await type(_old);
+      expect(typed!.note, contains('It is the same storage as $_new'));
+      // The one that would change its name is the old address, which nothing is open under.
+      expect((ApiConfig.storeUrl, ApiConfig.storeName), (_old, _new));
+      await writeOffline(app, root, 'Part.didsa', 'from the open project');
+      await restart();
+      expect(newApp().rootFor('Gearbox'), root);
+      await newApp().sync(root);
       expect(utf8.decode(store.bytesOf('Gearbox', 'Part.didsa')!), 'from the open project');
+    });
+
+    test('unsent work of a project the store does not list now is found all the same', () async {
+      await unsentAtNew('Renamed on the server');
+      expect(await refusal(_new), contains('Renamed on the server'));
+      // From before records said whose they are, it can only be asked about.
+      dropRootsFromRecords();
+      final check = await mover.checkMove(_new);
+      expect((check as MoveAllowed).question, contains('cannot match to a project'));
+    });
+
+    test('an old record of the project in use is not a question', () async {
+      final app = newApp();
+      await writeOffline(app, app.rootFor('Gearbox'), 'Part.didsa', 'unsent');
+      dropRootsFromRecords();
+      await restart();
+      await moveTo(_new);
+    });
+
+    test('unsent work of another store that used to be at the address is neither in the way nor sent there', () async {
+      final gone = net.stores[_new] = FakeProjectStore()..createProject('Gearbox');
+      await type(_new);
+      var app = newApp();
+      final goneRoot = app.rootFor('Gearbox');
+      await writeOffline(app, goneRoot, 'Part.didsa', 'for the store that was here');
+      await type(_old);
+      await restart();
+      net.stores[_new] = store;
+      await moveTo(_new);
+      app = newApp();
+      expect(app.rootFor('Gearbox').serverUrl, _old);
+      await app.sync(app.rootFor('Gearbox'));
+      expect(store.livePaths('Gearbox'), isEmpty);
+
+      // Wherever that store turns up, what was meant for it is found by its ID.
+      net.stores['http://pi:9000'] = gone;
+      await type('http://pi:9000', answer: true);
+      expect(app.rootFor('Gearbox'), goneRoot);
+      await app.sync(goneRoot);
+      expect(utf8.decode(gone.bytesOf('Gearbox', 'Part.didsa')!), 'for the store that was here');
+      expect(store.livePaths('Gearbox'), isEmpty);
     });
   });
 
@@ -474,6 +553,66 @@ void main() {
       net.stores['http://pi:9001'] = FakeProjectStore()..storeId = null;
       await type('http://pi:9001');
       expect(ApiConfig.storeName, 'http://pi:9001');
+    });
+
+    test('one with no key or a wrong one yet is compared when it is right', () async {
+      await ApiConfig.rememberStoreId(_old, store.storeId!);
+      final app = newApp();
+      await writeOffline(app, app.rootFor('Gearbox'), 'Part.didsa', 'unsent');
+      for (final key in ['', 'wrong']) {
+        final typed = await type(_new, key: key);
+        expect(typed!.answer.identity, isNull);
+        expect(ApiConfig.storeName, _new);
+        expect(await mover.isUnsettled(), isFalse, reason: 'it cannot be asked yet');
+      }
+      expect((await mover.checkTyped('http://pi:9000', 'k')).note, contains('kept for that address'));
+      await ApiConfig.saveStore(storeUrl: _new, storeApiKey: 'store-key');
+      expect(await mover.isUnsettled(), isTrue);
+      expect(await ApiConfig.rememberStoreId(_new, store.storeId!), isFalse, reason: 'the home screen does not settle it either');
+      expect(StoreMover.needsCheck(_new), isTrue);
+      await type(_new, answer: true);
+      expect(ApiConfig.storeName, _old);
+      await app.sync(app.rootFor('Gearbox'));
+      expect(utf8.decode(store.bytesOf('Gearbox', 'Part.didsa')!), 'unsent');
+      expect(await mover.isUnsettled(), isFalse);
+    });
+
+    test('one kept apart earlier, while the store in use has the same ID and does not answer: asked', () async {
+      await ApiConfig.nameStore(address: _new, name: _new, id: store.storeId!);
+      await ApiConfig.rememberStoreId(_old, store.storeId!);
+      net.down.add(_old);
+      await type(_new, answer: true);
+      expect(ApiConfig.storeName, _old);
+    });
+
+    test('a copy, proved to be another store, is not asked about by an older address of the store it was copied from', () async {
+      await moveTo(_new);
+      net.down.add(_old);
+      net.stores['http://copy'] = FakeProjectStore()..storeId = store.storeId;
+      await type('http://copy');
+      expect(ApiConfig.storeName, 'http://copy');
+    });
+
+    test('an open project never saves into the store that has taken over its address', () async {
+      final app = newApp();
+      final root = app.rootFor('Gearbox');
+      app.beginSession(root);
+      await moveTo(_new);
+      final other = FakeProjectStore()..createProject('Gearbox');
+      net.stores[_old] = other;
+      net.stores['http://other'] = other;
+      await type('http://other');
+      await type(_old);
+      expect(ApiConfig.storeName, isNot(_old));
+      try {
+        await app.writeFile(root, 'Part.didsa', _bytes('for the first store'));
+      } on StorageException {
+        // Refused, and kept.
+      }
+      expect(other.livePaths('Gearbox'), isEmpty);
+      await type(_new);
+      await app.sync(root);
+      expect(utf8.decode(store.bytesOf('Gearbox', 'Part.didsa')!), 'for the first store');
     });
 
     test('the store it is the same as was used before the one in use now', () async {
@@ -547,7 +686,7 @@ void main() {
     });
 
     test('damaged names are ignored', () async {
-      for (final damaged in ['{', '[]', '{"a":1}', '{"$_old":{"name":1,"id":"x"}}']) {
+      for (final damaged in ['{', '[]', '{"at":1,"former":2}', '{"at":{"$_old":{"name":1,"id":"x"}},"former":[1,{}]}']) {
         await install({'project_store_url': _old, 'project_store_names': damaged});
         expect(ApiConfig.storeName, _old, reason: damaged);
       }
@@ -556,13 +695,29 @@ void main() {
 
   test('unsent work is found on the disk even when its record is damaged', () async {
     final sync = SyncStore(directory: Directory('${temp.path}/sync'));
-    final root = ServerProjectRoot(serverUrl: _old, project: 'Gearbox');
-    expect(await sync.hasUnsent(root), isFalse);
-    expect(Directory('${temp.path}/sync').listSync(), isEmpty, reason: 'looking makes nothing');
+    final root = ServerProjectRoot(serverUrl: _old, project: 'Gear|box');
+    expect(await sync.unsent(), isEmpty);
     await writeOffline(newApp(), root, 'Part.didsa', 'unsent');
-    expect(await sync.hasUnsent(root), isTrue);
+    expect((await sync.unsent()).single.root, root);
     final record = Directory('${temp.path}/sync').listSync(recursive: true).whereType<File>().singleWhere((f) => f.path.endsWith('sync.json'));
     record.writeAsStringSync('{"queue": [');
-    expect(await sync.hasUnsent(root), isTrue);
+    final found = (await sync.unsent()).single;
+    expect((found.root, sync.isOf(found, root)), (null, true));
+  });
+
+  testWidgets('a setting that cannot be saved is said, and the Storage screen can still be left', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(500, 1600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MaterialApp(home: StorageScreen(httpClient: net.client, syncStore: InMemorySyncStore())));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    disk.writesLeft = 0;
+    await tester.tap(find.byKey(const ValueKey('use-servers-address')));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.textContaining('This could not be saved'), findsOneWidget);
+    expect(tester.widget<PopScope>(find.byWidgetPredicate((w) => w is PopScope).last).canPop, isTrue);
   });
 }

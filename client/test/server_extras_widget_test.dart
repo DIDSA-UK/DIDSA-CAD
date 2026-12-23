@@ -272,6 +272,37 @@ void main() {
       expect(message(tester), 'Saved. Cloud storage answered.');
     });
 
+    testWidgets('an address saved with a wrong key is still compared once the key is right', (tester) async {
+      await ApiConfig.rememberStoreId(old, net.stores[old]!.storeId!);
+      await _show(tester, screen(), size: const Size(500, 1600));
+      Future<void> save(String key) async {
+        await tester.enterText(find.byKey(const ValueKey('store-url-field')), own);
+        await tester.enterText(find.byKey(const ValueKey('store-key-field')), key);
+        await tester.tap(find.byKey(const ValueKey('store-save-button')));
+        await _settle(tester);
+      }
+
+      await save('wrong');
+      expect(message(tester), allOf(contains('refused the key'), contains('kept for that address')));
+      expect(ApiConfig.storeName, own);
+      await save('server-key');
+      expect(find.textContaining('Is it the same one?'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('same-store-yes')));
+      await _settle(tester);
+      expect((ApiConfig.storeUrl, ApiConfig.storeName), (own, old));
+    });
+
+    testWidgets('an address in use that was never compared is said, here and on the home screen', (tester) async {
+      await ApiConfig.rememberStoreId(old, net.stores[old]!.storeId!);
+      await ApiConfig.saveStore(storeUrl: own, storeApiKey: 'server-key'); // as when it was typed while nothing answered
+      await _show(tester, HomeScreen(httpClient: net.client), size: _desktop);
+      expect(find.textContaining('open Storage to check it'), findsWidgets);
+      await tester.pumpWidget(const SizedBox());
+      await _show(tester, screen(), size: const Size(500, 1600));
+      expect(find.byKey(const ValueKey('store-unsettled')), findsOneWidget);
+      expect(button, findsNothing);
+    });
+
     testWidgets('from File > Settings with the project open, it is not undone', (tester) async {
       final remote = RemoteStorageService(httpClient: net.client, syncStore: syncStore, fileCache: InMemoryFileCache());
       final root = remote.rootFor('Gearbox');
@@ -303,6 +334,7 @@ void main() {
       }
 
       expect((await code())['p'], own, reason: 'the storage has a key saved for itself, which the headset cannot find');
+      expect(find.byKey(const ValueKey('headset-pairing-store-moved-note')), findsOneWidget);
       await ApiConfig.saveStore(storeUrl: own, storeApiKey: '');
       expect((await code()).containsKey('p'), isFalse);
     });
