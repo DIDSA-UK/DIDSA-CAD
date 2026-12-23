@@ -124,6 +124,9 @@ const PrintWarning _supports = PrintWarning(
   fix: (label: 'Turn on', changes: {SettingName.supports: 'on'}),
 );
 
+/// The plastic (mm³) a line takes for each millimetre: flat, with round ends. Null for a line that is not wider than it is high.
+double? plasticPerMm(double? layer, double line) => layer == null || layer <= 0 || line <= layer ? null : layer * (line - layer * (1 - math.pi / 4));
+
 class _Rules {
   _Rules(this.printer, this.filament, this.defaults, this.settings, this.parts);
 
@@ -260,18 +263,11 @@ class _Rules {
     );
   }
 
-  /// The plastic a line [layer] high takes for each millimetre: flat, with round ends.
-  double? _perMm(double? layer) {
-    final line = defaults.wallLineMm;
-    if (layer == null || layer <= 0 || line <= layer) return null;
-    return layer * (line - layer * (1 - math.pi / 4));
-  }
-
   /// Not a danger: Orca itself slows down to what the filament's profile allows (seen in its G-code, 23 Dec 2026).
   /// Many fast printers' own speeds ask for more than that, so only asking for more than they do counts.
   PrintWarning? flow() {
     final most = defaults.maxFlowMm3S, speed = now(SettingName.speed), ownSpeed = usual(SettingName.speed);
-    final perMm = _perMm(now(SettingName.layerHeight)), ownPerMm = _perMm(usual(SettingName.layerHeight));
+    final line = defaults.wallLineMm, perMm = plasticPerMm(now(SettingName.layerHeight), line), ownPerMm = plasticPerMm(usual(SettingName.layerHeight), line);
     if (most == null || most <= 0 || speed == null || ownSpeed == null || perMm == null || ownPerMm == null) return null;
     final own = ownSpeed * ownPerMm;
     if (speed * perMm <= math.max(most, own) * (1 + _same)) return null;

@@ -1,7 +1,7 @@
 /// One slice from start to finish: sends the models the server does not have, orders the job, and follows it to its end.
 ///
-/// The slicer screen's own slice, and each of the ways up being compared, is a [SliceRun]. Whoever starts one can stop it at any moment,
-/// and the server is then told to drop its job.
+/// The slicer screen's own slice, each of the ways up being compared, and each stop of the time slider sliced ahead is a [SliceRun].
+/// Whoever starts one can stop it at any moment, and the server is then told to drop its job.
 library;
 
 import 'dart:async';
@@ -9,6 +9,12 @@ import 'dart:math' as math;
 
 import 'slicer_api.dart';
 import 'slicer_part.dart';
+
+/// A model with more triangles than this (20 MB) is not sent before the user asks for a slice: it may be a phone's own data they pay for.
+const int kMostSentUnasked = 400000;
+
+/// Whether [part] would have to be sent, and is too large to send without being asked.
+bool waitsToBeSent(PlatePart part) => part.modelId == null && part.model.mesh.sourceTriangleCount > kMostSentUnasked;
 
 /// [ordering]: the server is looking the part over before it takes the job, which can take minutes for a large one.
 enum SlicePhase { idle, sending, ordering, waiting, slicing }
@@ -19,15 +25,24 @@ class SliceStopped implements Exception {
 }
 
 class SliceRun {
-  SliceRun({this.onPhase});
+  SliceRun({this.onPhase, bool background = false}) : _background = background;
 
-  final void Function(SlicePhase phase)? onPhase;
+  void Function(SlicePhase phase)? onPhase;
   SlicePhase _phase = SlicePhase.idle;
+
+  /// Nobody is waiting for it, so the server lets everybody else's jobs go first.
+  bool _background;
+
+  /// Since the server last began to work on it. It begins again after giving way to another.
+  final Stopwatch _working = Stopwatch();
+
+  /// About how long the server worked on it: give or take the time between two questions.
+  Duration get took => _working.elapsed;
 
   /// The server's name for the job, from when it is known.
   String? jobId;
   bool _stopped = false;
-  Completer<void>? _sending;
+  _Upload? _upload;
 
   bool get stopped => _stopped;
 
@@ -38,8 +53,26 @@ class SliceRun {
   void _enter(SlicePhase phase) {
     if (phase == _phase) return;
     _phase = phase;
+    _working
+      ..stop()
+      ..reset();
+    if (phase == SlicePhase.slicing) _working.start();
     onPhase?.call(phase);
   }
+
+  /// Somebody is waiting for it from now on, and is told how far it is.
+  void hurry(void Function(SlicePhase phase) onPhase) {
+    _background = false;
+    this.onPhase = onPhase;
+    if (_phase != SlicePhase.idle) onPhase(_phase);
+  }
+}
+
+/// A model on its way to the server, for every run that needs it.
+class _Upload {
+  final Completer<void> abort = Completer<void>();
+  final Set<SliceRun> users = {};
+  late final Future<void> done;
 }
 
 class SliceRunner {
@@ -77,19 +110,21 @@ class SliceRunner {
       _track(() async {
         final job = await withModels(run, [for (final item in items) item.part], () async {
           run._enter(SlicePhase.ordering);
+          final bool background;
           final id = await api.addJob(SliceOrder(
             printer: printer,
             filament: filament,
             quality: quality,
             settings: settings,
             items: [for (final item in items) SliceItem(modelId: item.part.modelId!, matrix: item.rows)],
+            background: background = run._background,
           ));
           if (run._stopped) {
             forget(id);
             throw const SliceStopped();
           }
           run.jobId = id;
-          return _follow(run, id);
+          return _follow(run, id, background: background);
         });
         return job.result ?? (throw job.error ?? SlicerApiException(job.state == SliceJobState.cancelled ? 'unknown_job' : 'slicer_failed'));
       }());
@@ -98,16 +133,19 @@ class SliceRunner {
   /// bothering the user, once.
   Future<T> withModels<T>(SliceRun run, List<PlatePart> parts, Future<T> Function() work) async {
     for (var again = false;; again = true) {
+      var used = const <String?>[];
       try {
         await _send(run, parts);
+        used = [for (final part in parts) part.modelId];
         final done = await work();
         run._check();
         return done;
       } on SlicerApiException catch (e) {
         run._check();
         if (e.code != 'model_expired' || again) rethrow;
-        for (final part in parts) {
-          part.modelId = null;
+        for (final (i, part) in parts.indexed) {
+          // Another run may have sent it again already.
+          if (part.modelId == used.elementAtOrNull(i)) part.modelId = null;
         }
       }
     }
@@ -117,14 +155,30 @@ class SliceRunner {
     run._enter(SlicePhase.sending);
     for (final part in parts) {
       if (part.modelId != null) continue;
-      final stop = run._sending = Completer<void>();
-      final sent = await api.addModel(part.model.stl, abort: stop.future);
-      part.modelId = sent.id;
+      // The server had it, and has cleared it away.
+      if (run._background && waitsToBeSent(part)) throw SlicerApiException('model_expired');
+      final upload = run._upload = _uploads[part] ??= _begin(part);
+      upload.users.add(run);
+      try {
+        await upload.done;
+      } finally {
+        run._upload = null;
+      }
       run._check();
     }
   }
 
-  Future<SliceJob> _follow(SliceRun run, String id) async {
+  final Map<PlatePart, _Upload> _uploads = {};
+
+  _Upload _begin(PlatePart part) {
+    final upload = _Upload();
+    upload.done = api.addModel(part.model.stl, abort: upload.abort.future).then((sent) => part.modelId = sent.id).whenComplete(() {
+      if (identical(_uploads[part], upload)) _uploads.remove(part);
+    });
+    return upload;
+  }
+
+  Future<SliceJob> _follow(SliceRun run, String id, {required bool background}) async {
     var silent = 0;
     final silence = Stopwatch();
     while (true) {
@@ -138,6 +192,11 @@ class SliceRunner {
         if (job.error case final error? when error.code == 'model_expired') throw error;
         if (job.state != SliceJobState.queued && job.state != SliceJobState.running) return job;
         run._enter(job.state == SliceJobState.queued ? SlicePhase.waiting : SlicePhase.slicing);
+        if (background && !run._background) {
+          await api.hurryJob(id);
+          run._check();
+          background = false;
+        }
       } on SlicerApiException catch (e) {
         run._check();
         if (e.code != kNoAnswer) rethrow;
@@ -150,14 +209,24 @@ class SliceRunner {
     }
   }
 
-  /// Stops a run, here and on the server.
-  void stop(SliceRun run) {
+  /// Stops a run, here and on the server. With [keepUpload] a model on its way goes on, for the next run that needs it.
+  void stop(SliceRun run, {bool keepUpload = false}) {
     if (run._stopped) return;
     run._stopped = true;
-    if (run._sending case final sending? when !sending.isCompleted) sending.complete();
+    if (run._upload case final upload?) {
+      upload.users.remove(run);
+      if (!keepUpload) dropUploads();
+    }
     forget(run.jobId);
     run.jobId = null;
   }
+
+  /// Aborts whatever is being sent that no run waits for any more. Whoever needs it next sends it anew.
+  void dropUploads() => _uploads.removeWhere((_, upload) {
+        if (upload.users.isNotEmpty) return false;
+        if (!upload.abort.isCompleted) upload.abort.complete();
+        return true;
+      });
 
   void forget(String? jobId) {
     if (jobId != null) _forgetting = Future.wait([_forgetting, api.deleteJob(jobId).then((_) {}, onError: (_) {})]);

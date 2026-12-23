@@ -1,5 +1,6 @@
 """Slicing for real, with OrcaSlicer. Skipped where it is not installed (`backend/install_orca.sh`), unless DIDSA_REQUIRE_SLICER=1 (CI)."""
 
+import json
 import math
 import os
 import re
@@ -91,6 +92,38 @@ def test_the_bracket_as_measured():
     print(f"SLICED the bracket with supports in {time.monotonic() - started:.1f} s")
     assert result["seconds"] == pytest.approx(9582, rel=0.03) and result["grams"] == pytest.approx(19.30, rel=0.03)
     assert result["supports_needed"] is False
+
+
+LADDERS = json.loads((BRACKET.parent / "ladders.json").read_text())  # written by client/test/slicer_ladder_test.dart
+
+
+@pytest.mark.parametrize("known", LADDERS, ids=lambda known: known["printer"])
+def test_the_time_sliders_stops_are_accepted(known):
+    """The app works the stops out from these figures, so they must be what the server still gives."""
+    p = named("/slicer/printers", known["printer"])["id"]
+    printer = client.get(f"/slicer/printers/{p}").json()
+    order = {"printer": p, "filament": named(f"/slicer/printers/{p}/filaments", known["filament"])["id"], "quality": printer["default_quality"]}
+    assert client.get("/slicer/defaults", params=order).json() == known["defaults"] and printer["nozzle_mm"] == known["nozzle_mm"]
+    model = send(stl(box()))
+    middle = [(min(q[i] for q in printer["outline"]) + max(q[i] for q in printer["outline"])) / 2 for i in (0, 1)]
+    slicer = router.get_slicer()
+    for name, stops in known["ladders"].items():
+        assert len(stops) >= 5, name
+        for stop in stops:
+            slicer.prepare({**order, "settings": stop, "items": [{"model_id": model, "matrix": at(*middle)}]})  # raises when refused
+
+
+@pytest.mark.parametrize("shape", ["bracket", "cube"])
+@pytest.mark.parametrize("name", LADDERS[0]["ladders"])
+def test_every_stop_is_quicker_than_the_one_before(name, shape):
+    """And the ladder that saves plastic never takes more of it on the way."""
+    data = BRACKET.read_bytes() if shape == "bracket" else stl(box(12, 12, 12))
+    done = [slice_it(stop, data=data)[0] for stop in LADDERS[0]["ladders"][name]]
+    times, grams = [d["seconds"] for d in done], [d["grams"] for d in done]
+    print(f"\nLADDER {name}, {shape}: {[round(t / 60, 1) for t in times]} min, {grams} g")
+    assert all(b < a for a, b in zip(times, times[1:])), times
+    if name == "leastPlastic":
+        assert all(b <= a for a, b in zip(grams, grams[1:])), grams
 
 
 def config(gcode: str, key: str) -> str:

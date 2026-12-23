@@ -8,6 +8,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
@@ -18,15 +19,20 @@ import '../mesh_viewer/mesh_viewer_preferences.dart';
 import 'part_placement.dart';
 import 'plate_geometry.dart';
 import 'print_warnings.dart';
+import 'slice_ahead.dart';
 import 'slice_runner.dart';
 import 'slicer_api.dart';
 import 'slicer_files.dart';
 import 'slicer_format.dart';
 import 'slicer_part.dart';
 import 'slicer_store.dart';
+import 'time_ladder.dart';
 import 'ways_up.dart';
 
-export 'slice_runner.dart' show SlicePhase;
+export 'slice_runner.dart' show SlicePhase, kMostSentUnasked;
+
+/// A stop of the time slider as shown. [seconds] is from a real slice when [real], otherwise worked out from others, or not known yet.
+typedef TimeStop = ({LadderStop stop, double? seconds, bool real, WarningLevel? level});
 
 /// Printers the owner has printed on and is happy with. All others say "Not tested by us".
 const Set<String> kTestedPrinters = {'Creality Ender-3 V2 Neo 0.4 nozzle'};
@@ -103,18 +109,25 @@ class SlicerController extends ChangeNotifier {
     SlicerStore? store,
     Duration pollEvery = const Duration(milliseconds: 700),
     Duration patience = const Duration(minutes: 2),
+    Duration pause = const Duration(milliseconds: 500),
+    Duration bigFrom = const Duration(seconds: 10),
     ModelLoader? loader,
     Future<Directory> Function()? temporaryFolder,
   })  : store = store ?? SlicerStore(),
         _runner = SliceRunner(api, pollEvery: pollEvery, patience: patience),
         _loader = loader ?? loadModel,
-        _temporaryFolder = temporaryFolder ?? getTemporaryDirectory;
+        _temporaryFolder = temporaryFolder ?? getTemporaryDirectory {
+    _ahead = SliceAhead(_runner, onChange: _notify, pause: pause, bigFrom: bigFrom);
+  }
 
   final SlicerApi api;
   final SlicerStore store;
   final SliceRunner _runner;
   final ModelLoader _loader;
   final Future<Directory> Function() _temporaryFolder;
+
+  /// The time slider's slices, and every finished one.
+  late final SliceAhead _ahead;
 
   bool _disposed = false;
   Future<Directory>? _folder;
@@ -174,6 +187,8 @@ class SlicerController extends ChangeNotifier {
     final saved = store.choice;
     final known = printers.any((p) => p.id == saved.printer);
     _changed = known ? Map.of(saved.changed) : {};
+    _rung = known ? saved.rung.clamp(kSlowestRung, kFastestRung) : 0;
+    _priority = PrintPriority.values.where((p) => p.name == saved.matters).firstOrNull ?? PrintPriority.balanced;
     await _choose((printer: known ? saved.printer! : printers.first.id, filament: saved.filament, quality: known ? saved.quality : null), restoring: known);
   }
 
@@ -270,15 +285,28 @@ class SlicerController extends ChangeNotifier {
 
   // ---------------------------------------------------------------------------------------------- settings
 
+  /// What the user set by hand. One that the time slider moves ([kLadderSettings]) is locked by being here, also at its usual value.
   Map<String, Object> _changed = {};
 
-  /// Every setting as it will be sent.
-  Map<String, Object> get settings => {...?_setup?.defaults.settings, ..._changed};
+  /// Every setting as it will be sent: the profile's, what the slider makes of them, and what was set by hand.
+  Map<String, Object> get settings => _settingsAt(_stop);
+  Map<String, Object> _settingsAt(LadderStop? stop) => {...?_setup?.defaults.settings, ...?stop?.settings, ..._changed};
 
-  Object? setting(String name) => _changed[name] ?? defaultFor(name);
+  Object? setting(String name) => _changed[name] ?? _stop?.settings[name] ?? defaultFor(name);
   double number(String name) => (setting(name) as num?)?.toDouble() ?? 0;
   Object? defaultFor(String name) => _setup?.defaults.settings[name];
-  bool isChanged(String name) => _changed.containsKey(name);
+
+
+  /// Not as the printer's profile has it, by hand or by the slider.
+  bool isChanged(String name) => _setup != null && setting(name) != defaultFor(name);
+
+  /// Set by hand, so the time slider leaves it alone.
+  bool isLocked(String name) => kLadderSettings.contains(name) && _changed.containsKey(name);
+
+  /// Hands a setting back to the time slider.
+  void unlock(String name) {
+    if (isLocked(name) && _changed.remove(name) != null) _afterChange();
+  }
 
   bool get supportsOn => setting(SettingName.supports) == 'on';
 
@@ -310,15 +338,19 @@ class SlicerController extends ChangeNotifier {
   }
 
   void _put(String name, Object value) {
-    if (defaultFor(name) == value) {
+    if (defaultFor(name) == value && !kLadderSettings.contains(name)) {
       _changed.remove(name);
     } else {
       _changed[name] = value;
     }
   }
 
+  /// Back to the printer's own. That is where the slider has it, or else it is locked there.
   void resetSetting(String name) {
-    if (_changed.remove(name) != null) _afterChange();
+    if (!_changed.containsKey(name) && !isChanged(name)) return;
+    _changed.remove(name);
+    if (isChanged(name)) _changed[name] = defaultFor(name)!;
+    _afterChange();
   }
 
   /// A typed temperature belongs to its filament, and a speed or layer height to its printer and quality: carried over, 260 °C for one
@@ -337,13 +369,16 @@ class SlicerController extends ChangeNotifier {
       _changed
         ..remove(SettingName.speed)
         ..remove(SettingName.layerHeight);
+      _rung = 0;
     }
     // Also anything an older or newer app saved that this server does not have.
-    _changed.removeWhere((name, value) => now.defaults.settings[name] == null || now.defaults.settings[name] == value);
+    _changed.removeWhere((name, value) => now.defaults.settings[name] == null || (now.defaults.settings[name] == value && !kLadderSettings.contains(name)));
   }
 
   /// What is likely to go wrong with what is on the screen, the worst first.
-  List<PrintWarning> get warnings {
+  List<PrintWarning> get warnings => _warningsFor(settings, supportsNeeded);
+
+  List<PrintWarning> _warningsFor(Map<String, Object> settings, bool? supportsNeeded) {
     final setup = _setup;
     if (setup == null) return const [];
     return printWarnings(
@@ -355,6 +390,124 @@ class SlicerController extends ChangeNotifier {
       supportsNeeded: supportsNeeded,
     );
   }
+
+  // ---------------------------------------------------------------------------------------------- the time slider
+
+  int _rung = 0;
+  PrintPriority _priority = PrintPriority.balanced;
+
+  /// What matters most: which settings the slider gives up first.
+  PrintPriority get priority => _priority;
+
+  void choosePriority(PrintPriority priority) {
+    if (priority == _priority) return;
+    _priority = priority;
+    _afterChange();
+  }
+
+  /// The stops the slider has with what is locked, slowest first. One when there is nothing left to move, none without a printer.
+  List<LadderStop> get _stops {
+    final setup = _setup;
+    if (setup == null) return const [];
+    final locked = {for (final e in _changed.entries) if (kLadderSettings.contains(e.key)) e.key: e.value};
+    final now = (setup, _priority, locked);
+    if (_ladderOf case (final before, final priority, final was)? when identical(before, setup) && priority == _priority && mapEquals(was, locked)) return _ladder;
+    _ladderOf = now;
+    return _ladder = printLadder(priority: _priority, nozzleMm: setup.printer.nozzleMm, defaults: setup.defaults, locked: locked);
+  }
+
+  (_Setup, PrintPriority, Map<String, Object>)? _ladderOf;
+  List<LadderStop> _ladder = const [];
+
+  /// The stop the slider is on: its own rung, or the one that rung has become one with. That is always the next one towards the profile.
+  LadderStop? get _stop {
+    final all = _stops;
+    if (_rung <= 0) return all.where((s) => s.rung >= _rung).firstOrNull;
+    return all.where((s) => s.rung <= _rung).lastOrNull;
+  }
+
+  /// Every stop with its time and its worst warning, slowest first.
+  List<TimeStop> get timeStops {
+    final stops = _stops;
+    if (stops.isEmpty) return const [];
+    final done = [for (final stop in stops) _ahead[_what(_settingsAt(stop))]?.result];
+    final times = stopTimes(stops, {for (final (i, d) in done.indexed) if (d != null) i: d.seconds}, _setup!.defaults);
+    return [
+      for (final (i, stop) in stops.indexed)
+        (
+          stop: stop,
+          seconds: times[i],
+          real: done[i] != null,
+          level: _warningsFor(_settingsAt(stop), supportsOn ? null : done[i]?.supportsNeeded ?? supportsNeeded).firstOrNull?.level,
+        ),
+    ];
+  }
+
+  /// Which of [timeStops] the settings are at.
+  int get stopIndex => math.max(0, _stops.indexWhere((s) => identical(s, _stop)));
+
+  void chooseStop(LadderStop stop) {
+    if (stop.rung == _stop?.rung) return;
+    _rung = stop.rung;
+    _afterChange();
+  }
+
+  /// Moves to the stop nearest to [seconds], and says whether that is near enough. Null when no time is known yet.
+  TargetReach? chooseTime(double seconds) {
+    final stops = timeStops;
+    final found = stopFor(seconds, [for (final s in stops) s.seconds]);
+    if (found == null) return null;
+    chooseStop(stops[found.index].stop);
+    return found.reach;
+  }
+
+  /// Whether the server lets us slice stops before anybody asks.
+  bool get slicesAhead => _features.contains(kBackgroundFeature);
+
+  /// Whether the time of the stop chosen is being found out just now.
+  bool get timing => slicing || _ahead.slicing == _whatIsShown;
+
+  bool _cancelled = false;
+
+  /// Takes over what has been sliced already, and says what should be sliced next. Called at every change of anything.
+  void _lookAhead() {
+    if (_disposed || _setup == null) return;
+    if (slicing || dragging || saving || (_search?.running ?? false)) return _ahead.hold();
+    _showWhatIsDone();
+    final ready = stage == SlicerStage.ready && _wanted == null && parts.isNotEmpty && !opening && !tipping && misplaced.isEmpty && !_cancelled;
+    if (!slicesAhead || !ready || parts.any(waitsToBeSent)) return _ahead.want(const []);
+    final stops = _stops, at = stopIndex;
+    // The one chosen, then its neighbours. A large part takes long: only the one chosen. The first slice tells.
+    final order = [for (var i = 0; i < stops.length; i++) i]..sort((a, b) => (a - at).abs() != (b - at).abs() ? (a - at).abs() - (b - at).abs() : b - a);
+    final wanted = _ahead.big ?? true ? [settings] : [for (final i in order) _settingsAt(stops[i])];
+    _ahead.want([for (final settings in wanted) _sliceOf(settings)]);
+  }
+
+  void _showWhatIsDone() {
+    final shown = _whatIsShown, done = _ahead[shown];
+    if (done != null && _jobId != done.jobId) {
+      result = done.result;
+      _resultOf = shown;
+      _jobId = done.jobId;
+      sliceProblem = null;
+      if (!supportsOn || done.result.supportsNeeded) {
+        _supportsKnown = done.result.supportsNeeded;
+        _supportsFor = _waysUp;
+      }
+    }
+    _ahead.tidy(ground: _ground, shown: _resultOf);
+  }
+
+  SliceOf _sliceOf(Map<String, Object> settings) => SliceOf(
+        what: _what(settings),
+        ground: _ground,
+        printer: _setup!.printer.id,
+        filament: _setup!.filament.id,
+        quality: _setup!.quality.id,
+        settings: settings,
+        // As they stand now: the part may be in the user's hand, and put back again, before the order is sent.
+        items: [for (final part in parts) (part: part, rows: part.rows)],
+      );
 
   // ---------------------------------------------------------------------------------------------- parts
 
@@ -718,57 +871,59 @@ class SlicerController extends ChangeNotifier {
   bool get canSave => result != null && !outOfDate && !slicing && _wanted == null && !opening && !saving;
 
   /// Everything the finished file depends on.
-  String get _whatIsShown => jsonEncode([
+  String get _whatIsShown => _what(settings);
+  String _what(Map<String, Object> settings) => '$_ground ${_written(settings, ladder: true)}';
+
+  /// The same but for the settings the time slider moves.
+  String get _ground => jsonEncode([
         _current?.printer,
         _current?.filament,
         _current?.quality,
-        for (final name in settings.keys.toList()..sort()) [name, settings[name]],
+        _written(settings, ladder: false),
         for (final part in parts) [part.id, part.rows],
+      ]);
+
+  /// 15 and 15.0 are the same.
+  String _written(Map<String, Object> settings, {required bool ladder}) => jsonEncode([
+        for (final name in settings.keys.toList()..sort())
+          if (kLadderSettings.contains(name) == ladder) [name, switch (settings[name]) { final num n => n.toDouble(), final other => other }],
       ]);
 
   Future<void> slice() async {
     if (!canSlice) return;
-    final setup = _setup!;
-    final what = _slicingWhat = _whatIsShown;
-    final withSupports = supportsOn;
-    final waysUp = _waysUp;
-    late final SliceRun run;
-    run = _run = SliceRun(onPhase: (now) {
+    final order = _sliceOf(settings);
+    _cancelled = false;
+    // It may be on its way already, for the slider: then it is only hurried.
+    final ahead = _ahead.take(order.what);
+    final run = _run = ahead?.run ?? SliceRun();
+    void follow(SlicePhase now) {
       if (run.stopped) return;
       phase = now;
       _notify();
-    });
-    final previous = _jobId;
+    }
+
+    _slicingWhat = order.what;
     _jobId = null;
+    _resultOf = null;
     result = null;
     sliceProblem = null;
     phase = SlicePhase.sending;
+    ahead == null ? run.onPhase = follow : run.hurry(follow);
     _notify();
-    _runner.forget(previous);
     try {
-      final done = await _runner.slice(
-        run,
-        printer: setup.printer.id,
-        filament: setup.filament.id,
-        quality: setup.quality.id,
-        settings: settings,
-        // Taken now: the part may be in the user's hand, and put back again, before the order is sent.
-        items: [for (final part in parts) (part: part, rows: part.rows)],
-      );
+      final done = await (ahead?.result ??
+          _runner.slice(run, printer: order.printer, filament: order.filament, quality: order.quality, settings: order.settings, items: order.items));
       if (run.stopped) return;
-      result = done;
-      _resultOf = what;
-      if (!withSupports || done.supportsNeeded) {
-        _supportsKnown = done.supportsNeeded;
-        _supportsFor = waysUp;
-      }
+      _ahead.keep(order, done, run.jobId!, took: run.took);
     } on SliceStopped {
       return;
     } on SlicerApiException catch (e) {
       if (run.stopped) return;
       sliceProblem = e;
+      // It may still be running, if it was the connection that failed.
+      _runner.forget(run.jobId);
+      _cancelled = true;
     }
-    _jobId = run.jobId;
     phase = SlicePhase.idle;
     _notify();
   }
@@ -777,6 +932,7 @@ class SlicerController extends ChangeNotifier {
   void cancel() {
     if (!slicing) return;
     _stopSlice();
+    _cancelled = true;
     _notify();
   }
 
@@ -788,11 +944,12 @@ class SlicerController extends ChangeNotifier {
   /// After any change to what would be printed: remembers it, and stops a slice of what it was before.
   void _afterChange() {
     sliceProblem = null;
+    _cancelled = false;
     _check();
     if (slicing && _slicingWhat != _whatIsShown) _stopSlice();
     final now = _current;
     if (now != null) {
-      unawaited(store.setChoice(SlicerChoice(printer: now.printer, filament: now.filament, quality: now.quality, changed: _changed)));
+      unawaited(store.setChoice(SlicerChoice(printer: now.printer, filament: now.filament, quality: now.quality, changed: _changed, rung: _rung, matters: _priority.name)));
     }
     _notify();
   }
@@ -815,6 +972,7 @@ class SlicerController extends ChangeNotifier {
     final part = _partToTurn, setup = _setup;
     if (part == null || setup == null || !canFindWaysUp) return null;
     _search?.stop();
+    _ahead.hold();
     return _search = WaysUpSearch(
       runner: _runner,
       part: part,
@@ -824,6 +982,7 @@ class SlicerController extends ChangeNotifier {
       settings: settings,
       now: part.problem == null ? part.placement : null,
       stand: (matrix) => _standAs(part, matrix),
+      onOver: () => scheduleMicrotask(_notify), // not at once: what shows it is just being taken down
     );
   }
 
@@ -854,10 +1013,8 @@ class SlicerController extends ChangeNotifier {
       _supportsKnown = way.supports;
       _supportsFor = _waysUp;
       if (_current == (printer: search.printer, filament: search.filament, quality: search.quality) && mapEquals(settings, search.settingsOf(way))) {
-        _runner.forget(_jobId);
-        _jobId = search.takeJob(way);
-        result = done;
-        _resultOf = _whatIsShown;
+        if (search.takeJob(way) case final job?) _ahead.keep(_sliceOf(settings), done, job, took: way.took);
+        _showWhatIsDone();
       }
     }
     toolProblem = null;
@@ -887,7 +1044,12 @@ class SlicerController extends ChangeNotifier {
       if (job == _jobId) {
         sliceProblem = e;
         // The server keeps a file for a while only. Slice is then the way on, not Save.
-        if (e.code == 'unknown_job') result = null;
+        if (e.code == 'unknown_job') {
+          if (what != null) _ahead.lose(what);
+          result = null;
+          _resultOf = null;
+          _jobId = null;
+        }
       }
     } on FileSystemException catch (e) {
       file = null;
@@ -930,7 +1092,9 @@ class SlicerController extends ChangeNotifier {
   // ----------------------------------------------------------------------------------------------
 
   void _notify() {
-    if (!_disposed) notifyListeners();
+    if (_disposed) return;
+    _lookAhead();
+    notifyListeners();
   }
 
   Future<void> _hangUp() async {
@@ -946,7 +1110,7 @@ class SlicerController extends ChangeNotifier {
   void dispose() {
     _stopSlice();
     _search?.stop();
-    _runner.forget(_jobId);
+    _ahead.close();
     _disposed = true;
     unawaited(_hangUp());
     super.dispose();

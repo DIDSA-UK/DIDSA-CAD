@@ -44,6 +44,13 @@ class FakeSlicer {
 
   /// What a slice of an order comes to, instead of [seconds] and [supportsNeeded].
   ({int seconds, bool supportsNeeded}) Function(Map<String, dynamic> order)? sliced;
+
+  /// Why an order cannot be sliced: a code for its job to end with, or null.
+  String? Function(Map<String, dynamic> order)? fails;
+
+  /// Somebody else's jobs wait: those in the background do not get their turn.
+  bool busy = false;
+  final List<String> hurried = [];
   bool supportsNeeded = false;
   String check = 'passed';
   int seconds = 9600;
@@ -125,17 +132,25 @@ class FakeSlicer {
       case ('POST', 'orient'):
         if (!knownModels.contains((jsonDecode(request.body) as Map)['model_id'])) return refusal('model_expired', message: 'Gone.', status: 404);
         return json({'candidates': waysUp});
-      case ('POST', 'jobs'):
+      case ('POST', 'jobs') when parts.length == 1:
         final order = jsonDecode(request.body) as Map<String, dynamic>;
         for (final item in order['items'] as List) {
           if (!knownModels.contains((item as Map)['model_id'])) return refusal('model_expired', message: 'Gone.', field: 'items[0]', status: 404);
         }
         orders.add(order);
         return json({'job_id': 'job-${orders.length}'});
+      case ('POST', 'jobs') when parts.length == 3:
+        hurried.add(parts[1]);
+        return http.Response('', 204);
       case ('GET', 'jobs') when parts.length == 2:
+        final wanted = orders[int.parse(parts[1].split('-').last) - 1];
+        if (busy && wanted['background'] == true && !hurried.contains(parts[1])) return json({'state': 'queued', 'error': null, 'result': null});
         final asked = _asked[parts[1]] = (_asked[parts[1]] ?? 0) + 1;
         if (asked <= runsFor) return json({'state': asked == 1 ? 'queued' : 'running', 'error': null, 'result': null});
-        final came = sliced?.call(orders[int.parse(parts[1].split('-').last) - 1]) ?? (seconds: seconds, supportsNeeded: supportsNeeded);
+        if (fails?.call(wanted) case final code?) {
+          return json({'state': 'failed', 'error': {'code': code, 'message': 'No.', 'field': null}, 'result': null});
+        }
+        final came = sliced?.call(wanted) ?? (seconds: seconds, supportsNeeded: supportsNeeded);
         return json({
           'state': 'done',
           'error': null,
@@ -207,10 +222,12 @@ Future<void> useFakeServer({Map<String, Object> remembered = const {}, bool conn
 Future<LoadedModel> loadHere({required String path, required String name, required String extension, required ModelUnit unit, required Directory folder, required int maxDrawnTriangles}) async =>
     loadModelHere(path: path, name: name, extension: extension, unit: unit, folder: folder, maxDrawnTriangles: maxDrawnTriangles);
 
-SlicerController controllerFor(FakeSlicer server, Directory folder, {Duration pollEvery = Duration.zero, Duration patience = Duration.zero}) => SlicerController(
+SlicerController controllerFor(FakeSlicer server, Directory folder, {Duration pollEvery = Duration.zero, Duration patience = Duration.zero, Duration pause = Duration.zero, Duration bigFrom = const Duration(seconds: 10), ModelLoader loader = loadHere}) => SlicerController(
       api: SlicerApi(httpClient: server.client),
       pollEvery: pollEvery,
       patience: patience,
-      loader: loadHere,
+      pause: pause,
+      bigFrom: bigFrom,
+      loader: loader,
       temporaryFolder: () async => folder,
     );

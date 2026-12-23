@@ -4734,3 +4734,10 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - `slice_runner.dart` holds what one slice takes, moved out of the controller. `/slicer/defaults` gained `max_flow_mm3_s`.
 - Tests: `slicer_warnings_test`, and more in `slicer_controller_test` and `slicer_screen_test`. The real screen was run against a real backend with Orca. Picture: `docs/slicer-ux/built/warnings-and-ways-up.png`.
 - Open: whether the limits are right, which only prints can tell; not run on a phone or Windows.
+
+## 2026-12-23 — The print time slider (slicer session C2)
+
+- One slider from faster to finer with a real time at every stop, sliced in the background; "What matters most" picks one of four ladders (`time_ladder.dart`). Setting something by hand locks it; tap the time to type a target.
+- The backend takes `background: true` on `POST /slicer/jobs`: such a job gives way to anyone's ordinary one. The request now answers at once, and parts are checked in the job.
+- Tests: `slicer_ladder_test`, `slicer_ahead_test`, more in `slicer_screen_test` and `test_slicer_api.py`; `test_slicer_orca.py` slices every ladder with the real Orca. Against a real backend on a 4-core cloud PC the bracket had eight real times after 23 s, and a second app's slice went first.
+- Open: how long it takes on a Pi, and prints at any stop but the middle; not run on a phone or Windows. On a small phone with large text little of the settings strip shows, slider included.

@@ -6,6 +6,7 @@ Numpy works through the file in pieces, because a model may have 4 million trian
 import math
 import os
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -283,11 +284,12 @@ class Placed:
     high: np.ndarray
 
 
-def check_place(path: Path, matrix: np.ndarray, printer, where: str) -> Placed:
+def check_place(path: Path, matrix: np.ndarray, printer, where: str, tick: Callable[[], None] = lambda: None) -> Placed:
     """The part, moved by `matrix`, is on the plate, off the excluded areas and not too tall."""
     low, high = np.full(3, np.inf), np.full(3, -np.inf)
     off = SlicerError("off_plate", "The part does not fit on the plate where it is.", where)
     for v in moved(path, matrix):
+        tick()
         low, high = np.minimum(low, v.min((0, 1))), np.maximum(high, v.max((0, 1)))
         if not within(printer.outline, v[..., 0].ravel(), v[..., 1].ravel()).all():
             raise off
@@ -306,13 +308,14 @@ def moved(path: Path, matrix: np.ndarray):
         yield v @ matrix[:, :3].T + matrix[:, 3]
 
 
-def write_moved(path: Path, matrix: np.ndarray, target: Path) -> None:
+def write_moved(path: Path, matrix: np.ndarray, target: Path, tick: Callable[[], None] = lambda: None) -> None:
     mirrored = np.linalg.det(matrix[:, :3]) < 0
     with open(path, "rb") as f:
         head = bytes(80) + f.read(HEADER)[80:]
     with open(target, "wb") as out:
         out.write(head)
         for v in moved(path, matrix):
+            tick()
             piece = np.zeros(len(v), TRIANGLE)
             # Orca works the normals out itself. Minus zero has a byte over 127 in it, and without one near the start Orca takes the file for
             # text and cannot read it, which happened to plain boxes in some places on the plate.

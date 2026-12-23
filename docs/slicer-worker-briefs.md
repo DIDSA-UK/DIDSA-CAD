@@ -12,7 +12,7 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **B1** | Slicer tile and screen, one part on the plate, save, About and credits | Strongest, high | New screen and a new 3D view | DIDSA-CAD | A merged | Merged, #500 (23 Dec 2026) |
 | **B2** | Moving, turning and laying the part flat | Strongest, medium | Touch controls: feel and edge cases | DIDSA-CAD | B1 merged | Merged, #506 (23 Dec 2026) |
 | **C1** | Warnings, and better ways up | Strongest, medium | Rules in one table, but judgement in the wording | DIDSA-CAD | B2 and D1 merged | Merged, #508 (23 Dec 2026) |
-| **C2** | The print time slider | Strongest, high | Background slicing on a server other people use | DIDSA-CAD | C1 merged | Started 23 Dec 2026 |
+| **C2** | The print time slider | Strongest, high | Background slicing on a server other people use | DIDSA-CAD | C1 merged | Built, #511 (23 Dec 2026) |
 | **D2** | Several parts on the plate: copies, grids, Arrange, size, more plates | Strongest, high | Many parts, many states, undo across all of it | DIDSA-CAD | C2 merged | Not started |
 | **D3** | Send to slicer from 3D modelling and the mesh viewer; Update; saved plates | Strongest, high | Touches `part_screen.dart` | DIDSA-CAD | D2 merged | Not started |
 | **G1** | All settings, and your own printers and filaments | Strongest, high | More settings reach the slicer; limits and start code are safety | DIDSA-CAD | D3 and the stage review | Not started |
@@ -110,6 +110,15 @@ out lumpy in the first print; damp filament or this speed, not known which.
 - **With several parts,** Best way up works on the selected one alone, and its result is not used as the plate's. D2 must then check for overlaps after a way up is chosen.
 - **For G:** leaving supports out of small sideways holes, and keeping supports off the part itself, need new settings in the API. C1 did not add them.
 
+**Built by C2,** 23 Dec 2026, for D2, G and F:
+
+- **`time_ladder.dart`** is the whole ladder, with no network or state: `printLadder()` gives the stops, `stopTimes()` the times between the ones sliced, `stopFor()` a typed time. Along a ladder each setting moves one way only, so locks never put the times out of order.
+- **`SliceAhead`** (`slice_ahead.dart`) slices the stops and keeps what is finished, up to 40 slices. `SlicerController._lookAhead()` tells it what is wanted, from `_notify()`: **every change of state must go through `_notify()`**, or the slider shows old times.
+- **What a time belongs to** is everything but the four settings a ladder moves: printer, filament, quality, the other settings, and every part with where it stands. So several parts on one plate need nothing new (D2), and a new setting (G) makes the times start again by itself.
+- **Parts of more than 400,000 triangles in the file (20 MB) are not sent until Slice is tapped** (`kMostSentUnasked`): sending them unasked could cost someone on mobile data.
+- **A finished slice of what is on the screen is the result,** without a tap. Save then stands where Slice was, so it takes no tap for its first 0.6 s.
+- **For F:** the ladder works offline as it is. A phone's own slicer needs a runner shaped like `SliceRunner`; whether it should slice ahead on battery is F's to decide.
+
 **Ready-made pieces:** `backend/tests/data/slicer/bracket.stl` is the test bracket (60 x 40 x 40 mm, 1,070 triangles, has an overhang). `backend/install_orca.sh` installs Orca on an Ubuntu 24.04 cloud session. Supports off: 1 h 38, 15.2 g.
 Supports on: 2 h 40, 19.3 g.
 
@@ -125,9 +134,10 @@ Every `id` is safe to put in an address as it is (Orca's own names have spaces, 
 | `GET /slicer/printers` | `[{id, maker, name, nozzle_mm, checked}]`. `checked: false` means its start code hides steps we cannot check: it does not home or wait for the nozzle itself, or it also calls a macro (509 of 989) **(A)**. |
 | `GET /slicer/printers/{id}` | `{id, maker, name, nozzle_mm, outline: [[x,y]...], excluded: [[[x,y]...]...], height_mm, max_nozzle_c, max_bed_c, limits_confirmed, qualities: [{id, name, layer_height_mm}], default_quality}` |
 | `GET /slicer/printers/{id}/filaments` | `[{id, name, type, nozzle_low_c, nozzle_high_c}]`, only those within the printer's limits |
-| `GET /slicer/defaults?printer=&filament=&quality=` | `{settings: {...every setting below}, wall_line_mm, filament_g_cm3, max_flow_mm3_s}`. The last is the most plastic a second the filament's profile allows, or null **(C1)**. An older server leaves it out. |
+| `GET /slicer/defaults?printer=&filament=&quality=` | `{settings: {...every setting below}, wall_line_mm, filament_g_cm3, max_flow_mm3_s, max_speed_mm_s}`. `max_flow_mm3_s` is the most plastic a second the filament's profile allows **(C1)**, `max_speed_mm_s` the highest speed `POST /slicer/jobs` takes for this printer **(C2)**. Either can be null, and an older server leaves it out. |
 | `POST /slicer/models` | Body: a raw STL in millimetres. Answer: `{model_id, triangles, size_mm: [x,y,z], closed}`. Kept in a temporary folder for an hour after last use. 404 afterwards: send it again. Up to 200 MB (about 4 million triangles), otherwise `too_large`. Text STL is read too **(A)**. |
-| `POST /slicer/jobs` | `{printer, filament, quality, settings, items: [{model_id, matrix}]}` gives `{job_id}`. `matrix`: 12 numbers, the first three rows of a 4x4, row by row, from model to plate millimetres. The part must stand on the plate (lowest point at 0, within 0.05 mm) **(A)**: Orca would drop it there by itself. Settings left out take their defaults. Up to 50 parts. |
+| `POST /slicer/jobs` | `{printer, filament, quality, settings, items: [{model_id, matrix}]}` gives `{job_id}`. `matrix`: 12 numbers, the first three rows of a 4x4, row by row, from model to plate millimetres. The part must stand on the plate (lowest point at 0, within 0.05 mm) **(A)**: Orca would drop it there by itself. Settings left out take their defaults. Up to 50 parts. **(C2)** It answers at once: where the parts stand is checked in the job, so `off_plate`, `too_tall`, `overlap` and a part that does not stand on the plate now come from `GET /slicer/jobs/{id}`. `background: true`: see below. |
+| `POST /slicer/jobs/{id}/hurry` | **(C2)** Turns a background job into an ordinary one, whether it is waiting or running. 204, also when it already is one or has finished. `queue_full` when 10 ordinary jobs wait. |
 | `GET /slicer/jobs/{id}` | `{state: queued\|running\|done\|failed\|cancelled, error, result}`. `result`: `{seconds, grams, filament_mm, layers, gcode_bytes, supports_needed, check: passed\|partial}`. `partial` also comes from some printers with `checked: true` whose own code moves beside the plate **(A)**. |
 | `GET /slicer/jobs/{id}/gcode` | The file |
 | `DELETE /slicer/jobs/{id}` | Cancels it if it is waiting or running, and deletes its files. Answers 204. A cancelled job still answers `cancelled` for an hour; a finished one is then `unknown_job` **(A)**. |
@@ -141,6 +151,9 @@ Every `id` is safe to put in an address as it is (Orca's own names have spaces, 
 | `POST /slicer/orient` | `{printer, model_id}` gives `{candidates: [{matrix, note}]}`: up to 4 ways up worth trying, best guess first, each standing in the middle of the plate. It does not slice them: the app does, and compares the times. `note` is a few words for the user. The list is empty when no way up fits. |
 
 **Added by C1:** error code `empty_layer`: a height with nothing in it to print, which supports may fill. It was `slicer_failed` before.
+
+**Added by C2: slicing ahead.** `background: true` on `POST /slicer/jobs` is for slices nobody has asked for yet. Such a job runs only when no ordinary one waits; it is stopped, and later started afresh, when one arrives. At most 8 wait per server, for all apps
+together; the next gets `queue_full`, which the app keeps to itself and tries again later. `/health` lists `slicer.background` when the server knows the field. **Without that, never send it:** an older server ignores the field and runs the job as an ordinary one.
 
 **Error codes added by D1:** `overlap` (`field` is one part, the message names both), `not_solid` (a surface body, `field` is `bodies[0]`), `unknown_body`.
 Overlap is judged on the real outlines from above: always refused at 0.1 mm, never below 0.05. `/health` lists `slicer.send` when these three are there.
@@ -352,7 +365,7 @@ stops getting faster at about 150 mm/s. Speed is red from 2.5 times the profile'
 2. **Real times.** Stops are sliced in the background, the nearest first, and kept for as long as nothing else changes. Until then a stop shows "about", worked out from the ones already sliced. A big part (its first slice took over 10 s) slices only
    the stop chosen.
 3. **The queue must stay free for people.** It holds 10 jobs, one running at a time, for everybody. Add `background: true` to `POST /slicer/jobs`: such a job runs only when nothing else waits, gives way (stopped and tried again later) when a normal
-   one arrives, and at most 8 may wait per server. Slicing the same thing the user then asks for must not be done twice. An older server has no such field, and answers it with `bad_request`: then slice only the stop chosen. Check that first.
+   one arrives, and at most 8 may wait per server. Slicing the same thing the user then asks for must not be done twice. An older server has no such field: then slice only the stop chosen. Check that first. **(Corrected by C2:** by its code, it does not answer `bad_request` but ignores the field, so the app looks for `slicer.background` in `/health`.)
 4. **Answer `POST /slicer/jobs` at once.** Today the server checks every triangle first (10.7 s for 4 million, on a PC), and if the connection drops meanwhile the app never learns the job's id and cannot stop it. Check the model inside the job
    instead; the same error codes then come from the job. The app already reads errors from both places: confirm it.
 5. **The track is coloured** by C1's worst warning at each stop, with a mark as well as a colour.
@@ -746,6 +759,8 @@ merged or is stuck.
 |---|---|
 | Does the Ender's own manual give a highest nozzle and bed temperature? A used a seller's sheet, not Creality's own page. | Keep A's limits |
 | Are the warnings' limits fair (C1)? Most are our guesses: `WarningLimits`, at the top of `client/lib/slicer/print_warnings.dart`. Speed warns from 1.3 times the profile's, and is red from 2.5 times. | One table, marked provisional |
+| Parts up to 20 MB are sent to your server and sliced as soon as they stand on the plate, without tapping Slice, so that the slider has real times (C2). All right, also on mobile data? | Yes; bigger parts wait for Slice |
+| Are the slider's steps right (C2)? Three slower, the printer's own in the middle, four faster; never more than twice its own speed. Only prints can tell: `_ladders` in `client/lib/slicer/time_ladder.dart`. | Keep them |
 | Which of your printers have a box round them? ABS, ASA, nylon and PC are red only on the Ender, which we know is open; elsewhere the app says "if your printer is open" (C1). | Keep it |
 | Bodies hidden in the 3D view are sent to the slicer too, as in every export (D1). Should the app leave them unticked? | D2 leaves them unticked, with a way to tick them |
 | After moving to another server, the headset code still carries the old server's storage address and its key, with a warning on screen (H1). Leave it out instead? | Included, with the warning |

@@ -92,6 +92,11 @@ def wall_line_mm(process: dict, nozzle_mm: float) -> float:
     return round((width("outer_wall_line_width") + width("inner_wall_line_width")) / 2, 3)
 
 
+def fastest_mm_s(machine: dict, base: Settings) -> float:
+    """The most `speed_mm_s` may be."""
+    return max(number(machine.get("machine_max_speed_x")) or 500, base.speed_mm_s)
+
+
 def read(given, base: Settings, printer, machine: dict) -> Settings:
     """The client's settings, checked, over the defaults."""
     if not isinstance(given, dict):
@@ -101,10 +106,9 @@ def read(given, base: Settings, printer, machine: dict) -> Settings:
         if name not in known:
             raise SlicerError("unknown_setting", "The slicer does not have one of these settings.", str(name)[:60])
 
-    fastest = number(machine.get("machine_max_speed_x")) or 500
     ranges = {
         "layer_height_mm": (min(0.04, base.layer_height_mm), max(round(printer.nozzle_mm * 0.8, 3), base.layer_height_mm), "mm"),
-        "speed_mm_s": (min(5, base.speed_mm_s), max(fastest, base.speed_mm_s), "mm/s"),
+        "speed_mm_s": (min(5, base.speed_mm_s), fastest_mm_s(machine, base), "mm/s"),
         "walls": (1, 10, "walls"),
         "infill_percent": (0, 100, "%"),
         "nozzle_c": (COLDEST_NOZZLE_C, printer.limits.max_nozzle_c, "C"),

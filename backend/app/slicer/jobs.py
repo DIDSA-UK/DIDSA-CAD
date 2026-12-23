@@ -1,5 +1,8 @@
 """The slicer's queue and files: one job runs at a time, up to ten wait, and everything is gone an hour after it was last used.
 
+Jobs nobody is waiting for (`background`) have a queue of their own. One runs only while no other job waits, and is stopped, to start again
+later, as soon as one does.
+
 One background thread runs the jobs and clears up. It is started when first needed. All of it is lost at a restart, files included.
 """
 
@@ -28,6 +31,7 @@ log = logging.getLogger(__name__)
 
 KEEP_S = 3600.0
 MAX_WAITING = 10
+MAX_BEHIND = 8  # background jobs waiting
 MAX_PARTS = arrange.MOST_ON_PLATE
 MAX_ARRANGED = 200  # parts on all the plates together
 MAX_GAP_MM = 100
@@ -64,7 +68,12 @@ class Job:
     error: dict | None = None
     result: dict | None = None
     used: float = 0.0
+    background: bool = False
     cancel: threading.Event = field(default_factory=threading.Event)
+    give_way: threading.Event = field(default_factory=threading.Event)
+
+    def stopped(self) -> bool:
+        return self.cancel.is_set() or self.give_way.is_set()
 
     @property
     def gcode(self) -> Path:
@@ -73,11 +82,12 @@ class Job:
 
 @dataclass(frozen=True)
 class Order:
-    """A request for a job that has passed every check before slicing."""
+    """A request for a job that has passed every check that takes no time. Where the parts stand is checked in the job."""
 
     printer: Printer
     profiles: settings.Profiles
     parts: list
+    background: bool = False
 
 
 def chosen_profiles(library: Library, printer: Printer, filament: Filament, quality: Quality) -> settings.Profiles:
@@ -103,6 +113,7 @@ class Slicer:
         self._models: dict[str, Model] = {}
         self._jobs: dict[str, Job] = {}
         self._waiting: deque[Job] = deque()
+        self._behind: deque[Job] = deque()  # background jobs
         self._running: Job | None = None
         self._thread: threading.Thread | None = None
         self._closed = False
@@ -264,7 +275,7 @@ class Slicer:
     # --- jobs ---
 
     def prepare(self, request) -> Order:
-        """Every check that can be made before slicing. Raises SlicerError."""
+        """Every check that can be made at once. Raises SlicerError."""
         if not isinstance(request, dict):
             raise SlicerError("bad_request", "The request is not in a form the slicer can read.")
         printer = self.library.printer(request.get("printer"))
@@ -279,12 +290,7 @@ class Slicer:
             raise SlicerError("bad_request", "There is nothing on the plate to slice.", "items")
         if len(items) > MAX_PARTS:
             raise SlicerError("too_large", f"No more than {MAX_PARTS} parts can be sliced at once.", "items")
-        deadline, parts = time.monotonic() + self.quick_limit, []
-
-        def tick() -> None:
-            if time.monotonic() > deadline:
-                raise engine.timed_out()
-
+        parts = []
         for i, item in enumerate(items):
             where = f"items[{i}]"
             if not isinstance(item, dict):
@@ -293,20 +299,13 @@ class Slicer:
         if sum(m.info.triangles for m, _ in parts) * models.TRIANGLE.itemsize > MAX_MODEL_BYTES:
             raise SlicerError("too_large", "The parts have too much detail to slice together.", "items")
 
-        room, placed = _skirt_mm(ready.process), []
-        for i, (model, matrix) in enumerate(parts):
+        for i, (model, _) in enumerate(parts):
             if not model.info.closed:
                 raise SlicerError("mesh_open", "The model has holes in its surface, so the slicer cannot tell inside from outside.", f"items[{i}]")
-            try:
-                placed.append(models.check_place(model.path, matrix, printer, f"items[{i}]"))
-            except FileNotFoundError:
-                raise _expired(f"items[{i}]") from None
-        _refuse_overlaps(parts, placed, [f"items[{i}]" for i in range(len(parts))], tick)
-        everything = models.Placed(np.min([p.low for p in placed], 0), np.max([p.high for p in placed], 0))
-        if room and not _has_room(printer, everything, room):
-            # The line Orca draws round all the parts first would leave the plate or cross an area kept clear, though the parts themselves fit.
-            ready.process["skirt_loops"] = "0"
-        return Order(printer, ready, parts)
+        background = request.get("background", False)
+        if not isinstance(background, bool):
+            raise SlicerError("bad_request", "The request is not in a form the slicer can read.", "background")
+        return Order(printer, ready, parts, background)
 
     def arrange(self, request) -> list[dict]:
         """Places for all the parts, on as many plates as they need. Those marked `keep` stay where they are, on the first."""
@@ -332,7 +331,7 @@ class Slicer:
 
     def _arrange(self, printer: Printer, gap: float, parts: list, keep: list, fields: list, deadline: float, tick: Callable[[], None]) -> list[dict]:
         kept, others = [i for i in range(len(parts)) if keep[i]], [i for i in range(len(parts)) if not keep[i]]
-        _refuse_misplaced([parts[i] for i in kept], printer, [fields[i] for i in kept], tick)
+        _check_places([parts[i] for i in kept], printer, [fields[i] for i in kept], tick)
         if len(kept) > MAX_PARTS:
             raise SlicerError("too_large", f"No more than {MAX_PARTS} parts can stay on one plate.", "items")
         outlines = _outlines(parts, fields, tick)
@@ -355,7 +354,7 @@ class Slicer:
         def check(places: list[tuple[int, np.ndarray]]) -> None:
             for plate in range(max(p for p, _ in places) + 1):
                 here = [i for i, (p, _) in enumerate(places) if p == plate]
-                _refuse_misplaced([(parts[i][0], places[i][1]) for i in here], printer, [fields[i] for i in here], tick)
+                _check_places([(parts[i][0], places[i][1]) for i in here], printer, [fields[i] for i in here], tick)
 
         places = None
         if others and not kept and gap >= arrange.ORCA_GAP_MM:
@@ -439,20 +438,42 @@ class Slicer:
     def submit(self, order: Order) -> Job:
         root = self.root
         with self._lock:
-            if len(self._waiting) >= MAX_WAITING:
-                raise SlicerError("queue_full", "The server has a lot to slice already. Try again in a few minutes.")
+            queue, most = (self._behind, MAX_BEHIND) if order.background else (self._waiting, MAX_WAITING)
+            if len(queue) >= most:
+                raise _queue_full()
             for i, (model, _) in enumerate(order.parts):
                 if model.id not in self._models:
                     raise _expired(f"items[{i}]")
             job_id = uuid.uuid4().hex
-            job = Job(job_id, root / f"job-{job_id}", order.printer, order.profiles, order.parts, used=self.clock())
+            job = Job(job_id, root / f"job-{job_id}", order.printer, order.profiles, order.parts, used=self.clock(), background=order.background)
             for model, _ in job.parts:
                 model.jobs += 1
             self._jobs[job_id] = job
-            self._waiting.append(job)
+            queue.append(job)
+            self._make_way()
             self._start_thread()
             self._lock.notify_all()
             return job
+
+    def _make_way(self) -> None:
+        """Stops a running background job when another job waits."""
+        if self._waiting and self._running and self._running.background:
+            self._running.give_way.set()
+
+    def hurry(self, job_id: str) -> None:
+        """Somebody is waiting for this background job now: it becomes a job like any other."""
+        with self._lock:
+            job = self.job(job_id)
+            if not job.background:
+                return
+            if job in self._behind:
+                if len(self._waiting) >= MAX_WAITING:
+                    raise _queue_full()
+                self._behind.remove(job)
+                self._waiting.append(job)
+            job.background = False  # one that is just being stopped joins the others when it has (`_do`)
+            self._make_way()
+            self._lock.notify_all()
 
     def job(self, job_id: str) -> Job:
         with self._lock:
@@ -467,7 +488,7 @@ class Slicer:
         with self._lock:
             job = self.job(job_id)
             if job.state == "queued":
-                self._waiting.remove(job)
+                (self._waiting if job in self._waiting else self._behind).remove(job)
                 self._end(job, "cancelled")
             elif job.state == "running":
                 job.cancel.set()
@@ -485,11 +506,12 @@ class Slicer:
     def _work(self) -> None:
         while True:
             with self._lock:
-                if not self._waiting and not self._closed:
+                if not self._waiting and not self._behind and not self._closed:
                     self._lock.wait(60)
                 if self._closed:
                     return
-                job = self._waiting.popleft() if self._waiting else None
+                queue = self._waiting or self._behind
+                job = queue.popleft() if queue else None
                 if job:
                     job.state, self._running = "running", job
             if job:
@@ -509,13 +531,19 @@ class Slicer:
         except SlicerError as exc:
             error = exc.body()
         except Exception as exc:  # noqa: BLE001 - whatever went wrong, the next job must still run
-            if not job.cancel.is_set():
+            if not job.stopped():
                 log.exception("slicer: a job failed")
             error = SlicerError("slicer_failed", f"Something went wrong on the server while slicing ({type(exc).__name__}).").body()
         with self._lock:
             self._running = None
             if job.cancel.is_set():
                 state, error, result = "cancelled", None, None
+            elif job.give_way.is_set() and state != "done":
+                job.give_way.clear()
+                job.state = "queued"
+                shutil.rmtree(job.folder, ignore_errors=True)
+                self._behind.appendleft(job) if job.background else self._waiting.append(job)
+                return
             self._end(job, state, error, result)
 
     def _end(self, job: Job, state: str, error: dict | None = None, result: dict | None = None) -> None:
@@ -530,21 +558,22 @@ class Slicer:
         deadline = time.monotonic() + self.time_limit
 
         def tick() -> None:
-            if job.cancel.is_set():
+            if job.stopped():
                 raise engine.Cancelled
             if time.monotonic() > deadline:
                 raise engine.timed_out()
 
+        changes = _look_over(job, tick)
         work = job.folder / "work"
         work.mkdir(parents=True)
         for kind in ("machine", "process", "filament"):
-            (work / f"{kind}.json").write_text(json.dumps(getattr(job.profiles, kind)), encoding="utf-8")
+            (work / f"{kind}.json").write_text(json.dumps(getattr(job.profiles, kind) | (changes if kind == "process" else {})), encoding="utf-8")
         files = []
         for i, (model, matrix) in enumerate(job.parts, 1):
             tick()
             files.append(work / f"part{i}.stl")
-            models.write_moved(model.path, matrix, files[-1])
-        gcode, said = engine.run(self.orca, work, files, deadline, self.memory_limit, job.cancel.is_set)
+            models.write_moved(model.path, matrix, files[-1], tick)
+        gcode, said = engine.run(self.orca, work, files, deadline, self.memory_limit, job.stopped)
         for file in files:
             file.unlink()
 
@@ -576,6 +605,22 @@ class Slicer:
 
 def _expired(where: str) -> SlicerError:
     return SlicerError("model_expired", "The server no longer has this model. Send it again.", where)
+
+
+def _queue_full() -> SlicerError:
+    return SlicerError("queue_full", "The server has a lot to slice already. Try again in a few minutes.")
+
+
+def _look_over(job: Job, tick: Callable[[], None]) -> dict:
+    """Refuses parts that do not fit where they stand, or overlap. Goes through every triangle. Gives what must change in the print settings."""
+    fields = [f"items[{i}]" for i in range(len(job.parts))]
+    placed = _check_places(job.parts, job.printer, fields, tick)
+    room = _skirt_mm(job.profiles.process)
+    everything = models.Placed(np.min([p.low for p in placed], 0), np.max([p.high for p in placed], 0))
+    if room and not _has_room(job.printer, everything, room):
+        # The line Orca draws round all the parts first would leave the plate or cross an area kept clear, though the parts themselves fit.
+        return {"skirt_loops": "0"}
+    return {}
 
 
 def _outlines(parts: list, fields: list[str], tick: Callable[[], None] = lambda: None) -> list[outline.Outline]:
@@ -612,16 +657,17 @@ def _refuse_overlaps(parts: list, placed: list[models.Placed], fields: list[str]
             raise SlicerError("overlap", f"Part {numbers[1]} overlaps part {numbers[0]}. Move them apart.", fields[b])
 
 
-def _refuse_misplaced(parts: list, printer: Printer, fields: list[str], tick: Callable[[], None]) -> None:
+def _check_places(parts: list, printer: Printer, fields: list[str], tick: Callable[[], None]) -> list[models.Placed]:
     placed = []
     for (model, matrix), where in zip(parts, fields):
         tick()
         try:
-            placed.append(models.check_place(model.path, matrix, printer, where))
+            placed.append(models.check_place(model.path, matrix, printer, where, tick))
         except FileNotFoundError:
             raise _expired(where) from None
     if len(placed) > 1:
         _refuse_overlaps(parts, placed, fields, tick)
+    return placed
 
 
 _WIDEST_AUTO_BRIM_MM = 18  # 17.2 was the most Orca gave thin towers and walls, however tall
