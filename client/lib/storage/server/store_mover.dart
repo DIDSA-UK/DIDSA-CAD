@@ -53,10 +53,13 @@ class MoveRefused extends MoveCheck {
 
 /// It is the same store, or ([question] not null) may be: then only the user can say.
 class MoveAllowed extends MoveCheck {
-  const MoveAllowed({required this.address, required this.id, this.question});
+  const MoveAllowed({required this.address, required this.id, this.ownKey = '', this.question});
 
   final String address;
   final String id;
+
+  /// The storage's own key at [address]; '' when the server's key opened it there.
+  final String ownKey;
   final String? question;
 }
 
@@ -135,7 +138,8 @@ class StoreMover {
   ///
   /// `offer`: the address "Use the server's address" would move to. Null when there is nothing to offer: no store is saved or no server is
   /// connected, the saved address is already the server's own, the server lists no store at its own address, or the saved store cannot say
-  /// which one it is. That address is not asked yet: a key of the store's own goes there only once the user presses the button.
+  /// which one it is. That address is not asked yet: a key of the store's own goes there only once the user presses the button, and only if
+  /// it is the same machine ([_ownKeyFor]).
   Future<({bool unsettled, String? offer})> look() async {
     final saved = ApiConfig.storeUrl;
     const nothing = (unsettled: false, offer: null);
@@ -161,18 +165,28 @@ class StoreMover {
     }
   }
 
+  /// The storage's own key, for the server's own address: only when the storage is on that machine already. A key made for another machine is
+  /// not sent to this one to find out (DIDSA VR: `store_settings.gd` `_own_key_for`).
+  static String _ownKeyFor(String address) {
+    String? host(String url) => Uri.tryParse(url)?.host.toLowerCase();
+    return host(address) == host(ApiConfig.storeUrl) ? ApiConfig.storeApiKey : '';
+  }
+
   /// Whether the app may go to [address] for the store it uses now. Changes nothing but what is known of the store in use: [move] does.
   Future<MoveCheck> checkMove(String address) async {
     final from = ApiConfig.storeUrl;
-    final toKey = ApiConfig.keyFor(url: address, ownKey: ApiConfig.storeApiKey);
+    final ownKey = _ownKeyFor(address);
+    final toKey = ApiConfig.keyFor(url: address, ownKey: ownKey);
     final fromKey = ApiConfig.effectiveStoreApiKey;
     final (there, here) = await (ask(address, toKey), ask(from, fromKey)).wait;
 
     if (!there.answered) {
       if (there.error is StoreAuthError) {
         return MoveRefused(
-          ApiConfig.storeApiKey.isEmpty
-              ? 'Storage at $address refused the key, so nothing was changed.'
+          ownKey.isEmpty
+              ? "Storage at $address refused the server's key, so nothing was changed."
+                  '${ApiConfig.storeApiKey.isEmpty ? '' : ' The storage key saved here is for $from, another machine, so it was not sent. If it opens this '
+                      'one too, type the address and that key under Advanced.'}'
               : "Storage at $address refused the storage key saved here, so nothing was changed. If your server now has one key for "
                   'everything, clear the key under Advanced, save, and try again.',
         );
@@ -197,7 +211,8 @@ class StoreMover {
       return MoveRefused('$from did not answer, and this app never learnt which store it was, so nothing was changed.');
     }
     if (same == _Same.another || had != target.id) {
-      return MoveRefused('Storage at $address is another one, not the one at $from, so nothing was changed.');
+      return MoveRefused('Storage at $address is another one, not the one at $from, so nothing was changed. '
+          'To use that one instead, type its address under Advanced: what was not sent from here is kept.');
     }
 
     final hidden = await _hiddenBy(address, toKey, target, ApiConfig.storeName);
@@ -205,12 +220,13 @@ class StoreMover {
     return MoveAllowed(
       address: address,
       id: target.id,
+      ownKey: ownKey,
       question: _join([if (same == _Same.unknown) _sameId(address, from), hidden.question]),
     );
   }
 
   /// Moves. Only for a [check] that was allowed, and whose question, if it had one, the user answered with yes.
-  Future<void> move(MoveAllowed check) => ApiConfig.moveStore(address: check.address, id: check.id);
+  Future<void> move(MoveAllowed check) => ApiConfig.moveStore(address: check.address, id: check.id, ownKey: check.ownKey);
 
   // ------------------------------------------------------------------------------------------ an address typed by hand
 

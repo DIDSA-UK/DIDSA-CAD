@@ -66,16 +66,18 @@ class ServerExtrasHealth {
         if (path is String && _path.hasMatch(path)) paths[extra] = path;
       }
       final address = extra.oldField == null ? null : decoded[extra.oldField];
-      if (address is String && address.trim().isNotEmpty) full[extra] = address.trim();
+      if (address is String && originOf(address) != null) full[extra] = address.trim();
     }
     return ServerExtrasHealth(listsServices: services is Map, listed: listed, paths: paths, fullAddresses: full);
   }
 
-  /// Where the server says [extra] is, for an app that reaches the server at [serverUrl] (rule 2): the old complete address first,
-  /// else the server's own address plus the path, as `ws` / `wss` for the relay and hub. Null: it does not say.
+  /// Where the server says [extra] is, for an app that reaches the server at [serverUrl] (rule 2): the server's own address plus the path,
+  /// as `ws` / `wss` for the relay and hub, because the server's key opens it there; the old complete address when the server lists no path,
+  /// or when it is at the server's own scheme, host and port too. Null: it does not say.
   String? addressOf(ServerExtra extra, String serverUrl) {
     final full = fullAddresses[extra];
-    return full != null ? withoutTrailingSlash(full) : ownAddressOf(extra, serverUrl);
+    final own = ownAddressOf(extra, serverUrl);
+    return full != null && (own == null || isAtServersOrigin(full, serverUrl)) ? withoutTrailingSlash(full) : own;
   }
 
   /// [extra] at the server's own address: [serverUrl] plus the path in `services`. Null when the server does not list it there.
@@ -123,6 +125,12 @@ String keyForExtra({
   if (isAtServersOrigin(url, serverUrl)) return serverKey.trim();
   return (previousKeys[originOf(url)] ?? '').trim();
 }
+
+/// The key to save for an extra at [url] as its own: none without an address (it would go to whatever address comes next), and none when it
+/// is the server's own key at the server's own address, which is sent there anyway ([keyForExtra]). Saved as the extra's own, that one would
+/// go on being sent after the server's key was changed.
+String ownKeyToSave({required String url, required String key, required String serverUrl, required String serverKey}) =>
+    url.trim().isEmpty || (key.trim() == serverKey.trim() && isAtServersOrigin(url, serverUrl)) ? '' : key.trim();
 
 /// Rule 7: whether an extra's address and key go into the headset pairing code. A headset given the server's address and key finds an
 /// extra of that server by itself, so one goes in only when it was typed by hand ([found] false, or a key of its own) or is elsewhere.

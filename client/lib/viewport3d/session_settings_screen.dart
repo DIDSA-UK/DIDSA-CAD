@@ -50,7 +50,11 @@ class SessionSettingsScreen extends StatefulWidget {
   static String? cloudStorageRefusal(
       RemoteStorageService? remote, ProjectRoot? root) {
     if (remote == null || root is! ServerProjectRoot) return null;
-    final waiting = remote.statusOf(root).value.toSend;
+    final status = remote.statusOf(root).value;
+    // Another store answers there: nothing can be sent until that is settled, and the Storage screen is where. The saves stay on this
+    // device under the name of their own store.
+    if (status.otherStore != null) return null;
+    final waiting = status.toSend;
     return waiting > 0
         ? 'Send or discard the waiting saves first ($waiting waiting).'
         : null;
@@ -101,6 +105,7 @@ class _SessionSettingsScreenState extends State<SessionSettingsScreen> {
     final before = (
       url: ApiConfig.storeUrl,
       key: ApiConfig.storeApiKey,
+      sent: ApiConfig.effectiveStoreApiKey,
       name: ApiConfig.storeName
     );
     await _push(
@@ -109,9 +114,11 @@ class _SessionSettingsScreenState extends State<SessionSettingsScreen> {
             httpClient: widget.httpClient,
             storageServiceFactory: widget.storageServiceFactory));
     // The Storage screen saves on its own, so the guard is held here too: a save may have been queued while it was open. If the
-    // store or key changed meanwhile, put them back. Another address of the same store (same name) strands nothing and stays.
+    // store or key changed meanwhile, put them back. Another address of the same store (same name) strands nothing and stays, with the
+    // key for it, which may be another one.
     final changed = ApiConfig.storeName != before.name ||
-        ApiConfig.storeApiKey != before.key;
+        (ApiConfig.storeUrl == before.url &&
+            ApiConfig.effectiveStoreApiKey != before.sent);
     final lateRefusal = changed
         ? SessionSettingsScreen.cloudStorageRefusal(
             widget.remote, widget.projectRoot)

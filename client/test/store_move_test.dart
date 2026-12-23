@@ -16,10 +16,12 @@ import 'package:didsa_cad_client/server_extras.dart';
 import 'package:didsa_cad_client/storage/file_cache.dart';
 import 'package:didsa_cad_client/storage/project_root.dart';
 import 'package:didsa_cad_client/storage/server/remote_storage_service.dart';
+import 'package:didsa_cad_client/storage/server/server_sync_chip.dart';
 import 'package:didsa_cad_client/storage/server/store_mover.dart';
 import 'package:didsa_cad_client/storage/server/sync_conflicts.dart';
 import 'package:didsa_cad_client/storage/server/sync_state.dart';
 import 'package:didsa_cad_client/storage/storage_service.dart';
+import 'package:didsa_cad_client/viewport3d/session_settings_screen.dart';
 
 import 'support/fake_project_store.dart';
 import 'support/fake_store_network.dart';
@@ -935,8 +937,8 @@ void main() {
       net.down.add(_old);
       await type(_new);
       await sendHere();
-      net.stores['http://third'] = store;
-      for (final address in ['http://third', _new, 'http://third']) {
+      net.stores['http://pi:9000'] = store;
+      for (final address in ['http://pi:9000', _new, 'http://pi:9000']) {
         await type(address);
         expect(await mover.leftBehind(), {_old: {'Gearbox'}}, reason: address);
       }
@@ -1243,6 +1245,231 @@ void main() {
       await mover.move(check);
       await restart();
       expect((ApiConfig.storeUrl, ApiConfig.storeName), (_new, _old));
+    });
+  });
+
+  group('another store at the address in use', () {
+    late FakeProjectStore other;
+
+    /// The same project, file name and version number in both stores: a plain "replace version 1" fits either.
+    Future<({RemoteStorageService app, ServerProjectRoot root})> opened() async {
+      for (final path in ['Part.didsa', 'Clash.didsa']) {
+        store.write('Gearbox', path, _bytes('$path, first store'));
+      }
+      other = FakeProjectStore()..createProject('Gearbox');
+      for (final path in ['Part.didsa', 'Clash.didsa']) {
+        other.write('Gearbox', path, _bytes('$path, other store'));
+      }
+      final app = newApp();
+      final root = app.rootFor('Gearbox');
+      app.beginSession(root);
+      for (final path in ['Part.didsa', 'Clash.didsa']) {
+        await read(app, root, path);
+      }
+      return (app: app, root: root);
+    }
+
+    void expectOtherUntouched() {
+      expect({for (final path in other.livePaths('Gearbox')) path: utf8.decode(other.bytesOf('Gearbox', path)!)},
+          {for (final path in ['Part.didsa', 'Clash.didsa']) path: '$path, other store'});
+      expect(other.requests.where((r) => !r.startsWith('GET ')), isEmpty);
+    }
+
+    Future<String?> cached(ServerProjectRoot root, String path) async {
+      final copy = await FileCache(cacheDirectory: Directory('${temp.path}/cache')).get(root, path);
+      return copy == null ? null : utf8.decode(copy.bytes);
+    }
+
+    test('is sent nothing and nothing is kept from it, whatever the app does; it goes on when the first one is back', () async {
+      final (:app, :root) = await opened();
+      net.stores[_old] = other;
+      expect(await read(app, root, 'Part.didsa'), 'Part.didsa, first store', reason: 'the copy on the device');
+      await app.writeFile(root, 'Part.didsa', _bytes('edit'));
+      final outcome = await app.commit(root, [FileChange(path: 'New.didsa', bytes: _bytes('new'))]);
+      expect(outcome.sent, isEmpty);
+      expect(outcome.queued, ['New.didsa']);
+      final report = await app.sync(root);
+      expect(report.error, contains('Another storage answers at $_old'));
+      expect(report.sent, isEmpty);
+      await expectLater(app.renameFile(root, 'Clash.didsa', 'Other.didsa'), throwsA(isA<StorageException>()));
+      await expectLater(app.createProject('Fresh'), throwsA(isA<StorageException>()));
+      await expectLater(app.listProjects(), throwsA(isA<StorageException>().having((e) => e.message, 'message', contains('Save and check'))));
+      expect(await app.listFiles(root), unorderedEquals(['Part.didsa', 'Clash.didsa', 'New.didsa']));
+      expectOtherUntouched();
+      expect(await cached(root, 'Clash.didsa'), 'Clash.didsa, first store');
+      final summary = app.statusOf(root).value;
+      expect((summary.toSend, summary.otherStore != null), (2, true));
+      expect(summary.problems, isEmpty);
+      expect(ServerSyncChip.describe(summary, const ColorScheme.light()).label, '2 to send · another storage');
+      expect(SessionSettingsScreen.cloudStorageRefusal(app, root), isNull, reason: 'the Storage screen is where it is settled');
+
+      net.stores[_old] = store;
+      expect((await app.sync(root)).sent, unorderedEquals(['Part.didsa', 'New.didsa']));
+      await app.sync(root);
+      expect([for (final path in ['Part.didsa', 'New.didsa']) store.historyLength('Gearbox', path)], [2, 1]);
+      expect(app.statusOf(root).value.otherStore, isNull);
+      expectOtherUntouched();
+    });
+
+    test('a file the device has no copy of is not taken from it, and the reason is said', () async {
+      final (:app, :root) = await opened();
+      store.write('Gearbox', 'Later.didsa', _bytes('first'));
+      other.write('Gearbox', 'Later.didsa', _bytes('other'));
+      final handle = await app.resolve(root, 'Later.didsa');
+      net.stores[_old] = other;
+      await expectLater(app.readFile(handle!), throwsA(isA<StorageException>().having((e) => e.message, 'message', contains('Another storage answers'))));
+      expect(await cached(root, 'Later.didsa'), isNull);
+    });
+
+    test('Take theirs takes nothing from it, and mine stays', () async {
+      final (:app, :root) = await opened();
+      store.write('Gearbox', 'Clash.didsa', _bytes('theirs'));
+      await expectLater(app.writeFile(root, 'Clash.didsa', _bytes('mine')), throwsA(isA<SyncConflictException>()));
+      for (final missing in [false, true]) {
+        if (missing) net.intercept = (_, path) => path.contains('/files/') ? http.Response('{"error":"not_found","detail":"no such file"}', 404) : null;
+        net.stores[_old] = other;
+        await expectLater(app.resolveConflicts(root, {'Clash.didsa': ConflictChoice.takeTheirs}), throwsA(isA<StorageException>()), reason: '$missing');
+        expect(await read(app, root, 'Clash.didsa'), 'mine');
+        expect((await app.conflicts(root)).length, 1);
+      }
+    });
+
+    // It takes the address over right after the k-th request that is not a /health. So whatever is kept or sent next must have been asked about.
+    for (var k = 1; k <= 8; k++) {
+      test('that takes over in the middle of a sync, after request $k: nothing goes there and nothing is kept from it', () async {
+        final (:app, :root) = await opened();
+        await writeOffline(app, root, 'Part.didsa', 'edit');
+        await writeOffline(app, root, 'New.didsa', 'new');
+        // A copy the session has not read, which a sync brings level.
+        final second = newApp();
+        store.write('Gearbox', 'Clash.didsa', _bytes('v2'));
+        var asked = 0;
+        net.intercept = (address, path) {
+          if (asked >= k) net.stores[_old] = other;
+          if (path != '/health') asked++;
+          return null;
+        };
+        await second.sync(root);
+        final tookOver = net.stores[_old] == other;
+        expect({for (final path in other.livePaths('Gearbox')) path: utf8.decode(other.bytesOf('Gearbox', path)!)},
+            {for (final path in ['Part.didsa', 'Clash.didsa']) path: '$path, other store'});
+        expect(await cached(root, 'Clash.didsa'), anyOf('Clash.didsa, first store', 'v2'));
+        if (k <= 5) expect(tookOver, isTrue, reason: 'or this tests nothing');
+
+        net.intercept = null;
+        net.stores[_old] = store;
+        await second.sync(root);
+        await second.sync(root);
+        expect([for (final path in ['Part.didsa', 'New.didsa']) store.historyLength('Gearbox', path)], [2, 1]);
+        expect(utf8.decode(store.bytesOf('Gearbox', 'Part.didsa')!), 'edit');
+        expect(await cached(root, 'Clash.didsa'), 'v2');
+      });
+    }
+
+    test('after "Save and check" the new one is used under a name of its own, and what was unsent is offered to it', () async {
+      final (:app, :root) = await opened();
+      net.stores[_old] = other;
+      await app.writeFile(root, 'Part.didsa', _bytes('edit'));
+      await type(_old);
+      await restart();
+      final again = newApp();
+      expect(again.rootFor('Gearbox').serverUrl, isNot(_old));
+      expect(await read(again, again.rootFor('Gearbox'), 'Part.didsa'), 'Part.didsa, other store');
+      expect(await mover.leftBehind(), {_old: {'Gearbox'}});
+      expectOtherUntouched();
+    });
+
+    test('a store that gives no ID, or never gave one and whose /health does not work, is used as before', () async {
+      store.storeId = null;
+      final (:app, :root) = await opened();
+      await app.writeFile(root, 'Part.didsa', _bytes('two'));
+      net.intercept = (_, path) => path == '/health' ? http.Response('{"detail":"broken"}', 500) : null;
+      await app.writeFile(root, 'Part.didsa', _bytes('three'));
+      expect(store.historyLength('Gearbox', 'Part.didsa'), 3);
+    });
+
+    test('one whose ID is known and that cannot say it now: the save waits', () async {
+      final (:app, :root) = await opened();
+      for (final (status, body) in [(500, '{"detail":"broken"}'), (404, '{"detail":"Not Found"}'), (502, ''), (400, '{"detail":"Bad Host"}'), (200, '<html>Sign in to the Wi-Fi</html>')]) {
+        net.intercept = (_, path) => path == '/health' ? http.Response(body, status) : null;
+        try {
+          await app.writeFile(root, 'Part.didsa', _bytes('edit'));
+        } on StorageException {
+          // Said, and kept.
+        }
+        expect(store.historyLength('Gearbox', 'Part.didsa'), 1, reason: '$status');
+        expect((await SyncStore(directory: Directory('${temp.path}/sync')).load(root)).queue.keys, ['Part.didsa'], reason: '$status: kept');
+      }
+      net.intercept = null;
+      expect((await app.sync(root)).sent, ['Part.didsa']);
+    });
+  });
+
+  group('the front door answers for a store that is stopped or switched off', () {
+    for (final (status, body) in [(502, ''), (404, 'Switched off on this server (DIDSA_STORAGE in .env).'), (530, '<html>error 1033</html>')]) {
+      test('$status is no answer of the store: the project opens from its copies, and a save waits', () async {
+        store.write('Gearbox', 'Part.didsa', _bytes('one'));
+        final first = newApp();
+        final root = first.rootFor('Gearbox');
+        await read(first, root, 'Part.didsa');
+        await moveTo(_new);
+        store.write('Gearbox', 'Part.didsa', _bytes('theirs'));
+        await expectLater(first.writeFile(root, 'Part.didsa', _bytes('mine')), throwsA(isA<SyncConflictException>()));
+
+        net.intercept = (_, __) => http.Response(body, status);
+        await expectLater(first.resolveConflicts(root, {'Part.didsa': ConflictChoice.takeTheirs}), throwsA(isA<StoreOfflineException>()));
+        final app = newApp();
+        app.beginSession(root);
+        expect(await app.listFiles(root), ['Part.didsa']);
+        expect(await read(app, root, 'Part.didsa'), 'mine');
+        await app.writeFile(root, 'New.didsa', _bytes('new'));
+        expect((await app.sync(root)).reachable, isFalse);
+        final summary = app.statusOf(root).value;
+        expect(summary.online, isFalse);
+        expect(summary.problems, isEmpty);
+
+        net.intercept = null;
+        await app.resolveConflicts(root, {'Part.didsa': ConflictChoice.keepMine});
+        expect((await app.sync(root)).sent, unorderedEquals(['Part.didsa', 'New.didsa']));
+        expect(utf8.decode(store.bytesOf('Gearbox', 'Part.didsa')!), 'mine');
+      });
+    }
+  });
+
+  test("a page that is not the store's is no answer: the files stay listed, and none is replaced by it", () async {
+    store.write('Gearbox', 'Part.didsa', _bytes('one'));
+    final app = newApp();
+    final root = app.rootFor('Gearbox');
+    await read(app, root, 'Part.didsa');
+    net.intercept = (_, __) => http.Response('<html>Sign in to the Wi-Fi</html>', 200);
+    final again = newApp();
+    expect(await again.listFiles(root), ['Part.didsa']);
+    expect(await read(again, root, 'Part.didsa'), 'one');
+    expect((await again.sync(root)).reachable, isFalse);
+  });
+
+  group('the key of the storage', () {
+    test("on another machine is not sent to the server's own address to find out", () async {
+      net.stores
+        ..clear()
+        ..addAll({'http://nas:8200': store, _new: FakeProjectStore(apiKey: 'server-key')});
+      await install({'server_url': 'http://pi:8000', 'api_key': 'server-key', 'project_store_url': 'http://nas:8200', 'project_store_api_key': 'store-key'});
+      expect(await offer(), _new);
+      expect(await refusal(_new), contains('is another one'));
+      expect(net.keysSentTo(_new).toSet(), {'server-key'});
+      expect((ApiConfig.storeUrl, ApiConfig.effectiveStoreApiKey), ('http://nas:8200', 'store-key'));
+    });
+
+    test('proved to be the same through another host name: the server key opens it from then on', () async {
+      final one = FakeProjectStore(apiKey: 'server-key')..createProject('Gearbox');
+      net.stores
+        ..clear()
+        ..addAll({'http://nas:8200': one, _new: one});
+      await install({'server_url': 'http://pi:8000', 'api_key': 'server-key', 'project_store_url': 'http://nas:8200', 'project_store_api_key': 'server-key'});
+      await moveTo(_new);
+      await restart();
+      expect((ApiConfig.storeUrl, ApiConfig.storeName, ApiConfig.storeApiKey, ApiConfig.effectiveStoreApiKey), (_new, 'http://nas:8200', '', 'server-key'));
+      expect((await newApp().listProjects()).length, 1);
     });
   });
 
