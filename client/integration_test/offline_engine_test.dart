@@ -78,6 +78,10 @@ void main() {
         }, onError: (_) {});
         socket.done.ignore();
       });
+      final datagrams = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, server.port);
+      datagrams.listen((event) {
+        if (event == RawSocketEvent.read) came.add('while trying $trying: a datagram of ${datagrams.receive()?.data.length} bytes');
+      });
       final address = 'http://127.0.0.1:${server.port}';
       final html = await rootBundle.loadString('assets/offline_engine/page.html');
 
@@ -112,6 +116,7 @@ void main() {
         'icon': "document.head.append(Object.assign(document.createElement('link'), {rel: 'icon', href: 'ADDRESS'}))",
         'script': "document.head.append(Object.assign(document.createElement('script'), {src: 'ADDRESS'}))",
         'frame': "document.documentElement.append(Object.assign(document.createElement('iframe'), {src: 'ADDRESS'}))",
+        'webrtc': "const c = new RTCPeerConnection({iceServers: [{urls: 'stun:127.0.0.1:PORT'}]}); c.createDataChannel('x'); c.createOffer().then(o => c.setLocalDescription(o))",
         'window': "window.open('ADDRESS')",
         // These leave the page, if they work, so each has one of its own.
         'form': "const f = document.createElement('form'); f.method = 'POST'; f.action = 'ADDRESS'; document.documentElement.append(f); f.submit()",
@@ -130,7 +135,7 @@ void main() {
           page = await open(said);
         }
         trying = name;
-        final code = script.replaceAll('ADDRESS', '$address/$name?secret');
+        final code = script.replaceAll('ADDRESS', '$address/$name?secret').replaceAll('PORT', '${server.port}');
         await page.run(inWorker.containsKey(name)
             ? "{ const worker = new Worker(URL.createObjectURL(new Blob([${jsonEncode(code)}]))); worker.onerror = event => event.preventDefault(); }"
             : 'try { (() => { $code })() } catch {}');
@@ -141,6 +146,7 @@ void main() {
       await Future<void>.delayed(wait);
       say(came.isEmpty ? 'nothing got out in ${inWorker.length + inPage.length} ways' : 'GOT OUT\n${came.join('\n')}');
       expect(came, isEmpty);
+      datagrams.close();
       await server.close();
     });
   });

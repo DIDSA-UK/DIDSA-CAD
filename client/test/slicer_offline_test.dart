@@ -3,12 +3,15 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:didsa_cad_client/slicer/about_screen.dart';
 import 'package:didsa_cad_client/slicer/my_profiles.dart';
 import 'package:didsa_cad_client/slicer/offline/engine_notices.dart';
 import 'package:didsa_cad_client/slicer/offline/engine_page.dart';
 import 'package:didsa_cad_client/slicer/offline/offline_engine.dart';
+import 'package:didsa_cad_client/slicer/offline/offline_model.dart' show readParts, thicknessAt;
 import 'package:didsa_cad_client/slicer/offline/offline_profiles.dart';
 import 'package:didsa_cad_client/slicer/offline/offline_settings.dart';
 import 'package:didsa_cad_client/slicer/offline/offline_slicer.dart';
@@ -22,7 +25,9 @@ import 'slicer_offline_shapes.dart';
 
 /// An engine that prints one square of [size] on each layer, or whatever [says] makes of that.
 class FakePage implements EnginePage {
-  FakePage({this.size = 20, this.layers = 25, this.says});
+  FakePage({this.size = 20, this.layers = 25, this.says, this.slow = Duration.zero});
+
+  final Duration slow;
 
   final double size;
   final int layers;
@@ -52,6 +57,7 @@ class FakePage implements EnginePage {
 
   @override
   Future<void> run(String script) async {
+    if (slow > Duration.zero) await Future<void>.delayed(slow);
     if (script.startsWith("didsa.put('model'")) model.write(script);
     if (!script.startsWith('didsa.start(')) return;
     settings = jsonDecode(script.substring(12, script.length - 1)) as Map<String, Object?>;
@@ -175,6 +181,20 @@ void main() {
       }
     });
 
+    test("also when they come from the user's own filament", () async {
+      final hot = Filament.ofOwn(MyFilament(id: 'my-3', name: 'Hot', base: 'offline-pla', numbers: const {'nozzle_c': 280}), pla);
+      final page = FakePage();
+      await expectLater(slice(page, filament: hot), fails('over_temperature', 'nozzle_c'));
+      expect(page.settings, isNull);
+    });
+
+    test('never come to a speed of nothing', () {
+      final slow = Filament.ofOwn(MyFilament(id: 'my-4', name: 'Slow', base: 'offline-pla', numbers: const {'max_flow_mm3_s': 0.5}), pla);
+      final wide = offlineOwnPrinter(mine(nozzle: 1.2)), d = offlineDefaults(wide, slow, 'offline-draft');
+      expect(d.settings[SettingName.speed], 1);
+      expect(OfflineSettings.check(const {}, d, wide).number('outer_wall_speed_mm_s'), 1);
+    });
+
     test('that follow another one do, until they are set', () {
       expect(check({'speed_mm_s': 30}).number('outer_wall_speed_mm_s'), 15);
       expect(check({'speed_mm_s': 30, 'outer_wall_speed_mm_s': 28}).number('outer_wall_speed_mm_s'), 28);
@@ -237,6 +257,23 @@ void main() {
       );
     });
 
+    test('may touch the edge of the plate, give or take a rounding', () async {
+      final turned = math.cos(math.pi / 2); // Nearly nothing, but not nothing.
+      final at = [turned, -1.0, 0.0, 10.0 - 1e-9, 1.0, turned, 0.0, 110.0, 0.0, 0.0, 1.0, 0.0];
+      final out = readParts([(stl: File('${folder.path}/edge.stl')..writeAsBytesSync(box(20, 20, 250.005).stl), matrix: at)], ender);
+      expect(out.min.x, closeTo(0, 1e-6));
+      // But not when the user makes them larger.
+      expect(() => readParts([(stl: File('${folder.path}/edge.stl'), matrix: at)], ender, grows: 0.5), fails('off_plate', 'outer_size_mm'));
+    });
+
+    test('how thick one is where it is cut', () {
+      Float32List mesh(Shape shape) => Float32List.fromList([for (final (x, y, z) in shape.corners) ...[x, y, z]]);
+      expect(thicknessAt(mesh(box(100, 0.5, 20)), 2, 10), closeTo(0.5, 0.01));
+      expect(thicknessAt(mesh(cone(10, 0.01, 10)), 2, 9), closeTo(1, 0.02));
+      expect(thicknessAt(mesh(wedge(40, 45, 50)), 0, -19), closeTo(1, 0.05));
+      expect(thicknessAt(mesh(box(10, 10, 5)), 2, 6), 0);
+    });
+
     test('supports are said to be needed for what hangs, not for a slope or a base', () async {
       expect((await slice(FakePage())).result.supportsNeeded, isFalse);
       Future<bool> needed(Shape shape, double size, int layers) async => (await slice(FakePage(size: size, layers: layers), shape: shape)).result.supportsNeeded;
@@ -258,7 +295,7 @@ void main() {
       expect(out.result.layers, 25);
       expect(out.result.gcodeBytes, out.file.lengthSync());
       // 25 squares and the line at the start, at 1.24 g/cm3.
-      expect(out.result.filamentMm, closeTo(25 * 4 * 20 * 0.0333 + 4.49, 0.1));
+      expect(out.result.filamentMm, closeTo(25 * 4 * 20 * 0.0333 + 3.99, 0.1));
       expect(out.result.grams, closeTo(out.result.filamentMm * 2.40528 * 1.24 / 1000, 0.001));
       expect(page.closed, isTrue);
     });
@@ -318,6 +355,19 @@ void main() {
     test('leaves a side out', () => no((g) => plain(g), fails('slicer_failed'), shape: box(60, 20, 5)));
     test('prints nothing', () => no((g) => plain(const ['M83']), fails('empty_layer')));
     test('goes back down', () => no((g) => plain([...g, ';; --- layer 25 (0.200 @ 1.000) ---']), fails('slicer_failed')));
+    test('goes down into the print', () => no((g) => plain([...g, 'G1 Z0.3', 'G1 X100 Y100 F1200']), fails('slicer_failed')));
+    test('prints in the air', () => no((g) => plain([...g, 'G1 Z6', 'G1 X100 E0.1 F1200']), fails('slicer_failed')));
+    test('leaves a layer out', () => no((g) => plain([...g]..removeRange(g.indexWhere((l) => l.contains('layer 12 ')) + 1, g.indexWhere((l) => l.contains('layer 13 ')))), fails('empty_layer')));
+
+    test('gets a large model slowly is not one that did not start', () async {
+      final page = FakePage(slow: const Duration(milliseconds: 400));
+      final stl = File('${folder.path}/slow.stl')..writeAsBytesSync(box(20, 20, 5).stl);
+      final engine = OfflineEngine(page: () => page, asset: (_) async => 'x', startLimit: const Duration(milliseconds: 300));
+      final out = await OfflineSlicer(engine: engine)
+          .slice(EngineRun(), printer: ender, filament: pla, quality: 'offline-standard', settings: const {}, parts: [(stl: stl, matrix: const [1, 0, 0, 110, 0, 1, 0, 110, 0, 0, 1, 0])], folder: folder);
+      expect(out.result.layers, 25);
+    });
+
     test('never answers', () async {
       final page = FakePage(says: (_) => const []);
       await expectLater(slice(page, limit: const Duration(milliseconds: 100)), fails('timed_out'));

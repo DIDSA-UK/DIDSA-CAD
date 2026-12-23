@@ -154,7 +154,7 @@ SlicerDefaults offlineDefaults(PrinterDetails printer, Filament filament, String
   final nozzle = printer.nozzleMm, fastest = printer.maxSpeedMmS!, harder = printer.maxAccelerationMmS2!;
   final flow = own['max_flow_mm3_s'] ?? plastic.maxFlowMm3S;
   // The first print's machine is steady at this; a wide nozzle asks for more plastic than it can melt, so it goes slower.
-  final speed = _round(math.min(math.min(60, fastest), flow / (nozzle * layer)), 1);
+  final speed = math.max(1.0, _round(math.min(math.min(60, fastest), flow / (nozzle * layer)), 1));
   double speedOf(double usual) => math.min(usual, fastest);
   final (:low, :high) = layerRange(nozzle);
   return SlicerDefaults(
@@ -182,7 +182,7 @@ SlicerDefaults offlineDefaults(PrinterDetails printer, Filament filament, String
       'infill_overlap_percent': const OfferedSetting.number(30, low: 0, high: 60),
       'hole_size_mm': const OfferedSetting.number(0, low: -1, high: 1),
       'outer_size_mm': const OfferedSetting.number(0, low: -1, high: 1),
-      'outer_wall_speed_mm_s': OfferedSetting.number(_round(speed / 2, 1), low: 1, high: fastest),
+      'outer_wall_speed_mm_s': OfferedSetting.number(math.max(1.0, _round(speed / 2, 1)), low: 1, high: fastest),
       'first_layer_speed_mm_s': OfferedSetting.number(speedOf(20), low: 1, high: fastest),
       'travel_speed_mm_s': OfferedSetting.number(speedOf(120), low: 1, high: fastest),
       'acceleration_mm_s2': OfferedSetting.number(math.min(500, harder), low: 50, high: harder),

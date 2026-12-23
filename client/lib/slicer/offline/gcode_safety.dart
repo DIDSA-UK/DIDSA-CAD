@@ -68,7 +68,7 @@ const double _coldestC = 150;
 const double kNoNeedToWaitC = 15;
 
 /// Room for rounding, in mm.
-const double _slack = 0.005;
+const double _slack = 0.01;
 
 final RegExp _word = RegExp(r'^([A-Z])(-?\d{1,7}(?:\.\d{1,6})?)$');
 
@@ -96,6 +96,7 @@ class _Check {
   double nozzle = 0, bed = 0; // what they are told to be
   double? nozzleWaited, bedWaited; // and what was last waited for
   double pulledBack = 0;
+  double printedTo = 0; // the highest line so far, in mm above the plate
   double used = 0;
   bool fan = false, ended = false;
 
@@ -224,6 +225,8 @@ class _Check {
       if (along && (toX == null || toY == null)) no('moves from a place that is not known');
       if (along && upright) no('moves up and along at once');
       if (toZ < 0.02 || toZ > limits.height + _slack) no('moves outside the height of this printer');
+      // Lower than what is printed, it would go through it.
+      if (toZ < printedTo - _slack) no('goes down into what is already printed');
       if (along && (toX! < -_slack || toX > limits.width + _slack || toY! < -_slack || toY > limits.depth + _slack)) no('moves off the plate');
     }
 
@@ -248,6 +251,7 @@ class _Check {
       if (!nozzleReady && used <= 0) no('moves the filament while the nozzle is cold');
       pulledBack -= push;
       if (pulledBack > limits.retractionMm + 2 + _slack) no('pulls the filament back too far');
+      if (mmS > limits.retractionSpeedMmS + 0.01) no('pulls the filament back too fast');
       return;
     }
     if (!nozzleReady) no('prints before the nozzle is hot');
@@ -264,6 +268,7 @@ class _Check {
     final most = (length * 2 * limits.nozzleMm * limits.nozzleMm) / _filamentArea + 0.01;
     if (push > most) no('pushes out far more plastic than a line can take');
     used += push;
+    if (push > 0) printedTo = math.max(printedTo, z!);
   }
 }
 

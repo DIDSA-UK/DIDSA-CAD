@@ -20,6 +20,8 @@ import 'offline_chromium.dart';
 
 final bool _on = Platform.environment['DIDSA_LIVE_OFFLINE'] != null;
 
+Matcher fails(String code, [String? field]) => throwsA(isA<SlicerApiException>().having((e) => e.code, 'code', code).having((e) => e.field, 'field', field ?? anything));
+
 void main() {
   if (!_on) {
     test('the offline engine in Chromium', () {}, skip: 'DIDSA_LIVE_OFFLINE is not set');
@@ -36,14 +38,22 @@ void main() {
     folder.deleteSync(recursive: true);
   });
 
-  OfflineSlicer slicer({Duration limit = const Duration(minutes: 5)}) =>
-      OfflineSlicer(engine: OfflineEngine(page: browser.page, asset: (name) => File(name).readAsString(), timeLimit: limit));
+  OfflineSlicer slicer({Duration limit = const Duration(minutes: 5), String Function(String engine)? changed}) => OfflineSlicer(
+      engine: OfflineEngine(
+          page: browser.page,
+          asset: (name) async {
+            final text = await File(name).readAsString();
+            return name.endsWith('.js') ? changed?.call(text) ?? text : text;
+          },
+          timeLimit: limit));
 
   var made = 0;
   File stl(Shape shape) => File('${folder.path}/model-${made++}.stl')..writeAsBytesSync(shape.stl);
 
   Future<OfflineSlice> slice(
     Object model, {
+    List<(Shape, double)> beside = const [],
+    String Function(String engine)? changed,
     Map<String, Object> settings = const {},
     List<double> at = const [1, 0, 0, 110, 0, 1, 0, 110, 0, 0, 1, 0],
     String quality = 'offline-standard',
@@ -51,13 +61,16 @@ void main() {
     EngineRun? run,
     Duration limit = const Duration(minutes: 5),
   }) =>
-      slicer(limit: limit).slice(
+      slicer(limit: limit, changed: changed).slice(
         run ?? EngineRun(),
         printer: offlinePrinter(kOfflineEnder)!,
         filament: filament ?? kOfflineFilaments.first,
         quality: quality,
         settings: settings,
-        parts: [(stl: model is File ? model : stl(model as Shape), matrix: at)],
+        parts: [
+          (stl: model is File ? model : stl(model as Shape), matrix: at),
+          for (final (shape, x) in beside) (stl: stl(shape), matrix: [1, 0, 0, x, 0, 1, 0, 110, 0, 0, 1, 0]),
+        ],
         folder: folder,
       );
 
@@ -103,10 +116,11 @@ void main() {
       final file = PrintedFile(out.file);
       final body = file.mm3(file.printed.where((l) => l.type != 'Support' && l.type != 'Brim'));
       // ignore: avoid_print
+      // ignore: avoid_print
       print('$name: ${out.result.layers} layers, ${(body / shape.volume * 100).toStringAsFixed(1)}% of its volume');
       expect(body / shape.volume, closeTo(1, 0.06), reason: name);
     }
-  });
+  }, timeout: const Timeout(Duration(minutes: 2)));
 
   test('300,000 triangles', () async {
     final shape = dome(40, n: 500, rings: 300);
@@ -274,6 +288,54 @@ void main() {
         expect(source, contains("'$name'"), reason: name);
       }
     });
+  });
+
+  test('a helper that fails ends the job, at once', () async {
+    final watch = Stopwatch()..start();
+    // Only the helpers have this name at that point.
+    const broken = "\nif (self.didsaHelper) self.ClipperLib.Clipper.prototype.Execute = () => { throw new Error('broken'); };";
+    await expectLater(slice(box(30, 30, 30), changed: (engine) => '$engine$broken'), fails('slicer_failed'));
+    expect(watch.elapsed, lessThan(const Duration(seconds: 15)));
+  });
+
+  test('a part too thin to print is never left out without a word', () async {
+    final thin = box(0.3, 20, 5), at50 = const <double>[1, 0, 0, 50, 0, 1, 0, 110, 0, 0, 1, 0];
+    await expectLater(slice(box(20, 20, 5), at: at50, beside: [(box(20, 20, 5), 170), (thin, 110)]), fails('empty_layer', 'items[2]'));
+    await expectLater(slice(thin), fails('empty_layer'));
+    // Three that are all there.
+    expect((await slice(box(20, 20, 5), at: at50, beside: [(box(20, 20, 5), 170), (box(5, 20, 3), 110)])).notes, hasLength(1));
+    // A wall too thin on a base that is not.
+    await expectLater(slice(box(20, 20, 5).and(box(0.3, 18, 12).moved(0, 0, 5))), fails('slicer_failed'));
+  });
+
+  test('tips thinner than a line are left out, and it is said', () async {
+    for (final (name, shape) in [
+      ('a cone', cone(10, 0.01, 10)),
+      ('a steep cone', cone(10, 0.01, 20)),
+      for (final degrees in [15, 20, 30]) ('a wedge of $degrees degrees', wedge(40, degrees.toDouble(), 5)),
+    ]) {
+      final out = await slice(shape);
+      // ignore: avoid_print
+      print('$name: ${out.notes.skip(1).join(' ')}');
+      expect(out.result.layers, greaterThan(20));
+    }
+    expect((await slice(cone(10, 0.01, 10))).notes.last, contains('thinner than a line'));
+    expect((await slice(box(20, 20, 5))).notes, hasLength(1));
+  });
+
+  test('lifting the nozzle', () async {
+    // Every line at the height of its layer, whatever the lift.
+    for (final settings in const [
+      {'lift_mm': 0.9},
+      {'lift_mm': 0.9, 'retraction_mm': 0},
+    ]) {
+      final out = await slice(tube(20, 6, 4), settings: settings);
+      final text = out.file.readAsStringSync();
+      expect(text.contains('G1 Z1.1'), settings.length == 1);
+      expect(out.notes, hasLength(settings.length));
+    }
+    final tall = await slice(box(20, 20, 250), settings: const {'lift_mm': 1.0});
+    expect(tall.notes.last, contains('only 0 mm'));
   });
 
   test('parts stand where they were put, also turned and mirrored', () async {

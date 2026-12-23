@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import '../slicer_api.dart';
 import '../slicer_format.dart' show formatNumber;
+import '../setting_table.dart' show aboutSetting;
 import 'offline_settings.dart' show Place;
 
 /// More than this a phone's web view may not have the memory for.
@@ -16,13 +17,16 @@ const int kMostOfflineTriangles = 1000000;
 typedef OfflinePart = ({File stl, List<double> matrix});
 
 class OfflineModel {
-  const OfflineModel({required this.vertices, required this.min, required this.max, required this.hangs, required this.standsOnMm2});
+  const OfflineModel({required this.vertices, required this.min, required this.max, required this.parts, required this.hangs, required this.standsOnMm2});
 
   /// Nine numbers a triangle, mm, the middle of the plate at 0,0.
   final Float32List vertices;
 
   /// On the plate, from its corner.
   final Place min, max;
+
+  /// Each part's own edges, and where its numbers end in [vertices].
+  final List<({Place min, Place max, int end})> parts;
 
   /// Whether some of it hangs over nothing, flatter than the profile's own angle for supports.
   final bool hangs;
@@ -37,8 +41,13 @@ const double _touching = 0.05;
 /// An area smaller than this that looks down is a chamfer or the top of a small hole, and prints without help.
 const double _hangingMm2 = 40;
 
+/// Room for rounding, as on the server.
+const double _edge = 0.01;
+
+/// [grows]: how much further out than the model the print will go on every side.
+///
 /// Reads the parts and puts them where they stand. Throws a [SlicerApiException] that names the part for one that cannot be printed.
-OfflineModel readParts(List<OfflinePart> parts, PrinterDetails printer, {double supportBelowDeg = 40}) {
+OfflineModel readParts(List<OfflinePart> parts, PrinterDetails printer, {double supportBelowDeg = 40, double grows = 0}) {
   if (parts.isEmpty) throw SlicerApiException('bad_request', message: 'There is nothing on the plate.');
   final files = <Uint8List>[];
   var triangles = 0;
@@ -52,7 +61,7 @@ OfflineModel readParts(List<OfflinePart> parts, PrinterDetails printer, {double 
   }
 
   final width = printer.outline[2].x, depth = printer.outline[2].y;
-  final out = Float32List(triangles * 9);
+  final out = Float32List(triangles * 9), places = <({Place min, Place max, int end})>[];
   final flat = math.cos(supportBelowDeg * math.pi / 180);
   var at = 0, hanging = 0.0, standing = 0.0;
   var minX = double.infinity, minY = double.infinity, minZ = double.infinity;
@@ -81,9 +90,13 @@ OfflineModel readParts(List<OfflinePart> parts, PrinterDetails printer, {double 
         out[at++] = pz;
       }
     }
-    if (lowX < 0 || lowY < 0 || highX > width || highY > depth) throw SlicerApiException('off_plate', field: 'items[$i]');
+    bool off(double more) => lowX - more < -_edge || lowY - more < -_edge || highX + more > width + _edge || highY + more > depth + _edge;
+    if (off(0)) throw SlicerApiException('off_plate', field: 'items[$i]');
+    if (off(grows)) {
+      throw SlicerApiException('off_plate', message: 'With "${aboutSetting('outer_size_mm')?.label}" set, the part goes over the edge of the plate. Move it, or make that smaller.', field: 'outer_size_mm');
+    }
     if (lowZ.abs() > _touching) throw SlicerApiException('off_plate', message: 'The part does not stand on the plate.', field: 'items[$i]');
-    if (highZ > printer.heightMm) throw SlicerApiException('too_tall', field: 'items[$i]');
+    if (highZ > printer.heightMm + _edge) throw SlicerApiException('too_tall', field: 'items[$i]');
     if (highZ - lowZ < 0.01) throw SlicerApiException('bad_model', message: 'This model is flat, so there is nothing to print.', field: 'items[$i]');
     final mesh = Float32List.sublistView(out, begin, at);
     if (!isClosed(mesh)) throw SlicerApiException('mesh_open', field: 'items[$i]');
@@ -100,6 +113,7 @@ OfflineModel readParts(List<OfflinePart> parts, PrinterDetails printer, {double 
         hanging += area;
       }
     }
+    places.add((min: (x: lowX, y: lowY, z: lowZ), max: (x: highX, y: highY, z: highZ), end: at));
     minX = math.min(minX, lowX);
     minY = math.min(minY, lowY);
     minZ = math.min(minZ, lowZ);
@@ -111,6 +125,7 @@ OfflineModel readParts(List<OfflinePart> parts, PrinterDetails printer, {double 
     vertices: out,
     min: (x: minX, y: minY, z: minZ),
     max: (x: maxX, y: maxY, z: maxZ),
+    parts: places,
     hangs: hanging > _hangingMm2,
     standsOnMm2: standing,
   );
@@ -177,4 +192,31 @@ bool isClosed(Float32List v) {
     }
   }
   return edges.isEmpty;
+}
+
+/// How thick the part is, about, where a plane cuts it: twice the area over the length of the edges. For a wall that is its thickness, for a
+/// disc its radius. The plane is at [at] along axis [axis] of [v]; 0 when there is nothing there.
+double thicknessAt(Float32List v, int axis, double at) {
+  final a = (axis + 1) % 3, b = (axis + 2) % 3;
+  var twice = 0.0, round = 0.0;
+  for (var o = 0; o < v.length; o += 9) {
+    // Where the outline goes in, and where it comes out: always the same way round, so the area adds up.
+    double? inA, inB, outA, outB;
+    for (var c = 0; c < 3; c++) {
+      final p = o + c * 3, q = o + (c + 1) % 3 * 3;
+      final under = v[p + axis] < at;
+      if (under == v[q + axis] < at) continue;
+      final part = (at - v[p + axis]) / (v[q + axis] - v[p + axis]);
+      final ca = v[p + a] + part * (v[q + a] - v[p + a]), cb = v[p + b] + part * (v[q + b] - v[p + b]);
+      if (under) {
+        (inA, inB) = (ca, cb);
+      } else {
+        (outA, outB) = (ca, cb);
+      }
+    }
+    if (inA == null || outA == null) continue;
+    twice += inA * outB! - outA * inB!;
+    round += math.sqrt(math.pow(outA - inA, 2) + math.pow(outB - inB, 2));
+  }
+  return round == 0 ? 0 : twice.abs() / round;
 }

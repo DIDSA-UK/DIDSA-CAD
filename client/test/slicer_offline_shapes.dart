@@ -74,6 +74,14 @@ Shape box(double w, double d, double h) => stack([
 /// Upright, with [n] sides, as wide at the bottom as [r] and at the top as [top].
 Shape cone(double r, double top, double h, {int n = 48, double turn = 0, double squeeze = 1}) => stack([circle(r, 0, n, turn: turn, squeeze: squeeze), circle(top, h, n, turn: turn, squeeze: squeeze)]);
 
+/// A flat piece with one sharp corner, as [long] as that and [degrees] wide there.
+Shape wedge(double long, double degrees, double h) {
+  final wide = long * math.tan(degrees * math.pi / 180);
+  return stack([
+    for (final z in [0.0, h]) [(-long / 2, 0.0, z), (long / 2, 0.0, z), (long / 2, wide, z)],
+  ]);
+}
+
 Shape tube(double r, double hole, double h, {int n = 64}) {
   final out = Shape(), low = circle(r, 0, n), high = circle(r, h, n), inLow = circle(hole, 0, n), inHigh = circle(hole, h, n);
   for (var i = 0; i < n; i++) {

@@ -74,10 +74,13 @@ class OfflineEngine {
     try {
       final done = Future.any([job.done.future, run._stopped.future]);
       done.ignore();
-      final start = _start(page, job, vertices, settings);
-      start.ignore();
-      await Future.any([start, done]).timeout(startLimit, onTimeout: () => throw _noEngine());
-      return await done.timeout(timeLimit, onTimeout: () => throw SlicerApiException('timed_out', message: 'Slicing took too long on this device and was stopped. Try a simpler model or thicker layers.'));
+      final open = _open(page, job);
+      open.ignore();
+      await Future.any([open, done]).timeout(startLimit, onTimeout: () => throw _noEngine());
+      // Handing over a large model can take a slow phone a while, so that counts as slicing.
+      final sent = _send(page, job, vertices, settings).then((_) => done);
+      sent.ignore();
+      return await Future.any([sent, done]).timeout(timeLimit, onTimeout: () => throw SlicerApiException('timed_out', message: 'Slicing took too long on this device and was stopped. Try a simpler model or thicker layers.'));
     } on SlicerApiException {
       rethrow;
     } on SliceStopped {
@@ -92,12 +95,15 @@ class OfflineEngine {
     }
   }
 
-  Future<void> _start(EnginePage page, _Job job, Float32List vertices, Map<String, Object?> settings) async {
+  Future<void> _open(EnginePage page, _Job job) async {
     final html = await _asset('assets/offline_engine/page.html');
-    final code = utf8.encode(await _asset('assets/offline_engine/engine.js'));
     if (job.over) return;
     await page.open(html, job.take);
     await job.ready.future;
+  }
+
+  Future<void> _send(EnginePage page, _Job job, Float32List vertices, Map<String, Object?> settings) async {
+    final code = utf8.encode(await _asset('assets/offline_engine/engine.js'));
     final model = vertices.buffer.asUint8List(vertices.offsetInBytes, vertices.lengthInBytes);
     for (final (name, bytes) in [('engine', code), ('model', model)]) {
       for (var at = 0; at < bytes.length; at += _piece) {

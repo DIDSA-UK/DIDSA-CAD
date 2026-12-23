@@ -9,8 +9,8 @@ SafetyLimits limits({double nozzleC = 260, double bedC = 100}) => SafetyLimits(
 const List<String> good = [
   'G21', 'G90', 'M83', 'M220 S100', 'M221 S100', 'M107', 'M140 S60', 'M104 S150', 'M190 S60', 'G28', 'G29', //
   'G1 Z10 F300', 'M109 S210', 'M204 P300 T300', 'G92 E0', //
-  'G1 X10 Y3 F6000', 'G1 Z0.3 F300', 'G1 X70 E4 F900', 'G1 E-5 F2400', //
-  ';LAYER_CHANGE', 'G1 Z0.2 F300', 'G1 X100 Y100 F7200', 'G1 E5 F2400', 'G1 X120 E0.7 F1200', 'G1 Y120 E0.7', 'M106 S255', //
+  'G1 X10 Y3 F6000', 'G1 Z0.2 F300', 'G1 X70 E4 F900', 'G1 E-5 F2400', //
+  ';LAYER_CHANGE', 'G1 X100 Y100 F7200', 'G1 E5 F2400', 'G1 X120 E0.7 F1200', 'G1 Y120 E0.7', 'M106 S255', //
   'M104 S0', 'M140 S0', 'M107', 'G1 E-2 F1800', 'G1 Z20 F300', 'G1 X5 Y215 F6000', 'M84 ; motors off', kLastLine, //
 ];
 
@@ -52,6 +52,8 @@ void main() {
       'off the plate to the right': (with_('G1 X220.1 E0.7 F1200', instead: print1), 'off the plate'),
       'off the plate to the left': (with_('G1 X-1 E0.7 F1200', instead: print1), 'off the plate'),
       'off the back': (with_('G1 Y221', before: print1), 'off the plate'),
+      'back down into the print': (['G1 Z0.4 F300', print1, 'G1 Z0.3 F300'].fold(without(print1), (all, line) => [...all]..insert(all.indexOf(print2), line)), 'goes down'),
+      'filament pulled back too fast': (with_('G1 E-5 F2500', instead: 'G1 E-5 F2400'), 'back too fast'),
       'above the printer': (with_('G1 Z251 F300', before: print1), 'height'),
       'into the plate': (with_('G1 Z-0.1 F300', before: print1), 'height'),
       'on the plate itself': (with_('G1 Z0 F300', before: print1), 'height'),

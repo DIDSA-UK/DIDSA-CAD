@@ -7,6 +7,10 @@ namespace {
 // For the page and its helpers together. The web process is ended when it needs more.
 constexpr guint kMemoryLimitMb = 3072;
 
+// Nobody is there. The page's own rules forbid all network, but WebKit still opens connections ahead of time, for a link that is clicked
+// or that asks for it. Everything it tries goes here instead, this device's own addresses too.
+constexpr char kNowhere[] = "http://127.0.0.1:1";
+
 constexpr char kHandler[] = "DidsaSlicer";
 constexpr char kBridge[] =
     "window.DidsaSlicer = {postMessage: (text) => window.webkit.messageHandlers.DidsaSlicer.postMessage(text)};";
@@ -69,6 +73,9 @@ void open_view(int id, const char* html) {
   webkit_memory_pressure_settings_set_memory_limit(memory, kMemoryLimitMb);
   webkit_memory_pressure_settings_set_kill_threshold(memory, 1.0);
   g_autoptr(WebKitWebsiteDataManager) nothing_kept = webkit_website_data_manager_new_ephemeral();
+  WebKitNetworkProxySettings* nowhere = webkit_network_proxy_settings_new(kNowhere, nullptr);
+  webkit_website_data_manager_set_network_proxy_settings(nothing_kept, WEBKIT_NETWORK_PROXY_MODE_CUSTOM, nowhere);
+  webkit_network_proxy_settings_free(nowhere);
   g_autoptr(WebKitWebContext) context = WEBKIT_WEB_CONTEXT(g_object_new(
       WEBKIT_TYPE_WEB_CONTEXT, "website-data-manager", nothing_kept, "memory-pressure-settings", memory, nullptr));
   webkit_memory_pressure_settings_free(memory);

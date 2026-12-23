@@ -58,19 +58,22 @@ class OfflineSettings {
       SettingName.bedGrip: OfferedSetting.word(defaults.settings[SettingName.bedGrip]! as String, const ['off', 'auto', 'on']),
     };
     final offered = {...usual, ...defaults.more};
-    for (final MapEntry(key: name, :value) in chosen.entries) {
-      final setting = offered[name];
+    for (final name in chosen.keys) {
+      if (offered.containsKey(name)) continue;
       final label = aboutSetting(name)?.label ?? name;
-      if (setting == null) {
-        no(name, 'unknown_setting', kNotOffline.containsKey(name) ? 'The offline slicer cannot set "$label". ${kNotOffline[name]}' : 'The offline slicer does not know the setting "$label".');
-      }
-      if (setting.takes(value) && (value is! num || value.isFinite) && (!_whole.contains(name) || value == (value as num).roundToDouble())) continue;
-      if ((name == SettingName.nozzle || name == SettingName.bed) && value is num && value > setting.high!) no(name, 'over_temperature');
-      no(name, 'out_of_range', setting.choices != null ? null : '"$label" goes from ${formatNumber(setting.low!)} to ${formatNumber(setting.high!)}.');
+      no(name, 'unknown_setting', kNotOffline.containsKey(name) ? 'The offline slicer cannot set "$label". ${kNotOffline[name]}' : 'The offline slicer does not know the setting "$label".');
     }
+    void check(String name, Object value) {
+      final setting = offered[name]!;
+      if (setting.takes(value) && (value is! num || value.isFinite) && (!_whole.contains(name) || value == (value as num).roundToDouble())) return;
+      if ((name == SettingName.nozzle || name == SettingName.bed) && value is num && value > setting.high!) no(name, 'over_temperature');
+      no(name, 'out_of_range', setting.choices != null ? null : '"${aboutSetting(name)?.label ?? name}" goes from ${formatNumber(setting.low!)} to ${formatNumber(setting.high!)}.');
+    }
+
+    chosen.forEach(check);
     final layer = (chosen[SettingName.layerHeight] ?? defaults.settings[SettingName.layerHeight]!) as num;
     final speed = (chosen[SettingName.speed] ?? defaults.settings[SettingName.speed]!) as num;
-    return OfflineSettings._({
+    final all = <String, Object>{
       for (final MapEntry(key: name, value: setting) in offered.entries)
         name: chosen[name] ??
             // Those that follow another one do so unless the user set them.
@@ -79,7 +82,10 @@ class OfflineSettings {
               'outer_wall_speed_mm_s' => math.max(1, (setting.value as num) * speed / (defaults.settings[SettingName.speed]! as num)),
               _ => setting.value,
             },
-    });
+    };
+    // Those of a filament of the user's own came in as the usual ones.
+    all.forEach(check);
+    return OfflineSettings._(all);
   }
 
   const OfflineSettings._(this._values);
@@ -134,8 +140,8 @@ double _toTell(String pattern, double wanted, double line, double apart) {
 /// A place on the plate, in mm from its corner.
 typedef Place = ({double x, double y, double z});
 
-/// [min] and [max] are the edges of everything on the plate.
-Map<String, Object?> engineSettings(OfflineSettings s, PrinterDetails printer, {required double maxFlowMm3S, required Place min, required Place max, required bool rim}) {
+/// [min] and [max] are the edges of everything on the plate. [liftMm] when it is not the setting's.
+Map<String, Object?> engineSettings(OfflineSettings s, PrinterDetails printer, {required double maxFlowMm3S, required Place min, required Place max, required bool rim, double? liftMm}) {
   final width = printer.outline[2].x, depth = printer.outline[2].y, line = printer.nozzleMm;
   final flow = s.number('flow_percent') / 100, speed = s.number(SettingName.speed), first = s.number('first_layer_speed_mm_s'), outside = s.number('outer_wall_speed_mm_s');
   final seam = s.word('seam');
@@ -228,7 +234,7 @@ Map<String, Object?> engineSettings(OfflineSettings s, PrinterDetails printer, {
       'outputShortPoly': 0,
       'outputLayerRetract': false,
       'outputAvoidGaps': true,
-      'zHopDistance': s.number('lift_mm'),
+      'zHopDistance': liftMm ?? s.number('lift_mm'),
       'outputBrimCount': rim ? math.max(1, (s.number('brim_width_mm') / line).round()) : 0,
       'outputBrimOffset': rim ? s.number('brim_gap_mm') : 0,
       'outputRaft': false,
