@@ -177,7 +177,7 @@ out lumpy in the first print; damp filament or this speed, not known which.
 - **An AI never sends** a name, a base, start or end code: the first two are the user's, the last is the base printer's. "why" is shown as one line of plain text, and is not kept.
 - **Tuning** ends in the print's own settings, not in a `MyFilament`: most of what it changes is about the part. `trySettings()` slices them and changes nothing; `useTrial()` sets them, and that slice is then the result. The filament's part can also be kept as a filament, in the form.
 - **A printer or a filament** ends in G1's form, unconfirmed. Only the form writes to the store.
-- **What goes out** (`ai_request.dart`, `ai_about_print.dart`) is shown whole first. It has no part or file name; what the user typed, and the names of their own profiles, are searched for keys, addresses and paths (`whatMustNotGo`).
+- **What goes out** (`ai_request.dart`, `ai_about_print.dart`) is shown whole first. **The 3D model goes only if the user turns it on, each time** (the owner, 23 Dec 2026: design data may be sensitive), and only in the zip; pictures can be turned off. Sizes, volume and overhangs always go. It has no part or file name; what the user typed, and the names of their own profiles, are searched for keys, addresses and paths (`whatMustNotGo`).
 - **For F2:** the button is hidden when `offline` is set. `trySettings()` slices on the server through `SliceRunner`, so an offline engine needs its own way in there. An answer checked against the server's settings may name some the offline engine does not have: `checkSettings()` goes by `allSettings`.
 
 **Built by F1,** 23 Dec 2026, for F2 (all in `client/lib/slicer/offline/`; nothing in the app uses it yet but the credits):
@@ -1029,7 +1029,6 @@ unsent record; the headset's folder of local copies (roadmap); ports 8100, 8200 
 | Would you print the bracket from the offline slicer (F1)? Its settings are our own: PLA at 210 °C and 60, PETG at 235 and 75, 60 mm/s, outside walls 30. Until then everything it makes says "not yet tested on a printer". | The label stays |
 | Is the layer preview smooth on your phone, with a big print (G2)? Only a PC was measured. | Keep the limits: `kMostLinesShown` and `kMostLinesBelow` in `client/lib/slicer/layer_view.dart` |
 | Which AI answers best (G3)? No real one was asked, because there was no key here. Try **Ask an AI** once with yours: does it answer in the shape asked for, and are its settings sensible? | The app refuses whatever is not in that shape, and says why |
-| The parts themselves go into the zip for another AI app (up to 20 MB), without their names (G3). All right, or only their pictures and sizes? | They go, and the list of what is in the zip says so first |
 | T: may we try Orca on your phone? It needs you and the phone. | Not started |
 
 **Accepted by the owner, 23 Dec 2026, "pending further test feedback"** (as built; do not ask again, change them if testing says so): copies that do not fit go on more plates, 200 parts at most; sending to a plate with parts offers this plate, a new plate or a new print; the Slicer opens with the last plate; the order of the home

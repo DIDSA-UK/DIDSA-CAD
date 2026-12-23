@@ -332,6 +332,7 @@ void main() {
       }
     }
     await type(tester, 'ai-wish', 'Strong');
+    await tap(tester, 'ai-with-model');
     await tap(tester, 'ai-share');
     await until(tester, () => there('ai-preview'));
     expect(files, isEmpty);
@@ -346,6 +347,50 @@ void main() {
       }
     }
     expect(ai.got, isEmpty);
+    await close(tester);
+  });
+
+  testWidgets('the 3D model goes only when the user says so, each time; the pictures can stay behind too', (tester) async {
+    await show(tester);
+    await tap(tester, 'ask-ai');
+    bool on(String name) => tester.widget<SwitchListTile>(key(name)).value;
+    Future<List<String>> shared(String says) async {
+      files = {};
+      await tap(tester, 'ai-share');
+      await until(tester, () => there('ai-preview'));
+      expect(find.textContaining(says), findsOneWidget);
+      await tap(tester, 'ai-yes');
+      // It stays for a while, and must not lie over the next screen's buttons.
+      await until(tester, () => files.isNotEmpty && find.textContaining('Saved as').evaluate().isNotEmpty);
+      return [for (final f in ZipDecoder().decodeBytes(files['didsa-slicer-for-ai.zip']!).files) f.name];
+    }
+
+    const texts = ['README_FOR_AI.md', 'request.json', 'base_profile.json', 'settings_reference.json'];
+    expect((on('ai-with-model'), on('ai-with-pictures')), (false, true));
+    expect(await shared('The 3D model is not in the zip'), [...texts, 'picture-1.png', 'picture-2.png']);
+    await tap(tester, 'ai-with-model');
+    expect(await shared('part-1.stl, the part itself'), [...texts, 'part-1.stl', 'picture-1.png', 'picture-2.png']);
+    await tap(tester, 'ai-with-model');
+    await tap(tester, 'ai-with-pictures');
+    expect(await shared('The 3D model is not in the zip'), texts);
+
+    ai.answer = _answer('tune', [('infill_percent', 30)]);
+    await tap(tester, 'ai-send');
+    await until(tester, () => there('ai-preview'));
+    await tap(tester, 'ai-yes');
+    await until(tester, () => there('ai-try'));
+    expect(ai.got.single.images, isEmpty);
+    await close(tester);
+  });
+
+  testWidgets('the 3D model is off again the next time', (tester) async {
+    await show(tester);
+    await tap(tester, 'ask-ai');
+    await tap(tester, 'ai-with-model');
+    await tester.pageBack();
+    await until(tester, () => !there('ai-with-model'));
+    await tap(tester, 'ask-ai');
+    expect(tester.widget<SwitchListTile>(key('ai-with-model')).value, isFalse);
     await close(tester);
   });
 

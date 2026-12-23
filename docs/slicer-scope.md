@@ -300,7 +300,7 @@ This follows the AI Modelling hand-off ("Share with external AI" / "Import plan"
 | `request.json` | Printer, filament and goal as typed, the nearest built-in match, and the part's size, volume and overhangs |
 | `base_profile.json` | The resolved starting profile |
 | `settings_reference.json` | Each setting it may change: meaning, unit, limits |
-| `model.stl` and pictures | The part. Most chat AIs read pictures far better than an STL. |
+| `part-1.stl` and pictures | The part. **The model only if the user turns it on,** since a design may be sensitive; the pictures can be turned off. Most chat AIs read pictures far better than an STL. |
 
 3. The AI returns one `slicer_profile.json`: what it is based on, only the changes, and a one-line reason for each.
 4. **Import profile** runs the checks in section 7, shows "changed from, to, why", test-slices, and saves only when the user agrees.

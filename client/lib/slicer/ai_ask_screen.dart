@@ -83,6 +83,9 @@ class _AiAskScreenState extends State<AiAskScreen> {
 
   bool _ready = false;
 
+  /// What of the design may go along. A model can be sensitive, so it is asked for anew each time.
+  bool _withPictures = true, _withModels = false;
+
   /// What is going on, in words, or null.
   String? _busy;
   String? _problem;
@@ -146,6 +149,8 @@ class _AiAskScreenState extends State<AiAskScreen> {
   /// The request, or null when it cannot be made or must not go: [_problem] then says why.
   Future<AiRequest?> _request({required bool pictures, required bool models}) async {
     final wanted = _wanted.text.trim(), wish = _wish.text.trim();
+    // It would lie over the buttons of the next screen.
+    ScaffoldMessenger.of(context).clearSnackBars();
     setState(() {
       _busy = 'Putting it together…';
       _problem = null;
@@ -178,7 +183,7 @@ class _AiAskScreenState extends State<AiAskScreen> {
 
   Future<void> _send() async {
     final provider = widget.doors.provider ?? AiProviderPreferences.active, to = _providerName;
-    final request = await _request(pictures: provider.capabilities.supportsVision, models: false);
+    final request = await _request(pictures: _withPictures && provider.capabilities.supportsVision, models: false);
     if (request == null || !mounted) return;
     final message = request.message;
     final agreed = await pushHomeRoute<bool>(
@@ -213,7 +218,7 @@ class _AiAskScreenState extends State<AiAskScreen> {
       });
 
   Future<void> _share() async {
-    final request = await _request(pictures: true, models: true);
+    final request = await _request(pictures: _withPictures, models: _withModels);
     if (request == null || !mounted) return;
     final files = request.files;
     final texts = [for (final file in files) if (file.name.endsWith('.md') || file.name.endsWith('.json')) (file.name, utf8.decode(file.bytes))];
@@ -225,7 +230,11 @@ class _AiAskScreenState extends State<AiAskScreen> {
         texts: texts,
         pictures: request.pictures,
         others: [for (final file in files) if (file.name.endsWith('.stl')) '${file.name}, the part itself (${formatBytes(file.bytes.length)})'],
-        note: _job == AiJob.tune && request.models.isEmpty ? 'The parts themselves are too large to go along.' : null,
+        note: _job != AiJob.tune || request.models.isNotEmpty
+            ? null
+            : _withModels
+                ? 'The 3D model is too large to go along, so it is not in the zip.'
+                : 'The 3D model is not in the zip.',
         yes: share ? 'Share the zip' : 'Save the zip',
         icon: share ? Icons.share_outlined : Icons.save_outlined,
       ),
@@ -446,6 +455,25 @@ class _AiAskScreenState extends State<AiAskScreen> {
                           ),
                           onChanged: (_) => setState(() {}),
                         ),
+                        if (_job == AiJob.tune) ...[
+                          heading('What may it see of your design?'),
+                          const Text('The size, volume and overhangs of each part always go along, without its name.'),
+                          SwitchListTile(
+                            key: const ValueKey('ai-with-pictures'),
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('Pictures of the parts'),
+                            value: _withPictures,
+                            onChanged: free ? (on) => setState(() => _withPictures = on) : null,
+                          ),
+                          SwitchListTile(
+                            key: const ValueKey('ai-with-model'),
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('The 3D model itself'),
+                            subtitle: const Text('Only in the zip for another AI app. Whoever has the zip can copy or print the part.'),
+                            value: _withModels,
+                            onChanged: free ? (on) => setState(() => _withModels = on) : null,
+                          ),
+                        ],
                         if (_problem case final problem?) Padding(padding: const EdgeInsets.only(top: 8), child: SlicerMessage(key: const ValueKey('ai-problem'), bad: true, text: problem)),
                         if (_busy case final busy?)
                           Padding(
