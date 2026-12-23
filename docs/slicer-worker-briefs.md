@@ -328,7 +328,7 @@ The manager writes these when what they wait for is known.
 
 **Next:** A. Then B1, with E beside it if wanted; then B2.
 
-**Owner owes:** how the supports came off the first print (below). OS-2 and OS-3 were agreed on 22 Dec 2026, and managing the server from the app was put off on 23 Dec, so nothing holds E up but A.
+**Owner owes:** nothing for now. The first print is done (below); one with dry filament would settle temperature and support speed. OS-2 and OS-3 were agreed on 22 Dec 2026, and managing the server from the app was put off on 23 Dec, so nothing holds E up but A.
 
 ### First print: `BRACKET1.gcode`, 22 Dec 2026, stock Ender-3 V2 Neo, PLA
 
@@ -342,13 +342,14 @@ The manager writes these when what they wait for is known.
 | The base looked clean, with no lifting visible in the final photos | Bed grip (brim) was not needed for this part. |
 | Outside sizes, measured / designed, in mm: 60.02 / 60, 40.07 / 40, height 40.08 / 40, lip 24.00 / 24, base thickness 6.00 / 6 | All within 0.1 mm. No size correction needed. |
 | One screw hole: 4.99 / 5.2 | About 0.2 mm small. Usual for printed holes, and calipers read small holes low. Worth a hole setting or a warning later (session G); one hole is not enough to set a number. |
+| Supports came off easily; the owner says the part looks good | Orca's support gap for this profile is right. Leave it alone. |
+| Some variation between layers on the back wall. Heights read from a photo, give or take 1 mm: the clearest lines are at about 6, 12, 15, 26 and 36 mm | Most sit where the shape changes: top of the base (6), bottom and top of the hole (15, 25), underside of the lip (35). The one at 12 is where the nozzle was turned down by hand. Fainter ones at about 19, 21 and 28 have no such reason; damp filament is one candidate. A cosmetic effect, not a fault in the file. |
+| Small scars on the outside of the back wall, below the hole | Probably from the support that stood there to hold up the roof of the 10 mm hole. A hole that small usually prints without one, so session C should look at leaving supports out of small sideways holes. |
 | One support stood on the base, at the edge of a screw hole | Supports may land on the part and mark it. Orca can keep them to the plate only; consider it for C or All settings (G). |
 | Bad stringing between the wall and the supports | **Do not judge stringing or surface finish from this print:** the filament is old and damp. The file does pull the filament back on every long move across that gap. |
 | Nozzle lowered by hand from 220 to 210 °C at a height of about 12 mm | In the photos the heavy strings stop a little above there and only fine hairs carry on. Suggests cooler is better, but the gap also changes shape with height and the filament is damp. Do not change the default on this print alone. |
 | One support lumpy near the bottom | Damp filament or the profile's 150 mm/s support speed: not known which. |
 | The printer's own "Remain" said 3 h 14 when about 1 h 35 was expected | The app shows its own finish time (added to B1). |
-
-**Still to come from the owner:** how easily the supports come off, and how the underside of the lip looks. They were still on in the photos.
 
 **So:** A keeps the profile's defaults. Temperature and support speed wait for a print with dry filament.
 
