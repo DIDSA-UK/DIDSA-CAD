@@ -1016,7 +1016,7 @@ unsent record; the headset's folder of local copies (roadmap); ports 8100, 8200 
 | Is 300 °C for the nozzle and 120 °C for the plate the right ceiling for a printer of your own (G1)? Nobody can go above it, whatever they type. A higher one lets very hot plastics be printed on a printer made for them. | Keep it: `HARDEST_...` in `backend/app/slicer/limits.py`, and `client/lib/slicer/my_profiles.dart` |
 | Above 260 °C the form for a printer warns about nozzles with a plastic liner, but does not stop it (G1). Enough? | A warning, and the user confirms |
 | Is there a printer of your own you would like to try it with (G1)? Only a made-up one was sliced, and nothing was printed. | Marked "Not tested by us" |
-| Would you print the bracket from the offline slicer (F1)? Its settings are our own: PLA at 210 °C and 60, PETG at 235 and 75, 80 mm/s, outside walls 40. Until then everything it makes says "not yet tested on a printer". | The label stays |
+| Would you print the bracket from the offline slicer (F1)? Its settings are our own: PLA at 210 °C and 60, PETG at 235 and 75, 60 mm/s, outside walls 30. Until then everything it makes says "not yet tested on a printer". | The label stays |
 | Is the layer preview smooth on your phone, with a big print (G2)? Only a PC was measured. | Keep the limits: `kMostLinesShown` and `kMostLinesBelow` in `client/lib/slicer/layer_view.dart` |
 | T: may we try Orca on your phone? It needs you and the phone. | Not started |
 
