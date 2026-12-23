@@ -9,6 +9,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../config.dart';
 import '../layout/desktop_width.dart';
+import 'offline/engine_notices.dart';
+import 'offline/offline_profiles.dart' show kOfflineSlicer;
 import 'slicer_api.dart';
 
 const String kOrcaSourceUrl = 'https://github.com/OrcaSlicer/OrcaSlicer';
@@ -83,6 +85,18 @@ class _AboutCreditsScreenState extends State<AboutCreditsScreen> {
                 trailing: const Icon(Icons.open_in_new),
                 onTap: () => _open(link),
               ),
+              ListTile(
+                key: const ValueKey('credit-kiri'),
+                leading: const Icon(Icons.layers_outlined),
+                title: Text('${kOfflineSlicer.engine} ${kOfflineSlicer.version}'),
+                subtitle: Text(
+                  'Turns parts into print files inside the app, without a server. By Stewart Allen (GridSpace) and contributors, with the libraries Clipper, JSPoly, '
+                  'three.js and earcut. Only its code for filament printers is here, slightly changed. Licence: ${kOfflineSlicer.licence}.\n${kOfflineSlicer.sourceUrl}',
+                ),
+                isThreeLine: true,
+                trailing: const Icon(Icons.open_in_new),
+                onTap: () => _open(kOfflineSlicer.sourceUrl),
+              ),
               heading('DIDSA Design Tools'),
               ListTile(
                 key: const ValueKey('credit-didsa'),
@@ -102,7 +116,10 @@ class _AboutCreditsScreenState extends State<AboutCreditsScreen> {
                 leading: const Icon(Icons.description_outlined),
                 title: const Text('Licences of the other software in this app'),
                 trailing: const Icon(Icons.chevron_right),
-                onTap: () => showLicensePage(context: context, applicationName: 'DIDSA Design Tools', applicationLegalese: 'Copyright 2026 DIDSA-UK and contributors'),
+                onTap: () {
+                  registerEngineNotices();
+                  showLicensePage(context: context, applicationName: 'DIDSA Design Tools', applicationLegalese: 'Copyright 2026 DIDSA-UK and contributors');
+                },
               ),
             ],
           ),

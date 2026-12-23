@@ -253,7 +253,7 @@ runner's assertion text).
    not `stable`** (see the channel-pin section above), or `flutter_scene`/
    `flutter_gpu` fail to even compile.
 2. **Linux desktop build deps** (also missing fresh): `apt-get install -y
-   libgtk-3-dev libepoxy-dev libgl1-mesa-dev pkg-config`, then `flutter
+   libgtk-3-dev libwebkit2gtk-4.1-dev libepoxy-dev libgl1-mesa-dev pkg-config`, then `flutter
    config --enable-linux-desktop && flutter build linux --debug` - a real
    compiled binary (`build/linux/x64/debug/bundle/<app>`), not `flutter
    run`'s dev-mode wrapper.

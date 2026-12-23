@@ -43,3 +43,8 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // Closes the network for the offline slicer's web view (OfflineEngineSeal.kt). webview_flutter_android brings the same one.
+    implementation "androidx.webkit:webkit:1.15.0"
+}
