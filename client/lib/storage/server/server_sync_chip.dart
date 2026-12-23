@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../project_root.dart';
 import 'remote_storage_service.dart';
 
-/// The status chip of a server project: Synced / "N to send" / Clash / Offline (`docs/shared-storage-scope.md` section 7). Tapping it
+/// The status chip of a server project: Synced / "N to send" / Clash / Offline / Another storage (`docs/shared-storage-scope.md` section 7). Tapping it
 /// opens the sync sheet: send now, settle clashes, discard a save the store will not take.
 class ServerSyncChip extends StatelessWidget {
   const ServerSyncChip({super.key, required this.remote, required this.root, this.onSyncNow, this.onResolve});
@@ -20,6 +20,9 @@ class ServerSyncChip extends StatelessWidget {
   static ({String label, IconData icon, Color? color}) describe(SyncSummary s, ColorScheme scheme) {
     if (s.clash > 0) {
       return (label: s.clash == 1 ? 'Clash' : '${s.clash} clashes', icon: Icons.warning_amber_rounded, color: scheme.error);
+    }
+    if (s.otherStore != null) {
+      return (label: '${s.toSend > 0 ? '${s.toSend} to send · ' : ''}another storage', icon: Icons.cloud_off_outlined, color: scheme.error);
     }
     if (s.toSend > 0) {
       return (label: '${s.toSend} to send${s.online == false ? ' · offline' : ''}', icon: Icons.cloud_upload_outlined, color: scheme.tertiary);
@@ -71,7 +74,9 @@ Future<void> showServerSyncSheet(
                 Text(root.project, style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: 4),
                 Text(
-                  summary.online == false
+                  summary.otherStore != null
+                      ? summary.otherStore!
+                      : summary.online == false
                       ? 'The project store cannot be reached. Saves are kept on this device and sent when it can.'
                       : 'Connected to the project store.',
                 ),

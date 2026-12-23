@@ -303,29 +303,32 @@ void main() {
       expect(button, findsNothing);
     });
 
-    testWidgets('from File > Settings with the project open, it is not undone', (tester) async {
-      final remote = RemoteStorageService(httpClient: net.client, syncStore: syncStore, fileCache: InMemoryFileCache());
-      final root = remote.rootFor('Gearbox');
-      await _show(tester, SessionSettingsScreen(remote: remote, projectRoot: root, httpClient: net.client), size: const Size(500, 1600));
-      await tester.tap(find.byKey(const ValueKey('settings-cloud-storage')));
-      await _settle(tester);
-      await tester.tap(find.text('Continue'));
-      await _settle(tester);
-      await ApiConfig.moveStore(address: own, id: net.stores[own]!.storeId!);
-      net.stores[old]!.offline = true;
-      await remote.writeFile(root, 'Part.didsa', Uint8List.fromList([1]));
-      await tester.pump();
-      expect(remote.statusOf(root).value.toSend, 1);
-      Navigator.of(tester.element(find.byType(StorageScreen))).pop();
-      await _settle(tester);
-      expect(ApiConfig.storeUrl, own);
-      expect(find.textContaining('was undone'), findsNothing);
-    });
+    for (final keepsKey in [true, false]) {
+      testWidgets('from File > Settings with the project open, it is not undone (its own key goes along: $keepsKey)', (tester) async {
+        await ApiConfig.saveStore(storeUrl: old, storeApiKey: 'store-key');
+        final remote = RemoteStorageService(httpClient: net.client, syncStore: syncStore, fileCache: InMemoryFileCache());
+        final root = remote.rootFor('Gearbox');
+        await _show(tester, SessionSettingsScreen(remote: remote, projectRoot: root, httpClient: net.client), size: const Size(500, 1600));
+        await tester.tap(find.byKey(const ValueKey('settings-cloud-storage')));
+        await _settle(tester);
+        await tester.tap(find.text('Continue'));
+        await _settle(tester);
+        await ApiConfig.moveStore(address: own, id: net.stores[own]!.storeId!, ownKey: keepsKey ? ApiConfig.storeApiKey : '');
+        net.stores[old]!.offline = true;
+        await remote.writeFile(root, 'Part.didsa', Uint8List.fromList([1]));
+        await tester.pump();
+        expect(remote.statusOf(root).value.toSend, 1);
+        Navigator.of(tester.element(find.byType(StorageScreen))).pop();
+        await _settle(tester);
+        expect(ApiConfig.storeUrl, own);
+        expect(find.textContaining('was undone'), findsNothing);
+      });
+    }
 
     testWidgets('afterwards the pairing code holds the address now in use, or leaves it to the headset', (tester) async {
       await tester.binding.setSurfaceSize(const Size(500, 2000));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      await ApiConfig.moveStore(address: own, id: 'store-id-1');
+      await ApiConfig.moveStore(address: own, id: 'store-id-1', ownKey: 'store-key');
       Future<Map<String, String>> code() async {
         await tester.pumpWidget(MaterialApp(home: HeadsetPairingScreen(key: UniqueKey(), httpClient: MockClient((_) async => http.Response('{}', 200)))));
         await _settle(tester);
@@ -395,10 +398,16 @@ void main() {
       final server = _Server();
       await _show(tester, ServerScreen(httpClient: server.client));
       await _connect(tester);
-      expect(_line(tester, 'store'), "Storage: on. This app keeps using http://pi:8200. To use the server's own address, go to Storage");
+      expect(_line(tester, 'store'), "Storage: on at https://cad.test/store, but this app has http://pi:8200, with no key for it: type the key under Storage > Advanced, or "
+          'clear that address there and connect again');
       expect(ApiConfig.storeUrl, 'http://pi:8200');
       expect(ApiConfig.storeConfigured, isFalse);
       expect(server.keysSentElsewhere(), isEmpty);
+
+      await ApiConfig.saveStore(storeUrl: 'http://pi:8200', storeApiKey: 'store-key');
+      await tester.tap(find.byKey(const ValueKey('server-connect')));
+      await _settle(tester);
+      expect(_line(tester, 'store'), "Storage: on. This app keeps using http://pi:8200. To use the server's own address, go to Storage");
 
       server.services = {};
       await tester.tap(find.byKey(const ValueKey('server-connect')));
@@ -408,12 +417,22 @@ void main() {
 
     testWidgets("a complete address elsewhere in project_store is saved but never sent the server's key", (tester) async {
       await _prefs();
-      final server = _Server()..more = {'project_store': 'https://store.elsewhere.test'};
+      final server = _Server()
+        ..services = {}
+        ..more = {'project_store': 'https://store.elsewhere.test'};
       await _show(tester, ServerScreen(httpClient: server.client));
       await _connect(tester);
       expect(ApiConfig.storeUrl, 'https://store.elsewhere.test');
       expect(_line(tester, 'store'), 'Storage: on, at another address, so it needs its own key: type it under Storage > Advanced');
       expect(server.keysSentElsewhere(), isEmpty);
+    });
+
+    testWidgets("a server that still gives the store's old port in project_store: its own address is used, and one key is enough", (tester) async {
+      await _prefs();
+      await _show(tester, ServerScreen(httpClient: (_Server()..more = {'project_store': 'https://cad.test:8200'}).client));
+      await _connect(tester);
+      expect(ApiConfig.storeUrl, '$_cad/store');
+      expect(_line(tester, 'store'), 'Storage: on');
     });
 
     testWidgets('the lines go when the address or key is edited', (tester) async {

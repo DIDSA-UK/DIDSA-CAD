@@ -72,12 +72,28 @@ jobs:
           curl -sSf --retry 30 --retry-delay 2 --retry-all-errors -H 'X-API-Key: ci-store-key' -H 'Content-Type: application/json' -d '{"name":"Before"}' http://localhost:8200/projects
           curl -sSf -X PUT -H 'X-API-Key: ci-store-key' -H 'If-None-Match: *' --data-binary 'saved before the update' http://localhost:8200/projects/Before/files/kept.txt
 
+      # Every extra started then, so the update asks about each one instead of leaving it out.
+      - name: Updated without a word about the extras, the start stops and says what to write
+        env:
+          COMPOSE_FILE: docker-compose.example.yml
+        run: |
+          if docker compose up -d --build cad-backend 2> up.txt; then echo "up should have failed"; exit 1; fi
+          tee /dev/stderr < up.txt | grep -q "to-see-why-run.docker-compose-logs"
+          docker compose logs --no-log-prefix | tee said.txt
+          grep -q "DIDSA_STORAGE=on" said.txt
+          grep -q "DIDSA_SESSIONS=on" said.txt
+          grep -q "DIDSA_BROWSER=on" said.txt
+          # No key is printed, and the old project store carries on.
+          if grep -E "ci-(cad|browser|store|hub)-key" said.txt; then echo "a key was printed"; exit 1; fi
+          test "$(curl -sSf -H 'X-API-Key: ci-store-key' http://localhost:8200/projects/Before/files/kept.txt)" = "saved before the update"
+
       - name: Updated with the old command, the CAD backend takes over port 8000 behind the front door
         env:
           COMPOSE_FILE: docker-compose.example.yml
           CAD_KEY: ci-cad-key
           STACK_EXTRAS: ""
         run: |
+          printf 'DIDSA_STORAGE=off\nDIDSA_SESSIONS=off\nDIDSA_BROWSER=off\n' >> .env
           docker compose -f docker-compose.example.yml up -d --build cad-backend
           python -m pytest front-door/tests/test_stack.py -v -rs
           # The old project store carries on at its old port, and is not reached through the front door until it is switched on.
@@ -92,7 +108,8 @@ jobs:
           HUB_KEY: ci-hub-key
           STACK_EXTRAS: "store sessions"
         run: |
-          printf 'DIDSA_STORAGE=on\nDIDSA_SESSIONS=on\nCOMPOSE_PROFILES=storage-on,sessions-on\n' >> .env
+          sed -i 's/^DIDSA_STORAGE=off/DIDSA_STORAGE=on/; s/^DIDSA_SESSIONS=off/DIDSA_SESSIONS=on/' .env
+          echo 'COMPOSE_PROFILES=storage-on,sessions-on' >> .env
           docker compose up -d --build
           # Before the tests: the last of them stops the project store.
           test "$(curl -sSf --retry 30 --retry-delay 2 --retry-all-errors -H 'X-API-Key: ci-store-key' http://localhost:8200/projects/Before/files/kept.txt)" = "saved before the update"
@@ -104,7 +121,48 @@ jobs:
         run: |
           sed -i 's/^DIDSA_STORAGE=on/DIDSA_STORAGE=yes/' .env
           if docker compose up -d; then echo "up should have failed"; exit 1; fi
-          docker compose logs check-settings | tee /dev/stderr | grep -q "DIDSA_STORAGE=yes does not turn it on"
+          docker compose logs | tee /dev/stderr | grep -q "Now:    DIDSA_STORAGE=yes"
+          docker compose --profile '*' down
+
+      - name: An extra that is on and does not come up stops the start, and says which and how to see why
+        env:
+          COMPOSE_FILE: docker-compose.example.yml:docker-compose.broken.yml
+          DIDSA_START_WAIT: 10
+        run: |
+          sed -i 's/^DIDSA_STORAGE=yes/DIDSA_STORAGE=on/' .env
+          printf 'services:\n  project-store:\n    command: ["sh", "-c", "echo broken on purpose; exit 3"]\n' > docker-compose.broken.yml
+          if docker compose up -d; then echo "up should have failed"; exit 1; fi
+          docker compose logs --no-log-prefix | tee said.txt
+          grep -q "Storage (DIDSA_STORAGE=on) did not answer" said.txt
+          grep -q "logs --tail 30 project-store" said.txt
+          # CAD was not started without it.
+          test -z "$(docker compose ps --status running -q front-door cad-backend | tee /dev/stderr)"
+
+      - name: Put right, everything starts; an extra that stops later, or is rebuilt, leaves the others alone
+        env:
+          COMPOSE_FILE: docker-compose.example.yml
+        run: |
+          docker compose up -d
+          since() { docker inspect -f '{{.State.StartedAt}}' $(docker compose ps -a -q front-door cad-backend session-hub); }
+          before="$(since)"
+          docker compose stop project-store
+          curl -sSf --retry 30 --retry-delay 2 --retry-all-errors -H 'X-API-Key: ci-cad-key' http://localhost:8000/health
+          docker compose up -d --build --force-recreate project-store
+          test "$(since)" = "$before"
+
+      - name: On a running server too, an extra that breaks when switched on stops the start and says so
+        env:
+          COMPOSE_FILE: docker-compose.example.yml:docker-compose.broken.yml
+          DIDSA_START_WAIT: 10
+        run: |
+          sed -i 's/^DIDSA_STORAGE=on/DIDSA_STORAGE=off/' .env
+          docker compose rm -sf project-store
+          docker compose up -d
+          sed -i 's/^DIDSA_STORAGE=off/DIDSA_STORAGE=on/' .env
+          if docker compose up -d; then echo "up should have failed"; exit 1; fi
+          docker compose logs --no-log-prefix | tee said.txt
+          grep -q "Storage (DIDSA_STORAGE=on) did not answer" said.txt
+          grep -q "CAD included" said.txt
           docker compose --profile '*' down
 
       - name: The example's key stops the start, and nothing is left listening
@@ -112,7 +170,7 @@ jobs:
           cp .env.example .env
           sed -i 's/^#DIDSA_\(STORAGE\|SESSIONS\|BROWSER\)=on/DIDSA_\1=on/; s/^#WITH_SLICER=0/WITH_SLICER=0/' .env
           if docker compose up -d --build; then echo "up should have failed"; exit 1; fi
-          docker compose logs check-settings | tee /dev/stderr | grep -q "still the example's"
+          docker compose logs | tee /dev/stderr | grep -q "still the example's key"
           sleep 5
           test -z "$(docker compose --profile '*' ps --status running --status restarting -q | tee /dev/stderr)"
           docker compose --profile '*' down

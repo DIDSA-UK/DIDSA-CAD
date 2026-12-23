@@ -46,13 +46,34 @@ the wheel for your machine from there, checked against its sha256. Both routes n
    ```
 
    The first lists `cad-backend` and `front-door` as up; the log ends with `Uvicorn running on http://0.0.0.0:8000`, and has no
-   `ERROR: py-slvs ...` line. If step 4 stopped with `service "check-settings" didn't complete successfully`, a line in `.env` is wrong and
-   the server has not started: `docker compose logs check-settings` says which line.
+   `ERROR: py-slvs ...` line. **If step 4 stopped with an error,** see [When the start stops](#when-the-start-stops).
 6. **Connect the app.** In the app: Server. Server URL `http://<this PC's address>:8000` (`ipconfig` shows it under your Wi-Fi or
    Ethernet adapter; the app on the same PC can use `http://localhost:8000`), API Key: your `CAD_API_KEY`. Let Windows allow Docker
    Desktop through the firewall on private networks if it asks.
 
 **Updating:** in the `DIDSA-CAD` folder, `git pull`, then step 4 again. Docker rebuilds only what changed.
+
+## When the start stops
+
+The server starts only when everything that is on starts. So nothing is ever missing without a word. Compose itself only names what failed; run
+
+```
+docker compose logs
+```
+
+and the reason is there, with what to write in `.env` and the command to start again.
+
+| The error says | It means |
+|---|---|
+| `service "check-settings.to-see-why-run.docker-compose-logs" didn't complete successfully` | One or more lines in `.env` are wrong. The log lists them all. |
+| `service "check-extras.to-see-why-run.docker-compose-logs" didn't complete successfully` | An extra that is on did not answer within 3 minutes. The log names it, and the command that shows why. On a very slow machine, `DIDSA_START_WAIT=600` in `.env` waits longer. |
+| `required variable CAD_API_KEY is missing a value` | There is no `.env`, or no key in it (step 3). |
+| `no configuration file provided: not found` | There is no `.env`, or it lacks the line `COMPOSE_FILE=docker-compose.example.yml`. |
+| `Additional property required is not allowed` | Docker Compose is older than 2.20.2 (July 2023). Update Docker; `docker compose version` shows yours. |
+
+This is about starting only. An extra that stops later leaves the rest running, rebuilding one service does not restart the others, and after a
+reboot Docker brings back what was running without these checks. **Updating or changing `.env` on a running server is a start too:** Compose takes the old
+containers away before the checks run, so if one stops the start, CAD is off until it is put right. Pick a quiet moment to switch an extra on.
 
 ## The extras: storage, live sessions, the VR browser
 
@@ -69,15 +90,15 @@ Three extras are off until you switch them on. In `.env`, remove the `#` from th
   opens everything can use CAD, change the projects, host sessions and use the VR browser, so give an extra its own key if someone should
   reach one and not the others.
 - **Off means off at port 8000:** the front door answers 404 for an extra that is not switched on, even if its old container still runs.
-- **Only `on` turns one on.** `yes`, `true` or `1` stops the start with a message (step 5), as does a missing `COMPOSE_PROFILES` line.
-- **Turning one off** takes two steps, because Compose leaves a running service alone when its switch goes away. Put the `#` back, then
+- **Only `on` and `off` work.** `yes`, `On` or `1` [stops the start](#when-the-start-stops) with a message, as does a missing `COMPOSE_PROFILES` line.
+- **Turning one off** takes two steps, because Compose leaves a running service alone when its switch goes away. Write `off` instead of `on`, then
   `docker compose rm -sf project-store` (or `session-hub`, `browser-relay`), then `docker compose up -d`. The projects stay in their folder.
   In the same way, a plain `docker compose down` leaves a switched-off extra running; `docker compose --profile "*" down` stops everything.
 - **DIDSA CAD needs only port 8000's address and key.** Press **Connect** on the Server screen: it says which extras are on and keeps storage's
   address itself. After switching an extra on later, press Connect again. An extra with a key of its own: type that key under **Advanced**
   (Storage screen, or Connect a VR headset). An address the app already has is never changed, so an app set up for port 8200 stays there.
-- **DIDSA VR** still needs each extra's own address until its matching update (use the old port, with the key that extra uses), and a pairing
-  code from a newer DIDSA CAD leaves out the extras the headset is to find by itself.
+- **DIDSA VR** needs only the same address and key too: pair it, and it finds the extras itself. An older DIDSA VR needs each extra's own
+  address (the old port, with the key that extra uses), because a pairing code leaves out what the headset is to find by itself.
 - **With a tunnel,** one public address to port 8000 reaches everything the front door serves. Addresses you already have keep working.
 - **Live sessions through the front door and a tunnel:** every outside device looks like one address to the hub, so ten wrong join codes
   in a minute, from anyone, stop all of them joining for ten minutes. The same is true of a tunnel to port 8300, and may be of every device
@@ -85,12 +106,12 @@ Three extras are off until you switch them on. In `.env`, remove the `#` from th
 
 ## Upgrading a server set up before the front door
 
-**First: add `DIDSA_STORAGE=on` and `COMPOSE_PROFILES=storage-on,sessions-on,browser-on` to your `.env`, or storage will not start.** (A
-project store already running carries on as it is, which can hide this: it is not updated, and once its container is gone, or on a new
-machine, it does not start. No files are lost.)
+**First: add `DIDSA_STORAGE=on` and `COMPOSE_PROFILES=storage-on,sessions-on,browser-on` to your `.env`, or the server will not start.** Every
+extra used to start; now each one with a key in `.env` needs a line that says `on` or `off`, and until then the start stops and lists what
+to write. (A project store already running carries on as it is meanwhile, and no files are lost.)
 
 1. `git pull`.
-2. In `.env`, add the two lines above, `DIDSA_SESSIONS=on` and `DIDSA_BROWSER=on` if you use those, and
+2. In `.env`, add the two lines above, `DIDSA_SESSIONS=` and `DIDSA_BROWSER=` with `on` or `off`, and
    `COMPOSE_FILE=docker-compose.example.yml`. Your four keys stay as they are and are each still used (only a
    `CAD_API_KEY` still reading `pick-a-long-random-key` now stops the start).
 3. `docker compose up -d --build`. The CAD backend keeps its address, `http://<server>:8000`, and the extras keep ports 8100, 8200 and 8300,
