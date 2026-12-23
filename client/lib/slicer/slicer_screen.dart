@@ -780,7 +780,7 @@ class _SlicerScreenState extends State<SlicerScreen> {
               Expanded(child: Text(_slicer.selected!.name, style: Theme.of(context).textTheme.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis)),
               // Up here it is always in sight, whatever the size of the text.
               if (_slicer.tool == PartTool.copies)
-                Flexible(flex: 2, child: AddCopiesButton(slicer: _slicer))
+                Expanded(flex: 2, child: Align(alignment: Alignment.centerRight, child: AddCopiesButton(slicer: _slicer)))
               else ...[
                 PartMenu(slicer: _slicer, part: _slicer.selected!),
                 TextButton(key: const ValueKey('part-done'), onPressed: () => _slicer.select(null), child: const Text('Done')),
@@ -878,6 +878,9 @@ class _SlicerScreenState extends State<SlicerScreen> {
   Widget _panel(BuildContext context) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // A PC shows no other panel for them, and below the settings nobody would see why Slice is off.
+          if (LayoutModeScope.isDesktop(context))
+            if (_partMessages() case final said when said.isNotEmpty) ...[...said, const SizedBox(height: 12)],
           TimeSlider(slicer: _slicer),
           LayoutBuilder(
             builder: (context, box) {
@@ -934,7 +937,7 @@ class _SlicerScreenState extends State<SlicerScreen> {
     final setup = _slicer.setupProblem, open = _slicer.openProblem, slice = _slicer.sliceProblem;
     final result = _slicer.outOfDate ? null : _slicer.result;
     return [
-      ..._partMessages(),
+      if (!LayoutModeScope.isDesktop(context)) ..._partMessages(),
       if (setup != null)
         SlicerMessage(
           key: const ValueKey('setup-problem'),

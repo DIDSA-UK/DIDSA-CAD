@@ -543,7 +543,7 @@ class PlatePainter extends CustomPainter {
     final chosen = selected;
     if (chosen != null && ring) _ring(canvas, to, chosen.placement);
     // Many red parts are seen well enough without a word on each.
-    final few = parts.where((part) => part.problem != null).length <= 6;
+    final few = parts.where((part) => part.problem != null).length <= 3;
     for (final part in parts) {
       if (part.problem case final problem? when few || part.id == chosen?.id) {
         _tag(canvas, size, to, part, problem.label, const Color(0xFFB93A36));
