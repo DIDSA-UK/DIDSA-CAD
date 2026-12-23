@@ -15,6 +15,9 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **C2** | The print time slider | Strongest, high | Background slicing on a server other people use | DIDSA-CAD | C1 merged | Started 23 Dec 2026 |
 | **D2** | Several parts on the plate: copies, grids, Arrange, size, more plates | Strongest, high | Many parts, many states, undo across all of it | DIDSA-CAD | C2 merged | Not started |
 | **D3** | Send to slicer from 3D modelling and the mesh viewer; Update; saved plates | Strongest, high | Touches `part_screen.dart` | DIDSA-CAD | D2 merged | Not started |
+| **G1** | All settings, and your own printers and filaments | Strongest, high | More settings reach the slicer; limits and start code are safety | DIDSA-CAD | D3 and the stage review | Not started |
+| **G2** | Layer preview | Mid-tier, high | One pure reader and one drawing, but big files | DIDSA-CAD | G1 merged | Not started |
+| **G3** | AI profiles | Strongest, medium | Untrusted input; follows the AI Modelling pattern | DIDSA-CAD | G1 merged (after G2) | Not started |
 | **E** | One address, one key (server side) | Mid-tier, high | The design is settled and tried; it handles keys, so careful | DIDSA-CAD | A merged (both change the set-up files and `/health`) | Built, #498. What H needs: `docs/one-server-scope.md` section 4, "As built" |
 | **D1** | Server side of Send to slicer: chosen bodies, Arrange, best way up, overlaps | Strongest, high | Reads CAD solids, adds to the shared API | DIDSA-CAD | A merged | Merged, #499 (23 Dec 2026) |
 | **H1** | One server in DIDSA CAD: extras found by themselves, one key | Mid-tier, high | The rules are written out; keys and project addresses need care | DIDSA-CAD | E merged | Merged, #502 (23 Dec 2026) |
@@ -644,6 +647,70 @@ Drawing 50 brackets must stay smooth: measure it.
 
 ---
 
+## Brief G1: all settings, and your own printers and filaments
+
+**Goal.** Everything worth changing can be changed, found and put back, and a printer Orca does not know can be used safely. **Not yours:** AI (G3), layers (G2).
+
+**Read:** `docs/slicer-scope.md` sections 6 (above "The print time slider"), 7 and 8. The API and its settings above. `backend/app/slicer/settings.py`, `limits.py`, `profiles.py`, `gcode_check.py`. The code in `client/lib/slicer/`.
+
+**Build**
+
+1. **About 40 more settings, under our own names,** added to the API table first. Choose them by what people change: separate speeds (outer wall, inner wall, top, supports, first layer, travel), line widths, top and bottom layers, infill pattern, seam, cooling, retraction, acceleration, support style, **support from the plate only**, a gap under
+   supports, **no supports in small sideways holes** if Orca has it, first layer height, XY and hole size corrections, brim width, skirt. Each has a type, a range the server enforces and a plain sentence of help **in our own words** (Orca's descriptions are AGPL and must not go in the app).
+   **Nothing that holds a program or a path is ever a setting:** no start, end or layer code, no post-processing.
+2. **All settings:** searchable, grouped, a mark on each changed one and a way back. The slider and locks (C2) go on working: a setting the ladder does not know is left alone.
+3. **My printers and My filaments:** "based on X, with these changes", kept on the device, sent whole with each job. A printer: size, shape, height, nozzle, zero point, highest temperatures and speeds. **The user must confirm the size and the temperatures.** The server checks them against its own hard ceiling and never above it. Start and end code
+   comes from the base printer and is shown, not edited.
+4. **Export and import** of both as a small file: checked the same way, unknown fields refused, never a key or an address in it.
+5. **The hole that came out 4.99 for 5.2:** a "Hole size" setting, and a yellow note on small holes if they can be found cheaply. Else leave the note out and say so.
+6. `gcode_check.py` must know a custom printer's limits, not its base's.
+
+**Tests:** every setting reaches the G-code (real Orca, one job each way); every range refused just outside; text that tries to be more than a number; a custom printer smaller than its base refuses a part that fits the base; 400 C refused by every route; imports that lie.
+
+**Done when:** a made-up 300 x 300 printer slices the bracket at its far corner, the file passes our check, and the same part is refused on the Ender.
+
+**Reviews:** `high` (safety), then `medium`.
+
+---
+
+## Brief G2: layer preview
+
+**Goal.** After slicing, look through the print layer by layer. `docs/slicer-ux-scope.md` section 8.
+
+**Read:** that section. `client/lib/slicer/plate_view.dart`, `slicer_controller.dart` (`fetchFile`), `backend/app/slicer/gcode_check.py` for which commands appear (read it, do not copy it: the licences differ).
+
+**Build:** a pure reader (G0 to G3, absolute and relative E, `G92`, layer marks, Orca's line-type comments) that runs off the main thread and copes with files of 100 MB by keeping what it draws within a limit. Layers drawn on the same plate, coloured by kind of line with a legend, one slider down the side, and up/down buttons. **Back to plate** at the top. Travel
+moves off at first. The file is fetched once and used for Save too. A line it cannot read is skipped and counted, never fatal.
+
+**Tests:** the bracket's own layer count, height and outline; arcs; a cut-off file; a printer with relative E; a file with no layer marks. Measure time and memory on a big file.
+
+**Done when:** against a real backend the bracket shows 200 layers, and its supports are told apart from its walls.
+
+**Say you could not verify:** speed on a phone. **Reviews:** `high`, then `medium`.
+
+---
+
+## Brief G3: AI profiles
+
+**Goal.** Share a small bundle with an AI, or ask the one already set up in the app, and get back a checked set of changes. **Tuning first, then new printers.**
+
+**Read:** `docs/slicer-scope.md` section 8, "The AI route". `client/lib/ai/ai_plan_bundle.dart`, `ai_plan_detection.dart`, `ai_provider.dart`, for the pattern to follow. G1's settings and custom printers.
+
+**Build**
+
+1. **Share with AI:** the zip of section 8, with every setting it may change from G1's own list. Nothing about the server, no key, no file path.
+2. **Import profile:** one `slicer_profile.json`, read as untrusted: known settings only, G1's checks and the server's. Shows "changed from, to, why", slices it as a test, and saves only when the user agrees. The reason is shown as plain text.
+3. **Direct,** when a provider is set up: the same request and the same checks. The user sees what is sent before it goes.
+4. **A new printer:** the size and the highest temperatures are typed or confirmed by the user, whatever the AI says. No start or end code from an AI in this version: it comes from the base printer. Say so in the scope.
+
+**Tests:** answers with prose round the file, unknown settings, values out of range, programs hidden in text, huge files, the wrong printer; a provider that fails half way.
+
+**Done when:** a made-up answer tunes the bracket's profile, is shown, test-sliced against a real backend and saved, and a bad one is refused with a reason.
+
+**Say you could not verify:** answers from a real AI. **Reviews:** `high`, then `medium`.
+
+---
+
 ## Not yet briefed
 
 The manager writes these when what they wait for is known.
@@ -651,7 +718,6 @@ The manager writes these when what they wait for is known.
 | Session | Work | Waiting for |
 |---|---|---|
 | **F** | Offline: Kiri in the app, our own Ender profile, our own arranger | D3. Built and marked "not yet tested" until the owner has printed with it. |
-| **G** | AI profiles, all settings, layer preview, custom printers | C2 |
 | **T** | Orca on the phone server (Termux), as an optional download | A merged, then a try on the owner's phone: does Android stop it, memory beside the CAD backend, speed. It needs glibc 2.38, so Debian 13; an older Debian in Termux may need redoing. Its packages on Debian are not tried. |
 | **Later** | OctoPrint and Klipper, Bambu Lab, VR, 3MF, "How did it go?", a countdown for a running print, settings for each part, managing the server from the app (put off, `one-server-scope` section 10) | The owner asking for them |
 
@@ -664,7 +730,8 @@ sessions, carries on after a usage limit resets, and reviews the whole implement
 
 **Before merging, a worker** brings `main` into its branch (others are merging too), and lets CI pass again if that changed any code.
 
-**Order:** A, then B1, E and D1 side by side. Then B2, C1, C2, D2, D3, G and F one after another, since all of them work in `client/lib/slicer/`. H1 and H2 beside them once E is in, then H3 and H4. The manager writes each brief when what comes before it has merged.
+**Order:** A, then B1, E and D1 side by side. Then B2, C1, C2, D2, D3, G1, G2, G3 and F one after another, since all of them work in `client/lib/slicer/`. H1 and H2 beside them once E is in, then H3 and H4. The manager writes each brief when what comes before it has merged.
+**Reviews of a stage** (`how-we-build` section 7, for ten sessions or more): One server when H4 is in; the slicer when D3 is in, before G1; the whole plan at the end.
 
 **Sessions started by the manager** (`session_01UQ8ToLJr38aDs7y1T6psth`): B1 `session_01UQ8ToJV3QqGugQ7dDvu1nZ`, D1 `session_01UQ8ToN3935aGwtLhfiKqy9`, E `session_01UQ8ToJMSVse8Cd2g7mJG1d`. Each sends the manager a message when it has
 merged or is stuck.
