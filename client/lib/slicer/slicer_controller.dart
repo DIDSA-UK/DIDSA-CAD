@@ -17,6 +17,8 @@ import 'package:vector_math/vector_math.dart' as vm;
 import '../config.dart';
 import '../mesh_viewer/mesh_viewer_preferences.dart';
 import 'design_link.dart';
+import 'gcode_layers.dart';
+import 'layer_view.dart';
 import 'my_profiles.dart';
 import 'part_placement.dart';
 import 'plate_geometry.dart';
@@ -144,7 +146,9 @@ class SlicerController extends ChangeNotifier {
     Duration saveAfter = const Duration(milliseconds: 700),
     Duration designPause = const Duration(seconds: 10),
     Future<Directory> Function()? temporaryFolder,
-  })  : store = store ?? SlicerStore(),
+    Future<GcodeLayers> Function(String path)? layerReader,
+  })  : _readLayers = layerReader ?? readGcodeFile,
+        store = store ?? SlicerStore(),
         _runner = SliceRunner(api, pollEvery: pollEvery, patience: patience),
         _loader = loader ?? loadModel,
         _reopener = reopener ?? reopenModel,
@@ -160,6 +164,7 @@ class SlicerController extends ChangeNotifier {
   final ModelLoader _loader;
   final ModelReopener _reopener;
   final Future<Directory> Function() _temporaryFolder;
+  final Future<GcodeLayers> Function(String path) _readLayers;
 
   /// The system's own, for files on their way out of the app.
   Future<Directory> temporaryFolder() => _temporaryFolder();
@@ -1864,17 +1869,64 @@ class SlicerController extends ChangeNotifier {
 
   /// Fetches the finished file. Null when it did not arrive ([sliceProblem] says why) or when something was changed meanwhile.
   Future<File?> fetchFile() async {
-    final plate = _plate, job = plate.jobId, done = result, what = plate.resultOf;
-    if (!canSave || job == null || done == null) return null;
+    final plate = _plate, job = plate.jobId, what = plate.resultOf;
+    if (!canSave || job == null) return null;
     saving = true;
     plate.problem = null;
     _notify();
-    File? file;
+    // Sharing moves the file away, so the layers are read first.
+    await _reading;
+    final file = await _printFile(plate);
+    saving = false;
+    _notify();
+    return _disposed || plate != _plate || job != plate.jobId || what != _whatIsShown ? null : file;
+  }
+
+  /// The finished file of each plate that has been asked for, so that it comes from the server once.
+  final Map<Plate, ({String job, Future<File?> file})> _files = {};
+  int _fileCount = 0;
+
+  /// The finished file of [plate]'s result, from here if it has been fetched. Null when it did not arrive: the plate then has the problem.
+  Future<File?> _printFile(Plate plate) async {
+    final job = plate.jobId, done = plate.result;
+    if (job == null || done == null) return null;
+    final name = fileName;
+    final kept = _files[plate];
+    if (kept != null && kept.job == job) {
+      final file = await kept.file;
+      try {
+        if (file != null && await file.length() == done.gcodeBytes) {
+          // The parts may have been named since.
+          if (file.uri.pathSegments.last == name) return file;
+          final renamed = await file.rename('${file.parent.path}${Platform.pathSeparator}$name');
+          _files[plate] = (job: job, file: Future.value(renamed));
+          return renamed;
+        }
+      } on FileSystemException {
+        // Gone, as when it was shared: fetched again.
+      }
+      // Another call may have asked for it again meanwhile.
+      if (_files[plate]?.file != kept.file) return _printFile(plate);
+    }
+    final old = _files[plate];
+    final file = _fetchInto(plate, job, done, name);
+    _files[plate] = (job: job, file: file);
+    if (old != null) unawaited(old.file.then((f) async => f?.parent.delete(recursive: true)).then((_) {}, onError: (_) {}));
+    final got = await file;
+    // Asked again next time.
+    if (got == null && _files[plate]?.file == file) _files.remove(plate);
+    return got;
+  }
+
+  Future<File?> _fetchInto(Plate plate, String job, SliceResult done, String name) async {
+    final what = plate.resultOf;
     try {
-      file = File('${(await _ourFolder()).path}${Platform.pathSeparator}$fileName');
+      // A folder of its own: two results of one plate have the same name.
+      final folder = await Directory('${(await _ourFolder()).path}${Platform.pathSeparator}file-${_fileCount++}').create();
+      final file = File('${folder.path}${Platform.pathSeparator}$name');
       await api.fetchGcode(job, file, expectedBytes: done.gcodeBytes);
+      return file;
     } on SlicerApiException catch (e) {
-      file = null;
       if (job == plate.jobId) {
         plate.problem = e;
         // The server keeps a file for a while only. Slice is then the way on, not Save.
@@ -1884,12 +1936,69 @@ class SlicerController extends ChangeNotifier {
         }
       }
     } on FileSystemException catch (e) {
-      file = null;
       plate.problem = SlicerApiException('disk', message: "This device couldn't keep the file: ${e.osError?.message ?? e.message}.");
     }
-    saving = false;
+    return null;
+  }
+
+  // ---------------------------------------------------------------------------------------------- looking through the layers
+
+  /// The layers of the finished print, while they are looked at.
+  LayerView? get layers => _layers;
+  LayerView? _layers;
+
+  bool get canSeeLayers => result != null && !outOfDate && _wanted == null && !opening;
+
+  /// What the last file read came to: looking again needs no reading.
+  ({String job, GcodeLayers data})? _lastRead;
+
+  /// Over when the file being read has been.
+  Future<void>? _reading;
+
+  Future<void> showLayers() async {
+    final plate = _plate, job = plate.jobId;
+    if (_layers != null || !canSeeLayers || job == null) return;
+    final view = _layers = LayerView(job);
+    plate.problem = null;
+    if (_lastRead case (job: final last, :final data) when last == job) {
+      view.ready(data);
+      return _notify();
+    }
+    _lastRead = null;
     _notify();
-    return _disposed || plate != _plate || job != plate.jobId || what != _whatIsShown ? null : file;
+    // One file at a time: two of them might not fit in a phone's memory.
+    final before = _reading;
+    final over = Completer<void>();
+    _reading = over.future;
+    try {
+      await before;
+      if (_layers != view) return;
+      final file = await _printFile(plate);
+      if (_disposed || _layers != view) return _notify();
+      if (file == null) {
+        view.fail(plate.problem?.message ?? "The print file couldn't be fetched.");
+        return _notify();
+      }
+      try {
+        final data = await _readLayers(file.path);
+        if (_disposed || _layers != view) return;
+        _lastRead = (job: job, data: data);
+        view.ready(data);
+      } catch (error) {
+        // Such as a file that does not fit in this device's memory.
+        view.fail("This device couldn't read the print file: $error");
+      }
+      _notify();
+    } finally {
+      over.complete();
+      if (_reading == over.future) _reading = null;
+    }
+  }
+
+  void hideLayers() {
+    if (_layers == null) return;
+    _layers = null;
+    _notify();
   }
 
   /// Whether this is the first file for this printer and filament: worth staying to watch.
@@ -2533,6 +2642,8 @@ class SlicerController extends ChangeNotifier {
 
   void _notify() {
     if (_disposed) return;
+    // Layers of another file than the one that would be saved are not left on the screen.
+    if (_layers case final view? when result == null || outOfDate || _plate.jobId != view.job) _layers = null;
     _lookAhead();
     notifyListeners();
   }
@@ -2554,6 +2665,8 @@ class SlicerController extends ChangeNotifier {
     if (_arranging case final run?) _runner.stop(run);
     _search?.stop();
     _ahead.close();
+    _layers = null;
+    _lastRead = null;
     // As it is now, and only then what undo would still have needed.
     unawaited(_saveNow());
     _models.removeAll({for (final part in _allParts) part.model});
