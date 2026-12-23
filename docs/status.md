@@ -4747,5 +4747,5 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - Add parts, copies (a number, a grid, or fill the plate), size, mirror, rename, keep, remove; plates as tabs, each with its own result and file. Everything is one undo step each, across plates. **Arrange** asks the server.
 - `client/lib/slicer/ground.dart` finds overlaps on real outlines while you drag, `plate_layout.dart` free places and grids, `plates.dart` holds the plates and their undo.
 - Tests: `slicer_layout_test`, `slicer_plates_test`, `slicer_parts_screen_test`, and `test/live/slicer_live_test.dart` against a real backend with Orca: 850 random pairs, none fine here and refused there; ten brackets and a lid arranged on two plates and printed within 0.05 mm of where they are drawn.
-- 50 brackets on a cloud PC without a graphics card, phone layout: 4.4 ms to build each step of a drag, against 3.8 ms for one bracket.
+- 50 brackets on a cloud PC without a graphics card, phone layout: 4.4 ms to build each step of a drag, against 3.8 ms for one bracket. Picture: `docs/slicer-ux/built/several-parts.png`.
 - Open: touch, and speed on a phone; not run on Windows; nothing printed from it.

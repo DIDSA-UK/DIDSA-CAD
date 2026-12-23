@@ -220,8 +220,7 @@ CopiesPlan planNumber(PlateRules rules, Placement part, List<Placement> others, 
     // In neat rows more may fit.
     final full = planFill(rules, part, others, left: more, canMove: canMove && others.isEmpty);
     if (full.fitting > found.length) {
-      double far(Placement p) => (p.x - part.x) * (p.x - part.x) + (p.y - part.y) * (p.y - part.y);
-      found = ([for (final g in full.ghosts) g.at]..sort((a, b) => far(a).compareTo(far(b)))).take(more).toList();
+      found = [for (final g in full.ghosts) g.at];
       original = full.original;
     }
   }
@@ -280,10 +279,11 @@ CopiesPlan planGrid(PlateRules rules, Placement part, List<Placement> others,
   return moved.fitting > stays.fitting ? moved : stays;
 }
 
-/// As many copies as fit beside [others], at most [left]. With [canMove] the part itself may move to make room for more.
+/// As many copies as fit beside [others], at most the [left] nearest to the part. With [canMove] the part itself may move to make room for more.
 CopiesPlan planFill(PlateRules rules, Placement part, List<Placement> others, {required int left, required bool canMove}) {
-  final room = math.max(0, math.min(left + 1, kMostOnPlate - others.length));
+  final room = math.max(0, kMostOnPlate - others.length);
   final enough = room - 1;
+  double far(Placement p) => (p.x - part.x) * (p.x - part.x) + (p.y - part.y) * (p.y - part.y);
   var best = <Placement>[];
   Placement? original;
   for (final turn in const [0.0, 90.0]) {
@@ -300,10 +300,13 @@ CopiesPlan planFill(PlateRules rules, Placement part, List<Placement> others, {r
       final all = way();
       if (all.length - 1 <= best.length) continue;
       // The one nearest to where the part is becomes the part.
-      double far(Placement p) => (p.x - part.x) * (p.x - part.x) + (p.y - part.y) * (p.y - part.y);
       original = all.reduce((a, b) => far(b) < far(a) ? b : a);
       best = [for (final at in all) if (!identical(at, original)) at];
     }
+  }
+  if (best.length > left) {
+    best = ([...best]..sort((a, b) => far(a).compareTo(far(b)))).take(left).toList();
+    if (best.isEmpty) original = null;
   }
   return CopiesPlan(ghosts: [for (final at in best) (at: at, fits: true)], original: original);
 }

@@ -230,6 +230,24 @@ void main() {
       expect(many.ghosts.every((g) => rules.fits(g.at)), isTrue);
     });
 
+    test('how many, when only filling from the corner makes room for them: still the ones nearest to the part', () {
+      double far(Placement p, Placement from) => (p.x - from.x) * (p.x - from.x) + (p.y - from.y) * (p.y - from.y);
+      var tried = 0;
+      for (final (w, d, x, y) in [(41.0, 27.0, 118.0, 93.0), (52.0, 33.0, 104.0, 121.0), (37.0, 58.0, 90.0, 104.0), (45.0, 45.0, 107.0, 95.0)]) {
+        final part = stand(boxPositions(w, d, 5), x, y);
+        final near = planNumber(rules, part, const [], 49, canMove: false).fitting;
+        final byItself = FreeSpace(rules, taken: [part]).place(part, 49, order: FillOrder.nearest).length;
+        for (var count = byItself + 1; count < near; count++) {
+          tried++;
+          final all = planFill(rules, part, const [], left: 199, canMove: false);
+          final nearest = [for (final g in all.ghosts) far(g.at, part)]..sort();
+          final plan = planNumber(rules, part, const [], count, canMove: false);
+          expect([for (final g in plan.ghosts) far(g.at, part)]..sort(), nearest.take(count).toList());
+        }
+      }
+      expect(tried, greaterThan(0));
+    });
+
     test('a grid is even rows, exactly as asked; what does not fit is said', () {
       final plan = planGrid(rules, at, const [], across: 3, back: 2, gap: 7, left: 199, canMove: true);
       expect((plan.adds, plan.misfits), (5, 0));
@@ -252,6 +270,12 @@ void main() {
     test('no more than are left of the 200', () {
       expect(planFill(rules, at, const [], left: 3, canMove: true).adds, 3);
       expect(planFill(rules, at, const [], left: 0, canMove: true).adds, 0);
+      // One that has to move to make room for even one more.
+      final wide = stand(boxPositions(95, 95, 5), 100, 100);
+      expect(planFill(rules, wide, const [], left: 199, canMove: true).adds, 3);
+      final one = planFill(rules, wide, const [], left: 1, canMove: true);
+      expect((one.adds, one.original != null), (1, true));
+      expect(planFill(rules, wide, const [], left: 0, canMove: true).original, isNull);
       final grid = planGrid(rules, at, const [], across: 3, back: 2, gap: 2, left: 2, canMove: true);
       expect((grid.adds, grid.misfits), (2, 3));
     });
