@@ -143,7 +143,7 @@ out lumpy in the first print; damp filament or this speed, not known which.
   fingerprints only, `updateFromDesign()` swaps the model in as one undo step.
 - **The plate saves itself** through `PrintStore` (`saved_prints.dart`): a folder per print, with `print.json` and each model once as STL. The json is written beside and renamed, so a kill leaves the old one or the new one. `kPrintVersion` is 1; a print of a newer version is skipped, counted
   and left alone.
-- **For G1: whatever G1 lets the user set has to go into the saved print,** and an old print without it must still open. `_Setup.fromPrint` in the controller reads the printer, filament and settings; a printer, filament or quality the server does not have is replaced, that is said, and the saved print is left as it was until the user changes something (`_restore`).
+- **For G1: whatever G1 lets the user set has to go into the saved print,** and an old print without it must still open. `_Setup.saved()` in the controller reads the printer, filament and settings; a printer, filament or quality the server does not have is replaced, that is said, and the saved print is left as it was until the user changes something (`_restore`).
   A custom printer's start code would be kept in the print: keep server addresses and keys out of it, which `slicer_saved_test` checks for the rest.
 - **For F: a saved plate already opens with no server** (`SlicerController.offline`), from the setup saved with it. Parts can be moved; Slice, the pickers and slicing ahead are off. F can put its own slicer behind that state.
 - **Send to slicer needs `slicer.send` and `slicer.model_files`** in `/health`.
