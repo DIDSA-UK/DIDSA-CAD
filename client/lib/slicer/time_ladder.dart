@@ -191,7 +191,7 @@ List<double?> stopTimes(List<LadderStop> stops, Map<int, double> known, SlicerDe
           if (before == null || after == null) return weights[i] * math.exp(off(before ?? after!));
           final share = (i - before) / (after - before);
           final about = weights[i] * math.exp(off(before) * (1 - share) + off(after) * share);
-          return about.clamp(math.min(known[before]!, known[after]!), math.max(known[before]!, known[after]!));
+          return about.clamp(math.min(known[before]!, known[after]!), math.max(known[before]!, known[after]!)).toDouble();
         }(),
   ];
 }
