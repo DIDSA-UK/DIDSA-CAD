@@ -5,7 +5,9 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
@@ -25,6 +27,7 @@ class HomeStatus {
     this.storage = StorageLight.checking,
     this.serverDetail = '',
     this.storageDetail = '',
+    this.features = const {},
   });
 
   final ServerLight server;
@@ -33,6 +36,12 @@ class HomeStatus {
   /// A short line for the tile: the host name, "Not set up", "Can't reach the server".
   final String serverDetail;
   final String storageDetail;
+
+  /// What the server says it can do (`api_features` in its `/health`). Empty with no server, or one too old to say.
+  final Set<String> features;
+
+  /// Slices for this app: the Slicer tile's line.
+  bool get hasSlicer => server == ServerLight.connected && features.contains('slicer');
 
   /// CAD tools and the VR headset need a server; while it is still being looked at they stay open.
   bool get serverUsable => server == ServerLight.connected || server == ServerLight.checking;
@@ -43,10 +52,11 @@ class HomeStatus {
       other.server == server &&
       other.storage == storage &&
       other.serverDetail == serverDetail &&
-      other.storageDetail == storageDetail;
+      other.storageDetail == storageDetail &&
+      setEquals(other.features, features);
 
   @override
-  int get hashCode => Object.hash(server, storage, serverDetail, storageDetail);
+  int get hashCode => Object.hash(server, storage, serverDetail, storageDetail, Object.hashAllUnordered(features));
 }
 
 class HomeStatusController extends ChangeNotifier {
@@ -75,13 +85,14 @@ class HomeStatusController extends ChangeNotifier {
   }
 
   Future<void> refresh() async {
-    final results = await Future.wait([_probeServer(), _probeStorage()]);
+    final (server, storage) = await (_probeServer(), _probeStorage()).wait;
     if (_disposed) return;
     final next = HomeStatus(
-      server: results[0].$1 as ServerLight,
-      serverDetail: results[0].$2,
-      storage: results[1].$1 as StorageLight,
-      storageDetail: results[1].$2,
+      server: server.$1,
+      serverDetail: server.$2,
+      features: server.$3,
+      storage: storage.$1,
+      storageDetail: storage.$2,
     );
     if (next != _value) {
       _value = next;
@@ -89,24 +100,34 @@ class HomeStatusController extends ChangeNotifier {
     }
   }
 
-  Future<(Object, String)> _probeServer() async {
+  Future<(ServerLight, String, Set<String>)> _probeServer() async {
     final url = ApiConfig.baseUrl;
-    if (!ApiConfig.isConfigured) return (ServerLight.notSetUp, 'Not set up');
+    if (!ApiConfig.isConfigured) return (ServerLight.notSetUp, 'Not set up', const <String>{});
     final client = _http ?? http.Client();
     try {
       final response = await client.get(Uri.parse('$url/health'), headers: {'X-API-Key': ApiConfig.apiKey}).timeout(timeout);
       if (response.statusCode >= 200 && response.statusCode < 300) {
-        return (ServerLight.connected, '${_host(url)} · connected');
+        return (ServerLight.connected, '${_host(url)} · connected', _features(response));
       }
-      return (ServerLight.unreachable, response.statusCode == 401 ? 'Server refused the key' : "Can't reach the server");
+      return (ServerLight.unreachable, response.statusCode == 401 ? 'Server refused the key' : "Can't reach the server", const <String>{});
     } catch (_) {
-      return (ServerLight.unreachable, "Can't reach the server");
+      return (ServerLight.unreachable, "Can't reach the server", const <String>{});
     } finally {
       if (_http == null) client.close();
     }
   }
 
-  Future<(Object, String)> _probeStorage() async {
+  static Set<String> _features(http.Response response) {
+    try {
+      final body = jsonDecode(response.body);
+      final listed = body is Map ? body['api_features'] : null;
+      return listed is List ? listed.whereType<String>().toSet() : const {};
+    } on FormatException {
+      return const {};
+    }
+  }
+
+  Future<(StorageLight, String)> _probeStorage() async {
     if (!ApiConfig.storeConfigured) return (StorageLight.localOnly, 'Local folder');
     final client = StoreClient(
       StoreSettings(url: ApiConfig.storeUrl, apiKey: ApiConfig.effectiveStoreApiKey, deviceName: ApiConfig.effectiveDeviceName),

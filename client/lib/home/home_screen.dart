@@ -10,6 +10,7 @@ import '../ai/ai_system_prompt_preferences.dart';
 import '../config.dart';
 import '../mesh_viewer/mesh_viewer_screen.dart';
 import '../server_management/battery_optimization_controller.dart';
+import '../slicer/slicer_screen.dart';
 import '../tool_chooser_screen.dart';
 import '../vr_pairing/headset_pairing_screen.dart';
 import 'home_settings_screen.dart';
@@ -18,9 +19,10 @@ import 'home_theme.dart';
 import 'server_screen.dart';
 import 'storage_screen.dart';
 
-/// The first screen: the logo and five tiles, in one of three styles (`HomeStyle`, chosen from the settings wheel).
+/// The first screen: the logo and six tiles, in one of three styles (`HomeStyle`, chosen from the settings wheel).
 ///
 /// * **Mesh tools** - always available (on-device, no server).
+/// * **Slicer** - opens always; without a server that slices it explains itself.
 /// * **CAD tools** - needs a server (greyed, with a lock, without one); opens the tool chooser.
 /// * **Server** - define or connect the CAD server, or the on-device one; a green / red / grey light.
 /// * **Storage** - local folder and cloud storage; a green / red / grey light.
@@ -37,6 +39,7 @@ class HomeScreen extends StatefulWidget {
     this.meshViewerBuilder,
     this.toolChooserBuilder,
     this.headsetBuilder,
+    this.slicerBuilder,
   });
 
   /// Overridable for tests, so no health check hits the real network.
@@ -52,6 +55,7 @@ class HomeScreen extends StatefulWidget {
   final WidgetBuilder? meshViewerBuilder;
   final WidgetBuilder? toolChooserBuilder;
   final WidgetBuilder? headsetBuilder;
+  final WidgetBuilder? slicerBuilder;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -148,6 +152,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _openSlicer() async {
+    await pushHomeRoute<void>(context, widget.slicerBuilder ?? (_) => SlicerScreen(httpClient: widget.httpClient));
+    if (mounted) unawaited(_status.refresh());
+  }
+
+  /// In reading order, two to a row: the three layouts take them by place.
   List<HomeTile> _tiles(HomeTheme home, HomeStatus status) {
     final usable = status.serverUsable;
     Color light(Color ok, Color bad, Color neutral, int kind) => switch (kind) {
@@ -166,12 +176,30 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ),
       ),
       HomeTile(
+        id: 'slicer',
+        title: 'Slicer',
+        subtitle: status.hasSlicer ? 'Full slicer' : (status.server == ServerLight.checking ? 'Checking…' : 'Needs a server'),
+        icon: Icons.layers_outlined,
+        onTap: _openSlicer,
+      ),
+      HomeTile(
         id: 'cad',
         title: 'CAD tools',
         subtitle: usable ? 'Model and assemble' : 'Needs a server',
         icon: Icons.view_in_ar_outlined,
         locked: !usable,
         onTap: () => _needsServer('CAD tools', widget.toolChooserBuilder ?? (_) => const ToolChooserScreen()),
+      ),
+      HomeTile(
+        id: 'vr',
+        title: 'Connect a VR headset',
+        subtitle: usable ? 'Pair with a QR code' : 'Needs a server',
+        icon: Icons.vrpano_outlined,
+        locked: !usable,
+        onTap: () => _needsServer(
+          'a VR headset',
+          widget.headsetBuilder ?? (_) => HeadsetPairingScreen(httpClient: widget.httpClient),
+        ),
       ),
       HomeTile(
         id: 'server',
@@ -212,17 +240,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           },
         ),
         onTap: _openStorage,
-      ),
-      HomeTile(
-        id: 'vr',
-        title: 'Connect a VR headset',
-        subtitle: usable ? 'Pair with a QR code' : 'Needs a server',
-        icon: Icons.vrpano_outlined,
-        locked: !usable,
-        onTap: () => _needsServer(
-          'a VR headset',
-          widget.headsetBuilder ?? (_) => HeadsetPairingScreen(httpClient: widget.httpClient),
-        ),
       ),
     ];
   }
@@ -377,7 +394,7 @@ class _BlueprintHome extends StatelessWidget {
                   const SizedBox(height: 10),
                   Row(children: [Expanded(child: _tile(tiles[2])), const SizedBox(width: 10), Expanded(child: _tile(tiles[3]))]),
                   const SizedBox(height: 10),
-                  _tile(tiles[4], wide: true),
+                  Row(children: [Expanded(child: _tile(tiles[4])), const SizedBox(width: 10), Expanded(child: _tile(tiles[5]))]),
                   const SizedBox(height: 18),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -392,7 +409,7 @@ class _BlueprintHome extends StatelessWidget {
     );
   }
 
-  Widget _tile(HomeTile tile, {bool wide = false}) {
+  Widget _tile(HomeTile tile) {
     return _Dimmed(
       on: tile.locked,
       child: Semantics(
@@ -404,27 +421,17 @@ class _BlueprintHome extends StatelessWidget {
           child: CustomPaint(
             foregroundPainter: _CornerTicksPainter(home.accent),
             child: Container(
-              constraints: BoxConstraints(minHeight: wide ? 96 : 124),
+              constraints: const BoxConstraints(minHeight: 124),
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(color: home.tile, border: Border.all(color: home.line), borderRadius: BorderRadius.circular(home.radius)),
-              child: wide
-                  ? Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Expanded(child: _label(tile)),
-                        _tileCorner(home, tile),
-                        const SizedBox(width: 10),
-                        Icon(tile.icon, color: home.accent, size: 30),
-                      ],
-                    )
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Icon(tile.icon, color: home.accent, size: 28), _tileCorner(home, tile)]),
-                        const SizedBox(height: 26),
-                        _label(tile),
-                      ],
-                    ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Icon(tile.icon, color: home.accent, size: 28), _tileCorner(home, tile)]),
+                  const SizedBox(height: 26),
+                  _label(tile),
+                ],
+              ),
             ),
           ),
         ),
@@ -496,7 +503,7 @@ class _InstrumentHome extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final mesh = tiles[0], cad = tiles[1], server = tiles[2], storage = tiles[3], vr = tiles[4];
+    final mesh = tiles[0], slicer = tiles[1], cad = tiles[2], vr = tiles[3], server = tiles[4], storage = tiles[5];
     return SafeArea(
       child: Center(
         child: ConstrainedBox(
@@ -520,7 +527,10 @@ class _InstrumentHome extends StatelessWidget {
                 const SizedBox(height: 22),
                 _row(cad, primary: true),
                 const SizedBox(height: 8),
-                _row(mesh),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [Expanded(child: _square(mesh)), const SizedBox(width: 8), Expanded(child: _square(slicer))],
+                ),
                 const SizedBox(height: 8),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -663,7 +673,7 @@ class _DrawingHome extends StatelessWidget {
                             children: [
                               Expanded(child: Row(children: [_cell(tiles[0], 1, rightBorder: true), _cell(tiles[1], 2)])),
                               Expanded(child: Row(children: [_cell(tiles[2], 3, rightBorder: true), _cell(tiles[3], 4)])),
-                              Expanded(child: Row(children: [_cell(tiles[4], 5, wide: true)])),
+                              Expanded(child: Row(children: [_cell(tiles[4], 5, rightBorder: true), _cell(tiles[5], 6)])),
                             ],
                           ),
                         ),
@@ -680,7 +690,7 @@ class _DrawingHome extends StatelessWidget {
     );
   }
 
-  Widget _cell(HomeTile tile, int number, {bool rightBorder = false, bool wide = false}) {
+  Widget _cell(HomeTile tile, int number, {bool rightBorder = false}) {
     final border = BorderDirectional(
       bottom: BorderSide(color: home.frame),
       end: rightBorder ? BorderSide(color: home.frame) : BorderSide.none,
@@ -701,21 +711,8 @@ class _DrawingHome extends StatelessWidget {
                 children: [
                   Positioned(left: 0, top: 0, child: Text('0$number', style: home.caption(size: 9))),
                   Positioned(right: 0, top: 0, child: _tileCorner(home, tile)),
-                  if (wide)
-                    Align(
-                      alignment: Alignment.bottomLeft,
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Expanded(child: _label(tile)),
-                          Icon(tile.icon, color: home.accent, size: 30),
-                        ],
-                      ),
-                    )
-                  else ...[
-                    Positioned(left: 0, top: 18, child: Icon(tile.icon, color: home.accent, size: 28)),
-                    Align(alignment: Alignment.bottomLeft, child: _label(tile)),
-                  ],
+                  Positioned(left: 0, top: 18, child: Icon(tile.icon, color: home.accent, size: 28)),
+                  Align(alignment: Alignment.bottomLeft, child: _label(tile)),
                 ],
               ),
             ),
