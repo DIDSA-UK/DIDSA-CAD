@@ -16,7 +16,7 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **E** | One address, one key (server side) | Mid-tier, high | The design is settled and tried; it handles keys, so careful | DIDSA-CAD | A merged (both change the set-up files and `/health`) | Built, #498. What H needs: `docs/one-server-scope.md` section 4, "As built" |
 | **D1** | Server side of Send to slicer: chosen bodies, Arrange, best way up, overlaps | Strongest, high | Reads CAD solids, adds to the shared API | DIDSA-CAD | A merged | Merged, #499 (23 Dec 2026) |
 | **H1** | One server in DIDSA CAD: extras found by themselves, one key | Mid-tier, high | The rules are written out; keys and project addresses need care | DIDSA-CAD | E merged | Merged, #502 (23 Dec 2026) |
-| **H2** | The same in DIDSA VR | Mid-tier, high | As H1 | DIDSA-VR | E merged | Started 23 Dec 2026 |
+| **H2** | The same in DIDSA VR | Mid-tier, high | As H1 | DIDSA-VR | E merged | Merged, DIDSA-VR #134 (23 Dec 2026) |
 | **H3** | Moving to one address: the store's permanent ID, and DIDSA CAD | Strongest, high | Could strand someone's unsent work | DIDSA-CAD | H1 merged | Started 23 Dec 2026 |
 | **H4** | The same in DIDSA VR | Strongest, high | As H3 | DIDSA-VR | H2 and H3 merged | Not started |
 
@@ -544,6 +544,32 @@ name. A copied store (same `store_id`, another `instance`). An older store. Offl
 
 ---
 
+## Brief H4: moving to one address, in DIDSA VR
+
+**Goal.** As H3, on the headset: one button changes where it connects, and every local copy and unsent change stays where it is. **Not yours:** DIDSA CAD.
+
+**Read:** `docs/one-server-scope.md` section 5, "As built (stage 4)", above all "What DIDSA VR needs"; DIDSA-CAD's `client/lib/storage/server/store_mover.dart` for the rules (both apps are Apache-2.0). In DIDSA-VR: `scripts/cloud/cloud_paths.gd`, `cloud_manager.gd`, `cloud_state.gd`;
+`scripts/landing/server_store.gd`, `server_extras.gd`; `main.gd` only where `store_url` is; `docs/server-projects.md`.
+
+**Build**
+
+1. **Name and address apart.** `mirror_dir`, `state_dir`, `host_folder` and `CloudState.store_url` go on using the store's **name** (the address it was first known by). Only `CloudStoreClient` gets the address. Nothing on the headset is moved, copied or renamed: people have the folder in Documents open on a PC.
+2. **The table** of address to name and ID, kept beside `servers.cfg`'s entries and written before the address changes.
+3. **"Use the server's address"** in the server's Advanced part, with H3's rules: the same `instance` moves, the same ID alone asks, anything else changes nothing. Look for unsent changes under the new address first, in every folder on the headset, not only those of projects the store lists.
+4. **Two ways round it to close:** pairing again with a code that has a new `p`, and typing or removing a store by hand (after **Remove store** the headset takes up the server's own `/store` at once, which today looks like another store). Both go through the same check.
+5. **An open project** is not moved under the user: ask to close it, or show that nothing it holds depends on the address.
+
+**Tests:** as H3's list, on the headset's own files: unsent saves, "mine" copies, a clash, a half-finished large upload, a project with changes made by hand in the Documents folder; stopped between every two writes; two stores with the same project name; a copied store; an older
+store; pairing again; Remove store. A headset that never moves behaves exactly as today: the whole cloud suite.
+
+**Done when:** in a live test against the real stack, a headset on port 8200 with unsent changes moves, sends them once, and a second client sees them.
+
+**Say you could not verify:** a headset, a tunnel, a Pi.
+
+**Reviews:** `high`, fix, then a second full `high`, fix, then `medium` on the last fixes. Ask each for ways to lose or duplicate a file.
+
+---
+
 ## Not yet briefed
 
 The manager writes these when what they wait for is known.
@@ -579,6 +605,7 @@ merged or is stuck.
 | Bodies hidden in the 3D view are sent to the slicer too, as in every export (D1). Should the app leave them unticked? | D2 leaves them unticked, with a way to tick them |
 | After moving to another server, the headset code still carries the old server's storage address and its key, with a warning on screen (H1). Leave it out instead? | Included, with the warning |
 | Do 15 degree steps, and the pull towards the middle (up to 3 mm), feel right in the hand (B2)? Needs your phone. | Keep them |
+| A session hub address the headset found by itself is kept, so if the server moves it you need **Remove hub** (H2). All right? | Yes, as for the store |
 | E: a mistake in `.env` stops the whole server, CAD included, so that storage is never off without a word. Would you rather CAD started anyway? | The whole start stops, with a message |
 | Is the new order of the six home tiles right (B1)? Mesh and Slicer, CAD and VR, Server and Storage. | Keep it |
 | Prices start in £ and can be changed when a price is typed (B1). Right start? | Keep £ |
