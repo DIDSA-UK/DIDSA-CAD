@@ -11,12 +11,16 @@ import logging
 import re
 import threading
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from app.slicer import limits
 from app.slicer.errors import SlicerError
 from app.slicer.words import lines_of, macro_in
+
+if TYPE_CHECKING:
+    from app.slicer.custom import CustomPrinter
 
 log = logging.getLogger(__name__)
 
@@ -83,6 +87,8 @@ class Printer:
     excluded: list
     height_mm: float
     limits: limits.Limits
+    custom: "CustomPrinter | None" = None  # one of the user's own; `maker_key` and `name` are then its base's, and `id` is empty
+    other_plate: bool = False  # its start and end code were written for a plate unlike its own
 
 
 @dataclass(frozen=True)
@@ -102,6 +108,7 @@ class Filament:
     type: str
     nozzle_low_c: float
     nozzle_high_c: float
+    custom: dict | None = None  # the user's own values
 
 
 @dataclass
@@ -228,14 +235,58 @@ class Library:
                 self._printers = found
             return self._printers
 
-    def printer(self, printer_id) -> Printer:
-        found = self.printers().get(printer_id) if isinstance(printer_id, str) else None
+    def printer(self, given) -> Printer:
+        """One of Orca's by its id, or one of the user's own, which is sent whole."""
+        if isinstance(given, dict):
+            return self._custom_printer(given)
+        found = self.printers().get(given) if isinstance(given, str) else None
         if found is None:
             raise SlicerError("unknown_printer", "The slicer does not know this printer.", "printer")
         return found
 
-    def machine(self, printer: Printer) -> dict:
+    def _custom_printer(self, given: dict) -> Printer:
+        from app.slicer import custom
+
+        wanted = custom.read_printer(given)
+        base = self.printers().get(given["base"]) if isinstance(given.get("base"), str) else None
+        if base is None:
+            raise SlicerError("unknown_printer", "This server does not have the printer that yours is based on. Choose another to start from.", "printer.base")
+        return replace(
+            base,
+            id="",
+            nozzle_mm=wanted.nozzle_mm,
+            outline=wanted.outline,
+            excluded=[custom.moved_area(area, base.outline, wanted) for area in base.excluded],
+            height_mm=wanted.height_mm,
+            limits=wanted.limits,
+            custom=wanted,
+            other_plate=not custom.same_plate(base.outline, base.height_mm, wanted),
+        )
+
+    def _base_machine(self, printer: Printer) -> dict:
         return self.flatten(printer.maker_key, "machine", printer.name)
+
+    def machine(self, printer: Printer) -> dict:
+        """The printer's own profile, with the user's changes if it is one of theirs."""
+        from app.slicer import custom
+
+        base = self._base_machine(printer)
+        return custom.machine(base, printer.custom, number(base.get("nozzle_diameter")), printer.excluded) if printer.custom else base
+
+    def process(self, printer: Printer, name: str) -> dict:
+        """The same for one of its print settings."""
+        from app.slicer import custom
+
+        base = self.flatten(printer.maker_key, "process", name)
+        return custom.process(base, printer.custom, number(self._base_machine(printer).get("nozzle_diameter"))) if printer.custom else base
+
+    def filament_profile(self, printer: Printer, filament: "Filament") -> dict:
+        from app.slicer import custom
+
+        base, machine = self.flatten(filament.maker_key, "filament", filament.key), self._base_machine(printer)
+        if printer.custom:
+            base = custom.filament_for_nozzle(base, printer.custom, number(machine.get("nozzle_diameter")))
+        return base if filament.custom is None else custom.filament(base, filament.custom, machine)
 
     # --- what fits a printer ---
 
@@ -243,7 +294,7 @@ class Library:
         """`{Orca's name: flattened profile}` of the selectable profiles that say they fit this printer."""
         with self._lock:
             files = self._maker(maker_key).files
-            machine = self.machine(printer)
+            machine = self._base_machine(printer)
             out = {}
             for (k, name), own in files.items():
                 if k != kind or own.get("instantiation") != "true":
@@ -263,10 +314,17 @@ class Library:
         if not usable:
             raise SlicerError("unknown_quality", "Orca has no print settings for this printer.", "printer")
         names = short_names(usable)
-        out = [Quality(make_id("process", printer.maker_key, n), n, names[n], number(d["layer_height"])) for n, d in usable.items()]
+        factor = printer.custom.scale(number(self._base_machine(printer).get("nozzle_diameter"))) if printer.custom else 1
+        out = []
+        for name, data in usable.items():
+            layer, called = number(data["layer_height"]), names[name]
+            if factor != 1:  # another nozzle than the base's: thicker or thinner layers, and the name says how thick
+                layer = round(layer * factor, 4)
+                called = f"{layer:.2f}mm {re.sub(r'^[0-9.]+ *mm *', '', called)}".strip()
+            out.append(Quality(make_id("process", printer.maker_key, name), name, called, layer))
         out.sort(key=lambda q: (q.layer_height_mm, q.name))
         # Some printers name a default that differs from the real profile by a space, or that does not exist.
-        wanted = first(self.machine(printer).get("default_print_profile")).replace(" ", "").lower()
+        wanted = first(self._base_machine(printer).get("default_print_profile")).replace(" ", "").lower()
         exact = [q for q in out if q.key.replace(" ", "").lower() == wanted]
         best = exact[0] if exact else min(out, key=lambda q: abs(q.layer_height_mm - printer.nozzle_mm / 2))
         return out, best.id
@@ -308,6 +366,14 @@ class Library:
         return out
 
     def filament(self, printer: Printer, filament_id) -> Filament:
+        """One of Orca's by its id, or one of the user's own, which is sent whole."""
+        if isinstance(filament_id, dict):
+            from app.slicer import custom
+
+            values, base = custom.read_filament(filament_id, printer.limits), filament_id.get("base")
+            if not isinstance(base, str):  # one of the user's own cannot be based on another
+                raise SlicerError("unknown_filament", "The filament does not say which one it is based on.", "filament.base")
+            return replace(self.filament(printer, base), id="", custom=values)
         for filament in self.filaments(printer):
             if filament.id == filament_id:
                 return filament

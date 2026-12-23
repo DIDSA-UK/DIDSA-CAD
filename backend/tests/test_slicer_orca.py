@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.slicer import arrange, engine, router
+from app.slicer import arrange, engine, gcode_check, jobs, more_settings, router, settings
 from tests.slicer_support import BRACKET, KEY, at, box, stl, wait_for
 from tests.test_slicer_from_design import Design, assembly, corners
 
@@ -51,8 +51,8 @@ def slice_it(settings=None, matrix=None, filament="Creality Generic PLA", data=N
     answer = client.post(
         "/slicer/jobs",
         json={
-            "printer": printer["id"],
-            "filament": named(f"/slicer/printers/{printer['id']}/filaments", filament)["id"],
+            "printer": printer.get("sent") or printer["id"],
+            "filament": filament if isinstance(filament, dict) else named(f"/slicer/printers/{printer['id']}/filaments", filament)["id"],
             "quality": printer["default_quality"],
             "settings": settings or {},
             "items": [{"model_id": model["model_id"], "matrix": matrix or at(110, 110)}],
@@ -311,3 +311,174 @@ def test_orcas_way_up_for_the_bracket():
     first = np.array(answer[0]["matrix"]).reshape(3, 4)
     z = data @ first[2, :3] + first[2, 3]
     assert (z.min(), z.max()) == pytest.approx((0, 60), abs=1e-4)  # on end, as measured on 22 December
+
+
+# --- all the other settings, and printers and filaments of the user's own (G1) ---
+
+
+def own_printer(**changes) -> dict:
+    """What `slice_it` takes, for a made-up printer based on the Ender. Its `id` is the Ender's, to look filaments up by."""
+    base = ender()
+    sent = {
+        "base": base["id"], "shape": "rectangle", "width_mm": 300, "depth_mm": 300, "height_mm": 300, "zero": "corner", "nozzle_mm": 0.4,
+        "max_nozzle_c": 280, "max_bed_c": 110, "max_speed_mm_s": 120, "max_acceleration_mm_s2": 1000, "confirmed": True,
+    } | changes  # fmt: skip
+    found = client.post("/slicer/printer", json={"printer": sent})
+    assert found.status_code == 200, found.text
+    return found.json() | {"id": base["id"], "sent": sent}
+
+
+def corner_of(printer: dict) -> list:
+    """The bracket (60 x 40) in the far corner."""
+    return at(max(x for x, _ in printer["outline"]) - 34, max(y for _, y in printer["outline"]) - 24)
+
+
+def test_a_made_up_printer_prints_at_its_far_corner_and_the_ender_refuses():
+    big = own_printer()
+    result, gcode = slice_it(matrix=corner_of(big), printer=big, filament="Creality Generic PLA")
+    walls = printed(gcode)
+    assert result["check"] == "passed" and max(x for x, _ in walls) > 294 and max(y for _, y in walls) > 294
+    model = client.post("/slicer/models", content=BRACKET.read_bytes()).json()["model_id"]
+    e = ender()
+    order = {
+        "printer": e["id"],
+        "filament": named(f"/slicer/printers/{e['id']}/filaments", "Creality Generic PLA")["id"],
+        "quality": e["default_quality"],
+        "items": [{"model_id": model, "matrix": corner_of(big)}],
+    }
+    address = f"/slicer/jobs/{client.post('/slicer/jobs', json=order).json()['job_id']}"
+    done = wait_for(lambda: (j := client.get(address).json())["state"] not in ("queued", "running") and j, 60)
+    assert done["error"]["code"] == "off_plate"
+
+
+@pytest.mark.parametrize("changes", [{"nozzle_mm": 0.6}, {"nozzle_mm": 0.25}, {"max_speed_mm_s": 25}, {"zero": "centre"}, {"width_mm": 160, "depth_mm": 160}])
+def test_other_made_up_printers(changes):
+    printer = own_printer(**changes)
+    result, gcode = slice_it(settings={"speed_mm_s": printer["max_speed_mm_s"]}, matrix=corner_of(printer), printer=printer)
+    assert result["check"] == "passed"
+    assert f"; nozzle_diameter = {printer['nozzle_mm']:g}\n" in gcode
+
+
+def test_a_plate_that_the_bases_start_code_leaves_is_refused():
+    with pytest.raises(AssertionError, match="based on"):
+        printer = own_printer(width_mm=120, depth_mm=120)
+        slice_it(matrix=at(60, 60), printer=printer)
+
+
+def test_a_filament_of_ones_own_reaches_the_file():
+    base = named(f"/slicer/printers/{ender()['id']}/filaments", "Creality Generic PLA")["id"]
+    own = {"base": base, "nozzle_c": 205, "first_layer_nozzle_c": 215, "bed_c": 45, "first_layer_bed_c": 50, "density_g_cm3": 2.48, "retraction_mm": 1.5}
+    data = stl(box(20, 20, 5))
+    result, gcode = slice_it(filament=own, data=data)
+    usual, _ = slice_it(data=data)
+    assert result["check"] == "passed" and "M109 S215" in gcode and "M104 S205" in gcode and "M190 S50" in gcode and "M140 S45" in gcode
+    assert result["grams"] == pytest.approx(2 * usual["grams"], rel=0.02)
+
+
+@pytest.fixture(scope="module")
+def test_part(tmp_path_factory):
+    """Small, and with something for every setting to show in: a slab with a hole, and a roof that needs supports from both the plate and the slab."""
+    from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
+    from OCC.Core.BRepMesh import BRepMesh_IncrementalMesh
+    from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
+    from OCC.Core.gp import gp_Ax2, gp_Dir, gp_Pnt
+    from OCC.Core.StlAPI import StlAPI_Writer
+
+    def block(x, y, z, *size):
+        return BRepPrimAPI_MakeBox(gp_Pnt(x, y, z), *map(float, size)).Shape()
+
+    shape = BRepAlgoAPI_Fuse(block(0, 0, 0, 24, 16, 3), block(0, 0, 3, 4, 16, 6)).Shape()
+    shape = BRepAlgoAPI_Fuse(shape, block(0, 0, 9, 32, 16, 1.6)).Shape()
+    shape = BRepAlgoAPI_Cut(shape, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(12, 8, -1), gp_Dir(0, 0, 1)), 3.0, 5.0).Shape()).Shape()
+    BRepMesh_IncrementalMesh(shape, 0.01).Perform()
+    path = tmp_path_factory.mktemp("part") / "part.stl"
+    writer = StlAPI_Writer()
+    writer.SetASCIIMode(False)
+    writer.Write(shape, str(path))
+    return path
+
+
+def moves_of(path, more: dict, folder) -> list[str]:
+    """What the printer would do, without Orca's comments: sliced directly, since the server does one job at a time."""
+    library = router.get_slicer().library
+    printer = library.printer(ender()["id"])
+    qualities, default = library.qualities(printer)
+    filament = next(f for f in library.filaments(printer) if f.name == "Creality Generic PLA")
+    chosen = jobs.chosen_profiles(library, printer, filament, next(q for q in qualities if q.id == default))
+    given = {"supports": "on", "bed_grip": "on", "walls": 2} | more
+    ready = settings.build(chosen, settings.read(given, settings.defaults(chosen), printer, chosen), printer.limits)
+    folder.mkdir()
+    for kind in ("machine", "process", "filament"):
+        data = getattr(ready, kind)
+        assert kind == "machine" or not [k for k, v in data.items() if v == "" and k in {row.key for row in more_settings.TABLE.values()}]
+        (folder / f"{kind}.json").write_text(json.dumps(data))
+    from app.slicer import models
+
+    part = folder / "part.stl"
+    models.write_moved(path, np.array(at(95, 100), float).reshape(3, 4), part)
+    gcode, _ = engine.run(engine.find(), folder, [part], time.monotonic() + 120, 2 << 30, lambda: False)
+    lines = gcode.read_text().splitlines()
+    report = gcode_check.check(lines, printer.outline, printer.height_mm, 260, 100)
+    assert report.verdict == "passed", report.problems
+    return [line.split(";")[0].strip() for line in lines if line[:1] in "GM" and not line.startswith("M73")]
+
+
+# Both ways from the profile's own value: far enough to show, near enough to be a print. For the rest, one word each way.
+EACH_WAY = {
+    "outer_wall_speed_mm_s": (12, 60), "inner_wall_speed_mm_s": (20, 80), "solid_infill_speed_mm_s": (20, 80), "top_speed_mm_s": (15, 60), "support_speed_mm_s": (40, 200),
+    "bridge_speed_mm_s": (12, 50), "first_layer_speed_mm_s": (10, 30), "travel_speed_mm_s": (80, 250), "acceleration_mm_s2": (100, 300), "outer_wall_acceleration_mm_s2": (100, 300),
+    "first_layer_acceleration_mm_s2": (100, 300), "first_layer_height_mm": (0.12, 0.3), "outer_wall_line_mm": (0.35, 0.6), "inner_wall_line_mm": (0.35, 0.6), "infill_line_mm": (0.35, 0.6),
+    "top_line_mm": (0.35, 0.6), "first_layer_line_mm": (0.4, 0.7), "top_layers": (1, 8), "bottom_layers": (1, 6), "infill_pattern": ("grid", "gyroid"), "infill_overlap_percent": (5, 45),
+    "seam": ("back", "random"), "wall_order": ("outer_first", "inner_outer_inner"), "top_smoothing": ("last", "all"), "hole_size_mm": (-0.3, 0.3), "outer_size_mm": (-0.3, 0.3),
+    "first_layer_shrink_mm": (0.1, 0.3), "support_shape": ("normal",), "support_from_plate_only": ("on",), "support_angle_deg": (10, 60), "support_gap_mm": (0, 0.6),
+    "support_gap_below_mm": (0, 0.6), "support_side_gap_mm": (0.1, 1.5), "brim_width_mm": (2, 9), "brim_gap_mm": (0, 0.8), "skirt_loops": (0, 3), "skirt_distance_mm": (1, 6),
+    "fan_percent": (20, 60), "fan_low_percent": (10, 50), "bridge_fan_percent": (), "fan_off_layers": (0, 5), "layer_time_s": (0, 30), "retraction_mm": (1, 7),
+    "retraction_speed_mm_s": (20, 90), "lift_mm": (0, 1), "flow_percent": (90, 110),
+}  # fmt: skip
+
+
+def test_the_table_of_settings_is_complete():
+    assert set(EACH_WAY) == set(more_settings.TABLE)
+
+
+@pytest.mark.parametrize("name", [name for name, ways in EACH_WAY.items() if ways])
+def test_every_setting_reaches_the_file(name, test_part, tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    ways = [{}, *({name: value} for value in EACH_WAY[name])]
+    with ThreadPoolExecutor(3) as pool:
+        files = list(pool.map(lambda i: moves_of(test_part, ways[i], tmp_path / str(i)), range(len(ways))))
+    assert len({"\n".join(file) for file in files}) == len(ways)
+
+
+def test_the_bridge_fan_reaches_the_file(test_part, tmp_path):
+    slow = {"fan_percent": 20, "fan_low_percent": 20}
+    files = ["\n".join(moves_of(test_part, slow | {"bridge_fan_percent": v}, tmp_path / str(v))) for v in (20, 90)]
+    assert "M106 S229" in files[1] and "M106 S229" not in files[0]  # 90% of 255
+
+
+def test_hole_and_outer_size_are_across(tmp_path):
+    """20 by 20 with a hole of 10 by 10. How wide each comes out, from the middle of the outer wall's line."""
+    outer, inner = [(-10, -10), (10, -10), (10, 10), (-10, 10)], [(-5, -5), (5, -5), (5, 5), (-5, 5)]
+    faces = []
+    for i in range(4):
+        (a, b), (c, d) = (outer[i], outer[(i + 1) % 4]), (inner[i], inner[(i + 1) % 4])
+        for quad in ([(*a, 0), (*b, 0), (*b, 3), (*a, 3)], [(*d, 0), (*c, 0), (*c, 3), (*d, 3)], [(*a, 3), (*b, 3), (*d, 3), (*c, 3)], [(*b, 0), (*a, 0), (*c, 0), (*d, 0)]):
+            faces += [(quad[0], quad[1], quad[2]), (quad[0], quad[2], quad[3])]
+    path = tmp_path / "ring.stl"
+    path.write_bytes(stl(faces))
+
+    def widths(more: dict, folder: str) -> tuple[float, float]:
+        spots = []
+        moves = moves_of(path, {"supports": "off", "bed_grip": "off", "infill_percent": 0} | more, tmp_path / folder)
+        x = y = 0.0
+        for line in moves:
+            words = dict(re.findall(r"([XYE])(-?[\d.]+)", line))
+            before, x, y = (x, y), float(words.get("X", x)), float(words.get("Y", y))
+            if float(words.get("E", 0)) > 0 and abs(y - 100) < 12 and abs(before[1] - y) > 5:
+                spots.append(x - 95)
+        return 2 * max(spots), 2 * min(abs(s) for s in spots)
+
+    usual, larger = widths({}, "a"), widths({"hole_size_mm": 0.4, "outer_size_mm": 0.6}, "b")
+    assert larger[0] - usual[0] == pytest.approx(0.6, abs=0.03)
+    assert larger[1] - usual[1] == pytest.approx(0.4, abs=0.03)
