@@ -399,7 +399,7 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
         final low = now / scale * kSmallestScale, high = now / scale * kLargestScale;
         return v < low || v > high ? 'Choose from ${formatNumber(low)} to ${formatNumber(high)} mm.' : null;
       },
-      note: (v) => '${formatNumber(v / now * scale * 100, decimals: 1)}% of the original.',
+      note: (v) => '${formatNumber(v / now * scale * 100, decimals: 1)}% of ${part.source == null ? 'the original' : 'the design'}.',
     );
     // As it was shown: nothing was typed.
     if (typed != null && _slicer.selected == part && formatNumber(typed) != formatNumber(now)) _slicer.resizeTo(typed / now * scale);

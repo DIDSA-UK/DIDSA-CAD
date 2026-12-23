@@ -157,6 +157,12 @@ def test_petg_gets_its_own_bed_temperature():
     assert "M109 S255" in gcode and "M190 S80" in gcode
 
 
+def test_a_filament_with_an_empty_note_does_not_crash_orca():
+    """Its profile says "filament_notes": "" where Orca wants a list."""
+    result, _ = slice_it(filament="Overture ABS Basic", data=stl(box(12, 8, 30)))
+    assert result["seconds"] > 0
+
+
 def test_a_turned_part_lands_where_it_was_put():
     c, s = math.cos(math.radians(30)), math.sin(math.radians(30))
     _, gcode = slice_it(matrix=[c, -s, 0, 90, s, c, 0, 130, 0, 0, 1, 0], data=stl(box(60, 40, 4)))

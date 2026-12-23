@@ -171,14 +171,24 @@ settings are tight on a small phone, so try that early.
 | UX-6 | A part overlaps another or is not on the plate: slice the rest? | **Owner, 23 Dec 2026:** no, the whole plate waits |
 | UX-7 | Arrange with several plates | **Owner, 23 Dec 2026:** ask, this plate or all of them |
 | UX-8 | ABS, ASA, nylon and PC on a printer with no box round it | **Owner, 23 Dec 2026:** allow it, and recommend an enclosed printer; small prints should not suffer too much. None of the owner's printers is enclosed |
+| UX-9 | Bodies hidden in 3D modelling, when sending to the slicer | **Owner, 23 Dec 2026** (passed on by the manager)**:** not ticked by default is right |
+| UX-10 | How many recent prints are kept on the device | **Owner, 23 Dec 2026** (passed on by the manager)**:** 30 prints and 500 MB is enough |
 
 **Built by D2, 23 Dec 2026,** and different from the above:
 
-- **Add part** opens a file. From the project, and Recent, come with D3. So does "105% of the *design*": until then it says "of the original".
+- **Add part** opens a file. A part from a file says "105% of the original", one from 3D modelling "of the design".
 - **More plates** come with copies, Arrange, "Move to a new plate" or "Add a plate". They are tabs over the top of the picture, so that they take no height from a phone's settings. An empty plate goes when you leave it.
 - **Parts that no longer fit after a change of printer** have **Fix** or **Shrink to fit,** besides Arrange.
 - **On a phone the Copies tool** has its Add button beside the part's name, where it is always in sight.
 - **On a phone with little room** the tools are one row to slide along.
+
+**Not built, or built differently** (found by the review of A to D3, R2, 23 Dec 2026):
+
+- **An overhang is not shaded,** and **tapping a warning does not turn the view** to its part (section 7). The warning names the part instead. Shading needs the overhanging triangles, which nothing works out yet.
+- **Other ways up are tried when asked,** not in the background (section 4): each is a whole slice. Where supports are needed, the warning offers **Try other ways up**.
+- **Add part has no list of recent files** (section 3). Recent prints opens whole plates.
+- **Update after a design was closed** works again once it is opened from the same file or project folder. Not on a phone for a file opened by itself, whose place the system does not tell us, nor for a part sent before the design was first saved: send
+  it again. A copy of the file somewhere else is another design; one saved over the same file counts as that design.
 
 ## 12. Where it fits in the stages
 

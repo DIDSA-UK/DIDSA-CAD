@@ -234,6 +234,7 @@ telling red from green. The slider's track is coloured the same way, so the risk
 - Yellow says "Worth knowing", not "Visible", since some yellow ones are not about looks.
 - More plastic a second than the filament allows is yellow, not red: Orca slows down to the limit by itself, so nothing fails.
 - Walls inside a part that are thinner than the nozzle are not looked for: every triangle would have to be measured against the others. Only a part that is thinner than the nozzle as a whole is caught.
+- **Warping (R2, UX-8):** yellow up to a longest side of 100 mm, orange above it, the same on every printer. The 100 mm is our guess.
 
 **Beneath the surface**
 
