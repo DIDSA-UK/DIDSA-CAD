@@ -13,12 +13,17 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **B2** | Moving, turning and laying the part flat | Strongest, medium | Touch controls: feel and edge cases | DIDSA-CAD | B1 merged | Merged, #506 (23 Dec 2026) |
 | **C1** | Warnings, and better ways up | Strongest, medium | Rules in one table, but judgement in the wording | DIDSA-CAD | B2 and D1 merged | Merged, #508 (23 Dec 2026) |
 | **C2** | The print time slider | Strongest, high | Background slicing on a server other people use | DIDSA-CAD | C1 merged | Started 23 Dec 2026 |
+| **D2** | Several parts on the plate: copies, grids, Arrange, size, more plates | Strongest, high | Many parts, many states, undo across all of it | DIDSA-CAD | C2 merged | Not started |
+| **D3** | Send to slicer from 3D modelling and the mesh viewer; Update; saved plates | Strongest, high | Touches `part_screen.dart` | DIDSA-CAD | D2 merged | Not started |
+| **G1** | All settings, and your own printers and filaments | Strongest, high | More settings reach the slicer; limits and start code are safety | DIDSA-CAD | D3 and the stage review | Not started |
+| **G2** | Layer preview | Mid-tier, high | One pure reader and one drawing, but big files | DIDSA-CAD | G1 merged | Not started |
+| **G3** | AI profiles | Strongest, medium | Untrusted input; follows the AI Modelling pattern | DIDSA-CAD | G1 merged (after G2) | Not started |
 | **E** | One address, one key (server side) | Mid-tier, high | The design is settled and tried; it handles keys, so careful | DIDSA-CAD | A merged (both change the set-up files and `/health`) | Built, #498. What H needs: `docs/one-server-scope.md` section 4, "As built" |
 | **D1** | Server side of Send to slicer: chosen bodies, Arrange, best way up, overlaps | Strongest, high | Reads CAD solids, adds to the shared API | DIDSA-CAD | A merged | Merged, #499 (23 Dec 2026) |
 | **H1** | One server in DIDSA CAD: extras found by themselves, one key | Mid-tier, high | The rules are written out; keys and project addresses need care | DIDSA-CAD | E merged | Merged, #502 (23 Dec 2026) |
 | **H2** | The same in DIDSA VR | Mid-tier, high | As H1 | DIDSA-VR | E merged | Merged, DIDSA-VR #134 (23 Dec 2026) |
-| **H3** | Moving to one address: the store's permanent ID, and DIDSA CAD | Strongest, high | Could strand someone's unsent work | DIDSA-CAD | H1 merged | Merged, 23 Dec 2026 (#505). What H4 needs: `docs/one-server-scope.md` section 5, "As built" |
-| **H4** | The same in DIDSA VR | Strongest, high | As H3 | DIDSA-VR | H2 and H3 merged | Not started |
+| **H3** | Moving to one address: the store's permanent ID, and DIDSA CAD | Strongest, high | Could strand someone's unsent work | DIDSA-CAD | H1 merged | Merged, #505 (23 Dec 2026) |
+| **H4** | The same in DIDSA VR | Strongest, high | As H3 | DIDSA-VR | H2 and H3 merged | Started 23 Dec 2026 |
 
 **E and D1 can run beside B1 and B2:** they share no code files. **None of these sessions touches `part_screen.dart`.**
 
@@ -568,6 +573,9 @@ name. A copied store (same `store_id`, another `instance`). An older store. Offl
 **Read:** `docs/one-server-scope.md` section 5, "As built (stage 4)", above all "What DIDSA VR needs"; DIDSA-CAD's `client/lib/storage/server/store_mover.dart` for the rules (both apps are Apache-2.0). In DIDSA-VR: `scripts/cloud/cloud_paths.gd`, `cloud_manager.gd`, `cloud_state.gd`;
 `scripts/landing/server_store.gd`, `server_extras.gd`; `main.gd` only where `store_url` is; `docs/server-projects.md`.
 
+**From H3, learnt in its reviews:** build the list of unsent work kept in other folders **first**: it made the rest simple, because no rare case then hides anything. Hand it over by copying the unsent files into the project in use, never by renaming a folder, and drop their base versions unless it is proved to be the same store (version 1
+in two stores is not the same file). "Mine" copies are not unsent changes: leave them where they are. Two tables, address to name and name to ID; a name's ID never changes.
+
 **Build**
 
 1. **Name and address apart.** `mirror_dir`, `state_dir`, `host_folder` and `CloudState.store_url` go on using the store's **name** (the address it was first known by). Only `CloudStoreClient` gets the address. Nothing on the headset is moved, copied or renamed: people have the folder in Documents open on a PC.
@@ -587,15 +595,133 @@ store; pairing again; Remove store. A headset that never moves behaves exactly a
 
 ---
 
+## Brief D2: several parts on the plate
+
+**Goal.** A plate with several parts and copies, arranged by hand or by one button, on as many plates as it takes. **Not yours:** taking parts from the 3D design, saved plates (D3).
+
+**Read:** `docs/slicer-ux-scope.md` sections 2 to 7. "Built by B2" and "Found by D1" under the Facts, and "Added by D1" in the API. The code in `client/lib/slicer/`.
+
+**Build**
+
+1. **Add part** (a file) puts it in free space without moving the others; with none free it waits beside the plate, "Not on the plate". A parts list: on a PC to the left, on a phone a sheet. Rename, remove, tap to select. `openFile` today replaces the part and clears undo: both change.
+2. **Copies:** how many, a grid (across, back, gap), or fill the plate. Ghosts until accepted, red where they do not fit, and the button says how many will be added. Copies stay linked (size, tip, lay flat) until **Make separate**. One model is uploaded once.
+3. **Arrange:** `/slicer/arrange`, one undo step. **Keep here** pins a part. Kept parts that overlap come back as `overlap`: say which.
+4. **More plates** when they do not fit: tabs, each with its own result, Save and file name. **One slice at a time from one app.** A change on one plate leaves the other plates' results alone.
+5. **Overlap while dragging,** on the real outlines, both parts red, **Fix** separates them. The server refuses from 0.1 mm: the app must never pass what it refuses. Clicking into line with other parts too.
+6. **Size:** percent or millimetres, all ways together, and mirror. Lay flat, footprints and the ways-up search take the tilt to be a pure rotation (B2): check each. Shrink to fit.
+7. **What C1 and C2 built must follow:** warnings name the part; best way up checks the new way up for overlap; the slider slices the plate shown. More than 50 parts on a plate is refused by the server: say so before.
+8. The words for many copies: "If one comes loose it can spoil the others."
+
+**Tests:** overlap against the server's own answers on the same shapes (a live test with random placements: never "fine" here and refused there); undo across every tool with several parts and plates; linked copies; 50 and 51 parts; plates with results of different ages; a round plate; a plate with an area to keep clear.
+Drawing 50 brackets must stay smooth: measure it.
+
+**Done when:** against a real backend, 10 brackets and a second part are arranged on to the plates they need, one is pinned, and each plate's file has its parts within 0.5 mm of where they are drawn.
+
+**Say you could not verify:** touch, and speed on a phone.
+
+**Reviews:** `high`, then `medium`.
+
+---
+
+## Brief D3: Send to slicer
+
+**Goal.** From a design or a mesh to the plate in two taps, and back again when the design changes. **`part_screen.dart` is yours alone:** nothing else that touches it runs beside you, so keep what you add there small, and in files of its own.
+
+**Read:** `docs/slicer-scope.md` section 6, "Ways in". `docs/slicer-ux-scope.md` section 3. "Added by D1" in the API. `client/lib/viewport3d/part_screen.dart` only around `_exportPart` (search for it) and `delete_body_panel.dart`, `move_body_panel.dart` for how bodies are chosen.
+`client/lib/mesh_viewer/mesh_viewer_screen.dart`. The code in `client/lib/slicer/`.
+
+**Build**
+
+1. **3D modelling: Send to slicer...** beside Export, shown when `/health` lists `slicer.send`, for a part and for an assembly (placed parts too). Choose solids by tapping or from a list, all shown ones ticked. **Hidden bodies are listed but not ticked** (the owner has been asked). Then the Slicer screen; if the plate has parts, ask **Add to this plate** or **Start a new plate**.
+2. **Each body is its own part on the plate,** named as D1 names it. Parts sent together from an assembly keep their places against each other only if the user asks ("Keep together", off at first), since most are printed apart.
+3. **Mesh viewer: Send to slicer...** sends the **original file** with the same up-axis, mirror and scale as shown, never the thinned one.
+4. **Update:** when the Slicer screen opens or comes back, ask again for parts sent from a design that is still open, and compare `fingerprint`. Changed: "Newer version" and **Update**, which keeps place, turn, size and copies. Say so if it no longer fits. A body that has gone: say so, change nothing.
+   The part remembers which design, which body and which `X-Document-Session`; another design with the same ids must never be taken for it.
+5. **Saved plates:** the plate saves itself on the device as it is changed: models (once each), placements, printer, filament, settings. **Recent prints** on the Slicer screen lists them: open, rename, delete, with a limit on how many and how much space, and a way to free it. A plate that cannot be read is skipped, not fatal.
+   Models are kept with the plate, so it opens with no server.
+6. Nothing in a saved plate names a server address or a key.
+
+**Tests:** assembly parts placed twice; a hidden body; surfaces refused in words; Update after an edit, after only moving, after deleting the body, and with another design open; a saved plate from a newer version of the app; killed while saving; the mesh viewer's file against the shown one for every axis and mirror choice.
+
+**Done when:** against a real backend, two bodies of an assembly go to the plate, one is edited and updated in place, and the plate comes back after the app is restarted. The whole client suite passes: `part_screen_test.dart` above all.
+
+**Say you could not verify:** a phone.
+
+**Reviews:** `high`, then `medium`.
+
+---
+
+## Brief G1: all settings, and your own printers and filaments
+
+**Goal.** Everything worth changing can be changed, found and put back, and a printer Orca does not know can be used safely. **Not yours:** AI (G3), layers (G2).
+
+**Read:** `docs/slicer-scope.md` sections 6 (above "The print time slider"), 7 and 8. The API and its settings above. `backend/app/slicer/settings.py`, `limits.py`, `profiles.py`, `gcode_check.py`. The code in `client/lib/slicer/`.
+
+**Build**
+
+1. **About 40 more settings, under our own names,** added to the API table first. Choose them by what people change: separate speeds (outer wall, inner wall, top, supports, first layer, travel), line widths, top and bottom layers, infill pattern, seam, cooling, retraction, acceleration, support style, **support from the plate only**, a gap under
+   supports, **no supports in small sideways holes** if Orca has it, first layer height, XY and hole size corrections, brim width, skirt. Each has a type, a range the server enforces and a plain sentence of help **in our own words** (Orca's descriptions are AGPL and must not go in the app).
+   **Nothing that holds a program or a path is ever a setting:** no start, end or layer code, no post-processing.
+2. **All settings:** searchable, grouped, a mark on each changed one and a way back. The slider and locks (C2) go on working: a setting the ladder does not know is left alone.
+3. **My printers and My filaments:** "based on X, with these changes", kept on the device, sent whole with each job. A printer: size, shape, height, nozzle, zero point, highest temperatures and speeds. **The user must confirm the size and the temperatures.** The server checks them against its own hard ceiling and never above it. Start and end code
+   comes from the base printer and is shown, not edited.
+4. **Export and import** of both as a small file: checked the same way, unknown fields refused, never a key or an address in it.
+5. **The hole that came out 4.99 for 5.2:** a "Hole size" setting, and a yellow note on small holes if they can be found cheaply. Else leave the note out and say so.
+6. `gcode_check.py` must know a custom printer's limits, not its base's.
+
+**Tests:** every setting reaches the G-code (real Orca, one job each way); every range refused just outside; text that tries to be more than a number; a custom printer smaller than its base refuses a part that fits the base; 400 C refused by every route; imports that lie.
+
+**Done when:** a made-up 300 x 300 printer slices the bracket at its far corner, the file passes our check, and the same part is refused on the Ender.
+
+**Reviews:** `high` (safety), then `medium`.
+
+---
+
+## Brief G2: layer preview
+
+**Goal.** After slicing, look through the print layer by layer. `docs/slicer-ux-scope.md` section 8.
+
+**Read:** that section. `client/lib/slicer/plate_view.dart`, `slicer_controller.dart` (`fetchFile`), `backend/app/slicer/gcode_check.py` for which commands appear (read it, do not copy it: the licences differ).
+
+**Build:** a pure reader (G0 to G3, absolute and relative E, `G92`, layer marks, Orca's line-type comments) that runs off the main thread and copes with files of 100 MB by keeping what it draws within a limit. Layers drawn on the same plate, coloured by kind of line with a legend, one slider down the side, and up/down buttons. **Back to plate** at the top. Travel
+moves off at first. The file is fetched once and used for Save too. A line it cannot read is skipped and counted, never fatal.
+
+**Tests:** the bracket's own layer count, height and outline; arcs; a cut-off file; a printer with relative E; a file with no layer marks. Measure time and memory on a big file.
+
+**Done when:** against a real backend the bracket shows 200 layers, and its supports are told apart from its walls.
+
+**Say you could not verify:** speed on a phone. **Reviews:** `high`, then `medium`.
+
+---
+
+## Brief G3: AI profiles
+
+**Goal.** Share a small bundle with an AI, or ask the one already set up in the app, and get back a checked set of changes. **Tuning first, then new printers.**
+
+**Read:** `docs/slicer-scope.md` section 8, "The AI route". `client/lib/ai/ai_plan_bundle.dart`, `ai_plan_detection.dart`, `ai_provider.dart`, for the pattern to follow. G1's settings and custom printers.
+
+**Build**
+
+1. **Share with AI:** the zip of section 8, with every setting it may change from G1's own list. Nothing about the server, no key, no file path.
+2. **Import profile:** one `slicer_profile.json`, read as untrusted: known settings only, G1's checks and the server's. Shows "changed from, to, why", slices it as a test, and saves only when the user agrees. The reason is shown as plain text.
+3. **Direct,** when a provider is set up: the same request and the same checks. The user sees what is sent before it goes.
+4. **A new printer:** the size and the highest temperatures are typed or confirmed by the user, whatever the AI says. No start or end code from an AI in this version: it comes from the base printer. Say so in the scope.
+
+**Tests:** answers with prose round the file, unknown settings, values out of range, programs hidden in text, huge files, the wrong printer; a provider that fails half way.
+
+**Done when:** a made-up answer tunes the bracket's profile, is shown, test-sliced against a real backend and saved, and a bad one is refused with a reason.
+
+**Say you could not verify:** answers from a real AI. **Reviews:** `high`, then `medium`.
+
+---
+
 ## Not yet briefed
 
 The manager writes these when what they wait for is known.
 
 | Session | Work | Waiting for |
 |---|---|---|
-| **D2** | The app side of Send to slicer: from 3D modelling (placed assembly parts too) and the mesh viewer; several parts, copies and grids, Arrange, keep here, size, plates; Update when the design changes; saved plates and Recent prints; our own overlap check while dragging | C2 and D1. Touches `part_screen.dart`, so nothing else that does may run beside it. |
-| **F** | Offline: Kiri in the app, our own Ender profile, our own arranger | D2. Built and marked "not yet tested" until the owner has printed with it. |
-| **G** | AI profiles, all settings, layer preview, custom printers | C2 |
+| **F** | Offline: Kiri in the app, our own Ender profile, our own arranger | D3. Built and marked "not yet tested" until the owner has printed with it. |
 | **T** | Orca on the phone server (Termux), as an optional download | A merged, then a try on the owner's phone: does Android stop it, memory beside the CAD backend, speed. It needs glibc 2.38, so Debian 13; an older Debian in Termux may need redoing. Its packages on Debian are not tried. |
 | **Later** | OctoPrint and Klipper, Bambu Lab, VR, 3MF, "How did it go?", a countdown for a running print, settings for each part, managing the server from the app (put off, `one-server-scope` section 10) | The owner asking for them |
 
@@ -608,7 +734,8 @@ sessions, carries on after a usage limit resets, and reviews the whole implement
 
 **Before merging, a worker** brings `main` into its branch (others are merging too), and lets CI pass again if that changed any code.
 
-**Order:** A, then B1, E and D1 side by side. Then B2, C1, C2, D2, G and F one after another, since all five work in `client/lib/slicer/`. H1 and H2 beside them once E is in, then H3 and H4. The manager writes each brief when what comes before it has merged.
+**Order:** A, then B1, E and D1 side by side. Then B2, C1, C2, D2, D3, G1, G2, G3 and F one after another, since all of them work in `client/lib/slicer/`. H1 and H2 beside them once E is in, then H3 and H4. The manager writes each brief when what comes before it has merged.
+**Reviews of a stage** (`how-we-build` section 7, for ten sessions or more): One server when H4 is in; the slicer when D3 is in, before G1; the whole plan at the end.
 
 **Sessions started by the manager** (`session_01UQ8ToLJr38aDs7y1T6psth`): B1 `session_01UQ8ToJV3QqGugQ7dDvu1nZ`, D1 `session_01UQ8ToN3935aGwtLhfiKqy9`, E `session_01UQ8ToJMSVse8Cd2g7mJG1d`. Each sends the manager a message when it has
 merged or is stuck.
@@ -624,6 +751,7 @@ merged or is stuck.
 | After moving to another server, the headset code still carries the old server's storage address and its key, with a warning on screen (H1). Leave it out instead? | Included, with the warning |
 | Do 15 degree steps, and the pull towards the middle (up to 3 mm), feel right in the hand (B2)? Needs your phone. | Keep them |
 | A session hub address the headset found by itself is kept, so if the server moves it you need **Remove hub** (H2). All right? | Yes, as for the store |
+| When the app notices that another storage now answers at the address in use, should it stop sending (H3)? | It says so, and goes on sending; a file already there gives a clash, never a replacement |
 | E: a mistake in `.env` stops the whole server, CAD included, so that storage is never off without a word. Would you rather CAD started anyway? | The whole start stops, with a message |
 | Is the new order of the six home tiles right (B1)? Mesh and Slicer, CAD and VR, Server and Storage. | Keep it |
 | Prices start in £ and can be changed when a price is typed (B1). Right start? | Keep £ |
