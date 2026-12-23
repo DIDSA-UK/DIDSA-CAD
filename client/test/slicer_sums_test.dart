@@ -258,6 +258,10 @@ void main() {
     ours.createSync();
     final third = await keepForSharing(make(), 'a.gcode', temporary, now.add(const Duration(days: 2)));
     expect([first.existsSync(), second.existsSync(), third.existsSync()], [false, false, true]);
+    ours.deleteSync(recursive: true);
+    final others = Directory('${temporary.path}/someone-elses')..createSync();
+    await clearOldSlicerFiles(temporary, now.add(const Duration(days: 9)));
+    expect(temporary.listSync().map((f) => f.path), [others.path], reason: 'only what is ours');
     temporary.deleteSync(recursive: true);
   });
 

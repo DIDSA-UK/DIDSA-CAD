@@ -375,9 +375,11 @@ void main() {
       server.hold['POST /jobs'] = wait.future;
       final slicing = own.slice();
       await until(() => server.calls.contains('POST /jobs'));
+      expect(own.phase, SlicePhase.ordering);
       own.dispose();
       await Future<void>.delayed(const Duration(milliseconds: 10));
       expect(server.closed, isFalse, reason: 'hanging up now would lose the answer');
+      expect(folder.listSync().whereType<Directory>(), isEmpty, reason: 'the files do not wait for the server');
       wait.complete();
       await slicing;
       await until(() => server.closed);

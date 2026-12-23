@@ -18,6 +18,7 @@ import '../config.dart';
 import '../mesh_viewer/mesh_viewer_preferences.dart';
 import 'plate_geometry.dart';
 import 'slicer_api.dart';
+import 'slicer_files.dart';
 import 'slicer_format.dart';
 import 'slicer_part.dart';
 import 'slicer_store.dart';
@@ -63,7 +64,8 @@ Filament? bestFilament(List<Filament> all, {String? wanted, String? type, String
 
 enum SlicerStage { loading, unavailable, ready }
 
-enum SlicePhase { idle, sending, waiting, slicing }
+/// [ordering]: the server is looking the part over before it takes the job, which can take minutes for a large one.
+enum SlicePhase { idle, sending, ordering, waiting, slicing }
 
 typedef ModelLoader = Future<LoadedModel> Function({
   required String path,
@@ -399,7 +401,10 @@ class SlicerController extends ChangeNotifier {
 
   void _discard(LoadedModel model) => unawaited(model.stl.delete().then((_) {}, onError: (_) {}));
 
-  Future<Directory> _ourFolder() => _folder ??= _temporaryFolder().then((folder) => folder.createTemp('slicer-'));
+  Future<Directory> _ourFolder() => _folder ??= _temporaryFolder().then((folder) async {
+        await clearOldSlicerFiles(folder, DateTime.now());
+        return folder.createTemp(kSlicerFolder);
+      });
 
   // ---------------------------------------------------------------------------------------------- slicing
 
@@ -503,6 +508,8 @@ class SlicerController extends ChangeNotifier {
       part.modelId = sent.id;
       check();
     }
+    phase = SlicePhase.ordering;
+    _notify();
     final String id;
     try {
       id = await api.addJob(SliceOrder(
@@ -655,10 +662,13 @@ class SlicerController extends ChangeNotifier {
   }
 
   Future<void> _hangUp() async {
+    Future<void> clear() async => _folder?.then((f) => f.delete(recursive: true)).then((_) {}, onError: (_) {});
+    // At once, since the app may be closed next; and again at the end, for what was still being written or read.
+    await clear();
     await _running;
     await _forgetting;
     api.close();
-    await _folder?.then((f) => f.delete(recursive: true)).then((_) {}, onError: (_) {});
+    await clear();
   }
 
   @override

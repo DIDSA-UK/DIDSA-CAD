@@ -37,25 +37,44 @@ Future<SaveOutcome> savePrintFile(File file, String name) async {
 }
 
 Future<SaveOutcome> sharePrintFile(File file, String name) async {
-  final kept = await keepForSharing(file, name, await getTemporaryDirectory(), DateTime.now());
-  final result = await SharePlus.instance.share(ShareParams(files: [XFile(kept.path, name: name)], subject: name));
-  return switch (result.status) {
-    ShareResultStatus.success => SaveOutcome.shared,
-    ShareResultStatus.dismissed => SaveOutcome.cancelled,
-    ShareResultStatus.unavailable => SaveOutcome.offered,
-  };
+  // On Android the sharing library makes a copy of its own.
+  final kept = Platform.isAndroid ? file : await keepForSharing(file, name, await getTemporaryDirectory(), DateTime.now());
+  var outcome = SaveOutcome.cancelled;
+  try {
+    final result = await SharePlus.instance.share(ShareParams(files: [XFile(kept.path, name: name)], subject: name));
+    outcome = switch (result.status) {
+      ShareResultStatus.success => SaveOutcome.shared,
+      ShareResultStatus.dismissed => SaveOutcome.cancelled,
+      ShareResultStatus.unavailable => SaveOutcome.offered,
+    };
+  } finally {
+    if (outcome == SaveOutcome.cancelled && kept.path != file.path) await kept.parent.delete(recursive: true).then((_) {}, onError: (_) {});
+  }
+  return outcome;
 }
 
+/// How the slicer's own folders among the temporary files begin: one for each visit to its screen, and one for each shared file.
+const String kSlicerFolder = 'didsa-slicer-';
+const String _sharedFolder = '${kSlicerFolder}shared-';
+
 /// Moves [file] out of the slicer's own folder, which goes when its screen is closed: the app it is shared with may read it later than that.
-/// Files shared more than a day before [now] are cleared away.
 Future<File> keepForSharing(File file, String name, Directory temporary, DateTime now) async {
-  final folder = await Directory('${temporary.path}${Platform.pathSeparator}shared-print-files').create(recursive: true);
-  await for (final old in folder.list()) {
-    try {
-      if (now.difference((await old.stat()).modified) > const Duration(days: 1)) await old.delete(recursive: true);
-    } on FileSystemException {
-      // Still in use, or gone already.
+  await clearOldSlicerFiles(temporary, now);
+  return file.rename('${(await temporary.createTemp(_sharedFolder)).path}${Platform.pathSeparator}$name');
+}
+
+/// Clears away what the slicer left more than a day before [now]: shared files, and the rest when the app was closed before it could tidy up.
+Future<void> clearOldSlicerFiles(Directory temporary, DateTime now) async {
+  try {
+    await for (final old in temporary.list()) {
+      if (old is! Directory || !old.path.split(Platform.pathSeparator).last.startsWith(kSlicerFolder)) continue;
+      try {
+        if (now.difference((await old.stat()).modified) > const Duration(days: 1)) await old.delete(recursive: true);
+      } on FileSystemException {
+        // Still in use, or gone already.
+      }
     }
+  } on FileSystemException {
+    // Not worth stopping for.
   }
-  return file.rename('${(await folder.createTemp()).path}${Platform.pathSeparator}$name');
 }

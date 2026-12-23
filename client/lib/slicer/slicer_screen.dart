@@ -594,6 +594,7 @@ class _SlicerScreenState extends State<SlicerScreen> {
       child = Text(
         switch (_slicer.phase) {
           SlicePhase.sending => 'Sending the part…',
+          SlicePhase.ordering => 'The server is checking the part…',
           SlicePhase.waiting => 'Waiting for the server…',
           _ => 'Slicing…',
         },
