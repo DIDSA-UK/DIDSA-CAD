@@ -21,6 +21,14 @@ const _phone = Size(400, 860);
 const _pc = Size(1280, 800);
 
 void main() {
+  test('many triangles on a plate: the detailed parts are thinned, the simple ones stay whole', () {
+    expect(trianglesEach([12, 1000, 1000], 5000), 1000);
+    expect(trianglesEach([12, 12, 100000, 100000], 100024), 50000);
+    expect(trianglesEach([for (var i = 0; i < 40; i++) 100000, 12], 3000000), 74999);
+    expect(trianglesEach([], 10), 1);
+    expect(trianglesEach([12, 12], 1), 1);
+  });
+
   late Directory folder;
   late FakeSlicer server;
   late SlicerController slicer;

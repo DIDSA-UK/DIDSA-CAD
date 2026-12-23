@@ -78,6 +78,7 @@ class Footprint {
       ground: ground.resized(by, mirrored: mirrored),
     );
   }
+  late final Ground _hull = Ground.ofConvex(outline);
   late final PlateBounds bounds = PlateBounds.of(outline);
   late final double narrowest = narrowestWidth(outline);
 
@@ -314,6 +315,8 @@ class Placement {
   bool overlaps(Placement other) {
     final a = bounds, b = other.bounds;
     if (a.minX >= b.maxX || b.minX >= a.maxX || a.minY >= b.maxY || b.minY >= a.maxY) return false;
+    // Ground laid on squares is a little too large. The outline is not: parts that stand clear of each other by that, do.
+    if (foot.ground.square + other.foot.ground.square > 0 && !foot._hull.overlaps(move, other.foot._hull, other.move)) return false;
     return foot.ground.overlaps(move, other.foot.ground, other.move);
   }
 

@@ -23,6 +23,9 @@ class Plate {
   /// Why the last slice or save of it did not work.
   SlicerApiException? problem;
 
+  /// What [problem] and [cancelled] are about: they go when this changes.
+  String? about;
+
   /// The user stopped its slice: nothing is sliced ahead until something changes.
   bool cancelled = false;
 

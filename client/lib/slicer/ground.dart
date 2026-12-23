@@ -46,7 +46,7 @@ class GroundMove {
 }
 
 class Ground {
-  Ground._(this._pieces);
+  Ground._(this._pieces, {this.square = 0});
 
   /// One convex piece: for a part whose triangles nobody has.
   factory Ground.ofConvex(List<PlatePoint> outline) {
@@ -87,10 +87,16 @@ class Ground {
         squares._touch(t, 0);
       }
     }
-    return Ground._(squares._rectangles());
+    return Ground._(squares._rectangles(), square: cell);
   }
 
   final Float64List _pieces;
+
+  /// The side of the squares it was laid on, which is how much too large it can be. 0: it is as the triangles are.
+  final double square;
+
+  /// Laid on squares when the part was a good deal smaller: a part [size] mm across deserves finer ones.
+  bool isCoarse(double size) => square > 2 * math.max(_finestMm, size / _mostAcross);
 
   int get _count => _pieces.length ~/ _stride;
 
@@ -101,7 +107,7 @@ class Ground {
       out[i] = _pieces[i] * (mirrored ? -by : by);
       out[i + 1] = _pieces[i + 1] * by;
     }
-    return Ground._(out);
+    return Ground._(out, square: square * by);
   }
 
   /// Which pieces are near each square of a coarse grid. Made when first needed.

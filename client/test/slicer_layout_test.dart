@@ -35,6 +35,19 @@ final Float32List u = joined([
   boxPositions(40, 10, 5, at: [0, 30, 0]),
 ]);
 
+/// A box whose top alone has 24,200 triangles: too many for its own ground to be kept as they are.
+Float32List fine(double x, double y, double z) {
+  const n = 110;
+  final out = <double>[...boxPositions(x, y, z)];
+  for (var i = 0; i < n; i++) {
+    for (var k = 0; k < n; k++) {
+      final (a, b, c, d) = (x * i / n, x * (i + 1) / n, y * k / n, y * (k + 1) / n);
+      out.addAll([a, c, z, b, c, z, b, d, z, a, c, z, b, d, z, a, d, z]);
+    }
+  }
+  return Float32List.fromList(out);
+}
+
 Placement stand(Float32List mesh, double x, double y, {double turn = 0, Turn3 tilt = kUpright, double scale = 1, bool mirrored = false}) => Placement(
       tilt: tilt,
       foot: footprintOf([mesh], tilt, scale: scale, mirrored: mirrored),
@@ -78,6 +91,16 @@ void main() {
     test('one wholly inside the other overlaps, whichever is asked', () {
       final large = stand(boxPositions(100, 100, 5), 100, 100), small = stand(boxPositions(2, 2, 5), 90, 80);
       expect((large.overlaps(small), small.overlaps(large)), (true, true));
+    });
+
+    test('a detailed part is not taken for larger than it is, beside another', () {
+      final mesh = fine(33.37, 20.41, 5), at = stand(mesh, 100, 100);
+      expect(at.foot.ground.square, greaterThan(0));
+      expect(at.overlaps(stand(mesh, 133.37, 100)), isFalse);
+      expect(at.overlaps(stand(mesh, 133.3, 100)), isTrue);
+      final large = stand(fine(2, 2, 2), 50, 50).sizedTo(25.4);
+      expect(large.overlaps(large.movedTo(50 + 50.8 + 0.1, 50)), isFalse);
+      expect((large.foot.ground.isCoarse(50.8), at.sizedTo(2).foot.ground.isCoarse(66.7)), (true, false));
     });
 
     test('the size on the plate counts', () {
@@ -208,31 +231,45 @@ void main() {
     });
 
     test('a grid is even rows, exactly as asked; what does not fit is said', () {
-      final plan = planGrid(rules, at, const [], across: 3, back: 2, gap: 7, canMove: true);
+      final plan = planGrid(rules, at, const [], across: 3, back: 2, gap: 7, left: 199, canMove: true);
       expect((plan.adds, plan.misfits), (5, 0));
       final xs = {at.x, for (final g in plan.ghosts) (g.at.x * 1e6).round() / 1e6}.toList()..sort();
       expect(xs, hasLength(3));
       expect((xs[1] - xs[0], xs[2] - xs[1]), (37, 37));
-      final large = planGrid(rules, at, const [], across: 7, back: 1, gap: 2, canMove: true);
+      final large = planGrid(rules, at, const [], across: 7, back: 1, gap: 2, left: 199, canMove: true);
       expect((large.fitting + 1 + large.misfits, large.misfits), (7, 2), reason: 'five fit with the part where it is');
       final other = stand(box, 137, 100);
-      expect(planGrid(rules, at, [other], across: 3, back: 2, gap: 7, canMove: true).misfits, greaterThan(0));
+      expect(planGrid(rules, at, [other], across: 3, back: 2, gap: 7, left: 199, canMove: true).misfits, greaterThan(0));
+    });
+
+    test('a grid with no gap stands as it was shown, also of a detailed part', () {
+      final part = stand(fine(33.37, 20.41, 5), 100, 100);
+      final plan = planGrid(rules, part, const [], across: 3, back: 3, gap: 0, left: 199, canMove: true);
+      expect(plan.misfits, 0);
+      expect(allApart([part, for (final g in plan.ghosts) g.at]), isTrue);
+    });
+
+    test('no more than are left of the 200', () {
+      expect(planFill(rules, at, const [], left: 3, canMove: true).adds, 3);
+      expect(planFill(rules, at, const [], left: 0, canMove: true).adds, 0);
+      final grid = planGrid(rules, at, const [], across: 3, back: 2, gap: 2, left: 2, canMove: true);
+      expect((grid.adds, grid.misfits), (2, 3));
     });
 
     test('a kept part does not move for its grid', () {
       final corner = stand(box, 30, 30);
-      expect(planGrid(rules, corner, const [], across: 6, back: 2, gap: 2, canMove: true).misfits, 0);
-      expect(planGrid(rules, corner, const [], across: 6, back: 2, gap: 2, canMove: false).original, isNull);
+      expect(planGrid(rules, corner, const [], across: 6, back: 2, gap: 2, left: 199, canMove: true).misfits, 0);
+      expect(planGrid(rules, corner, const [], across: 6, back: 2, gap: 2, left: 199, canMove: false).original, isNull);
     });
 
     test('fill the plate: no more than 50, round others and keep-clear areas, also on a round plate', () {
-      expect(planFill(rules, at, const [], canMove: true).adds, 49);
+      expect(planFill(rules, at, const [], left: 199, canMove: true).adds, 49);
       final big = stand(boxPositions(60, 40, 5), 100, 100);
-      final full = planFill(rules, big, const [], canMove: true);
+      final full = planFill(rules, big, const [], left: 199, canMove: true);
       expect(full.adds + 1, greaterThanOrEqualTo(12), reason: 'three rows of four');
       for (final r in [plate(outline: circle(100)), plate(outline: [[0, 0], [300, 0], [300, 200], [0, 200]], excluded: [[[0, 0], [20, 0], [20, 30], [0, 30]]])]) {
         final m = r.bounds.centre, one = big.movedTo(m.x, m.y), other = stand(boxPositions(50, 50, 5), m.x + 60, m.y);
-        final plan = planFill(r, one, [other], canMove: true);
+        final plan = planFill(r, one, [other], left: 199, canMove: true);
         final all = [plan.original ?? one, other, for (final g in plan.ghosts) g.at];
         expect(plan.adds, greaterThan(1));
         expect(all.every(r.fits), isTrue);

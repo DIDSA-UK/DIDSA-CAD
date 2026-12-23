@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:didsa_cad_client/slicer/part_placement.dart';
 import 'package:didsa_cad_client/slicer/slicer_api.dart';
@@ -192,7 +193,25 @@ void main() {
       slicer
         ..select(slicer.parts.first)
         ..chooseTool(PartTool.copies);
-      expect(slicer.copiesPlan!.adds, 0);
+      for (final way in CopyWay.values) {
+        slicer.chooseCopies(way: way);
+        expect(slicer.copiesPlan!.adds, 0, reason: '$way');
+      }
+    });
+
+    test('a part that is kept while its copies are planned does not move for them', () async {
+      final a = await open(x: 60, y: 40);
+      moveTo(a, 77, 88);
+      slicer
+        ..chooseTool(PartTool.copies)
+        ..chooseCopies(way: CopyWay.fill);
+      expect(slicer.copiesPlan!.original, isNotNull);
+      slicer.keepHere(a, true);
+      expect(slicer.copiesPlan!.original, isNull);
+      final was = a.rows;
+      slicer.addCopies();
+      expect(a.rows, was);
+      expect(slicer.misplaced, isEmpty);
     });
 
     test('50 parts are sliced; a 51st is not, and that is said before the server is asked', () async {
@@ -322,6 +341,56 @@ void main() {
       search.dispose();
       expect((a.topMm.round(), a.placement.scale), (60, 2));
       expect(slicer.misplaced, isEmpty);
+    });
+
+    test('a way up without supports leaves them on for the other parts', () async {
+      final a = await open(), b = await open(name: 'lid.stl');
+      slicer
+        ..setSetting(SettingName.supports, 'on')
+        ..select(a);
+      server.waysUp = [
+        {'matrix': [0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0], 'note': 'left'},
+      ];
+      Future<void> choose() async {
+        final search = slicer.findWaysUp()!;
+        await search.search();
+        final way = search.ways!.singleWhere((w) => !w.isNow);
+        expect(way.supports, isFalse);
+        slicer.chooseWayUp(search, way);
+        search.dispose();
+      }
+
+      await choose();
+      expect((a.topMm.round(), slicer.supportsOn), (30, true));
+      slicer
+        ..undo()
+        ..remove(b)
+        ..select(a);
+      await choose();
+      expect((a.topMm.round(), slicer.supportsOn), (30, false));
+    });
+
+    test('a detailed part made much larger does not touch what stands in its hollow', () async {
+      // Two arms with room between them, of far more triangles than are kept.
+      final mesh = [
+        for (var i = 0; i < 1100; i++) ...boxPositions(2, 0.5, 1, at: [0, 0, i * 0.001]),
+        for (var i = 0; i < 1100; i++) ...boxPositions(2, 0.5, 1, at: [0, 1.5, i * 0.001]),
+        ...boxPositions(0.25, 2, 1),
+      ];
+      final file = File('${folder.path}/u.stl')..writeAsBytesSync(encodeSliceStl(Float32List.fromList(mesh)));
+      expect(await slicer.openFile(path: file.path, name: 'u.stl', extension: 'stl', askUnit: (_) async => null), isTrue);
+      final u = slicer.parts.single;
+      slicer.select(u);
+      await slicer.resizeTo(40);
+      expect((u.placement.scale, u.placement.foot.ground.isCoarse(80)), (40, false));
+      final pin = await open(x: 30, y: 37, z: 5, name: 'pin.stl');
+      moveTo(pin, 105, 100);
+      expect(slicer.misplaced, isEmpty);
+      slicer
+        ..undo()
+        ..undo()
+        ..undo();
+      expect(u.placement.scale, 1);
     });
 
     test('a new way up is put where nothing else stands', () async {
@@ -487,6 +556,32 @@ void main() {
       moveTo(first.parts.single, 60, 60);
       slicer.showPlate(second);
       expect(slicer.sliceProblem!.message, 'It broke.');
+    });
+
+    test('an error goes with the part it was about, and when a linked copy changes the plate', () async {
+      final a = await open(x: 60, y: 40);
+      copies(a, 2);
+      final bad = slicer.parts.last, first = slicer.plate;
+      Future<void> fail() async {
+        slicer.setSetting(SettingName.infill, slicer.number(SettingName.infill) + 1);
+        server.instead['POST /jobs'] = [FakeSlicer.refusal('slicer_failed', message: 'It broke.')];
+        await slicer.slice();
+        expect((first.problem != null, first.cancelled), (true, true));
+      }
+
+      await fail();
+      slicer.moveToPlate(bad, null);
+      expect((first.problem, first.cancelled), (null, false));
+      slicer.showPlate(first);
+      await fail();
+      slicer
+        ..showPlate(slicer.plates.last)
+        ..rename(bad, 'other');
+      expect(first.problem, isNotNull, reason: 'nothing on it has changed');
+      slicer
+        ..select(bad)
+        ..resizeTo(0.5);
+      expect((first.problem, first.cancelled), (null, false));
     });
 
     test('undo goes back to the plate it is about', () async {

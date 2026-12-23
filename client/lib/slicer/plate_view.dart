@@ -58,6 +58,20 @@ class PlateView extends StatefulWidget {
   State<PlateView> createState() => PlateViewState();
 }
 
+/// How many triangles one part may be drawn with, for all of [parts] together to have no more than [most]. Simple parts keep all of theirs:
+/// what they leave goes to the detailed ones.
+@visibleForTesting
+int trianglesEach(List<int> parts, int most) {
+  final sorted = [...parts]..sort();
+  var left = most;
+  for (final (i, triangles) in sorted.indexed) {
+    final share = left ~/ (sorted.length - i);
+    if (triangles > share) return math.max(1, share);
+    left -= triangles;
+  }
+  return math.max(1, sorted.lastOrNull ?? 1);
+}
+
 class PlateViewState extends State<PlateView> {
   final PlateCamera _camera = PlateCamera();
   final Map<int, Offset> _touches = {};
@@ -130,11 +144,10 @@ class PlateViewState extends State<PlateView> {
     if (scene == null) return;
     final parts = widget.parts;
     // As many triangles as one part may have, also when many parts share them.
-    final triangles = parts.fold(0, (sum, part) => sum + part.model.mesh.triangleCount);
-    final every = math.max(1, (triangles / math.max(1, MeshViewerPreferences.maxTriangles)).ceil());
+    final each = trianglesEach([for (final part in parts) part.model.mesh.triangleCount], MeshViewerPreferences.maxTriangles);
     final used = {for (final plate in widget.slicer.plates) for (final part in plate.parts) part.model.mesh};
     _shapes.removeWhere((mesh, _) => !used.contains(mesh));
-    final shapes = {for (final part in parts) part.id: _shapeOf(part.model.mesh, every)};
+    final shapes = {for (final part in parts) part.id: _shapeOf(part.model.mesh, (part.model.mesh.triangleCount / each).ceil())};
     for (final id in _nodes.keys.toList()) {
       if (!identical(shapes[id], _nodes[id]!.shape)) scene.remove(_nodes.remove(id)!.node);
     }

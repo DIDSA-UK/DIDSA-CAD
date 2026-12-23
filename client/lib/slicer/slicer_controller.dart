@@ -924,10 +924,16 @@ class SlicerController extends ChangeNotifier {
   // ---------------------------------------------------------------------------------------------- size, and what a part is
 
   /// 1 is as its file has it.
-  void resizeTo(double scale) {
+  Future<void> resizeTo(double scale) async {
     final part = selected;
     if (part == null || !canMove || !(scale >= kSmallestScale && scale <= kLargestScale) || scale == part.placement.scale) return;
-    _place(part, part.placement.sizedTo(scale));
+    final sized = part.placement.sizedTo(scale), box = sized.foot.bounds;
+    if (!sized.foot.ground.isCoarse(math.max(box.width, box.depth))) return _place(part, sized);
+    // A detailed part made much larger: its outline is worked out again, or it would seem to touch what it does not.
+    await _tipTo((part) async {
+      final foot = await part.model.footprint(sized.tilt, like: sized);
+      return part.placement.sizedTo(scale).tipped(sized.tilt, foot);
+    });
   }
 
   /// Left and right swapped, as seen from the front. Each copy where it stands.
@@ -1003,7 +1009,7 @@ class SlicerController extends ChangeNotifier {
     _notify();
   }
 
-  (CopyChoice, PlateRules, PlatePart, int, Object)? _planOf;
+  (CopyChoice, PlateRules, PlatePart, int, bool, Object)? _planOf;
   CopiesPlan? _plan;
 
   /// The copies as they would be, while that tool is open: ghosts until [addCopies].
@@ -1011,16 +1017,16 @@ class SlicerController extends ChangeNotifier {
     final part = selected, rules = _rules;
     if (part == null || rules == null || _tool != PartTool.copies || !canEdit) return null;
     final choice = copyChoice, standing = [for (final p in parts) p.placement];
-    if (_planOf case (final was, final before, final of, final many, final List<Placement> stood)?
-        when was == choice && before == rules && of == part && many == partsInAll && listEquals(stood, standing)) {
+    if (_planOf case (final was, final before, final of, final many, final wasKept, final List<Placement> stood)?
+        when was == choice && before == rules && of == part && many == partsInAll && wasKept == part.kept && listEquals(stood, standing)) {
       return _plan;
     }
-    _planOf = (choice, rules, part, partsInAll, standing);
-    final others = _othersOf(part), at = part.placement;
+    _planOf = (choice, rules, part, partsInAll, part.kept, standing);
+    final others = _othersOf(part), at = part.placement, left = math.max(0, kMostInAll - partsInAll);
     return _plan = switch (choice.way) {
-      CopyWay.number => planNumber(rules, at, others, math.min(choice.count, math.max(0, kMostInAll - partsInAll)), canMove: !part.kept),
-      CopyWay.grid => planGrid(rules, at, others, across: choice.across, back: choice.back, gap: choice.gap, canMove: !part.kept),
-      CopyWay.fill => planFill(rules, at, others, canMove: !part.kept),
+      CopyWay.number => planNumber(rules, at, others, math.min(choice.count, left), canMove: !part.kept),
+      CopyWay.grid => planGrid(rules, at, others, across: choice.across, back: choice.back, gap: choice.gap, left: left, canMove: !part.kept),
+      CopyWay.fill => planFill(rules, at, others, left: left, canMove: !part.kept),
     };
   }
 
@@ -1338,17 +1344,14 @@ class SlicerController extends ChangeNotifier {
 
   /// After any change to what would be printed: remembers it, and stops a slice of what it was before.
   void _afterChange() {
-    _plate
-      ..problem = null
-      ..cancelled = false;
-    final what = _settingsText;
-    if (what != _settingsWere) {
-      _settingsWere = what;
-      for (final plate in _plates) {
-        plate
-          ..problem = null
-          ..cancelled = false;
-      }
+    for (final plate in _plates) {
+      // A plate that is not shown changes too: a linked copy on it, a part that came or went, a setting.
+      final now = _whatOf(plate);
+      if (plate != _plate && plate.about == now) continue;
+      plate
+        ..about = now
+        ..problem = null
+        ..cancelled = false;
     }
     _check();
     if (_slicingPlate case final plate? when slicing && (!_plates.contains(plate) || _slicingWhat != _whatOf(plate))) _stopSlice();
@@ -1358,10 +1361,6 @@ class SlicerController extends ChangeNotifier {
     }
     _notify();
   }
-
-  /// What every plate is printed with: another plate's problem is as it was until this changes.
-  String get _settingsText => '$_current ${_written(settings, ladder: true)} ${_written(settings, ladder: false)}';
-  String? _settingsWere;
 
   // ---------------------------------------------------------------------------------------------- the best way up
 
@@ -1416,7 +1415,10 @@ class SlicerController extends ChangeNotifier {
   void chooseWayUp(WaysUpSearch search, WayUp way) {
     final part = search.part, done = way.result;
     if (done == null || !parts.contains(part) || slicing || !canEdit || saving) return;
-    final supportsBefore = setting(SettingName.supports), supports = way.supports ? 'on' : 'off';
+    final supportsBefore = setting(SettingName.supports);
+    // The setting is for every part on every plate: what this one can do without, another may need.
+    final others = _allParts.any((other) => other.link != part.link);
+    final supports = way.supports || (others && supportsBefore == 'on') ? 'on' : 'off';
     _change(
       () {
         if (!part.placement.sameAs(way.placement)) _set(part, way.placement);

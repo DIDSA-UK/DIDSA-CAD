@@ -218,7 +218,7 @@ CopiesPlan planNumber(PlateRules rules, Placement part, List<Placement> others, 
   Placement? original;
   if (found.length < math.min(more, room)) {
     // In neat rows more may fit.
-    final full = planFill(rules, part, others, canMove: canMove && others.isEmpty);
+    final full = planFill(rules, part, others, left: more, canMove: canMove && others.isEmpty);
     if (full.fitting > found.length) {
       double far(Placement p) => (p.x - part.x) * (p.x - part.x) + (p.y - part.y) * (p.y - part.y);
       found = ([for (final g in full.ghosts) g.at]..sort((a, b) => far(a).compareTo(far(b)))).take(more).toList();
@@ -241,18 +241,19 @@ List<Placement> fillEmpty(PlateRules rules, Placement part, int most) {
   final middle = part.movedTo(rules.bounds.centre.x, rules.bounds.centre.y);
   final near = FreeSpace(rules).place(middle, most);
   if (near.length >= most) return near;
-  final full = planFill(rules, middle, const [], canMove: true);
+  final full = planFill(rules, middle, const [], left: most, canMove: true);
   final all = [full.original ?? middle, for (final g in full.ghosts) g.at].where(rules.fits).take(most).toList();
   return all.length > near.length ? all : near;
 }
 
 /// [across] by [back] parts in even rows, the part itself one of them, [gap] mm apart. It stays where it is, unless [canMove] and more fit
-/// with the whole grid in the middle.
-CopiesPlan planGrid(PlateRules rules, Placement part, List<Placement> others, {required int across, required int back, required double gap, required bool canMove}) {
+/// with the whole grid in the middle. No more than [left] are made.
+CopiesPlan planGrid(PlateRules rules, Placement part, List<Placement> others,
+    {required int across, required int back, required double gap, required int left, required bool canMove}) {
   final b = part.bounds, stepX = b.width + gap, stepY = b.depth + gap;
   final middle = rules.bounds.centre;
   CopiesPlan from(Placement first, int column, int row, {Placement? original}) {
-    var room = kMostOnPlate - 1 - others.length;
+    var room = math.min(left, kMostOnPlate - 1 - others.length);
     return CopiesPlan(
       original: original,
       ghosts: [
@@ -279,9 +280,9 @@ CopiesPlan planGrid(PlateRules rules, Placement part, List<Placement> others, {r
   return moved.fitting > stays.fitting ? moved : stays;
 }
 
-/// As many copies as fit beside [others]. With [canMove] the part itself may move to make room for more.
-CopiesPlan planFill(PlateRules rules, Placement part, List<Placement> others, {required bool canMove}) {
-  final room = math.max(0, kMostOnPlate - others.length);
+/// As many copies as fit beside [others], at most [left]. With [canMove] the part itself may move to make room for more.
+CopiesPlan planFill(PlateRules rules, Placement part, List<Placement> others, {required int left, required bool canMove}) {
+  final room = math.max(0, math.min(left + 1, kMostOnPlate - others.length));
   final enough = room - 1;
   var best = <Placement>[];
   Placement? original;
