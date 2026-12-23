@@ -384,6 +384,9 @@ sessions, carries on after a usage limit resets, and reviews the whole implement
 
 **Order:** A, then B1, E and D1 side by side. Then B2, C, D2, G and F one after another, since all five work in `client/lib/slicer/`. H beside them once E is in. The manager writes each brief when what comes before it has merged.
 
+**Sessions started by the manager** (`session_01UQ8ToLJr38aDs7y1T6psth`): B1 `session_01UQ8ToJV3QqGugQ7dDvu1nZ`, D1 `session_01UQ8ToN3935aGwtLhfiKqy9`, E `session_01UQ8ToJMSVse8Cd2g7mJG1d`. Each sends the manager a message when it has
+merged or is stuck.
+
 **Questions for the owner** (each has a working answer, so nobody waits):
 
 | Question | What we do meanwhile |
