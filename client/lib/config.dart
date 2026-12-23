@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Platform;
 import 'dart:math';
@@ -35,6 +36,9 @@ class ApiConfig {
   /// once something else is typed.
   static String foundUrlPrefKey(ServerExtra extra) => '${_urlPrefKey(extra)}_found';
 
+  /// What the app calls the store at each address, and which store each name belongs to ([storeNameOf], [storeIdOf]).
+  static const String storeNamesPrefKey = 'project_store_names';
+
   /// The keys of servers the app has left while an extra still needed them ([previousServerKeys]).
   static const String previousServerKeysPrefKey = 'previous_server_keys';
 
@@ -58,6 +62,9 @@ class ApiConfig {
   static int _cacheLimitMb = 1024;
   static final Map<ServerExtra, String> _foundUrls = {};
   static Map<String, String> _previousServerKeys = {};
+  static Map<String, String> _storeNames = {};
+  static Map<String, String> _storeIds = {};
+  static Future<void>? _savingStoreNames;
   static String? _sessionId;
 
   /// The backend base URL, e.g. `https://cad-api.snail-shell.uk` - empty
@@ -109,6 +116,133 @@ class ApiConfig {
 
   /// Whether the store can be called at all: it has an address and a key that may be sent there.
   static bool get storeConfigured => _storeUrl.isNotEmpty && effectiveStoreApiKey.isNotEmpty;
+
+  /// **The store's name: the address this app first knew it by.** Everything kept on this device for a server project (unsent saves,
+  /// local copies, sync state) is filed under it (`ServerProjectRoot.serverUrl`), so it never changes. [storeUrl] is where the store is
+  /// reached now, and moving to another address changes only that (`docs/one-server-scope.md` section 5).
+  static String get storeName => storeNameOf(_storeUrl);
+
+  /// The name of the store reached at [address]: the address itself, unless it was given another ([nameStore]).
+  static String storeNameOf(String address) {
+    final url = withoutTrailingSlash(address);
+    return _storeNames[url] ?? url;
+  }
+
+  /// **Which store a name belongs to:** the ID (`store_id` of its `/health`) of the store the work filed under [name] was made for. Learnt
+  /// at the first answer, and it never changes: another store gets another name ([newStoreName]). Null: never learnt.
+  static String? storeIdOf(String name) => _storeIds[name];
+
+  /// The names that belong to the store with this ID. More than one when an app used two of its addresses before they could be compared.
+  static List<String> storeNamesWithId(String id) => [
+        for (final entry in _storeIds.entries)
+          if (entry.value == id) entry.key,
+      ];
+
+  /// The addresses at which the store called [name] is reached, as far as the app knows.
+  static List<String> storeAddressesOf(String name) => [
+        for (final entry in _storeNames.entries)
+          if (entry.value == name) entry.key,
+        if (!_storeNames.containsKey(name) && !name.contains('#')) name,
+      ];
+
+  /// Every name in use for a store, or used before.
+  static Set<String> get storeNames => {..._storeIds.keys, ..._storeNames.values, ..._storeNames.keys};
+
+  /// Whether any store is known.
+  static bool get knowsStores => _storeIds.isNotEmpty;
+
+  /// A name for the store with this ID at [address] when it is none of the stores the app has work for: the address if no store has that
+  /// name yet, else the address with the ID.
+  static String newStoreName(String address, String id, {Set<String> not = const {}}) {
+    final url = withoutTrailingSlash(address);
+    bool isFree(String name) =>
+        !not.contains(name) && (_storeIds[name] ?? id) == id && !_storeNames.entries.any((entry) => entry.key != url && entry.value == name);
+    var name = url;
+    for (var i = 1; !isFree(name); i++) {
+      name = i == 1 ? '$url#$id' : '$url#$id#$i';
+    }
+    return name;
+  }
+
+  /// The store at [address] answered with this ID. True: that is the store the address's name belongs to (from now on, when it was not
+  /// learnt before). False: it is another one, or one the app also knows by another name. Then nothing is changed, and `StoreMover` has
+  /// to find out ("Save and check").
+  static Future<bool> rememberStoreId(String address, String id) async {
+    final url = withoutTrailingSlash(address);
+    if (url.isEmpty) return true;
+    var isThatOne = true;
+    await _changeStoreNames(() {
+      final name = storeNameOf(url);
+      if (_storeIds[name] case final known?) {
+        isThatOne = known == id;
+        return null;
+      }
+      isThatOne = storeNamesWithId(id).isEmpty;
+      return isThatOne ? (at: {..._storeNames, url: name}, ids: {..._storeIds, name: id}) : null;
+    });
+    return isThatOne;
+  }
+
+  /// From now on the store reached at [address] is the one called [name], which has this ID. One write; the saved address does not change.
+  static Future<void> nameStore({required String address, required String name, required String id}) {
+    final url = withoutTrailingSlash(address);
+    return _changeStoreNames(() => storeNameOf(url) == name && _storeIds[name] == id
+        ? null
+        : (at: {..._storeNames, url: name}, ids: {..._storeIds, name: id}));
+  }
+
+  /// One change at a time, each made from what the one before it left: the home screen may learn an ID while an address is being saved.
+  /// The disk first: names that are only in memory would be gone after a restart, with the address saved and the work under them hidden.
+  static Future<void> _changeStoreNames(({Map<String, String> at, Map<String, String> ids})? Function() change) async {
+    while (_savingStoreNames != null) {
+      await _savingStoreNames;
+    }
+    final next = change();
+    if (next == null) return;
+    final done = Completer<void>();
+    _savingStoreNames = done.future;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!await prefs.setString(storeNamesPrefKey, jsonEncode({'at': next.at, 'ids': next.ids}))) {
+        throw StateError('the settings could not be written');
+      }
+      _storeNames = next.at;
+      _storeIds = next.ids;
+    } finally {
+      _savingStoreNames = null;
+      done.complete();
+    }
+  }
+
+  static void _readStoreNames(SharedPreferences prefs) {
+    Object? decoded;
+    try {
+      decoded = jsonDecode(prefs.getString(storeNamesPrefKey) ?? '{}');
+    } on FormatException {
+      // Damaged: every store goes by its address.
+    }
+    Map<String, String> texts(Object? value) => {
+          if (value is Map)
+            for (final entry in value.entries)
+              if ((entry.key, entry.value) case (final String key, final String text)) key: text,
+        };
+    _storeNames = texts(decoded is Map ? decoded['at'] : null);
+    _storeIds = texts(decoded is Map ? decoded['ids'] : null);
+  }
+
+  /// The store the app uses is reached at [address], the server's own, from now on. [id] is the ID it gave there; the caller has
+  /// checked that it is the same store (`StoreMover`). The key setting stays: what is sent is still [keyOf].
+  ///
+  /// The order matters if the app is stopped between two writes: the name first, so that the new address is never in use without it.
+  static Future<void> moveStore({required String address, required String id}) async {
+    final url = withoutTrailingSlash(address);
+    await nameStore(address: url, name: storeName, id: id);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(foundUrlPrefKey(ServerExtra.store), url);
+    _foundUrls[ServerExtra.store] = url;
+    await prefs.setString(storeUrlPrefKey, url);
+    _storeUrl = url;
+  }
 
   /// The saved address of [extra], empty when none.
   static String urlOf(ServerExtra extra) => switch (extra) {
@@ -227,6 +361,7 @@ class ApiConfig {
       if (found != null) _foundUrls[extra] = found;
     }
     _previousServerKeys = _readPreviousKeys(prefs);
+    _readStoreNames(prefs);
   }
 
   static Map<String, String> _readPreviousKeys(SharedPreferences prefs) {

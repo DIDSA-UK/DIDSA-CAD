@@ -17,6 +17,7 @@ import contextlib
 import dataclasses
 import hashlib
 import os
+import secrets
 import shutil
 import sqlite3
 import threading
@@ -167,6 +168,7 @@ CREATE TABLE IF NOT EXISTS uploads (
     part_id TEXT, created_at REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS devices (name TEXT PRIMARY KEY, first_seen REAL NOT NULL, last_seen REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS about (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
 
@@ -194,6 +196,10 @@ class Store:
         self.db.execute("PRAGMA synchronous=NORMAL")
         self.db.executescript(_SCHEMA)
         self._migrate_uploads()
+        # Two addresses that answer with the same `instance` reach this same running store. The same `store_id` alone does not prove
+        # it: a copied data folder has it too. So `instance` is made at each start and never saved.
+        self.store_id = self._load_store_id()
+        self.instance = secrets.token_hex(16)
         self._last_sweep = self.clock()
         self._pruned = False
         self.sweep()
@@ -211,6 +217,14 @@ class Store:
             self.db.execute("UPDATE uploads SET received = size")
         if "complete" not in columns:
             self.db.execute("ALTER TABLE uploads ADD COLUMN complete INTEGER NOT NULL DEFAULT 1")
+
+    def _load_store_id(self) -> str:
+        """This store's permanent ID, made the first time it starts with this database."""
+        made = self.db.execute("INSERT OR IGNORE INTO about (name, value) VALUES ('store_id', ?)", (secrets.token_hex(16),))
+        if made.rowcount:
+            # On disk before any app hears it: with synchronous=NORMAL a power cut could take it back, and the next start make another.
+            self.db.execute("PRAGMA wal_checkpoint(FULL)").fetchall()
+        return self.db.execute("SELECT value FROM about WHERE name = 'store_id'").fetchone()["value"]
 
     # ------------------------------------------------------------ helpers
 

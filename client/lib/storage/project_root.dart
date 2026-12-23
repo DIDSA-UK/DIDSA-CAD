@@ -105,7 +105,8 @@ final class IosProjectRoot extends ProjectRoot {
 final class ServerProjectRoot extends ProjectRoot {
   const ServerProjectRoot({required this.serverUrl, required this.project});
 
-  /// The store's base URL without a trailing slash, e.g. `https://store.example.com`.
+  /// The store's **name**: the base URL it was first known by, without a trailing slash, e.g. `https://store.example.com`. Not
+  /// always where it is reached now (`ApiConfig.storeName` and `storeUrl`): everything kept for the project is filed under it.
   final String serverUrl;
 
   /// The project's name: a top-level folder of the store.
