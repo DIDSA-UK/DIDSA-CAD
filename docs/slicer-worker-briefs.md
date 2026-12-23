@@ -135,7 +135,9 @@ Every `id` is safe to put in an address as it is (Orca's own names have spaces, 
 | `POST /slicer/arrange` | `{printer, gap_mm, items: [{model_id, matrix, keep}]}` gives `{items: [{plate, matrix}]}`, in the order asked, `plate` from 0. `keep: true` parts stay exactly where they are, on plate 0; if they overlap or are off the plate, that is the answer. The others are set down on the plate. `gap_mm` 0 to 100, 2 if left out. Up to 200 parts. Parts turn only about the upright axis, if at all. A part too big for any plate answers `off_plate`. |
 | `POST /slicer/orient` | `{printer, model_id}` gives `{candidates: [{matrix, note}]}`: up to 4 ways up worth trying, best guess first, each standing in the middle of the plate. It does not slice them: the app does, and compares the times. `note` is a few words for the user. The list is empty when no way up fits. |
 
-New error codes: `overlap` (`field` is one part, the message names both), `not_solid` (a surface body, `field` is `bodies[0]`), `unknown_body`.
+**Added by C1:** error code `empty_layer`: a height with nothing in it to print, which supports may fill. It was `slicer_failed` before.
+
+**Error codes added by D1:** `overlap` (`field` is one part, the message names both), `not_solid` (a surface body, `field` is `bodies[0]`), `unknown_body`.
 Overlap is judged on the real outlines from above: always refused at 0.1 mm, never below 0.05. `/health` lists `slicer.send` when these three are there.
 
 **Errors:** `{detail: {code, message, field}}`, with a message a person can read. Codes: `unknown_printer`, `unknown_filament`, `unknown_setting`, `out_of_range`, `over_temperature`, `off_plate`, `too_tall`,

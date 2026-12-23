@@ -847,7 +847,6 @@ void main() {
       final search = slicer.findWaysUp()!;
       server.instead['POST /jobs'] = [
         FakeSlicer.refusal('slicer_failed', message: 'It broke.'),
-        FakeSlicer.refusal('slicer_failed', message: 'It broke.'), // with supports too
         FakeSlicer.refusal('queue_full', status: 503),
       ];
       await search.search();
@@ -868,7 +867,7 @@ void main() {
         ..moveTo(x: 16);
       server.waysUp = [left];
       server.instead['POST /jobs'] = [
-        FakeSlicer.refusal('slicer_failed'), // as it stands, without supports
+        FakeSlicer.refusal('empty_layer'), // as it stands, without supports
         FakeSlicer.json({'job_id': 'job-1'}),
         FakeSlicer.refusal('off_plate'),
       ];
@@ -877,6 +876,17 @@ void main() {
       await search.search();
       expect(search.ways!.map((w) => (w.result?.seconds, w.supports)), [(2000, true), (1000, false)]);
       expect(search.ways!.last.placement.x, closeTo(100, 1), reason: "the server's own place");
+      search.dispose();
+    });
+
+    test('in the middle already: a way that goes off the plate is not tried there again', () async {
+      await ready();
+      server.waysUp = [left];
+      server.instead['POST /jobs'] = [FakeSlicer.refusal('slicer_failed'), FakeSlicer.refusal('off_plate')];
+      final search = slicer.findWaysUp()!;
+      await search.search();
+      expect(search.ways!.map((w) => w.problem?.code), ['slicer_failed', 'off_plate']);
+      expect(server.orders, isEmpty);
       search.dispose();
     });
 

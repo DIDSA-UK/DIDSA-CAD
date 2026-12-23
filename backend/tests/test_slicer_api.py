@@ -339,7 +339,7 @@ def test_models_that_are_refused(orca, monkeypatch):
     "mode, code, says",
     [
         ("off", "off_plate", "plate"),
-        ("empty", "slicer_failed", "between 0.2 and 6.2 mm"),
+        ("empty", "empty_layer", "between 0.2 and 6.2 mm"),
         ("crash", "slicer_failed", "crashed"),
         ("nothing", "slicer_failed", "could not slice"),
         ("conflict", "slicer_failed", "further apart"),

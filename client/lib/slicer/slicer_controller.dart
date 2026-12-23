@@ -833,7 +833,10 @@ class SlicerController extends ChangeNotifier {
     final foot = await part.model.footprint(tilt);
     final here = Placement(tilt: tilt, foot: foot, x: part.placement.x, y: part.placement.y);
     final middle = here.movedTo(m[3] + foot.middle.x, m[7] + foot.middle.y);
-    return _rules!.problem(here, part.model.mesh.positions) == null ? (at: here, middle: middle) : (at: middle, middle: null);
+    if (_rules!.problem(here, part.model.mesh.positions) != null) return (at: middle, middle: null);
+    // The middle is no second chance when the part is there already, or when another part may be.
+    final another = (middle.x - here.x).abs() > 1 || (middle.y - here.y).abs() > 1;
+    return (at: here, middle: another && parts.length == 1 ? middle : null);
   }
 
   /// Stands the part as [way] has it, with supports on or off as it was sliced: one undo step for both. Its result is then the result on

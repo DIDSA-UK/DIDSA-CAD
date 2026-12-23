@@ -36,7 +36,7 @@ class WayUp {
 }
 
 /// Problems with one way up. Any other problem (no connection, a full queue) would meet the rest too, and stops the search.
-const Set<String> _onlyThisWay = {'slicer_failed', 'timed_out', 'unsafe_gcode', 'off_plate', 'too_tall'};
+const Set<String> _onlyThisWay = {'slicer_failed', 'empty_layer', 'timed_out', 'unsafe_gcode', 'off_plate', 'too_tall'};
 
 /// As close as the server's own rule for two ways up being the same: 5 degrees.
 const double _sameWay = 0.9962;
@@ -164,7 +164,7 @@ class WaysUpSearch extends ChangeNotifier {
         // It may still be running, if it was the connection that failed.
         runner.forget(run.jobId);
         // A gap with nothing in it stops Orca, where supports would fill it.
-        if (!supports && e.code == 'slicer_failed') continue;
+        if (!supports && e.code == 'empty_layer') continue;
         rethrow;
       }
       if (_over) {

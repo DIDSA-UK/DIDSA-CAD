@@ -50,6 +50,7 @@ const Map<String, String> kSlicerErrorWords = {
   'too_large': 'This model is too big or too detailed for the server.',
   'model_expired': 'The server no longer has this model. Slice it again to send it again.',
   'slicer_failed': 'The slicer could not slice this part.',
+  'empty_layer': 'Part of this has nothing in it to print. The model may be faulty there, too thin, or need supports.',
   'unsafe_gcode': 'The finished file failed our safety check, so it is not offered.',
   'timed_out': 'Slicing took too long and was stopped. Try a simpler model or thicker layers.',
   'bad_request': "The server didn't understand the request. Update the app or the server.",
