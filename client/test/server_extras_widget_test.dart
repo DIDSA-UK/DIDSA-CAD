@@ -1,6 +1,7 @@
 // The screens of "one server" (brief H1): the Server screen's line for each extra, Storage's Advanced, and what the pairing code
 // carries before and after. The rules themselves are `server_extras_test.dart`.
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -13,8 +14,14 @@ import 'package:didsa_cad_client/home/home_screen.dart';
 import 'package:didsa_cad_client/home/home_theme.dart';
 import 'package:didsa_cad_client/home/server_screen.dart';
 import 'package:didsa_cad_client/home/storage_screen.dart';
+import 'package:didsa_cad_client/storage/server/remote_storage_service.dart';
+import 'package:didsa_cad_client/viewport3d/session_settings_screen.dart';
 import 'package:didsa_cad_client/vr_pairing/headset_pairing.dart';
 import 'package:didsa_cad_client/vr_pairing/headset_pairing_screen.dart';
+
+import 'support/fake_project_store.dart';
+import 'support/fake_store_network.dart';
+import 'support/in_memory_stores.dart';
 
 const _cad = 'https://cad.test';
 const _phone = Size(400, 850);
@@ -180,6 +187,127 @@ void main() {
     });
   }
 
+  group("Use the server's address", () {
+    const old = 'http://pi:8200';
+    const own = 'http://pi:8000/store';
+    final button = find.byKey(const ValueKey('use-servers-address'));
+    late FakeStoreNetwork net;
+    late InMemorySyncStore syncStore;
+
+    setUp(() async {
+      final store = FakeProjectStore(apiKey: 'server-key')..createProject('Gearbox');
+      net = FakeStoreNetwork()..stores.addAll({old: store, own: store});
+      syncStore = InMemorySyncStore();
+      await _prefs({'server_url': 'http://pi:8000', 'api_key': 'server-key', 'project_store_url': old, 'project_store_api_key': 'server-key'});
+    });
+
+    StorageScreen screen() => StorageScreen(httpClient: net.client, syncStore: syncStore);
+    String message(WidgetTester tester) => tester.widget<Text>(find.byKey(const ValueKey('store-message'))).data!;
+
+    for (final (layout, size) in [('phone', _phone), ('desktop', _desktop)]) {
+      testWidgets('one press, $layout layout', (tester) async {
+        await _show(tester, screen(), size: size);
+        await tester.ensureVisible(button);
+        await tester.tap(button);
+        await _settle(tester);
+        expect(button, findsNothing);
+        expect((ApiConfig.storeUrl, ApiConfig.storeName), (own, old));
+        expect(tester.widget<TextField>(find.byKey(const ValueKey('store-url-field'), skipOffstage: false)).controller!.text, own);
+        await tester.scrollUntilVisible(find.byKey(const ValueKey('store-message')), 200, scrollable: find.byType(Scrollable).first);
+        expect(message(tester), startsWith('Done. Storage is now used at $own.'));
+      });
+    }
+
+    testWidgets('another store: said, and nothing changed', (tester) async {
+      net.stores[own] = FakeProjectStore(apiKey: 'server-key');
+      await _show(tester, screen(), size: const Size(500, 1600));
+      await tester.tap(button);
+      await _settle(tester);
+      expect(message(tester), contains('is another one'));
+      expect(ApiConfig.storeUrl, old);
+      expect(button, findsOneWidget);
+    });
+
+    testWidgets('the old address does not answer: asked first, and Cancel changes nothing', (tester) async {
+      await ApiConfig.rememberStoreId(old, net.stores[old]!.storeId!);
+      net.down.add(old);
+      await _show(tester, screen(), size: const Size(500, 1600));
+      await tester.tap(button);
+      await _settle(tester);
+      expect(find.textContaining('either the same storage or a copy'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('same-store-cancel')));
+      await _settle(tester);
+      expect((ApiConfig.storeUrl, message(tester)), (old, 'Nothing was changed.'));
+      await tester.tap(button);
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('same-store-yes')));
+      await _settle(tester);
+      expect((ApiConfig.storeUrl, ApiConfig.storeName), (own, old));
+    });
+
+    testWidgets('typed by hand it is the same store, and said; asked when it cannot be proved', (tester) async {
+      await ApiConfig.rememberStoreId(old, net.stores[old]!.storeId!);
+      await _show(tester, screen(), size: const Size(500, 1600));
+      Future<void> type(String address) async {
+        await tester.enterText(find.byKey(const ValueKey('store-url-field')), address);
+        await tester.tap(find.byKey(const ValueKey('store-save-button')));
+        await _settle(tester);
+      }
+
+      await type(own);
+      expect(message(tester), contains('It is the same storage as $old'));
+      expect((ApiConfig.storeUrl, ApiConfig.storeName), (own, old));
+
+      net.down.add(own);
+      net.stores['http://tunnel'] = net.stores[old]!;
+      await type('http://tunnel');
+      expect(ApiConfig.storeUrl, own, reason: 'not saved before the question is answered');
+      await tester.tap(find.byKey(const ValueKey('same-store-cancel')));
+      await _settle(tester);
+      expect(ApiConfig.storeUrl, own);
+      await type('http://tunnel');
+      await tester.tap(find.byKey(const ValueKey('same-store-no')));
+      await _settle(tester);
+      expect((ApiConfig.storeUrl, ApiConfig.storeName), ('http://tunnel', 'http://tunnel'));
+      expect(message(tester), 'Saved. Cloud storage answered.');
+    });
+
+    testWidgets('from File > Settings with the project open, it is not undone', (tester) async {
+      final remote = RemoteStorageService(httpClient: net.client, syncStore: syncStore, fileCache: InMemoryFileCache());
+      final root = remote.rootFor('Gearbox');
+      await _show(tester, SessionSettingsScreen(remote: remote, projectRoot: root, httpClient: net.client), size: const Size(500, 1600));
+      await tester.tap(find.byKey(const ValueKey('settings-cloud-storage')));
+      await _settle(tester);
+      await tester.tap(find.text('Continue'));
+      await _settle(tester);
+      await ApiConfig.moveStore(address: own, id: net.stores[own]!.storeId!);
+      net.stores[old]!.offline = true;
+      await remote.writeFile(root, 'Part.didsa', Uint8List.fromList([1]));
+      await tester.pump();
+      expect(remote.statusOf(root).value.toSend, 1);
+      Navigator.of(tester.element(find.byType(StorageScreen))).pop();
+      await _settle(tester);
+      expect(ApiConfig.storeUrl, own);
+      expect(find.textContaining('was undone'), findsNothing);
+    });
+
+    testWidgets('afterwards the pairing code holds the address now in use, or leaves it to the headset', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(500, 2000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await ApiConfig.moveStore(address: own, id: 'store-id-1');
+      Future<Map<String, String>> code() async {
+        await tester.pumpWidget(MaterialApp(home: HeadsetPairingScreen(key: UniqueKey(), httpClient: MockClient((_) async => http.Response('{}', 200)))));
+        await _settle(tester);
+        final text = tester.widget<MetaData>(find.byKey(const ValueKey('headset-pairing-payload'))).metaData as String;
+        return Uri.splitQueryString(text.substring(text.indexOf('?') + 1));
+      }
+
+      expect((await code())['p'], own, reason: 'the storage has a key saved for itself, which the headset cannot find');
+      await ApiConfig.saveStore(storeUrl: own, storeApiKey: '');
+      expect((await code()).containsKey('p'), isFalse);
+    });
+  });
+
   group('the Server screen', () {
     testWidgets('an extra that is off says so, and nothing is saved for it', (tester) async {
       await _prefs();
@@ -230,7 +358,7 @@ void main() {
       final server = _Server();
       await _show(tester, ServerScreen(httpClient: server.client));
       await _connect(tester);
-      expect(_line(tester, 'store'), 'Storage: on. This app keeps using http://pi:8200');
+      expect(_line(tester, 'store'), "Storage: on. This app keeps using http://pi:8200. To use the server's own address, go to Storage");
       expect(ApiConfig.storeUrl, 'http://pi:8200');
       expect(ApiConfig.storeConfigured, isFalse);
       expect(server.keysSentElsewhere(), isEmpty);
@@ -286,7 +414,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('store-save-button')));
       await _settle(tester);
       expect(find.text('Saved. Cloud storage answered.'), findsOneWidget);
-      expect(server.requests.single.headers['X-API-Key'], 'server-key');
+      expect(server.requests.where((r) => r.url.path == '/store/health').map((r) => r.headers['X-API-Key']).toSet(), {'server-key'});
       expect(ApiConfig.storeApiKey, '', reason: "the server's key is not copied into the storage key");
     });
 

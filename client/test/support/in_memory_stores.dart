@@ -16,6 +16,12 @@ class InMemorySyncStore extends SyncStore {
   @override
   Future<void> save(ServerProjectRoot root) async {}
 
+  @override
+  Future<bool> hasUnsent(ServerProjectRoot root) async {
+    final state = _states[root.persistedKey];
+    return state != null && (state.queue.isNotEmpty || state.mine.isNotEmpty);
+  }
+
   String _k(ServerProjectRoot root, String kind, String path) => '${root.persistedKey}|$kind|$path';
 
   @override

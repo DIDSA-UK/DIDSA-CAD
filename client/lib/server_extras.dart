@@ -75,7 +75,11 @@ class ServerExtrasHealth {
   /// else the server's own address plus the path, as `ws` / `wss` for the relay and hub. Null: it does not say.
   String? addressOf(ServerExtra extra, String serverUrl) {
     final full = fullAddresses[extra];
-    if (full != null) return withoutTrailingSlash(full);
+    return full != null ? withoutTrailingSlash(full) : ownAddressOf(extra, serverUrl);
+  }
+
+  /// [extra] at the server's own address: [serverUrl] plus the path in `services`. Null when the server does not list it there.
+  String? ownAddressOf(ServerExtra extra, String serverUrl) {
     final path = paths[extra];
     if (path == null) return null;
     var base = withoutTrailingSlash(serverUrl);

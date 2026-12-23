@@ -1,10 +1,14 @@
-import 'package:http/http.dart' as http;
+import 'dart:async' show unawaited;
+
 import 'package:flutter/services.dart' show TextInput;
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
 import '../config.dart';
 import '../server_extras.dart';
 import '../storage/server/store_client.dart';
+import '../storage/server/store_mover.dart';
+import '../storage/server/sync_state.dart';
 import '../storage/storage_service.dart';
 import '../storage/storage_service_factory.dart';
 import 'home_theme.dart';
@@ -12,14 +16,18 @@ import 'home_theme.dart';
 /// The home screen's Storage tile: where projects live. A **local folder** (the platform's own folder picker), and/or **cloud
 /// storage** (the project store, `docs/shared-storage-scope.md`). Storage the server has switched on is found at Connect (the Server
 /// screen) with nothing to type; another address, or a key of its own, goes under **Advanced**, which starts open when in use.
+/// **Use the server's address** goes from an older address of the same storage to the server's own; what makes that safe is [StoreMover]'s.
 class StorageScreen extends StatefulWidget {
-  const StorageScreen({super.key, this.httpClient, this.storageServiceFactory});
+  const StorageScreen({super.key, this.httpClient, this.storageServiceFactory, this.syncStore});
 
   /// Overridable for tests, so the check doesn't hit the real network.
   final http.Client? httpClient;
 
   /// Overridable for tests, so the local folder picker never touches a real platform picker.
   final StorageService Function()? storageServiceFactory;
+
+  /// Overridable for tests: where unsent changes are kept.
+  final SyncStore? syncStore;
 
   @override
   State<StorageScreen> createState() => _StorageScreenState();
@@ -36,6 +44,11 @@ class _StorageScreenState extends State<StorageScreen> {
   bool _messageIsError = false;
   String? _folderName;
   String? _folderError;
+
+  late final StoreMover _mover = StoreMover(httpClient: widget.httpClient, syncStore: widget.syncStore);
+
+  /// The server's own address for the storage in use at another one; null: nothing to offer.
+  String? _offered;
 
   /// Open when something typed is in use, or the saved address has no key that may be sent to it. Fixed when the screen opens.
   late final bool _openAdvanced = ApiConfig.isTyped(ServerExtra.store) || (ApiConfig.storeUrl.isNotEmpty && !ApiConfig.storeConfigured);
@@ -60,6 +73,13 @@ class _StorageScreenState extends State<StorageScreen> {
     _deviceController.text = ApiConfig.deviceName;
     _cacheController.text = '${ApiConfig.cacheLimitMb}';
     _loadFolder();
+    unawaited(_lookForOffer());
+  }
+
+  Future<void> _lookForOffer() async {
+    final saved = ApiConfig.storeUrl;
+    final offered = await _mover.offer();
+    if (mounted && ApiConfig.storeUrl == saved && offered != _offered) setState(() => _offered = offered);
   }
 
   @override
@@ -91,6 +111,52 @@ class _StorageScreenState extends State<StorageScreen> {
     }
   }
 
+  Future<void> _useServersAddress(String address) async {
+    setState(() {
+      _busy = true;
+      _message = null;
+    });
+    var message = 'Nothing was changed.';
+    var moved = false;
+    switch (await _mover.checkMove(address)) {
+      case MoveRefused(message: final why):
+        message = why;
+      case final MoveAllowed check:
+        if (!mounted) return;
+        if (check.question == null || await _askWhetherSame(check.question!, canKeepApart: false) == true) {
+          await _mover.move(check);
+          moved = true;
+          message = 'Done. Storage is now used at $address. Your projects, their copies on this device and any unsent changes are as they were.';
+        }
+    }
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      if (moved) {
+        _offered = null;
+        _urlController.text = ApiConfig.storeUrl;
+      }
+      _messageIsError = !moved;
+      _message = message;
+    });
+  }
+
+  /// True: the same storage. False: keep it apart, as one of its own. Null: change nothing.
+  Future<bool?> _askWhetherSame(String question, {required bool canKeepApart}) => showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          key: const ValueKey('same-store-dialog'),
+          title: const Text('Is it the same storage?'),
+          content: SingleChildScrollView(child: Text(question)),
+          actions: [
+            TextButton(key: const ValueKey('same-store-cancel'), onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
+            if (canKeepApart)
+              TextButton(key: const ValueKey('same-store-no'), onPressed: () => Navigator.of(context).pop(false), child: const Text('No, another one')),
+            TextButton(key: const ValueKey('same-store-yes'), onPressed: () => Navigator.of(context).pop(true), child: const Text('Yes, the same')),
+          ],
+        ),
+      );
+
   Future<void> _saveStore() async {
     final url = _urlController.text.trim();
     final key = _keyController.text.trim();
@@ -98,42 +164,61 @@ class _StorageScreenState extends State<StorageScreen> {
       _busy = true;
       _message = null;
     });
-    await ApiConfig.saveStore(storeUrl: url, storeApiKey: key);
+    // Another address may be another way to a store the app knows. That is settled before it is saved, so that it is never in use under
+    // the wrong name (the screen cannot be left meanwhile).
+    TypedAddress? typed;
+    var same = true;
+    if (StoreMover.needsCheck(url)) {
+      typed = await _mover.checkTyped(url, ApiConfig.keyFor(url: url, ownKey: key));
+      if (!mounted) return;
+      if (typed.question case final question?) {
+        final said = await _askWhetherSame(question, canKeepApart: true);
+        if (!mounted) return;
+        if (said == null) {
+          setState(() {
+            _busy = false;
+            _messageIsError = false;
+            _message = 'Nothing was changed.';
+          });
+          return;
+        }
+        same = said;
+      }
+    }
+    await StoreMover.saveTyped(url, key, typed, same: same);
     // Offers the address + key to the password manager.
     if (url.isNotEmpty && key.isNotEmpty) TextInput.finishAutofillContext();
     await ApiConfig.saveDeviceName(_deviceController.text);
     await ApiConfig.saveCacheLimitMb(int.tryParse(_cacheController.text.trim()) ?? ApiConfig.cacheLimitMb);
     String? problem;
+    final saved = ApiConfig.storeUrl;
     final sent = ApiConfig.effectiveStoreApiKey;
     if (url.isNotEmpty && sent.isEmpty) {
       problem = "Saved. This address is not your server's, so the server's key is not sent there: type the storage key too.";
     } else if (url.isNotEmpty) {
-      final client = StoreClient(
-        StoreSettings(url: ApiConfig.storeUrl, apiKey: sent, deviceName: ApiConfig.effectiveDeviceName),
-        httpClient: widget.httpClient,
-      );
-      try {
-        await client.health();
-      } on StoreUnreachable {
-        problem = 'Saved, but cloud storage could not be reached at $url.';
-      } on StoreAuthError {
-        problem = 'Saved, but cloud storage refused the key. If it has a key of its own, type it under Advanced.';
-      } on StoreError catch (error) {
-        problem = 'Saved, but cloud storage answered: ${error.detail}';
-      } finally {
-        client.close();
-      }
+      final answer = typed?.answer ?? await _mover.ask(saved, sent);
+      if (answer.identity case final identity?) await ApiConfig.rememberStoreId(saved, identity.id);
+      problem = switch (answer.error) {
+        null => null,
+        StoreAuthError() => 'Saved, but cloud storage refused the key. If it has a key of its own, type it under Advanced.',
+        _ when answer.unreachable => 'Saved, but cloud storage could not be reached at $url.',
+        final error => 'Saved, but cloud storage answered: ${error.detail}',
+      };
     }
     if (!mounted) return;
     setState(() {
       _busy = false;
+      _offered = null;
       _messageIsError = problem != null;
-      _message = problem ?? (url.isEmpty ? 'Cloud storage cleared.' : 'Saved. Cloud storage answered.');
+      _message = problem ?? (url.isEmpty ? 'Cloud storage cleared.' : 'Saved. Cloud storage answered.${same && typed?.note != null ? ' ${typed!.note}' : ''}');
     });
+    unawaited(_lookForOffer());
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => PopScope(canPop: !_busy, child: _screen(context));
+
+  Widget _screen(BuildContext context) {
     final theme = Theme.of(context);
     final home = HomeTheme.of(HomePreferences.style.value);
     Widget heading(String text) => Padding(
@@ -176,6 +261,24 @@ class _StorageScreenState extends State<StorageScreen> {
                     padding: const EdgeInsets.only(bottom: 4),
                     child: Text(status, key: const ValueKey('store-status'), style: home.caption(size: 12, color: home.foreground)),
                   ),
+                if (_offered case final offered?) ...[
+                  Text(
+                    'Your server also has its storage at its own address, $offered. With that, one address is enough for everything. '
+                    'Projects, copies on this device and unsent changes stay as they are.',
+                    key: const ValueKey('store-offer'),
+                    style: home.caption(size: 12),
+                  ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton(
+                      key: const ValueKey('use-servers-address'),
+                      onPressed: _busy ? null : () => _useServersAddress(offered),
+                      child: const Text("Use the server's address"),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 ExpansionTile(
                   key: const ValueKey('store-advanced'),
                   tilePadding: EdgeInsets.zero,

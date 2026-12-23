@@ -17,7 +17,7 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **D1** | Server side of Send to slicer: chosen bodies, Arrange, best way up, overlaps | Strongest, high | Reads CAD solids, adds to the shared API | DIDSA-CAD | A merged | Merged, #499 (23 Dec 2026) |
 | **H1** | One server in DIDSA CAD: extras found by themselves, one key | Mid-tier, high | The rules are written out; keys and project addresses need care | DIDSA-CAD | E merged | Merged, #502 (23 Dec 2026) |
 | **H2** | The same in DIDSA VR | Mid-tier, high | As H1 | DIDSA-VR | E merged | Started 23 Dec 2026 |
-| **H3** | Moving to one address: the store's permanent ID, and DIDSA CAD | Strongest, high | Could strand someone's unsent work | DIDSA-CAD | H1 merged | Started 23 Dec 2026 |
+| **H3** | Moving to one address: the store's permanent ID, and DIDSA CAD | Strongest, high | Could strand someone's unsent work | DIDSA-CAD | H1 merged | PR open, 23 Dec 2026. What H4 needs: `docs/one-server-scope.md` section 5, "As built" |
 | **H4** | The same in DIDSA VR | Strongest, high | As H3 | DIDSA-VR | H2 and H3 merged | Not started |
 
 **E and D1 can run beside B1 and B2:** they share no code files. **None of these sessions touches `part_screen.dart`.**
@@ -141,7 +141,8 @@ Overlap is judged on the real outlines from above: always refused at 0.1 mm, nev
 H1 and H2 both follow this, and H3 builds on it. `docs/one-server-scope.md` section 4, "As built", says what the server answers.
 
 1. **What is saved wins.** An address the app already has for an extra, typed or found earlier, is never changed or replaced by itself. Server projects are remembered by the store's address: swapping `http://pi:8200` for
-   `http://pi:8000/store` would make the same project look like another and strand unsent changes. Moving over is H3.
+   `http://pi:8000/store` would make the same project look like another and strand unsent changes. Moving over is H3: a button, which changes the address and keeps the name
+   (`docs/one-server-scope.md` section 5, "As built").
 2. **Nothing saved for an extra, and `/health` lists it in `services`:** its address is the server's own address plus the path. For the relay and hub, `http` becomes `ws` and `https` becomes `wss`. The old `project_store` and `session_hub` fields,
    which are complete addresses, come first when they are there.
 3. **The key:** an extra's own key if one is saved. Otherwise the server's key, **but only when the extra is at the server's own scheme, host and port. The server's key is never sent anywhere else.**

@@ -35,6 +35,9 @@ class ApiConfig {
   /// once something else is typed.
   static String foundUrlPrefKey(ServerExtra extra) => '${_urlPrefKey(extra)}_found';
 
+  /// What the app calls the store at each address, and the ID that store gave ([storeNameOf]).
+  static const String storeNamesPrefKey = 'project_store_names';
+
   /// The keys of servers the app has left while an extra still needed them ([previousServerKeys]).
   static const String previousServerKeysPrefKey = 'previous_server_keys';
 
@@ -58,6 +61,7 @@ class ApiConfig {
   static int _cacheLimitMb = 1024;
   static final Map<ServerExtra, String> _foundUrls = {};
   static Map<String, String> _previousServerKeys = {};
+  static Map<String, ({String name, String id})> _storeNames = {};
   static String? _sessionId;
 
   /// The backend base URL, e.g. `https://cad-api.snail-shell.uk` - empty
@@ -109,6 +113,96 @@ class ApiConfig {
 
   /// Whether the store can be called at all: it has an address and a key that may be sent there.
   static bool get storeConfigured => _storeUrl.isNotEmpty && effectiveStoreApiKey.isNotEmpty;
+
+  /// **The store's name: the address this app first knew it by.** Everything kept on this device for a server project (unsent saves,
+  /// local copies, sync state) is filed under it (`ServerProjectRoot.serverUrl`), so it never changes. [storeUrl] is where the store is
+  /// reached now, and moving to another address changes only that (`docs/one-server-scope.md` section 5).
+  static String get storeName => storeNameOf(_storeUrl);
+
+  /// The name of the store reached at [address]: the address itself, unless it is known to be another way to a store with a name.
+  static String storeNameOf(String address) {
+    final url = withoutTrailingSlash(address);
+    return _storeNames[url]?.name ?? url;
+  }
+
+  /// The ID (`store_id` of the store's `/health`) last seen at [address]; null when never seen, or the store is too old to have one.
+  static String? storeIdAt(String address) => _storeNames[withoutTrailingSlash(address)]?.id;
+
+  /// Whether the ID of any store is known.
+  static bool get knowsStores => _storeNames.isNotEmpty;
+
+  /// Every address at which a store with this ID was seen.
+  static List<String> storeAddressesWithId(String id) => [
+        for (final entry in _storeNames.entries)
+          if (entry.value.id == id) entry.key,
+      ];
+
+  /// The other addresses that reach the store called [name]: a project opened under one of them is on that store too.
+  static Set<String> otherNamesOf(String name) => {
+        for (final entry in _storeNames.entries)
+          if (entry.value.name == name && !_isSeparateName(name, entry.key)) entry.key,
+      };
+
+  static bool _isSeparateName(String name, String address) => name.startsWith('$address#');
+
+  /// A name for the store now at [address] when that address belongs to another one: the address, or if a store reached elsewhere is
+  /// called that, the address with this store's ID.
+  static String separateStoreName(String address, String id) {
+    final url = withoutTrailingSlash(address);
+    final taken = _storeNames.entries.any((entry) => entry.key != url && entry.value.name == url);
+    return taken ? '$url#$id' : url;
+  }
+
+  /// Notes the ID of the store that answered at [address]. An address that shares its name with another keeps the ID it was proved by.
+  static Future<void> rememberStoreId(String address, String id) async {
+    final url = withoutTrailingSlash(address);
+    if (url.isEmpty) return;
+    final known = _storeNames[url];
+    if (known?.id == id) return;
+    final name = known?.name ?? url;
+    if (known != null && (name != url || _storeNames.entries.any((entry) => entry.key != url && entry.value.name == name))) return;
+    await nameStore(address: url, name: name, id: id);
+  }
+
+  /// From now on the store reached at [address] is the one called [name]. One write; the saved address does not change.
+  static Future<void> nameStore({required String address, required String name, required String id}) async {
+    final prefs = await SharedPreferences.getInstance();
+    _storeNames = {..._storeNames, withoutTrailingSlash(address): (name: name, id: id)};
+    await prefs.setString(
+      storeNamesPrefKey,
+      jsonEncode({
+        for (final MapEntry(:key, :value) in _storeNames.entries) key: {'name': value.name, 'id': value.id},
+      }),
+    );
+  }
+
+  static Map<String, ({String name, String id})> _readStoreNames(SharedPreferences prefs) {
+    try {
+      final decoded = jsonDecode(prefs.getString(storeNamesPrefKey) ?? '{}');
+      return {
+        if (decoded is Map)
+          for (final MapEntry(:key, :value) in decoded.entries)
+            if (key is String && value is Map)
+              if ((value['name'], value['id']) case (final String name, final String id)) key: (name: name, id: id),
+      };
+    } on FormatException {
+      return {};
+    }
+  }
+
+  /// The store the app uses is reached at [address], the server's own, from now on. [id] is the ID it gave there; the caller has
+  /// checked that it is the same store (`StoreMover`). The key setting stays: what is sent is still [keyOf].
+  ///
+  /// The order matters if the app is stopped between two writes: the name first, so that the new address is never in use without it.
+  static Future<void> moveStore({required String address, required String id}) async {
+    final url = withoutTrailingSlash(address);
+    await nameStore(address: url, name: storeName, id: id);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(foundUrlPrefKey(ServerExtra.store), url);
+    _foundUrls[ServerExtra.store] = url;
+    await prefs.setString(storeUrlPrefKey, url);
+    _storeUrl = url;
+  }
 
   /// The saved address of [extra], empty when none.
   static String urlOf(ServerExtra extra) => switch (extra) {
@@ -227,6 +321,7 @@ class ApiConfig {
       if (found != null) _foundUrls[extra] = found;
     }
     _previousServerKeys = _readPreviousKeys(prefs);
+    _storeNames = _readStoreNames(prefs);
   }
 
   static Map<String, String> _readPreviousKeys(SharedPreferences prefs) {

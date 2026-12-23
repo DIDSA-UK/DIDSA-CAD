@@ -137,6 +137,24 @@ So:
 
 A new user has none of this to do.
 
+### As built (stage 4, DIDSA CAD, 23 Dec 2026)
+
+- **The store's `/health` gains `store_id` and `instance`.** The same `instance` at both addresses, asked now, is the only proof. The same ID with another `instance` is a copy (asked twice, in case the store had just been started again).
+- **The app keeps one table, address to name and ID** (`ApiConfig.storeNameOf`, setting `project_store_names`). A store's name is the address it was first known by, and everything on the device is filed under it. A move writes the name first, the address last.
+- **"Use the server's address"** is on the Storage screen. The rules are `client/lib/storage/server/store_mover.dart`. The new address gets the storage's own key only when the button is pressed, and an address with no key is not asked.
+- **Typing an address by hand** goes through the same check before it is saved, so with a slow or absent server the Storage screen waits up to about 8 seconds an answer, and cannot be left meanwhile.
+- **Not in the first plan, and needed: an app that used both addresses before.** Unsent changes may be filed under the second address's own name, and giving that address another name would hide them. The move is then refused, naming the projects, until they are sent.
+- **An address that now reaches another store** (the old port reused, or a copy) gets a name of its own when it is typed again, so it is never sent the first store's changes.
+- **As before, and not solved here:** a store made anew at an address already in use, without the address being typed again, is still taken for the old one.
+
+**What DIDSA VR needs (H4):**
+
+- The fields: both are text, 8 to 128 letters, digits, dashes or underscores. If either is missing, treat the store as an older one: offer nothing.
+- Keep the folder of local copies under the name it has; change only the address connected to. Keep a table of address to name and ID, and write it before the address.
+- Compare `instance` with both addresses asked at the same time. Only `store_id` the same: ask the user. Before giving an address a name, look for unsent changes in the folder that address had until now.
+- **Pairing:** the code's `p` is the address the phone connects to now, never the old one. It is there only if the storage has a key of its own, was typed, or is not at the server's scheme, host and port. So a headset set up for `http://pi:8200` may be given
+  `p=http://pi:8000/store` when it pairs again: that must go through the same check, not replace the store. When the code has no `p`, the headset keeps the store it has.
+
 **Existing keys keep working.** A set-up with four keys starts exactly as before.
 
 ## 6. What was tested

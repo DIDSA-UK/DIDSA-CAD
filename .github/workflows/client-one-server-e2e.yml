@@ -1,6 +1,7 @@
 name: Client - one server end to end
 
-# The flat app's "one address, one key" code (client/lib/server_extras.dart, config.dart, home/extra_status.dart) against the REAL stack
+# The flat app's "one address, one key" code (client/lib/server_extras.dart, config.dart, home/extra_status.dart,
+# storage/server/store_mover.dart) against the REAL stack
 # of docker-compose.example.yml, started from .env.example with one key, storage and live sessions on.
 
 on:
@@ -11,6 +12,8 @@ on:
       - "client/lib/server_extras.dart"
       - "client/lib/config.dart"
       - "client/lib/home/extra_status.dart"
+      - "client/lib/storage/server/store_mover.dart"
+      - "client/lib/storage/server/remote_storage_service.dart"
       - "client/test/live/one_server_live_test.dart"
       - ".github/workflows/client-one-server-e2e.yml"
   pull_request:
@@ -18,9 +21,12 @@ on:
       - "client/lib/server_extras.dart"
       - "client/lib/config.dart"
       - "client/lib/home/extra_status.dart"
+      - "client/lib/storage/server/store_mover.dart"
+      - "client/lib/storage/server/remote_storage_service.dart"
       - "client/test/live/one_server_live_test.dart"
       - "docker-compose.example.yml"
       - "front-door/**"
+      - "project-store/app/**"
   workflow_dispatch: {}
 
 jobs:

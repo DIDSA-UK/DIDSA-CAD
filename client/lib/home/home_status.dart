@@ -129,13 +129,15 @@ class HomeStatusController extends ChangeNotifier {
 
   Future<(StorageLight, String)> _probeStorage() async {
     if (!ApiConfig.storeConfigured) return (StorageLight.localOnly, 'Local folder');
+    final url = ApiConfig.storeUrl;
     final client = StoreClient(
-      StoreSettings(url: ApiConfig.storeUrl, apiKey: ApiConfig.effectiveStoreApiKey, deviceName: ApiConfig.effectiveDeviceName),
+      StoreSettings(url: url, apiKey: ApiConfig.effectiveStoreApiKey, deviceName: ApiConfig.effectiveDeviceName),
       httpClient: _http,
       timeout: timeout,
     );
     try {
-      await client.health();
+      final identity = (await client.health()).identity;
+      if (identity != null) await ApiConfig.rememberStoreId(url, identity.id);
       return (StorageLight.online, 'Cloud storage · online');
     } on StoreAuthError {
       return (StorageLight.offline, 'Cloud storage refused the key');
