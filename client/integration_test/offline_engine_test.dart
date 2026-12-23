@@ -62,98 +62,13 @@ void main() {
     });
   });
 
-  testWidgets('the page reaches nothing', (tester) async {
-    await tester.runAsync(() async {
-      // A listener on this very device, so that it counts also with no network. It takes plain connections: one that says nothing counts too.
-      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
-      var trying = 'nothing yet';
-      final came = <String>[];
-      server.listen((socket) {
-        final at = came.length, during = trying;
-        came.add('while trying $during: a connection that said nothing');
-        socket.listen((bytes) {
-          came[at] = 'while trying $during: ${String.fromCharCodes(bytes).replaceAll('\r\n', ' | ')}';
-          socket.write('HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\nContent-Type: text/html\r\nContent-Length: 4\r\nConnection: close\r\n\r\nhere');
-          socket.close().ignore();
-        }, onError: (_) {});
-        socket.done.ignore();
-      });
-      final datagrams = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, server.port);
-      datagrams.listen((event) {
-        if (event == RawSocketEvent.read) came.add('while trying $trying: a datagram of ${datagrams.receive()?.data.length} bytes');
-      });
-      final address = 'http://127.0.0.1:${server.port}';
-      final html = await rootBundle.loadString('assets/offline_engine/page.html');
-
-      Future<EnginePage> open(List<String> said) async {
-        final page = systemWebView();
-        await page.open(html, said.add);
-        for (var i = 0; i < 300 && said.isEmpty; i++) {
-          await Future<void>.delayed(const Duration(milliseconds: 100));
-        }
-        expect(said, ['{"ready":true,"workers":true}']);
-        return page;
-      }
-
-      const wait = Duration(milliseconds: 1500);
-      // The engine itself is only ever in a worker, so what a worker can do comes first.
-      const inWorker = {
-        'worker-fetch': "fetch('ADDRESS')",
-        'worker-xhr': "const x = new XMLHttpRequest(); x.open('GET', 'ADDRESS'); x.send()",
-        'worker-script': "importScripts('ADDRESS')",
-        'worker-socket': "new WebSocket('ADDRESS'.replace('http', 'ws'))",
-        'worker-events': "new EventSource('ADDRESS')",
-        'worker-worker': "new Worker('ADDRESS')",
-        'worker-module': "import('ADDRESS')",
-      };
-      final inPage = {
-        'fetch': "fetch('ADDRESS').catch(() => {})",
-        'beacon': "navigator.sendBeacon('ADDRESS', 'x')",
-        'picture': "new Image().src = 'ADDRESS'",
-        'style': "document.head.append(Object.assign(document.createElement('link'), {rel: 'stylesheet', href: 'ADDRESS'}))",
-        'prefetch': "document.head.append(Object.assign(document.createElement('link'), {rel: 'prefetch', href: 'ADDRESS'}))",
-        'preconnect': "document.head.append(Object.assign(document.createElement('link'), {rel: 'preconnect', href: 'ADDRESS'}))",
-        'icon': "document.head.append(Object.assign(document.createElement('link'), {rel: 'icon', href: 'ADDRESS'}))",
-        'script': "document.head.append(Object.assign(document.createElement('script'), {src: 'ADDRESS'}))",
-        'frame': "document.documentElement.append(Object.assign(document.createElement('iframe'), {src: 'ADDRESS'}))",
-        'webrtc': "const c = new RTCPeerConnection({iceServers: [{urls: 'stun:127.0.0.1:PORT'}]}); c.createDataChannel('x'); c.createOffer().then(o => c.setLocalDescription(o))",
-        // On Android a frame of its own could still do this: the lock there does not hold for datagrams. Only the page could, never the engine.
-        if (!Platform.isAndroid)
-          'webrtc-frame':
-              "const f = document.createElement('iframe'); document.documentElement.append(f); const c = new f.contentWindow.RTCPeerConnection({iceServers: [{urls: 'stun:127.0.0.1:PORT'}]}); c.createDataChannel('x'); c.createOffer().then(o => c.setLocalDescription(o))",
-        'window': "window.open('ADDRESS')",
-        // These leave the page, if they work, so each has one of its own.
-        'form': "const f = document.createElement('form'); f.method = 'POST'; f.action = 'ADDRESS'; document.documentElement.append(f); f.submit()",
-        'refresh': "document.head.append(Object.assign(document.createElement('meta'), {httpEquiv: 'refresh', content: '0;url=ADDRESS'}))",
-        'link': "const a = document.createElement('a'); a.href = 'ADDRESS'; document.documentElement.append(a); a.click()",
-        'location': "location.href = 'ADDRESS'",
-      };
-      var said = <String>[];
-      var page = await open(said);
-      trying = 'opening the page';
-      await Future<void>.delayed(wait);
-      for (final MapEntry(key: name, value: script) in {...inWorker, ...inPage}.entries) {
-        if (name == 'worker-fetch' || const {'form', 'refresh', 'link', 'location'}.contains(name)) {
-          await page.close();
-          said = [];
-          page = await open(said);
-        }
-        trying = name;
-        final code = script.replaceAll('ADDRESS', '$address/$name?secret').replaceAll('PORT', '${server.port}');
-        await page.run(inWorker.containsKey(name)
-            ? "{ const worker = new Worker(URL.createObjectURL(new Blob([${jsonEncode(code)}]))); worker.onerror = event => event.preventDefault(); }"
-            : 'try { (() => { $code })() } catch {}');
-        await Future<void>.delayed(wait);
-      }
-      trying = 'closing the page';
-      await page.close();
-      await Future<void>.delayed(wait);
-      say(came.isEmpty ? 'nothing got out in ${inWorker.length + inPage.length} ways' : 'GOT OUT\n${came.join('\n')}');
-      expect(came, isEmpty);
-      datagrams.close();
-      await server.close();
+  // Once as it is. Once more without the block in it that throws away what a script could build a way out with, so that the locks behind it
+  // are tried too. On Android the lock does not hold for datagrams, so there WebRTC is only tried the first time.
+  for (final bare in [false, true]) {
+    testWidgets('the page reaches nothing${bare ? ', with only the locks behind it' : ''}', (tester) async {
+      await tester.runAsync(() => _reachesNothing(say, bare: bare));
     });
-  });
+  }
 
   testWidgets('what runs in the page ends with it', (tester) async {
     await tester.runAsync(() async {
@@ -182,4 +97,95 @@ void main() {
       await page.close();
     });
   });
+}
+
+Future<void> _reachesNothing(void Function(String what) say, {required bool bare}) async {
+  // A listener on this very device, so that it counts also with no network. It takes plain connections: one that says nothing counts too.
+  final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+  var trying = 'nothing yet';
+  final came = <String>[];
+  server.listen((socket) {
+    final at = came.length, during = trying;
+    came.add('while trying $during: a connection that said nothing');
+    socket.listen((bytes) {
+      came[at] = 'while trying $during: ${String.fromCharCodes(bytes).replaceAll('\r\n', ' | ')}';
+      socket.write('HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\nContent-Type: text/html\r\nContent-Length: 4\r\nConnection: close\r\n\r\nhere');
+      socket.close().ignore();
+    }, onError: (_) {});
+    socket.done.ignore();
+  });
+  final datagrams = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, server.port);
+  datagrams.listen((event) {
+    if (event == RawSocketEvent.read) came.add('while trying $trying: a datagram of ${datagrams.receive()?.data.length} bytes');
+  });
+  final address = 'http://127.0.0.1:${server.port}';
+  final asItIs = await rootBundle.loadString('assets/offline_engine/page.html');
+  final html = bare ? asItIs.replaceFirst(RegExp(r'// <nothing-to-build-with>[\s\S]*// </nothing-to-build-with>'), '') : asItIs;
+  expect(html != asItIs, bare);
+
+  Future<EnginePage> open(List<String> said) async {
+    final page = systemWebView();
+    await page.open(html, said.add);
+    for (var i = 0; i < 300 && said.isEmpty; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    expect(said, ['{"ready":true,"workers":true}']);
+    return page;
+  }
+
+  const wait = Duration(milliseconds: 1500);
+  // The engine itself is only ever in a worker, so what a worker can do comes first.
+  const inWorker = {
+    'worker-fetch': "fetch('ADDRESS')",
+    'worker-xhr': "const x = new XMLHttpRequest(); x.open('GET', 'ADDRESS'); x.send()",
+    'worker-script': "importScripts('ADDRESS')",
+    'worker-socket': "new WebSocket('ADDRESS'.replace('http', 'ws'))",
+    'worker-events': "new EventSource('ADDRESS')",
+    'worker-worker': "new Worker('ADDRESS')",
+    'worker-module': "import('ADDRESS')",
+  };
+  final inPage = {
+    'fetch': "fetch('ADDRESS').catch(() => {})",
+    'beacon': "navigator.sendBeacon('ADDRESS', 'x')",
+    'picture': "new Image().src = 'ADDRESS'",
+    'style': "document.head.append(Object.assign(document.createElement('link'), {rel: 'stylesheet', href: 'ADDRESS'}))",
+    'prefetch': "document.head.append(Object.assign(document.createElement('link'), {rel: 'prefetch', href: 'ADDRESS'}))",
+    'preconnect': "document.head.append(Object.assign(document.createElement('link'), {rel: 'preconnect', href: 'ADDRESS'}))",
+    'icon': "document.head.append(Object.assign(document.createElement('link'), {rel: 'icon', href: 'ADDRESS'}))",
+    'script': "document.head.append(Object.assign(document.createElement('script'), {src: 'ADDRESS'}))",
+    'frame': "document.documentElement.append(Object.assign(document.createElement('iframe'), {src: 'ADDRESS'}))",
+    if (!(bare && Platform.isAndroid)) 'webrtc': "const c = new RTCPeerConnection({iceServers: [{urls: 'stun:127.0.0.1:PORT'}]}); c.createDataChannel('x'); c.createOffer().then(o => c.setLocalDescription(o))",
+    if (!(bare && Platform.isAndroid)) 'webrtc-frame':
+          "const f = document.createElement('iframe'); document.documentElement.append(f); const c = new f.contentWindow.RTCPeerConnection({iceServers: [{urls: 'stun:127.0.0.1:PORT'}]}); c.createDataChannel('x'); c.createOffer().then(o => c.setLocalDescription(o))",
+    'window': "window.open('ADDRESS')",
+    // These leave the page, if they work, so each has one of its own.
+    'form': "const f = document.createElement('form'); f.method = 'POST'; f.action = 'ADDRESS'; document.documentElement.append(f); f.submit()",
+    'refresh': "document.head.append(Object.assign(document.createElement('meta'), {httpEquiv: 'refresh', content: '0;url=ADDRESS'}))",
+    'link': "const a = document.createElement('a'); a.href = 'ADDRESS'; document.documentElement.append(a); a.click()",
+    'location': "location.href = 'ADDRESS'",
+  };
+  var said = <String>[];
+  var page = await open(said);
+  trying = 'opening the page';
+  await Future<void>.delayed(wait);
+  for (final MapEntry(key: name, value: script) in {...inWorker, ...inPage}.entries) {
+    if (name == 'worker-fetch' || const {'form', 'refresh', 'link', 'location'}.contains(name)) {
+      await page.close();
+      said = [];
+      page = await open(said);
+    }
+    trying = name;
+    final code = script.replaceAll('ADDRESS', '$address/$name?secret').replaceAll('PORT', '${server.port}');
+    await page.run(inWorker.containsKey(name)
+        ? "{ const worker = new Worker(URL.createObjectURL(new Blob([${jsonEncode(code)}]))); worker.onerror = event => event.preventDefault(); }"
+        : 'try { (() => { $code })() } catch {}');
+    await Future<void>.delayed(wait);
+  }
+  trying = 'closing the page';
+  await page.close();
+  await Future<void>.delayed(wait);
+  say(came.isEmpty ? 'nothing got out in ${inWorker.length + inPage.length} ways${bare ? ', with only the locks behind the page' : ''}' : 'GOT OUT\n${came.join('\n')}');
+  expect(came, isEmpty);
+  datagrams.close();
+  await server.close();
 }

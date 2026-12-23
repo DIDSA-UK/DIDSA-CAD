@@ -7,8 +7,19 @@
 // The engine only ever runs in a worker, which has no page to change, no way to the app but this script, and by the line above no network.
 (() => {
     'use strict';
-    // The one way out the rule above says nothing about. No script but this one runs in the page, and a worker does not have it.
-    for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection']) delete window[name];
+    // <nothing-to-build-with>
+    // This page needs a worker and messages, and no document. So everything a script could make a frame, a link, a picture or a connection
+    // with is thrown away. The rule above says nothing of frames with no address, of WebRTC, or of connections opened ahead of time.
+    for (let kind = Object.getPrototypeOf(document); kind && kind !== EventTarget.prototype; kind = Object.getPrototypeOf(kind)) {
+        if (kind === Object.prototype) break;
+        for (const name of Reflect.ownKeys(kind)) Reflect.deleteProperty(kind, name);
+    }
+    const kept = /^(Object|Function|Array|Number|Boolean|String|Symbol|Date|Promise|RegExp|JSON|Math|Map|Set|WeakMap|WeakSet|WeakRef|Proxy|Reflect|ArrayBuffer|DataView|\w*Error|(Big)?U?[Ii]nt\d+\w*|Float\d+Array|Worker|Blob|URL|DidsaSlicer)$/;
+    for (const name of Object.getOwnPropertyNames(window)) {
+        if (/^([A-Z]|webkit[A-Z])/.test(name) && !kept.test(name)) Reflect.deleteProperty(window, name);
+    }
+    for (const name of ['open', 'fetch', 'fetchLater', 'getSelection', 'navigation', 'navigator', 'clientInformation', 'external', 'documentPictureInPicture', 'speechSynthesis', 'customElements']) Reflect.deleteProperty(window, name);
+    // </nothing-to-build-with>
     const parts = new Map();
     const waiting = [];
     let worker, onTheWay = 0;
