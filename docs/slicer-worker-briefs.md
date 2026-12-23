@@ -149,6 +149,19 @@ out lumpy in the first print; damp filament or this speed, not known which.
 - **Send to slicer needs `slicer.send` and `slicer.model_files`** in `/health`.
 - **Not built:** "From this project" in the + Add part menu (`slicer-ux-scope.md` section 3). Send to slicer from 3D modelling does the same from the other side.
 
+**Built by G1,** 23 Dec 2026, for G2, G3 and F1:
+
+- **Settings live in two tables.** The server's is `more_settings.py`: the name, where it goes in Orca, its range. The app's is `setting_table.dart`: what it is called and what it does, in our own words, its group, what it follows and what it was chosen for (part, quality or filament). The app shows only what is in both, so a new one goes into both.
+  `client/test/live/slicer_live_test.dart` fails when they differ.
+- **`SlicerController.settings` still has the usual eight, always, and any other only when the user set it.** `defaultFor`, `isChanged`, `checkSetting`, `setSetting` and `resetSetting` work for all of them. `editSetting()` in `setting_editors.dart` asks for a new value from any screen.
+- **A printer or filament of the user's own** is a `MyPrinter` or `MyFilament` (`my_profiles.dart`), which cannot be made with a number out of its range. `PrinterDetails.own` and `Filament.own` hold it, and `.sent` is what goes to the server: an id, or the whole of it. **Never send `.id`.** It is saved inside the print.
+- **For G3:** an AI's answer should end as a `MyPrinter` or `MyFilament` in the form (`MyPrinterForm(start:, isNew: true)`), as a file does. The user then sees every number, confirms, and the server is asked before it is kept (`tryMine`, `keepMine`). `readProfileFile()` is the strict reader. Nothing else should write to the store.
+- **For F1:** the ceilings are in `my_profiles.dart` (`kHardestNozzleC`, `kHardestBedC`), and so are the ranges. An own printer's start and end code is only its base's id: an engine in the app needs its own code for it, or must refuse it. `gcode_check.py` now also follows chamber heaters, refuses `M568` and `M303`, and for a printer of the user's own checks every
+  speed and where the maker's code goes: the app's own check has to do the same.
+- **For G2:** an own printer's plate is in `PrinterDetails.outline` like any other. Lines can be of other widths than the profile's.
+- **Orca crashes on an empty setting** in a filament, and stops at one in a process. The server drops them (R2), and nothing of the user's is ever text.
+- **Not built:** "no supports in small sideways holes": Orca 2.4.2 has no setting that did it on the bracket. The yellow note on small holes: they cannot be found cheaply from triangles. "Hole size" is there.
+
 **Ready-made pieces:** `backend/tests/data/slicer/bracket.stl` is the test bracket (60 x 40 x 40 mm, 1,070 triangles, has an overhang). `backend/install_orca.sh` installs Orca on an Ubuntu 24.04 cloud session. Supports off: 1 h 38, 15.2 g.
 Supports on: 2 h 40, 19.3 g.
 
@@ -207,9 +220,9 @@ changes for it. One whose profile says something our names have no word for is n
 | `outer_wall_acceleration_mm_s2` | the same | Follows `acceleration_mm_s2` |
 | `first_layer_acceleration_mm_s2` | the same | |
 | `first_layer_height_mm` | 0.04 to 0.8 of the nozzle | |
-| `outer_wall_line_mm`, `inner_wall_line_mm`, `infill_line_mm`, `top_line_mm`, `first_layer_line_mm` | 0.5 to 2 times the nozzle | The two walls change what `walls` comes to in mm: the mean of the two |
+| `outer_wall_line_mm`, `inner_wall_line_mm`, `infill_line_mm`, `top_line_mm`, `first_layer_line_mm` | 0.5 to 2 times the nozzle, and wider than the layer is thick | The two walls change what `walls` comes to in mm: the mean of the two |
 | `top_layers`, `bottom_layers` | 0 to 50, whole | Exactly this many: the profile's least thickness is then dropped |
-| `infill_pattern` | `grid`, `gyroid`, `cubic`, `crosshatch`, `honeycomb`, `triangles`, `lines`, `lightning`, `concentric`, ... | |
+| `infill_pattern` | `grid`, `gyroid`, `cubic`, `adaptive_cubic`, `crosshatch`, `honeycomb`, `honeycomb_3d`, `triangles`, `lines`, `rectilinear`, `aligned_rectilinear`, `concentric`, `lightning` | |
 | `infill_overlap_percent` | 0 to 60 | |
 | `seam` | `aligned`, `aligned_back`, `back`, `nearest`, `random` | |
 | `wall_order` | `inner_first`, `outer_first`, `inner_outer_inner` | |
@@ -231,15 +244,15 @@ changes for it. One whose profile says something our names have no word for is n
 **Nothing that holds a program, a path or free text is a setting,** in any request.
 
 **Added by G1: printers and filaments of the user's own.** `/health` lists `slicer.custom`. The server keeps none: they are sent whole each time. Wherever a request has `printer` or `filament` (`/slicer/jobs`, `/slicer/arrange`, `/slicer/orient` and the three below), it may be an id or an
-object. **A field that is not listed is refused,** and so is one that is missing from a printer. Names stay in the app.
+object. **A field that is not listed is refused,** and so is one that is missing from a printer. An error's `field` is `printer.width_mm`, `filament.nozzle_c` and so on. Names stay in the app.
 
 | Object | Fields |
 |---|---|
 | A printer | `base` (the id of one of the server's), `shape` (`rectangle`, `round`), `width_mm`, `depth_mm` (for `round` left out: the width is the diameter), `height_mm`, `zero` (`corner`, `centre`), `nozzle_mm`, `max_nozzle_c`, `max_bed_c`, `max_speed_mm_s`, `max_acceleration_mm_s2`, `confirmed` (must be `true`: the user has confirmed the size and the temperatures) |
 | A filament | `base` (the id of one this printer can use), and any of: `nozzle_c`, `first_layer_nozzle_c`, `bed_c`, `first_layer_bed_c`, `nozzle_low_c`, `nozzle_high_c`, `density_g_cm3`, `max_flow_mm3_s`, `flow_percent`, `fan_percent`, `fan_low_percent`, `bridge_fan_percent`, `fan_off_layers`, `layer_time_s`, `retraction_mm`, `retraction_speed_mm_s`, `lift_mm` |
 
-**The ceiling** is `HARDEST` in `backend/app/slicer/limits.py`: 300 °C nozzle, 120 °C bed. Nothing raises it, and every limit of every printer is checked against it when it is made. Ranges: sides and height 50 to 1000 mm, nozzle 0.1 to 1.2 mm, speed 10 to 1000 mm/s, acceleration 50 to 50000 mm/s².
-**Start and end code** is the base's. Its moves must stay on the user's plate, unlike a printer of Orca's own, whose code may use a chute beside it: if they do not, the file is `unsafe_gcode` and the message says to choose another base. Another nozzle size than the base's scales the line widths and layer heights.
+**The ceiling** is `HARDEST_...` in `backend/app/slicer/limits.py`: 300 °C nozzle, 120 °C bed, 80 °C chamber. Nothing raises it, and every limit of every printer is checked against it when it is made. Ranges: sides and height 50 to 1000 mm, nozzle 0.1 to 1.2 mm, speed 10 to 1000 mm/s, acceleration 50 to 50000 mm/s².
+**Start and end code** is the base's. On a plate unlike the base's (another size, shape, zero point or less height) its moves must stay on the user's plate, unlike a printer of Orca's own, whose code may use a chute beside it: if they do not, the file is `unsafe_gcode` and the message says to choose another base. Another nozzle size than the base's scales the line widths and layer heights.
 
 | Request | Answer |
 |---|---|
@@ -950,6 +963,9 @@ merged or is stuck.
 | Do 15 degree steps, and the pull towards the middle (up to 3 mm), feel right in the hand (B2)? Needs your phone. | Keep them |
 | A design opened again from the same file is known by it, so Update works (R2). Another design saved over that file, with the same bodies inside, would be taken for it. All right? | Yes: Update is only offered, never done by itself, and can be undone |
 | ABS, ASA, nylon and PC warn in yellow, and in orange when a part's longest side is over 100 mm (R2). Is 100 mm about right? | Keep it: `warpsMoreMm` in `client/lib/slicer/print_warnings.dart`. Only prints can tell |
+| Is 300 °C for the nozzle and 120 °C for the plate the right ceiling for a printer of your own (G1)? Nobody can go above it, whatever they type. A higher one lets very hot plastics be printed on a printer made for them. | Keep it: `HARDEST_...` in `backend/app/slicer/limits.py`, and `client/lib/slicer/my_profiles.dart` |
+| Above 260 °C the form for a printer warns about nozzles with a plastic liner, but does not stop it (G1). Enough? | A warning, and the user confirms |
+| Is there a printer of your own you would like to try it with (G1)? Only a made-up one was sliced, and nothing was printed. | Marked "Not tested by us" |
 | T: may we try Orca on your phone? It needs you and the phone. | Not started |
 
 **Accepted by the owner, 23 Dec 2026, "pending further test feedback"** (as built; do not ask again, change them if testing says so): copies that do not fit go on more plates, 200 parts at most; sending to a plate with parts offers this plate, a new plate or a new print; the Slicer opens with the last plate; the order of the home
