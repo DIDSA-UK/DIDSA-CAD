@@ -1,6 +1,6 @@
 # One server: one address, one key — scope
 
-**Status:** stage 1 (the server) built, 23 Dec 2026; stages 2 to 4 not. Written 22 Dec 2026. The core idea was tried with the real project store and session hub (section 6). Touches this repo and DIDSA-VR.
+**Status:** stages 1 (the server) and 2 (DIDSA CAD) built, 23 Dec 2026; stages 3 and 4 not. Written 22 Dec 2026. The core idea was tried with the real project store and session hub (section 6). Touches this repo and DIDSA-VR.
 
 ## 1. The problem
 
@@ -109,6 +109,19 @@ For the apps (stages 2 and 3):
 - The store's and hub's own redirects do not know the prefix: ask for each path exactly, with no slash on the end.
 - The pairing screen still says the relay and hub keys are "not the CAD key" (`client/lib/vr_pairing/headset_pairing_screen.dart`).
 
+### As built (stage 2, DIDSA CAD, 23 Dec 2026)
+
+The rules are in `docs/slicer-worker-briefs.md`, "How an app finds the extras"; the app's one copy of them is `client/lib/server_extras.dart`.
+
+- **Extras are read at Connect** on the Server screen, not by the home screen's status lights: an extra switched on later needs one more Connect.
+  So a cloud storage address the user has cleared does not come back by itself.
+- **Moving to another server keeps the old extras working.** An extra opened by the server's key has no key of its own, and the old key would be
+  replaced. When the server's scheme, host or port changes, the app keeps the old server's key for the old address, and sends it only there, so the
+  extra stays usable (unsent changes included) and never gets the new key. Arriving back at that address forgets it. This covers the phone server
+  and a tunnel address for the same machine. A pairing code that holds such a key says so on screen.
+- **The Server screen says when storage is elsewhere:** "Storage: on. This app keeps using ...". Changing over is stage 4.
+- **Advanced** holds the address and key on the Storage screen, and the relay's and hub's on Connect a VR headset.
+
 ## 5. Moving over without losing anything
 
 **The one real hazard: projects are remembered by the store's address.** In DIDSA CAD a server project is identified by address and name, and it will not sync if the
@@ -118,7 +131,8 @@ different one, and leave unsent changes behind under the old address.
 So:
 
 1. **Nothing moves by itself.** A store address already saved stays, and port 8200 stays open until the user moves.
-2. **Moving is a button,** offered once everything is sent. It checks both addresses reach the same store, then carries the local copies and history over.
+2. **Moving is a button.** It checks both addresses reach the same store. Then only the address the app connects to changes: the store goes on being known by its old address, so nothing is copied or renamed
+   (changed 23 Dec 2026; the first plan carried the local copies over, which is where work could be lost).
 3. To make that check safe, **the store gets a permanent ID** in its `/health`. Later, projects can be remembered by ID, so an address change never matters again.
 
 A new user has none of this to do.

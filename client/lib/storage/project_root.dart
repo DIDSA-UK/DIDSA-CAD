@@ -101,7 +101,7 @@ final class IosProjectRoot extends ProjectRoot {
 
 /// A project kept on the project store (`project-store/`, `docs/shared-storage-scope.md`): the store's address plus the project's
 /// name. The store's key is **not** part of the root (a root is persisted and shown); it is read from the server settings
-/// (`ApiConfig.storeApiKey`) each time the store is called. Served by `RemoteStorageService`.
+/// (`ApiConfig.effectiveStoreApiKey`) each time the store is called. Served by `RemoteStorageService`.
 final class ServerProjectRoot extends ProjectRoot {
   const ServerProjectRoot({required this.serverUrl, required this.project});
 

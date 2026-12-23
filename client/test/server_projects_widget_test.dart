@@ -71,10 +71,17 @@ void main() {
       await _settle(tester);
     }
 
+    /// The address and key are under Advanced, shut when nothing is typed.
+    Future<void> openAdvanced(WidgetTester tester) async {
+      await tester.tap(find.text('Advanced'));
+      await tester.pumpAndSettle();
+    }
+
     testWidgets('S4: the room for local copies is shown (1024 MB by default), saved, and 0 means no limit', (tester) async {
       final store = FakeProjectStore();
       await pumpScreen(tester, StorageScreen(httpClient: store.client));
       expect(find.widgetWithText(TextField, '1024'), findsOneWidget);
+      await openAdvanced(tester);
       await tester.enterText(find.byKey(const ValueKey('store-url-field')), 'https://store.test');
       await tester.enterText(find.byKey(const ValueKey('store-key-field')), 'store-key');
       await tester.enterText(find.byKey(const ValueKey('cache-limit-field')), '300');
@@ -96,6 +103,7 @@ void main() {
       final store = FakeProjectStore();
       await pumpScreen(tester, StorageScreen(httpClient: store.client));
 
+      await openAdvanced(tester);
       await tester.enterText(find.byKey(const ValueKey('store-url-field')), 'https://store.test/');
       await tester.enterText(find.byKey(const ValueKey('store-key-field')), 'store-key');
       await tester.enterText(find.byKey(const ValueKey('device-name-field')), 'Studio laptop');
@@ -115,6 +123,7 @@ void main() {
     testWidgets('a wrong key is saved but reported', (tester) async {
       final store = FakeProjectStore(apiKey: 'right');
       await pumpScreen(tester, StorageScreen(httpClient: store.client));
+      await openAdvanced(tester);
       await tester.enterText(find.byKey(const ValueKey('store-url-field')), 'https://store.test');
       await tester.enterText(find.byKey(const ValueKey('store-key-field')), 'wrong');
       await tester.tap(find.byKey(const ValueKey('store-save-button')));
