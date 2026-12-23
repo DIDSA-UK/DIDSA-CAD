@@ -143,7 +143,8 @@ a link to its source are in `/opt/slicer/orca` in the image.
 
 - **Without it:** set `WITH_SLICER=0` in `.env`, then `docker compose up -d --build`. Everything else works as before, and the app says the
   server has no slicer.
-- **Limits,** as environment variables of the backend: `SLICER_TIME_LIMIT_S` (300), `SLICER_MEMORY_LIMIT_MB` (1536) and `SLICER_DISK_LIMIT_MB`
+- **Limits,** as environment variables of the backend: `SLICER_TIME_LIMIT_S` (300), `SLICER_QUICK_LIMIT_S` (60: arranging, ways up, and turning a design into models),
+  `SLICER_MEMORY_LIMIT_MB` (1536) and `SLICER_DISK_LIMIT_MB`
   (2048, for models and G-code, which are deleted an hour after they were last used).
 - **On Ubuntu 24.04 without Docker** (a cloud session too), as root: `backend/install_orca.sh`, then `export ORCA_SLICER_DIR=/opt/orca-slicer`
   before starting the backend.
