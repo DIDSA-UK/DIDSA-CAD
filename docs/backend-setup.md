@@ -76,8 +76,8 @@ Three extras are off until you switch them on. In `.env`, remove the `#` from th
 - **DIDSA CAD needs only port 8000's address and key.** Press **Connect** on the Server screen: it says which extras are on and keeps storage's
   address itself. After switching an extra on later, press Connect again. An extra with a key of its own: type that key under **Advanced**
   (Storage screen, or Connect a VR headset). An address the app already has is never changed, so an app set up for port 8200 stays there.
-- **DIDSA VR** still needs each extra's own address until its matching update (use the old port, with the key that extra uses), and a pairing
-  code from a newer DIDSA CAD leaves out the extras the headset is to find by itself.
+- **DIDSA VR** needs only the same address and key too: pair it, and it finds the extras itself. An older DIDSA VR needs each extra's own
+  address (the old port, with the key that extra uses), because a pairing code leaves out what the headset is to find by itself.
 - **With a tunnel,** one public address to port 8000 reaches everything the front door serves. Addresses you already have keep working.
 - **Live sessions through the front door and a tunnel:** every outside device looks like one address to the hub, so ten wrong join codes
   in a minute, from anyone, stop all of them joining for ten minutes. The same is true of a tunnel to port 8300, and may be of every device
@@ -87,7 +87,8 @@ Three extras are off until you switch them on. In `.env`, remove the `#` from th
 
 **First: add `DIDSA_STORAGE=on` and `COMPOSE_PROFILES=storage-on,sessions-on,browser-on` to your `.env`, or storage will not start.** (A
 project store already running carries on as it is, which can hide this: it is not updated, and once its container is gone, or on a new
-machine, it does not start. No files are lost.)
+machine, it does not start. No files are lost.) The same goes for any extra: `docker compose logs check-settings` names each one that has a
+key of its own in `.env` but no switch. One key for everything has nothing to notice, so check the list above.
 
 1. `git pull`.
 2. In `.env`, add the two lines above, `DIDSA_SESSIONS=on` and `DIDSA_BROWSER=on` if you use those, and

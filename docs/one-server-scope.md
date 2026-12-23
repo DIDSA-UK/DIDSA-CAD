@@ -1,6 +1,6 @@
 # One server: one address, one key — scope
 
-**Status:** stages 1 (the server) and 2 (DIDSA CAD) built, 23 Dec 2026; stages 3 and 4 not. Written 22 Dec 2026. The core idea was tried with the real project store and session hub (section 6). Touches this repo and DIDSA-VR.
+**Status:** stages 1 to 4 built, 23 Dec 2026, and reviewed as a whole (`docs/slicer-worker-briefs.md`, "Whole-plan review"); stage 5 is put off. Written 22 Dec 2026. The core idea was tried with the real project store and session hub (section 6). Touches this repo and DIDSA-VR.
 
 ## 1. The problem
 
@@ -97,7 +97,8 @@ This keeps the reasoning behind the store's and hub's separate containers (`docs
 Setting it up: `docs/backend-setup.md`. Where it differs from the plan above, and why:
 
 - **An extra that is off answers 404 at its address,** so one whose old container still runs is not reached through port 8000.
-- **A `check-settings` step** stops the start if `.env` still has the example's key, has a switch other than `on`, or lacks its `COMPOSE_PROFILES` line.
+- **A `check-settings` step** stops the start if `.env` still has the example's key, has a switch other than `on` or `off`, or lacks its `COMPOSE_PROFILES` line.
+  An extra with a key of its own and no switch (a `.env` from before the switches) is only mentioned in its log: the old start command must still bring CAD up.
 - **The Caddy file is built into the front door's image** (`front-door/`): a changed mounted file would not restart it.
 - **The session hub does change a little:** from the front door, it counts wrong join codes against the address the door forwards. Otherwise one device's mistakes would block everyone. A tunnel still looks like one address.
 
@@ -115,6 +116,8 @@ The rules are in `docs/slicer-worker-briefs.md`, "How an app finds the extras"; 
 
 - **Extras are read at Connect** on the Server screen, not by the home screen's status lights: an extra switched on later needs one more Connect.
   So a cloud storage address the user has cleared does not come back by itself.
+- **The path in `services` comes before the older complete address** (`PROJECT_STORE_URL`, `SESSION_HUB_URL`), in both apps, unless that address is at the server's own scheme, host and port: the
+  one key opens the extra only there, so the other order left a new app with an address and no key.
 - **Moving to another server keeps the old extras working.** An extra opened by the server's key has no key of its own, and the old key would be
   replaced. When the server's scheme, host or port changes, the app keeps the old server's key for the old address, and sends it only there, so the
   extra stays usable (unsent changes included) and never gets the new key. Arriving back at that address forgets it. This covers the phone server
@@ -156,7 +159,12 @@ Not in the first plan, and needed:
 - **Unsent changes under any other name than the one in use are always listed on the Storage screen**, read from the disk, however they came to be there. "Send them to this storage…" files just those saves for the storage in use, after a question unless the two are proved to be one. No name changes, and copies and other projects stay where they are. Unless it is proved to be the same store, the version numbers mean nothing there, so every file already there is asked about. A missing project is made again. So no rule here has to guess right for unsent work to be found.
 - **A store made anew at the address in use** is noticed by its ID. The home and Storage screens say so. "Save and check" then gives it a name of its own, so old copies and version numbers are not taken for its own, and the list above offers to send what was unsent.
 
-As before, and not solved here: until that is settled, a project opened there still sends its unsent changes to the store that answers, as the app always did.
+- **Until that is settled nothing goes to the other store or is kept from it** (since the whole-plan review; DIDSA VR did so first). The store's `/health` is asked at the start of a sync, before a listing or a
+  download is kept, right before the queue is sent and right before a commit. Projects work from their copies meanwhile, and saves wait. No answer: it waits, as offline. A store that gives no ID: as before.
+- **An answer from in front of the store is no answer:** 502 to 504 and 520 to 530 (the front door or a tunnel), and a 404 that is not the store's own (storage switched off). The project opens from its copies and saves wait. Both apps.
+- **The storage's own key goes to a new address only on the same host.** Storage on another machine with a key of its own cannot be moved with the button: type the new address and key by hand.
+
+Known limits: a store swapped in the moment between `/health` and the next request is not seen, and a restored copy of the same store at the same address has the same ID.
 
 **What DIDSA VR needs (H4):**
 
@@ -184,8 +192,8 @@ On Linux: Caddy 2.6.2 in front of the **real** project store and session hub, sh
 | Start-up file with one key and no extras | Only the front door and CAD backend are selected |
 | Two extras, one with its own key | The right services are selected; the other shares the main key |
 
-**Not tested:** the real CAD backend or the browser relay behind the front door, Docker containers actually running (only the start-up file was checked), ARM, HTTPS, a
-tunnel, either app, or a long live session with voice.
+**Not tested then:** the real CAD backend or the browser relay behind the front door, Docker containers actually running (only the start-up file was checked), ARM, HTTPS, a
+tunnel, either app, or a long live session with voice. What has been since: `docs/slicer-worker-briefs.md`, "Whole-plan review".
 
 ## 7. The trade-off with one key
 

@@ -198,8 +198,9 @@ H1 and H2 both follow this, and H3 builds on it. `docs/one-server-scope.md` sect
    `http://pi:8000/store` would make the same project look like another and strand unsent changes. Moving over is H3: a button, which changes the address and keeps the name
    (`docs/one-server-scope.md` section 5, "As built").
 2. **Nothing saved for an extra, and `/health` lists it in `services`:** its address is the server's own address plus the path. For the relay and hub, `http` becomes `ws` and `https` becomes `wss`. The old `project_store` and `session_hub` fields,
-   which are complete addresses, come first when they are there.
+   which are complete addresses, are used only when no path is listed, or when they are at the server's own scheme, host and port. (Changed by R1: they came first, which gave a new app an address its one key does not open.)
 3. **The key:** an extra's own key if one is saved. Otherwise the server's key, **but only when the extra is at the server's own scheme, host and port. The server's key is never sent anywhere else.**
+   The server's key typed for an extra at the server's own address is not saved as that extra's: it would stay behind when the server's key changes (R1).
 4. **A path that is not `/` plus letters, digits, dashes or underscores is ignored.** So is anything that is not text.
 5. **Refused with 401:** say that this extra has a key of its own, and where to type it. Do not ask again in a loop.
 6. **An older server has no `services`:** everything works as it does today. An extra that has been switched off, or a server that does not answer, never deletes a saved address, key or project.
