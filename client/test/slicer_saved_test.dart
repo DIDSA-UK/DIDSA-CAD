@@ -362,9 +362,11 @@ void main() {
       slicer = controllerFor(server, folder, prints: prints);
       await slicer.start();
       expect([for (final p in slicer.parts) p.name], ['lid.stl']);
-      expect(slicer.openNotice, contains('One part'));
+      expect(slicer.partsNotice, contains('One part'));
       await saved();
       expect((jsonDecode(jsonOf(id).readAsStringSync()) as Map)['plates'], (jsonDecode(text) as Map)['plates']);
+      await slicer.choosePrinter('round');
+      expect(slicer.partsNotice, contains('One part'), reason: 'still missing');
     });
 
     test('nowhere to keep it: said once, and everything else works', () async {
@@ -477,7 +479,7 @@ void main() {
       expect(await slicer.openPrint(id), isTrue);
       expect((slicer.filament!.id, slicer.quality!.id), ('petg', 'fine'));
       expect(slicer.settings, was);
-      expect(slicer.openNotice, isNull);
+      expect(slicer.setupNotice, isNull);
     });
 
     test('the server fails while one is opened: shown as it was saved, and not written over', () async {
@@ -509,7 +511,7 @@ void main() {
       server.filaments['square'] = [];
       expect(await slicer.openPrint(id), isTrue);
       expect((slicer.offline, slicer.setupProblem, slicer.printer!.id, slicer.canSlice), (null, null, 'round', true));
-      expect(slicer.openNotice, contains("can't be used on this server"));
+      expect(slicer.setupNotice, contains("can't be used on this server"));
       await saved();
       expect(jsonOf(id).readAsStringSync(), text);
     });
@@ -615,12 +617,12 @@ void main() {
       server.instead['GET /printers/square'] = [for (var i = 0; i < 9; i++) FakeSlicer.refusal('unknown_quality', message: 'No.')];
       await restart();
       expect((slicer.stage, slicer.printer!.id), (SlicerStage.ready, 'tested'));
-      expect(slicer.openNotice, allOf(contains('Acme Boxy'), contains("can't be used on this server")));
+      expect(slicer.setupNotice, allOf(contains('Acme Boxy'), contains("can't be used on this server")));
       // Sending something opens the slicer and adds it at once: the message must still be there.
       await open();
-      expect(slicer.openNotice, contains('Acme Boxy'));
+      expect(slicer.setupNotice, contains('Acme Boxy'));
       await slicer.choosePrinter('round');
-      expect(slicer.openNotice, isNull);
+      expect(slicer.setupNotice, isNull);
     });
 
     test('a last-used printer that failed only this once stays the one chosen', () async {
@@ -689,13 +691,13 @@ void main() {
       final id = slicer.printId!, text = jsonOf(id).readAsStringSync();
       final square = server.printers.remove('square')!;
       await restart();
-      expect(slicer.openNotice, contains("made for Acme Boxy 0.6 nozzle, which can't be used on this server"));
+      expect(slicer.setupNotice, contains("made for Acme Boxy 0.6 nozzle, which can't be used on this server"));
       expect((slicer.printer!.id == 'square', slicer.number(SettingName.infill), slicer.number(SettingName.nozzle)), (false, 40.0, 240.0), reason: 'the same kind of plastic, at its own temperature');
       await saved();
       expect(jsonOf(id).readAsStringSync(), text);
       server.printers['square'] = square;
       await restart();
-      expect((slicer.printer!.id, slicer.number(SettingName.nozzle), slicer.openNotice), ('square', 222.0, null));
+      expect((slicer.printer!.id, slicer.number(SettingName.nozzle), slicer.setupNotice), ('square', 222.0, null));
 
       // The same kind of plastic, not the kind on the screen.
       await slicer.choosePrinter('tested');
@@ -710,12 +712,14 @@ void main() {
       await slicer.start();
       expect(await slicer.openPrint(id), isTrue);
       expect((slicer.filament!.id, slicer.number(SettingName.nozzle)), ('petg-other', 240.0));
-      expect(slicer.openNotice, contains('Other PETG'));
+      expect(slicer.setupNotice, contains('Other PETG'));
       await saved();
       expect(jsonOf(id).readAsStringSync(), plates);
       slicer.setSetting(SettingName.infill, 55.0);
       await saved();
       expect(jsonOf(id).readAsStringSync(), contains('petg-other'));
+      await slicer.chooseFilament('pla');
+      expect(slicer.setupNotice, isNull, reason: 'it is not shown with that one any more');
     });
 
     test('a print for a printer this server does not have: shown for the one chosen, and said', () async {
@@ -727,8 +731,17 @@ void main() {
       server.printers.remove('square');
       await restart();
       expect(await slicer.openPrint(id), isTrue);
-      expect(slicer.openNotice, contains('Acme Boxy'));
+      expect(slicer.setupNotice, contains('This print was made for Acme Boxy'));
       expect((slicer.printer!.id, slicer.parts.single.problem), ('tested', null));
+      // A choice that fails changes nothing, and the new print has the same printer.
+      server.instead['GET /printers/round'] = [for (var i = 0; i < 9; i++) FakeSlicer.json({'detail': 'down'}, 500)];
+      await slicer.choosePrinter('round');
+      slicer.dropSetupProblem();
+      expect(slicer.setupNotice, contains('This print was made for Acme Boxy'));
+      expect(await slicer.newPrint(), isTrue);
+      expect(slicer.setupNotice, allOf(startsWith('Acme Boxy'), contains('is chosen instead'), isNot(contains('This print'))));
+      slicer.dropSetupNotice();
+      expect(slicer.setupNotice, isNull);
     });
 
     test('files go once neither the plate nor undo needs them', () async {

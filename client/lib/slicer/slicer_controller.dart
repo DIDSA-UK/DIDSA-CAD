@@ -229,7 +229,7 @@ class SlicerController extends ChangeNotifier {
       } else {
         done = await _choose((printer: printer, filament: here.filament.id, quality: null), made: _idsOf(here), type: here.filament.type, fresh: true);
       }
-      if (done == true && hasParts && _replaced != null) openNotice = _replaced;
+      if (done == true) _sayReplaced();
     } else {
       final saved = store.choice;
       final known = printers.any((p) => p.id == saved.printer);
@@ -243,7 +243,7 @@ class SlicerController extends ChangeNotifier {
       if (first == false && other != null && const {'unknown_printer', 'unknown_quality', 'unknown_filament', 'no_profile'}.contains(setupProblem!.code)) {
         done = await _choose((printer: other.id, filament: wanted.filament, quality: null), made: wanted);
         final not = printers.where((p) => p.id == wanted.printer).firstOrNull;
-        if (done == true) openNotice = "${not?.name ?? 'Your printer'} can't be used on this server. ${_setup!.printer.name} is chosen instead.";
+        if (done == true) _instead = (was: not?.name ?? 'Your printer', now: _setup!.printer.name, print: null, setup: _current!);
       } else {
         done = first;
       }
@@ -275,8 +275,34 @@ class SlicerController extends ChangeNotifier {
     _notify();
   }
 
-  /// What a restored print has that this server does not, in words.
-  String? _replaced;
+  /// What a restored print has that this server does not, what it got, and that in words.
+  ({String was, String now, String print})? _replaced;
+
+  /// The same, for the user to read. [print] is null when no print was made with it.
+  ({String was, String now, String? print, _Wanted setup})? _instead;
+
+  /// That something else is chosen than what was asked for. For as long as it is, or until the user has read it.
+  String? get setupNotice {
+    final instead = _instead;
+    if (instead == null || instead.setup != _current) return null;
+    return instead.print ?? "${instead.was} can't be used on this server. ${instead.now} is chosen instead.";
+  }
+
+  void dropSetupNotice() {
+    _instead = null;
+    _notify();
+  }
+
+  /// The print it speaks of has gone, but not what was chosen.
+  void _noticeWithoutPrint() {
+    if (_instead case final it?) _instead = (was: it.was, now: it.now, print: null, setup: it.setup);
+  }
+
+  void _sayReplaced() {
+    final it = _replaced;
+    _instead = it == null ? null : (was: it.was, now: it.now, print: hasParts ? it.print : null, setup: _current!);
+  }
+
   bool _restoring = false;
 
   /// Sets up the printer, filament and quality of [made], or what comes nearest on this server: [_replaced] says so. The settings are [made]'s
@@ -301,11 +327,11 @@ class SlicerController extends ChangeNotifier {
     if (done != true) return done;
     final now = _setup!, plastic = now.filament.id == ids.filament ? '' : ', with ${now.filament.name} instead of ${made.filament.name}';
     if (now.printer.id != ids.printer) {
-      _replaced = "This print was made for ${made.printer.name}, which can't be used on this server. It is shown for ${now.printer.name}$plastic.";
+      _replaced = (was: made.printer.name, now: now.printer.name, print: "This print was made for ${made.printer.name}, which can't be used on this server. It is shown for ${now.printer.name}$plastic.");
     } else if (plastic.isNotEmpty) {
-      _replaced = "This print was made with ${made.filament.name}, which this server doesn't have. It is shown with ${now.filament.name}.";
+      _replaced = (was: made.filament.name, now: now.filament.name, print: "This print was made with ${made.filament.name}, which this server doesn't have. It is shown with ${now.filament.name}.");
     } else if (now.quality.id != ids.quality) {
-      _replaced = "This print was made with ${made.quality.name}, which this server doesn't have. It is shown with ${now.quality.name}.";
+      _replaced = (was: made.quality.name, now: now.quality.name, print: "This print was made with ${made.quality.name}, which this server doesn't have. It is shown with ${now.quality.name}.");
     }
     return true;
   }
@@ -315,7 +341,6 @@ class SlicerController extends ChangeNotifier {
     if (now?.printer == id || _restoring) return;
     // The server was there, but failed over the printer on the screen.
     if (offline != null) return printers.isEmpty ? null : start(printer: id);
-    openNotice = null;
     await _choose((printer: id, filament: now?.filament, quality: null));
   }
 
@@ -705,8 +730,8 @@ class SlicerController extends ChangeNotifier {
   /// Why the last file could not be opened.
   String? openProblem;
 
-  /// What is not as it was: another printer, or parts left out. Adding a part, which often follows at once, does not take it away.
-  String? openNotice;
+  /// That parts of this print could not be read. Adding a part, which often follows at once, does not take it away.
+  String? partsNotice;
 
   /// Opens a model file and puts it on the plate, in free space, or beside it when there is none. The others stay. [askUnit] is asked when its size looks wrong;
   /// null from it means "leave it". It is not asked when the [unit] is known. False when nothing was opened.
@@ -848,8 +873,8 @@ class SlicerController extends ChangeNotifier {
     _notify();
   }
 
-  void dropOpenNotice() {
-    openNotice = null;
+  void dropPartsNotice() {
+    partsNotice = null;
     _notify();
   }
 
@@ -2087,7 +2112,9 @@ class SlicerController extends ChangeNotifier {
   Future<bool> newPrint() async {
     if (!canChangePrint || !await _keep() || _disposed || !canChangePrint) return false;
     _clear();
-    openNotice = null;
+    partsNotice = null;
+    // The new one has the same printer.
+    _noticeWithoutPrint();
     await store.setOpenPrint(null);
     _afterChange();
     return true;
@@ -2163,7 +2190,7 @@ class SlicerController extends ChangeNotifier {
       }
     }
     // Shown for another printer, it is not written over what it was made for.
-    await _putBack(found, said: _replaced, leave: done == null);
+    await _putBack(found, leave: done == null || _replaced != null);
   }
 
   static PrintPriority _priorityNamed(String? name) => PrintPriority.values.where((p) => p.name == name).firstOrNull ?? PrintPriority.balanced;
@@ -2199,6 +2226,7 @@ class SlicerController extends ChangeNotifier {
     final found = await _lastPrint(id);
     if (found == null || _disposed) return;
     _useSaved(found.$1.setup);
+    _replaced = null;
     await _putBack(found);
     if (!hasParts) _setup = null;
   }
@@ -2215,12 +2243,12 @@ class SlicerController extends ChangeNotifier {
     _priority = _priorityNamed(saved.matters);
   }
 
-  /// [said] is what the user is to know about it. With that, or with [leave], the saved one stays as it is until the user changes something.
-  Future<void> _putBack((SavedPrint, List<File>) found, {String? said, bool leave = false}) async {
+  /// With [leave] the saved one stays as it is until the user changes something.
+  Future<void> _putBack((SavedPrint, List<File>) found, {bool leave = false}) async {
     final (print, files) = found;
     final turn = ++_openTurn;
     opening = true;
-    openProblem = openNotice = null;
+    openProblem = partsNotice = null;
     _notify();
     await MeshViewerPreferences.load();
     final models = <int, LoadedModel>{}, feet = <String, Footprint>{};
@@ -2264,9 +2292,12 @@ class SlicerController extends ChangeNotifier {
       plates.add(plate);
     }
     final without = lost == 1 ? "One part of this print can't be read any more, and was left out." : "$lost parts of this print can't be read any more, and were left out.";
-    openNotice = lost == 0 ? said : (said == null ? without : '$said $without');
+    if (lost > 0) partsNotice = without;
     final kept = [for (final plate in plates) if (plate.parts.isNotEmpty) plate];
-    if (kept.isEmpty) return _notify();
+    if (kept.isEmpty) {
+      _replaced == null ? _noticeWithoutPrint() : _sayReplaced();
+      return _notify();
+    }
     _models.addAll(models.values);
     _printId = print.id;
     _printName = print.name;
@@ -2274,8 +2305,9 @@ class SlicerController extends ChangeNotifier {
     _plates = kept;
     final shown = plates[print.shown];
     _show(kept.contains(shown) ? shown : kept.first);
+    _sayReplaced();
     _afterChange();
-    if (lost > 0 || said != null || leave) _unsaved = false;
+    if (lost > 0 || leave) _unsaved = false;
     // Also when it is not written again: it is the one to come back to.
     unawaited(store.setOpenPrint(print.id));
   }
