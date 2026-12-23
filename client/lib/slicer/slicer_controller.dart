@@ -241,7 +241,16 @@ class SlicerController extends ChangeNotifier {
       _rung = known ? saved.rung.clamp(kSlowestRung, kFastestRung) : 0;
       _priority = _priorityNamed(saved.matters);
       final wanted = (printer: known ? saved.printer! : printers.first.id, filament: saved.filament, quality: known ? saved.quality : null);
-      done = await _choose(wanted, made: wanted);
+      final first = await _choose(wanted, made: wanted);
+      final other = printers.where((p) => p.id != wanted.printer).firstOrNull;
+      // The screen without a printer has no way to choose another, so one that this server can never set up must not be asked for each time.
+      if (first == false && other != null && const {'unknown_printer', 'unknown_quality', 'unknown_filament', 'no_profile'}.contains(setupProblem!.code)) {
+        done = await _choose((printer: other.id, filament: wanted.filament, quality: null), made: wanted);
+        final not = printers.where((p) => p.id == wanted.printer).firstOrNull;
+        if (done == true) openProblem = "${not?.name ?? 'Your printer'} can't be used on this server. ${_setup!.printer.name} is chosen instead.";
+      } else {
+        done = first;
+      }
     }
     if (_disposed || done == null) return;
     if (!done) return _withoutServer(setupProblem!);
@@ -504,7 +513,10 @@ class SlicerController extends ChangeNotifier {
       filament: setup.filament,
       defaults: setup.defaults,
       settings: settings,
-      parts: [for (final part in parts) (name: part.name, heightMm: part.topMm, narrowestMm: part.placement.foot.narrowest)],
+      parts: [
+        for (final part in parts)
+          if (part.placement.foot case final foot) (name: part.name, heightMm: part.topMm, narrowestMm: foot.narrowest, longestMm: math.max(foot.bounds.width, foot.bounds.depth)),
+      ],
       supportsNeeded: supportsNeeded,
     );
   }
@@ -1729,18 +1741,18 @@ class SlicerController extends ChangeNotifier {
   }
 
   /// The design [_shapes] is about, and the shape each of its bodies has there: null for one that has gone. Only of those asked for.
-  String? _design;
+  OpenDesign? _design;
   final Map<BodyRef, String?> _shapes = {};
   int _designTurn = 0;
   final Duration _designPause;
   Stopwatch? _sinceCheck;
 
   void _heard(OpenDesign design, Map<BodyRef, String> made, {Iterable<BodyRef> gone = const []}) {
-    if (_design != design.token) {
+    if (_design != design) {
       _shapes.clear();
       _knownGone.clear();
     }
-    _design = design.token;
+    _design = design;
     _shapes.addAll(made);
     for (final body in gone) {
       _shapes[body] = null;
@@ -1751,7 +1763,7 @@ class SlicerController extends ChangeNotifier {
 
   DesignNews newsOf(PlatePart part) {
     final source = part.source;
-    if (source == null || source.design != _design || !_shapes.containsKey(source.body)) return DesignNews.none;
+    if (source == null || _design?.made(source) != true || !_shapes.containsKey(source.body)) return DesignNews.none;
     final now = _shapes[source.body];
     return now == null ? DesignNews.gone : (now == source.fingerprint ? DesignNews.none : DesignNews.newer);
   }
@@ -1773,19 +1785,22 @@ class SlicerController extends ChangeNotifier {
   /// The open design, when parts on these plates came from it.
   OpenDesign? get _designHere {
     final design = OpenDesign.current;
-    return design != null && _allParts.any((part) => part.source?.design == design.token) ? design : null;
+    return design != null && _allParts.any((part) => design.made(part.source)) ? design : null;
   }
 
   /// Asks what has become of the bodies on the plates in the design they were sent from, if that is still open. Quiet when it cannot tell.
   /// With [unlessJustNow], not again within [_designPause]: a window on a PC comes back at every click in it.
   Future<void> checkDesign({bool unlessJustNow = false}) async {
     if (unlessJustNow && (_sinceCheck?.elapsed ?? _designPause) < _designPause) return;
-    if (OpenDesign.current?.token != _design) _shapes.clear();
+    if (OpenDesign.current != _design) {
+      _shapes.clear();
+      _design = null; // it is closed, and would keep its whole screen in memory
+    }
     final design = _designHere, turn = ++_designTurn;
     if (design == null || !takesDesigns) return;
     _sinceCheck = Stopwatch()..start();
     try {
-      final bodies = {for (final part in _allParts) if (part.source case final s? when s.design == design.token) s.body}.toList();
+      final bodies = {for (final part in _allParts) if (part.source case final s? when design.made(s)) s.body}.toList();
       final (made, gone) = await _askDesign((left) async {
         final prints = await api.designFingerprints(design, left);
         return [for (final (i, body) in left.indexed) (body, prints[i])];
@@ -1840,7 +1855,7 @@ class SlicerController extends ChangeNotifier {
         models[one.body] = (one, model);
         for (final part in _allParts.toList()) {
           final source = part.source, at = part.placement;
-          if (source == null || source.design != design.token || source.body != one.body || feet.containsKey((at.foot, source.turn))) continue;
+          if (source == null || !design.made(source) || source.body != one.body || feet.containsKey((at.foot, source.turn))) continue;
           final tilt = tiltAfter(at, source.turn, one.turn);
           feet[(at.foot, source.turn)] = (tilt, await model.footprint(tilt, like: at));
         }
@@ -1862,7 +1877,7 @@ class SlicerController extends ChangeNotifier {
     _change(() {
       for (final part in _allParts) {
         final source = part.source;
-        if (source == null || source.design != design.token) continue;
+        if (source == null || !design.made(source)) continue;
         final now = models[source.body], stands = feet[(part.placement.foot, source.turn)];
         if (now == null || stands == null || now.$1.fingerprint == source.fingerprint) continue;
         part
@@ -2079,6 +2094,8 @@ class SlicerController extends ChangeNotifier {
     if (!await _keep() || _disposed) return false;
     final found = await from.open(id).then((f) => f, onError: (_) => null);
     if (_disposed || !canChangePrint) return false;
+    // Once more: reading a large print takes a while, and the plate can be changed meanwhile.
+    if (found != null && (!await _keep() || _disposed || !canChangePrint)) return false;
     if (found == null) {
       openProblem = "This print can't be read any more.";
       _notify();

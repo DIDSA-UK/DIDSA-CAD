@@ -299,7 +299,7 @@ class DesignModel {
   /// How the assembly has it turned. The model is turned already.
   final Turn3 turn;
 
-  DesignLink linkTo(OpenDesign design) => DesignLink(design: design.token, body: body, fingerprint: fingerprint, turn: turn);
+  DesignLink linkTo(OpenDesign design) => DesignLink(design: design.token, file: design.file, body: body, fingerprint: fingerprint, turn: turn);
 }
 
 /// One part of an order: a model and where it stands, 12 numbers, the first three rows of a 4x4 matrix, row by row.

@@ -93,6 +93,10 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
 
   Future<void> _start() async {
     await _slicer.start();
+    await _afterStart();
+  }
+
+  Future<void> _afterStart() async {
     await _takeIncoming();
     // Last, since the server does one thing at a time.
     if (mounted) await _slicer.checkDesign();
@@ -205,7 +209,11 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
   Future<void> _pickPrinter() async {
     if (_slicer.printers.isEmpty && _noChoice()) return;
     final id = await pickPrinter(context, printers: _slicer.printers, chosen: _slicer.printer?.id);
-    if (id != null) await _slicer.choosePrinter(id);
+    if (id == null) return;
+    final offline = _slicer.offline != null;
+    await _slicer.choosePrinter(id);
+    // What was sent has waited for the server.
+    if (offline && mounted && _slicer.offline == null) await _afterStart();
   }
 
   Future<void> _pickFilament() async {

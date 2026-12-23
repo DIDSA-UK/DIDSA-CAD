@@ -125,6 +125,61 @@ void main() {
     expect(text, contains(design.token));
   });
 
+  group('a design closed and opened again', () {
+    final body = BodyRef(const [], 'b');
+    late String? place;
+    OpenDesign open(String? at, {String id = 'design'}) {
+      place = at;
+      return OpenDesign.current = OpenDesign(id, sessionId: 'session', savedAs: () => place);
+    }
+
+    /// What is said of a part that was sent from `/a/rack` and has another shape by now, with [again] open.
+    Future<DesignNews> news(OpenDesign Function() again, {String? sentFrom = 'file:/a/rack'}) async {
+      server.design['|b'] = DesignBody('Plate', 'f1', boxStl(30, 20, 10));
+      await slicer.addFromDesign(open(sentFrom), [body]);
+      server.design['|b'] = DesignBody('Plate', 'f2', boxStl(30, 20, 15));
+      again();
+      await restart();
+      await slicer.checkDesign();
+      return slicer.newsOf(slicer.parts.single);
+    }
+
+    test('from the same file: a newer version is offered, and swapped in', () async {
+      expect(await news(() => open('file:/a/rack')), DesignNews.newer);
+      expect(jsonOf(slicer.printId!).readAsStringSync(), isNot(contains('/a/rack')));
+      await slicer.updateFromDesign();
+      expect(slicer.parts.single.topMm, closeTo(15, 1e-3));
+      expect(slicer.newsOf(slicer.parts.single), DesignNews.none);
+    });
+
+    test('a copy of the file elsewhere has the same ids in it, and is not taken for it', () async {
+      expect(await news(() => open('file:/b/rack')), DesignNews.none);
+    });
+
+    test('nor is another design that has the file now', () async {
+      expect(await news(() => open('file:/a/rack', id: 'other')), DesignNews.none);
+    });
+
+    test('nor one that is not saved', () async {
+      expect(await news(() => open(null)), DesignNews.none);
+    });
+
+    test('nothing is matched by file when neither was saved', () async {
+      expect(await news(() => open(null), sentFrom: null), DesignNews.none);
+    });
+
+    test('saved under another name while open: still that design, and no longer the file it was opened from', () async {
+      expect(await news(() => open('file:/a/rack')), DesignNews.newer);
+      place = 'file:/b/rack';
+      expect(slicer.newsOf(slicer.parts.single), DesignNews.none);
+      await slicer.addFromDesign(OpenDesign.current!, [body]);
+      place = 'file:/c/rack';
+      server.design['|b'] = DesignBody('Plate', 'f3', boxStl(30, 20, 25));
+      await slicer.checkDesign();
+      expect([for (final part in slicer.parts) slicer.newsOf(part)], [DesignNews.none, DesignNews.newer]);
+    });
+  });
+
   test('a part knows its design after a restart: that very one, not another opened from the same file', () async {
     server.design['|b'] = DesignBody('Plate', 'f1', boxStl(30, 20, 10));
     final design = OpenDesign.current = OpenDesign('design', sessionId: 'session');
