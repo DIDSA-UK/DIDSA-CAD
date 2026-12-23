@@ -316,9 +316,23 @@ void main() {
       expect(code['k'], 'new-key');
       expect(code['pk'], 'server-key', reason: "the old server's key, for the old server's storage");
       expect(code['p'], '$_cad/store');
+      expect(
+        tester.widget<Text>(find.byKey(const ValueKey('headset-pairing-previous-server-note'))).data,
+        contains('the key of a server you used before, for $_cad/store, wss://cad.test/sessions'),
+      );
       await tester.tap(find.text('Advanced'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Found on a server you used before'), findsNWidgets(2));
+    });
+
+    testWidgets('a found hub with a key of its own is said on the pairing screen, and no note about a previous server', (tester) async {
+      await _prefs(_found());
+      await tester.binding.setSurfaceSize(const Size(500, 2400));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final code = await _code(tester, _Server()..hubKey = 'other');
+      expect(code.containsKey('hk'), isFalse);
+      expect(find.textContaining('it has a key of its own (SESSION_HUB_API_KEY)'), findsOneWidget);
+      expect(find.byKey(const ValueKey('headset-pairing-previous-server-note')), findsNothing);
     });
   });
 }

@@ -339,6 +339,7 @@ class HeadsetPairing {
     String relayApiKey = '',
     String hubUrl = '',
     String hubApiKey = '',
+    String foundHubUrl = '',
   }) async {
     if (baseUrl.trim().isEmpty || apiKey.trim().isEmpty) {
       return const PairingResult([
@@ -430,6 +431,15 @@ class HeadsetPairing {
         final (health, keep) = await checkHubHealth(client, wsUrl, hubApiKey.trim());
         checks.add(health);
         if (keep) hub = wsUrl;
+      }
+    }
+    // A hub the headset will find on this server by itself ([foundHubUrl]) is not in the code, but it will be tried with the server's
+    // key: if it refuses that, it has a key of its own, which has to be typed.
+    if (foundHubUrl.trim().isNotEmpty) {
+      final wsUrl = checkHubAddress(foundHubUrl).$2;
+      if (wsUrl != null) {
+        final (health, keep) = await checkHubHealth(client, wsUrl, apiKey.trim());
+        if (!keep) checks.add(health);
       }
     }
     return PairingResult(checks, pairUrl: pairUrl, name: name, relayUrl: relay, hubUrl: hub);

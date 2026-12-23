@@ -5,7 +5,7 @@
 //   docker compose up -d --build
 //   DIDSA_LIVE_SERVER=http://127.0.0.1:8000 DIDSA_LIVE_SERVER_KEY=<key> flutter test test/live/one_server_live_test.dart
 //
-// Skipped when DIDSA_LIVE_SERVER is not set. CI runs it (`.github/workflows/one-server.yml`). A plain `test()` on purpose: the widget
+// Skipped when DIDSA_LIVE_SERVER is not set. CI runs it (`.github/workflows/client-one-server-e2e.yml`). A plain `test()` on purpose: the widget
 // binding blocks real HTTP.
 import 'dart:convert';
 import 'dart:io';

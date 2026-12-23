@@ -105,11 +105,19 @@ bool isAtServersOrigin(String url, String serverUrl) {
 }
 
 /// The key to send to an extra at [url] (rule 3): its own when one is saved, else the server's when the extra is at the server's own
-/// scheme, host and port, else none. **The server's key is never sent anywhere else.**
-String keyForExtra({required String url, required String ownKey, required String serverUrl, required String serverKey}) {
+/// scheme, host and port, else the key of a server used before when the extra is at that one's ([previousKeys], origin to key), else
+/// none. **A server's key is never sent anywhere but that server's own scheme, host and port.**
+String keyForExtra({
+  required String url,
+  required String ownKey,
+  required String serverUrl,
+  required String serverKey,
+  Map<String, String> previousKeys = const {},
+}) {
   if (ownKey.trim().isNotEmpty) return ownKey.trim();
-  if (url.trim().isEmpty || !isAtServersOrigin(url, serverUrl)) return '';
-  return serverKey.trim();
+  if (url.trim().isEmpty) return '';
+  if (isAtServersOrigin(url, serverUrl)) return serverKey.trim();
+  return (previousKeys[originOf(url)] ?? '').trim();
 }
 
 /// Rule 7: whether an extra's address and key go into the headset pairing code. A headset given the server's address and key finds an

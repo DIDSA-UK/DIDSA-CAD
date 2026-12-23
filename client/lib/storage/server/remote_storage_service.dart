@@ -253,7 +253,8 @@ class RemoteStorageService implements StorageService, PartIdIndex {
     final base = _settings();
     final tryUrl = url ?? base.url;
     final client = StoreClient(
-      StoreSettings(url: tryUrl, apiKey: key ?? base.apiKey, deviceName: base.deviceName),
+      // The saved key is for the saved address: another address is tried only with a key given for it.
+      StoreSettings(url: tryUrl, apiKey: key ?? (_normalise(tryUrl) == _normalise(base.url) ? base.apiKey : ''), deviceName: base.deviceName),
       httpClient: _httpClient,
     );
     try {

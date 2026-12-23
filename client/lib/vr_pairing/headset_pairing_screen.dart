@@ -91,8 +91,18 @@ class _HeadsetPairingScreenState extends State<HeadsetPairingScreen> {
   String get _storeUrl => widget.storeUrl ?? ApiConfig.storeUrl;
   String get _storeOwnKey => widget.storeApiKey ?? ApiConfig.storeApiKey;
 
-  /// The key that may be sent to an extra: its own, else this server's when it is at this server's own address.
-  String _keyFor(String url, String ownKey) => keyForExtra(url: url, ownKey: ownKey, serverUrl: _baseUrl, serverKey: _apiKey);
+  /// The key that may be sent to an extra ([ApiConfig.keyFor]), for the server being paired.
+  String _keyFor(String url, String ownKey) => ApiConfig.keyFor(url: url, ownKey: ownKey, serverUrl: _baseUrl, serverKey: _apiKey);
+
+  /// The addresses in the code that are opened by the key of a server used before: that key is in the code with them.
+  List<String> _previousServersInCode(PairingResult result) => [
+        for (final (url, ownKey, inCode) in [
+          (_storeUrl, _storeOwnKey, _storeInCode),
+          (_hubUrl, _hubApiKey, result.hubUrl != null),
+          (_relayUrl, _relayApiKey, result.relayUrl != null),
+        ])
+          if (inCode && ownKey.isEmpty && !isAtServersOrigin(url, _baseUrl) && ApiConfig.previousServerKeys.containsKey(originOf(url))) url,
+      ];
 
   /// Whether an extra goes into the code: not when the headset will find it by itself on this server.
   bool _inCode(ServerExtra extra, String url, String ownKey) =>
@@ -103,7 +113,10 @@ class _HeadsetPairingScreenState extends State<HeadsetPairingScreen> {
   /// What the relay's or hub's section says when the address in it needs no typing.
   String? _extraStatus(ServerExtra extra, String url, String ownKey) {
     if (url.isEmpty) return 'Nothing typed here. If this server has it switched on, the headset finds it by itself.';
-    if (!_inCode(extra, url, ownKey)) return 'Found on this server ($url): the headset finds it by itself, so it is not in the code.';
+    if (!_inCode(extra, url, ownKey)) {
+      return 'Found on this server ($url): the headset finds it by itself, so it is not in the code. If it has a key of its own, type '
+          'that here.';
+    }
     return ApiConfig.isFound(extra, url) && !isAtServersOrigin(url, _baseUrl) ? 'Found on a server you used before: $url.' : null;
   }
 
@@ -182,6 +195,7 @@ class _HeadsetPairingScreenState extends State<HeadsetPairingScreen> {
         relayApiKey: _keyFor(_relayUrl, _relayApiKey),
         hubUrl: _inCode(ServerExtra.sessions, _hubUrl, _hubApiKey) ? _hubUrl : '',
         hubApiKey: _keyFor(_hubUrl, _hubApiKey),
+        foundHubUrl: _inCode(ServerExtra.sessions, _hubUrl, _hubApiKey) ? '' : _hubUrl,
       );
       if (!mounted) return;
       setState(() => _result = result);
@@ -288,6 +302,14 @@ class _HeadsetPairingScreenState extends State<HeadsetPairingScreen> {
                       key: ValueKey('headset-pairing-hub-note'),
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 12),
+                    ),
+                  if (_previousServersInCode(result) case final previous when previous.isNotEmpty)
+                    Text(
+                      'This code also holds the key of a server you used before, for ${previous.join(', ')}. Anyone who photographs it '
+                      'can use that server too. To leave it out, clear that address on the Storage screen or under Advanced.',
+                      key: const ValueKey('headset-pairing-previous-server-note'),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 12, color: Colors.orange),
                     ),
                   Text('Hides in $_secondsLeft s', textAlign: TextAlign.center),
                   const SizedBox(height: 8),

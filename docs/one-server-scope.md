@@ -116,8 +116,9 @@ The rules are in `docs/slicer-worker-briefs.md`, "How an app finds the extras"; 
 - **Extras are read at Connect** on the Server screen, not by the home screen's status lights: an extra switched on later needs one more Connect.
   So a cloud storage address the user has cleared does not come back by itself.
 - **Moving to another server keeps the old extras working.** An extra opened by the server's key has no key of its own, and the old key would be
-  replaced. When the server's scheme, host or port changes, the app saves the old key as that extra's own, so it stays usable (unsent changes
-  included) and never gets the new key. Coming back drops it again. This covers the phone server and a tunnel address for the same machine.
+  replaced. When the server's scheme, host or port changes, the app keeps the old server's key for the old address, and sends it only there, so the
+  extra stays usable (unsent changes included) and never gets the new key. Arriving back at that address forgets it. This covers the phone server
+  and a tunnel address for the same machine. A pairing code that holds such a key says so on screen.
 - **The Server screen says when storage is elsewhere:** "Storage: on. This app keeps using ...". Changing over is stage 4.
 - **Advanced** holds the address and key on the Storage screen, and the relay's and hub's on Connect a VR headset.
 

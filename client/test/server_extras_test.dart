@@ -114,6 +114,17 @@ void main() {
       expect(_key('https://cad.test/store', server: ''), '');
     });
 
+    test('the key of a server used before goes only to that server', () {
+      String key(String url) => keyForExtra(
+          url: url, ownKey: '', serverUrl: 'https://cad.test', serverKey: 'server-key', previousKeys: {'http://pi:8000': 'old-key'});
+      expect(key('http://pi:8000/store'), 'old-key');
+      expect(key('ws://pi:8000/sessions'), 'old-key');
+      expect(key('https://cad.test/store'), 'server-key');
+      for (final url in ['https://pi:8000', 'http://pi:8200', 'http://other:8000', 'http://pi:8000@evil.test', '']) {
+        expect(key(url), '', reason: url);
+      }
+    });
+
     test("an extra's own key always wins, wherever it is", () {
       expect(_key('https://cad.test/store', own: 'mine'), 'mine');
       expect(_key('https://other.test', own: ' mine '), 'mine');
@@ -214,16 +225,18 @@ void main() {
       for (final extra in ServerExtra.values) {
         expect(ApiConfig.urlOf(extra), contains('one.test'));
         expect(ApiConfig.keyOf(extra), 'key-one');
-        expect(ApiConfig.isTyped(extra), isFalse, reason: 'it was carried over, not typed');
+        expect(ApiConfig.ownKeyOf(extra), '', reason: "a server's key is never written as the extra's own");
+        expect(ApiConfig.isTyped(extra), isFalse);
       }
-      // A third server: still the first one's key.
+      // A third server: still the first one's key, after a restart too.
       await _connect('http://127.0.0.1:8000', 'phone-key', {'services': <String, String>{}});
       await ApiConfig.load();
       expect(ApiConfig.effectiveStoreApiKey, 'key-one');
-      // Back to the first, whose key has since changed: the extras follow the server's key again.
+      expect(ApiConfig.previousServerKeys, {'https://one.test:443': 'key-one'});
+      // Back to the first, whose key has since changed: the extras follow the server's key again, and the old one is forgotten.
       await _connect('https://one.test', 'key-one-new');
+      expect(ApiConfig.previousServerKeys, isEmpty);
       for (final extra in ServerExtra.values) {
-        expect(ApiConfig.ownKeyOf(extra), '');
         expect(ApiConfig.keyOf(extra), 'key-one-new');
       }
     });
@@ -236,32 +249,31 @@ void main() {
       expect(ApiConfig.effectiveStoreApiKey, 'k1');
     });
 
-    test('a carried key is dropped when the address is changed to another one, not sent there', () async {
+    test("editing the address away and back again does not lose the old server's key, and another address never gets it", () async {
       await _prefs();
       await _connect('https://one.test', 'key-one');
       await _connect('https://two.test', 'key-two');
-      // The Storage screen sends back the key it showed, with a new address.
       await ApiConfig.saveStore(storeUrl: 'https://third.test', storeApiKey: ApiConfig.storeApiKey);
-      await ApiConfig.saveHub(hubUrl: 'wss://third.test', hubApiKey: ApiConfig.hubApiKey);
-      await ApiConfig.saveRelay(relayUrl: 'wss://third.test', relayApiKey: ApiConfig.relayApiKey);
-      for (final extra in ServerExtra.values) {
-        expect(ApiConfig.keyOf(extra), '', reason: extra.name);
-      }
-      // Changed to the current server's own address, it follows the server's key.
+      expect(ApiConfig.effectiveStoreApiKey, '');
+      await ApiConfig.saveStore(storeUrl: 'https://one.test/store', storeApiKey: ApiConfig.storeApiKey);
+      expect(ApiConfig.effectiveStoreApiKey, 'key-one');
       await ApiConfig.saveStore(storeUrl: 'https://two.test/store', storeApiKey: '');
       expect(ApiConfig.effectiveStoreApiKey, 'key-two');
     });
 
-    test('a carried key saved again unchanged stays; a typed one replaces it', () async {
+    test('nothing is kept of a server no extra needed', () async {
       await _prefs();
-      await _connect('https://one.test', 'key-one');
-      await _connect('https://two.test', 'key-two');
-      await ApiConfig.saveStore(storeUrl: 'https://one.test/store', storeApiKey: 'key-one');
-      expect(ApiConfig.effectiveStoreApiKey, 'key-one');
-      expect(ApiConfig.isTyped(ServerExtra.store), isFalse);
-      await ApiConfig.saveStore(storeUrl: 'https://one.test/store', storeApiKey: 'typed');
-      await _connect('https://one.test', 'key-one');
-      expect(ApiConfig.effectiveStoreApiKey, 'typed', reason: 'a typed key is not dropped on coming back');
+      await ApiConfig.saveStore(storeUrl: 'http://pi:8200', storeApiKey: 'store-key');
+      await _connect('https://one.test', 'key-one', {'services': <String, String>{}});
+      await _connect('https://two.test', 'key-two', {'services': <String, String>{}});
+      expect(ApiConfig.previousServerKeys, isEmpty);
+    });
+
+    test('a damaged record of previous servers is ignored', () async {
+      for (final damaged in ['', 'not json', '[1]', '{"a":1}']) {
+        await _prefs({'previous_server_keys': damaged});
+        expect(ApiConfig.previousServerKeys, isEmpty, reason: damaged);
+      }
     });
 
     test('an existing install with a store on port 8200 and unsent changes is left exactly as it was', () async {
