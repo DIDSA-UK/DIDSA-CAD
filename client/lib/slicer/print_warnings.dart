@@ -43,8 +43,8 @@ abstract final class WarningLimits {
   /// Plastics known to warp in moving air. Common knowledge; Orca's names for them, with endings such as "-CF".
   static final warps = RegExp(r'^(ABS|ASA|PA\d*|PAHT|PPA|PC)(?![A-Za-z0-9])', caseSensitive: false);
 
-  /// Printers we know have no box round them, by the start of Orca's name. Orca's profiles do not say. The owner's own printer.
-  static const openPrinters = ['Creality Ender-3 V2 Neo'];
+  /// The longest side of a part's footprint above which it is a large one, for warping. Our guess: nobody has printed such a plastic here yet.
+  static const warpsMoreMm = 100.0;
 }
 
 // ------------------------------------------------------------------------------------------------ what comes out
@@ -88,8 +88,9 @@ const String kFilamentCause = 'filament';
 
 // ------------------------------------------------------------------------------------------------ what goes in
 
-/// A part as it stands: [narrowestMm] is the narrowest gap its outline from above fits through, not the area that touches the plate.
-typedef PartShape = ({String name, double heightMm, double narrowestMm});
+/// A part as it stands: [narrowestMm] is the narrowest gap its outline from above fits through, not the area that touches the plate, and
+/// [longestMm] the longer side of the box round that outline.
+typedef PartShape = ({String name, double heightMm, double narrowestMm, double longestMm});
 
 /// The red ones first. [settings] need not be the ones on the screen: the time slider asks about each of its stops.
 List<PrintWarning> printWarnings({
@@ -333,16 +334,19 @@ class _Rules {
     ];
   }
 
+  /// Never red, and the same on every printer: printing these without a box round it is allowed (the owner, 23 Dec 2026, UX-8).
   PrintWarning? warping() {
     if (!WarningLimits.warps.hasMatch(filament.type)) return null;
-    final open = WarningLimits.openPrinters.any(printer.name.startsWith);
+    final large = parts.any((p) => p.longestMm > WarningLimits.warpsMoreMm + _same), noGrip = settings[SettingName.bedGrip] == 'off';
     return PrintWarning(
       id: 'warping',
-      level: open ? WarningLevel.red : WarningLevel.yellow,
-      title: '${filament.type} is likely to warp',
-      text: open ? '${filament.type} shrinks as it cools, and this printer is open to the air.' : '${filament.type} shrinks as it cools. If your printer is open, it is likely to warp.',
-      cost: 'Corners may lift and layers may split, large parts most. A closed box round the printer helps.',
-      causes: const {kFilamentCause},
+      level: large ? WarningLevel.orange : WarningLevel.yellow,
+      title: large ? '${filament.type} is likely to warp' : '${filament.type} may warp',
+      text: '${filament.type} shrinks as it cools, so an enclosed printer is recommended. '
+          '${large ? 'A part this large is more likely to suffer without one.' : 'Small parts usually suffer less.'}',
+      cost: 'Corners may lift and layers may split. Without an enclosure, bed grip and a place with no moving air help.',
+      causes: {kFilamentCause, if (noGrip) SettingName.bedGrip},
+      fix: noGrip ? (label: 'Turn bed grip on', changes: {SettingName.bedGrip: 'on'}) : null,
     );
   }
 }

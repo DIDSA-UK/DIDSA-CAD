@@ -299,7 +299,7 @@ class DesignModel {
   /// How the assembly has it turned. The model is turned already.
   final Turn3 turn;
 
-  DesignLink linkTo(OpenDesign design) => DesignLink(design: design.token, body: body, fingerprint: fingerprint, turn: turn);
+  DesignLink linkTo(OpenDesign design) => DesignLink(design: design.token, file: design.file, body: body, fingerprint: fingerprint, turn: turn);
 }
 
 /// One part of an order: a model and where it stands, 12 numbers, the first three rows of a 4x4 matrix, row by row.
@@ -427,8 +427,9 @@ class SlicerApi {
 
   Future<SlicerInfo> info() async => _read(await _send('GET', _uri('/info')), (json) => SlicerInfo.fromJson(json as Map<String, dynamic>));
 
+  /// After a restart the server reads every maker's files for this first: 3 s on a PC, so perhaps longer than [timeout] on a small one.
   Future<List<PrinterSummary>> printers() async => _read(
-        await _send('GET', _uri('/printers')),
+        await _send('GET', _uri('/printers'), within: timeout * 3),
         (json) => [for (final p in json as List) PrinterSummary.fromJson(p as Map<String, dynamic>)],
       );
 

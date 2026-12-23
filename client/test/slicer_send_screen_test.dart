@@ -146,6 +146,29 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('sent while the server fails over the printer: another printer brings it to the plate', (tester) async {
+    await show(tester, incoming: IncomingBodies(design, [BodyRef(const [], 'plate')]));
+    await until(tester, () => slicer.parts.length == 1);
+    final printer = slicer.printer!.id, other = slicer.printers.firstWhere((p) => p.id != printer);
+    await rest(tester);
+    await close(tester);
+    server.instead['GET /printers/$printer'] = [for (var i = 0; i < 9; i++) FakeSlicer.json({'detail': 'down'}, 500)];
+    server.instead['GET /printers/${other.id}'] = [FakeSlicer.json({'detail': 'down'}, 500)];
+    server.instead['GET /defaults'] = [for (var i = 0; i < 2; i++) FakeSlicer.json({'detail': 'down'}, 500)];
+    await show(tester, incoming: both(), fresh: false);
+    expect(slicer.offline, isNotNull);
+    expect(find.text('Where should it go?'), findsNothing);
+    server.instead.clear();
+    await tester.pump(const Duration(seconds: 6));
+    await tap(tester, key('choose-printer'));
+    await until(tester, () => find.textContaining('Boxy').evaluate().isNotEmpty);
+    await tap(tester, find.textContaining('Boxy').last);
+    await until(tester, () => find.text('Where should it go?').evaluate().isNotEmpty);
+    await tap(tester, key('send-thisPlate'));
+    await until(tester, () => slicer.parts.length == 3);
+    await close(tester);
+  });
+
   testWidgets('sent while only the kept plate can be shown: waits for Try again, and asks then', (tester) async {
     await show(tester, incoming: IncomingBodies(design, [BodyRef(const [], 'plate')]));
     await until(tester, () => slicer.parts.length == 1);

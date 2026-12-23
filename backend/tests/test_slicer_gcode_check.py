@@ -117,6 +117,22 @@ def test_other_ways_to_write_the_same():
     assert check(GOOD, end="TURN_OFF_HEATERS").verdict == "passed"
 
 
+def test_klippers_way_to_turn_everything_off_is_off():
+    off = START + "\nTURN_OFF_HEATERS"
+    assert "prints with the nozzle's heater off" in check(GOOD, off).problems
+    assert "prints with the nozzle's heater off" in check("TURN_OFF_HEATERS\n" + GOOD).problems
+    assert check(GOOD, off + "\nM109 S200\nM190 S60").verdict == "passed"  # and on again
+
+
+def test_a_macro_anywhere_is_said():
+    for body in (GOOD + "\nTIMELAPSE_TAKE_FRAME", GOOD + "\n;DIDSA_MAKER\nTIMELAPSE_TAKE_FRAME\n;DIDSA_BODY"):
+        report = check(body)
+        assert (report.verdict, report.problems) == ("partial", {})
+    # It excuses nothing: heat and homing are still the file's own to give.
+    assert "ends with a heater on" in check(GOOD + "\nTIMELAPSE_TAKE_FRAME", end="M84").problems
+    assert check(GOOD + "\nSET_PRESSURE_ADVANCE ADVANCE=0.02").verdict == "passed"
+
+
 def test_it_can_be_stopped():
     class Stop(Exception):
         pass

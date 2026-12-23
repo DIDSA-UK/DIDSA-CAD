@@ -4765,3 +4765,11 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - **All or nothing at the start** (owner, OS-6): `front-door/check-settings.sh` lists every mistake in `.env`, `check-extras.sh` names an extra that is on and does not answer. Guide: "When the start stops". Needs Docker Compose 2.20.2.
 - Tests: `store_move_test`, `server_extras_test`, `front-door/tests/test_compose.py`, the stack job, and by hand `client/test/live/both_apps_live_test.dart`: both apps on one real stack, moving in both orders.
 - What the scope promised and what is there: `docs/slicer-worker-briefs.md`, "Whole-plan review". Open: a real phone, headset, Pi, tunnel and Windows.
+
+## 2026-12-23 — The slicer reviewed as a whole (slicer session R2)
+
+- What was found, fixed and left: `docs/slicer-worker-briefs.md`, "Whole-plan review". The worst: Orca crashed on filaments with an empty setting, and a change made while another print was opening was lost.
+- ABS, ASA, nylon and PC now warn in yellow, or orange over 100 mm, on any printer; never red (the owner's UX-8).
+- **Update** works again after a design was closed and opened from the same file or project folder.
+- Tests: more in `slicer_saved_test`, `slicer_design_test`, `slicer_warnings_test`, `slicer_send_screen_test`, `test_slicer_gcode_check.py`, `test_slicer_arrange.py`, `test_slicer_orca.py`. The whole route was run in the Linux app with Orca, PC and phone size.
+- Open: a phone, Windows, a Pi, and a print from it.

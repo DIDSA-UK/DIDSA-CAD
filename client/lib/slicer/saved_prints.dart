@@ -171,7 +171,7 @@ SavedPart _part(Map<String, dynamic> json, int models) {
     link: json['link'] as int,
     kept: json['kept'] == true,
     tilt: _turn(json['tilt']),
-    scale: _number(json['scale'], low: 0.0099, high: 100.01),
+    scale: _number(json['scale'], low: 1e-6, high: 100.01),
     mirrored: json['mirrored'] == true,
     turn: _number(json['turn']),
     x: _number(json['x']),
@@ -180,6 +180,7 @@ SavedPart _part(Map<String, dynamic> json, int models) {
         ? null
         : DesignLink(
             design: source['design'] as String,
+            file: source['file'] as String?,
             body: BodyRef([for (final step in source['path'] as List) step as String], source['body'] as String),
             fingerprint: source['fingerprint'] as String,
             turn: _turn(source['turn']),
@@ -198,7 +199,7 @@ Map<String, dynamic> _partJson(SavedPart p) => {
       'turn': p.turn,
       'x': p.x,
       'y': p.y,
-      if (p.source case final s?) 'source': {'design': s.design, 'path': s.body.path, 'body': s.body.bodyId, 'fingerprint': s.fingerprint, 'turn': s.turn},
+      if (p.source case final s?) 'source': {'design': s.design, if (s.file case final file?) 'file': file, 'path': s.body.path, 'body': s.body.bodyId, 'fingerprint': s.fingerprint, 'turn': s.turn},
     };
 
 /// What is on the disk. [unreadable] is how many are not among [prints], from a newer app or damaged, and [unreadableBytes] what they take.
@@ -350,9 +351,9 @@ class PrintStore {
   Future<void> delete(String id) => _inTurn(() async => _delete(await _folderOf(id)));
 
   /// Every one but [keep]; also those this app cannot read.
-  Future<void> deleteAll({String? keep}) => _inTurn(() async {
+  Future<void> deleteAll({Set<String> keep = const {}}) => _inTurn(() async {
         for (final folder in await _folders()) {
-          if (_nameOf(folder) != keep) await _delete(folder);
+          if (!keep.contains(_nameOf(folder))) await _delete(folder);
         }
       });
 

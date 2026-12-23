@@ -174,7 +174,7 @@ def check(
     def note_macro(line: str) -> None:
         """For a line that may call a macro."""
         nonlocal macro_in_start, macro_in_end, nozzles
-        if part in ("start", "end") and macro_in(line):
+        if macro_in(line):  # in any part: a layer change or a filament's own code can call one too
             macro_in_start |= part == "start"
             macro_in_end |= part == "end"
             if part == "start":
@@ -210,7 +210,7 @@ def check(
         if not found or macro_in(line):
             name = line.split()[0].upper()
             if name == "TURN_OFF_HEATERS":  # Klipper's own, not a stored macro
-                nozzles.clear()
+                nozzles = dict.fromkeys([*nozzles, tool], 0.0)  # off, not unknown: what was waited for before no longer counts
                 bed = 0.0
                 continue
             if name == "SET_HEATER_TEMPERATURE":  # so is this

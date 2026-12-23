@@ -164,6 +164,8 @@ class Library:
         with self._lock:
             out = self._merged(self._maker(maker_key), kind, name)
         out["from"] = "system"
+        if kind == "filament":  # Orca crashes on one with nothing in it, such as "filament_notes": "" in its own library
+            out |= {k: [""] for k, v in out.items() if v == "" and not k.startswith("compatible_")}
         out.update(limits.PROFILE_CHANGES.get((kind, name), {}))
         return out
 

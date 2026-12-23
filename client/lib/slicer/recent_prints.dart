@@ -98,7 +98,7 @@ class _RecentPrintsState extends State<RecentPrints> {
   Widget _build(BuildContext context) {
     final theme = Theme.of(context), small = TextStyle(fontSize: 12, color: theme.colorScheme.onSurfaceVariant);
     final found = _found, prints = found?.prints ?? const <SavedPrint>[];
-    final others = prints.where((p) => p.id != _slicer.printId).length + (found?.unreadable ?? 0);
+    final others = prints.where((p) => !_slicer.holdsPrint(p.id)).length + (found?.unreadable ?? 0);
     final used = prints.fold(found?.unreadableBytes ?? 0, (sum, p) => sum + p.bytes);
     return ListView(
       key: const ValueKey('recent-prints'),
@@ -195,7 +195,7 @@ class _RecentPrintsState extends State<RecentPrints> {
               onSelected: (action) => action(),
               itemBuilder: (_) => [
                 PopupMenuItem(key: const ValueKey('print-rename'), value: () => _rename(print), child: const Text('Rename')),
-                if (!open)
+                if (!_slicer.holdsPrint(print.id))
                   PopupMenuItem(
                     key: const ValueKey('print-delete'),
                     value: () => _delete('Delete ${print.label}?', 'The plate and the models in it go from this device.', () => _slicer.deletePrint(print.id)),

@@ -165,6 +165,9 @@ void main() {
       expect(by, inInclusiveRange(0.5, 0.71), reason: 'it may be turned');
       expect(shrinkToFit(rules, stand(boxPositions(20, 20, 720), 100, 100)), 0.25);
       expect(shrinkToFit(rules, stand(boxPositions(900000, 10, 10), 100, 100)), isNull);
+      // Never smaller than a size that can be asked for by hand.
+      expect(shrinkToFit(rules, stand(boxPositions(19000, 10, 10), 100, 100)), isNotNull);
+      expect(shrinkToFit(rules, stand(boxPositions(50000, 10, 10), 100, 100)), isNull);
     });
   });
 

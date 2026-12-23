@@ -14047,7 +14047,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         debugPrint('[PartScreen] createPart done: ${part.id}');
       }
       _part = part;
-      OpenDesign.current = _design = OpenDesign(part.id, name: _displayPartName);
+      OpenDesign.current = _design = OpenDesign(part.id, name: _displayPartName, savedAs: () => _treeDocumentKey);
       // The root's file is where this screen was opened from, when it was opened from a project.
       if (widget.initialRelativePathByPartId.containsKey(part.id)) _rootFileRoot = widget.initialProjectRoot;
       // The key the document opened with: the first tree answer restores what is stored under it and writes nothing back; a key change before

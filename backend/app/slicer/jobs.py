@@ -360,8 +360,11 @@ class Slicer:
         if others and not kept and gap >= arrange.ORCA_GAP_MM:
             with self.scratch() as folder:
 
+                # Half the time at most, as in `orient`: our own packer can still answer when Orca is too slow with these parts.
+                until = min(deadline, time.monotonic() + self.quick_limit / 2)
+
                 def run(files: list[Path], options: list[str]) -> list[engine.Laid]:
-                    return self._lay_out(printer, files, options, folder, deadline)
+                    return self._lay_out(printer, files, options, folder, until)
 
                 try:
                     spots = arrange.with_orca(run, folder, [outlines[i] for i in others], printer, gap)
@@ -369,8 +372,6 @@ class Slicer:
                         places = moved(spots)
                         check(places)
                 except SlicerError as exc:
-                    if exc.code == "timed_out":
-                        raise
                     log.info("slicer: Orca did not arrange these parts (%s)", exc.message)
                     places = None
         if places is None:

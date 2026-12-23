@@ -22,6 +22,7 @@ import 'incoming.dart';
 import 'part_placement.dart';
 import 'parts_list.dart';
 import 'plate_geometry.dart';
+import 'plate_layout.dart' show kLargestScale, kSmallestScale;
 import 'plate_view.dart';
 import 'print_warnings.dart';
 import 'recent_prints.dart';
@@ -93,6 +94,10 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
 
   Future<void> _start() async {
     await _slicer.start();
+    await _afterStart();
+  }
+
+  Future<void> _afterStart() async {
     await _takeIncoming();
     // Last, since the server does one thing at a time.
     if (mounted) await _slicer.checkDesign();
@@ -205,7 +210,11 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
   Future<void> _pickPrinter() async {
     if (_slicer.printers.isEmpty && _noChoice()) return;
     final id = await pickPrinter(context, printers: _slicer.printers, chosen: _slicer.printer?.id);
-    if (id != null) await _slicer.choosePrinter(id);
+    if (id == null) return;
+    final offline = _slicer.offline != null;
+    await _slicer.choosePrinter(id);
+    // What was sent has waited for the server.
+    if (offline && mounted && _slicer.offline == null) await _afterStart();
   }
 
   Future<void> _pickFilament() async {
@@ -390,7 +399,7 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
         final low = now / scale * kSmallestScale, high = now / scale * kLargestScale;
         return v < low || v > high ? 'Choose from ${formatNumber(low)} to ${formatNumber(high)} mm.' : null;
       },
-      note: (v) => '${formatNumber(v / now * scale * 100, decimals: 1)}% of the original.',
+      note: (v) => '${formatNumber(v / now * scale * 100, decimals: 1)}% of ${part.source == null ? 'the original' : 'the design'}.',
     );
     // As it was shown: nothing was typed.
     if (typed != null && _slicer.selected == part && formatNumber(typed) != formatNumber(now)) _slicer.resizeTo(typed / now * scale);
@@ -1061,6 +1070,8 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
         ),
       if (result != null && _slicer.parts.length >= kManyParts)
         SlicerMessage(key: const ValueKey('many-parts'), text: '${_slicer.parts.length} parts in one print of ${formatPrintTime(result.seconds)}. If one comes loose it can spoil the others.'),
+      if (_slicer.setupNotice case final notice?) SlicerMessage(key: const ValueKey('setup-notice'), bad: true, text: notice, actions: [('OK', _slicer.dropSetupNotice)]),
+      if (_slicer.partsNotice case final notice?) SlicerMessage(key: const ValueKey('parts-notice'), bad: true, text: notice, actions: [('OK', _slicer.dropPartsNotice)]),
       if (open != null) SlicerMessage(key: const ValueKey('open-problem'), bad: true, text: open, actions: [('OK', _slicer.dropOpenProblem)]),
       if (slice != null) SlicerMessage(key: const ValueKey('slice-problem'), bad: true, text: slice.message),
       if (_warnings.firstOrNull case final worst? when worst.level != WarningLevel.yellow)

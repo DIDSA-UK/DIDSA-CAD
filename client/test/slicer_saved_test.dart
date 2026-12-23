@@ -1,4 +1,5 @@
 // The plate that saves itself, comes back after the app was closed, and opens with no server.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -123,6 +124,61 @@ void main() {
       expect(text, isNot(contains(word)));
     }
     expect(text, contains(design.token));
+  });
+
+  group('a design closed and opened again', () {
+    final body = BodyRef(const [], 'b');
+    late String? place;
+    OpenDesign open(String? at, {String id = 'design'}) {
+      place = at;
+      return OpenDesign.current = OpenDesign(id, sessionId: 'session', savedAs: () => place);
+    }
+
+    /// What is said of a part that was sent from `/a/rack` and has another shape by now, with [again] open.
+    Future<DesignNews> news(OpenDesign Function() again, {String? sentFrom = 'file:/a/rack'}) async {
+      server.design['|b'] = DesignBody('Plate', 'f1', boxStl(30, 20, 10));
+      await slicer.addFromDesign(open(sentFrom), [body]);
+      server.design['|b'] = DesignBody('Plate', 'f2', boxStl(30, 20, 15));
+      again();
+      await restart();
+      await slicer.checkDesign();
+      return slicer.newsOf(slicer.parts.single);
+    }
+
+    test('from the same file: a newer version is offered, and swapped in', () async {
+      expect(await news(() => open('file:/a/rack')), DesignNews.newer);
+      expect(jsonOf(slicer.printId!).readAsStringSync(), isNot(contains('/a/rack')));
+      await slicer.updateFromDesign();
+      expect(slicer.parts.single.topMm, closeTo(15, 1e-3));
+      expect(slicer.newsOf(slicer.parts.single), DesignNews.none);
+    });
+
+    test('a copy of the file elsewhere has the same ids in it, and is not taken for it', () async {
+      expect(await news(() => open('file:/b/rack')), DesignNews.none);
+    });
+
+    test('nor is another design that has the file now', () async {
+      expect(await news(() => open('file:/a/rack', id: 'other')), DesignNews.none);
+    });
+
+    test('nor one that is not saved', () async {
+      expect(await news(() => open(null)), DesignNews.none);
+    });
+
+    test('nothing is matched by file when neither was saved', () async {
+      expect(await news(() => open(null), sentFrom: null), DesignNews.none);
+    });
+
+    test('saved under another name while open: still that design, and no longer the file it was opened from', () async {
+      expect(await news(() => open('file:/a/rack')), DesignNews.newer);
+      place = 'file:/b/rack';
+      expect(slicer.newsOf(slicer.parts.single), DesignNews.none);
+      await slicer.addFromDesign(OpenDesign.current!, [body]);
+      place = 'file:/c/rack';
+      server.design['|b'] = DesignBody('Plate', 'f3', boxStl(30, 20, 25));
+      await slicer.checkDesign();
+      expect([for (final part in slicer.parts) slicer.newsOf(part)], [DesignNews.none, DesignNews.newer]);
+    });
   });
 
   test('a part knows its design after a restart: that very one, not another opened from the same file', () async {
@@ -306,16 +362,20 @@ void main() {
       slicer = controllerFor(server, folder, prints: prints);
       await slicer.start();
       expect([for (final p in slicer.parts) p.name], ['lid.stl']);
-      expect(slicer.openProblem, contains('One part'));
+      expect(slicer.partsNotice, contains('One part'));
       await saved();
       expect((jsonDecode(jsonOf(id).readAsStringSync()) as Map)['plates'], (jsonDecode(text) as Map)['plates']);
+      await slicer.choosePrinter('round');
+      expect(slicer.partsNotice, contains('One part'), reason: 'still missing');
     });
 
     test('nowhere to keep it: said once, and everything else works', () async {
       kept.parent.createSync();
       kept.writeAsFileInstead();
       await open();
-      await saved();
+      for (var i = 0; i < 200 && slicer.keepProblem == null; i++) {
+        await saved();
+      }
       expect(slicer.keepProblem, contains("can't be kept"));
       slicer.dropKeepProblem();
       await open();
@@ -328,6 +388,39 @@ void main() {
   });
 
   group('recent prints', () {
+    test('a change made while New print waits for a slow save: not thrown away when it cannot be kept', () async {
+      await open();
+      await saved();
+      slicer.dispose();
+      Completer<void>? slow;
+      var full = false;
+      prints = PrintStore(folder: () async {
+        if (full) throw const FileSystemException('full');
+        if (slow case final wait?) {
+          await wait.future;
+          full = true;
+        }
+        return kept;
+      });
+      slicer = controllerFor(server, folder, prints: prints);
+      await slicer.start();
+      expect(slicer.parts, hasLength(1));
+      // The first save of a store also tidies up.
+      slicer.rename(slicer.parts.single, 'as it was');
+      await saved();
+      slow = Completer();
+      slicer.rename(slicer.parts.single, 'first');
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      final gone = slicer.newPrint();
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      slicer.rename(slicer.parts.single, 'second');
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      slow.complete();
+      expect(await gone, isFalse);
+      expect(slicer.parts.single.name, 'second');
+      expect(slicer.keepProblem, contains("can't be kept"));
+    });
+
     test('a new print, back to the first, a name, and deleting', () async {
       await open();
       final first = slicer.printId!;
@@ -386,7 +479,7 @@ void main() {
       expect(await slicer.openPrint(id), isTrue);
       expect((slicer.filament!.id, slicer.quality!.id), ('petg', 'fine'));
       expect(slicer.settings, was);
-      expect(slicer.openProblem, isNull);
+      expect(slicer.setupNotice, isNull);
     });
 
     test('the server fails while one is opened: shown as it was saved, and not written over', () async {
@@ -418,7 +511,7 @@ void main() {
       server.filaments['square'] = [];
       expect(await slicer.openPrint(id), isTrue);
       expect((slicer.offline, slicer.setupProblem, slicer.printer!.id, slicer.canSlice), (null, null, 'round', true));
-      expect(slicer.openProblem, contains("can't be used on this server"));
+      expect(slicer.setupNotice, contains("can't be used on this server"));
       await saved();
       expect(jsonOf(id).readAsStringSync(), text);
     });
@@ -437,6 +530,108 @@ void main() {
       expect((slicer.offline, slicer.printer!.id, slicer.canSlice, slicer.takesDesigns), (null, 'tested', true, true));
       await saved();
       expect((jsonDecode(jsonOf(id).readAsStringSync()) as Map)['setup'].toString(), contains(testedName), reason: 'the user chose it');
+    });
+
+    test('changed while another one is being read: the change is kept', () async {
+      await open();
+      final first = slicer.printId!;
+      await slicer.newPrint();
+      await open(name: 'lid.stl');
+      final second = slicer.printId!;
+      slicer.dispose();
+      await prints.settled();
+      // The save that runs by itself comes too late here.
+      slicer = controllerFor(server, folder, prints: prints, saveAfter: const Duration(minutes: 1));
+      await slicer.start();
+      await slicer.recentPrints(); // writes it, so that all the time below goes into reading the other
+      final opened = slicer.openPrint(first);
+      await Future<void>.delayed(Duration.zero);
+      expect(slicer.printId, second, reason: 'still being read');
+      slicer
+        ..select(slicer.parts.single)
+        ..turnTo(30);
+      expect(await opened, isTrue);
+      await slicer.openPrint(second);
+      expect(slicer.parts.single.placement.turn, 30);
+    });
+
+    test('one that is being opened is not deleted', () async {
+      await open();
+      final first = slicer.printId!;
+      await slicer.newPrint();
+      await open(name: 'lid.stl');
+      final second = slicer.printId!;
+      await saved();
+      final opened = slicer.openPrint(first);
+      expect((slicer.holdsPrint(first), slicer.holdsPrint(second)), (true, true));
+      await slicer.deleteOtherPrints();
+      await slicer.deletePrint(first);
+      expect(await opened, isTrue);
+      expect([for (final p in slicer.parts) p.name], ['bracket.stl']);
+      expect(slicer.holdsPrint(second), isFalse);
+      // Nor the one that comes back by itself once the server has answered.
+      final gate = Completer<void>();
+      server.hold['GET /printers'] = gate.future;
+      slicer.dispose();
+      await prints.settled();
+      slicer = controllerFor(server, folder, prints: prints);
+      final started = slicer.start();
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      await slicer.deleteOtherPrints();
+      gate.complete();
+      await started;
+      expect([for (final p in slicer.parts) p.name], ['bracket.stl']);
+    });
+
+    test('a part that arrives while the server is asked again is kept', () async {
+      await open();
+      await saved();
+      final gate = Completer<void>();
+      server.hold['GET /defaults'] = gate.future;
+      final started = slicer.start();
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      await open(name: 'lid.stl');
+      gate.complete();
+      await started;
+      await restart();
+      expect([for (final p in slicer.parts) p.name], ['bracket.stl', 'lid.stl']);
+    });
+
+    test('a very small part from an earlier version of the app can still be opened', () async {
+      await open();
+      await saved();
+      final file = jsonOf(slicer.printId!);
+      final text = file.readAsStringSync(), small = text.replaceFirst(RegExp(r'"scale":1(\.0)?'), '"scale":0.004');
+      expect(small, isNot(text));
+      file.writeAsStringSync(small);
+      slicer.dispose();
+      await prints.settled();
+      file.writeAsStringSync(small);
+      slicer = controllerFor(server, folder, prints: prints);
+      await slicer.start();
+      expect(slicer.parts.single.placement.scale, 0.004);
+    });
+
+    test('a last-used printer that this server can never set up: another is chosen, and said', () async {
+      await slicer.choosePrinter('square');
+      server.instead['GET /printers/square'] = [for (var i = 0; i < 9; i++) FakeSlicer.refusal('unknown_quality', message: 'No.')];
+      await restart();
+      expect((slicer.stage, slicer.printer!.id), (SlicerStage.ready, 'tested'));
+      expect(slicer.setupNotice, allOf(contains('Acme Boxy'), contains("can't be used on this server")));
+      // Sending something opens the slicer and adds it at once: the message must still be there.
+      await open();
+      expect(slicer.setupNotice, contains('Acme Boxy'));
+      await slicer.choosePrinter('round');
+      expect(slicer.setupNotice, isNull);
+    });
+
+    test('a last-used printer that failed only this once stays the one chosen', () async {
+      await slicer.choosePrinter('square');
+      server.instead['GET /printers/square'] = [FakeSlicer.json({'detail': 'down'}, 500)];
+      await restart();
+      expect(slicer.stage, SlicerStage.unavailable);
+      await slicer.start();
+      expect(slicer.printer!.id, 'square');
     });
 
     test('opened, shown for another printer and left: it is the one that comes back', () async {
@@ -496,13 +691,13 @@ void main() {
       final id = slicer.printId!, text = jsonOf(id).readAsStringSync();
       final square = server.printers.remove('square')!;
       await restart();
-      expect(slicer.openProblem, contains("made for Acme Boxy 0.6 nozzle, which can't be used on this server"));
+      expect(slicer.setupNotice, contains("made for Acme Boxy 0.6 nozzle, which can't be used on this server"));
       expect((slicer.printer!.id == 'square', slicer.number(SettingName.infill), slicer.number(SettingName.nozzle)), (false, 40.0, 240.0), reason: 'the same kind of plastic, at its own temperature');
       await saved();
       expect(jsonOf(id).readAsStringSync(), text);
       server.printers['square'] = square;
       await restart();
-      expect((slicer.printer!.id, slicer.number(SettingName.nozzle), slicer.openProblem), ('square', 222.0, null));
+      expect((slicer.printer!.id, slicer.number(SettingName.nozzle), slicer.setupNotice), ('square', 222.0, null));
 
       // The same kind of plastic, not the kind on the screen.
       await slicer.choosePrinter('tested');
@@ -517,12 +712,14 @@ void main() {
       await slicer.start();
       expect(await slicer.openPrint(id), isTrue);
       expect((slicer.filament!.id, slicer.number(SettingName.nozzle)), ('petg-other', 240.0));
-      expect(slicer.openProblem, contains('Other PETG'));
+      expect(slicer.setupNotice, contains('Other PETG'));
       await saved();
       expect(jsonOf(id).readAsStringSync(), plates);
       slicer.setSetting(SettingName.infill, 55.0);
       await saved();
       expect(jsonOf(id).readAsStringSync(), contains('petg-other'));
+      await slicer.chooseFilament('pla');
+      expect(slicer.setupNotice, isNull, reason: 'it is not shown with that one any more');
     });
 
     test('a print for a printer this server does not have: shown for the one chosen, and said', () async {
@@ -534,8 +731,20 @@ void main() {
       server.printers.remove('square');
       await restart();
       expect(await slicer.openPrint(id), isTrue);
-      expect(slicer.openProblem, contains('Acme Boxy'));
+      expect(slicer.setupNotice, contains('This print was made for Acme Boxy'));
       expect((slicer.printer!.id, slicer.parts.single.problem), ('tested', null));
+      // A choice that fails changes nothing, and the new print has the same printer.
+      server.instead['GET /printers/round'] = [for (var i = 0; i < 9; i++) FakeSlicer.json({'detail': 'down'}, 500)];
+      await slicer.choosePrinter('round');
+      slicer.dropSetupProblem();
+      expect(slicer.setupNotice, contains('This print was made for Acme Boxy'));
+      await slicer.chooseFilament('pla');
+      expect((slicer.printer!.id, slicer.filament!.id), ('tested', 'pla'));
+      expect(slicer.setupNotice, startsWith('Acme Boxy'), reason: 'it is still another printer');
+      expect(await slicer.newPrint(), isTrue);
+      expect(slicer.setupNotice, allOf(startsWith('Acme Boxy'), contains('is chosen instead'), isNot(contains('This print'))));
+      slicer.dropSetupNotice();
+      expect(slicer.setupNotice, isNull);
     });
 
     test('files go once neither the plate nor undo needs them', () async {

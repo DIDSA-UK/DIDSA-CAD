@@ -15,7 +15,7 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **C2** | The print time slider | Strongest, high | Background slicing on a server other people use | DIDSA-CAD | C1 merged | Merged, #511 (23 Dec 2026) |
 | **D2** | Several parts on the plate: copies, grids, Arrange, size, more plates | Strongest, high | Many parts, many states, undo across all of it | DIDSA-CAD | C2 merged | Merged, #513 (23 Dec 2026) |
 | **D3** | Send to slicer from 3D modelling and the mesh viewer; Update; saved plates | Strongest, high | Touches `part_screen.dart` | DIDSA-CAD | D2 merged | Merged, #515 (23 Dec 2026) |
-| **R2** | Review of the slicer so far as a whole (A to D3), its fixes, and the owner's change to the warping warning | Strongest, high | Problems between sessions, before more is built on it | DIDSA-CAD | D3 merged | Started 23 Dec 2026 |
+| **R2** | Review of the slicer so far as a whole (A to D3), its fixes, and the owner's change to the warping warning | Strongest, high | Problems between sessions, before more is built on it | DIDSA-CAD | D3 merged | Merged, #519 (23 Dec 2026) |
 | **G1** | All settings, and your own printers and filaments | Strongest, high | More settings reach the slicer; limits and start code are safety | DIDSA-CAD | D3 and the stage review | Not started |
 | **G2** | Layer preview | Mid-tier, high | One pure reader and one drawing, but big files | DIDSA-CAD | G1 merged | Not started |
 | **G3** | AI profiles | Strongest, medium | Untrusted input; follows the AI Modelling pattern | DIDSA-CAD | G1 merged (after G2) | Not started |
@@ -139,7 +139,7 @@ out lumpy in the first print; damp filament or this speed, not known which.
 **Built by D3,** 23 Dec 2026, for G1, F and the review of the whole slicer:
 
 - **What another screen sends** is an `IncomingBodies` or an `IncomingFile` (`incoming.dart`), given to `SlicerScreen(incoming:)`. The controller takes bodies with `addFromDesign()`; `openFile()` now also takes a unit and a `ModelPose` (which way is up, mirrored).
-- **A part from a design has a `DesignLink`** (`design_link.dart`): body, fingerprint, matrix, and the token of its `OpenDesign`. The token is random and new each time 3D modelling opens a design, so ids that happen to be the same are never taken for it. `checkDesign()` asks for
+- **A part from a design has a `DesignLink`** (`design_link.dart`): body, fingerprint, matrix, and the token of its `OpenDesign`. The token is random and new each time 3D modelling opens a design, so ids that happen to be the same are never taken for it. **Since R2** it also has `file`, a hash of the design's id and where it is saved, so a design opened again is known (`OpenDesign.made()`). `checkDesign()` asks for
   fingerprints only, `updateFromDesign()` swaps the model in as one undo step.
 - **The plate saves itself** through `PrintStore` (`saved_prints.dart`): a folder per print, with `print.json` and each model once as STL. The json is written beside and renamed, so a kill leaves the old one or the new one. `kPrintVersion` is 1; a print of a newer version is skipped, counted
   and left alone.
@@ -890,12 +890,10 @@ merged or is stuck.
 | Question | What we do meanwhile |
 |---|---|
 | Are the warnings' limits fair (C1)? Most are our guesses: `WarningLimits`, at the top of `client/lib/slicer/print_warnings.dart`. Speed warns from 1.3 times the profile's, and is red from 2.5 times. | One table, marked provisional |
-| Parts up to 20 MB are sent to your server and sliced as soon as they stand on the plate, without tapping Slice, so that the slider has real times (C2). All right, also on mobile data? | Yes; bigger parts wait for Slice |
 | Are the slider's steps right (C2)? Three slower, the printer's own in the middle, four faster; never more than twice its own speed. Only prints can tell: `_ladders` in `client/lib/slicer/time_ladder.dart`. | Keep them |
-| Bodies hidden in the 3D view are sent to the slicer too, as in every export (D1). Should the app leave them unticked? | D3 leaves them unticked, with a way to tick them |
 | Do 15 degree steps, and the pull towards the middle (up to 3 mm), feel right in the hand (B2)? Needs your phone. | Keep them |
-| Recent prints keeps 30 prints and 500 MB on the device; beyond that the oldest are deleted without asking, never the open one (D3). Enough? | Keep both limits: `kMostPrints` and `kMostPrintBytes` in `client/lib/slicer/saved_prints.dart` |
-| A design closed and opened again counts as another one, so its parts on the plate get no more updates (D3). Should the app recognise it by its file instead? | No updates, since a wrong match would swap in the wrong body; send it again |
+| A design opened again from the same file is known by it, so Update works (R2). Another design saved over that file, with the same bodies inside, would be taken for it. All right? | Yes: Update is only offered, never done by itself, and can be undone |
+| ABS, ASA, nylon and PC warn in yellow, and in orange when a part's longest side is over 100 mm (R2). Is 100 mm about right? | Keep it: `warpsMoreMm` in `client/lib/slicer/print_warnings.dart`. Only prints can tell |
 | T: may we try Orca on your phone? It needs you and the phone. | Not started |
 
 **Accepted by the owner, 23 Dec 2026, "pending further test feedback"** (as built; do not ask again, change them if testing says so): copies that do not fit go on more plates, 200 parts at most; sending to a plate with parts offers this plate, a new plate or a new print; the Slicer opens with the last plate; the order of the home
@@ -966,5 +964,43 @@ Sessions E and H1 to H4 as one change, in both repos, with the real stack run on
 **Never tested:** a real headset or phone; the owner's Pi and its speed; a tunnel and HTTPS; Docker Desktop on Windows; a long live session with voice; the headset's browser through the front door; an app killed between two writes.
 **Known limits:** a store swapped in the instant between the check and the next request is not noticed. A restored copy of the same store at the same address has the same ID. A headset not updated with DIDSA-VR's half of R1 still prefers
 `PROJECT_STORE_URL` over the front door.
+
+### The slicer, A to D3 (session R2, 23 Dec 2026)
+
+**How it was looked at:** `/code-review high` on the slicer as one change (`e9ddca3` to `main`; its second look did not finish, so the first pass's findings), a line by line reading against both scopes, and the whole route in the
+real Linux app with a real backend and Orca, at PC and phone size: `docs/slicer-ux/built/whole-way-through.png`.
+
+**Found and fixed:**
+
+| What went wrong | Found by |
+|---|---|
+| Orca crashed on a filament with an empty setting in its profile, whatever the part. "Overture ABS Basic" has one and is offered for all 989 printers; 16 more have an empty colour | The real route |
+| Orca failing or hanging on Arrange left nothing for our own packer to answer in | Review |
+| The G-code check followed only one nozzle when the heaters are turned off, and could pass a file that calls a macro late | Review |
+| A change made while another print was being read was lost | Review |
+| A print could be deleted while it was being opened | Review |
+| New print, or opening another one, threw the last change away without a word when its save was still under way and then failed | A test that failed now and then in CI |
+| Parts sent to the slicer could land on another plate if the plate shown was changed or removed meanwhile, and were not taken at all after the app had been offline | Review |
+| A saved print was replaced with another printer's setup after any error, not just when the server lacks the printer | Review |
+| Shrink to fit, and a saved size, could go under the smallest size allowed | Review |
+| That another printer was chosen, or that parts were left out, vanished as soon as a part was added: Send to slicer does that at once. Now `setupNotice` and `partsNotice` | Reviews of the fixes (`/code-review`, three times) |
+| The size box said "of the original" for a part from a design | Scope |
+
+**Added:** the owner's warping warning (UX-8), and Update after a design was closed and opened again.
+
+**Against the scopes.** Stages 0 to 3 are built. Not built or different, each now in the scope: overhangs are not shaded; tapping a warning does not turn the view; ways up are tried when asked; no recent files under Add part.
+The layer preview is stage 5 (G), "How did it go?" is later. **"Done when":** stage 0 is met for the laptop and the bracket. Stages 1 to 3 are **not met**: each needs a print by the owner from this app.
+
+**Left, minor:** if the server's queue is full just as Slice is tapped, the refusal is shown though trying again works. The G-code check does not follow `M568` or a chamber heater. A setting changed while a print for another
+printer is loading is written only with the next change. The printers that answer with an error (60 of 989, counted by session A; not counted again) show only Orca's error number.
+
+**Never tested:** anything on a phone, on Windows or on a Pi; touch; a printed file from this app; mobile data; a real file dialog on Linux (a stand-in answered it). **Only on a computer:** speed, layouts, sending, saving, Update.
+
+**For G, F and later sessions**
+
+- `design.made(part.source)` says whether a part is from the open design. Do not compare tokens.
+- `holdsPrint(id)` before deleting a print. `_change()` for every undo step, `_notify()` for every change of state.
+- G2 and G3: a profile made by a user or by AI can have empty settings too. `Library.flatten()` mends only Orca's own filaments, so mend others the same way, or Orca crashes.
+- A slice with the real Orca over every filament takes 75 s: worth doing after each update of Orca.
 
 **The rest of the plan:** not reviewed yet.

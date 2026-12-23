@@ -3,7 +3,7 @@ import 'package:didsa_cad_client/slicer/print_warnings.dart';
 import 'package:didsa_cad_client/slicer/slicer_api.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-const _cube = (name: 'cube.stl', heightMm: 20.0, narrowestMm: 20.0);
+const _cube = (name: 'cube.stl', heightMm: 20.0, narrowestMm: 20.0, longestMm: 20.0);
 
 /// The stock Ender's own figures, as the server gave them on 23 Dec 2026.
 PrinterDetails _printer({String name = 'Creality Ender-3 V2 Neo 0.4 nozzle', double nozzle = 0.4, List<double> layers = const [0.12, 0.16, 0.2, 0.24], double start = 0.2}) => PrinterDetails(
@@ -45,7 +45,9 @@ void main() {
       expect('${w.text} ${w.cost}', isNot(contains(' will fail')));
       expect([w.title, w.text, w.cost], everyElement(isNotEmpty));
       if (w.fix case final fix?) {
-        expect(ask({...settings, ...fix.changes}).map((w) => w.id), isNot(contains(w.id)), reason: 'the fix for ${w.id} clears it');
+        // Bed grip helps against warping, and does not do away with it.
+        final left = ask({...settings, ...fix.changes}).where((after) => after.id == w.id && (w.id != 'warping' || after.fix != null));
+        expect(left, isEmpty, reason: 'the fix for ${w.id} clears it');
       }
     }
     expect(found.map((w) => w.level.index), orderedEquals(found.map((w) => w.level.index).toList()..sort((a, b) => b - a)), reason: 'the worst first');
@@ -58,7 +60,7 @@ void main() {
   test("the Ender's own settings: nothing for a plain box, only supports for the bracket", () {
     expect(warn({}), isEmpty);
     expect(warn({}, needed: false), isEmpty);
-    const bracket = (name: 'bracket.stl', heightMm: 40.0, narrowestMm: 40.0);
+    const bracket = (name: 'bracket.stl', heightMm: 40.0, narrowestMm: 40.0, longestMm: 60.0);
     expect(ids(warn({}, parts: const [bracket], needed: true)), ['supports-needed red']);
     expect(warn({'supports': 'on'}, parts: const [bracket], needed: true), isEmpty);
     expect(warn({}, parts: const []), isEmpty);
@@ -139,7 +141,7 @@ void main() {
   });
 
   test('the shape: tall and narrow, and thinner than the nozzle', () {
-    PartShape part(double height, double narrow) => (name: 'post.stl', heightMm: height, narrowestMm: narrow);
+    PartShape part(double height, double narrow) => (name: 'post.stl', heightMm: height, narrowestMm: narrow, longestMm: narrow);
     expect(warn({'bed_grip': 'off'}, parts: [part(40, 10)]), isEmpty);
     expect(ids(warn({'bed_grip': 'off'}, parts: [part(41, 10)])), ['tall-and-narrow orange']);
     expect(ids(warn({'bed_grip': 'off'}, parts: [part(80, 10)])), ['tall-and-narrow orange']);
@@ -152,17 +154,28 @@ void main() {
     expect(warn({'bed_grip': 'off'}, parts: [_cube, part(90, 10)]).single.text, startsWith('post.stl'));
   });
 
-  test('plastics that warp: certain only on a printer we know is open', () {
-    final other = _printer(name: 'Acme Box 0.4 nozzle');
+  test('plastics that warp: never red, on any printer, and orange only for a large part', () {
+    PartShape long(double mm) => (name: 'tray.stl', heightMm: 10, narrowestMm: 50, longestMm: mm);
     for (final type in ['ABS', 'ASA', 'PA', 'PC', 'PA-CF', 'ABS-GF', 'PC-ABS-FR', 'PA6', 'PAHT-CF']) {
-      expect(ids(warn({}, filament: _filament(type))), ['warping red'], reason: type);
-      final elsewhere = warn({}, filament: _filament(type), printer: other);
-      expect(ids(elsewhere), ['warping yellow'], reason: type);
-      expect(elsewhere.single.text, contains('If your printer is open'));
-      expect(elsewhere.single.causes, {kFilamentCause});
+      for (final printer in [_printer(), _printer(name: 'Acme Box 0.4 nozzle')]) {
+        final small = warn({}, filament: _filament(type), printer: printer, parts: [_cube, long(100)]);
+        expect(ids(small), ['warping yellow'], reason: type);
+        expect(small.single.text, allOf(contains('an enclosed printer is recommended'), contains('Small parts usually suffer less')));
+        expect(small.single.causes, {kFilamentCause});
+        expect(small.single.fix, isNull);
+        final large = warn({}, filament: _filament(type), printer: printer, parts: [_cube, long(100.1)]);
+        expect(ids(large), ['warping orange'], reason: type);
+        expect(large.single.text, isNot(contains('Small parts')));
+        expect(large.single.cost, allOf(contains('bed grip'), contains('no moving air')));
+      }
     }
+    final loose = warn({'bed_grip': 'off'}, filament: _filament('ABS')).single;
+    expect(loose.level, WarningLevel.yellow);
+    expect(loose.fix?.changes, {'bed_grip': 'on'});
+    expect(loose.causes, {kFilamentCause, SettingName.bedGrip});
+    expect(ids(warn({}, filament: _filament('ABS'), parts: const [])), ['warping yellow']);
     for (final type in ['PLA', 'PLA-CF', 'PETG', 'PCTG', 'TPU', 'PVA', 'PP', '']) {
-      expect(warn({}, filament: _filament(type)), isEmpty, reason: type);
+      expect(warn({}, filament: _filament(type), parts: [long(200)]), isEmpty, reason: type);
     }
   });
 

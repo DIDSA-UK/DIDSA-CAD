@@ -234,10 +234,11 @@ def test_beside_a_running_job_and_within_its_time(orca, monkeypatch):
     router.reset()
     cube = upload(stl(box()))
     orca.mode("hang")
-    assert put([(cube, at(0, 0), False)] * 2, status=422)["code"] == "timed_out"
+    # Orca is given half the time, and our own packer answers when that is not enough.
+    assert [place["plate"] for place in put([(cube, at(0, 0), False)] * 2)] == [0, 0]
     wait_for(lambda: not any(alive(pid) for pid in orca.pids()))
     assert not list(router.get_slicer().root.glob("scratch-*"))
-    # Orca is given half the time to choose a way up; the flat faces are answered all the same.
+    # The same for a way up: the flat faces are answered all the same.
     answer = client.post("/slicer/orient", json={"printer": printer(), "model_id": cube})
     assert answer.status_code == 200 and len(answer.json()["candidates"]) == 2
 
