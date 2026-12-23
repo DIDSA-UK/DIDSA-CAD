@@ -54,7 +54,8 @@ Future<SaveOutcome> sharePrintFile(File file, String name) async {
 }
 
 /// How the slicer's own folders among the temporary files begin: one for each visit to its screen, and one for each shared file.
-const String kSlicerFolder = 'didsa-slicer-';
+/// Not `didsa-slicer-`: that is the server's, which may run on the same PC.
+const String kSlicerFolder = 'didsa-app-slicer-';
 const String _sharedFolder = '${kSlicerFolder}shared-';
 
 /// Moves [file] out of the slicer's own folder, which goes when its screen is closed: the app it is shared with may read it later than that.
