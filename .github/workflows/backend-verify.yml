@@ -91,10 +91,13 @@ jobs:
             bevel_pair)
               CMD='python -m pytest tests/ -v -m bevel_pair -n auto --dist=worksteal' ;;
             *)
-              CMD='python -m pytest tests/ -v -m "not gears" -n auto --dist=worksteal' ;;
+              # The second run prints how long OrcaSlicer takes on this platform.
+              CMD='python -m pytest tests/ -v -m "not gears" -n auto --dist=worksteal && python -m pytest tests/test_slicer_orca.py -q -s -k bracket' ;;
           esac
           # tools/origin_convert is mounted where the tests look for it (the image holds backend/ only): tests/test_origin_convert.py runs the converter.
+          # DIDSA_REQUIRE_SLICER: an image without a working OrcaSlicer fails the slicer's tests instead of skipping them.
           docker run --rm --platform ${{ matrix.platform }} \
+            -e DIDSA_REQUIRE_SLICER=1 \
             -v "$PWD/tools/origin_convert:/tools/origin_convert:ro" \
             didsa-cad-backend:test \
             bash -c "$CMD"

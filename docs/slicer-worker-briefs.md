@@ -8,7 +8,7 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 
 | Session | Work | Model, effort | Why | Repos | Starts when | State |
 |---|---|---|---|---|---|---|
-| **A** | Orca inside the backend, and its API | Strongest, high | Native program, new image base, safety code, an API everyone else uses | DIDSA-CAD | Documents merged | Not started |
+| **A** | Orca inside the backend, and its API | Strongest, high | Native program, new image base, safety code, an API everyone else uses | DIDSA-CAD | Documents merged | PR open (23 Dec 2026) |
 | **B1** | Slicer tile and screen, one part on the plate, save, About and credits | Strongest, high | New screen and a new 3D view | DIDSA-CAD | A merged | Not started |
 | **B2** | Moving, turning and laying the part flat | Strongest, medium | Touch controls: feel and edge cases | DIDSA-CAD | B1 merged | Not started |
 | **E** | One address, one key (server side) | Mid-tier, high | The design is settled and tried; it handles keys, so careful | DIDSA-CAD | A merged (both change the set-up files and `/health`) | Not started |
@@ -44,7 +44,7 @@ orca-slicer --load-settings "machine.json;process.json" --load-filaments filamen
 ```
 
 - It writes `OUT/plate_1.gcode` and `OUT/result.json` (`return_code`, `error_string`, and a `warning_message` for each plate).
-- **Profiles must be flattened first.** One that still has `inherits` fails with -51. `tools/slicer_spike/flatten_profiles.py` does it.
+- **Profiles must be flattened first.** One that still has `inherits` fails with -51. `backend/app/slicer/profiles.py` does it.
 - **Placing a part:** move and turn the mesh itself, in plate millimetres with the front left corner at 0,0, and pass `--arrange 0`. It came out exactly where it was put, turned
   or not. Do not use Orca's placement list, `--rotate-x` or `--ensure-on-bed` (that combination crashed it).
 - **Parts that overlap are not refused** when sent this way. We must check for that ourselves (stage 3).
@@ -65,26 +65,35 @@ orca-slicer --load-settings "machine.json;process.json" --load-filaments filamen
 Its speeds in mm/s: outer wall 25, inner wall 40, infill 50, solid infill 40, top 30, gaps 30, first layer 15, travel 150, and **supports 150**, far above the rest. One support came
 out lumpy in the first print; damp filament or this speed, not known which.
 
-**Ready-made pieces:** `tools/slicer_spike/` holds the test bracket (60 x 40 x 40 mm, 1,070 triangles, has an overhang), the profile flattener and a G-code checker. Supports off: 1 h 38, 15.2 g.
+**Found by A,** 23 Dec 2026:
+
+- **Left alone, Orca's command line uses the "Cool Plate" bed temperatures:** PETG got 60 °C on the Ender, not 80. The backend names the plate.
+- **With several parts, one that is off the plate is left out without a word** and the rest are sliced. A part above or below the plate is dropped onto it. Some meshes with holes are sliced with no warning.
+- **Many of its print settings have a brim width of 0,** so asking for a brim gives none; the backend then writes 5 mm. It does not refuse a brim or supports on an area the printer keeps clear; our file check does.
+- **It takes a binary STL for text** when none of the 128 bytes after the header is over 127, which happens to plain boxes in some places. The backend writes files it cannot mistake.
+- Of its printers, 989 have a size, a nozzle and a print setting. A test cube sliced and got past our check on 929: 300 `passed`, 629 `partial`. The other 60 answer with an error: Orca itself fails on 32, 18 print before they are hot (six re3D ones only with a filament that is not re3D's), 4 want 290 °C, and 6 have some other fault in Orca's own profile.
+
+**Ready-made pieces:** `backend/tests/data/slicer/bracket.stl` is the test bracket (60 x 40 x 40 mm, 1,070 triangles, has an overhang). `backend/install_orca.sh` installs Orca on an Ubuntu 24.04 cloud session. Supports off: 1 h 38, 15.2 g.
 Supports on: 2 h 40, 19.3 g.
 
 ## Agreed between sessions: the slicer API
 
 A builds it, B1 and later sessions use it. Change it here first, in the same PR. All of it needs the usual key. It is not tied to a document or an `X-Document-Session`.
+Built by A, with the additions it needed marked **(A)**.
 Every `id` is safe to put in an address as it is (Orca's own names have spaces, dots and `@`), and stays the same after a restart, because the app saves it.
 
 | Request | Answer |
 |---|---|
 | `GET /slicer/info` | `{available, engine: "OrcaSlicer", version, licence, source_url}`. `available: false` when Orca is not installed; every other `/slicer` address then answers 503. |
-| `GET /slicer/printers` | `[{id, maker, name, nozzle_mm, checked}]`. `checked: false` means its start code hides steps we cannot check. |
+| `GET /slicer/printers` | `[{id, maker, name, nozzle_mm, checked}]`. `checked: false` means its start code hides steps we cannot check: it does not home or wait for the nozzle itself, or it also calls a macro (509 of 989) **(A)**. |
 | `GET /slicer/printers/{id}` | `{id, maker, name, nozzle_mm, outline: [[x,y]...], excluded: [[[x,y]...]...], height_mm, max_nozzle_c, max_bed_c, limits_confirmed, qualities: [{id, name, layer_height_mm}], default_quality}` |
 | `GET /slicer/printers/{id}/filaments` | `[{id, name, type, nozzle_low_c, nozzle_high_c}]`, only those within the printer's limits |
 | `GET /slicer/defaults?printer=&filament=&quality=` | `{settings: {...every setting below}, wall_line_mm, filament_g_cm3}` |
-| `POST /slicer/models` | Body: a raw STL in millimetres. Answer: `{model_id, triangles, size_mm: [x,y,z], closed}`. Kept in a temporary folder for an hour after last use. 404 afterwards: send it again. Up to 200 MB (about 4 million triangles), otherwise `too_large`. |
-| `POST /slicer/jobs` | `{printer, filament, quality, settings, items: [{model_id, matrix}]}` gives `{job_id}`. `matrix`: 12 numbers, the first three rows of a 4x4, row by row, from model to plate millimetres. |
-| `GET /slicer/jobs/{id}` | `{state: queued\|running\|done\|failed\|cancelled, error, result}`. `result`: `{seconds, grams, filament_mm, layers, gcode_bytes, supports_needed, check: passed\|partial}` |
+| `POST /slicer/models` | Body: a raw STL in millimetres. Answer: `{model_id, triangles, size_mm: [x,y,z], closed}`. Kept in a temporary folder for an hour after last use. 404 afterwards: send it again. Up to 200 MB (about 4 million triangles), otherwise `too_large`. Text STL is read too **(A)**. |
+| `POST /slicer/jobs` | `{printer, filament, quality, settings, items: [{model_id, matrix}]}` gives `{job_id}`. `matrix`: 12 numbers, the first three rows of a 4x4, row by row, from model to plate millimetres. The part must stand on the plate (lowest point at 0, within 0.05 mm) **(A)**: Orca would drop it there by itself. Settings left out take their defaults. Up to 50 parts. |
+| `GET /slicer/jobs/{id}` | `{state: queued\|running\|done\|failed\|cancelled, error, result}`. `result`: `{seconds, grams, filament_mm, layers, gcode_bytes, supports_needed, check: passed\|partial}`. `partial` also comes from some printers with `checked: true` whose own code moves beside the plate **(A)**. |
 | `GET /slicer/jobs/{id}/gcode` | The file |
-| `DELETE /slicer/jobs/{id}` | Cancels it if it is running and deletes its files |
+| `DELETE /slicer/jobs/{id}` | Cancels it if it is waiting or running, and deletes its files. Answers 204. A cancelled job still answers `cancelled` for an hour; a finished one is then `unknown_job` **(A)**. |
 
 **Added by D1:**
 
@@ -97,7 +106,8 @@ Every `id` is safe to put in an address as it is (Orca's own names have spaces, 
 New error codes: `overlap` (`field` is one part, the message names both), `not_solid` (a surface body, `field` is `bodies[0]`), `unknown_body`.
 
 **Errors:** `{detail: {code, message, field}}`, with a message a person can read. Codes: `unknown_printer`, `unknown_filament`, `unknown_setting`, `out_of_range`, `over_temperature`, `off_plate`, `too_tall`,
-`mesh_open`, `too_large`, `model_expired`, `slicer_failed`, `unsafe_gcode`, `timed_out`.
+`mesh_open`, `too_large`, `model_expired`, `slicer_failed`, `unsafe_gcode`, `timed_out`. **Added (A):** `not_installed` (503), `queue_full` (503), `unknown_quality`, `unknown_job`, `bad_model` (not a usable STL),
+`bad_request`, `not_ready` (G-code asked for before it is done). `field` is a setting's name, `printer`, `filament`, `quality`, or a part as `items[0]`. `too_large` also means too much memory.
 
 **Settings.** Our names, never Orca's, in the API and in saved files:
 
