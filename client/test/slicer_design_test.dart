@@ -1,0 +1,392 @@
+// Parts sent from a design: on the plate, and swapped for a newer version in place.
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:didsa_cad_client/api/document_api_client.dart';
+import 'package:didsa_cad_client/mesh_viewer/mesh_data.dart';
+import 'package:didsa_cad_client/mesh_viewer/send_mesh.dart';
+import 'package:didsa_cad_client/slicer/design_link.dart';
+import 'package:didsa_cad_client/slicer/incoming.dart';
+import 'package:didsa_cad_client/slicer/part_placement.dart';
+import 'package:didsa_cad_client/slicer/send_from_design.dart';
+import 'package:didsa_cad_client/slicer/slicer_controller.dart';
+import 'package:didsa_cad_client/slicer/slicer_part.dart';
+import 'package:didsa_cad_client/viewport3d/selection_hit_test.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:vector_math/vector_math.dart' as vm;
+
+import 'support/fake_slicer.dart';
+
+void main() {
+  late Directory folder;
+  late FakeSlicer server;
+  late SlicerController slicer;
+  late OpenDesign design;
+
+  final plate = BodyRef(const [], 'plate'), left = BodyRef(const ['a'], 'peg'), right = BodyRef(const ['b'], 'peg');
+
+  setUp(() async {
+    await useFakeServer();
+    folder = Directory.systemTemp.createTempSync('slicer-design-');
+    server = FakeSlicer();
+    // A plate, and one peg placed twice: 100 mm apart, on top of it.
+    server.design.addAll({
+      '|plate': DesignBody('Plate', 'plate-1', boxStl(140, 40, 5)),
+      'a|peg': DesignBody('Peg', 'peg-1', boxStl(10, 10, 30, at: [10, 15, 5])),
+      'b|peg': DesignBody('Peg', 'peg-1', boxStl(10, 10, 30, at: [110, 15, 5])),
+    });
+    OpenDesign.current = design = OpenDesign('design', sessionId: 'session', name: 'Rack');
+    slicer = controllerFor(server, folder);
+    await slicer.start();
+  });
+
+  tearDown(() async {
+    OpenDesign.current = null;
+    slicer.dispose();
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    if (folder.existsSync()) folder.deleteSync(recursive: true);
+  });
+
+  Future<bool> send(List<BodyRef> bodies, {bool together = false}) => slicer.addFromDesign(design, bodies, together: together);
+
+  Future<void> until(bool Function() done) async {
+    for (var i = 0; i < 400 && !done(); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 2));
+    }
+    expect(done(), isTrue);
+  }
+
+  /// What a part looks like on the plate: its middle, and how wide, deep and tall it stands.
+  List<double> stands(PlatePart part) => [part.placement.x, part.placement.y, part.placement.bounds.width, part.placement.bounds.depth, part.topMm];
+  Matcher near(List<double> values) => pairwiseCompare<double, double>(values, (a, b) => (a - b).abs() < 1e-3, 'close to');
+
+  group('sending', () {
+    test('a part placed twice is two parts, each standing on the plate in free space, sent once and undone in one step', () async {
+      expect(await send([plate, left, right]), isTrue);
+      expect([for (final part in slicer.parts) part.name], ['Plate', 'Peg', 'Peg 2']);
+      expect(slicer.misplaced, isEmpty);
+      expect([for (final part in slicer.parts) part.placement.matrix.transform3(vm.Vector3(part.model.min.x, part.model.min.y, part.model.min.z)).z.abs() < 1e-3], everyElement(isTrue));
+      expect(slicer.parts.first.placement.x, closeTo(100, 1e-3), reason: 'the largest has the middle');
+      expect(slicer.canSlice, isTrue);
+      await slicer.slice();
+      expect(server.calls.where((c) => c == 'POST /models'), isEmpty, reason: 'the server has them already');
+      expect([for (final item in server.orders.single['items'] as List) (item as Map)['model_id']], ['model-1', 'model-2', 'model-3']);
+      slicer.undo();
+      expect(slicer.hasParts, isFalse);
+    });
+
+    test('keep together: side by side as they are in the design, each on the plate', () async {
+      await send([left, right, plate], together: true);
+      final [a, b, p] = slicer.parts;
+      expect(b.placement.x - a.placement.x, closeTo(100, 1e-3));
+      expect(b.placement.y, closeTo(a.placement.y, 1e-3));
+      expect(p.placement.x - a.placement.x, closeTo(70 - 15, 1e-3));
+      expect([a.topMm, p.topMm], near([30, 5]));
+      // The pegs stood on the plate in the design. Here all three stand on the printer's, in each other, and that is said.
+      expect(slicer.misplaced, hasLength(3));
+    });
+
+    test('keep together beside what is there: moved as one', () async {
+      await send([left]);
+      await send([left, right], together: true);
+      final [_, a, b] = slicer.parts;
+      final dx = b.placement.x - a.placement.x, dy = b.placement.y - a.placement.y;
+      expect(dx * dx + dy * dy, closeTo(100 * 100, 1e-2));
+      expect(slicer.misplaced, isEmpty);
+    });
+
+    test('a surface is refused in words, and nothing is left behind', () async {
+      server.design['|skin'] = DesignBody('Skin', 's', null);
+      expect(await send([plate, BodyRef(const [], 'skin')]), isFalse);
+      expect(slicer.openProblem, contains('Skin is a surface, not a solid'));
+      expect((slicer.hasParts, slicer.opening), (false, false));
+    });
+
+    test('too many, a server that is too old, and one that forgets the model: said, not half done', () async {
+      expect(await send(List.filled(201, plate)), isFalse);
+      expect(slicer.openProblem, contains('200 parts at most'));
+      server.instead['GET /models/model-2'] = [FakeSlicer.refusal('model_expired', message: 'Gone.', status: 404)];
+      expect(await send([plate, left]), isFalse);
+      expect(slicer.hasParts, isFalse);
+      server.features = ['slicer', 'slicer.send'];
+      await slicer.start();
+      expect(await send([plate]), isFalse);
+      expect(slicer.openProblem, contains('too old'));
+    });
+  });
+
+  group('a newer version', () {
+    Future<void> comeBack() => slicer.checkDesign();
+    void grow() => server.design['a|peg']!
+      ..stl = boxStl(12, 10, 50, at: [10, 15, 5])
+      ..fingerprint = 'peg-2';
+
+    test('is offered and swapped in: place, turn, size, side and copies stay, in one undo step', () async {
+      await send([plate, left]);
+      final peg = slicer.parts.last;
+      slicer
+        ..select(peg)
+        ..turnTo(30)
+        ..resizeTo(2)
+        ..mirror()
+        ..chooseTool(PartTool.copies)
+        ..chooseCopies(way: CopyWay.number, count: 2)
+        ..addCopies()
+        ..rename(peg, 'my peg');
+      final before = [for (final part in slicer.parts) (part.name, part.placement.x, part.placement.y, part.placement.turn, part.placement.scale, part.placement.mirrored)];
+      await comeBack();
+      expect(slicer.partsWith(DesignNews.newer), isEmpty);
+
+      grow();
+      await comeBack();
+      expect(slicer.partsWith(DesignNews.newer), hasLength(3), reason: 'the peg and its two copies');
+      await slicer.updateFromDesign();
+      expect([for (final part in slicer.parts) (part.name, part.placement.x, part.placement.y, part.placement.turn, part.placement.scale, part.placement.mirrored)], before);
+      expect(peg.topMm, closeTo(100, 1e-3));
+      expect({for (final part in slicer.parts.skip(1)) part.model}, hasLength(1), reason: 'one model for all copies');
+      expect(slicer.linkedTo(peg), hasLength(2));
+      expect(slicer.partsWith(DesignNews.newer), isEmpty);
+      // The copies still change together.
+      slicer
+        ..select(peg)
+        ..resizeTo(1);
+      expect([for (final part in slicer.parts.skip(1)) part.topMm], near([50, 50, 50]));
+      slicer
+        ..undo()
+        ..undo();
+      expect(peg.topMm, closeTo(60, 1e-3));
+      expect(slicer.partsWith(DesignNews.newer), hasLength(3), reason: 'it is the old one again');
+      slicer.redo();
+      expect(peg.topMm, closeTo(100, 1e-3));
+    });
+
+    test('of a body placed twice: each is asked for by its own place, and one can be updated alone', () async {
+      await send([left, right]);
+      for (final key in ['a|peg', 'b|peg']) {
+        server.design[key]!
+          ..stl = boxStl(10, 10, 40)
+          ..fingerprint = 'peg-2';
+      }
+      await comeBack();
+      expect(server.asked.last.$2, ['a|peg', 'b|peg']);
+      await slicer.updateFromDesign(slicer.parts.first);
+      expect([for (final part in slicer.parts) part.topMm], near([40, 30]));
+      expect(slicer.partsWith(DesignNews.newer), [slicer.parts.last]);
+    });
+
+    test('only moved in the design: nothing to say', () async {
+      await send([left]);
+      server.design['a|peg']!.stl = boxStl(10, 10, 30, at: [60, 60, 60]);
+      await comeBack();
+      expect(slicer.newsOf(slicer.parts.single), DesignNews.none);
+    });
+
+    test('changed and turned over in the design: it stays the way up it was', () async {
+      await send([left]);
+      // Its 30 mm now lie along the design's y, and one side is 12.
+      server.design['a|peg']!
+        ..stl = boxStl(12, 30, 10)
+        ..matrix = [1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0]
+        ..fingerprint = 'peg-2';
+      await comeBack();
+      await slicer.updateFromDesign();
+      expect(stands(slicer.parts.single).sublist(2), near([12, 10, 30]));
+    });
+
+    test('laid on its side here: the new one lies on the same side', () async {
+      await send([left]);
+      slicer
+        ..select(slicer.parts.single)
+        ..tip(TipWay.sideways);
+      await until(() => !slicer.tipping);
+      expect(slicer.parts.single.topMm, closeTo(10, 1e-3));
+      grow();
+      await comeBack();
+      await slicer.updateFromDesign();
+      expect(stands(slicer.parts.single).sublist(2), near([50, 10, 12]));
+    });
+
+    test('that no longer fits is put there all the same, and said', () async {
+      await send([left]);
+      server.design['a|peg']!
+        ..stl = boxStl(250, 10, 30)
+        ..fingerprint = 'peg-2';
+      await comeBack();
+      await slicer.updateFromDesign();
+      expect(slicer.parts.single.problem, isNotNull);
+      expect(slicer.toolProblem, contains('no longer fits'));
+      expect(slicer.canSlice, isFalse);
+    });
+
+    test('a body that has gone: said once, and the part stays', () async {
+      await send([plate, left, right]);
+      server.design.remove('a|peg');
+      server.design['b|peg']!.stl = null; // became a surface
+      server.design['|plate']!.fingerprint = 'plate-2';
+      await comeBack();
+      expect([for (final part in slicer.parts) slicer.newsOf(part)], [DesignNews.newer, DesignNews.gone, DesignNews.gone]);
+      expect(slicer.newlyGone, hasLength(2));
+      slicer.dropGone();
+      await comeBack();
+      expect(slicer.newlyGone, isEmpty);
+      final was = slicer.parts[1].model;
+      await slicer.updateFromDesign();
+      expect(slicer.parts[1].model, was);
+      expect(slicer.newsOf(slicer.parts[0]), DesignNews.none);
+    });
+
+    test('another design with the same ids is never taken for it', () async {
+      await send([left]);
+      grow();
+      // The same file, opened again: another document in the same session.
+      OpenDesign.current = OpenDesign('design', sessionId: 'session');
+      final before = server.asked.length;
+      await comeBack();
+      expect(server.asked, hasLength(before));
+      expect(slicer.newsOf(slicer.parts.single), DesignNews.none);
+      await slicer.updateFromDesign();
+      expect(slicer.parts.single.topMm, closeTo(30, 1e-3));
+
+      // Closed altogether.
+      OpenDesign.current = null;
+      await comeBack();
+      expect(server.asked, hasLength(before));
+    });
+
+    test('news of a design that was closed since is forgotten', () async {
+      await send([left]);
+      grow();
+      await comeBack();
+      expect(slicer.partsWith(DesignNews.newer), hasLength(1));
+      OpenDesign.current = null;
+      await comeBack();
+      expect(slicer.partsWith(DesignNews.newer), isEmpty);
+    });
+
+    test('a server that has lost the design, or does not answer: quiet, and an Update that fails changes nothing', () async {
+      await send([left]);
+      grow();
+      await comeBack();
+      server.openDesign = 'other|design';
+      await comeBack();
+      await slicer.updateFromDesign();
+      expect(slicer.toolProblem, contains("Couldn't update"));
+      expect((slicer.updating, slicer.canEdit, slicer.canUndo), (false, true, true));
+      expect(slicer.parts.single.topMm, closeTo(30, 1e-3));
+    });
+
+    test('nothing can be changed while it is fetched', () async {
+      await send([left]);
+      grow();
+      await comeBack();
+      final done = slicer.updateFromDesign();
+      expect((slicer.updating, slicer.canEdit, slicer.canSlice), (true, false, false));
+      await done;
+      expect(slicer.canSlice, isTrue);
+    });
+  });
+
+  group('the list to choose from', () {
+    BodyMeshDto body(String id, {bool hidden = false, bool surface = false, bool curve = false}) =>
+        BodyMeshDto(bodyId: id, source: 'computed', mesh: MeshDto(vertices: const [], normals: const [], triangleIndices: const []), hidden: hidden, isSurface: surface, isCurve: curve);
+    AssemblyOccurrenceInstanceDto at(List<String> path, String part, {bool hidden = false}) => AssemblyOccurrenceInstanceDto(
+          occurrencePath: path,
+          partId: part,
+          worldTransform: RigidTransformDto(translation: [0, 0, 0], rotationAxis: [0, 0, 1], rotationAngleDegrees: 0),
+          hidden: hidden,
+        );
+    final mesh = AssemblyMeshDto(
+      geometry: [
+        AssemblyBodyGeometryDto(partId: 'root', bodies: [body('one'), body('two', hidden: true), body('skin', surface: true), body('wire', curve: true)]),
+        AssemblyBodyGeometryDto(partId: 'peg', bodies: [body('peg')]),
+      ],
+      instances: [at([], 'root'), at(['a'], 'peg'), at(['b'], 'peg', hidden: true), at(['sub', 'c'], 'peg')],
+    );
+    List<SendableBody> list({Set<String> hiddenPaths = const {}}) => sendableBodies(mesh, rootName: 'Rack', names: const {'a': 'Peg <1>', 'b': 'Peg <2>'}, hiddenPaths: hiddenPaths);
+
+    test('every body in every place, with what is hidden and what is no solid; hidden rows of the tree count', () {
+      expect([for (final b in list()) (b.name, b.shown, b.solid)], [
+        ('Rack 1', true, true),
+        ('Rack 2', false, true),
+        ('Rack 3', true, false),
+        ('Peg <1>', true, true),
+        ('Peg <2>', false, true),
+        ('Component', true, true),
+      ]);
+      expect([for (final b in list(hiddenPaths: {'sub'})) if (b.shown) b.name], ['Rack 1', 'Rack 3', 'Peg <1>']);
+    });
+
+    test('all that are shown and solid are chosen; taps and the list are one choice', () async {
+      final session = SendSession(design, () async => list());
+      await until(() => session.bodies != null);
+      expect([for (final ref in session.toSend.bodies) '$ref'], ['|one', 'a|peg', 'sub/c|peg']);
+      SelectionEntityRef tap(String body, [String path = '']) => SelectionEntityRef(kind: SelectionEntityKind.body, bodyId: body, occurrenceId: path);
+      session
+        ..tapped(tap('one'), const [])
+        ..tapped(tap('two'), const [])
+        ..tapped(tap('skin'), const [])
+        ..tapped(tap('peg', 'sub/c'), const [])
+        ..tapped(tap('peg'), const ['b']); // the component being edited is `b`
+      expect([for (final ref in session.toSend.bodies) '$ref'], ['|two', 'a|peg', 'b|peg']);
+      expect(session.lit(const ['b']), {tap('peg'), tap('peg', 'a'), tap('two')});
+      session.chooseAll(true);
+      expect(session.chosen, hasLength(5));
+      session.dispose();
+    });
+  });
+
+  group('from the mesh viewer', () {
+    // Not the same whichever way it is turned or mirrored.
+    final points = Float32List.fromList([0, 0, 0, 30, 0, 0, 0, 20, 0, 0, 0, 0, 0, 20, 0, 0, 0, 10, 0, 0, 0, 0, 0, 10, 30, 0, 0, 30, 0, 0, 0, 0, 10, 0, 20, 0]);
+    Future<Directory> temporary() async => folder;
+
+    for (final axis in MeshUpAxis.values) {
+      for (final mirror in [false, true]) {
+        for (final extension in ['stl', 'obj']) {
+          test('$extension, ${axis.name} up${mirror ? ', mirrored' : ''}: on the plate as it was shown', () async {
+            final file = File('${folder.path}/shape.$extension');
+            extension == 'stl'
+                ? file.writeAsBytesSync(encodeSliceStl(points))
+                : file.writeAsStringSync([
+                    for (var i = 0; i < 36; i += 3) 'v ${points[i]} ${points[i + 1]} ${points[i + 2]}',
+                    for (var i = 1; i < 13; i += 3) 'f $i ${i + 1} ${i + 2}',
+                  ].join('\n'));
+            final sent = (await ShownFile.of(file.path, 'shape.$extension', extension, folder: temporary)).incoming(axis, mirror) as IncomingFile;
+            expect((sent.path, sent.unit), (file.path, null), reason: 'the file itself, and the slicer finds out its unit');
+            await slicer.openFile(path: sent.path, name: sent.name, extension: sent.extension, unit: sent.unit, pose: sent.pose, askUnit: (_) async => null);
+
+            final raw = switch (extension) { 'stl' => decodeStl(file.readAsBytesSync()), _ => decodeObj(file.readAsStringSync()) };
+            final shown = applyMirror(applyUpAxis(raw, axis), mirror).positions;
+            // The viewer has y up and the plate z: the same thing seen from the front.
+            Set<String> corners(Iterable<List<double>> of) => {for (final p in of) p.map((v) => (v + 0.0).toStringAsFixed(3).replaceFirst('-0.000', '0.000')).join(' ')};
+            final printed = stlCorners(slicer.parts.single.model.stl.readAsBytesSync());
+            expect(
+              corners([for (var i = 0; i < printed.length; i += 3) printed.sublist(i, i + 3)]),
+              corners([for (var i = 0; i < shown.length; i += 3) [shown[i], -shown[i + 2], shown[i + 1]]]),
+            );
+            // Not inside out: the volume keeps its sign.
+            double volume(List<double> p) {
+              var sum = 0.0;
+              for (var i = 0; i < p.length; i += 9) {
+                vm.Vector3 at(int k) => vm.Vector3(p[i + k], p[i + k + 1], p[i + k + 2]);
+                sum += at(0).dot(at(3).cross(at(6))) / 6;
+              }
+              return sum;
+            }
+
+            expect(volume(printed), closeTo(volume(points), 0.01));
+          });
+        }
+      }
+    }
+
+    test('a STEP file goes as the mesh the server made of it, in millimetres, and is cleared away', () async {
+      final shown = await ShownFile.of('/no/such.step', 'such.step', 'step', converted: Uint8List.fromList([1, 2, 3]), folder: temporary);
+      final sent = shown.incoming(MeshUpAxis.y, false) as IncomingFile;
+      expect((sent.name, sent.extension, sent.unit), ('such.step', 'glb', ModelUnit.millimetres));
+      expect(File(sent.path).readAsBytesSync(), [1, 2, 3]);
+      shown.close();
+      await until(() => !File(sent.path).existsSync());
+    });
+  });
+}
