@@ -69,6 +69,11 @@ def _read_git_branch() -> str:
 _GIT_BRANCH = _read_git_branch()
 
 
+# The extras reached through the front door (docs/one-server-scope.md section 4): the name in /health's `services`, and the switch that turns it on.
+# Only docker-compose.example.yml, which starts the front door, passes the switches: a phone server never names a path that does not exist.
+_EXTRA_SWITCHES = {"store": "DIDSA_STORAGE", "sessions": "DIDSA_SESSIONS", "browser": "DIDSA_BROWSER"}
+
+
 # What this backend can do that an older one cannot, for a client that must know BEFORE it runs a plan (an imported AI zip's
 # mates): `GET /health` lists them as `api_features`. An older backend has no such key at all. Add a name when behaviour a
 # client depends on lands; never rename or remove one.
@@ -115,4 +120,6 @@ def health() -> dict:
     if hub_url:
         body["session_hub"] = hub_url
         body["api_features"] = [*body["api_features"], "session_hub"]
+    # Paths on this same address, for the extras that are on. A new field: an app saves what `project_store` and `session_hub` say as whole addresses.
+    body["services"] = {name: f"/{name}" for name, switch in _EXTRA_SWITCHES.items() if os.environ.get(switch) == "on"}
     return body

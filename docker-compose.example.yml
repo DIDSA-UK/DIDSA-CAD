@@ -1,31 +1,54 @@
-# Deployment shape for the Raspberry Pi 5 (4GB) this project actually runs
-# on (see docs/vr-recon-*.md): the OCCT backend and the browser relay as
-# two separate containers on the same host, not one process split in two.
-# See browser-relay/README.md ("Why a separate container from the OCCT
-# backend") for the reasoning - short version: a misbehaving Chromium tab
-# should never be able to starve memory the geometry solver needs
-# mid-operation, and the two images have very different footprints (a
-# large Debian+Chromium base vs. a Python+OCCT one) with no reason to
-# force a rebuild of one when only the other changes.
+# The DIDSA server: one address (port 8000), one key, and extras you switch on (docs/one-server-scope.md; setting it up: docs/backend-setup.md).
+# Copy .env.example to .env, set CAD_API_KEY, then `docker compose up -d --build`. There is nothing to edit in this file, and keeping your settings
+# in .env means an update never touches them. (A docker-compose.yml of your own still works, and is gitignored, but gets none of the changes made here.)
 #
-# This is a template, not the real file: copy it to docker-compose.yml
-# (already gitignored here - see .gitignore's own comment - specifically
-# because that filename has historically been used to stash a real
-# CAD_API_KEY for local runs) and fill in real values, or just set
-# CAD_API_KEY, BROWSER_RELAY_API_KEY, PROJECT_STORE_API_KEY and SESSION_HUB_API_KEY in the environment before running
-# `docker compose -f docker-compose.example.yml up`. A .env file next to
-# whichever copy you run from is the easiest way (docker compose loads it
-# automatically, and it's covered by the same .gitignore rule); see each
-# service's own README for what its key is for and why the two are
-# deliberately not the same value.
+#   front-door     everything arrives here and is passed on: /store, /sessions and /browser to the extras, the rest to the CAD backend.
+#   cad-backend    all CAD, and the slicer. Always on.
+#   project-store  extra, DIDSA_STORAGE=on: server projects.
+#   session-hub    extra, DIDSA_SESSIONS=on: live sessions.
+#   browser-relay  extra, DIDSA_BROWSER=on: web pages in VR.
+#
+# Separate containers on purpose: this runs on a 4 GB Raspberry Pi, where a browser tab must never starve the geometry solver, a CAD update must
+# not interrupt a save or end a live session, and each can be rebuilt alone.
+#
+# The extras still publish their old ports (8100, 8200, 8300) for devices that already use those addresses.
 
 services:
-  cad-backend:
-    build: ./backend
+  # Stops the start, with a reason in `docker compose logs check-settings`, if .env would leave an extra off without a word.
+  check-settings:
+    build: ./front-door
+    command: ["sh", "/usr/local/bin/check-settings.sh"]
+    network_mode: none
+    environment:
+      - DIDSA_STORAGE=${DIDSA_STORAGE:-}
+      - DIDSA_SESSIONS=${DIDSA_SESSIONS:-}
+      - DIDSA_BROWSER=${DIDSA_BROWSER:-}
+      - COMPOSE_PROFILES=${COMPOSE_PROFILES:-}
+    restart: "no"
+
+  front-door:
+    build: ./front-door
     ports:
       - "8000:8000"
+    depends_on:
+      check-settings:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  cad-backend:
+    build:
+      context: ./backend
+      args:
+        WITH_SLICER: ${WITH_SLICER:-1}
+    # So that `up cad-backend` alone, which the guides have always said, still answers on port 8000.
+    depends_on:
+      - front-door
     environment:
       - CAD_API_KEY=${CAD_API_KEY:?set CAD_API_KEY before starting}
+      # Which extras are on, so /health can name their paths.
+      - DIDSA_STORAGE=${DIDSA_STORAGE:-}
+      - DIDSA_SESSIONS=${DIDSA_SESSIONS:-}
+      - DIDSA_BROWSER=${DIDSA_BROWSER:-}
       # Optional: the project store's public address (never its key), advertised in this backend's /health so clients find it.
       - PROJECT_STORE_URL=${PROJECT_STORE_URL:-}
       # Optional: the session hub's public wss:// address (never its key), advertised the same way (docs/live-sessions-scope.md).
@@ -33,11 +56,12 @@ services:
     restart: unless-stopped
 
   browser-relay:
+    profiles: ["browser-${DIDSA_BROWSER:-off}"]
     build: ./browser-relay
     ports:
       - "8100:8100"
     environment:
-      - BROWSER_RELAY_API_KEY=${BROWSER_RELAY_API_KEY:?set BROWSER_RELAY_API_KEY before starting}
+      - BROWSER_RELAY_API_KEY=${BROWSER_RELAY_API_KEY:-${CAD_API_KEY:?set CAD_API_KEY before starting}}
       - BROWSER_RELAY_MAX_SESSIONS=${BROWSER_RELAY_MAX_SESSIONS:-2}
     # Chromium needs more than the container-default shared-memory size to
     # avoid crashing mid-render (the classic Docker+Chrome /dev/shm issue);
@@ -52,15 +76,15 @@ services:
     cpus: 1.0
     restart: unless-stopped
 
-  # The project store (project-store/README.md): server projects as plain files with versions. Its own container for the reasons the
-  # relay has one (a long upload must never compete with OCCT for the Pi's 4 GB; restart or rebuild either alone) and because the
-  # backend must stay stateless: it never reads or writes a project file. Its own key, deliberately not CAD_API_KEY. ONE worker.
+  # The project store (project-store/README.md): server projects as plain files with versions. Its own container for the reasons above, and
+  # because the backend must stay stateless: it never reads or writes a project file. ONE worker.
   project-store:
+    profiles: ["storage-${DIDSA_STORAGE:-off}"]
     build: ./project-store
     ports:
       - "8200:8200"
     environment:
-      - PROJECT_STORE_API_KEY=${PROJECT_STORE_API_KEY:?set PROJECT_STORE_API_KEY before starting}
+      - PROJECT_STORE_API_KEY=${PROJECT_STORE_API_KEY:-${CAD_API_KEY:?set CAD_API_KEY before starting}}
     # The projects. Point this at an SSD (not the SD card) or a synced Drive / NAS folder, and back it up: it is the only server copy.
     volumes:
       - ${PROJECT_STORE_ROOT:-./project-store-data}:/data
@@ -70,16 +94,20 @@ services:
     restart: unless-stopped
 
   # The live-session hub (session-hub/README.md, docs/live-sessions-scope.md): rooms, presence, the presenter's state stream and
-  # voice frames for design reviews. Its own container and key (LS-1): no geometry, no files, no keys pass through it, and a hub
-  # restart ends sessions without touching any document. ONE worker: rooms live in memory.
+  # voice frames for design reviews. No geometry, no files, no keys pass through it, and a hub restart ends sessions without touching
+  # any document. ONE worker: rooms live in memory.
   session-hub:
+    profiles: ["sessions-${DIDSA_SESSIONS:-off}"]
     build: ./session-hub
     ports:
       - "8300:8300"
     environment:
-      - SESSION_HUB_API_KEY=${SESSION_HUB_API_KEY:?set SESSION_HUB_API_KEY before starting}
+      - SESSION_HUB_API_KEY=${SESSION_HUB_API_KEY:-${CAD_API_KEY:?set CAD_API_KEY before starting}}
       # Optional: this hub's public wss:// address, so the join QR code carries it.
       - SESSION_HUB_PUBLIC_URL=${SESSION_HUB_PUBLIC_URL:-}
+      # Through the front door every device arrives from the front door's address; the hub then takes the one it forwards, so that one
+      # device's wrong join codes do not block everyone.
+      - SESSION_HUB_FRONT_DOOR=front-door
     # A starting point for measurement on the real Pi, not derived from a load test.
     mem_limit: "256m"
     cpus: 0.5

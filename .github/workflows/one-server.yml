@@ -1,0 +1,110 @@
+name: One server - front door and extras
+
+# docs/one-server-scope.md: docker-compose.example.yml, the front door and the services behind it, started for real and tried through port 8000.
+
+on:
+  push:
+    branches:
+      - "**"
+    paths:
+      - "docker-compose.example.yml"
+      - ".env.example"
+      - "front-door/**"
+      - "backend/Dockerfile"
+      - "backend/environment.yml"
+      - "backend/app/main.py"
+      - "backend/app/auth.py"
+      - "project-store/**"
+      - "session-hub/**"
+      - "browser-relay/**"
+      - ".github/workflows/one-server.yml"
+  pull_request:
+    paths:
+      - "docker-compose.example.yml"
+      - ".env.example"
+      - "front-door/**"
+      - "backend/Dockerfile"
+      - "backend/environment.yml"
+      - "backend/app/main.py"
+      - "backend/app/auth.py"
+      - "project-store/**"
+      - "session-hub/**"
+      - "browser-relay/**"
+      - ".github/workflows/one-server.yml"
+
+jobs:
+  stack:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Both on native runners (see backend-verify.yml for why not under emulation).
+        runs-on: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runs-on }}
+    env:
+      STACK_URL: http://localhost:8000
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - run: pip install pytest "websockets==13.*"
+
+      - name: What each kind of .env selects
+        run: python -m pytest front-door/tests/test_compose.py -v
+
+      - name: The Caddyfile is accepted
+        run: |
+          docker build -t didsa-front-door front-door
+          docker run --rm didsa-front-door caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+      # The set-up the guide gave before the front door: four keys, the CAD backend started by name. The slicer is left out of the image (WITH_SLICER=0):
+      # backend-verify.yml tests it, and nothing here needs it.
+      - name: Four keys, the CAD backend alone
+        env:
+          COMPOSE_FILE: docker-compose.example.yml
+          CAD_KEY: ci-cad-key
+          STACK_EXTRAS: ""
+        run: |
+          printf 'CAD_API_KEY=ci-cad-key\nBROWSER_RELAY_API_KEY=ci-browser-key\nPROJECT_STORE_API_KEY=ci-store-key\nSESSION_HUB_API_KEY=ci-hub-key\nWITH_SLICER=0\n' > .env
+          docker compose -f docker-compose.example.yml up -d --build cad-backend
+          python -m pytest front-door/tests/test_stack.py -v -rs
+
+      - name: Four keys, storage and live sessions switched on
+        env:
+          COMPOSE_FILE: docker-compose.example.yml
+          CAD_KEY: ci-cad-key
+          STORE_KEY: ci-store-key
+          HUB_KEY: ci-hub-key
+          STACK_EXTRAS: "store sessions"
+        run: |
+          printf 'DIDSA_STORAGE=on\nDIDSA_SESSIONS=on\nCOMPOSE_PROFILES=storage-on,sessions-on\n' >> .env
+          docker compose up -d --build
+          python -m pytest front-door/tests/test_stack.py -v -rs
+
+      - name: A switch that does not say "on" stops the start, and says why
+        env:
+          COMPOSE_FILE: docker-compose.example.yml
+        run: |
+          sed -i 's/^DIDSA_STORAGE=on/DIDSA_STORAGE=yes/' .env
+          if docker compose up -d; then echo "up should have failed"; exit 1; fi
+          docker compose logs check-settings | tee /dev/stderr | grep -q "DIDSA_STORAGE=yes does not turn it on"
+          docker compose down
+
+      - name: One key, from .env.example, every extra on
+        env:
+          CAD_KEY: ci-one-key
+          STACK_EXTRAS: "store sessions browser"
+        run: |
+          cp .env.example .env
+          sed -i 's/^CAD_API_KEY=.*/CAD_API_KEY=ci-one-key/; s/^#DIDSA_\(STORAGE\|SESSIONS\|BROWSER\)=on/DIDSA_\1=on/; s/^#WITH_SLICER=0/WITH_SLICER=0/' .env
+          cat .env
+          docker compose up -d --build
+          python -m pytest front-door/tests/test_stack.py -v -rs
+
+      - name: Logs
+        if: failure()
+        run: |
+          docker compose -f docker-compose.example.yml --profile '*' ps -a || true
+          docker compose -f docker-compose.example.yml --profile '*' logs --tail 100 || true
