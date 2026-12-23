@@ -129,6 +129,10 @@ class GcodeReader {
   double _x = 0, _y = 0, _z = 0, _e = 0;
   bool _xKnown = false, _yKnown = false;
   bool _xyzAbsolute = true, _eAbsolute = true;
+
+  /// The file has said with M82 or M83 how it counts the extruder. G90 and G91 then leave that alone, as Klipper and RepRapFirmware do.
+  /// Marlin does not, but a file for Marlin says it again after them.
+  bool _eSaid = false;
   double _scale = 1;
   LineKind _kind = LineKind.other;
 
@@ -265,17 +269,15 @@ class GcodeReader {
           _scale = 1;
         case 28:
           _home(b, at, to);
-        case 90:
-          _xyzAbsolute = _eAbsolute = true;
-        case 91:
-          _xyzAbsolute = _eAbsolute = false;
+        case 90 || 91:
+          _xyzAbsolute = number == 90;
+          if (!_eSaid) _eAbsolute = _xyzAbsolute;
         case 92:
           _set(b, at, to);
       }
-    } else if (number == 82) {
-      _eAbsolute = true;
-    } else if (number == 83) {
-      _eAbsolute = false;
+    } else if (number == 82 || number == 83) {
+      _eAbsolute = number == 82;
+      _eSaid = true;
     }
   }
 
@@ -350,7 +352,7 @@ class GcodeReader {
     if (x || all) _xKnown = false;
     if (y || all) _yKnown = false;
     if (z || all) _z = 0;
-    _open = false;
+    _close();
   }
 
   void _set(Uint8List b, int at, int to) {
@@ -477,7 +479,7 @@ class GcodeReader {
       _layerZ
         ..length = 1
         ..[0] = double.nan;
-      _open = false;
+      _close();
       return;
     }
     _newLayer(double.nan);
@@ -498,7 +500,8 @@ class GcodeReader {
   }
 
   void _newLayer(double z) {
-    _open = false;
+    // Not even a line that was left out goes on into the next layer.
+    _close();
     if (_layerZ.length >= kMostLayers) return;
     _firstRun.add(_runs);
     _layerZ.add(z);

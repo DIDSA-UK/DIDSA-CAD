@@ -161,6 +161,13 @@ void main() {
     });
   });
 
+  test('once the file has said how it counts the extruder, a lift in between does not change it', () {
+    // As a layer change of a Klipper printer's own may: no M83 after its G90.
+    final data = _read('M83\n;LAYER_CHANGE\nG1 X0 Y0 Z0.2\n;TYPE:Outer wall\nG1 X10 E.5\nG91\nG1 Z1\nG90\nG1 X10 Y10 E.5\nG1 X0 E.5\n');
+    expect(_printed(data, 0).expand((r) => r.$2), contains((0.0, 10.0)));
+    expect(_runs(data, 0).where((r) => r.$1 == LineKind.travel), isEmpty);
+  });
+
   test('moves that count from where the printer is, inches, and home', () {
     final data = _read('M83\nG90\nG1 X10 Y10\nG91\nM83\n;TYPE:Outer wall\nG1 X5 E1\nG90\nM83\nG20\nG1 X1 Y1 E1\nG21\nG28 X\nG1 X40\nG1 X50 E1\n');
     final lines = [for (final run in _printed(data, 0)) [for (final p in run.$2) ((p.$1 * 100).round() / 100, (p.$2 * 100).round() / 100)]];
@@ -260,6 +267,17 @@ void main() {
       expect(data.points.length, lessThan(whole.points.length));
     });
 
+    test('a line left out does not take the layers after it with it', () {
+      // A spiral: each layer goes on from where the one before ended.
+      final text = StringBuffer('M83\nG1 X0 Y0\n');
+      for (var i = 0; i < 4000; i++) {
+        text.writeln(';LAYER_CHANGE\n;TYPE:Outer wall\nG1 X${i.isEven ? 100 : 0} Y0 E1');
+      }
+      final data = _read(text.toString(), mostPoints: 1000);
+      expect(data.layers, 4000);
+      expect(data.firstRun[4000] - data.firstRun[3900], greaterThan(0));
+    });
+
     test('one line longer than the limit, and a limit of almost nothing, still come to an end', () {
       expect(_read(madeUpRings(layers: 1, corners: 20000, radius: 90), mostPoints: 100).points.length ~/ 2, lessThanOrEqualTo(100));
       expect(_read(text, mostPoints: 4).layers, 30);
@@ -277,6 +295,15 @@ void main() {
   });
 
   group('what is shown', () {
+    test('a very dense layer is thinned by what is drawn of it, and no more', () {
+      final data = _read(madeUpBracket(layers: 4));
+      final all = LineKind.values.toSet(), printed = all.difference({LineKind.travel});
+      expect(oneRunIn(data, 2, all), 1);
+      final lines = oneRunIn(data, 2, printed, most: 1), withTravel = oneRunIn(data, 2, all, most: 1);
+      expect(withTravel, greaterThan(lines));
+      expect(oneRunIn(data, 2, printed, most: lines), 1);
+    });
+
     test('the top layer at first, then any, never outside the print', () {
       final view = LayerView('job')..ready(_read(madeUpBracket(layers: 30)));
       var told = 0;

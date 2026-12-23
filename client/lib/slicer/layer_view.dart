@@ -112,6 +112,15 @@ class LayerView extends ChangeNotifier {
   }
 }
 
+/// When a layer has more lines to draw than [most], only one run in this many is drawn. Only what is [shown] counts.
+int oneRunIn(GcodeLayers data, int layer, Set<LineKind> shown, {int most = kMostLinesShown}) {
+  var count = 0;
+  for (var r = data.firstRun[layer]; r < data.firstRun[layer + 1]; r++) {
+    if (shown.contains(LineKind.values[data.runKind[r]])) count += data.runStart[r + 1] - data.runStart[r] - 1;
+  }
+  return math.max(1, (count / most).ceil());
+}
+
 /// Draws a [LayerView] on the plate. Kept by the view that paints, for its buffers.
 class LayerPainting {
   final Map<LineKind, _Lines> _lines = {for (final kind in LineKind.values) kind: _Lines()};
@@ -145,11 +154,7 @@ class LayerPainting {
       lines.clear();
     }
     final shown = {...view.kinds, if (view.travel) LineKind.travel};
-    var count = 0;
-    for (var r = data.firstRun[view.layer]; r < data.firstRun[view.layer + 1]; r++) {
-      count += data.runStart[r + 1] - data.runStart[r] - 1;
-    }
-    _gather(data, view.layer, to, shown, math.max(1, (count / kMostLinesShown).ceil()), 0);
+    _gather(data, view.layer, to, shown, oneRunIn(data, view.layer, shown), 0);
     // Travel underneath, and the outer walls, which give the shape, on top.
     for (final kind in [LineKind.travel, ...LineKind.values.reversed.where((k) => k != LineKind.travel)]) {
       if (!shown.contains(kind)) continue;
@@ -162,7 +167,7 @@ class LayerPainting {
     ..strokeCap = StrokeCap.round
     ..strokeWidth = width;
 
-  /// Adds one layer's lines: one run in [every], and of each run the points at least [apart] pixels from each other, and its last.
+  /// Adds one layer's lines: all of the outer walls, which give the shape, one other run in [every], and of each run the points at least [apart] pixels from each other, and its last.
   void _gather(GcodeLayers data, int layer, _Projection to, Set<LineKind> kinds, int every, double apart) {
     final near = apart * apart;
     final m = to.m, z = data.z[layer];
@@ -173,7 +178,7 @@ class LayerPainting {
     var run = 0;
     for (var r = data.firstRun[layer]; r < data.firstRun[layer + 1]; r++) {
       final kind = LineKind.values[data.runKind[r]];
-      if (!kinds.contains(kind) || run++ % every != 0) continue;
+      if (!kinds.contains(kind) || (kind != LineKind.outerWall && run++ % every != 0)) continue;
       final start = data.runStart[r], end = data.runStart[r + 1];
       final lines = _lines[kind]!..room(4 * (end - start));
       final out = lines.buffer;

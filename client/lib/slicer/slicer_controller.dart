@@ -1874,9 +1874,10 @@ class SlicerController extends ChangeNotifier {
     saving = true;
     plate.problem = null;
     _notify();
-    // Sharing moves the file away, so the layers are read first.
-    await _reading;
     final file = await _printFile(plate);
+    // Sharing moves the file away, so whatever is reading it finishes first. Asked for after the file: the layers may have been asked
+    // for while it was on its way.
+    await _reading;
     saving = false;
     _notify();
     return _disposed || plate != _plate || job != plate.jobId || what != _whatIsShown ? null : file;
@@ -1972,23 +1973,34 @@ class SlicerController extends ChangeNotifier {
     _reading = over.future;
     try {
       await before;
-      if (_layers != view) return;
-      final file = await _printFile(plate);
-      if (_disposed || _layers != view) return _notify();
-      if (file == null) {
-        view.fail(plate.problem?.message ?? "The print file couldn't be fetched.");
+      if (_disposed || _layers != view) return;
+      // The visit before this one may have just read it.
+      if (_lastRead case (job: final last, :final data) when last == job) {
+        view.ready(data);
         return _notify();
       }
-      try {
-        final data = await _readLayers(file.path);
-        if (_disposed || _layers != view) return;
-        _lastRead = (job: job, data: data);
-        view.ready(data);
-      } catch (error) {
-        // Such as a file that does not fit in this device's memory.
-        view.fail("This device couldn't read the print file: $error");
+      // Twice at most: sharing can move the file away before it is opened, and it is then fetched again.
+      for (var again = true;; again = false) {
+        final file = await _printFile(plate);
+        if (_disposed || _layers != view) return _notify();
+        if (file == null) {
+          view.fail(plate.problem?.message ?? "The print file couldn't be fetched.");
+          return _notify();
+        }
+        try {
+          final data = await _readLayers(file.path);
+          if (_disposed) return;
+          // Kept also when this visit is over: the next one needs no reading.
+          _lastRead = (job: job, data: data);
+          if (_layers != view) return;
+          view.ready(data);
+        } catch (error) {
+          if (again && !await file.exists()) continue;
+          // Such as a file that does not fit in this device's memory.
+          view.fail("This device couldn't read the print file: $error");
+        }
+        return _notify();
       }
-      _notify();
     } finally {
       over.complete();
       if (_reading == over.future) _reading = null;

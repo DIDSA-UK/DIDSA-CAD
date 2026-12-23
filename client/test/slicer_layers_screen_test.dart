@@ -22,6 +22,7 @@ const _phone = Size(400, 860);
 const _pc = Size(1280, 800);
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late Directory folder;
   late FakeSlicer server;
   late SlicerController slicer;
@@ -114,6 +115,29 @@ void main() {
   }
 
   String number(WidgetTester tester) => tester.widget<Text>(find.descendant(of: key('layer-number'), matching: find.byType(Text))).data!;
+
+  test('layers asked for while a file is on its way to be shared are read before it is moved', () async {
+    await useFakeServer();
+    slicer = controllerFor(server, folder);
+    await slicer.start();
+    final model = File('${folder.path}/bracket.stl')..writeAsBytesSync(boxStl(30, 20, 10));
+    await slicer.openFile(path: model.path, name: 'bracket.stl', extension: 'stl', askUnit: (_) async => null);
+    await slicer.slice();
+    final wait = Completer<void>();
+    server.hold['GET /jobs/*/gcode'] = wait.future;
+    // Share: as the screen does, the file is taken away as soon as it arrives.
+    final sharing = slicer.fetchFile().then((file) => file!.rename('${folder.path}/shared.gcode'));
+    final looking = slicer.showLayers();
+    wait.complete();
+    final moved = await sharing;
+    await looking;
+    expect(slicer.layers!.problem, isNull);
+    expect(slicer.layers!.data!.layers, 40);
+    expect(moved.existsSync(), isTrue);
+    expect(fetches(), 1);
+    slicer.dispose();
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+  });
 
   testWidgets('the layers, their legend and the slider, and back to the plate', (tester) async {
     await sliced(tester);
@@ -222,6 +246,36 @@ void main() {
     wait.complete();
     await until(tester, () => saved.isNotEmpty && slicer.layers?.data != null);
     expect(fetches(), 1);
+    await close(tester);
+  });
+
+  testWidgets('a file moved away before it could be opened is fetched again', (tester) async {
+    var reads = 0;
+    await sliced(tester, reader: (path) async {
+      if (reads++ == 0) File(path).deleteSync();
+      return readGcodeSync(path);
+    });
+    await open(tester);
+    expect(slicer.layers!.data, isNotNull);
+    expect((reads, fetches()), (2, 2));
+    await close(tester);
+  });
+
+  testWidgets('gone back while a file is read, and there again: it is read once', (tester) async {
+    final wait = Completer<void>();
+    var reads = 0;
+    await sliced(tester, reader: (path) async {
+      reads++;
+      await wait.future;
+      return readGcodeSync(path);
+    });
+    await tap(tester, 'see-layers');
+    await until(tester, () => reads == 1);
+    await tap(tester, 'back-to-plate');
+    await tap(tester, 'see-layers');
+    wait.complete();
+    await until(tester, () => slicer.layers?.data != null);
+    expect(reads, 1);
     await close(tester);
   });
 
