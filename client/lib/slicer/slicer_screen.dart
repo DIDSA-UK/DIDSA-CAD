@@ -22,6 +22,7 @@ import 'incoming.dart';
 import 'part_placement.dart';
 import 'parts_list.dart';
 import 'plate_geometry.dart';
+import 'plate_layout.dart' show kLargestScale, kSmallestScale;
 import 'plate_view.dart';
 import 'print_warnings.dart';
 import 'recent_prints.dart';

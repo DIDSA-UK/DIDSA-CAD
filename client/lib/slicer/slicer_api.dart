@@ -427,8 +427,9 @@ class SlicerApi {
 
   Future<SlicerInfo> info() async => _read(await _send('GET', _uri('/info')), (json) => SlicerInfo.fromJson(json as Map<String, dynamic>));
 
+  /// After a restart the server reads every maker's files for this first: 3 s on a PC, so perhaps longer than [timeout] on a small one.
   Future<List<PrinterSummary>> printers() async => _read(
-        await _send('GET', _uri('/printers')),
+        await _send('GET', _uri('/printers'), within: timeout * 3),
         (json) => [for (final p in json as List) PrinterSummary.fromJson(p as Map<String, dynamic>)],
       );
 
