@@ -34,6 +34,16 @@ class FakeSlicer {
   };
 
   bool installed = true;
+  List<String> features = ['slicer', kSendFeature];
+
+  /// The most plastic a second, as the defaults give it. Null: an older server.
+  double? maxFlow = 12;
+
+  /// The answer to `/orient`.
+  List<Map<String, dynamic>> waysUp = [];
+
+  /// What a slice of an order comes to, instead of [seconds] and [supportsNeeded].
+  ({int seconds, bool supportsNeeded}) Function(Map<String, dynamic> order)? sliced;
   bool supportsNeeded = false;
   String check = 'passed';
   int seconds = 9600;
@@ -80,6 +90,8 @@ class FakeSlicer {
   http.Response _answer(http.Request request, String path) {
     final parts = path.split('/').skip(1).toList();
     switch ((request.method, parts.first)) {
+      case ('GET', 'health'):
+        return json({'status': 'ok', 'api_features': features});
       case ('GET', 'info'):
         return json({'available': installed, 'engine': 'OrcaSlicer', 'version': '9.9.9', 'licence': 'AGPL-3.0', 'source_url': 'https://example.test/orca/9.9.9'});
       case ('GET', 'printers') when parts.length == 1:
@@ -103,12 +115,16 @@ class FakeSlicer {
           },
           'wall_line_mm': 0.42,
           'filament_g_cm3': 1.24,
+          if (maxFlow != null) 'max_flow_mm3_s': maxFlow,
         });
       case ('POST', 'models'):
         models.add(request.bodyBytes);
         final id = 'model-${models.length}';
         knownModels.add(id);
         return json({'model_id': id, 'triangles': 12, 'size_mm': [1, 1, 1], 'closed': true});
+      case ('POST', 'orient'):
+        if (!knownModels.contains((jsonDecode(request.body) as Map)['model_id'])) return refusal('model_expired', message: 'Gone.', status: 404);
+        return json({'candidates': waysUp});
       case ('POST', 'jobs'):
         final order = jsonDecode(request.body) as Map<String, dynamic>;
         for (final item in order['items'] as List) {
@@ -119,10 +135,11 @@ class FakeSlicer {
       case ('GET', 'jobs') when parts.length == 2:
         final asked = _asked[parts[1]] = (_asked[parts[1]] ?? 0) + 1;
         if (asked <= runsFor) return json({'state': asked == 1 ? 'queued' : 'running', 'error': null, 'result': null});
+        final came = sliced?.call(orders[int.parse(parts[1].split('-').last) - 1]) ?? (seconds: seconds, supportsNeeded: supportsNeeded);
         return json({
           'state': 'done',
           'error': null,
-          'result': {'seconds': seconds, 'grams': 20.0, 'filament_mm': 6000.0, 'layers': 100, 'gcode_bytes': gcode.length, 'supports_needed': supportsNeeded, 'check': check},
+          'result': {'seconds': came.seconds, 'grams': 20.0, 'filament_mm': 6000.0, 'layers': 100, 'gcode_bytes': gcode.length, 'supports_needed': came.supportsNeeded, 'check': check},
         });
       case ('GET', 'jobs'):
         return http.Response.bytes(gcode, 200);

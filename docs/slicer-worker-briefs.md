@@ -11,7 +11,7 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **A** | Orca inside the backend, and its API | Strongest, high | Native program, new image base, safety code, an API everyone else uses | DIDSA-CAD | Documents merged | Merged, #496 (23 Dec 2026) |
 | **B1** | Slicer tile and screen, one part on the plate, save, About and credits | Strongest, high | New screen and a new 3D view | DIDSA-CAD | A merged | Merged, #500 (23 Dec 2026) |
 | **B2** | Moving, turning and laying the part flat | Strongest, medium | Touch controls: feel and edge cases | DIDSA-CAD | B1 merged | Merged, #506 (23 Dec 2026) |
-| **C1** | Warnings, and better ways up | Strongest, medium | Rules in one table, but judgement in the wording | DIDSA-CAD | B2 and D1 merged | Started 23 Dec 2026 |
+| **C1** | Warnings, and better ways up | Strongest, medium | Rules in one table, but judgement in the wording | DIDSA-CAD | B2 and D1 merged | Built 23 Dec 2026, PR_LINK |
 | **C2** | The print time slider | Strongest, high | Background slicing on a server other people use | DIDSA-CAD | C1 merged | Not started |
 | **E** | One address, one key (server side) | Mid-tier, high | The design is settled and tried; it handles keys, so careful | DIDSA-CAD | A merged (both change the set-up files and `/health`) | Built, #498. What H needs: `docs/one-server-scope.md` section 4, "As built" |
 | **D1** | Server side of Send to slicer: chosen bodies, Arrange, best way up, overlaps | Strongest, high | Reads CAD solids, adds to the shared API | DIDSA-CAD | A merged | Merged, #499 (23 Dec 2026) |
@@ -94,6 +94,17 @@ out lumpy in the first print; damp filament or this speed, not known which.
 - **A result belongs to where the parts stood when Slice was tapped,** and `supportsNeeded` to which way up they were.
 - Overlap between parts, resizing and mirroring are not there. Lay flat takes `tilt` to be a pure rotation.
 
+**Built by C1,** 23 Dec 2026, for C2, D2 and G:
+
+- **`printWarnings()`** (`print_warnings.dart`) takes any settings, not only those on the screen, so the time slider can ask about each stop. The worst comes first. Every limit is in `WarningLimits`, at the top.
+- **A profile's own settings never warn.** Rules compare with the profile, since 151 of 381 printers' own speeds ask for more plastic than their PLA allows, and 33 start on a layer over 65% or under 25% of the nozzle.
+- **Orca slows down by itself** to the filament's largest flow: on the Ender with 0.2 mm layers, asking for 300 mm/s gives 150. Beyond that a higher speed changes only the outer lines, so C2's ladders gain almost nothing there.
+- **`SliceRunner`** (`slice_runner.dart`) does one slice from sending the model to the result, and can be stopped at any moment. Use it for slices in the background. **`WaysUpSearch`** (`ways_up.dart`) shows how: one job at a time, and every job it does not
+  hand over is dropped on the server.
+- **An undo step can hold the supports setting** as well as where the parts stood, because choosing a way up can change both.
+- **With several parts,** Best way up works on the selected one alone, and its result is not used as the plate's. D2 must then check for overlaps after a way up is chosen.
+- **For G:** leaving supports out of small sideways holes, and keeping supports off the part itself, need new settings in the API. C1 did not add them.
+
 **Ready-made pieces:** `backend/tests/data/slicer/bracket.stl` is the test bracket (60 x 40 x 40 mm, 1,070 triangles, has an overhang). `backend/install_orca.sh` installs Orca on an Ubuntu 24.04 cloud session. Supports off: 1 h 38, 15.2 g.
 Supports on: 2 h 40, 19.3 g.
 
@@ -109,7 +120,7 @@ Every `id` is safe to put in an address as it is (Orca's own names have spaces, 
 | `GET /slicer/printers` | `[{id, maker, name, nozzle_mm, checked}]`. `checked: false` means its start code hides steps we cannot check: it does not home or wait for the nozzle itself, or it also calls a macro (509 of 989) **(A)**. |
 | `GET /slicer/printers/{id}` | `{id, maker, name, nozzle_mm, outline: [[x,y]...], excluded: [[[x,y]...]...], height_mm, max_nozzle_c, max_bed_c, limits_confirmed, qualities: [{id, name, layer_height_mm}], default_quality}` |
 | `GET /slicer/printers/{id}/filaments` | `[{id, name, type, nozzle_low_c, nozzle_high_c}]`, only those within the printer's limits |
-| `GET /slicer/defaults?printer=&filament=&quality=` | `{settings: {...every setting below}, wall_line_mm, filament_g_cm3}` |
+| `GET /slicer/defaults?printer=&filament=&quality=` | `{settings: {...every setting below}, wall_line_mm, filament_g_cm3, max_flow_mm3_s}`. The last is the most plastic a second the filament's profile allows, or null **(C1)**. An older server leaves it out. |
 | `POST /slicer/models` | Body: a raw STL in millimetres. Answer: `{model_id, triangles, size_mm: [x,y,z], closed}`. Kept in a temporary folder for an hour after last use. 404 afterwards: send it again. Up to 200 MB (about 4 million triangles), otherwise `too_large`. Text STL is read too **(A)**. |
 | `POST /slicer/jobs` | `{printer, filament, quality, settings, items: [{model_id, matrix}]}` gives `{job_id}`. `matrix`: 12 numbers, the first three rows of a 4x4, row by row, from model to plate millimetres. The part must stand on the plate (lowest point at 0, within 0.05 mm) **(A)**: Orca would drop it there by itself. Settings left out take their defaults. Up to 50 parts. |
 | `GET /slicer/jobs/{id}` | `{state: queued\|running\|done\|failed\|cancelled, error, result}`. `result`: `{seconds, grams, filament_mm, layers, gcode_bytes, supports_needed, check: passed\|partial}`. `partial` also comes from some printers with `checked: true` whose own code moves beside the plate **(A)**. |
@@ -575,7 +586,8 @@ merged or is stuck.
 | Question | What we do meanwhile |
 |---|---|
 | Does the Ender's own manual give a highest nozzle and bed temperature? A used a seller's sheet, not Creality's own page. | Keep A's limits |
-| Are the warnings' limits fair (session C)? They come from published guidance and one print. | One table, marked provisional |
+| Are the warnings' limits fair (C1)? Most are our guesses: `WarningLimits`, at the top of `client/lib/slicer/print_warnings.dart`. Speed warns from 1.3 times the profile's, and is red from 2.5 times. | One table, marked provisional |
+| Which of your printers have a box round them? ABS, ASA, nylon and PC are red only on the Ender, which we know is open; elsewhere the app says "if your printer is open" (C1). | Keep it |
 | Bodies hidden in the 3D view are sent to the slicer too, as in every export (D1). Should the app leave them unticked? | D2 leaves them unticked, with a way to tick them |
 | After moving to another server, the headset code still carries the old server's storage address and its key, with a warning on screen (H1). Leave it out instead? | Included, with the warning |
 | Do 15 degree steps, and the pull towards the middle (up to 3 mm), feel right in the hand (B2)? Needs your phone. | Keep them |

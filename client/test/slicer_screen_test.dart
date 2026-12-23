@@ -197,12 +197,14 @@ void main() {
     await openPart(tester);
     await slice(tester);
     expect(find.text('Needed, off'), findsOneWidget);
+    expect(find.descendant(of: key('worst-warning'), matching: find.text('Likely to fail: supports needed')), findsOneWidget);
     await tester.ensureVisible(find.text('Turn on'));
     await tester.pump();
     await tester.tap(find.text('Turn on'));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Needed, on'), findsOneWidget);
-    expect(key('supports-needed'), findsNothing);
+    expect(key('warning-supports-needed'), findsNothing);
+    expect(key('worst-warning'), findsNothing);
     expect(key('out-of-date'), findsOneWidget);
     expect(key('finish-time'), findsNothing);
     expect(enabled(tester, 'save'), isFalse);
@@ -210,6 +212,123 @@ void main() {
     await slice(tester);
     expect(key('out-of-date'), findsNothing);
     expect(enabled(tester, 'save'), isTrue);
+    await close(tester);
+  });
+
+  testWidgets('a red warning: Save asks first, Go back saves nothing, Print anyway saves', (tester) async {
+    server.supportsNeeded = true;
+    await show(tester);
+    await openPart(tester);
+    await slice(tester);
+    for (final button in ['save', 'share']) {
+      saved.clear();
+      await tap(tester, button);
+      expect(find.descendant(of: key('print-anyway'), matching: find.textContaining('nothing under it')), findsOneWidget);
+      await tap(tester, 'print-anyway-no');
+      expect(key('print-anyway'), findsNothing);
+      expect(server.calls.where((c) => c.endsWith('/gcode')), hasLength(button == 'save' ? 0 : 1));
+      await tap(tester, button);
+      await tap(tester, 'print-anyway-yes');
+      await until(tester, () => saved.isNotEmpty && key('after-save').evaluate().isNotEmpty);
+      await tester.tap(find.text('OK'));
+      await tester.pump(const Duration(seconds: 1));
+    }
+    await close(tester);
+  });
+
+  testWidgets('orange and yellow: the settings are marked, all are a tap away with their fixes, and Save does not ask', (tester) async {
+    await show(tester);
+    await openPart(tester);
+    slicer.setSettings({SettingName.walls: 1, SettingName.layerHeight: 0.28});
+    await slice(tester);
+    expect(find.text('Weaker or fussy: only one wall, and 1 more'), findsOneWidget);
+    Finder mark(String name, IconData icon) => find.descendant(of: key('setting-$name'), matching: find.byIcon(icon));
+    expect(mark(SettingName.walls, Icons.warning_amber), findsOneWidget);
+    expect(mark(SettingName.layerHeight, Icons.info_outline), findsOneWidget);
+    expect(mark(SettingName.infill, Icons.warning_amber), findsNothing);
+    await tap(tester, 'worst-warning');
+    expect(key('listed-one-wall'), findsOneWidget);
+    expect(key('listed-thick-layers'), findsOneWidget);
+    await tap(tester, 'fix-one-wall');
+    expect(slicer.setting(SettingName.walls), 3);
+    expect(key('listed-one-wall'), findsNothing);
+    await tap(tester, 'fix-thick-layers');
+    expect(find.text('Nothing to warn about now.'), findsOneWidget);
+    await tap(tester, 'warnings-close');
+    expect(key('worst-warning'), findsNothing);
+    slicer.setSetting(SettingName.walls, 1);
+    await tester.pump();
+    await slice(tester);
+    await tap(tester, 'save');
+    await until(tester, () => saved.isNotEmpty && key('after-save').evaluate().isNotEmpty);
+    await close(tester);
+  });
+
+  /// The box on its front side, and on its left one.
+  final ways = [
+    {'matrix': [1, 0, 0, 85, 0, 0, 1, 95, 0, -1, 0, 20], 'note': 'On its largest flat face'},
+    {'matrix': [0, 0, -1, 105, 0, 1, 0, 90, 1, 0, 0, 0], 'note': 'On another flat face'},
+  ];
+  double side(Map<String, dynamic> order) => (((order['items'] as List).single as Map)['matrix'] as List)[8].toDouble() as double;
+
+  for (final (label, size) in [('phone', _phone), ('PC', _pc)]) {
+    testWidgets('$label: ways up side by side, and picking one', (tester) async {
+      server
+        ..waysUp = ways
+        ..sliced = (order) => side(order) == 1 ? (seconds: 3600, supportsNeeded: false) : (seconds: 7200, supportsNeeded: (order['settings'] as Map)['supports'] == 'off');
+      await show(tester, size: size);
+      await openPart(tester);
+      if (size == _phone) slicer.select(slicer.parts.single);
+      await tester.pump();
+      await tap(tester, 'best-way-up');
+      await until(tester, () => key('ways-up-verdict').evaluate().isNotEmpty);
+      Finder on(int card, String text) => find.descendant(of: key('way-up-$card'), matching: find.text(text));
+      expect(on(0, 'How it stands now'), findsOneWidget);
+      expect(on(0, 'With supports'), findsOneWidget);
+      expect(on(1, '2 h'), findsOneWidget);
+      expect(on(2, '1 h'), findsOneWidget);
+      expect(on(2, 'No supports'), findsOneWidget);
+      expect(find.text('Fastest'), findsOneWidget);
+      expect(on(2, 'Fastest'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tap(tester, 'way-up-2');
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(key('ways-up'), findsNothing);
+      expect(slicer.parts.single.topMm, closeTo(30, 1e-4));
+      expect(find.text('1 h'), findsOneWidget, reason: 'its result is the result');
+      expect(enabled(tester, 'save'), isTrue);
+      await close(tester);
+    });
+  }
+
+  testWidgets('ways up: closed half way it stops; with the queue full it says so and can go on; none is offered by an older server', (tester) async {
+    server
+      ..waysUp = ways
+      ..runsFor = 1000000;
+    await show(tester, size: _pc);
+    await openPart(tester);
+    await tap(tester, 'best-way-up');
+    await until(tester, () => server.orders.isNotEmpty);
+    await tap(tester, 'ways-up-close');
+    await until(tester, () => server.deleted.isNotEmpty);
+    expect(server.orders, hasLength(1));
+    expect(slicer.canSlice, isTrue);
+
+    server
+      ..runsFor = 0
+      ..instead['POST /jobs'] = [FakeSlicer.refusal('queue_full', status: 503)];
+    await tap(tester, 'best-way-up');
+    await until(tester, () => key('ways-up-problem').evaluate().isNotEmpty);
+    expect(find.text('Not sliced'), findsNWidgets(3));
+    await tap(tester, 'ways-up-retry');
+    await until(tester, () => key('ways-up-verdict').evaluate().isNotEmpty);
+    await tap(tester, 'ways-up-close');
+    await close(tester);
+
+    server.features = [];
+    await show(tester, size: _pc);
+    await openPart(tester);
+    expect(key('best-way-up'), findsNothing);
     await close(tester);
   });
 
@@ -506,7 +625,7 @@ void main() {
     slicer.select(slicer.parts.single);
     await tester.pump();
     await slice(tester);
-    expect(key('supports-needed'), findsOneWidget);
+    expect(key('warning-supports-needed'), findsOneWidget);
     server.instead['POST /jobs'] = [FakeSlicer.refusal('slicer_failed', message: 'It broke.')];
     slicer.moveTo(x: 60);
     await tester.pump();
@@ -639,6 +758,30 @@ void main() {
       await choosing;
       await slice(tester);
       expect(tester.takeException(), isNull, reason: 'sliced');
+      slicer.setSettings({SettingName.walls: 1, SettingName.speed: 300.0, SettingName.layerHeight: 0.47, SettingName.nozzle: 200.0, SettingName.infill: 0.0});
+      await tester.pump();
+      expect(slicer.warnings.length, greaterThan(4));
+      expect(tester.takeException(), isNull, reason: 'warnings');
+      expect(tester.getSize(find.byType(PlateView)).height, greaterThan(100));
+      await tap(tester, 'worst-warning');
+      expect(tester.takeException(), isNull, reason: 'the list of warnings');
+      await tap(tester, 'warnings-close');
+      for (final name in slicer.settings.keys.toList()) {
+        slicer.resetSetting(name);
+      }
+      await tester.pump();
+      await tap(tester, 'save');
+      expect(tester.takeException(), isNull, reason: 'print anyway');
+      await tap(tester, 'print-anyway-no');
+      server.waysUp = [...ways, ...ways];
+      slicer.select(slicer.parts.single);
+      await tester.pump();
+      await tap(tester, 'best-way-up');
+      await until(tester, () => key('ways-up-verdict').evaluate().isNotEmpty);
+      expect(tester.takeException(), isNull, reason: 'ways up');
+      await tap(tester, 'ways-up-close');
+      slicer.select(null);
+      await tester.pump();
       expect(tester.getSize(find.byType(PlateView)).height, greaterThan(100));
       expect(key('save').hitTestable(), findsOneWidget);
       expect(key('slicing-by').hitTestable(), findsOneWidget);

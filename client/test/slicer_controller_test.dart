@@ -714,6 +714,180 @@ void main() {
     });
   });
 
+  group('the best way up', () {
+    // The box is 30 x 20 x 10. On its front side it is 20 high, on its left one 30.
+    final front = {'matrix': [1, 0, 0, 80, 0, 0, 1, 97, 0, -1, 0, 13], 'note': 'front'};
+    final left = {'matrix': [0, 0, -1, 108, 0, 1, 0, 97, 1, 0, 0, -5], 'note': 'left'};
+    final asItIs = {'matrix': [0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0], 'note': 'the same, turned'};
+    final under = {'matrix': [1, 0, 0, 80, 0, -1, 0, 97, 0, 0, -1, 13], 'note': 'under'};
+    double up(Map<String, dynamic> order) => (((order['items'] as List).single as Map)['matrix'] as List)[8].toDouble() as double;
+
+    setUp(() => server.sliced = (order) {
+          final off = (order['settings'] as Map)['supports'] == 'off';
+          return up(order) == 1 ? (seconds: 1000, supportsNeeded: false) : (seconds: off ? 900 : 2000, supportsNeeded: off);
+        });
+
+    test('each is sliced as it would really be printed, the one it stands in first, one at a time', () async {
+      await ready();
+      server.waysUp = [front, asItIs, left, under];
+      final search = slicer.findWaysUp()!;
+      expect(search.fastest, isNull);
+      await search.search();
+      expect(search.finished, isTrue);
+      expect(search.ways!.map((w) => w.note), ['How it stands now', 'front', 'left', 'under']);
+      expect(search.ways!.map((w) => (w.result!.seconds, w.supports)), [(2000, true), (2000, true), (1000, false), (2000, true)]);
+      expect(search.fastest!.note, 'left');
+      expect(server.models, hasLength(1));
+      expect(server.orders, hasLength(7));
+      expect(slicer.parts.single.topMm, 10, reason: 'nothing has moved');
+      expect(slicer.result, isNull);
+      search.dispose();
+      await until(() => server.deleted.toSet().length == 7);
+    });
+
+    test('picking one is one undo step, supports too, and its file is ready to save', () async {
+      await ready();
+      server.waysUp = [front, left];
+      slicer
+        ..setSetting(SettingName.supports, 'on')
+        ..setSetting(SettingName.infill, 30.0);
+      await slicer.slice();
+      final before = slicer.parts.single.placement;
+      final search = slicer.findWaysUp()!;
+      await search.search();
+      slicer.chooseWayUp(search, search.fastest!);
+      search.dispose();
+      final at = slicer.parts.single.placement;
+      expect(at.foot.height, 30);
+      expect((at.x, at.y), (100, 100), reason: 'where it was');
+      expect(at.rows.last, closeTo(-5, 1e-6));
+      expect(slicer.supportsOn, isFalse);
+      expect(slicer.supportsNeeded, isFalse);
+      expect(slicer.result!.seconds, 1000);
+      expect(slicer.canSave, isTrue);
+      expect(await slicer.fetchFile(), isNotNull);
+      final job = server.calls.lastWhere((c) => c.endsWith('/gcode')).split('/')[2];
+      expect(server.deleted, isNot(contains(job)));
+      slicer.undo();
+      expect(slicer.parts.single.placement, same(before));
+      expect(slicer.supportsOn, isTrue);
+      expect(slicer.canUndo, isFalse);
+      expect(slicer.canSave, isFalse);
+      slicer.redo();
+      expect(slicer.parts.single.placement, same(at));
+      expect(slicer.supportsOn, isFalse);
+      expect(slicer.canSave, isTrue);
+    });
+
+    test('a step before it does not touch supports', () async {
+      await ready();
+      server.waysUp = [left];
+      slicer
+        ..select(slicer.parts.single)
+        ..moveTo(x: 90);
+      final search = slicer.findWaysUp()!;
+      await search.search();
+      slicer
+        ..chooseWayUp(search, search.fastest!)
+        ..undo()
+        ..setSetting(SettingName.supports, 'on')
+        ..undo();
+      expect(slicer.supportsOn, isTrue);
+      expect(slicer.parts.single.placement.x, 100);
+      search.dispose();
+    });
+
+    test('none, or only the way it stands: nothing is sliced', () async {
+      await ready();
+      for (final answer in [<Map<String, dynamic>>[], [asItIs]]) {
+        server.waysUp = answer;
+        final search = slicer.findWaysUp()!;
+        await search.search();
+        expect(search.finished, isTrue);
+        expect(search.ways!.single.isNow, isTrue);
+        search.dispose();
+      }
+      expect(server.orders, isEmpty);
+    });
+
+    test('a part too tall as it stands is still offered the other ways', () async {
+      await slicer.start();
+      await openBox(z: 190);
+      expect(slicer.canSlice, isFalse);
+      server.waysUp = [{'matrix': [1, 0, 0, 80, 0, 0, 1, -3, 0, -1, 0, 13], 'note': 'front'}];
+      final search = slicer.findWaysUp()!;
+      await search.search();
+      expect(search.ways!.single.note, 'front');
+      slicer.chooseWayUp(search, search.ways!.single);
+      expect(slicer.misplaced, isEmpty);
+      search.dispose();
+    });
+
+    test('stopped half way: the running job is dropped, and those that are done', () async {
+      await ready();
+      server.waysUp = [front, left];
+      final search = slicer.findWaysUp()!;
+      final hold = Completer<void>();
+      unawaited(search.search());
+      await until(() => search.ways?.first.result != null);
+      server.hold['GET /jobs/*'] = hold.future;
+      final sent = server.orders.length;
+      search.dispose();
+      hold.complete();
+      await until(() => server.deleted.toSet().length >= sent);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(server.deleted.toSet(), hasLength(server.orders.length), reason: 'nothing is left on the server');
+      expect(server.orders.length, lessThan(6));
+      expect(slicer.canSlice, isTrue);
+    });
+
+    test('a full queue stops it, and it goes on from there; a way that cannot be sliced does not stop the rest', () async {
+      await ready();
+      server.waysUp = [front, left];
+      final search = slicer.findWaysUp()!;
+      server.instead['POST /jobs'] = [
+        FakeSlicer.refusal('slicer_failed', message: 'It broke.'),
+        FakeSlicer.refusal('queue_full', status: 503),
+      ];
+      await search.search();
+      expect(search.problem!.code, 'queue_full');
+      expect(search.finished, isFalse);
+      expect(search.ways!.map((w) => w.problem?.code), ['slicer_failed', null, null]);
+      await search.search();
+      expect(search.finished, isTrue);
+      expect(search.ways!.map((w) => w.result?.seconds), [null, 2000, 1000]);
+      expect(server.calls.where((c) => c == 'POST /orient'), hasLength(1));
+      search.dispose();
+    });
+
+    test('a model the server has dropped is sent again; an odd answer is a problem, not a crash', () async {
+      await ready();
+      server.waysUp = [left];
+      await slicer.slice();
+      server.knownModels.clear();
+      var search = slicer.findWaysUp()!;
+      await search.search();
+      expect(search.finished, isTrue);
+      expect(server.models, hasLength(2));
+      search.dispose();
+      server.waysUp = [{'matrix': [1, 2], 'note': 'odd'}];
+      search = slicer.findWaysUp()!;
+      await search.search();
+      expect(search.problem!.code, kBadAnswer);
+      search.dispose();
+    });
+
+    test('not offered by an older server, or one whose health cannot be read; the slicer works all the same', () async {
+      server.instead['GET /health'] = [FakeSlicer.json({'status': 'ok'}), http.Response('', 502)];
+      for (var i = 0; i < 2; i++) {
+        await ready();
+        expect(slicer.offersWaysUp, isFalse);
+        expect(slicer.findWaysUp(), isNull);
+        expect(slicer.canSlice, isTrue);
+      }
+    });
+  });
+
   group('the file', () {
     test('arrives whole, under a short plain name', () async {
       await ready();
