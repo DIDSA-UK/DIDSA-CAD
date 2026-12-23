@@ -1040,6 +1040,9 @@ class PartViewport extends StatefulWidget {
   /// pattern [selectionMode] already uses.
   final SelectionFilterState selectionFilter;
 
+  /// A box also picks the bodies of placed parts, when bodies are what it picks. Otherwise only those of the part being edited.
+  final bool boxPicksPlacedBodies;
+
   /// A4: true = perspective; false = orthographic (default). Passed to
   /// [OrbitCamera.isPerspective]; see [OrbitCamera.cameraFor] for the
   /// flutter_scene limitation note.
@@ -1250,6 +1253,7 @@ class PartViewport extends StatefulWidget {
     this.suppressHoverFallback = false,
     this.tapDismissesOverlay = false,
     this.selectionFilter = SelectionFilterState.defaults,
+    this.boxPicksPlacedBodies = false,
     this.isPerspective = false,
     this.showResetViewButton = true,
     this.onVisibilityPressed,
@@ -6583,9 +6587,11 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     callback(entities, crossing: crossing, additive: additive);
   }
 
-  /// The entities a box over [rect] picks right now - public for tests.
+  /// The entities a box over [rect] picks right now - public for tests, where the
+  /// viewport has no [size] of its own.
   @visibleForTesting
-  List<SelectionEntityRef> boxSelectEntities(Rect rect, {required bool crossing}) {
+  List<SelectionEntityRef> boxSelectEntities(Rect rect, {required bool crossing, Size? size}) {
+    final viewportSize = size ?? _viewportSize;
     final filter = widget.selectionFilter;
     final focusTransform = widget.focusWorldTransformMatrix;
     final shapes = <BoxSelectShape>[];
@@ -6611,7 +6617,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
               occurrenceId: key,
               mesh: body.mesh,
               transform: transform,
-              pickable: pickComponents && selectablePaths.contains(key) && !key.contains('#pattern:'),
+              pickable: widget.boxPicksPlacedBodies || (pickComponents && selectablePaths.contains(key) && !key.contains('#pattern:')),
             ),
           );
         }
@@ -6634,8 +6640,8 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       return const [];
     }
     final picked = boxSelect(
-      camera: _camera.cameraFor(_viewportSize),
-      viewportSize: _viewportSize,
+      camera: _camera.cameraFor(viewportSize),
+      viewportSize: viewportSize,
       shapes: shapes,
       rect: rect,
       crossing: crossing,
@@ -6644,7 +6650,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     );
     // The Part's own Bodies are not pickable as components while the
     // components are what is being picked.
-    return pickComponents ? picked : [for (final e in picked) if (e.occurrenceId.isEmpty) e];
+    return pickComponents || widget.boxPicksPlacedBodies ? picked : [for (final e in picked) if (e.occurrenceId.isEmpty) e];
   }
 
   // ---- Bug report: "Select Other" (click, then click-and-hold) -----------

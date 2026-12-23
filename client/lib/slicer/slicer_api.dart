@@ -11,12 +11,17 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 
 import '../config.dart';
+import 'design_link.dart';
+import 'part_placement.dart' show Turn3, kUpright;
 
 /// In `/health`: the server turns bodies into models, arranges parts and finds ways up.
 const String kSendFeature = 'slicer.send';
 
 /// In `/health`: the server takes jobs that give way to everybody else's. An older one does not refuse them: it would run them as any other.
 const String kBackgroundFeature = 'slicer.background';
+
+/// In `/health`: a model can be fetched from the server, so the app can show what `slicer.send` made of a body.
+const String kModelFilesFeature = 'slicer.model_files';
 
 /// Codes of our own, for what goes wrong before the slicer gets to answer.
 const String kNoServer = 'no_server';
@@ -25,6 +30,7 @@ const String kKeyRefused = 'key_refused';
 const String kNoSlicer = 'no_slicer';
 const String kBadAnswer = 'bad_answer';
 const String kShortFile = 'short_file';
+const String kNoDesign = 'no_design';
 
 /// What to say for a code that came without a message. The server's own message is better when there is one: it has the numbers.
 const Map<String, String> kSlicerErrorWords = {
@@ -34,6 +40,7 @@ const Map<String, String> kSlicerErrorWords = {
   kNoSlicer: 'This server has no slicer. Update it, or connect to another one.',
   kBadAnswer: "The server gave an answer this app can't read. Try again, or update the app.",
   kShortFile: 'The file did not arrive complete, so it was not kept. Try again.',
+  kNoDesign: 'The server does not have this design open any more. Open it again in 3D modelling, and send it again.',
   'not_installed': 'This server was set up without the slicer.',
   'queue_full': 'The server is busy with other slices. Try again in a few minutes.',
   'unknown_printer': "The server doesn't know this printer. Choose another.",
@@ -122,6 +129,8 @@ class PrintQuality {
         layerHeightMm: (json['layer_height_mm'] as num).toDouble(),
       );
 
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'layer_height_mm': layerHeightMm};
+
   final String id;
   final String name;
   final double layerHeightMm;
@@ -165,6 +174,21 @@ class PrinterDetails {
         defaultQuality: json['default_quality'] as String,
       );
 
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'maker': maker,
+        'name': name,
+        'nozzle_mm': nozzleMm,
+        'outline': [for (final p in outline) [p.x, p.y]],
+        'excluded': [for (final area in excluded) [for (final p in area) [p.x, p.y]]],
+        'height_mm': heightMm,
+        'max_nozzle_c': maxNozzleC,
+        'max_bed_c': maxBedC,
+        'limits_confirmed': limitsConfirmed,
+        'qualities': [for (final q in qualities) q.toJson()],
+        'default_quality': defaultQuality,
+      };
+
   final String id;
   final String maker;
   final String name;
@@ -189,6 +213,8 @@ class Filament {
         nozzleLowC: (json['nozzle_low_c'] as num?)?.toDouble(),
         nozzleHighC: (json['nozzle_high_c'] as num?)?.toDouble(),
       );
+
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'type': type, 'nozzle_low_c': nozzleLowC, 'nozzle_high_c': nozzleHighC};
 
   final String id;
   final String name;
@@ -223,6 +249,9 @@ class SlicerDefaults {
         maxSpeedMmS: (json['max_speed_mm_s'] as num?)?.toDouble(),
       );
 
+  Map<String, dynamic> toJson() =>
+      {'settings': settings, 'wall_line_mm': wallLineMm, 'filament_g_cm3': filamentGCm3, 'max_flow_mm3_s': maxFlowMm3S, 'max_speed_mm_s': maxSpeedMmS};
+
   final Map<String, Object> settings;
   final double wallLineMm;
   final double filamentGCm3;
@@ -243,6 +272,34 @@ class UploadedModel {
   final String id;
   final int triangles;
   final bool closed;
+}
+
+/// A body of a design that the server has made a model of.
+class DesignModel {
+  const DesignModel({required this.body, required this.name, required this.fingerprint, required this.modelId, required this.triangles, required this.turn});
+
+  factory DesignModel.fromJson(Map<String, dynamic> json) {
+    final matrix = json['matrix'] == null ? null : _matrix(json['matrix']);
+    return DesignModel(
+      body: BodyRef([for (final step in json['occurrence_path'] as List) step as String], json['body_id'] as String),
+      name: json['name'] as String,
+      fingerprint: json['fingerprint'] as String,
+      modelId: json['model_id'] as String,
+      triangles: (json['triangles'] as num).toInt(),
+      turn: matrix == null ? kUpright : [for (final i in const [0, 1, 2, 4, 5, 6, 8, 9, 10]) matrix[i]],
+    );
+  }
+
+  final BodyRef body;
+  final String name;
+  final String fingerprint;
+  final String modelId;
+  final int triangles;
+
+  /// How the assembly has it turned. The model is turned already.
+  final Turn3 turn;
+
+  DesignLink linkTo(OpenDesign design) => DesignLink(design: design.token, body: body, fingerprint: fingerprint, turn: turn);
 }
 
 /// One part of an order: a model and where it stands, 12 numbers, the first three rows of a 4x4 matrix, row by row.
@@ -400,6 +457,36 @@ class SlicerApi {
     return _read(response, (json) => UploadedModel.fromJson(json as Map<String, dynamic>));
   }
 
+  /// Makes a model of each of these bodies of [design], as they are now. The server may take a minute over many.
+  Future<List<DesignModel>> designModels(OpenDesign design, List<BodyRef> bodies) => _design(design, bodies, DesignModel.fromJson);
+
+  /// Only the fingerprints of these bodies as they are now: no models are made for it.
+  Future<List<String>> designFingerprints(OpenDesign design, List<BodyRef> bodies) => _design(design, bodies, (json) => json['fingerprint'] as String, more: const {'fingerprints_only': true});
+
+  Future<List<T>> _design<T>(OpenDesign design, List<BodyRef> bodies, T Function(Map<String, dynamic>) read, {Map<String, Object> more = const {}}) async {
+    final List<T> made;
+    try {
+      made = _read(
+        await _send(
+          'POST',
+          Uri.parse('${ApiConfig.baseUrl}/document/parts/${Uri.encodeComponent(design.partId)}/slicer-models'),
+          body: jsonEncode({'bodies': [for (final body in bodies) body.toJson()], ...more}),
+          within: orderTimeout,
+          more: {'X-Document-Session': design.sessionId},
+        ),
+        (json) => [for (final body in json as List) read(body as Map<String, dynamic>)],
+      );
+    } on SlicerApiException catch (e) {
+      // What an unknown part is answered with: not in the slicer's own form.
+      throw e.code == kNoSlicer ? SlicerApiException(kNoDesign) : e;
+    }
+    if (made.length != bodies.length) throw SlicerApiException(kBadAnswer);
+    return made;
+  }
+
+  /// Writes the model the server has under [id] to [into].
+  Future<void> fetchModel(String id, File into, {required int triangles}) => _fetch(_uri('/models/$id'), into, expectedBytes: 84 + triangles * 50);
+
   /// What the server says it can do, in `/health`. An older one says nothing.
   Future<Set<String>> features() async => _read(
         await _send('GET', Uri.parse('${ApiConfig.baseUrl}/health')),
@@ -443,10 +530,12 @@ class SlicerApi {
   Future<void> deleteJob(String id) async => _check(await _send('DELETE', _uri('/jobs/$id')));
 
   /// Writes the finished file to [into]. A file of another size than [expectedBytes] is thrown away: half a print file must never be saved.
-  Future<void> fetchGcode(String jobId, File into, {required int expectedBytes}) async {
+  Future<void> fetchGcode(String jobId, File into, {required int expectedBytes}) => _fetch(_uri('/jobs/$jobId/gcode'), into, expectedBytes: expectedBytes);
+
+  Future<void> _fetch(Uri from, File into, {required int expectedBytes}) async {
     try {
       await _answer(() async {
-        final response = await _http.send(http.Request('GET', _uri('/jobs/$jobId/gcode'))..headers.addAll(_headers));
+        final response = await _http.send(http.Request('GET', from)..headers.addAll(_headers));
         if (response.statusCode != 200) _check(await http.Response.fromStream(response));
         await response.stream.pipe(into.openWrite());
       }, fileTimeout);
@@ -457,8 +546,8 @@ class SlicerApi {
     }
   }
 
-  Future<http.Response> _send(String method, Uri uri, {String? body, Duration? within}) => _answer(() async {
-        final request = http.Request(method, uri)..headers.addAll(_headers);
+  Future<http.Response> _send(String method, Uri uri, {String? body, Duration? within, Map<String, String> more = const {}}) => _answer(() async {
+        final request = http.Request(method, uri)..headers.addAll({..._headers, ...more});
         if (body != null) {
           request.headers['Content-Type'] = 'application/json';
           request.body = body;

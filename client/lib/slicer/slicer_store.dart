@@ -25,6 +25,7 @@ class SlicerStore {
   static const pricesKey = 'slicer_filament_prices';
   static const currencyKey = 'slicer_currency';
   static const savedKey = 'slicer_saved_with';
+  static const printKey = 'slicer_open_print';
   static const defaultCurrency = '£';
 
   SharedPreferences? _prefs;
@@ -62,6 +63,14 @@ class SlicerStore {
         choiceKey,
         jsonEncode({'printer': value.printer, 'filament': value.filament, 'quality': value.quality, 'changed': value.changed, 'rung': value.rung, 'matters': value.matters}),
       );
+
+  /// The saved print to come back to, or null for an empty plate.
+  String? get openPrint => _prefs?.getString(printKey);
+
+  Future<void> setOpenPrint(String? id) async {
+    if (id == openPrint) return;
+    await (id == null ? _prefs?.remove(printKey) : _prefs?.setString(printKey, id));
+  }
 
   /// The price of a kilogram, or null when it is not known. [wasAsked] is true once the user has answered, even with "not now".
   double? price(String filament) => (_map(pricesKey)[filament] as num?)?.toDouble();

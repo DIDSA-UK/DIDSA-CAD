@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:didsa_cad_client/config.dart';
+import 'package:didsa_cad_client/slicer/saved_prints.dart';
 import 'package:didsa_cad_client/slicer/slicer_api.dart';
 import 'package:didsa_cad_client/slicer/slicer_controller.dart';
 import 'package:didsa_cad_client/slicer/slicer_part.dart';
@@ -34,7 +35,14 @@ class FakeSlicer {
   };
 
   bool installed = true;
-  List<String> features = ['slicer', kSendFeature];
+  List<String> features = ['slicer', kSendFeature, kModelFilesFeature];
+
+  /// The design open on the server, by its session and part id: `session|part`, and in it every solid, by its path and id: `a/b|body`.
+  String openDesign = 'session|design';
+  final Map<String, DesignBody> design = {};
+
+  /// Every session the bodies were asked for in, with what was asked.
+  final List<(String?, List<String>)> asked = [];
 
   /// The most plastic a second, as the defaults give it. Null: an older server.
   double? maxFlow = 12;
@@ -85,7 +93,7 @@ class FakeSlicer {
   late final http.Client client = _Closing(_answers, () => closed = true);
 
   late final MockClient _answers = MockClient((request) async {
-    final path = request.url.path.replaceFirst('/slicer', '');
+    final path = request.url.path.replaceFirst(RegExp('^/slicer'), '');
     calls.add('${request.method} $path');
     final key = '${request.method} ${path.replaceFirst(RegExp(r'^/(jobs)/[^/]+'), r'/jobs/*')}';
     await hold[key];
@@ -125,10 +133,13 @@ class FakeSlicer {
           'filament_g_cm3': 1.24,
           if (maxFlow != null) 'max_flow_mm3_s': maxFlow,
         });
+      case ('POST', 'document'):
+        return _bodies(request, parts[2]);
+      case ('GET', 'models'):
+        if (!knownModels.contains(parts[1])) return refusal('model_expired', message: 'Gone.', status: 404);
+        return http.Response.bytes(models[int.parse(parts[1].split('-').last) - 1], 200);
       case ('POST', 'models'):
-        models.add(request.bodyBytes);
-        final id = 'model-${models.length}';
-        knownModels.add(id);
+        final id = _keep(request.bodyBytes);
         return json({'model_id': id, 'triangles': 12, 'size_mm': [1, 1, 1], 'closed': true});
       case ('POST', 'orient'):
         if (!knownModels.contains((jsonDecode(request.body) as Map)['model_id'])) return refusal('model_expired', message: 'Gone.', status: 404);
@@ -166,6 +177,51 @@ class FakeSlicer {
         return http.Response('', 204);
     }
     return json({'detail': 'Not Found'}, 404);
+  }
+}
+
+/// A body of the made-up design. Without a [stl] it is a surface.
+class DesignBody {
+  DesignBody(this.name, this.fingerprint, this.stl, {this.matrix = const [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]});
+
+  final String name;
+  String fingerprint;
+  Uint8List? stl;
+  List<num> matrix;
+}
+
+extension on FakeSlicer {
+  String _keep(Uint8List stl) {
+    models.add(stl);
+    knownModels.add('model-${models.length}');
+    return 'model-${models.length}';
+  }
+
+  /// As `POST /document/parts/{id}/slicer-models` answers.
+  http.Response _bodies(http.Request request, String part) {
+    final session = request.headers['X-Document-Session'];
+    final only = (jsonDecode(request.body) as Map)['fingerprints_only'] == true;
+    final wanted = [for (final body in ((jsonDecode(request.body) as Map)['bodies'] as List).cast<Map<String, dynamic>>()) '${(body['occurrence_path'] as List).join('/')}|${body['body_id']}'];
+    asked.add((session, wanted));
+    if ('$session|$part' != openDesign) return FakeSlicer.json({'detail': 'No such part'}, 404);
+    final out = <Map<String, dynamic>>[];
+    for (final (i, key) in wanted.indexed) {
+      final body = design[key];
+      if (body == null) return FakeSlicer.refusal('unknown_body', message: 'This body is no longer in the design.', field: 'bodies[$i]', status: 404);
+      final stl = body.stl;
+      if (stl == null) return FakeSlicer.refusal('not_solid', message: '${body.name} is a surface, not a solid, so it cannot be printed.', field: 'bodies[$i]');
+      final [path, id] = key.split('|');
+      out.add({
+        'occurrence_path': [for (final step in path.split('/')) if (step.isNotEmpty) step],
+        'body_id': id,
+        'name': body.name,
+        'fingerprint': body.fingerprint,
+        if (!only) 'model_id': _keep(stl),
+        if (!only) 'triangles': (stl.length - 84) ~/ 50,
+        'matrix': body.matrix,
+      });
+    }
+    return FakeSlicer.json(out);
   }
 }
 
@@ -284,15 +340,23 @@ Future<void> useFakeServer({Map<String, Object> remembered = const {}, bool conn
 }
 
 /// The real loader without its isolate, which a widget test's clock would leave waiting.
-Future<LoadedModel> loadHere({required String path, required String name, required String extension, required ModelUnit unit, required Directory folder, required int maxDrawnTriangles}) async =>
-    loadModelHere(path: path, name: name, extension: extension, unit: unit, folder: folder, maxDrawnTriangles: maxDrawnTriangles);
+Future<LoadedModel> loadHere({required String path, required String name, required String extension, required ModelUnit unit, required Directory folder, required int maxDrawnTriangles, ModelPose? pose}) async =>
+    loadModelHere(path: path, name: name, extension: extension, unit: unit, folder: folder, maxDrawnTriangles: maxDrawnTriangles, pose: pose);
 
-SlicerController controllerFor(FakeSlicer server, Directory folder, {Duration pollEvery = Duration.zero, Duration patience = Duration.zero, Duration pause = Duration.zero, Duration bigFrom = const Duration(seconds: 10), ModelLoader loader = loadHere}) => SlicerController(
+/// The same for a model kept with a saved plate.
+Future<LoadedModel> reopenHere(File stl, {required String name, required ModelUnit unit, required int maxDrawnTriangles}) async =>
+    reopenModelHere(stl, name: name, unit: unit, maxDrawnTriangles: maxDrawnTriangles);
+
+SlicerController controllerFor(FakeSlicer server, Directory folder, {Duration pollEvery = Duration.zero, Duration patience = Duration.zero, Duration pause = Duration.zero, Duration bigFrom = const Duration(seconds: 10), ModelLoader loader = loadHere, PrintStore? prints, Duration designPause = Duration.zero}) => SlicerController(
       api: SlicerApi(httpClient: server.client),
       pollEvery: pollEvery,
       patience: patience,
       pause: pause,
       bigFrom: bigFrom,
       loader: loader,
+      reopener: reopenHere,
+      prints: prints,
+      saveAfter: Duration.zero,
+      designPause: designPause,
       temporaryFolder: () async => folder,
     );

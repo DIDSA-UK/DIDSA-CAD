@@ -24,6 +24,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
+import '../home/home_theme.dart' show pushHomeRoute;
+import '../slicer/slicer_screen.dart';
 import '../viewport3d/gpu_unavailable.dart';
 import '../storage/picked_file.dart' show localPathForPickedFile;
 import '../viewport3d/keyboard_shortcuts.dart';
@@ -39,6 +41,7 @@ import 'brep_convert.dart';
 import 'mesh_data.dart';
 import 'mesh_viewer_preferences.dart';
 import 'mesh_viewer_render.dart';
+import 'send_mesh.dart';
 
 class MeshViewerScreen extends StatefulWidget {
   const MeshViewerScreen({super.key});
@@ -166,6 +169,9 @@ class _MeshViewerScreenState extends State<MeshViewerScreen> {
   int? _originalTriangleCount;
   String? _fileName;
 
+  /// The file [_rawMesh] came from: what Send to slicer sends, since [_mesh] may be thinned.
+  ShownFile? _shown;
+
   /// View menu's "Up axis" toggle - see `mesh_data.dart`'s own doc comment
   /// on [MeshUpAxis]/[applyUpAxis] for why this needs to be a manual
   /// per-file choice. Seeded from [MeshViewerPreferences.upAxis] (the
@@ -224,6 +230,12 @@ class _MeshViewerScreenState extends State<MeshViewerScreen> {
       _upAxis = MeshViewerPreferences.upAxis;
       _mirror = MeshViewerPreferences.mirror;
     });
+  }
+
+  @override
+  void dispose() {
+    _shown?.close();
+    super.dispose();
   }
 
   /// [applyUpAxis]/[applyMirror]'s combined async, off-main-isolate wrapper -
@@ -398,7 +410,11 @@ class _MeshViewerScreenState extends State<MeshViewerScreen> {
         _DecodeRequest(path, extension, MeshViewerPreferences.maxTriangles, convertedGlb: converted),
       );
       final corrected = await _applyCorrectionsTo(decoded);
-      if (!mounted) return;
+      // Only for sending it on: the viewer does not need it.
+      final shown = await ShownFile.of(path, file.name, extension, converted: converted).then<ShownFile?>((s) => s, onError: (_) => null);
+      if (!mounted) return shown?.close();
+      _shown?.close();
+      _shown = shown;
       setState(() => _stage = _LoadStage.buildingMaterial);
       final materials = await buildMeshViewerMaterials(
         corrected,
@@ -422,6 +438,11 @@ class _MeshViewerScreenState extends State<MeshViewerScreen> {
         _error = 'Could not load "${file.name}": $error';
       });
     }
+  }
+
+  void _sendToSlicer() {
+    final shown = _shown;
+    if (shown != null) unawaited(pushHomeRoute<void>(context, (_) => SlicerScreen(incoming: shown.incoming(_upAxis, _mirror))));
   }
 
   /// The mesh viewer's "Export" feature - saves the *decimated, corrected*
@@ -527,6 +548,9 @@ class _MeshViewerScreenState extends State<MeshViewerScreen> {
                 case 'export-stl':
                   _exportMesh(MeshExportFormat.stl);
                   break;
+                case 'slicer':
+                  _sendToSlicer();
+                  break;
                 case 'exit':
                   Navigator.of(context).pop();
                   break;
@@ -559,6 +583,16 @@ class _MeshViewerScreenState extends State<MeshViewerScreen> {
                     leading: SvgIcon('assets/icons/mesh/mesh_export.svg'),
                     title: Text('Export as STL (reduced)'),
                     subtitle: Text('Geometry only, no textures'),
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'slicer',
+                  enabled: canExport && _shown != null,
+                  height: 72,
+                  child: const ListTile(
+                    leading: Icon(Icons.layers_outlined),
+                    title: Text('Send to slicer…'),
+                    subtitle: Text('The whole file, the way it is shown'),
                   ),
                 ),
                 const PopupMenuDivider(),

@@ -140,6 +140,16 @@ async def add_model(request: Request) -> dict:
     return {"model_id": model.id, **asdict(model.info)}
 
 
+@router.get("/models/{model_id}")
+def get_model(model_id: str) -> FileResponse:
+    """The model as binary STL: how the app gets the shape of a body that `slicer-models` made (docs/slicer-worker-briefs.md, "Added by D3")."""
+    try:
+        path = get_slicer().model_file(model_id)
+    except SlicerError as exc:
+        raise exc.http() from None
+    return FileResponse(path, media_type="model/stl", filename="part.stl")
+
+
 async def read_json(request: Request):
     """Read by hand, not by a model class, so that every mistake is answered in the slicer's own error shape."""
     body = bytearray()

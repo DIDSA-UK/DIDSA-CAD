@@ -108,7 +108,9 @@ class SliceRunner {
     required List<({PlatePart part, List<double> rows})> items,
   }) =>
       _track(() async {
-        final job = await withModels(run, {for (final item in items) item.part.model}, () async {
+        // As they are now: a part can be given a newer model while this waits.
+        final models = [for (final item in items) item.part.model];
+        final job = await withModels(run, {...models}, () async {
           run._enter(SlicePhase.ordering);
           final bool background;
           final id = await api.addJob(SliceOrder(
@@ -116,7 +118,7 @@ class SliceRunner {
             filament: filament,
             quality: quality,
             settings: settings,
-            items: [for (final item in items) SliceItem(modelId: item.part.model.modelId!, matrix: item.rows)],
+            items: [for (final (i, item) in items.indexed) SliceItem(modelId: models[i].modelId!, matrix: item.rows)],
             background: background = run._background,
           ));
           if (run._stopped) {

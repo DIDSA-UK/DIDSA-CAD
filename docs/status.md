@@ -4749,3 +4749,11 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - Tests: `slicer_layout_test`, `slicer_plates_test`, `slicer_parts_screen_test`, and `test/live/slicer_live_test.dart` against a real backend with Orca: 850 random pairs, none fine here and refused there; ten brackets and a lid arranged on two plates and printed within 0.05 mm of where they are drawn.
 - 50 brackets on a cloud PC without a graphics card, phone layout: 4.4 ms to build each step of a drag, against 3.8 ms for one bracket. Picture: `docs/slicer-ux/built/several-parts.png`.
 - Open: touch, and speed on a phone; not run on Windows; nothing printed from it.
+
+## 2026-12-23 — Send to slicer, updates and saved prints (slicer session D3)
+
+- **Send to slicer…** in 3D modelling (bodies by tap or from a list, placed parts too) and in the mesh viewer (the original file, the way it is shown). A part whose body was edited says "Newer version"; **Update** keeps its place, turn, size and copies.
+- The plate saves itself on the device and comes back when the screen opens, also with no server. **Recent prints** opens, renames and deletes them.
+- `client/lib/slicer/`: `design_link.dart`, `incoming.dart`, `send_from_design.dart`, `saved_prints.dart`, `recent_prints.dart`. The backend gained `GET /slicer/models/{id}` and `matrix` in `slicer-models`.
+- Tests: `slicer_design_test`, `slicer_saved_test`, `slicer_send_screen_test`, more in `part_screen_test`; `test/live/slicer_live_test.dart` against a real backend with Orca: two bodies of an assembly, one edited and updated in place, sliced after a restart.
+- Open: a phone and Windows; the mesh viewer's menu entry has no widget test; a design closed and opened again gets no updates; nothing printed from it.

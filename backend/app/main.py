@@ -108,8 +108,8 @@ def health() -> dict:
     box = BRepPrimAPI_MakeBox(10.0, 10.0, 10.0).Shape()
     body = {"status": "ok", "occt_shape_valid": not box.IsNull(), "git_branch": _GIT_BRANCH, "api_features": API_FEATURES}
     if slicer_engine.find():  # OrcaSlicer is in this image (docs/slicer-scope.md); without it every /slicer address but /slicer/info answers 503
-        body["api_features"] = [*body["api_features"], "slicer", "slicer.send", "slicer.background"]
-        # slicer.send: bodies to models, Arrange, ways up. slicer.background: jobs that give way, and Hurry
+        body["api_features"] = [*body["api_features"], "slicer", "slicer.send", "slicer.background", "slicer.model_files"]
+        # slicer.send: bodies to models, Arrange, ways up. slicer.background: jobs that give way, and Hurry. slicer.model_files: a model can be fetched again
     # The project store (`project-store/`, docs/shared-storage-scope.md) is a different service; the backend only says where it
     # is, when told (PROJECT_STORE_URL: its public address, never its key). It never reads or writes a project file itself.
     store_url = os.environ.get("PROJECT_STORE_URL", "").strip()

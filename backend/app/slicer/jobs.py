@@ -427,6 +427,10 @@ class Slicer:
             ways = orient.choose(model.path, best, fits, tick)
         return [{"matrix": placed[way.turn.tobytes()].reshape(-1).tolist(), "note": way.note} for way in ways]
 
+    def model_file(self, model_id: str) -> Path:
+        """Being asked for counts as use, so clearing up leaves it for the next hour, unless the disk is full."""
+        return self._model(model_id, "model_id").path
+
     def _model(self, model_id, where: str) -> Model:
         with self._lock:
             model = self._models.get(model_id) if isinstance(model_id, str) else None

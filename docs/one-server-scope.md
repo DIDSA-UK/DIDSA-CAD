@@ -212,6 +212,7 @@ every key that is set anyway. Set a separate key when someone should host sessio
 | OS-3 | Keep the old ports open? | **Agreed by the owner, 22 Dec 2026:** yes, until the owner's devices have moved, then drop them from the example |
 | OS-4 | Before or after the slicer? | Either. Stage 1 is small and useful alone. |
 | OS-5 | Manage the server's services from the app? | **Not for now (owner, 23 Dec 2026).** Use `.env` instead. The ideas are kept in section 10. |
+| OS-6 | A mistake in `.env`, or an extra that does not come up: start CAD anyway? | **Owner, 23 Dec 2026:** no, the start fails unless everything that is on starts, and the message helps the person put it right |
 
 **An upgrade catch:** with extras off by default, someone who updates an existing set-up must add the `DIDSA_STORAGE=on` and `COMPOSE_PROFILES` lines or their storage will not start. No files are
 lost, but it needs to be the first line of the upgrade notes.

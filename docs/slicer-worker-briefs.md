@@ -14,7 +14,8 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **C1** | Warnings, and better ways up | Strongest, medium | Rules in one table, but judgement in the wording | DIDSA-CAD | B2 and D1 merged | Merged, #508 (23 Dec 2026) |
 | **C2** | The print time slider | Strongest, high | Background slicing on a server other people use | DIDSA-CAD | C1 merged | Merged, #511 (23 Dec 2026) |
 | **D2** | Several parts on the plate: copies, grids, Arrange, size, more plates | Strongest, high | Many parts, many states, undo across all of it | DIDSA-CAD | C2 merged | Merged, #513 (23 Dec 2026) |
-| **D3** | Send to slicer from 3D modelling and the mesh viewer; Update; saved plates | Strongest, high | Touches `part_screen.dart` | DIDSA-CAD | D2 merged | Started 23 Dec 2026 |
+| **D3** | Send to slicer from 3D modelling and the mesh viewer; Update; saved plates | Strongest, high | Touches `part_screen.dart` | DIDSA-CAD | D2 merged | Merged, #515 (23 Dec 2026) |
+| **R2** | Review of the slicer so far as a whole (A to D3), its fixes, and the owner's change to the warping warning | Strongest, high | Problems between sessions, before more is built on it | DIDSA-CAD | D3 merged | Not started |
 | **G1** | All settings, and your own printers and filaments | Strongest, high | More settings reach the slicer; limits and start code are safety | DIDSA-CAD | D3 and the stage review | Not started |
 | **G2** | Layer preview | Mid-tier, high | One pure reader and one drawing, but big files | DIDSA-CAD | G1 merged | Not started |
 | **G3** | AI profiles | Strongest, medium | Untrusted input; follows the AI Modelling pattern | DIDSA-CAD | G1 merged (after G2) | Not started |
@@ -135,6 +136,19 @@ out lumpy in the first print; damp filament or this speed, not known which.
 - **For G:** the server keeps parts on one plate only, so Arrange over all plates leaves other plates with kept parts alone.
 - **`test/live/slicer_live_test.dart`** runs the app's own code against a real backend with Orca. Its first lines say how.
 
+**Built by D3,** 23 Dec 2026, for G1, F and the review of the whole slicer:
+
+- **What another screen sends** is an `IncomingBodies` or an `IncomingFile` (`incoming.dart`), given to `SlicerScreen(incoming:)`. The controller takes bodies with `addFromDesign()`; `openFile()` now also takes a unit and a `ModelPose` (which way is up, mirrored).
+- **A part from a design has a `DesignLink`** (`design_link.dart`): body, fingerprint, matrix, and the token of its `OpenDesign`. The token is random and new each time 3D modelling opens a design, so ids that happen to be the same are never taken for it. `checkDesign()` asks for
+  fingerprints only, `updateFromDesign()` swaps the model in as one undo step.
+- **The plate saves itself** through `PrintStore` (`saved_prints.dart`): a folder per print, with `print.json` and each model once as STL. The json is written beside and renamed, so a kill leaves the old one or the new one. `kPrintVersion` is 1; a print of a newer version is skipped, counted
+  and left alone.
+- **For G1: whatever G1 lets the user set has to go into the saved print,** and an old print without it must still open. `_Setup.saved()` in the controller reads the printer, filament and settings; a printer, filament or quality the server does not have is replaced, that is said, and the saved print is left as it was until the user changes something (`_restore`).
+  A custom printer's start code would be kept in the print: keep server addresses and keys out of it, which `slicer_saved_test` checks for the rest.
+- **For F: a saved plate already opens with no server** (`SlicerController.offline`), from the setup saved with it. Parts can be moved; Slice, the pickers and slicing ahead are off. F can put its own slicer behind that state.
+- **Send to slicer needs `slicer.send` and `slicer.model_files`** in `/health`.
+- **Not built:** "From this project" in the + Add part menu (`slicer-ux-scope.md` section 3). Send to slicer from 3D modelling does the same from the other side.
+
 **Ready-made pieces:** `backend/tests/data/slicer/bracket.stl` is the test bracket (60 x 40 x 40 mm, 1,070 triangles, has an overhang). `backend/install_orca.sh` installs Orca on an Ubuntu 24.04 cloud session. Supports off: 1 h 38, 15.2 g.
 Supports on: 2 h 40, 19.3 g.
 
@@ -165,6 +179,13 @@ Every `id` is safe to put in an address as it is (Orca's own names have spaces, 
 | `POST /document/parts/{part_id}/slicer-models` | Uses the `X-Document-Session`, like the rest of `/document`. Body: `{bodies: [{occurrence_path: [], body_id}]}`, or `{}` for every solid. Answer, in the order asked: `[{occurrence_path, body_id, name, fingerprint, model_id, triangles, size_mm, closed}]`. Each body is its own model in millimetres, placed as in the assembly. `fingerprint` changes when the solid's shape does and not when it is only moved: the app compares it to offer **Update**. Bodies hidden in the 3D view are sent too, as in every export. Up to 200 at once. An unknown part answers as `/document` always does, with plain text in `detail`. |
 | `POST /slicer/arrange` | `{printer, gap_mm, items: [{model_id, matrix, keep}]}` gives `{items: [{plate, matrix}]}`, in the order asked, `plate` from 0. `keep: true` parts stay exactly where they are, on plate 0; if they overlap or are off the plate, that is the answer. The others are set down on the plate. `gap_mm` 0 to 100, 2 if left out. Up to 200 parts. Parts turn only about the upright axis, if at all. A part too big for any plate answers `off_plate`. |
 | `POST /slicer/orient` | `{printer, model_id}` gives `{candidates: [{matrix, note}]}`: up to 4 ways up worth trying, best guess first, each standing in the middle of the plate. It does not slice them: the app does, and compares the times. `note` is a few words for the user. The list is empty when no way up fits. |
+
+**Added by D3:**
+
+| Request | Answer |
+|---|---|
+| `GET /slicer/models/{id}` | The model as binary STL, in millimetres: how the app gets the shape of a body to draw it. 404 `model_expired` when it has gone. Asking counts as use. `/health` lists `slicer.model_files` when the server has it; without that the app does not offer Send to slicer. |
+| `POST /document/parts/{part_id}/slicer-models` | Each answer now also has `matrix`, 12 numbers as elsewhere: where the assembly puts the body, already in the model. The app needs it so that **Update** keeps a part the same way up when its component was turned in the design meanwhile. An older server leaves it out. With `fingerprints_only: true` in the request no models are made, and the answers have only `occurrence_path`, `body_id`, `name`, `matrix` and `fingerprint`: for looking whether a design has changed. |
 
 **Added by C1:** error code `empty_layer`: a height with nothing in it to print, which supports may fill. It was `slicer_failed` before.
 
@@ -820,6 +841,26 @@ worker threads work. **If no way works on Android and Windows, stop and tell the
 
 ---
 
+## Brief R2: the slicer so far, reviewed as a whole
+
+**Goal.** Sessions A, B1, B2, C1, C2, D1, D2 and D3 each reviewed only their own change. Find what is wrong between them, before G1 builds on it. `docs/how-we-build.md` section 7.
+
+**Read:** `docs/slicer-scope.md`, `docs/slicer-ux-scope.md`, the Facts above, and the PRs' own texts.
+
+**Do**
+
+1. **The owner's change to the warping warning** (UX-8). No printer of theirs has a box round it, and printing ABS and the like without one must be allowed. So `warping()` in `client/lib/slicer/print_warnings.dart` is never red: a small part gives **yellow,** a large one **orange,** on every printer. The text recommends an enclosed printer, says small parts usually suffer less, and says what
+   helps without one (bed grip, no moving air). Judge the size by the longest side of the footprint of the largest part; the limit is our guess, in `WarningLimits`, marked as one. `openPrinters` goes. Bed grip off with such a plastic: offer to turn it on.
+2. **`/code-review high`** on the slicer as one change, from `e9ddca3` to `main`: `backend/app/slicer/`, `client/lib/slicer/`, and only this plan's lines in `part_screen.dart`, `home/` and the rest. Look hardest at: undo across plates, copies, Update and settings; a result shown for something that has since changed; what is saved and opened again; many parts on a slow server; the
+   G-code check, for anything it lets through.
+3. **The whole way through on a real backend with Orca:** a design, Send to slicer, two parts, copies, the time slider, slice, Save, save the plate, close, open it, change the design, Update, slice again. On the Linux build, with pictures at phone and PC size.
+4. **Line by line against both scopes and the owner's decisions** (S-, UX-): built, built differently (then the scope says so), or missing. Write it under "Whole-plan review" as "The slicer, A to D3", with what was never tested or only on a computer.
+5. Fix the important findings in one PR, then `/code-review medium` on it.
+
+**Not yours:** new features (G1 to G3, F1, F2), and the server's start and storage (R1).
+
+---
+
 ## Not yet briefed
 
 The manager writes these when what they wait for is known.
@@ -852,13 +893,15 @@ merged or is stuck.
 | Are the warnings' limits fair (C1)? Most are our guesses: `WarningLimits`, at the top of `client/lib/slicer/print_warnings.dart`. Speed warns from 1.3 times the profile's, and is red from 2.5 times. | One table, marked provisional |
 | Parts up to 20 MB are sent to your server and sliced as soon as they stand on the plate, without tapping Slice, so that the slider has real times (C2). All right, also on mobile data? | Yes; bigger parts wait for Slice |
 | Are the slider's steps right (C2)? Three slower, the printer's own in the middle, four faster; never more than twice its own speed. Only prints can tell: `_ladders` in `client/lib/slicer/time_ladder.dart`. | Keep them |
-| Which of your printers have a box round them? ABS, ASA, nylon and PC are red only on the Ender, which we know is open; elsewhere the app says "if your printer is open" (C1). | Keep it |
 | Copies that do not fit on the plate go on more plates by themselves, up to 200 parts in all; those of a grid do not, and are red (D2). All right? | Yes |
-| Bodies hidden in the 3D view are sent to the slicer too, as in every export (D1). Should the app leave them unticked? | D2 leaves them unticked, with a way to tick them |
+| Bodies hidden in the 3D view are sent to the slicer too, as in every export (D1). Should the app leave them unticked? | D3 leaves them unticked, with a way to tick them |
 | After moving to another server, the headset code still carries the old server's storage address and its key, with a warning on screen (H1). Leave it out instead? | Included, with the warning |
 | Do 15 degree steps, and the pull towards the middle (up to 3 mm), feel right in the hand (B2)? Needs your phone. | Keep them |
 | A session hub address the headset found by itself is kept, so if the server moves it you need **Remove hub** (H2). All right? | Yes, as for the store |
-| E: a mistake in `.env` stops the whole server, CAD included, so that storage is never off without a word. Would you rather CAD started anyway? | The whole start stops, with a message |
+| Sending to a plate that has parts asks three things, not two: this plate, a new plate, or a new print (D3). All right? | Yes: a new print leaves the old one under Recent prints |
+| The Slicer screen opens with the last plate still on it (D3). Or start empty? | It opens the last one; **New print** is one tap away |
+| Recent prints keeps 30 prints and 500 MB on the device; beyond that the oldest are deleted without asking, never the open one (D3). Enough? | Keep both limits: `kMostPrints` and `kMostPrintBytes` in `client/lib/slicer/saved_prints.dart` |
+| A design closed and opened again counts as another one, so its parts on the plate get no more updates (D3). Should the app recognise it by its file instead? | No updates, since a wrong match would swap in the wrong body; send it again |
 | Is the new order of the six home tiles right (B1)? Mesh and Slicer, CAD and VR, Server and Storage. | Keep it |
 | Prices start in £ and can be changed when a price is typed (B1). Right start? | Keep £ |
 | T: may we try Orca on your phone? It needs you and the phone. | Not started |

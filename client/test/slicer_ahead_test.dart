@@ -140,7 +140,7 @@ void main() {
 
     test('a file of more than 20 MB is not sent before Slice is tapped', () async {
       slicer.dispose();
-      slicer = controllerFor(server, folder, loader: ({required path, required name, required extension, required unit, required folder, required maxDrawnTriangles}) async {
+      slicer = controllerFor(server, folder, loader: ({required path, required name, required extension, required unit, required folder, required maxDrawnTriangles, pose}) async {
         final m = await loadHere(path: path, name: name, extension: extension, unit: unit, folder: folder, maxDrawnTriangles: maxDrawnTriangles);
         final mesh = DecodedMesh(positions: m.mesh.positions, normals: m.mesh.normals, uvs: m.mesh.uvs, sourceTriangleCount: kMostSentUnasked + 1);
         return LoadedModel(name: m.name, stl: m.stl, mesh: mesh, min: m.min, max: m.max, unit: m.unit, foot: m.foot);
