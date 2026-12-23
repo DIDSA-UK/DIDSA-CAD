@@ -67,8 +67,10 @@ class HiddenWebView implements EnginePage {
     if (platform is WindowsPlatformWebViewController) {
       await platform.controller.dispose();
     } else {
-      // These are let go of when nothing refers to them any more, which can be much later. An empty page has nothing left running in it.
-      await _view.loadHtmlString('');
+      // These are let go of when nothing refers to them any more, which can be much later. So the engine is ended by name, and then its page.
+      // Not waited for: a page that never came up may not answer.
+      unawaited(_view.runJavaScript('didsa.stop()').catchError((_) {}));
+      await _view.loadHtmlString('<!doctype html><title>closed</title>');
     }
   }
 }

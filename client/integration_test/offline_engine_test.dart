@@ -1,6 +1,7 @@
 // The offline slicer in the system's own web view, on whatever this runs on, from a part to a file that passed the app's check.
 //
 //   flutter test integration_test/offline_engine_test.dart -d linux     (or windows, or an Android emulator)
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -63,45 +64,112 @@ void main() {
 
   testWidgets('the page reaches nothing', (tester) async {
     await tester.runAsync(() async {
-      // A server on this very device, so that it counts also with no network.
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      var asked = 0;
-      server.listen((request) {
-        asked++;
-        request.response
-          ..headers.add('Access-Control-Allow-Origin', '*')
-          ..write('here')
-          ..close();
+      // A listener on this very device, so that it counts also with no network. It takes plain connections: one that says nothing counts too.
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      var trying = 'nothing yet';
+      final came = <String>[];
+      server.listen((socket) {
+        final at = came.length, during = trying;
+        came.add('while trying $during: a connection that said nothing');
+        socket.listen((bytes) {
+          came[at] = 'while trying $during: ${String.fromCharCodes(bytes).replaceAll('\r\n', ' | ')}';
+          socket.write('HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\nContent-Type: text/html\r\nContent-Length: 4\r\nConnection: close\r\n\r\nhere');
+          socket.close().ignore();
+        }, onError: (_) {});
+        socket.done.ignore();
       });
-      final page = systemWebView();
-      final said = <String>[];
+      final address = 'http://127.0.0.1:${server.port}';
       final html = await rootBundle.loadString('assets/offline_engine/page.html');
-      await page.open(html, said.add);
+
+      Future<EnginePage> open(List<String> said) async {
+        final page = systemWebView();
+        await page.open(html, said.add);
+        for (var i = 0; i < 300 && said.isEmpty; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+        expect(said, ['{"ready":true,"workers":true}']);
+        return page;
+      }
+
+      const wait = Duration(milliseconds: 1500);
+      // The engine itself is only ever in a worker, so what a worker can do comes first.
+      const inWorker = {
+        'worker-fetch': "fetch('ADDRESS')",
+        'worker-xhr': "const x = new XMLHttpRequest(); x.open('GET', 'ADDRESS'); x.send()",
+        'worker-script': "importScripts('ADDRESS')",
+        'worker-socket': "new WebSocket('ADDRESS'.replace('http', 'ws'))",
+        'worker-events': "new EventSource('ADDRESS')",
+        'worker-worker': "new Worker('ADDRESS')",
+        'worker-module': "import('ADDRESS')",
+      };
+      const inPage = {
+        'fetch': "fetch('ADDRESS').catch(() => {})",
+        'beacon': "navigator.sendBeacon('ADDRESS', 'x')",
+        'picture': "new Image().src = 'ADDRESS'",
+        'style': "document.head.append(Object.assign(document.createElement('link'), {rel: 'stylesheet', href: 'ADDRESS'}))",
+        'prefetch': "document.head.append(Object.assign(document.createElement('link'), {rel: 'prefetch', href: 'ADDRESS'}))",
+        'preconnect': "document.head.append(Object.assign(document.createElement('link'), {rel: 'preconnect', href: 'ADDRESS'}))",
+        'icon': "document.head.append(Object.assign(document.createElement('link'), {rel: 'icon', href: 'ADDRESS'}))",
+        'script': "document.head.append(Object.assign(document.createElement('script'), {src: 'ADDRESS'}))",
+        'frame': "document.documentElement.append(Object.assign(document.createElement('iframe'), {src: 'ADDRESS'}))",
+        'window': "window.open('ADDRESS')",
+        // These leave the page, if they work, so each has one of its own.
+        'form': "const f = document.createElement('form'); f.method = 'POST'; f.action = 'ADDRESS'; document.documentElement.append(f); f.submit()",
+        'refresh': "document.head.append(Object.assign(document.createElement('meta'), {httpEquiv: 'refresh', content: '0;url=ADDRESS'}))",
+        'link': "const a = document.createElement('a'); a.href = 'ADDRESS'; document.documentElement.append(a); a.click()",
+        'location': "location.href = 'ADDRESS'",
+      };
+      var said = <String>[];
+      var page = await open(said);
+      trying = 'opening the page';
+      await Future<void>.delayed(wait);
+      for (final MapEntry(key: name, value: script) in {...inWorker, ...inPage}.entries) {
+        if (name == 'worker-fetch' || const {'form', 'refresh', 'link', 'location'}.contains(name)) {
+          await page.close();
+          said = [];
+          page = await open(said);
+        }
+        trying = name;
+        final code = script.replaceAll('ADDRESS', '$address/$name?secret');
+        await page.run(inWorker.containsKey(name)
+            ? "{ const worker = new Worker(URL.createObjectURL(new Blob([${jsonEncode(code)}]))); worker.onerror = event => event.preventDefault(); }"
+            : 'try { (() => { $code })() } catch {}');
+        await Future<void>.delayed(wait);
+      }
+      trying = 'closing the page';
+      await page.close();
+      await Future<void>.delayed(wait);
+      say(came.isEmpty ? 'nothing got out in ${inWorker.length + inPage.length} ways' : 'GOT OUT\n${came.join('\n')}');
+      expect(came, isEmpty);
+      await server.close();
+    });
+  });
+
+  testWidgets('what runs in the page ends with it', (tester) async {
+    await tester.runAsync(() async {
+      final said = <String>[];
+      final page = systemWebView();
+      await page.open(await rootBundle.loadString('assets/offline_engine/page.html'), said.add);
       Future<void> until(bool Function() done) async {
-        for (var i = 0; i < 200 && !done(); i++) {
+        for (var i = 0; i < 300 && !done(); i++) {
           await Future<void>.delayed(const Duration(milliseconds: 100));
         }
         expect(done(), isTrue, reason: '$said');
       }
 
       await until(() => said.isNotEmpty);
-      final address = 'http://127.0.0.1:${server.port}/';
-      await page.run("""
-        fetch('$address').then(() => DidsaSlicer.postMessage('fetch got through'), () => DidsaSlicer.postMessage('fetch refused'));
-        const picture = new Image();
-        picture.onload = picture.onerror = () => DidsaSlicer.postMessage('picture tried');
-        picture.src = '${address}picture.png';
-        const worker = new Worker(URL.createObjectURL(new Blob(["fetch('$address').then(() => postMessage('worker got through'), () => postMessage('worker refused'))"])));
-        worker.onmessage = event => DidsaSlicer.postMessage(event.data);
-      """);
-      await until(() => said.length >= 4);
-      say(said.skip(1).join(', '));
-      expect(said, containsAll(['fetch refused', 'worker refused']));
-      await page.run("location.href = '$address'");
-      await Future<void>.delayed(const Duration(seconds: 2));
-      expect(asked, 0);
+      // In the engine's place: a worker that never rests and one more of its own, as the engine starts them.
+      const busy = "const tick = who => { postMessage({ progress: 0, step: who }); setTimeout(tick, 20, who); };"
+          "if (self.didsaHelper) tick('helper'); else self.onmessage = ({ data }) => { new Worker(data.helpers).onmessage = event => postMessage(event.data); tick('worker'); };";
+      await page.run("didsa.put('engine', '${base64Encode(utf8.encode(busy))}'); didsa.start({})");
+      await until(() => said.any((m) => m.contains('helper')) && said.any((m) => m.contains('worker"')));
+      // What `close` does first, while the page is still there to tell.
+      await page.run('didsa.stop()');
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      final before = said.length;
+      await Future<void>.delayed(const Duration(seconds: 1));
+      expect(said.length, before);
       await page.close();
-      await server.close(force: true);
     });
   });
 }
