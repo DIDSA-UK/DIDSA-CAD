@@ -106,6 +106,9 @@ class _AiTuneScreenState extends State<AiTuneScreen> {
 
   /// As they were when this was opened: what is behind this screen does not change them.
   late final Map<String, String> _before = {for (final change in widget.changes) change.name: _text(change.name, _slicer.setting(change.name))};
+  late final Map<String, String> _along = {
+    for (final MapEntry(key: name, value: then) in _slicer.movedBy(_values).entries) name: '${aboutSetting(name)!.label}: ${_text(name, _slicer.setting(name))} → ${_text(name, then)}',
+  };
   late final SliceResult? _was = _slicer.outOfDate ? null : _slicer.result;
 
   SliceRun? _run;
@@ -181,6 +184,8 @@ class _AiTuneScreenState extends State<AiTuneScreen> {
   Map<String, double> get _ofFilament => {for (final change in widget.changes) if (kMyFilamentRanges.containsKey(change.name) && change.to is num) change.name: (change.to as num).toDouble()};
 
   Future<void> _keepFilament() async {
+    // What was tried is all of it: also what the user had set by hand before.
+    final byHand = {for (final name in kMyFilamentRanges.keys) if (_slicer.isChanged(name)) if (_slicer.setting(name) case final num n) name: n.toDouble()};
     final now = _slicer.filament!, name = '${now.name}, tuned';
     final MyFilament start;
     try {
@@ -189,7 +194,7 @@ class _AiTuneScreenState extends State<AiTuneScreen> {
         name: name.length > kLongestName ? 'My ${now.type}, tuned' : name,
         base: now.own?.base ?? now.id,
         baseName: now.own?.baseName ?? now.name,
-        numbers: {...?now.own?.numbers, ..._ofFilament},
+        numbers: {...?now.own?.numbers, ...byHand, ..._ofFilament},
       );
     } on FormatException catch (e) {
       return setState(() => _problem = "This can't be kept as a filament: ${e.message}");
@@ -220,6 +225,7 @@ class _AiTuneScreenState extends State<AiTuneScreen> {
             const Text('Nothing has been changed yet. An AI can be wrong: use these only if they make sense to you.'),
             const SizedBox(height: 8),
             for (final change in widget.changes) _ChangeLine(name: change.name, label: aboutSetting(change.name)!.label, from: _before[change.name]!, to: _text(change.name, change.to), why: change.why),
+            if (_along.isNotEmpty) Text(['These change along with them:', ..._along.values].join('\n'), key: const ValueKey('ai-along')),
             const SizedBox(height: 8),
             for (final warning in warnings.take(4)) SlicerMessage(key: ValueKey('ai-warning-${warning.id}'), level: warning.level, text: '${warning.text} ${warning.cost}'),
             if (_problem case final problem?) SlicerMessage(key: const ValueKey('ai-try-problem'), bad: true, text: problem),

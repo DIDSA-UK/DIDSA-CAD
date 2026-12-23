@@ -293,7 +293,8 @@ class _AiAskScreenState extends State<AiAskScreen> {
 
   Widget Function(BuildContext) _tuned(AiAnswer answer) {
     checkAnswer(answer, job: _job, printer: _slicer.printer!.name, filament: _slicer.filament!.name, refuse: _slicer.checkSettings);
-    final changes = [for (final change in answer.changes) if (_slicer.setting(change.name) != change.to) change];
+    final real = _slicer.meaningful({for (final change in answer.changes) change.name: change.to});
+    final changes = [for (final change in answer.changes) if (real.containsKey(change.name)) change];
     if (changes.isEmpty) throw const FormatException('The AI would change nothing: every setting it names is as it says already.');
     return (_) => AiTuneScreen(slicer: _slicer, changes: changes);
   }

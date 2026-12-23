@@ -741,6 +741,20 @@ class SlicerController extends ChangeNotifier {
     return moves ? {for (final name in kLadderSettings) if (now[name] case final value?) name: value, ...values} : values;
   }
 
+  /// Those of [values] that change something. One that is as it is now still counts when it would move along with another of them.
+  Map<String, Object> meaningful(Map<String, Object> values) => {
+        for (final MapEntry(key: name, :value) in values.entries)
+          if (setting(name) != value || _supposing({...values}..remove(name), () => setting(name)) != value) name: value,
+      };
+
+  /// The settings that [values] does not name and that move because of them, with what they come to.
+  Map<String, Object> movedBy(Map<String, Object> values) => _supposing(_pinned(values), () => {
+        for (final about in allSettings)
+          if (!values.containsKey(about.name))
+            if (setting(about.name) case final then?) about.name: then,
+      })
+        ..removeWhere((name, then) => setting(name) == then);
+
   /// What is likely to go wrong with [values].
   List<PrintWarning> warningsWith(Map<String, Object> values, {bool? supportsNeeded}) {
     final all = _pinned(values);

@@ -78,6 +78,8 @@ class AskedPart {
 /// the first three rows of a matrix).
 ({double volume, double overhang}) measured(Float32List mesh, List<double> m) {
   var volume = 0.0, overhang = 0.0;
+  // In a mirror every triangle runs the other way round, and what faces down seems to face up.
+  final mirrored = m[0] * (m[5] * m[10] - m[6] * m[9]) - m[1] * (m[4] * m[10] - m[6] * m[8]) + m[2] * (m[4] * m[9] - m[5] * m[8]) < 0;
   final p = Float64List(9);
   for (var t = 0; t + 8 < mesh.length; t += 9) {
     for (var k = 0; k < 9; k += 3) {
@@ -87,10 +89,10 @@ class AskedPart {
       p[k + 2] = m[8] * x + m[9] * y + m[10] * z + m[11];
     }
     final ax = p[3] - p[0], ay = p[4] - p[1], az = p[5] - p[2], bx = p[6] - p[0], by = p[7] - p[1], bz = p[8] - p[2];
-    final nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+    final nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx, down = mirrored ? nz : -nz;
     volume += p[0] * nx + p[1] * ny + p[2] * nz;
     final length2 = nx * nx + ny * ny + nz * nz;
-    if (nz < 0 && nz * nz > 0.5001 * length2 && (p[2] > 0.3 || p[5] > 0.3 || p[8] > 0.3)) overhang += -nz / 2;
+    if (down > 0 && nz * nz > 0.5001 * length2 && (p[2] > 0.3 || p[5] > 0.3 || p[8] > 0.3)) overhang += down / 2;
   }
   return (volume: volume.abs() / 6000, overhang: overhang / 100);
 }

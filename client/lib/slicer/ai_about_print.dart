@@ -147,7 +147,9 @@ Future<AiRequest> aboutPrint(SlicerController slicer, {required String wish, req
       'printer': _aboutPrinter(printer),
       'filament': _aboutFilament(filament),
       'print_setting': slicer.quality!.name,
-      if (result != null) 'as_it_is_now': {'minutes': (result.seconds / 60).round(), 'grams': result.grams, 'needs_supports': result.supportsNeeded},
+      if (result != null) 'as_it_is_now': {'minutes': (result.seconds / 60).round(), 'grams': result.grams},
+      // Not the slice's own word: one with supports does not say.
+      if (slicer.supportsNeeded case final needed?) 'needs_supports': needed,
     },
     settings: _settings(slicer),
     parts: [for (final MapEntry(key: part, value: copies) in kinds.entries.take(_mostKinds)) _part(part, copies)],

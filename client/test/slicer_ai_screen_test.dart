@@ -256,6 +256,41 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('one that stays as it is while its leader moves is kept, and others that move along are shown', (tester) async {
+    server.supportsNeeded = true;
+    await show(tester);
+    await tester.runAsync(() => slicer.slice());
+    slicer.setSetting('supports', 'on');
+    server.supportsNeeded = false;
+    await tester.runAsync(() => slicer.slice());
+    slicer.setSetting('nozzle_c', 230);
+    await tester.pump(const Duration(seconds: 1));
+    await tap(tester, 'ask-ai');
+    ai.answer = _answer('tune', [('speed_mm_s', 90), ('outer_wall_speed_mm_s', 30), ('infill_percent', 15), ('fan_percent', 80)]);
+    await tap(tester, 'ai-send');
+    await until(tester, () => there('ai-preview'));
+    await tap(tester, 'ai-yes');
+    await until(tester, () => there('ai-try'));
+    expect(ai.got.single.text, contains('"needs_supports": true'), reason: 'a slice with supports does not say that none are needed');
+    expect((there('change-outer_wall_speed_mm_s'), there('change-infill_percent'), there('ai-along')), (true, false, false));
+    await tap(tester, 'ai-try');
+    await until(tester, () => there('ai-use'));
+    expect(server.orders.last['settings'], allOf(containsPair('outer_wall_speed_mm_s', 30), containsPair('nozzle_c', 230)));
+    await tap(tester, 'ai-keep-filament');
+    await until(tester, () => enabled(tester, 'form-save'));
+    await tap(tester, 'form-save');
+    await until(tester, () => slicer.myFilaments.isNotEmpty && there('ai-use'));
+    expect(slicer.myFilaments.single.toOrder(), {'base': 'pla', 'nozzle_c': 230.0, 'fan_percent': 80.0});
+    await tester.pageBack();
+    await until(tester, () => there('ai-paste'));
+    picked = _answer('tune', [('speed_mm_s', 90), ('layer_height_mm', 0.1)]);
+    await tap(tester, 'ai-paste');
+    await until(tester, () => there('ai-along'));
+    final along = tester.widget<Text>(key('ai-along')).data!;
+    expect(along, allOf(contains('Outside wall speed: 30 mm/s → 45 mm/s'), contains('Top layers: 4 → 8')));
+    await close(tester);
+  });
+
   testWidgets('an AI that fails, stops half way, or answers too late', (tester) async {
     await show(tester);
     await tap(tester, 'ask-ai');

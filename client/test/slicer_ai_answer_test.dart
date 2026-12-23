@@ -146,6 +146,10 @@ void main() {
       expect(measured(boxPositions(10, 20, 30, at: [0, 0, 5]), upright).overhang, closeTo(2, 1e-6));
       // Tipped over: another side looks down.
       expect(measured(boxPositions(10, 20, 30, at: [5, 0, 0]), const [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 20]).overhang, closeTo(6, 1e-6));
+      // In a mirror the top is still the top.
+      const mirrored = <double>[-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
+      expect(measured(boxPositions(10, 20, 30), mirrored).overhang, 0);
+      expect(measured(boxPositions(10, 20, 30, at: [0, 0, 5]), mirrored).overhang, closeTo(2, 1e-6));
     });
   });
 
