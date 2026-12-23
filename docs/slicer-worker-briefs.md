@@ -168,7 +168,7 @@ out lumpy in the first print; damp filament or this speed, not known which.
   kind it does not know are "Other": **for F2,** Kiri's file opens in it as it is, with one colour until its type comments are added to `_kinds`.
 - **`layer_view.dart`** is the state and the drawing (flat lines on the canvas, so it needs no GPU), `layer_controls.dart` the slider and legend. `PlateView(layers:)` draws them on the same plate.
 - **`SlicerController.showLayers()`** and `fetchFile()` share one fetch for each result (`_printFile`), kept until the screen closes. An offline engine's file needs to reach `_printFile`.
-- **Measured** on a PC with a 114 MB file of nine brackets (333 layers): read in 0.8 s, kept in 17.5 MB, 45 MB more memory while reading. Nothing is thinned below 5 million points (`kMostPoints`).
+- **Measured** on a PC with a 114 MB file of nine brackets (333 layers): read in about 1 s, kept in 17.5 MB, under 45 MB of memory while reading. Nothing is thinned below 5 million points (`kMostPoints`).
 
 **Ready-made pieces:** `backend/tests/data/slicer/bracket.stl` is the test bracket (60 x 40 x 40 mm, 1,070 triangles, has an overhang). `backend/install_orca.sh` installs Orca on an Ubuntu 24.04 cloud session. Supports off: 1 h 38, 15.2 g.
 Supports on: 2 h 40, 19.3 g.

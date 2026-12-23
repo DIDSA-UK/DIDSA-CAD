@@ -4788,5 +4788,5 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - **See layers** under a result: the print on the same plate, coloured by kind of line with a legend, a slider and up/down buttons, travel moves off at first, **Back to plate** at the top, Save and Share below.
 - The file is fetched once, for the preview and Save. It is read in an isolate, within 5 million points; a line it cannot read is skipped and counted.
 - `client/lib/slicer/gcode_layers.dart`, `layer_view.dart`, `layer_controls.dart`.
-- Tests: `slicer_layers_test`, `slicer_layers_screen_test`, one more in the live test. A 114 MB file read in 0.8 s on a PC.
+- Tests: `slicer_layers_test`, `slicer_layers_screen_test`, one more in the live test. A 114 MB file read in about 1 s on a PC.
 - Open: speed and memory on a phone, Windows.
