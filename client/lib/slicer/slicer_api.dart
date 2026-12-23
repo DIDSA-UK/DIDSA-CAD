@@ -15,6 +15,9 @@ import '../config.dart';
 /// In `/health`: the server turns bodies into models, arranges parts and finds ways up.
 const String kSendFeature = 'slicer.send';
 
+/// In `/health`: the server takes jobs that give way to everybody else's. An older one does not refuse them: it would run them as any other.
+const String kBackgroundFeature = 'slicer.background';
+
 /// Codes of our own, for what goes wrong before the slicer gets to answer.
 const String kNoServer = 'no_server';
 const String kNoAnswer = 'no_answer';
@@ -210,13 +213,14 @@ abstract final class SettingName {
 
 /// What a printer, a filament and a quality come to before the user changes anything. A setting is a number or a word.
 class SlicerDefaults {
-  const SlicerDefaults({required this.settings, required this.wallLineMm, required this.filamentGCm3, this.maxFlowMm3S});
+  const SlicerDefaults({required this.settings, required this.wallLineMm, required this.filamentGCm3, this.maxFlowMm3S, this.maxSpeedMmS});
 
   factory SlicerDefaults.fromJson(Map<String, dynamic> json) => SlicerDefaults(
         settings: {for (final e in (json['settings'] as Map<String, dynamic>).entries) if (e.value is num || e.value is String) e.key: e.value as Object},
         wallLineMm: (json['wall_line_mm'] as num).toDouble(),
         filamentGCm3: (json['filament_g_cm3'] as num).toDouble(),
         maxFlowMm3S: (json['max_flow_mm3_s'] as num?)?.toDouble(),
+        maxSpeedMmS: (json['max_speed_mm_s'] as num?)?.toDouble(),
       );
 
   final Map<String, Object> settings;
@@ -225,6 +229,9 @@ class SlicerDefaults {
 
   /// The most plastic the filament's profile lets through in a second. Null from an older server.
   final double? maxFlowMm3S;
+
+  /// The fastest speed the server accepts for this printer. Null from an older server.
+  final double? maxSpeedMmS;
 }
 
 class UploadedModel {
@@ -249,7 +256,7 @@ class SliceItem {
 }
 
 class SliceOrder {
-  const SliceOrder({required this.printer, required this.filament, required this.quality, required this.settings, required this.items});
+  const SliceOrder({required this.printer, required this.filament, required this.quality, required this.settings, required this.items, this.background = false});
 
   final String printer;
   final String filament;
@@ -257,12 +264,16 @@ class SliceOrder {
   final Map<String, Object> settings;
   final List<SliceItem> items;
 
+  /// Nobody is waiting for it. Only for a server with [kBackgroundFeature].
+  final bool background;
+
   Map<String, dynamic> toJson() => {
         'printer': printer,
         'filament': filament,
         'quality': quality,
         'settings': settings,
         'items': [for (final item in items) item.toJson()],
+        if (background) 'background': true,
       };
 }
 
@@ -342,8 +353,8 @@ class SlicerApi {
   final http.Client _http;
   final Duration timeout;
 
-  /// For ordering a job: the server looks at every triangle before it answers, and it may be a Raspberry Pi. Giving up early would leave
-  /// it with a job nobody knows of.
+  /// For ordering a job: an older server looks at every triangle before it answers, and it may be a Raspberry Pi. Giving up early would
+  /// leave it with a job nobody knows of.
   final Duration orderTimeout;
 
   /// For sending a model or fetching a finished file: either can be 100 MB or more over a phone's connection.
@@ -403,6 +414,9 @@ class SlicerApi {
       );
 
   Future<SliceJob> job(String id) async => _read(await _send('GET', _uri('/jobs/$id')), (json) => SliceJob.fromJson(json as Map<String, dynamic>));
+
+  /// Somebody is waiting for this background job now.
+  Future<void> hurryJob(String id) async => _check(await _send('POST', _uri('/jobs/$id/hurry')));
 
   Future<void> deleteJob(String id) async => _check(await _send('DELETE', _uri('/jobs/$id')));
 

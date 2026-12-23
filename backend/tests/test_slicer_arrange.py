@@ -114,14 +114,21 @@ def test_overlaps_against_a_slow_check(tmp_path):
     assert min(seen.values()) > 10
 
 
+def sliced(items: list) -> dict:
+    answer = client.post("/slicer/jobs", json=order(items))
+    assert answer.status_code == 200, answer.text
+    address = f"/slicer/jobs/{answer.json()['job_id']}"
+    return wait_for(lambda: (job := client.get(address).json())["state"] not in ("queued", "running") and job)
+
+
 def test_a_job_with_overlapping_parts_is_refused(orca):
     cube, tube = upload(stl(box())), upload(stl(ring(20, 10)))
-    answer = client.post("/slicer/jobs", json=order([(cube, at(20, 60)), (cube, at(60, 60)), (cube, at(75, 65))]))
-    assert answer.status_code == 422
-    assert answer.json()["detail"] == {"code": "overlap", "message": "Part 3 overlaps part 2. Move them apart.", "field": "items[2]"}
-    assert client.post("/slicer/jobs", json=order([(cube, at(30, 60)), (cube, at(50, 60)), (cube, at(50, 80))])).status_code == 200  # touching
+    failed = sliced([(cube, at(20, 60)), (cube, at(60, 60)), (cube, at(75, 65))])
+    assert failed["error"] == {"code": "overlap", "message": "Part 3 overlaps part 2. Move them apart.", "field": "items[2]"}
+    assert orca.runs == 0
+    assert sliced([(cube, at(30, 60)), (cube, at(50, 60)), (cube, at(50, 80))])["state"] == "done"  # touching
     small = upload(stl(box(10, 10)))
-    assert client.post("/slicer/jobs", json=order([(tube, at(50, 50)), (small, at(50, 50))])).status_code == 200
+    assert sliced([(tube, at(50, 50)), (small, at(50, 50))])["state"] == "done"
 
 
 # --- arranging ---
@@ -312,12 +319,10 @@ def test_no_plate_gets_more_parts_than_a_job_takes(orca):
     pin = upload(stl(box(5, 5)))
     places = put([(pin, at(50, 50), True)] + [(pin, at(0, 0), False)] * 79)
     assert sorted(sum(p["plate"] == n for p in places) for n in (0, 1)) == [30, 50]
-    answer = client.post("/slicer/jobs", json=order([(pin, p["matrix"]) for p in places if p["plate"] == 0]))
-    assert answer.status_code == 200, answer.text
+    assert sliced([(pin, p["matrix"]) for p in places if p["plate"] == 0])["state"] == "done"
 
 
 def test_the_overlap_check_has_a_time_limit(orca, monkeypatch):
     tube, small = upload(stl(ring(30, 20))), upload(stl(box(10, 10)))
-    monkeypatch.setattr(router.get_slicer(), "quick_limit", -1)
-    answer = client.post("/slicer/jobs", json=order([(tube, at(50, 50)), (small, at(50, 50))]))
-    assert answer.json()["detail"]["code"] == "timed_out"
+    monkeypatch.setattr(router.get_slicer(), "time_limit", -1)
+    assert sliced([(tube, at(50, 50)), (small, at(50, 50))])["error"]["code"] == "timed_out"
