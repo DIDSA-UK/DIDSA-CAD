@@ -735,7 +735,7 @@ sessions, carries on after a usage limit resets, and reviews the whole implement
 **Before merging, a worker** brings `main` into its branch (others are merging too), and lets CI pass again if that changed any code.
 
 **Order:** A, then B1, E and D1 side by side. Then B2, C1, C2, D2, D3, G1, G2, G3 and F one after another, since all of them work in `client/lib/slicer/`. H1 and H2 beside them once E is in, then H3 and H4. The manager writes each brief when what comes before it has merged.
-**Reviews of a stage** (`how-we-build` section 7, for ten sessions or more): One server when H4 is in; the slicer when D3 is in, before G1; the whole plan at the end.
+**Reviews of a stage** (`how-we-build` section 7, for ten sessions or more): One server when H4 is in; its fix session also makes DIDSA CAD stop sending when another `store_id` answers at the address in use; the slicer when D3 is in, before G1; the whole plan at the end.
 
 **Sessions started by the manager** (`session_01UQ8ToLJr38aDs7y1T6psth`): B1 `session_01UQ8ToJV3QqGugQ7dDvu1nZ`, D1 `session_01UQ8ToN3935aGwtLhfiKqy9`, E `session_01UQ8ToJMSVse8Cd2g7mJG1d`. Each sends the manager a message when it has
 merged or is stuck.
@@ -751,7 +751,7 @@ merged or is stuck.
 | After moving to another server, the headset code still carries the old server's storage address and its key, with a warning on screen (H1). Leave it out instead? | Included, with the warning |
 | Do 15 degree steps, and the pull towards the middle (up to 3 mm), feel right in the hand (B2)? Needs your phone. | Keep them |
 | A session hub address the headset found by itself is kept, so if the server moves it you need **Remove hub** (H2). All right? | Yes, as for the store |
-| When the app notices that another storage now answers at the address in use, should it stop sending (H3)? | It says so, and goes on sending; a file already there gives a clash, never a replacement |
+| When the app notices that another storage now answers at the address in use, should it stop sending (H3)? Today it says so and goes on, as it always did. File versions are plain numbers, so a save could then replace a different file that has the same name and number. | **To be changed:** stop sending and say why, until the user confirms. The One server review fixes it in DIDSA CAD; H4 does it from the start |
 | E: a mistake in `.env` stops the whole server, CAD included, so that storage is never off without a word. Would you rather CAD started anyway? | The whole start stops, with a message |
 | Is the new order of the six home tiles right (B1)? Mesh and Slicer, CAD and VR, Server and Storage. | Keep it |
 | Prices start in £ and can be changed when a price is typed (B1). Right start? | Keep £ |
