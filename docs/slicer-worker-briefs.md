@@ -983,7 +983,7 @@ real Linux app with a real backend and Orca, at PC and phone size: `docs/slicer-
 | Parts sent to the slicer could land on another plate if the plate shown was changed or removed meanwhile, and were not taken at all after the app had been offline | Review |
 | A saved print was replaced with another printer's setup after any error, not just when the server lacks the printer | Review |
 | Shrink to fit, and a saved size, could go under the smallest size allowed | Review |
-| That another printer was chosen, or that parts were left out, vanished as soon as a part was added: Send to slicer does that at once. Now `setupNotice` and `partsNotice` | Reviews of the fixes (`/code-review medium`, twice) |
+| That another printer was chosen, or that parts were left out, vanished as soon as a part was added: Send to slicer does that at once. Now `setupNotice` and `partsNotice` | Reviews of the fixes (`/code-review`, three times) |
 | The size box said "of the original" for a part from a design | Scope |
 
 **Added:** the owner's warping warning (UX-8), and Update after a design was closed and opened again.

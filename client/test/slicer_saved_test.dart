@@ -738,6 +738,9 @@ void main() {
       await slicer.choosePrinter('round');
       slicer.dropSetupProblem();
       expect(slicer.setupNotice, contains('This print was made for Acme Boxy'));
+      await slicer.chooseFilament('pla');
+      expect((slicer.printer!.id, slicer.filament!.id), ('tested', 'pla'));
+      expect(slicer.setupNotice, startsWith('Acme Boxy'), reason: 'it is still another printer');
       expect(await slicer.newPrint(), isTrue);
       expect(slicer.setupNotice, allOf(startsWith('Acme Boxy'), contains('is chosen instead'), isNot(contains('This print'))));
       slicer.dropSetupNotice();

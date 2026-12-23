@@ -243,7 +243,7 @@ class SlicerController extends ChangeNotifier {
       if (first == false && other != null && const {'unknown_printer', 'unknown_quality', 'unknown_filament', 'no_profile'}.contains(setupProblem!.code)) {
         done = await _choose((printer: other.id, filament: wanted.filament, quality: null), made: wanted);
         final not = printers.where((p) => p.id == wanted.printer).firstOrNull;
-        if (done == true) _instead = (was: not?.name ?? 'Your printer', now: _setup!.printer.name, print: null, setup: _current!);
+        if (done == true) _instead = (what: _thePrinter, was: not?.name ?? 'Your printer', now: _setup!.printer.name, print: null, setup: _current!);
       } else {
         done = first;
       }
@@ -275,17 +275,21 @@ class SlicerController extends ChangeNotifier {
     _notify();
   }
 
-  /// What a restored print has that this server does not, what it got, and that in words.
-  ({String was, String now, String print})? _replaced;
+  static Object _thePrinter(_Wanted it) => it.printer;
+
+  /// What a restored print has that this server does not, what it got, and that in words. `what` picks which of the choices was replaced.
+  ({Object Function(_Wanted) what, String was, String now, String print})? _replaced;
 
   /// The same, for the user to read. [print] is null when no print was made with it.
-  ({String was, String now, String? print, _Wanted setup})? _instead;
+  ({Object Function(_Wanted) what, String was, String now, String? print, _Wanted setup})? _instead;
 
-  /// That something else is chosen than what was asked for. For as long as it is, or until the user has read it.
+  /// That something else is chosen than what was asked for. For as long as it is, or until the user has read it: another printer stays another
+  /// printer when only the filament is changed.
   String? get setupNotice {
-    final instead = _instead;
-    if (instead == null || instead.setup != _current) return null;
-    return instead.print ?? "${instead.was} can't be used on this server. ${instead.now} is chosen instead.";
+    final instead = _instead, now = _current;
+    if (instead == null || now == null) return null;
+    if (instead.what(now) != instead.what(instead.setup)) return null;
+    return (now == instead.setup ? instead.print : null) ?? "${instead.was} can't be used on this server. ${instead.now} is chosen instead.";
   }
 
   void dropSetupNotice() {
@@ -295,12 +299,12 @@ class SlicerController extends ChangeNotifier {
 
   /// The print it speaks of has gone, but not what was chosen.
   void _noticeWithoutPrint() {
-    if (_instead case final it?) _instead = (was: it.was, now: it.now, print: null, setup: it.setup);
+    if (_instead case final it?) _instead = (what: it.what, was: it.was, now: it.now, print: null, setup: it.setup);
   }
 
   void _sayReplaced() {
     final it = _replaced;
-    _instead = it == null ? null : (was: it.was, now: it.now, print: hasParts ? it.print : null, setup: _current!);
+    _instead = it == null ? null : (what: it.what, was: it.was, now: it.now, print: hasParts ? it.print : null, setup: _current!);
   }
 
   bool _restoring = false;
@@ -327,11 +331,11 @@ class SlicerController extends ChangeNotifier {
     if (done != true) return done;
     final now = _setup!, plastic = now.filament.id == ids.filament ? '' : ', with ${now.filament.name} instead of ${made.filament.name}';
     if (now.printer.id != ids.printer) {
-      _replaced = (was: made.printer.name, now: now.printer.name, print: "This print was made for ${made.printer.name}, which can't be used on this server. It is shown for ${now.printer.name}$plastic.");
+      _replaced = (what: _thePrinter, was: made.printer.name, now: now.printer.name, print: "This print was made for ${made.printer.name}, which can't be used on this server. It is shown for ${now.printer.name}$plastic.");
     } else if (plastic.isNotEmpty) {
-      _replaced = (was: made.filament.name, now: now.filament.name, print: "This print was made with ${made.filament.name}, which this server doesn't have. It is shown with ${now.filament.name}.");
+      _replaced = (what: (it) => (it.printer, it.filament ?? ''), was: made.filament.name, now: now.filament.name, print: "This print was made with ${made.filament.name}, which this server doesn't have. It is shown with ${now.filament.name}.");
     } else if (now.quality.id != ids.quality) {
-      _replaced = (was: made.quality.name, now: now.quality.name, print: "This print was made with ${made.quality.name}, which this server doesn't have. It is shown with ${now.quality.name}.");
+      _replaced = (what: (it) => it, was: made.quality.name, now: now.quality.name, print: "This print was made with ${made.quality.name}, which this server doesn't have. It is shown with ${now.quality.name}.");
     }
     return true;
   }
