@@ -21,15 +21,16 @@ Future<void> showWaysUp(BuildContext context, SlicerController slicer) async {
   final chosen = await showAdaptiveSheet<WayUp>(
     context: context,
     isScrollControlled: true,
-    builder: (context) => _WaysUpSheet(search: search),
+    builder: (context) => _WaysUpSheet(slicer: slicer, search: search),
   );
   if (chosen != null) slicer.chooseWayUp(search, chosen);
   search.stop();
 }
 
 class _WaysUpSheet extends StatefulWidget {
-  const _WaysUpSheet({required this.search});
+  const _WaysUpSheet({required this.slicer, required this.search});
 
+  final SlicerController slicer;
   final WaysUpSearch search;
 
   @override
