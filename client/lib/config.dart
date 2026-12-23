@@ -63,6 +63,7 @@ class ApiConfig {
   static Map<String, String> _previousServerKeys = {};
   static Map<String, String> _storeNames = {};
   static Map<String, String> _storeIds = {};
+  static Map<String, String> _storesApart = {};
   static String? _sessionId;
 
   /// The backend base URL, e.g. `https://cad-api.snail-shell.uk` - empty
@@ -143,6 +144,10 @@ class ApiConfig {
         if (!_storeNames.containsKey(name) && !name.contains('#')) name,
       ];
 
+  /// The name the store at [address] should have had, but did not get because unsent changes or an open project were in the way
+  /// ([keepStoreApart]). Null: nothing is left to do.
+  static String? storeKeptApartFrom(String address) => _storesApart[withoutTrailingSlash(address)];
+
   /// Whether any store is known.
   static bool get knowsStores => _storeIds.isNotEmpty;
 
@@ -168,18 +173,31 @@ class ApiConfig {
     final name = storeNameOf(url);
     if (_storeIds[name] case final known?) return known == id;
     if (storeNamesWithId(id).isNotEmpty) return false;
-    await nameStore(address: url, name: name, id: id);
+    // Not [nameStore]: learning the ID does not settle what was kept apart.
+    await _saveStoreNames(names: {..._storeNames, url: name}, ids: {..._storeIds, name: id}, apart: _storesApart);
     return true;
   }
 
   /// From now on the store reached at [address] is the one called [name], which has this ID. One write; the saved address does not change.
   static Future<void> nameStore({required String address, required String name, required String id}) async {
     final url = withoutTrailingSlash(address);
-    if (storeNameOf(url) == name && _storeIds[name] == id) return;
+    if (storeNameOf(url) == name && _storeIds[name] == id && !_storesApart.containsKey(url)) return;
+    await _saveStoreNames(names: {..._storeNames, url: name}, ids: {..._storeIds, name: id}, apart: {..._storesApart}..remove(url));
+  }
+
+  /// The store at [address] is, or may be, the one called [name], but keeps its own name until what is in the way is sent.
+  static Future<void> keepStoreApart({required String address, required String name}) =>
+      _saveStoreNames(names: _storeNames, ids: _storeIds, apart: {..._storesApart, withoutTrailingSlash(address): name});
+
+  /// The disk first: names that are only in memory would be gone after a restart, with the address saved and the work under them hidden.
+  static Future<void> _saveStoreNames({required Map<String, String> names, required Map<String, String> ids, required Map<String, String> apart}) async {
     final prefs = await SharedPreferences.getInstance();
-    _storeNames = {..._storeNames, url: name};
-    _storeIds = {..._storeIds, name: id};
-    await prefs.setString(storeNamesPrefKey, jsonEncode({'at': _storeNames, 'ids': _storeIds}));
+    if (!await prefs.setString(storeNamesPrefKey, jsonEncode({'at': names, 'ids': ids, 'apart': apart}))) {
+      throw StateError('the settings could not be written');
+    }
+    _storeNames = names;
+    _storeIds = ids;
+    _storesApart = apart;
   }
 
   static void _readStoreNames(SharedPreferences prefs) {
@@ -196,6 +214,7 @@ class ApiConfig {
         };
     _storeNames = texts(decoded is Map ? decoded['at'] : null);
     _storeIds = texts(decoded is Map ? decoded['ids'] : null);
+    _storesApart = texts(decoded is Map ? decoded['apart'] : null);
   }
 
   /// The store the app uses is reached at [address], the server's own, from now on. [id] is the ID it gave there; the caller has

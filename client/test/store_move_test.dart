@@ -659,6 +659,7 @@ void main() {
 
         await type(_new);
         expect(ApiConfig.storeName, _old);
+        await restart();
       }
       await app.sync(root);
       expect(store.livePaths('Gearbox'), ['Part.didsa']);
@@ -770,6 +771,107 @@ void main() {
       expect(typed!.question, contains('never learnt'));
       await app.sync(root);
       expect(utf8.decode(store.bytesOf('Gearbox', 'Part.didsa')!), 'unsent');
+    });
+  });
+
+  group('from the last review', () {
+    test('the store in use was made anew, and its other address is typed: asked, and nothing is hidden either way', () async {
+      for (final answer in [true, false]) {
+        await install({'server_url': 'http://pi:8000', 'api_key': 'server-key', 'project_store_url': _old, 'project_store_api_key': 'store-key'});
+        net.stores[_old] = store;
+        final app = newApp();
+        final root = app.rootFor('Gearbox');
+        await offer();
+        await writeOffline(app, root, 'Part.didsa', 'unsent $answer');
+        await restart();
+        final second = FakeProjectStore()..createProject('Gearbox');
+        net.stores
+          ..[_old] = second
+          ..[_new] = second;
+        expect((await type(_new, answer: answer))!.question, contains('Was it set up anew'));
+        expect(ApiConfig.storeName, answer ? _old : _new);
+        final again = newApp();
+        await again.sync(again.rootFor('Gearbox'));
+        expect(second.livePaths('Gearbox'), answer ? ['Part.didsa'] : isEmpty);
+      }
+    });
+
+    test('made anew after the app has moved: asked, as before a move', () async {
+      final app = newApp();
+      final root = app.rootFor('Gearbox');
+      await moveTo(_new);
+      await writeOffline(app, root, 'Part.didsa', 'unsent');
+      await restart();
+      final second = net.stores[_new] = FakeProjectStore()..createProject('Gearbox');
+      net.down.add(_old);
+      expect(await isUnsettled(), isTrue);
+      await type(_new, answer: true);
+      expect((ApiConfig.storeName, ApiConfig.storeIdOf(_old)), (_old, second.storeId));
+      await newApp().sync(root);
+      expect(second.livePaths('Gearbox'), ['Part.didsa']);
+    });
+
+    test('made anew while a project is open and nothing is queued: asked, so its next save does not go there unasked', () async {
+      final app = newApp();
+      final root = app.rootFor('Gearbox');
+      await offer();
+      app.beginSession(root);
+      final second = net.stores[_old] = FakeProjectStore()..createProject('Gearbox');
+      await type(_old, answer: false);
+      try {
+        await app.writeFile(root, 'Part.didsa', _bytes('for the first store'));
+      } on StorageException {
+        // Refused, and kept.
+      }
+      expect(second.livePaths('Gearbox'), isEmpty);
+    });
+
+    for (final learnt in [true, false]) {
+      test('kept apart, then sent: saving again links the two (${learnt ? 'ID known' : 'ID never learnt'})', () async {
+        if (learnt) await offer();
+        final first = ServerProjectRoot(serverUrl: _old, project: 'Gearbox');
+        await writeOffline(newApp(), first, 'Old.didsa', 'under the old name');
+        await unsentAtNew('Gearbox');
+        net.down.add(_old); // and it never comes back
+        expect((await type(_new))!.note, contains('kept apart for now'));
+        expect(ApiConfig.storeName, _new);
+        await restart();
+        expect(await isUnsettled(), isTrue, reason: 'the Storage screen goes on saying so');
+        final app = newApp();
+        await app.sync(app.rootFor('Gearbox'));
+        await restart();
+        await type(_new, answer: true);
+        expect((ApiConfig.storeName, await isUnsettled()), (_old, false));
+        await newApp().sync(first);
+        expect(store.livePaths('Gearbox'), unorderedEquals(['Old.didsa', 'Part.didsa']));
+        expect(store.historyLength('Gearbox', 'Old.didsa'), 1);
+      });
+    }
+
+    test('kept apart by "no": saving there again asks again while something is unsent under the other name', () async {
+      await offer();
+      final first = ServerProjectRoot(serverUrl: _old, project: 'Gearbox');
+      await writeOffline(newApp(), first, 'Old.didsa', 'under the old name');
+      await restart();
+      net.down.add(_old);
+      await type(_new, answer: false);
+      expect(ApiConfig.storeName, _new);
+      await type(_new, answer: true);
+      expect(ApiConfig.storeName, _old);
+      await newApp().sync(first);
+      expect(store.livePaths('Gearbox'), ['Old.didsa']);
+      await type(_new); // settled
+    });
+
+    test('a move whose first write failed can be tried again, and the name reaches the disk', () async {
+      final check = await mover.checkMove(_new) as MoveAllowed;
+      disk.writesLeft = 0;
+      await expectLater(mover.move(check), throwsA(isA<PlatformException>()));
+      expect(ApiConfig.storeNameOf(_new), _new);
+      disk.writesLeft = null;
+      await mover.move(check);
+      await restart();
+      expect((ApiConfig.storeUrl, ApiConfig.storeName), (_new, _old));
     });
   });
 

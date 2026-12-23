@@ -289,7 +289,7 @@ class _HeadsetPairingScreenState extends State<HeadsetPairingScreen> {
                       textAlign: TextAlign.center,
                       style: const TextStyle(fontSize: 12),
                     ),
-                  if (_storeInCode && !ApiConfig.storeNameOf(_storeUrl).startsWith(_storeUrl))
+                  if (_storeInCode && ApiConfig.storeNameOf(_storeUrl) != _storeUrl && !ApiConfig.storeNameOf(_storeUrl).startsWith('$_storeUrl#'))
                     Text(
                       'Your storage has moved to a new address, which is in this code. If the headset used it at the old one and has changes '
                       'not sent yet, send them before you scan.',

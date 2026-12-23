@@ -149,12 +149,13 @@ Not in the first plan, and needed:
 
 - **An app that used both addresses before** may have unsent changes filed under the second one's own name, and another name would hide them. The move is then refused, naming the projects, until they are sent. Each project's record on the device now says whose it is; for unsent changes
   of a project the server no longer lists, which could never be sent, the user is asked instead.
+  Typed by hand, such an address is used under its own name, and a mark that the two belong together is kept: the Storage screen goes on saying so until "Save and check" has joined them.
 - **A name used since the app was started is not given away** (a project may be open under it): the app has to be started again first.
 - **An address that could not be compared** (no answer, no key or a wrong one) is saved as before, and marked: the home and Storage screens say so, and "Save and check" compares it.
 - **An address that now reaches another store** (the old port reused, or a copy) gets another name when it is typed again, so it is never sent the first store's changes. Those stay findable by the first store's ID.
 - **Pairing** warns that a headset which used the old address should send its changes first, because a headset without H4 starts an empty folder for the new one.
 
-- **A store made anew at the address in use** is noticed by its ID. The home and Storage screens say so, and "Save and check" asks whether it took the old one's place, when something is unsent.
+- **A store made anew at the address in use** is noticed by its ID. The home and Storage screens say so, and "Save and check" asks whether it took the old one's place, when something is unsent or a project is open.
 
 As before, and not solved here: until that is settled, a project opened there still sends its unsent changes to the store that answers, as the app always did.
 

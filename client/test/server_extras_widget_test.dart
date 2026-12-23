@@ -337,6 +337,11 @@ void main() {
       expect(find.byKey(const ValueKey('headset-pairing-store-moved-note')), findsOneWidget);
       await ApiConfig.saveStore(storeUrl: own, storeApiKey: '');
       expect((await code()).containsKey('p'), isFalse);
+      // The first address only begins with the one in use: still another address to a headset.
+      await ApiConfig.nameStore(address: 'http://pi', name: 'http://pi:8200', id: 'store-id-1');
+      await ApiConfig.saveStore(storeUrl: 'http://pi', storeApiKey: 'store-key');
+      expect((await code())['p'], 'http://pi');
+      expect(find.byKey(const ValueKey('headset-pairing-store-moved-note')), findsOneWidget);
     });
   });
 
