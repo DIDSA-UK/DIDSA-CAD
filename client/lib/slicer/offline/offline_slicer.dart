@@ -122,7 +122,7 @@ Future<OfflineModel> _lookOver(List<OfflinePart> parts, PrinterDetails printer, 
 Future<({FileSums sums, int layers, int bytes, double thin})> _finish(
         List<String> engine, OfflineSettings chosen, PrinterDetails printer, FirstLayerHeat heat, OfflineModel model, SafetyLimits limits, String path) =>
     Isolate.run(() {
-      final written = writePrinterFile(engine, chosen, printer, firstLayer: heat, parts: [for (final p in model.parts) (min: p.min, max: p.max)]);
+      final written = writePrinterFile(engine, chosen, printer, firstLayer: heat, ground: Ground(model, printer.outline[2].x, printer.outline[2].y));
       final thin = _allThere(written, chosen, printer, model);
       final text = '${written.lines.join('\n')}\n';
       final file = File(path);
@@ -158,15 +158,17 @@ double _allThere(PrinterFile made, OfflineSettings s, PrinterDetails printer, Of
     if (got.broken) throw SlicerApiException('empty_layer', field: 'items[$i]');
     // The lines' middles are half a line inside. The model has the middle of the plate at 0,0.
     final cx = printer.outline[2].x / 2, cy = printer.outline[2].y / 2;
-    for (final (missing, most, axis, at) in [
-      (got.lowX - line / 2 - part.min.x, usual, 0, got.lowX - line / 2 - cx),
-      (part.max.x - got.highX - line / 2, usual, 0, got.highX + line / 2 - cx),
-      (got.lowY - line / 2 - part.min.y, usual, 1, got.lowY - line / 2 - cy),
-      (part.max.y - got.highY - line / 2, usual, 1, got.highY + line / 2 - cy),
-      (part.max.z - got.top, 1.5 * layer, 2, got.top),
+    for (final (missing, most, axis, from, to) in [
+      (got.lowX - line / 2 - part.min.x, usual, 0, got.lowX - line / 2 - cx, part.min.x - cx),
+      (part.max.x - got.highX - line / 2, usual, 0, got.highX + line / 2 - cx, part.max.x - cx),
+      (got.lowY - line / 2 - part.min.y, usual, 1, got.lowY - line / 2 - cy, part.min.y - cy),
+      (part.max.y - got.highY - line / 2, usual, 1, got.highY + line / 2 - cy, part.max.y - cy),
+      (part.max.z - got.top, 1.5 * layer, 2, got.top, part.max.z),
     ]) {
       if (missing <= most) continue;
-      if (missing > 10 * line || thicknessAt(mesh, axis, at) > 2 * line) {
+      // Cut in the piece that is missing, from as far out as rounding can explain: at its foot is the body it stood on.
+      final foot = 0.7 * most / missing;
+      if (missing > 10 * line || [for (final share in [foot, (foot + 1) / 2, 0.95]) thicknessAt(mesh, axis, from + (to - from) * share)].any((t) => t > 2 * line)) {
         throw SlicerApiException('slicer_failed', message: 'The offline slicer left out some of this part, so the file was not kept. The part may be too thin there, or the model faulty.', field: 'items[$i]');
       }
       thin = math.max(thin, missing);
@@ -182,7 +184,8 @@ double _allThere(PrinterFile made, OfflineSettings s, PrinterDetails printer, Of
   if (wanted == 0) return (lift: 0, note: null);
   // The engine lifts and lowers it together with the filament. Without pulling back it would go up and stay there.
   if (s.number('retraction_mm') == 0) return (lift: 0, note: 'The nozzle is not lifted between places, because the filament is not pulled back.');
-  final room = math.max(0.0, ((printer.heightMm - model.max.z) * 100).floorToDouble() / 100);
+  // A layer goes on where its middle is still in the part, so the last one can end half a layer above it.
+  final room = math.max(0.0, ((printer.heightMm - model.max.z - s.number(SettingName.layerHeight) / 2) * 100).floorToDouble() / 100);
   if (wanted <= room) return (lift: wanted, note: null);
   return (lift: room, note: 'The nozzle is lifted only ${formatNumber(room)} mm between places: the part is nearly as tall as the printer.');
 }

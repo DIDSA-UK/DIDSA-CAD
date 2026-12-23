@@ -11,7 +11,7 @@ import 'package:didsa_cad_client/slicer/my_profiles.dart';
 import 'package:didsa_cad_client/slicer/offline/engine_notices.dart';
 import 'package:didsa_cad_client/slicer/offline/engine_page.dart';
 import 'package:didsa_cad_client/slicer/offline/offline_engine.dart';
-import 'package:didsa_cad_client/slicer/offline/offline_model.dart' show readParts, thicknessAt;
+import 'package:didsa_cad_client/slicer/offline/offline_model.dart' show Ground, readParts, thicknessAt;
 import 'package:didsa_cad_client/slicer/offline/offline_profiles.dart';
 import 'package:didsa_cad_client/slicer/offline/offline_settings.dart';
 import 'package:didsa_cad_client/slicer/offline/offline_slicer.dart';
@@ -274,11 +274,26 @@ void main() {
       expect(thicknessAt(mesh(box(10, 10, 5)), 2, 6), 0);
     });
 
+    test('are told apart by the ground they cover', () {
+      const at = <double>[1, 0, 0, 110, 0, 1, 0, 110, 0, 0, 1, 0];
+      File stl(String name, Shape shape) => File('${folder.path}/$name.stl')..writeAsBytesSync(shape.stl);
+      final ground = Ground(readParts([(stl: stl('ring', tube(25, 15, 5)), matrix: at), (stl: stl('pin', box(8, 8, 40)), matrix: at), (stl: stl('roof', box(4, 4, 9)), matrix: at)], ender), 220, 220);
+      expect(ground.at(130, 110), [0]);
+      expect(ground.at(110, 90), [0]);
+      expect(ground.at(107, 113), [1]);
+      expect(ground.at(110, 110), [1, 2]);
+      expect(ground.at(122, 110), isEmpty);
+      expect(ground.at(10, 10), isEmpty);
+      expect(ground.at(-1, 300), isEmpty);
+    });
+
     test('supports are said to be needed for what hangs, not for a slope or a base', () async {
       expect((await slice(FakePage())).result.supportsNeeded, isFalse);
       Future<bool> needed(Shape shape, double size, int layers) async => (await slice(FakePage(size: size, layers: layers), shape: shape)).result.supportsNeeded;
-      expect(await needed(cone(4, 28, 12), 55, 60), isTrue);
-      expect(await needed(cone(10, 14, 12), 28, 60), isFalse);
+      // Square, as what the fake prints: so far from the middle to its sides below and above.
+      Shape square(double low, double high) => cone(low * math.sqrt2, high * math.sqrt2, 12, n: 4, turn: math.pi / 4);
+      expect(await needed(square(4, 28), 55, 60), isTrue);
+      expect(await needed(square(10, 14), 28, 60), isFalse);
     });
   });
 

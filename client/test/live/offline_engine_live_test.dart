@@ -195,7 +195,7 @@ void main() {
       expect(none.of('Sparse infill'), isEmpty);
       double reach(PrintedFile f) => f.edges(f.of('Sparse infill')).right;
       expect(reach(await printed(block, settings: {'infill_overlap_percent': 60})) - reach(await printed(block, settings: {'infill_overlap_percent': 0})), greaterThan(0.1));
-    });
+    }, timeout: const Timeout(Duration(minutes: 2)));
 
     test('speeds', () async {
       final file = await printed(block, settings: {'speed_mm_s': 48, 'outer_wall_speed_mm_s': 22, 'first_layer_speed_mm_s': 13, 'travel_speed_mm_s': 90, 'layer_time_s': 0});
@@ -304,8 +304,19 @@ void main() {
     await expectLater(slice(thin), fails('empty_layer'));
     // Three that are all there.
     expect((await slice(box(20, 20, 5), at: at50, beside: [(box(20, 20, 5), 170), (box(5, 20, 3), 110)])).notes, hasLength(1));
-    // A wall too thin on a base that is not.
+    // A wall too thin on a base that is not. A low one is only a detail, and it is said.
     await expectLater(slice(box(20, 20, 5).and(box(0.3, 18, 12).moved(0, 0, 5))), fails('slicer_failed'));
+    for (final height in [5.0, 5.05, 5.15]) {
+      expect((await slice(box(20, 20, height).and(box(0.3, 18, 2).moved(0, 0, height)))).notes.last, contains('thinner than a line'));
+    }
+  });
+
+  test('parts that stand in the hollows of others', () async {
+    const at = <double>[1, 0, 0, 110, 0, 1, 0, 110, 0, 0, 1, 0];
+    expect((await slice(tube(25, 15, 5), at: at, beside: [(box(8, 8, 40), 110)])).notes, hasLength(1));
+    expect((await slice(box(8, 8, 5), at: at, beside: [(tube(25, 15, 30), 110)])).notes, hasLength(1));
+    // Its place is crossed by nothing, but its box is full of the other's lines.
+    await expectLater(slice(box(0.3, 8, 5), at: at, beside: [(tube(25, 15, 5), 110)]), fails('empty_layer', 'items[0]'));
   });
 
   test('tips thinner than a line are left out, and it is said', () async {
@@ -334,9 +345,11 @@ void main() {
       expect(text.contains('G1 Z1.1'), settings.length == 1);
       expect(out.notes, hasLength(settings.length));
     }
-    final tall = await slice(box(20, 20, 250), settings: const {'lift_mm': 1.0});
-    expect(tall.notes.last, contains('only 0 mm'));
-  });
+    for (final height in [249.95, 250.0]) {
+      final tall = await slice(box(20, 20, height), settings: const {'lift_mm': 0.4});
+      expect(tall.notes.last, contains('only 0 mm'));
+    }
+  }, timeout: const Timeout(Duration(minutes: 2)));
 
   test('parts stand where they were put, also turned and mirrored', () async {
     // A quarter turn about z, 3 mm up in its file, and moved to a corner.

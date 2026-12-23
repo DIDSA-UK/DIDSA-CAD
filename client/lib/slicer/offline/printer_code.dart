@@ -10,6 +10,7 @@ import 'dart:math' as math;
 import '../slicer_api.dart';
 import '../slicer_format.dart' show formatNumber;
 import 'gcode_safety.dart' show kLastLine, kNoNeedToWaitC;
+import 'offline_model.dart' show Ground;
 import 'offline_profiles.dart' show kNotYetPrinted;
 import 'offline_settings.dart';
 
@@ -41,22 +42,19 @@ class PrintedPart {
   }
 }
 
-/// Where a part stands on the plate, in mm from its corner.
-typedef PartBox = ({Place min, Place max});
-
 class PrinterFile {
   const PrinterFile({required this.lines, required this.layers, required this.parts});
 
   final List<String> lines;
   final int layers;
 
-  /// As many as there were boxes.
+  /// One for each part on the plate.
   final List<PrintedPart> parts;
 }
 
 /// Throws a [SlicerApiException] when the engine wrote anything but moves.
-PrinterFile writePrinterFile(Iterable<String> engine, OfflineSettings s, PrinterDetails printer, {required List<PartBox> parts, FirstLayerHeat firstLayer = (nozzle: 0, bed: 0)}) =>
-    _Writer(s, printer, firstLayer, parts).write([for (final piece in engine) ...const LineSplitter().convert(piece)]);
+PrinterFile writePrinterFile(Iterable<String> engine, OfflineSettings s, PrinterDetails printer, {required Ground ground, FirstLayerHeat firstLayer = (nozzle: 0, bed: 0)}) =>
+    _Writer(s, printer, firstLayer, ground).write([for (final piece in engine) ...const LineSplitter().convert(piece)]);
 
 final RegExp _layer = RegExp(r'^;; --- layer (\d+) \([\d.]+ @ (\d+(?:\.\d+)?)\) ---$');
 final RegExp _feature = RegExp(r'^; feature ([a-z ]{1,30})$');
@@ -73,7 +71,7 @@ const Map<String, String> _features = {
 };
 
 class _Writer {
-  _Writer(this.s, this.printer, FirstLayerHeat first, this.boxes)
+  _Writer(this.s, this.printer, FirstLayerHeat first, this.ground)
       : nozzle = s.number(SettingName.nozzle),
         bed = s.number(SettingName.bed),
         firstNozzle = (s.number(SettingName.nozzle) + first.nozzle).clamp(150, printer.maxNozzleC).toDouble(),
@@ -82,7 +80,7 @@ class _Writer {
   final OfflineSettings s;
   final PrinterDetails printer;
   final double nozzle, bed, firstNozzle, firstBed;
-  final List<PartBox> boxes;
+  final Ground ground;
 
   final List<String> out = [];
   double? asked, written; // mm/min: the engine's speed, and what the printer has been told
@@ -91,32 +89,22 @@ class _Writer {
   String feature = '';
   bool pulledBack = false;
   double owed = 0;
-  late final List<PrintedPart> printed = [for (final _ in boxes) PrintedPart()];
+  late final List<PrintedPart> printed = [for (var i = 0; i < ground.parts; i++) PrintedPart()];
 
-  /// The parts by the squares of the plate they are on, so that not every point is held against every part.
-  static const double _square = 10;
-  late final Map<(int, int), List<int>> _at = _spread();
-
-  /// Parts grown by the user's setting reach a little further than their box.
-  late final double _over = 0.05 + math.max(0, s.number('outer_size_mm')) / 2;
-
-  Map<(int, int), List<int>> _spread() {
-    final out = <(int, int), List<int>>{};
-    for (final (i, (:min, :max)) in boxes.indexed) {
-      for (var a = ((min.x - _over) / _square).floor(); a <= ((max.x + _over) / _square).floor(); a++) {
-        for (var b = ((min.y - _over) / _square).floor(); b <= ((max.y + _over) / _square).floor(); b++) {
-          (out[(a, b)] ??= []).add(i);
-        }
-      }
-    }
-    return out;
-  }
+  /// How far the user's setting makes a part reach past its own edge.
+  late final double _over = math.max(0, s.number('outer_size_mm')) / 2;
 
   void _note(double px, double py) {
     if (feature == 'brim') return;
-    for (final i in _at[((px / _square).floor(), (py / _square).floor())] ?? const <int>[]) {
-      final (:min, :max) = boxes[i];
-      if (px < min.x - _over || px > max.x + _over || py < min.y - _over || py > max.y + _over) continue;
+    var parts = ground.at(px, py);
+    if (parts.isEmpty && _over > 0) {
+      for (var i = 0; i < 8 && parts.isEmpty; i++) {
+        parts = ground.at(px + _over * math.cos(i * math.pi / 4), py + _over * math.sin(i * math.pi / 4));
+      }
+    }
+    for (final i in parts) {
+      // One that hangs over another is not a layer of the lower one.
+      if (parts.length > 1 && top > ground.max(i).z + s.number(SettingName.layerHeight)) continue;
       printed[i]._take(layer, px, py, top, ofPart: feature != 'support');
     }
   }

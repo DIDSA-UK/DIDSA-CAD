@@ -106,7 +106,7 @@ void main() {
         'worker-worker': "new Worker('ADDRESS')",
         'worker-module': "import('ADDRESS')",
       };
-      const inPage = {
+      final inPage = {
         'fetch': "fetch('ADDRESS').catch(() => {})",
         'beacon': "navigator.sendBeacon('ADDRESS', 'x')",
         'picture': "new Image().src = 'ADDRESS'",
@@ -117,6 +117,10 @@ void main() {
         'script': "document.head.append(Object.assign(document.createElement('script'), {src: 'ADDRESS'}))",
         'frame': "document.documentElement.append(Object.assign(document.createElement('iframe'), {src: 'ADDRESS'}))",
         'webrtc': "const c = new RTCPeerConnection({iceServers: [{urls: 'stun:127.0.0.1:PORT'}]}); c.createDataChannel('x'); c.createOffer().then(o => c.setLocalDescription(o))",
+        // On Android a frame of its own could still do this: the lock there does not hold for datagrams. Only the page could, never the engine.
+        if (!Platform.isAndroid)
+          'webrtc-frame':
+              "const f = document.createElement('iframe'); document.documentElement.append(f); const c = new f.contentWindow.RTCPeerConnection({iceServers: [{urls: 'stun:127.0.0.1:PORT'}]}); c.createDataChannel('x'); c.createOffer().then(o => c.setLocalDescription(o))",
         'window': "window.open('ADDRESS')",
         // These leave the page, if they work, so each has one of its own.
         'form': "const f = document.createElement('form'); f.method = 'POST'; f.action = 'ADDRESS'; document.documentElement.append(f); f.submit()",

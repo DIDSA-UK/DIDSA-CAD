@@ -220,3 +220,80 @@ double thicknessAt(Float32List v, int axis, double at) {
   }
   return round == 0 ? 0 : twice.abs() / round;
 }
+
+/// Which parts cover each spot of the plate, seen from above, with all that hangs over. Parts that stand in each other's hollows are still
+/// told apart, which their boxes would not do.
+class Ground {
+  Ground(OfflineModel model, this.width, this.depth)
+      : _cell = math.max(0.2, math.max(width, depth) / 2000),
+        _parts = model.parts {
+    _across = (width / _cell).ceil() + 1;
+    _down = (depth / _cell).ceil() + 1;
+    _one = Uint16List(_across * _down);
+    var o = 0;
+    for (final (i, part) in _parts.indexed) {
+      for (; o < part.end; o += 9) {
+        _cover(model.vertices, o, i);
+      }
+    }
+  }
+
+  final double width, depth, _cell;
+  final List<({Place min, Place max, int end})> _parts;
+  late final int _across, _down;
+
+  /// The part's number and one, or [_several].
+  late final Uint16List _one;
+  static const int _several = 0xffff;
+  final Map<int, List<int>> _shared = {};
+
+  void _cover(Float32List v, int o, int part) {
+    final xs = [for (var c = 0; c < 3; c++) (v[o + c * 3] + width / 2) / _cell], ys = [for (var c = 0; c < 3; c++) (v[o + c * 3 + 1] + depth / 2) / _cell];
+    final first = ys.reduce(math.min).floor().clamp(0, _down - 1), last = ys.reduce(math.max).floor().clamp(0, _down - 1);
+    for (var row = first; row <= last; row++) {
+      // How far the triangle reaches to both sides within this row.
+      var low = double.infinity, high = double.negativeInfinity;
+      void take(double x) {
+        low = math.min(low, x);
+        high = math.max(high, x);
+      }
+
+      for (var c = 0; c < 3; c++) {
+        final d = (c + 1) % 3;
+        if (ys[c] >= row && ys[c] <= row + 1) take(xs[c]);
+        for (final edge in [row, row + 1]) {
+          if ((ys[c] < edge) != (ys[d] < edge)) take(xs[c] + (edge - ys[c]) / (ys[d] - ys[c]) * (xs[d] - xs[c]));
+        }
+      }
+      if (low > high) continue;
+      for (var column = low.floor().clamp(0, _across - 1); column <= high.floor().clamp(0, _across - 1); column++) {
+        _mark(row * _across + column, part);
+      }
+    }
+  }
+
+  void _mark(int cell, int part) {
+    final had = _one[cell];
+    if (had == part + 1) return;
+    if (had == 0) {
+      _one[cell] = part + 1;
+    } else if (had != _several) {
+      _one[cell] = _several;
+      _shared[cell] = [had - 1, part];
+    } else if (!_shared[cell]!.contains(part)) {
+      _shared[cell]!.add(part);
+    }
+  }
+
+  /// The parts that cover the spot at [x], [y], in mm from the corner of the plate.
+  List<int> at(double x, double y) {
+    final column = (x / _cell).floor(), row = (y / _cell).floor();
+    if (column < 0 || row < 0 || column >= _across || row >= _down) return const [];
+    final cell = row * _across + column;
+    return switch (_one[cell]) { 0 => const [], _several => _shared[cell]!, final one => [one - 1] };
+  }
+
+  Place min(int part) => _parts[part].min;
+  Place max(int part) => _parts[part].max;
+  int get parts => _parts.length;
+}
