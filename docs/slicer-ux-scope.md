@@ -168,6 +168,8 @@ settings are tight on a small phone, so try that early.
 | UX-3 | Do copies stay linked? | Yes, with Make separate |
 | UX-4 | Different settings for each part on one plate? | **Agreed by the owner, 22 Dec 2026:** one set for the plate at first |
 | UX-5 | Several plates in the first version? | No. Offer it with Arrange in stage 3. |
+| UX-6 | A part overlaps another or is not on the plate: slice the rest? | **Owner, 23 Dec 2026:** no, the whole plate waits |
+| UX-7 | Arrange with several plates | **Owner, 23 Dec 2026:** ask, this plate or all of them |
 
 **Built by D2, 23 Dec 2026,** and different from the above:
 
