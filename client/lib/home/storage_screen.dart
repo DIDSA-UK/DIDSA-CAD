@@ -159,7 +159,13 @@ class _StorageScreenState extends State<StorageScreen> {
             return (text: why, isError: true);
           case MoveAllowed(question: final question):
             if (question != null && await _askFirst(question, canKeepApart: false) != true) return (text: 'Nothing was changed.', isError: false);
-            await _mover.takeOver(name, check as TakeOverAllowed);
+            final stayed = await _mover.takeOver(name, check as TakeOverAllowed);
+            if (stayed.isNotEmpty) {
+              return (
+                text: 'Not everything could be handed over for ${stayed.join(', ')}. What could not is kept, and still listed. The rest is sent when you open the project.',
+                isError: true,
+              );
+            }
             return (text: 'Done. Open each project to send its changes.', isError: false);
         }
       });

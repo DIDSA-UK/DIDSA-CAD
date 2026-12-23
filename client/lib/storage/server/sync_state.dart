@@ -312,26 +312,43 @@ class SyncStore {
     return null;
   }
 
-  /// [root]'s unsent saves will go to another store than they were made for. The versions they are based on mean nothing there, and could
-  /// match by chance and replace a file unseen: so each becomes a new file, and is asked about when the store has one at that path.
-  Future<void> rebase(ServerProjectRoot root) async {
-    _loaded.remove(root.persistedKey);
-    final state = await load(root);
-    if (state.queue.isNotEmpty) {
-      for (final saved in state.queue.values) {
-        saved
-          ..baseVersion = null
-          ..clash = null
-          ..reconciled = null;
+  /// Files [from]'s unsent saves under [to], and returns whether that was all of them: a save stays when [to] has one for the same path, or
+  /// its bytes cannot be read. Everything else of [from] stays as it is. **For projects this run of the app has not opened.**
+  ///
+  /// Unless it is the [sameStore], the versions the saves are based on mean nothing there, and could match by chance and replace a file
+  /// unseen: so each becomes a new file, and is asked about when the store has one at that path.
+  Future<bool> handOver(ServerProjectRoot from, ServerProjectRoot to, {required bool sameStore}) async {
+    _loaded
+      ..remove(from.persistedKey)
+      ..remove(to.persistedKey);
+    try {
+      final source = await load(from);
+      final target = await load(to);
+      final moved = <String>[];
+      for (final save in source.queue.values) {
+        final bytes = target.queue.containsKey(save.path) ? null : await getQueued(from, save.path);
+        if (bytes == null) continue;
+        await putQueued(to, save.path, bytes);
+        target.queue[save.path] = QueuedSave(path: save.path, baseVersion: sameStore ? save.baseVersion : null, queuedAt: save.queuedAt);
+        moved.add(save.path);
       }
-      state
-        ..tree.clear()
-        ..bases.clear()
-        ..uploadSessions.clear()
-        ..cursor = null;
-      await save(root);
+      if (moved.isEmpty) return false;
+      // Written there before it is taken away here: cut off in between, it is in both, and the second is asked about.
+      await save(to);
+      for (final path in moved) {
+        source.queue.remove(path);
+        source.uploadSessions.remove(path);
+      }
+      await save(from);
+      for (final path in moved) {
+        await deleteQueued(from, path);
+      }
+      return source.queue.isEmpty;
+    } finally {
+      _loaded
+        ..remove(from.persistedKey)
+        ..remove(to.persistedKey);
     }
-    _loaded.remove(root.persistedKey);
   }
 
   /// Whether [unsent] is [root]'s.

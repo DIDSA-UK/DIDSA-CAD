@@ -366,9 +366,8 @@ class StoreMover {
     return found;
   }
 
-  /// Whether the unsent changes filed under [name] ([leftBehind]) may be sent to the storage in use, by giving it that name. Unless it is
-  /// proved now that they are one store, there is a question, and only the user can answer it. Changes nothing: [takeOver] does.
-  /// Then every file already there is asked about, and a project that is not there is made ([takeOver]).
+  /// Whether the unsent changes filed under [name] ([leftBehind]) may be sent to the storage in use. Unless it is proved now that they are one
+  /// store, there is a question, and only the user can answer it. Changes nothing: [takeOver] does.
   Future<MoveCheck> checkTakeOver(String name) async {
     final url = ApiConfig.storeUrl;
     final key = ApiConfig.effectiveStoreApiKey;
@@ -391,13 +390,15 @@ class StoreMover {
       }
       if (same == _Same.yes && (itsId == null || itsId == identity.id)) isProved = true;
       if (same == _Same.another) said.add('$other answers just now, as another storage than this one.');
-      if (same == _Same.unknown) said.add('$other could not be asked just now.');
+      if (same == _Same.unknown) {
+        said.add(answer.error?.code != 'no_key'
+            ? '$other gives no answer that tells just now.'
+            : '$other was not asked, because this app has no key for it any more: it may still be running, and then going back to it is the way to send them.');
+      }
     }
-    if (!isProved && RemoteStorageService.namesInUse.contains(name)) {
-      return const MoveRefused('Nothing was changed. Projects of that storage were used since the app was started. Start the app again, then try again.');
+    if ({name, ApiConfig.storeName}.any(RemoteStorageService.namesInUse.contains)) {
+      return const MoveRefused('Nothing was changed. A project was opened since the app was started. Start the app again, and do this before opening one.');
     }
-    final hidden = await _hiddenBy(url, key, identity, name);
-    if (hidden.why case final why?) return MoveRefused('Nothing was changed. $why Then try again.');
 
     final Set<String> projects;
     final Set<String> missing;
@@ -407,6 +408,7 @@ class StoreMover {
     } on StoreError catch (error) {
       return MoveRefused('Storage at $url could not list its projects (${error.detail}), so nothing was changed.');
     }
+    if (projects.isEmpty) return const MoveRefused('What this device holds could not be read just now, so nothing was changed. Try again.');
     said.add(itsId == null
         ? 'This app never learnt which storage that was.'
         : itsId == identity.id
@@ -424,23 +426,30 @@ class StoreMover {
               'Send them to $url? Say yes only if this is the same storage, or has taken its place. '
               'A file that is there already is not replaced: you are asked which one to keep.',
         if (missing.isNotEmpty) 'Not on this storage now: ${missing.join(', ')}. It will be made there again, with only the unsent files in it.',
-        hidden.question,
       ]),
     );
   }
 
-  /// The storage in use takes the name [name], and with it the changes. Only for a [check] whose question, if any, the user answered with yes.
-  /// The name comes last: stopped before that, the changes are still listed, and it can be done again.
-  Future<void> takeOver(String name, TakeOverAllowed check) async {
-    for (final project in check.missing) {
-      await _call(check.address, ApiConfig.effectiveStoreApiKey, (client) => client.createProject(project));
-    }
-    if (!check.isProved) {
-      for (final project in check.projects) {
-        await _syncStore.rebase(ServerProjectRoot(serverUrl: name, project: project));
+  /// Files the changes for the storage in use. Only for a [check] whose question, if any, the user answered with yes. No name changes, and
+  /// nothing else filed under [name] does. Returns the projects of which something had to stay; they are still listed.
+  Future<Set<String>> takeOver(String name, TakeOverAllowed check) async {
+    final stayed = <String>{};
+    for (final project in check.projects) {
+      try {
+        if (check.missing.contains(project)) {
+          await _call(check.address, ApiConfig.effectiveStoreApiKey, (client) => client.createProject(project));
+        }
+        final all = await _syncStore.handOver(
+          ServerProjectRoot(serverUrl: name, project: project),
+          ServerProjectRoot(serverUrl: ApiConfig.storeName, project: project),
+          sameStore: check.isProved,
+        );
+        if (!all) stayed.add(project);
+      } catch (_) {
+        stayed.add(project); // One that cannot be made there, or read here, must not hold up the others.
       }
     }
-    await ApiConfig.nameStore(address: check.address, name: name, id: check.id, alone: !check.isProved);
+    return stayed;
   }
 
   // ------------------------------------------------------------------------------------------ shared

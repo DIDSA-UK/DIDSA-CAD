@@ -98,7 +98,12 @@ void main() {
     final check = await mover.checkTakeOver(name);
     expect(check, isA<MoveAllowed>(), reason: check is MoveRefused ? check.message : null);
     expect((check as MoveAllowed).question, answer == null ? isNull : isNotNull);
-    if (answer != false) await mover.takeOver(name, check as TakeOverAllowed);
+    if (answer != false) expect(await mover.takeOver(name, check as TakeOverAllowed), isEmpty);
+  }
+
+  Future<void> sendUnsent() async {
+    final app = newApp();
+    expect((await app.sync(app.rootFor('Gearbox'))).error, isNull);
   }
 
   Future<String> takeOverRefusal(String name) async {
@@ -739,10 +744,10 @@ void main() {
       await takeOver(_old, answer: false);
       expect(ApiConfig.storeName, isNot(_old));
       await takeOver(_old);
-      expect((ApiConfig.storeName, ApiConfig.storeIdOf(_old)), (_old, second.storeId));
+      expect(ApiConfig.storeIdOf(_old), store.storeId, reason: 'no name changes');
       expect(await mover.leftBehind(), isEmpty);
       await restart();
-      await newApp().sync(root);
+      await sendUnsent();
       expect(utf8.decode(second.bytesOf('Gearbox', 'Part.didsa')!), 'for the first store');
       expect(second.historyLength('Gearbox', 'Part.didsa'), 1);
     });
@@ -859,7 +864,7 @@ void main() {
       await sendHere();
       expect(second.livePaths('Gearbox'), isEmpty);
       await takeOver(_old);
-      await newApp().sync(first);
+      await sendUnsent();
       expect(second.livePaths('Gearbox'), ['Old.didsa']);
     });
 
@@ -874,7 +879,7 @@ void main() {
       await type(_new);
       expect(await mover.leftBehind(), {_old: {'Gearbox'}});
       await takeOver(_old);
-      await newApp().sync(root);
+      await sendUnsent();
       expect(second.livePaths('Gearbox'), ['Part.didsa']);
     });
 
@@ -889,7 +894,7 @@ void main() {
       expect(second.livePaths('Gearbox'), isEmpty);
       expect(await mover.leftBehind(), {_old: {'Gearbox'}});
       await takeOver(_old);
-      await newApp().sync(root);
+      await sendUnsent();
       expect(second.livePaths('Gearbox'), ['Part.didsa']);
     });
 
@@ -911,24 +916,22 @@ void main() {
     for (final learnt in [true, false]) {
       test('kept apart, and the first address never comes back (${learnt ? 'ID known' : 'ID never learnt'})', () async {
         if (learnt) await offer();
-        final first = await unsentAtBoth();
+        await unsentAtBoth();
         net.down.add(_old);
         expect((await type(_new))!.note, contains('kept apart for now'));
         await restart();
         expect(await mover.leftBehind(), {_old: {'Gearbox'}});
-        expect(await takeOverRefusal(_old), contains('unsent changes'), reason: 'what is unsent under its own name comes first');
-        await sendHere();
         await takeOver(_old);
-        expect(ApiConfig.storeName, _old);
+        expect(ApiConfig.storeName, _new);
         expect(await mover.leftBehind(), isEmpty);
-        await newApp().sync(first);
+        await sendUnsent();
         expect(store.livePaths('Gearbox'), unorderedEquals(['Old.didsa', 'Part.didsa']));
         expect(store.historyLength('Gearbox', 'Old.didsa'), 1);
       });
     }
 
     test('kept apart, by way of a third address, the button, and back', () async {
-      final first = await unsentAtBoth();
+      await unsentAtBoth();
       net.down.add(_old);
       await type(_new);
       await sendHere();
@@ -940,7 +943,7 @@ void main() {
       await moveTo(_new);
       expect(await mover.leftBehind(), {_old: {'Gearbox'}});
       await takeOver(_old);
-      await newApp().sync(first);
+      await sendUnsent();
       expect(store.livePaths('Gearbox'), contains('Old.didsa'));
     });
 
@@ -953,12 +956,12 @@ void main() {
       await type(_new, answer: false);
       expect(await mover.leftBehind(), {_old: {'Gearbox'}});
       await takeOver(_old);
-      await newApp().sync(first);
+      await sendUnsent();
       expect(store.livePaths('Gearbox'), ['Old.didsa']);
     });
 
     test('kept apart, then the first address reaches a third store', () async {
-      final first = await unsentAtBoth();
+      await unsentAtBoth();
       net.down.add(_old);
       await type(_new);
       await sendHere();
@@ -966,7 +969,7 @@ void main() {
       final third = madeAnew([_old]);
       expect(await mover.leftBehind(), {_old: {'Gearbox'}});
       await takeOver(_old);
-      await newApp().sync(first);
+      await sendUnsent();
       expect(store.livePaths('Gearbox'), contains('Old.didsa'));
       expect(third.livePaths('Gearbox'), isEmpty);
     });
@@ -1021,28 +1024,78 @@ void main() {
       await restart();
       await takeOver(_old);
       final again = newApp();
-      final report = await again.sync(root);
+      final here = again.rootFor('Gearbox');
+      final report = await again.sync(here);
       expect(report.conflicts.map((c) => c.path), ['Part.didsa']);
       expect(utf8.decode(second.bytesOf('Gearbox', 'Part.didsa')!), 'newer work of another device');
-      await again.resolveConflicts(root, {'Part.didsa': ConflictChoice.keepMine});
-      await again.sync(root);
+      await again.resolveConflicts(here, {'Part.didsa': ConflictChoice.keepMine});
+      await again.sync(here);
       expect(utf8.decode(second.bytesOf('Gearbox', 'Part.didsa')!), 'my change');
     });
 
-    test('after a take-over the old address no longer has that name, should the first store come back', () async {
+    test('a take-over leaves the rest under the old name as it was: other projects, copies, the address', () async {
+      store
+        ..createProject('Bracket')
+        ..write('Bracket', 'Part.didsa', _bytes('first store'));
       await offer();
+      final bracket = ServerProjectRoot(serverUrl: _old, project: 'Bracket');
+      expect(await read(newApp(), bracket, 'Part.didsa'), 'first store');
       await writeOffline(newApp(), ServerProjectRoot(serverUrl: _old, project: 'Gearbox'), 'Old.didsa', 'x');
       await restart();
-      final second = net.stores[_new] = FakeProjectStore()..createProject('Gearbox');
+      final second = madeAnew([_new])
+        ..createProject('Bracket')
+        ..write('Bracket', 'Part.didsa', _bytes('second store'));
       net.down.add(_old);
       await type(_new);
       await takeOver(_old);
-      expect((ApiConfig.storeName, ApiConfig.storeIdOf(_old)), (_old, second.storeId));
+      final app = newApp();
+      expect(await read(app, app.rootFor('Bracket'), 'Part.didsa'), 'second store');
       await type(_old); // still down
-      expect(ApiConfig.storeName, isNot(_old));
-      expect(ApiConfig.storeIdOf(ApiConfig.storeName), store.storeId);
-      net.down.clear();
-      expect(await isUnsettled(), isFalse);
+      expect((ApiConfig.storeName, ApiConfig.storeIdOf(_old)), (_old, store.storeId));
+      expect(await read(newApp(), bracket, 'Part.didsa'), 'first store', reason: 'its copy still opens offline');
+      expect(second.livePaths('Gearbox'), isEmpty);
+    });
+
+    test('a project that cannot be made, or a save already waiting there, stays listed and holds up nothing else', () async {
+      await offer();
+      for (final project in ['Gearbox', 'Bracket', 'Lid']) {
+        await writeOffline(newApp(), ServerProjectRoot(serverUrl: _old, project: project), 'Part.didsa', 'first $project');
+      }
+      await restart();
+      final second = net.stores[_old] = FakeProjectStore()..createProject('Gearbox')..createProject('Lid');
+      await type(_old);
+      await writeOffline(newApp(), newApp().rootFor('Lid'), 'Part.didsa', 'made here');
+      await restart();
+      final check = await mover.checkTakeOver(_old) as TakeOverAllowed;
+      expect(check.missing, {'Bracket'});
+      second.createProject('Bracket'); // made by another device in between: refused when this one makes it
+      expect(await mover.takeOver(_old, check), {'Bracket', 'Lid'});
+      expect(await mover.leftBehind(), {_old: {'Bracket', 'Lid'}});
+      await sendUnsent();
+      expect(utf8.decode(second.bytesOf('Gearbox', 'Part.didsa')!), 'first Gearbox');
+      await takeOverRefusal(_old);
+      await restart();
+      final again = await mover.checkTakeOver(_old) as TakeOverAllowed;
+      expect(await mover.takeOver(_old, again), {'Lid'});
+    });
+
+    test('proved to be the same store: no question, and a save keeps the version it replaces', () async {
+      store.write('Gearbox', 'Part.didsa', _bytes('v1'));
+      final first = ServerProjectRoot(serverUrl: _old, project: 'Gearbox');
+      await read(newApp(), first, 'Part.didsa');
+      await writeOffline(newApp(), first, 'Part.didsa', 'v2');
+      await ApiConfig.saveStore(storeUrl: _new, storeApiKey: 'server-key'); // as an app from before names did
+      store = net.stores[_new] = net.stores[_old]!;
+      await ApiConfig.saveStore(storeUrl: 'http://pi:8000/files', storeApiKey: 'store-key');
+      net.stores['http://pi:8000/files'] = store;
+      await restart();
+      // No key is kept for the old address, so it is asked about; with a proof the version is kept.
+      final check = await mover.checkTakeOver(_old) as TakeOverAllowed;
+      expect(check.question, contains('has no key for it any more'));
+      final proved = TakeOverAllowed(address: check.address, id: check.id, isProved: true, projects: check.projects, missing: check.missing);
+      expect(await mover.takeOver(_old, proved), isEmpty);
+      await sendUnsent();
+      expect((utf8.decode(store.bytesOf('Gearbox', 'Part.didsa')!), store.historyLength('Gearbox', 'Part.didsa')), ('v2', 2));
     });
 
     test('the question says that the first address answers as another one, or cannot be asked', () async {
@@ -1050,7 +1103,7 @@ void main() {
       net.stores['http://pi:8000/files'] = FakeProjectStore(apiKey: 'server-key')..createProject('Gearbox');
       await ApiConfig.saveStore(storeUrl: 'http://pi:8000/files', storeApiKey: '');
       await restart();
-      expect((await mover.checkTakeOver(_old) as MoveAllowed).question, contains('$_old could not be asked just now'));
+      expect((await mover.checkTakeOver(_old) as MoveAllowed).question, contains('$_old was not asked, because this app has no key'));
       // At the server's own address the key is known, so it is asked.
       await writeOffline(newApp(), const ServerProjectRoot(serverUrl: 'http://pi:8000/files', project: 'Gearbox'), 'New.didsa', 'x');
       await ApiConfig.saveStore(storeUrl: _old, storeApiKey: 'store-key');
@@ -1185,15 +1238,16 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: StorageScreen(httpClient: net.client, syncStore: sync)));
     await settle();
     expect(find.textContaining('for storage first used at http://gone: Gearbox'), findsOneWidget);
-    for (final (answer, name) in [('cancel', _old), ('yes', 'http://gone')]) {
+    for (final (answer, left) in [('cancel', findsOneWidget), ('yes', findsNothing)]) {
       await tester.tap(find.byKey(const ValueKey('store-take-over-http://gone')));
       await settle();
       expect(find.textContaining('never learnt which storage that was'), findsOneWidget);
       await tester.tap(find.byKey(ValueKey('same-store-$answer')));
       await settle();
-      expect(ApiConfig.storeName, name);
+      expect(find.byKey(const ValueKey('store-left-behind-http://gone')), left);
     }
-    expect(find.byKey(const ValueKey('store-left-behind-http://gone')), findsNothing);
+    expect(ApiConfig.storeName, _old);
+    expect((await sync.load(app.rootFor('Gearbox'))).queue.keys, ['Part.didsa']);
   });
 
   testWidgets('a setting that cannot be saved is said, and the Storage screen can still be left', (tester) async {
