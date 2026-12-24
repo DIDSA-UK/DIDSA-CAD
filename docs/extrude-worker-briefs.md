@@ -13,7 +13,8 @@ Written 24 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/extrud
 | **C** | Flutter: Extrude and Sweep panels, picking, two small fixes | Strongest, high | A new pick inside `part_screen.dart` | DIDSA-CAD | B merged | Merged, PR #546 |
 | **D** | AI modelling: thin, draft, through all, direction | Mid-tier, high | The backend's answer is settled; the plan format follows it | DIDSA-CAD | B merged | Merged, PR #544 |
 | **E** | VR: the same, and profile picking | Mid-tier, high | The backend's answer is settled | DIDSA-VR (DIDSA-CAD to run the backend) | B merged | Merged, DIDSA-VR PR #137 |
-| **F** | Fixes from the whole-plan review; the direction pick on the phone | Strongest, high | `part_screen.dart`, and what the server saves | Both | The review merged | Not started |
+| **F1** | Brief F part 1: fixes from the whole-plan review | Strongest, high | What the server saves, and Cancel in `part_screen.dart` | Both | The review merged | Not started |
+| **F2** | Brief F part 2: the direction pick on the phone | Strongest, high | A new pick inside `part_screen.dart` | DIDSA-CAD | F1 merged | Not started |
 
 C, D and E can run side by side. C does not touch `client/lib/ai/`; D does not touch `part_screen.dart` or any panel. Both add to `document_api_client.dart`: **C owns the new parameters; if D merges first, D adds only what it needs, with the
 names below, and C keeps them.**
@@ -238,13 +239,17 @@ Cancel restores what was there; a server without the new features shows today's 
 
 ## Brief F. Fixes from the whole-plan review, and the direction pick on the phone
 
-**Starts when** the whole-plan review is merged. Strongest, high: it changes `part_screen.dart`. One session, one PR per repo. **Not yours:** Extrude Surface's direction, anything in the scope's "Left for later".
+**Two sessions, one after the other:** F1 is part 1 (both repos), F2 is part 2 (DIDSA-CAD). Both change `_cancelExtrude` and `_patchExtrude`. One PR per repo. **Not yours:** Extrude Surface's direction, anything in the scope's "Left for later".
 
 **Read:** "Facts" and "Agreed" above; "Whole-plan review" below; `docs/flutter-widget-test-lessons.md`.
 
-**Part 1. The important findings** of the whole-plan review, as listed there.
+**Part 1. The important findings** of the whole-plan review: its "What one fix session should do", in that order, with a test for each of R1 to R6 that fails without the fix. Settled by the manager:
+- **R2:** refuse only a **new or changed** `end_ref` / `direction_ref` that is later in the tree. An update that sends back the stored one, and a file that has one, still work. `target_body_ids` keep today's rule.
+- **R1:** an optional PATCH field `restore: bool = false` on Extrude and Sweep: save the values without the build and without the checks that a changed sketch can make fail; the usual rebuild then leaves the feature out with its warning. The checks on the payload itself stay. List it in `api_features`
+  (`extrude.restore`); an app sends it only when the server has it. Put field, error type and Sweep's `warnings` into "Agreed between sessions".
+- **R3:** session E noted that setting `activating_edit` takes away the only way to re-pick a Sweep's path in an edit. That must keep working: if it cannot, only stop the profile picks from being erased and the sketch pick from starting for Extrude, and say so.
 
-**Part 2. Extrude along a picked edge or sketch line, in the flat app** (the owner's decision, 24 Dec 2026).
+**Part 2 (F2). Extrude along a picked edge or sketch line, in the flat app** (the owner's decision, 24 Dec 2026).
 
 **Where** (`client/lib/viewport3d/`): `extrude_panel.dart` (`initialDirection`, `_onRunAlongChanged`, `_otherDirection`); `part_screen.dart`: `_setExtrudeEndPicking`, `_leaveExtrudeEndPick`, `_saveExtrude`, `_patchExtrude`, `_cancelExtrude` (the end pick to follow),
 `_patternDirectionRefDtoFor`, `_patternAxisRefDtoFor` (a picked entity to an `AxisRefDto`), `_axisRefDtoForAxisEntity` and the inverse beside it.
