@@ -1,6 +1,6 @@
 # Extrude: open sketches, and where it stops
 
-Scoped 24 Dec 2026 on `main` `aea951b` (DIDSA-VR `48753bd`). Nothing is built. **Method:** `docs/how-we-build.md`. **Briefs:** `docs/extrude-worker-briefs.md`.
+Scoped 24 Dec 2026 on `main` `aea951b` (DIDSA-VR `48753bd`). The backend is built (sessions A and B); the apps are not. **Method:** `docs/how-we-build.md`. **Briefs:** `docs/extrude-worker-briefs.md`.
 
 ## 1. What we are adding
 
@@ -72,6 +72,25 @@ Method: make the prism far too long, cut it with the face (`BRepAlgoAPI_Splitter
 | Profile wider than a spline face | Refused: a spline face is not extended |
 | Slanted direction to a slanted face | Right |
 | Boss up to a cylinder, sphere, cone, torus and hole wall, then fused | One solid each time, volumes add up exactly |
+
+**The gate (session B, before building):** passed; no curved kind is left out. `docs/extrude-trials/up_to_face_gate.py` runs the product's own `trim_to_face` on 40 cases and compares each solid with an independent sum over the cross-section.
+
+| Case | Result |
+|---|---|
+| Start plane lying on the end face | Refused: there is nothing to extrude |
+| Start plane touching a slanted face or a cylinder along an edge of the profile | Right |
+| Start plane touching a cylinder along a line through the middle of the profile | Refused: it would be two solids that touch in a line |
+| Half-cylinder groove; hole wall in two halves, near and far, also with a profile longer than the hole | Right, and it stops at the half that was picked |
+| Profile wider than the groove; half beside a rounded top edge | Refused |
+| Fillet face; STEP faces, also a cylinder stored as a spline; lofted, swept, extruded and turned splines; an offset surface | Right when the face covers the profile. Splines and offsets are not extended |
+| Two profiles, one covered | Each is trimmed on its own; the uncovered one is refused |
+| Profile with a hole; open wall; slanted direction, up to a cylinder, sphere or cone | Right |
+| A face that folds back over itself | Refused when the fold is in the way |
+
+- Random check: 650 faces (crumpled splines, tori, part cylinders, cones, spheres) at random slants gave no bad solid. Two checks do it: the piece stands on the whole profile and does not reach the far end, and no part of it faces back.
+- **A line against a spline face that crosses itself can make the kernel run without end,** so rays are used only on cylinders, cones, spheres and tori.
+- **A longer surface that is met before the picked face is not used** (the near side of a hole when its far side was picked): refused.
+- One end takes 0.01 to 0.2 s here. The Pi was not measured.
 
 ### 3.3 Direction and thin Sweep: work
 

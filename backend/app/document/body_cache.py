@@ -197,7 +197,14 @@ def compute_with_cache(
         snapshots = []
 
     for feature_id in order[reuse_count:]:
-        apply_step(feature_id, bodies)
+        try:
+            apply_step(feature_id, bodies)
+        except BaseException:
+            # Keep the steps that did run, not the older chain: what they recorded beside their Bodies (`extrude._record_feature_warnings`) is
+            # theirs, so undoing the edit that broke a later step must run them again.
+            done = len(snapshots)
+            _cache[part_id] = _CheckpointChain(order=list(order[:done]), fingerprints=fingerprints[:done], snapshots=snapshots)
+            raise
         snapshots.append(dict(bodies))
 
     _cache[part_id] = _CheckpointChain(order=list(order), fingerprints=fingerprints, snapshots=snapshots)

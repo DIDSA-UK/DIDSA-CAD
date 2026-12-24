@@ -644,8 +644,10 @@ def build_feature_graph(part: Part) -> list[GraphNode]:
                 *(base_feature_id(tid) for tid in feature.target_body_ids),
             )
             direction_dep = _axis_dependency(part, feature.direction_ref)
-            if direction_dep is not None and direction_dep not in depends_on:
-                depends_on = (*depends_on, direction_dep)
+            end_dep = _plane_ref_dependency(feature.end_ref) if feature.end_ref is not None else None
+            for dependency in (direction_dep, end_dep):
+                if dependency is not None and dependency not in depends_on:
+                    depends_on = (*depends_on, dependency)
         elif isinstance(feature, CreatePlaneFeature):
             depends_on = _create_plane_dependencies(part, feature)
         elif isinstance(feature, CurveFeature):

@@ -144,6 +144,7 @@ from app.document.extrude import (
     compute_part_bodies,
     compute_part_bodies_coarse,
     draft_not_supported,
+    refuse_impossible_end,
     edge_endpoint_vertex_refs,
     resolve_circular_edge_arc,
     resolve_extrude,
@@ -185,7 +186,7 @@ from app.document.native_format import NativeFormatError, export_native, import_
 
 from app.document.pattern import resolve_pattern, resolve_pattern_coarse
 from app.document.iges_export import export_iges
-from app.document import step_assembly
+from app.document import body_cache, step_assembly
 from app.document.step_export import export_step
 from app.document.models import (
     BevelGearFeature,
@@ -205,6 +206,7 @@ from app.document.models import (
     DeleteBodyFeature,
     DeleteFaceFeature,
     Document,
+    ExtrudeEnd,
     ExtrudeFeature,
     ExtrudeType,
     Feature,
@@ -1312,6 +1314,10 @@ def _feature_response_unflagged(part: Part, feature: Feature) -> FeatureResponse
             draft_angle=feature.draft_angle,
             draft_outward=feature.draft_outward,
             direction_ref=_axis_ref_to_schema(feature.direction_ref) if feature.direction_ref else None,
+            end_type=feature.end_type,
+            end_side=feature.end_side,
+            end_ref=_plane_ref_to_schema(feature.end_ref) if feature.end_ref else None,
+            warnings=_extrude_warnings(part, feature),
             produces=feature.produces,
         )
     if isinstance(feature, SurfaceFeature):
@@ -7035,25 +7041,53 @@ def convert_sketch_entities(part_id: str, feature_id: str, payload: ConvertSketc
     return ConvertSketchResponse(items=items, skipped=skipped)
 
 
-def _validate_extrude_shape(
-    sketch_feature: SketchFeature,
-    is_open_wall: bool,
-    profile_refs: list[SketchEntityRef],
-    thickness: float | None,
-    draft_angle: float | None,
-    direction_ref: AxisRef | None,
-) -> None:
-    """The checks Extrude's create and update share. `profile_refs` is for closed profiles only: a wall along an open line ignores it, as a
-    thin Revolve does."""
-    if is_open_wall:
-        _validate_thin_wall_thickness(thickness)
-        profile_count = 1
+def _extrude_warnings(part: Part, feature: ExtrudeFeature) -> list[str]:
+    """Why the last rebuild left this Extrude out, if it did. A plain solid Extrude that had nothing to say is answered without a new rebuild,
+    so that saving it stays as quick as it was. When a later Feature fails the rebuild, what this one said still stands: it may be why.
+    When the rebuild did not get as far as this one, there is nothing to say about it."""
+    is_plain = feature.thickness is None and feature.direction_ref is None and feature.end_type == ExtrudeEnd.DISTANCE
+    if not is_plain or cached_feature_warnings(part, feature.id):
+        try:
+            compute_part_bodies(part)
+        except Exception:  # noqa: BLE001 - a warning read must never fail the Extrude's own response
+            logger.warning("Part %s could not be rebuilt for the response of ExtrudeFeature %s", part.id, feature.id)
+            chain = body_cache.chain_for(part.id)
+            if chain is None or feature.id not in chain.order:
+                return []
+    return cached_feature_warnings(part, feature.id)
+
+
+def _save_extrude(part: Part, feature: ExtrudeFeature, existing: ExtrudeFeature | None = None) -> ExtrudeFeatureResponse:
+    """The checks Extrude's create and update (of `existing`) share, on the Extrude as it would become; then it is saved. Nothing is changed
+    when it is refused. A wall along an open line, a direction, an end other than a distance and a thin shape with a hole are built
+    first; a plain Extrude is saved without building. `profile_refs` is for closed profiles only: a wall along an open line ignores it."""
+    sketch_feature = _require_profile_or_open_line(part, feature.sketch_feature_id, thin=feature.thickness is not None)
+    if feature.end_type == ExtrudeEnd.DISTANCE:
+        _validate_extrude_distances(feature.start_distance, feature.end_distance)
+    _validate_target_body_ids(part, feature.extrude_type == ExtrudeType.CUT, feature.target_body_ids)
+    build_first = feature.direction_ref is not None or feature.end_type != ExtrudeEnd.DISTANCE
+    if _is_open_line_sketch(sketch_feature):
+        _validate_thin_wall_thickness(feature.thickness)
+        profile_count, build_first = 1, True
     else:
-        profile_count = len(_validate_profile_refs(sketch_feature, profile_refs))
-        _validate_thickness_nonzero(thickness)
-    if direction_ref is not None:
-        _validate_axis_ref(direction_ref, "direction_ref", direction_only=True)
-    _validate_draft_payload(draft_angle, thickness, profile_count, direction_ref)
+        profiles = _validate_profile_refs(sketch_feature, feature.profile_refs)
+        _validate_thickness_nonzero(feature.thickness)
+        profile_count = len(profiles)
+        build_first = build_first or (feature.thickness is not None and any(profile.inner_loops for profile in profiles))
+    if feature.direction_ref is not None:
+        _validate_axis_ref(feature.direction_ref, "direction_ref", direction_only=True)
+    if feature.end_ref is not None:
+        _validate_plane_ref(part, feature.end_ref)
+    refuse_impossible_end(feature.extrude_type, feature.end_type, feature.end_side, feature.end_ref, feature.draft_angle)
+    _validate_draft_payload(feature.draft_angle, feature.thickness, profile_count, feature.direction_ref)
+    if build_first:
+        resolve_extrude(part, feature)  # raises when it cannot be built
+    if existing is None:
+        part.add_feature(feature)
+        return _feature_response(part, feature)
+    for field in dataclasses.fields(ExtrudeFeature):
+        setattr(existing, field.name, getattr(feature, field.name))
+    return _feature_response(part, existing)
 
 
 @router.post(
@@ -7062,13 +7096,6 @@ def _validate_extrude_shape(
 @takes_insert_before
 def create_extrude_feature(part_id: str, payload: ExtrudeFeatureCreate) -> ExtrudeFeatureResponse:
     part = get_part_or_404(part_id)
-    sketch_feature = _require_profile_or_open_line(part, payload.sketch_feature_id, thin=payload.thickness is not None)
-    is_open_wall = _is_open_line_sketch(sketch_feature)
-    _validate_extrude_distances(payload.start_distance, payload.end_distance)
-    _validate_target_body_ids(part, payload.extrude_type == ExtrudeType.CUT, payload.target_body_ids)
-    profile_refs = [_sketch_entity_ref_to_domain(ref) for ref in payload.profile_refs]
-    direction_ref = _axis_ref_to_domain(payload.direction_ref) if payload.direction_ref else None
-    _validate_extrude_shape(sketch_feature, is_open_wall, profile_refs, payload.thickness, payload.draft_angle, direction_ref)
     feature = ExtrudeFeature(
         id=str(uuid.uuid4()),
         sketch_feature_id=payload.sketch_feature_id,
@@ -7076,17 +7103,17 @@ def create_extrude_feature(part_id: str, payload: ExtrudeFeatureCreate) -> Extru
         start_distance=payload.start_distance,
         end_distance=payload.end_distance,
         target_body_ids=list(payload.target_body_ids),
-        profile_refs=profile_refs,
+        profile_refs=[_sketch_entity_ref_to_domain(ref) for ref in payload.profile_refs],
         thickness=payload.thickness,
         thickness_direction=payload.thickness_direction,
         draft_angle=payload.draft_angle,
         draft_outward=payload.draft_outward,
-        direction_ref=direction_ref,
+        direction_ref=_axis_ref_to_domain(payload.direction_ref) if payload.direction_ref else None,
+        end_type=payload.end_type,
+        end_side=payload.end_side,
+        end_ref=_plane_ref_to_domain(payload.end_ref) if payload.end_ref else None,
     )
-    if is_open_wall or direction_ref is not None:
-        resolve_extrude(part, feature)  # raises when it cannot be built; a plain Extrude is saved without building, as before
-    part.add_feature(feature)
-    return _feature_response(part, feature)
+    return _save_extrude(part, feature)
 
 
 def _get_extrude_feature_or_404(part: Part, feature_id: str) -> ExtrudeFeature:
@@ -7117,61 +7144,35 @@ def update_extrude_feature(
     Hide/Show until the bug fix that split them - see `get_part_mesh`)."""
     part = get_part_or_404(part_id)
     feature = _get_extrude_feature_or_404(part, feature_id)
-    new_start = payload.start_distance if payload.start_distance is not None else feature.start_distance
-    new_end = payload.end_distance if payload.end_distance is not None else feature.end_distance
-    _validate_extrude_distances(new_start, new_end)
-    new_extrude_type = payload.extrude_type if payload.extrude_type is not None else feature.extrude_type
-    new_target_body_ids = (
-        payload.target_body_ids if payload.target_body_ids is not None else feature.target_body_ids
-    )
-    _validate_target_body_ids(part, new_extrude_type == ExtrudeType.CUT, new_target_body_ids)
-    new_profile_refs = (
-        [_sketch_entity_ref_to_domain(ref) for ref in payload.profile_refs]
-        if payload.profile_refs is not None
-        else feature.profile_refs
-    )
-    # `thickness`/`direction_ref`/`draft_angle`: omitted keeps the current value, an
-    # explicit `null` clears it - see `ExtrudeFeatureUpdate`'s own docstring.
-    fields_set = payload.model_fields_set
-    new_thickness = payload.thickness if "thickness" in fields_set else feature.thickness
-    sketch_feature = _require_profile_or_open_line(part, feature.sketch_feature_id, thin=new_thickness is not None)
-    is_open_wall = _is_open_line_sketch(sketch_feature)
-    new_direction_ref = feature.direction_ref
-    if "direction_ref" in fields_set:
-        new_direction_ref = _axis_ref_to_domain(payload.direction_ref) if payload.direction_ref else None
-    new_thickness_direction = (
-        payload.thickness_direction if payload.thickness_direction is not None else feature.thickness_direction
-    )
-    new_draft_angle = payload.draft_angle if "draft_angle" in fields_set else feature.draft_angle
-    new_draft_outward = payload.draft_outward if payload.draft_outward is not None else feature.draft_outward
-    _validate_extrude_shape(sketch_feature, is_open_wall, new_profile_refs, new_thickness, new_draft_angle, new_direction_ref)
-    if is_open_wall or new_direction_ref is not None:
-        candidate = dataclasses.replace(
-            feature,
-            extrude_type=new_extrude_type,
-            start_distance=new_start,
-            end_distance=new_end,
-            target_body_ids=list(new_target_body_ids),
-            profile_refs=new_profile_refs,
-            thickness=new_thickness,
-            thickness_direction=new_thickness_direction,
-            draft_angle=new_draft_angle,
-            draft_outward=new_draft_outward,
-            direction_ref=new_direction_ref,
+    changes = {
+        name: getattr(payload, name)
+        for name in (
+            "extrude_type",
+            "start_distance",
+            "end_distance",
+            "thickness_direction",
+            "draft_outward",
+            "end_type",
+            "end_side",
         )
-        resolve_extrude(part, candidate)  # raises when it cannot be built, before anything is changed
-
-    feature.extrude_type = new_extrude_type
-    feature.start_distance = new_start
-    feature.end_distance = new_end
-    feature.target_body_ids = list(new_target_body_ids)
-    feature.profile_refs = new_profile_refs
-    feature.thickness = new_thickness
-    feature.thickness_direction = new_thickness_direction
-    feature.draft_angle = new_draft_angle
-    feature.draft_outward = new_draft_outward
-    feature.direction_ref = new_direction_ref
-    return _feature_response(part, feature)
+        if getattr(payload, name) is not None
+    }
+    if payload.target_body_ids is not None:
+        changes["target_body_ids"] = list(payload.target_body_ids)
+    if payload.profile_refs is not None:
+        changes["profile_refs"] = [_sketch_entity_ref_to_domain(ref) for ref in payload.profile_refs]
+    # Omitted keeps the current value, an explicit `null` clears it - see `ExtrudeFeatureUpdate`'s own docstring.
+    fields_set = payload.model_fields_set
+    for name in ("thickness", "draft_angle"):
+        if name in fields_set:
+            changes[name] = getattr(payload, name)
+    if "direction_ref" in fields_set:
+        changes["direction_ref"] = _axis_ref_to_domain(payload.direction_ref) if payload.direction_ref else None
+    if "end_ref" in fields_set:
+        changes["end_ref"] = _plane_ref_to_domain(payload.end_ref) if payload.end_ref else None
+    elif payload.end_type not in (None, ExtrudeEnd.UP_TO_FACE):
+        changes["end_ref"] = None  # the face it used to stop at has no use any more
+    return _save_extrude(part, dataclasses.replace(feature, **changes), existing=feature)
 
 
 @router.post("/parts/{part_id}/surface-features", response_model=SurfaceFeatureResponse, status_code=201)
