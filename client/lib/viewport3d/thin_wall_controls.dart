@@ -2,8 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 /// On-device feedback ("add option to thicken in, out or from the middle"): which side of the sketched wire a thin wall grows on -
 /// mirrors the backend's `thickness_direction` string values exactly, same `apiValue` / `fromApiValue` convention as `ExtrudeType`.
-/// For a closed profile it reads against the profile's material (out = away from it); for a thin Revolve of an open chain it reads
-/// against the revolve axis (out = away from the axis), see [ThinWallControls.openProfile].
+/// For a closed profile it reads against the profile's material (out = away from it); an open line has its own reading, see [ThinWallLabels].
 enum ThicknessDirection {
   outward,
   inward,
@@ -15,8 +14,23 @@ enum ThicknessDirection {
       ThicknessDirection.values.firstWhere((d) => d.apiValue == value, orElse: () => ThicknessDirection.outward);
 }
 
-/// The thin-wall block Extrude and Revolve share (Flutter-testing feedback 2026-11-11, item 5, lifted out of `ExtrudePanel` rather than
-/// copied): a checkbox, a wall-thickness field and an Out / In / Middle choice. A dumb display: the owner keeps the state and the
+/// What a panel calls the three sides a wall can grow on.
+enum ThinWallLabels {
+  /// A closed shape has an inside and an outside.
+  closed('Out', 'In', 'Middle'),
+
+  /// Extrude and Sweep of an open line: side 1 is the left of the line as drawn, "both sides" puts half the wall on each.
+  openLine('Side 1', 'Side 2', 'Both sides'),
+
+  /// Revolve of an open line, read against the axis.
+  aroundAxis('Away from axis', 'Toward axis', 'Both sides');
+
+  final String outward, inward, symmetric;
+  const ThinWallLabels(this.outward, this.inward, this.symmetric);
+}
+
+/// The thin-wall block Extrude, Revolve and Sweep share (Flutter-testing feedback 2026-11-11, item 5, lifted out of `ExtrudePanel` rather than
+/// copied): a checkbox, a wall-thickness field and the side it grows on. A dumb display: the owner keeps the state and the
 /// controller, and re-reads [controller] when [onChanged] fires.
 class ThinWallControls extends StatelessWidget {
   const ThinWallControls({
@@ -31,7 +45,7 @@ class ThinWallControls extends StatelessWidget {
     this.thinDisabledSubtitle,
     this.locked = false,
     this.lockedHint,
-    this.openProfile = false,
+    this.labels = ThinWallLabels.closed,
   });
 
   /// The checkbox label ("Thin extrude" / "Thin wall").
@@ -50,12 +64,11 @@ class ThinWallControls extends StatelessWidget {
   /// Shown under the checkbox while [onThinChanged] is null ("Not available with draft").
   final String? thinDisabledSubtitle;
 
-  /// Thin is on and cannot be turned off (a Sketch with only an open profile can only be revolved as a thin wall).
+  /// Thin is on and cannot be turned off (a Sketch with only an open line can only make a wall).
   final bool locked;
   final String? lockedHint;
 
-  /// An open profile has no inside or outside, so the direction is read against the axis: "Away from axis / Toward axis / Both sides".
-  final bool openProfile;
+  final ThinWallLabels labels;
 
   @override
   Widget build(BuildContext context) {
@@ -90,9 +103,9 @@ class ThinWallControls extends StatelessWidget {
             child: SegmentedButton<ThicknessDirection>(
               key: const ValueKey('thin-wall-direction'),
               segments: [
-                ButtonSegment(value: ThicknessDirection.outward, label: Text(openProfile ? 'Away from axis' : 'Out')),
-                ButtonSegment(value: ThicknessDirection.inward, label: Text(openProfile ? 'Toward axis' : 'In')),
-                ButtonSegment(value: ThicknessDirection.symmetric, label: Text(openProfile ? 'Both sides' : 'Middle')),
+                ButtonSegment(value: ThicknessDirection.outward, label: Text(labels.outward)),
+                ButtonSegment(value: ThicknessDirection.inward, label: Text(labels.inward)),
+                ButtonSegment(value: ThicknessDirection.symmetric, label: Text(labels.symmetric)),
               ],
               selected: {direction},
               onSelectionChanged: (selection) => onDirectionChanged(selection.first),

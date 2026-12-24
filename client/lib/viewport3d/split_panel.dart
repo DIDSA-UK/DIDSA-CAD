@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:material_ui/material_ui.dart';
 
 import 'resizable_tool_panel.dart';
+import 'tool_notice.dart';
 import 'keyboard_shortcuts.dart';
 
 /// One piece a Split made (W4, bug report 2026-12-16): a Body `<target>#i`, the name the tree gives it, and its volume when it could be
@@ -160,24 +161,7 @@ class SplitPanel extends StatelessWidget {
               ),
             ),
           ],
-          for (final notice in notices)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(Icons.warning_amber_rounded, size: 16, color: Theme.of(context).colorScheme.error),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      notice,
-                      key: const ValueKey('split-notice'),
-                      style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          for (final notice in notices) ToolNotice(notice, textKey: const ValueKey('split-notice')),
           const SizedBox(height: 12),
           Row(
             mainAxisAlignment: MainAxisAlignment.end,

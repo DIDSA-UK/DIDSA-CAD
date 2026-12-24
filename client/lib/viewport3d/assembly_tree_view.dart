@@ -195,6 +195,7 @@ class AssemblyTreeView extends StatefulWidget {
     this.onPickerCancel,
     this.pickerEmptyNote,
     this.onPickerNewSketch,
+    this.onPickerRetry,
   });
 
   /// E3: the picker banner's Cancel (every picker the host opens; it backs out as Esc and Back do). Null: no button.
@@ -206,6 +207,9 @@ class AssemblyTreeView extends StatefulWidget {
 
   /// E3: New sketch on the empty banner (the host cancels the pending tool and starts a sketch). Null: no button.
   final VoidCallback? onPickerNewSketch;
+
+  /// Set when [pickerEmptyNote] says that the check itself failed: Retry then stands in New sketch's place.
+  final VoidCallback? onPickerRetry;
 
   /// D6 (#17): how many features of the live part are rolled back (left out of the build); the strip under the header says so and the bar row
   /// is drawn as active while it is above zero.
@@ -2253,7 +2257,8 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
     final count = picker.multi ? picker.picked.length : 0;
     final empty = banner == null ? null : widget.pickerEmptyNote;
     final cancel = banner == null ? null : widget.onPickerCancel;
-    final newSketch = empty == null ? null : widget.onPickerNewSketch;
+    final retry = empty == null ? null : widget.onPickerRetry;
+    final newSketch = empty == null || retry != null ? null : widget.onPickerNewSketch;
     const dense = VisualDensity(horizontal: -2, vertical: -2);
     final text = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2283,6 +2288,9 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
           : Row(
               children: [
                 Expanded(child: text),
+                if (retry != null)
+                  TextButton(
+                      key: const ValueKey('tree-picker-retry'), style: TextButton.styleFrom(visualDensity: dense), onPressed: retry, child: const Text('Retry')),
                 if (newSketch != null)
                   TextButton(
                       key: const ValueKey('tree-picker-new-sketch'), style: TextButton.styleFrom(visualDensity: dense), onPressed: newSketch, child: const Text('New sketch')),

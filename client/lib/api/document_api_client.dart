@@ -1033,6 +1033,13 @@ class FeatureDto {
   /// for a positive [thickness], before this field existed).
   final String thicknessDirection;
 
+  /// Only on an `"extrude"` Feature (`docs/extrude-worker-briefs.md`, "Agreed between sessions"): where it ends (`"distance"`,
+  /// `"through_all"`, `"up_to_face"`), which way (`"positive"`, `"negative"`, `"both"`) and the face or plane it stops at. Its direction is
+  /// [directionRef].
+  final String endType;
+  final String endSide;
+  final PlaneRefDto? endRef;
+
   /// Feature 5: only present on an `"extrude"` Feature - the draft angle in
   /// degrees (`ExtrudeFeature.draft_angle`; `null` is the ordinary
   /// straight-walled prism). The neutral plane is always the sketch plane.
@@ -1424,6 +1431,9 @@ class FeatureDto {
     this.ruled = false,
     this.thickness,
     this.thicknessDirection = 'outward',
+    this.endType = 'distance',
+    this.endSide = 'positive',
+    this.endRef,
     this.draftAngle,
     this.draftOutward = true,
     this.thinFromClosedProfile,
@@ -1571,6 +1581,9 @@ class FeatureDto {
         ruled: json['ruled'] as bool? ?? false,
         thickness: (json['thickness'] as num?)?.toDouble(),
         thicknessDirection: json['thickness_direction'] as String? ?? 'outward',
+        endType: json['end_type'] as String? ?? 'distance',
+        endSide: json['end_side'] as String? ?? 'positive',
+        endRef: json['end_ref'] == null ? null : PlaneRefDto.fromJson(json['end_ref'] as Map<String, dynamic>),
         draftAngle: (json['draft_angle'] as num?)?.toDouble(),
         draftOutward: json['draft_outward'] as bool? ?? true,
         thinFromClosedProfile: json['thin_from_closed_profile'] as bool?,
@@ -3886,7 +3899,7 @@ class DocumentApiClient {
       // rather than polling forever against a job the server has already
       // forgotten.
       throw ApiException('Server returned ${response.statusCode}: ${_detailOf(response)}',
-          statusCode: response.statusCode, detailType: _detailTypeOf(response));
+          statusCode: response.statusCode, detail: _structuredDetailOf(response));
     }
     return decodeOrUnreadable(response.body, onSuccess, name: 'DocumentApiClient', statusCode: response.statusCode);
   }
@@ -3916,13 +3929,13 @@ class DocumentApiClient {
     return response;
   }
 
-  /// A structured refusal's `detail.type` (`occurrence_is_fixed`, `mate_solve_did_not_converge`, ...), or null (Origin O4: Mate to origin
+  /// A structured refusal's `detail`, or null; [ApiException.detailType] is its `type` (`occurrence_is_fixed`, `mate_solve_did_not_converge`, ...), or null (Origin O4: Mate to origin
   /// tells its refusals apart by it).
-  static String? _detailTypeOf(http.Response response) {
+  static Map<String, dynamic>? _structuredDetailOf(http.Response response) {
     try {
       final decoded = jsonDecode(response.body);
       final detail = decoded is Map<String, dynamic> ? decoded['detail'] : null;
-      return detail is Map<String, dynamic> && detail['type'] is String ? detail['type'] as String : null;
+      return detail is Map<String, dynamic> ? detail : null;
     } on FormatException {
       return null;
     }
@@ -4157,6 +4170,10 @@ class DocumentApiClient {
     String? thicknessDirection,
     double? draftAngle,
     bool? draftOutward,
+    AxisRefDto? directionRef,
+    String? endType,
+    String? endSide,
+    PlaneRefDto? endRef,
   }) =>
       _send(
         () => _httpClient.post(
@@ -4173,6 +4190,10 @@ class DocumentApiClient {
                 if (thicknessDirection != null) 'thickness_direction': thicknessDirection,
                 if (draftAngle != null) 'draft_angle': draftAngle,
                 if (draftOutward != null) 'draft_outward': draftOutward,
+                if (directionRef != null) 'direction_ref': directionRef.toJson(),
+                if (endType != null) 'end_type': endType,
+                if (endSide != null) 'end_side': endSide,
+                if (endRef != null) 'end_ref': endRef.toJson(),
               }),
             ),
         (body) => FeatureDto.fromJson(body as Map<String, dynamic>),
@@ -4192,7 +4213,8 @@ class DocumentApiClient {
   /// the backend treats an explicit null as "turn thin-wall/draft off"
   /// (omitted still means "keep"), needed since the two are mutually
   /// exclusive and switching from one to the other must clear the old one
-  /// in the same PATCH.
+  /// in the same PATCH. [clearDirectionRef]/[clearEndRef] do the same for
+  /// `direction_ref`/`end_ref`.
   Future<FeatureDto> updateExtrudeFeature(
     String partId,
     String featureId, {
@@ -4207,6 +4229,12 @@ class DocumentApiClient {
     double? draftAngle,
     bool clearDraftAngle = false,
     bool? draftOutward,
+    AxisRefDto? directionRef,
+    bool clearDirectionRef = false,
+    String? endType,
+    String? endSide,
+    PlaneRefDto? endRef,
+    bool clearEndRef = false,
   }) =>
       _send(
         () => _httpClient.patch(
@@ -4223,6 +4251,10 @@ class DocumentApiClient {
                 if (thicknessDirection != null) 'thickness_direction': thicknessDirection,
                 if (draftAngle != null || clearDraftAngle) 'draft_angle': draftAngle,
                 if (draftOutward != null) 'draft_outward': draftOutward,
+                if (directionRef != null || clearDirectionRef) 'direction_ref': directionRef?.toJson(),
+                if (endType != null) 'end_type': endType,
+                if (endSide != null) 'end_side': endSide,
+                if (endRef != null || clearEndRef) 'end_ref': endRef?.toJson(),
               }),
             ),
         (body) => FeatureDto.fromJson(body as Map<String, dynamic>),
@@ -5272,6 +5304,8 @@ class DocumentApiClient {
     required String mode,
     List<String> targetBodyIds = const [],
     List<SketchEntityRefDto> profileRefs = const [],
+    double? thickness,
+    String? thicknessDirection,
   }) =>
       _send(
         () => _httpClient.post(
@@ -5283,6 +5317,8 @@ class DocumentApiClient {
                 'mode': mode,
                 'target_body_ids': targetBodyIds,
                 'profile_refs': profileRefs.map((r) => r.toJson()).toList(),
+                if (thickness != null) 'thickness': thickness,
+                if (thicknessDirection != null) 'thickness_direction': thicknessDirection,
               }),
             ),
         (body) => FeatureDto.fromJson(body as Map<String, dynamic>),
@@ -5299,6 +5335,9 @@ class DocumentApiClient {
     String? mode,
     List<String>? targetBodyIds,
     List<SketchEntityRefDto>? profileRefs,
+    double? thickness,
+    bool clearThickness = false,
+    String? thicknessDirection,
   }) =>
       _send(
         () => _httpClient.patch(
@@ -5310,6 +5349,8 @@ class DocumentApiClient {
                 if (targetBodyIds != null) 'target_body_ids': targetBodyIds,
                 if (profileRefs != null)
                   'profile_refs': profileRefs.map((r) => r.toJson()).toList(),
+                if (thickness != null || clearThickness) 'thickness': thickness,
+                if (thicknessDirection != null) 'thickness_direction': thicknessDirection,
               }),
             ),
         (body) => FeatureDto.fromJson(body as Map<String, dynamic>),

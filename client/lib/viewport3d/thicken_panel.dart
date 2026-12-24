@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'resizable_tool_panel.dart';
 import 'keyboard_shortcuts.dart';
+import 'tool_notice.dart';
 
 /// Phase 2 surfacing package, first entry: the bottom-sheet-style panel
 /// [PartScreen] opens once a single surface-producing Feature has been
@@ -36,6 +37,9 @@ class ThickenPanel extends StatefulWidget {
   /// backend's `_validate_thickness_nonzero` rejects 0 outright).
   final void Function(double thickness)? onThicknessChanged;
 
+  /// What the backend did differently from what was asked, as [SplitPanel.notices].
+  final List<String> notices;
+
   final VoidCallback onConfirm;
   final VoidCallback onCancel;
 
@@ -46,6 +50,7 @@ class ThickenPanel extends StatefulWidget {
     required this.sourceSummary,
     required this.initialThickness,
     this.onThicknessChanged,
+    this.notices = const [],
     required this.onConfirm,
     required this.onCancel,
   });
@@ -160,6 +165,7 @@ class _ThickenPanelState extends State<ThickenPanel> {
               fontSize: 12,
             ),
           ),
+          for (final notice in widget.notices) ToolNotice(notice, textKey: const ValueKey('thicken-notice')),
           const SizedBox(height: 12),
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
