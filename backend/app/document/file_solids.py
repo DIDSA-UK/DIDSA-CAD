@@ -282,13 +282,13 @@ def work(folder: Path) -> dict:
     return {"solids": [{"name": name, "hidden": one.hidden} for name, (_, one) in zip(names, solids)], "missing": list(found.missing), "left_out": found.left_out}
 
 
-def _behave(folder: Path) -> None:
+def behave(folder: Path) -> None:
     """The server and everybody's work on it come first: this program gets what processor time is left, is the first to go when memory runs out,
     and ends by itself should the server not be there to stop it."""
     import resource
 
     job = json.loads((folder / "job.json").read_text())
-    most = 2 * max(job["most_bytes"], (folder / "given").stat().st_size)
+    most = 2 * max([job["most_bytes"], *(file.stat().st_size for file in folder.iterdir() if file.is_file())])
     seconds = int(job["seconds"] * (os.cpu_count() or 1)) + 1
     for limit, value in ((resource.RLIMIT_FSIZE, most), (resource.RLIMIT_CPU, seconds), (resource.RLIMIT_CORE, 0)):
         try:
@@ -305,7 +305,7 @@ def _behave(folder: Path) -> None:
 if __name__ == "__main__":
     here = Path(sys.argv[1])
     try:
-        _behave(here)
+        behave(here)
         answer = work(here)
     except solid_mesher.TooMuch:
         answer = {"error": "too_large"}
