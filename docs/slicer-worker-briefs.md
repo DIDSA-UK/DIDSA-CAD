@@ -21,6 +21,7 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **G3** | AI profiles | Strongest, medium | Untrusted input; follows the AI Modelling pattern | DIDSA-CAD | G1 merged (after G2) | Merged, #529 (23 Dec 2026) |
 | **F1** | Offline engine: Kiri inside the app, our own Ender profile, our own G-code check | Strongest, high | A web engine in a hidden view on three systems; safety code written twice | DIDSA-CAD | G1 merged | Merged, #526 (23 Dec 2026) |
 | **F2** | The Slicer screen with no server | Strongest, medium | Mostly joining up what exists | DIDSA-CAD | F1 and G3 merged | Merged, #531 (24 Dec 2026) |
+| **R3** | Review of the whole plan, its fixes, and the close | Strongest, high | Problems between sessions; the last look before the owner tests | Both | F2 merged | Started 24 Dec 2026 |
 | **E** | One address, one key (server side) | Mid-tier, high | The design is settled and tried; it handles keys, so careful | DIDSA-CAD | A merged (both change the set-up files and `/health`) | Built, #498. What H needs: `docs/one-server-scope.md` section 4, "As built" |
 | **D1** | Server side of Send to slicer: chosen bodies, Arrange, best way up, overlaps | Strongest, high | Reads CAD solids, adds to the shared API | DIDSA-CAD | A merged | Merged, #499 (23 Dec 2026) |
 | **H1** | One server in DIDSA CAD: extras found by themselves, one key | Mid-tier, high | The rules are written out; keys and project addresses need care | DIDSA-CAD | E merged | Merged, #502 (23 Dec 2026) |
@@ -983,6 +984,45 @@ worker threads work. **If no way works on Android and Windows, stop and tell the
 
 ---
 
+## Brief R3: the whole plan, reviewed
+
+**Goal.** Everything is merged. Find what is wrong **between** the sessions, fix what matters, and leave the documents true. `docs/how-we-build.md` section 7. R1 (One server) and R2 (the slicer, A to D3) looked at their halves: do not do those again, only what later sessions did to them.
+
+**Read:** `docs/slicer-scope.md`, `docs/slicer-ux-scope.md`, "Whole-plan review" below, "Built by" G1, G2, G3, F1 and F2 above, the texts of PRs #522, #525, #526, #529 and #531. `docs/one-server-scope.md` only under OS-6 and its "Done when".
+
+**A. The code as one change**
+
+1. **`/code-review high`** in DIDSA-CAD from R2's merge (#519) to `main`, on this plan's files: `backend/app/slicer/`, `client/lib/slicer/`, `client/offline_engine/`, `client/assets/offline_engine/page.html`, the runners, `tools/offline_engine/`, the workflows. In DIDSA-VR: only check that nothing merged since #136 touches this plan, and that the store and front door it calls are as it expects.
+2. **Look hardest at**
+   - The same rule in two places: limits and ranges in `backend/app/slicer/limits.py` and `my_profiles.dart`; first-layer and fan rules in `settings.py`, `more_settings.py` and `tunedNumbers` (`ai_review_screen.dart`); the two G-code checks, for a danger that one refuses and the other lets through.
+   - The change between server and offline (`_switchTo`, `lookForServer`, `lostWith`) together with undo, saved plates, Update, slicing ahead, an own printer, the layer preview, and an AI tuning on its way (`useTrial()`).
+   - A result, a warning, grams or credits shown for something that has since changed, or that the other slicer made.
+3. **What no review has read:** F1 after `c3ccb3c` (the page's own lock, the WebRTC switch on Windows), G3's two switches in `ai_ask_screen.dart`, F2 from `52ef835` on.
+
+**B. Known points: fix, or say why not**
+
+1. **A change of theme or wallpaper colours on a phone probably starts the app anew and loses unsaved work.** Android calls it "assets paths" (`80000000`), and `configChanges` in the manifest does not name it. Make it happen on an emulator in CI, then fix it in the smallest way, and say what the fix does on older Androids. If it cannot be fixed, say what is lost and put it to the owner. This is the whole app's, so touch nothing else there.
+2. **If Android ends the web view's process while slicing** (little memory), the whole app probably closes: F2 reports that `webview_flutter_android` does not handle `onRenderProcessGone`. Check it, and if so handle it so that the slice fails with a message.
+3. The sealed-page test picks another port when its number cannot be had for datagrams. **It must not become easier to pass.**
+4. Slicer tests that wait a number of steps instead of by the clock (about ten).
+5. `DIDSA_PORT`, and the guide on memory limits for a Raspberry Pi (`one-server-scope.md`, under OS-6). The owner's own override file, which puts the front door on port 8001 of its home address, must go on working unchanged.
+6. Can the live slicer test run in CI, or at least a comparison of the server's and the app's tables of settings and limits? If it is cheap, do it.
+
+**C. Against the scopes, line by line.** Every decision (S-, UX-) and every "Done when": built, built differently (then the scope says so), or missing. Under "Whole-plan review", as "The rest of the plan", with what was never tested, or only on a computer.
+
+**D. The close**
+
+1. One PR for each repo that changes, its important findings fixed, then `/code-review medium` on the fixes.
+2. `docs/roadmap.md` says what is there now ("Slicer" and "One server" still say that nothing, or half, is built), and names what is left for later.
+3. **The owner's list of checks,** a new section "For the owner to check" in this file: short, plain, in the order that finds the most first, each with what to do and what should happen. Building and installing the APK (each CI build is probably signed with a new key, so it may not install over the old app, and removing that deletes what is only on the phone:
+   say how to be safe) and the headset's update; the first slice on the Pi and its time; a print from the server's slicer, then from the offline one; the phone (touch, speed, layer preview, offline slicing time); the headset through the one address, its browser too; Windows; Ask an AI with a real one. The owner is not a programmer.
+
+**Not yours:** new features. The questions for the owner stay as they are, unless a finding answers one.
+
+**Say you could not verify:** a phone, a headset, the Pi, any print, a real AI.
+
+---
+
 ## Not yet briefed
 
 The manager writes these when what they wait for is known.
@@ -1006,17 +1046,14 @@ What needs the owner goes in the list below and stops nothing else. The manager 
 | Session | State |
 |---|---|
 | **F1** #526 and **G3** #529 | Merged 23 Dec 2026 and checked by the manager |
-| **F2** #531 | Merged 24 Dec 2026, not yet checked by the manager |
+| **F2** #531 | Merged 24 Dec 2026 and checked by the manager |
+| **R3** | Started 24 Dec 2026 |
 
 **Next, in this order**
 
-1. F1 and G3: done.
-2. **F2** merges: check it.
-3. **The whole-plan review** (`how-we-build` section 7), from the base commits under Progress, both repos. One server (E, H1 to H4) and the slicer A to D3 already had a stage review, so look hardest at G1, G2, G3, F1, F2, and at what they share with the rest. Its fix session also does the two points from the owner's Pi (`DIDSA_PORT`, memory limits: `one-server-scope.md`, under OS-6),
-   looks at what no review has read (F1's last fixes: the page's own lock in `page.html`, the WebRTC switch on Windows; G3's two switches in `ai_ask_screen.dart`), at `tunedNumbers` in `ai_review_screen.dart` (it repeats the server's first-layer and fan rules), at `useTrial()` with `SliceAhead`,
-   and at slicer tests that wait a number of steps instead of by the clock (one failed so in CI),
-   and decides whether the live slicer test, or at least the comparison of the server's and the app's tables of settings, can run in CI.
-4. Close: scopes and `roadmap.md` true, the owner's list of checks written, the hourly check deleted.
+1. F1, G3 and F2: done.
+2. **R3** (its brief is above): the review of the whole plan, its fixes and the documents. Check its merge.
+3. Then the manager closes: tells the owner, and deletes the hourly check.
 
 **Left by earlier reviews, small:** shading overhangs, turning the view when a warning is tapped and recent files under Add part are not built; a full queue is shown as a refusal when Slice is tapped; no Update after reopening for a single file on a phone, or for a part sent before the design's first save; two desktop windows on one server project can overwrite each other's
 unsent record; the headset's folder of local copies (roadmap); ports 8100, 8200 and 8300 stay open until the owner's devices have moved (OS-3).
