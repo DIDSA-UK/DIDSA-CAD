@@ -9,7 +9,7 @@ Written 24 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/extrud
 | Session | Work | Model, effort | Why | Repos | Starts when | State |
 |---|---|---|---|---|---|---|
 | **A** | Backend: open walls, direction, thin Sweep, Revolve's spline fix | Strongest, high | Kernel geometry with known traps; one rule shared by three tools | DIDSA-CAD | Documents merged | Merged, PR #539 |
-| **B** | Backend: through all, up to face, curved included | Strongest, high | Kernel geometry, saved files, and a test gate | DIDSA-CAD | A merged | PR #541, waiting for the manager |
+| **B** | Backend: through all, up to face, curved included | Strongest, high | Kernel geometry, saved files, and a test gate | DIDSA-CAD | A merged | Merged, PR #541 |
 | **C** | Flutter: Extrude and Sweep panels, picking, two small fixes | Strongest, high | A new pick inside `part_screen.dart` | DIDSA-CAD | B merged | Not started |
 | **D** | AI modelling: thin, draft, through all, direction | Mid-tier, high | The backend's answer is settled; the plan format follows it | DIDSA-CAD | B merged | Not started |
 | **E** | VR: the same, and profile picking | Mid-tier, high | The backend's answer is settled | DIDSA-VR (DIDSA-CAD to run the backend) | B merged | Not started |
@@ -176,6 +176,7 @@ A's building blocks to reuse: `_extrude_direction`, `_prism_of_section`, `_one_o
 6. **Symmetric:** one depth, half each way. An edit opens with it on when start is minus end.
 7. **Direction:** as `surface_panel.dart`, on the same row style.
 8. Draft greys out with a reason when it cannot be combined (P3).
+   Also: show an Extrude's `warnings` as Split's are shown. The server leaves out an Extrude it can no longer build and says so only there.
 9. Sweep: `ThinWallControls`, and open sketches accepted.
 10. Errors in plain words for every type in the table. **Small fixes:** a failed check says "Could not check the sketches" and offers Retry, not New sketch; Thicken shows its warnings the way Split does.
 
@@ -201,6 +202,8 @@ Cancel restores what was there; a server without the new features shows today's 
 3. `_hole_count` for an open wall is 0.
 4. The app's translator sends them; the summary says them ("Cut through all", "2 mm wall, Side 1"); the prompt explains them briefly, with Side 1 as "left of the line as drawn", and says to prefer `through_all` for through holes.
 5. `ai_plan.*` entries in `api_features`, and `missingApiFeatures` naming them.
+6. Small, in the backend tests: `test_occurrence_moves.py::test_a_route_that_fails_at_the_bar_leaves_the_real_parts_appearance_alone` leaves a part with a made-up colour in the shared store, so a whole-document round trip run after it in the same
+   process can fail. Make it clean up after itself. Do not weaken it or the tests that fail.
 
 **Tests:** plan validation for each field and refusal; the translator's request bodies; the prompt's step list matches the schema (follow the existing test for that).
 
@@ -224,7 +227,7 @@ Cancel restores what was there; a server without the new features shows today's 
 4. Sweep: thin and open.
 5. Profile picking (`profile_refs`) when a sketch has more than one. **Drop it if it fights the sketch pick, and say so.**
 6. An edit loads and sends every new field; turning one off sends `null` (`patch_body`). **An edit must not lose what the flat app set,** even if the tool does not show it.
-7. Hide what the server's `api_features` does not list. Update `backend-api-notes.md`, `docs/status.md` and the changelog.
+7. Show an Extrude's `warnings` (the server leaves out an Extrude it can no longer build and says so only there). Hide what the server's `api_features` does not list. Update `backend-api-notes.md`, `docs/status.md` and the changelog.
 
 **Tests:** headless additions beside `design_table_revolve_thin.gd`, and `e2e_extrude_options.gd` against a real backend; add any new file to `tests/run_all.sh`, `tests/README.md` and `tests/e2e_ci_list.txt`.
 
@@ -242,6 +245,8 @@ Cancel restores what was there; a server without the new features shows today's 
 
 - **24 Dec 2026, the owner, later:** the manager may merge this feature's PRs, after the checks in section 5 of the method. Workers still do not merge. P1 (Side 1 is the left of the line as drawn) and P5 (thickness measured in the sketch)
   are accepted. The owner wants the wall centred on the sketch as a choice: that is **Both sides** (`symmetric`, half each side), and every app must offer it.
+- **24 Dec 2026, manager 1, later:** A (#539) and B (#541) checked and merged. B's gate passed and no curved kind is left out. C, D and E are started side by side. Next: check and merge them, then the whole-plan review by a fresh manager.
+  The scope's checks for the owner gain two on the Pi: the 80 MB helper process, and how long up to a face takes.
 - **24 Dec 2026, manager 1:** plan checked. Every file, symbol, route and test named in A to E exists. Corrected: which way an open chain runs (Side 1), negative thickness, where references are followed, the trial environment. These fixes
   are merged with A's PR (A starts from the branch `claude/extrude-manager-docs`).
 - **24 Dec 2026, planner:** scope and briefs written, trials run, nothing built. Next: the documents merged to `main`, a manager checks the plan and records the base commits, then A.
