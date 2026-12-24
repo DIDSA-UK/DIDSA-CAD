@@ -28,9 +28,16 @@ void main() {
     SharedPreferences.setMockInitialValues({'battery_optimization_prompt_dismissed': true});
     await ApiConfig.load();
     final folder = Directory.systemTemp.createTempSync('offline-app');
-    final dialogs = _Dialogs(File('${folder.path}/lip.stl')..writeAsBytesSync(lip().stl));
+    final dialogs = _Dialogs(File('${folder.path}/box.stl')..writeAsBytesSync(box(30, 20, 10).stl));
     FilePickerPlatform.instance = dialogs;
     final before = {for (final print in (await PrintStore.shared.all()).prints) print.id};
+    addTearDown(() async {
+      // The plate is in the app's own list by now: this one goes, and only this one.
+      for (final print in (await PrintStore.shared.all()).prints) {
+        if (!before.contains(print.id)) await PrintStore.shared.delete(print.id);
+      }
+      folder.deleteSync(recursive: true);
+    });
 
     Finder key(String name) => find.byKey(ValueKey(name));
     Future<void> until(String what, bool Function() done) async {
@@ -87,11 +94,6 @@ void main() {
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 1));
-    // The plate is in the app's own list by now: this one goes, and only this one.
-    for (final print in (await PrintStore.shared.all()).prints) {
-      if (!before.contains(print.id)) await PrintStore.shared.delete(print.id);
-    }
-    folder.deleteSync(recursive: true);
   }, timeout: const Timeout(Duration(minutes: 8)));
 }
 
