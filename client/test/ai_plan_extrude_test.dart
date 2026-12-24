@@ -113,13 +113,14 @@ void main() {
     // A closed outline has no Side 1: out, in, centred. An existing sketch is not known to be open.
     final closed = [..._u, _line('l4', 'p4', 'p1')];
     expect(summarizeAiPlan(_plan([...closed, _extrude({'thickness': 2, 'thickness_direction': 'inward'})])).last, contains('2mm wall, inward'));
-    expect(summarizeAiPlan(_plan([_extrude({'thickness': 2, 'thickness_direction': 'symmetric'}, sketch: 'existing:x')])).last, contains('wall, centred'));
+    expect(summarizeAiPlan(_plan([_extrude({'thickness': 2, 'thickness_direction': 'symmetric'}, sketch: 'existing:x')])).last,
+        contains('wall, centred (open line: both sides)'));
 
     // A closed outline beside a stray line is still a closed outline; a sketch the plan only adds to is not known.
     final stray = [...closed, _point('p5', 100, 100), _point('p6', 120, 100), _line('l5', 'p5', 'p6')];
     expect(summarizeAiPlan(_plan([...stray, _extrude({'thickness': 2})])).last, contains('2mm wall, outward'));
     final added = [_point('p1', 0, 0, sketch: 'existing:x'), _point('p2', 5, 0, sketch: 'existing:x'), _line('l1', 'p1', 'p2', sketch: 'existing:x')];
-    expect(summarizeAiPlan(_plan([...added, _extrude({'thickness': 2}, sketch: 'existing:x')])).last, contains('2mm wall, outward'));
+    expect(summarizeAiPlan(_plan([...added, _extrude({'thickness': 2}, sketch: 'existing:x')])).last, contains('2mm wall, outward (open line: Side 1)'));
 
     final cut = summarizeAiPlan(_plan([..._u, _extrude({'extrude_type': 'cut', 'target_body_ids': ['b'], 'end_type': 'through_all'})])).last;
     expect(cut, startsWith('Cut through all'));
@@ -214,6 +215,7 @@ void main() {
     expect(await described({'end_type': 'through_all', 'end_side': 'both'}), contains('extrude through all from 0mm and both ways (cut)'));
     expect(await described({'end_type': 'up_to_face'}), contains('up to a face'));
     expect(await described({'end_type': 'distance', 'thickness': 2}), contains('extrude 0->1mm, 2mm wall (cut)'));
+    expect(await described({'draft_angle': 10, 'draft_outward': false}), contains('10° draft inward (cut)'));
   });
 
   test('the prompt teaches the new fields, the centred wall included, and not up to face', () {

@@ -144,7 +144,7 @@ String _describe(FeatureDto f, Map<String, String> sketchGeometry) {
       return 'sketch (plane ${f.planeFeatureId != null ? 'existing:${f.planeFeatureId}' : 'fixed'}) - contains: '
           '$geometry';
     case 'extrude':
-      return 'extrude ${_extent(f)}${_wall(f)} (${f.extrudeType ?? '?'})${_fromSketch(f)}';
+      return 'extrude ${_extent(f)}${_wall(f)}${_shape(f)} (${f.extrudeType ?? '?'})${_fromSketch(f)}';
     case 'revolve':
       return 'revolve ${_fmt(f.angle)}°${_wall(f)} (${f.mode ?? '?'})${_fromSketch(f)}';
     case 'sweep':
@@ -213,10 +213,6 @@ Future<String> summarizeExistingOccurrencesForPrompt(
   return lines.join('\n');
 }
 
-/// Points an extrude/revolve/sweep description back at the Sketch entry
-/// above so the model can connect its own boss/cut numbers to the real
-/// profile that produced them, rather than only knowing "a sketch was
-/// extruded" with no link to which one or what shape it was.
 /// Where an Extrude goes: its `end_distance` is stored but unused when it goes through all or up to a face.
 String _extent(FeatureDto f) => switch (f.endType) {
       'through_all' => 'through all from ${_fmt(f.startDistance)}mm${switch (f.endSide) {
@@ -230,6 +226,14 @@ String _extent(FeatureDto f) => switch (f.endType) {
 
 String _wall(FeatureDto f) => f.thickness == null ? '' : ', ${_fmt(f.thickness)}mm wall';
 
+/// A drafted or slanted Extrude: neither shows in its distances.
+String _shape(FeatureDto f) => '${f.draftAngle == null ? '' : ', ${_fmt(f.draftAngle)}° draft ${f.draftOutward ? 'outward' : 'inward'}'}'
+    '${f.directionRef == null ? '' : ', along a set direction'}';
+
+/// Points an extrude/revolve/sweep description back at the Sketch entry
+/// above so the model can connect its own boss/cut numbers to the real
+/// profile that produced them, rather than only knowing "a sketch was
+/// extruded" with no link to which one or what shape it was.
 String _fromSketch(FeatureDto f) => f.sketchFeatureId != null ? ', from existing:${f.sketchFeatureId}' : '';
 
 /// The mates turn's "Placed Components" listing (`AiModellingScreen._runMateTurn`): each placed component's real

@@ -98,15 +98,15 @@ class PlanStepFailure {
   final bool atValidation;
 }
 
-/// The result of one [PlanTranslator.execute] run - always carries
-/// [createdFeatureIds] (possibly empty), since even a run that stopped
-/// partway through may have real Features to offer "Undo this generation"
-/// for.
 /// The backend lacks something the plan uses: the user has to update it, and no revised plan would help.
 class BackendTooOldException extends ApiException {
   BackendTooOldException(super.message);
 }
 
+/// The result of one [PlanTranslator.execute] run - always carries
+/// [createdFeatureIds] (possibly empty), since even a run that stopped
+/// partway through may have real Features to offer "Undo this generation"
+/// for.
 class PlanTranslationResult {
   final PlanTranslationOutcome outcome;
 

@@ -225,10 +225,16 @@ String _alongDirection(AiAxisStep? direction) {
 /// "2mm wall, Side 1". An open line has sides (on a Revolve, toward or away from the axis); a closed outline has in and out.
 String _wallLabel(AiGenerationPlan plan, String sketchId, double thickness, AiThicknessDirection? direction, {bool revolve = false}) {
   final open = _isOpenSketch(plan, sketchId);
+  // Not known (an existing sketch): say what the choice means for either kind of sketch.
+  String either(String closed, String line) => switch (open) {
+        true => line,
+        false => closed,
+        null => '$closed (open line: $line)',
+      };
   final side = switch (direction ?? AiThicknessDirection.outward) {
-    AiThicknessDirection.symmetric => open == true ? 'both sides' : 'centred',
-    AiThicknessDirection.outward => open != true ? 'outward' : (revolve ? 'away from axis' : 'Side 1'),
-    AiThicknessDirection.inward => open != true ? 'inward' : (revolve ? 'toward axis' : 'Side 2'),
+    AiThicknessDirection.symmetric => either('centred', 'both sides'),
+    AiThicknessDirection.outward => either('outward', revolve ? 'away from axis' : 'Side 1'),
+    AiThicknessDirection.inward => either('inward', revolve ? 'toward axis' : 'Side 2'),
   };
   return '${_fmt(thickness)}mm wall, $side';
 }

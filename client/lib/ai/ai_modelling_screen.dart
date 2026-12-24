@@ -2191,7 +2191,8 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
     } on ApiException catch (e) {
       if (assemblyPartId != null) await _prepareOrchestrationRetry(partId: assemblyPartId, saveOnly: false, isAssembly: true);
       _appendOrchestrationFailureToTranscript(
-        'Error while building the assembly: ${e.message}. Please propose a revised assembly plan.',
+        'Error while building the assembly: ${e.message}'
+            '${e is BackendTooOldException ? '' : '. Please propose a revised assembly plan.'}',
       );
       _stopOrchestrationWithError('Error while building the assembly: ${e.message}');
     } on AiProviderException catch (e) {

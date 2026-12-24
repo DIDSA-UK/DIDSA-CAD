@@ -559,7 +559,7 @@ geometry once it exists:
 - {"selector":"all_edges_of_face_at_position", "of": <local_id>,
   "direction":"+x"|"-x"|"+y"|"-y"|"+z"|"-z"}
 (The next two selectors find nothing on a body made with "draft_angle", or
-with "thickness" on an extrude or sweep.)
+with "thickness" on an extrude, revolve or sweep.)
 - {"selector":"edge_from_sketch_point", "of": <local_id>,
   "sketch_point_ref": <local_id of a sketch_point step>} - the ONE
   vertical/lateral edge generated at that corner of the profile. Use this
