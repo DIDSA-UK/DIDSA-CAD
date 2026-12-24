@@ -369,6 +369,35 @@ def _wire_samples(wire: TopoDS_Wire, plane: gp_Pln, face: TopoDS_Face | None = N
     return out
 
 
+def _straight_curves_as_lines(wire: TopoDS_Wire) -> TopoDS_Wire:
+    """`wire` with every curve that is really a straight line drawn as one (a sketch spline is that until it is first solved): the kernel
+    offsets lines well and such curves badly."""
+    edges, changed = [], False
+    explorer = BRepTools_WireExplorer(wire)
+    while explorer.More():
+        edge = explorer.Current()
+        curve = BRepAdaptor_Curve(edge)
+        if curve.GetType() not in (GeomAbs_Line, GeomAbs_Circle):
+            first, last = curve.FirstParameter(), curve.LastParameter()
+            points = [curve.Value(first + (last - first) * i / 24) for i in range(25)]
+            chord = gp_Vec(points[0], points[-1])
+            along = [gp_Vec(points[0], p).Dot(chord) for p in points]
+            if (
+                chord.Magnitude() > 1e-7
+                and all(gp_Vec(points[0], p).Crossed(chord).Magnitude() <= 1e-9 * chord.Magnitude() for p in points)
+                and all(a <= b for a, b in zip(along, along[1:]))
+            ):
+                edge, changed = BRepBuilderAPI_MakeEdge(points[0], points[-1]).Edge(), True
+        edges.append(edge)
+        explorer.Next()
+    if not changed:
+        return wire
+    maker = BRepBuilderAPI_MakeWire()
+    for edge in edges:
+        maker.Add(edge)
+    return maker.Wire() if maker.IsDone() else wire
+
+
 def _cross(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     return a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]
 
@@ -616,6 +645,7 @@ def wall_section_open(
     `thickness` > 0. The 2D offset for lines and arcs, the base of a short thickened wall when the chain has a spline or an ellipse arc,
     and the other method when the first one's result is not good. Raises `ThinProfileError`: `too_thick` (a thinner wall would do),
     `overlaps` (the wall runs into itself) or `offset_failed`."""
+    wire = _straight_curves_as_lines(wire)
     samples = _wire_samples(wire, plane)
     if not samples:
         raise ThinProfileError("offset_failed")
@@ -702,6 +732,7 @@ def wall_section_closed(
 ) -> TopoDS_Face:
     """The cross-section of a wall along one closed wire: `ring_for_closed_wire`, and when that fails, or gives a ring that is not good, two
     open walls that meet end to end. `thickness` > 0; reasons as `wall_section_open`."""
+    outer_wire = _straight_curves_as_lines(outer_wire)
     samples = _wire_samples(outer_wire, plane)
     if not samples:
         raise ThinProfileError("offset_failed")
