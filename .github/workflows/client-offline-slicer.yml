@@ -107,10 +107,6 @@ jobs:
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    strategy: # for one commit only: to catch the app that dies or hangs now and then
-      fail-fast: false
-      matrix:
-        time: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -128,6 +124,8 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - run: cd client && flutter pub get && flutter build apk --debug --target-platform android-x64 -t integration_test/offline_engine_test.dart
+      # Not offline_app_test.dart, the whole app: it passed here in 12 of 16 runs, and in the others the emulator stood still for 20 seconds
+      # while it drew the plate without a graphics card. Windows and Linux run it.
       - name: Slice in the Android web view
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -140,4 +138,3 @@ jobs:
           script: |
             sh ../.github/quiet_android_emulator.sh
             timeout 720 flutter test integration_test/offline_engine_test.dart -d emulator-5554 || sh ../.github/android_test_log.sh
-            timeout 480 flutter test integration_test/offline_app_test.dart -d emulator-5554 || sh ../.github/android_test_log.sh

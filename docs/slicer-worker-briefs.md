@@ -204,6 +204,8 @@ out lumpy in the first print; damp filament or this speed, not known which.
 - **Not there without a server:** parts straight from a design, Best way up, the printer code to look at.
 - **`lookForServer()` or `start()`:** the first only asks, and says `serverIsBack` when something is sliced or being sliced here. The second changes over, so only a button that says so may call it.
 - **Seen in CI, not from F2:** the sealed-page test can fail to *begin* on Windows, when the number of its TCP port is reserved there for datagrams ("Failed to create datagram socket"). Run the job again; better, let it pick another number.
+- **Android in CI:** a new emulator ended the app now and then (Play services restarted), or left the test waiting for ever (the system's theme changed, and Android made the app's screen anew). `.github/quiet_android_emulator.sh` lets it settle first; `android_test_log.sh` prints the reason when a test fails. The engine's test then passed 16 times of 16.
+- **To look at, not from F2:** the same change of theme on a real phone (another wallpaper, for instance) probably starts the whole app anew, with whatever was not saved. `configChanges` in the Android manifest does not name it. Never tried on a phone.
 
 **Ready-made pieces:** `backend/tests/data/slicer/bracket.stl` is the test bracket (60 x 40 x 40 mm, 1,070 triangles, has an overhang). `backend/install_orca.sh` installs Orca on an Ubuntu 24.04 cloud session. Supports off: 1 h 38, 15.2 g.
 Supports on: 2 h 40, 19.3 g.
