@@ -2,6 +2,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:didsa_cad_client/slicer/ai_about_print.dart';
 import 'package:didsa_cad_client/slicer/saved_prints.dart';
 import 'package:didsa_cad_client/slicer/slicer_api.dart';
 import 'package:didsa_cad_client/slicer/slicer_controller.dart';
@@ -166,6 +167,59 @@ void main() {
       set();
       await slicer.chooseQuality('fine');
       expect((slicer.isChanged('fan_percent'), slicer.isChanged('outer_wall_speed_mm_s'), slicer.isChanged('hole_size_mm')), (true, false, true));
+    });
+
+    test('gaps: 0 is a value of its own, sent and kept; an older server knows nothing of it, and the print does not lose it', () async {
+      await open();
+      expect((slicer.setting('closed_gap_mm'), slicer.isChanged('closed_gap_mm')), (0.098, false));
+      slicer.setSetting('closed_gap_mm', 0.0);
+      expect((slicer.checkSetting('closed_gap_mm', 0), slicer.checkSetting('closed_gap_mm', 1), slicer.checkSetting('closed_gap_mm', 1.1)), (null, null, 'Choose from 0 to 1 mm.'));
+      await slicer.slice();
+      expect((server.orders.last['settings'] as Map)['closed_gap_mm'], 0);
+      await saved();
+      server.more = {...kMadeUpSettings}..remove('closed_gap_mm');
+      await restart();
+      expect(slicer.allSettings.map((s) => s.name), isNot(contains('closed_gap_mm')));
+      expect(slicer.setupNotice, contains('Close gaps up to'));
+      // Changed and sliced there, so it is written again.
+      slicer.setSetting('hole_size_mm', 0.1);
+      await slicer.slice();
+      expect(((server.orders.last['settings'] as Map).containsKey('closed_gap_mm'), slicer.canSave), (false, true));
+      await saved();
+      expect((printJson()['setup'] as Map)['elsewhere'], {'closed_gap_mm': 0.0});
+      server.more = {...kMadeUpSettings};
+      await restart();
+      expect((slicer.setting('closed_gap_mm'), slicer.isChanged('closed_gap_mm'), slicer.setting('hole_size_mm')), (0, true, 0.1));
+      await slicer.slice();
+      expect((server.orders.last['settings'] as Map)['closed_gap_mm'], 0);
+      // Put back to the usual one, it stays so.
+      slicer.resetSetting('closed_gap_mm');
+      await saved();
+      expect((printJson()['setup'] as Map).containsKey('elsewhere'), isFalse);
+      await restart();
+      expect(slicer.isChanged('closed_gap_mm'), isFalse);
+    });
+
+    test('gaps are in what an AI is told, with all there is to know, and 0 can be its answer', () async {
+      await open();
+      final asked = (await aboutPrint(slicer, wish: 'It must move', pictures: false, models: false)).settings.firstWhere((s) => s.name == 'closed_gap_mm');
+      expect((asked.value, asked.low, asked.high), (0.098, 0, 1));
+      expect(asked.help, contains('depends on the layer height'));
+      expect(slicer.checkSettings(const {'closed_gap_mm': 0}), isEmpty);
+      expect(slicer.checkSettings(const {'closed_gap_mm': 2}).keys, ['closed_gap_mm']);
+    });
+
+    test('what one print keeps for another slicer is not given to the next', () async {
+      await open();
+      slicer.setSetting('closed_gap_mm', 0.3);
+      server.more = {...kMadeUpSettings}..remove('closed_gap_mm');
+      await slicer.start();
+      expect(slicer.offeredFor('closed_gap_mm'), isNull);
+      expect(await slicer.newPrint(), isTrue);
+      server.more = {...kMadeUpSettings};
+      await open();
+      await slicer.start();
+      expect(slicer.isChanged('closed_gap_mm'), isFalse);
     });
 
     test('a print whose settings this server lacks says so, and is not written over', () async {

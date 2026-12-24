@@ -239,6 +239,28 @@ void main() {
       expect(slicer.settings.containsKey('outer_wall_line_mm'), isFalse);
     });
 
+    test('a gap to close, which only the server knows, waits in the print until the server is back', () async {
+      server.more = {...kMadeUpSettings};
+      await slicer.start();
+      await open();
+      slicer.setSetting('closed_gap_mm', 0.3);
+      await slicer.useDevice();
+      expect(await slicer.lostWith(kOfflineEnder), {'Close gaps up to': 'Every gap stays as wide as it is in the design. What you set comes back when you slice on the server again.'});
+      await slicer.choosePrinter(kOfflineEnder);
+      expect((slicer.offeredFor('closed_gap_mm'), slicer.settings.containsKey('closed_gap_mm')), (null, false));
+      await slicer.slice();
+      expect((slicer.canSave, slicer.sliceProblem), (true, null));
+      // Also past the end of the app.
+      lose();
+      await restart();
+      expect((slicer.onDevice, slicer.parts.length, slicer.settings.containsKey('closed_gap_mm')), (true, 1, false));
+      find();
+      await slicer.start();
+      expect((slicer.onDevice, slicer.setting('closed_gap_mm')), (false, 0.3));
+      await slicer.slice();
+      expect((server.orders.last['settings'] as Map)['closed_gap_mm'], 0.3);
+    });
+
     test('and so is everything else that goes with the old printer', () async {
       await slicer.start();
       await open();

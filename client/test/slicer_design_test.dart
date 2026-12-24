@@ -366,6 +366,12 @@ void main() {
       server.pieces = 2;
       expect(await join([left, right]), isTrue);
       expect(slicer.partsNotice, startsWith('Rack is in 2 pieces that do not touch each other.'));
+      // This server has no setting for the gaps between them.
+      expect(slicer.partsNotice, endsWith('or on supports.'));
+      server.more = {...kMadeUpSettings};
+      await slicer.start();
+      expect(await join([left, right]), isTrue);
+      expect(slicer.partsNotice, endsWith('"Close gaps up to" in All settings, now 0.1 mm, says how narrow.'));
     });
 
     test('a design without a name', () async {
