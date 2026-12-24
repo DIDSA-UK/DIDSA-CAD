@@ -8,7 +8,7 @@ Written 24 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/extrud
 
 | Session | Work | Model, effort | Why | Repos | Starts when | State |
 |---|---|---|---|---|---|---|
-| **A** | Backend: open walls, direction, thin Sweep, Revolve's spline fix | Strongest, high | Kernel geometry with known traps; one rule shared by three tools | DIDSA-CAD | Documents merged | Not started |
+| **A** | Backend: open walls, direction, thin Sweep, Revolve's spline fix | Strongest, high | Kernel geometry with known traps; one rule shared by three tools | DIDSA-CAD | Documents merged | PR open |
 | **B** | Backend: through all, up to face, curved included | Strongest, high | Kernel geometry, saved files, and a test gate | DIDSA-CAD | A merged | Not started |
 | **C** | Flutter: Extrude and Sweep panels, picking, two small fixes | Strongest, high | A new pick inside `part_screen.dart` | DIDSA-CAD | B merged | Not started |
 | **D** | AI modelling: thin, draft, through all, direction | Mid-tier, high | The backend's answer is settled; the plan format follows it | DIDSA-CAD | B merged | Not started |
@@ -25,6 +25,8 @@ names below, and C keeps them.**
 - An open chain is "exactly one" or nothing: `detect_open_chain` (`backend/app/sketch/profile.py`). The profile answer's `open_chain` is false whenever a closed profile exists.
 - `detect_open_chain` does **not** always walk the way the line was drawn: draw A, then add B at A's **start**, and the walk starts at A's end, so A is walked backwards and its left becomes its right. For Side 1, turn the chain round when its
   earliest-drawn entity is walked end to start. Do that in the new code; Loft and Surface use `detect_open_chain` too and must not change.
+- `POST .../splines` stores a row of straight pieces; it becomes smooth, and its points move a little, when the sketch is first solved (`POST .../solve`).
+- A thin Extrude of a closed shape **with a hole** and no direction fails today (`thin_extrude_failed`, saved first, then the whole `/mesh` fails). Not changed by A; with a direction it works.
 - References to faces and edges are found in any feature by walking its fields (`map_subshape_refs`, `backend/app/document/subshape_identity.py`), and followed or reported lost by `refresh_feature_subshape_refs` there.
 - The trial scripts name `/opt/tools/cad-env`, which only DIDSA-VR's setup makes. With only DIDSA-CAD attached: `/opt/sdks/micromamba run -n didsa-backend python <script>.py`.
 - The backend environment: `DIDSA-VR/tools/setup_test_env.sh backend`, or the session hook when only DIDSA-CAD is attached.
@@ -37,7 +39,7 @@ All fields are optional. In a PATCH, a field left out keeps its value; for the o
 
 | Field | Type, default | Meaning | From |
 |---|---|---|---|
-| `thickness`, `thickness_direction` | as today | On an open chain: `outward` = Side 1, `inward` = Side 2, `symmetric` = both sides, half each. Side 1 is the **left** of the chain in the sketch's own x and y. The chain's direction is that of its **earliest-drawn** line, start to end (see Facts). On an open chain `thickness` must be more than 0 (400, as thin Revolve); on a closed profile a negative one means what it means today | A |
+| `thickness`, `thickness_direction` | as today | On an open chain: `outward` = Side 1, `inward` = Side 2, `symmetric` = both sides, half each. Side 1 is the **left** of the chain in the sketch's own x and y. The chain's direction is that of its **earliest-drawn** line, start to end (see Facts); an arc always runs counter-clockwise, so its left is toward its centre, however it was drawn. On an open chain `thickness` must be more than 0 (400, as thin Revolve); on a closed profile a negative one means what it means today | A |
 | `direction_ref` (null clears) | `AxisRef`, none | Distances run along it. The backend turns it round if it points against the sketch normal | A |
 | `end_type` | `"distance"` (default), `"through_all"`, `"up_to_face"` | | B |
 | `end_side` | `"positive"` (default), `"negative"`, `"both"` | Which way, along the normal or the direction. `both` only with `through_all`. Ignored for `distance` | B |

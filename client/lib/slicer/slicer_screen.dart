@@ -22,6 +22,7 @@ import 'ai_ask_screen.dart';
 import 'all_settings_screen.dart';
 import 'copies_panel.dart';
 import 'design_link.dart';
+import 'file_solids_dialog.dart';
 import 'incoming.dart';
 import 'layer_controls.dart';
 import 'layer_view.dart';
@@ -50,7 +51,7 @@ import 'warning_widgets.dart';
 import 'ways_up_sheet.dart';
 
 class SlicerScreen extends StatefulWidget {
-  const SlicerScreen({super.key, this.incoming, this.httpClient, this.controller, this.pickModel, this.pickProfile, this.saveFile, this.shareFile, this.ai = const AiDoors(), this.now = DateTime.now});
+  const SlicerScreen({super.key, this.incoming, this.httpClient, this.controller, this.pickModel, this.pickMore, this.pickProfile, this.saveFile, this.shareFile, this.ai = const AiDoors(), this.now = DateTime.now});
 
   /// What another screen sends here, to be put on the plate once there is one.
   final SlicerIncoming? incoming;
@@ -59,6 +60,7 @@ class SlicerScreen extends StatefulWidget {
   final http.Client? httpClient;
   final SlicerController? controller;
   final Future<PickedModel?> Function()? pickModel;
+  final Future<List<PickedModel>?> Function()? pickMore;
   final Future<String?> Function()? pickProfile;
   final Future<SaveOutcome> Function(File file, String name)? saveFile;
   final Future<SaveOutcome> Function(File file, String name)? shareFile;
@@ -148,7 +150,7 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
       case IncomingBodies():
         await _slicer.addFromDesign(sent.design, sent.bodies, together: sent.together);
       case IncomingFile():
-        await _slicer.openFile(path: sent.path, name: sent.name, extension: sent.extension, unit: sent.unit, pose: sent.pose, askUnit: _askUnit);
+        await _slicer.openFile(path: sent.path, name: sent.name, extension: sent.extension, unit: sent.unit, pose: sent.pose, askUnit: _askUnit, askSolids: _askSolids, askMissing: _askMissing);
     }
   }
 
@@ -188,8 +190,12 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
       return;
     }
     if (picked == null || !mounted) return;
-    await _slicer.openFile(path: picked.path, name: picked.name, extension: picked.extension, askUnit: _askUnit);
+    await _slicer.openFile(path: picked.path, name: picked.name, extension: picked.extension, askUnit: _askUnit, askSolids: _askSolids, askMissing: _askMissing);
   }
+
+  Future<SolidChoice?> _askSolids(FileSolids found) async => mounted ? showSolidsDialog(context, found) : null;
+
+  Future<List<PickedModel>?> _askMissing(List<String> missing) async => mounted ? showMissingFilesDialog(context, missing, widget.pickMore ?? pickMoreFiles) : null;
 
   Future<ModelUnit?> _askUnit(LoadedModel model) async {
     if (!mounted) return null;
@@ -823,6 +829,16 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
             children: [
               if (busy) const LinearProgressIndicator(key: ValueKey('slicer-busy')),
               if (_slicer.plates.length > 1) PlateTabs(slicer: _slicer),
+              if (_slicer.openingOnServer case final what?)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+                  child: ActionChip(
+                    key: const ValueKey('cancel-opening'),
+                    avatar: const Icon(Icons.close, size: 18),
+                    label: Text('$what Cancel', overflow: TextOverflow.ellipsis),
+                    onPressed: _slicer.cancelOpening,
+                  ),
+                ),
               if (_slicer.arranging)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),

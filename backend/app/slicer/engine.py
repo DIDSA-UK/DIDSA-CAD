@@ -7,6 +7,7 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 import time
 import zipfile
 from collections.abc import Callable
@@ -20,6 +21,7 @@ from app.slicer.errors import SlicerError
 
 SOURCE_URL = "https://github.com/OrcaSlicer/OrcaSlicer/tree/v{version}"
 _POLL_S = 0.1
+_BACKEND = Path(__file__).resolve().parents[2]
 log = logging.getLogger(__name__)
 
 
@@ -104,6 +106,12 @@ def supervise(command: list[str], home: Path, deadline: float, max_bytes: int, c
                 wait = min(wait * 2, _POLL_S)
     finally:
         _stop(process)
+
+
+def supervise_our_own(module: str, folder: Path, home: Path, deadline: float, max_bytes: int, cancelled: Callable[[], bool]) -> int:
+    """[supervise] for a program of this backend, which works in `folder`."""
+    more = {"PYTHONPATH": str(_BACKEND), **{k: os.environ[k] for k in ("LD_LIBRARY_PATH", "CASROOT") if k in os.environ}}
+    return supervise([sys.executable, "-m", module, str(folder)], home, deadline, max_bytes, cancelled, more)
 
 
 def _command(orca: Orca, folder: Path, options: list[str], parts: list[Path]) -> tuple[list[str], Path, Path]:

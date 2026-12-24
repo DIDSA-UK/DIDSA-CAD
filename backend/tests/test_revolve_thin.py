@@ -6,9 +6,12 @@ import math
 
 import pytest
 from fastapi.testclient import TestClient
+from OCC.Core.BRepCheck import BRepCheck_Analyzer
+from OCC.Core.BRepClass3d import BRepClass3d_SolidClassifier
 from OCC.Core.BRepGProp import brepgprop
+from OCC.Core.gp import gp_Pnt
 from OCC.Core.GProp import GProp_GProps
-from OCC.Core.TopAbs import TopAbs_FACE
+from OCC.Core.TopAbs import TopAbs_FACE, TopAbs_IN
 from OCC.Core.TopExp import TopExp_Explorer
 
 from app.document.extrude import compute_part_bodies
@@ -254,6 +257,19 @@ def test_open_chain_across_the_axis_is_a_422():
     assert response.json()["detail"] == {"type": "thin_revolve_failed", "reason": "crosses_axis"}
 
 
+@pytest.mark.parametrize("side", ["outward", "inward", "symmetric"])
+@pytest.mark.parametrize(
+    "points", [[(15, 8), (30, 0), (40, 0), (37, 0)], [(20, 0), (40, 20), (40, 0), (20, 20)]]
+)
+def test_a_line_that_runs_back_over_or_crosses_itself_is_refused_and_does_not_stop_the_server(points, side):
+    """The kernel crashes on the first one: `offset_process`."""
+    part_id = _part()
+    chain = _chain_sketch(part_id, points)
+    response = _revolve(part_id, chain["id"], _y_axis(part_id), thickness=0.5, thickness_direction=side)
+    assert response.status_code == 422
+    assert response.json()["detail"] == {"type": "thin_revolve_failed", "reason": "offset_failed"}
+
+
 def test_open_chain_end_almost_on_the_axis_is_refused_as_near_axis():
     part_id = _part()
     chain = _chain_sketch(part_id, [(0.001, 0), (20, 0), (20, 15)])
@@ -287,3 +303,64 @@ def test_sketch_profile_endpoint_reports_a_single_open_chain():
     assert client.get(f"/sketch/sketches/{closed['sketch_id']}/profile").json()["open_chain"] is False
     empty = _sketch(part_id)
     assert client.get(f"/sketch/sketches/{empty['sketch_id']}/profile").json()["open_chain"] is False
+
+
+# --- splines, which the 2D ring cannot offset (docs/extrude-scope.md, brief A) --------------------------------------------------------
+
+
+def _spline_sketch(part_id: str, points: list[tuple[float, float]]) -> dict:
+    feature = _sketch(part_id)
+    ids = [_point(feature["sketch_id"], x, y) for x, y in points]
+    assert client.post(f"/sketch/sketches/{feature['sketch_id']}/splines", json={"through_point_ids": ids}).status_code == 201
+    assert client.post(f"/sketch/sketches/{feature['sketch_id']}/solve").status_code == 200
+    return feature
+
+
+BELL = [(12, 0), (16, 12), (14, 24), (22, 36)]
+
+
+@pytest.mark.parametrize("points", [BELL, BELL[::-1]])
+def test_an_open_spline_makes_a_wall_on_each_side(points):
+    volumes = {}
+    for direction in ("outward", "inward", "symmetric"):
+        part_id = _part()
+        sketch = _spline_sketch(part_id, points)
+        response = _revolve(part_id, sketch["id"], _y_axis(part_id), thickness=2.0, thickness_direction=direction)
+        assert response.status_code == 201, response.text
+        (volumes[direction],) = _volumes(part_id)
+        (shape,) = compute_part_bodies(get_part_or_404(part_id), frozenset()).values()
+        assert BRepCheck_Analyzer(shape).IsValid()
+        # Beside its third point (solving the sketch moves it a little from where it was drawn).
+        listed = client.get(f"/sketch/sketches/{sketch['sketch_id']}/points").json()
+        at = min(listed, key=lambda p: math.hypot(p["x"] - 14, p["y"] - 24))
+        for dx, sides in ((-0.7, ("inward", "symmetric")), (0.7, ("outward", "symmetric")), (-1.6, ("inward",)), (1.6, ("outward",))):
+            there = BRepClass3d_SolidClassifier(shape, gp_Pnt(at["x"] + dx, at["y"], 0), 1e-7).State() == TopAbs_IN
+            assert there == (direction in sides), (direction, dx)
+    # Away from the axis is farther round.
+    assert volumes["outward"] > volumes["symmetric"] > volumes["inward"]
+    assert (volumes["outward"] + volumes["inward"]) / 2 == pytest.approx(volumes["symmetric"], rel=5e-3)
+
+
+def test_a_closed_profile_of_lines_and_a_spline_makes_a_wall():
+    for direction in ("outward", "inward", "symmetric"):
+        part_id = _part()
+        feature = _sketch(part_id)
+        sketch_id = feature["sketch_id"]
+        a, b, c, d = (_point(sketch_id, *p) for p in [(30, 0), (50, 0), (50, 10), (30, 10)])
+        for p, q in ((a, b), (b, c), (d, a)):
+            _line(sketch_id, p, q)
+        top = _point(sketch_id, 40, 14)
+        assert client.post(f"/sketch/sketches/{sketch_id}/splines", json={"through_point_ids": [c, top, d]}).status_code == 201
+        assert client.post(f"/sketch/sketches/{sketch_id}/solve").status_code == 200
+        solid_part = _revolve(part_id, feature["id"], _y_axis(part_id), thickness=1.0, thickness_direction=direction)
+        assert solid_part.status_code == 201, solid_part.text
+        (volume,) = _volumes(part_id)
+        assert volume == pytest.approx(TWO_PI * 40 * 1.0 * 61, rel=0.1)  # about 61 round, 40 from the axis
+
+
+def test_a_spline_wall_too_thick_for_its_bend_keeps_the_reason_an_app_knows():
+    part_id = _part()
+    tight = _spline_sketch(part_id, [(20, 0), (24, 6), (25, 7), (26, 6), (30, 0)])
+    response = _revolve(part_id, tight["id"], _y_axis(part_id), thickness=6.0, thickness_direction="symmetric")
+    assert response.status_code == 422
+    assert response.json()["detail"]["type"] == "thin_revolve_failed"
