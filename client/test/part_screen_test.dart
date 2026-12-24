@@ -11967,8 +11967,7 @@ void main() {
       probe.view.onRowEdit!(probe.model.visibleRows().firstWhere((r) => r.key == '#feature:r-extrude'));
       await _pumpUntil(tester, () => find.byType(ExtrudePanel).evaluate().isNotEmpty);
       await settle(tester);
-      tester.widget<ExtrudePanel>(find.byType(ExtrudePanel)).onChanged(
-          ExtrudeType.boss, 0.0, 25.0, null, ThicknessDirection.outward, null, true);
+      tester.widget<ExtrudePanel>(find.byType(ExtrudePanel)).onChanged(const ExtrudeValues(end: 25));
       await tester.pump(const Duration(milliseconds: 600));
       await settle(tester);
       for (var i = 0; i < 6; i++) {
@@ -18989,7 +18988,7 @@ void main() {
             final backend = await editInContext(tester, desktopLayout: false);
             tester
                 .widget<ExtrudePanel>(find.byType(ExtrudePanel))
-                .onChanged(ExtrudeType.boss, 0.0, 25.0, null, ThicknessDirection.outward, null, true);
+                .onChanged(const ExtrudeValues(end: 25));
             await tester.pump(const Duration(milliseconds: 600));
             await settle(tester);
             await closePanel(tester, 'Confirm');
@@ -19002,8 +19001,7 @@ void main() {
 
           testWidgets('review: a Cancel whose restore fails keeps the unsaved mark (the backend holds the preview)', (tester) async {
             final backend = await editInContext(tester, desktopLayout: true);
-            tester.widget<ExtrudePanel>(find.byType(ExtrudePanel)).onChanged(
-                ExtrudeType.boss, 0.0, 25.0, null, ThicknessDirection.outward, null, true);
+            tester.widget<ExtrudePanel>(find.byType(ExtrudePanel)).onChanged(const ExtrudeValues(end: 25));
             await tester.pump(const Duration(milliseconds: 600));
             await settle(tester);
             expect(backend.extraPartFeatures['d1-part']!.firstWhere((f) => f['id'] == 'd1-extrude')['end_distance'], 25.0,
@@ -19035,8 +19033,7 @@ void main() {
             probe.view.onRowEdit!(row);
             await _pumpUntil(tester, () => find.byType(ExtrudePanel).evaluate().isNotEmpty);
             await settle(tester);
-            tester.widget<ExtrudePanel>(find.byType(ExtrudePanel)).onChanged(
-                ExtrudeType.boss, 0.0, 25.0, null, ThicknessDirection.outward, null, true);
+            tester.widget<ExtrudePanel>(find.byType(ExtrudePanel)).onChanged(const ExtrudeValues(end: 25));
             await tester.pump(const Duration(milliseconds: 600));
             await settle(tester);
             expect(backend.features.firstWhere((f) => f['id'] == 'r-extrude')['end_distance'], 25.0);
@@ -19190,7 +19187,7 @@ void main() {
             // A real change, confirmed: the Part now differs from its file.
             tester
                 .widget<ExtrudePanel>(find.byType(ExtrudePanel))
-                .onChanged(ExtrudeType.boss, 0.0, 25.0, null, ThicknessDirection.outward, null, true);
+                .onChanged(const ExtrudeValues(end: 25));
             await tester.pump(const Duration(milliseconds: 600));
             await settle(tester);
             final held = hold = Completer<void>();
@@ -19212,7 +19209,7 @@ void main() {
             final backend = await editInContext(tester, desktopLayout: true);
             tester
                 .widget<ExtrudePanel>(find.byType(ExtrudePanel))
-                .onChanged(ExtrudeType.boss, 0.0, 25.0, null, ThicknessDirection.outward, null, true);
+                .onChanged(const ExtrudeValues(end: 25));
             await tester.pump(const Duration(milliseconds: 600));
             await settle(tester);
             await closePanel(tester, 'Cancel');
