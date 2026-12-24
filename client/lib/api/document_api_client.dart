@@ -4157,6 +4157,9 @@ class DocumentApiClient {
     String? thicknessDirection,
     double? draftAngle,
     bool? draftOutward,
+    AxisRefDto? directionRef,
+    String? endType,
+    String? endSide,
   }) =>
       _send(
         () => _httpClient.post(
@@ -4173,6 +4176,9 @@ class DocumentApiClient {
                 if (thicknessDirection != null) 'thickness_direction': thicknessDirection,
                 if (draftAngle != null) 'draft_angle': draftAngle,
                 if (draftOutward != null) 'draft_outward': draftOutward,
+                if (directionRef != null) 'direction_ref': directionRef.toJson(),
+                if (endType != null) 'end_type': endType,
+                if (endSide != null) 'end_side': endSide,
               }),
             ),
         (body) => FeatureDto.fromJson(body as Map<String, dynamic>),
@@ -5272,6 +5278,8 @@ class DocumentApiClient {
     required String mode,
     List<String> targetBodyIds = const [],
     List<SketchEntityRefDto> profileRefs = const [],
+    double? thickness,
+    String? thicknessDirection,
   }) =>
       _send(
         () => _httpClient.post(
@@ -5283,6 +5291,9 @@ class DocumentApiClient {
                 'mode': mode,
                 'target_body_ids': targetBodyIds,
                 'profile_refs': profileRefs.map((r) => r.toJson()).toList(),
+                // Thin sweep: a wall of this thickness; omitted is the ordinary solid sweep.
+                if (thickness != null) 'thickness': thickness,
+                if (thickness != null && thicknessDirection != null) 'thickness_direction': thicknessDirection,
               }),
             ),
         (body) => FeatureDto.fromJson(body as Map<String, dynamic>),

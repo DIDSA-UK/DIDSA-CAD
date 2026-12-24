@@ -75,7 +75,7 @@ void main() {
 
   test('the message says the backend is older than the app and what it lacks', () {
     final message = backendTooOldMessage([kFeatureMatePaths]);
-    expect(message, startsWith('The backend is older than this app: update it to build these mates'));
+    expect(message, startsWith('The backend is older than this app: update it to build this plan'));
     expect(message, contains(kFeatureMatePaths));
   });
 
