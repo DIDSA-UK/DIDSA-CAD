@@ -105,6 +105,12 @@ API_FEATURES = [
     "extrude.direction",
     "extrude.end_conditions",
     "sweep.thin",
+    # The same in an AI plan's steps: `thickness` / `thickness_direction` (extrude, revolve, sweep), extrude `draft_angle` / `draft_outward`,
+    # `end_type` "through_all" / `end_side`, and `direction`.
+    "ai_plan.thin_wall",
+    "ai_plan.draft",
+    "ai_plan.through_all",
+    "ai_plan.direction",
     # docs/slicer-worker-briefs.md, "Added by S1": `/slicer/files` makes a model of each solid of a STEP, IGES or .didsa file. Also without OrcaSlicer.
     "slicer.files",
     "slicer.join",  # "Added by S2": `/slicer/join` makes one model of several solids, joined where they touch

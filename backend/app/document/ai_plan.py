@@ -125,6 +125,7 @@ from app.document.models import (
     CreatePlaneFeature,
     DeleteBodyFeature,
     Document,
+    ExtrudeEnd,
     ExtrudeFeature,
     ExtrudeType,
     Feature,
@@ -221,6 +222,34 @@ _ENTITY_TYPE_FOR_KIND: dict[str, SketchEntityType] = {
     "sketch_slot": SketchEntityType.SLOT,
     "sketch_rectangle": SketchEntityType.RECTANGLE,
 }
+
+
+# The API's machine-readable Extrude / Sweep / Revolve errors, as something the plan's author can act on (docs/extrude-scope.md).
+_WALL_ADVICE = {
+    "too_thick": "the wall is too thick for this shape: use a smaller thickness",
+    "overlaps": "the wall would run into itself: use a smaller thickness, the other thickness_direction, or a simpler outline",
+    "crosses_axis": "the wall would cross the axis: use a smaller thickness, or thickness_direction \"outward\" (away from the axis)",
+    "near_axis": "the wall comes too close to the axis: move the sketch further from it or use a smaller thickness",
+    "inward_collapsed": "nothing is left inside the wall: use a smaller thickness",
+}
+
+
+def _with_advice(detail: dict) -> dict:
+    """`detail` with a `message`, for the errors that only carry a `type` and `reason` / `with`. One that has a message is unchanged."""
+    if "message" in detail:
+        return detail
+    kind = detail.get("type")
+    if kind in ("thin_extrude_failed", "thin_sweep_failed", "thin_revolve_failed"):
+        message = _WALL_ADVICE.get(detail.get("reason"), "the wall could not be built: use a smaller thickness or a simpler outline")
+    elif kind == "direction_in_sketch_plane":
+        message = "direction lies in the sketch plane: choose one that leaves it (on XY that is z), or leave direction out"
+    elif kind == "draft_not_supported":
+        message = f"draft_angle cannot be combined with {detail.get('with')}: remove one of the two"
+    elif kind == "through_all_needs_cut":
+        message = "through_all is only for a cut: give a boss an end_distance and leave end_type out"
+    else:
+        return detail
+    return {**detail, "message": message}
 
 
 class _StepError(Exception):
@@ -383,7 +412,7 @@ class _PlanValidator:
             detail = exc.detail
             if not isinstance(detail, dict):
                 detail = {"type": "error", "message": str(detail)}
-            return StepResult(local_id=step.local_id, ok=False, error=detail)
+            return StepResult(local_id=step.local_id, ok=False, error=_with_advice(detail))
         resolved = self.resolved.get(step.local_id)
         resolved_edges = resolved.resolved_edges if resolved is not None else None
         hole_count = resolved.hole_count if resolved is not None else None
@@ -855,9 +884,28 @@ def _hole_count(sketch_id: str, profile_refs: list[SketchEntityRef]) -> int:
     return sum(len(p.inner_loops) for p in profiles)
 
 
+def _require_buildable_sketch(v: _PlanValidator, sk: "_Resolved", thickness: float | None, no_profile_type: str) -> None:
+    """A closed profile, or one open line for a wall (`thickness`). The two ways a Sketch can fall short are told apart, so the plan's
+    author knows whether to add a thickness or to fix the outline. The open-line rule is the router's own."""
+    from app.document.router import _is_open_line_sketch
+
+    if _is_open_line_sketch(v.part.get_feature(sk.feature_id)):
+        if thickness is None:
+            raise _StepError(
+                {
+                    "type": "open_sketch_needs_thickness",
+                    "message": "the sketch is an open line, not a closed shape: add thickness (mm) to make a wall of it, or close the outline",
+                }
+            )
+    elif detect_profile(get_sketch_or_404(sk.sketch_id).expand_pattern_and_mirror_instances()).status not in EXTRUDABLE_STATUSES:
+        raise _StepError({"type": no_profile_type, "sketch_feature_id": sk.feature_id})
+
+
 def _handle_extrude(v: _PlanValidator, step: ExtrudeStep) -> None:
+    from app.document.router import check_extrude  # function-local: the router imports this module
+
     sk = v._lookup(step.sketch_feature_id, frozenset({"sketch"}), "sketch_feature_id")
-    if step.end_distance <= step.start_distance:
+    if step.end_type == "distance" and step.end_distance <= step.start_distance:
         raise _StepError({"type": "invalid_distances", "message": "end_distance must be greater than start_distance"})
     target_body_ids = [v._lookup_body(t, "target_body_ids").feature_id for t in step.target_body_ids]
     if step.extrude_type == ExtrudeType.CUT and not target_body_ids:
@@ -872,7 +920,16 @@ def _handle_extrude(v: _PlanValidator, step: ExtrudeStep) -> None:
         end_distance=step.end_distance,
         target_body_ids=target_body_ids,
         profile_refs=profile_refs,
+        thickness=step.thickness,
+        thickness_direction=step.thickness_direction,
+        draft_angle=step.draft_angle,
+        draft_outward=step.draft_outward,
+        direction_ref=_axis_ref(v, step.direction, "direction"),
+        end_type=ExtrudeEnd(step.end_type),
+        end_side=step.end_side,
     )
+    _require_buildable_sketch(v, sk, step.thickness, "no_extrudable_profile")
+    check_extrude(v.part, feature)
     # Before add_feature: the Body set without this Feature is then just the Part as it stands, which takes the cached path
     # (a non-empty exclusion set would rebuild the whole history for every extrude in the plan).
     bodies_so_far = compute_part_bodies(v.part, frozenset())
@@ -887,6 +944,14 @@ def _handle_extrude(v: _PlanValidator, step: ExtrudeStep) -> None:
         raise _StepError({"type": "no_extrudable_profile", "sketch_feature_id": step.sketch_feature_id})
     hole_count = _hole_count(sk.sketch_id, profile_refs)
     v.resolved[step.local_id] = _Resolved(kind="extrude", feature_id=feature.id, hole_count=hole_count)
+
+
+def _check_thin_wall(v: _PlanValidator, sk: "_Resolved", thickness: float | None, no_profile_type: str) -> None:
+    """A Revolve's or Sweep's `thickness`, as the API checks it."""
+    from app.document.router import _validate_thin_wall_thickness
+
+    _validate_thin_wall_thickness(thickness)
+    _require_buildable_sketch(v, sk, thickness, no_profile_type)
 
 
 def _handle_revolve(v: _PlanValidator, step: RevolveStep) -> None:
@@ -905,12 +970,16 @@ def _handle_revolve(v: _PlanValidator, step: RevolveStep) -> None:
         mode=step.mode,
         target_body_ids=target_body_ids,
         profile_refs=profile_refs,
+        thickness=step.thickness,
+        thickness_direction=step.thickness_direction,
     )
+    _check_thin_wall(v, sk, step.thickness, "no_revolvable_profile")
     result = resolve_revolve(v.part, feature)
     if result is None:
         raise _StepError({"type": "no_revolvable_profile", "sketch_feature_id": step.sketch_feature_id})
     v.part.add_feature(feature)
-    hole_count = _hole_count(sk.sketch_id, profile_refs)
+    # A thin Revolve makes a wall of the outer outline only: holes are not kept, so none are reported.
+    hole_count = _hole_count(sk.sketch_id, profile_refs) if step.thickness is None else 0
     v.resolved[step.local_id] = _Resolved(kind="revolve", feature_id=feature.id, hole_count=hole_count)
 
 
@@ -940,7 +1009,10 @@ def _handle_sweep(v: _PlanValidator, step: SweepStep) -> None:
         mode=step.mode,
         target_body_ids=target_body_ids,
         profile_refs=profile_refs,
+        thickness=step.thickness,
+        thickness_direction=step.thickness_direction,
     )
+    _check_thin_wall(v, sk, step.thickness, "no_sweepable_profile")
     result = resolve_sweep(v.part, feature)
     if result is None:
         raise _StepError({"type": "no_sweepable_profile", "sketch_feature_id": step.sketch_feature_id})

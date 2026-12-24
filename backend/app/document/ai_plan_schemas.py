@@ -28,6 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.document.models import (
     BooleanOperation,
+    ExtrudeSide,
     ExtrudeType,
     FixedAxis,
     LoftMode,
@@ -161,6 +162,17 @@ class SketchRectangleStep(BaseModel):
     height: float | None = None
 
 
+class AxisStep(BaseModel):
+    """Mirrors the backend's `AxisRef` (`docs/origin-scope.md` section 9), minus its `edge_ref` / `face_ref` options - a Body edge or
+    face doesn't exist at plan-authoring time, the same problem Fillet/Chamfer's edges have, and no selector heuristic has been
+    designed for an axis the way one has for Fillet/Chamfer's edges (see 03's own scope note). Exactly one of the two fields must be
+    set. One step for every axis field of a plan: Revolve's `axis`, Pattern's `direction_1` / `direction_2` / `axis` and Move Body's
+    `rotation_axis` (a direction-only use ignores where the axis passes). `fixed_axis` is an Origin axis, through (0, 0, 0)."""
+
+    fixed_axis: FixedAxis | None = None
+    sketch_line_ref: str | None = None  # local_id of a `sketch_line` step - must be a Line, never any other entity kind
+
+
 class ExtrudeStep(BaseModel):
     local_id: str
     kind: Literal["extrude"] = "extrude"
@@ -177,17 +189,15 @@ class ExtrudeStep(BaseModel):
     # default) uses every outer profile the Sketch currently has, exactly
     # like the real `ExtrudeFeatureCreate.profile_refs` default.
     profile_refs: list[str] = []
-
-
-class AxisStep(BaseModel):
-    """Mirrors the backend's `AxisRef` (`docs/origin-scope.md` section 9), minus its `edge_ref` / `face_ref` options - a Body edge or
-    face doesn't exist at plan-authoring time, the same problem Fillet/Chamfer's edges have, and no selector heuristic has been
-    designed for an axis the way one has for Fillet/Chamfer's edges (see 03's own scope note). Exactly one of the two fields must be
-    set. One step for every axis field of a plan: Revolve's `axis`, Pattern's `direction_1` / `direction_2` / `axis` and Move Body's
-    `rotation_axis` (a direction-only use ignores where the axis passes). `fixed_axis` is an Origin axis, through (0, 0, 0)."""
-
-    fixed_axis: FixedAxis | None = None
-    sketch_line_ref: str | None = None  # local_id of a `sketch_line` step - must be a Line, never any other entity kind
+    # docs/extrude-scope.md: the same meanings and defaults as `ExtrudeFeatureCreate`. `up_to_face` (and so `end_ref`) is not offered to
+    # a plan (scope section 6: a face doesn't exist at plan-authoring time). With `through_all`, `end_distance` is not used.
+    thickness: float | None = None
+    thickness_direction: ThicknessDirection = ThicknessDirection.OUTWARD
+    draft_angle: float | None = None
+    draft_outward: bool = True
+    direction: AxisStep | None = None
+    end_type: Literal["distance", "through_all"] = "distance"
+    end_side: ExtrudeSide = ExtrudeSide.POSITIVE
 
 
 class RevolveStep(BaseModel):
@@ -208,6 +218,8 @@ class RevolveStep(BaseModel):
     mode: RevolveMode
     target_body_ids: list[str] = []
     profile_refs: list[str] = []
+    thickness: float | None = None
+    thickness_direction: ThicknessDirection = ThicknessDirection.OUTWARD
 
 
 class SweepStep(BaseModel):
@@ -220,6 +232,8 @@ class SweepStep(BaseModel):
     mode: SweepMode
     target_body_ids: list[str] = []
     profile_refs: list[str] = []
+    thickness: float | None = None
+    thickness_direction: ThicknessDirection = ThicknessDirection.OUTWARD
 
 
 class EdgeSelectorKind(str, Enum):

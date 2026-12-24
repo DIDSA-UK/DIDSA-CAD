@@ -7057,10 +7057,10 @@ def _extrude_warnings(part: Part, feature: ExtrudeFeature) -> list[str]:
     return cached_feature_warnings(part, feature.id)
 
 
-def _save_extrude(part: Part, feature: ExtrudeFeature, existing: ExtrudeFeature | None = None) -> ExtrudeFeatureResponse:
-    """The checks Extrude's create and update (of `existing`) share, on the Extrude as it would become; then it is saved. Nothing is changed
-    when it is refused. A wall along an open line, a direction, an end other than a distance and a thin shape with a hole are built
-    first; a plain Extrude is saved without building. `profile_refs` is for closed profiles only: a wall along an open line ignores it."""
+def check_extrude(part: Part, feature: ExtrudeFeature) -> bool:
+    """What Extrude refuses before building anything, shared with the AI plan's dry run (`ai_plan.py`, which always builds). True when the
+    router has to build the Extrude before saving it: a wall along an open line, a direction, an end other than a distance, or a thin
+    shape with a hole. `profile_refs` is for closed profiles only: a wall along an open line ignores it."""
     sketch_feature = _require_profile_or_open_line(part, feature.sketch_feature_id, thin=feature.thickness is not None)
     if feature.end_type == ExtrudeEnd.DISTANCE:
         _validate_extrude_distances(feature.start_distance, feature.end_distance)
@@ -7080,7 +7080,13 @@ def _save_extrude(part: Part, feature: ExtrudeFeature, existing: ExtrudeFeature 
         _validate_plane_ref(part, feature.end_ref)
     refuse_impossible_end(feature.extrude_type, feature.end_type, feature.end_side, feature.end_ref, feature.draft_angle)
     _validate_draft_payload(feature.draft_angle, feature.thickness, profile_count, feature.direction_ref)
-    if build_first:
+    return build_first
+
+
+def _save_extrude(part: Part, feature: ExtrudeFeature, existing: ExtrudeFeature | None = None) -> ExtrudeFeatureResponse:
+    """The checks Extrude's create and update (of `existing`) share (`check_extrude`), on the Extrude as it would become; then it is saved.
+    Nothing is changed when it is refused. A plain Extrude is saved without building."""
+    if check_extrude(part, feature):
         resolve_extrude(part, feature)  # raises when it cannot be built
     if existing is None:
         part.add_feature(feature)
