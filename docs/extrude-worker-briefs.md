@@ -11,7 +11,7 @@ Written 24 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/extrud
 | **A** | Backend: open walls, direction, thin Sweep, Revolve's spline fix | Strongest, high | Kernel geometry with known traps; one rule shared by three tools | DIDSA-CAD | Documents merged | Merged, PR #539 |
 | **B** | Backend: through all, up to face, curved included | Strongest, high | Kernel geometry, saved files, and a test gate | DIDSA-CAD | A merged | Merged, PR #541 |
 | **C** | Flutter: Extrude and Sweep panels, picking, two small fixes | Strongest, high | A new pick inside `part_screen.dart` | DIDSA-CAD | B merged | Not started |
-| **D** | AI modelling: thin, draft, through all, direction | Mid-tier, high | The backend's answer is settled; the plan format follows it | DIDSA-CAD | B merged | PR open |
+| **D** | AI modelling: thin, draft, through all, direction | Mid-tier, high | The backend's answer is settled; the plan format follows it | DIDSA-CAD | B merged | PR #544 open |
 | **E** | VR: the same, and profile picking | Mid-tier, high | The backend's answer is settled | DIDSA-VR (DIDSA-CAD to run the backend) | B merged | Not started |
 
 C, D and E can run side by side. C does not touch `client/lib/ai/`; D does not touch `part_screen.dart` or any panel. Both add to `document_api_client.dart`: **C owns the new parameters; if D merges first, D adds only what it needs, with the
