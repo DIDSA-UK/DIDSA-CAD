@@ -3,7 +3,6 @@
 import json
 import os
 import sys
-import time
 
 import numpy as np
 import pytest
@@ -304,9 +303,8 @@ def test_only_a_few_at_a_time_and_other_work_goes_on(tmp_path, monkeypatch, desi
     assert slow.pid
     answer = http.post("/slicer/files?kind=step", content=b"x")
     assert answer.status_code == 503 and answer.json()["detail"]["code"] == "queue_full"
-    started = time.monotonic()
     design.box(design.part("Lid"))
-    assert time.monotonic() - started < 10
+    assert alive(slow.pid)  # the design did not wait for it
     for one in ids:
         http.delete(f"/slicer/files/{one}")
     assert all(finished(one)["state"] == "cancelled" for one in ids)

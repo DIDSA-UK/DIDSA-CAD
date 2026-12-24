@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:didsa_cad_client/slicer/design_file.dart';
 import 'package:didsa_cad_client/slicer/offline/offline_api.dart';
@@ -34,13 +35,27 @@ class _Project extends DesktopStorageService {
   Future<FileHandle> writeFile(ProjectRoot root, String relativePath, List<int> bytes, {int? baseVersion}) => fail('nothing is written');
 }
 
-String _design(String id, [List<Map<String, Object?>> placed = const [], String? name]) => jsonEncode({
+/// Its files are there and cannot be read: a store that is offline.
+class _Unreadable extends _Project {
+  _Unreadable(super.folder);
+
+  @override
+  Future<ProjectRoot?> lastUsedProjectRoot() async => const DesktopProjectRoot('/another');
+
+  @override
+  Future<FileHandle?> resolve(ProjectRoot root, String relativePath) async => DesktopFileHandle(root: root as DesktopProjectRoot, relativePath: relativePath, path: '/another/$relativePath');
+
+  @override
+  Future<Uint8List> readFile(FileHandle handle) => throw StorageException('offline');
+}
+
+String _design(String id, [List<Map<String, Object?>> placed = const []]) => jsonEncode({
       'schema_version': 2,
       'document': {
         'id': 'doc-$id',
         'root_part_id': id,
         'parts': [
-          {'id': id, 'name': name ?? id, 'features': [], 'occurrences': placed, 'mates': []},
+          {'id': id, 'name': id, 'features': [], 'occurrences': placed, 'mates': []},
         ],
       },
       'sketches': [],
@@ -349,7 +364,7 @@ void main() {
         asked.add(names);
         return null;
       }), isFalse);
-      expect(asked, [['peg.didsa']]);
+      expect(asked, [['parts/peg.didsa']]);
       expect((slicer.openProblem, server.files.length), (null, 0));
 
       expect(await open('rack.didsa', missing: (_) async => []), isTrue);
@@ -357,7 +372,7 @@ void main() {
 
       // One of its own name in another folder is not the file itself.
       write('pair.didsa', _design('pair', [_places('parts/pair.didsa')]));
-      expect((await gatherDesign('${folder.path}/pair.didsa', 'pair.didsa')).missing, ['pair.didsa']);
+      expect((await gatherDesign('${folder.path}/pair.didsa', 'pair.didsa')).missing, ['parts/pair.didsa']);
 
       write('elsewhere/peg.didsa', _design('peg'));
       expect(await open('rack.didsa', missing: (_) async => [(path: '${folder.path}/elsewhere/peg.didsa', name: 'peg.didsa', extension: 'didsa')]), isTrue);
@@ -393,8 +408,8 @@ void main() {
       final root = Directory('${folder.path}/project'), path = '${root.path}/sub/asm.didsa';
       write('project/bolt.didsa', _design('right'));
       write('project/sub/bolt.didsa', _design('wrong'));
-      Future<List<Object?>> placed({StorageService? project, List<({String path, String name})> more = const []}) async {
-        final all = await gatherDesign(path, 'asm.didsa', project: project, more: more);
+      Future<List<Object?>> placed({StorageService? project, Map<String, String> chosen = const {}}) async {
+        final all = await gatherDesign(path, 'asm.didsa', project: project, chosen: chosen);
         return [...all.missing, for (final part in (jsonDecode(all.json) as Map)['document']['parts'] as List) if ((part as Map)['id'] != 'asm') part['id']];
       }
 
@@ -403,16 +418,55 @@ void main() {
       write('project/sub/asm.didsa', _design('asm', [_places('bolt.didsa')]));
       expect(await placed(), ['bolt.didsa']);
       expect(await placed(project: _Project(root)), ['right']);
-      expect(await placed(more: [(path: '${root.path}/bolt.didsa', name: 'bolt.didsa')]), ['right']);
+      expect(await placed(chosen: {'bolt.didsa': '${root.path}/bolt.didsa'}), ['right']);
+      write('project/sub/bolt.DIDSAprt', _design('old'));
+      expect(await placed(), ['bolt.didsa'], reason: 'an old one with another ending is not it either');
       write('project/sub/bolt.didsa', _design('right'));
       expect(await placed(), ['right'], reason: 'they are the same');
+      // An old copy keeps the id.
+      write('project/sub/bolt.didsa', _design('right').replaceFirst('"sketches":[]', '"sketches":[],"client_extras":{}'));
+      write('project/sub/asm.didsa', _design('asm', [_places('bolt.didsa', id: 'right')]));
+      expect(await placed(), ['bolt.didsa']);
+      expect(await placed(project: _Project(root)), ['right']);
+      // One that cannot be read may be the one.
+      write('project/sub/bolt.didsa', _design('right'));
+      expect(await placed(project: _Unreadable(root)), ['right'], reason: 'the id says so');
+      write('project/sub/asm.didsa', _design('asm', [_places('bolt.didsa')]));
+      expect(await placed(project: _Unreadable(root)), ['bolt.didsa']);
+    });
+
+    test('what a file says that was only looked at does not count', () async {
+      write('p/gearbox.didsa', _design('box', [_places('bolt.didsa', id: 'wrong')]));
+      write('p/sub/gearbox.didsa', _design('other box', [_places('bolt.didsa', id: 'wrong')]));
+      write('p/bolt.didsa', _design('right'));
+      write('p/sub/bolt.didsa', _design('wrong'));
+      write('p/sub/asm.didsa', _design('asm', [_places('gearbox.didsa', id: 'none'), _places('bolt.didsa', id: 'right')]));
+      final all = await gatherDesign('${folder.path}/p/sub/asm.didsa', 'asm.didsa');
+      expect(all.missing, ['gearbox.didsa']);
+      expect(all.json, contains('"id":"right"'));
+    });
+
+    test('two missing files of one name are asked for one after the other, and each goes where it belongs', () async {
+      write('asm.didsa', _design('asm', [_places('a/bolt.didsa'), _places('b/bolt.didsa')]));
+      write('x/bolt.didsa', _design('from a'));
+      write('y/bolt.didsa', _design('from b'));
+      server.fileResult = found([server.solid('Bolt', [5, 5, 5])]);
+      final asked = <List<String>>[];
+      expect(await open('asm.didsa', missing: (names) async {
+        asked.add(names);
+        return [(path: '${folder.path}/${names.single.startsWith('a') ? 'x' : 'y'}/bolt.didsa', name: 'bolt.didsa', extension: 'didsa')];
+      }), isTrue);
+      expect(asked, [['a/bolt.didsa'], ['b/bolt.didsa']]);
+      final parts = (jsonDecode(utf8.decode(server.files.single.bytes)) as Map)['document']['parts'] as List;
+      final asm = parts.firstWhere((part) => (part as Map)['id'] == 'asm') as Map;
+      expect([for (final o in asm['occurrences'] as List) (o as Map)['resolved_part_id']], ['from a', 'from b']);
     });
 
     test('missing files are also looked for in the project used last', () async {
       write('downloads/rack.didsa', _design('rack', [_places('parts/peg.didsa')]));
       write('project/parts/peg.didsa', _design('peg'));
       final path = '${folder.path}/downloads/rack.didsa';
-      expect((await gatherDesign(path, 'rack.didsa')).missing, ['peg.didsa']);
+      expect((await gatherDesign(path, 'rack.didsa')).missing, ['parts/peg.didsa']);
       final all = await gatherDesign(path, 'rack.didsa', project: _Project(Directory('${folder.path}/project')));
       expect([all.missing, all.json], [isEmpty, contains('"peg"')]);
     });

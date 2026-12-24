@@ -1437,16 +1437,16 @@ class SlicerController extends ChangeNotifier {
       if (over()) return false;
       if (kind == 'didsa') {
         await _refuseLarge(File(path)); // it is all read into memory
-        final project = _projectFiles(), more = <({String path, String name})>[];
+        final project = _projectFiles(), files = <String, String>{};
         var design = await gatherDesign(path, name, project: project);
         // One chosen may need others itself, and they may lie in several folders.
         while (!over() && design.missing.isNotEmpty && askMissing != null) {
-          final chosen = await _ask(askMissing(design.missing));
+          final asked = askFirst(design.missing), chosen = await _ask(askMissing(asked));
           if (over()) return false;
           left = chosen == null;
           if (chosen == null || chosen.isEmpty) break;
-          more.addAll([for (final one in chosen) (path: one.path, name: one.name)]);
-          design = await gatherDesign(path, name, more: more, project: project);
+          files.addAll(tieChosen(asked, [for (final one in chosen) (path: one.path, name: one.name)]));
+          design = await gatherDesign(path, name, chosen: files, project: project);
         }
         if (over()) return false;
         if (!left) ours = await File('${(await _ourFolder()).path}${Platform.pathSeparator}design-${_fetched++}.json').writeAsString(design.json);

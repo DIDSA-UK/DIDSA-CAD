@@ -147,7 +147,7 @@ void main() {
         '"transform": {"translation": [0.0, 0.0, 0.0], "rotation_axis": [0.0, 0.0, 1.0], "rotation_angle_degrees": 0.0}}]}]}, "sketches": []}');
     await show(tester);
     await add(tester, 'missing-dialog');
-    expect(find.text('peg.didsa'), findsOneWidget);
+    expect(find.text('parts/peg.didsa'), findsOneWidget);
     // Nothing chosen: still asking.
     await tap(tester, key('missing-choose'));
     expect(key('missing-dialog'), findsOneWidget);
