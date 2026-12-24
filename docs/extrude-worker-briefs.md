@@ -13,8 +13,8 @@ Written 24 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/extrud
 | **C** | Flutter: Extrude and Sweep panels, picking, two small fixes | Strongest, high | A new pick inside `part_screen.dart` | DIDSA-CAD | B merged | Merged, PR #546 |
 | **D** | AI modelling: thin, draft, through all, direction | Mid-tier, high | The backend's answer is settled; the plan format follows it | DIDSA-CAD | B merged | Merged, PR #544 |
 | **E** | VR: the same, and profile picking | Mid-tier, high | The backend's answer is settled | DIDSA-VR (DIDSA-CAD to run the backend) | B merged | Merged, DIDSA-VR PR #137 |
-| **F1** | Brief F part 1: fixes from the whole-plan review | Strongest, high | What the server saves, and Cancel in `part_screen.dart` | Both | The review merged | PRs open: #553, then DIDSA-VR #138 |
-| **F2** | Brief F part 2: the direction pick on the phone | Strongest, high | A new pick inside `part_screen.dart` | DIDSA-CAD | F1 merged | Not started |
+| **F1** | Brief F part 1: fixes from the whole-plan review | Strongest, high | What the server saves, and Cancel in `part_screen.dart` | Both | The review merged | Merged, PR #553 and DIDSA-VR PR #138 |
+| **F2** | Brief F part 2: the direction pick on the phone | Strongest, high | A new pick inside `part_screen.dart` | DIDSA-CAD | F1 merged | PR open: #PRNUM |
 | **G** | VR: an edge as the direction | Mid-tier, high | One more kind of target in a pick that exists | DIDSA-VR | F1 merged | Not started |
 
 C, D and E can run side by side. C does not touch `client/lib/ai/`; D does not touch `part_screen.dart` or any panel. Both add to `document_api_client.dart`: **C owns the new parameters; if D merges first, D adds only what it needs, with the
@@ -345,7 +345,8 @@ R2 holds two of the review's findings, which have one cause.
 - **An AI plan runs when the server's feature list could not be read** (`ai_plan_translator.dart` `execute`). It takes an older server **and** a failed `/health`; the shape would then be wrong without a message. It is on purpose in the code ("a failed `/health` claims nothing"). For a plan with one of
   `kExtrudePlanFeatures` it should stop and say so: one line and a test.
 - **The remembered depth is lost from VR to the phone.** For an end that goes backwards VR keeps the unused depth as 0 to -5; the phone takes that as no depth and uses 10 (`extrude_panel.dart` `_depthWhenNotShown`). Only seen when going back to a distance. Read, not tried.
-- Known, left as they are: a helper process killed twice leaves the Extrude out until the next edit (A); a thin inward Revolve of a circle by more than its radius (older than this plan).
+- Known, left as they are: a helper process killed twice leaves the Extrude out until the next edit (A); a thin inward Revolve of a circle by more than its radius (older than this plan);
+  if an edit sends the same face number again after that reference was lost, Cancel keeps the face that has the number now (F1); a Revolve that can no longer be built still disappears without a message.
 
 ### What one fix session should do (brief F, part 1)
 

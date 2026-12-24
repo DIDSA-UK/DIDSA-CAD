@@ -32,9 +32,10 @@ void main() {
   }
 
   late http.Client client;
+  final headers = {'X-API-Key': _key, 'X-Document-Session': ApiConfig.sessionId};
 
   Future<Map<String, dynamic>> call(String method, String path, [Map<String, dynamic>? body]) async {
-    final request = http.Request(method, Uri.parse('$_url$path'))..headers['X-API-Key'] = _key;
+    final request = http.Request(method, Uri.parse('$_url$path'))..headers.addAll(headers);
     if (body != null) {
       request.headers['Content-Type'] = 'application/json';
       request.body = jsonEncode(body);
@@ -71,106 +72,108 @@ void main() {
         ),
       );
 
-  testWidgets('along a slanted edge, then along a sketch line: 10 mm along it, and the right volume', (tester) async {
-    tester.view.devicePixelRatio = 1.0;
-    tester.view.physicalSize = const Size(1000, 1600);
-    addTearDown(tester.view.reset);
-    await tester.runAsync(() async {
-      HttpOverrides.global = null;
-      client = IOClient(HttpClient());
-      SharedPreferences.setMockInitialValues({});
-      await ApiConfig.save(baseUrl: _url!, apiKey: _key);
+  for (final (along, kind, expected) in [
+    // Volume, how far it is moved, and how far it is raised.
+    ('a slanted edge', 'edge_ref', [1600.0, -6.0, 8.0]),
+    ('a sketch line', 'sketch_line_ref', [1200.0, 8.0, 6.0]),
+  ]) {
+    testWidgets('10 mm along $along, with the right volume', (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(1000, 1600);
+      addTearDown(tester.view.reset);
+      await tester.runAsync(() async {
+        HttpOverrides.global = null;
+        client = IOClient(HttpClient());
+        SharedPreferences.setMockInitialValues({});
+        await ApiConfig.save(baseUrl: _url!, apiKey: _key);
 
-      await call('POST', '/document/new', {});
-      final part = (await call('POST', '/document/parts', {'name': 'Direction'}))['id'] as String;
-      // A wedge whose slanted edges run from (30, y, 0) to (0, y, 40): 8 up for each 10 along them.
-      final (wedge, _) = await sketch(part, 'XZ', [(0, 0, 0), (30, 0, 0), (0, 0, 40)], closed: true);
-      await call('POST', '/document/parts/$part/extrude-features',
-          {'sketch_feature_id': wedge['id'], 'extrude_type': 'boss', 'start_distance': 0.0, 'end_distance': 5.0});
-      // A line that rises 6 for each 10 along it.
-      final (rising, lines) = await sketch(part, 'XZ', [(0, 0, 0), (40, 0, 30)]);
-      // 200 mm2, away from the wedge.
-      await sketch(part, 'XY', [(100, 0, 0), (120, 0, 0), (120, 10, 0), (100, 10, 0)], closed: true);
+        await call('POST', '/document/new', {});
+        final part = (await call('POST', '/document/parts', {'name': 'Direction'}))['id'] as String;
+        // A wedge whose slanted edges run from (30, y, 0) to (0, y, 40): 8 up for each 10 along them.
+        final (wedge, _) = await sketch(part, 'XZ', [(0, 0, 0), (30, 0, 0), (0, 0, 40)], closed: true);
+        await call('POST', '/document/parts/$part/extrude-features',
+            {'sketch_feature_id': wedge['id'], 'extrude_type': 'boss', 'start_distance': 0.0, 'end_distance': 5.0});
+        // A line that rises 6 for each 10 along it.
+        final (rising, lines) = await sketch(part, 'XZ', [(0, 0, 0), (40, 0, 30)]);
+        // 200 mm2, away from the wedge.
+        await sketch(part, 'XY', [(100, 0, 0), (120, 0, 0), (120, 10, 0), (100, 10, 0)], closed: true);
 
-      Future<void> until(bool Function() done, String what) async {
-        for (var i = 0; i < 200; i++) {
-          if (done()) return;
-          await Future<void>.delayed(const Duration(milliseconds: 50));
-          await tester.pump(const Duration(milliseconds: 50));
+        Future<void> until(bool Function() done, String what) async {
+          for (var i = 0; i < 200; i++) {
+            if (done()) return;
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+            await tester.pump(const Duration(milliseconds: 50));
+          }
+          fail('waited in vain: $what');
         }
-        fail('waited in vain: $what');
-      }
 
-      PartViewport view() => tester.widget<PartViewport>(find.byType(PartViewport));
-      ExtrudePanel panel() => tester.widget<ExtrudePanel>(find.byType(ExtrudePanel));
+        /// Taps again when nothing came of it: while the screen waits for the server it takes no taps.
+        Future<void> tapUntil(Finder what, bool Function() done, String name) async {
+          for (var i = 0; i < 20 && !done(); i++) {
+            await tester.pump(const Duration(milliseconds: 300));
+            if (what.evaluate().isNotEmpty) await tester.tap(what, warnIfMissed: false);
+            for (var j = 0; j < 10 && !done(); j++) {
+              await Future<void>.delayed(const Duration(milliseconds: 50));
+              await tester.pump(const Duration(milliseconds: 50));
+            }
+          }
+          if (!done()) fail('waited in vain: $name');
+        }
 
-      await tester.pumpWidget(app(part));
-      await until(() => find.byType(PartViewport).evaluate().isNotEmpty && view().bodies.length == 1, 'the wedge');
+        PartViewport view() => tester.widget<PartViewport>(find.byType(PartViewport));
+        ExtrudePanel panel() => tester.widget<ExtrudePanel>(find.byType(ExtrudePanel));
 
-      Future<void> extrudeAlong(SelectionEntityRef Function() pick) async {
-        await tester.tap(find.byKey(const ValueKey('start-fab')));
-        await until(() => find.byKey(const ValueKey('start-tile-Extrude')).evaluate().isNotEmpty, 'the Start menu');
-        await tester.pump(const Duration(milliseconds: 300));
-        await tester.tap(find.byKey(const ValueKey('start-tile-Extrude')));
-        await until(() => find.text('Sketch 3').evaluate().isNotEmpty, 'the sketch picker');
-        await tester.pump(const Duration(milliseconds: 300));
-        await tester.tap(find.text('Sketch 3'));
-        await until(() => find.byType(ExtrudePanel).evaluate().isNotEmpty, 'the panel');
-        final before = view().bodies.length;
-        await until(() => view().bodies.length > before || view().bodies.length == 2, 'the preview');
-        panel().onDirectionPickingChanged!(true);
-        await until(() => view().bodies.length == 1, 'the Part without this Extrude');
-        expect(panel().directionPicking, isTrue);
-        view().onSelectionToggle!(pick());
-        await until(() => !panel().directionPicking, 'the pick');
-        await tester.ensureVisible(find.widgetWithText(FilledButton, 'Confirm'));
-        await tester.pump(const Duration(milliseconds: 300));
-        await tester.tap(find.widgetWithText(FilledButton, 'Confirm'));
-        await until(() => find.byType(ExtrudePanel).evaluate().isEmpty, 'Confirm');
-      }
+        await tester.pumpWidget(app(part));
+        await until(() => find.byType(PartViewport).evaluate().isNotEmpty && view().bodies.length == 1, 'the wedge');
 
-      /// The volume of the new body, and how far it is moved and raised.
-      Future<(double, double, double)> made() async {
-        await until(() => view().bodies.length == 2, 'the new body');
-        final body = view().bodies.last;
-        final volumes = (await call('GET', '/document/parts/$part/mass-properties'))['body_volumes'] as Map<String, dynamic>;
-        double furthest(int axis) => body.mesh.vertices.map((v) => v[axis]).reduce((a, b) => a > b ? a : b);
-        double nearest(int axis) => body.mesh.vertices.map((v) => v[axis]).reduce((a, b) => a < b ? a : b);
-        final left = nearest(0) - 100, right = furthest(0) - 120;
-        return ((volumes[body.bodyId] as num).toDouble(), left < -1e-6 ? left : right, furthest(2));
-      }
+        Future<void> extrudeAlong(SelectionEntityRef Function() pick) async {
+          final tile = find.byKey(const ValueKey('start-tile-Extrude'));
+          await tapUntil(find.byKey(const ValueKey('start-fab')), () => tile.evaluate().isNotEmpty, 'the Start menu');
+          await tapUntil(tile, () => find.text('Select a sketch to extrude').evaluate().isNotEmpty, 'the sketch picker');
+          await tapUntil(find.text('Sketch 3'), () => find.byType(ExtrudePanel).evaluate().isNotEmpty, 'the panel');
+          await until(() => view().bodies.length == 2, 'the preview');
+          panel().onDirectionPickingChanged!(true);
+          await until(() => view().bodies.length == 1, 'the Part without this Extrude');
+          expect(panel().directionPicking, isTrue);
+          view().onSelectionToggle!(pick());
+          await until(() => !panel().directionPicking, 'the pick');
+          await tester.ensureVisible(find.widgetWithText(FilledButton, 'Confirm'));
+          await tapUntil(find.widgetWithText(FilledButton, 'Confirm'), () => find.byType(ExtrudePanel).evaluate().isEmpty, 'Confirm');
+        }
 
-      await extrudeAlong(() {
-        final mesh = view().bodies.single.mesh;
-        final slanted = mesh.edgeIds.toSet().firstWhere((id) {
-          final segments = edgeSegmentsForId(mesh, id);
-          final along = segments.last.$2 - segments.first.$1;
-          return along.x.abs() > 1 && along.z.abs() > 1;
+        /// The volume of the new body, and how far it is moved and raised.
+        Future<List<double>> made() async {
+          await until(() => view().bodies.length == 2, 'the new body');
+          final body = view().bodies.last;
+          final volumes = (await call('GET', '/document/parts/$part/mass-properties'))['body_volumes'] as Map<String, dynamic>;
+          double furthest(int axis) => body.mesh.vertices.map((v) => v[axis]).reduce((a, b) => a > b ? a : b);
+          double nearest(int axis) => body.mesh.vertices.map((v) => v[axis]).reduce((a, b) => a < b ? a : b);
+          final left = nearest(0) - 100, right = furthest(0) - 120;
+          return [(volumes[body.bodyId] as num).toDouble(), left < -1e-6 ? left : right, furthest(2)];
+        }
+
+        await extrudeAlong(() {
+          if (kind == 'sketch_line_ref') {
+            return SelectionEntityRef(
+                kind: SelectionEntityKind.sketchLine, sketchFeatureId: rising['id'] as String, sketchEntityId: lines.single);
+          }
+          final wedgeBody = view().bodies.single;
+          final slanted = wedgeBody.mesh.edgeIds.toSet().firstWhere((id) {
+            final segments = edgeSegmentsForId(wedgeBody.mesh, id);
+            final way = segments.last.$2 - segments.first.$1;
+            return way.x.abs() > 1 && way.z.abs() > 1;
+          });
+          return SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: wedgeBody.bodyId, id: slanted);
         });
-        return SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: view().bodies.single.bodyId, id: slanted);
+        final result = await made();
+        // ignore: avoid_print
+        print('along $along: volume, moved, raised: $result');
+        expect(result, [for (final value in expected) closeTo(value, 1e-3)]);
+        final features = jsonDecode((await client.get(Uri.parse('$_url/document/parts/$part/features'), headers: headers)).body) as List;
+        expect(((features.last as Map)['direction_ref'] as Map)[kind], isNotNull);
+        await tester.pumpWidget(const SizedBox());
+        await Future<void>.delayed(const Duration(seconds: 1));
       });
-      final (volume, moved, raised) = await made();
-      // ignore: avoid_print
-      print('along the edge: volume $volume, moved $moved, raised $raised');
-      expect((volume, moved, raised), (closeTo(1600, 1e-3), closeTo(-6, 1e-3), closeTo(8, 1e-3)));
-
-      final extrudes = ((jsonDecode((await client.get(Uri.parse('$_url/document/parts/$part/features'), headers: {'X-API-Key': _key})).body)) as List)
-          .cast<Map<String, dynamic>>()
-          .where((f) => f['type'] == 'extrude');
-      expect((extrudes.last['direction_ref'] as Map)['edge_ref'], isNotNull);
-      await client.delete(Uri.parse('$_url/document/parts/$part/features/${extrudes.last['id']}'), headers: {'X-API-Key': _key});
-      await tester.pumpWidget(const SizedBox());
-      await tester.pumpWidget(app(part));
-      await until(() => find.byType(PartViewport).evaluate().isNotEmpty && view().bodies.length == 1, 'the wedge again');
-
-      await extrudeAlong(() => SelectionEntityRef(
-          kind: SelectionEntityKind.sketchLine, sketchFeatureId: rising['id'] as String, sketchEntityId: lines.single));
-      final (volume2, moved2, raised2) = await made();
-      // ignore: avoid_print
-      print('along the line: volume $volume2, moved $moved2, raised $raised2');
-      expect((volume2, moved2, raised2), (closeTo(1200, 1e-3), closeTo(8, 1e-3), closeTo(6, 1e-3)));
-      await tester.pumpWidget(const SizedBox());
-      await Future<void>.delayed(const Duration(seconds: 1));
     });
-  });
+  }
 }

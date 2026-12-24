@@ -314,15 +314,15 @@ void main() {
 
       await pump(tester, endType: ExtrudeEnd.upToFace, endSummary: 'a face', direction: line, again: true);
       expect(find.text('Along the picked line'), findsOneWidget);
-      expect(find.text('Not available with a direction'), findsOneWidget);
       await tester.enterText(find.widgetWithText(TextField, 'Start distance'), '1');
       await tester.pump();
       expect(emitted.last.direction, same(line));
     });
 
-    testWidgets('keeps Draft off meanwhile, and is not on offer with it', (tester) async {
+    testWidgets('keeps Draft off meanwhile', (tester) async {
       await pump(tester, pickingDirection: true);
       expect(enabled(tester, 'extrude-draft-toggle'), isFalse);
+      expect(find.text('Not available with a direction'), findsOneWidget);
     });
 
     testWidgets('dropped again: back to the normal, and no longer in the menu', (tester) async {
