@@ -23,6 +23,8 @@ import numpy as np
 from OCC.Core.BRep import BRep_Tool
 from OCC.Core.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Check, BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
+from OCC.Core.Bnd import Bnd_Box
+from OCC.Core.BRepBndLib import brepbndlib
 from OCC.Core.BRepBuilderAPI import (
     BRepBuilderAPI_MakeEdge,
     BRepBuilderAPI_MakeFace,
@@ -882,9 +884,20 @@ def side_away_from_axis(wire: TopoDS_Wire, plane: gp_Pln, axis: gp_Ax1) -> WallS
 def refuse_touching_sections(sections: list[TopoDS_Shape]) -> None:
     """`overlaps` when two walls of one feature touch: the shape they make together would lie over itself, and a cut or a fuse with that
     can lose the whole body."""
+    boxes = []
+    for section in sections:
+        box = Bnd_Box()
+        brepbndlib.Add(section, box)
+        box.Enlarge(1e-6)
+        boxes.append(box)
     for i, section in enumerate(sections):
-        for other in sections[:i]:
-            if BRepExtrema_DistShapeShape(section, other).Value() < 1e-6:
+        for j in range(i):
+            if boxes[i].IsOut(boxes[j]):
+                continue  # most pairs of a long text: the exact distance is slow
+            apart = BRepExtrema_DistShapeShape(section, sections[j])
+            if not apart.IsDone():
+                raise ThinProfileError("offset_failed")
+            if apart.Value() < 1e-6:
                 raise ThinProfileError("overlaps")
 
 

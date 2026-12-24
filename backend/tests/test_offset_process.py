@@ -62,3 +62,29 @@ def test_a_helper_that_hangs_is_given_up(monkeypatch):
         offset_process.offset_wires(_wire(SQUARE), 1.0, False)
     monkeypatch.undo()
     assert len(offset_process.offset_wires(_wire(SQUARE), 1.0, False)) == 1
+
+
+def test_a_helper_killed_during_an_offset_is_asked_again(monkeypatch):
+    started = offset_process._started
+    starts = []
+
+    def killed_once():
+        process, connection = started()
+        starts.append(process)
+        if len(starts) == 1:
+            process.kill()
+            process.join()
+        return process, connection
+
+    monkeypatch.setattr(offset_process, "_started", killed_once)
+    assert len(offset_process.offset_wires(_wire(SQUARE), 1.0, False)) == 1
+    assert len(starts) == 2
+
+
+def test_a_helper_that_cannot_start_is_a_failed_offset(monkeypatch):
+    def no_memory():
+        raise OSError(12, "Cannot allocate memory")
+
+    monkeypatch.setattr(offset_process, "_started", no_memory)
+    with pytest.raises(offset_process.OffsetCrashed):
+        offset_process.offset_wires(_wire(SQUARE), 1.0, False)

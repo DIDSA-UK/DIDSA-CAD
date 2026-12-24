@@ -10,6 +10,7 @@ only the kernel, nothing of the app."""
 
 import logging
 import multiprocessing
+import signal
 import threading
 
 from OCC.Core.BRep import BRep_Builder
@@ -24,13 +25,14 @@ from app.document.occt_process_utils import shape_from_brep_bytes, shape_to_brep
 logger = logging.getLogger(__name__)
 
 _TIMEOUT_SECONDS = 60.0  # an offset takes milliseconds; the helper's own start is in this too
+_CRASHES = {-signal.SIGSEGV, -signal.SIGABRT, -signal.SIGFPE, -signal.SIGBUS, -signal.SIGILL}
 
 _lock = threading.Lock()
 _helper: tuple[multiprocessing.process.BaseProcess, object] | None = None
 
 
 class OffsetCrashed(Exception):
-    """The kernel crashed (or hung) on this wire."""
+    """The kernel crashed on this wire, or no helper could be had."""
 
 
 def _wires_in(shape) -> list[TopoDS_Wire]:
@@ -81,22 +83,42 @@ def _started():
     return _helper
 
 
-def offset_wires(wire: TopoDS_Wire, distance: float, open_result: bool) -> list[TopoDS_Wire]:
-    """The offset wire(s), none when the kernel could not make one. Raises `OffsetCrashed`."""
+def _stop() -> int | None:
+    """Ends the helper, if there is one, and gives its exit code."""
     global _helper
-    data = shape_to_brep_bytes(wire)
-    with _lock:
-        process, connection = _started()
+    if _helper is None:
+        return None
+    (process, connection), _helper = _helper, None
+    if process.is_alive():
+        process.kill()
+    process.join()
+    connection.close()
+    return process.exitcode
+
+
+def _ask(request: tuple) -> bytes | None:
+    """The helper's answer. A crash of the kernel is an answer too: `OffsetCrashed`. A helper that could not start, was killed from outside
+    (a machine short of memory) or took too long says nothing about the wire, so it is tried once more."""
+    for attempt in (1, 2):
         try:
-            connection.send((data, distance, open_result))
+            _, connection = _started()
+            connection.send(request)
             if not connection.poll(_TIMEOUT_SECONDS):
                 raise TimeoutError
-            answer = connection.recv()
+            return connection.recv()
         except (OSError, EOFError) as error:  # TimeoutError is an OSError
-            process.kill()
-            process.join()
-            connection.close()
-            _helper = None
-            logger.warning("The offset helper stopped (%s, exit code %s)", type(error).__name__, process.exitcode)
-            raise OffsetCrashed from None
+            if _helper is not None and isinstance(error, (EOFError, ConnectionError)):
+                _helper[0].join(1.0)  # it is ending by itself: its own exit code says why
+            exit_code = _stop()
+            logger.warning("The offset helper stopped (%s, exit code %s)", type(error).__name__, exit_code)
+            if exit_code in _CRASHES:
+                break
+    raise OffsetCrashed
+
+
+def offset_wires(wire: TopoDS_Wire, distance: float, open_result: bool) -> list[TopoDS_Wire]:
+    """The offset wire(s), none when the kernel could not make one. Raises `OffsetCrashed`."""
+    data = shape_to_brep_bytes(wire)
+    with _lock:
+        answer = _ask((data, distance, open_result))
     return [] if answer is None else _wires_in(shape_from_brep_bytes(answer))
