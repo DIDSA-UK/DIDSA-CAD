@@ -51,6 +51,7 @@ import '../assembly/occurrence_visibility.dart' show topLevelOccurrenceId;
 import '../storage/project_root.dart';
 import '../storage/storage_service.dart';
 import 'ai_plan.dart';
+import 'ai_plan_features.dart';
 import 'ai_validation_feedback.dart' show formatAiStepError;
 
 /// Where a step landed in [PlanTranslator.execute]'s walk - drives the
@@ -95,6 +96,11 @@ class PlanStepFailure {
 
   /// True when the dry run refused the step (nothing was tried); false when the real create or its solve failed.
   final bool atValidation;
+}
+
+/// The backend lacks something the plan uses: the user has to update it, and no revised plan would help.
+class BackendTooOldException extends ApiException {
+  BackendTooOldException(super.message);
 }
 
 /// The result of one [PlanTranslator.execute] run - always carries
@@ -327,6 +333,12 @@ class PlanTranslator {
     void Function(int index, TranslationStepStatus status)? onStepStatusChanged,
     bool bestEffortMates = false,
   }) async {
+    // docs/extrude-scope.md: an older backend drops a wall's, draft's, through-all's or direction's fields without a word and builds
+    // something else, so ask before anything runs. A failed `/health` claims nothing.
+    if (requiredApiFeatures(plan).any(kExtrudePlanFeatures.contains)) {
+      final missing = missingApiFeatures(plan, await documentApi.apiFeatures());
+      if (missing.isNotEmpty) throw BackendTooOldException(backendTooOldMessage(missing));
+    }
     final validation = await documentApi.validateAiPlan(partId, plan.toJson(), disabledKinds: disabledKinds);
     // `bestEffortMates` (B2, docs/assembly-perf-mates-and-ui-plan.md): a plan of mates is not all-or-nothing. Mates the
     // dry run refused are skipped and reported; the rest are built. Only when none could be built is it a validation
@@ -733,6 +745,13 @@ class PlanTranslator {
           endDistance: step.endDistance,
           targetBodyIds: [for (final t in step.targetBodyIds) _resolveId(t, ids)],
           profileRefs: _entityRefs(plan, ids, sketchIds, step.profileRefs),
+          thickness: step.thickness,
+          thicknessDirection: step.thicknessDirection?.wireValue,
+          draftAngle: step.draftAngle,
+          draftOutward: step.draftOutward,
+          directionRef: _axisRef(plan, ids, sketchIds, step.direction),
+          endType: step.endType?.wireValue,
+          endSide: step.endSide?.wireValue,
         );
         return feature.id;
 
@@ -745,6 +764,8 @@ class PlanTranslator {
           mode: step.mode.wireValue,
           targetBodyIds: [for (final t in step.targetBodyIds) _resolveId(t, ids)],
           profileRefs: _entityRefs(plan, ids, sketchIds, step.profileRefs),
+          thickness: step.thickness,
+          thicknessDirection: step.thicknessDirection?.wireValue,
         );
         return feature.id;
 
@@ -764,6 +785,8 @@ class PlanTranslator {
           mode: step.mode.wireValue,
           targetBodyIds: [for (final t in step.targetBodyIds) _resolveId(t, ids)],
           profileRefs: _entityRefs(plan, ids, sketchIds, step.profileRefs),
+          thickness: step.thickness,
+          thicknessDirection: step.thicknessDirection?.wireValue,
         );
         return feature.id;
 

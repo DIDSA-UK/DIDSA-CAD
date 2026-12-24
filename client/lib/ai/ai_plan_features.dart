@@ -17,6 +17,14 @@ const String kFeatureMatePaths = 'ai_plan.mate_paths';
 /// move_body's rotation axis, the origin as a three-point plane's point.
 const String kFeatureOriginReferences = 'origin.references';
 
+/// docs/extrude-scope.md, in a plan's steps: a wall (`thickness` on extrude, revolve, sweep), an extrude's draft, its `through_all`, and
+/// its `direction`. A backend without them ignores the fields and would build something else.
+const String kFeatureThinWall = 'ai_plan.thin_wall';
+const String kFeatureDraft = 'ai_plan.draft';
+const String kFeatureThroughAll = 'ai_plan.through_all';
+const String kFeatureDirection = 'ai_plan.direction';
+const Set<String> kExtrudePlanFeatures = {kFeatureThinWall, kFeatureDraft, kFeatureThroughAll, kFeatureDirection};
+
 /// The backend features [plan] depends on, as `/health` names them.
 Set<String> requiredApiFeatures(AiGenerationPlan plan) {
   final needed = <String>{};
@@ -29,6 +37,18 @@ Set<String> requiredApiFeatures(AiGenerationPlan plan) {
       _ => false,
     };
     if (usesOrigin) needed.add(kFeatureOriginReferences);
+    final thickness = switch (step) {
+      AiExtrudeStep() => step.thickness,
+      AiRevolveStep() => step.thickness,
+      AiSweepStep() => step.thickness,
+      _ => null,
+    };
+    if (thickness != null) needed.add(kFeatureThinWall);
+    if (step is AiExtrudeStep) {
+      if (step.draftAngle != null) needed.add(kFeatureDraft);
+      if (step.endType == AiExtrudeEnd.throughAll) needed.add(kFeatureThroughAll);
+      if (step.direction != null) needed.add(kFeatureDirection);
+    }
   }
   for (final step in plan.steps.whereType<AiMateStep>()) {
     for (final ref in step.references) {
@@ -50,4 +70,4 @@ List<String> missingApiFeatures(AiGenerationPlan plan, Set<String>? backendFeatu
 
 /// What the screen tells the user when [missing] is not empty.
 String backendTooOldMessage(List<String> missing) =>
-    'The backend is older than this app: update it to build these mates (it lacks ${missing.join(', ')}).';
+    'The backend is older than this app: update it to build this plan (it lacks ${missing.join(', ')}).';
