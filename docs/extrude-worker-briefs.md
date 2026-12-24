@@ -1,0 +1,235 @@
+# Extrude: worker briefs
+
+Written 24 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/extrude-scope.md`.
+
+## Progress
+
+Base commit for the whole-plan review: to be recorded by the manager (planned against DIDSA-CAD `aea951b`, DIDSA-VR `48753bd`).
+
+| Session | Work | Model, effort | Why | Repos | Starts when | State |
+|---|---|---|---|---|---|---|
+| **A** | Backend: open walls, direction, thin Sweep, Revolve's spline fix | Strongest, high | Kernel geometry with known traps; one rule shared by three tools | DIDSA-CAD | Documents merged | Not started |
+| **B** | Backend: through all, up to face, curved included | Strongest, high | Kernel geometry, saved files, and a test gate | DIDSA-CAD | A merged | Not started |
+| **C** | Flutter: Extrude and Sweep panels, picking, two small fixes | Strongest, high | A new pick inside `part_screen.dart` | DIDSA-CAD | B merged | Not started |
+| **D** | AI modelling: thin, draft, through all, direction | Mid-tier, high | The backend's answer is settled; the plan format follows it | DIDSA-CAD | B merged | Not started |
+| **E** | VR: the same, and profile picking | Mid-tier, high | The backend's answer is settled | DIDSA-VR (DIDSA-CAD to run the backend) | B merged | Not started |
+
+C, D and E can run side by side. C does not touch `client/lib/ai/`; D does not touch `part_screen.dart` or any panel. Both add to `document_api_client.dart`: **C owns the new parameters; if D merges first, D adds only what it needs, with the
+names below, and C keeps them.**
+
+## Facts every worker needs
+
+- The trials are in the scope, section 3. Do not repeat them; the scripts are in `docs/extrude-trials/` if you need to add a case. **A positive offset is on the right of a bent chain and on the left of a straight one.**
+- `POST .../extrude-features` does not build anything today: it checks the payload and saves (`create_extrude_feature`). Revolve and Sweep build before saving (`resolve_revolve`, `resolve_sweep`).
+- When the Part is rebuilt, `_apply_feature_to_bodies_impl` lets Extrude's errors through, except `invalid_profile_ref`, and that fails the **whole** `/mesh` answer.
+- An open chain is "exactly one" or nothing: `detect_open_chain` (`backend/app/sketch/profile.py`). The profile answer's `open_chain` is false whenever a closed profile exists.
+- The backend environment: `DIDSA-VR/tools/setup_test_env.sh backend`, or the session hook when only DIDSA-CAD is attached.
+
+## Agreed between sessions
+
+All fields are optional. In a PATCH, a field left out keeps its value; for the ones marked (null clears), `null` clears it.
+
+**Extrude** (`ExtrudeFeatureCreate` / `Update` / `Response`, `ExtrudeFeature`, the native file):
+
+| Field | Type, default | Meaning | From |
+|---|---|---|---|
+| `thickness`, `thickness_direction` | as today | On an open chain: `outward` = Side 1, `inward` = Side 2, `symmetric` = both sides, half each. Side 1 is the **left** of the chain in the sketch's own x and y. The chain runs as `detect_open_chain` returns it | A |
+| `direction_ref` (null clears) | `AxisRef`, none | Distances run along it. The backend turns it round if it points against the sketch normal | A |
+| `end_type` | `"distance"` (default), `"through_all"`, `"up_to_face"` | | B |
+| `end_side` | `"positive"` (default), `"negative"`, `"both"` | Which way, along the normal or the direction. `both` only with `through_all`. Ignored for `distance` | B |
+| `end_ref` (null clears) | `PlaneRef`, none | The face (flat or curved), fixed plane or Create Plane feature to stop at. Required for `up_to_face`, refused otherwise | B |
+
+- `start_distance` still says where it starts, except for `through_all` + `both`, which ignores it. `end_distance` is still sent and kept, so going back to `distance` works, but is not used and not checked against the start.
+- The native file writes each new field only when it is not the default. A file without them is unchanged, byte for byte.
+
+**Sweep:** `thickness` (null clears; more than 0) and `thickness_direction`, meaning what they mean for Extrude.
+
+**Profile answer** (`ProfileDetectionResponse`): new `open_chain_ignored: bool = false`, true when there is a closed profile **and** at least one open chain (D4).
+
+**Errors,** all 422 with `detail.type`:
+
+| `type` | When | From |
+|---|---|---|
+| `thin_extrude_failed`, `thin_sweep_failed`, with `reason` | `too_thick`, `overlaps`, `offset_failed` | A |
+| `direction_in_sketch_plane` | The direction is within 1 degree of the sketch plane | A |
+| `draft_not_supported`, with `with`: `direction`, `through_all`, `up_to_face` | P3 | A, B |
+| `through_all_needs_cut` | Through all on a boss | B |
+| `invalid_end` | `end_ref` missing or not wanted, `both` with up to face | B |
+| `up_to_face_misses` | The face does not cover the whole profile, or is behind the start | B |
+
+**Warnings:** `ExtrudeFeatureResponse.warnings: list[str] = []` (from B), `"<code>: <sentence>"` as Thicken's.
+
+**`api_features`** (`backend/app/main.py`): `extrude.open_wall`, `extrude.direction`, `sweep.thin` (A); `extrude.end_conditions` (B). An app hides what the server does not list.
+
+## Brief A. Backend: walls from open sketches, direction, thin Sweep
+
+**Goal.** One rule for "the cross-section of a thin wall", used by Extrude and Sweep, and by Revolve for the shapes it refuses today. **Not yours:** end conditions (B), any app, the AI plan.
+
+**Read:** the scope, sections 2 and 3; "Facts" and "Agreed" above.
+
+**Where** (`backend/app/`)
+- `document/thin_profile.py`: `_offset_wires`, `_straight_offset`, `_closing_wire`, `ring_for_closed_wire`, `ring_for_open_wire`
+- `document/shell_ops.py`: `thicken_shell_to_solid`; `document/thicken.py`: `self_intersection_warnings` (how the overlap check is called)
+- `document/extrude.py`: `_solid_for_extrude_feature`, `_prism_for_profile`, `_thin_extrude_failed`
+- `document/revolve.py`: `_thin_revolve_solid`; `document/sweep.py`: `resolve_sweep_from_bodies`, `_sweep_wire`
+- `document/surface.py`: `_resolve_direction`; `document/graph.py`: `build_feature_graph`, `_sweep_dependencies`, `_axis_dependency`
+- `document/loft.py`: `wire_for_open_chain`
+- `document/router.py`: `create_extrude_feature`, `update_extrude_feature`, `create_sweep_feature` and its update, `_require_revolvable_sketch_feature`, `_validate_draft_payload`, `_validate_axis_ref`, `_feature_response`
+- `document/native_format.py`, `document/schemas.py`, `document/models.py`; `sketch/schemas.py`: `ProfileDetectionResponse`
+
+**Build**
+1. In `thin_profile.py`, `wall_section_open(wire, thickness, direction, plane, x_axis) -> TopoDS_Face`: the 2D offset for lines and arcs, the thickened short wall's base for a chain with a spline or ellipse arc. If the first method's result fails the checks in step 2, try the other.
+   Find Side 1 by **measuring** which side of the chain the result is on, never from the sign.
+2. Checks for every section: one valid face; area between 0.5 and 2 times length times thickness, unless a trial shows a good wall outside that; and no overlap (`BRepAlgoAPI_Check` on a short prism of it). Fail with a `reason` from the table.
+3. `wall_section_closed`: `ring_for_closed_wire`, and when that fails (lines mixed with splines) the base of a short hollowed prism (`_thin_wall_solid_for_direction`). Find out why the overlap check complains about a smooth closed spline (scope 3.3) before you trust or skip it there.
+4. Extrude: thin on, no closed profile, one open chain: prism the section between the two distances. **Closed profiles with no direction keep today's code exactly.**
+5. Extrude: `direction_ref`, for solid and thin. Closed thin with a direction uses `wall_section_closed` on the outer wire and on each hole, so holes keep their walls as today. Add the graph dependency.
+6. Sweep: thin. Sweep the section's outer wire, and cut the swept inner wire for a tube. Holes in the profile are not given walls, as in Revolve.
+7. Revolve: when the 2D ring fails, use the new sections, with the side still chosen against the axis. Every Revolve that works today must give the same volume.
+8. Rename `_require_revolvable_sketch_feature` to what it now means and use it for all three. Open chain without thickness is still refused; the message says to turn Thin on.
+9. Extrude create and update **build before saving** when the feature is an open wall or has a direction. On a rebuild, the new error types skip that feature with a log line and do not fail `/mesh`.
+10. Native file, schemas, `open_chain_ignored`, `api_features`, `docs/status.md`.
+
+**Tests:** `test_extrude_open_wall.py`, `test_extrude_direction.py`, `test_sweep_thin.py`, and additions to `test_revolve_thin.py`.
+- Line, L, U, arc, spline, line + spline: each side and both, exact or hand-worked volumes; boss, boss into a body, and cut.
+- **Side 1 stays on the same side** when a straight line gets a bend; on XY, XZ, YZ, a custom plane and a flipped sketch; and for the same line drawn the other way, it is the other side.
+- Too thick, overlapping, 15 degree corner, inward spiral: right, or refused with a reason. Never a bad solid.
+- Direction: edge, sketch line, axis, one pointing backwards, one in the sketch plane; deleting the source feature; draft refused.
+- Sweep: open and closed, along a corner, a bend and a closed path.
+- Revolve: open spline, each side; every old test unchanged.
+- Files: a round trip, and a file saved before this one gives identical output.
+- A dimension edited later that makes a wall impossible: `/mesh` still answers.
+
+**Done when:** the tests pass, the core suite passes, and the three tools give the same wall for the same open sketch.
+
+**Say what you could not verify,** including the time a spline wall takes (measure it here; the Pi is the owner's).
+
+## Brief B. Backend: through all, and up to a face
+
+**Goal.** Extrude can stop at the far side of the bodies it cuts, or at a face or plane, flat or curved. **Not yours:** the apps, Rib, anything in the scope's "Left for later".
+
+**Read:** the scope, sections 2 and 3.2; "Facts" and "Agreed" above. Run `docs/extrude-trials/up_to_face.py` once: it is the method.
+
+**Gate (the owner's decision D2): test before you implement.** Add these to the trial script first, and write the results into the scope's section 3.2:
+- the start plane lying **on** the end face, and touching it at an edge
+- a body with a half-cylinder groove, stopping at the near and the far half; a hole wall split into two faces
+- a fillet face, a face of an imported STEP part, a lofted or swept face, an offset surface
+- two profiles up to one face, one covered and one not; a profile with a hole
+- an open wall and a slanted direction up to a cylinder
+
+If a **curved** kind gives a bad solid and no simple check catches it, leave that kind out: refuse it with `up_to_face_misses`, list it in the scope, and tell the owner. If cylinders or hole walls fail, stop and ask.
+
+**Where** (`backend/app/document/`): `extrude.py` (`_solid_for_extrude_feature`, `_prism_for_profile`, `resolve_feature_tool_shape`, `_apply_feature_to_bodies_impl`, `resolve_subshape_from_bodies`), `split.py` (`_bbox_corners_and_diagonal`, `plane_block`),
+`create_plane.py` (how a `PlaneRef` is resolved), `graph.py` (`_plane_ref_dependency`), `router.py` (as in A), `reference_history.py` and `reference_signature.py` (`grep -n PlaneRef`), `native_format.py`, `schemas.py`, `models.py`.
+
+**Build**
+1. New module `extrude_end.py`: `far_distance(...)` (from the bodies' box, along the normal or direction, with a margin) and `trim_to_face(...)`.
+2. Through all: the length is worked out again on every rebuild, from the target bodies as they are at that point in the tree. One way, or both ways.
+3. Up to: the trial's method. First the face itself, then the extended surface, then refuse. Trim each profile separately.
+4. A target that meets nothing, or a face behind the start: `up_to_face_misses`.
+5. Solid, thin, open wall and direction all go through the same two functions.
+6. Validation, build before saving, and the rebuild rule, as A did them. When the end face is later lost or no longer covers the profile, that feature is skipped, carries a warning, and `/mesh` still answers.
+7. The end face counts as a reference: deleting its feature cascades, and it is followed or flagged as lost like every other face reference.
+8. Native file, `api_features`, `docs/status.md`.
+
+**Tests:** `test_extrude_end_conditions.py`.
+- Through all: exact volumes; the part made thicker afterwards is still cut through; two targets; a slanted direction; both ways; boss refused; two pieces when a cut severs a body.
+- Up to: the scope's table through the API with volumes; a fixed plane and a Create Plane feature; boss fused into the body whose face it stops at (one solid); cut up to a face inside the same body.
+- The end face moves (an earlier depth changes): the extrude follows. The face is filleted away: flagged.
+- Pattern and Mirror of such a feature; insert at a point in the tree; round trip; an old file unchanged.
+- Switching back to `distance` gives the old solid.
+
+**Done when:** the gate's results are in the scope, the tests and the core suite pass.
+
+**Say what you could not verify.**
+
+## Brief C. Flutter: the panels
+
+**Goal.** Everything A and B built can be used in the flat app, plus Symmetric and the two small fixes. **Not yours:** `client/lib/ai/`, VR.
+
+**Read:** "Facts" and "Agreed" above; the scope, section 2; `docs/flutter-widget-test-lessons.md`.
+
+**Where** (`client/lib/`)
+- `viewport3d/extrude_panel.dart`, `sweep_panel.dart`, `thin_wall_controls.dart` (`locked`, `openProfile`), `surface_panel.dart` (how it offers a direction), `thicken_panel.dart`
+- `viewport3d/part_screen.dart`, by symbol: `_checkExtrudeEligibility`, `_checkRevolveEligibility`, `_treePickerEmptyNote`, `_openPanelForTarget`, `_refreshRevolveOpenProfile`, `_openExtrudePanel`, `_ensureExtrudeFeatureExists`, `_confirmExtrude`, `_cancelExtrude`, `_openSurfacePanel`, `_startPathPicker`, `_openThickenPanel`, `_splitFeatureWarnings`
+- `api/document_api_client.dart`: `createExtrudeFeature`, `updateExtrudeFeature`, the Sweep pair, `FeatureDto`; `api/sketch_api_client.dart`: `ProfileDetectionDto`
+
+**Build**
+1. The client's new fields, and `apiFeatures()` deciding what is offered.
+2. Extrude accepts an open sketch: Thin locked on, **Side 1 / Side 2 / Both sides**, from every way in (tree picker, long press, shortcut, the empty picker's note). `ThinWallControls` gets its wording passed in, so Revolve keeps "Away from axis".
+3. "The open line in this sketch is not used" when `open_chain_ignored` (Extrude, Revolve, Sweep).
+4. **Ends at:** Distance / Through all / Up to face. Through all shows only for a cut. Up to face starts a pick of one face or plane; picking the same one again clears it. Flip turns `end_side` round. For a new pick, choose the side the face is on.
+5. While the end face is being picked, body picking pauses, and the panel says which of the two a tap will do. Back and Esc leave the pick first, then the panel.
+6. **Symmetric:** one depth, half each way. An edit opens with it on when start is minus end.
+7. **Direction:** as `surface_panel.dart`, on the same row style.
+8. Draft greys out with a reason when it cannot be combined (P3).
+9. Sweep: `ThinWallControls`, and open sketches accepted.
+10. Errors in plain words for every type in the table. **Small fixes:** a failed check says "Could not check the sketches" and offers Retry, not New sketch; Thicken shows its warnings the way Split does.
+
+**Tests:** `extrude_panel_test.dart`, a new `sweep_panel_test.dart`, `thicken_panel_test.dart`, and a group in `part_screen_test.dart`: each way in with an open sketch; the end pick, its Back and Esc; the exact request body for each choice; editing brings every choice back;
+Cancel restores what was there; a server without the new features shows today's panel; a network error in the check.
+
+**Done when:** `flutter analyze` is clean, the tests pass, and a run against a real local backend makes a U-channel, a through-all cut and a boss up to a cylinder.
+
+**Say what you could not verify:** touch feel, small phones, the Side 1 / Side 2 preview on a device.
+
+## Brief D. AI modelling
+
+**Goal.** A plan may use thin walls (Extrude, Revolve, Sweep), draft, through all, and a direction. **Not yours:** up to face (scope section 6), panels.
+
+**Read:** "Agreed" above; `docs/ai-modelling/03-structured-plan-schema.md` and `05-backend-plan-validation.md`.
+
+**Where:** `backend/app/document/ai_plan_schemas.py` (`ExtrudeStep`, `RevolveStep`, `SweepStep`, `AxisStep`), `ai_plan.py` (`_handle_extrude`, `_handle_revolve`, `_handle_sweep`, `_hole_count`, `_axis_ref`), `client/lib/ai/`: `ai_plan_translator.dart`, `ai_scoping_prompt.dart`,
+`ai_plan_summary.dart`, `ai_plan_features.dart`.
+
+**Build**
+1. Extrude: `thickness`, `thickness_direction`, `draft_angle`, `draft_outward`, `direction` (an `AxisStep`), `end_type` (`distance` or `through_all`), `end_side`. Revolve and Sweep: `thickness`, `thickness_direction`.
+2. The same refusals as the API, in words an AI can act on. An open sketch without a thickness says to add one.
+3. `_hole_count` for an open wall is 0.
+4. The app's translator sends them; the summary says them ("Cut through all", "2 mm wall, Side 1"); the prompt explains them briefly, with Side 1 as "left of the line as drawn", and says to prefer `through_all` for through holes.
+5. `ai_plan.*` entries in `api_features`, and `missingApiFeatures` naming them.
+
+**Tests:** plan validation for each field and refusal; the translator's request bodies; the prompt's step list matches the schema (follow the existing test for that).
+
+**Done when:** a hand-written plan with an open U wall, a through-all hole and a draft validates and builds against a real backend.
+
+**Say what you could not verify:** any real AI provider's use of it.
+
+## Brief E. VR
+
+**Goal.** The same on the design table, and choosing which profiles to extrude. **Not yours:** the backend.
+
+**Read:** "Facts" and "Agreed" above; DIDSA-VR `docs/backend-api-notes.md` (the thin Revolve part), `docs/phase-7-plan.md` section 7.1, `tests/README.md`.
+
+**Where** (DIDSA-VR `scripts/design_table/`): `features/extrude_tool.gd`, `features/revolve_tool.gd` (the open-chain handling to copy), `features/sweep_tool.gd`, `part_features.gd` (`extrude_request` and Sweep's), `table_editor.gd` (`seed_ready`, `seed_open_chain`, `extrude_distances`, `targets_option`),
+`sketch_picks.gd`, `build_tree.gd` (the row's second line).
+
+**Build**
+1. Open sketch: Thin locked on, Side 1 / Side 2 / Both; from an open sketch on the table and from a finished one picked with the laser.
+2. Ends at: Depth / Through all (cut only) / Up to face, with a face or plane pick that does not fight the Targets pick.
+3. Direction: the existing axis pick.
+4. Sweep: thin and open.
+5. Profile picking (`profile_refs`) when a sketch has more than one. **Drop it if it fights the sketch pick, and say so.**
+6. An edit loads and sends every new field; turning one off sends `null` (`patch_body`). **An edit must not lose what the flat app set,** even if the tool does not show it.
+7. Hide what the server's `api_features` does not list. Update `backend-api-notes.md`, `docs/status.md` and the changelog.
+
+**Tests:** headless additions beside `design_table_revolve_thin.gd`, and `e2e_extrude_options.gd` against a real backend; add any new file to `tests/run_all.sh`, `tests/README.md` and `tests/e2e_ci_list.txt`.
+
+**Done when:** `tests/ci.sh` and the new e2e tests have no failures.
+
+**Say what you could not verify:** anything on a headset.
+
+## Not yet briefed
+
+- **Whole-plan review** (section 7 of the method), when E is merged. Look hardest at: Side 1 meaning the same in the backend, both apps and the AI prompt; which end choices each app allows against what the backend refuses; an edit in one app of a feature made in the other.
+
+## Hand-over
+
+- **24 Dec 2026, the owner:** the manager starts the workers itself and watches them, for this feature. The owner still merges every PR.
+
+- **24 Dec 2026, planner:** scope and briefs written, trials run, nothing built. Next: the documents merged to `main`, a manager checks the plan and records the base commits, then A.
+- **The owner may want to look at** P1 to P6 in the scope before A starts.
+
+## Whole-plan review
+
+Not done.
