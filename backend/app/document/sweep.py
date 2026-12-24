@@ -33,10 +33,11 @@ from OCC.Core.BRepBuilderAPI import (
     BRepBuilderAPI_RightCorner,
 )
 from OCC.Core.BRepOffsetAPI import BRepOffsetAPI_MakePipeShell
+from OCC.Core.BRepTools import breptools
 from OCC.Core.Geom import Geom_BezierCurve
 from OCC.Core.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Elips, gp_Pnt
 from OCC.Core.TColgp import TColgp_Array1OfPnt
-from OCC.Core.TopAbs import TopAbs_EDGE, TopAbs_VERTEX
+from OCC.Core.TopAbs import TopAbs_EDGE, TopAbs_VERTEX, TopAbs_WIRE
 from OCC.Core.TopExp import TopExp_Explorer
 from OCC.Core.TopoDS import TopoDS_Compound, TopoDS_Edge, TopoDS_Shape, TopoDS_Wire, topods
 
@@ -47,6 +48,7 @@ from app.document.extrude import (
     _edge_provenance_from_builder,
     _ellipse_axis,
     _explode_solids,
+    _one_or_compound,
     _profile_boundary_shapes,
     _record_feature_edge_provenance,
     arc_axis,
@@ -62,7 +64,7 @@ from app.document.graph import sketch_feature_id_for_sketch
 from app.document.models import Part, SketchFeature, SketchOrEdgeRef, SubShapeRef, SweepFeature
 from app.document.plane_geometry import is_mirrored_basis
 from app.sketch.models import Arc, Circle, Ellipse, Line, SketchEntityRef, SketchEntityType, Spline
-from app.sketch.profile import ProfileStatus, detect_profile
+from app.sketch.profile import OpenChainStatus, ProfileStatus, detect_open_chain, detect_profile
 from app.sketch.store import get_sketch_or_404, resolve_sketch_entity
 
 logger = logging.getLogger(__name__)
@@ -159,6 +161,54 @@ def _sweep_failed() -> HTTPException:
     matching `app.document.revolve._revolve_failed`'s identical "structured
     error, not an uncaught OCCT exception surfacing as a 500" convention."""
     return HTTPException(status_code=422, detail={"type": "sweep_failed"})
+
+
+def _thin_sweep_failed(reason: str) -> HTTPException:
+    """A thin Sweep's wall that cannot be built (docs/extrude-scope.md): `too_thick`, `overlaps` or `offset_failed`."""
+    return HTTPException(status_code=422, detail={"type": "thin_sweep_failed", "reason": reason})
+
+
+def _sweep_section(path_wire: TopoDS_Wire, section: TopoDS_Shape, fixed_binormal: gp_Dir | None) -> TopoDS_Shape:
+    """A thin wall's flat cross-section swept: its outer wire, less its inner wire for a tube (`_sweep_wire` takes one wire at a time)."""
+    outer = breptools.OuterWire(topods.Face(section))
+    solid, _maker = _sweep_wire(path_wire, outer, fixed_binormal)
+    explorer = TopExp_Explorer(section, TopAbs_WIRE)
+    while explorer.More():
+        wire = topods.Wire(explorer.Current())
+        explorer.Next()
+        if wire.IsSame(outer):
+            continue
+        inner, _maker = _sweep_wire(path_wire, wire, fixed_binormal)
+        try:
+            cut = BRepAlgoAPI_Cut(solid, inner)
+        except RuntimeError as exc:
+            raise _sweep_failed() from exc
+        if not cut.IsDone() or not _explode_solids(cut.Shape()):
+            raise _sweep_failed()
+        solid = cut.Shape()
+    if not BRepCheck_Analyzer(solid).IsValid():
+        raise _sweep_failed()
+    return solid
+
+
+def _thin_sweep_sections(feature: SweepFeature, sketch, unexpanded, result, basis) -> list[TopoDS_Shape] | None:
+    """The walls' cross-sections: along each selected closed profile's outer wire (its holes get none, as in Revolve), or along the one open
+    chain of a Sketch with no closed profile. None when there is neither."""
+    from app.document.thin_profile import ThinProfileError
+    from app.document.wall_profile import closed_wall_section, open_wall_section
+
+    thickness, side = feature.thickness, feature.thickness_direction
+    try:
+        if result.status in EXTRUDABLE_STATUSES:
+            candidates = [result.profile] if result.status == ProfileStatus.CLOSED_LOOP else result.loops
+            profiles = select_profiles(candidates, feature.profile_refs)
+            return [closed_wall_section(sketch, profile, basis, thickness, side) for profile in profiles]
+        found = detect_open_chain(unexpanded)
+        if found.status != OpenChainStatus.SINGLE_CHAIN:
+            return None
+        return [open_wall_section(sketch, found.chain, basis, thickness, side)]
+    except ThinProfileError as error:
+        raise _thin_sweep_failed(error.reason) from None
 
 
 def _sweep_wire(
@@ -735,12 +785,19 @@ def resolve_sweep_from_bodies(
     this codebase) - a hollow pipe is exactly "outer tube minus inner
     tube," so this reuses two already-independently-correct building
     blocks instead of a single untested one."""
-    sketch = get_sketch_or_404(sketch_feature.sketch_id)
+    sketch = unexpanded = get_sketch_or_404(sketch_feature.sketch_id)
     result = detect_profile(sketch)
     # Sketcher-roadmap Phase 7 (2D Pattern/Mirror): see extrude.py's
     # identical call site for why this re-expansion is needed here too (a
     # no-instance Sketch is a no-op, returning the same object).
     sketch = sketch.expand_pattern_and_mirror_instances()
+    sections = None
+    if feature.thickness is not None:
+        basis = resolve_sketch_basis(part, sketch_feature, bodies_so_far, excluded_feature_ids)
+        sections = _thin_sweep_sections(feature, sketch, unexpanded, result, basis)
+    if sections is not None:
+        path_wire, fixed_binormal = resolve_path_wire(part, feature.path_refs, bodies_so_far, excluded_feature_ids)
+        return _one_or_compound([_sweep_section(path_wire, section, fixed_binormal) for section in sections])
     if result.status not in EXTRUDABLE_STATUSES:
         logger.warning(
             "Skipping SweepFeature %s: sketch %s has no closed profile (status=%s)",

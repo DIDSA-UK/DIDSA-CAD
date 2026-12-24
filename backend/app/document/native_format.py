@@ -1369,7 +1369,7 @@ def _feature_to_dict(feature: Feature) -> dict:
             data["x_axis_ref"] = _sketch_or_edge_ref_to_dict(feature.x_axis_ref)
         return data
     if isinstance(feature, ExtrudeFeature):
-        return {
+        extrude_dict = {
             "type": "extrude",
             "id": feature.id,
             "sketch_feature_id": feature.sketch_feature_id,
@@ -1383,6 +1383,9 @@ def _feature_to_dict(feature: Feature) -> dict:
             "draft_angle": feature.draft_angle,
             "draft_outward": feature.draft_outward,
         }
+        if feature.direction_ref is not None:  # written only when set: a file without one is byte-for-byte what it was
+            extrude_dict["direction_ref"] = _axis_ref_to_dict(feature.direction_ref)
+        return extrude_dict
     if isinstance(feature, SurfaceFeature):
         return {
             "type": "surface",
@@ -1531,7 +1534,7 @@ def _feature_to_dict(feature: Feature) -> dict:
             revolve_dict["thickness_direction"] = feature.thickness_direction.value
         return revolve_dict
     if isinstance(feature, SweepFeature):
-        return {
+        sweep_dict = {
             "type": "sweep",
             "id": feature.id,
             "sketch_feature_id": feature.sketch_feature_id,
@@ -1540,6 +1543,10 @@ def _feature_to_dict(feature: Feature) -> dict:
             "target_body_ids": list(feature.target_body_ids),
             "profile_refs": [_sketch_entity_ref_to_dict(r) for r in feature.profile_refs],
         }
+        if feature.thickness is not None:  # a thin Sweep only, as a thin Revolve above
+            sweep_dict["thickness"] = feature.thickness
+            sweep_dict["thickness_direction"] = feature.thickness_direction.value
+        return sweep_dict
     if isinstance(feature, ImportFeature):
         return {
             "type": "import",
@@ -1820,6 +1827,7 @@ def _feature_from_dict(data: dict) -> Feature:
             thickness_direction=ThicknessDirection(data.get("thickness_direction", ThicknessDirection.OUTWARD.value)),
             draft_angle=data.get("draft_angle"),
             draft_outward=data.get("draft_outward", True),
+            direction_ref=_axis_ref_from_dict(data["direction_ref"]) if data.get("direction_ref") else None,
         )
     if feature_type == "surface":
         return SurfaceFeature(
@@ -1956,6 +1964,8 @@ def _feature_from_dict(data: dict) -> Feature:
             mode=SweepMode(_require(data, "mode")),
             target_body_ids=list(data.get("target_body_ids", [])),
             profile_refs=[_sketch_entity_ref_from_dict(r) for r in data.get("profile_refs", [])],
+            thickness=data.get("thickness"),
+            thickness_direction=ThicknessDirection(data.get("thickness_direction", ThicknessDirection.OUTWARD.value)),
         )
     if feature_type == "import":
         try:

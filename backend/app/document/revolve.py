@@ -52,7 +52,11 @@ from app.document.thin_profile import (
     checked_ring,
     ring_for_closed_wire,
     ring_for_open_wire,
+    side_away_from_axis,
+    wall_section_closed,
+    wall_section_open,
 )
+from app.document.wall_profile import sketch_gp_plane
 from app.sketch.profile import OpenChainStatus, ProfileStatus, detect_open_chain, detect_profile
 from app.sketch.store import get_sketch_or_404
 
@@ -170,6 +174,30 @@ def _first_vertex(wire):
     return first
 
 
+def _closed_ring(outer_wire, thickness: float, direction, basis):
+    """The 2D ring, and when it fails (lines mixed with splines) the wall section Extrude and Sweep use."""
+    try:
+        return ring_for_closed_wire(outer_wire, thickness, direction)
+    except ThinProfileError as error:
+        try:
+            return wall_section_closed(outer_wire, thickness, direction, sketch_gp_plane(basis))
+        except ThinProfileError:
+            raise error from None  # the reason an app already knows
+
+
+def _open_ring(open_wire, thickness: float, direction, axis, plane):
+    """`_closed_ring` for an open chain (a spline's 2D offset fails). The side is still the one away from, or toward, the axis."""
+    try:
+        return ring_for_open_wire(open_wire, thickness, direction, axis, plane)
+    except ThinProfileError as error:
+        if error.reason == "near_axis":
+            raise
+        try:
+            return wall_section_open(open_wire, thickness, direction, plane, side_away_from_axis(open_wire, plane, axis))
+        except ThinProfileError:
+            raise error from None
+
+
 def _thin_revolve_solid(
     feature: RevolveFeature,
     sketch_feature: SketchFeature,
@@ -194,7 +222,7 @@ def _thin_revolve_solid(
             candidates = [result.profile] if result.status == ProfileStatus.CLOSED_LOOP else result.loops
             for profile in select_profiles(candidates, feature.profile_refs):
                 outer_wire = wire_for_profile(sketch, profile, basis)
-                rings.append(checked_ring(ring_for_closed_wire(outer_wire, thickness, feature.thickness_direction), axis))
+                rings.append(checked_ring(_closed_ring(outer_wire, thickness, feature.thickness_direction, basis), axis))
         else:
             open_result = detect_open_chain(sketch)
             if open_result.status != OpenChainStatus.SINGLE_CHAIN:
@@ -207,7 +235,7 @@ def _thin_revolve_solid(
             open_wire = wire_for_open_chain(sketch, open_result.chain, basis)
             first_point = BRep_Tool.Pnt(_first_vertex(open_wire))
             plane = gp_Pln(first_point, basis_normal(basis))
-            rings.append(checked_ring(ring_for_open_wire(open_wire, thickness, feature.thickness_direction, axis, plane), axis))
+            rings.append(checked_ring(_open_ring(open_wire, thickness, feature.thickness_direction, axis, plane), axis))
     except ThinProfileError as error:
         raise _thin_revolve_failed(error.reason) from None
 

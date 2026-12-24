@@ -969,6 +969,8 @@ class ProfileDetectionResponse(BaseModel):
     # True when the Sketch has no closed profile but exactly one open chain (`detect_open_chain` -> SINGLE_CHAIN): what a thin
     # Revolve can use (Flutter-testing feedback 2026-11-11, item 5). Always false while a closed profile exists.
     open_chain: bool = False
+    # True when there is a closed profile and at least one open chain, which a thin Extrude, Sweep or Revolve then leaves out.
+    open_chain_ignored: bool = False
 
 
 class DistanceConstraintCreate(_NumberedCreate):
