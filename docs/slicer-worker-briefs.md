@@ -20,7 +20,7 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **G2** | Layer preview | Mid-tier, high | One pure reader and one drawing, but big files | DIDSA-CAD | G1 merged | Merged, #525 (23 Dec 2026) |
 | **G3** | AI profiles | Strongest, medium | Untrusted input; follows the AI Modelling pattern | DIDSA-CAD | G1 merged (after G2) | Merged, #529 (23 Dec 2026) |
 | **F1** | Offline engine: Kiri inside the app, our own Ender profile, our own G-code check | Strongest, high | A web engine in a hidden view on three systems; safety code written twice | DIDSA-CAD | G1 merged | Merged, #526 (23 Dec 2026) |
-| **F2** | The Slicer screen with no server | Strongest, medium | Mostly joining up what exists | DIDSA-CAD | F1 and G3 merged | Started 24 Dec 2026 |
+| **F2** | The Slicer screen with no server | Strongest, medium | Mostly joining up what exists | DIDSA-CAD | F1 and G3 merged | Merged, #531 (24 Dec 2026) |
 | **E** | One address, one key (server side) | Mid-tier, high | The design is settled and tried; it handles keys, so careful | DIDSA-CAD | A merged (both change the set-up files and `/health`) | Built, #498. What H needs: `docs/one-server-scope.md` section 4, "As built" |
 | **D1** | Server side of Send to slicer: chosen bodies, Arrange, best way up, overlaps | Strongest, high | Reads CAD solids, adds to the shared API | DIDSA-CAD | A merged | Merged, #499 (23 Dec 2026) |
 | **H1** | One server in DIDSA CAD: extras found by themselves, one key | Mid-tier, high | The rules are written out; keys and project addresses need care | DIDSA-CAD | E merged | Merged, #502 (23 Dec 2026) |
@@ -193,6 +193,19 @@ out lumpy in the first print; damp filament or this speed, not known which.
 - **The app has no other web view, and must not get one without care:** on Android every web view of the app is cut off from the network (`OfflineEngineSeal.kt`).
 - **Tips and edges thinner than a line are left out,** as every slicer does, and a note says how much. A part that would be missing altogether, or on some layers, is refused.
 - **To change the engine:** `tools/offline_engine/build.mjs`; it stops at any licence it does not know. CI rebuilds it and compares.
+
+**Built by F2,** 24 Dec 2026, for the review of the whole plan:
+
+- **One interface, two slicers:** `OfflineSlicerApi implements SlicerApi` (`client/lib/slicer/offline/offline_api.dart`), so `SliceRunner`, `SliceAhead`, `trySettings()` and the forms are the same for both. It keeps the queue: one run at a time, first what somebody waits for. `SlicerController(offlineApi:)` left out means "server only", as in the older tests.
+- **`onDevice` says which one works.** Only `_switchTo` changes it: it stops every run, drops every result and forgets the server's model ids. It happens by itself only when the screen starts and nothing is sliced; otherwise `offersDevice` (server gone) or `serverIsBack` puts a button on the screen.
+- **Never swapped:** a printer the app does not have is `kOnlyOnServer` in `offline` (with a plate) or in `setupProblem` (without). `lostWith(printer)` names the settings that would go, before they go. The offline choice is remembered apart from the server's.
+- **Slicing ahead** without a server is only the stop chosen; on a PC on mains power (`mains_power.dart`), and when it was quick, the others too.
+- **Ask an AI is shown offline:** it needed nothing of its own. `checkSettings` refuses a setting the engine does not have.
+- **Not there without a server:** parts straight from a design, Best way up, the printer code to look at.
+- **`lookForServer()` or `start()`:** the first only asks, and says `serverIsBack` when something is sliced or being sliced here. The second changes over, so only a button that says so may call it.
+- **Seen in CI, not from F2:** the sealed-page test can fail to *begin* on Windows, when the number of its TCP port is reserved there for datagrams ("Failed to create datagram socket"). Run the job again; better, let it pick another number.
+- **Android in CI:** a new emulator ended the app now and then (Play services restarted), or left the test waiting for ever (the system's theme changed, and Android made the app's screen anew). `.github/quiet_android_emulator.sh` lets it settle first; `android_test_log.sh` prints the reason when a test fails. The engine's test then passed 16 times of 16.
+- **To look at, not from F2:** the same change of theme on a real phone (another wallpaper, for instance) probably starts the whole app anew, with whatever was not saved. `configChanges` in the Android manifest does not name it. Never tried on a phone.
 
 **Ready-made pieces:** `backend/tests/data/slicer/bracket.stl` is the test bracket (60 x 40 x 40 mm, 1,070 triangles, has an overhang). `backend/install_orca.sh` installs Orca on an Ubuntu 24.04 cloud session. Supports off: 1 h 38, 15.2 g.
 Supports on: 2 h 40, 19.3 g.
@@ -993,7 +1006,7 @@ What needs the owner goes in the list below and stops nothing else. The manager 
 | Session | State |
 |---|---|
 | **F1** #526 and **G3** #529 | Merged 23 Dec 2026 and checked by the manager |
-| **F2** | Started 24 Dec 2026 |
+| **F2** #531 | Merged 24 Dec 2026, not yet checked by the manager |
 
 **Next, in this order**
 

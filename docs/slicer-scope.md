@@ -118,6 +118,9 @@ our own (`offline_engine_view` in their runners), because the one package for th
 **Which one is used:** the server's when it is connected, otherwise Kiri. The screen always says which: **Full slicer** or **Offline slicer**. If a chosen printer is
 only on the server, the app says so rather than swapping it for a similar one.
 
+**As built (F2):** it never changes over by itself with something sliced on the screen, in either direction: it offers a button. Without a server there is no Best way up and nothing straight from a design, and Arrange is the app's own.
+**Ask an AI is there without a server too,** because it needed nothing extra: an answer may name only settings the offline slicer has, and is tried in a slice on the device. A phone slices only the print time chosen; a PC on mains power also does the others, if the first was quick.
+
 **Licences**
 
 - **`client/` stays Apache-2.0.** Kiri's MIT code can be included with its notice. Check the exact bundle before release.

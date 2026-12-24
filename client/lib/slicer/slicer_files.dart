@@ -93,11 +93,14 @@ Future<File> keepForSharing(File file, String name, Directory temporary, DateTim
   return file.rename('${(await temporary.createTemp(_sharedFolder)).path}${Platform.pathSeparator}$name');
 }
 
+/// Folders that something in this app still works in: they are never old.
+final Set<String> slicerFoldersInUse = {};
+
 /// Clears away what the slicer left more than a day before [now]: shared files, and the rest when the app was closed before it could tidy up.
 Future<void> clearOldSlicerFiles(Directory temporary, DateTime now) async {
   try {
     await for (final old in temporary.list()) {
-      if (old is! Directory || !old.path.split(Platform.pathSeparator).last.startsWith(kSlicerFolder)) continue;
+      if (old is! Directory || !old.path.split(Platform.pathSeparator).last.startsWith(kSlicerFolder) || slicerFoldersInUse.contains(old.path)) continue;
       try {
         if (now.difference((await old.stat()).modified) > const Duration(days: 1)) await old.delete(recursive: true);
       } on FileSystemException {

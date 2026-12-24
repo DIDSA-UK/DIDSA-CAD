@@ -194,7 +194,7 @@ void main() {
         .map((t) => t.data)
         .join('|');
 
-    for (final (label, cad, slicer, expected) in [('a server that slices', true, true, 'Full slicer'), ('an older server', true, false, 'Needs a server'), ('no server', false, true, 'Needs a server')]) {
+    for (final (label, cad, slicer, expected) in [('a server that slices', true, true, 'Full slicer'), ('an older server', true, false, 'Offline slicer'), ('no server', false, true, 'Offline slicer')]) {
       testWidgets('$label: says "$expected", beside Mesh tools, and opens', (tester) async {
         for (final style in HomeStyle.values) {
           await _prefs(cad: cad, style: style);
@@ -212,10 +212,10 @@ void main() {
       });
     }
 
-    testWidgets('a server that does not answer: needs a server, and still opens', (tester) async {
+    testWidgets('a server that does not answer: offers the offline slicer, and opens', (tester) async {
       await _prefs();
       await _pump(tester, _Net()..cadUp = false);
-      expect(words(tester), contains('Needs a server'));
+      expect(words(tester), contains('Offline slicer'));
       await tester.tap(find.byKey(const ValueKey('tile-slicer')));
       await _settle(tester);
       expect(find.text('slicer opened'), findsOneWidget);

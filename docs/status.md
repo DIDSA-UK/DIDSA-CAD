@@ -4807,3 +4807,11 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - `client/lib/slicer/offline/`, `client/offline_engine/`, `offline_engine_view` in the Windows and Linux runners, `OfflineEngineSeal.kt`; `tools/offline_engine/build.mjs` makes the engine and stops at a licence it does not know. Linux builds now need `libwebkit2gtk-4.1-dev`.
 - Tests: `slicer_offline_safety_test`, `slicer_offline_test`, `client/test/live/offline_engine_live_test.dart` (Chromium), `client/integration_test/offline_engine_test.dart` (the real web views); workflow `client-offline-slicer.yml`.
 - Open: a phone, an iPhone, and any print from it.
+
+## 2026-12-24 — The slicer without a server (slicer session F2)
+
+- **The same screen, saying "Offline slicer",** when no server answers: open, arrange, slice, look at the layers, save. Losing or finding a server in the middle offers the other one, and never changes over by itself with a result on the screen.
+- A printer only the server has is named and not swapped. Settings the offline slicer cannot follow are listed before they are reset. "Offline profile, not yet tested on a printer" stands beside every result and in the note after saving.
+- `client/lib/slicer/offline/offline_api.dart`, `mains_power.dart`, and the slicer's controller and screen.
+- Tests: `slicer_offline_switch_test`, `slicer_offline_screen_test`, `client/integration_test/offline_app_test.dart` (the whole app, from the tile to the file).
+- Open: a phone, a real PC on battery, and any print from it.
