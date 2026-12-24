@@ -210,7 +210,26 @@ convenient.
 
 - extrude: {local_id, kind:"extrude", sketch_feature_id,
   extrude_type:"boss"|"cut", start_distance, end_distance,
-  target_body_ids?, profile_refs?}
+  target_body_ids?, profile_refs?, thickness?, thickness_direction?,
+  draft_angle?, draft_outward?, direction?, end_type?, end_side?}
+  WALL: "thickness" (mm, > 0) makes a wall of that thickness instead of
+  filling the sketch, which may then be one open line (connected lines and
+  arcs, e.g. a U or an L): draw only that line, not its offset outline.
+  "thickness_direction": "outward" (default) = Side 1, left of the line as
+  drawn (first line, start to end; an arc: toward its centre); "inward" =
+  Side 2, the right; "symmetric" = the wall centred on the sketch line, half
+  each side (use it when sizes are to the middle of the wall). Around a
+  closed outline these mean outside, inside, centred.
+  "end_type": "through_all" (cut only) cuts right through the targets: prefer
+  it to a guessed depth for through holes (still give start_distance 0 and an
+  end_distance, which is ignored). "end_side": "positive" (default, along the
+  sketch normal) | "negative" | "both".
+  "draft_angle" (degrees, above 0, under 90) tapers the sides, wider at the
+  far end unless "draft_outward" is false. Not with thickness, through_all,
+  direction or two separate outlines.
+  "direction": {"fixed_axis"} or {"sketch_line_ref"}, as a revolve's axis:
+  the distances run along it, not the sketch normal. It must leave the sketch
+  plane.
 {{OPTIONAL_REVOLVE_SWEEP_LOFT_BULLETS}}
 `target_body_ids` is genuinely optional (may be omitted or left `[]`) ONLY
 for "boss"/non-cut steps. Whenever `extrude_type`/`mode` is "cut", you MUST
@@ -342,13 +361,19 @@ const String revolveVocabularyText = '''
   <local_id>} or {"fixed_axis":"x"|"y"|"z"} - exactly one; a fixed_axis must lie in
   the sketch's plane: x/y on XY, x/z on XZ, y/z on YZ, unoffset; else a
   sketch_line), angle (0-360),
-  mode:"boss"|"cut", target_body_ids?, profile_refs?}''';
+  mode:"boss"|"cut", target_body_ids?, profile_refs?, thickness?,
+  thickness_direction?} - "thickness" makes a wall as an extrude's does, and
+  allows an open line; there "outward" is away from the axis, "inward"
+  toward it, "symmetric" centred on the line. Its wall follows outer
+  outlines only (inner loops are dropped).''';
 
 /// `SweepStep` vocabulary (`ai_tool_groups.dart`'s `'sweep'` group).
 const String sweepVocabularyText = '''
 - sweep: {local_id, kind:"sweep", sketch_feature_id, path_refs (at least
   one local_id, ordered), mode:"boss"|"cut", target_body_ids?,
-  profile_refs?}
+  profile_refs?, thickness?, thickness_direction?} - "thickness" makes a
+  wall as an extrude's does (same sides), and allows an open profile line.
+  Its wall follows outer outlines only (inner loops are dropped).
   WHERE THE PROFILE GOES (the most common Sweep mistake, and one the plan
   check will NOT catch): the profile is swept exactly where you drew it -
   it is never moved onto the path for you. So the profile Sketch must lie
@@ -533,6 +558,8 @@ geometry once it exists:
 - {"selector":"vertical_edges", "of": <local_id>}
 - {"selector":"all_edges_of_face_at_position", "of": <local_id>,
   "direction":"+x"|"-x"|"+y"|"-y"|"+z"|"-z"}
+(The next two selectors find nothing on a body made with "draft_angle", or
+with "thickness" on an extrude, revolve or sweep.)
 - {"selector":"edge_from_sketch_point", "of": <local_id>,
   "sketch_point_ref": <local_id of a sketch_point step>} - the ONE
   vertical/lateral edge generated at that corner of the profile. Use this

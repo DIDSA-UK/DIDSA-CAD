@@ -112,6 +112,11 @@ as it executes steps in order — never a real `SubShapeRef`/
 `SketchEntityRef` in the plan itself, since those don't exist until the
 real backend call happens.
 
+**Walls, draft, through all, direction** (`docs/extrude-scope.md`): `extrude` also takes `thickness`, `thickness_direction`,
+`draft_angle`, `draft_outward`, `direction` (an `AxisStep`), `end_type` (`distance` | `through_all`) and `end_side`; `revolve` and
+`sweep` take `thickness` and `thickness_direction`. All mean what they mean in the API. `up_to_face` is left out: the face does not
+exist when the plan is written. A sketch that is one open line needs a `thickness`.
+
 ## Reference kind-checking (locked schema rule)
 
 A step reference must resolve to the *right kind* of earlier step, not

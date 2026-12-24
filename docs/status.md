@@ -4864,6 +4864,13 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - A thin Extrude of a shape with a hole works without a direction too. `api_features`: `extrude.end_conditions`. A file without an end is unchanged.
 - Tests: `test_extrude_end_conditions`. Open: the Pi's time; no app shows any of it yet (sessions C, D, E).
 
+## 2026-12-24 — Extrude: AI modelling (extrude session D)
+
+- A plan may use thin walls on Extrude, Revolve and Sweep (open lines too, `symmetric` centres the wall), draft, through all and a direction. Not up to face.
+- The dry run refuses what the API refuses (`router.check_extrude`), with a sentence the assistant can act on. `api_features`: `ai_plan.thin_wall`, `.draft`, `.through_all`, `.direction`; the app says so before building on an older backend.
+- The prompt grew by about 1,900 characters in every mode, so its size limits in `ai_scoping_prompt_test.dart` were raised.
+- Open: no real AI provider has used it.
+
 ## 2026-12-24 — Which gaps the slicer closes, set by the user (slicer session S3)
 
 - **"Close gaps up to" in All settings,** 0 to 1 mm, by the size of the whole gap: `closed_gap_mm` in the API, Orca's `slice_closing_radius`. 0 keeps the gaps of the design. What Orca closes at which value is measured in `docs/slicer-ux-scope.md`, section 10. The notice about an object in pieces points to it.

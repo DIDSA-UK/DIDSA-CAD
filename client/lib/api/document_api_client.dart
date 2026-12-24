@@ -861,6 +861,10 @@ class FeatureDto {
   final String? sketchId;
   final String? sketchFeatureId;
   final String? extrudeType;
+
+  /// An Extrude's `end_type` (`distance`, `through_all`, `up_to_face`) and, for one that is not a distance, `end_side`.
+  final String? endType;
+  final String? endSide;
   final double? startDistance;
   final double? endDistance;
 
@@ -1385,6 +1389,8 @@ class FeatureDto {
     this.sketchId,
     this.sketchFeatureId,
     this.extrudeType,
+    this.endType,
+    this.endSide,
     this.startDistance,
     this.endDistance,
     this.targetBodyIds = const [],
@@ -1499,6 +1505,8 @@ class FeatureDto {
         sketchId: json['sketch_id'] as String?,
         sketchFeatureId: json['sketch_feature_id'] as String?,
         extrudeType: json['extrude_type'] as String?,
+        endType: json['end_type'] as String?,
+        endSide: json['end_side'] as String?,
         startDistance: (json['start_distance'] as num?)?.toDouble(),
         endDistance: (json['end_distance'] as num?)?.toDouble(),
         targetBodyIds: (json['target_body_ids'] as List?)?.cast<String>() ?? const [],
@@ -4157,6 +4165,9 @@ class DocumentApiClient {
     String? thicknessDirection,
     double? draftAngle,
     bool? draftOutward,
+    AxisRefDto? directionRef,
+    String? endType,
+    String? endSide,
   }) =>
       _send(
         () => _httpClient.post(
@@ -4173,6 +4184,9 @@ class DocumentApiClient {
                 if (thicknessDirection != null) 'thickness_direction': thicknessDirection,
                 if (draftAngle != null) 'draft_angle': draftAngle,
                 if (draftOutward != null) 'draft_outward': draftOutward,
+                if (directionRef != null) 'direction_ref': directionRef.toJson(),
+                if (endType != null) 'end_type': endType,
+                if (endSide != null) 'end_side': endSide,
               }),
             ),
         (body) => FeatureDto.fromJson(body as Map<String, dynamic>),
@@ -5272,6 +5286,8 @@ class DocumentApiClient {
     required String mode,
     List<String> targetBodyIds = const [],
     List<SketchEntityRefDto> profileRefs = const [],
+    double? thickness,
+    String? thicknessDirection,
   }) =>
       _send(
         () => _httpClient.post(
@@ -5283,6 +5299,9 @@ class DocumentApiClient {
                 'mode': mode,
                 'target_body_ids': targetBodyIds,
                 'profile_refs': profileRefs.map((r) => r.toJson()).toList(),
+                // Thin sweep: a wall of this thickness; omitted is the ordinary solid sweep.
+                if (thickness != null) 'thickness': thickness,
+                if (thickness != null && thicknessDirection != null) 'thickness_direction': thicknessDirection,
               }),
             ),
         (body) => FeatureDto.fromJson(body as Map<String, dynamic>),
