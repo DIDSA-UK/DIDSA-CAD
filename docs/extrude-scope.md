@@ -1,6 +1,6 @@
 # Extrude: open sketches, and where it stops
 
-Scoped 24 Dec 2026 on `main` `aea951b` (DIDSA-VR `48753bd`). Everything in section 5 is built (sessions A to E, 24 Dec 2026) except session F, the fixes from the whole-plan review. **Method:** `docs/how-we-build.md`. **Briefs:** `docs/extrude-worker-briefs.md`.
+Scoped 24 Dec 2026 on `main` `aea951b` (DIDSA-VR `48753bd`). Everything in section 5 is built (sessions A to G, 24 Dec 2026). **Method:** `docs/how-we-build.md`. **Briefs:** `docs/extrude-worker-briefs.md`.
 
 ## 1. What we are adding
 
@@ -133,7 +133,7 @@ In the briefs document, "Agreed between sessions". Every new field is optional, 
 
 | | Phone | VR | AI plan |
 |---|---|---|---|
-| Direction | X, Y, Z, or a picked straight edge, sketch line or Origin axis (F2). A face's axis made elsewhere is kept | A sketch line or an Origin axis; an edge comes with session G | Axis or sketch line |
+| Direction | X, Y, Z, or a picked straight edge, sketch line or Origin axis (F2). A face's axis made elsewhere is kept | A picked straight edge, sketch line or Origin axis (G). While editing, an edge only if the server can show the part as it was before the Extrude | Axis or sketch line |
 | Up to a face or plane | Yes | Yes. While editing, a face can be picked only if the server can show the part as it was before the Extrude; else planes only | No (section 6) |
 | Through all, one or both ways | Yes | Yes | Yes |
 | Which profiles to extrude | As before | Yes, new, Sweep too | As before |
@@ -153,6 +153,7 @@ In the briefs document, "Agreed between sessions". Every new field is optional, 
 | **D** | AI modelling, backend and app | DIDSA-CAD |
 | **E** | VR | DIDSA-VR |
 | **F** | Fixes from the whole-plan review; the direction pick on the phone | Both |
+| **G** | VR: an edge as the direction | DIDSA-VR |
 
 A, then B (both change `extrude.py` and `router.py`). Then C, D and E can run together.
 
@@ -169,7 +170,7 @@ Looked at and left out, because they have nothing to do with Extrude: Circular P
 
 ## 7. Checks the owner is asked for
 
-Nothing of this plan has been tried on a phone, a headset, a Pi or with a real AI. The marked ones (F) are worth trying only after session F.
+Nothing of this plan has been tried on a phone, a headset, a Pi or with a real AI.
 
 **Phone**
 1. Draw one open line, Extrude it. Is it clear which is Side 1 and which Side 2, and does Both sides sit on the line?
@@ -178,12 +179,13 @@ Nothing of this plan has been tried on a phone, a headset, a Pi or with a real A
 4. Does the panel fit a small phone with everything on (Thin, Up to face, Direction)?
 5. Sweep an open U along a path (a gutter), and a closed shape as a tube.
 6. Turn the network off and open Extrude: "Could not check the sketches" with Retry.
-7. (F) Break an up-to-face Extrude by moving its sketch. Does the tree say so? Then edit it and Cancel: is it as before? Extrude along a picked edge.
+7. Break an up-to-face Extrude by moving its sketch. Does the tree say so? Then edit it and Cancel: is it as before?
+8. Direction, "Pick an edge or line": is it easy to hit the edge you mean, and is it clear which one is lit?
 
 **Headset**
-1. The same walls, ends and a direction from the design table. Can you aim at the end face and at a sketch line without the Targets pick getting in the way?
+1. The same walls, ends and a direction from the design table. Can you aim at the end face, an edge and a sketch line without the Targets pick getting in the way?
 2. Is the options panel too long now?
-3. A sketch with two shapes: pick one of them. (F) Edit that Extrude, change the depth, Apply: is it still only that one?
+3. A sketch with two shapes: pick one of them. Edit that Extrude, change the depth, Apply: is it still only that one?
 4. Edit on the phone what you made in VR, and the other way round.
 
 **Raspberry Pi**

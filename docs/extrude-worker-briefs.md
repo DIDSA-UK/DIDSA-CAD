@@ -14,8 +14,8 @@ Written 24 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/extrud
 | **D** | AI modelling: thin, draft, through all, direction | Mid-tier, high | The backend's answer is settled; the plan format follows it | DIDSA-CAD | B merged | Merged, PR #544 |
 | **E** | VR: the same, and profile picking | Mid-tier, high | The backend's answer is settled | DIDSA-VR (DIDSA-CAD to run the backend) | B merged | Merged, DIDSA-VR PR #137 |
 | **F1** | Brief F part 1: fixes from the whole-plan review | Strongest, high | What the server saves, and Cancel in `part_screen.dart` | Both | The review merged | Merged, PR #553 and DIDSA-VR PR #138 |
-| **F2** | Brief F part 2: the direction pick on the phone | Strongest, high | A new pick inside `part_screen.dart` | DIDSA-CAD | F1 merged | PR open: #555 |
-| **G** | VR: an edge as the direction | Mid-tier, high | One more kind of target in a pick that exists | DIDSA-VR | F1 merged | Not started |
+| **F2** | Brief F part 2: the direction pick on the phone | Strongest, high | A new pick inside `part_screen.dart` | DIDSA-CAD | F1 merged | Merged, PR #555 |
+| **G** | VR: an edge as the direction | Mid-tier, high | One more kind of target in a pick that exists | DIDSA-VR | F1 merged | Merged, DIDSA-VR PR #139 |
 
 C, D and E can run side by side. C does not touch `client/lib/ai/`; D does not touch `part_screen.dart` or any panel. Both add to `document_api_client.dart`: **C owns the new parameters; if D merges first, D adds only what it needs, with the
 names below, and C keeps them.**
@@ -298,9 +298,12 @@ Cancel restores what was there; a server without the new features shows today's 
 ## Not yet briefed
 
 
-- Nothing. The whole-plan review is done (below). Its fixes are brief F, part 1. Picking an edge as the direction in VR: the owner wants it (24 Dec 2026), brief G.
+- Nothing. Every brief is built and merged.
 
 ## Hand-over
+
+- **24 Dec 2026, manager 1, closed:** F1 (#553, DIDSA-VR #138), F2 (#555) and G (DIDSA-VR #139) checked and merged. Not reviewed by anyone after they were written: the last fix commits of F1 (`660424c`; VR `0571c43`), F2 (`5f05d75`) and G (`5647e9c`); each has tests and passed CI.
+  Left: the owner's checks (scope, section 7) and what is under "Known, left as they are" below. Nothing has been tried on a device.
 
 - **24 Dec 2026, the owner:** the manager starts the workers itself and watches them, for this feature. The owner still merges every PR.
 
@@ -346,7 +349,9 @@ R2 holds two of the review's findings, which have one cause.
   `kExtrudePlanFeatures` it should stop and say so: one line and a test.
 - **The remembered depth is lost from VR to the phone.** For an end that goes backwards VR keeps the unused depth as 0 to -5; the phone takes that as no depth and uses 10 (`extrude_panel.dart` `_depthWhenNotShown`). Only seen when going back to a distance. Read, not tried.
 - Known, left as they are: a helper process killed twice leaves the Extrude out until the next edit (A); a thin inward Revolve of a circle by more than its radius (older than this plan);
-  if an edit sends the same face number again after that reference was lost, Cancel keeps the face that has the number now (F1); a Revolve that can no longer be built still disappears without a message.
+  if an edit sends the same face number again after that reference was lost, Cancel keeps the face that has the number now (F1); a Revolve that can no longer be built still disappears without a message;
+  in VR the Up to face pick can take a wrong face if the Build tree's Roll back / Forward is used while it is open (G); on the phone Select Other cannot offer a hidden edge as the direction (F2);
+  the phone sends an edge by its drawn number, which can differ from the server's on a body with a cone's tip or a sphere (older than this plan, every edge pick).
 
 ### What one fix session should do (brief F, part 1)
 
