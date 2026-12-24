@@ -22,6 +22,7 @@ import 'package:didsa_cad_client/slicer/gcode_layers.dart';
 import 'package:didsa_cad_client/slicer/incoming.dart';
 import 'package:didsa_cad_client/slicer/my_profiles.dart';
 import 'package:didsa_cad_client/slicer/part_placement.dart';
+import 'package:didsa_cad_client/slicer/place_as.dart';
 import 'package:didsa_cad_client/slicer/plate_geometry.dart';
 import 'package:didsa_cad_client/slicer/saved_prints.dart';
 import 'package:didsa_cad_client/slicer/send_from_design.dart';
@@ -349,6 +350,115 @@ void main() {
       // ignore: avoid_print
       print('sliced: ${slicer.result!.seconds.round()} s, ${slicer.result!.grams} g');
     } finally {
+      slicer.dispose();
+      await Future<void>.delayed(const Duration(seconds: 1));
+      if (folder.existsSync()) folder.deleteSync(recursive: true);
+    }
+  }, skip: _skip, timeout: const Timeout(Duration(minutes: 5)));
+
+  test('an assembly as one object, from its file and from the open design: true height, to checked G-code, and updated after a change, a move and a removal', () async {
+    SharedPreferences.setMockInitialValues({'server_url': _server!, 'api_key': _key});
+    await ApiConfig.load();
+    final folder = Directory.systemTemp.createTempSync('slicer-live-'), cad = DocumentApiClient();
+    final slicer = SlicerController(api: SlicerApi(), temporaryFolder: () async => folder, pause: const Duration(hours: 1));
+    try {
+      // A base, the same post twice on it, once turned over, and a lid on the posts. All of them touch.
+      final parts = {for (final name in ['Base', 'Post', 'Lid']) name: (await post('/document/parts', {'name': name}))['id'] as String};
+      final root = parts['Base']!;
+      await box(root, 60, 40, 5);
+      final postBoss = await box(parts['Post']!, 8, 8, 20);
+      await box(parts['Lid']!, 60, 40, 4);
+      Map<String, Object?> at(List<double> move, [double over = 0]) => {'translation': move, 'rotation_axis': [1.0, 0.0, 0.0], 'rotation_angle_degrees': over};
+      for (final (id, part, place) in [('left', 'Post', at([4, 16, 5])), ('right', 'Post', at([48, 24, 25], 180)), ('lid', 'Lid', at([0, 0, 25]))]) {
+        await post('/document/parts/$root/occurrences', {'id': id, 'external_ref': '${part.toLowerCase()}.didsa', 'resolved_part_id': parts[part], 'transform': place});
+      }
+      for (final MapEntry(:key, :value) in parts.entries) {
+        final answer = await client.get(Uri.parse('$_server/document/export/native?part_id=$value'), headers: {'X-API-Key': _key, 'X-Document-Session': ApiConfig.sessionId});
+        File('${folder.path}/${key.toLowerCase()}.didsa').writeAsStringSync(answer.body);
+      }
+
+      await slicer.start();
+      slicer
+        ..setSetting(SettingName.infill, 100.0)
+        ..setSetting(SettingName.supports, 'off');
+
+      /// Sliced solid all through, it takes the plastic of its volume: nothing hollow where they touch, and nothing twice.
+      Future<void> sliced(String what, double height, double mm3) async {
+        final part = slicer.parts.single;
+        expect(part.topMm, closeTo(height, 1e-3), reason: what);
+        expect(slicer.misplaced, isEmpty);
+        await slicer.slice();
+        expect(slicer.sliceProblem, isNull, reason: slicer.sliceProblem?.message);
+        expect(slicer.canSave, isTrue);
+        final r = slicer.result!, grams = mm3 / 1000 * 1.24;
+        // ignore: avoid_print
+        print('$what: ${part.name}, $height mm, ${r.layers} layers, ${r.grams} g, by its volume ${grams.toStringAsFixed(1)} g, supports needed: ${r.supportsNeeded}');
+        expect(r.layers, (height / 0.2).round());
+        expect(r.grams, closeTo(grams, grams * 0.06));
+        expect(r.supportsNeeded, isTrue, reason: 'the lid hangs over between the posts');
+        expect((await slicer.fetchFile())!.lengthSync(), greaterThan(100000));
+      }
+
+      const whole = 60.0 * 40 * 5 + 2 * 8 * 8 * 20 + 60 * 40 * 4;
+      final file = '${folder.path}/base.didsa';
+      expect(
+        await slicer.openFile(
+          path: file,
+          name: 'base.didsa',
+          extension: 'didsa',
+          askUnit: (_) => fail('it says so itself'),
+          askMissing: (all) => fail('$all'),
+          askSolids: (found) async => (chosen: [for (var i = 0; i < found.solids.length; i++) i], placeAs: PlaceAs.oneObject),
+        ),
+        isTrue,
+        reason: slicer.openProblem,
+      );
+      expect((slicer.parts.single.name, slicer.partsNotice), ('base', null));
+      if (Platform.environment['DIDSA_KEEP'] case final keep?) slicer.parts.single.model.stl.copySync('$keep/table.stl');
+      await sliced('from its file', 29, whole);
+      slicer.undo();
+
+      final design = OpenDesign.current = OpenDesign(root, name: 'Table');
+      final list = sendableBodies(await cad.getAssemblyMesh(root), rootName: 'Table');
+      expect(await slicer.addFromDesign(design, [for (final body in list) body.ref], placeAs: PlaceAs.oneObject), isTrue, reason: slicer.openProblem);
+      expect((list.length, slicer.parts.single.name, slicer.partsNotice), (4, 'Table', null));
+      await sliced('from the design', 29, whole);
+
+      // Longer posts, and what stood on them follows.
+      await slicer.checkDesign();
+      expect(slicer.partsWith(DesignNews.newer), isEmpty);
+      await post('/document/parts/${parts['Post']}/extrude-features/$postBoss', {'end_distance': 26.0}, method: 'PATCH');
+      await post('/document/parts/$root/occurrences/right', {'transform': at([48, 24, 31], 180)}, method: 'PATCH');
+      await post('/document/parts/$root/occurrences/lid', {'transform': at([0, 0, 31])}, method: 'PATCH');
+      await slicer.checkDesign();
+      expect(slicer.partsWith(DesignNews.newer), hasLength(1));
+      await slicer.updateFromDesign();
+      expect(slicer.toolProblem, isNull);
+      await sliced('updated', 35, whole + 2 * 8 * 8 * 6);
+
+      // Only moved: the lid two millimetres into the posts.
+      await post('/document/parts/$root/occurrences/lid', {'transform': at([0, 0, 29])}, method: 'PATCH');
+      await slicer.checkDesign();
+      expect(slicer.partsWith(DesignNews.newer), hasLength(1));
+      await slicer.updateFromDesign();
+      expect(slicer.parts.single.topMm, closeTo(33, 1e-3));
+
+      // A post less.
+      final gone = await client.delete(Uri.parse('$_server/document/parts/$root/occurrences/left'), headers: {'X-API-Key': _key, 'X-Document-Session': ApiConfig.sessionId});
+      expect(gone.statusCode, inInclusiveRange(200, 299), reason: gone.body);
+      await slicer.checkDesign();
+      expect(slicer.goneFrom(slicer.parts.single), ['Post']);
+      await slicer.updateFromDesign();
+      expect(((slicer.parts.single.source! as JoinedLink).of.length, slicer.toolProblem), (3, null));
+      expect(slicer.newsOf(slicer.parts.single), DesignNews.none);
+      // Without the last post the lid hangs in the air by itself, and that is said.
+      await client.delete(Uri.parse('$_server/document/parts/$root/occurrences/right'), headers: {'X-API-Key': _key, 'X-Document-Session': ApiConfig.sessionId});
+      await slicer.checkDesign();
+      await slicer.updateFromDesign();
+      expect(slicer.partsNotice, contains('in 2 pieces'));
+    } finally {
+      OpenDesign.current = null;
+      cad.close();
       slicer.dispose();
       await Future<void>.delayed(const Duration(seconds: 1));
       if (folder.existsSync()) folder.deleteSync(recursive: true);
