@@ -4838,3 +4838,11 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - An assembly's other files are gathered by the app: `client/lib/slicer/design_file.dart`; the questions are in `file_solids_dialog.dart`.
 - Tests: `test_slicer_files.py`, `slicer_cad_file_test`, `slicer_cad_file_screen_test`, and the live slicer test (a STEP cylinder is 0.005 mm from true, both ways in).
 - Open: a phone, the Pi and its speed, any print.
+
+## 2026-12-24 — An assembly as one object on the slicer's plate (slicer session S2)
+
+- **Separate parts, Side by side or One object,** in Add part and in Send to slicer. One object is one part with its true height; Update joins it again when a body changed, moved or went.
+- Loose meshes in one model came out of the offline slicer with areas missing, without a word. So the server joins the solids and checks the result: `backend/app/document/solid_joiner.py`, `POST /slicer/join`. What was found: `docs/slicer-ux-scope.md`, section 10.
+- An older app opens a print with one object as an ordinary part, without Update.
+- Tests: `test_slicer_join.py`, `test_slicer_orca.py`, `slicer_design_test`, `slicer_cad_file_test`, `slicer_saved_test`, and both live tests, by plastic and by layers.
+- Open: a phone, the Pi and its speed, any print.
