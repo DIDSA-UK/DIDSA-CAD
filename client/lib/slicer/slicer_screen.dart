@@ -148,7 +148,7 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
     if (!mounted) return;
     switch (sent) {
       case IncomingBodies():
-        await _slicer.addFromDesign(sent.design, sent.bodies, together: sent.together);
+        await _slicer.addFromDesign(sent.design, sent.bodies, placeAs: sent.placeAs);
       case IncomingFile():
         await _slicer.openFile(path: sent.path, name: sent.name, extension: sent.extension, unit: sent.unit, pose: sent.pose, askUnit: _askUnit, askSolids: _askSolids, askMissing: _askMissing);
     }
@@ -193,7 +193,7 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
     await _slicer.openFile(path: picked.path, name: picked.name, extension: picked.extension, askUnit: _askUnit, askSolids: _askSolids, askMissing: _askMissing);
   }
 
-  Future<SolidChoice?> _askSolids(FileSolids found) async => mounted ? showSolidsDialog(context, found) : null;
+  Future<SolidChoice?> _askSolids(FileSolids found) async => mounted ? showSolidsDialog(context, found, canJoin: _slicer.joinsFiles) : null;
 
   Future<List<PickedModel>?> _askMissing(List<String> missing) async => mounted ? showMissingFilesDialog(context, missing, widget.pickMore ?? pickMoreFiles) : null;
 
@@ -829,7 +829,7 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
             children: [
               if (busy) const LinearProgressIndicator(key: ValueKey('slicer-busy')),
               if (_slicer.plates.length > 1) PlateTabs(slicer: _slicer),
-              if (_slicer.openingOnServer case final what?)
+              if (_slicer.openingOnServer ?? (_slicer.updateCanStop ? 'Updating…' : null) case final what?)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
                   child: ActionChip(
@@ -1044,8 +1044,14 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
   /// What has become of the design that parts came from.
   List<Widget> _designMessages() {
     final newer = _slicer.partsWith(DesignNews.newer), gone = _slicer.newlyGone;
+    final leaving = {for (final part in newer) ..._slicer.goneFrom(part)};
     final name = switch (OpenDesign.current?.name ?? '') { '' => 'the design', final name => name };
     return [
+      if (leaving.isNotEmpty)
+        SlicerMessage(
+          key: const ValueKey('design-leaving'),
+          text: '${leaving.join(', ')} ${leaving.length == 1 ? 'is' : 'are'} no longer in $name. Update leaves ${leaving.length == 1 ? 'it' : 'them'} out.',
+        ),
       if (newer.isNotEmpty)
         SlicerMessage(
           key: const ValueKey('design-news'),

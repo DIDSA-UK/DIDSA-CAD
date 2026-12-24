@@ -267,13 +267,14 @@ def test_a_join_that_fails_has_words_of_its_own(tmp_path, monkeypatch, says, cod
 def test_it_can_be_stopped_and_too_much_detail_or_time_is_refused(tmp_path, monkeypatch):
     found = [s["model_id"] for s in read("step", cad.step(tmp_path, box(20, 10, 5), cad.cylinder(8, 3)))["solids"]]
     reader = router.get_models().files
-    monkeypatch.setattr("app.slicer.jobs.MAX_MODEL_BYTES", 2000)
-    assert finished(join(found))["error"]["code"] == "too_large"
-    monkeypatch.undo()
-    monkeypatch.setattr(reader, "time_limit", 0.05)
-    done = finished(join(found))["error"]
+    # Not `monkeypatch.undo()`: it would also undo what the fixtures set, and the server's folder with it.
+    with monkeypatch.context() as only:
+        only.setattr("app.slicer.jobs.MAX_MODEL_BYTES", 2000)
+        assert finished(join(found))["error"]["code"] == "too_large"
+    with monkeypatch.context() as only:
+        only.setattr(reader, "time_limit", 0.05)
+        done = finished(join(found))["error"]
     assert done["code"] == "timed_out" and "Joining" in done["message"]
-    monkeypatch.undo()
     with reader._turn:  # another file is being read
         waiting = join(found)
         assert about(waiting)["state"] == "queued"

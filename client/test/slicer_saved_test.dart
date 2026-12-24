@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:didsa_cad_client/slicer/design_link.dart';
 import 'package:didsa_cad_client/slicer/part_placement.dart';
+import 'package:didsa_cad_client/slicer/place_as.dart';
 import 'package:didsa_cad_client/slicer/saved_prints.dart';
 import 'package:didsa_cad_client/slicer/slicer_api.dart';
 import 'package:didsa_cad_client/slicer/slicer_controller.dart';
@@ -200,6 +201,88 @@ void main() {
     expect(slicer.newsOf(slicer.parts.single), DesignNews.none);
   });
 
+  group('one object of several bodies', () {
+    final plate = BodyRef(const [], 'plate'), peg = BodyRef(const ['a'], 'peg');
+
+    Future<void> sendRack() async {
+      server.features = [...server.features, kJoinFeature];
+      server.design.addAll({
+        '|plate': DesignBody('Plate', 'plate-1', boxStl(140, 40, 5)),
+        'a|peg': DesignBody('Peg', 'peg-1', boxStl(10, 10, 30, at: [10, 15, 5]), matrix: [0, -1, 0, 20, 1, 0, 0, 15, 0, 0, 1, 5]),
+      });
+      await slicer.start();
+      OpenDesign.current = OpenDesign('design', sessionId: 'session', name: 'Rack', savedAs: () => 'file:/a/rack');
+      expect(await slicer.addFromDesign(OpenDesign.current!, [plate, peg], placeAs: PlaceAs.oneObject), isTrue);
+      slicer
+        ..select(slicer.parts.single)
+        ..turnTo(30)
+        ..chooseTool(PartTool.copies)
+        ..chooseCopies(way: CopyWay.number, count: 1)
+        ..addCopies();
+    }
+
+    test('comes back as it was after a restart, and is still updated from its design', () async {
+      await sendRack();
+      final was = seen();
+      OpenDesign.current = OpenDesign('design', sessionId: 'session', name: 'Rack', savedAs: () => 'file:/a/rack');
+      await restart();
+      expect(seen(), was);
+      expect(slicer.parts.first.topMm, closeTo(35, 1e-3));
+      final source = slicer.parts.first.source! as JoinedLink;
+      expect([for (final one in source.of) (one.body, one.name, one.fingerprint, one.matrix)].toString(), [
+        (plate, 'Plate', 'plate-1', [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]),
+        (peg, 'Peg', 'peg-1', [0.0, -1.0, 0.0, 20.0, 1.0, 0.0, 0.0, 15.0, 0.0, 0.0, 1.0, 5.0]),
+      ].toString());
+      await slicer.checkDesign();
+      expect(slicer.newsOf(slicer.parts.first), DesignNews.none);
+      server.design['a|peg']!
+        ..stl = boxStl(10, 10, 50, at: [10, 15, 5])
+        ..fingerprint = 'peg-2';
+      await slicer.checkDesign();
+      await slicer.updateFromDesign();
+      final [a, b] = slicer.parts;
+      expect((a.topMm.round(), b.topMm.round(), identical(a.model, b.model), identical(a.placement.foot, b.placement.foot)), (55, 55, true, true));
+      expect(slicer.linkedTo(a).single, b);
+    });
+
+    test('an older app finds a print it knows: the object is a part like any other there, without its design', () async {
+      await sendRack();
+      await saved();
+      final json = jsonDecode(jsonOf(slicer.printId!).readAsStringSync()) as Map<String, dynamic>, part = ((json['plates'] as List).first as List).first as Map<String, dynamic>;
+      expect((json['version'], part.containsKey('source'), ((part['joined'] as Map)['of'] as List).length), (1, false, 2));
+      // It reads what it knows, and writes that again.
+      for (final p in (json['plates'] as List).first as List) {
+        (p as Map).remove('joined');
+      }
+      final was = seen(), file = jsonOf(slicer.printId!);
+      slicer.dispose();
+      await prints.settled();
+      file.writeAsStringSync(jsonEncode(json));
+      slicer = controllerFor(server, folder, prints: prints);
+      await slicer.start();
+      expect(seen(), was);
+      expect(slicer.parts.first.source, isNull);
+    });
+  });
+
+  test('a print that the app wrote before there was "One object" opens as it did', () async {
+    final to = Directory('${kept.path}/pold')..createSync(recursive: true);
+    for (final file in Directory('test/data/slicer/print-before-one-object').listSync().cast<File>()) {
+      file.copySync('${to.path}/${file.uri.pathSegments.last}');
+    }
+    expect(await slicer.openPrint('pold'), isTrue);
+    expect([for (final p in slicer.parts) (p.name, p.topMm.round(), p.placement.turn, p.placement.scale, p.placement.mirrored)], [('my peg', 60, -30, 2, true), ('Peg 2', 60, -30, 2, true)]);
+    expect(slicer.linkedTo(slicer.parts.first), hasLength(1));
+    // Its design is known by the place it was saved in, and Update still works.
+    OpenDesign.current = OpenDesign('design', sessionId: 'session', savedAs: () => 'file:/a/rack');
+    server.design['a|peg'] = DesignBody('Peg', 'peg-2', boxStl(10, 20, 40), matrix: [0, -1, 0, 5, 1, 0, 0, 6, 0, 0, 1, 7]);
+    await slicer.checkDesign();
+    expect(slicer.partsWith(DesignNews.newer), hasLength(2));
+    await slicer.updateFromDesign();
+    expect([for (final p in slicer.parts) p.topMm.round()], [80, 80]);
+    expect(identical(slicer.parts.first.placement.foot, slicer.parts.last.placement.foot), isTrue);
+  });
+
   group('with no server', () {
     http.Response down() => FakeSlicer.json({'detail': 'down'}, 503);
 
@@ -323,6 +406,8 @@ void main() {
         jsonEncode(part({'tilt': [0, 0, 0, 0, 0, 0, 0, 0, 0]})),
         jsonEncode(part({'scale': 0})),
         jsonEncode(part({'x': 'left'})),
+        jsonEncode(part({'joined': {'design': 'd', 'of': [{'path': <String>[], 'body': 'b', 'fingerprint': 'f', 'name': 'B', 'matrix': [1, 0, 0]}]}})),
+        jsonEncode(part({'joined': {'design': 'd', 'of': [{'path': <String>[], 'body': 'b', 'fingerprint': 'f', 'name': 'B', 'matrix': List.filled(12, 0)}]}})),
       ];
       for (final (i, text) in bad.indexed) {
         Directory('${kept.path}/pbad$i').createSync();

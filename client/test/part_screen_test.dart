@@ -22,6 +22,7 @@ import 'package:didsa_cad_client/assembly/assembly_graph_composer.dart';
 import 'package:didsa_cad_client/assembly/assembly_lens.dart';
 import 'package:didsa_cad_client/assembly/reference_report.dart';
 import 'package:didsa_cad_client/assembly/relative_path.dart';
+import 'package:didsa_cad_client/slicer/place_as.dart';
 import 'package:didsa_cad_client/slicer/design_link.dart';
 import 'package:didsa_cad_client/slicer/incoming.dart';
 import 'package:didsa_cad_client/slicer/send_from_design.dart';
@@ -15268,7 +15269,7 @@ void main() {
         final sent = tester.widget<SlicerScreen>(find.byType(SlicerScreen)).incoming! as IncomingBodies;
         expect(sent.design, OpenDesign.current);
         expect(sent.bodies.map((b) => b.toString()), unorderedEquals(['asm-1/c1|b', 'asm-1/c2|b', 'asm-2/c1|b', 'asm-2/c2|b', 'plate|b']));
-        expect(sent.together, isFalse);
+        expect(sent.placeAs, PlaceAs.apart);
         // Back to the design: still open.
         Navigator.of(tester.element(find.byType(SlicerScreen))).pop();
         await settle(tester);

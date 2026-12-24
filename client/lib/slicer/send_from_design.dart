@@ -14,6 +14,7 @@ import '../viewport3d/selection_filter.dart';
 import '../viewport3d/selection_hit_test.dart' show SelectionEntityKind, SelectionEntityRef;
 import 'design_link.dart';
 import 'incoming.dart';
+import 'place_as.dart';
 
 /// One line of the list. [solid] is false for a surface, which has no inside to print.
 typedef SendableBody = ({BodyRef ref, String name, bool shown, bool solid});
@@ -37,7 +38,7 @@ List<SendableBody> sendableBodies(AssemblyMeshDto mesh, {required String rootNam
 
 /// Choosing them: all that are shown and solid, to begin with.
 class SendSession extends ChangeNotifier {
-  SendSession(this.design, this._read) {
+  SendSession(this.design, this._read, {this.canJoin = false}) {
     unawaited(load());
   }
 
@@ -60,11 +61,14 @@ class SendSession extends ChangeNotifier {
   final OpenDesign design;
   final Future<List<SendableBody>> Function() _read;
 
+  /// Whether the server can make one object of several bodies.
+  final bool canJoin;
+
   /// Null while they are being read.
   List<SendableBody>? bodies;
   String? problem;
   final Set<BodyRef> chosen = {};
-  bool together = false;
+  PlaceAs placeAs = PlaceAs.apart;
   bool _closed = false;
 
   Future<void> load() async {
@@ -98,8 +102,8 @@ class SendSession extends ChangeNotifier {
     _tell();
   }
 
-  void keepTogether(bool value) {
-    together = value;
+  void choosePlaceAs(PlaceAs way) {
+    placeAs = way;
     _tell();
   }
 
@@ -124,7 +128,7 @@ class SendSession extends ChangeNotifier {
       };
 
   /// In the order of the list.
-  IncomingBodies get toSend => IncomingBodies(design, [for (final body in bodies ?? const <SendableBody>[]) if (chosen.contains(body.ref)) body.ref], together: together);
+  IncomingBodies get toSend => IncomingBodies(design, [for (final body in bodies ?? const <SendableBody>[]) if (chosen.contains(body.ref)) body.ref], placeAs: chosen.length > 1 ? placeAs : PlaceAs.apart);
 
   @override
   void dispose() {
@@ -191,16 +195,7 @@ class SendPanel extends StatelessWidget {
                       ? null
                       : const Text('Hidden'),
             ),
-          if (chosen > 1)
-            SwitchListTile(
-              key: const ValueKey('send-together'),
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              value: session.together,
-              onChanged: session.keepTogether,
-              title: const Text('Keep together'),
-              subtitle: const Text('Side by side as they are in the design. Each still stands on the plate.'),
-            ),
+          if (chosen > 1) PlaceAsChoice(value: session.placeAs, onChanged: session.choosePlaceAs, canJoin: session.canJoin),
           if (rolledBack > 0) Text('The slicer gets the whole design, with the $rolledBack rolled-back ${rolledBack == 1 ? 'feature' : 'features'}.', style: small),
           const SizedBox(height: 8),
           Wrap(
@@ -209,7 +204,7 @@ class SendPanel extends StatelessWidget {
             children: [
               TextButton(key: const ValueKey('send-open-only'), onPressed: onOpenSlicer, child: const Text('Just open the slicer')),
               TextButton(key: const ValueKey('send-cancel'), onPressed: onCancel, child: const Text('Cancel')),
-              FilledButton(key: const ValueKey('send-ok'), onPressed: chosen == 0 ? null : onSend, child: Text(chosen > 1 ? 'Send $chosen parts' : 'Send')),
+              FilledButton(key: const ValueKey('send-ok'), onPressed: chosen == 0 ? null : onSend, child: Text(chosen < 2 ? 'Send' : (session.placeAs == PlaceAs.oneObject ? 'Send as one object' : 'Send $chosen parts'))),
             ],
           ),
         ],

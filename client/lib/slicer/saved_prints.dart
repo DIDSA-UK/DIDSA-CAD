@@ -37,7 +37,7 @@ typedef SavedPart = ({
   double turn,
   double x,
   double y,
-  DesignLink? source,
+  DesignSource? source,
 });
 
 /// What was chosen, and enough of what the server said about it to show the plate without the server.
@@ -163,7 +163,7 @@ Turn3 _turn(Object? value) {
 }
 
 SavedPart _part(Map<String, dynamic> json, int models) {
-  final model = json['model'] as int, source = json['source'] as Map<String, dynamic>?;
+  final model = json['model'] as int, source = json['source'] as Map<String, dynamic>?, joined = json['joined'] as Map<String, dynamic>?;
   if (model < 0 || model >= models) throw const FormatException('no such model');
   return (
     model: model,
@@ -176,16 +176,38 @@ SavedPart _part(Map<String, dynamic> json, int models) {
     turn: _number(json['turn']),
     x: _number(json['x']),
     y: _number(json['y']),
-    source: source == null
-        ? null
-        : DesignLink(
-            design: source['design'] as String,
-            file: source['file'] as String?,
-            body: BodyRef([for (final step in source['path'] as List) step as String], source['body'] as String),
-            fingerprint: source['fingerprint'] as String,
-            turn: _turn(source['turn']),
-          ),
+    source: joined != null
+        ? JoinedLink(design: joined['design'] as String, file: joined['file'] as String?, of: [for (final one in joined['of'] as List) _joinedBody(one as Map<String, dynamic>)])
+        : source == null
+            ? null
+            : DesignLink(design: source['design'] as String, file: source['file'] as String?, body: _body(source), fingerprint: source['fingerprint'] as String, turn: _turn(source['turn'])),
   );
+}
+
+BodyRef _body(Map<String, dynamic> json) => BodyRef([for (final step in json['path'] as List) step as String], json['body'] as String);
+
+JoinedBody _joinedBody(Map<String, dynamic> json) {
+  final matrix = [for (final v in json['matrix'] as List) _number(v)];
+  if (matrix.length != 12) throw const FormatException('not a place');
+  final one = JoinedBody(body: _body(json), name: json['name'] as String, fingerprint: json['fingerprint'] as String, matrix: matrix);
+  _turn(one.turn);
+  return one;
+}
+
+/// An object of several bodies has a word of its own, `joined`. An app from before them passes over it, and has the object as a part that
+/// came from no design: whole, where it stood, and without Update.
+Map<String, dynamic> _sourceJson(DesignSource source) {
+  final from = {'design': source.design, if (source.file case final file?) 'file': file};
+  Map<String, dynamic> body(BodyRef ref, String fingerprint) => {'path': ref.path, 'body': ref.bodyId, 'fingerprint': fingerprint};
+  return switch (source) {
+    DesignLink() => {'source': {...from, ...body(source.body, source.fingerprint), 'turn': source.turn}},
+    JoinedLink() => {
+        'joined': {
+          ...from,
+          'of': [for (final one in source.of) {...body(one.body, one.fingerprint), 'name': one.name, 'matrix': one.matrix}],
+        },
+      },
+  };
 }
 
 Map<String, dynamic> _partJson(SavedPart p) => {
@@ -199,7 +221,7 @@ Map<String, dynamic> _partJson(SavedPart p) => {
       'turn': p.turn,
       'x': p.x,
       'y': p.y,
-      if (p.source case final s?) 'source': {'design': s.design, if (s.file case final file?) 'file': file, 'path': s.body.path, 'body': s.body.bodyId, 'fingerprint': s.fingerprint, 'turn': s.turn},
+      if (p.source case final source?) ..._sourceJson(source),
     };
 
 /// What is on the disk. [unreadable] is how many are not among [prints], from a newer app or damaged, and [unreadableBytes] what they take.

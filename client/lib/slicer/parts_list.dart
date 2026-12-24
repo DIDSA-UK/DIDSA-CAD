@@ -4,6 +4,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../layout/adaptive_sheet.dart';
+import 'design_link.dart';
 import 'slicer_controller.dart';
 import 'slicer_format.dart';
 import 'slicer_part.dart';

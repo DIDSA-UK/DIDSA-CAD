@@ -4,18 +4,21 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
+import 'place_as.dart';
 import 'slicer_api.dart';
 import 'slicer_controller.dart' show SolidChoice;
 import 'slicer_files.dart' show PickedModel;
 import 'slicer_part.dart' show formatSize;
 
-Future<SolidChoice?> showSolidsDialog(BuildContext context, FileSolids found) =>
-    showDialog<SolidChoice>(context: context, barrierDismissible: false, builder: (context) => _SolidsDialog(found));
+/// [canJoin]: whether the server can make one object of them.
+Future<SolidChoice?> showSolidsDialog(BuildContext context, FileSolids found, {required bool canJoin}) =>
+    showDialog<SolidChoice>(context: context, barrierDismissible: false, builder: (context) => _SolidsDialog(found, canJoin: canJoin));
 
 class _SolidsDialog extends StatefulWidget {
-  const _SolidsDialog(this.found);
+  const _SolidsDialog(this.found, {required this.canJoin});
 
   final FileSolids found;
+  final bool canJoin;
 
   @override
   State<_SolidsDialog> createState() => _SolidsDialogState();
@@ -26,7 +29,7 @@ class _SolidsDialogState extends State<_SolidsDialog> {
 
   /// All that are not hidden, to begin with.
   late final Set<int> _chosen = {for (final (i, solid) in _solids.indexed) if (!solid.hidden) i};
-  bool _together = false;
+  PlaceAs _placeAs = PlaceAs.apart;
 
   @override
   Widget build(BuildContext context) {
@@ -74,16 +77,7 @@ class _SolidsDialogState extends State<_SolidsDialog> {
                 title: Text(solid.name.isEmpty ? 'Part ${i + 1}' : solid.name),
                 subtitle: Text('${formatSize(vm.Vector3.array(solid.size))}${solid.hidden ? ', hidden in the design' : ''}'),
               ),
-            if (_chosen.length > 1)
-              SwitchListTile(
-                key: const ValueKey('solids-together'),
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                value: _together,
-                onChanged: (value) => setState(() => _together = value),
-                title: const Text('Keep together'),
-                subtitle: const Text('Side by side as they are in the file. Each still stands on the plate.'),
-              ),
+            if (_chosen.length > 1) PlaceAsChoice(value: _placeAs, onChanged: (way) => setState(() => _placeAs = way), canJoin: widget.canJoin),
             const SizedBox(height: 8),
             Text('These stay as they are in the file. A part sent from 3D modelling with Send to slicer can be updated when its design changes.', style: small),
           ],
@@ -93,8 +87,8 @@ class _SolidsDialogState extends State<_SolidsDialog> {
         TextButton(key: const ValueKey('solids-cancel'), onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
         FilledButton(
           key: const ValueKey('solids-ok'),
-          onPressed: _chosen.isEmpty ? null : () => Navigator.of(context).pop((chosen: _chosen.toList()..sort(), together: _together && _chosen.length > 1)),
-          child: Text(_chosen.length > 1 ? 'Add ${_chosen.length} parts' : 'Add'),
+          onPressed: _chosen.isEmpty ? null : () => Navigator.of(context).pop((chosen: _chosen.toList()..sort(), placeAs: _chosen.length > 1 ? _placeAs : PlaceAs.apart)),
+          child: Text(_chosen.length < 2 ? 'Add' : (_placeAs == PlaceAs.oneObject ? 'Add as one object' : 'Add ${_chosen.length} parts')),
         ),
       ],
     );

@@ -4,7 +4,9 @@ import 'dart:io';
 import 'package:didsa_cad_client/layout/layout_mode.dart';
 import 'package:didsa_cad_client/slicer/design_link.dart';
 import 'package:didsa_cad_client/slicer/incoming.dart';
+import 'package:didsa_cad_client/slicer/place_as.dart';
 import 'package:didsa_cad_client/slicer/saved_prints.dart';
+import 'package:didsa_cad_client/slicer/slicer_api.dart';
 import 'package:didsa_cad_client/slicer/send_from_design.dart';
 import 'package:didsa_cad_client/slicer/slicer_controller.dart';
 import 'package:didsa_cad_client/slicer/slicer_screen.dart';
@@ -321,13 +323,28 @@ void main() {
     });
   }
 
-  testWidgets('the panel: all that are shown are ticked, a surface cannot be, and Keep together is off at first', (tester) async {
+  testWidgets('one object: what is gone from the design is named before Update leaves it out', (tester) async {
+    server.features = [...server.features, kJoinFeature];
+    await show(tester, incoming: IncomingBodies(design, [BodyRef(const [], 'plate'), BodyRef(const ['a'], 'peg')], placeAs: PlaceAs.oneObject));
+    await until(tester, () => slicer.parts.length == 1);
+    expect(slicer.parts.single.source, isA<JoinedLink>());
+    server.design.remove('a|peg');
+    slicer.checkDesign();
+    await until(tester, () => key('design-news').evaluate().isNotEmpty);
+    expect(find.textContaining('Peg is no longer in '), findsOneWidget);
+    await tap(tester, find.descendant(of: key('design-news'), matching: find.text('Update')));
+    await until(tester, () => !slicer.updating && key('design-news').evaluate().isEmpty);
+    expect(key('design-leaving'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('the panel: all that are shown are ticked, a surface cannot be, and they go as separate parts at first', (tester) async {
     final session = SendSession(design, () async => [
           (ref: BodyRef(const [], 'plate'), name: 'Plate', shown: true, solid: true),
           (ref: BodyRef(const ['a'], 'peg'), name: 'Peg', shown: true, solid: true),
           (ref: BodyRef(const ['b'], 'peg'), name: 'Peg 2', shown: false, solid: true),
           (ref: BodyRef(const [], 'skin'), name: 'Skin', shown: true, solid: false),
-        ]);
+        ], canJoin: true);
     var sent = 0;
     await tester.pumpWidget(app(Scaffold(body: Stack(children: [Positioned.fill(child: SendPanel(session: session, onSend: () => sent++, onOpenSlicer: () {}, onCancel: () {}))]))));
     await tester.pump();
@@ -336,17 +353,20 @@ void main() {
     expect(find.text('Hidden'), findsOneWidget);
     expect(find.textContaining('A surface, not a solid'), findsOneWidget);
     expect(tester.widget<CheckboxListTile>(key('send-body-3')).onChanged, isNull);
-    expect(session.toSend.together, isFalse);
-    await tap(tester, key('send-together'));
-    expect(session.toSend.together, isTrue);
+    expect(session.toSend.placeAs, PlaceAs.apart);
+    await tap(tester, key('place-sideBySide'));
+    expect(session.toSend.placeAs, PlaceAs.sideBySide);
     await tap(tester, key('send-body-2'));
     expect(find.text('Send 3 parts'), findsOneWidget);
+    await tap(tester, key('place-oneObject'));
+    expect(session.toSend.placeAs, PlaceAs.oneObject);
+    expect(find.text('Send as one object'), findsOneWidget);
     await tap(tester, key('send-none'));
     expect(tester.widget<FilledButton>(key('send-ok')).onPressed, isNull);
     await tap(tester, key('send-body-1'));
     await tap(tester, key('send-ok'));
     expect(sent, 1);
-    expect(session.toSend.bodies, [BodyRef(const ['a'], 'peg')]);
+    expect((session.toSend.bodies.single, session.toSend.placeAs), (BodyRef(const ['a'], 'peg'), PlaceAs.apart));
     await tester.pumpWidget(const SizedBox());
     session.dispose();
   });

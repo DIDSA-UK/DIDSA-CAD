@@ -27,6 +27,7 @@ import 'offline/mains_power.dart';
 import 'offline/offline_profiles.dart' show kOfflineIds, whyNotOffline;
 import 'offline/offline_settings.dart' show kNotOffline;
 import 'part_placement.dart';
+import 'place_as.dart';
 import 'plate_geometry.dart';
 import 'plate_layout.dart';
 import 'plates.dart';
@@ -112,9 +113,6 @@ typedef ModelLoader = Future<LoadedModel> Function({
 
 typedef ModelReopener = Future<LoadedModel> Function(File stl, {required String name, required ModelUnit unit, required int maxDrawnTriangles});
 
-/// How a part stands to the design it was sent from: as it is there, changed since, or no longer there.
-enum DesignNews { none, newer, gone }
-
 /// What is chosen: all of it changes at once, when the server has answered for all of it.
 class _Setup {
   const _Setup({required this.printer, required this.filaments, required this.filament, required this.quality, required this.defaults}) : fromPrint = false;
@@ -150,8 +148,8 @@ typedef _Wanted = ({String printer, String? filament, String? quality});
 /// With no server, or one that does not answer.
 const String kFilesNeedServer = 'STEP, IGES and DIDSA files need a DIDSA server.';
 
-/// Which solids of a file to put on the plate, by their places in the list. [together]: side by side as they are in the file.
-typedef SolidChoice = ({List<int> chosen, bool together});
+/// Which solids of a file to put on the plate, by their places in the list, and what is to become of them when there are several.
+typedef SolidChoice = ({List<int> chosen, PlaceAs placeAs});
 
 class SlicerController extends ChangeNotifier {
   SlicerController({
@@ -1395,6 +1393,7 @@ class SlicerController extends ChangeNotifier {
   String? openingOnServer;
 
   void cancelOpening() {
+    if (_stopUpdate case final stop? when !stop.isCompleted) stop.complete();
     if (_stopOpening == null) return;
     _openTurn++;
     _endOpening();
@@ -1427,7 +1426,7 @@ class SlicerController extends ChangeNotifier {
     say('Opening $name…');
     bool over() => _disposed || turn != _openTurn;
     final models = <LoadedModel>[];
-    String? reading, problem;
+    String? reading, problem, pieces;
     File? ours;
     FileSolids? found;
     SolidChoice? choice;
@@ -1459,29 +1458,36 @@ class SlicerController extends ChangeNotifier {
         reading = await _server.addFile(file, kind, abort: stop.future);
         if (over()) return false;
         say('Reading $name on the server…');
-        found = await _awaitFile(reading, stop.future, over);
+        found = await _awaitFile(_server, reading, stop.future, over);
         if (found == null) return false;
         reading = null;
         if (found.solids.isEmpty) throw SlicerApiException(kBadAnswer);
         choice = found.solids.length == 1 && found.missing.isEmpty || askSolids == null
-            ? (chosen: [for (final (i, solid) in found.solids.indexed) if (!solid.hidden || found.solids.length == 1) i], together: false)
+            ? (chosen: [for (final (i, solid) in found.solids.indexed) if (!solid.hidden || found.solids.length == 1) i], placeAs: PlaceAs.apart)
             : await _ask(askSolids(found));
         if (over()) return false;
         left = choice == null || choice.chosen.isEmpty;
       }
       if (!left) {
         final chosen = [for (final i in choice!.chosen) (i, found!.solids[i])];
-        if (partsInAll + chosen.length > kMostInAll) throw SlicerApiException('too_many', message: 'There can be $kMostInAll parts at most. Choose fewer, or start a new print.');
-        say('Fetching ${chosen.length == 1 ? 'the part' : '${chosen.length} parts'}…');
-        for (final (i, solid) in chosen) {
-          final called = found!.solids.length == 1 ? name : (solid.name.isEmpty ? '${_stem(name)} ${i + 1}' : solid.name);
-          models.add(await _fetchModel(_server, solid.modelId, called, solid.triangles, pose: pose));
-          if (over()) return false;
-        }
+        final joined = choice.placeAs == PlaceAs.oneObject && chosen.length > 1;
+        _refuseMany(chosen.length, joined: joined, fewer: 'Choose fewer');
         // The server has them already: the one that slices, if it is that one, and as long as they stand as they do there.
-        if (identical(_api, _server) && (pose == null || !pose.yUp && !pose.mirrored)) {
-          for (final (i, (_, solid)) in chosen.indexed) {
-            models[i].modelId = solid.modelId;
+        final there = identical(_api, _server) && (pose == null || !pose.yUp && !pose.mirrored);
+        if (joined) {
+          say('Joining ${chosen.length} parts…');
+          final whole = await _joined(_server, [for (final (_, solid) in chosen) solid.modelId], _stem(name), stop.future, over, pose: pose);
+          if (whole == null) return false;
+          models.add(whole.model);
+          pieces = whole.pieces;
+          if (!there) whole.model.modelId = null;
+        } else {
+          say('Fetching ${chosen.length == 1 ? 'the part' : '${chosen.length} parts'}…');
+          for (final (i, solid) in chosen) {
+            final called = found!.solids.length == 1 ? name : (solid.name.isEmpty ? '${_stem(name)} ${i + 1}' : solid.name);
+            models.add(await _fetchModel(_server, solid.modelId, called, solid.triangles, pose: pose));
+            if (over()) return false;
+            if (there) models.last.modelId = solid.modelId;
           }
         }
       }
@@ -1506,8 +1512,9 @@ class SlicerController extends ChangeNotifier {
       _notify();
       return false;
     }
-    if (found!.leftOut > 0) partsNotice = '$name also has surfaces, or shapes with faults. They can\'t be printed, so they were left out.';
-    _addNew([for (final model in models) (model: model, source: null)], plate, together: choice!.together);
+    final notices = [if (found!.leftOut > 0) '$name also has surfaces, or shapes with faults. They can\'t be printed, so they were left out.', if (pieces != null) pieces];
+    if (notices.isNotEmpty) partsNotice = notices.join(' ');
+    _addNew([for (final model in models) (model: model, source: null)], plate, together: choice!.placeAs == PlaceAs.sideBySide);
     return true;
   }
 
@@ -1515,7 +1522,39 @@ class SlicerController extends ChangeNotifier {
     if (await file.length() > kMostFileBytes) throw SlicerApiException('too_large', message: 'It is larger than the ${kMostFileBytes ~/ (1024 * 1024)} MB a server takes.');
   }
 
+  void _refuseMany(int solids, {required bool joined, required String fewer}) {
+    if (joined && solids > kMostJoined) throw SlicerApiException('too_many', message: 'One object can be made of $kMostJoined parts at most. $fewer.');
+    if (partsInAll + (joined ? 1 : solids) > kMostInAll) throw SlicerApiException('too_many', message: 'There can be $kMostInAll parts at most. $fewer, or start a new print.');
+  }
+
+  /// One model, called [name], of all the solids that [on] has under [ids], each where it stands. [pieces]: what to say when they do not
+  /// all touch. Null when nobody waits for it any more.
+  Future<({LoadedModel model, String? pieces})?> _joined(SlicerApi on, List<String> ids, String name, Future<void> stop, bool Function() over, {ModelPose? pose}) async {
+    final joining = await on.join(ids);
+    var ended = false;
+    try {
+      final made = over() ? null : await _awaitFile(on, joining, stop, over);
+      ended = made != null;
+      if (made == null) return null;
+      if (made.solids.length != 1) throw SlicerApiException(kBadAnswer);
+      final whole = made.solids.single, model = await _fetchModel(on, whole.modelId, name, whole.triangles, pose: pose);
+      if (over()) {
+        _discard(model);
+        return null;
+      }
+      return (
+        model: model..modelId = whole.modelId,
+        pieces: made.pieces > 1 ? '$name is in ${made.pieces} pieces that do not touch each other. Each has to stand on the plate or on supports.' : null,
+      );
+    } finally {
+      if (!ended) unawaited(on.deleteFile(joining).then((_) {}, onError: (_) {}));
+    }
+  }
+
   static String _stem(String name) => name.contains('.') ? name.substring(0, name.lastIndexOf('.')) : name;
+
+  /// Whether the server that read the file last can make one object of its solids.
+  bool joinsFiles = false;
 
   /// Throws, in words, when there is no server that reads files.
   Future<void> _findFileServer() async {
@@ -1526,16 +1565,17 @@ class SlicerController extends ChangeNotifier {
     } on SlicerApiException catch (e) {
       throw SlicerApiException(e.code, message: '$kFilesNeedServer ${e.message}');
     }
+    joinsFiles = can.contains(kJoinFeature);
     if (!can.contains(kFilesFeature)) throw SlicerApiException(kNoSlicer, message: 'STEP, IGES and DIDSA files need a newer DIDSA server than this one. Update the server first.');
   }
 
   /// The server may take minutes, and a phone may lose it for a while. Null when nobody waits for it any more.
-  Future<FileSolids?> _awaitFile(String id, Future<void> stop, bool Function() over) async {
+  Future<FileSolids?> _awaitFile(SlicerApi on, String id, Future<void> stop, bool Function() over) async {
     final lost = Stopwatch();
     var misses = 0;
     while (true) {
       try {
-        final found = await _server.file(id);
+        final found = await on.file(id);
         if (found != null || over()) return over() ? null : found;
         misses = 0;
         lost
@@ -1554,7 +1594,7 @@ class SlicerController extends ChangeNotifier {
 
   /// Puts new parts on the plate that was shown when they were asked for, as one undo step: each in free space, the largest first, or [together], side by side as they are in
   /// their own numbers.
-  void _addNew(List<({LoadedModel model, DesignLink? source})> found, int plate, {bool together = false}) {
+  void _addNew(List<({LoadedModel model, DesignSource? source})> found, int plate, {bool together = false}) {
     _models.addAll([for (final one in found) one.model]);
     opening = false;
     // An arrangement still being worked out is of the plate without these parts.
@@ -2665,46 +2705,64 @@ class SlicerController extends ChangeNotifier {
   /// Whether this server can turn a body of a design into a part, and give its shape back.
   bool get takesDesigns => offline == null && _features.contains(kSendFeature) && _features.contains(kModelFilesFeature);
 
-  /// Puts bodies of the open design on the plate shown, each a part of its own. False when it could not: [openProblem] says why.
-  Future<bool> addFromDesign(OpenDesign design, List<BodyRef> bodies, {bool together = false}) async {
+  /// Puts bodies of the open design on the plate shown. False when it could not: [openProblem] says why.
+  Future<bool> addFromDesign(OpenDesign design, List<BodyRef> bodies, {PlaceAs placeAs = PlaceAs.apart}) async {
     if (printer == null || bodies.isEmpty) return false;
-    final turn = ++_openTurn, plate = _plate.id;
+    _endOpening();
+    final turn = ++_openTurn, plate = _plate.id, joined = placeAs == PlaceAs.oneObject && bodies.length > 1;
+    bool over() => _disposed || turn != _openTurn;
     opening = true;
     openProblem = null;
     _notify();
-    final found = <({LoadedModel model, DesignLink? source})>[];
+    final found = <({LoadedModel model, DesignSource? source})>[];
     void drop() {
       for (final one in found) {
         _discard(one.model);
       }
     }
 
-    String? wrong;
+    String? wrong, pieces;
     try {
       if (offline case final e?) throw e;
       if (!takesDesigns) throw SlicerApiException(kNoSlicer, message: 'This server is too old to take parts from a design. Update it.');
-      if (partsInAll + bodies.length > kMostInAll) throw SlicerApiException('too_many', message: 'There can be $kMostInAll parts at most. Send fewer, or start a new print.');
-      final made = await api.designModels(design, bodies);
-      for (final one in made) {
-        if (_disposed || turn != _openTurn) {
-          drop();
-          return false;
-        }
-        found.add((model: await _fetchBody(one), source: one.linkTo(design)));
+      _refuseMany(bodies.length, joined: joined, fewer: 'Send fewer');
+      if (joined) {
+        if (!_features.contains(kJoinFeature)) throw SlicerApiException(kNoSlicer, message: kJoinNeedsUpdate);
+        _stopOpening = Completer<void>();
+        openingOnServer = 'Joining ${bodies.length} parts…';
+        _notify();
       }
-      _heard(design, _fingerprints(made));
+      final made = await api.designModels(design, bodies);
+      if (joined) {
+        final whole = over() ? null : await _joined(api, [for (final one in made) one.modelId], design.name.isEmpty ? 'Assembly' : design.name, _stopOpening!.future, over);
+        if (whole == null) return false;
+        found.add((model: whole.model, source: JoinedLink(design: design.token, file: design.file, of: [for (final one in made) one.joined])));
+        pieces = whole.pieces;
+      } else {
+        for (final one in made) {
+          if (over()) {
+            drop();
+            return false;
+          }
+          found.add((model: await _fetchBody(one), source: one.linkTo(design)));
+        }
+      }
+      _heard(design, _states(made));
     } catch (e) {
       wrong = e is FormatException ? e.message : (e is FileSystemException ? "This device couldn't keep the file: ${e.osError?.message ?? e.message}." : '$e');
     }
-    if (_disposed || turn != _openTurn || wrong != null) {
+    if (over() || wrong != null) {
       drop();
-      if (_disposed || turn != _openTurn) return false;
+      if (over()) return false;
+      _endOpening();
       opening = false;
       openProblem = "Couldn't get ${bodies.length == 1 ? 'the part' : 'the parts'} from the design. $wrong";
       _notify();
       return false;
     }
-    _addNew(found, plate, together: together);
+    _endOpening();
+    if (pieces != null) partsNotice = pieces;
+    _addNew(found, plate, together: placeAs == PlaceAs.sideBySide);
     return true;
   }
 
@@ -2732,14 +2790,14 @@ class SlicerController extends ChangeNotifier {
     }
   }
 
-  /// The design [_shapes] is about, and the shape each of its bodies has there: null for one that has gone. Only of those asked for.
+  /// The design [_shapes] is about, and how each of its bodies is there: null for one that has gone. Only of those asked for.
   OpenDesign? _design;
-  final Map<BodyRef, String?> _shapes = {};
+  final Map<BodyRef, BodyState?> _shapes = {};
   int _designTurn = 0;
   final Duration _designPause;
   Stopwatch? _sinceCheck;
 
-  void _heard(OpenDesign design, Map<BodyRef, String> made, {Iterable<BodyRef> gone = const []}) {
+  void _heard(OpenDesign design, Map<BodyRef, BodyState> made, {Iterable<BodyRef> gone = const []}) {
     if (_design != design) {
       _shapes.clear();
       _knownGone.clear();
@@ -2751,15 +2809,20 @@ class SlicerController extends ChangeNotifier {
     }
   }
 
-  static Map<BodyRef, String> _fingerprints(List<DesignModel> made) => {for (final one in made) one.body: one.fingerprint};
+  static Map<BodyRef, BodyState> _states(List<DesignModel> made) => {for (final one in made) one.body: one.state};
 
   DesignNews newsOf(PlatePart part) {
     final source = part.source;
     // Without the server nobody can say whether it still is so, nor fetch the new one.
-    if (source == null || !takesDesigns || _design?.made(source) != true || !_shapes.containsKey(source.body)) return DesignNews.none;
-    final now = _shapes[source.body];
-    return now == null ? DesignNews.gone : (now == source.fingerprint ? DesignNews.none : DesignNews.newer);
+    if (source == null || !takesDesigns || _design?.made(source) != true || !source.bodies.every(_shapes.containsKey)) return DesignNews.none;
+    return source.newsFrom(_shapes);
   }
+
+  /// The bodies of [part], if it is one object of several, that are no longer in the design: its Update leaves them out.
+  List<String> goneFrom(PlatePart part) => switch (part.source) {
+        final JoinedLink source when newsOf(part) == DesignNews.newer => source.goneFrom(_shapes),
+        _ => const [],
+      };
 
   /// On every plate.
   List<PlatePart> partsWith(DesignNews news) => [for (final part in _allParts) if (newsOf(part) == news) part];
@@ -2768,10 +2831,10 @@ class SlicerController extends ChangeNotifier {
   final Set<BodyRef> _knownGone = {};
 
   /// Parts whose body is no longer in the design, until the user has seen it.
-  List<PlatePart> get newlyGone => [for (final part in partsWith(DesignNews.gone)) if (!_knownGone.contains(part.source!.body)) part];
+  List<PlatePart> get newlyGone => [for (final part in partsWith(DesignNews.gone)) if (!part.source!.bodies.every(_knownGone.contains)) part];
 
   void dropGone() {
-    _knownGone.addAll([for (final part in partsWith(DesignNews.gone)) part.source!.body]);
+    _knownGone.addAll([for (final part in partsWith(DesignNews.gone)) ...part.source!.bodies]);
     _notify();
   }
 
@@ -2793,13 +2856,13 @@ class SlicerController extends ChangeNotifier {
     if (design == null || !takesDesigns) return;
     _sinceCheck = Stopwatch()..start();
     try {
-      final bodies = {for (final part in _allParts) if (part.source case final s? when design.made(s)) s.body}.toList();
+      final bodies = {for (final part in _allParts) if (part.source case final s? when design.made(s)) ...s.bodies}.toList();
       final (made, gone) = await _askDesign((left) async {
-        final prints = await api.designFingerprints(design, left);
-        return [for (final (i, body) in left.indexed) (body, prints[i])];
+        final states = await api.designStates(design, left);
+        return [for (final (i, body) in left.indexed) (body, states[i])];
       }, bodies);
       if (_disposed || turn != _designTurn || OpenDesign.current != design) return;
-      _heard(design, {for (final (body, fingerprint) in made) body: fingerprint}, gone: gone);
+      _heard(design, {for (final (body, state) in made) body: state}, gone: gone);
       _notify();
     } on SlicerApiException {
       // It is only an offer: the next look may do better.
@@ -2826,56 +2889,86 @@ class SlicerController extends ChangeNotifier {
   /// Newer models are being fetched.
   bool updating = false;
 
-  /// Swaps the parts that changed in the design, or only those of the same body as [only], for what they are there now. Each keeps its
-  /// place, its turn, its size, the way up it stands, and its copies. One undo step.
+  /// Ends the wait for bodies to be joined again. The parts are then left as they are.
+  Completer<void>? _stopUpdate;
+
+  /// Whether [cancelOpening] ends what [updateFromDesign] does.
+  bool get updateCanStop => updating && _stopUpdate != null;
+
+  /// Swaps the parts that changed in the design, or only those that are the same in it as [only], for what they are there now. Each keeps
+  /// its place, its turn, its size, the way up it stands, and its copies. One undo step.
   Future<void> updateFromDesign([PlatePart? only]) async {
     final design = _designHere;
-    final wanted = {for (final part in partsWith(DesignNews.newer)) if (only == null || part.source!.body == only.source?.body) part.source!.body};
+    // One of each: copies are the same.
+    final wanted = {for (final part in partsWith(DesignNews.newer)) if (only == null || part.source!.subject == only.source?.subject) part.source!.subject: part.source!};
     if (design == null || wanted.isEmpty || !canEdit || saving || opening) return;
+    final stop = Completer<void>();
+    bool over() => _disposed || stop.isCompleted;
     updating = true;
+    if (wanted.values.any((source) => source is JoinedLink)) _stopUpdate = stop;
     toolProblem = null;
     _notify();
-    final models = <BodyRef, (DesignModel, LoadedModel)>{};
-    // By how each part stood and what it was made of: copies must go on sharing one footprint.
-    final feet = <(Footprint, Turn3), (Turn3, Footprint)>{};
+    final swaps = <String, ({DesignSource source, LoadedModel model, String? pieces})>{};
+    // By how each part stood and how what it was made of was turned: copies must go on sharing one footprint.
+    final feet = <(Footprint, String), (Turn3, Footprint)>{};
+    var now = <BodyRef, BodyState?>{};
+    bool swapped(PlatePart part) => design.made(part.source) && swaps.containsKey(part.source!.subject) && part.source!.newsFrom(now) == DesignNews.newer;
     String? wrong;
     try {
-      final (made, gone) = await _askDesign((left) => api.designModels(design, left), wanted.toList());
-      _heard(design, _fingerprints(made), gone: gone);
-      for (final one in made) {
-        if (_disposed) break;
-        final model = await _fetchBody(one);
-        models[one.body] = (one, model);
-        for (final part in _allParts.toList()) {
-          final source = part.source, at = part.placement;
-          if (source == null || !design.made(source) || source.body != one.body || feet.containsKey((at.foot, source.turn))) continue;
-          final tilt = tiltAfter(at, source.turn, one.turn);
-          feet[(at.foot, source.turn)] = (tilt, await model.footprint(tilt, like: at));
+      final (made, gone) = await _askDesign((left) => api.designModels(design, left), {for (final source in wanted.values) ...source.bodies}.toList());
+      now = {..._states(made), for (final body in gone) body: null};
+      _heard(design, _states(made), gone: gone);
+      final by = {for (final one in made) one.body: one};
+      for (final MapEntry(key: subject, value: source) in wanted.entries) {
+        if (over()) break;
+        final left = [for (final body in source.bodies) if (by[body] case final one?) one];
+        if (left.isEmpty) continue;
+        switch (source) {
+          case DesignLink():
+            swaps[subject] = (source: left.single.linkTo(design), model: await _fetchBody(left.single), pieces: null);
+          case JoinedLink():
+            final link = JoinedLink(design: design.token, file: design.file, of: [for (final one in left) one.joined]);
+            if (left.length == 1) {
+              swaps[subject] = (source: link, model: await _fetchBody(left.single), pieces: null);
+              break;
+            }
+            final name = _allParts.firstWhere((part) => design.made(part.source) && part.source!.subject == subject).model.name;
+            final whole = await _joined(api, [for (final one in left) one.modelId], name, stop.future, over);
+            if (whole != null) swaps[subject] = (source: link, model: whole.model, pieces: whole.pieces);
+        }
+        for (final part in _allParts.where(swapped).toList()) {
+          final source = part.source!, at = part.placement, key = (at.foot, source.standing);
+          if (source.subject != subject || feet.containsKey(key)) continue;
+          final swap = swaps[subject]!;
+          final (before, after) = turnedBetween(source, swap.source);
+          final tilt = tiltAfter(at, before, after);
+          feet[key] = (tilt, await swap.model.footprint(tilt, like: at));
         }
       }
     } catch (e) {
       wrong = "Couldn't update from the design. ${e is FormatException ? e.message : e}";
     }
+    _stopUpdate = null;
     if (_disposed) return;
     updating = false;
-    if (wrong != null) {
-      for (final (_, model) in models.values) {
-        _discard(model);
+    if (wrong != null || stop.isCompleted) {
+      for (final swap in swaps.values) {
+        _discard(swap.model);
       }
-      toolProblem = wrong;
+      if (!stop.isCompleted) toolProblem = wrong;
       return _notify();
     }
-    _models.addAll([for (final (_, model) in models.values) model]);
+    _models.addAll([for (final swap in swaps.values) swap.model]);
+    final pieces = [for (final swap in swaps.values) if (swap.pieces case final said?) said];
+    if (pieces.isNotEmpty) partsNotice = pieces.join(' ');
     final changed = <PlatePart>[], fitted = {for (final part in _allParts) if (part.problem == null) part};
     _change(() {
-      for (final part in _allParts) {
-        final source = part.source;
-        if (source == null || !design.made(source)) continue;
-        final now = models[source.body], stands = feet[(part.placement.foot, source.turn)];
-        if (now == null || stands == null || now.$1.fingerprint == source.fingerprint) continue;
+      for (final part in _allParts.where(swapped).toList()) {
+        final swap = swaps[part.source!.subject]!, stands = feet[(part.placement.foot, part.source!.standing)];
+        if (stands == null) continue;
         part
-          ..model = now.$2
-          ..source = now.$1.linkTo(design)
+          ..model = swap.model
+          ..source = swap.source
           ..placement = part.placement.tipped(stands.$1, stands.$2);
         changed.add(part);
       }
