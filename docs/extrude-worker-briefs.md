@@ -15,6 +15,7 @@ Written 24 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/extrud
 | **E** | VR: the same, and profile picking | Mid-tier, high | The backend's answer is settled | DIDSA-VR (DIDSA-CAD to run the backend) | B merged | Merged, DIDSA-VR PR #137 |
 | **F1** | Brief F part 1: fixes from the whole-plan review | Strongest, high | What the server saves, and Cancel in `part_screen.dart` | Both | The review merged | PRs open: DIDSA-CAD and DIDSA-VR `claude/vr-extrude-f1-fixes` |
 | **F2** | Brief F part 2: the direction pick on the phone | Strongest, high | A new pick inside `part_screen.dart` | DIDSA-CAD | F1 merged | Not started |
+| **G** | VR: an edge as the direction | Mid-tier, high | One more kind of target in a pick that exists | DIDSA-VR | F1 merged | Not started |
 
 C, D and E can run side by side. C does not touch `client/lib/ai/`; D does not touch `part_screen.dart` or any panel. Both add to `document_api_client.dart`: **C owns the new parameters; if D merges first, D adds only what it needs, with the
 names below, and C keeps them.**
@@ -273,10 +274,31 @@ Cancel restores what was there; a server without the new features shows today's 
 
 **Say what you could not verify:** picking on a phone.
 
+## Brief G. VR: an edge as the direction
+
+**Goal.** Direction in VR's Extrude also takes a straight edge of a body (the owner's decision, 24 Dec 2026). Can run beside F2. **Not yours:** the backend, Sweep's path.
+
+**Read:** "Facts" and "Agreed" above; DIDSA-VR `tests/README.md`.
+
+**Where** (DIDSA-VR `scripts/design_table/`): `extrude_picks.gd` (`start`, `hover`, `pick`, `_pick_along`, and `_pick_end` with `_roll_back`: the pick to follow for anything on a body), `table_editor.gd` (`_hover_edges`, `_toggle_edge`, `edge_refs`), `features/extrude_tool.gd` (`_along_text`).
+
+**Build**
+1. While "along" is picked, the laser also finds body edges. The nearest of line, axis and edge lights up, and the trigger takes it as `direction_ref: {"edge_ref": ...}`.
+2. In an edit, and once a preview is there, the part is shown as it was before this Extrude, as for the end face, because the server numbers the edges that way. Without that, edges are not offered; lines and axes still are.
+3. A curved edge is not taken, and the status line says so. An edge, plane or line later in the tree is not offered (F1's rule).
+4. The status text names the three kinds. An edge that came from the phone is kept as now.
+5. `docs/status.md`, the changelog.
+
+**Tests:** headless in `design_table_extrude_options.gd` (edge picked, curved refused, edit rolled back, line and axis as before); `e2e_extrude_options.gd`: along a slanted edge, with the right volume.
+
+**Done when:** `tests/ci.sh` and that e2e test have no failures.
+
+**Say what you could not verify:** aiming at an edge on a headset.
+
 ## Not yet briefed
 
 
-- Nothing. The whole-plan review is done (below). Its fixes are brief F, part 1. Picking an **edge** as the direction in VR is in no brief.
+- Nothing. The whole-plan review is done (below). Its fixes are brief F, part 1. Picking an edge as the direction in VR: the owner wants it (24 Dec 2026), brief G.
 
 ## Hand-over
 
