@@ -33,11 +33,13 @@ class _SolidsDialogState extends State<_SolidsDialog> {
     final small = TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant), missing = widget.found.missing;
     return AlertDialog(
       key: const ValueKey('solids-dialog'),
+      scrollable: true,
       title: const Text('Which parts to print?'),
       content: SizedBox(
         width: 420,
-        child: ListView(
-          shrinkWrap: true,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (missing.isNotEmpty)
               Padding(
@@ -106,19 +108,18 @@ Future<List<PickedModel>?> showMissingFilesDialog(BuildContext context, List<Str
       builder: (context) => AlertDialog(
         key: const ValueKey('missing-dialog'),
         title: const Text('This assembly needs other files'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('These were not found beside it, or in the project you used last:'),
-              const SizedBox(height: 8),
-              for (final name in missing.take(20)) Text(name),
-              if (missing.length > 20) Text('and ${missing.length - 20} more'),
-              const SizedBox(height: 8),
-              const Text('Choose them, several at once if you can. Without them, their parts are left out.'),
-            ],
-          ),
+        scrollable: true,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('These were not found beside it, or in the project you used last:'),
+            const SizedBox(height: 8),
+            for (final name in missing.take(20)) Text(name),
+            if (missing.length > 20) Text('and ${missing.length - 20} more'),
+            const SizedBox(height: 8),
+            const Text('Choose them, several at once if you can. Without them, their parts are left out.'),
+          ],
         ),
         actions: [
           TextButton(key: const ValueKey('missing-cancel'), onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),

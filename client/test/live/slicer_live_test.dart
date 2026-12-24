@@ -13,10 +13,13 @@ import 'dart:typed_data';
 
 import 'package:didsa_cad_client/api/document_api_client.dart';
 import 'package:didsa_cad_client/config.dart';
+import 'package:didsa_cad_client/mesh_viewer/mesh_data.dart' show MeshUpAxis;
+import 'package:didsa_cad_client/mesh_viewer/send_mesh.dart';
 import 'package:didsa_cad_client/slicer/ai_about_print.dart';
 import 'package:didsa_cad_client/slicer/ai_answer.dart';
 import 'package:didsa_cad_client/slicer/design_link.dart';
 import 'package:didsa_cad_client/slicer/gcode_layers.dart';
+import 'package:didsa_cad_client/slicer/incoming.dart';
 import 'package:didsa_cad_client/slicer/my_profiles.dart';
 import 'package:didsa_cad_client/slicer/part_placement.dart';
 import 'package:didsa_cad_client/slicer/plate_geometry.dart';
@@ -164,34 +167,37 @@ void main() {
     expect(strict[-0.3]! + strict[-8.0]!, lessThan(tries / 25));
   }, skip: _skip, timeout: const Timeout(Duration(minutes: 10)));
 
+  /// To the design that is open on this device.
+  Future<Map<String, dynamic>> post(String path, Map<String, Object?> body, {String method = 'POST'}) async {
+    final request = http.Request(method, Uri.parse('$_server$path'))
+      ..headers.addAll({'X-API-Key': _key, 'X-Document-Session': ApiConfig.sessionId, 'Content-Type': 'application/json'})
+      ..body = jsonEncode(body);
+    final answer = await http.Response.fromStream(await client.send(request));
+    expect(answer.statusCode, inInclusiveRange(200, 299), reason: '$path: ${answer.body}');
+    return jsonDecode(answer.body) as Map<String, dynamic>;
+  }
+
+  Future<String> pull(String part, Object? sketch, double height) async => (await post('/document/parts/$part/extrude-features', {
+        'sketch_feature_id': sketch,
+        'extrude_type': 'boss',
+        'start_distance': 0.0,
+        'end_distance': height,
+        'target_body_ids': <String>[],
+      }))['id'] as String;
+
+  /// A box drawn as a user draws it. Its extrusion's id.
+  Future<String> box(String part, double x, double y, double z) async {
+    final sketch = await post('/document/parts/$part/features/sketch', {'plane': 'XY'}), at = '/sketch/sketches/${sketch['sketch_id']}';
+    final corners = [for (final (a, b) in [(0.0, 0.0), (x, 0.0), (x, y), (0.0, y)]) (await post('$at/points', {'x': a, 'y': b}))['id']];
+    for (var i = 0; i < 4; i++) {
+      await post('$at/lines', {'start_point_id': corners[i], 'end_point_id': corners[(i + 1) % 4]});
+    }
+    return pull(part, sketch['id'], z);
+  }
+
   test('two bodies of an assembly to the plate, one edited and updated in place, and all of it back after a restart, also with no server', () async {
     SharedPreferences.setMockInitialValues({'server_url': _server!, 'api_key': _key});
     await ApiConfig.load();
-    Future<Map<String, dynamic>> post(String path, Map<String, Object?> body, {String method = 'POST'}) async {
-      final request = http.Request(method, Uri.parse('$_server$path'))
-        ..headers.addAll({'X-API-Key': _key, 'X-Document-Session': ApiConfig.sessionId, 'Content-Type': 'application/json'})
-        ..body = jsonEncode(body);
-      final answer = await http.Response.fromStream(await client.send(request));
-      expect(answer.statusCode, inInclusiveRange(200, 299), reason: '$path: ${answer.body}');
-      return jsonDecode(answer.body) as Map<String, dynamic>;
-    }
-
-    /// A box drawn as a user draws it. Its extrusion's id.
-    Future<String> box(String part, double x, double y, double z) async {
-      final sketch = await post('/document/parts/$part/features/sketch', {'plane': 'XY'}), at = '/sketch/sketches/${sketch['sketch_id']}';
-      final corners = [for (final (a, b) in [(0.0, 0.0), (x, 0.0), (x, y), (0.0, y)]) (await post('$at/points', {'x': a, 'y': b}))['id']];
-      for (var i = 0; i < 4; i++) {
-        await post('$at/lines', {'start_point_id': corners[i], 'end_point_id': corners[(i + 1) % 4]});
-      }
-      return (await post('/document/parts/$part/extrude-features', {
-        'sketch_feature_id': sketch['id'],
-        'extrude_type': 'boss',
-        'start_distance': 0.0,
-        'end_distance': z,
-        'target_body_ids': <String>[],
-      }))['id'] as String;
-    }
-
     final root = (await post('/document/parts', {'name': 'Rack'}))['id'] as String, peg = (await post('/document/parts', {'name': 'Peg'}))['id'] as String;
     await box(root, 60, 40, 5);
     final pegBoss = await box(peg, 12, 8, 30);
@@ -261,6 +267,88 @@ void main() {
     } finally {
       OpenDesign.current = null;
       cad.close();
+      slicer.dispose();
+      await Future<void>.delayed(const Duration(seconds: 1));
+      if (folder.existsSync()) folder.deleteSync(recursive: true);
+    }
+  }, skip: _skip, timeout: const Timeout(Duration(minutes: 5)));
+
+  test('a cylinder from a STEP file, both ways in, and a part from a .didsa file: true, to checked G-code, and the design that is open stays as it is', () async {
+    SharedPreferences.setMockInitialValues({'server_url': _server!, 'api_key': _key});
+    await ApiConfig.load();
+    Future<String> get(String path) async =>
+        (await client.get(Uri.parse('$_server$path'), headers: {'X-API-Key': _key, 'X-Document-Session': ApiConfig.sessionId})).body;
+
+    final folder = Directory.systemTemp.createTempSync('slicer-live-');
+    final slicer = SlicerController(api: SlicerApi(), temporaryFolder: () async => folder, pause: const Duration(hours: 1));
+    try {
+      // A cylinder 20 mm across and 30 high, and a plate, both made here and saved as files.
+      final round = (await post('/document/parts', {'name': 'Round'}))['id'] as String;
+      final sketch = await post('/document/parts/$round/features/sketch', {'plane': 'XY'}), at = '/sketch/sketches/${sketch['sketch_id']}';
+      final middle = (await post('$at/points', {'x': 0.0, 'y': 0.0}))['id'];
+      await post('$at/circles', {'center_point_id': middle, 'radius': 10.0});
+      await pull(round, sketch['id'], 30);
+      final step = File('${folder.path}/round.step')..writeAsStringSync(await get('/document/parts/$round/export/step'));
+      final plate = (await post('/document/parts', {'name': 'Plate'}))['id'] as String;
+      await box(plate, 40, 25, 5);
+      final didsa = File('${folder.path}/plate.didsa')..writeAsStringSync(await get('/document/export/native?part_id=$plate'));
+      final before = jsonDecode(await get('/document/export/native'));
+
+      /// How far the wall is from a true cylinder of 10 mm, at its corners and half way between them. [along]: which way it lies.
+      double off(PlatePart part, int along) {
+        final p = stlPieces(part.model.stl).expand((piece) => piece).toList(), across = [0, 1, 2]..remove(along);
+        final centre = [for (final k in across) () {
+          final all = [for (var i = k; i < p.length; i += 3) p[i]];
+          return (all.reduce(math.min) + all.reduce(math.max)) / 2;
+        }()];
+        var worst = 0.0, walls = 0;
+        for (var t = 0; t < p.length; t += 9) {
+          final heights = {for (var i = 0; i < 9; i += 3) p[t + i + along].toStringAsFixed(3)};
+          if (heights.length == 1) continue; // an end
+          walls++;
+          for (var i = 0; i < 9; i += 3) {
+            final j = (i + 3) % 9;
+            double r(double Function(int k) of) => math.sqrt(math.pow(of(0) - centre[0], 2) + math.pow(of(1) - centre[1], 2));
+            worst = [worst, (r((k) => p[t + i + across[k]]) - 10).abs(), (r((k) => (p[t + i + across[k]] + p[t + j + across[k]]) / 2) - 10).abs()].reduce(math.max);
+          }
+        }
+        expect(walls, greaterThan(20));
+        return worst;
+      }
+
+      await slicer.start();
+      Future<PlatePart> open(File file, String extension, {ModelPose? pose}) async {
+        final name = file.uri.pathSegments.last;
+        expect(
+          await slicer.openFile(path: file.path, name: name, extension: extension, pose: pose, askUnit: (_) => fail('it says so itself'), askSolids: (_) => fail('there is one'), askMissing: (all) => fail('$all')),
+          isTrue,
+          reason: slicer.openProblem,
+        );
+        return slicer.parts.last;
+      }
+
+      final standing = await open(step, 'step');
+      expect([standing.model.size.x, standing.model.size.z], [closeTo(20, 0.03), closeTo(30, 1e-3)]);
+      final shown = ShownFile(step.path, 'round.step', 'step').incoming(MeshUpAxis.y, true) as IncomingFile;
+      final lying = await open(step, shown.extension, pose: shown.pose);
+      expect([lying.model.size.y, lying.model.size.z], [closeTo(30, 1e-3), closeTo(20, 0.03)]);
+      final worst = [off(standing, 2), off(lying, 1)];
+      // ignore: avoid_print
+      print('a cylinder of 20 mm from STEP is off by at most $worst mm');
+      expect(worst, everyElement(lessThan(0.03)));
+
+      final flat = await open(didsa, 'didsa');
+      expect([flat.model.size.x, flat.model.size.y, flat.model.size.z], [closeTo(40, 1e-3), closeTo(25, 1e-3), closeTo(5, 1e-3)]);
+      expect(jsonDecode(await get('/document/export/native')), before);
+
+      expect(slicer.misplaced, isEmpty);
+      await slicer.slice();
+      expect(slicer.sliceProblem, isNull, reason: slicer.sliceProblem?.message);
+      expect(slicer.canSave, isTrue);
+      expect((await slicer.fetchFile())!.lengthSync(), greaterThan(100000));
+      // ignore: avoid_print
+      print('sliced: ${slicer.result!.seconds.round()} s, ${slicer.result!.grams} g');
+    } finally {
       slicer.dispose();
       await Future<void>.delayed(const Duration(seconds: 1));
       if (folder.existsSync()) folder.deleteSync(recursive: true);

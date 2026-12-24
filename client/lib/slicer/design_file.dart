@@ -19,9 +19,9 @@ import '../storage/storage_service.dart';
 typedef GatheredDesign = ({String json, List<String> missing});
 
 /// Looks for the other files among [more] first, then beside [path] and in the folders above it, and then in the project that was used last
-/// ([project]): an assembly names its files from the project's folder.
+/// ([project]): an assembly names its files from the project's folder. One of [more] may have come from anywhere, so its name is enough.
 Future<GatheredDesign> gatherDesign(String path, String name, {List<({String path, String name})> more = const [], StorageService? project}) async {
-  final storage = _Gathered({for (final one in more) one.name: one.path, name: path}, p.dirname(p.absolute(path)), project);
+  final storage = _Gathered(name, {for (final one in more) one.name: one.path, name: path}, p.dirname(p.absolute(path)), project);
   final ComposedAssemblyGraph composed;
   try {
     composed = await AssemblyGraphComposer(storageService: storage, fileCache: _NoCache()).compose(_Gathered.root, name, acceptLikely: true);
@@ -52,17 +52,21 @@ class _NoCache extends FileCache {
 
 /// The files as if they were one folder. It can only be read.
 class _Gathered implements StorageService {
-  _Gathered(this._given, this._folder, this._project);
+  _Gathered(this._own, this._given, this._folder, this._project);
 
   static const DesktopProjectRoot root = DesktopProjectRoot('');
 
   /// How far above the file the project's folder may be.
   static const int _mostFolders = 8;
 
+  final String _own;
   final Map<String, String> _given;
   final String _folder;
   final StorageService? _project;
   Future<ProjectRoot?>? _projectRoot;
+
+  /// Which file of the assembly a given one was used for by its name alone. A second one of that name, in another folder, is not it.
+  final Map<String, String> _byName = {};
 
   @override
   Future<FileHandle?> resolve(ProjectRoot root, String relativePath) async {
@@ -77,14 +81,19 @@ class _Gathered implements StorageService {
       if (above == folder) break;
       folder = above;
     }
-    final project = _project;
-    if (project == null) return null;
-    try {
-      final used = await (_projectRoot ??= project.lastUsedProjectRoot());
-      return used == null ? null : await project.resolve(used, relativePath);
-    } catch (_) {
-      return null; // it is only one more place to look
+    if (_project case final project?) {
+      try {
+        final used = await (_projectRoot ??= project.lastUsedProjectRoot());
+        if (used != null) {
+          if (await project.resolve(used, relativePath) case final there?) return there;
+        }
+      } catch (_) {} // it is only one more place to look
     }
+    final name = relativePath.split(RegExp(r'[/\\]')).last;
+    return switch (_given[name]) {
+      final path? when name != _own && _byName.putIfAbsent(name, () => relativePath) == relativePath => found(path),
+      _ => null,
+    };
   }
 
   @override
