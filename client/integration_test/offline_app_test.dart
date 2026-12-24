@@ -6,16 +6,17 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:cross_file/cross_file.dart';
 import 'package:didsa_cad_client/config.dart';
 import 'package:didsa_cad_client/main.dart';
 import 'package:didsa_cad_client/slicer/offline/gcode_safety.dart';
 import 'package:didsa_cad_client/slicer/offline/offline_profiles.dart';
+import 'package:didsa_cad_client/slicer/offline/offline_settings.dart';
 import 'package:didsa_cad_client/slicer/saved_prints.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:share_plus/share_plus.dart' show XFile;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../test/slicer_offline_shapes.dart';
@@ -56,7 +57,7 @@ void main() {
     await until('the empty plate', () => key('open-first-part').evaluate().isNotEmpty);
     expect(tester.widget<Text>(key('which-slicer')).data, 'Offline slicer');
     await tap(key('open-first-part'));
-    await until('the result', () => key('offline-note').evaluate().isNotEmpty && tester.widget<FilledButton>(key('save').first).onPressed != null);
+    await until('the result', () => key('offline-note').evaluate().isNotEmpty && tester.widget<ButtonStyleButton>(key('save').first).onPressed != null);
     print('WEBVIEW ${Platform.operatingSystem}: from the tile to the result ${watch.elapsedMilliseconds} ms'); // ignore: avoid_print
     await tap(key('save').first);
     await until('the file', () => key('after-save').evaluate().isNotEmpty);
@@ -65,6 +66,7 @@ void main() {
     expect(dialogs.name, endsWith('.gcode'));
     final text = utf8.decode(dialogs.saved!);
     final printer = offlinePrinter(kOfflineEnder)!;
+    final usual = OfflineSettings.check(const {}, offlineDefaults(printer, kOfflineFilaments.first, 'offline-standard'), printer);
     // What is saved passes the app's check once more, on its own.
     checkGcode(
       const LineSplitter().convert(text),
@@ -77,6 +79,8 @@ void main() {
         speedMmS: printer.maxSpeedMmS!,
         accelerationMmS2: printer.maxAccelerationMmS2!,
         nozzleMm: printer.nozzleMm,
+        retractionMm: usual.number('retraction_mm'),
+        retractionSpeedMmS: usual.number('retraction_speed_mm_s'),
       ),
     );
     if (Platform.environment['DIDSA_KEEP'] case final keep?) File('$keep/${dialogs.name}').writeAsStringSync(text);

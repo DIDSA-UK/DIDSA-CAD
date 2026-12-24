@@ -194,6 +194,15 @@ out lumpy in the first print; damp filament or this speed, not known which.
 - **Tips and edges thinner than a line are left out,** as every slicer does, and a note says how much. A part that would be missing altogether, or on some layers, is refused.
 - **To change the engine:** `tools/offline_engine/build.mjs`; it stops at any licence it does not know. CI rebuilds it and compares.
 
+**Built by F2,** 24 Dec 2026, for the review of the whole plan:
+
+- **One interface, two slicers:** `OfflineSlicerApi implements SlicerApi` (`client/lib/slicer/offline/offline_api.dart`), so `SliceRunner`, `SliceAhead`, `trySettings()` and the forms are the same for both. It keeps the queue: one run at a time, first what somebody waits for. `SlicerController(offlineApi:)` left out means "server only", as in the older tests.
+- **`onDevice` says which one works.** Only `_switchTo` changes it: it stops every run, drops every result and forgets the server's model ids. It happens by itself only when the screen starts and nothing is sliced; otherwise `offersDevice` (server gone) or `serverIsBack` puts a button on the screen.
+- **Never swapped:** a printer the app does not have is `kOnlyOnServer` in `offline` (with a plate) or in `setupProblem` (without). `lostWith(printer)` names the settings that would go, before they go. The offline choice is remembered apart from the server's.
+- **Slicing ahead** without a server is only the stop chosen; on a PC on mains power (`mains_power.dart`), and when it was quick, the others too.
+- **Ask an AI is shown offline:** it needed nothing of its own. `checkSettings` refuses a setting the engine does not have.
+- **Not there without a server:** parts straight from a design, Best way up, the printer code to look at.
+
 **Ready-made pieces:** `backend/tests/data/slicer/bracket.stl` is the test bracket (60 x 40 x 40 mm, 1,070 triangles, has an overhang). `backend/install_orca.sh` installs Orca on an Ubuntu 24.04 cloud session. Supports off: 1 h 38, 15.2 g.
 Supports on: 2 h 40, 19.3 g.
 

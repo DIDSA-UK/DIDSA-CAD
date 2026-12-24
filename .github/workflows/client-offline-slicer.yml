@@ -9,6 +9,9 @@ on:
       - "**"
     paths: &paths
       - "client/lib/slicer/offline/**"
+      - "client/lib/slicer/slicer_controller.dart"
+      - "client/lib/slicer/slicer_screen.dart"
+      - "client/lib/slicer/slice_runner.dart"
       - "client/offline_engine/**"
       - "client/assets/offline_engine/**"
       - "client/integration_test/**"
@@ -74,6 +77,9 @@ jobs:
       - name: Slice in WebView2
         timeout-minutes: 25
         run: flutter test integration_test/offline_engine_test.dart -d windows
+      - name: From the tile to a saved file, with no server
+        timeout-minutes: 15
+        run: flutter test integration_test/offline_app_test.dart -d windows
 
   linux:
     runs-on: ubuntu-24.04
@@ -93,6 +99,9 @@ jobs:
       - name: Slice in WebKitGTK
         timeout-minutes: 15
         run: xvfb-run -a flutter test integration_test/offline_engine_test.dart -d linux
+      - name: From the tile to a saved file, with no server
+        timeout-minutes: 15
+        run: xvfb-run -a flutter test integration_test/offline_app_test.dart -d linux
 
   android:
     runs-on: ubuntu-latest
@@ -123,4 +132,6 @@ jobs:
           ram-size: 4096M
           disable-animations: true
           working-directory: client
-          script: flutter test integration_test/offline_engine_test.dart -d emulator-5554
+          script: |
+            flutter test integration_test/offline_engine_test.dart -d emulator-5554
+            flutter test integration_test/offline_app_test.dart -d emulator-5554
