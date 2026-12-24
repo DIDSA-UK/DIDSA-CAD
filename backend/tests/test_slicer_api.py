@@ -390,6 +390,17 @@ def test_a_failure_is_reported_and_the_next_job_still_runs(orca, mode, code, say
     assert finish(start(request))["state"] == "done"
 
 
+def test_orca_is_asked_once_more_only_when_it_gives_no_reason(orca):
+    request = order()
+    for mode, runs, state in [("crash once", 2, "done"), ("crash", 2, "failed"), ("off", 1, "failed"), ("empty", 1, "failed"), ("conflict", 1, "failed"), ("hot", 1, "failed")]:
+        (orca.folder / "bin" / "runs").unlink(missing_ok=True)
+        orca.mode(mode)
+        job = start(request)
+        assert (finish(job)["state"], orca.runs) == (state, runs), mode
+        if state == "done":
+            assert "half a file" not in client.get(f"/slicer/jobs/{job}/gcode").text
+
+
 def test_a_time_out_leaves_no_process_behind(orca, monkeypatch):
     monkeypatch.setenv("SLICER_TIME_LIMIT_S", "1.5")
     orca.mode("hang")

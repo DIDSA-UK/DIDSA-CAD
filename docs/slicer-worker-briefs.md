@@ -1241,7 +1241,7 @@ printer is loading is written only with the next change. The printers that answe
 G1, G2, G3, F1 and F2 as one change, together with what they did to the earlier halves. **How it was looked at:** `/code-review high` from R2's merge (`ef893c8`) to `main` on the plan's files; what no review had read (F1's last two changes, G3's two switches, F2's last) line by line; the two G-code
 checks side by side; both scopes against the code; the live test with the real Orca. In DIDSA-VR nothing was merged since #136, and nothing it calls has changed.
 
-**Found and fixed,** all of them between sessions:
+**Found and fixed:**
 
 | What went wrong | Where it came from |
 |---|---|
@@ -1251,6 +1251,7 @@ checks side by side; both scopes against the code; the live test with the real O
 | "Supports needed", worked out by one slicer, stayed on the screen after changing to the other | F2 on C1 |
 | "Newer version" and **Update** stayed after changing to offline, where Update can only fail | F2 on D3 |
 | Offline, a slice somebody asked for waited behind one nobody had asked for | F2 on C2 |
+| **Orca itself now and then crashes on a plate it slices well the next time:** about 1 in 100 here, with seven parts. The user was told that the model was at fault | The live test's third run in CI. The server now asks Orca once more, only when it gave no reason, in what is left of the time (`engine.run`), and logs it. Why Orca does it is not known |
 
 **The two G-code checks** were compared rule by rule: no danger was found that the server's refuses and the app's lets through. The app's is the stricter: it takes only commands it knows. Neither checks how much plastic is pushed out, or the acceleration.
 

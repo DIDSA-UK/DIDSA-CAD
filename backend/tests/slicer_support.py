@@ -75,7 +75,8 @@ if mode in ("hang", "hog"):
     (here / "pids").write_text(f"{{os.getpid()}} {{child.pid}}")
     hog = bytearray(os.urandom(1) * (400 * 1024 * 1024)) if mode == "hog" else None
     time.sleep(600)
-if mode == "crash":
+if mode == "crash" or (mode == "crash once" and (here / "runs").read_text().count("run") == 1):
+    (out / "plate_1.gcode").write_text("half a file")
     os.kill(os.getpid(), signal.SIGSEGV)
 def finish(code, text="", warning=""):
     (out / "result.json").write_text(json.dumps(dict(return_code=code, error_string=text, sliced_plates=[dict(id=1, warning_message=warning)])))
