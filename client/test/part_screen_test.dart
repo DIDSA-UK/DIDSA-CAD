@@ -6682,7 +6682,7 @@ void main() {
       expect((p.initialType, p.initialStartDistance, p.initialEndDistance), (ExtrudeType.cut, 1.0, 11.0));
       expect((p.initialThickness, p.initialThicknessDirection), (2.5, ThicknessDirection.symmetric));
       expect((p.initialEndType, p.endSide), (ExtrudeEnd.upToFace, ExtrudeSide.negative));
-      expect(p.initialDirection?.fixedAxis, 'y');
+      expect(p.direction?.fixedAxis, 'y');
       expect(p.endSummary, startsWith('a face of'));
       expect(p.endPicking, isFalse);
       expect(p.targetBodyCount, 1);
@@ -6800,6 +6800,250 @@ void main() {
       await tapIn(tester, key('extrude-end-pick'));
       await _tapFace(tester, 'feature-9', 0);
       await _pumpUntil(tester, () => shown(tester).endSummary != null);
+      await preview(tester);
+    });
+
+    // docs/extrude-worker-briefs.md, session F2: edge 0 is straight and slanted, edge 1 is an arc.
+    const directionBox = [
+      {
+        'body_id': 'feature-9',
+        'source': 'computed',
+        'edges': [0.0, 0.0, 0.0, 0.0, 10.0, 10.0, 10.0, 0.0, 0.0, 7.1, 7.1, 0.0, 7.1, 7.1, 0.0, 0.0, 10.0, 0.0],
+        'edge_ids': [0, 1, 1],
+      },
+    ];
+    const slanted = SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: 'feature-9', id: 0);
+    const arc = SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: 'feature-9', id: 1);
+    const line = SelectionEntityRef(kind: SelectionEntityKind.sketchLine, sketchFeatureId: 'feature-8', sketchEntityId: 'line-3');
+    const axisZ = SelectionEntityRef(kind: SelectionEntityKind.originAxis, originAxis: 'z');
+    const face = SelectionEntityRef(kind: SelectionEntityKind.face, bodyId: 'feature-9');
+    const pathSketch = {'type': 'sketch', 'id': 'feature-8', 'sketch_id': 'sketch-8', 'locked': false};
+    const slantedRef = {
+      'edge_ref': {'body_id': 'feature-9', 'shape_type': 'edge', 'index': 0},
+    };
+    const lineRef = {
+      'sketch_line_ref': {'sketch_id': 'sketch-8', 'entity_type': 'line', 'entity_id': 'line-3'},
+    };
+
+    Future<_FakeDocumentBackend> openWithEdges(
+      WidgetTester tester, {
+      List<Map<String, dynamic>> more = const [],
+      double faceAt = 20,
+      List<String>? healthFeatures = withRestore,
+      Future<void> Function(http.Request request)? around,
+    }) async {
+      final backend = await open(tester,
+          features: [box, sketch, pathSketch, ...more], healthFeatures: healthFeatures, faceAt: faceAt, around: around);
+      backend.meshBodies = [
+        for (final b in directionBox)
+          {
+            'body_id': b['body_id'],
+            'source': b['source'],
+            'mesh': {...meshAt(faceAt), 'edges': b['edges'], 'edge_ids': b['edge_ids']},
+          },
+      ];
+      return backend;
+    }
+
+    Future<void> pick(WidgetTester tester, SelectionEntityRef entity) async {
+      tester.widget<PartViewport>(find.byType(PartViewport)).onSelectionToggle!(entity);
+      await settle(tester);
+    }
+
+    Future<void> startDirectionPick(WidgetTester tester) async {
+      await tapIn(tester, key('extrude-direction'));
+      await tester.tap(find.text('Pick an edge or line').last);
+      await settle(tester);
+      expect(shown(tester).directionPicking, isTrue);
+    }
+
+    Future<void> editExtrude(WidgetTester tester) async {
+      await tapQuickButton(tester, 'quick-tree-fab');
+      await settle(tester);
+      await _editFromTree(tester, 'Extrude 1');
+      await _pumpUntil(tester, () => panel.evaluate().isNotEmpty);
+      await settle(tester);
+      await preview(tester);
+    }
+
+    for (final (name, entity, ref, shownAs) in [
+      ('an edge', slanted, slantedRef, 'Along the picked edge'),
+      ('a sketch line', line, lineRef, 'Along the picked line'),
+      ('an Origin axis', axisZ, const {'fixed_axis': 'z'}, 'World Z'),
+    ]) {
+      testWidgets('along $name picked in the view; the same one again goes back to the normal', (tester) async {
+        final backend = await openWithEdges(tester);
+        await openExtrude(tester);
+        await pick(tester, const SelectionEntityRef(kind: SelectionEntityKind.body, bodyId: 'feature-9'));
+        await preview(tester);
+        final previewId = backend.features.last['id'] as String;
+
+        await startDirectionPick(tester);
+        expect(backend.meshExcludedIds.last, contains(previewId), reason: 'the edges are shown as the server will look among them');
+        expect(shown(tester).tooltip, 'Tap the edge or line to run along');
+        final view = tester.widget<PartViewport>(find.byType(PartViewport));
+        expect((view.selectionFilter.edge, view.selectionFilter.sketchLine, view.selectionFilter.originAxis), (true, true, true));
+        expect((view.selectionFilter.body, view.selectionFilter.face), (false, false));
+        expect(view.selectedEntities, isEmpty);
+
+        await pick(tester, entity);
+        expect(shown(tester).directionPicking, isFalse);
+        expect(find.text(shownAs), findsOneWidget);
+        expect(shown(tester).targetBodyCount, 1, reason: 'the body picked before is kept');
+        await preview(tester);
+        final sent = backend.extrudeRequests.last;
+        expect(sent.method, 'PATCH');
+        expect(sent.body['direction_ref'], ref);
+        expect(sent.body['target_body_ids'], ['feature-9']);
+        expect(sent.body['restore'], isNull);
+        expect(backend.meshExcludedIds.last, isNot(contains(previewId)));
+
+        await startDirectionPick(tester);
+        expect(tester.widget<PartViewport>(find.byType(PartViewport)).selectedEntities, {entity}, reason: 'lit while it is picked');
+        await pick(tester, entity);
+        expect(shown(tester).directionPicking, isTrue);
+        expect(find.text('Runs along the sketch normal'), findsOneWidget);
+        await tapIn(tester, key('extrude-direction-stop'));
+        expect(find.text('Normal to sketch plane'), findsOneWidget);
+        await confirm(tester);
+        final last = backend.extrudeRequests.last.body;
+        expect(last.containsKey('direction_ref') && last['direction_ref'] == null, isTrue);
+        expect(last['target_body_ids'], ['feature-9']);
+      });
+    }
+
+    testWidgets('a direction picked before there is a preview: the Extrude is made along it', (tester) async {
+      final backend = await openWithEdges(tester);
+      await openExtrude(tester);
+      shown(tester).onDirectionPickingChanged!(true);
+      await tester.pump();
+      tester.widget<PartViewport>(find.byType(PartViewport)).onSelectionToggle!(slanted);
+      await preview(tester);
+      expect(backend.extrudeRequests.single.method, 'POST');
+      expect(backend.extrudeRequests.single.body['direction_ref'], slantedRef);
+    });
+
+    testWidgets('a direction: a curved edge, a face and a component elsewhere are not taken', (tester) async {
+      final backend = await openWithEdges(tester);
+      await openExtrude(tester);
+      await startDirectionPick(tester);
+      await pick(tester, arc);
+      expect(find.text('That edge is curved. Pick a straight edge or a line.'), findsOneWidget);
+      await pick(tester, face);
+      await pick(tester, const SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: 'feature-9', occurrenceId: 'o-1'));
+      expect(shown(tester).directionPicking, isTrue);
+      expect(shown(tester).direction, isNull);
+      await preview(tester);
+      expect(backend.extrudeRequests.last.body['direction_ref'], isNull);
+    });
+
+    testWidgets('a direction the server refuses is said in words, and the panel stays', (tester) async {
+      final backend = await openWithEdges(tester);
+      await openExtrude(tester);
+      await preview(tester);
+      await startDirectionPick(tester);
+      backend.extrudeRefusal = {'type': 'direction_in_sketch_plane'};
+      await pick(tester, line);
+      await preview(tester);
+      expect(find.textContaining('This direction lies in the sketch plane'), findsWidgets);
+      expect(panel, findsOneWidget);
+      backend.extrudeRefusal = null;
+    });
+
+    testWidgets('a direction: Back and Esc leave the pick first, then the panel', (tester) async {
+      final backend = await openWithEdges(tester);
+      for (final leave in <Future<void> Function()>[
+        () => tester.binding.handlePopRoute(),
+        () => tester.sendKeyEvent(LogicalKeyboardKey.escape),
+      ]) {
+        await openExtrude(tester);
+        await preview(tester);
+        await startDirectionPick(tester);
+        await leave();
+        await settle(tester);
+        expect(shown(tester).directionPicking, isFalse);
+        expect(shown(tester).direction, isNull);
+        await leave();
+        await settle(tester);
+        await settle(tester);
+        expect(panel, findsNothing);
+        expect(backend.features.where((f) => f['type'] == 'extrude'), isEmpty, reason: 'the preview is taken back');
+        expect(backend.meshExcludedIds.last, isEmpty);
+      }
+    });
+
+    testWidgets('only one pick is open at a time, and the end is found along the picked edge', (tester) async {
+      final backend = await openWithEdges(tester);
+      // A slope through (0, 0, 20): straight up meets it, but the edge, at 45 degrees, meets it only going back.
+      (backend.meshBodies!.single['mesh'] as Map<String, dynamic>)['vertices'] = [
+        [0.0, 0.0, 20.0],
+        [1.0, 0.0, 20.0],
+        [0.0, 1.0, 22.0],
+      ];
+      await openExtrude(tester);
+      await preview(tester);
+      final previewId = backend.features.last['id'] as String;
+      await startDirectionPick(tester);
+      await tapIn(tester, find.text('Up to face'));
+      expect((shown(tester).directionPicking, shown(tester).endPicking), (false, true));
+      expect(backend.meshExcludedIds.last, contains(previewId));
+      await startDirectionPick(tester);
+      expect(shown(tester).endPicking, isFalse);
+      expect(tester.widget<PartViewport>(find.byType(PartViewport)).selectionFilter.face, isFalse);
+      await pick(tester, slanted);
+      expect((shown(tester).directionPicking, shown(tester).endPicking), (false, false));
+      expect(tester.widget<PartViewport>(find.byType(PartViewport)).selectionFilter.body, isTrue, reason: 'body picking again');
+      await tapIn(tester, key('extrude-end-pick'));
+      await pick(tester, face);
+      await _pumpUntil(tester, () => !shown(tester).endPicking);
+      await confirm(tester);
+      final sent = backend.extrudeRequests.last.body;
+      expect((sent['end_type'], sent['end_side']), ('up_to_face', 'negative'));
+      expect(sent['direction_ref'], slantedRef);
+      expect(tester.widget<PartViewport>(find.byType(PartViewport)).selectionFilter.edge, isTrue, reason: 'no filter is left behind');
+    });
+
+    for (final (name, ref, other, otherRef) in [
+      ('an edge', slantedRef, line, lineRef),
+      ('a sketch line', lineRef, slanted, slantedRef),
+      (
+        "a face's axis",
+        const {
+          'face_ref': {'body_id': 'feature-9', 'shape_type': 'face', 'index': 3},
+        },
+        slanted,
+        slantedRef
+      ),
+    ]) {
+      testWidgets('editing an Extrude along $name: kept, changed, and put back by Cancel', (tester) async {
+        final backend = await openWithEdges(tester, more: [
+          {...stored, 'end_type': 'distance', 'end_side': 'positive', 'end_ref': null, 'direction_ref': ref},
+        ]);
+        await editExtrude(tester);
+        expect(find.text(ref == slantedRef ? 'Along the picked edge' : ref == lineRef ? 'Along the picked line' : "Along the picked face's axis"),
+            findsOneWidget);
+        await tester.enterText(find.widgetWithText(TextField, 'End distance'), '12');
+        await preview(tester);
+        expect(backend.extrudeRequests.last.body['direction_ref'], ref);
+        await startDirectionPick(tester);
+        expect(backend.meshExcludedIds.last, contains('feature-2'));
+        await pick(tester, other);
+        await preview(tester);
+        expect(backend.extrudeRequests.last.body['direction_ref'], otherRef);
+        await startDirectionPick(tester);
+        await tapIn(tester, find.widgetWithText(TextButton, 'Cancel'));
+        await settle(tester);
+        expect(panel, findsNothing);
+        expect(backend.extrudeRequests.last.body['direction_ref'], ref);
+        expect(backend.extrudeRequests.last.body['restore'], isTrue);
+        expect(backend.meshExcludedIds.last, isNot(contains('feature-2')));
+      });
+    }
+
+    testWidgets('an older server: an edge as direction is kept, and nothing is offered without one', (tester) async {
+      await openWithEdges(tester, healthFeatures: const ['origin.mates']);
+      await openExtrude(tester);
+      expect(key('extrude-direction'), findsNothing);
       await preview(tester);
     });
 

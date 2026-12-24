@@ -50,7 +50,7 @@ enum ExtrudeSide {
 }
 
 /// Everything [ExtrudePanel] is a form for. The target bodies and the face to stop at are not here: they are picked in the viewport, and
-/// [PartScreen] keeps them.
+/// [PartScreen] keeps them. A [direction] can come from either.
 @immutable
 class ExtrudeValues {
   final ExtrudeType type;
@@ -87,7 +87,11 @@ class ExtrudeValues {
     this.direction,
   });
 
-  ExtrudeValues withEndSide(ExtrudeSide side) => ExtrudeValues(
+  ExtrudeValues withEndSide(ExtrudeSide side) => _with(side, direction);
+
+  ExtrudeValues withDirection(AxisRefDto? direction) => _with(endSide, direction);
+
+  ExtrudeValues _with(ExtrudeSide endSide, AxisRefDto? direction) => ExtrudeValues(
         type: type,
         start: start,
         end: end,
@@ -96,7 +100,7 @@ class ExtrudeValues {
         draftAngle: draftAngle,
         draftOutward: draftOutward,
         endType: endType,
-        endSide: side,
+        endSide: endSide,
         direction: direction,
       );
 }
@@ -167,8 +171,9 @@ class ExtrudePanel extends StatefulWidget {
   /// Also read after the panel is open: [PartScreen] turns it to the side a newly picked face is on.
   final ExtrudeSide endSide;
 
-  /// One the panel cannot make itself (an edge, a line, a face's axis: the VR app can) stays on offer as it is.
-  final AxisRefDto? initialDirection;
+  /// Also read after the panel is open: [PartScreen] sets the one picked in the viewport. A face's axis, which only the VR app can pick,
+  /// stays on offer as it is.
+  final AxisRefDto? direction;
 
   /// Whether the server can end an Extrude at something other than a distance, and run it along a direction. Nothing is shown for what it
   /// cannot do.
@@ -187,6 +192,13 @@ class ExtrudePanel extends StatefulWidget {
   /// A tap in the viewport picks the face to stop at, not a body.
   final bool endPicking;
   final ValueChanged<bool>? onEndPickingChanged;
+
+  /// A tap in the viewport picks the edge, line or Origin axis to run along, not a body. Never together with [endPicking].
+  final bool directionPicking;
+  final ValueChanged<bool>? onDirectionPickingChanged;
+
+  /// The direction chosen in the menu, told also while [onChanged] is held back.
+  final ValueChanged<AxisRefDto?>? onDirectionChanged;
 
   /// The backend's warnings, in words (it had to leave this Extrude out of the Part).
   final List<String> notices;
@@ -209,7 +221,7 @@ class ExtrudePanel extends StatefulWidget {
     this.initialDraftOutward = true,
     this.initialEndType = ExtrudeEnd.distance,
     this.endSide = ExtrudeSide.positive,
-    this.initialDirection,
+    this.direction,
     this.offersEnds = false,
     this.offersDirection = false,
     this.openProfile = false,
@@ -217,6 +229,9 @@ class ExtrudePanel extends StatefulWidget {
     this.endSummary,
     this.endPicking = false,
     this.onEndPickingChanged,
+    this.directionPicking = false,
+    this.onDirectionPickingChanged,
+    this.onDirectionChanged,
     this.notices = const [],
     required this.targetBodyCount,
     required this.onChanged,
@@ -266,8 +281,11 @@ class _ExtrudePanelState extends State<ExtrudePanel> {
 
   late AxisRefDto? _direction;
 
-  /// The direction it opened with, if that is one the menu does not have: on offer for as long as the panel is open.
-  late final AxisRefDto? _otherDirection;
+  /// The edge or line picked last, or the one it opened with: on offer until the pick drops it.
+  AxisRefDto? _pickedDirection;
+
+  /// The face's axis it opened with: on offer for as long as the panel is open.
+  late final AxisRefDto? _keptDirection;
 
   @override
   void initState() {
@@ -285,8 +303,9 @@ class _ExtrudePanelState extends State<ExtrudePanel> {
     _depthController = TextEditingController(text: _formatDistance(depth));
     // Kept with its sign by the VR client: an end that goes backwards has 0 to -5.
     _depthWhenNotShown = depth == 0 ? _defaultDepth : depth.abs();
-    _direction = widget.initialDirection;
-    _otherDirection = _direction?.fixedAxis == null ? _direction : null;
+    _direction = widget.direction;
+    _keptDirection = _direction?.faceRef == null ? null : _direction;
+    if (_isPicked(_direction)) _pickedDirection = _direction;
     _isThin = widget.initialThickness != null;
     final thickness = widget.initialThickness ?? (widget.openProfile ? _defaultOpenWallThickness : null);
     _thicknessController = TextEditingController(text: thickness == null ? '' : _formatDistance(thickness));
@@ -310,6 +329,11 @@ class _ExtrudePanelState extends State<ExtrudePanel> {
   void didUpdateWidget(ExtrudePanel oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.endSide != oldWidget.endSide) _endSide = widget.endSide;
+    final direction = widget.direction;
+    if (!identical(direction, oldWidget.direction) && !identical(direction, _direction)) {
+      _direction = direction;
+      if (direction == null || _isPicked(direction)) _pickedDirection = direction;
+    }
     if (widget.openProfile && !oldWidget.openProfile) {
       _hasDraft = false;
       if (_thickness == null) _thicknessController.text = _formatDistance(_defaultOpenWallThickness);
@@ -375,7 +399,7 @@ class _ExtrudePanelState extends State<ExtrudePanel> {
   String? get _draftBlockedReason {
     if (_wall) return 'Not available with thin extrude';
     if (_endType != ExtrudeEnd.distance) return 'Only with typed distances';
-    if (_direction != null) return 'Not available with a direction';
+    if (_direction != null || widget.directionPicking) return 'Not available with a direction';
     return null;
   }
 
@@ -491,19 +515,41 @@ class _ExtrudePanelState extends State<ExtrudePanel> {
     _emitChange();
   }
 
-  void _onRunAlongChanged(String? axis) {
-    _direction = switch (axis) {
+  void _onRunAlongChanged(String? item) {
+    if (item == _pickItem) {
+      widget.onDirectionPickingChanged?.call(true);
+      return;
+    }
+    _direction = switch (item) {
       null => null,
-      _keptDirection => _otherDirection,
-      _ => AxisRefDto.fixed(axis),
+      _pickedItem => _pickedDirection,
+      _keptItem => _keptDirection,
+      _ => AxisRefDto.fixed(item),
     };
+    widget.onDirectionChanged?.call(_direction);
     _emitChange();
+    if (widget.directionPicking) widget.onDirectionPickingChanged?.call(false);
   }
 
-  /// The menu entry of [_otherDirection].
-  static const String _keptDirection = 'kept';
+  /// The menu entries that are no world axis: start the pick, [_pickedDirection] and [_keptDirection].
+  static const String _pickItem = 'pick';
+  static const String _pickedItem = 'picked';
+  static const String _keptItem = 'kept';
 
-  static String? _directionItem(AxisRefDto? direction) => direction == null ? null : direction.fixedAxis ?? _keptDirection;
+  static bool _isPicked(AxisRefDto? direction) => direction?.edgeRef != null || direction?.sketchLineRef != null;
+
+  static String? _directionItem(AxisRefDto? direction) =>
+      direction == null ? null : direction.fixedAxis ?? (_isPicked(direction) ? _pickedItem : _keptItem);
+
+  static String _directionName(AxisRefDto? direction) => direction == null
+      ? 'the sketch normal'
+      : direction.fixedAxis != null
+          ? 'World ${direction.fixedAxis!.toUpperCase()}'
+          : direction.edgeRef != null
+              ? 'the picked edge'
+              : direction.faceRef != null
+                  ? "the picked face's axis"
+                  : 'the picked line';
 
   void _onThinToggled(bool value) {
     setState(() => _isThin = value);
@@ -640,11 +686,13 @@ class _ExtrudePanelState extends State<ExtrudePanel> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(summary == null ? 'No face picked' : 'Stops at $summary', key: const ValueKey('extrude-end-summary')),
-                Text(
-                  widget.endPicking ? 'A tap picks the face or plane to stop at, not a body' : 'A tap picks a body',
-                  key: const ValueKey('extrude-end-tap-hint'),
-                  style: TextStyle(color: widget.endPicking ? scheme.primary : scheme.onSurfaceVariant, fontSize: 12),
-                ),
+                // While the direction is picked, its own row says what a tap does.
+                if (!widget.directionPicking)
+                  Text(
+                    widget.endPicking ? 'A tap picks the face or plane to stop at, not a body' : 'A tap picks a body',
+                    key: const ValueKey('extrude-end-tap-hint'),
+                    style: TextStyle(color: widget.endPicking ? scheme.primary : scheme.onSurfaceVariant, fontSize: 12),
+                  ),
               ],
             ),
           ),
@@ -659,29 +707,60 @@ class _ExtrudePanelState extends State<ExtrudePanel> {
   }
 
   Widget _directionRow() {
-    final kept = _otherDirection;
     return DropdownButtonFormField<String?>(
       key: const ValueKey('extrude-direction'),
       isExpanded: true,
-      initialValue: _directionItem(_direction),
+      initialValue: widget.directionPicking ? _pickItem : _directionItem(_direction),
       decoration: InputDecoration(labelText: 'Direction', helperText: _hasDraft ? 'Not available with draft' : null),
       items: [
         const DropdownMenuItem(value: null, child: Text('Normal to sketch plane')),
         const DropdownMenuItem(value: 'x', child: Text('World X')),
         const DropdownMenuItem(value: 'y', child: Text('World Y')),
         const DropdownMenuItem(value: 'z', child: Text('World Z')),
-        if (kept != null)
-          DropdownMenuItem(
-            value: _keptDirection,
-            child: Text(kept.edgeRef != null
-                ? 'Along the picked edge'
-                : kept.faceRef != null
-                    ? "Along the picked face's axis"
-                    : 'Along the picked line'),
-          ),
+        for (final (item, direction) in [(_pickedItem, _pickedDirection), (_keptItem, _keptDirection)])
+          if (direction != null) DropdownMenuItem(value: item, child: Text('Along ${_directionName(direction)}')),
+        const DropdownMenuItem(value: _pickItem, child: Text('Pick an edge or line')),
       ],
       onChanged: _hasDraft ? null : _onRunAlongChanged,
     );
+  }
+
+  /// While the direction is picked: what it runs along now, and what a tap does.
+  Widget _directionPickRow(ColorScheme scheme) => Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Runs along ${_directionName(_direction)}', key: const ValueKey('extrude-direction-summary')),
+                  Text(
+                    'A tap picks the straight edge or line to run along, not a body',
+                    key: const ValueKey('extrude-direction-tap-hint'),
+                    style: TextStyle(color: scheme.primary, fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+            TextButton(
+              key: const ValueKey('extrude-direction-stop'),
+              onPressed: () => widget.onDirectionPickingChanged?.call(false),
+              child: const Text('Stop picking'),
+            ),
+          ],
+        ),
+      );
+
+  /// Esc leaves an open pick first, then the panel.
+  void _onEscape() {
+    if (widget.endPicking) {
+      widget.onEndPickingChanged?.call(false);
+    } else if (widget.directionPicking) {
+      widget.onDirectionPickingChanged?.call(false);
+    } else {
+      widget.onCancel();
+    }
   }
 
   @override
@@ -727,6 +806,7 @@ class _ExtrudePanelState extends State<ExtrudePanel> {
           if (widget.offersEnds) ..._endTypeChoice(),
           ..._distanceFields(context),
           if (widget.offersDirection) _directionRow(),
+          if (widget.offersDirection && widget.directionPicking) _directionPickRow(Theme.of(context).colorScheme),
           const SizedBox(height: 4),
           if (widget.openLineIgnored) const OpenLineIgnoredNote(),
           ThinWallControls(
@@ -809,8 +889,7 @@ class _ExtrudePanelState extends State<ExtrudePanel> {
             children: [
               ToolPanelKeys(
                 onConfirm: _canConfirm ? widget.onConfirm : null,
-                // Esc leaves the end pick first, then the panel.
-                onCancel: widget.endPicking ? () => widget.onEndPickingChanged?.call(false) : widget.onCancel,
+                onCancel: _onEscape,
               ),
               TextButton(
                   onPressed: widget.onCancel, child: const Text('Cancel')),

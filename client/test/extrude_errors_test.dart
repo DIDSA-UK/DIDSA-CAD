@@ -19,6 +19,7 @@ void main() {
         {'type': 'invalid_end', 'reason': reason},
       {'type': 'invalid_direction_ref', 'reason': 'depends_on_this_feature'},
       for (final field in ['end_ref', 'direction_ref']) {'type': 'reference_not_upstream', 'field': field},
+      {'type': 'non_linear_edge'},
       {'type': 'up_to_face_misses'},
     ];
     for (final detail in refusals) {

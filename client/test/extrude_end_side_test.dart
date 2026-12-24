@@ -46,4 +46,15 @@ void main() {
     expect(curved([...triangleAt(0, 9), ...triangleAt(0, -4)]), ExtrudeSide.positive);
     expect(curved(const []), ExtrudeSide.positive);
   });
+
+  test('a straight edge, in one piece or more; not an arc, not a circle', () {
+    List<(vm.Vector3, vm.Vector3)> through(List<vm.Vector3> points) =>
+        [for (var i = 1; i < points.length; i++) (points[i - 1], points[i])];
+    final far = vm.Vector3(1000, 1000, 1000);
+    expect(isStraightEdge(through([far, far + vm.Vector3(1, 2, 3)])), isTrue);
+    expect(isStraightEdge(through([far, far + vm.Vector3(1, 2, 3), far + vm.Vector3(2, 4, 6)])), isTrue);
+    expect(isStraightEdge(through([vm.Vector3(10, 0, 0), vm.Vector3(7.07, 7.07, 0), vm.Vector3(0, 10, 0)])), isFalse);
+    expect(isStraightEdge(through([vm.Vector3(1, 0, 0), vm.Vector3(-1, 0, 0), vm.Vector3(1, 0, 0)])), isFalse);
+    expect(isStraightEdge(const []), isTrue, reason: 'not drawn: the server says');
+  });
 }

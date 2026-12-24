@@ -47,3 +47,14 @@ double? _lineMeetsTriangle(vm.Vector3 origin, vm.Vector3 direction, vm.Vector3 a
   if (v < 0 || u + v > 1) return null;
   return ac.dot(q) / det;
 }
+
+/// Whether an edge drawn as [segments] is straight, as an Extrude's direction has to be. An edge that is not drawn counts as straight: the
+/// server says so if it is not.
+bool isStraightEdge(List<(vm.Vector3, vm.Vector3)> segments) {
+  if (segments.isEmpty) return true;
+  final start = segments.first.$1;
+  final chord = segments.last.$2 - start;
+  if (chord.length2 == 0) return false;
+  final along = chord.normalized();
+  return segments.every((s) => (s.$2 - start).cross(along).length <= 1e-3 * chord.length);
+}
