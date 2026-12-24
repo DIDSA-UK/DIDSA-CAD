@@ -1860,6 +1860,11 @@ void _storeExtrudeExtras(Map<String, dynamic> feature, Map<String, dynamic> body
   }
 }
 
+/// An edge of the imported box, as a Sweep's path.
+const _boxEdge = {
+  'edge_ref': {'body_id': 'feature-9', 'shape_type': 'edge', 'index': 0},
+};
+
 class _FakeSketchBackend {
   /// The `status` every `/profile` request reports - `closed_loop` by
   /// default (so a Feature's Extrude context-menu entry is enabled in most
@@ -6405,6 +6410,8 @@ void main() {
       return backend;
     }
 
+    const withRestore = ['extrude.open_wall', 'extrude.direction', 'extrude.end_conditions', 'sweep.thin', 'extrude.restore'];
+
     Future<void> settle(WidgetTester tester) async {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
@@ -6826,6 +6833,59 @@ void main() {
       final sent = backend.extrudeRequests.last.body;
       expect((sent['end_type'], sent['end_side']), ('up_to_face', 'negative'));
       expect(sent['direction_ref'], {'fixed_axis': 'y'});
+    });
+
+    for (final (name, health, restore) in [('a server that can', withRestore, true), ('an older server', const ['sweep.thin'], null)]) {
+      testWidgets('Cancel of an edit puts the old values back as what they were: $name', (tester) async {
+        var meshes = 0;
+        final backend = await open(tester, healthFeatures: health, features: [
+          box,
+          sketch,
+          {'type': 'extrude', 'id': 'feature-2', 'sketch_feature_id': 'feature-1', 'extrude_type': 'boss', 'start_distance': 0.0, 'end_distance': 7.0, 'locked': true},
+          {'type': 'sweep', 'id': 'feature-3', 'sketch_feature_id': 'feature-1', 'mode': 'boss', 'locked': false, 'path_refs': [_boxEdge]},
+        ], around: (request) async {
+          if (request.url.path.endsWith('/mesh')) meshes++;
+        });
+        for (final (row, type) in [('Extrude 1', ExtrudePanel), ('Sweep 1', SweepPanel)]) {
+          final requests = type == ExtrudePanel ? backend.extrudeRequests : backend.sweepRequests;
+          await tapQuickButton(tester, 'quick-tree-fab');
+          await settle(tester);
+          await _editFromTree(tester, row);
+          await _pumpUntil(tester, () => find.byType(type).evaluate().isNotEmpty);
+          await settle(tester);
+          await preview(tester);
+          await tapIn(tester, find.text('Cut'));
+          await preview(tester);
+          expect(requests, isNotEmpty);
+          expect([for (final sent in requests) sent.body['restore']], everyElement(isNull), reason: 'a preview is checked');
+          meshes = 0;
+          await tapIn(tester, find.widgetWithText(TextButton, 'Cancel'));
+          await settle(tester);
+          expect(find.byType(type), findsNothing);
+          expect(requests.last.body['restore'], restore);
+          expect(requests.last.body[type == ExtrudePanel ? 'extrude_type' : 'mode'], 'boss');
+          expect(meshes, greaterThan(0), reason: 'the preview must not stay on the screen');
+        }
+      });
+    }
+
+    testWidgets('a feature the server left out says why on its row in the tree', (tester) async {
+      await open(tester, features: [
+        box,
+        sketch,
+        {
+          'type': 'extrude', 'id': 'feature-2', 'sketch_feature_id': 'feature-1', 'extrude_type': 'boss', 'start_distance': 0.0, 'end_distance': 7.0, //
+          'locked': true, 'warnings': ['no_usable_profile: Its sketch no longer has a closed shape, so this Extrude is left out.'],
+        },
+        {
+          'type': 'sweep', 'id': 'feature-3', 'sketch_feature_id': 'feature-1', 'mode': 'boss', 'locked': false, 'path_refs': [_boxEdge], //
+          'warnings': ['thin_sweep_failed: Its wall no longer fits, so this Sweep is left out.'],
+        },
+      ]);
+      await tapQuickButton(tester, 'quick-tree-fab');
+      await settle(tester);
+      expect(find.byTooltip('Left out: Its sketch no longer has a closed shape'), findsWidgets);
+      expect(find.byTooltip('Left out: Its wall no longer fits'), findsWidgets);
     });
 
     testWidgets('Back while a Confirm is out does not delete the Extrude', (tester) async {

@@ -334,9 +334,11 @@ class PlanTranslator {
     bool bestEffortMates = false,
   }) async {
     // docs/extrude-scope.md: an older backend drops a wall's, draft's, through-all's or direction's fields without a word and builds
-    // something else, so ask before anything runs. A failed `/health` claims nothing.
+    // something else, so ask before anything runs, and stop when there is no answer.
     if (requiredApiFeatures(plan).any(kExtrudePlanFeatures.contains)) {
-      final missing = missingApiFeatures(plan, await documentApi.apiFeatures());
+      final offered = await documentApi.apiFeatures();
+      if (offered == null) throw BackendTooOldException(kBackendNotAskedMessage);
+      final missing = missingApiFeatures(plan, offered);
       if (missing.isNotEmpty) throw BackendTooOldException(backendTooOldMessage(missing));
     }
     final validation = await documentApi.validateAiPlan(partId, plan.toJson(), disabledKinds: disabledKinds);

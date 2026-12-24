@@ -18,6 +18,7 @@ void main() {
       for (final reason in ['missing', 'not_wanted', 'both_sides', 'depends_on_this_feature'])
         {'type': 'invalid_end', 'reason': reason},
       {'type': 'invalid_direction_ref', 'reason': 'depends_on_this_feature'},
+      for (final field in ['end_ref', 'direction_ref']) {'type': 'reference_not_upstream', 'field': field},
       {'type': 'up_to_face_misses'},
     ];
     for (final detail in refusals) {

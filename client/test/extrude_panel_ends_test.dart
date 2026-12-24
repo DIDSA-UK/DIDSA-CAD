@@ -233,6 +233,15 @@ void main() {
       }
     });
 
+    for (final (start, end) in [(0.0, -5.0), (0.0, 5.0)]) {
+      testWidgets('the unused depth it was saved with comes back with Distance: $start to $end', (tester) async {
+        await pump(tester, type: ExtrudeType.cut, start: start, end: end, endType: ExtrudeEnd.throughAll, endSide: ExtrudeSide.negative);
+        await tester.tap(find.text('Distance'));
+        await tester.pump();
+        expect((emitted.last.start, emitted.last.end), (-5.0, 0.0));
+      });
+    }
+
     testWidgets('editing brings the end back', (tester) async {
       await pump(tester,
           type: ExtrudeType.cut, start: 3, end: 13, endType: ExtrudeEnd.throughAll, endSide: ExtrudeSide.both, direction: const AxisRefDto.fixed('x'));

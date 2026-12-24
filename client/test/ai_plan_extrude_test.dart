@@ -200,6 +200,20 @@ void main() {
     expect(paths, ['/health']);
   });
 
+  test('... and nothing is built when the backend did not say what it can do', () async {
+    final paths = <String>[];
+    final mock = MockClient((request) async {
+      paths.add(request.url.path);
+      return http.Response('bad gateway', 502);
+    });
+    final translator = PlanTranslator(documentApi: DocumentApiClient(httpClient: mock), sketchApi: SketchApiClient(httpClient: mock));
+    await expectLater(
+      translator.execute(plan: _plan([..._u, _sweep]), partId: 'part-1'),
+      throwsA(isA<BackendTooOldException>().having((e) => e.message, 'message', kBackendNotAskedMessage)),
+    );
+    expect(paths.toSet(), {'/health'});
+  });
+
   test('a follow-up turn is told where an existing Extrude goes, not its unused distance', () async {
     FeatureDto made(Map<String, dynamic> extra) => FeatureDto.fromJson({
           'type': 'extrude',

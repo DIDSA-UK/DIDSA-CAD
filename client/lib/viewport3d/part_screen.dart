@@ -9495,8 +9495,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     List<String> targetBodyIds,
     List<SketchEntityRefDto> profileRefs,
     double? thickness,
-    ThicknessDirection thicknessDirection,
-  ) {
+    ThicknessDirection thicknessDirection, {
+    bool restore = false,
+  }) {
     final thin = _sweepThinOffered || thickness != null;
     return withPlainExtrudeRefusals(() => _api.updateSweepFeature(
           _focusPartId,
@@ -9508,6 +9509,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
           thickness: thickness,
           clearThickness: thin,
           thicknessDirection: thin ? thicknessDirection.apiValue : null,
+          restore: restore && _serverLists('extrude.restore'),
         ));
   }
 
@@ -9610,9 +9612,15 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (part != null && previewId != null) {
       if (wasEditing && editSnapshot != null) {
         await _runGuarded(() async {
-          await _patchSweep(previewId, editSnapshot.mode, editSnapshot.pathRefs, editSnapshot.targetBodyIds, editSnapshot.profileRefs,
-              editSnapshot.thickness, editSnapshot.thicknessDirection);
-          await _refreshFeatures();
+          try {
+            await _patchSweep(previewId, editSnapshot.mode, editSnapshot.pathRefs, editSnapshot.targetBodyIds, editSnapshot.profileRefs,
+                editSnapshot.thickness, editSnapshot.thicknessDirection,
+                restore: true);
+            await _refreshFeatures();
+          } finally {
+            // As [_cancelExtrude].
+            if (setEquals(_rollbackExcludedFeatureIds, _barExcluded)) await _refreshMesh();
+          }
         });
       } else {
         await _runGuarded(() async {
@@ -20756,14 +20764,16 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   }
 
   /// Makes the stored Extrude [featureId] exactly this: what is off is cleared, not left out (thin-wall and draft are mutually exclusive, so
-  /// switching one on must clear the other in the same PATCH).
+  /// switching one on must clear the other in the same PATCH). [restore]: it was like this before, so it is put back also when a changed
+  /// sketch or end no longer lets it be built.
   Future<FeatureDto> _patchExtrude(
     String featureId,
     ExtrudeValues values,
     PlaneRefDto? endRef,
     List<String> targetBodyIds,
-    List<SketchEntityRefDto> profileRefs,
-  ) {
+    List<SketchEntityRefDto> profileRefs, {
+    bool restore = false,
+  }) {
     // A Cancel sends what was there before, with the snapshot gone already.
     final ends = _extrudeEndsOffered || values.endType != ExtrudeEnd.distance;
     return withPlainExtrudeRefusals(() => _api.updateExtrudeFeature(
@@ -20786,6 +20796,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
           endSide: ends ? values.endSide.apiValue : null,
           endRef: endRef,
           clearEndRef: ends,
+          restore: restore && _serverLists('extrude.restore'),
         ));
   }
 
@@ -21096,7 +21107,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         await _runGuarded(() async {
           try {
             await _patchExtrude(
-                previewId, editSnapshot.values, editSnapshot.endRef, editSnapshot.targetBodyIds, editSnapshot.profileRefs);
+                previewId, editSnapshot.values, editSnapshot.endRef, editSnapshot.targetBodyIds, editSnapshot.profileRefs,
+                restore: true);
             await _refreshFeatures();
           } finally {
             // [_endRollback] fetches the mesh only when there is something to roll forward.
@@ -32996,6 +33008,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
             label: featureDisplayName(features, i),
             type: features[i].type,
             lostReference: features[i].hasLostReference ? lostReferenceReason(features[i]) : null,
+            leftOut: leftOutReason(features[i]),
             movedReference: features[i].hasMovedReference,
             pendingDetail: pending.contains(features[i].id),
             rolledBack: rolled.contains(features[i].id),

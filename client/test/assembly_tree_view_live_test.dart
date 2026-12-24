@@ -168,6 +168,21 @@ void main() {
     expect(calls, ['#feature:e1']);
   });
 
+  testWidgets('a feature that was left out shows red and says why, with a lost reference or without', (tester) async {
+    final model = AssemblyTreeModel(tree: _tree())
+      ..setLivePart(AssemblyLivePart('', features: const [
+        AssemblyLiveFeature(id: 'e1', label: 'Extrude 1', type: 'extrude', leftOut: 'Its wall no longer fits'),
+        AssemblyLiveFeature(id: 'e2', label: 'Extrude 2', type: 'extrude', leftOut: 'The face it uses is lost', lostReference: 'open to re-select'),
+      ]));
+    await tester.pumpWidget(_host(AssemblyTreeView(model: model, onEditSelected: (_) {})));
+    for (final (id, text) in [('e1', 'Left out: Its wall no longer fits'), ('e2', 'Left out: The face it uses is lost (open to re-select)')]) {
+      expect(find.byKey(ValueKey('tree-state:#feature:$id:lost_reference')), findsOneWidget);
+      await tester.tap(_row('#feature:$id'));
+      await tester.pump();
+      expect(find.text(text), findsOneWidget);
+    }
+  });
+
   testWidgets('the feature bar: Edit, Roll back to here, Hide, More; a lost reference shows red with its reason', (tester) async {
     final model = _model();
     final calls = <String>[];

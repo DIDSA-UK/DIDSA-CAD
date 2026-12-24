@@ -71,3 +71,7 @@ List<String> missingApiFeatures(AiGenerationPlan plan, Set<String>? backendFeatu
 /// What the screen tells the user when [missing] is not empty.
 String backendTooOldMessage(List<String> missing) =>
     'The backend is older than this app: update it to build this plan (it lacks ${missing.join(', ')}).';
+
+/// ... and when the backend could not be asked, for a plan an older one would build wrongly without a word ([kExtrudePlanFeatures]).
+const String kBackendNotAskedMessage =
+    'The backend did not say what it can do, so nothing was built: an older one would make a different shape. Check the connection and try again.';
