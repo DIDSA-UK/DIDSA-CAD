@@ -8,7 +8,7 @@ Written 24 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/extrud
 
 | Session | Work | Model, effort | Why | Repos | Starts when | State |
 |---|---|---|---|---|---|---|
-| **A** | Backend: open walls, direction, thin Sweep, Revolve's spline fix | Strongest, high | Kernel geometry with known traps; one rule shared by three tools | DIDSA-CAD | Documents merged | PR open |
+| **A** | Backend: open walls, direction, thin Sweep, Revolve's spline fix | Strongest, high | Kernel geometry with known traps; one rule shared by three tools | DIDSA-CAD | Documents merged | Merged, PR #539 |
 | **B** | Backend: through all, up to face, curved included | Strongest, high | Kernel geometry, saved files, and a test gate | DIDSA-CAD | A merged | Not started |
 | **C** | Flutter: Extrude and Sweep panels, picking, two small fixes | Strongest, high | A new pick inside `part_screen.dart` | DIDSA-CAD | B merged | Not started |
 | **D** | AI modelling: thin, draft, through all, direction | Mid-tier, high | The backend's answer is settled; the plan format follows it | DIDSA-CAD | B merged | Not started |
@@ -26,7 +26,7 @@ names below, and C keeps them.**
 - `detect_open_chain` does **not** always walk the way the line was drawn: draw A, then add B at A's **start**, and the walk starts at A's end, so A is walked backwards and its left becomes its right. For Side 1, turn the chain round when its
   earliest-drawn entity is walked end to start. Do that in the new code; Loft and Surface use `detect_open_chain` too and must not change.
 - `POST .../splines` stores a row of straight pieces; it becomes smooth, and its points move a little, when the sketch is first solved (`POST .../solve`).
-- A thin Extrude of a closed shape **with a hole** and no direction fails today (`thin_extrude_failed`, saved first, then the whole `/mesh` fails). Not changed by A; with a direction it works.
+- A thin Extrude of a closed shape **with a hole** and no direction fails today (`thin_extrude_failed`, saved first, then the whole `/mesh` fails). Not changed by A; with a direction it works. B fixes it (step 9).
 - References to faces and edges are found in any feature by walking its fields (`map_subshape_refs`, `backend/app/document/subshape_identity.py`), and followed or reported lost by `refresh_feature_subshape_refs` there.
 - The trial scripts name `/opt/tools/cad-env`, which only DIDSA-VR's setup makes. With only DIDSA-CAD attached: `/opt/sdks/micromamba run -n didsa-backend python <script>.py`.
 - The backend environment: `DIDSA-VR/tools/setup_test_env.sh backend`, or the session hook when only DIDSA-CAD is attached.
@@ -137,6 +137,11 @@ If a **curved** kind gives a bad solid and no simple check catches it, leave tha
 6. Validation, build before saving, and the rebuild rule, as A did them. When the end face is later lost or no longer covers the profile, that feature is skipped, carries a warning, and `/mesh` still answers.
 7. The end face counts as a reference: deleting its feature cascades, and it is followed or flagged as lost like every other face reference.
 8. Native file, `api_features`, `docs/status.md`.
+9. Small fix from A: a thin Extrude of a closed shape **with a hole** and no direction is saved and then fails the whole `/mesh`. Build that case from `closed_wall_section` along the normal, as `_closed_wall_prisms` does with a direction. Closed shapes
+   without a hole keep today's code. Update the line about it in "Facts".
+
+A's building blocks to reuse: `_extrude_direction`, `_prism_of_section`, `_one_or_compound`, `resolve_extrude` and the `own_failure` list in `extrude.py`; `_validate_extrude_shape` in `router.py`. The kernel's 2D offset must only be called through
+`offset_process.py`, because it can crash the server.
 
 **Tests:** `test_extrude_end_conditions.py`.
 - Through all: exact volumes; the part made thicker afterwards is still cut through; two targets; a slanted direction; both ways; boss refused; two pieces when a cut severs a body.
@@ -144,6 +149,7 @@ If a **curved** kind gives a bad solid and no simple check catches it, leave tha
 - The end face moves (an earlier depth changes): the extrude follows. The face is filleted away: flagged.
 - Pattern and Mirror of such a feature; insert at a point in the tree; round trip; an old file unchanged.
 - Switching back to `distance` gives the old solid.
+- Thin, closed, one and two holes, no direction: exact volumes, each side, and `/mesh` answers.
 
 **Done when:** the gate's results are in the scope, the tests and the core suite pass.
 
