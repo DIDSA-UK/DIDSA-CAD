@@ -271,6 +271,52 @@ def only_orca(monkeypatch) -> None:
     monkeypatch.setattr(arrange, "pack", lambda *args: pytest.fail("Orca did not arrange this"))
 
 
+# What each of these comes to in the file, from its outside walls: how many separate outlines there are at that height.
+JOINED = {
+    "a face": (5, 1), "an upright edge": (5, 2), "an edge on a base": (5, 2), "overlapping": (5, 1), "one inside": (5, 1), "the same twice": (5, 1),
+    "pin, no room": (5, 1), "pin, 0.2 of room": (5, 3), "ball, no room": (12, 1), "ball, 0.2 of room": (12, 3), "apart": (5, 2),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("name", JOINED)
+def test_solids_joined_into_one_object_are_filled_once(name, tmp_path):
+    """Solid all through, so that the plastic is the volume: less where something is left hollow, more where it is printed twice."""
+    from app.document import solid_joiner, solid_mesher
+    from tests.test_slicer_join import SHAPES, mesh_volume
+
+    solids, _, _ = SHAPES[name]
+    corners_, _ = solid_joiner.join(solids, tmp_path / "own.stl")
+    corners_[..., 2] -= corners_[..., 2].min()
+    solid_mesher.write_placed(corners_, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], tmp_path / "whole.stl")
+    result, gcode = slice_it({"infill_percent": 100, "supports": "off", "bed_grip": "off"}, data=(tmp_path / "whole.stl").read_bytes())
+    # The skirt and the line drawn first are not in the part.
+    mm3, layers = plastic(gcode)
+    assert result["check"] == "passed"
+    assert mm3 == pytest.approx(mesh_volume(corners_), rel=0.02)
+    height, outlines = JOINED[name]
+    assert len(layers) == round(corners_[..., 2].max() / 0.2)
+    assert layers[round(height / 0.2) - 1] == outlines
+
+
+def plastic(gcode: str) -> tuple[float, list[int]]:
+    """How much is printed of the parts themselves, and how many outside walls each layer has."""
+    total, layers, kind, wall = 0.0, [], "", False
+    for line in gcode.splitlines():
+        if line.startswith(";LAYER_CHANGE"):
+            layers.append(0)
+        elif line.startswith(";TYPE:"):
+            kind, wall = line[6:].strip(), False
+        elif line.startswith("G1 ") and layers and kind not in ("Skirt", "Custom", ""):
+            words = dict(re.findall(r"([XYE])(-?[\d.]+)", line.split(";")[0]))
+            if float(words.get("E", 0)) > 0 and ("X" in words or "Y" in words):
+                total += float(words["E"]) * math.pi * 1.75**2 / 4
+                if kind == "Outer wall" and not wall:
+                    layers[-1], wall = layers[-1] + 1, True
+            elif "X" in words or "Y" in words:
+                wall = False  # the next one begins
+    return total, layers
+
+
 @pytest.mark.parametrize("gap", [2, 6])
 def test_orca_arranges_on_several_plates(monkeypatch, gap):
     only_orca(monkeypatch)

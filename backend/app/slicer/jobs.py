@@ -55,6 +55,12 @@ class Model:
     info: models.MeshInfo
     used: float
     jobs: int = 0  # how many unfinished jobs need the file
+    matrix: list | None = None  # where the solid it was made of stands, if [solid] is there
+
+    @property
+    def solid(self) -> Path:
+        """The solid itself, for joining it to others. Not of a mesh that was sent."""
+        return self.path.with_suffix(".brep")
 
 
 @dataclass(eq=False)
@@ -153,6 +159,7 @@ class Slicer:
     def _drop_model(self, model: Model) -> None:
         self._models.pop(model.id, None)
         model.path.unlink(missing_ok=True)
+        model.solid.unlink(missing_ok=True)
 
     def _drop_job(self, job: Job) -> None:
         self._jobs.pop(job.id, None)
@@ -169,7 +176,7 @@ class Slicer:
             for job in [j for j in self._finished() if j.used < old]:
                 self._drop_job(job)
             # Too much on the disk: the longest unused go first. The app sends a model again when it is told it has gone.
-            sizes = {m.id: m.path.stat().st_size for m in self._models.values()}
+            sizes = {m.id: m.path.stat().st_size + (m.solid.stat().st_size if m.matrix else 0) for m in self._models.values()}
             sizes |= {j.id: j.gcode.stat().st_size for j in self._finished() if j.gcode.exists()}
             total = sum(sizes.values())
             idle = [m for m in self._models.values() if not m.jobs] + [j for j in self._finished() if j.id in sizes]
@@ -251,18 +258,23 @@ class Slicer:
     def add_model(self, uploaded: Path) -> Model:
         return self.add_models([uploaded])[0]
 
-    def add_models(self, files: list[Path]) -> list[Model]:
-        """Takes the files over. Either all of them become models or none."""
+    def add_models(self, files: list[Path], solids: list[tuple[Path, list]] | None = None) -> list[Model]:
+        """Takes the files over. Either all of them become models or none. [solids]: what each was made of, and the 12 numbers of its place; one
+        file may be several's."""
         root, added = self.root, []
         try:
-            for file in files:
+            for i, file in enumerate(files):
                 model_id = uuid.uuid4().hex
                 path = root / f"model-{model_id}.stl"
                 added.append(Model(model_id, path, None, 0.0, jobs=1))  # in use until all are in, so that clearing up leaves them
                 added[-1].info = models.store_stl(file, path)
+                if solids:
+                    link_or_copy(solids[i][0], added[-1].solid)
+                    added[-1].matrix = solids[i][1]
         except BaseException:
             for model in added:
                 model.path.unlink(missing_ok=True)
+                model.solid.unlink(missing_ok=True)
             raise
         with self._lock:
             for model in added:
@@ -436,6 +448,17 @@ class Slicer:
     def model_file(self, model_id: str) -> Path:
         """Being asked for counts as use, so clearing up leaves it for the next hour, unless the disk is full."""
         return self._model(model_id, "model_id").path
+
+    def copy_solids(self, model_ids: list, folder: Path) -> list[dict]:
+        """The solids of those models as files in [folder], and where each stands."""
+        found = [self._model(model_id, f"models[{i}]") for i, model_id in enumerate(model_ids)]
+        for i, model in enumerate(found):
+            if not model.matrix:
+                raise SlicerError("not_solid", "Only solids of a design or of a CAD file can be joined.", f"models[{i}]")
+        with self._in_use(found):
+            for i, model in enumerate(found):
+                link_or_copy(model.solid, folder / f"{i}.brep")
+        return [{"solid": f"{i}.brep", "matrix": model.matrix} for i, model in enumerate(found)]
 
     def _model(self, model_id, where: str) -> Model:
         with self._lock:
@@ -613,6 +636,13 @@ class Slicer:
             "supports_needed": engine.supports_needed(said),
             "check": report.verdict,
         }
+
+
+def link_or_copy(source: Path, target: Path) -> None:
+    try:
+        os.link(source, target)
+    except OSError:  # a disk that has no links
+        shutil.copyfile(source, target)
 
 
 def _expired(where: str) -> SlicerError:

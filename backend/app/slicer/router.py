@@ -197,6 +197,18 @@ async def add_file(request: Request, kind: str = "") -> dict:
     return {"file_id": one.id}
 
 
+@router.post("/join")
+async def join(request: Request) -> dict:
+    """`{models: [...]}`, models that this server made of solids: one model of them all, joined where they touch ("Added by S2"). It is asked about at
+    `/files/{file_id}`."""
+    try:
+        asked = _asked(await read_json(request)).get("models")
+        files = (await run_in_threadpool(get_models)).files
+        return {"file_id": (await run_in_threadpool(files.join, asked)).id}
+    except SlicerError as exc:
+        raise exc.http() from None
+
+
 @router.get("/files/{file_id}")
 def file(file_id: str) -> dict:
     try:

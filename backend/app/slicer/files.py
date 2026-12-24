@@ -3,6 +3,8 @@
 Reading one may take minutes on a small server, longer than some connections last, so it is a job to ask about, like slicing. The file is not to
 be trusted: `app.document.file_solids` reads it in a program of its own, one at a time, within a limit of time, memory and size, and it may be
 stopped at any moment. It has nothing to do with a document or a session.
+
+Joining solids into one object ("Added by S2") is a job of the same kind: `app.document.solid_joiner` does it.
 """
 
 import json
@@ -26,6 +28,14 @@ MAX_FILE_BYTES = 100 * 1024 * 1024
 MAX_FILES = 4  # being sent, waiting or being read, for all apps together
 MAX_SOLIDS = 200
 _SENDING_S = 1800.0  # one that takes longer to arrive has been given up
+
+_JOIN = "join"  # not a kind of file
+_NOT_JOINED = {
+    "too_large": ("too_large", "Joined into one object, these parts have too much detail for this server. Choose fewer, or send them as separate parts."),
+    "timed_out": ("timed_out", "Joining these parts took the server too long and was stopped. Choose fewer, or send them as separate parts."),
+    "not_joined": ("not_joined", "The server could not join these parts into one object without mistakes, so it made none. Send them as separate parts, or side by side."),
+    "damaged": ("not_joined", "The server could not join these parts into one object. Send them as separate parts, or side by side."),
+}
 
 _TOO_LARGE = ("too_large", "This file has too much in it, or too much detail, for this server. Save it in smaller pieces, or as an STL file.")
 _TIMED_OUT = ("timed_out", "Reading this file took the server too long and was stopped. Save it in smaller pieces, or as an STL file.")
@@ -71,6 +81,21 @@ class Reader:
         """Room for one more file, to be written to its `file` and then handed to [start], or to [give_up]."""
         if kind not in KINDS:
             raise SlicerError("bad_request", "The server cannot read this kind of file.", "kind")
+        return self._begin(kind)
+
+    def join(self, model_ids) -> Reading:
+        """Starts joining the solids of those models, each where it stands. Asked about as a file is, and its one solid is the whole."""
+        if not isinstance(model_ids, list) or not 2 <= len(model_ids) <= MAX_SOLIDS:
+            raise SlicerError("bad_request", f"From 2 to {MAX_SOLIDS} parts can be joined into one object.", "models")
+        one = self._begin(_JOIN)
+        try:
+            (one.folder / "parts.json").write_text(json.dumps(self._slicer.copy_solids(model_ids, one.folder)))
+            self.start(one)
+        finally:
+            self.give_up(one)
+        return one
+
+    def _begin(self, kind: str) -> Reading:
         root, now = self._slicer.root, self._slicer.clock()
         with self._lock:
             for one in list(self._all.values()):
@@ -153,42 +178,53 @@ class Reader:
             error = exc.body()
         except Exception:  # noqa: BLE001 - whatever it is, the app must hear that it is over
             log.exception("slicer: a file could not be read")
-            error = SlicerError("slicer_failed", "The server could not read this file.").body()
+            error = SlicerError("slicer_failed", "The server could not " + ("join these parts." if one.kind == _JOIN else "read this file.")).body()
         shutil.rmtree(one.folder, ignore_errors=True)
         with self._lock:
             one.used = self._slicer.clock()
             one.error, one.result, one.state = error, result, state
 
     def _read(self, one: Reading, stopped) -> dict:
-        from app.slicer.jobs import MAX_MODEL_BYTES  # it makes this class
-
-        home = one.folder / "home"
-        home.mkdir()
-        job = {"kind": one.kind, "most_bytes": MAX_MODEL_BYTES, "most_solids": MAX_SOLIDS, "seconds": self.time_limit}
-        (one.folder / "job.json").write_text(json.dumps(job))
-        try:
-            code = engine.supervise_our_own("app.document.file_solids", one.folder, home, time.monotonic() + self.time_limit, _memory(self._slicer.memory_limit), stopped)
-        except SlicerError as exc:  # with words about files instead of slicing
-            raise SlicerError(*{"timed_out": _TIMED_OUT, "too_large": _TOO_LARGE}.get(exc.code, (exc.code, exc.message))) from None
-        try:
-            done = json.loads((one.folder / "done.json").read_text())
-        except (OSError, ValueError):
-            log.warning("slicer: the program that reads files ended with %s", code)
-            # Killed, and not by us: the system does that when the memory runs out.
-            done = {"error": "too_large" if code == -signal.SIGKILL else "damaged"}
-        if "error" in done:
-            raise SlicerError(*_WHY.get(done["error"], _WHY["damaged"]))
+        if one.kind == _JOIN:
+            parts = json.loads((one.folder / "parts.json").read_text())
+            done = self._program("app.document.solid_joiner", one, stopped, {"parts": parts}, _NOT_JOINED)
+            (model,) = self._slicer.add_models([one.folder / "part0.stl"])
+            return {"solids": [{"name": "", "hidden": False, "model_id": model.id, **asdict(model.info)}], "missing": [], "left_out": 0, "pieces": done["pieces"]}
+        words = {**_WHY, "timed_out": _TIMED_OUT}
+        done = self._program("app.document.file_solids", one, stopped, {"kind": one.kind, "most_solids": MAX_SOLIDS}, words)
         solids, missing = done["solids"], done["missing"]
         if not solids:
             if missing:
                 raise SlicerError("files_missing", f"This assembly needs files that did not come with it: {_listed(missing)}.")
             raise SlicerError("not_solid", "This file has no solid to print." + (" It has only surfaces, or shapes with faults." if done["left_out"] else ""))
-        found = self._slicer.add_models([one.folder / f"part{i}.stl" for i in range(len(solids))])
+        kept = [(one.folder / f"solid{solid.pop('solid')}.brep", solid.pop("matrix")) for solid in solids]
+        found = self._slicer.add_models([one.folder / f"part{i}.stl" for i in range(len(solids))], kept)
         return {
             "solids": [{**solid, "model_id": model.id, **asdict(model.info)} for solid, model in zip(solids, found)],
             "missing": missing,
             "left_out": done["left_out"],
         }
+
+    def _program(self, module: str, one: Reading, stopped, job: dict, why: dict) -> dict:
+        """Runs one of our programs on the folder, and gives what it says. [why] has the words for what may go wrong."""
+        from app.slicer.jobs import MAX_MODEL_BYTES  # it makes this class
+
+        home = one.folder / "home"
+        home.mkdir()
+        (one.folder / "job.json").write_text(json.dumps({**job, "most_bytes": MAX_MODEL_BYTES, "seconds": self.time_limit}))
+        try:
+            code = engine.supervise_our_own(module, one.folder, home, time.monotonic() + self.time_limit, _memory(self._slicer.memory_limit), stopped)
+        except SlicerError as exc:  # with words about files instead of slicing
+            raise SlicerError(*why.get(exc.code, (exc.code, exc.message))) from None
+        try:
+            done = json.loads((one.folder / "done.json").read_text())
+        except (OSError, ValueError):
+            log.warning("slicer: %s ended with %s", module, code)
+            # Killed, and not by us: the system does that when the memory runs out.
+            done = {"error": "too_large" if code == -signal.SIGKILL else "damaged"}
+        if "error" in done:
+            raise SlicerError(*why.get(done["error"], why["damaged"]))
+        return done
 
 
 def _memory(limit: int) -> int:

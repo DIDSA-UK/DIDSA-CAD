@@ -32,8 +32,8 @@ from app.document.file_solids import behave
 _TOUCHING_MM = (0.002, 0.001, 0.004)  # tried in this order
 _APART_MM = 0.002  # how far two pieces that share only an edge are each drawn back from it
 _NEAR_END_MM = 0.01
-_LINES = 40  # `same_inside` looks along this many lines on each of as many heights
-_ALLOWED_MM = 0.15  # what a line may differ, after the facets' share: a third of the thinnest wall
+_LINES = 32  # `same_inside` looks along this many lines on each of as many heights
+_THIN_MM = 0.07  # more than the facets of the parts and of the whole can differ together (`solid_mesher.deflection`)
 
 
 class NotJoined(Exception):
@@ -189,57 +189,96 @@ def _with_points_near(points: np.ndarray, faces: np.ndarray, cut: dict[tuple, li
 # --- is it right? ---
 
 
-def _inside_lengths(meshes: list[np.ndarray], z: float, ys: np.ndarray) -> np.ndarray:
-    """How much of each line along x, at the height z and the places ys, is inside any of the meshes."""
-    spans: list[list] = [[] for _ in ys]
-    for v in meshes:
-        up = v[..., 2] > z
-        cut = up.any(1) & ~up.all(1)
-        tri, up = v[cut], up[cut]
-        if not len(tri):
-            continue
-        ends = np.full((len(tri), 2, 2), np.nan)
-        filled = np.zeros(len(tri), int)
+class _Inside:
+    """Where lines along x are inside any of some closed meshes."""
+
+    def __init__(self, meshes: list[np.ndarray]):
+        self._v = np.concatenate(meshes)
+        self._of = np.repeat(np.arange(len(meshes)), [len(m) for m in meshes])
+        self._low, self._high = self._v[..., 2].min(1), self._v[..., 2].max(1)
+        self._z = None
+
+    def _cut(self, z: float) -> None:
+        """The outlines at that height, as the two ends of each piece."""
+        cut = np.flatnonzero((self._low <= z) & (self._high > z))
+        tri, self._mesh = self._v[cut], self._of[cut]
+        up = tri[..., 2] > z
+        ends, filled = np.full((len(tri), 2, 2), np.nan), np.zeros(len(tri), int)
         for i in range(3):
             j = (i + 1) % 3
             crosses = np.flatnonzero(up[:, i] != up[:, j])
             # From below to above, so that an edge gives its two triangles the same point to the last bit.
             below = up[crosses, j][:, None]
             p, q = np.where(below, tri[crosses, i], tri[crosses, j]), np.where(below, tri[crosses, j], tri[crosses, i])
-            share = ((z - p[:, 2]) / (q[:, 2] - p[:, 2]))[:, None]
-            ends[crosses, filled[crosses]] = p[:, :2] + share * (q[:, :2] - p[:, :2])
+            ends[crosses, filled[crosses]] = p[:, :2] + ((z - p[:, 2]) / (q[:, 2] - p[:, 2]))[:, None] * (q[:, :2] - p[:, :2])
             filled[crosses] += 1
-        a, b = ends[:, 0], ends[:, 1]
-        for k, y in enumerate(ys.tolist()):
-            hit = (a[:, 1] > y) != (b[:, 1] > y)
-            x = np.sort(a[hit, 0] + (y - a[hit, 1]) / (b[hit, 1] - a[hit, 1]) * (b[hit, 0] - a[hit, 0]))
-            spans[k] += x[: len(x) // 2 * 2].reshape(-1, 2).tolist()
-    out = np.zeros(len(ys))
-    for k, found in enumerate(spans):
-        reached = -math.inf
-        for start, end in sorted(found):
-            out[k] += max(end - max(start, reached), 0)
-            reached = max(reached, end)
+        swap = ends[:, 0, 1] > ends[:, 1, 1]
+        ends[swap] = ends[swap][:, ::-1]
+        self._z, self._a, self._b = z, ends[:, 0], ends[:, 1]
+
+    def spans(self, y: float, z: float) -> list[tuple[float, float]]:
+        if z != self._z:
+            self._cut(z)
+        hit = (self._a[:, 1] <= y) & (self._b[:, 1] > y)
+        a, b, mesh = self._a[hit], self._b[hit], self._mesh[hit]
+        x = a[:, 0] + (y - a[:, 1]) / (b[:, 1] - a[:, 1]) * (b[:, 0] - a[:, 0])
+        order = np.lexsort((x, mesh))
+        x = x[order][: len(x) // 2 * 2].reshape(-1, 2)
+        out: list[tuple[float, float]] = []
+        for start, end in sorted(x.tolist()):
+            if out and start <= out[-1][1]:
+                out[-1] = (out[-1][0], max(end, out[-1][1]))
+            else:
+                out.append((start, end))
+        return out
+
+
+def _in_one_only(a: list, b: list) -> list[tuple[float, float]]:
+    ends = sorted([(x, 1) for span in a for x in span] + [(x, 2) for span in b for x in span])
+    out, inside, since = [], 0, 0.0
+    for x, which in ends:
+        if inside in (1, 2) and x > since:
+            out.append((since, x))
+        inside, since = inside ^ which, x
     return out
 
 
-def same_inside(parts: list[np.ndarray], joined: np.ndarray, allowed: float = _ALLOWED_MM) -> bool:
-    """Whether [joined] is solid where any of [parts] is, and nowhere else: along lines through all of it. It knows nothing of how they were joined."""
-    low = np.min([p.min((0, 1)) for p in parts], 0)
-    high = np.max([p.max((0, 1)) for p in parts], 0)
+def _in_both(a: list, b: list) -> list[tuple[float, float]]:
+    return [(max(p, r), min(q, s)) for p, q in a for r, s in b if min(q, s) - max(p, r) > _THIN_MM]
+
+
+def same_inside(parts: list[np.ndarray], joined: np.ndarray) -> bool:
+    """Whether [joined] is solid where any of [parts] is, and nowhere else: along lines through all of it, and through each part. It knows
+    nothing of how they were joined. A difference as thin as the facets of a round face make it does not count: one that is still there a
+    little to all sides does."""
+    lows, highs = np.array([p.min((0, 1)) for p in parts]), np.array([p.max((0, 1)) for p in parts])
+    low, high = lows.min(0), highs.max(0)
     if (abs(joined.min((0, 1)) - low) > 0.05).any() or (abs(joined.max((0, 1)) - high) > 0.05).any():
         return False
-    # Uneven steps, so that no line runs along a face at a round number, and others for the heights, or one would follow a face's diagonal.
-    def steps(seed: float) -> np.ndarray:
-        return (np.arange(_LINES) + 0.5 + 0.31 * np.sin(np.arange(_LINES) * seed)) / _LINES
 
-    ys = low[1] + (high[1] - low[1]) * steps(2.4)
-    wrong = 0
-    for z in (low[2] + (high[2] - low[2]) * steps(1.7)).tolist():
-        want, got = _inside_lengths(parts, z, ys), _inside_lengths([joined], z, ys)
-        wrong += int((abs(want - got) > allowed + 0.002 * want).sum())
-    # A line that only just touches a round face differs by much for a difference of nothing.
-    return wrong <= max(_LINES * _LINES // 400, 2)
+    # Uneven steps, so that no line runs along a face at a round number, and others for the heights, or one would follow a face's diagonal.
+    def steps(count: int, seed: float) -> np.ndarray:
+        return (np.arange(count) + 0.5 + 0.31 * np.sin(np.arange(count) * seed + 1)) / count
+
+    lines: dict[float, list[float]] = {}
+    for a, b, count in [(low, high, _LINES), *((a, b, 3) for a, b in zip(lows, highs))]:
+        for z in (a[2] + (b[2] - a[2]) * steps(count, 1.7)).tolist():
+            lines.setdefault(z, []).extend((a[1] + (b[1] - a[1]) * steps(count, 2.4)).tolist())
+    want, got = _Inside(parts), _Inside([joined])
+    odd: list[tuple[float, float, list]] = []
+    for z, ys in sorted(lines.items()):
+        for y in ys:
+            wrong = [span for span in _in_one_only(want.spans(y, z), got.spans(y, z)) if span[1] - span[0] > _THIN_MM]
+            if wrong:
+                odd.append((y, z, wrong))
+    for y, z, wrong in odd:
+        for dy, dz in ((-_THIN_MM, 0), (_THIN_MM, 0), (0, -_THIN_MM), (0, _THIN_MM)):
+            wrong = _in_both(wrong, _in_one_only(want.spans(y + dy, z + dz), got.spans(y + dy, z + dz)))
+            if not wrong:
+                break
+        else:
+            return False
+    return True
 
 
 # --- all of it ---
@@ -256,7 +295,7 @@ def join(shapes: list[TopoDS_Shape], own: Path, most_bytes: float = math.inf) ->
     solids = [solid for shape in shapes for solid in solid_mesher._all(solid_mesher.only_solids(shape), TopAbs_SOLID)]
     if not solids:
         raise NotJoined
-    parts = [solid_mesher.mesh(BRepBuilderAPI_Transform(solid, gp_Trsf(), True).Shape(), own) for solid in solids]
+    parts = [solid_mesher.mesh(BRepBuilderAPI_Transform(solid, gp_Trsf(), True).Shape(), own, most_bytes) for solid in solids]
     for touching in _TOUCHING_MM:
         try:
             whole = solid_mesher.only_solids(fuse(solids, touching))
