@@ -254,9 +254,11 @@ void main() {
       lose();
       await restart();
       expect((slicer.onDevice, slicer.parts.length, slicer.settings.containsKey('closed_gap_mm')), (true, 1, false));
+      expect(slicer.setupNotice, contains('Close gaps up to'));
       find();
       await slicer.start();
       expect((slicer.onDevice, slicer.setting('closed_gap_mm')), (false, 0.3));
+      expect(slicer.setupNotice ?? '', isNot(contains('Close gaps up to')));
       await slicer.slice();
       expect((server.orders.last['settings'] as Map)['closed_gap_mm'], 0.3);
     });

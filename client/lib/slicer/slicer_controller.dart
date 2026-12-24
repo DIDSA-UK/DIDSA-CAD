@@ -1098,7 +1098,8 @@ class SlicerController extends ChangeNotifier {
       }
       return (usual ?? offered!.value) == value && !_keepsUsual(name);
     });
-    _gone = gone;
+    // Those that wait are said each time: what comes out is not what was asked for.
+    _gone = {...gone, ..._elsewhere.keys}.toList();
   }
 
   /// What is likely to go wrong with what is on the screen, the worst first.

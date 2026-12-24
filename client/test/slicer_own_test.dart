@@ -187,6 +187,12 @@ void main() {
       expect(((server.orders.last['settings'] as Map).containsKey('closed_gap_mm'), slicer.canSave), (false, true));
       await saved();
       expect((printJson()['setup'] as Map)['elsewhere'], {'closed_gap_mm': 0.0});
+      // Opened there again, it is said again, and still there.
+      await restart();
+      expect(slicer.setupNotice, contains('Close gaps up to'));
+      slicer.setSetting('infill_pattern', 'gyroid');
+      await saved();
+      expect((printJson()['setup'] as Map)['elsewhere'], {'closed_gap_mm': 0.0});
       server.more = {...kMadeUpSettings};
       await restart();
       expect((slicer.setting('closed_gap_mm'), slicer.isChanged('closed_gap_mm'), slicer.setting('hole_size_mm')), (0, true, 0.1));
