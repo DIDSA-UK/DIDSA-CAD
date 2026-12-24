@@ -225,6 +225,8 @@ Cancel restores what was there; a server without the new features shows today's 
 
 ## Hand-over
 
+- **24 Dec 2026, the owner:** the manager starts the workers itself and watches them, for this feature. The owner still merges every PR.
+
 - **24 Dec 2026, planner:** scope and briefs written, trials run, nothing built. Next: the documents merged to `main`, a manager checks the plan and records the base commits, then A.
 - **The owner may want to look at** P1 to P6 in the scope before A starts.
 
