@@ -235,7 +235,34 @@ Cancel restores what was there; a server without the new features shows today's 
 
 **Say what you could not verify:** anything on a headset.
 
+## Brief F. Fixes from the whole-plan review, and the direction pick on the phone
+
+**Starts when** the whole-plan review is merged. Strongest, high: it changes `part_screen.dart`. One session, one PR per repo. **Not yours:** Extrude Surface's direction, anything in the scope's "Left for later".
+
+**Read:** "Facts" and "Agreed" above; "Whole-plan review" below; `docs/flutter-widget-test-lessons.md`.
+
+**Part 1. The important findings** of the whole-plan review, as listed there.
+
+**Part 2. Extrude along a picked edge or sketch line, in the flat app** (the owner's decision, 24 Dec 2026).
+
+**Where** (`client/lib/viewport3d/`): `extrude_panel.dart` (`initialDirection`, `_onRunAlongChanged`, `_otherDirection`); `part_screen.dart`: `_setExtrudeEndPicking`, `_leaveExtrudeEndPick`, `_saveExtrude`, `_patchExtrude`, `_cancelExtrude` (the end pick to follow),
+`_patternDirectionRefDtoFor`, `_patternAxisRefDtoFor` (a picked entity to an `AxisRefDto`), `_axisRefDtoForAxisEntity` and the inverse beside it.
+
+1. Direction gets a choice "Pick an edge or line". It starts a pick of **one straight edge or sketch line**; an Origin axis picked in the view counts as well. Picking the same one again clears it, back to the sketch normal.
+2. It behaves as the end pick does: body picking waits with its picks kept, the panel says what a tap will do, Back and Esc leave the pick first, and the Part is shown without this Extrude meanwhile, because the server numbers the edges that way.
+   Only one of the two picks is open at a time.
+3. The panel names what was picked ("Along the picked edge"). An edit shows a stored edge or line as picked and lets it be changed; one it cannot pick itself (a face's axis) is still kept as it is.
+4. A curved edge is not accepted, and says so. Draft stays greyed out with a direction (P3). Refusals such as `direction_in_sketch_plane` are shown in the words the app has already.
+5. Only where the server lists `extrude.direction`.
+
+**Tests:** in `extrude_panel_ends_test.dart` and the Extrude group of `part_screen_test.dart`: pick an edge, a sketch line and an axis, with the exact request body; the same one again; Back and Esc; changing from the direction pick to the end pick; edit and Cancel; an older server.
+
+**Done when:** `flutter analyze` is clean, the tests pass, and a run against a real local backend makes an extrude along a slanted edge and one along a sketch line, with the right volumes.
+
+**Say what you could not verify:** picking on a phone.
+
 ## Not yet briefed
+
 
 - **Whole-plan review** (section 7 of the method), when E is merged. Look hardest at: Side 1 meaning the same in the backend, both apps and the AI prompt; which end choices each app allows against what the backend refuses; an edit in one app of a feature made in the other.
 
@@ -248,7 +275,7 @@ Cancel restores what was there; a server without the new features shows today's 
 - **24 Dec 2026, manager 1, all built:** C (#546), D (#544) and E (DIDSA-VR #137) checked and merged. Next: the whole-plan review (section 7) in a fresh session, then one session for its fixes. For that review:
   - Not reviewed by anyone after they were written: the last fix commits of A (after its second review), C (`588b468`) and E (`e7ab0b2`).
   - **Known gap:** the scope (section 1, item 3) says a direction is an edge, a sketch line or an axis. The phone offers only the normal and X, Y, Z, because brief C pointed at `surface_panel.dart`, which has the same limit. The server and VR can do more.
-    The owner is asked whether to add the pick on the phone.
+    **The owner, 24 Dec 2026: add it.** Brief F.
   - Older than this plan, found on the way: in VR `activating_edit` is never set, so a Build-row Edit of an Extrude or Sweep also starts picking a sketch (needs its own change); a thin inward Revolve of a circle by more than its radius looks wrong.
   - The owner has been given C's list to try on a phone and E's for the headset. Nothing has been reported back yet.
 - **24 Dec 2026, manager 1, later:** A (#539) and B (#541) checked and merged. B's gate passed and no curved kind is left out. C, D and E are started side by side. Next: check and merge them, then the whole-plan review by a fresh manager.
