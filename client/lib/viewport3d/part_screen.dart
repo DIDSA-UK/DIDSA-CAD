@@ -388,6 +388,9 @@ enum _SplitStep { pickingTarget, pickingTool, confirming }
 /// advances to `configuring`.
 enum _PatternStep { configuring }
 
+/// Which one thing a tap picks for the open Extrude, in place of a target body.
+enum _ExtrudePick { end, direction }
+
 /// Pattern/Mirror scoping's Phase 6 (`docs/pattern-mirror-scope.md`
 /// §2.8/§4): which panel's `source_feature_ids` a live
 /// the old tree panel's `isFeaturePickerMode` session is being edited for - see
@@ -2401,7 +2404,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _revolveSurfaceSketchPickerActive ||
       _sweptSurfaceSketchPickerActive ||
       _profilePickerActive ||
-      _pathPickerActive;
+      _pathPickerActive ||
+      _extrudeDirectionPicking;
 
   bool get _surfacePicksActive =>
       _thickenSourcePickerActive ||
@@ -3434,7 +3438,12 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// [_toggleSelectedEntity] and open the list in a second call). Skipped when a list is already open: that tap only closed it, nothing was
   /// toggled.
   void _handleSelectOtherRequested(List<HoverHit> candidates, Offset anchor, {SelectionEntityRef? undoToggle}) {
-    if (undoToggle != null && !_selectOtherSheetOpen) {
+    // A tap that was the end or the direction of an Extrude closed that pick: toggled again it would be taken for a target body.
+    final closedPick = _extrudeActive &&
+        _extrudePick == null &&
+        undoToggle?.kind != SelectionEntityKind.body &&
+        undoToggle?.kind != SelectionEntityKind.component;
+    if (undoToggle != null && !_selectOtherSheetOpen && !closedPick) {
       // Desktop input D2: undone as a toggle whatever the first click was.
       _selectClick = SelectClick.toggle;
       _toggleSelectedEntity(undoToggle);
@@ -3534,6 +3543,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     }
     if (_extrudeEndPicking) {
       unawaited(_pickExtrudeEnd(entity));
+      return;
+    }
+    if (_extrudeDirectionPicking) {
+      unawaited(_pickExtrudeDirection(entity));
       return;
     }
     // New Sketch's "tap a reference plane": in Selection mode a tap arrives
@@ -4129,7 +4142,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// Inside a tool each entity goes through the normal pick so the tool's own rules and previews apply.
   void _onBoxSelect(List<SelectionEntityRef> entities, {bool crossing = false, bool additive = false}) {
     if (_sending case final sending?) return sending.boxed(entities, _focusStack?.currentOccurrencePath ?? const []);
-    if (_extrudeEndPicking) return; // One face, by a tap.
+    if (_extrudePick != null) return; // One face or one direction, by a tap.
     if (_anyToolSessionActive) {
       for (final entity in entities) {
         if (!_selectedEntities.contains(entity)) _toggleSelectedEntity(entity);
@@ -4217,7 +4230,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _closeSelectOther();
       return;
     }
-    if (_extrudeEndPicking) return; // Body picking is paused, the picks made so far with it.
+    if (_extrudePick != null) return; // Body picking is paused, the picks made so far with it.
     setState(() {
       // Pattern/Mirror scoping Phase 2: unlike every other flow here,
       // Pattern's own picked directions live in [_patternDirection1]/
@@ -4589,9 +4602,12 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// The face or plane an "Up to face" Extrude stops at.
   SelectionEntityRef? _extrudeEndEntity;
 
-  /// While true a tap picks [_extrudeEndEntity] instead of a target body, on the Part as it is before this Extrude: that is what the server
-  /// finds the face in, and with the preview in the way the faces are numbered differently (see [_setExtrudeEndPicking]).
-  bool _extrudeEndPicking = false;
+  /// While set, a tap picks this instead of a target body, on the Part as it is before this Extrude: that is what the server finds the face
+  /// or edge in, and with the preview in the way they are numbered differently (see [_setExtrudePick]).
+  _ExtrudePick? _extrudePick;
+
+  bool get _extrudeEndPicking => _extrudePick == _ExtrudePick.end;
+  bool get _extrudeDirectionPicking => _extrudePick == _ExtrudePick.direction;
 
   /// The Sketch has no closed profile but one open line: the Extrude can only be a wall along it.
   bool _extrudeOpenProfile = false;
@@ -4616,6 +4632,25 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     sketchSpline: false,
     sketchText: false,
     component: false,
+  );
+
+  static const _extrudeDirectionSelectionFilter = SelectionFilterState(
+    vertex: false,
+    edge: true,
+    face: false,
+    body: false,
+    sketchPoint: false,
+    sketchLine: true,
+    sketchCircle: false,
+    sketchArc: false,
+    sketchEllipse: false,
+    sketchEllipseArc: false,
+    sketchSpline: false,
+    sketchText: false,
+    plane: false,
+    component: false,
+    originAxis: true,
+    createPlane: false,
   );
 
   /// Debounces the panel's live-preview PATCH/POST + mesh refresh by 500ms
@@ -15297,9 +15332,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       // hand), and a coarse answer of this refresh that lands later is dropped ([_meshFailedGeneration]).
       _meshFailedGeneration = generation;
       setState(() {
-        // The faces on screen stay the ones with the Extrude in the way: the one it stops at cannot be picked from them.
-        final previewId = _previewExtrudeFeatureId;
-        if (_extrudeEndPicking && previewId != null && !_bodiesWithout.contains(previewId)) _leaveExtrudeEndPick();
+        // The Part on screen stays the one with the Extrude in the way: neither its end nor its direction can be picked from that.
+        if (_extrudePick != null && _extrudeInTheWay) _leaveExtrudePick();
         if (_bodiesPartId != partId) {
           _bodies = const [];
           _bodiesPartId = partId;
@@ -20760,7 +20794,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         ));
     _extrudeWarnings = created.warnings;
     _previewExtrudeFeatureId = created.id;
-    if (_extrudeEndPicking) _rollbackExcludedFeatureIds.add(created.id);
+    if (_extrudePick != null) _rollbackExcludedFeatureIds.add(created.id);
   }
 
   /// Makes the stored Extrude [featureId] exactly this: what is off is cleared, not left out (thin-wall and draft are mutually exclusive, so
@@ -20820,30 +20854,116 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     }
   }
 
-  /// Starts or stops the pick of the face an Extrude stops at. Body picking waits meanwhile, with its picks kept. The Part is shown as it is
-  /// before this Extrude for as long as it takes: its faces are the ones the server will look among.
-  void _setExtrudeEndPicking(bool picking) {
-    if (picking == _extrudeEndPicking || !_extrudeActive) return;
+  /// Starts [pick], or with null goes back to body picking, which waits meanwhile with its picks kept. The Part is shown as it is before this
+  /// Extrude for as long as it takes: its faces and edges are the ones the server will look among.
+  void _setExtrudePick(_ExtrudePick? pick) {
+    if (pick == _extrudePick || !_extrudeActive) return;
     final previewId = _previewExtrudeFeatureId;
+    final changing = pick != null && _extrudePick != null;
     setState(() {
-      _extrudeEndPicking = picking;
-      if (picking) {
-        _selectionMode = true;
-        _selectionFilterOverrides.push(_extrudeEndSelectionFilter);
-        if (previewId != null) _rollbackExcludedFeatureIds.add(previewId);
-      } else {
-        _leaveExtrudeEndPick();
-      }
+      if (_extrudePick != null) _leaveExtrudePick();
+      if (pick == null) return;
+      _extrudePick = pick;
+      _selectionMode = true;
+      _selectionFilterOverrides.push(switch (pick) {
+        _ExtrudePick.end => _extrudeEndSelectionFilter,
+        _ExtrudePick.direction => _extrudeDirectionSelectionFilter,
+      });
+      if (previewId != null) _rollbackExcludedFeatureIds.add(previewId);
     });
-    if (previewId == null) return;
+    // From one pick to the other the Part shown is the same.
+    if (previewId == null || changing) return;
     unawaited(_runGuarded(_refreshMesh, marksDirty: false));
   }
 
-  /// The end pick's own state undone, for a `setState` of whoever ends it.
-  void _leaveExtrudeEndPick() {
-    _extrudeEndPicking = false;
+  /// The panel's word for [_setExtrudePick]: stopping one pick leaves the other alone.
+  void _onExtrudePicking(_ExtrudePick pick, bool picking) {
+    if (picking || _extrudePick == pick) _setExtrudePick(picking ? pick : null);
+  }
+
+  /// The open pick's own state undone, for a `setState` of whoever ends it.
+  void _leaveExtrudePick() {
+    _extrudePick = null;
     _selectionFilterOverrides.pop();
     _rollbackExcludedFeatureIds.remove(_previewExtrudeFeatureId);
+  }
+
+  /// The Part on screen still has this Extrude in it, so its faces and edges are numbered differently. The one without is on its way.
+  bool get _extrudeInTheWay => switch (_previewExtrudeFeatureId) { null => false, final id => !_bodiesWithout.contains(id) };
+
+  /// A tap while [_extrudeDirectionPicking]: takes the straight edge, Sketch Line or Origin axis to run along, and goes back to body picking.
+  /// The one already picked is dropped instead, back to the sketch normal, and the pick goes on. A picked end can be on the other side then.
+  Future<void> _pickExtrudeDirection(SelectionEntityRef entity) async {
+    if (entity.kind != SelectionEntityKind.edge &&
+        entity.kind != SelectionEntityKind.sketchLine &&
+        entity.kind != SelectionEntityKind.originAxis) {
+      return;
+    }
+    if (_extrudeInTheWay) return;
+    if (_refusedOtherOccurrencePick(entity, 'The direction must be in this part')) return;
+    final sketchFeature = _extrudeSketchFeature;
+    if (sketchFeature == null) return;
+    final again = entity == _extrudeDirectionEntity;
+    if (!again && entity.kind == SelectionEntityKind.edge && !isStraightEdge(_edgeSegments(entity.bodyId, entity.id))) {
+      _showSnack('That edge is curved. Pick a straight edge or a line.');
+      return;
+    }
+    final direction = again ? null : _axisRefDtoForAxisEntity(entity);
+    if (direction == null && !again) return;
+    // The side first, then both at once: a Confirm or a preview in between must not save the one without the other.
+    final before = _extrudeValues.direction;
+    final end = _extrudeValues.endType == ExtrudeEnd.upToFace ? _extrudeEndEntity : null;
+    ExtrudeSide? side;
+    if (end != null) {
+      side = await _sideOfExtrudeEnd(sketchFeature, end, direction);
+      if (!mounted ||
+          _extrudeSketchFeature != sketchFeature ||
+          !_extrudeDirectionPicking ||
+          _extrudeEndEntity != end ||
+          !identical(_extrudeValues.direction, before)) {
+        return;
+      }
+    }
+    setState(() => _extrudeValues = _extrudeValues.withDirection(direction).withEndSide(side ?? _extrudeValues.endSide));
+    if (!again) _setExtrudePick(null);
+    _scheduleExtrudePreview();
+  }
+
+  /// What the Extrude runs along, as picked; null for the sketch normal.
+  SelectionEntityRef? get _extrudeDirectionEntity {
+    final direction = _extrudeValues.direction;
+    return direction == null ? null : _axisEntityForAxisRef(direction);
+  }
+
+  /// The drawn pieces of one edge of the Part on screen; empty when it is not there.
+  List<(vm.Vector3, vm.Vector3)> _edgeSegments(String bodyId, int edgeId) {
+    final body = _bodies.where((b) => b.bodyId == bodyId).firstOrNull;
+    return body == null ? const [] : edgeSegmentsForId(body.mesh, edgeId);
+  }
+
+  /// The way [direction] points in the Part on screen; null for the sketch normal, or when that cannot be told.
+  vm.Vector3? _extrudeDirectionVector(AxisRefDto? direction) {
+    final entity = direction == null ? null : _axisEntityForAxisRef(direction);
+    if (entity == null) return null;
+    final vm.Vector3 way;
+    switch (entity.kind) {
+      case SelectionEntityKind.originAxis:
+        final axis = entity.originAxis;
+        way = vm.Vector3(axis == 'x' ? 1 : 0, axis == 'y' ? 1 : 0, axis == 'z' ? 1 : 0);
+      case SelectionEntityKind.edge:
+        final segments = _edgeSegments(entity.bodyId, entity.id);
+        if (segments.isEmpty) return null;
+        way = segments.last.$2 - segments.first.$1;
+      case SelectionEntityKind.sketchLine:
+        final geometry = _allSketchGeometries[entity.sketchFeatureId];
+        final i = geometry?.lineIds.indexOf(entity.sketchEntityId) ?? -1;
+        if (i < 0) return null;
+        final (start, end) = geometry!.lineSegments[i];
+        way = end - start;
+      default:
+        return null;
+    }
+    return way.length2 == 0 ? null : way.normalized();
   }
 
   /// A tap while [_extrudeEndPicking]: takes the face or plane, turns the Extrude to the side it is on, and goes back to body picking. The
@@ -20854,9 +20974,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         entity.kind != SelectionEntityKind.createPlane) {
       return;
     }
-    // Not from a mesh that still has this Extrude in it: its faces are numbered differently. The one without is on its way.
-    final previewId = _previewExtrudeFeatureId;
-    if (entity.kind == SelectionEntityKind.face && previewId != null && !_bodiesWithout.contains(previewId)) return;
+    // Also for a plane: the side it is on can follow from an edge.
+    if (_extrudeInTheWay) return;
     if (_refusedOtherOccurrencePick(entity, 'The face to stop at must be in this part')) return;
     final sketchFeature = _extrudeSketchFeature;
     if (sketchFeature == null) return;
@@ -20866,17 +20985,18 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       return;
     }
     setState(() => _extrudeEndEntity = entity);
-    final side = await _sideOfExtrudeEnd(sketchFeature, entity);
+    final side = await _sideOfExtrudeEnd(sketchFeature, entity, _extrudeValues.direction);
     if (!mounted || _extrudeSketchFeature != sketchFeature || _extrudeEndEntity != entity) return;
     if (side != null) setState(() => _extrudeValues = _extrudeValues.withEndSide(side));
-    _setExtrudeEndPicking(false);
+    _onExtrudePicking(_ExtrudePick.end, false);
     _scheduleExtrudePreview();
   }
 
-  /// Which side of [sketchFeature]'s Sketch [entity] is on; null when that cannot be told.
-  Future<ExtrudeSide?> _sideOfExtrudeEnd(FeatureDto sketchFeature, SelectionEntityRef entity) async {
+  /// Which side of [sketchFeature]'s Sketch [entity] is on, along [direction]; null when that cannot be told.
+  Future<ExtrudeSide?> _sideOfExtrudeEnd(FeatureDto sketchFeature, SelectionEntityRef entity, AxisRefDto? direction) async {
     // Taken now: the shown Part can change while the Sketch is read.
     final body = _bodies.where((b) => b.bodyId == entity.bodyId).firstOrNull;
+    final way = _extrudeDirectionVector(direction);
     final SketchPlaneBasis? basis;
     try {
       basis = await _sketchPlaneBasisFor(sketchFeature);
@@ -20885,11 +21005,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     }
     if (basis == null) return null;
     var along = basis.normal.normalized();
-    final axis = _extrudeValues.direction?.fixedAxis;
-    if (axis != null) {
-      final way = vm.Vector3(axis == 'x' ? 1 : 0, axis == 'y' ? 1 : 0, axis == 'z' ? 1 : 0);
-      along = way.dot(along) < 0 ? -way : way;
-    }
+    if (way != null) along = way.dot(along) < 0 ? -way : way;
     final from = (_allSketchGeometries[sketchFeature.id]?.middle ?? basis.origin) + along * _extrudeValues.start;
     final plane = switch (entity.kind) {
       SelectionEntityKind.referencePlane => SketchPlaneBasis.fixed(entity.referencePlaneKind!),
@@ -20994,8 +21110,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     _extrudeDebounce?.cancel();
     final sketchFeature = _extrudeSketchFeature;
     final wasEditing = _editingExtrudeFeatureId != null;
-    final wasPicking = _extrudeEndPicking;
-    if (wasPicking) setState(_leaveExtrudeEndPick);
+    final wasPicking = _extrudePick != null;
+    if (wasPicking) setState(_leaveExtrudePick);
     var saved = false;
     await _runGuarded(() async {
       try {
@@ -21085,7 +21201,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final wasEditing = _editingExtrudeFeatureId != null;
     final editSnapshot = _extrudeEditSnapshot;
     setState(() {
-      if (_extrudeEndPicking) _leaveExtrudeEndPick();
+      if (_extrudePick != null) _leaveExtrudePick();
       _featureTreeVisible = false;
       _extrudeSketchFeature = null;
       _previewExtrudeFeatureId = null;
@@ -27796,6 +27912,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// explicitly allows confirming with nothing picked to start a new Body.
   String _targetBodyPickerBannerText() {
     if (_extrudeEndPicking) return 'Tap the face or plane to stop at';
+    if (_extrudeDirectionPicking) return 'Tap the edge or line to run along';
     final count = _selectedEntities.length;
     if (_extrudeValues.type == ExtrudeType.cut) {
       return count == 0
@@ -31597,8 +31714,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _cancelPathPicker();
     } else if (_planeSelectionMode) {
       _cancelPlaneSelectionMode();
-    } else if (_extrudeEndPicking) {
-      _setExtrudeEndPicking(false);
+    } else if (_extrudePick != null) {
+      _setExtrudePick(null);
     } else if (_extrudeActive) {
       unawaited(_cancelExtrude());
     } else if (_editAlone != null) {
@@ -32818,6 +32935,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final takesAxis = _revolveActive ||
         _revolveSurfaceActive ||
         _surfaceActive ||
+        _extrudeDirectionPicking ||
         _moveBodyActive ||
         (_moveFaceActive && _moveFaceMode == MoveFaceMode.direction) ||
         _patternStep == _PatternStep.configuring;
@@ -34479,7 +34597,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                   // Fillet's own [_bodies] does - its live effect now flows
                   // through the [previewOverlayBodyId]/[previewOverlayMesh]
                   // pair below instead, same as Delete Face's.
-                  isPreviewMesh: (_extrudeSketchFeature != null && !_extrudeEndPicking) ||
+                  isPreviewMesh: (_extrudeSketchFeature != null && _extrudePick == null) ||
                       _revolveSketchFeature != null ||
                       _sweepSketchFeature != null ||
                       _surfaceActive ||
@@ -34563,8 +34681,12 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                   // it either way from there, same as any other time.
                   selectionMode: _viewportSelectionMode,
                   selectedEntities: _sending?.lit(_focusStack?.currentOccurrencePath ?? const []) ??
-                      // The end face is lit only while it is being picked: on the preview its number can be another face's.
-                      (_extrudeEndPicking ? {if (_extrudeEndEntity != null) _extrudeEndEntity!} : _selectedEntities),
+                      // The end face, or the direction, is lit only while it is being picked: on the preview its number can be another one's.
+                      switch (_extrudePick) {
+                        null => _selectedEntities,
+                        _ExtrudePick.end => {if (_extrudeEndEntity != null) _extrudeEndEntity!},
+                        _ExtrudePick.direction => {if (_extrudeDirectionEntity case final entity?) entity},
+                      },
                   highlightedInstanceKeys: _treeHighlightKeys(),
                   highlightOwnBodies: _treeHighlightOwnBodies,
                   // Drawn see-through while selected, never picked (`hidden_selection.dart`).
@@ -34853,14 +34975,17 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                       initialDraftOutward: _extrudeValues.draftOutward,
                       initialEndType: _extrudeValues.endType,
                       endSide: _extrudeValues.endSide,
-                      initialDirection: _extrudeValues.direction,
+                      direction: _extrudeValues.direction,
                       offersEnds: _extrudeEndsOffered,
                       offersDirection: _extrudeDirectionOffered,
                       openProfile: _extrudeOpenProfile,
                       openLineIgnored: _openLineIgnored,
                       endSummary: _extrudeEndSummary,
                       endPicking: _extrudeEndPicking,
-                      onEndPickingChanged: _setExtrudeEndPicking,
+                      onEndPickingChanged: (picking) => _onExtrudePicking(_ExtrudePick.end, picking),
+                      directionPicking: _extrudeDirectionPicking,
+                      onDirectionPickingChanged: (picking) => _onExtrudePicking(_ExtrudePick.direction, picking),
+                      onDirectionChanged: (direction) => _extrudeValues = _extrudeValues.withDirection(direction),
                       notices: warningSentences(_extrudeWarnings),
                       targetBodyCount: _selectedEntities.length,
                       onChanged: _onExtrudeValuesChanged,

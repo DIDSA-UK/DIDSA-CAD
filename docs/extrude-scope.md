@@ -6,7 +6,7 @@ Scoped 24 Dec 2026 on `main` `aea951b` (DIDSA-VR `48753bd`). Everything in secti
 
 1. **Extrude an open sketch** (a line, an L, a U, an arc, a spline) as a wall, boss or cut.
 2. **Where it stops:** through all, and up to a face or plane, flat or curved.
-3. **Extrude along a direction:** an edge, a sketch line or an axis. The server takes all three. **The apps do not offer all of them yet** (4.2).
+3. **Extrude along a direction:** an edge, a sketch line or an axis. The server takes all three. What each app offers: 4.2.
 4. **Thin Sweep:** closed profiles (tubes) and open ones (channels, gutters).
 5. **Symmetric** in Flutter's Extrude panel. VR has it ("Both sides").
 6. **AI modelling** can use thin walls, draft, through all and direction.
@@ -133,15 +133,15 @@ In the briefs document, "Agreed between sessions". Every new field is optional, 
 
 | | Phone | VR | AI plan |
 |---|---|---|---|
-| Direction | X, Y, Z (as Extrude Surface; an edge or line made elsewhere is kept). Session F adds the pick of an edge or sketch line | A sketch line or an Origin axis; no edge | Axis or sketch line |
+| Direction | X, Y, Z, or a picked straight edge, sketch line or Origin axis (F2). A face's axis made elsewhere is kept | A sketch line or an Origin axis; an edge comes with session G | Axis or sketch line |
 | Up to a face or plane | Yes | Yes. While editing, a face can be picked only if the server can show the part as it was before the Extrude; else planes only | No (section 6) |
 | Through all, one or both ways | Yes | Yes | Yes |
 | Which profiles to extrude | As before | Yes, new, Sweep too | As before |
-| An Extrude that is left out | Says why in its own panel only | Says why on its Build row | - |
+| An Extrude or Sweep that is left out | Says why in its own panel, and "Left out" on its row in the tree (F1) | Says why on its Build row | - |
 
 - In VR "Both sides" is the wall's word when the sketch is an open line, so the depth's own choice is then called "Symmetric depth".
 - An AI plan's thin Revolve or Sweep walls the outer outline only; holes are dropped, as in the panels.
-- The server accepts an end or a direction from a feature **later** in the tree. That was not intended: the whole-plan review found that it can move a fillet to another edge (R2 in the briefs).
+- The server refuses a new or changed end or direction from a feature **later** in the tree (F1). One that a file has already still works.
 
 ## 5. Sessions
 

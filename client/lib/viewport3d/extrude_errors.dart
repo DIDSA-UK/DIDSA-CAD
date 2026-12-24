@@ -33,6 +33,8 @@ String? extrudeRefusalMessage(ApiException error) {
       };
     case 'invalid_direction_ref' when reason == 'depends_on_this_feature':
       return 'That direction is made from this Extrude. Choose another one.';
+    case 'non_linear_edge':
+      return 'That edge is curved. Pick a straight edge or a line.';
     case 'reference_not_upstream':
       return detail?['field'] == 'direction_ref'
           ? 'That direction comes after this Extrude in the tree. Choose one that is there before it.'

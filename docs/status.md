@@ -4894,3 +4894,11 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - The offline slicer closes no gaps and does not offer it. A setting about the part that the slicer in use lacks now waits in the print and comes back with the server.
 - Tests: `test_slicer_orca.py`, `slicer_own_test`, `slicer_own_screen_test`, `slicer_offline_switch_test`, `slicer_design_test`, and both live tests.
 - Open: a phone, the Pi, any print, any hinge.
+
+## 2026-12-24 — Extrude along a picked edge or line on the phone (extrude session F2)
+
+- **Direction has "Pick an edge or line":** a straight edge, a sketch line or an Origin axis, tapped in the view or (an axis) in the tree. The same one again goes back to the sketch normal.
+- It works as the pick of the end face does: body picks wait, Back and Esc leave the pick first, the Part is shown without this Extrude. One pick is open at a time. Sketches hidden by hand show meanwhile.
+- A curved edge is refused with a message. The side of a newly picked end face is now worked out along a picked edge or line too, not only along X, Y, Z.
+- Tests: `extrude_panel_ends_test`, `part_screen_test` (the Extrude group), and `test/live/extrude_direction_live_test.dart`: the screen on a real server, 1600 and 1200 mm3 as calculated.
+- Open: picking on a phone.
