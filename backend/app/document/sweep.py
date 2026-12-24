@@ -194,7 +194,7 @@ def _sweep_section(path_wire: TopoDS_Wire, section: TopoDS_Shape, fixed_binormal
 def _thin_sweep_sections(feature: SweepFeature, sketch, unexpanded, result, basis) -> list[TopoDS_Shape] | None:
     """The walls' cross-sections: along each selected closed profile's outer wire (its holes get none, as in Revolve), or along the one open
     chain of a Sketch with no closed profile. None when there is neither."""
-    from app.document.thin_profile import ThinProfileError
+    from app.document.thin_profile import ThinProfileError, refuse_touching_sections
     from app.document.wall_profile import closed_wall_section, open_wall_section
 
     thickness, side = feature.thickness, feature.thickness_direction
@@ -202,7 +202,9 @@ def _thin_sweep_sections(feature: SweepFeature, sketch, unexpanded, result, basi
         if result.status in EXTRUDABLE_STATUSES:
             candidates = [result.profile] if result.status == ProfileStatus.CLOSED_LOOP else result.loops
             profiles = select_profiles(candidates, feature.profile_refs)
-            return [closed_wall_section(sketch, profile, basis, thickness, side) for profile in profiles]
+            sections = [closed_wall_section(sketch, profile, basis, thickness, side) for profile in profiles]
+            refuse_touching_sections(sections)
+            return sections
         found = detect_open_chain(unexpanded)
         if found.status != OpenChainStatus.SINGLE_CHAIN:
             return None

@@ -82,7 +82,10 @@ def open_wall_section(
 ) -> TopoDS_Face:
     """The wall along an open chain (`sketch` already expanded): `OUTWARD` = Side 1, `INWARD` = Side 2. A negative `thickness`, which
     only a sketch that was closed when it was set can have, counts as positive."""
-    wire = wire_for_open_chain(sketch, chain, basis)
+    try:
+        wire = wire_for_open_chain(sketch, chain, basis)
+    except RuntimeError:  # a line shrunk to nothing by a later edit
+        raise ThinProfileError("offset_failed") from None
     return wall_section_open(wire, abs(thickness), direction, sketch_gp_plane(basis), open_chain_side(sketch, chain, basis))
 
 
@@ -95,7 +98,11 @@ def closed_wall_section(
         direction = ThicknessDirection.INWARD
     if is_hole:
         direction = _OPPOSITE[direction]
-    return wall_section_closed(wire_for_profile(sketch, profile, basis), abs(thickness), direction, sketch_gp_plane(basis))
+    try:
+        wire = wire_for_profile(sketch, profile, basis)
+    except RuntimeError:
+        raise ThinProfileError("offset_failed") from None
+    return wall_section_closed(wire, abs(thickness), direction, sketch_gp_plane(basis))
 
 
 __all__ = ["closed_wall_section", "open_chain_side", "open_wall_section", "sketch_gp_plane"]

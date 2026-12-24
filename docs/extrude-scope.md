@@ -88,6 +88,10 @@ Method: make the prism far too long, cut it with the face (`BRepAlgoAPI_Splitter
 - **Hollowing a prism does not work for lines mixed with splines:** the case tried came back as the solid block. A closed wall is instead two open walls that meet end to end.
 - **Area:** a wall outside a tight bend can be 3.5 times length x thickness and right. The limits come from the bends of the line itself.
 - A spline wall's section takes 0.1 to 0.5 s here. The Pi was not measured.
+- **The kernel's 2D offset with sharp corners can crash the whole process,** not only fail: on random shapes, about one closed profile with an arc in 55, one open line with an arc in 300, and straight lines that cross themselves
+  or have two corners under about 8 degrees in a row. `main` called it for every thin Revolve. It now runs in a helper process (`offset_process.py`), where a crash is a plain `offset_failed`. All other rings came out the same as on `main`
+  (3,900 random shapes).
+- **The 2D offset can also leave out a stretch of the wall** and still give a valid face with a sensible area, so points beside the whole line are tested.
 
 ### 3.4 Not tried
 

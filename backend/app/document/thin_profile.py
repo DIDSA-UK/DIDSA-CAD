@@ -33,20 +33,20 @@ from OCC.Core.BRepCheck import BRepCheck_Analyzer
 from OCC.Core.BRepClass import BRepClass_FaceClassifier
 from OCC.Core.BRepExtrema import BRepExtrema_DistShapeShape
 from OCC.Core.BRepGProp import brepgprop
-from OCC.Core.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
 from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakePrism
 from OCC.Core.BRepTools import BRepTools_WireExplorer, breptools
 from OCC.Core.BOPAlgo import BOPAlgo_SelfIntersect
-from OCC.Core.GeomAbs import GeomAbs_Circle, GeomAbs_Intersection, GeomAbs_Line, GeomAbs_Plane
+from OCC.Core.GeomAbs import GeomAbs_Circle, GeomAbs_Line, GeomAbs_Plane
 from OCC.Core.GProp import GProp_GProps
 from OCC.Core.gp import gp_Ax1, gp_Pln, gp_Pnt, gp_Vec
 from OCC.Core.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
-from OCC.Core.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_IN, TopAbs_REVERSED, TopAbs_WIRE
+from OCC.Core.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_IN, TopAbs_ON, TopAbs_REVERSED, TopAbs_WIRE
 from OCC.Core.TopExp import TopExp_Explorer, topexp
 from OCC.Core.TopoDS import TopoDS_Edge, TopoDS_Face, TopoDS_Shape, TopoDS_Vertex, TopoDS_Wire, topods
 from OCC.Core.TopTools import TopTools_ListOfShape
 
 from app.document.models import ThicknessDirection
+from app.document.offset_process import OffsetCrashed, offset_wires
 from app.document.shell_ops import thicken_shell_to_solid
 
 # A chain end this close to the axis is "on" it (the end cap then lies along the axis and the revolve closes it); one that is
@@ -107,20 +107,11 @@ def _offset_wires(
 ) -> list[TopoDS_Wire]:
     """The wire(s) `BRepOffsetAPI_MakeOffset` gives for `distance` (sharp `GeomAbs_Intersection` corners, as Extrude's thin walls
     have). Empty when the offset collapsed away (an inward offset past the profile's half width). A straight open chain (which
-    the kernel refuses) is offset directly when `plane` is given."""
-    maker = BRepOffsetAPI_MakeOffset()
-    maker.Init(GeomAbs_Intersection, open_result)
-    maker.AddWire(wire)
-    wires: list[TopoDS_Wire] = []
+    the kernel refuses) is offset directly when `plane` is given. The kernel runs in a helper process: see `offset_process`."""
     try:
-        maker.Perform(distance)
-        if maker.IsDone():
-            explorer = TopExp_Explorer(maker.Shape(), TopAbs_WIRE)
-            while explorer.More():
-                wires.append(topods.Wire(explorer.Current()))
-                explorer.Next()
-    except RuntimeError:
-        wires = []
+        wires = offset_wires(wire, distance, open_result)
+    except OffsetCrashed:
+        raise ThinProfileError("offset_failed") from None
     if not wires and open_result and plane is not None:
         return _straight_offset(wire, distance, plane)
     return wires
@@ -175,6 +166,8 @@ def ring_for_closed_wire(outer_wire: TopoDS_Wire, thickness: float, direction: T
 def _end_vertices(wire: TopoDS_Wire) -> tuple[TopoDS_Vertex, TopoDS_Vertex]:
     first, last = TopoDS_Vertex(), TopoDS_Vertex()
     topexp.Vertices(wire, first, last)
+    if first.IsNull() or last.IsNull():  # an offset in pieces that do not join up
+        raise ThinProfileError("offset_failed")
     return first, last
 
 
@@ -322,6 +315,8 @@ class _EdgeSamples(NamedTuple):
     free_curve: bool  # neither a line nor a circle
 
 
+# What pythonocc raises when the kernel cannot: an OCCT exception, or a null shape passed on.
+_KERNEL_ERRORS = (RuntimeError, ValueError)
 _MAX_SAMPLES_PER_CURVE = 200
 _MAX_SAMPLES = 3000
 _MIN_AREA_SHARE = 0.5  # of length x thickness: `_area_limits`
@@ -469,8 +464,74 @@ def _boundary_crosses_itself(face: TopoDS_Face, plane: gp_Pln) -> bool:
     return False
 
 
-def _checked_section(face: TopoDS_Face, plane: gp_Pln, area_limits: tuple[float, float]) -> TopoDS_Face:
-    """`face` when it is a good wall section: valid, of a sensible area, and not over itself. Otherwise `ThinProfileError`."""
+def _meets_itself(samples: list[_EdgeSamples]) -> bool:
+    """True when an open chain crosses or touches itself, or runs straight back over its last line (its two ends may meet): a wall along it
+    would lie over itself."""
+    line = np.concatenate([samples[0].points[:1], *(s.points[1:] for s in samples)])
+    line = line[np.concatenate([[True], np.hypot(*np.diff(line, axis=0).T) > 1e-9])]
+    p, q = line[:-1], line[1:]
+    d, near_enough = q - p, 1e-6
+    length = np.hypot(*d.T)
+    straight_back = (abs(_cross(d[:-1], d[1:])) <= near_enough * length[:-1] * length[1:]) & ((d[:-1] * d[1:]).sum(axis=1) < 0)
+    if straight_back.any():
+        return True
+    ends_meet = np.hypot(*(line[0] - line[-1])) < 1e-6
+    low, high = np.minimum(p, q) - near_enough, np.maximum(p, q)
+
+    def splits(i: np.ndarray, j: np.ndarray) -> np.ndarray:
+        """Whether the straight line through step i has the ends of step j on both sides of it, or touches one."""
+        a, b = _cross(d[i], p[j] - p[i]) / length[i], _cross(d[i], q[j] - p[i]) / length[i]
+        return (a * b < 0) | (np.minimum(abs(a), abs(b)) <= near_enough)
+
+    for start in range(0, len(p), 256):
+        row = slice(start, start + 256)
+        i, j = np.nonzero(((low[row, None] <= high[None]) & (low[None] <= high[row, None])).all(axis=2))
+        i = i + start
+        apart = j - i >= 2
+        if ends_meet:
+            apart &= ~((i == 0) & (j == len(p) - 1))
+        i, j = i[apart], j[apart]
+        if (splits(i, j) & splits(j, i)).any():
+            return True
+    return False
+
+
+def _follows_the_whole_chain(face: TopoDS_Face, plane: gp_Pln, samples: list[_EdgeSamples], left: float, right: float) -> bool:
+    """Whether the wall is there all along the chain: the 2D offset can leave out a stretch beside a short line or a small fillet, and the
+    area may still be sensible. Everything nearer to the chain than the thickness, on the wall's side, belongs to the wall, so points
+    that far from their own place on the chain must be in it, unless another part of the chain is nearer (the inside of a bend)."""
+    line = np.concatenate([s.points for s in samples])
+    origin, x_dir, y_dir = plane.Location(), gp_Vec(plane.XAxis().Direction()), gp_Vec(plane.YAxis().Direction())
+    for s in samples:
+        n = len(s.points)
+        if n == 2:
+            d = s.points[1] - s.points[0]
+            places = [(s.points[0] + d * f, d) for f in (0.02, 0.1, 0.25, 0.4, 0.5, 0.6, 0.75, 0.9, 0.98)]
+            sagitta = 0.0
+        else:
+            picks = sorted({max(1, min(n - 2, round(f * (n - 1)))) for f in (0.02, 0.1, 0.25, 0.4, 0.5, 0.6, 0.75, 0.9, 0.98)})
+            places = [(s.points[k], s.points[k + 1] - s.points[k - 1]) for k in picks]
+            steps = np.hypot(*np.diff(s.points, axis=0).T)
+            sagitta = max(s.max_left_bend, s.max_right_bend) * float(steps.max()) ** 2 / 8.0
+        for side, amount in ((1.0, left), (-1.0, right)):
+            if amount <= 0.0:
+                continue
+            for share in (0.5, 0.9):
+                away = share * amount
+                points = np.array([p + side * away * np.array([-d[1], d[0]]) / max(float(np.hypot(*d)), 1e-30) for p, d in places])
+                nearest = _distance_to(points, line) >= away * (1.0 - 1e-3) - sagitta
+                for u, v in points[nearest]:
+                    at = origin.Translated(x_dir.Multiplied(float(u)).Added(y_dir.Multiplied(float(v))))
+                    if BRepClass_FaceClassifier(face, at, 1e-7).State() not in (TopAbs_IN, TopAbs_ON):
+                        return False
+    return True
+
+
+def _checked_section(
+    face: TopoDS_Face, plane: gp_Pln, samples: list[_EdgeSamples], left: float, right: float, closed: bool
+) -> TopoDS_Face:
+    """`face` when it is a good section of the wall between the offsets `left` and `right` of the chain: valid, of a sensible area, not
+    over itself, and with no stretch missing. Otherwise `ThinProfileError`."""
     if not BRepCheck_Analyzer(face).IsValid():
         raise ThinProfileError("offset_failed")
     if _boundary_crosses_itself(face, plane):
@@ -480,7 +541,8 @@ def _checked_section(face: TopoDS_Face, plane: gp_Pln, area_limits: tuple[float,
     if any(found.GetCheckStatus() == BOPAlgo_SelfIntersect for found in BRepAlgoAPI_Check(face, False, True).Result()):
         raise ThinProfileError("overlaps")
     area = abs(_area(face))
-    if area < _MIN_AREA or not area_limits[0] <= area <= area_limits[1]:
+    low, high = _area_limits(samples, left, right, closed)
+    if area < _MIN_AREA or not low <= area <= high or not _follows_the_whole_chain(face, plane, samples, left, right):
         raise ThinProfileError("offset_failed")
     return face
 
@@ -551,11 +613,13 @@ def _is_on_side(face: TopoDS_Face, side: WallSide, thickness: float) -> bool:
 def _distance_to(points: np.ndarray, line: np.ndarray) -> np.ndarray:
     """How far each of `points` is from the polyline `line`."""
     a, d = line[:-1], np.diff(line, axis=0)
-    out = np.full(len(points), np.inf)
-    for start, step in zip(a, d):
-        along = np.clip((points - start) @ step / max(float(step @ step), 1e-30), 0.0, 1.0)
-        out = np.minimum(out, np.hypot(*(points - start - along[:, None] * step).T))
-    return out
+    out = []
+    for block in range(0, len(points), 256):
+        from_start = points[block : block + 256, None] - a[None]
+        along = np.clip((from_start * d).sum(axis=2) / np.maximum((d * d).sum(axis=1), 1e-30), 0.0, 1.0)
+        gap = from_start - along[..., None] * d
+        out.append(np.hypot(gap[..., 0], gap[..., 1]).min(axis=1))
+    return np.concatenate(out)
 
 
 def _refuse_flipped_arcs(offset: TopoDS_Wire, amount: float, plane: gp_Pln, samples: list[_EdgeSamples]) -> None:
@@ -592,7 +656,7 @@ def _short_wall_section(wire: TopoDS_Wire, thickness: float, both: bool, plane: 
     amounts = (thickness / 2.0, -thickness / 2.0) if both else (thickness,)
     try:
         return _joined_faces([_base_face(thicken_shell_to_solid(shell, amount), plane) for amount in amounts])
-    except ValueError:
+    except _KERNEL_ERRORS:
         raise ThinProfileError("offset_failed") from None
 
 
@@ -600,23 +664,22 @@ def _open_section_by(
     method, wire: TopoDS_Wire, thickness: float, direction: ThicknessDirection, plane: gp_Pln, side: WallSide, samples: list[_EdgeSamples]
 ) -> TopoDS_Face:
     if direction == ThicknessDirection.SYMMETRIC:
-        limits = _area_limits(samples, thickness / 2.0, thickness / 2.0, closed=False)
-        return _checked_section(method(wire, thickness, True, plane, samples), plane, limits)
+        return _checked_section(method(wire, thickness, True, plane, samples), plane, samples, thickness / 2.0, thickness / 2.0, closed=False)
     side1_is_left = _is_left(samples, plane, side)
     if direction == ThicknessDirection.INWARD:
         side = WallSide(side.point, side.toward.Reversed())
     on_left = side1_is_left == (direction == ThicknessDirection.OUTWARD)
-    limits = _area_limits(samples, thickness if on_left else 0.0, 0.0 if on_left else thickness, closed=False)
+    left, right = (thickness, 0.0) if on_left else (0.0, thickness)
     reasons = []
     # The sign that means "left" is not the same for every chain and method: build and look which side the wall is on.
     for amount in (thickness, -thickness) if on_left else (-thickness, thickness):
         try:
             face = method(wire, amount, False, plane, samples)
             if _is_on_side(face, side, thickness):
-                return _checked_section(face, plane, limits)
+                return _checked_section(face, plane, samples, left, right, closed=False)
         except ThinProfileError as error:
             reasons.append(error.reason)
-        except RuntimeError:  # an OCCT exception
+        except _KERNEL_ERRORS:
             reasons.append("offset_failed")
     raise ThinProfileError("overlaps" if "overlaps" in reasons else "offset_failed")
 
@@ -649,6 +712,8 @@ def wall_section_open(
     samples = _wire_samples(wire, plane)
     if not samples:
         raise ThinProfileError("offset_failed")
+    if _meets_itself(samples):
+        raise ThinProfileError("overlaps")
     if direction == ThicknessDirection.SYMMETRIC:
         left = right = thickness / 2.0
     else:
@@ -669,13 +734,13 @@ def wall_section_open(
             return _open_section_by(method, wire, thickness, direction, plane, side, samples)
         except ThinProfileError as error:
             reasons.append(error.reason)
-        except RuntimeError:
+        except _KERNEL_ERRORS:
             reasons.append("offset_failed")
     if "overlaps" in reasons:
         raise ThinProfileError("overlaps")
     try:
         _open_section_by(methods[0], wire, thickness / 100.0, direction, plane, side, samples)
-    except (ThinProfileError, RuntimeError):
+    except (ThinProfileError, *_KERNEL_ERRORS):
         raise ThinProfileError("offset_failed") from None
     raise ThinProfileError("too_thick")
 
@@ -763,7 +828,7 @@ def wall_section_closed(
         if not apart.IsDone() or abs(apart.Value() - t) > 1e-3 * t:
             raise ThinProfileError("offset_failed")
         share = t / thickness
-        return _checked_section(ring, plane, _area_limits(samples, left * share, right * share, closed=True))
+        return _checked_section(ring, plane, samples, left * share, right * share, closed=True)
 
     reasons = []
     for method in (ring_for_closed_wire, lambda *args: _two_part_section(*args, plane, runs_left)):
@@ -771,14 +836,14 @@ def wall_section_closed(
             return checked(method(outer_wire, thickness, direction), thickness)
         except ThinProfileError as error:
             reasons.append(error.reason)
-        except RuntimeError:
+        except _KERNEL_ERRORS:
             reasons.append("offset_failed")
     if "overlaps" in reasons:
         raise ThinProfileError("overlaps")
     for method in (ring_for_closed_wire, lambda *args: _two_part_section(*args, plane, runs_left)):
         try:
             checked(method(outer_wire, thickness / 100.0, direction), thickness / 100.0)
-        except (ThinProfileError, RuntimeError):
+        except (ThinProfileError, *_KERNEL_ERRORS):
             continue
         raise ThinProfileError("too_thick")
     raise ThinProfileError("offset_failed")
@@ -814,10 +879,20 @@ def side_away_from_axis(wire: TopoDS_Wire, plane: gp_Pln, axis: gp_Ax1) -> WallS
     return WallSide(point, toward.Normalized())
 
 
+def refuse_touching_sections(sections: list[TopoDS_Shape]) -> None:
+    """`overlaps` when two walls of one feature touch: the shape they make together would lie over itself, and a cut or a fuse with that
+    can lose the whole body."""
+    for i, section in enumerate(sections):
+        for other in sections[:i]:
+            if BRepExtrema_DistShapeShape(section, other).Value() < 1e-6:
+                raise ThinProfileError("overlaps")
+
+
 __all__ = [
     "ThinProfileError",
     "WallSide",
     "checked_ring",
+    "refuse_touching_sections",
     "distance_to_axis",
     "ring_crosses_axis",
     "ring_for_closed_wire",

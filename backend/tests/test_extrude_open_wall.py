@@ -4,6 +4,11 @@ import json
 import math
 
 import pytest
+from OCC.Core.BRepGProp import brepgprop
+from OCC.Core.GProp import GProp_GProps
+from OCC.Core.TopAbs import TopAbs_FACE
+from OCC.Core.TopExp import topexp
+from OCC.Core.TopTools import TopTools_IndexedMapOfShape
 
 from tests.wall_helpers import (
     S_CURVE,
@@ -277,6 +282,43 @@ def test_side_1_is_the_same_after_saving_and_loading():
 # --- walls that cannot be made -------------------------------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("side", SIDES)
+@pytest.mark.parametrize(
+    "points,thickness",
+    [
+        ([(25, 25), (10, 25), (15, 25), (-5, -10), (0, -20)], 3.0),
+        ([(0, 20), (-5, 20), (15, 10), (20, 15), (-15, -20)], 0.5),
+        ([(-15, 8), (0, 0), (10, 0), (7, 0)], 0.5),
+        ([(0, 0), (20, 0), (20, 10), (10, 10), (10, 0)], 0.5),
+    ],
+)
+def test_a_line_that_runs_back_over_crosses_or_touches_itself_is_refused_and_does_not_stop_the_server(points, thickness, side):
+    """The kernel's offset crashed the whole process on the first three (not on every side)."""
+    part_id = new_part()
+    answer = post_extrude(part_id, chain_sketch(part_id, points), thickness=thickness, thickness_direction=side)
+    assert answer.status_code == 422
+    assert answer.json()["detail"]["type"] == "thin_extrude_failed"
+    assert bodies(part_id) == {}
+
+
+def test_a_zigzag_with_two_very_sharp_corners_is_a_good_wall_or_refused():
+    """The kernel's offset crashes on one side of this one: `offset_process`. Where a wall is made, it is all there."""
+    points = [(-5, -10), (-25, -25), (25, 10), (-25, -20), (10, 20)]
+    made = {}
+    for side in SIDES:
+        part_id = new_part()
+        answer = post_extrude(part_id, chain_sketch(part_id, points), thickness=1.0, thickness_direction=side)
+        assert answer.status_code in (201, 422)
+        if answer.status_code == 201:
+            shape = only_body(part_id)
+            assert_good(shape)
+            made[side] = volume(shape)
+    assert made
+    # Never more than the lines and the points of the corners, and at least the longest line's own strip.
+    length = sum(math.dist(a, b) for a, b in zip(points, points[1:]))
+    assert all(10.0 * 61.0 < v < 10.0 * (length + 200.0) for v in made.values())
+
+
 @pytest.mark.parametrize(
     "points,thickness,side,reasons",
     [
@@ -328,6 +370,50 @@ def test_an_inward_spiral_is_exact_on_both_sides():
         shape = only_body(part_id)
         assert volume(shape) == pytest.approx((length * 2 + corners * 4) * 10, rel=1e-9)
         assert_good(shape)
+
+
+def _filleted(sketch: dict, points: list[tuple[float, float]], radius: float) -> None:
+    """The polyline through `points` with every corner rounded."""
+    start = point(sketch, *points[0])
+    for a, b, c in zip(points, points[1:], points[2:]):
+        u, v = ([(q[i] - b[i]) / math.dist(q, b) for i in (0, 1)] for q in (a, c))
+        half = math.acos(u[0] * v[0] + u[1] * v[1]) / 2
+        p, q = (point(sketch, *(b[i] + w[i] * radius / math.tan(half) for i in (0, 1))) for w in (u, v))
+        middle = [(u[i] + v[i]) / math.hypot(u[0] + v[0], u[1] + v[1]) for i in (0, 1)]
+        centre = point(sketch, *(b[i] + middle[i] * radius / math.sin(half) for i in (0, 1)))
+        line(sketch, start, p)
+        turns_left = u[1] * v[0] - u[0] * v[1] > 0
+        arc(sketch, centre, *((p, q) if turns_left else (q, p)))
+        start = q
+    line(sketch, start, point(sketch, *points[-1]))
+
+
+@pytest.mark.parametrize("side", ["outward", "inward"])
+@pytest.mark.parametrize(
+    "points,radius,thickness",
+    [
+        # Found in review: the 2D offset left out a stretch of the first two, with a sensible area, and came back in loose pieces for the third.
+        ([(0, 0), (-20, 10), (-15, 15), (-20, 15)], 0.5, 3.0),
+        ([(0, 0), (10, -5), (0, 5), (20, 0)], 1.0, 3.0),
+        ([(0, 0), (-20, 5), (-15, 25), (-15, 5), (5, 0)], 0.5, 1.0),
+    ],
+)
+def test_a_wall_with_a_stretch_missing_is_never_saved(points, radius, thickness, side):
+    part_id = new_part()
+    sketch = new_sketch(part_id)
+    _filleted(sketch, points, radius)
+    answer = post_extrude(part_id, sketch, thickness=thickness, thickness_direction=side)
+    if answer.status_code != 201:
+        assert answer.status_code == 422 and answer.json()["detail"]["reason"] in ("too_thick", "overlaps", "offset_failed")
+        return
+    shape = only_body(part_id)
+    assert_good(shape)
+    # Beside the middle of every straight stretch, on the wall's side.
+    left = 1 if side == "outward" else -1
+    for a, b in zip(points, points[1:]):
+        length = math.dist(a, b)
+        n = (-(b[1] - a[1]) / length * left, (b[0] - a[0]) / length * left)
+        assert inside(shape, (a[0] + b[0]) / 2 + n[0] * 0.2, (a[1] + b[1]) / 2 + n[1] * 0.2, 5)
 
 
 def test_an_open_line_needs_thin_and_a_thickness_above_zero():
@@ -397,6 +483,43 @@ def test_a_wall_made_impossible_by_a_later_edit_does_not_fail_the_mesh():
         ok(client.patch(f"/sketch/sketches/{sketch['sketch_id']}/points/{ids[i]}", json={"x": x, "y": 0 if i == 2 else 20}), 200)
     assert len(mesh(part_id)) == 1  # the other body is still there
     assert len(ok(client.get(f"/document/parts/{part_id}/features"), 200)) == 4
+
+
+def test_a_line_shrunk_to_nothing_does_not_fail_the_mesh():
+    part_id = new_part()
+    ok(post_extrude(part_id, chain_sketch(part_id, [(100, 0), (110, 0), (110, 10), (100, 10)], closed=True)))
+    sketch = new_sketch(part_id)
+    a, b = point(sketch, 0, 0), point(sketch, 10, 0)
+    line(sketch, a, b)
+    _wall(part_id, sketch, 1.0, "outward")
+    ok(client.patch(f"/sketch/sketches/{sketch['sketch_id']}/points/{a}", json={"x": 10, "y": 0}), 200)
+    assert len(mesh(part_id)) == 1
+    assert post_extrude(part_id, sketch, thickness=1.0).status_code == 422
+
+
+def test_a_wall_with_something_built_on_it_can_still_be_edited():
+    part_id = new_part()
+    wall = _wall(part_id, chain_sketch(part_id, [(0, 0), (20, 0)]), 4.0, "outward")
+    edges = TopTools_IndexedMapOfShape()
+    topexp.MapShapes(only_body(part_id), TopAbs_FACE, edges)
+    top = next(i for i in range(1, edges.Size() + 1) if _height(edges.FindKey(i)) == pytest.approx(10))
+    face = {"face_ref": {"body_id": wall["id"], "shape_type": "face", "index": top - 1}}
+    plane = ok(
+        client.post(
+            f"/document/parts/{part_id}/create-plane-features", json={"plane_type": "offset_face", "face_refs": [face], "offset": 0.0}
+        )
+    )
+    on_top = new_sketch(part_id, None, plane_feature_id=plane["id"])
+    chain(on_top, [(2, 1), (6, 1), (6, 3), (2, 3)], closed=True)
+    ok(post_extrude(part_id, on_top, end_distance=5.0))
+    ok(patch_extrude(part_id, wall, end_distance=12.0), 200)
+    assert volume(bodies(part_id)[wall["id"]]) == pytest.approx(20 * 4 * 12)
+
+
+def _height(face) -> float:
+    props = GProp_GProps()
+    brepgprop.SurfaceProperties(face, props)
+    return props.CentreOfMass().Z()
 
 
 def test_an_older_file_is_written_back_unchanged():

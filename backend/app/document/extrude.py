@@ -7,6 +7,7 @@ publicly (Profile, detect_profile, Sketch.points/entities) - mirrors the
 brief's "Knows nothing about Sketch internals" requirement for Extrude.
 """
 
+import copy
 import logging
 import math
 
@@ -22,7 +23,6 @@ from OCC.Core.BRepBuilderAPI import (
     BRepBuilderAPI_Transform,
 )
 from OCC.Core.BRepCheck import BRepCheck_Analyzer
-from OCC.Core.BRepExtrema import BRepExtrema_DistShapeShape
 from OCC.Core.BRepGProp import brepgprop
 from OCC.Core.BRepOffsetAPI import BRepOffsetAPI_DraftAngle
 from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakePrism
@@ -39,7 +39,7 @@ from OCC.Core.TopTools import TopTools_IndexedMapOfShape, TopTools_ListOfShape
 
 from app.document import body_cache, reference_history
 from app.document.reference_history import ReShapeHistory
-from app.document.graph import base_feature_id, build_feature_graph, excluded_feature_ids_after, topological_order
+from app.document.graph import CycleError, base_feature_id, build_feature_graph, excluded_feature_ids_after, topological_order
 from app.document.shell_ops import thicken_capped_solid_to_solid, thicken_shell_to_solid
 from app.document.plane_geometry import (
     resolve_planar_ellipse,
@@ -797,25 +797,23 @@ def _prism_of_section(section: TopoDS_Shape, feature: ExtrudeFeature, direction:
     return BRepPrimAPI_MakePrism(moved, along.Multiplied(feature.end_distance - feature.start_distance)).Shape()
 
 
-def _closed_wall_prism(
-    sketch: Sketch, profile: Profile, feature: ExtrudeFeature, basis: ResolvedPlane, direction: gp_Dir
+def _closed_wall_prisms(
+    sketch: Sketch, profiles: list[Profile], feature: ExtrudeFeature, basis: ResolvedPlane, direction: gp_Dir
 ) -> TopoDS_Shape:
-    """A closed thin Extrude along a direction: the wall is measured in the Sketch (P5), so it is its flat cross-section, pushed. Holes
-    keep their own walls, as without a direction."""
-    from app.document.thin_profile import ThinProfileError
+    """A closed thin Extrude along a direction: the wall is measured in the Sketch (P5), so it is its flat cross-section, pushed. Every
+    selected profile gets a wall, and so does each of its holes. Walls that touch each other are refused."""
+    from app.document.thin_profile import ThinProfileError, refuse_touching_sections
     from app.document.wall_profile import closed_wall_section
 
+    thickness, side = feature.thickness, feature.thickness_direction
+    sections = []
     try:
-        sections = [closed_wall_section(sketch, profile, basis, feature.thickness, feature.thickness_direction)] + [
-            closed_wall_section(sketch, hole, basis, feature.thickness, feature.thickness_direction, is_hole=True)
-            for hole in profile.inner_loops
-        ]
+        for profile in profiles:
+            sections.append(closed_wall_section(sketch, profile, basis, thickness, side))
+            sections += [closed_wall_section(sketch, hole, basis, thickness, side, is_hole=True) for hole in profile.inner_loops]
+        refuse_touching_sections(sections)
     except ThinProfileError as error:
         raise _thin_extrude_failed(feature.id, error.reason) from None
-    for i, section in enumerate(sections):
-        for other in sections[:i]:
-            if BRepExtrema_DistShapeShape(section, other).Value() < 1e-6:  # a hole's wall that reaches another wall
-                raise _thin_extrude_failed(feature.id, "overlaps")
     return _one_or_compound([_prism_of_section(section, feature, direction) for section in sections])
 
 
@@ -1053,11 +1051,6 @@ def _prism_for_profile(
     resolved - the caller (`_solid_for_extrude_feature`) decides whether
     it's actually safe to record (only the single-profile, no-target
     case)."""
-    if feature.direction_ref is not None:
-        if feature.draft_angle is not None:
-            raise draft_not_supported("direction")
-        if feature.thickness is not None:
-            return _closed_wall_prism(sketch, profile, feature, basis, along), None
     direction = gp_Vec(along.X(), along.Y(), along.Z())
 
     # start_distance/end_distance are both signed offsets along `direction`
@@ -1292,6 +1285,11 @@ def _solid_for_extrude_feature(
     if feature.draft_angle is not None and len(profiles) > 1:
         raise _draft_multi_profile(feature.id)
     along = _extrude_direction(part, feature, basis, bodies_so_far, excluded_feature_ids)
+    if feature.direction_ref is not None:
+        if feature.draft_angle is not None:
+            raise draft_not_supported("direction")
+        if feature.thickness is not None:
+            return _closed_wall_prisms(sketch, profiles, feature, basis, along)
     prism_results = [_prism_for_profile(sketch, profile, feature, basis, along) for profile in profiles]
     solids = [shape for shape, _provenance in prism_results]
 
@@ -1316,13 +1314,26 @@ def _solid_for_extrude_feature(
 
 
 def resolve_extrude(part: Part, feature: ExtrudeFeature) -> TopoDS_Shape | None:
-    """Builds `feature`'s tool shape as if it were not in the Part yet, for the router to refuse a wall or a direction that cannot be
-    built before saving it. As `app.document.revolve.resolve_revolve`; a plain Extrude is still saved without building."""
+    """Builds `feature`'s tool shape for the router, to refuse a wall or a direction that cannot be built before saving it (a plain Extrude is
+    still saved without building). For an update `feature` is the candidate, and it is built on the bodies a rebuild would have at its
+    turn: without itself and without what comes after it, which may stand on it or have changed the edge its direction follows. A
+    direction taken from something that depends on this very Extrude is refused: no order could rebuild the Part."""
     sketch_feature = part.get_feature(feature.sketch_feature_id)
     if not isinstance(sketch_feature, SketchFeature):
         raise HTTPException(status_code=400, detail="sketch_feature_id does not refer to a SketchFeature in this Part")
-    bodies = compute_part_bodies(part, excluded_with_own_id(part, feature.id, frozenset()))
-    return _solid_for_extrude_feature(feature, sketch_feature, part, bodies, frozenset({feature.id}))
+    if part.get_feature(feature.id) is None:
+        return _solid_for_extrude_feature(feature, sketch_feature, part, compute_part_bodies(part), frozenset({feature.id}))
+    edited = copy.copy(part)
+    edited.features = [feature if f.id == feature.id else f for f in part.features]
+    try:
+        order = topological_order(build_feature_graph(edited))
+    except CycleError:
+        raise HTTPException(
+            status_code=422, detail={"type": "invalid_direction_ref", "reason": "depends_on_this_feature"}
+        ) from None
+    not_yet_run = frozenset(order[order.index(feature.id) :])
+    bodies = compute_part_bodies(part, not_yet_run)
+    return _solid_for_extrude_feature(feature, sketch_feature, part, bodies, not_yet_run)
 
 
 def _explode_solids(shape: TopoDS_Shape) -> list[TopoDS_Shape]:

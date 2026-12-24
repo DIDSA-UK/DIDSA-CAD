@@ -232,7 +232,10 @@ def _thin_revolve_solid(
                     sketch.id,
                 )
                 return None
-            open_wire = wire_for_open_chain(sketch, open_result.chain, basis)
+            try:
+                open_wire = wire_for_open_chain(sketch, open_result.chain, basis)
+            except RuntimeError:  # a line shrunk to nothing
+                raise ThinProfileError("offset_failed") from None
             first_point = BRep_Tool.Pnt(_first_vertex(open_wire))
             plane = gp_Pln(first_point, basis_normal(basis))
             rings.append(checked_ring(_open_ring(open_wire, thickness, feature.thickness_direction, axis, plane), axis))

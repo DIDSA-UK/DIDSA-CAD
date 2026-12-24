@@ -257,6 +257,19 @@ def test_open_chain_across_the_axis_is_a_422():
     assert response.json()["detail"] == {"type": "thin_revolve_failed", "reason": "crosses_axis"}
 
 
+@pytest.mark.parametrize("side", ["outward", "inward", "symmetric"])
+@pytest.mark.parametrize(
+    "points", [[(15, 8), (30, 0), (40, 0), (37, 0)], [(20, 0), (40, 20), (40, 0), (20, 20)]]
+)
+def test_a_line_that_runs_back_over_or_crosses_itself_is_refused_and_does_not_stop_the_server(points, side):
+    """The kernel crashes on the first one: `offset_process`."""
+    part_id = _part()
+    chain = _chain_sketch(part_id, points)
+    response = _revolve(part_id, chain["id"], _y_axis(part_id), thickness=0.5, thickness_direction=side)
+    assert response.status_code == 422
+    assert response.json()["detail"] == {"type": "thin_revolve_failed", "reason": "offset_failed"}
+
+
 def test_open_chain_end_almost_on_the_axis_is_refused_as_near_axis():
     part_id = _part()
     chain = _chain_sketch(part_id, [(0.001, 0), (20, 0), (20, 15)])

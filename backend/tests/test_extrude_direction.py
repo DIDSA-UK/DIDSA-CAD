@@ -223,6 +223,54 @@ def test_an_edge_gives_the_direction():
     assert volume(shape) == pytest.approx(200 * 8) and inside(shape, 25, 5, 7.9)
 
 
+def _vertical_edge(shape) -> int:
+    edges = TopTools_IndexedMapOfShape()
+    topexp.MapShapes(shape, TopAbs_EDGE, edges)
+    for i in range(1, edges.Size() + 1):
+        edge = topods.Edge(edges.FindKey(i))
+        a, b = BRep_Tool.Pnt(topexp.FirstVertex(edge)), BRep_Tool.Pnt(topexp.LastVertex(edge))
+        if math.hypot(a.X() - b.X(), a.Y() - b.Y()) < 1e-6:
+            return i - 1
+    raise AssertionError("no vertical edge")
+
+
+def test_a_direction_from_something_that_depends_on_the_extrude_is_refused():
+    part_id = new_part()
+    first = ok(post_extrude(part_id, chain_sketch(part_id, SQUARE, closed=True)))
+    # The second one is fused into the first, so it depends on it; the merged body carries the first one's id.
+    plane_face = {"fixed_plane": "XY"}
+    plane = ok(
+        client.post(
+            f"/document/parts/{part_id}/create-plane-features",
+            json={
+                "plane_type": "parallel_to_face_through_vertex",
+                "face_refs": [plane_face],
+                "vertex_ref": {"body_id": first["id"], "shape_type": "vertex", "index": 0},
+            },
+        )
+    )
+    on_it = new_sketch(part_id, None, plane_feature_id=plane["id"])
+    chain(on_it, [(40, 0), (50, 0), (50, 10), (40, 10)], closed=True)
+    second = ok(post_extrude(part_id, on_it))
+    for body_id in (second["id"], first["id"]):
+        ref = {"edge_ref": {"body_id": body_id, "shape_type": "edge", "index": _vertical_edge(bodies(part_id)[body_id])}}
+        assert patch_extrude(part_id, first, direction_ref=ref).status_code == 422
+    assert len(mesh(part_id)) == 2
+
+
+def test_the_distance_can_still_be_edited_after_the_directions_edge_was_filleted():
+    part_id, block, made = _with_edge_direction()
+    edge = made["direction_ref"]["edge_ref"]
+    ok(
+        client.post(
+            f"/document/parts/{part_id}/fillet-features",
+            json={"edge_refs": [{"body_id": block["id"], "shape_type": "edge", "index": edge["index"]}], "radius": 1.0},
+        )
+    )
+    ok(patch_extrude(part_id, made, end_distance=20.0), 200)
+    assert volume(bodies(part_id)[made["id"]]) == pytest.approx(200 * 16)
+
+
 def test_deleting_what_the_direction_comes_from_takes_the_extrude_along():
     part_id, block, made = _with_edge_direction()
     preview = ok(client.get(f"/document/parts/{part_id}/features/{block['id']}/cascade-preview"), 200)

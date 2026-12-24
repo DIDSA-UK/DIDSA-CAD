@@ -177,6 +177,25 @@ def test_a_wall_that_does_not_fit_is_refused_with_a_reason():
     assert bodies(part_id) == {}
 
 
+def test_two_tubes_whose_walls_touch_are_refused_and_two_apart_are_made():
+    for gap, fine in ((2, False), (20, True)):
+        part_id = new_part()
+        block = ok(post_extrude(part_id, chain_sketch(part_id, [(-20, -20), (80, -20), (80, 30), (-20, 30)], closed=True)))
+        sketch = new_sketch(part_id)
+        for x in (0, 10 + gap):
+            chain(sketch, [(x, 0), (x + 10, 0), (x + 10, 10), (x, 10)], closed=True)
+        extra = {"thickness": 3.0, "thickness_direction": "outward", "target_body_ids": [block["id"]]}
+        swept = post_sweep(part_id, sketch, _path(part_id, STRAIGHT), mode="cut", **extra)
+        if fine:
+            ok(swept)
+            assert sum(volume(s) for s in bodies(part_id).values()) == pytest.approx((5000 - 2 * (256 - 100)) * 10)
+            continue
+        assert swept.status_code == 422 and swept.json()["detail"] == {"type": "thin_sweep_failed", "reason": "overlaps"}
+        pushed = post_extrude(part_id, sketch, extrude_type="cut", direction_ref={"fixed_axis": "z"}, **extra)
+        assert pushed.status_code == 422 and pushed.json()["detail"]["reason"] == "overlaps"
+        assert volume(only_body(part_id)) == pytest.approx(50000)
+
+
 def test_thickness_must_be_above_zero_and_an_open_line_needs_it():
     part_id = new_part()
     sketch, path = chain_sketch(part_id, [(-5, 0), (5, 0)]), _path(part_id, STRAIGHT)

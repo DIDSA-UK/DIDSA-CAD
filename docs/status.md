@@ -4836,5 +4836,6 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - **An open line extrudes, sweeps and revolves as a wall,** splines included, with one rule for the cross-section (`thin_profile.wall_section_open` / `wall_section_closed`, `wall_profile.py`). Side 1 is the left of the earliest-drawn line and stays there when a bend is added, on every plane, flipped too.
 - `direction_ref` on Extrude, `thickness` / `thickness_direction` on Sweep, `open_chain_ignored` in the profile answer; `api_features`: `extrude.open_wall`, `extrude.direction`, `sweep.thin`. A file without them is unchanged.
 - A wall that cannot be made is refused with a reason (`too_thick`, `overlaps`, `offset_failed`) before it is saved; one that a later edit makes impossible is skipped, and `/mesh` still answers.
-- Tests: `test_extrude_open_wall`, `test_extrude_direction`, `test_sweep_thin`, `test_revolve_thin`.
+- **The kernel's 2D offset could crash the server,** in thin Revolve on `main` too (about one closed profile with an arc in 55). It runs in a helper process now (`offset_process.py`).
+- Tests: `test_extrude_open_wall`, `test_extrude_direction`, `test_sweep_thin`, `test_revolve_thin`, `test_offset_process`.
 - Open: the Pi's time for a spline wall; no app shows any of it yet (sessions C, D, E). A thin Extrude of a shape with a hole still fails without a direction, as before.
