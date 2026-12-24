@@ -13,6 +13,7 @@ Written 24 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/extrud
 | **C** | Flutter: Extrude and Sweep panels, picking, two small fixes | Strongest, high | A new pick inside `part_screen.dart` | DIDSA-CAD | B merged | Merged, PR #546 |
 | **D** | AI modelling: thin, draft, through all, direction | Mid-tier, high | The backend's answer is settled; the plan format follows it | DIDSA-CAD | B merged | Merged, PR #544 |
 | **E** | VR: the same, and profile picking | Mid-tier, high | The backend's answer is settled | DIDSA-VR (DIDSA-CAD to run the backend) | B merged | Merged, DIDSA-VR PR #137 |
+| **F** | Fixes from the whole-plan review; the direction pick on the phone | Strongest, high | `part_screen.dart`, and what the server saves | Both | The review merged | Not started |
 
 C, D and E can run side by side. C does not touch `client/lib/ai/`; D does not touch `part_screen.dart` or any panel. Both add to `document_api_client.dart`: **C owns the new parameters; if D merges first, D adds only what it needs, with the
 names below, and C keeps them.**
@@ -264,7 +265,7 @@ Cancel restores what was there; a server without the new features shows today's 
 ## Not yet briefed
 
 
-- **Whole-plan review** (section 7 of the method), when E is merged. Look hardest at: Side 1 meaning the same in the backend, both apps and the AI prompt; which end choices each app allows against what the backend refuses; an edit in one app of a feature made in the other.
+- Nothing. The whole-plan review is done (below). Its fixes are brief F, part 1. Picking an **edge** as the direction in VR is in no brief.
 
 ## Hand-over
 
@@ -287,13 +288,74 @@ Cancel restores what was there; a server without the new features shows today's 
 
 ## Whole-plan review
 
-24 Dec 2026, in progress. Reviewed: DIDSA-CAD `fc0b705`..`5e7f181`, only the files of #539, #541, #544 and #546; DIDSA-VR `48753bd`..`4e444a9` (#137). `/code-review high` gave these findings, **not yet checked**:
+**24 Dec 2026, done.** Reviewed with `/code-review high`: DIDSA-CAD `fc0b705`..`5e7f181`, only the files of #539, #541, #544 and #546; DIDSA-VR `48753bd`..`4e444a9` (#137). It gave 8 findings. Each was then tried or read in the code:
+**7 are real and important, 1 is real but small, none was wrong.** The parts work well one by one. What is wrong is between them, and mostly about an Extrude that can no longer be built.
 
-1. Cancel of an edit cannot put back an Extrude the server no longer builds (phone `_cancelExtrude`, `_cancelSweep`; VR Undo).
-2. A feature on an Extrude that depends on a later plane is reported as lost (`router.py`, `excluded_feature_ids_after`).
-3. An Extrude made to depend on a later plane runs after a fillet of its own edge, which is then skipped.
-4. VR: editing an Extrude of some profiles can switch it to all of them.
-5. A thin Sweep left out of the part says nothing.
-6. An Extrude whose sketch has no usable shape is left out with no warning.
-7. The phone's tree does not mark an Extrude that was left out.
-8. An AI plan runs on a server whose features could not be read.
+### Must be fixed
+
+"Tried" is a small test through the API on a real kernel, or in the real VR editor on its fake backend. The tests were not committed.
+
+| # | What goes wrong for the user | Where | Checked |
+|---|---|---|---|
+| **R1** | **Cancel does not cancel.** A solid Extrude's sketch loses a line. On the phone, opening that Extrude locks Thin on and saves a 2 mm wall as its preview. Cancel sends the old values, the server refuses them (400; 422 `up_to_face_misses` for an end that no longer fits), and the wall stays. Sweep does the same, and so does Undo of an edit in VR | `router.py` (`update_extrude_feature`, the Sweep update); `part_screen.dart` `_cancelExtrude`, `_cancelSweep`; VR `table_editor.gd` `_apply_edit` (`feature_stack`) | Server's answers tried, Extrude and Sweep; the apps read |
+| **R2** | **An Extrude may depend on something later in the tree, and other features then break without a word.** VR offers every plane and sketch in an edit, also later ones, and the server accepts them. (a) Block, cut, fillet on the cut's edge, plane: ending the cut at that plane made it run after the fillet, and **the fillet moved to an outer edge of the block**. The edit answered 200, with no warning and no lost reference | `extrude.py` `resolve_extrude` (refuses only a loop); VR `extrude_picks.gd` (`_pick_end`, `_pick_along`) | (a) tried |
+| | (b) With a later plane that stands on a later body, a sketch on this Extrude's face loses its frame in `GET /features` though `/mesh` is right. (c) Editing that Extrude on the phone shows the part without it, because the phone leaves out what comes later. The phone cannot pick a later plane itself | (b) `router.py`, every use of `excluded_feature_ids_after` | (b) tried; (c) the server's part tried |
+| **R3** | **VR: an edit can switch "1 profile" to "all profiles".** Edit an Extrude or Sweep of some profiles, pull the trigger on a line of a closed sketch, change the depth, Apply: `profile_refs: []` is sent | VR `table_editor.gd` `_pick_sketch` erases `ext_profiles` / `sw_profiles` during an edit; `activating_edit` is never set to true, so an Edit starts the sketch pick at all | Tried for Extrude; Sweep read |
+| **R4** | **A thin Sweep that can no longer be built vanishes and nothing says so,** in either app. Its answer has no `warnings` | `extrude.py` `_apply_feature_to_bodies_impl`, the Sweep branch; `SweepFeatureResponse`; both apps | Tried: `/mesh` 200, no body |
+| **R5** | **An Extrude or Sweep whose sketch has no usable shape any more vanishes, with empty `warnings`:** a second open line drawn beside the first, or a closed shape opened | `extrude.py`, same function: the result `None` records no warning | Tried, both cases, and Sweep |
+| **R6** | **The phone says that an Extrude was left out only inside its own panel.** The tree row looks healthy. Session C built what its brief asked ("as Split's are shown"), but Split's warning is a note, and this one means the feature is gone. VR says "Left out" on the row | `part_screen.dart` (the tree's feature rows, beside `lostReference:`), `assembly_tree_view.dart` | Read: no use of `warnings` in the tree |
+
+R2 holds two of the review's findings, which have one cause.
+
+### Small
+
+- **An AI plan runs when the server's feature list could not be read** (`ai_plan_translator.dart` `execute`). It takes an older server **and** a failed `/health`; the shape would then be wrong without a message. It is on purpose in the code ("a failed `/health` claims nothing"). For a plan with one of
+  `kExtrudePlanFeatures` it should stop and say so: one line and a test.
+- **The remembered depth is lost from VR to the phone.** For an end that goes backwards VR keeps the unused depth as 0 to -5; the phone takes that as no depth and uses 10 (`extrude_panel.dart` `_depthWhenNotShown`). Only seen when going back to a distance. Read, not tried.
+- Known, left as they are: a helper process killed twice leaves the Extrude out until the next edit (A); a thin inward Revolve of a circle by more than its radius (older than this plan).
+
+### What one fix session should do (brief F, part 1)
+
+1. **R2 first, at the server:** refuse an `end_ref` or `direction_ref` from a feature listed after the Extrude (as `origin_reference_not_upstream` does for sketches), with a type and words in both apps and in "Errors" above; VR does not offer them. Files that have one already must still open. Then (a), (b) and (c) cannot be made any more.
+2. **R4, R5, R6 together:** one rule, "a feature that is left out always says why, on its row". `warnings` on Sweep too.
+3. **R1:** let Cancel and Undo put back values that do not build, as a rebuild would leave them: saved, left out, with the warning. The refusal stays for new values. A flag in the PATCH is enough.
+4. **R3** in DIDSA-VR: set `activating_edit` around the activation in `begin_tool_edit`, as the tools expect (every tool that reads it must be tested), and never erase the profile picks while `editing`.
+5. The first two small ones.
+
+That is about as much as one session should take. With part 2 (the direction pick) it may be too long: **if so, split it, part 1 first.** R1 and part 2 both change `_cancelExtrude` and `_patchExtrude`, so they must not run side by side.
+
+### What was looked at and found right
+
+- **Side 1 is the same everywhere.** The server measures it (left of the earliest-drawn line in the sketch's own x and y; tests on XY, XZ, YZ, a custom plane, flipped). The phone, VR and AI plans only pass on `outward` / `inward` / `symmetric`, and all name them Side 1 / Side 2 / Both sides. The prompt's words agree with the rule, arcs included.
+- **End choices.** Neither app offers what the server refuses: through all for a boss, both ways up to a face, draft with an end, a direction or a wall. What they cannot know beforehand (a face that misses, a direction in the sketch plane) comes back in words.
+- **Editing in one app what the other made** keeps the direction edge, the end, its side, the negative wall and the profiles, apart from R2 (c), R3 and the remembered depth.
+- **The unreviewed last commits** (`77975f3b` of A, `588b468` of C, `e7ab0b2` of E) were read line by line: nothing found.
+- Run again on `5e7f181`: this plan's 7 backend test files (283 passed), 7 of its client test files (71 passed), VR's `design_table_extrude_options` (passed). Not the whole suites. CI passed on the last commits of #539, #541, #544 and #546; #137 could not be looked up from here.
+
+### Is every decision built?
+
+| # | Built? |
+|---|---|
+| D1 the package, direction included | **Yes, except one part:** a direction can be an edge, a sketch line or an axis on the server, but **no app can pick an edge.** The phone has X, Y, Z; VR has a sketch line or an Origin axis (the hand-over says VR can do more; that is the line, not the edge). AI plans: axis or sketch line. Brief F adds edge and line on the phone; VR's edge pick is in no brief |
+| D2 up to a curved face, tested before building | Yes. The gate passed, no curved kind left out (scope 3.2) |
+| D3 Side 1 / Side 2 / Both sides, and the preview shows which | Yes, in both apps. The preview was never looked at on a device |
+| D4 the closed shape is used, and the panel says so | Yes: Extrude, Revolve and Sweep on the phone, Extrude and Sweep in VR |
+| P1 Side 1 is the left as drawn | Yes |
+| P2 through all for cuts only, one or both ways | Yes: server, both apps, AI |
+| P3 draft only with typed distances and no direction | Yes: refused by the server, greyed out in both apps, in the prompt |
+| P4 distances along the direction, toward the normal's side | Yes |
+| P5 with a direction, thickness is measured in the sketch | Yes |
+| P6 a face that does not cover the profile is refused | Yes when saving. After a later edit the Extrude is left out, and the phone hardly says so (R6) |
+| The owner's "centred on the sketch" (24 Dec) | Yes: Both sides, in both apps and the prompt |
+
+### Is every "Done when" met?
+
+| Brief | Met? |
+|---|---|
+| **A** tests and core suite pass; the three tools give the same wall | Yes. Extrude and a straight Sweep are compared by a test; Revolve uses the same section code but chooses its side against the axis, and has its own volume tests |
+| **B** the gate's results in the scope; tests and core suite pass | Yes |
+| **C** analyze clean, tests pass, a run on a real backend makes a U-channel, a through-all cut and a boss up to a cylinder | Yes, by the PR's table of volumes. That test was thrown away, so nothing repeats it |
+| **D** a hand-written plan with an open U wall, a through-all hole and a draft builds on a real backend | Yes, by the PR. Thrown away as well |
+| **E** `tests/ci.sh` and the new e2e tests have no failures | Yes, as the manager checked at the merge; here only the headless test was run |
+
+What was built differently is in the scope, sections 3.3a, 4.1 and 4.2. What was never tested on a device is in its section 7.
