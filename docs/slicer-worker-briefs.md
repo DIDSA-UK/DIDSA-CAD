@@ -247,6 +247,17 @@ Every `id` is safe to put in an address as it is (Orca's own names have spaces, 
 | `GET /slicer/models/{id}` | The model as binary STL, in millimetres: how the app gets the shape of a body to draw it. 404 `model_expired` when it has gone. Asking counts as use. `/health` lists `slicer.model_files` when the server has it; without that the app does not offer Send to slicer. |
 | `POST /document/parts/{part_id}/slicer-models` | Each answer now also has `matrix`, 12 numbers as elsewhere: where the assembly puts the body, already in the model. The app needs it so that **Update** keeps a part the same way up when its component was turned in the design meanwhile. An older server leaves it out. With `fingerprints_only: true` in the request no models are made, and the answers have only `occurrence_path`, `body_id`, `name`, `matrix` and `fingerprint`: for looking whether a design has changed. |
 
+**Added by S1: files.** `/health` lists `slicer.files`, also on a server without Orca. Reading a file may take minutes on a small server, longer than some connections last (a Cloudflare tunnel gives up after 100 s), so it is a job. No document, session or project is touched.
+
+| Request | Answer |
+|---|---|
+| `POST /slicer/files?kind=step\|iges\|didsa` | Body: the file, up to 100 MB. A `.didsa` assembly is one document with every part in it, as the app sends to open it. Answer: `{file_id}`. At most 4 files at a time for all apps together, then `queue_full`; they are read one by one. |
+| `GET /slicer/files/{id}` | `{state, error, result}`, as for a job. `result`: `{solids: [{name, hidden, model_id, triangles, size_mm, closed}], missing: [...], left_out}`. Each solid is a model of its own in millimetres, placed as in the file, and kept as long as any model. `name` may be empty: the app has the file's. `hidden` only comes from `.didsa`. `missing` names files that the assembly places and that were not in it. `left_out`: how many products or bodies have surfaces, or a solid too faulty to mesh, which are not in `solids`. |
+| `DELETE /slicer/files/{id}` | Stops it. 204 |
+
+`GET /slicer/models/{id}` gives the shape, on a server without Orca too. Limits: 200 solids, 200 MB of triangles together, `SLICER_FILE_LIMIT_S` (300 s), `SLICER_MEMORY_LIMIT_MB` and never over half of the computer's memory.
+New error code: `files_missing`. Others: `not_solid` (only surfaces), `bad_model` (damaged, cut short, or a `.didsa` of another version), `too_large`, `timed_out`.
+
 **Added by C1:** error code `empty_layer`: a height with nothing in it to print, which supports may fill. It was `slicer_failed` before.
 
 **Added by C2: slicing ahead.** `background: true` on `POST /slicer/jobs` is for slices nobody has asked for yet. Such a job runs only when no ordinary one waits; it is stopped, and later started afresh, when one arrives. At most 8 wait per server, for all apps

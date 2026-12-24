@@ -7,8 +7,6 @@ does the slow part, so CAD work goes on beside it. Included by `router.py`, so i
 from __future__ import annotations
 
 import json
-import os
-import sys
 from dataclasses import asdict
 from pathlib import Path
 
@@ -29,7 +27,6 @@ from app.slicer.errors import SlicerError
 from app.slicer.router import get_slicer, read_json
 
 MOST_BODIES = 200
-_BACKEND = Path(__file__).resolve().parents[2]
 
 slicer_models_router = APIRouter()
 
@@ -116,10 +113,8 @@ def _write_solids(part_id: str, asked: list | None, folder: Path, meshes: bool) 
 def _to_models(slicer: jobs.Slicer, folder: Path, about: list[dict], meshes: bool) -> list[dict]:
     home = folder / "home"
     home.mkdir()
-    more = {"PYTHONPATH": str(_BACKEND), **{k: os.environ[k] for k in ("LD_LIBRARY_PATH", "CASROOT") if k in os.environ}}
     with slicer.beside() as (deadline, _):
-        command = [sys.executable, "-m", "app.document.solid_mesher", str(folder)]
-        engine.supervise(command, home, deadline, slicer.memory_limit, slicer.closing, more)
+        engine.supervise_our_own("app.document.solid_mesher", folder, home, deadline, slicer.memory_limit, slicer.closing)
         try:
             done = json.loads((folder / "done.json").read_text())
         except (OSError, ValueError):

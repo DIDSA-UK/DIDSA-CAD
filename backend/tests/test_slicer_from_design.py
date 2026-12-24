@@ -83,7 +83,7 @@ def design(orca, request):
 
 
 def corners(model_id: str) -> np.ndarray:
-    return np.concatenate([v.reshape(-1, 3) for v in models.moved(router.get_slicer()._models[model_id].path, np.eye(3, 4))])
+    return np.concatenate([v.reshape(-1, 3) for v in models.moved(router.get_models()._models[model_id].path, np.eye(3, 4))])
 
 
 def box_of(model: dict) -> list:

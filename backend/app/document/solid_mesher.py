@@ -29,6 +29,7 @@ from OCC.Core.GProp import GProp_GProps
 from OCC.Core.StlAPI import StlAPI_Writer
 from OCC.Core.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_SHELL, TopAbs_SOLID, TopAbs_VERTEX
 from OCC.Core.TopExp import TopExp_Explorer, topexp
+from OCC.Core.TopLoc import TopLoc_Location
 from OCC.Core.TopoDS import TopoDS_Compound, TopoDS_Shape, topods
 from OCC.Core.TopTools import TopTools_IndexedMapOfShape
 
@@ -109,12 +110,23 @@ def fingerprint(shape: TopoDS_Shape) -> str:
     return hashlib.sha256(json.dumps(about).encode()).hexdigest()[:32]
 
 
-def mesh(shape: TopoDS_Shape, file: Path) -> np.ndarray:
+class TooMuch(Exception):
+    """More triangles than are allowed together."""
+
+
+def bytes_of(triangles: int) -> int:
+    return HEADER + triangles * TRIANGLE.itemsize
+
+
+def mesh(shape: TopoDS_Shape, file: Path, most_bytes: float = math.inf) -> np.ndarray:
     """The corners (n, 3, 3) of the solid's triangles, in its own place."""
     box = Bnd_Box()
     brepbndlib.Add(shape, box)
     x0, y0, z0, x1, y1, z1 = box.Get()
     BRepMesh_IncrementalMesh(shape, deflection(max(x1 - x0, y1 - y0, z1 - z0)), False, _ANGLE, True)
+    pieces = [BRep_Tool.Triangulation(topods.Face(face), TopLoc_Location()) for face in _all(shape, TopAbs_FACE)]
+    if bytes_of(sum(piece.NbTriangles() for piece in pieces if piece)) > most_bytes:
+        raise TooMuch
     writer = StlAPI_Writer()
     writer.SetASCIIMode(False)
     if not writer.Write(shape, str(file)):
@@ -145,10 +157,13 @@ def work(folder: Path) -> dict:
         fingerprints.append(fingerprint(shape))
         if not job["meshes"]:
             continue
-        corners = mesh(shape, folder / "own.stl")
+        try:
+            corners = mesh(shape, folder / "own.stl", job["most_bytes"])
+        except TooMuch:
+            return {"error": "too_large"}
         for i, part in enumerate(job["parts"]):
             if part["solid"] == number:
-                size += HEADER + len(corners) * TRIANGLE.itemsize
+                size += bytes_of(len(corners))
                 if size > job["most_bytes"]:
                     return {"error": "too_large"}
                 write_placed(corners, part["matrix"], folder / f"part{i}.stl")
