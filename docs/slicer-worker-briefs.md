@@ -21,7 +21,7 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **G3** | AI profiles | Strongest, medium | Untrusted input; follows the AI Modelling pattern | DIDSA-CAD | G1 merged (after G2) | Merged, #529 (23 Dec 2026) |
 | **F1** | Offline engine: Kiri inside the app, our own Ender profile, our own G-code check | Strongest, high | A web engine in a hidden view on three systems; safety code written twice | DIDSA-CAD | G1 merged | Merged, #526 (23 Dec 2026) |
 | **F2** | The Slicer screen with no server | Strongest, medium | Mostly joining up what exists | DIDSA-CAD | F1 and G3 merged | Merged, #531 (24 Dec 2026) |
-| **R3** | Review of the whole plan, its fixes, and the close | Strongest, high | Problems between sessions; the last look before the owner tests | Both | F2 merged | #533, 24 Dec 2026. DIDSA-VR needed nothing |
+| **R3** | Review of the whole plan, its fixes, and the close | Strongest, high | Problems between sessions; the last look before the owner tests | Both | F2 merged | Merged, #533 (24 Dec 2026). DIDSA-VR needed nothing |
 | **E** | One address, one key (server side) | Mid-tier, high | The design is settled and tried; it handles keys, so careful | DIDSA-CAD | A merged (both change the set-up files and `/health`) | Built, #498. What H needs: `docs/one-server-scope.md` section 4, "As built" |
 | **D1** | Server side of Send to slicer: chosen bodies, Arrange, best way up, overlaps | Strongest, high | Reads CAD solids, adds to the shared API | DIDSA-CAD | A merged | Merged, #499 (23 Dec 2026) |
 | **H1** | One server in DIDSA CAD: extras found by themselves, one key | Mid-tier, high | The rules are written out; keys and project addresses need care | DIDSA-CAD | E merged | Merged, #502 (23 Dec 2026) |
@@ -1047,12 +1047,11 @@ What needs the owner goes in the list below and stops nothing else. The manager 
 |---|---|
 | **F1** #526 and **G3** #529 | Merged 23 Dec 2026 and checked by the manager |
 | **F2** #531 | Merged 24 Dec 2026 and checked by the manager |
-| **R3** | #533, 24 Dec 2026 |
+| **R3** #533 | Merged 24 Dec 2026 and checked by the manager |
 
 **Next, in this order**
 
-1. F1, G3, F2 and R3: done. Check R3's merge.
-2. Then the manager closes: tells the owner, and deletes the hourly check. What the owner does next is under "For the owner to check" below.
+**The plan is closed, 24 Dec 2026.** Nothing is in flight and the hourly check is deleted. What is left is the owner's: "For the owner to check" and the questions below. Whoever takes up what they report starts there, and with "Left for later" in `roadmap.md`.
 
 **Left by earlier reviews, small:** shading overhangs, turning the view when a warning is tapped and recent files under Add part are not built; a full queue is shown as a refusal when Slice is tapped; no Update after reopening for a single file on a phone, or for a part sent before the design's first save; two desktop windows on one server project can overwrite each other's
 unsent record; the headset's folder of local copies (roadmap); ports 8100, 8200 and 8300 stay open until the owner's devices have moved (OS-3).
@@ -1254,7 +1253,7 @@ checks side by side; both scopes against the code; the live test with the real O
 | Offline, a slice somebody asked for waited behind one nobody had asked for | F2 on C2 |
 | **Orca itself now and then crashes on a plate it slices well the next time:** about 1 in 100 here, with seven parts. The user was told that the model was at fault | The live test's third run in CI. The server now asks Orca once more, only when it gave no reason, in what is left of the time (`engine.run`), and logs it. Why Orca does it is not known |
 
-**The two G-code checks** were compared rule by rule: no danger was found that the server's refuses and the app's lets through. The app's is the stricter: it takes only commands it knows. Neither checks how much plastic is pushed out, or the acceleration.
+**The two G-code checks** were compared rule by rule: no danger was found that the server's refuses and the app's lets through. The app's is the stricter: it takes only commands it knows. The app's also limits the plastic in each line and the acceleration; the server's does not.
 
 **Android starting the app anew on another wallpaper or theme colour: made to happen, and fixed.** On the emulator in CI (Android 14) each change of colours ended the app's screen and made it again, so whatever was not saved was gone. The manifest's `configChanges` now names `assetsPaths`, and
 nothing else changed. `.github/android_theme_test.sh` changes the colours twice under the real app in every run and fails if it starts anew. **Older Androids:** the name is new in Android 15's tools, but it is only a number to the system, and that number was honoured on 14. Before 12 the system does not take its
