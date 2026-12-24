@@ -231,6 +231,8 @@ Cancel restores what was there; a server without the new features shows today's 
 
 - **24 Dec 2026, the owner:** the manager starts the workers itself and watches them, for this feature. The owner still merges every PR.
 
+- **24 Dec 2026, the owner, later:** the manager may merge this feature's PRs, after the checks in section 5 of the method. Workers still do not merge. P1 (Side 1 is the left of the line as drawn) and P5 (thickness measured in the sketch)
+  are accepted. The owner wants the wall centred on the sketch as a choice: that is **Both sides** (`symmetric`, half each side), and every app must offer it.
 - **24 Dec 2026, manager 1:** plan checked. Every file, symbol, route and test named in A to E exists. Corrected: which way an open chain runs (Side 1), negative thickness, where references are followed, the trial environment. These fixes
   are merged with A's PR (A starts from the branch `claude/extrude-manager-docs`).
 - **24 Dec 2026, planner:** scope and briefs written, trials run, nothing built. Next: the documents merged to `main`, a manager checks the plan and records the base commits, then A.
