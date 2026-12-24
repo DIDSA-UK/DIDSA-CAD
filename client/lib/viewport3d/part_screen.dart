@@ -3438,7 +3438,12 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// [_toggleSelectedEntity] and open the list in a second call). Skipped when a list is already open: that tap only closed it, nothing was
   /// toggled.
   void _handleSelectOtherRequested(List<HoverHit> candidates, Offset anchor, {SelectionEntityRef? undoToggle}) {
-    if (undoToggle != null && !_selectOtherSheetOpen) {
+    // A tap that was the end or the direction of an Extrude closed that pick: toggled again it would be taken for a target body.
+    final closedPick = _extrudeActive &&
+        _extrudePick == null &&
+        undoToggle?.kind != SelectionEntityKind.body &&
+        undoToggle?.kind != SelectionEntityKind.component;
+    if (undoToggle != null && !_selectOtherSheetOpen && !closedPick) {
       // Desktop input D2: undone as a toggle whatever the first click was.
       _selectClick = SelectClick.toggle;
       _toggleSelectedEntity(undoToggle);
@@ -3544,8 +3549,6 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       unawaited(_pickExtrudeDirection(entity));
       return;
     }
-    // Select Other takes its first tap back as a toggle, also when that tap was the end or the direction and closed the pick: no target body.
-    if (_extrudeActive && entity.kind != SelectionEntityKind.body && entity.kind != SelectionEntityKind.component) return;
     // New Sketch's "tap a reference plane": in Selection mode a tap arrives
     // here rather than at [_onPlaneTap], so it has to start the sketch from
     // here too - it must not just select the plane.
@@ -20907,19 +20910,22 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     }
     final direction = again ? null : _axisRefDtoForAxisEntity(entity);
     if (direction == null && !again) return;
-    setState(() => _extrudeValues = _extrudeValues.withDirection(direction));
+    // The side first, then both at once: a Confirm or a preview in between must not save the one without the other.
+    final before = _extrudeValues.direction;
     final end = _extrudeValues.endType == ExtrudeEnd.upToFace ? _extrudeEndEntity : null;
+    ExtrudeSide? side;
     if (end != null) {
-      final side = await _sideOfExtrudeEnd(sketchFeature, end);
+      side = await _sideOfExtrudeEnd(sketchFeature, end, direction);
       if (!mounted ||
           _extrudeSketchFeature != sketchFeature ||
+          !_extrudeDirectionPicking ||
           _extrudeEndEntity != end ||
-          !identical(_extrudeValues.direction, direction)) {
+          !identical(_extrudeValues.direction, before)) {
         return;
       }
-      if (side != null) setState(() => _extrudeValues = _extrudeValues.withEndSide(side));
     }
-    if (!again) _onExtrudePicking(_ExtrudePick.direction, false);
+    setState(() => _extrudeValues = _extrudeValues.withDirection(direction).withEndSide(side ?? _extrudeValues.endSide));
+    if (!again) _setExtrudePick(null);
     _scheduleExtrudePreview();
   }
 
@@ -20935,9 +20941,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     return body == null ? const [] : edgeSegmentsForId(body.mesh, edgeId);
   }
 
-  /// The way the chosen direction points in the Part on screen; null for the sketch normal, or when that cannot be told.
-  vm.Vector3? get _extrudeDirectionVector {
-    final entity = _extrudeDirectionEntity;
+  /// The way [direction] points in the Part on screen; null for the sketch normal, or when that cannot be told.
+  vm.Vector3? _extrudeDirectionVector(AxisRefDto? direction) {
+    final entity = direction == null ? null : _axisEntityForAxisRef(direction);
     if (entity == null) return null;
     final vm.Vector3 way;
     switch (entity.kind) {
@@ -20979,18 +20985,18 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       return;
     }
     setState(() => _extrudeEndEntity = entity);
-    final side = await _sideOfExtrudeEnd(sketchFeature, entity);
+    final side = await _sideOfExtrudeEnd(sketchFeature, entity, _extrudeValues.direction);
     if (!mounted || _extrudeSketchFeature != sketchFeature || _extrudeEndEntity != entity) return;
     if (side != null) setState(() => _extrudeValues = _extrudeValues.withEndSide(side));
     _onExtrudePicking(_ExtrudePick.end, false);
     _scheduleExtrudePreview();
   }
 
-  /// Which side of [sketchFeature]'s Sketch [entity] is on; null when that cannot be told.
-  Future<ExtrudeSide?> _sideOfExtrudeEnd(FeatureDto sketchFeature, SelectionEntityRef entity) async {
+  /// Which side of [sketchFeature]'s Sketch [entity] is on, along [direction]; null when that cannot be told.
+  Future<ExtrudeSide?> _sideOfExtrudeEnd(FeatureDto sketchFeature, SelectionEntityRef entity, AxisRefDto? direction) async {
     // Taken now: the shown Part can change while the Sketch is read.
     final body = _bodies.where((b) => b.bodyId == entity.bodyId).firstOrNull;
-    final way = _extrudeDirectionVector;
+    final way = _extrudeDirectionVector(direction);
     final SketchPlaneBasis? basis;
     try {
       basis = await _sketchPlaneBasisFor(sketchFeature);

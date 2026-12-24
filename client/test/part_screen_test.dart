@@ -1880,6 +1880,9 @@ class _FakeSketchBackend {
   /// No answer to the profile check.
   bool profileFails = false;
 
+  /// Holds every answer back while set.
+  Completer<void>? gate;
+
   _FakeSketchBackend({this.profileStatus = 'closed_loop', this.openChain = false, this.openChainIgnored = false});
 
   /// Every `PATCH .../orientation`: `(flip, rotation_quarter_turns)`.
@@ -6402,7 +6405,10 @@ void main() {
               if (around != null) await around(request);
               return answer;
             })),
-            sketchApiFactory: () => SketchApiClient(httpClient: MockClient((r) async => sketches.handle(r))),
+            sketchApiFactory: () => SketchApiClient(httpClient: MockClient((r) async {
+              await sketches.gate?.future;
+              return sketches.handle(r);
+            })),
           ),
         ),
       );
@@ -7027,6 +7033,36 @@ void main() {
       await confirm(tester);
       final sent = backend.extrudeRequests.last.body;
       expect((sent['end_side'], sent['direction_ref']), ('positive', null));
+    });
+
+    testWidgets('a preview while the side is still worked out: the new direction is not sent without it', (tester) async {
+      final backend = await openWithEdges(tester);
+      (backend.meshBodies!.single['mesh'] as Map<String, dynamic>)['vertices'] = [
+        [0.0, 0.0, 20.0],
+        [1.0, 0.0, 20.0],
+        [0.0, 1.0, 22.0],
+      ];
+      await openExtrude(tester);
+      await preview(tester);
+      await tapIn(tester, find.text('Up to face'));
+      await pick(tester, face);
+      await _pumpUntil(tester, () => !shown(tester).endPicking);
+      await preview(tester);
+      await startDirectionPick(tester);
+      sketches.gate = Completer<void>();
+      await pick(tester, slanted);
+      await pick(tester, slanted); // a double tap is one pick
+      await tester.enterText(find.widgetWithText(TextField, 'Start distance'), '1');
+      await preview(tester);
+      final early = backend.extrudeRequests.last.body;
+      expect((early['start_distance'], early['end_side'], early['direction_ref']), (1.0, 'positive', null));
+      sketches.gate!.complete();
+      sketches.gate = null;
+      await _pumpUntil(tester, () => !shown(tester).directionPicking);
+      await preview(tester);
+      final sent = backend.extrudeRequests.last.body;
+      expect(sent['end_side'], 'negative');
+      expect(sent['direction_ref'], slantedRef);
     });
 
     testWidgets('a tap before the Part is shown without this Extrude picks no direction and no plane', (tester) async {
