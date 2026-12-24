@@ -16,6 +16,9 @@ import 'package:vector_math/vector_math.dart' as vm;
 
 import '../config.dart';
 import '../mesh_viewer/mesh_viewer_preferences.dart';
+import '../storage/storage_service.dart';
+import '../storage/storage_service_factory.dart';
+import 'design_file.dart';
 import 'design_link.dart';
 import 'gcode_layers.dart';
 import 'layer_view.dart';
@@ -144,6 +147,12 @@ const String kOnlyOnServer = 'only_on_server';
 
 typedef _Wanted = ({String printer, String? filament, String? quality});
 
+/// With no server, or one that does not answer.
+const String kFilesNeedServer = 'STEP, IGES and DIDSA files need a DIDSA server.';
+
+/// Which solids of a file to put on the plate, by their places in the list. [together]: side by side as they are in the file.
+typedef SolidChoice = ({List<int> chosen, bool together});
+
 class SlicerController extends ChangeNotifier {
   SlicerController({
     required SlicerApi api,
@@ -161,7 +170,9 @@ class SlicerController extends ChangeNotifier {
     Duration designPause = const Duration(seconds: 10),
     Future<Directory> Function()? temporaryFolder,
     Future<GcodeLayers> Function(String path)? layerReader,
-  })  : _readLayers = layerReader ?? readGcodeFile,
+    StorageService Function()? projectFiles,
+  })  : _projectFiles = projectFiles ?? createStorageService,
+        _readLayers = layerReader ?? readGcodeFile,
         store = store ?? SlicerStore(),
         _server = api,
         _device = offlineApi,
@@ -200,6 +211,7 @@ class SlicerController extends ChangeNotifier {
   final List<SliceRunner> _retired = [];
   final ModelLoader _loader;
   final ModelReopener _reopener;
+  final StorageService Function() _projectFiles;
   final Future<Directory> Function() _temporaryFolder;
   final Future<GcodeLayers> Function(String path) _readLayers;
 
@@ -1300,6 +1312,9 @@ class SlicerController extends ChangeNotifier {
 
   /// Opens a model file and puts it on the plate, in free space, or beside it when there is none. The others stay. [askUnit] is asked when its size looks wrong;
   /// null from it means "leave it". It is not asked when the [unit] is known. False when nothing was opened.
+  ///
+  /// A STEP, IGES or `.didsa` file is read by the server, whatever slices here, and says its size itself. When it has several solids [askSolids] is
+  /// asked which; and [askMissing] when a design needs other files: for those, or an empty list to go on without. Null from either leaves it.
   Future<bool> openFile({
     required String path,
     required String name,
@@ -1307,15 +1322,22 @@ class SlicerController extends ChangeNotifier {
     required Future<ModelUnit?> Function(LoadedModel model) askUnit,
     ModelUnit? unit,
     ModelPose? pose,
+    Future<SolidChoice?> Function(FileSolids found)? askSolids,
+    Future<List<PickedModel>?> Function(List<String> missing)? askMissing,
   }) async {
     if (printer == null) return false;
+    if (kServerFileKinds[extension] case final kind?) {
+      final work = _openOnServer(path, name, kind, pose, askSolids, askMissing);
+      _serverWork = work.then((_) {}, onError: (_) {});
+      return work;
+    }
     final turn = ++_openTurn, plate = _plate.id;
     opening = true;
     openProblem = null;
     _notify();
     LoadedModel? model;
     try {
-      if (!kSlicerFileTypes.contains(extension)) throw const FormatException('Choose an STL, OBJ, PLY, glTF or GLB file.');
+      if (!kSlicerFileTypes.contains(extension)) throw const FormatException('Choose an STL, OBJ, PLY, glTF, GLB, STEP, IGES or DIDSA file.');
       await MeshViewerPreferences.load(); // how many triangles this device can draw
       Future<LoadedModel> load(ModelUnit unit) async => _loader(
             path: path,
@@ -1352,6 +1374,173 @@ class SlicerController extends ChangeNotifier {
     }
     _addNew([(model: model, source: null)], plate);
     return true;
+  }
+
+  Completer<void>? _stopOpening;
+
+  /// The last one, down to telling the server to stop.
+  Future<void> _serverWork = Future.value();
+  bool _asking = false;
+
+  Future<T> _ask<T>(Future<T> answer) async {
+    _asking = true;
+    try {
+      return await answer;
+    } finally {
+      _asking = false;
+    }
+  }
+
+  /// What the server is doing for the file that is being opened. Null when nothing can be cancelled.
+  String? openingOnServer;
+
+  void cancelOpening() {
+    if (_stopOpening == null) return;
+    _openTurn++;
+    _endOpening();
+    opening = false;
+    _notify();
+  }
+
+  void _endOpening() {
+    if (_stopOpening case final stop? when !stop.isCompleted) stop.complete();
+    _stopOpening = openingOnServer = null;
+  }
+
+  Future<bool> _openOnServer(
+    String path,
+    String name,
+    String kind,
+    ModelPose? pose,
+    Future<SolidChoice?> Function(FileSolids found)? askSolids,
+    Future<List<PickedModel>?> Function(List<String> missing)? askMissing,
+  ) async {
+    _endOpening();
+    final turn = ++_openTurn, plate = _plate.id, stop = _stopOpening = Completer<void>();
+    opening = true;
+    openProblem = null;
+    void say(String what) {
+      openingOnServer = what;
+      _notify();
+    }
+
+    say('Opening $name…');
+    bool over() => _disposed || turn != _openTurn;
+    final models = <LoadedModel>[];
+    String? reading, problem;
+    File? ours;
+    FileSolids? found;
+    SolidChoice? choice;
+    var left = false;
+    try {
+      await _findFileServer();
+      if (over()) return false;
+      if (kind == 'didsa') {
+        var design = await gatherDesign(path, name, project: _projectFiles());
+        if (over()) return false;
+        if (design.missing.isNotEmpty && askMissing != null) {
+          final more = await _ask(askMissing(design.missing));
+          if (over()) return false;
+          if (more == null) left = true;
+          if (more != null && more.isNotEmpty) design = await gatherDesign(path, name, more: [for (final one in more) (path: one.path, name: one.name)], project: _projectFiles());
+        }
+        if (!left) ours = await File('${(await _ourFolder()).path}${Platform.pathSeparator}design-${_fetched++}.json').writeAsString(design.json);
+      }
+      if (over()) return false;
+      if (!left) {
+        final file = ours ?? File(path);
+        if (await file.length() > kMostFileBytes) throw SlicerApiException('too_large', message: 'It is larger than the ${kMostFileBytes ~/ (1024 * 1024)} MB a server takes.');
+        say('Sending $name…');
+        reading = await _server.addFile(file, kind, abort: stop.future);
+        if (over()) return false;
+        say('Reading $name on the server…');
+        found = await _awaitFile(reading, stop.future, over);
+        if (found == null) return false;
+        reading = null;
+        if (found.solids.isEmpty) throw SlicerApiException(kBadAnswer);
+        choice = found.solids.length == 1 && found.missing.isEmpty || askSolids == null
+            ? (chosen: [for (final (i, solid) in found.solids.indexed) if (!solid.hidden || found.solids.length == 1) i], together: false)
+            : await _ask(askSolids(found));
+        if (over()) return false;
+        left = choice == null || choice.chosen.isEmpty;
+      }
+      if (!left) {
+        final chosen = [for (final i in choice!.chosen) (i, found!.solids[i])];
+        if (partsInAll + chosen.length > kMostInAll) throw SlicerApiException('too_many', message: 'There can be $kMostInAll parts at most. Choose fewer, or start a new print.');
+        say('Fetching ${chosen.length == 1 ? 'the part' : '${chosen.length} parts'}…');
+        for (final (i, solid) in chosen) {
+          final called = found!.solids.length == 1 ? name : (solid.name.isEmpty ? '${_stem(name)} ${i + 1}' : solid.name);
+          models.add(await _fetchModel(_server, solid.modelId, called, solid.triangles, pose: pose));
+          if (over()) return false;
+        }
+        // The server has them already: the one that slices, if it is that one, and as long as they stand as they do there.
+        if (identical(_api, _server) && (pose == null || !pose.yUp && !pose.mirrored)) {
+          for (final (i, (_, solid)) in chosen.indexed) {
+            models[i].modelId = solid.modelId;
+          }
+        }
+      }
+    } catch (e) {
+      problem = switch (e) {
+        SlicerApiException(code: 'model_expired') => 'The server has put it away meanwhile. Open the file again.',
+        StorageException() => e.message,
+        FileSystemException() => "This device couldn't read or write it: ${e.osError?.message ?? e.message}.",
+        FormatException() => e.message,
+        _ => '$e',
+      };
+    } finally {
+      if (ours != null) unawaited(ours.delete().then((_) {}, onError: (_) {}));
+      if (reading != null) await _server.deleteFile(reading).then((_) {}, onError: (_) {});
+      if (over() || problem != null) models.forEach(_discard);
+      if (!over()) _endOpening();
+    }
+    if (over()) return false;
+    if (problem != null || left) {
+      opening = false;
+      if (problem != null) openProblem = "Couldn't open $name. $problem";
+      _notify();
+      return false;
+    }
+    if (found!.leftOut > 0) partsNotice = '$name also has surfaces, or shapes with faults. They can\'t be printed, so they were left out.';
+    _addNew([for (final model in models) (model: model, source: null)], plate, together: choice!.together);
+    return true;
+  }
+
+  static String _stem(String name) => name.contains('.') ? name.substring(0, name.lastIndexOf('.')) : name;
+
+  /// Throws, in words, when there is no server that reads files.
+  Future<void> _findFileServer() async {
+    if (!ApiConfig.isConfigured) throw SlicerApiException(kNoServer, message: kFilesNeedServer);
+    final Set<String> can;
+    try {
+      can = await _server.features();
+    } on SlicerApiException catch (e) {
+      throw SlicerApiException(e.code, message: '$kFilesNeedServer ${e.message}');
+    }
+    if (!can.contains(kFilesFeature)) throw SlicerApiException(kNoSlicer, message: 'STEP, IGES and DIDSA files need a newer DIDSA server than this one. Update the server first.');
+  }
+
+  /// The server may take minutes, and a phone may lose it for a while. Null when nobody waits for it any more.
+  Future<FileSolids?> _awaitFile(String id, Future<void> stop, bool Function() over) async {
+    final lost = Stopwatch();
+    var misses = 0;
+    while (true) {
+      try {
+        final found = await _server.file(id);
+        if (found != null || over()) return over() ? null : found;
+        misses = 0;
+        lost
+          ..stop()
+          ..reset();
+      } on SlicerApiException catch (e) {
+        if (over()) return null;
+        // Time also passes while the system has the app asleep, asking nothing.
+        if (e.code != kNoAnswer || lost.elapsed > _patience && ++misses > 8) rethrow;
+        lost.start();
+      }
+      await Future.any([Future<void>.delayed(_pollEvery), stop]);
+      if (over()) return null;
+    }
   }
 
   /// Puts new parts on the plate that was shown when they were asked for, as one undo step: each in free space, the largest first, or [together], side by side as they are in
@@ -2512,20 +2701,23 @@ class SlicerController extends ChangeNotifier {
 
   int _fetched = 0;
 
-  Future<LoadedModel> _fetchBody(DesignModel body) async {
+  /// The server that slices has it already.
+  Future<LoadedModel> _fetchBody(DesignModel body) async => (await _fetchModel(api, body.modelId, body.name, body.triangles))..modelId = body.modelId;
+
+  Future<LoadedModel> _fetchModel(SlicerApi from, String id, String name, int triangles, {ModelPose? pose}) async {
     await MeshViewerPreferences.load();
     final sent = File('${(await _ourFolder()).path}${Platform.pathSeparator}body-${_fetched++}.stl');
     try {
-      await api.fetchModel(body.modelId, sent, triangles: body.triangles);
-      return (await _loader(
+      await from.fetchModel(id, sent, triangles: triangles);
+      return await _loader(
         path: sent.path,
-        name: body.name,
+        name: name,
         extension: 'stl',
         unit: ModelUnit.millimetres,
         folder: await _modelFolder(),
         maxDrawnTriangles: MeshViewerPreferences.maxTriangles,
-      ))
-        ..modelId = body.modelId; // the server has it already
+        pose: pose,
+      );
     } finally {
       unawaited(sent.delete().then((_) {}, onError: (_) {}));
     }
@@ -3093,6 +3285,7 @@ class SlicerController extends ChangeNotifier {
     for (final runner in [..._retired, _runner]) {
       await runner.settled();
     }
+    if (!_asking) await _serverWork; // a question nobody is there to answer any more would keep it for ever
     _server.close();
     _device?.close();
     await clear();
@@ -3101,6 +3294,7 @@ class SlicerController extends ChangeNotifier {
   @override
   void dispose() {
     _stopSlice();
+    _endOpening();
     if (_arranging case final run?) _runner.stop(run);
     _search?.stop();
     _ahead.close();

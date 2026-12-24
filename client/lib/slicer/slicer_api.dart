@@ -27,6 +27,12 @@ const String kModelFilesFeature = 'slicer.model_files';
 /// In `/health`: the server takes printers and filaments of the user's own, sent whole.
 const String kOwnProfilesFeature = 'slicer.custom';
 
+/// In `/health`: the server makes models of the solids in a STEP, IGES or `.didsa` file. It may be one without a slicer.
+const String kFilesFeature = 'slicer.files';
+
+/// The largest file it takes.
+const int kMostFileBytes = 100 * 1024 * 1024;
+
 /// Codes of our own, for what goes wrong before the slicer gets to answer.
 const String kNoServer = 'no_server';
 const String kNoAnswer = 'no_answer';
@@ -61,6 +67,7 @@ const Map<String, String> kSlicerErrorWords = {
   'mesh_open': 'The part has holes in its surface, so it cannot be sliced. Repair the model first.',
   'bad_model': "The server can't use this model. The file may be damaged.",
   'not_solid': 'That is a surface, not a solid, so it cannot be printed.',
+  'files_missing': 'This assembly needs files that did not come with it.',
   'too_large': 'This model is too big or too detailed for the server.',
   'model_expired': 'The server no longer has this model. Slice it again to send it again.',
   'slicer_failed': 'The slicer could not slice this part.',
@@ -84,6 +91,9 @@ class SlicerApiException implements Exception {
   @override
   String toString() => message;
 }
+
+SlicerApiException _refusal(Map<String, dynamic> error) =>
+    SlicerApiException(error['code'] as String? ?? 'slicer_failed', message: error['message'] as String?, field: error['field'] as String?);
 
 class SlicerInfo {
   const SlicerInfo({required this.available, required this.engine, this.version, required this.licence, required this.sourceUrl});
@@ -415,6 +425,43 @@ class DesignModel {
   DesignLink linkTo(OpenDesign design) => DesignLink(design: design.token, file: design.file, body: body, fingerprint: fingerprint, turn: turn);
 }
 
+/// A solid of a file that the server has made a model of, placed as in the file.
+class FileSolid {
+  const FileSolid({required this.name, required this.hidden, required this.modelId, required this.triangles, required this.size});
+
+  factory FileSolid.fromJson(Map<String, dynamic> json) => FileSolid(
+        name: json['name'] as String,
+        hidden: json['hidden'] == true,
+        modelId: json['model_id'] as String,
+        triangles: (json['triangles'] as num).toInt(),
+        size: [for (final n in json['size_mm'] as List) (n as num).toDouble()],
+      );
+
+  /// Empty when the file has none for it.
+  final String name;
+
+  /// In the design it was saved from.
+  final bool hidden;
+  final String modelId;
+  final int triangles;
+  final List<double> size;
+}
+
+/// [missing] are files that an assembly needs and that were not in it. [leftOut]: how much of it is not among the [solids], for being only a surface or faulty.
+class FileSolids {
+  const FileSolids({required this.solids, this.missing = const [], this.leftOut = 0});
+
+  factory FileSolids.fromJson(Map<String, dynamic> json) => FileSolids(
+        solids: [for (final solid in json['solids'] as List) FileSolid.fromJson(solid as Map<String, dynamic>)],
+        missing: [for (final name in json['missing'] as List) name as String],
+        leftOut: (json['left_out'] as num).toInt(),
+      );
+
+  final List<FileSolid> solids;
+  final List<String> missing;
+  final int leftOut;
+}
+
 /// One part of an order: a model and where it stands, 12 numbers, the first three rows of a 4x4 matrix, row by row.
 class SliceItem {
   const SliceItem({required this.modelId, required this.matrix});
@@ -523,9 +570,7 @@ class SliceJob {
     final result = json['result'];
     return SliceJob(
       state: SliceJobState.values.byName(json['state'] as String),
-      error: error is Map<String, dynamic>
-          ? SlicerApiException(error['code'] as String? ?? 'slicer_failed', message: error['message'] as String?, field: error['field'] as String?)
-          : null,
+      error: error is Map<String, dynamic> ? _refusal(error) : null,
       result: result is Map<String, dynamic> ? SliceResult.fromJson(result) : null,
     );
   }
@@ -590,16 +635,35 @@ class SlicerApi {
       );
 
   /// Sends an STL file, piece by piece from the disk. Completing [abort] stops it.
-  Future<UploadedModel> addModel(File stl, {Future<void>? abort}) async {
-    final response = await _answer(() async {
-      final request = http.AbortableStreamedRequest('POST', _uri('/models'), abortTrigger: abort)
-        ..headers.addAll({..._headers, 'Content-Type': 'model/stl'})
-        ..contentLength = await stl.length();
-      unawaited(stl.openRead().cast<List<int>>().pipe(request.sink).catchError((Object _) {}));
-      return http.Response.fromStream(await _http.send(request));
-    }, fileTimeout);
-    return _read(response, (json) => UploadedModel.fromJson(json as Map<String, dynamic>));
-  }
+  Future<UploadedModel> addModel(File stl, {Future<void>? abort}) async =>
+      _read(await _sendFile(_uri('/models'), stl, 'model/stl', abort), (json) => UploadedModel.fromJson(json as Map<String, dynamic>));
+
+  Future<http.Response> _sendFile(Uri to, File file, String type, Future<void>? abort) => _answer(() async {
+        final request = http.AbortableStreamedRequest('POST', to, abortTrigger: abort)
+          ..headers.addAll({..._headers, 'Content-Type': type})
+          ..contentLength = await file.length();
+        unawaited(file.openRead().cast<List<int>>().pipe(request.sink).catchError((Object _) {}));
+        return http.Response.fromStream(await _http.send(request));
+      }, fileTimeout);
+
+  /// Sends a file of one of the [kServerFileKinds] to have its solids made into models, and answers its id. For a server with [kFilesFeature].
+  Future<String> addFile(File file, String kind, {Future<void>? abort}) async => _read(
+        await _sendFile(_uri('/files', {'kind': kind}), file, 'application/octet-stream', abort),
+        (json) => (json as Map<String, dynamic>)['file_id'] as String,
+      );
+
+  /// What came of it. Null while it waits or is being read.
+  Future<FileSolids?> file(String id) async => _read(await _send('GET', _uri('/files/$id')), (json) {
+        final now = json as Map<String, dynamic>;
+        return switch (now['state']) {
+          'done' => FileSolids.fromJson(now['result'] as Map<String, dynamic>),
+          'failed' => throw _refusal(now['error'] as Map<String, dynamic>),
+          'cancelled' => throw SlicerApiException('unknown_job', message: 'The server stopped reading it. Try again.'),
+          _ => null,
+        };
+      });
+
+  Future<void> deleteFile(String id) async => _check(await _send('DELETE', _uri('/files/$id')));
 
   /// Makes a model of each of these bodies of [design], as they are now. The server may take a minute over many.
   Future<List<DesignModel>> designModels(OpenDesign design, List<BodyRef> bodies) => _design(design, bodies, DesignModel.fromJson);

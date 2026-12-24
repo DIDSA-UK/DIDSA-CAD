@@ -283,6 +283,12 @@ class OfflineSlicerApi implements SlicerApi {
   @override
   Future<List<String>> designFingerprints(OpenDesign design, List<BodyRef> bodies) async => _needsServer();
   @override
+  Future<String> addFile(File file, String kind, {Future<void>? abort}) async => _needsServer();
+  @override
+  Future<FileSolids?> file(String id) async => _needsServer();
+  @override
+  Future<void> deleteFile(String id) async => _needsServer();
+  @override
   Future<void> fetchModel(String id, File into, {required int triangles}) async => _needsServer();
   @override
   Future<List<WayUpAnswer>> orient({required Object printer, required String modelId}) async => _needsServer();
