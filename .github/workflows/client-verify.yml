@@ -51,8 +51,9 @@ jobs:
         if: ${{ !cancelled() }}
         run: flutter test
 
-      # Debug-signed only (no release keystore configured) - good enough for
-      # sideloading onto a test device, not a Play Store-ready build. Only on a
+      # Signed with the owner's lasting key when it is set up, else with a key of
+      # its own (docs/app-signing.md) - good enough for sideloading onto a test
+      # device, not a Play Store-ready build. Only on a
       # manual run, so a push never makes a release (nor checks the Android
       # build). The app contains no native solver any more (the drag clamp is
       # pure Dart, see docs/sketch-drag-projector.md). Runs only after analyze+test both pass
@@ -69,9 +70,28 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      - name: The lasting signing key, if there is one
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          sh ../.github/android_signing.sh unpack "$RUNNER_TEMP/didsa.p12"
+          if [ -f "$RUNNER_TEMP/didsa.p12" ]; then echo "DIDSA_APP_KEY=$RUNNER_TEMP/didsa.p12" >> "$GITHUB_ENV"; fi
+
       - name: Build debug APK
         if: ${{ github.event_name == 'workflow_dispatch' }}
-        run: flutter build apk --debug
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          flutter build apk --debug
+          SIGNED="Signed with a key of its own: it may not install over another build (docs/app-signing.md)."
+          if [ -n "${DIDSA_APP_KEY:-}" ]; then
+            PRINT=$(sh ../.github/android_signing.sh check build/app/outputs/flutter-apk/app-debug.apk "$DIDSA_APP_KEY")
+            SIGNED="Signed with the lasting key: it installs over any other build that is. Certificate SHA-256: $PRINT."
+            rm -f "$DIDSA_APP_KEY"
+          fi
+          echo "SIGNED=$SIGNED" >> "$GITHUB_ENV"
 
       # Published as a GitHub Release asset rather than committed into the
       # tracked tree: git can't delta-compress a binary against its prior
@@ -104,7 +124,7 @@ jobs:
           TAG="client-debug-$SLUG"
           ASSET_NAME="DIDSA-CAD-client-$SLUG.apk"
           SHORT_SHA="${GITHUB_SHA:0:7}"
-          NOTES="Debug-signed sideload build for branch \`$BRANCH\` at commit \`$SHORT_SHA\`. Auto-published by CI - not a Play Store-ready release."
+          NOTES="Debug sideload build for branch \`$BRANCH\` at commit \`$SHORT_SHA\`. $SIGNED Auto-published by CI - not a Play Store-ready release."
           cp client/build/app/outputs/flutter-apk/app-debug.apk "$ASSET_NAME"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$ASSET_NAME" --clobber

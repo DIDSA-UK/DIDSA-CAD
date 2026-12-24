@@ -1082,7 +1082,7 @@ unsent record; the headset's folder of local copies (roadmap); ports 8100, 8200 
 | Is the layer preview smooth on your phone, with a big print (G2)? Only a PC was measured. | Keep the limits: `kMostLinesShown` and `kMostLinesBelow` in `client/lib/slicer/layer_view.dart` |
 | Which AI answers best (G3)? No real one was asked, because there was no key here. Try **Ask an AI** once with yours: does it answer in the shape asked for, and are its settings sensible? | The app refuses whatever is not in that shape, and says why |
 | T: may we try Orca on your phone? It needs you and the phone. | Not started |
-| Should every phone app built on GitHub be signed with one lasting key of yours, so that a new one always installs over the old one (R3)? You would make the key and keep it in the repository's secrets; nobody here needs to see it. | No: see step 3 of "For the owner to check" |
+| **Yes, said the owner, 24 Dec 2026:** one lasting key for every phone app built on GitHub (R3). It is prepared: `docs/app-signing.md`. You make the key and give it to GitHub. | Builds are signed as before until then |
 
 **Accepted by the owner, 23 Dec 2026, "pending further test feedback"** (as built; do not ask again, change them if testing says so): copies that do not fit go on more plates, 200 parts at most; sending to a plate with parts offers this plate, a new plate or a new print; the Slicer opens with the last plate; the order of the home
 tiles; prices in £; the headset code still carries the old server's storage address and key after a change of server, with the warning; a session hub address the headset found stays until **Remove hub**; the Ender's limits of 260 °C and 100 °C, from a seller's sheet.
@@ -1134,7 +1134,7 @@ In the order that finds the most first. Stop at anything that looks wrong and sa
   - Projects in a folder **you chose** on the phone are not deleted. Copy that folder to a computer all the same.
 
   Then remove the old app, and install the new one.
-- **To never meet this again,** build the app on one computer of your own, always the same: it always signs with that computer's key.
+- **To never meet this again,** set up one lasting key first, about 15 minutes: `docs/app-signing.md`. Do that **before** you build the app in this step, so that the old one has to go only once.
 
 **4. Connect the phone.** **Server:** your address with its port, and your key. **Storage:** if it offers **Use the server's address**, press it.
 *Should happen:* Server, Storage and **Slicer** are lit, and the Slicer tile says "Full slicer". Your projects are there, and one opens and saves.
