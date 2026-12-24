@@ -130,6 +130,24 @@ def test_several_solids_and_what_is_left_out(tmp_path):
         assert found["left_out"] == 1 and found["missing"] == []
 
 
+def test_faces_that_close_when_sewn_are_a_solid_and_nothing_is_left_out(tmp_path):
+    data = cad.step_assembly(tmp_path, [("Sewn", cad.loose_faces(cad.box(20, 10, 5)), [cad.moved(0, 0, 0)]), ("Solid", cad.box(5, 5, 5), [cad.moved(40, 0, 0)])])
+    found = read("step", data)
+    assert sorted(s["name"] for s in found["solids"]) == ["Sewn", "Solid"] and found["left_out"] == 0
+
+
+def test_one_solid_too_far_away_does_not_spoil_the_others(tmp_path):
+    for kind, make in (("step", cad.step), ("iges", cad.iges)):
+        found = read(kind, make(tmp_path, cad.box(20, 10, 5), cad.box(20, 10, 5, (2e6, 0, 0))))
+        assert [s["size_mm"] for s in found["solids"]] == [pytest.approx([20, 10, 5], abs=1e-3)] and found["left_out"] == 1
+
+
+def test_an_iges_file_may_end_as_old_programs_end_it(tmp_path):
+    data = cad.iges(tmp_path, cad.box(20, 10, 5))
+    for end in (b"\x1a", b"\r\n\x1a" + bytes(500)):
+        assert len(read("iges", data + end)["solids"]) == 1
+
+
 def test_a_file_with_only_surfaces_says_so(tmp_path):
     for kind, data in (("step", cad.step(tmp_path, cad.sheet())), ("iges", cad.iges(tmp_path, cad.sheet(), solids=False))):
         error = refused(kind, data)

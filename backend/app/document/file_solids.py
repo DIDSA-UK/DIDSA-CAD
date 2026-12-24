@@ -89,19 +89,24 @@ def read_step(data: bytes, most: int) -> Found:
     if not re.search(rb"END-ISO-10303-21\s*;", data):
         raise Unusable("damaged")  # the reader would give what there is of a file that is cut short
     found = Found([])
-    own: dict[int, list[TopoDS_Shape]] = {}
+    own: dict[int, tuple[list[TopoDS_Shape], bool]] = {}
 
-    def solids_of(node) -> list[TopoDS_Shape]:
+    def solids_of(node) -> tuple[list[TopoDS_Shape], bool]:
+        """And whether something of it is left out."""
         if id(node) not in own:
             shape = import_geometry._repair_flipped_torus_patches(node.shape)
-            own[id(node)] = _solids(shape) or _solids(import_geometry._heal_to_solid(shape))
+            solids = _solids(shape)
+            if not solids:  # faces that close may only need sewing, and then nothing is left out
+                shape = import_geometry._heal_to_solid(shape)
+                solids = _solids(shape)
+            own[id(node)] = solids, not solids or _has_surfaces(shape)
         return own[id(node)]
 
     def walk(node, at: gp_Trsf, name: str) -> None:
         name = _given_name(node.name) or name
         if node.shape is not None:
-            solids = solids_of(node)
-            found.left_out += not solids or _has_surfaces(node.shape)
+            solids, some_left = solids_of(node)
+            found.left_out += some_left
             for solid in solids:
                 if step_assembly._is_rigid(at):
                     _add(found, Placed(solid, [at.Value(row, column) for row in (1, 2, 3) for column in (1, 2, 3, 4)], name), most)
@@ -130,7 +135,8 @@ def read_step(data: bytes, most: int) -> Found:
 def read_iges(data: bytes, most: int) -> Found:
     from app.document import import_geometry
 
-    if not re.search(rb"T\s*\d+\s*\Z", data[-200:]):
+    # Old programs write a Ctrl-Z or empty bytes after the last line.
+    if not re.search(rb"T\s*\d+\Z", data[-65536:].rstrip(b"\0\x1a \t\r\n")):
         raise Unusable("damaged")
     shape = import_geometry._shape_from_iges_uncached(data)
     found = Found([])
@@ -235,6 +241,15 @@ def _tidy_names(names: list[str]) -> list[str]:
     return out
 
 
+def _usable(corners: np.ndarray, matrix: list) -> bool:
+    """Whether the server will take it: one that it refuses would be the end of the whole file."""
+    if not len(corners) or not np.isfinite(corners).all():
+        return False
+    m, low, high = np.array(matrix, float).reshape(3, 4), corners.min((0, 1)), corners.max((0, 1))
+    box = np.array([[x, y, z] for x in (low[0], high[0]) for y in (low[1], high[1]) for z in (low[2], high[2])]) @ m[:, :3].T + m[:, 3]
+    return (high - low).max() >= _SMALLEST_MM and np.abs(box).max() < _FURTHEST_MM
+
+
 def work(folder: Path) -> dict:
     job = json.loads((folder / "job.json").read_text())
     data = (folder / "given").read_bytes()
@@ -253,7 +268,7 @@ def work(folder: Path) -> dict:
             corners = np.zeros((0, 3, 3))
         breptools.Clean(places[0].shape)  # its triangles, for the memory
         for one in places:
-            if not len(corners) or not np.isfinite(corners).all() or np.ptp(corners, (0, 1)).max() < _SMALLEST_MM:
+            if not _usable(corners, one.matrix):
                 found.left_out += 1
                 continue
             size += solid_mesher.bytes_of(len(corners))

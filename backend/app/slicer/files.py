@@ -182,7 +182,7 @@ class Reader:
         if not solids:
             if missing:
                 raise SlicerError("files_missing", f"This assembly needs files that did not come with it: {_listed(missing)}.")
-            raise SlicerError("not_solid", "This file has no solid to print." + (" It has only surfaces." if done["left_out"] else ""))
+            raise SlicerError("not_solid", "This file has no solid to print." + (" It has only surfaces, or shapes with faults." if done["left_out"] else ""))
         found = self._slicer.add_models([one.folder / f"part{i}.stl" for i in range(len(solids))])
         return {
             "solids": [{**solid, "model_id": model.id, **asdict(model.info)} for solid, model in zip(solids, found)],

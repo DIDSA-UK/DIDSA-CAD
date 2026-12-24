@@ -1436,20 +1436,25 @@ class SlicerController extends ChangeNotifier {
       await _findFileServer();
       if (over()) return false;
       if (kind == 'didsa') {
-        var design = await gatherDesign(path, name, project: _projectFiles());
-        if (over()) return false;
-        if (design.missing.isNotEmpty && askMissing != null) {
-          final more = await _ask(askMissing(design.missing));
+        await _refuseLarge(File(path)); // it is all read into memory
+        final project = _projectFiles(), more = <({String path, String name})>[];
+        var design = await gatherDesign(path, name, project: project);
+        // One chosen may need others itself, and they may lie in several folders.
+        while (!over() && design.missing.isNotEmpty && askMissing != null) {
+          final chosen = await _ask(askMissing(design.missing));
           if (over()) return false;
-          if (more == null) left = true;
-          if (more != null && more.isNotEmpty) design = await gatherDesign(path, name, more: [for (final one in more) (path: one.path, name: one.name)], project: _projectFiles());
+          left = chosen == null;
+          if (chosen == null || chosen.isEmpty) break;
+          more.addAll([for (final one in chosen) (path: one.path, name: one.name)]);
+          design = await gatherDesign(path, name, more: more, project: project);
         }
+        if (over()) return false;
         if (!left) ours = await File('${(await _ourFolder()).path}${Platform.pathSeparator}design-${_fetched++}.json').writeAsString(design.json);
       }
       if (over()) return false;
       if (!left) {
         final file = ours ?? File(path);
-        if (await file.length() > kMostFileBytes) throw SlicerApiException('too_large', message: 'It is larger than the ${kMostFileBytes ~/ (1024 * 1024)} MB a server takes.');
+        await _refuseLarge(file);
         say('Sending $name…');
         reading = await _server.addFile(file, kind, abort: stop.future);
         if (over()) return false;
@@ -1504,6 +1509,10 @@ class SlicerController extends ChangeNotifier {
     if (found!.leftOut > 0) partsNotice = '$name also has surfaces, or shapes with faults. They can\'t be printed, so they were left out.';
     _addNew([for (final model in models) (model: model, source: null)], plate, together: choice!.together);
     return true;
+  }
+
+  static Future<void> _refuseLarge(File file) async {
+    if (await file.length() > kMostFileBytes) throw SlicerApiException('too_large', message: 'It is larger than the ${kMostFileBytes ~/ (1024 * 1024)} MB a server takes.');
   }
 
   static String _stem(String name) => name.contains('.') ? name.substring(0, name.lastIndexOf('.')) : name;

@@ -32,6 +32,19 @@ def together(*shapes):
     return out
 
 
+def loose_faces(shape):
+    """Its faces, each with edges of its own: not joined to each other."""
+    from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_Copy
+    from OCC.Core.TopAbs import TopAbs_FACE
+    from OCC.Core.TopExp import TopExp_Explorer
+
+    faces, walk = [], TopExp_Explorer(shape, TopAbs_FACE)
+    while walk.More():
+        faces.append(BRepBuilderAPI_Copy(walk.Current()).Shape())
+        walk.Next()
+    return together(*faces)
+
+
 def placed(shape, move: tuple = (0, 0, 0), degrees: float = 0, copy: bool = False):
     turn, shift = gp_Trsf(), gp_Trsf()
     turn.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), degrees * 3.141592653589793 / 180)

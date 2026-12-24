@@ -113,7 +113,7 @@ Future<List<PickedModel>?> showMissingFilesDialog(BuildContext context, List<Str
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('These were not found beside it, or in the project you used last:'),
+            const Text('These were not found beside it or in the project you used last, or there are several of that name:'),
             const SizedBox(height: 8),
             for (final name in missing.take(20)) Text(name),
             if (missing.length > 20) Text('and ${missing.length - 20} more'),
