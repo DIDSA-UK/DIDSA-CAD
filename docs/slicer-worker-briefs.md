@@ -22,6 +22,7 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **F1** | Offline engine: Kiri inside the app, our own Ender profile, our own G-code check | Strongest, high | A web engine in a hidden view on three systems; safety code written twice | DIDSA-CAD | G1 merged | Merged, #526 (23 Dec 2026) |
 | **F2** | The Slicer screen with no server | Strongest, medium | Mostly joining up what exists | DIDSA-CAD | F1 and G3 merged | Merged, #531 (24 Dec 2026) |
 | **R3** | Review of the whole plan, its fixes, and the close | Strongest, high | Problems between sessions; the last look before the owner tests | Both | F2 merged | Merged, #533 (24 Dec 2026). DIDSA-VR needed nothing |
+| **S1** | STEP, IGES and `.didsa` files in Add part (asked for by the owner after their first try) | Strongest, high | Files from outside on a small server; server and app | DIDSA-CAD | The plan closed | Started 24 Dec 2026 |
 | **E** | One address, one key (server side) | Mid-tier, high | The design is settled and tried; it handles keys, so careful | DIDSA-CAD | A merged (both change the set-up files and `/health`) | Built, #498. What H needs: `docs/one-server-scope.md` section 4, "As built" |
 | **D1** | Server side of Send to slicer: chosen bodies, Arrange, best way up, overlaps | Strongest, high | Reads CAD solids, adds to the shared API | DIDSA-CAD | A merged | Merged, #499 (23 Dec 2026) |
 | **H1** | One server in DIDSA CAD: extras found by themselves, one key | Mid-tier, high | The rules are written out; keys and project addresses need care | DIDSA-CAD | E merged | Merged, #502 (23 Dec 2026) |
@@ -1023,6 +1024,41 @@ worker threads work. **If no way works on Android and Windows, stop and tell the
 
 ---
 
+## Brief S1: STEP, IGES and .didsa files on the plate
+
+**Asked for by the owner, 24 Dec 2026,** after the first try on their phone: Add part refuses the CAD app's own files. One session, server and app.
+
+**Goal.** **Add part** opens STEP, IGES and `.didsa` files when a server is connected, meshed as finely as Send to slicer does.
+
+**Read:** `docs/slicer-ux-scope.md` section 3. `backend/app/document/slicer_models.py` and `solid_mesher.py` (the fine mesher: 0.01 to 0.03 mm, in a process of its own). `convert_to_mesh`, `resolve_import` and the native import in `backend/app/document/router.py` (search, never read it whole). `client/lib/slicer/slicer_part.dart` (`kSlicerFileTypes`), `openFile` in `slicer_controller.dart`,
+`send_from_design.dart`, `client/lib/mesh_viewer/send_mesh.dart` and `brep_convert.dart`.
+
+**Build**
+
+1. **STEP and IGES.** The server reads the file, finds its solids and answers with one slicer model for each, with a name and size, as `slicer-models` does. Reuse the fine mesher. Nothing is kept but the usual hour of a slicer model, and no document or session is touched. Units come from the file: never ask for them.
+2. **`.didsa`.** The same, from the solids of the file. **It must not disturb a design that is open in 3D modelling,** here or on another device, nor be written to any project: if it needs a document session, one of its own that is always closed again. A file whose assembly needs other files that are not there says which.
+3. **Choosing.** One solid goes straight on the plate. Several: a list with names and sizes, hidden ones not ticked (UX-9), and "all as they stand" for an assembly, which keeps them where they are to each other if that is little work; say in the scope if not. Placing, copies, undo and saved plates as for any part. A saved plate keeps the mesh, so it opens without a server.
+4. **Mesh tools:** Send to slicer for a STEP or IGES file uses the fine way too. Today it sends the viewer's mesh, up to 0.5 mm off. The up axis and mirror chosen there still count.
+5. **Words.** With no server, or offline: "STEP, IGES and DIDSA files need a DIDSA server", before anything is read. An older server, without the feature in `/health`: say that the server needs an update. A file with only surfaces: "has no solid to print", never an empty plate. The list of what can be opened is right in every message and in the scope.
+6. **No Update** for these: they are files, not the open design. Say in the list that Send to slicer in 3D modelling keeps that link.
+
+**Take care**
+
+- **The file is not to be trusted,** and the owner's server is a Raspberry Pi: a limit on size and triangles, a time limit, one at a time, in a process that can be ended, cancel from the app, and other work on the server goes on meanwhile. A crash in the reader must not end the server.
+- Android's file dialog greys out files when given a list of extensions: pick any, then check, as elsewhere in the app.
+- Add the request to "Agreed between sessions: the slicer API", in the same PR.
+- The offline slicer slices what such a file gave once it is on the plate. It must not lose the part when the app changes over.
+
+**Tests:** a STEP and an IGES box and one with several solids, inches and metres; a cylinder within the tolerance; surfaces only; broken, cut off and huge files; a `.didsa` part and assembly, with a hidden body and with a missing file; a design open at the same time stays as it was; cancel; an old server; no server. The live slicer test in CI gets one STEP and one `.didsa` file, sliced by the real Orca.
+
+**Done when:** in the Linux app against a real server, a STEP file and a `.didsa` file go from Add part to a checked `.gcode`, and a cylinder from STEP is within 0.03 mm of true by both ways in (Add part and Mesh tools).
+
+**Not yours:** 3MF, JT, DXF, new export formats, `part_screen.dart`.
+
+**Say you could not verify:** a phone, the Pi and its speed, any print. **Reviews:** `high`, then `medium`.
+
+---
+
 ## Not yet briefed
 
 The manager writes these when what they wait for is known.
@@ -1051,7 +1087,7 @@ What needs the owner goes in the list below and stops nothing else. The manager 
 
 **Next, in this order**
 
-**The plan is closed, 24 Dec 2026.** Nothing is in flight and the hourly check is deleted. What is left is the owner's: "For the owner to check" and the questions below. Whoever takes up what they report starts there, and with "Left for later" in `roadmap.md`.
+**The plan is closed, 24 Dec 2026.** The hourly check is deleted. Since then the owner has begun to test, and **S1** is in flight (its brief is above). What is left is the owner's: "For the owner to check" and the questions below. Whoever takes up what they report starts there, and with "Left for later" in `roadmap.md`.
 
 **Left by earlier reviews, small:** shading overhangs, turning the view when a warning is tapped and recent files under Add part are not built; a full queue is shown as a refusal when Slice is tapped; no Update after reopening for a single file on a phone, or for a part sent before the design's first save; two desktop windows on one server project can overwrite each other's
 unsent record; the headset's folder of local copies (roadmap); ports 8100, 8200 and 8300 stay open until the owner's devices have moved (OS-3).
