@@ -4,7 +4,7 @@ Written 24 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/extrud
 
 ## Progress
 
-Base commit for the whole-plan review: to be recorded by the manager (planned against DIDSA-CAD `aea951b`, DIDSA-VR `48753bd`).
+**Base commits for the whole-plan review:** DIDSA-CAD `fc0b705`, DIDSA-VR `48753bd`. The plan was checked against both on 24 Dec 2026.
 
 | Session | Work | Model, effort | Why | Repos | Starts when | State |
 |---|---|---|---|---|---|---|
@@ -23,6 +23,10 @@ names below, and C keeps them.**
 - `POST .../extrude-features` does not build anything today: it checks the payload and saves (`create_extrude_feature`). Revolve and Sweep build before saving (`resolve_revolve`, `resolve_sweep`).
 - When the Part is rebuilt, `_apply_feature_to_bodies_impl` lets Extrude's errors through, except `invalid_profile_ref`, and that fails the **whole** `/mesh` answer.
 - An open chain is "exactly one" or nothing: `detect_open_chain` (`backend/app/sketch/profile.py`). The profile answer's `open_chain` is false whenever a closed profile exists.
+- `detect_open_chain` does **not** always walk the way the line was drawn: draw A, then add B at A's **start**, and the walk starts at A's end, so A is walked backwards and its left becomes its right. For Side 1, turn the chain round when its
+  earliest-drawn entity is walked end to start. Do that in the new code; Loft and Surface use `detect_open_chain` too and must not change.
+- References to faces and edges are found in any feature by walking its fields (`map_subshape_refs`, `backend/app/document/subshape_identity.py`), and followed or reported lost by `refresh_feature_subshape_refs` there.
+- The trial scripts name `/opt/tools/cad-env`, which only DIDSA-VR's setup makes. With only DIDSA-CAD attached: `/opt/sdks/micromamba run -n didsa-backend python <script>.py`.
 - The backend environment: `DIDSA-VR/tools/setup_test_env.sh backend`, or the session hook when only DIDSA-CAD is attached.
 
 ## Agreed between sessions
@@ -33,7 +37,7 @@ All fields are optional. In a PATCH, a field left out keeps its value; for the o
 
 | Field | Type, default | Meaning | From |
 |---|---|---|---|
-| `thickness`, `thickness_direction` | as today | On an open chain: `outward` = Side 1, `inward` = Side 2, `symmetric` = both sides, half each. Side 1 is the **left** of the chain in the sketch's own x and y. The chain runs as `detect_open_chain` returns it | A |
+| `thickness`, `thickness_direction` | as today | On an open chain: `outward` = Side 1, `inward` = Side 2, `symmetric` = both sides, half each. Side 1 is the **left** of the chain in the sketch's own x and y. The chain's direction is that of its **earliest-drawn** line, start to end (see Facts). On an open chain `thickness` must be more than 0 (400, as thin Revolve); on a closed profile a negative one means what it means today | A |
 | `direction_ref` (null clears) | `AxisRef`, none | Distances run along it. The backend turns it round if it points against the sketch normal | A |
 | `end_type` | `"distance"` (default), `"through_all"`, `"up_to_face"` | | B |
 | `end_side` | `"positive"` (default), `"negative"`, `"both"` | Which way, along the normal or the direction. `both` only with `through_all`. Ignored for `distance` | B |
@@ -87,12 +91,12 @@ All fields are optional. In a PATCH, a field left out keeps its value; for the o
 6. Sweep: thin. Sweep the section's outer wire, and cut the swept inner wire for a tube. Holes in the profile are not given walls, as in Revolve.
 7. Revolve: when the 2D ring fails, use the new sections, with the side still chosen against the axis. Every Revolve that works today must give the same volume.
 8. Rename `_require_revolvable_sketch_feature` to what it now means and use it for all three. Open chain without thickness is still refused; the message says to turn Thin on.
-9. Extrude create and update **build before saving** when the feature is an open wall or has a direction. On a rebuild, the new error types skip that feature with a log line and do not fail `/mesh`.
+9. Extrude create and update **build before saving** when the feature is an open wall or has a direction. On a rebuild, the new error types, and a direction whose edge or face is lost, skip that feature with a log line and do not fail `/mesh`. A plain Extrude's errors go through as today.
 10. Native file, schemas, `open_chain_ignored`, `api_features`, `docs/status.md`.
 
 **Tests:** `test_extrude_open_wall.py`, `test_extrude_direction.py`, `test_sweep_thin.py`, and additions to `test_revolve_thin.py`.
 - Line, L, U, arc, spline, line + spline: each side and both, exact or hand-worked volumes; boss, boss into a body, and cut.
-- **Side 1 stays on the same side** when a straight line gets a bend; on XY, XZ, YZ, a custom plane and a flipped sketch; and for the same line drawn the other way, it is the other side.
+- **Side 1 stays on the same side** when a straight line gets a bend, **at its end and at its start**; on XY, XZ, YZ, a custom plane and a flipped sketch; and for the same line drawn the other way, it is the other side.
 - Too thick, overlapping, 15 degree corner, inward spiral: right, or refused with a reason. Never a bad solid.
 - Direction: edge, sketch line, axis, one pointing backwards, one in the sketch plane; deleting the source feature; draft refused.
 - Sweep: open and closed, along a corner, a bend and a closed path.
@@ -120,7 +124,7 @@ All fields are optional. In a PATCH, a field left out keeps its value; for the o
 If a **curved** kind gives a bad solid and no simple check catches it, leave that kind out: refuse it with `up_to_face_misses`, list it in the scope, and tell the owner. If cylinders or hole walls fail, stop and ask.
 
 **Where** (`backend/app/document/`): `extrude.py` (`_solid_for_extrude_feature`, `_prism_for_profile`, `resolve_feature_tool_shape`, `_apply_feature_to_bodies_impl`, `resolve_subshape_from_bodies`), `split.py` (`_bbox_corners_and_diagonal`, `plane_block`),
-`create_plane.py` (how a `PlaneRef` is resolved), `graph.py` (`_plane_ref_dependency`), `router.py` (as in A), `reference_history.py` and `reference_signature.py` (`grep -n PlaneRef`), `native_format.py`, `schemas.py`, `models.py`.
+`create_plane.py` (how a `PlaneRef` is resolved; it refuses a curved face, so `end_ref`'s face needs its own way in), `graph.py` (`_plane_ref_dependency`), `router.py` (as in A), `subshape_identity.py` (`map_subshape_refs`, `refresh_feature_subshape_refs`), `native_format.py`, `schemas.py`, `models.py`.
 
 **Build**
 1. New module `extrude_end.py`: `far_distance(...)` (from the bodies' box, along the normal or direction, with a margin) and `trim_to_face(...)`.
@@ -227,6 +231,8 @@ Cancel restores what was there; a server without the new features shows today's 
 
 - **24 Dec 2026, the owner:** the manager starts the workers itself and watches them, for this feature. The owner still merges every PR.
 
+- **24 Dec 2026, manager 1:** plan checked. Every file, symbol, route and test named in A to E exists. Corrected: which way an open chain runs (Side 1), negative thickness, where references are followed, the trial environment. These fixes
+  are merged with A's PR (A starts from the branch `claude/extrude-manager-docs`).
 - **24 Dec 2026, planner:** scope and briefs written, trials run, nothing built. Next: the documents merged to `main`, a manager checks the plan and records the base commits, then A.
 - **The owner may want to look at** P1 to P6 in the scope before A starts.
 
