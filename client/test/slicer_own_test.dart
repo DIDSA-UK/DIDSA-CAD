@@ -215,6 +215,33 @@ void main() {
       expect(slicer.checkSettings(const {'closed_gap_mm': 2}).keys, ['closed_gap_mm']);
     });
 
+    test('those that wait can be forgotten, and then nothing is said any more', () async {
+      await open();
+      slicer.setSettings({'closed_gap_mm': 0.3, 'infill_pattern': 'gyroid'});
+      await saved();
+      server.more = {...kMadeUpSettings}..remove('closed_gap_mm');
+      await restart();
+      expect((slicer.saysSettingsWait, slicer.setupNotice != null), (true, true));
+      slicer.forgetWaiting();
+      expect((slicer.saysSettingsWait, slicer.setupNotice), (false, null));
+      await saved();
+      expect((printJson()['setup'] as Map).containsKey('elsewhere'), isFalse);
+      server.more = {...kMadeUpSettings};
+      await restart();
+      expect((slicer.setupNotice, slicer.isChanged('closed_gap_mm'), slicer.setting('infill_pattern')), (null, false, 'gyroid'));
+    });
+
+    test('a new print says nothing of what the last one was waiting for', () async {
+      await open();
+      slicer.setSetting('closed_gap_mm', 0.3);
+      await saved();
+      server.more = {...kMadeUpSettings}..remove('closed_gap_mm');
+      await restart();
+      expect(slicer.setupNotice, contains('Close gaps up to'));
+      expect(await slicer.newPrint(), isTrue);
+      expect(slicer.setupNotice, isNull);
+    });
+
     test('what one print keeps for another slicer is not given to the next', () async {
       await open();
       slicer.setSetting('closed_gap_mm', 0.3);

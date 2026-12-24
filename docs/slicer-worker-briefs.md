@@ -24,7 +24,7 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **R3** | Review of the whole plan, its fixes, and the close | Strongest, high | Problems between sessions; the last look before the owner tests | Both | F2 merged | Merged, #533 (24 Dec 2026). DIDSA-VR needed nothing |
 | **S1** | STEP, IGES and `.didsa` files in Add part (asked for by the owner after their first try) | Strongest, high | Files from outside on a small server; server and app | DIDSA-CAD | The plan closed | Merged, #537 (24 Dec 2026) |
 | **S2** | Print an assembly as one object (decided by the owner) | Strongest, high | How two slicers take touching and overlapping solids | DIDSA-CAD | S1 merged | Merged, #542 (24 Dec 2026) |
-| **S3** | Gaps to close, set by the user (asked for by the owner) | Strongest, high | One setting, but measured in the real slicer | DIDSA-CAD | S2 merged | Built, 24 Dec 2026 (PR in review) |
+| **S3** | Gaps to close, set by the user (asked for by the owner) | Strongest, high | One setting, but measured in the real slicer | DIDSA-CAD | S2 merged | Merged, #547 (24 Dec 2026) |
 | **E** | One address, one key (server side) | Mid-tier, high | The design is settled and tried; it handles keys, so careful | DIDSA-CAD | A merged (both change the set-up files and `/health`) | Built, #498. What H needs: `docs/one-server-scope.md` section 4, "As built" |
 | **D1** | Server side of Send to slicer: chosen bodies, Arrange, best way up, overlaps | Strongest, high | Reads CAD solids, adds to the shared API | DIDSA-CAD | A merged | Merged, #499 (23 Dec 2026) |
 | **H1** | One server in DIDSA CAD: extras found by themselves, one key | Mid-tier, high | The rules are written out; keys and project addresses need care | DIDSA-CAD | E merged | Merged, #502 (23 Dec 2026) |
@@ -224,7 +224,7 @@ out lumpy in the first print; damp filament or this speed, not known which.
 
 - **"Close gaps up to"** is `closed_gap_mm`, by the size of the whole gap. What was measured is in `slicer-ux-scope.md` section 10, "Which gaps are closed".
 - **A setting about the part that the slicer in use lacks is no longer lost.** It waits in the print (`_elsewhere` in the controller, `elsewhere` in `print.json`) and is used again as soon as a slicer has it: from the server to the offline slicer and back, or on an older server. This goes for every setting with `SettingFor.part`, not only this one.
-  A new print starts without them. An older app passes over the field, and loses it when it saves.
+  The notice says so each time, and the user can forget them there. A new print starts without them. An older app passes over the field, and loses it when it saves.
 - `SettingAbout.detail` is a longer explanation, shown where the setting is changed and given to an AI, but not in the list.
 - Do not run two `flutter test` at once in one folder: they delete each other's `build/unit_test_assets` and hang.
 

@@ -626,6 +626,20 @@ class SlicerController extends ChangeNotifier {
     return (now == instead.setup ? instead.print : null) ?? "${instead.was} can't be used on $_here. ${instead.now} is chosen instead.";
   }
 
+  /// Only [_sayGone] uses it, which tells its notice from the others.
+  static Object _wholeSetup(_Wanted it) => it;
+
+  /// The notice is about settings that wait for a slicer that has them. They can be forgotten instead: [forgetWaiting].
+  bool get saysSettingsWait => _instead?.what == _wholeSetup && _elsewhere.isNotEmpty;
+
+  /// The print is to be as this slicer makes it, here and anywhere else.
+  void forgetWaiting() {
+    if (_elsewhere.isEmpty) return;
+    _elsewhere = {};
+    if (_instead?.what == _wholeSetup) _instead = null;
+    _afterChange();
+  }
+
   void dropSetupNotice() {
     _instead = null;
     _notify();
@@ -707,7 +721,7 @@ class SlicerController extends ChangeNotifier {
   void _sayGone() {
     if (_gone.isEmpty || _replaced != null) return;
     final names = _gone.map((name) => aboutSetting(name)?.label ?? name.replaceAll('_', ' ')).join(', ');
-    _replaced = (what: (it) => it, was: 'Some of the settings ($names)', now: 'What the printer usually has', print: "This print was made with settings that can't be used on $_here, and are left out: $names.");
+    _replaced = (what: _wholeSetup, was: 'Some of the settings ($names)', now: 'What the printer usually has', print: "This print was made with settings that can't be used on $_here, and are left out: $names.");
   }
 
   Future<void> choosePrinter(String id) async {
@@ -3229,6 +3243,8 @@ class SlicerController extends ChangeNotifier {
     if (!canChangePrint || !await _keep() || _disposed || !canChangePrint) return false;
     _clear();
     _elsewhere = {};
+    // Nobody set them for the new one.
+    if (_instead?.what == _wholeSetup) _instead = null;
     partsNotice = null;
     // The new one has the same printer.
     _noticeWithoutPrint();
