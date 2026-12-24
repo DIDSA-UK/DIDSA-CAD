@@ -54,6 +54,48 @@ enum AiExtrudeType {
       .firstWhere((e) => e.wireValue == value, orElse: () => throw FormatException('Unknown ExtrudeType: $value'));
 }
 
+/// `app.document.models.ThicknessDirection` - a thin Extrude / Revolve / Sweep step's `thickness_direction`. On an open line `outward` is
+/// Side 1 (left of the line as drawn), `inward` Side 2; `symmetric` centres the wall on the sketch line.
+enum AiThicknessDirection {
+  outward('outward'),
+  inward('inward'),
+  symmetric('symmetric');
+
+  final String wireValue;
+  const AiThicknessDirection(this.wireValue);
+
+  static AiThicknessDirection fromWire(String value) => AiThicknessDirection.values
+      .firstWhere((e) => e.wireValue == value, orElse: () => throw FormatException('Unknown ThicknessDirection: $value'));
+}
+
+/// `ExtrudeStep.end_type`. A plan cannot use `up_to_face`: the face does not exist yet when it is written.
+enum AiExtrudeEnd {
+  distance('distance'),
+  throughAll('through_all');
+
+  final String wireValue;
+  const AiExtrudeEnd(this.wireValue);
+
+  static AiExtrudeEnd fromWire(String value) => AiExtrudeEnd.values.firstWhere((e) => e.wireValue == value,
+      orElse: () => throw FormatException('A plan\'s "end_type" is "distance" or "through_all", not "$value"'));
+}
+
+/// `ExtrudeStep.end_side`: which way a `through_all` goes.
+enum AiExtrudeSide {
+  positive('positive'),
+  negative('negative'),
+  both('both');
+
+  final String wireValue;
+  const AiExtrudeSide(this.wireValue);
+
+  static AiExtrudeSide fromWire(String value) => AiExtrudeSide.values
+      .firstWhere((e) => e.wireValue == value, orElse: () => throw FormatException('Unknown end_side: $value'));
+}
+
+AiThicknessDirection? _thicknessDirection(Map<String, dynamic> json) =>
+    json['thickness_direction'] == null ? null : AiThicknessDirection.fromWire(json['thickness_direction'] as String);
+
 /// `app.document.models.RevolveMode` - `RevolveStep.mode`. A separate enum
 /// from [AiExtrudeType] even though the wire values are identical
 /// (`"boss"`/`"cut"`), mirroring the backend's own "each Feature type owns
@@ -971,6 +1013,16 @@ class AiExtrudeStep extends AiPlanStep {
   final List<String> targetBodyIds;
   final List<String> profileRefs;
 
+  /// docs/extrude-scope.md: a wall of this thickness, a tapered side, a direction other than the sketch normal, and an end other than
+  /// [endDistance]. All null is a plain Extrude.
+  final double? thickness;
+  final AiThicknessDirection? thicknessDirection;
+  final double? draftAngle;
+  final bool? draftOutward;
+  final AiAxisStep? direction;
+  final AiExtrudeEnd? endType;
+  final AiExtrudeSide? endSide;
+
   const AiExtrudeStep({
     required super.localId,
     required this.sketchFeatureId,
@@ -979,6 +1031,13 @@ class AiExtrudeStep extends AiPlanStep {
     required this.endDistance,
     this.targetBodyIds = const [],
     this.profileRefs = const [],
+    this.thickness,
+    this.thicknessDirection,
+    this.draftAngle,
+    this.draftOutward,
+    this.direction,
+    this.endType,
+    this.endSide,
   }) : super(kind: 'extrude');
 
   factory AiExtrudeStep.fromJson(Map<String, dynamic> json) => AiExtrudeStep(
@@ -989,6 +1048,13 @@ class AiExtrudeStep extends AiPlanStep {
         endDistance: _asDouble(json['end_distance']),
         targetBodyIds: _asStringList(json['target_body_ids']),
         profileRefs: _asStringList(json['profile_refs']),
+        thickness: _asDoubleOrNull(json['thickness']),
+        thicknessDirection: _thicknessDirection(json),
+        draftAngle: _asDoubleOrNull(json['draft_angle']),
+        draftOutward: json['draft_outward'] as bool?,
+        direction: json['direction'] == null ? null : AiAxisStep.fromJson(json['direction'] as Map<String, dynamic>),
+        endType: json['end_type'] == null ? null : AiExtrudeEnd.fromWire(json['end_type'] as String),
+        endSide: json['end_side'] == null ? null : AiExtrudeSide.fromWire(json['end_side'] as String),
       );
 
   @override
@@ -1001,6 +1067,13 @@ class AiExtrudeStep extends AiPlanStep {
         'end_distance': endDistance,
         'target_body_ids': targetBodyIds,
         'profile_refs': profileRefs,
+        if (thickness != null) 'thickness': thickness,
+        if (thicknessDirection != null) 'thickness_direction': thicknessDirection!.wireValue,
+        if (draftAngle != null) 'draft_angle': draftAngle,
+        if (draftOutward != null) 'draft_outward': draftOutward,
+        if (direction != null) 'direction': direction!.toJson(),
+        if (endType != null) 'end_type': endType!.wireValue,
+        if (endSide != null) 'end_side': endSide!.wireValue,
       };
 }
 
@@ -1022,6 +1095,8 @@ class AiRevolveStep extends AiPlanStep {
   final AiRevolveMode mode;
   final List<String> targetBodyIds;
   final List<String> profileRefs;
+  final double? thickness;
+  final AiThicknessDirection? thicknessDirection;
 
   const AiRevolveStep({
     required super.localId,
@@ -1031,6 +1106,8 @@ class AiRevolveStep extends AiPlanStep {
     required this.mode,
     this.targetBodyIds = const [],
     this.profileRefs = const [],
+    this.thickness,
+    this.thicknessDirection,
   }) : super(kind: 'revolve');
 
   factory AiRevolveStep.fromJson(Map<String, dynamic> json) => AiRevolveStep(
@@ -1041,6 +1118,8 @@ class AiRevolveStep extends AiPlanStep {
         mode: AiRevolveMode.fromWire(json['mode'] as String),
         targetBodyIds: _asStringList(json['target_body_ids']),
         profileRefs: _asStringList(json['profile_refs']),
+        thickness: _asDoubleOrNull(json['thickness']),
+        thicknessDirection: _thicknessDirection(json),
       );
 
   @override
@@ -1053,6 +1132,8 @@ class AiRevolveStep extends AiPlanStep {
         'mode': mode.wireValue,
         'target_body_ids': targetBodyIds,
         'profile_refs': profileRefs,
+        if (thickness != null) 'thickness': thickness,
+        if (thicknessDirection != null) 'thickness_direction': thicknessDirection!.wireValue,
       };
 }
 
@@ -1062,6 +1143,8 @@ class AiSweepStep extends AiPlanStep {
   final AiSweepMode mode;
   final List<String> targetBodyIds;
   final List<String> profileRefs;
+  final double? thickness;
+  final AiThicknessDirection? thicknessDirection;
 
   const AiSweepStep({
     required super.localId,
@@ -1070,6 +1153,8 @@ class AiSweepStep extends AiPlanStep {
     required this.mode,
     this.targetBodyIds = const [],
     this.profileRefs = const [],
+    this.thickness,
+    this.thicknessDirection,
   }) : super(kind: 'sweep');
 
   factory AiSweepStep.fromJson(Map<String, dynamic> json) => AiSweepStep(
@@ -1079,6 +1164,8 @@ class AiSweepStep extends AiPlanStep {
         mode: AiSweepMode.fromWire(json['mode'] as String),
         targetBodyIds: _asStringList(json['target_body_ids']),
         profileRefs: _asStringList(json['profile_refs']),
+        thickness: _asDoubleOrNull(json['thickness']),
+        thicknessDirection: _thicknessDirection(json),
       );
 
   @override
@@ -1090,6 +1177,8 @@ class AiSweepStep extends AiPlanStep {
         'mode': mode.wireValue,
         'target_body_ids': targetBodyIds,
         'profile_refs': profileRefs,
+        if (thickness != null) 'thickness': thickness,
+        if (thicknessDirection != null) 'thickness_direction': thicknessDirection!.wireValue,
       };
 }
 

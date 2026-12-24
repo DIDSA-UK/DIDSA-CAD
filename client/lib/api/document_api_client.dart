@@ -861,6 +861,7 @@ class FeatureDto {
   final String? sketchId;
   final String? sketchFeatureId;
   final String? extrudeType;
+
   final double? startDistance;
   final double? endDistance;
 
@@ -3929,8 +3930,8 @@ class DocumentApiClient {
     return response;
   }
 
-  /// A structured refusal's `detail`, or null; [ApiException.detailType] is its `type` (`occurrence_is_fixed`, `mate_solve_did_not_converge`, ...), or null (Origin O4: Mate to origin
-  /// tells its refusals apart by it).
+  /// A structured refusal's `detail`, or null. [ApiException.detailType] is its `type` (`occurrence_is_fixed`,
+  /// `mate_solve_did_not_converge`, ...; Origin O4: Mate to origin tells its refusals apart by it).
   static Map<String, dynamic>? _structuredDetailOf(http.Response response) {
     try {
       final decoded = jsonDecode(response.body);
@@ -5317,8 +5318,9 @@ class DocumentApiClient {
                 'mode': mode,
                 'target_body_ids': targetBodyIds,
                 'profile_refs': profileRefs.map((r) => r.toJson()).toList(),
+                // Thin sweep: a wall of this thickness; omitted is the ordinary solid sweep.
                 if (thickness != null) 'thickness': thickness,
-                if (thicknessDirection != null) 'thickness_direction': thicknessDirection,
+                if (thickness != null && thicknessDirection != null) 'thickness_direction': thicknessDirection,
               }),
             ),
         (body) => FeatureDto.fromJson(body as Map<String, dynamic>),

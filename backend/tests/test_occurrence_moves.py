@@ -681,24 +681,28 @@ def test_a_route_that_fails_at_the_bar_leaves_the_real_parts_appearance_alone(mo
     from tests.test_feature_insert_before import _box
 
     plate_id, _, extrude_id = _box()
-    part = get_part_or_404(plate_id)
-    monkeypatch.setattr(router_module, "resolve_import", lambda feature: object())
-    monkeypatch.setattr(router_module, "extract_step_metadata", lambda data: None)
-    monkeypatch.setattr(router_module, "shape_has_solid", lambda shape: True)
-    from app.document import import_colours
+    try:
+        part = get_part_or_404(plate_id)
+        monkeypatch.setattr(router_module, "resolve_import", lambda feature: object())
+        monkeypatch.setattr(router_module, "extract_step_metadata", lambda data: None)
+        monkeypatch.setattr(router_module, "shape_has_solid", lambda shape: True)
+        from app.document import import_colours
 
-    monkeypatch.setattr(import_colours, "colour_index", lambda fmt, data: SimpleNamespace(dominant_colour=lambda shape: (1.0, 0.0, 0.0)))
-    real_response = router_module._feature_response
-    monkeypatch.setattr(router_module, "_feature_response", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("fails at the bar")))
-    body = {"source_format": "step", "data_base64": base64.b64encode(b"x").decode()}
-    before_features = [f.id for f in part.features]
-    with pytest.raises(RuntimeError):
-        client.post(f"/document/parts/{plate_id}/import-features", params={"insert_before": extrude_id}, json=body)
-    assert part.body_appearances == {} and [f.id for f in part.features] == before_features
-    monkeypatch.setattr(router_module, "_feature_response", real_response)
-    response = client.post(f"/document/parts/{plate_id}/import-features", params={"insert_before": extrude_id}, json=body)
-    assert response.status_code in (200, 201), response.text
-    assert len(part.body_appearances) == 1 and [f.id for f in part.features][-1] == extrude_id  # kept, and stored before the bar
+        monkeypatch.setattr(import_colours, "colour_index", lambda fmt, data: SimpleNamespace(dominant_colour=lambda shape: (1.0, 0.0, 0.0)))
+        real_response = router_module._feature_response
+        monkeypatch.setattr(router_module, "_feature_response", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("fails at the bar")))
+        body = {"source_format": "step", "data_base64": base64.b64encode(b"x").decode()}
+        before_features = [f.id for f in part.features]
+        with pytest.raises(RuntimeError):
+            client.post(f"/document/parts/{plate_id}/import-features", params={"insert_before": extrude_id}, json=body)
+        assert part.body_appearances == {} and [f.id for f in part.features] == before_features
+        monkeypatch.setattr(router_module, "_feature_response", real_response)
+        response = client.post(f"/document/parts/{plate_id}/import-features", params={"insert_before": extrude_id}, json=body)
+        assert response.status_code in (200, 201), response.text
+        assert len(part.body_appearances) == 1 and [f.id for f in part.features][-1] == extrude_id  # kept, and stored before the bar
+    finally:
+        # The Part ends up with an import of one byte and a made-up colour: left in the shared store, a later whole-document round trip fails.
+        get_document().parts.pop(plate_id, None)
 
 
 def test_a_valence_that_is_not_whole_is_refused_not_cut():

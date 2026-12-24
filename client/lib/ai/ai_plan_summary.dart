@@ -104,15 +104,33 @@ String _summarizeStep(AiGenerationPlan plan, AiPlanStep step) {
 
     case AiExtrudeStep():
       final cutSuffix = step.extrudeType == AiExtrudeType.cut ? _cutTargetSuffix(step.targetBodyIds) : '';
-      return 'Extrude ${_fmt(step.startDistance)}→${_fmt(step.endDistance)}mm (${step.extrudeType.wireValue}$cutSuffix)';
+      final wall = step.thickness == null ? '' : ', ${_wallLabel(plan, step.sketchFeatureId, step.thickness!, step.thicknessDirection)}';
+      final draft = step.draftAngle == null ? '' : ', ${_fmt(step.draftAngle!)}° draft ${(step.draftOutward ?? true) ? 'outward' : 'inward'}';
+      final along = _alongDirection(step.direction);
+      if (step.endType == AiExtrudeEnd.throughAll) {
+        final side = switch (step.endSide) {
+          AiExtrudeSide.negative => ', backwards',
+          AiExtrudeSide.both => ', both ways',
+          _ => '',
+        };
+        final from = step.endSide == AiExtrudeSide.both || step.startDistance == 0 ? '' : ' from ${_fmt(step.startDistance)}mm';
+        // Only a cut goes through all; anything else is refused by the check, and shown as what it asked for.
+        final name = step.extrudeType == AiExtrudeType.cut ? 'Cut' : 'Extrude';
+        return '$name through all$from$side$along$wall$draft$cutSuffix';
+      }
+      return 'Extrude ${_fmt(step.startDistance)}→${_fmt(step.endDistance)}mm$along$wall$draft (${step.extrudeType.wireValue}$cutSuffix)';
 
     case AiRevolveStep():
       final cutSuffix = step.mode == AiRevolveMode.cut ? _cutTargetSuffix(step.targetBodyIds) : '';
-      return 'Revolve ${_fmt(step.angle)}°${_aboutAxis(step.axis)} (${step.mode.wireValue}$cutSuffix)';
+      final wall = step.thickness == null
+          ? ''
+          : ', ${_wallLabel(plan, step.sketchFeatureId, step.thickness!, step.thicknessDirection, revolve: true)}';
+      return 'Revolve ${_fmt(step.angle)}°${_aboutAxis(step.axis)}$wall (${step.mode.wireValue}$cutSuffix)';
 
     case AiSweepStep():
       final cutSuffix = step.mode == AiSweepMode.cut ? _cutTargetSuffix(step.targetBodyIds) : '';
-      return 'Sweep along ${step.pathRefs.length} path(s) (${step.mode.wireValue}$cutSuffix)';
+      final wall = step.thickness == null ? '' : ', ${_wallLabel(plan, step.sketchFeatureId, step.thickness!, step.thicknessDirection)}';
+      return 'Sweep along ${step.pathRefs.length} path(s)$wall (${step.mode.wireValue}$cutSuffix)';
 
     case AiFilletStep():
       return 'Fillet ${_selectorLabel(step.edges)} @${_fmt(step.radius)}mm';
@@ -198,6 +216,64 @@ String _cutTargetSuffix(List<String> targetBodyIds) {
 }
 
 /// " about X axis" for an Origin axis; nothing for a sketch line (it is named by its own step) or no axis.
+String _alongDirection(AiAxisStep? direction) {
+  if (direction == null) return '';
+  final axis = direction.fixedAxis;
+  return axis == null ? ' along a sketch line' : ' along ${axis.wireValue.toUpperCase()} axis';
+}
+
+/// "2mm wall, Side 1". An open line has sides (on a Revolve, toward or away from the axis); a closed outline has in and out.
+String _wallLabel(AiGenerationPlan plan, String sketchId, double thickness, AiThicknessDirection? direction, {bool revolve = false}) {
+  final open = _isOpenSketch(plan, sketchId);
+  // Not known (an existing sketch): say what the choice means for either kind of sketch.
+  String either(String closed, String line) => switch (open) {
+        true => line,
+        false => closed,
+        null => '$closed (open line: $line)',
+      };
+  final side = switch (direction ?? AiThicknessDirection.outward) {
+    AiThicknessDirection.symmetric => either('centred', 'both sides'),
+    AiThicknessDirection.outward => either('outward', revolve ? 'away from axis' : 'Side 1'),
+    AiThicknessDirection.inward => either('inward', revolve ? 'toward axis' : 'Side 2'),
+  };
+  return '${_fmt(thickness)}mm wall, $side';
+}
+
+/// Whether the plan's own `sketch` step draws an open line: lines and arcs with a loose end and no closed shape. Null when the plan did
+/// not draw the whole sketch (an existing one, even when it adds to it).
+bool? _isOpenSketch(AiGenerationPlan plan, String sketchId) {
+  if (sketchId.startsWith('existing:')) return null;
+  // Union-find over the drawn ends: joining two that are already joined closes a loop.
+  final parent = <String, String>{};
+  String root(String id) {
+    final up = parent[id];
+    return up == null ? id : parent[id] = root(up);
+  }
+
+  var drawn = false;
+  for (final step in plan.steps) {
+    final (String? start, String? end) = switch (step) {
+      AiSketchLineStep() when step.sketchFeatureId == sketchId && !step.construction => (step.startPointId, step.endPointId ?? step.localId),
+      AiSketchArcStep() when step.sketchFeatureId == sketchId && !step.construction => (step.startPointId, step.endPointId ?? step.localId),
+      AiSketchRectangleStep() when step.sketchFeatureId == sketchId && !step.construction => ('', ''),
+      AiSketchCircleStep() when step.sketchFeatureId == sketchId && !step.construction => ('', ''),
+      AiSketchEllipseStep() when step.sketchFeatureId == sketchId && !step.construction => ('', ''),
+      AiSketchPolygonStep() when step.sketchFeatureId == sketchId && !step.construction => ('', ''),
+      AiSketchSlotStep() when step.sketchFeatureId == sketchId && !step.construction => ('', ''),
+      _ => (null, null),
+    };
+    if (start == null || end == null) continue;
+    // A closed shape wins over any open line beside it, as it does in the backend.
+    if (start.isEmpty) return false;
+    final a = root(start);
+    final b = root(end);
+    if (a == b) return false;
+    parent[a] = b;
+    drawn = true;
+  }
+  return drawn ? true : null;
+}
+
 String _aboutAxis(AiAxisStep? axis) => axis?.fixedAxis == null ? '' : ' about ${axis!.fixedAxis!.wireValue.toUpperCase()} axis';
 
 /// A mate side: its occurrence, and the Origin item of it when the side is one ("origin point", "Z axis").
