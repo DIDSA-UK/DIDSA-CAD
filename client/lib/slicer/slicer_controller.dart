@@ -2875,7 +2875,7 @@ class SlicerController extends ChangeNotifier {
       final (made, gone) = await _askDesign((left) async {
         final states = await api.designStates(design, left);
         return [for (final (i, body) in left.indexed) (body, states[i])];
-      }, bodies);
+      }, bodies, () => _disposed || turn != _designTurn);
       if (_disposed || turn != _designTurn || OpenDesign.current != design) return;
       _heard(design, {for (final (body, state) in made) body: state}, gone: gone);
       _notify();
@@ -2885,12 +2885,13 @@ class SlicerController extends ChangeNotifier {
   }
 
   /// The bodies as they are now, and those that are no longer solids in the design. The server names one of these at a time.
-  Future<(List<T>, List<BodyRef>)> _askDesign<T>(Future<List<T>> Function(List<BodyRef> left) ask, List<BodyRef> bodies) async {
+  /// Asks no more once it is [over].
+  Future<(List<T>, List<BodyRef>)> _askDesign<T>(Future<List<T>> Function(List<BodyRef> left) ask, List<BodyRef> bodies, bool Function() over) async {
     final made = <T>[], gone = <BodyRef>[];
     // Objects of many bodies can come to more than the server takes at once.
     for (var from = 0; from < bodies.length; from += kMostBodies) {
       final left = bodies.sublist(from, math.min(from + kMostBodies, bodies.length));
-      while (left.isNotEmpty) {
+      while (left.isNotEmpty && !over()) {
         try {
           made.addAll(await ask([...left]));
           break;
@@ -2939,9 +2940,10 @@ class SlicerController extends ChangeNotifier {
     String? wrong;
     // Those that could not be fetched or joined. The others are updated all the same.
     final failed = <String>[];
+    var unanswered = 0;
     String said(Object e) => e is FormatException ? e.message : '$e';
     try {
-      final (made, gone) = await _askDesign((left) => api.designModels(design, left), {for (final source in wanted.values) ...source.bodies}.toList());
+      final (made, gone) = await _askDesign((left) => api.designModels(design, left), {for (final source in wanted.values) ...source.bodies}.toList(), over);
       now = {..._states(made), for (final body in gone) body: null};
       _heard(design, _states(made), gone: gone);
       final by = {for (final one in made) one.body: one};
@@ -2950,6 +2952,11 @@ class SlicerController extends ChangeNotifier {
         final left = [for (final body in source.bodies) if (by[body] case final one?) one];
         if (left.isEmpty) continue;
         final first = _allParts.firstWhere((part) => design.made(part.source) && part.source!.subject == subject);
+        // Twice in a row it is the server, not the part: the rest would each wait for it as long.
+        if (unanswered > 1) {
+          failed.add(first.name);
+          continue;
+        }
         try {
           switch (source) {
             case DesignLink():
@@ -2971,14 +2978,15 @@ class SlicerController extends ChangeNotifier {
             final tilt = tiltAfter(at, before, after);
             feet[key] = (tilt, await swap.model.footprint(tilt, like: at));
           }
+          unanswered = 0;
         } catch (e) {
           if (swaps.remove(subject) case final swap?) _discard(swap.model);
           failed.add(first.name);
           wrong ??= said(e);
-          if (e is SlicerApiException && e.code == kNoAnswer) break; // nor will it answer for the next
+          unanswered = e is SlicerApiException && e.code == kNoAnswer ? unanswered + 1 : 0;
         }
       }
-      if (wrong != null) wrong = "Couldn't update ${swaps.isEmpty ? 'from the design' : failed.join(', ')}. $wrong";
+      if (wrong != null) wrong = "Couldn't update ${swaps.isEmpty ? 'from the design' : (failed.length > 3 ? '${failed.length} parts' : failed.join(', '))}. $wrong";
     } catch (e) {
       wrong = "Couldn't update from the design. ${said(e)}";
     }

@@ -507,6 +507,62 @@ void main() {
       expect((slicer.updating, slicer.canEdit), (false, true));
     });
 
+    test('a server that fails over the object still gives the others; one that is gone is not waited for again and again, and all that it kept are counted', () async {
+      final others = [for (var i = 0; i < 5; i++) BodyRef(['m$i'], 'peg')];
+      for (final ref in others) {
+        server.design['$ref'] = DesignBody('Peg', 'peg-1', boxStl(5, 5, 10));
+      }
+      await join();
+      await send(others);
+      for (final body in server.design.values) {
+        body.fingerprint += '+';
+      }
+      await slicer.checkDesign();
+      server.instead['POST /join'] = [http.Response('', 500)];
+      await slicer.updateFromDesign();
+      expect(slicer.toolProblem, startsWith("Couldn't update Rack. "));
+      expect(slicer.partsWith(DesignNews.newer), [slicer.parts.first]);
+
+      for (final body in server.design.values) {
+        body.fingerprint += '+';
+      }
+      await slicer.checkDesign();
+      // The first of the five comes, and then the connection is gone.
+      final first = server.models.length + 4; // after the three bodies of the object
+      for (var i = 1; i < 5; i++) {
+        server.instead['GET /models/model-${first + i}'] = [http.Response('', 502)];
+      }
+      server.instead['POST /join'] = [http.Response('', 502)];
+      server.calls.clear();
+      await slicer.updateFromDesign();
+      expect(server.calls.where((c) => c.startsWith('GET /models/')), hasLength(3), reason: 'two in a row did not come');
+      expect(slicer.partsWith(DesignNews.newer), hasLength(5));
+      expect(slicer.toolProblem, startsWith("Couldn't update 5 parts. "));
+    });
+
+    test('cancelled while many bodies are asked for: the rest are not', () async {
+      final many = [for (var i = 0; i < 230; i++) BodyRef(['m$i'], 'peg')];
+      for (final ref in many) {
+        server.design['$ref'] = DesignBody('Peg', 'peg-1', boxStl(1, 1, 1));
+      }
+      await join(many.sublist(0, 115));
+      await join(many.sublist(115));
+      for (final ref in many) {
+        server.design['$ref']!.fingerprint = 'peg-2';
+      }
+      await slicer.checkDesign();
+      server.asked.clear();
+      final gate = Completer<void>();
+      server.hold['POST /document/parts/design/slicer-models'] = gate.future;
+      final updating = slicer.updateFromDesign();
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      slicer.cancelOpening();
+      gate.complete();
+      await updating;
+      expect(server.asked, hasLength(1));
+      expect((slicer.updating, slicer.toolProblem, slicer.partsWith(DesignNews.newer).length), (false, null, 2));
+    });
+
     test('more bodies than the server takes at once are asked about in turns', () async {
       final many = [for (var i = 0; i < 230; i++) BodyRef(['m$i'], 'peg')];
       for (final ref in many) {
