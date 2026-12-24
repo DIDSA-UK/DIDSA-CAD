@@ -102,6 +102,11 @@ class PlanStepFailure {
 /// [createdFeatureIds] (possibly empty), since even a run that stopped
 /// partway through may have real Features to offer "Undo this generation"
 /// for.
+/// The backend lacks something the plan uses: the user has to update it, and no revised plan would help.
+class BackendTooOldException extends ApiException {
+  BackendTooOldException(super.message);
+}
+
 class PlanTranslationResult {
   final PlanTranslationOutcome outcome;
 
@@ -332,7 +337,7 @@ class PlanTranslator {
     // something else, so ask before anything runs. A failed `/health` claims nothing.
     if (requiredApiFeatures(plan).any(kExtrudePlanFeatures.contains)) {
       final missing = missingApiFeatures(plan, await documentApi.apiFeatures());
-      if (missing.isNotEmpty) throw ApiException(backendTooOldMessage(missing));
+      if (missing.isNotEmpty) throw BackendTooOldException(backendTooOldMessage(missing));
     }
     final validation = await documentApi.validateAiPlan(partId, plan.toJson(), disabledKinds: disabledKinds);
     // `bestEffortMates` (B2, docs/assembly-perf-mates-and-ui-plan.md): a plan of mates is not all-or-nothing. Mates the

@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'package:didsa_cad_client/ai/ai_existing_part_summary.dart';
 import 'package:didsa_cad_client/ai/ai_plan.dart';
 import 'package:didsa_cad_client/ai/ai_plan_features.dart';
 import 'package:didsa_cad_client/ai/ai_plan_summary.dart';
@@ -114,6 +115,12 @@ void main() {
     expect(summarizeAiPlan(_plan([...closed, _extrude({'thickness': 2, 'thickness_direction': 'inward'})])).last, contains('2mm wall, inward'));
     expect(summarizeAiPlan(_plan([_extrude({'thickness': 2, 'thickness_direction': 'symmetric'}, sketch: 'existing:x')])).last, contains('wall, centred'));
 
+    // A closed outline beside a stray line is still a closed outline; a sketch the plan only adds to is not known.
+    final stray = [...closed, _point('p5', 100, 100), _point('p6', 120, 100), _line('l5', 'p5', 'p6')];
+    expect(summarizeAiPlan(_plan([...stray, _extrude({'thickness': 2})])).last, contains('2mm wall, outward'));
+    final added = [_point('p1', 0, 0, sketch: 'existing:x'), _point('p2', 5, 0, sketch: 'existing:x'), _line('l1', 'p1', 'p2', sketch: 'existing:x')];
+    expect(summarizeAiPlan(_plan([...added, _extrude({'thickness': 2}, sketch: 'existing:x')])).last, contains('2mm wall, outward'));
+
     final cut = summarizeAiPlan(_plan([..._u, _extrude({'extrude_type': 'cut', 'target_body_ids': ['b'], 'end_type': 'through_all'})])).last;
     expect(cut, startsWith('Cut through all'));
     expect(cut, isNot(contains('mm')));
@@ -190,6 +197,23 @@ void main() {
       throwsA(isA<ApiException>().having((e) => e.message, 'message', contains(kFeatureThinWall))),
     );
     expect(paths, ['/health']);
+  });
+
+  test('a follow-up turn is told where an existing Extrude goes, not its unused distance', () async {
+    FeatureDto made(Map<String, dynamic> extra) => FeatureDto.fromJson({
+          'type': 'extrude',
+          'id': 'f1',
+          'locked': false,
+          'extrude_type': 'cut',
+          'start_distance': 0,
+          'end_distance': 1,
+          ...extra,
+        });
+    Future<String> described(Map<String, dynamic> extra) =>
+        summarizeExistingPartForPrompt(SketchApiClient(httpClient: MockClient((_) async => http.Response('[]', 200))), [made(extra)]);
+    expect(await described({'end_type': 'through_all', 'end_side': 'both'}), contains('extrude through all from 0mm and both ways (cut)'));
+    expect(await described({'end_type': 'up_to_face'}), contains('up to a face'));
+    expect(await described({'end_type': 'distance', 'thickness': 2}), contains('extrude 0->1mm, 2mm wall (cut)'));
   });
 
   test('the prompt teaches the new fields, the centred wall included, and not up to face', () {

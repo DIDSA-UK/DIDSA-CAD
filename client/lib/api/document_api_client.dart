@@ -861,6 +861,10 @@ class FeatureDto {
   final String? sketchId;
   final String? sketchFeatureId;
   final String? extrudeType;
+
+  /// An Extrude's `end_type` (`distance`, `through_all`, `up_to_face`) and, for one that is not a distance, `end_side`.
+  final String? endType;
+  final String? endSide;
   final double? startDistance;
   final double? endDistance;
 
@@ -1385,6 +1389,8 @@ class FeatureDto {
     this.sketchId,
     this.sketchFeatureId,
     this.extrudeType,
+    this.endType,
+    this.endSide,
     this.startDistance,
     this.endDistance,
     this.targetBodyIds = const [],
@@ -1499,6 +1505,8 @@ class FeatureDto {
         sketchId: json['sketch_id'] as String?,
         sketchFeatureId: json['sketch_feature_id'] as String?,
         extrudeType: json['extrude_type'] as String?,
+        endType: json['end_type'] as String?,
+        endSide: json['end_side'] as String?,
         startDistance: (json['start_distance'] as num?)?.toDouble(),
         endDistance: (json['end_distance'] as num?)?.toDouble(),
         targetBodyIds: (json['target_body_ids'] as List?)?.cast<String>() ?? const [],

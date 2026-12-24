@@ -161,3 +161,22 @@ def test_a_thin_revolve_or_sweep_refuses_a_thickness_of_zero(kind: str, extra: d
 
 def test_health_lists_what_a_plan_may_use() -> None:
     assert {"ai_plan.thin_wall", "ai_plan.draft", "ai_plan.through_all", "ai_plan.direction"} <= set(client.get("/health").json()["api_features"])
+
+
+def test_a_thin_sweep_reports_no_holes() -> None:
+    rings = [
+        {"local_id": "pr", "kind": "sketch", "plane": "XY"},
+        {"local_id": "o", "kind": "sketch_point", "sketch_feature_id": "pr", "x": 0, "y": 0},
+        {"local_id": "big", "kind": "sketch_circle", "sketch_feature_id": "pr", "center_point_id": "o", "radius": 8},
+        {"local_id": "small", "kind": "sketch_circle", "sketch_feature_id": "pr", "center_point_id": "o", "radius": 4},
+    ]
+    path = _sketch("pa", [(0, 0), (0, 30)], closed=False, plane="XZ")
+    sweep = {"local_id": "s", "kind": "sweep", "sketch_feature_id": "pr", "path_refs": ["pal0"], "mode": "boss", "thickness": 1}
+    results = _run(rings + path + [sweep])
+    _all_ok(results)
+    assert results["s"]["hole_count"] in (None, 0)
+
+
+def test_a_draft_that_cannot_be_built_says_what_to_change() -> None:
+    error = _run(_square() + [_extrude("e", "sq", end_distance=200, draft_angle=80, draft_outward=False)])["e"]["error"]
+    assert error["type"] == "draft_extrude_failed" and "smaller draft_angle" in error["message"], error

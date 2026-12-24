@@ -245,6 +245,8 @@ def _with_advice(detail: dict) -> dict:
         message = "direction lies in the sketch plane: choose one that leaves it (on XY that is z), or leave direction out"
     elif kind == "draft_not_supported":
         message = f"draft_angle cannot be combined with {detail.get('with')}: remove one of the two"
+    elif kind == "draft_extrude_failed":
+        message = "the sides cannot be tapered like this: use a smaller draft_angle, a shorter distance or a simpler outline"
     elif kind == "through_all_needs_cut":
         message = "through_all is only for a cut: give a boss an end_distance and leave end_type out"
     else:
@@ -1017,7 +1019,8 @@ def _handle_sweep(v: _PlanValidator, step: SweepStep) -> None:
     if result is None:
         raise _StepError({"type": "no_sweepable_profile", "sketch_feature_id": step.sketch_feature_id})
     v.part.add_feature(feature)
-    hole_count = _hole_count(sk.sketch_id, profile_refs)
+    # As a thin Revolve: a wall of the outer outline only, so no holes to report.
+    hole_count = _hole_count(sk.sketch_id, profile_refs) if step.thickness is None else 0
     v.resolved[step.local_id] = _Resolved(kind="sweep", feature_id=feature.id, hole_count=hole_count)
 
 

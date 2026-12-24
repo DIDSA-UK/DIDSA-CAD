@@ -364,7 +364,8 @@ const String revolveVocabularyText = '''
   mode:"boss"|"cut", target_body_ids?, profile_refs?, thickness?,
   thickness_direction?} - "thickness" makes a wall as an extrude's does, and
   allows an open line; there "outward" is away from the axis, "inward"
-  toward it, "symmetric" centred on the line.''';
+  toward it, "symmetric" centred on the line. Its wall follows outer
+  outlines only (inner loops are dropped).''';
 
 /// `SweepStep` vocabulary (`ai_tool_groups.dart`'s `'sweep'` group).
 const String sweepVocabularyText = '''
@@ -372,6 +373,7 @@ const String sweepVocabularyText = '''
   one local_id, ordered), mode:"boss"|"cut", target_body_ids?,
   profile_refs?, thickness?, thickness_direction?} - "thickness" makes a
   wall as an extrude's does (same sides), and allows an open profile line.
+  Its wall follows outer outlines only (inner loops are dropped).
   WHERE THE PROFILE GOES (the most common Sweep mistake, and one the plan
   check will NOT catch): the profile is swept exactly where you drew it -
   it is never moved onto the path for you. So the profile Sketch must lie
@@ -556,6 +558,8 @@ geometry once it exists:
 - {"selector":"vertical_edges", "of": <local_id>}
 - {"selector":"all_edges_of_face_at_position", "of": <local_id>,
   "direction":"+x"|"-x"|"+y"|"-y"|"+z"|"-z"}
+(The next two selectors find nothing on a body made with "draft_angle", or
+with "thickness" on an extrude or sweep.)
 - {"selector":"edge_from_sketch_point", "of": <local_id>,
   "sketch_point_ref": <local_id of a sketch_point step>} - the ONE
   vertical/lateral edge generated at that corner of the profile. Use this

@@ -214,11 +214,11 @@ void main() {
     test('the axis text did not grow the prompt (lengths before this change, each mode)', () {
       // Measured before O3b: 61242 / 62662 / 65155 / 67772 chars. The external hand-off alone was raised on 2026-12-22, by 1835, for what
       // an external AI cannot find out without running the app (docs/ai-modelling/15-external-ai-zip-import-findings.md). All four were
-      // raised on 2026-12-24, by 1623 (the hand-off by 1634), for thin walls, draft, through all and direction (docs/extrude-scope.md).
-      expect(buildAiScopingSystemPrompt().length, lessThanOrEqualTo(62865));
-      expect(buildAiScopingSystemPrompt(multiBodyPartMode: true).length, lessThanOrEqualTo(64285));
-      expect(buildAiScopingSystemPrompt(assemblyMode: true).length, lessThanOrEqualTo(66778));
-      expect(buildAiScopingSystemPrompt(assemblyMode: true, externalHandoff: true).length, lessThanOrEqualTo(71241));
+      // raised on 2026-12-24, by 1872 (the hand-off by 1883), for thin walls, draft, through all and direction (docs/extrude-scope.md).
+      expect(buildAiScopingSystemPrompt().length, lessThanOrEqualTo(63114));
+      expect(buildAiScopingSystemPrompt(multiBodyPartMode: true).length, lessThanOrEqualTo(64534));
+      expect(buildAiScopingSystemPrompt(assemblyMode: true).length, lessThanOrEqualTo(67027));
+      expect(buildAiScopingSystemPrompt(assemblyMode: true, externalHandoff: true).length, lessThanOrEqualTo(71490));
     });
   });
 

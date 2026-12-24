@@ -234,9 +234,16 @@ String _wallLabel(AiGenerationPlan plan, String sketchId, double thickness, AiTh
 }
 
 /// Whether the plan's own `sketch` step draws an open line: lines and arcs with a loose end and no closed shape. Null when the plan did
-/// not draw it (an existing sketch).
+/// not draw the whole sketch (an existing one, even when it adds to it).
 bool? _isOpenSketch(AiGenerationPlan plan, String sketchId) {
-  final ends = <String, int>{};
+  if (sketchId.startsWith('existing:')) return null;
+  // Union-find over the drawn ends: joining two that are already joined closes a loop.
+  final parent = <String, String>{};
+  String root(String id) {
+    final up = parent[id];
+    return up == null ? id : parent[id] = root(up);
+  }
+
   var drawn = false;
   for (final step in plan.steps) {
     final (String? start, String? end) = switch (step) {
@@ -252,11 +259,13 @@ bool? _isOpenSketch(AiGenerationPlan plan, String sketchId) {
     if (start == null || end == null) continue;
     // A closed shape wins over any open line beside it, as it does in the backend.
     if (start.isEmpty) return false;
+    final a = root(start);
+    final b = root(end);
+    if (a == b) return false;
+    parent[a] = b;
     drawn = true;
-    ends[start] = (ends[start] ?? 0) + 1;
-    ends[end] = (ends[end] ?? 0) + 1;
   }
-  return drawn ? ends.values.any((count) => count == 1) : null;
+  return drawn ? true : null;
 }
 
 String _aboutAxis(AiAxisStep? axis) => axis?.fixedAxis == null ? '' : ' about ${axis!.fixedAxis!.wireValue.toUpperCase()} axis';
