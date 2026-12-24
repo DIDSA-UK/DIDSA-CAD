@@ -48,7 +48,7 @@ It is drawn from the printer's profile, so it is always the real size.
 
 - One solid goes straight on the plate. Several are listed with names and sizes; those hidden in the design are not ticked.
 - **Keep together** keeps them side by side as in the file, but each still stands on the plate: heights in an assembly are not kept (printing an assembly in one piece, as it stands, is not built).
-- An assembly's other files are looked for beside it, in the folders above it, and in the project used last. Those not found are named: choose them, or go on without.
+- An assembly's other files are looked for beside it, in the folders above it, and in the project used last. Those not found are named: choose them, or go on without. Where several differ and nothing says which one is meant, it is asked too, never guessed.
 - The part keeps its mesh, so a saved plate opens and slices without a server. There is no **Update** for it; the list says that **Send to slicer** in 3D modelling keeps that link.
 - Without a server: "STEP, IGES and DIDSA files need a DIDSA server." An older server is asked to be updated first.
 
