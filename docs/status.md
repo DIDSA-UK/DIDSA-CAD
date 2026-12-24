@@ -4824,3 +4824,9 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - OrcaSlicer crashes at random, about once in 100 slices here: the server asks it once more when it gives no reason.
 - The live slicer test runs in CI against the real server image (`client-slicer-live.yml`), and compares the app's tables and limits with the server's.
 - Both scopes line by line, and **the owner's list of checks:** `docs/slicer-worker-briefs.md`, "Whole-plan review" and "For the owner to check". Open: every print, a phone, a headset, slicing on the Pi, a real AI.
+
+## 2026-12-24 — One lasting signing key for the phone app, prepared
+
+- Each APK built on GitHub had a new key, so Android refuses to install one over another. With the owner's own key in two repository secrets, every manual build is signed with it, checked, and says so in the release. Without them nothing changes.
+- `docs/app-signing.md` (the owner's steps), `tools/make_app_key.sh`, `.github/android_signing.sh`, `client/android/app/build.gradle`; `client-signing.yml` tries it with a throwaway key.
+- Open: the owner makes the key. Not tried: the script with Docker on a Pi, and an update on a phone.

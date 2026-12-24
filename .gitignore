@@ -16,3 +16,7 @@ docker-compose.override.yml
 # Claude Code agent worktree scaffolding (isolation: "worktree" runs) -
 # transient, never repo content.
 .claude/worktrees/
+
+# The key the phone app is signed with (docs/app-signing.md) stays with its owner.
+*.p12
+ANDROID_KEYSTORE_BASE64.txt
