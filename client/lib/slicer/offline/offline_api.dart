@@ -24,7 +24,10 @@ class _Job {
   final SliceOrder order;
   final List<OfflinePart> parts;
   bool background;
-  final EngineRun run = EngineRun();
+  EngineRun run = EngineRun();
+
+  /// Stopped only for one that somebody waits for: it starts afresh after that, as on the server.
+  bool givesWay = false;
   SliceJobState state = SliceJobState.queued;
   SliceResult? result;
   SlicerApiException? error;
@@ -146,8 +149,19 @@ class OfflineSlicerApi implements SlicerApi {
     _filamentOf(order.filament, _printerOf(order.printer));
     final id = 'offline-job-${++_count}';
     _jobs[id] = _Job(order, parts);
+    _makeWay();
     unawaited(_work());
     return id;
+  }
+
+  /// Nobody waits behind a slice that nobody asked for.
+  void _makeWay() {
+    if (!_jobs.values.any((job) => job.state == SliceJobState.queued && !job.background)) return;
+    for (final job in _jobs.values) {
+      if (job.state != SliceJobState.running || !job.background || job.givesWay) continue;
+      job.givesWay = true;
+      job.run.stop();
+    }
   }
 
   /// One after another, first those somebody waits for.
@@ -176,7 +190,8 @@ class OfflineSlicerApi implements SlicerApi {
         parts: job.parts,
         folder: await _ourFolder(),
       );
-      if (_closed || job.run.stopped) {
+      // One that was done just as it was to give way is done all the same.
+      if (_closed || (job.run.stopped && !job.givesWay)) {
         _drop(done.file);
         job.state = SliceJobState.cancelled;
         return;
@@ -186,7 +201,14 @@ class OfflineSlicerApi implements SlicerApi {
         ..result = done.result.withNotes(done.notes)
         ..state = SliceJobState.done;
     } on SliceStopped {
-      job.state = SliceJobState.cancelled;
+      if (job.givesWay && !_closed) {
+        job
+          ..givesWay = false
+          ..run = EngineRun()
+          ..state = SliceJobState.queued;
+      } else {
+        job.state = SliceJobState.cancelled;
+      }
     } catch (e) {
       job
         ..error = _said(e)
@@ -223,12 +245,16 @@ class OfflineSlicerApi implements SlicerApi {
   }
 
   @override
-  Future<void> hurryJob(String id) async => _job(id).background = false;
+  Future<void> hurryJob(String id) async {
+    _job(id).background = false;
+    _makeWay();
+  }
 
   @override
   Future<void> deleteJob(String id) async {
     final job = _jobs.remove(id);
     if (job == null) return;
+    job.givesWay = false;
     job.run.stop();
     if (job.state == SliceJobState.queued) job.state = SliceJobState.cancelled;
     _drop(job.file);

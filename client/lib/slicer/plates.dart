@@ -49,6 +49,12 @@ class Plate {
     _supportsFor = _waysUp;
   }
 
+  /// Another slicer has another idea of what hangs.
+  void forgetSupports() {
+    _supportsKnown = null;
+    _supportsFor = const {};
+  }
+
   void dropResult() {
     result = null;
     resultOf = null;

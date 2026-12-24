@@ -53,7 +53,7 @@ class PrinterFile {
 }
 
 /// Throws a [SlicerApiException] when the engine wrote anything but moves.
-PrinterFile writePrinterFile(Iterable<String> engine, OfflineSettings s, PrinterDetails printer, {required Ground ground, FirstLayerHeat firstLayer = (nozzle: 0, bed: 0)}) =>
+PrinterFile writePrinterFile(Iterable<String> engine, OfflineSettings s, PrinterDetails printer, {required Ground ground, required FirstLayerHeat firstLayer}) =>
     _Writer(s, printer, firstLayer, ground).write([for (final piece in engine) ...const LineSplitter().convert(piece)]);
 
 final RegExp _layer = RegExp(r'^;; --- layer (\d+) \([\d.]+ @ (\d+(?:\.\d+)?)\) ---$');
@@ -74,8 +74,8 @@ class _Writer {
   _Writer(this.s, this.printer, FirstLayerHeat first, this.ground)
       : nozzle = s.number(SettingName.nozzle),
         bed = s.number(SettingName.bed),
-        firstNozzle = (s.number(SettingName.nozzle) + first.nozzle).clamp(150, printer.maxNozzleC).toDouble(),
-        firstBed = (s.number(SettingName.bed) + first.bed).clamp(0, printer.maxBedC).toDouble();
+        firstNozzle = first.nozzle.clamp(150, printer.maxNozzleC).toDouble(),
+        firstBed = first.bed.clamp(0, printer.maxBedC).toDouble();
 
   final OfflineSettings s;
   final PrinterDetails printer;

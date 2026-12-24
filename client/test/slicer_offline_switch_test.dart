@@ -280,6 +280,61 @@ void main() {
       expect((slicer.onDevice, slicer.printer!.id, slicer.store.choice.printer), (false, 'my-1', 'my-1'));
     });
 
+    test('with a part on the plate: what they had chosen for the server is not forgotten for it', () async {
+      await useFakeServer();
+      await slicer.start();
+      await slicer.chooseFilament('petg');
+      slicer.setSetting(SettingName.infill, 45.0);
+      final theirs = slicer.store.choice;
+      expect((theirs.filament, theirs.changed[SettingName.infill]), ('petg', 45.0));
+      lose();
+      await slicer.useDevice();
+      await slicer.choosePrinter(kOfflineEnder);
+      await slicer.chooseFilament('offline-pla');
+      slicer.setSetting(SettingName.infill, 10.0);
+      final part = await open();
+      find();
+      await slicer.start();
+      // The part keeps its plastic: nobody asked for another.
+      expect((slicer.onDevice, slicer.printer!.id, slicer.filament!.type, slicer.number(SettingName.infill)), (false, theirs.printer, 'PLA', 10.0));
+      slicer
+        ..select(part)
+        ..turnTo(30);
+      final now = slicer.store.choice;
+      expect((now.printer, now.filament, now.quality), (theirs.printer, theirs.filament, theirs.quality));
+      expect(now.changed, theirs.changed);
+      // Until they say otherwise.
+      slicer.setSetting(SettingName.infill, 20.0);
+      expect((slicer.store.choice.filament, slicer.store.choice.changed[SettingName.infill]), (slicer.filament!.id, 20.0));
+    });
+
+    test('with a part of the plastic they use there: with their filament', () async {
+      await useFakeServer();
+      await slicer.start();
+      await slicer.chooseFilament('petg');
+      lose();
+      await slicer.useDevice();
+      await slicer.choosePrinter(kOfflineEnder);
+      await slicer.chooseFilament('offline-petg');
+      await open();
+      find();
+      await slicer.start();
+      expect((slicer.onDevice, slicer.filament!.id), (false, 'petg'));
+    });
+
+    test('what the other slicer said about supports goes with it', () async {
+      await useFakeServer(connected: false);
+      await slicer.start();
+      await open();
+      await slicer.slice();
+      expect(slicer.supportsNeeded, isFalse);
+      SharedPreferences.setMockInitialValues({'server_url': 'https://slicer.test', 'api_key': 'key'});
+      await ApiConfig.load();
+      server.features = ['slicer']; // it slices nothing by itself
+      await slicer.start();
+      expect((slicer.onDevice, slicer.supportsNeeded), (false, null));
+    });
+
     test('it goes again on the way back: neither gets the settings of the other', () async {
       await useFakeServer();
       await slicer.start();
@@ -619,17 +674,39 @@ void main() {
       final first = await api.addJob(order(background: true, settings: {SettingName.infill: 1}));
       final second = await api.addJob(order(background: true, settings: {SettingName.infill: 2}));
       final third = await api.addJob(order(background: true, settings: {SettingName.infill: 3}));
-      final fourth = await api.addJob(order(settings: {SettingName.infill: 4}));
-      await api.hurryJob(third);
       await until(() => engine.runs.isNotEmpty);
-      expect((await state(first), await state(fourth)), (SliceJobState.running, SliceJobState.queued));
+      final fourth = await api.addJob(order(settings: {SettingName.infill: 4}));
+      // Somebody waits for that one, and nobody for the first: it is stopped, and starts afresh later.
+      await until(() => engine.runs.length == 2);
+      expect((await state(first), await state(fourth), engine.runs.first.stopped), (SliceJobState.queued, SliceJobState.running, true));
+      await api.hurryJob(third);
+      final fifth = await api.addJob(order(settings: {SettingName.infill: 5}));
+      expect((await state(fourth), await state(third), engine.runs.last.stopped), (SliceJobState.running, SliceJobState.queued, false), reason: 'somebody waits for that too');
+      await api.deleteJob(fourth);
+      expect(engine.runs.last.stopped, isTrue);
+      await expectLater(api.job(fourth), refuses('unknown_job'));
+      engine.hold!.complete();
+      for (final id in [first, second, third, fifth]) {
+        await ended(id);
+        expect(await state(id), SliceJobState.done);
+      }
+      expect([for (final asked in engine.asked) asked.settings[SettingName.infill]], [1, 4, 3, 5, 1, 2]);
+      expect(engine.mostAtOnce, 1);
+    });
+
+    test('one that gives way and is dropped meanwhile does not come back; one that is hurried makes the other give way', () async {
+      engine.hold = Completer();
+      final first = await api.addJob(order(background: true, settings: {SettingName.infill: 1}));
+      final second = await api.addJob(order(background: true, settings: {SettingName.infill: 2}));
+      await until(() => engine.runs.isNotEmpty);
+      await api.hurryJob(second);
       await api.deleteJob(first);
-      expect(engine.runs.first.stopped, isTrue);
-      await expectLater(api.job(first), refuses('unknown_job'));
+      await until(() => engine.runs.length == 2);
+      expect((engine.runs.first.stopped, await state(second)), (true, SliceJobState.running));
       engine.hold!.complete();
       await ended(second);
-      expect([for (final asked in engine.asked) asked.settings[SettingName.infill]], [1, 3, 4, 2]);
-      expect(engine.mostAtOnce, 1);
+      await quiet();
+      expect([for (final asked in engine.asked) asked.settings[SettingName.infill]], [1, 2]);
     });
 
     test('the file: whole or not at all, and gone with its job', () async {

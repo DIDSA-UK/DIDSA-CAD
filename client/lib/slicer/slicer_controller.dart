@@ -243,6 +243,7 @@ class SlicerController extends ChangeNotifier {
     for (final plate in {..._plates, for (final step in [..._undo, ..._redo]) for (final p in step.layout.plates) p.plate}) {
       plate
         ..dropResult()
+        ..forgetSupports()
         ..problem = null
         ..cancelled = false;
     }
@@ -628,6 +629,11 @@ class SlicerController extends ChangeNotifier {
 
   bool _restoring = false;
 
+  /// While the printer the user has on the server takes the place of one that only the app has, and what that came to. Nobody chose that, so
+  /// what they did choose for the server stays remembered until they change something.
+  bool _standingIn = false;
+  String? _notChosen;
+
   /// Sets up the printer, filament and quality of [made], or what comes nearest on this server: [_replaced] says so. The settings are [made]'s
   /// already. False when the server failed, null when something else was chosen meanwhile.
   Future<bool?> _restore(_Setup made, {bool fresh = false, bool quiet = false}) async {
@@ -652,7 +658,14 @@ class SlicerController extends ChangeNotifier {
     if (done == false && plain != ids.filament && _refusesMine) done = await _choose((printer: ids.printer, filament: plain, quality: ids.quality), made: ids, by: made, type: made.filament.type, fresh: fresh, quiet: quiet);
     // Not for a server that gives no answer: then the print is better off as it is.
     if (done == false && instead != null && (setupProblem == null || !const {kNoAnswer, kKeyRefused, kNoServer}.contains(setupProblem!.code))) {
-      Future<bool?> standIn(String id) => _choose((printer: id, filament: setupProblem == null ? ids.filament : plain, quality: null), made: ids, by: made, type: made.filament.type, fresh: fresh, quiet: quiet);
+      final ofDevice = !onDevice && (base ?? ids.printer).startsWith(kOfflineIds);
+      Future<bool?> standIn(String id) {
+        _standingIn = ofDevice && id == usual;
+        return _choose((printer: id, filament: setupProblem == null ? ids.filament : plain, quality: null),
+                made: ids, by: made, type: made.filament.type, rather: _standingIn ? store.choice.filament : null, fresh: fresh, quiet: quiet)
+            .whenComplete(() => _standingIn = false);
+      }
+
       done = await standIn(instead);
       // One of the user's own, which this server will not have: then one of the server's.
       final own = _myPrinter(instead)?.base, next = others.contains(own) ? own : others.firstOrNull;
@@ -730,8 +743,9 @@ class SlicerController extends ChangeNotifier {
 
   /// False when the server failed: [setupProblem] says why. Null when something else was chosen meanwhile. [made] is what the settings by hand
   /// were set for, when that is not what is on the screen, and [type] its plastic. [fresh]: perhaps another server than the last time.
-  /// [quiet]: this alone is no reason to write the saved print again, but what the user did meanwhile is.
-  Future<bool?> _choose(_Wanted wanted, {_Wanted? made, _Setup? by, String? type, bool fresh = false, bool quiet = false}) async {
+  /// [quiet]: this alone is no reason to write the saved print again, but what the user did meanwhile is. [rather]: the filament to take of
+  /// those of the same plastic, when [wanted]'s is not there.
+  Future<bool?> _choose(_Wanted wanted, {_Wanted? made, _Setup? by, String? type, String? rather, bool fresh = false, bool quiet = false}) async {
     final turn = ++_setupTurn;
     _wanted = wanted;
     setupProblem = null;
@@ -745,7 +759,9 @@ class SlicerController extends ChangeNotifier {
       final details = samePrinter ? before.printer : await (own == null ? api.printer(wanted.printer) : api.ownPrinter(own));
       final theirs = samePrinter ? [for (final f in before.filaments) if (f.own == null) f] : await api.filaments(details.sent);
       final all = [...theirs, ..._ownAmong(theirs)];
-      final chosen = bestFilament(all, wanted: wanted.filament, type: type ?? before?.filament.type, maker: details.maker);
+      final plastic = type ?? before?.filament.type;
+      final theirUsual = all.any((f) => f.id == wanted.filament) ? null : all.where((f) => f.id == rather && f.type == plastic).firstOrNull;
+      final chosen = theirUsual ?? bestFilament(all, wanted: wanted.filament, type: plastic, maker: details.maker);
       final quality = details.qualities.where((q) => q.id == wanted.quality).firstOrNull ??
           details.qualities.where((q) => q.id == details.defaultQuality).firstOrNull ??
           details.qualities.firstOrNull;
@@ -2168,7 +2184,13 @@ class SlicerController extends ChangeNotifier {
     final now = _current;
     // While the app is on its own and shows a plate made for the server's printer, that is nobody's choice for next time.
     if (now != null && !(onDevice && _whyNotHere(_setup!.printer) != null)) {
-      unawaited(store.setChoice(offline: onDevice, SlicerChoice(printer: now.printer, printerName: _setup!.printer.name, filament: now.filament, quality: now.quality, changed: _changed, rung: _rung, matters: _priority.name)));
+      final all = jsonEncode([now.printer, now.filament, now.quality, _changed, _rung, _priority.name]);
+      if (_standingIn) {
+        _notChosen = all;
+      } else if (all != _notChosen) {
+        _notChosen = null;
+        unawaited(store.setChoice(offline: onDevice, SlicerChoice(printer: now.printer, printerName: _setup!.printer.name, filament: now.filament, quality: now.quality, changed: _changed, rung: _rung, matters: _priority.name)));
+      }
     }
     _saveSoon();
     _notify();
@@ -2533,7 +2555,8 @@ class SlicerController extends ChangeNotifier {
 
   DesignNews newsOf(PlatePart part) {
     final source = part.source;
-    if (source == null || _design?.made(source) != true || !_shapes.containsKey(source.body)) return DesignNews.none;
+    // Without the server nobody can say whether it still is so, nor fetch the new one.
+    if (source == null || !takesDesigns || _design?.made(source) != true || !_shapes.containsKey(source.body)) return DesignNews.none;
     final now = _shapes[source.body];
     return now == null ? DesignNews.gone : (now == source.fingerprint ? DesignNews.none : DesignNews.newer);
   }
