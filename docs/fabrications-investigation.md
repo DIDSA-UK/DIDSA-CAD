@@ -1,7 +1,7 @@
 # 3D sketches and Fabrications: investigation
 
-24 Dec 2026, on `main` `75c3859` (DIDSA-VR `6b8808f`). **Nothing here is decided or built.** It gathers what other CAD does, what our code gives us, what was tried, and proposals for
-the owner to choose from (section 7). After that come two scopes, each with its own briefs: `3d-sketch` first, `fabrications` second. **Method:** `docs/how-we-build.md`.
+24 Dec 2026, on `main` `75c3859` (DIDSA-VR `6b8808f`). **Nothing here is built.** It gathers what other CAD does, what our code gives us, what was tried, the proposals,
+and the owner's decisions (section 7; Q1 is still open). After that come two scopes, each with its own briefs: `3d-sketch` first, `fabrications` second. **Method:** `docs/how-we-build.md`.
 
 **Fabrications:** pick a steel (or other) section, pick lines, get a frame with proper joints, a cut list and masses. SOLIDWORKS calls it weldments. **3D sketch:** lines that are not all on one plane.
 
@@ -88,33 +88,49 @@ Not tried: a joint with four or more skew members; copes on open sections (angle
 
 ## 4. How it would work
 
-A clickable model of these ideas goes with this document (link in the planning session).
+Two clickable models go with this document (links in the planning session): joints and cut list, and the 3D sketch from a blank screen. The first one's *drawing* is superseded by 4.1.
 
-### 4.1 Drawing in 3D: "the line knows which way it is going"
+### 4.1 Drawing in 3D (second version, after the owner's comments; **Q1 still open**)
 
-One rule in both apps, no planes to manage. From the last point, three coloured rails run out along X, Y and Z. The next point goes to the first of:
+The first version used direct taps, a tile to place loose points on, and Z up. All three were wrong for this app: touch already uses a swiped cursor with a tap anywhere to click
+(`SketchController.moveCursorRelative`, `_dispatchTap` in `sketch_canvas.dart`, `_moveSelectionCursor` in `part_viewport.dart`), loose points land at depths nobody meant, and the app is **Y up**.
 
-1. an existing point, midpoint, line, corner or edge of the part, or the origin;
-2. the nearest **rail**, when the pointer is close to it. The line is then "along X" and stays so;
-3. otherwise a faint **working tile** through the last point, facing the way you look most.
+**Point a direction, type a length, press Line.** One cursor, moved by a swipe or by the mouse. Everything after the cursor (what it sticks to, preview, typed length, commit) is one piece of code, so changing
+from finger to mouse half way through a line keeps the line and the digits. Back on a finger, the cursor returns to the end of the line.
 
-Lengths run in round steps while you point, and **typing a number at any time sets the length.** A rail that points almost straight at you is switched off, with "turn the view to draw along Z".
+From the last point, coloured lines run along X, Y and Z. The cursor goes to the first of: an existing point, the middle of a line, a place on a line (typed number = distance from its nearer end),
+else the nearest axis by angle. Along an axis it also stops level with points already drawn. There is no free placing in space.
 
-| | Phone | Desktop | VR table |
+| | Finger | Mouse and keys | VR table |
 |---|---|---|---|
-| Place | Tap; correct the length on the number pad that is already open | Click, or type and Enter | Trigger. Within reach the controller's tip draws; further off, the laser |
-| Look around | Drag | Middle mouse, as now | Grip, as now |
-| Lock | Chips under the thumb: Auto, X, Y, Z, Tile, Free | Arrow keys as in SketchUp: right X, left Y, up Z, down clears. X and Z are taken (construction, zoom) and the arrows turn the view today, so only while a line is being drawn | Right stick left / right steps through the same list while a line is being drawn, plus deck buttons |
-| End the run | Double tap, or Done | Esc or double click | B, or Done |
+| Move, click | Swipe, tap anywhere (as today) | Point, click | Controller tip within reach, laser beyond; trigger |
+| Length | Small number pad that never moves | Just type | Number pad on the deck |
+| Draw / walk | Line, Walk | Enter, Shift+Enter | Deck buttons |
+| Lock | Auto, X, Y, Z buttons | Arrows, only while drawing: right X, up Y, left Z, down clears (X and Z keys are taken, and plain arrows turn the view today) | Right stick steps through, plus deck buttons |
+| Turn the view | Turn, then swipe (today's Orbit) | Middle drag | Grip, as now |
+| Finish | Tap again on the spot, or Done | Click again, or Esc | B, or Done |
 
-**Faster than drawing line by line:**
-- **Pull a copy:** pick lines, pull along an axis: copies at the far end, with posts between. A base rectangle becomes a box in one move.
-- **Box frame:** width, depth, height, done.
-- **Split** a line into equal bays; **Mirror** and **Pattern** as in 2D.
-- **Bend:** a radius on a corner, for bent tube and handrails. It belongs to the corner, not to an arc the solver must hold.
+- **Walk** moves without drawing. 6000 across, 1500 up, Line gives a rafter from two plain numbers. Walk then "Start here" starts away from the origin.
+- **Pull** copies the selected lines along an axis, with a count, and joins the *corners* (points where two or more selected lines meet), not loose ends such as feet. No line is ever laid over another.
+- **Mirror** about a point or the middle of a line. A finished run stays selected, so Pull or Mirror is the next tap.
+- **The view says in words what the next tap will do.**
 
-**Version 1 has** points, lines, bends, construction lines; along X / Y / Z, in plane, length, distance along an axis, angle, parallel, perpendicular, equal, midpoint, point on line, joined; live references to 2D sketches and the part.
-**Later:** free arcs and splines, tangency, drawing on curved faces.
+Tried in a clickable model that starts with only the origin (link in the planning session), played by script and driven by simulated mouse, keys and touch at two screen sizes. Not on a real phone:
+
+| Frame | Lines | Actions (swipe, tap, digit and button each count one) |
+|---|---|---|
+| Table, 1200 x 600 x 750, low rails at 150 | 12 | 30 |
+| Portal frame, 12 m span, 4 m eaves, 5.5 m apex, 5 frames at 5 m | 32 | 31 |
+| Support platform, 3000 x 2000 x 2500, 2 joists, 4 knee braces | 14 | 49 |
+
+**Traps found, which the briefs must cover:**
+- A blank sketch has no scale: the first typed length sets it and the view zooms to fit. The cursor must move *with* the view while it zooms, or a quick next swipe goes the wrong way (this happened).
+- In the true isometric start view the near top corner and the far bottom corner of a cube coincide, and so do whole directions. **A 3D sketch opens turned a little to one side.**
+- An axis pointing at the viewer cannot be picked; the view says to turn.
+- Mouse back to finger left the cursor at the mouse's place (this happened too).
+
+**Also in version 1:** Box frame (width, depth, height), Split a line into bays, a bend radius on a corner, construction lines; along X / Y / Z, in plane, length, distance along an axis, angle, parallel, perpendicular,
+equal, midpoint, point on line, joined; live references to 2D sketches and the part. **Later:** free arcs and splines, tangency, drawing on curved faces.
 
 ### 4.2 Fabrications
 
@@ -140,9 +156,21 @@ Lengths run in round steps while you point, and **typing a number at any time se
 
 **VR's own advantage:** the frame at **true size** in the room. Walk round it, check a handrail against your hand, tap a joint with the laser. It is built on the table; the room view comes from what exists.
 
-### 4.3 Where it lives
+### 4.3 Where it lives: bodies, and parts when wanted
 
-A fabrication is **a feature in a part**, so everything after it (holes, plates, brackets, mirror, pattern) works. "Send members out as part files" can come later for those who want an assembly.
+A fabrication is **a feature in a part**, so everything after it (holes, plates, brackets, mirror, pattern) works. The owner sees value in both bodies and parts; `docs/didsa-longterm-vision-and-model.md` section 7
+already settled the shape: one tool that takes bodies out as parts, when the user decides. **Later, on the roadmap, for any bodies, not only fabrications:**
+
+- **Send out as parts:** pick bodies. Each *different* piece becomes one part file, placed as many times as it occurs, in a new assembly.
+- **Bring in as a body:** the reverse.
+- To decide then: whether a sent-out part stays linked to the frame or stands alone.
+
+**Needed from day one so that this stays possible:** stable member ids, and the grouping of identical pieces that the cut list and the speed fix need anyway.
+
+### 4.4 The user's own sections
+
+A closed 2D sketch, "Use as a section": name, material, insertion point. It joins the list and is copied into the file like any other.
+**AI goes in front of that:** describe the section or give a picture, and it draws the 2D sketch for the user to check. That uses what exists (the in-app provider with the user's key, or the hand-off to another assistant), plus a prompt add-on.
 
 ## 5. The AI modelling tool
 
@@ -187,14 +215,14 @@ EN 10365 has a 2026 edition; check which sizes it changes.
 
 Choosing a section offers the materials it is sold in. Names show both systems where one exists (316L / 1.4404); **equivalents are never swapped silently.**
 
-## 7. For the owner to decide
+## 7. The owner's decisions (24 Dec 2026)
 
-| # | Question | Recommended |
+| # | Question | Decision |
 |---|---|---|
-| Q1 | How 3D drawing works | 4.1: rails and typed lengths, no plane to manage; the tile only when nothing else fits |
-| Q2 | Which app first | Server, then Flutter, then VR, all inside the 3D sketch plan; fabrications starts after you have tried it on your devices |
+| Q1 | How 3D drawing works | **Open.** The owner: touch favours a trackpad cursor, moving between touch and mouse must feel smooth, and it must work from a blank screen with only an origin. Answer proposed in 4.1 |
+| Q2 | Which app first | Server, then Flutter, then VR, all inside the 3D sketch plan; fabrications starts after the owner has tried it on devices |
 | Q3 | Joints | A default for each kind, changed by tapping the joint |
-| Q4 | First sections | Europe and UK steel in full; America and aluminium in the next session; the rest later |
-| Q5 | Members | Separate bodies in one part, not an assembly of files |
-| Q6 | In the first fabrications release | Bent tube, cut list, CSV and bars to buy: yes. End caps, gussets, base plates: straight after |
+| Q4 | Sections | Europe and UK steel in full first; America and aluminium next; the rest later. **Custom sections must be possible,** perhaps with AI's help (4.4) |
+| Q5 | Members | Bodies in one part. A way to turn bodies into parts and back, later, on the roadmap (4.3) |
+| Q6 | In the first fabrications release | Bent tube, cut list, CSV and bars to buy. End caps, gussets, base plates straight after |
 | Q7 | The name of the tool | "Fabrication" in the menus, "weldment" found by search |
