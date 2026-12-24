@@ -13,6 +13,7 @@ import 'package:didsa_cad_client/slicer/saved_prints.dart';
 import 'package:didsa_cad_client/slicer/slice_runner.dart';
 import 'package:didsa_cad_client/slicer/slicer_api.dart';
 import 'package:didsa_cad_client/slicer/slicer_controller.dart';
+import 'package:didsa_cad_client/slicer/slicer_files.dart';
 import 'package:didsa_cad_client/slicer/slicer_part.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -236,9 +237,80 @@ void main() {
       expect((slicer.isChanged('infill_pattern'), slicer.setting('hole_size_mm'), slicer.setting(SettingName.infill)), (false, 0.2, 30.0));
       expect(slicer.settings.containsKey('outer_wall_line_mm'), isFalse);
     });
+
+    test('and so is everything else that goes with the old printer', () async {
+      await slicer.start();
+      await open();
+      slicer
+        ..chooseTime(-1)
+        ..setSettings({SettingName.nozzle: 195.0, SettingName.speed: 41.0, SettingName.infill: 30.0});
+      await slicer.useDevice();
+      final before = Map.of(slicer.settings), lost = await slicer.lostWith(kOfflineEnder);
+      expect(lost.keys.where((label) => label != 'Print time'), hasLength(2));
+      await slicer.choosePrinter(kOfflineEnder);
+      expect((slicer.setting(SettingName.nozzle) == before[SettingName.nozzle], slicer.isChanged(SettingName.speed), slicer.number(SettingName.infill)), (false, false, 30.0));
+    });
   });
 
   group('a server is there again', () {
+    test('on an empty plate: with the printer of their own that they had there, as they left it', () async {
+      await useFakeServer();
+      await slicer.start();
+      final mine = MyPrinter(id: 'my-1', name: 'Mine', base: 'tested', confirmed: true, numbers: const {
+        'width_mm': 180, 'depth_mm': 180, 'height_mm': 150, 'nozzle_mm': 0.4, 'max_nozzle_c': 240, 'max_bed_c': 80, 'max_speed_mm_s': 100, 'max_acceleration_mm_s2': 800, //
+      });
+      await slicer.keepMine(mine);
+      await slicer.choosePrinter('my-1');
+      slicer.setSetting(SettingName.infill, 45.0);
+      lose();
+      await slicer.useDevice();
+      await slicer.choosePrinter(kOfflineEnder);
+      slicer.setSetting(SettingName.infill, 10.0);
+      find();
+      await slicer.lookForServer();
+      expect((slicer.onDevice, slicer.printer!.id, slicer.number(SettingName.infill), slicer.store.choice.printer), (false, 'my-1', 45.0, 'my-1'));
+      // With something on the plate, that keeps its settings, and still gets their own printer.
+      lose();
+      await slicer.useDevice();
+      await slicer.choosePrinter(kOfflineEnder);
+      await open();
+      find();
+      await slicer.start();
+      expect((slicer.onDevice, slicer.printer!.id, slicer.store.choice.printer), (false, 'my-1', 'my-1'));
+    });
+
+    test('while the app is slicing: looking for it only says so', () async {
+      await useFakeServer();
+      lose();
+      await slicer.start();
+      await open();
+      engine.hold = Completer();
+      final slice = slicer.slice();
+      await until(() => engine.runs.isNotEmpty);
+      find();
+      await slicer.lookForServer();
+      expect((slicer.onDevice, slicer.slicing, slicer.serverIsBack, engine.runs.single.stopped), (true, true, true, false));
+      engine.hold!.complete();
+      await slice;
+      expect((slicer.canSave, slicer.serverIsBack), (true, true));
+    });
+
+    test('after changing over by hand, why is remembered, and so is that it is back', () async {
+      await useFakeServer();
+      await slicer.start();
+      await open();
+      lose();
+      await slicer.slice();
+      await slicer.useDevice();
+      await slicer.choosePrinter(kOfflineEnder);
+      expect((slicer.offline, slicer.serverProblem!.code), (null, kNoAnswer));
+      await slicer.slice();
+      find();
+      await slicer.lookForServer();
+      await slicer.start(device: true);
+      expect((slicer.onDevice, slicer.serverIsBack), (true, true));
+    });
+
     test('with a result on the screen it is only said; without one it is used', () async {
       await useFakeServer(connected: false);
       await slicer.start();
@@ -277,6 +349,20 @@ void main() {
   });
 
   group('saved plates', () {
+    test('one of the app\'s own opens although the printer chosen last is not here', () async {
+      await useFakeServer(connected: false);
+      await slicer.start();
+      await open();
+      final id = (await slicer.recentPrints()).prints.single.id;
+      await prints.settled();
+      SharedPreferences.setMockInitialValues({'slicer_choice': '{"printer":"round","printer_name":"Acme Disc"}'});
+      await ApiConfig.load();
+      await restart();
+      expect((slicer.stage, slicer.printer), (SlicerStage.unavailable, null));
+      expect(await slicer.openPrint(id), isTrue);
+      expect((slicer.stage, slicer.offline, slicer.printer!.id, slicer.canSlice), (SlicerStage.ready, null, kOfflineEnder, true));
+    });
+
     test('made with a server, opened without one: as it was, for its own printer, and not sliced', () async {
       await useFakeServer();
       await slicer.start();
@@ -532,6 +618,23 @@ void main() {
       await ended(next);
       expect(await state(next), SliceJobState.done);
       await expectLater(api.orient(printer: kOfflineEnder, modelId: model), refuses(kNeedsServer));
+    });
+
+    test('a day later: its files are not taken for old ones, and one that has gone is sliced again', () async {
+      final id = await api.addJob(order());
+      await ended(id);
+      final size = (await api.job(id)).result!.gcodeBytes, into = File('${folder.path}/late.gcode');
+      await clearOldSlicerFiles(folder, DateTime.now().add(const Duration(hours: 25)));
+      await api.fetchGcode(id, into, expectedBytes: size);
+      expect(into.lengthSync(), size);
+      // The system may be less careful.
+      for (final ours in folder.listSync().whereType<Directory>().where((d) => d.path.contains('didsa-app-slicer-'))) {
+        ours.deleteSync(recursive: true);
+      }
+      await expectLater(api.fetchGcode(id, into, expectedBytes: size), refuses('unknown_job'));
+      final next = await api.addJob(order());
+      await ended(next);
+      expect(await state(next), SliceJobState.done);
     });
 
     test('its files go when it is closed', () async {

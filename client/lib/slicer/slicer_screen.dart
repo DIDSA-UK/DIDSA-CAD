@@ -225,6 +225,10 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
     final id = await pickPrinter(context, printers: _slicer.printers, mine: _slicer.onDevice ? _slicer.myPrintersHere : _slicer.takesOwn ? _slicer.myPrinters : const [], chosen: _slicer.printer?.id, offersOwn: _slicer.takesOwn);
     if (id == null || !mounted) return;
     if (id == kOpenMine) return _showMine(printers: true);
+    await _usePrinter(id);
+  }
+
+  Future<void> _usePrinter(String id) async {
     final offline = _slicer.offline != null || _slicer.stage != SlicerStage.ready;
     if (_slicer.onDevice && offline && !await _agreesToLose(id)) return;
     _slicer.stage == SlicerStage.ready ? await _slicer.choosePrinter(id) : await _slicer.start(printer: id, device: true);
@@ -251,7 +255,7 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
             scrollable: true,
             content: dialogBody(
               children: [
-                const Text('You set these, and the offline slicer cannot follow them:'),
+                const Text('You set these. With the offline slicer and this printer they change:'),
                 for (final MapEntry(key: label, value: instead) in lost.entries) Padding(padding: const EdgeInsets.only(top: 8), child: Text('$label. $instead')),
               ],
             ),
@@ -276,7 +280,7 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
     final MyProfile? one = await pushHomeRoute<MyProfile>(context, (_) => MyProfilesScreen(slicer: _slicer, printers: printers, saveFile: widget.saveFile, pickText: widget.pickProfile, ai: widget.ai));
     switch (one) {
       case MyPrinter():
-        await _slicer.choosePrinter(one.id);
+        if (mounted) await _usePrinter(one.id);
       case MyFilament():
         await _slicer.chooseFilament(one.id);
       case null:
@@ -460,7 +464,11 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
 
   Future<void> _openServer() async {
     await pushHomeRoute<bool>(context, (_) => ServerScreen(httpClient: widget.httpClient, note: _slicer.onDevice || _slicer.offersDevice ? 'Connect a server to use the full slicer.' : 'Connect a server to use the slicer.'));
-    if (!mounted) return;
+    if (mounted) await _tryServer();
+  }
+
+  /// Never takes what was sliced here, or is being sliced: then it only says that the server is back.
+  Future<void> _tryServer() async {
     await _slicer.lookForServer();
     await _afterStart();
   }
@@ -1175,7 +1183,7 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
     if (await askAi(context, _slicer, AiJob.tune, doors: widget.ai) != null) _say('The new settings are in. Each one can be put back under All settings.');
   }
 
-  (String, VoidCallback) get _toServer => _slicer.serverProblem?.code == kNoServer ? ('Server settings', _openServer) : ('Try the server', _start);
+  (String, VoidCallback) get _toServer => _slicer.serverProblem?.code == kNoServer ? ('Server settings', _openServer) : ('Try the server', _tryServer);
 
   /// The server has gone in the middle: it is offered, and never done by itself.
   bool _deviceInstead(SlicerApiException problem) => _slicer.offersDevice && kServerGone.contains(problem.code);

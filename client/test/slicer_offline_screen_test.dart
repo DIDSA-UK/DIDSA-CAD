@@ -1,8 +1,9 @@
 // The slicer screen without a server: what it says it is, what it offers, and the way from opening a part to saving its file.
-import 'dart:async';
 import 'dart:io';
 
 import 'package:didsa_cad_client/layout/layout_mode.dart';
+import 'package:didsa_cad_client/slicer/incoming.dart';
+import 'package:didsa_cad_client/slicer/my_profiles.dart';
 import 'package:didsa_cad_client/slicer/offline/offline_api.dart';
 import 'package:didsa_cad_client/slicer/offline/offline_profiles.dart';
 import 'package:didsa_cad_client/slicer/slicer_controller.dart';
@@ -47,7 +48,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
   }
 
-  Future<void> show(WidgetTester tester, {Size size = _phone, double text = 1, bool connected = false, Map<String, Object> remembered = const {}}) async {
+  Future<void> show(WidgetTester tester, {Size size = _phone, double text = 1, bool connected = false, Map<String, Object> remembered = const {}, SlicerIncoming? incoming}) async {
     await tester.binding.setSurfaceSize(size);
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await useFakeServer(connected: connected, remembered: remembered);
@@ -65,6 +66,7 @@ void main() {
       ),
       home: SlicerScreen(
         controller: slicer,
+        incoming: incoming,
         httpClient: server.client,
         saveFile: keep,
         shareFile: keep,
@@ -217,6 +219,21 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('a part sent here waits for a printer, also when that is one of their own', (tester) async {
+    final file = File('${folder.path}/sent.stl')..writeAsBytesSync(boxStl(30, 20, 10));
+    await show(tester, remembered: {'slicer_choice': '{"printer":"round","printer_name":"Acme Disc"}'}, incoming: IncomingFile(path: file.path, name: 'sent.stl', extension: 'stl'));
+    await tester.runAsync(() => slicer.keepMine(MyPrinter(id: 'my-1', name: 'Mine at home', base: kOfflineEnder, confirmed: true, numbers: const {
+          'width_mm': 180, 'depth_mm': 180, 'height_mm': 150, 'nozzle_mm': 0.4, 'max_nozzle_c': 240, 'max_bed_c': 80, 'max_speed_mm_s': 100, 'max_acceleration_mm_s2': 800, //
+        })));
+    expect(slicer.parts, isEmpty);
+    await tap(tester, key('slicer-choose'));
+    await tap(tester, key('picker-own'));
+    await tap(tester, key('mine-my-1'));
+    await until(tester, () => slicer.parts.isNotEmpty);
+    expect((slicer.printer!.id, slicer.parts.single.name), ('my-1', 'sent.stl'));
+    await close(tester);
+  });
+
   testWidgets('a server that fails is named, and is taken when it answers and the user says so', (tester) async {
     lose();
     await show(tester, connected: true);
@@ -225,7 +242,7 @@ void main() {
     await open(tester);
     await until(tester, () => slicer.canSave);
     server.instead.clear();
-    unawaited(slicer.lookForServer());
+    await tap(tester, find.descendant(of: key('no-server-now'), matching: find.text('Try the server')));
     await until(tester, () => slicer.serverIsBack);
     expect((slicer.canSave, title(tester)), (true, 'Offline slicer'));
     await tap(tester, find.descendant(of: key('server-is-back'), matching: find.text('Use the full slicer')));

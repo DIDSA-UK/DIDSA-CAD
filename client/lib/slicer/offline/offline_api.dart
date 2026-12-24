@@ -11,7 +11,7 @@ import '../design_link.dart';
 import '../my_profiles.dart';
 import '../slice_runner.dart' show SliceStopped;
 import '../slicer_api.dart';
-import '../slicer_files.dart' show kSlicerFolder;
+import '../slicer_files.dart' show kSlicerFolder, slicerFoldersInUse;
 import 'offline_profiles.dart';
 import 'offline_slicer.dart';
 
@@ -203,7 +203,14 @@ class OfflineSlicerApi implements SlicerApi {
         _ => SlicerApiException('slicer_failed'),
       };
 
-  Future<Directory> _ourFolder() => _folder ??= _temporaryFolder().then((folder) => folder.createTemp(kSlicerFolder));
+  Future<Directory> _ourFolder() async {
+    final folder = await (_folder ??= _temporaryFolder().then((folder) => folder.createTemp(kSlicerFolder)).then((folder) {
+      slicerFoldersInUse.add(folder.path);
+      return folder;
+    }));
+    // The system may clear its temporary files while the app is open.
+    return folder.create(recursive: true);
+  }
 
   static void _drop(File? file) => unawaited(file?.delete().then((_) {}, onError: (_) {}));
 
@@ -231,6 +238,8 @@ class OfflineSlicerApi implements SlicerApi {
   Future<void> fetchGcode(String jobId, File into, {required int expectedBytes}) async {
     final file = _job(jobId).file;
     if (file == null) throw SlicerApiException('not_ready');
+    // Slice is the way on then, not Save.
+    if (!await file.exists()) throw SlicerApiException('unknown_job', message: 'This slice is no longer there. Slice it again.');
     try {
       await file.copy(into.path);
       if (await into.length() != expectedBytes) throw SlicerApiException(kShortFile, message: 'The file is not complete, so it was not kept. Slice it again.');
@@ -262,6 +271,10 @@ class OfflineSlicerApi implements SlicerApi {
       job.run.stop();
     }
     _jobs.clear();
-    unawaited(_run.whenComplete(() async => (await _folder)?.delete(recursive: true)).then((_) {}, onError: (_) {}));
+    unawaited(_run.whenComplete(() async {
+      final folder = await _folder;
+      slicerFoldersInUse.remove(folder?.path);
+      await folder?.delete(recursive: true);
+    }).then((_) {}, onError: (_) {}));
   }
 }

@@ -202,6 +202,8 @@ out lumpy in the first print; damp filament or this speed, not known which.
 - **Slicing ahead** without a server is only the stop chosen; on a PC on mains power (`mains_power.dart`), and when it was quick, the others too.
 - **Ask an AI is shown offline:** it needed nothing of its own. `checkSettings` refuses a setting the engine does not have.
 - **Not there without a server:** parts straight from a design, Best way up, the printer code to look at.
+- **`lookForServer()` or `start()`:** the first only asks, and says `serverIsBack` when something is sliced or being sliced here. The second changes over, so only a button that says so may call it.
+- **Seen in CI, not from F2:** the sealed-page test can fail to *begin* on Windows, when the number of its TCP port is reserved there for datagrams ("Failed to create datagram socket"). Run the job again; better, let it pick another number.
 
 **Ready-made pieces:** `backend/tests/data/slicer/bracket.stl` is the test bracket (60 x 40 x 40 mm, 1,070 triangles, has an overhang). `backend/install_orca.sh` installs Orca on an Ubuntu 24.04 cloud session. Supports off: 1 h 38, 15.2 g.
 Supports on: 2 h 40, 19.3 g.
