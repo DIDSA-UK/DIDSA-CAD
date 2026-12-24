@@ -379,7 +379,7 @@ class SlicerController extends ChangeNotifier {
     final turn = ++_setupTurn, before = stage, from = device ? _device! : _server;
     // Back at the server with nothing on the plate: as the user left it there, and not as it was without it.
     final afresh = _setup != null && _setupOfDevice && !device && printer == null && !hasParts;
-    final settings = (changed: _changed, rung: _rung, priority: _priority);
+    final settings = (changed: _changed, elsewhere: _elsewhere, rung: _rung, priority: _priority);
     stage = SlicerStage.loading;
     setupProblem = null;
     _notify();
@@ -436,6 +436,7 @@ class SlicerController extends ChangeNotifier {
       // A printer or filament of the user's own that this server cannot take: the one it is based on comes nearest.
       final from = _hasPrinter(saved.printer) ? saved.printer : there(myPrinter?.base), known = from != null;
       _changed = known ? Map.of(saved.changed) : {};
+      _elsewhere = {};
       _rung = known ? saved.rung.clamp(kSlowestRung, kFastestRung) : 0;
       _priority = _priorityNamed(saved.matters);
       var wanted = (printer: from ?? printers.first.id, filament: _features.contains(kOwnProfilesFeature) ? saved.filament : myFilament?.base ?? saved.filament, quality: known ? saved.quality : null);
@@ -465,6 +466,7 @@ class SlicerController extends ChangeNotifier {
       // What is still there was set up without the server, and gets its own settings back.
       if (afresh) {
         _changed = settings.changed;
+        _elsewhere = settings.elsewhere;
         _rung = settings.rung;
         _priority = settings.priority;
       }
@@ -504,6 +506,7 @@ class SlicerController extends ChangeNotifier {
       final chosen = printer ?? (known ? saved.printer! : printers.first.id);
       final asSaved = known && chosen == saved.printer;
       _changed = asSaved ? Map.of(saved.changed) : {};
+      _elsewhere = {};
       _rung = asSaved ? saved.rung.clamp(kSlowestRung, kFastestRung) : 0;
       _priority = _priorityNamed(saved.matters);
       done = await _choose((printer: chosen, filament: saved.filament, quality: asSaved ? saved.quality : null));
@@ -564,7 +567,8 @@ class SlicerController extends ChangeNotifier {
       final usual = all.settings[name], offered = all.more[name];
       final String instead;
       if (usual == null && (offered == null || !offered.takes(value))) {
-        instead = kNotOffline[name] ?? 'It can\'t be set to that here.';
+        final back = offered == null && _staysWithPrint(name) ? ' What you set comes back when you slice on the server again.' : '';
+        instead = '${kNotOffline[name] ?? 'It can\'t be set to that here.'}$back';
       } else if ((_goesWithFilament(name) || _goesWithQuality(name)) && (usual ?? offered!.value) != value) {
         instead = 'It goes back to what is usual for the new printer.';
       } else {
@@ -827,6 +831,12 @@ class SlicerController extends ChangeNotifier {
   /// What the user set by hand. One that the time slider moves ([kLadderSettings]) is locked by being here, also at its usual value.
   Map<String, Object> _changed = {};
 
+  /// Set by hand for this print, but the slicer in use has no such setting. They are used again as soon as one has.
+  Map<String, Object> _elsewhere = {};
+
+  /// Whether a setting that the slicer lacks is worth keeping: one for a filament or a quality would go with a change of printer anyway.
+  static bool _staysWithPrint(String name) => aboutSetting(name)?.chosenFor == SettingFor.part;
+
   /// Every setting as it will be sent: the profile's, what the slider makes of them, and what was set by hand.
   Map<String, Object> get settings => _settingsAt(_stop);
   Map<String, Object> _settingsAt(LadderStop? stop) => {...?_setup?.defaults.settings, ...?stop?.settings, ..._changed};
@@ -1072,12 +1082,18 @@ class SlicerController extends ChangeNotifier {
       _changed.removeWhere((name, _) => _goesWithQuality(name));
       _rung = 0;
     }
+    bool has(String name) => now.defaults.settings.containsKey(name) || now.defaults.more.containsKey(name);
+    for (final name in _elsewhere.keys.where(has).toList()) {
+      final value = _elsewhere.remove(name)!;
+      _changed.putIfAbsent(name, () => value);
+    }
     // Also anything an older or newer app saved that this server does not have.
     final gone = <String>[];
     _changed.removeWhere((name, value) {
       final usual = now.defaults.settings[name], offered = now.defaults.more[name];
       if (usual == null && (offered == null || !offered.takes(value))) {
         gone.add(name);
+        if (!has(name) && _staysWithPrint(name)) _elsewhere[name] = value;
         return true;
       }
       return (usual ?? offered!.value) == value && !_keepsUsual(name);
@@ -1535,6 +1551,11 @@ class SlicerController extends ChangeNotifier {
     return work;
   }
 
+  /// For an object in pieces, where the slicer can be told: whether they stay apart is the user's choice.
+  String get _aboutGaps => offeredFor(kClosedGap) == null
+      ? ''
+      : ' Narrow gaps between them are filled when slicing: "${aboutSetting(kClosedGap)!.label}" in All settings, now ${formatNumber(number(kClosedGap))} mm, says how narrow.';
+
   /// What must have ended before the connection is closed, or the server goes on working for nobody. All of it ends soon after [dispose].
   final Set<Future<void>> _ending = {};
 
@@ -1559,7 +1580,7 @@ class SlicerController extends ChangeNotifier {
       }
       return (
         model: model..modelId = whole.modelId,
-        pieces: made.pieces > 1 ? '$name is in ${made.pieces} pieces that do not touch each other. Each has to stand on the plate or on supports.' : null,
+        pieces: made.pieces > 1 ? '$name is in ${made.pieces} pieces that do not touch each other. Each has to stand on the plate or on supports.$_aboutGaps' : null,
       );
     } finally {
       if (!ended) _beforeLeaving(on.deleteFile(joining));
@@ -3129,6 +3150,7 @@ class SlicerController extends ChangeNotifier {
         quality: setup.quality,
         defaults: setup.defaults,
         changed: Map.of(_changed),
+        elsewhere: Map.of(_elsewhere),
         rung: _rung,
         matters: _priority.name,
       ),
@@ -3205,6 +3227,7 @@ class SlicerController extends ChangeNotifier {
   Future<bool> newPrint() async {
     if (!canChangePrint || !await _keep() || _disposed || !canChangePrint) return false;
     _clear();
+    _elsewhere = {};
     partsNotice = null;
     // The new one has the same printer.
     _noticeWithoutPrint();
@@ -3338,6 +3361,7 @@ class SlicerController extends ChangeNotifier {
 
   void _useSettings(SavedSetup saved) {
     _changed = Map.of(saved.changed);
+    _elsewhere = Map.of(saved.elsewhere);
     _rung = saved.rung.clamp(kSlowestRung, kFastestRung);
     _priority = _priorityNamed(saved.matters);
   }

@@ -28,12 +28,16 @@ enum SettingFor { part, quality, filament }
 typedef SettingWord = ({String value, String label, String help});
 
 class SettingAbout {
-  const SettingAbout(this.name, this.label, this.group, this.help, {this.unit = '', this.whole = false, this.words = const [], this.follows, this.chosenFor = SettingFor.part, this.also = ''});
+  const SettingAbout(this.name, this.label, this.group, this.help, {this.unit = '', this.whole = false, this.words = const [], this.follows, this.chosenFor = SettingFor.part, this.also = '', this.detail = ''});
 
   final String name;
   final String label;
   final SettingGroup group;
   final String help;
+
+  /// What else to know, where there is room for it: when it is being set, and for an AI.
+  final String detail;
+  String get helpInFull => [help, detail].where((text) => text.isNotEmpty).join(' ');
   final String unit;
   final bool whole;
 
@@ -52,6 +56,9 @@ const String _mm = 'mm', _speed = 'mm/s', _accel = 'mm/s²';
 const SettingFor _quality = SettingFor.quality, _filament = SettingFor.filament;
 
 const List<SettingWord> _offOn = [(value: 'off', label: 'Off', help: ''), (value: 'on', label: 'On', help: '')];
+
+/// How wide a gap may be and still be filled. The notice about an object in pieces names it.
+const String kClosedGap = 'closed_gap_mm';
 
 const List<SettingAbout> kSettingTable = [
   // Layers
@@ -105,6 +112,17 @@ const List<SettingAbout> kSettingTable = [
   // Fit and size
   SettingAbout('hole_size_mm', 'Hole size', SettingGroup.size, 'Printed holes come out a little small. 0.2 makes every upright hole 0.2 mm wider across; a minus makes it narrower.', unit: _mm, also: 'tolerance clearance fit compensation screw'),
   SettingAbout('outer_size_mm', 'Outside size', SettingGroup.size, 'Makes the outside this much wider across, or narrower with a minus.', unit: _mm, also: 'tolerance fit compensation'),
+  SettingAbout(
+    kClosedGap,
+    'Close gaps up to',
+    SettingGroup.size,
+    'Gaps between walls that are narrower than this are filled, on the whole plate. More joins parts that are a little apart, but also fills narrow slots, small holes and engraved letters. 0 keeps the gaps of the design.',
+    unit: _mm,
+    also: 'clearance tolerance fuse join closing radius hinge moving engraving',
+    detail: 'It works sideways: whether a gap above another part stays open depends on the layer height. '
+        'A larger outside size, or a rim under the first layer, can still join parts. '
+        'An open gap is no promise that parts will move, because plastic spreads: about 0.3 mm all round is usual, and some printers need more.',
+  ),
   SettingAbout('first_layer_shrink_mm', 'Draw in the first layer', SettingGroup.size, 'The first layer is pressed flat and spreads. This draws it in by so much on each side.', unit: _mm, also: "elephant's foot"),
   // Speed
   SettingAbout(SettingName.speed, 'Speed', SettingGroup.speed, 'How fast the inside is printed. The walls and the top go slower, in proportion.', unit: _speed, chosenFor: _quality),
