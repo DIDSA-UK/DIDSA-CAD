@@ -24,6 +24,7 @@ on:
       - "client/android/**"
       - "tools/offline_engine/**"
       - ".github/workflows/client-offline-slicer.yml"
+      - ".github/*android*.sh"
   pull_request:
     paths: *paths
   workflow_dispatch: {}
@@ -137,6 +138,6 @@ jobs:
           disable-animations: true
           working-directory: client
           script: |
-            adb logcat -G 16M
-            timeout 720 flutter test integration_test/offline_engine_test.dart -d emulator-5554 || sh ../.github/why_the_app_died.sh
-            timeout 480 flutter test integration_test/offline_app_test.dart -d emulator-5554 || sh ../.github/why_the_app_died.sh
+            sh ../.github/quiet_android_emulator.sh
+            timeout 720 flutter test integration_test/offline_engine_test.dart -d emulator-5554 || sh ../.github/android_test_log.sh
+            timeout 480 flutter test integration_test/offline_app_test.dart -d emulator-5554 || sh ../.github/android_test_log.sh
