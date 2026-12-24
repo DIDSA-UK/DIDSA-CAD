@@ -1176,7 +1176,7 @@ What needs the owner goes in the list below and stops nothing else. The manager 
 
 **Next, in this order**
 
-**The plan is closed, 24 Dec 2026.** The hourly check is deleted. Since then the owner has begun to test, and **S1**, STEP, IGES and `.didsa` files, came from that (its brief is above; merged as #537), and so did **S2**, an assembly as one object (merged as #542), and **S3**, gaps to close (in flight). What is left is the owner's: "For the owner to check" and the questions below. Whoever takes up what they report starts there, and with "Left for later" in `roadmap.md`.
+**The plan is closed, 24 Dec 2026.** The hourly check is deleted. Since then the owner has begun to test, and **S1**, STEP, IGES and `.didsa` files, came from that (its brief is above; merged as #537), and so did **S2**, an assembly as one object (merged as #542), and **S3**, gaps to close (merged as #547). What is left is the owner's: "For the owner to check" and the questions below. Whoever takes up what they report starts there, and with "Left for later" in `roadmap.md`.
 
 **Left by earlier reviews, small:** shading overhangs, turning the view when a warning is tapped and recent files under Add part are not built; a full queue is shown as a refusal when Slice is tapped; no Update after reopening for a single file on a phone, or for a part sent before the design's first save; two desktop windows on one server project can overwrite each other's
 unsent record; the headset's folder of local copies (roadmap); ports 8100, 8200 and 8300 stay open until the owner's devices have moved (OS-3).
@@ -1294,6 +1294,9 @@ In the order that finds the most first. Stop at anything that looks wrong and sa
 
 **11a. One object.** The same with an assembly of a few parts: tick them, choose **One object**, slice. Then move one of them in the design, and go back to the plate.
 *Should happen:* one part as tall as the assembly, with a warning if something in it hangs in the air; "Newer version" after the move, and **Update** swaps it. Tell us how long the Pi takes to join them.
+
+**11b. Close gaps up to,** in All settings, with a server: two parts about 0.2 mm apart, sent as **One object**. Slice with it at 0, then at 0.3.
+*Should happen:* at 0 the layers show two parts with a gap, at 0.3 one. Whether an open gap still moves once printed, only a print can tell.
 
 **12. Ask an AI,** with your own AI: in the slicer, **Ask an AI**, "strong, looks don't matter".
 *Should happen:* you see everything before it goes. The answer is a list, "from, to, why", tried in a slice before you accept it. If the app refuses the answer, send us what it said.
