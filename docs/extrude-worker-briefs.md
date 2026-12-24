@@ -10,9 +10,9 @@ Written 24 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/extrud
 |---|---|---|---|---|---|---|
 | **A** | Backend: open walls, direction, thin Sweep, Revolve's spline fix | Strongest, high | Kernel geometry with known traps; one rule shared by three tools | DIDSA-CAD | Documents merged | Merged, PR #539 |
 | **B** | Backend: through all, up to face, curved included | Strongest, high | Kernel geometry, saved files, and a test gate | DIDSA-CAD | A merged | Merged, PR #541 |
-| **C** | Flutter: Extrude and Sweep panels, picking, two small fixes | Strongest, high | A new pick inside `part_screen.dart` | DIDSA-CAD | B merged | PR #546 open |
-| **D** | AI modelling: thin, draft, through all, direction | Mid-tier, high | The backend's answer is settled; the plan format follows it | DIDSA-CAD | B merged | PR #544 open |
-| **E** | VR: the same, and profile picking | Mid-tier, high | The backend's answer is settled | DIDSA-VR (DIDSA-CAD to run the backend) | B merged | Not started |
+| **C** | Flutter: Extrude and Sweep panels, picking, two small fixes | Strongest, high | A new pick inside `part_screen.dart` | DIDSA-CAD | B merged | Merged, PR #546 |
+| **D** | AI modelling: thin, draft, through all, direction | Mid-tier, high | The backend's answer is settled; the plan format follows it | DIDSA-CAD | B merged | Merged, PR #544 |
+| **E** | VR: the same, and profile picking | Mid-tier, high | The backend's answer is settled | DIDSA-VR (DIDSA-CAD to run the backend) | B merged | Merged, DIDSA-VR PR #137 |
 
 C, D and E can run side by side. C does not touch `client/lib/ai/`; D does not touch `part_screen.dart` or any panel. Both add to `document_api_client.dart`: **C owns the new parameters; if D merges first, D adds only what it needs, with the
 names below, and C keeps them.**
@@ -245,6 +245,12 @@ Cancel restores what was there; a server without the new features shows today's 
 
 - **24 Dec 2026, the owner, later:** the manager may merge this feature's PRs, after the checks in section 5 of the method. Workers still do not merge. P1 (Side 1 is the left of the line as drawn) and P5 (thickness measured in the sketch)
   are accepted. The owner wants the wall centred on the sketch as a choice: that is **Both sides** (`symmetric`, half each side), and every app must offer it.
+- **24 Dec 2026, manager 1, all built:** C (#546), D (#544) and E (DIDSA-VR #137) checked and merged. Next: the whole-plan review (section 7) in a fresh session, then one session for its fixes. For that review:
+  - Not reviewed by anyone after they were written: the last fix commits of A (after its second review), C (`588b468`) and E (`e7ab0b2`).
+  - **Known gap:** the scope (section 1, item 3) says a direction is an edge, a sketch line or an axis. The phone offers only the normal and X, Y, Z, because brief C pointed at `surface_panel.dart`, which has the same limit. The server and VR can do more.
+    The owner is asked whether to add the pick on the phone.
+  - Older than this plan, found on the way: in VR `activating_edit` is never set, so a Build-row Edit of an Extrude or Sweep also starts picking a sketch (needs its own change); a thin inward Revolve of a circle by more than its radius looks wrong.
+  - The owner has been given C's list to try on a phone and E's for the headset. Nothing has been reported back yet.
 - **24 Dec 2026, manager 1, later:** A (#539) and B (#541) checked and merged. B's gate passed and no curved kind is left out. C, D and E are started side by side. Next: check and merge them, then the whole-plan review by a fresh manager.
   The scope's checks for the owner gain two on the Pi: the 80 MB helper process, and how long up to a face takes.
 - **24 Dec 2026, manager 1:** plan checked. Every file, symbol, route and test named in A to E exists. Corrected: which way an open chain runs (Side 1), negative thickness, where references are followed, the trial environment. These fixes
