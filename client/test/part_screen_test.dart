@@ -6325,7 +6325,7 @@ void main() {
       seedFeatures: [
         {'type': 'sketch', 'id': 'feature-1', 'sketch_id': 'sketch-1', 'locked': false},
       ],
-    );
+    )..healthFeatures = const ['extrude.open_wall'];
     final documentApi = DocumentApiClient(httpClient: MockClient((request) async => backend.handle(request)));
     final sketchBackend = _FakeSketchBackend(profileStatus: 'no_loop', openChain: true);
     await tester.pumpWidget(
@@ -6376,8 +6376,9 @@ void main() {
       WidgetTester tester, {
       List<Map<String, dynamic>> features = const [sketch],
       _FakeSketchBackend? sketchBackend,
-      List<String>? healthFeatures,
+      List<String>? healthFeatures = const ['extrude.open_wall', 'extrude.direction', 'extrude.end_conditions', 'sweep.thin'],
       double faceAt = 20,
+      Future<void> Function(http.Request request)? around,
     }) async {
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(1000, 1600);
@@ -6391,7 +6392,11 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: PartScreen(
-            documentApi: DocumentApiClient(httpClient: MockClient((request) async => backend.handle(request))),
+            documentApi: DocumentApiClient(httpClient: MockClient((request) async {
+              final answer = backend.handle(request);
+              if (around != null) await around(request);
+              return answer;
+            })),
             sketchApiFactory: () => SketchApiClient(httpClient: MockClient((r) async => sketches.handle(r))),
           ),
         ),
@@ -6691,6 +6696,106 @@ void main() {
       }
     });
 
+    testWidgets('no answer about what the server can do: nothing new is offered until it says so', (tester) async {
+      final backend = await open(tester, healthFeatures: null, sketchBackend: openLine());
+      await openMenu(tester);
+      expect(tester.widget<ListTile>(find.widgetWithText(ListTile, 'Extrude')).enabled, isFalse);
+      Navigator.of(tester.element(find.widgetWithText(ListTile, 'Extrude'))).pop();
+      await settle(tester);
+      await settle(tester);
+      backend.healthFeatures = const ['extrude.open_wall', 'extrude.end_conditions'];
+      if (find.byTooltip('More actions').evaluate().isEmpty) await tester.longPress(find.text('Sketch 1'));
+      await settle(tester);
+      await tester.tap(find.byTooltip('More actions'));
+      await settle(tester);
+      await tester.tap(find.widgetWithText(ListTile, 'Extrude'));
+      await _pumpUntil(tester, () => panel.evaluate().isNotEmpty);
+      expectWall(tester);
+      expect(key('extrude-end-type'), findsOneWidget);
+      await preview(tester);
+    });
+
+    testWidgets("a picker that checks nothing does not show another one's failed check", (tester) async {
+      final backend = await open(tester);
+      sketches.profileFails = true;
+      await tapStartCommand(tester, 'Extrude');
+      await _pumpUntil(tester, () => key('tree-picker-retry').evaluate().isNotEmpty);
+      await tester.tap(key('tree-picker-cancel'));
+      await settle(tester);
+      expect(backend.extrudeRequests, isEmpty);
+      await tapStartCommand(tester, 'Extrude Surface');
+      await settle(tester);
+      expect(key('tree-picker-banner'), findsOneWidget);
+      expect(key('tree-picker-retry'), findsNothing);
+    });
+
+    testWidgets('Cancel, or a refused Confirm, during the pick brings the Part back with its Extrude', (tester) async {
+      final backend = await open(tester, features: [box, sketch, stored]);
+      Future<void> startPick() async {
+        await tapQuickButton(tester, 'quick-tree-fab');
+        await settle(tester);
+        await _editFromTree(tester, 'Extrude 1');
+        await _pumpUntil(tester, () => panel.evaluate().isNotEmpty);
+        await preview(tester);
+        await tapIn(tester, key('extrude-end-pick'));
+        expect(backend.meshExcludedIds.last, contains('feature-2'));
+      }
+
+      await startPick();
+      backend.extrudeRefusal = {'type': 'up_to_face_misses'};
+      await confirm(tester);
+      expect(panel, findsOneWidget);
+      expect(find.textContaining('That face does not cover'), findsWidgets);
+      expect(backend.meshExcludedIds.last, isNot(contains('feature-2')));
+      backend.extrudeRefusal = null;
+      await tapIn(tester, key('extrude-end-pick'));
+      expect(backend.meshExcludedIds.last, contains('feature-2'));
+      await tapIn(tester, find.widgetWithText(TextButton, 'Cancel'));
+      await settle(tester);
+      expect(panel, findsNothing);
+      expect(backend.meshExcludedIds.last, isNot(contains('feature-2')));
+    });
+
+    testWidgets('a tap before the Part is shown without this Extrude picks nothing', (tester) async {
+      Completer<void>? gate;
+      final backend = await open(tester, features: [box, sketch], around: (request) async {
+        if (request.url.path.endsWith('/mesh')) await gate?.future;
+      });
+      await openExtrude(tester);
+      await preview(tester);
+      gate = Completer<void>();
+      await tapIn(tester, find.text('Up to face'));
+      await _tapFace(tester, 'feature-9', 0);
+      await settle(tester);
+      expect(shown(tester).endSummary, isNull);
+      expect(shown(tester).endPicking, isTrue);
+      gate.complete();
+      gate = null;
+      await settle(tester);
+      await _tapFace(tester, 'feature-9', 0);
+      await _pumpUntil(tester, () => !shown(tester).endPicking);
+      await preview(tester);
+      expect(backend.extrudeRequests.last.body['end_type'], 'up_to_face');
+    });
+
+    testWidgets('Back while a Confirm is out does not delete the Extrude', (tester) async {
+      Completer<void>? gate;
+      final backend = await open(tester, around: (request) async {
+        if (request.url.path.endsWith('/mesh')) await gate?.future;
+      });
+      await openExtrude(tester);
+      await preview(tester);
+      gate = Completer<void>();
+      await tapIn(tester, find.widgetWithText(FilledButton, 'Confirm'));
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      gate.complete();
+      await settle(tester);
+      await settle(tester);
+      expect(panel, findsNothing);
+      expect(backend.features.where((f) => f['type'] == 'extrude'), hasLength(1));
+    });
+
     testWidgets('a refusal is said in words, and the panel stays to put it right', (tester) async {
       final backend = await open(tester);
       await openExtrude(tester);
@@ -6824,7 +6929,7 @@ void main() {
       await tester.pump();
 
       expect(bannerKey, findsOneWidget);
-      expect(find.text('No sketch with a closed profile or an open line in this part'), findsOneWidget);
+      expect(find.text('No sketch with a closed profile in this part'), findsOneWidget);
       expect(find.text('Select a sketch to extrude'), findsNothing);
       expect(newSketchKey, findsOneWidget);
       expect(cancelKey, findsOneWidget);
@@ -6833,11 +6938,11 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
       expect(bannerKey, findsNothing);
-      expect(find.text('No sketch with a closed profile or an open line in this part'), findsNothing);
+      expect(find.text('No sketch with a closed profile in this part'), findsNothing);
       // The picker is gone: Extrude starts it afresh.
       await tapAddFeatureExtrude(tester);
       await tester.pump();
-      expect(find.text('No sketch with a closed profile or an open line in this part'), findsOneWidget);
+      expect(find.text('No sketch with a closed profile in this part'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -6875,12 +6980,12 @@ void main() {
       await tester.pump();
       // The eligible set is empty while the check runs: that is not "none".
       expect(find.text('Select a sketch to extrude'), findsOneWidget);
-      expect(find.text('No sketch with a closed profile or an open line in this part'), findsNothing);
+      expect(find.text('No sketch with a closed profile in this part'), findsNothing);
       expect(cancelKey, findsOneWidget, reason: 'Cancel is there for every picker, at once');
       expect(newSketchKey, findsNothing);
 
       gate.complete();
-      await _pumpUntil(tester, () => find.text('No sketch with a closed profile or an open line in this part').evaluate().isNotEmpty);
+      await _pumpUntil(tester, () => find.text('No sketch with a closed profile in this part').evaluate().isNotEmpty);
       expect(newSketchKey, findsOneWidget);
       expect(tester.takeException(), isNull);
     });
@@ -7018,7 +7123,7 @@ void main() {
 
       await tapAddFeatureExtrude(tester);
       // E3: the fake's check answers at once: no sketch has a closed profile, so the banner says so.
-      expect(find.text('No sketch with a closed profile or an open line in this part'), findsOneWidget);
+      expect(find.text('No sketch with a closed profile in this part'), findsOneWidget);
 
       await tester.tap(find.text('Sketch 1'));
       await tester.pump();
@@ -7026,10 +7131,10 @@ void main() {
 
       // P2: the picker is a rule of the tree's model: an ineligible sketch is locked and the banner says why (it was a SnackBar).
       expect(find.byKey(const ValueKey('tree-picker-reason')), findsOneWidget);
-      expect(find.text('Pick a sketch with a closed profile or an open line'), findsOneWidget);
+      expect(find.text('Pick a sketch with a closed profile'), findsOneWidget);
       // Still in picker mode - the banner is still up and no Extrude panel
       // opened. E3: the check has answered and no sketch is eligible, so the banner says so (with New sketch and Cancel).
-      expect(find.text('No sketch with a closed profile or an open line in this part'), findsOneWidget);
+      expect(find.text('No sketch with a closed profile in this part'), findsOneWidget);
       expect(find.byKey(const ValueKey('tree-picker-cancel')), findsOneWidget);
       expect(find.text('Confirm'), findsNothing);
       expect(backend.features.where((f) => f['type'] == 'extrude'), isEmpty);

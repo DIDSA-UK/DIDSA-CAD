@@ -1339,6 +1339,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// Tree's Bodies section can keep listing one; use [_visibleBodies], not
   /// this directly, for anything that actually renders/hit-tests geometry.
   List<BodyMeshDto> _bodies = [];
+
+  /// The features the server left out of the mesh [_bodies] came from.
+  Set<String> _bodiesWithout = const {};
   String? _selectedFeatureId;
 
   /// B3 revision: the Part's real, currently-computed *solid Body* ids,
@@ -9450,7 +9453,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _selectionFilterOverrides.push(_sweepSelectionFilter);
     });
     unawaited(_readEditedProfile(sketchFeature, () => _sweepSketchFeature, (profile) {
-      _sweepOpenProfile = profile.isOpenLineOnly && _serverOffers('sweep.thin');
+      _sweepOpenProfile = profile.isOpenLineOnly && _serverLists('sweep.thin');
     }));
     return true;
   }
@@ -9490,7 +9493,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     double? thickness,
     ThicknessDirection thicknessDirection,
   ) {
-    final thin = _serverOffers('sweep.thin');
+    final thin = _serverLists('sweep.thin');
     return withPlainExtrudeRefusals(() => _api.updateSweepFeature(
           _focusPartId,
           featureId,
@@ -9658,6 +9661,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _planeSelectionModeStack.pop();
       _pickableSweepSketchIds = {};
       _treeSketchPickerChecked = false;
+      _treeSketchCheckFailed = false;
       _sketchPickerCheck++;
     });
     _refreshPickableSweepSketchIds();
@@ -9679,7 +9683,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final reason = await _checkSweepEligibility(feature);
     if (!mounted || !_sweepSketchPickerActive) return;
     if (reason != null) {
-      _showSketchRefused(reason, takesOpenLine: _serverOffers('sweep.thin'));
+      _showSketchRefused(reason, takesOpenLine: _serverLists('sweep.thin'));
       return;
     }
     setState(() {
@@ -15262,12 +15266,13 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       unawaited(_refreshCoarseOverlay(_focusPartId, generation));
     }
 
+    final without = {..._rollbackExcludedFeatureIds};
     final List<BodyMeshDto> response;
     try {
       response = await _api.getPartMesh(
         partId,
         hiddenFeatureIds: _hiddenFeatureIds.toList(),
-        rollbackExcludedFeatureIds: _rollbackExcludedFeatureIds.toList(),
+        rollbackExcludedFeatureIds: without.toList(),
         meshQuality: _meshQuality,
       );
     } catch (_) {
@@ -15299,6 +15304,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final justGotFirstBody = _bodies.isEmpty && newBodies.isNotEmpty && !_hasAutoHiddenReferencePlanes;
     setState(() {
       _bodies = newBodies;
+      _bodiesWithout = without;
       _bodiesPartId = partId;
       // Full detail has now landed for every Body named here - drop its
       // coarse override too, unless its owning Feature is pinned (in which
@@ -18619,6 +18625,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _planeSelectionModeStack.pop();
       _pickableSketchIds = {};
       _treeSketchPickerChecked = false;
+      _treeSketchCheckFailed = false;
       _sketchPickerCheck++;
     });
     _refreshPickableSketchIds();
@@ -18647,7 +18654,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final reason = await _checkExtrudeEligibility(feature);
     if (!mounted || !_sketchPickerActive) return;
     if (reason != null) {
-      _showSketchRefused(reason, takesOpenLine: _serverOffers('extrude.open_wall'));
+      _showSketchRefused(reason, takesOpenLine: _serverLists('extrude.open_wall'));
       return;
     }
     setState(() {
@@ -18707,6 +18714,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       };
       // Every sketch can be picked: the set is the answer.
       _treeSketchPickerChecked = true;
+      _treeSketchCheckFailed = false;
       _sketchPickerCheck++;
     });
   }
@@ -18970,6 +18978,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _planeSelectionModeStack.pop();
       _pickableRevolveSketchIds = {};
       _treeSketchPickerChecked = false;
+      _treeSketchCheckFailed = false;
       _sketchPickerCheck++;
     });
     _refreshPickableRevolveSketchIds();
@@ -20516,8 +20525,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   }
 
   Future<bool> _serverDoes(String feature) async {
-    await _askApiFeatures();
-    return _serverOffers(feature);
+    await _askApiFeaturesAgain();
+    return _serverLists(feature);
   }
 
   /// The check an Extrude action requires - shared by every way in, so that
@@ -20665,7 +20674,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       );
     });
     unawaited(_readEditedProfile(sketchFeature, () => _extrudeSketchFeature, (profile) {
-      _extrudeOpenProfile = profile.isOpenLineOnly && _serverOffers('extrude.open_wall');
+      _extrudeOpenProfile = profile.isOpenLineOnly && _serverLists('extrude.open_wall');
     }));
     return true;
   }
@@ -20677,7 +20686,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final sketchId = sketchFeature.sketchId;
     if (sketchId == null) return;
     try {
-      final (profile, _) = await (_sketchApi.getProfile(sketchId), _askApiFeatures()).wait;
+      final (profile, _) = await (_sketchApi.getProfile(sketchId), _askApiFeaturesAgain()).wait;
       if (!mounted || editing()?.id != sketchFeature.id) return;
       setState(() {
         _openLineIgnored = profile.openChainIgnored;
@@ -20741,7 +20750,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     List<String> targetBodyIds,
     List<SketchEntityRefDto> profileRefs,
   ) {
-    final ends = _serverOffers('extrude.end_conditions');
+    final ends = _serverLists('extrude.end_conditions');
     return withPlainExtrudeRefusals(() => _api.updateExtrudeFeature(
           _focusPartId,
           featureId,
@@ -20757,7 +20766,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
           clearDraftAngle: true,
           draftOutward: values.draftOutward,
           directionRef: values.direction,
-          clearDirectionRef: _serverOffers('extrude.direction'),
+          clearDirectionRef: _serverLists('extrude.direction'),
           endType: ends ? values.endType.apiValue : null,
           endSide: ends ? values.endSide.apiValue : null,
           endRef: endRef,
@@ -20800,7 +20809,16 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         _leaveExtrudeEndPick();
       }
     });
-    if (previewId != null) unawaited(_runGuarded(_refreshMesh, marksDirty: false));
+    if (previewId == null) return;
+    unawaited(_runGuarded(() async {
+      try {
+        await _refreshMesh();
+      } on ApiException {
+        // The faces on screen stay the ones with this Extrude in the way: nothing can be picked from them.
+        if (picking && _extrudeEndPicking && mounted) setState(_leaveExtrudeEndPick);
+        rethrow;
+      }
+    }, marksDirty: false));
   }
 
   /// The end pick's own state undone, for a `setState` of whoever ends it.
@@ -20818,6 +20836,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         entity.kind != SelectionEntityKind.createPlane) {
       return;
     }
+    // Not from a mesh that still has this Extrude in it: its faces are numbered differently. The one without is on its way.
+    final previewId = _previewExtrudeFeatureId;
+    if (entity.kind == SelectionEntityKind.face && previewId != null && !_bodiesWithout.contains(previewId)) return;
     if (_refusedOtherOccurrencePick(entity, 'The face to stop at must be in this part')) return;
     final sketchFeature = _extrudeSketchFeature;
     if (sketchFeature == null) return;
@@ -20939,13 +20960,33 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// downstream Features are visible again with this edit's changes
   /// actually reflected in them.
   Future<void> _confirmExtrude() async {
+    if (_extrudeConfirming) return;
+    _extrudeConfirming = true;
+    try {
+      await _confirmExtrudeOnce();
+    } finally {
+      _extrudeConfirming = false;
+    }
+  }
+
+  /// A Confirm is out: Back and Cancel wait for it, or they would delete what it is keeping.
+  bool _extrudeConfirming = false;
+
+  Future<void> _confirmExtrudeOnce() async {
     _extrudeDebounce?.cancel();
     final sketchFeature = _extrudeSketchFeature;
     final wasEditing = _editingExtrudeFeatureId != null;
-    if (_extrudeEndPicking) setState(_leaveExtrudeEndPick);
+    final wasPicking = _extrudeEndPicking;
+    if (wasPicking) setState(_leaveExtrudeEndPick);
     var saved = false;
     await _runGuarded(() async {
-      await _saveExtrude();
+      try {
+        await _saveExtrude();
+      } on ApiException {
+        // The Part on screen is the one without this Extrude.
+        if (wasPicking) await _refreshMesh();
+        rethrow;
+      }
       saved = true;
       await _refreshMesh();
       await _refreshFeatures();
@@ -21017,6 +21058,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// prompt's own Confirm/Cancel requirement) for an edit session means the
   /// Feature ends up exactly as it was, not merely "not deleted".
   Future<void> _cancelExtrude() async {
+    if (_extrudeConfirming) return;
     _extrudeDebounce?.cancel();
     final part = _part;
     final sketchFeature = _extrudeSketchFeature;
@@ -21045,14 +21087,21 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (part != null && previewId != null) {
       if (wasEditing && editSnapshot != null) {
         await _runGuarded(() async {
-          await _patchExtrude(
-              previewId, editSnapshot.values, editSnapshot.endRef, editSnapshot.targetBodyIds, editSnapshot.profileRefs);
-          await _refreshFeatures();
+          try {
+            await _patchExtrude(
+                previewId, editSnapshot.values, editSnapshot.endRef, editSnapshot.targetBodyIds, editSnapshot.profileRefs);
+            await _refreshFeatures();
+          } finally {
+            // [_endRollback] fetches the mesh only when there is something to roll forward.
+            if (setEquals(_rollbackExcludedFeatureIds, _barExcluded)) await _refreshMesh();
+          }
         });
       } else {
         await _runGuarded(() async {
           await _api.deleteFeature(_focusPartId, previewId);
           if (meshBefore != null) {
+            // One that is still out (Back twice, quickly) was asked for while the preview was there.
+            _meshRefreshGeneration++;
             _bodies = meshBefore;
             await _refreshFeatures();
           } else {
@@ -21514,6 +21563,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _planeSelectionModeStack.pop();
       _pickablePlanarSurfaceSketchIds = {};
       _treeSketchPickerChecked = false;
+      _treeSketchCheckFailed = false;
       _sketchPickerCheck++;
     });
     _refreshPickablePlanarSurfaceSketchIds();
@@ -21774,6 +21824,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       };
       // Every sketch can be picked: the set is the answer.
       _treeSketchPickerChecked = true;
+      _treeSketchCheckFailed = false;
       _sketchPickerCheck++;
     });
   }
@@ -22082,6 +22133,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       };
       // Every sketch can be picked: the set is the answer.
       _treeSketchPickerChecked = true;
+      _treeSketchCheckFailed = false;
       _sketchPickerCheck++;
     });
   }
@@ -30076,13 +30128,28 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   // ----- Moves (D5, #16; spec section 16)
 
   /// `GET /health`'s `api_features`, read once per screen. When it could not be read nothing is claimed: things are offered, and a refusal
-  /// says why.
+  /// says why ([_serverLists] is for the ones that an older server does not refuse).
   Set<String>? _apiFeatureSet;
   Future<void>? _apiFeaturesAnswer;
 
   Future<void> _askApiFeatures() => _apiFeaturesAnswer ??= _api.apiFeatures().then((f) {
         if (mounted) setState(() => _apiFeatureSet = f);
       });
+
+  /// [_askApiFeatures], and once more when there was no answer the last time.
+  Future<void> _askApiFeaturesAgain() async {
+    await _askApiFeatures();
+    if (_apiFeatureSet != null || !mounted) return;
+    _apiFeaturesAnswer = null;
+    await _askApiFeatures();
+  }
+
+  /// Whether the server is known to do [feature]. For the fields that an older server drops without a word: a through-all cut would come out
+  /// as deep as the distance nobody sees.
+  bool _serverLists(String feature) {
+    unawaited(_askApiFeatures());
+    return _apiFeatureSet?.contains(feature) ?? false;
+  }
 
   /// Whether to offer what the server lists as [feature]: also while the list is not read, or could not be.
   bool _serverOffers(String feature) {
@@ -32665,7 +32732,11 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       return AssemblyPicker.sketch(
         eligibleSketchIds: _treePickableSketchIds,
         banner: _sketchPickerActive ? 'Select a sketch to extrude' : 'Select a sketch',
-        ineligibleReason: _sketchPickerActive ? 'Pick a sketch with a closed profile or an open line' : 'This sketch cannot be used here',
+        ineligibleReason: !_sketchPickerActive
+            ? 'This sketch cannot be used here'
+            : _treePickerTakesOpenLine
+                ? 'Pick a sketch with a closed profile or an open line'
+                : 'Pick a sketch with a closed profile',
       );
     }
     if (_treeFeaturePickerMode) {
@@ -32757,12 +32828,14 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (!_treeSketchPickerMode || !_treeSketchPickerChecked || _treePickableSketchIds.isNotEmpty) return null;
     if (_surfaceSketchPickerActive || _revolveSurfaceSketchPickerActive || _sweptSurfaceSketchPickerActive) return 'No sketch in this part';
     if (_treeSketchCheckFailed) return 'Could not check the sketches';
-    final takesOpenLine = _revolveSketchPickerActive ||
-        (_sketchPickerActive && _serverOffers('extrude.open_wall')) ||
-        (_sweepSketchPickerActive && _serverOffers('sweep.thin'));
-    if (takesOpenLine) return 'No sketch with a closed profile or an open line in this part';
+    if (_treePickerTakesOpenLine) return 'No sketch with a closed profile or an open line in this part';
     return 'No sketch with a closed profile in this part';
   }
+
+  bool get _treePickerTakesOpenLine =>
+      _revolveSketchPickerActive ||
+      (_sketchPickerActive && _serverLists('extrude.open_wall')) ||
+      (_sweepSketchPickerActive && _serverLists('sweep.thin'));
 
   /// E3: the picker banner's Cancel: backs out of the open picker, as Back and Esc do.
   void _treePickerCancel() {
@@ -34747,8 +34820,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                       initialEndType: _extrudeValues.endType,
                       endSide: _extrudeValues.endSide,
                       initialDirection: _extrudeValues.direction,
-                      offersEnds: _serverOffers('extrude.end_conditions'),
-                      offersDirection: _serverOffers('extrude.direction'),
+                      offersEnds: _serverLists('extrude.end_conditions'),
+                      offersDirection: _serverLists('extrude.direction'),
                       openProfile: _extrudeOpenProfile,
                       openLineIgnored: _openLineIgnored,
                       endSummary: _extrudeEndSummary,
@@ -35447,7 +35520,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                       initialMode: _sweepMode,
                       initialThickness: _sweepThickness,
                       initialThicknessDirection: _sweepThicknessDirection,
-                      offersThin: _serverOffers('sweep.thin'),
+                      offersThin: _serverLists('sweep.thin'),
                       openProfile: _sweepOpenProfile,
                       openLineIgnored: _openLineIgnored,
                       pathSegmentCount: _sweepPathRefs.length,

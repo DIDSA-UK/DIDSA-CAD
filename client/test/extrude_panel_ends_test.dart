@@ -217,6 +217,22 @@ void main() {
       expect(picking.last, isFalse);
     });
 
+    testWidgets('a look at Distance and back keeps the side of the picked face', (tester) async {
+      for (final typed in [null, '15']) {
+        await tester.pumpWidget(const SizedBox());
+        await pump(tester, start: 5, end: 15, endType: ExtrudeEnd.upToFace, endSide: ExtrudeSide.negative, endSummary: 'a face');
+        await tap(tester, find.text('Distance'));
+        expect((emitted.last.start, emitted.last.end), (-5.0, 5.0));
+        if (typed != null) {
+          await tester.enterText(find.widgetWithText(TextField, 'End distance'), typed);
+          await tester.pump();
+        }
+        await tap(tester, find.text('Up to face'));
+        expect(emitted.last.endSide, ExtrudeSide.negative);
+        if (typed == null) expect(emitted.last.start, 5.0);
+      }
+    });
+
     testWidgets('editing brings the end back', (tester) async {
       await pump(tester,
           type: ExtrudeType.cut, start: 3, end: 13, endType: ExtrudeEnd.throughAll, endSide: ExtrudeSide.both, direction: const AxisRefDto.fixed('x'));

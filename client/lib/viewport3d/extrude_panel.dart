@@ -255,6 +255,12 @@ class _ExtrudePanelState extends State<ExtrudePanel> {
   late ExtrudeEnd _endType;
   late ExtrudeSide _endSide;
 
+  /// The side of the picked face, kept while the Extrude ends at something else.
+  ExtrudeSide? _faceSide;
+
+  /// The start that the fields shown for a distance were worked out from, and what they were then: put back if they are still that.
+  ({double start, ExtrudeSide side, (double, double) fields})? _leftForDistance;
+
   /// The depth to go back to when [_endType] becomes a distance again.
   late double _depthWhenNotShown;
 
@@ -420,21 +426,38 @@ class _ExtrudePanelState extends State<ExtrudePanel> {
   /// gives the same depth on the same side.
   void _setEndType(ExtrudeEnd next) {
     final was = _endType;
+    if (was == ExtrudeEnd.upToFace) _faceSide = _endSide;
     if (was == ExtrudeEnd.distance && next != ExtrudeEnd.distance) {
       final (start, end) = _distancesValid ? _distances! : (0.0, _depthWhenNotShown);
       _depthWhenNotShown = end - start;
-      final backwards = !_symmetric && start + end < 0;
-      _endSide = backwards ? ExtrudeSide.negative : ExtrudeSide.positive;
-      _startController.text = _formatDistance(_symmetric ? 0 : (backwards ? end : start));
+      final left = _leftForDistance;
+      if (left != null && !_symmetric && left.fields == (start, end)) {
+        _endSide = left.side;
+        _startController.text = _formatDistance(left.start);
+      } else {
+        final backwards = !_symmetric && start + end < 0;
+        _endSide = backwards ? ExtrudeSide.negative : ExtrudeSide.positive;
+        _startController.text = _formatDistance(_symmetric ? 0 : (backwards ? end : start));
+      }
       _symmetric = false;
     } else if (was != ExtrudeEnd.distance && next == ExtrudeEnd.distance) {
       final start = double.tryParse(_startController.text) ?? 0;
       final backwards = _endSide == ExtrudeSide.negative;
       _startController.text = _formatDistance(backwards ? start - _depthWhenNotShown : start);
       _endController.text = _formatDistance(backwards ? start : start + _depthWhenNotShown);
+      _leftForDistance = (
+        start: start,
+        side: backwards ? ExtrudeSide.negative : ExtrudeSide.positive,
+        fields: (double.parse(_startController.text), double.parse(_endController.text)),
+      );
       _endSide = ExtrudeSide.positive;
-    } else if (next == ExtrudeEnd.upToFace && _endSide == ExtrudeSide.both) {
-      _endSide = ExtrudeSide.positive;
+    }
+    if (next == ExtrudeEnd.upToFace) {
+      if (widget.endSummary != null && _faceSide != null) {
+        _endSide = _faceSide!;
+      } else if (_endSide == ExtrudeSide.both) {
+        _endSide = ExtrudeSide.positive;
+      }
     }
     _endType = next;
   }
