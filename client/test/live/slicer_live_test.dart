@@ -4,7 +4,7 @@
 //   cd backend && CAD_API_KEY=key ORCA_SLICER_DIR=/opt/orca-slicer python -m uvicorn app.main:app --port 8123
 //   cd client && DIDSA_LIVE_SLICER=http://127.0.0.1:8123 DIDSA_LIVE_SLICER_KEY=key flutter test test/live/slicer_live_test.dart
 //
-// Skipped when DIDSA_LIVE_SLICER is not set. No CI job runs it: the backend image there is built without Orca for the client's jobs.
+// Skipped when DIDSA_LIVE_SLICER is not set. In CI: .github/workflows/client-slicer-live.yml.
 // A plain `test()` on purpose: the widget binding blocks real HTTP.
 import 'dart:convert';
 import 'dart:io';
@@ -382,7 +382,8 @@ void main() {
       final model = part.model.modelId!, order = SliceOrder(printer: ender.id, filament: slicer.filament!.own!.base, quality: has.defaultQuality, settings: const {}, items: [SliceItem(modelId: model, matrix: part.rows)]);
       final id = await slicer.api.addJob(order);
       var job = await slicer.api.job(id);
-      for (var i = 0; i < 100 && (job.state == SliceJobState.queued || job.state == SliceJobState.running); i++) {
+      final watch = Stopwatch()..start();
+      while (watch.elapsed < const Duration(minutes: 1) && (job.state == SliceJobState.queued || job.state == SliceJobState.running)) {
         await Future<void>.delayed(const Duration(milliseconds: 100));
         job = await slicer.api.job(id);
       }
@@ -400,6 +401,49 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 300));
       if (folder.existsSync()) folder.deleteSync(recursive: true);
     }
+  }, skip: _skip, timeout: const Timeout(Duration(minutes: 3)));
+
+  test("the app's limits for somebody's own printer and filament are the server's: each end is taken, and just past it is refused by both", () async {
+    SharedPreferences.setMockInitialValues({'server_url': _server!, 'api_key': _key});
+    await ApiConfig.load();
+    final api = SlicerApi();
+    final printers = await api.printers();
+    final ender = printers.firstWhere((p) => p.name == 'Creality Ender-3 V2 Neo 0.4 nozzle').id;
+    final filament = (await api.filaments(ender)).first.id, quality = (await api.printer(ender)).defaultQuality;
+    // Everything in the middle, and as hot as any printer may be, so that nothing but the number asked about can be refused.
+    final printer = <String, Object>{
+      'base': ender, 'shape': 'rectangle', 'zero': 'corner', 'confirmed': true, //
+      for (final MapEntry(:key, :value) in kMyPrinterRanges.entries) key: (value.low + value.high) / 2,
+      'nozzle_mm': 0.4, 'max_nozzle_c': kHardestNozzleC, 'max_bed_c': kHardestBedC,
+    };
+    Future<SlicerApiException?> refusal(Map<String, Object> printer, Map<String, Object> filament) async {
+      try {
+        await api.defaults(printer: printer, filament: filament, quality: quality);
+        return null;
+      } on SlicerApiException catch (e) {
+        return e;
+      }
+    }
+
+    expect(await refusal(printer, {'base': filament}), isNull);
+    final wrong = <String>[];
+    var asked = 0;
+    for (final (what, ranges) in [('printer', kMyPrinterRanges), ('filament', kMyFilamentRanges)]) {
+      for (final MapEntry(key: name, value: range) in ranges.entries) {
+        final past = kWholeNumbers.contains(name) ? 1.0 : 0.01;
+        for (final (value, taken) in [(range.low, true), (range.high, true), (range.low - past, false), (range.high + past, false)]) {
+          final no = await refusal(
+            what == 'printer' ? {...printer, name: value} : printer,
+            // Its lowest nozzle temperature may not be above its highest.
+            {'base': filament, if (name == 'nozzle_low_c') 'nozzle_high_c': kHardestNozzleC, if (what == 'filament') name: value},
+          );
+          asked++;
+          if (taken ? no?.field == '$what.$name' : no?.field != '$what.$name') wrong.add('$name $value: $no');
+        }
+      }
+    }
+    expect(wrong, isEmpty);
+    expect(asked, 4 * (kMyPrinterRanges.length + kMyFilamentRanges.length));
   }, skip: _skip, timeout: const Timeout(Duration(minutes: 3)));
 
   test("a made-up AI's answer tunes the bracket: tried in a slice, used, and in the file; every setting it is told of can be sent; a bad one is refused", () async {

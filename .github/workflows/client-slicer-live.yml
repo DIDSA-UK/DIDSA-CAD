@@ -1,0 +1,71 @@
+name: Client - slicer against a real server
+
+# The app's slicer code (client/lib/slicer/) against the REAL backend image with OrcaSlicer in it: its tables of settings and limits against
+# the server's, and whole slices. Neither side's own tests can see that the two have grown apart.
+
+on:
+  push:
+    branches:
+      - "**"
+    paths:
+      - "backend/app/slicer/**"
+      - "backend/Dockerfile"
+      - "backend/install_orca.sh"
+      - "client/lib/slicer/**"
+      - "client/test/live/slicer_live_test.dart"
+      - ".github/workflows/client-slicer-live.yml"
+  pull_request:
+    paths:
+      - "backend/app/slicer/**"
+      - "backend/Dockerfile"
+      - "backend/install_orca.sh"
+      - "client/lib/slicer/**"
+      - "client/test/live/slicer_live_test.dart"
+      - ".github/workflows/client-slicer-live.yml"
+  workflow_dispatch: {}
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      # The layers backend-verify.yml has built. Read only: that job looks after them.
+      - name: Build the backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          tags: didsa-cad-backend:live
+          load: true
+          cache-from: type=gha,scope=backend-linux/amd64
+
+      - name: Start the server
+        run: |
+          docker run -d --name backend -e CAD_API_KEY=ci-key -p 8123:8000 didsa-cad-backend:live
+          curl -sSf --retry 60 --retry-delay 2 --retry-all-errors -H 'X-API-Key: ci-key' http://127.0.0.1:8123/slicer/info | tee /dev/stderr | grep -q '"available":true'
+
+      # The same pin as client-verify.yml; move them together.
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.47.9
+          cache: true
+
+      - name: Install dependencies
+        working-directory: client
+        run: flutter pub get
+
+      - name: Run the app's code against the server
+        working-directory: client
+        env:
+          DIDSA_LIVE_SLICER: http://127.0.0.1:8123
+          DIDSA_LIVE_SLICER_KEY: ci-key
+        run: flutter test test/live/slicer_live_test.dart
+
+      - name: Logs
+        if: ${{ failure() }}
+        run: docker logs --tail 100 backend

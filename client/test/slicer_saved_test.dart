@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
 import 'support/fake_slicer.dart';
+import 'support/waits.dart';
 
 void main() {
   late Directory folder, kept;
@@ -373,9 +374,8 @@ void main() {
       kept.parent.createSync();
       kept.writeAsFileInstead();
       await open();
-      for (var i = 0; i < 200 && slicer.keepProblem == null; i++) {
-        await saved();
-      }
+      await waitUntil(() => slicer.keepProblem != null);
+      await saved();
       expect(slicer.keepProblem, contains("can't be kept"));
       slicer.dropKeepProblem();
       await open();

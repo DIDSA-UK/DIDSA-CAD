@@ -18,6 +18,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'support/fake_slicer.dart';
 import 'support/own_profiles.dart';
+import 'support/waits.dart';
 
 const _phone = Size(400, 860);
 const _pc = Size(1280, 800);
@@ -78,11 +79,7 @@ void main() {
   bool there(String name) => key(name).evaluate().isNotEmpty;
 
   Future<void> until(WidgetTester tester, bool Function() done) async {
-    for (var i = 0; i < 300 && !done(); i++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 1)));
-      await tester.pump(const Duration(milliseconds: 20));
-    }
-    expect(done(), isTrue, reason: 'waited too long');
+    await pumpUntil(tester, done);
     await tester.pump(const Duration(milliseconds: 400));
   }
 

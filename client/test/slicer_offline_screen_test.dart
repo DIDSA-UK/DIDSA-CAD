@@ -16,6 +16,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'support/fake_offline.dart';
 import 'support/fake_slicer.dart';
+import 'support/waits.dart';
 
 const _phone = Size(400, 860), _pc = Size(1280, 800);
 
@@ -40,12 +41,7 @@ void main() {
 
   /// By the clock: a busy computer may take its time.
   Future<void> until(WidgetTester tester, bool Function() done) async {
-    final watch = Stopwatch()..start();
-    while (!done() && watch.elapsed < const Duration(seconds: 20)) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 1)));
-      await tester.pump(const Duration(milliseconds: 20));
-    }
-    expect(done(), isTrue, reason: 'waited too long');
+    await pumpUntil(tester, done);
     await tester.pump(const Duration(milliseconds: 400));
   }
 

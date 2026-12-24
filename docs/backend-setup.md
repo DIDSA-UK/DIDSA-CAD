@@ -69,11 +69,40 @@ and the reason is there, with what to write in `.env` and the command to start a
 | `service "check-extras.to-see-why-run.docker-compose-logs" didn't complete successfully` | An extra that is on did not answer within 3 minutes. The log names it, and the command that shows why. On a very slow machine, `DIDSA_START_WAIT=600` in `.env` waits longer. |
 | `required variable CAD_API_KEY is missing a value` | There is no `.env`, or no key in it (step 3). |
 | `no configuration file provided: not found` | There is no `.env`, or it lacks the line `COMPOSE_FILE=docker-compose.example.yml`. |
+| `Bind for 0.0.0.0:8000 failed: port is already allocated`, or `address already in use` | Something else on this computer uses port 8000, as Portainer does. See [Another port than 8000](#another-port-than-8000). |
 | `Additional property required is not allowed` | Docker Compose is older than 2.20.2 (July 2023). Update Docker; `docker compose version` shows yours. |
 
 This is about starting only. An extra that stops later leaves the rest running, rebuilding one service does not restart the others, and after a
 reboot Docker brings back what was running without these checks. **Updating or changing `.env` on a running server is a start too:** Compose takes the old
 containers away before the checks run, so if one stops the start, CAD is off until it is put right. Pick a quiet moment to switch an extra on.
+
+## Another port than 8000
+
+If something else already uses port 8000, choose another for DIDSA. In `.env`, remove the `#` from this line:
+
+```
+DIDSA_PORT=8001
+```
+
+Then `docker compose up -d --build`, and type the new address in the apps: `http://<server>:8001`, everywhere this guide says 8000. Pair a headset again.
+
+- **To answer at one address of the computer only,** write that address too: `DIDSA_PORT=192.168.1.10:8001`.
+- **An app that already uses the old address** keeps asking there, storage at `/store` included. For its projects, use the Move button on the project's storage details after changing the server's address.
+- **An override file of your own** that sets the front door's port goes on working. Leave `DIDSA_PORT` out then.
+
+## Raspberry Pi: memory limits
+
+The extras each have a memory limit, so that a web page or a big save cannot take the memory the CAD work needs. **On Raspberry Pi OS as it comes, these limits do nothing,** and
+Docker says `Your kernel does not support memory limit capabilities` at the start. Everything works all the same, so this is only worth doing if the Pi runs out of memory.
+(The slicer's own limit is of another kind and does not need it.)
+
+1. See whether it concerns you: `docker info 2>&1 | grep -i "memory limit"`. No answer means the limits work.
+2. Keep a copy first, because a mistake in this file can stop the Pi from starting: `sudo cp /boot/firmware/cmdline.txt /boot/firmware/cmdline.bak`
+3. `sudo nano /boot/firmware/cmdline.txt`. It is **one long line, and has to stay one line.** At its end, after a space, add `cgroup_enable=memory cgroup_memory=1`.
+   (On Raspberry Pi OS from before October 2023 the file is `/boot/cmdline.txt`.)
+4. `sudo reboot`, then step 1 again, then `docker compose up -d --force-recreate`: containers made before do not get their limit by themselves.
+
+This is the usual fix for this message. It was not tried on a Pi from here.
 
 ## The extras: storage, live sessions, the VR browser
 
