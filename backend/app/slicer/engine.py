@@ -132,7 +132,11 @@ def run(orca: Orca, folder: Path, parts: list[Path], deadline: float, max_bytes:
         return _run(orca, folder, parts, deadline, max_bytes, cancelled)
     except _NoReason as exc:
         log.warning("slicer: Orca failed without a reason, once more (%s)", exc.message)
-        return _run(orca, folder, parts, deadline, max_bytes, cancelled)
+        try:
+            return _run(orca, folder, parts, deadline, max_bytes, cancelled)
+        except SlicerError as again:
+            # That there was not enough time left for a second one is not what went wrong.
+            raise exc if again.code in ("timed_out", "too_large") else again from None
 
 
 class _NoReason(SlicerError):
@@ -211,12 +215,16 @@ def _failure(code: int, result: dict) -> SlicerError:
         return SlicerError("off_plate", "The part, or the outline, bed grip or supports around it, does not fit on the plate.", "items")
     if reason == -64:
         return SlicerError("slicer_failed", "Parts, or what is printed around them, get in each other's way. Move them further apart.", "items")
+    if code == -signal.SIGKILL:  # not by us: the system does that when memory runs out, and must not be driven there twice
+        return SlicerError("too_large", "The server ran out of memory. Try a simpler model, or thicker layers.")
     if code < 0:
         return _NoReason("slicer_failed", "The slicer crashed on this model. The server is fine, and you can try again with other settings.")
     heights = re.findall(r"empty layer between (\d+(?:\.\d+)?) and (\d+(?:\.\d+)?)", _warnings(result))
     if heights:
         return SlicerError("empty_layer", f"There is nothing to print between {heights[0][0]} and {heights[0][1]} mm. The model may be faulty there, too thin, or need supports.")
-    return _NoReason("slicer_failed", f"The slicer could not slice this model (its error {reason if isinstance(reason, int) else code}).")
+    # Its -100 is only "failed": with nothing about the plate beside it, it came from the same random fault. Its other numbers do mean something.
+    kind = _NoReason if reason == -100 else SlicerError
+    return kind("slicer_failed", f"The slicer could not slice this model (its error {reason if isinstance(reason, int) else code}).")
 
 
 def supports_needed(result: dict) -> bool:

@@ -1131,6 +1131,7 @@ In the order that finds the most first. Stop at anything that looks wrong and sa
   - **Unsent changes** to projects on the server. Open **Storage** with the server on, and open each server project you changed and press **Sync now**: a clash is shown there, and has to be settled first.
   - **Server address and keys,** the AI key, and the settings. Write them down, or have them at hand.
   - **Recent prints, My printers and My filaments** in the slicer, if you already had a version with them. Share a printer or filament to a file first.
+  - **Materials, gear presets and appearances** you added or changed: write them down. There is no way to save these to a file.
   - Projects in a folder **you chose** on the phone are not deleted. Copy that folder to a computer all the same.
 
   Then remove the old app, and install the new one.
