@@ -133,5 +133,6 @@ jobs:
           disable-animations: true
           working-directory: client
           script: |
-            flutter test integration_test/offline_engine_test.dart -d emulator-5554
-            flutter test integration_test/offline_app_test.dart -d emulator-5554
+            adb logcat -G 16M
+            flutter test integration_test/offline_engine_test.dart -d emulator-5554 || sh ../.github/why_the_app_died.sh
+            flutter test integration_test/offline_app_test.dart -d emulator-5554 || sh ../.github/why_the_app_died.sh
