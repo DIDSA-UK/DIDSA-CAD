@@ -9,6 +9,8 @@ import 'package:didsa_cad_client/slicer/saved_prints.dart';
 import 'package:didsa_cad_client/slicer/slicer_api.dart';
 import 'package:didsa_cad_client/slicer/slicer_controller.dart';
 import 'package:didsa_cad_client/slicer/slicer_part.dart';
+import 'package:didsa_cad_client/storage/desktop_storage_service.dart';
+import 'package:didsa_cad_client/storage/storage_service.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -88,6 +90,22 @@ class FakeSlicer {
   final List<String> deleted = [];
   final Map<String, int> _asked = {};
 
+  /// Files sent to be read, what comes of each, and how many times it answers "running" before that.
+  final List<({String kind, Uint8List bytes})> files = [];
+  Map<String, Object?> fileResult = const {};
+  ({String code, String message})? fileError;
+  int readsFor = 0;
+
+  /// A solid for [fileResult], which the server then has.
+  Map<String, Object?> solid(String name, List<double> size, {List<double> at = const [0, 0, 0], bool hidden = false}) => {
+        'name': name,
+        'hidden': hidden,
+        'model_id': _keep(boxStl(size[0], size[1], size[2], at: at)),
+        'triangles': 12,
+        'size_mm': size,
+        'closed': true,
+      };
+
   static http.Response json(Object? body, [int status = 200]) => http.Response.bytes(utf8.encode(jsonEncode(body)), status);
 
   static http.Response refusal(String code, {String message = '', String? field, int status = 422}) =>
@@ -101,7 +119,7 @@ class FakeSlicer {
   late final MockClient _answers = MockClient((request) async {
     final path = request.url.path.replaceFirst(RegExp('^/slicer'), '');
     calls.add('${request.method} $path');
-    final key = '${request.method} ${path.replaceFirst(RegExp(r'^/(jobs)/[^/]+'), r'/jobs/*')}';
+    final key = '${request.method} ${path.replaceFirst(RegExp(r'^/(jobs|files)/[^/]+'), path.startsWith('/files') ? '/files/*' : '/jobs/*')}';
     await hold[key];
     final other = instead[key];
     if (other != null && other.isNotEmpty) return other.removeAt(0);
@@ -142,6 +160,17 @@ class FakeSlicer {
       case ('POST', 'models'):
         final id = _keep(request.bodyBytes);
         return json({'model_id': id, 'triangles': 12, 'size_mm': [1, 1, 1], 'closed': true});
+      case ('POST', 'files'):
+        files.add((kind: request.url.queryParameters['kind']!, bytes: request.bodyBytes));
+        return json({'file_id': 'file-${files.length}'});
+      case ('GET', 'files'):
+        final asked = _asked[parts[1]] = (_asked[parts[1]] ?? 0) + 1;
+        if (asked <= readsFor) return json({'state': asked == 1 ? 'queued' : 'running', 'error': null, 'result': null});
+        if (fileError case final e?) return json({'state': 'failed', 'error': {'code': e.code, 'message': e.message, 'field': null}, 'result': null});
+        return json({'state': 'done', 'error': null, 'result': fileResult});
+      case ('DELETE', 'files'):
+        deleted.add(parts[1]);
+        return http.Response('', 204);
       case ('POST', 'orient'):
         if (!knownModels.contains((jsonDecode(request.body) as Map)['model_id'])) return refusal('model_expired', message: 'Gone.', status: 404);
         return json({'candidates': waysUp});
@@ -405,7 +434,7 @@ Future<LoadedModel> loadHere({required String path, required String name, requir
 Future<LoadedModel> reopenHere(File stl, {required String name, required ModelUnit unit, required int maxDrawnTriangles}) async =>
     reopenModelHere(stl, name: name, unit: unit, maxDrawnTriangles: maxDrawnTriangles);
 
-SlicerController controllerFor(FakeSlicer server, Directory folder, {Duration pollEvery = Duration.zero, Duration patience = Duration.zero, Duration pause = Duration.zero, Duration bigFrom = const Duration(seconds: 10), ModelLoader loader = loadHere, PrintStore? prints, Duration designPause = Duration.zero, Duration saveAfter = Duration.zero, SlicerApi? device, bool Function()? onMains}) => SlicerController(
+SlicerController controllerFor(FakeSlicer server, Directory folder, {Duration pollEvery = Duration.zero, Duration patience = Duration.zero, Duration pause = Duration.zero, Duration bigFrom = const Duration(seconds: 10), ModelLoader loader = loadHere, PrintStore? prints, Duration designPause = Duration.zero, Duration saveAfter = Duration.zero, SlicerApi? device, bool Function()? onMains, StorageService? project}) => SlicerController(
       api: SlicerApi(httpClient: server.client),
       offlineApi: device,
       onMains: onMains ?? () => false,
@@ -419,4 +448,5 @@ SlicerController controllerFor(FakeSlicer server, Directory folder, {Duration po
       saveAfter: saveAfter,
       designPause: designPause,
       temporaryFolder: () async => folder,
+      projectFiles: () => project ?? DesktopStorageService(),
     );

@@ -16,7 +16,11 @@ import 'design_link.dart';
 import 'part_placement.dart';
 import 'slicer_format.dart' show formatNumber;
 
+/// What the app reads by itself.
 const Set<String> kSlicerFileTypes = {'stl', 'obj', 'ply', 'gltf', 'glb'};
+
+/// What a server has to read, and the server's word for it.
+const Map<String, String> kServerFileKinds = {'step': 'step', 'stp': 'step', 'iges': 'iges', 'igs': 'iges', 'didsa': 'didsa', 'didsaprt': 'didsa', 'didsacad': 'didsa'};
 
 /// The most the server takes (200 MB of STL). Checked here too, so nobody waits for a transfer that will be refused.
 const int kMaxSliceTriangles = (200 * 1024 * 1024 - 84) ~/ 50;

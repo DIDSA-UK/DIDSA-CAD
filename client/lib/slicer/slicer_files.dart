@@ -35,6 +35,13 @@ Future<PickedModel?> pickModelFile() async {
   return (path: await localPathForPickedFile(file), name: file.name, extension: (file.extension ?? '').toLowerCase());
 }
 
+/// Asks for several files. Null when the user changed their mind.
+Future<List<PickedModel>?> pickMoreFiles() async {
+  final files = await FilePicker.pickFiles(type: FileType.any);
+  if (files.isEmpty) return null;
+  return [for (final file in files) (path: await localPathForPickedFile(file), name: file.name, extension: (file.extension ?? '').toLowerCase())];
+}
+
 /// On a phone the save dialog takes the file through a small block of memory, which a very large one would overflow and close the app.
 /// Sharing hands over only its path.
 const int kMostToSaveOnPhone = 32 * 1024 * 1024;

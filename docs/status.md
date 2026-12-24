@@ -4830,3 +4830,11 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - Each APK built on GitHub had a new key, so Android refuses to install one over another. With the owner's own key in two repository secrets, every manual build is signed with it, checked, and says so in the release. Without them nothing changes.
 - `docs/app-signing.md` (the owner's steps), `tools/make_app_key.sh`, `.github/android_signing.sh`, `client/android/app/build.gradle`; `client-signing.yml` tries it with a throwaway key.
 - Open: the owner makes the key. Not tried: the script with Docker on a Pi, and an update on a phone.
+
+## 2026-12-24 — STEP, IGES and .didsa files on the slicer's plate (slicer session S1)
+
+- **Add part opens them when a server is connected:** one solid goes straight on, several are listed with names and sizes. Send to slicer in Mesh tools now sends the STEP or IGES file itself, for the same fine model.
+- The server reads a file in a process of its own that can be ended, one at a time, with limits on size, triangles, time and memory: `backend/app/document/file_solids.py`, `backend/app/slicer/files.py`, `/slicer/files`. No session, document or project is touched. It works without Orca too.
+- An assembly's other files are gathered by the app: `client/lib/slicer/design_file.dart`; the questions are in `file_solids_dialog.dart`.
+- Tests: `test_slicer_files.py`, `slicer_cad_file_test`, `slicer_cad_file_screen_test`, and the live slicer test (a STEP cylinder is 0.005 mm from true, both ways in).
+- Open: a phone, the Pi and its speed, any print.

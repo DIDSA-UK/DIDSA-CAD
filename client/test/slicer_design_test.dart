@@ -424,7 +424,6 @@ void main() {
   group('from the mesh viewer', () {
     // Not the same whichever way it is turned or mirrored.
     final points = Float32List.fromList([0, 0, 0, 30, 0, 0, 0, 20, 0, 0, 0, 0, 0, 20, 0, 0, 0, 10, 0, 0, 0, 0, 0, 10, 30, 0, 0, 30, 0, 0, 0, 0, 10, 0, 20, 0]);
-    Future<Directory> temporary() async => folder;
 
     for (final axis in MeshUpAxis.values) {
       for (final mirror in [false, true]) {
@@ -437,7 +436,7 @@ void main() {
                     for (var i = 0; i < 36; i += 3) 'v ${points[i]} ${points[i + 1]} ${points[i + 2]}',
                     for (var i = 1; i < 13; i += 3) 'f $i ${i + 1} ${i + 2}',
                   ].join('\n'));
-            final sent = (await ShownFile.of(file.path, 'shape.$extension', extension, folder: temporary)).incoming(axis, mirror) as IncomingFile;
+            final sent = ShownFile(file.path, 'shape.$extension', extension).incoming(axis, mirror) as IncomingFile;
             expect((sent.path, sent.unit), (file.path, null), reason: 'the file itself, and the slicer finds out its unit');
             await slicer.openFile(path: sent.path, name: sent.name, extension: sent.extension, unit: sent.unit, pose: sent.pose, askUnit: (_) async => null);
 
@@ -466,13 +465,10 @@ void main() {
       }
     }
 
-    test('a STEP file goes as the mesh the server made of it, in millimetres, and is cleared away', () async {
-      final shown = await ShownFile.of('/no/such.step', 'such.step', 'step', converted: Uint8List.fromList([1, 2, 3]), folder: temporary);
-      final sent = shown.incoming(MeshUpAxis.y, false) as IncomingFile;
-      expect((sent.name, sent.extension, sent.unit), ('such.step', 'glb', ModelUnit.millimetres));
-      expect(File(sent.path).readAsBytesSync(), [1, 2, 3]);
-      shown.close();
-      await until(() => !File(sent.path).existsSync());
+    test('a STEP file goes as it is, for the server to make a finer model of', () {
+      final sent = const ShownFile('/some/such.step', 'such.step', 'step').incoming(MeshUpAxis.y, true) as IncomingFile;
+      expect((sent.path, sent.name, sent.extension, sent.unit), ('/some/such.step', 'such.step', 'step', null));
+      expect((sent.pose!.mirrored, sent.pose!.yUp), (true, true));
     });
   });
 }
