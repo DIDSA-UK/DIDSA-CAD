@@ -138,7 +138,7 @@ Future<void> _editOther(BuildContext context, SlicerController slicer, String na
   if (about == null || offered == null) return;
   final usual = slicer.defaultFor(name), leader = about.follows == null ? null : aboutSetting(about.follows!);
   if (offered.choices case final choices?) {
-    final word = await pickWord(context, title: about.label, about: about.help, chosen: '${slicer.setting(name)}', words: [
+    final word = await pickWord(context, title: about.label, about: about.helpInFull, chosen: '${slicer.setting(name)}', words: [
       for (final word in about.words)
         if (choices.contains(word.value)) (value: word.value, label: word.value == usual ? '${word.label} (usual)' : word.label, help: word.help),
     ]);
@@ -151,7 +151,7 @@ Future<void> _editOther(BuildContext context, SlicerController slicer, String na
     name,
     title: about.label,
     unit: about.unit,
-    help: [about.help, if (leader != null) 'Follows ${leader.label.toLowerCase()} until you set it here.'].join(' '),
+    help: [about.helpInFull, if (leader != null) 'Follows ${leader.label.toLowerCase()} until you set it here.'].join(' '),
     signed: offered.low! < 0,
     convert: about.whole ? (v) => v.round() : null,
   );

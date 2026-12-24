@@ -103,6 +103,20 @@ void main() {
     await until(tester, () => key('add-mine').evaluate().isNotEmpty);
   }
 
+  testWidgets('gaps: found by what people call it, with all there is to know where it is set', (tester) async {
+    await show(tester, size: _phone, text: 2);
+    await tap(tester, 'all-settings');
+    await type(tester, 'settings-search', 'hinge');
+    expect(find.text('0.1 mm'), findsOneWidget);
+    expect(find.textContaining('no promise that parts will move'), findsNothing);
+    await tap(tester, 'all-closed_gap_mm');
+    expect(find.textContaining('no promise that parts will move'), findsOneWidget);
+    await type(tester, 'setting-field', '0');
+    await tap(tester, 'setting-ok');
+    expect(slicer.setting('closed_gap_mm'), 0);
+    await close(tester);
+  });
+
   for (final (label, size, text) in [('phone', _phone, 1.0), ('PC', _pc, 1.0), ('phone with large text', _phone, 2.0)]) {
     testWidgets('$label: a setting is found, changed, marked and put back', (tester) async {
       await show(tester, size: size, text: text);

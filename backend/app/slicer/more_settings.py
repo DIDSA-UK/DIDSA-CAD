@@ -96,6 +96,7 @@ TABLE = {
         More("top_smoothing", "ironing_type", words={"off": "no ironing", "last": "topmost", "top": "top", "all": "solid"}, silent="no ironing"),
         More("hole_size_mm", "xy_hole_compensation", -1, 1, times=0.5, silent="0"),
         More("outer_size_mm", "xy_contour_compensation", -1, 1, times=0.5, silent="0"),
+        More("closed_gap_mm", "slice_closing_radius", 0, 1, times=0.5, silent="0.049"),  # Orca counts from each side of the gap
         More("first_layer_shrink_mm", "elefant_foot_compensation", 0, 1, silent="0"),
         More("support_shape", "support_type", words={"tree": "tree(auto)", "normal": "normal(auto)"}),
         More("support_from_plate_only", "support_on_build_plate_only", words=_SWITCH, silent="0"),

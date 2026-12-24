@@ -57,7 +57,7 @@ List<AskedSetting> _settings(SlicerController slicer) {
             return AskedSetting(
               name: name,
               label: about.label,
-              help: about.help,
+              help: about.helpInFull,
               unit: about.unit,
               value: slicer.setting(name),
               usual: slicer.defaultFor(name),

@@ -465,6 +465,61 @@ void main() {
     }
   }, skip: _skip, timeout: const Timeout(Duration(minutes: 5)));
 
+  test('two boxes 0.2 mm apart as one object: two pieces with gaps closed up to 0, one with 0.3, set in the app', () async {
+    SharedPreferences.setMockInitialValues({'server_url': _server!, 'api_key': _key});
+    await ApiConfig.load();
+    final folder = Directory.systemTemp.createTempSync('slicer-live-'), cad = DocumentApiClient();
+    final slicer = SlicerController(api: SlicerApi(), temporaryFolder: () async => folder, pause: const Duration(hours: 1));
+    try {
+      final root = (await post('/document/parts', {'name': 'Pair'}))['id'] as String, other = (await post('/document/parts', {'name': 'Other'}))['id'] as String;
+      await box(root, 10, 10, 3);
+      await box(other, 10, 10, 3);
+      await post('/document/parts/$root/occurrences', {
+        'id': 'other',
+        'external_ref': 'other.didsa',
+        'resolved_part_id': other,
+        'transform': {'translation': [10.2, 0.0, 0.0], 'rotation_axis': [1.0, 0.0, 0.0], 'rotation_angle_degrees': 0.0},
+      });
+      await slicer.start();
+      final design = OpenDesign.current = OpenDesign(root, name: 'Pair');
+      final list = sendableBodies(await cad.getAssemblyMesh(root), rootName: 'Pair');
+      expect(await slicer.addFromDesign(design, [for (final body in list) body.ref], placeAs: PlaceAs.oneObject), isTrue, reason: slicer.openProblem);
+      expect((slicer.parts.length, slicer.number(kClosedGap)), (1, 0.098));
+      expect(slicer.partsNotice, allOf(contains('in 2 pieces'), contains('"Close gaps up to"')));
+      slicer
+        ..setSetting(SettingName.supports, 'off')
+        ..setSetting(SettingName.bedGrip, 'off');
+
+      /// How many separate outside walls each layer has.
+      Future<Set<int>> outlines(double gap) async {
+        slicer.setSetting(kClosedGap, gap);
+        await slicer.slice();
+        expect(slicer.sliceProblem, isNull, reason: slicer.sliceProblem?.message);
+        final layers = <int>[];
+        var outside = false, printing = false;
+        for (final line in (await slicer.fetchFile())!.readAsLinesSync()) {
+          if (line == ';LAYER_CHANGE') layers.add(0);
+          if (line.startsWith(';TYPE:')) (outside, printing) = (line == ';TYPE:Outer wall', false);
+          if (!outside || !line.startsWith('G1 ') || !line.contains(RegExp('[XY]'))) continue;
+          final now = line.contains(RegExp(r' E\.?\d'));
+          if (now && !printing) layers.last++;
+          printing = now;
+        }
+        expect(layers, hasLength(15));
+        return layers.toSet();
+      }
+
+      expect(await outlines(0), {2});
+      expect(await outlines(0.3), {1});
+    } finally {
+      OpenDesign.current = null;
+      cad.close();
+      slicer.dispose();
+      await Future<void>.delayed(const Duration(seconds: 1));
+      if (folder.existsSync()) folder.deleteSync(recursive: true);
+    }
+  }, skip: _skip, timeout: const Timeout(Duration(minutes: 3)));
+
   test('ten brackets and a second part, one kept where it is: arranged, and each file has them where they are drawn', () async {
     SharedPreferences.setMockInitialValues({'server_url': _server!, 'api_key': _key});
     await ApiConfig.load();

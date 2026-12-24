@@ -42,7 +42,7 @@ typedef SavedPart = ({
 
 /// What was chosen, and enough of what the server said about it to show the plate without the server.
 class SavedSetup {
-  const SavedSetup({required this.printer, required this.filament, required this.quality, required this.defaults, required this.changed, required this.rung, required this.matters});
+  const SavedSetup({required this.printer, required this.filament, required this.quality, required this.defaults, required this.changed, this.elsewhere = const {}, required this.rung, required this.matters});
 
   factory SavedSetup.fromJson(Map<String, dynamic> json) {
     final printer = PrinterDetails.fromJson(json['printer'] as Map<String, dynamic>);
@@ -52,14 +52,17 @@ class SavedSetup {
       filament: Filament.fromJson(json['filament'] as Map<String, dynamic>),
       quality: PrintQuality.fromJson(json['quality'] as Map<String, dynamic>),
       defaults: SlicerDefaults.fromJson(json['defaults'] as Map<String, dynamic>),
-      changed: {
-        for (final e in (json['changed'] as Map<String, dynamic>).entries)
-          if (e.value is num || e.value is String) e.key: e.value as Object,
-      },
+      changed: _values(json['changed'] as Map<String, dynamic>),
+      elsewhere: _values(json['elsewhere'] as Map<String, dynamic>? ?? const {}),
       rung: (json['rung'] as num).toInt(),
       matters: json['matters'] as String,
     );
   }
+
+  static Map<String, Object> _values(Map<String, dynamic> json) => {
+        for (final e in json.entries)
+          if (e.value is num || e.value is String) e.key: e.value as Object,
+      };
 
   final PrinterDetails printer;
   final Filament filament;
@@ -68,6 +71,9 @@ class SavedSetup {
 
   /// As in `SlicerChoice`.
   final Map<String, Object> changed;
+
+  /// Set by hand too, but the slicer it was last set up for does not have them. An older app passes over this.
+  final Map<String, Object> elsewhere;
   final int rung;
   final String matters;
 
@@ -77,6 +83,7 @@ class SavedSetup {
         'quality': quality.toJson(),
         'defaults': defaults.toJson(),
         'changed': changed,
+        if (elsewhere.isNotEmpty) 'elsewhere': elsewhere,
         'rung': rung,
         'matters': matters,
       };
