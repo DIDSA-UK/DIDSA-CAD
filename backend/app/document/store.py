@@ -8,7 +8,6 @@ from fastapi import HTTPException
 from app.document import body_cache
 from app.document.extrude import clear_feature_edge_provenance_cache, clear_feature_warnings_cache
 from app.document.models import Document, Part, SketchFeature
-from app.document.subshape_identity import clear_replaced_refs
 from app.session_context import get_current_session_id
 
 # Per-session in-memory store (still a stopgap - no real persistence - but
@@ -86,7 +85,6 @@ def replace_document(document: Document) -> None:
     body_cache.clear()
     clear_feature_warnings_cache()
     clear_feature_edge_provenance_cache()
-    clear_replaced_refs()
 
 
 def _evict_oldest_locked() -> None:

@@ -171,6 +171,8 @@ def test_putting_back_an_end_that_is_lost_does_not_take_the_face_with_its_number
     assert gone["lost_references"] == ["end_ref.face_ref"] and gone["warnings"][0].startswith("missing_reference: ")
     if picked_another:
         ok(patch_extrude(part_id, made, **up_to({"fixed_plane": "XY"}), restore=True), 200)
+        someone_else = {"X-Document-Session": "someone-else"}
+        ok(client.post("/document/new", headers=someone_else), 201)
     # The number is still a face's: only what the server remembers of the old one tells them apart.
     assert side["face_ref"]["index"] < len(faces(bodies(part_id)[stock["id"]]))
     put_back = ok(patch_extrude(part_id, made, **up_to(side, end_side="negative"), restore=True), 200)

@@ -162,27 +162,24 @@ def iter_subshape_refs(feature: Feature) -> list[tuple[str, SubShapeRef]]:
 
 # --- putting old values back ------------------------------------------------------------------------------------------------------------
 
-# feature id -> the references an update took out of it, so that Cancel or Undo gets back the same ones, not whatever has their index now. The latest under
-# each index; in memory only, like the document.
-_replaced_refs: dict[str, dict[SubShapeRef, SubShapeRef]] = {}
-
-
-def clear_replaced_refs() -> None:
-    _replaced_refs.clear()
+# The attribute of an edited Feature that holds the references an update took out of it, the latest under each index, so that Cancel or Undo gets back the
+# same ones, not whatever has their index now. Not a field: it is not saved, compared or part of the body cache's fingerprint, and goes with the Feature.
+_REPLACED = "_replaced_refs"
 
 
 def remember_replaced_refs(stored: Feature, candidate: Feature) -> None:
-    """Called before `candidate`'s values take the place of `stored`'s."""
+    """Called before `candidate`'s values take the place of `stored`'s. A reference sent again with the same index is not remembered: it may be a new pick of
+    the face or edge that now has that index, and nothing in the request tells the two apart."""
     kept = {ref for _, ref in iter_subshape_refs(candidate)}
-    for _, ref in iter_subshape_refs(stored):
-        if ref not in kept:
-            _replaced_refs.setdefault(stored.id, {})[ref] = ref
+    replaced = {ref: ref for _, ref in iter_subshape_refs(stored) if ref not in kept}
+    if replaced:
+        setattr(stored, _REPLACED, {**getattr(stored, _REPLACED, {}), **replaced})
 
 
 def put_back_ref_identity(stored: Feature, candidate: Feature) -> None:
     """Gives every reference of `candidate` that `stored` has, or had before an update, its signature, lineage and lost state again (a request carries only
     body, kind and index, by which references are equal)."""
-    known = {**_replaced_refs.get(stored.id, {}), **{ref: ref for _, ref in iter_subshape_refs(stored)}}
+    known = {**getattr(stored, _REPLACED, {}), **{ref: ref for _, ref in iter_subshape_refs(stored)}}
     map_subshape_refs(candidate, lambda _, ref: known.get(ref, ref))
 
 
