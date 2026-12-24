@@ -260,4 +260,13 @@ Cancel restores what was there; a server without the new features shows today's 
 
 ## Whole-plan review
 
-Not done.
+24 Dec 2026, in progress. Reviewed: DIDSA-CAD `fc0b705`..`5e7f181`, only the files of #539, #541, #544 and #546; DIDSA-VR `48753bd`..`4e444a9` (#137). `/code-review high` gave these findings, **not yet checked**:
+
+1. Cancel of an edit cannot put back an Extrude the server no longer builds (phone `_cancelExtrude`, `_cancelSweep`; VR Undo).
+2. A feature on an Extrude that depends on a later plane is reported as lost (`router.py`, `excluded_feature_ids_after`).
+3. An Extrude made to depend on a later plane runs after a fillet of its own edge, which is then skipped.
+4. VR: editing an Extrude of some profiles can switch it to all of them.
+5. A thin Sweep left out of the part says nothing.
+6. An Extrude whose sketch has no usable shape is left out with no warning.
+7. The phone's tree does not mark an Extrude that was left out.
+8. An AI plan runs on a server whose features could not be read.
