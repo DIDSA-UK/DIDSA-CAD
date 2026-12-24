@@ -16,6 +16,7 @@ void main() {
     void Function(double)? onThicknessChanged,
     VoidCallback? onConfirm,
     VoidCallback? onCancel,
+    List<String> notices = const [],
   }) =>
       MaterialApp(
         home: Scaffold(
@@ -25,6 +26,7 @@ void main() {
             onThicknessChanged: onThicknessChanged,
             onConfirm: onConfirm ?? () {},
             onCancel: onCancel ?? () {},
+            notices: notices,
           ),
         ),
       );
@@ -79,6 +81,11 @@ void main() {
         isNotNull,
       );
     });
+  });
+
+  testWidgets('shows what the backend warned about', (tester) async {
+    await tester.pumpWidget(buildPanel(notices: ['The body is not closed.']));
+    expect(tester.widget<Text>(find.byKey(const ValueKey('thicken-notice'))).data, 'The body is not closed.');
   });
 
   group('ThickenPanel source summary', () {

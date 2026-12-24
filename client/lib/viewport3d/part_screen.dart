@@ -32665,7 +32665,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       return AssemblyPicker.sketch(
         eligibleSketchIds: _treePickableSketchIds,
         banner: _sketchPickerActive ? 'Select a sketch to extrude' : 'Select a sketch',
-        ineligibleReason: _sketchPickerActive ? 'Pick a sketch with a closed profile' : 'This sketch cannot be used here',
+        ineligibleReason: _sketchPickerActive ? 'Pick a sketch with a closed profile or an open line' : 'This sketch cannot be used here',
       );
     }
     if (_treeFeaturePickerMode) {

@@ -49,6 +49,7 @@ import 'package:didsa_cad_client/viewport3d/view_preferences.dart';
 import 'package:didsa_cad_client/viewport3d/assembly_context_strip.dart';
 import 'package:didsa_cad_client/viewport3d/create_plane_panel.dart';
 import 'package:didsa_cad_client/viewport3d/extrude_panel.dart';
+import 'package:didsa_cad_client/viewport3d/sweep_panel.dart';
 import 'package:didsa_cad_client/viewport3d/revolve_panel.dart';
 import 'package:didsa_cad_client/viewport3d/keyboard_shortcuts.dart';
 import 'package:didsa_cad_client/viewport3d/sketch_feature_tree.dart';
@@ -275,6 +276,14 @@ class _FakeDocumentBackend {
 
   /// C10 (C3-2): every extrude PATCH answers 500 while set (an edit's Cancel whose restore fails).
   bool failExtrudePatch = false;
+
+  /// Every extrude-features and sweep-features POST and PATCH, in order, and what refuses the next ones (a 422 with this detail).
+  final List<({String method, Map<String, dynamic> body})> extrudeRequests = [];
+  final List<({String method, Map<String, dynamic> body})> sweepRequests = [];
+  Map<String, dynamic>? extrudeRefusal;
+
+  /// The `warnings` each Extrude answer carries.
+  List<String> extrudeWarnings = const [];
 
   Map<String, dynamic> _visibilityFields(String partId) => {
         'hidden_feature_ids': (hiddenByPart[partId] ?? <String>{}).toList()..sort(),
@@ -1256,6 +1265,18 @@ class _FakeDocumentBackend {
       return _json(measureAnswer, 200);
     }
 
+    if (path.contains('/extrude-features') && (method == 'POST' || method == 'PATCH')) {
+      extrudeRequests.add((method: method, body: body));
+      if (extrudeRefusal != null) return _json({'detail': extrudeRefusal}, 422);
+    }
+    final sweepMatch = RegExp(r'^/document/parts/part-1/sweep-features(?:/([^/]+))?$').firstMatch(path);
+    if (sweepMatch != null && (method == 'POST' || method == 'PATCH')) {
+      sweepRequests.add((method: method, body: body));
+      if (method == 'POST') features.add({'type': 'sweep', 'id': 'feature-${_nextFeatureId++}', 'locked': false});
+      final feature = method == 'POST' ? features.last : features.firstWhere((f) => f['id'] == sweepMatch.group(1));
+      feature.addAll(body);
+      return _json(feature, method == 'POST' ? 201 : 200);
+    }
     if (path == '/document/parts/part-1/extrude-features' && method == 'POST') {
       for (final feature in features) {
         feature['locked'] = true;
@@ -1267,6 +1288,9 @@ class _FakeDocumentBackend {
         'extrude_type': body['extrude_type'],
         'start_distance': body['start_distance'],
         'end_distance': body['end_distance'],
+        for (final key in _extrudeExtras)
+          if (body.containsKey(key)) key: body[key],
+        'warnings': extrudeWarnings,
         'locked': false,
       };
       // D6: a feature made while rolled back goes in at the bar (`insert_before`, spec section 13).
@@ -1293,6 +1317,10 @@ class _FakeDocumentBackend {
       if (body.containsKey('extrude_type')) feature['extrude_type'] = body['extrude_type'];
       if (body.containsKey('start_distance')) feature['start_distance'] = body['start_distance'];
       if (body.containsKey('end_distance')) feature['end_distance'] = body['end_distance'];
+      for (final key in _extrudeExtras) {
+        if (body.containsKey(key)) feature[key] = body[key];
+      }
+      feature['warnings'] = extrudeWarnings;
       return _json(feature, 200);
     }
 
@@ -1819,6 +1847,11 @@ class _FakeDocumentBackend {
 /// A tiny in-memory fake of the backend's `/sketch` API, just enough to
 /// satisfy [SketchController.adoptSketch] for a SketchScreen pushed from
 /// [PartScreen].
+/// What an Extrude has besides its type and distances.
+const _extrudeExtras = [
+  'target_body_ids', 'thickness', 'thickness_direction', 'draft_angle', 'draft_outward', 'direction_ref', 'end_type', 'end_side', 'end_ref', //
+];
+
 class _FakeSketchBackend {
   /// The `status` every `/profile` request reports - `closed_loop` by
   /// default (so a Feature's Extrude context-menu entry is enabled in most
@@ -1828,7 +1861,13 @@ class _FakeSketchBackend {
   /// The profile response's `open_chain` (no closed profile, one open chain: a thin Revolve can use it).
   final bool openChain;
 
-  _FakeSketchBackend({this.profileStatus = 'closed_loop', this.openChain = false});
+  /// `open_chain_ignored`: an open line beside the closed shape.
+  final bool openChainIgnored;
+
+  /// No answer to the profile check.
+  bool profileFails = false;
+
+  _FakeSketchBackend({this.profileStatus = 'closed_loop', this.openChain = false, this.openChainIgnored = false});
 
   /// Every `PATCH .../orientation`: `(flip, rotation_quarter_turns)`.
   final List<(bool, int)> orientationPatches = [];
@@ -1851,8 +1890,9 @@ class _FakeSketchBackend {
     }
     final profileMatch = RegExp(r'^/sketch/sketches/([^/]+)/profile$').firstMatch(request.url.path);
     if (profileMatch != null && request.method == 'GET') {
+      if (profileFails) throw http.ClientException('no route to host');
       return http.Response(
-        jsonEncode({'status': profileStatus, 'detail': 'fake', 'branch_point_ids': [], 'loops': [], 'open_chain': openChain}),
+        jsonEncode({'status': profileStatus, 'detail': 'fake', 'branch_point_ids': [], 'loops': [], 'open_chain': openChain, 'open_chain_ignored': openChainIgnored}),
         200,
       );
     }
@@ -6272,7 +6312,7 @@ void main() {
   );
 
   // Item 5 (thin Revolve of an open profile): a Sketch with no closed profile but one open chain is not refused by Revolve.
-  testWidgets('item 5: Revolve on an open-chain Sketch is enabled (Extrude stays disabled) and opens the panel with Thin locked on', (tester) async {
+  testWidgets('item 5: Revolve on an open-chain Sketch is enabled, as is Extrude, and opens the panel with Thin locked on', (tester) async {
     final backend = _FakeDocumentBackend(
       seedFeatures: [
         {'type': 'sketch', 'id': 'feature-1', 'sketch_id': 'sketch-1', 'locked': false},
@@ -6299,7 +6339,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
 
-    expect(tester.widget<ListTile>(find.widgetWithText(ListTile, 'Extrude')).enabled, isFalse);
+    expect(tester.widget<ListTile>(find.widgetWithText(ListTile, 'Extrude')).enabled, isTrue);
     expect(tester.widget<ListTile>(find.widgetWithText(ListTile, 'Revolve')).enabled, isTrue);
     await tester.tap(find.widgetWithText(ListTile, 'Revolve'));
     await _pumpUntil(tester, () => find.text('An open profile revolves as a thin wall').evaluate().isNotEmpty);
@@ -6307,6 +6347,390 @@ void main() {
     expect(find.text('An open profile revolves as a thin wall'), findsOneWidget);
     expect(find.text('Away from axis'), findsOneWidget);
     await tester.pump(const Duration(seconds: 1)); // the panel's debounced preview timer (no axis picked: it does nothing)
+  });
+
+  // docs/extrude-worker-briefs.md, session C.
+  group('Extrude and Sweep: open lines, ends and direction', () {
+    const sketch = {'type': 'sketch', 'id': 'feature-1', 'sketch_id': 'sketch-1', 'locked': false};
+    const box = {'type': 'import', 'id': 'feature-9', 'locked': true, 'produces': 'body'};
+    Map<String, dynamic> meshAt(double z) => {
+          ..._FakeDocumentBackend._placeholderMesh,
+          'vertices': [
+            [0.0, 0.0, z],
+            [1.0, 0.0, z],
+            [0.0, 1.0, z],
+          ],
+        };
+
+    late _FakeSketchBackend sketches;
+
+    Future<_FakeDocumentBackend> open(
+      WidgetTester tester, {
+      List<Map<String, dynamic>> features = const [sketch],
+      _FakeSketchBackend? sketchBackend,
+      List<String>? healthFeatures,
+      double faceAt = 20,
+    }) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(1000, 1600);
+      addTearDown(tester.view.reset);
+      sketches = sketchBackend ?? _FakeSketchBackend();
+      final backend = _FakeDocumentBackend(seedFeatures: [for (final f in features) {...f}])
+        ..healthFeatures = healthFeatures
+        ..meshBodies = [
+          {'body_id': 'feature-9', 'source': 'computed', 'mesh': meshAt(faceAt)},
+        ];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PartScreen(
+            documentApi: DocumentApiClient(httpClient: MockClient((request) async => backend.handle(request))),
+            sketchApiFactory: () => SketchApiClient(httpClient: MockClient((r) async => sketches.handle(r))),
+          ),
+        ),
+      );
+      await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
+      return backend;
+    }
+
+    Future<void> settle(WidgetTester tester) async {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+
+    /// Lets the preview's 500 ms pass, and its requests come back.
+    Future<void> preview(WidgetTester tester) async {
+      await tester.pump(const Duration(milliseconds: 600));
+      await settle(tester);
+    }
+
+    Future<void> tapIn(WidgetTester tester, Finder what) async {
+      await tester.ensureVisible(what);
+      await settle(tester);
+      await tester.tap(what);
+      await settle(tester);
+    }
+
+    Finder key(String name) => find.byKey(ValueKey(name));
+    final panel = find.byType(ExtrudePanel);
+    ExtrudePanel shown(WidgetTester tester) => tester.widget<ExtrudePanel>(panel);
+
+    /// The tree picker's way in.
+    Future<void> openExtrude(WidgetTester tester) async {
+      await tapStartCommand(tester, 'Extrude');
+      await _pumpUntil(tester, () => find.text('Select a sketch to extrude').evaluate().isNotEmpty);
+      await tester.tap(find.text('Sketch 1'));
+      await _pumpUntil(tester, () => panel.evaluate().isNotEmpty);
+      await settle(tester);
+    }
+
+    Future<void> openMenu(WidgetTester tester) async {
+      await tapQuickButton(tester, 'quick-tree-fab');
+      await settle(tester);
+      await tester.longPress(find.text('Sketch 1'));
+      await settle(tester);
+      await tester.tap(find.byTooltip('More actions'));
+      await settle(tester);
+    }
+
+    Future<void> confirm(WidgetTester tester) async {
+      await tapIn(tester, find.widgetWithText(FilledButton, 'Confirm'));
+      await settle(tester);
+    }
+
+    void expectWall(WidgetTester tester) {
+      expect(shown(tester).openProfile, isTrue);
+      expect(find.text('An open line extrudes as a wall'), findsOneWidget);
+      expect(find.text('Both sides'), findsOneWidget);
+    }
+
+    _FakeSketchBackend openLine() => _FakeSketchBackend(profileStatus: 'no_loop', openChain: true);
+
+    testWidgets('an open line: from the tree picker, a wall centred on it', (tester) async {
+      final backend = await open(tester, sketchBackend: openLine());
+      await openExtrude(tester);
+      expectWall(tester);
+      await tapIn(tester, find.text('Both sides'));
+      await tester.enterText(key('thin-wall-thickness'), '3');
+      await confirm(tester);
+      expect(panel, findsNothing);
+      final sent = backend.extrudeRequests.last.body;
+      expect(sent['thickness'], 3.0);
+      expect(sent['thickness_direction'], 'symmetric');
+      final created = backend.extrudeRequests.first;
+      expect(created.method, 'POST');
+      expect(created.body.keys, isNot(contains('end_type')));
+      expect(created.body.keys, isNot(contains('direction_ref')));
+    });
+
+    testWidgets('an open line: from a long press', (tester) async {
+      await open(tester, sketchBackend: openLine());
+      await openMenu(tester);
+      expect(tester.widget<ListTile>(find.widgetWithText(ListTile, 'Sweep')).enabled, isTrue);
+      await tester.tap(find.widgetWithText(ListTile, 'Extrude'));
+      await _pumpUntil(tester, () => panel.evaluate().isNotEmpty);
+      expectWall(tester);
+      await preview(tester);
+    });
+
+    testWidgets('an open line: from Extrude with the sketch selected', (tester) async {
+      await open(tester, sketchBackend: openLine());
+      await tapQuickButton(tester, 'quick-tree-fab');
+      await settle(tester);
+      await tester.tap(find.text('Sketch 1'));
+      await settle(tester);
+      await tapStartCommand(tester, 'Extrude');
+      await _pumpUntil(tester, () => panel.evaluate().isNotEmpty);
+      expectWall(tester);
+      await preview(tester);
+    });
+
+    testWidgets('a server without the wall, the ends or the direction shows the panel as it was', (tester) async {
+      final backend = await open(tester, healthFeatures: const ['origin.mates']);
+      await openExtrude(tester);
+      expect(key('extrude-end-type'), findsNothing);
+      expect(key('extrude-direction'), findsNothing);
+      await preview(tester);
+      await tester.enterText(find.widgetWithText(TextField, 'End distance'), '12');
+      await confirm(tester);
+      final sent = backend.extrudeRequests.last;
+      expect(sent.method, 'PATCH');
+      expect(sent.body['end_distance'], 12.0);
+      for (final unknown in ['end_type', 'end_side', 'end_ref', 'direction_ref']) {
+        expect(sent.body.keys, isNot(contains(unknown)));
+      }
+    });
+
+    testWidgets('... and takes no open line', (tester) async {
+      await open(tester, sketchBackend: openLine(), healthFeatures: const ['origin.mates']);
+      await openMenu(tester);
+      expect(tester.widget<ListTile>(find.widgetWithText(ListTile, 'Extrude')).enabled, isFalse);
+      expect(tester.widget<ListTile>(find.widgetWithText(ListTile, 'Sweep')).enabled, isFalse);
+      expect(tester.widget<ListTile>(find.widgetWithText(ListTile, 'Revolve')).enabled, isTrue);
+    });
+
+    testWidgets('an open line beside a closed shape is said to be unused', (tester) async {
+      await open(tester, sketchBackend: _FakeSketchBackend(openChainIgnored: true));
+      await openExtrude(tester);
+      expect(shown(tester).openProfile, isFalse);
+      expect(key('open-line-ignored'), findsOneWidget);
+      await preview(tester);
+    });
+
+    testWidgets('no answer to the check says so, and Retry asks again', (tester) async {
+      await open(tester);
+      sketches.profileFails = true;
+      await tapStartCommand(tester, 'Extrude');
+      await _pumpUntil(tester, () => find.text('Could not check the sketches').evaluate().isNotEmpty);
+      expect(key('tree-picker-new-sketch'), findsNothing);
+      sketches.profileFails = false;
+      await tester.tap(key('tree-picker-retry'));
+      await _pumpUntil(tester, () => find.text('Select a sketch to extrude').evaluate().isNotEmpty);
+      expect(find.text('Could not check the sketches'), findsNothing);
+      await tester.tap(find.text('Sketch 1'));
+      await _pumpUntil(tester, () => panel.evaluate().isNotEmpty);
+      await preview(tester);
+    });
+
+    testWidgets('a cut through all, both ways, along X', (tester) async {
+      final backend = await open(tester, features: [box, sketch]);
+      await openExtrude(tester);
+      await tapIn(tester, find.text('Cut'));
+      tester.widget<PartViewport>(find.byType(PartViewport)).onSelectionToggle!(
+            const SelectionEntityRef(kind: SelectionEntityKind.body, bodyId: 'feature-9'),
+          );
+      await settle(tester);
+      await tapIn(tester, find.text('Through all'));
+      await tapIn(tester, key('extrude-both-ways'));
+      await tapIn(tester, key('extrude-direction'));
+      await tester.tap(find.text('World X').last);
+      await settle(tester);
+      await confirm(tester);
+      final sent = backend.extrudeRequests.last.body;
+      expect(sent['extrude_type'], 'cut');
+      expect(sent['target_body_ids'], ['feature-9']);
+      expect((sent['end_type'], sent['end_side']), ('through_all', 'both'));
+      expect(sent['direction_ref'], {'fixed_axis': 'x'});
+      expect(sent['end_ref'], isNull);
+    });
+
+    testWidgets('up to a face: the pick, the side it is on, and body picking again after it', (tester) async {
+      final backend = await open(tester, features: [box, sketch], faceAt: -20);
+      await openExtrude(tester);
+      await preview(tester);
+      expect(backend.extrudeRequests.single.method, 'POST');
+      final previewId = backend.features.last['id'] as String;
+
+      await tapIn(tester, find.text('Up to face'));
+      expect(shown(tester).endPicking, isTrue);
+      expect(backend.meshExcludedIds.last, contains(previewId), reason: 'the faces are shown as the server will look among them');
+      await preview(tester);
+      expect(backend.extrudeRequests.length, 1, reason: 'nothing to send before a face is picked');
+
+      await _tapFace(tester, 'feature-9', 0);
+      await _pumpUntil(tester, () => !shown(tester).endPicking);
+      expect(shown(tester).targetBodyCount, 0, reason: 'the tap picked no body');
+      expect(shown(tester).endSummary, startsWith('a face of'));
+      await preview(tester);
+      final sent = backend.extrudeRequests.last;
+      expect(sent.method, 'PATCH');
+      expect((sent.body['end_type'], sent.body['end_side']), ('up_to_face', 'negative'));
+      expect(sent.body['end_ref'], {
+        'face_ref': {'body_id': 'feature-9', 'shape_type': 'face', 'index': 0},
+      });
+      expect(backend.meshExcludedIds.last, isNot(contains(previewId)));
+
+      // Flip goes the other way; a tap on a body is a target again.
+      await tapIn(tester, find.byTooltip('Flip direction'));
+      tester.widget<PartViewport>(find.byType(PartViewport)).onSelectionToggle!(
+            const SelectionEntityRef(kind: SelectionEntityKind.body, bodyId: 'feature-9'),
+          );
+      await settle(tester);
+      expect(shown(tester).targetBodyCount, 1);
+      await confirm(tester);
+      expect(backend.extrudeRequests.last.body['end_side'], 'positive');
+      expect(backend.extrudeRequests.last.body['target_body_ids'], ['feature-9']);
+    });
+
+    testWidgets('up to a face: the same face again clears it', (tester) async {
+      await open(tester, features: [box, sketch]);
+      await openExtrude(tester);
+      await tapIn(tester, find.text('Up to face'));
+      await _tapFace(tester, 'feature-9', 0);
+      await _pumpUntil(tester, () => !shown(tester).endPicking);
+      await tapIn(tester, key('extrude-end-pick'));
+      await _tapFace(tester, 'feature-9', 0);
+      await settle(tester);
+      expect(shown(tester).endSummary, isNull);
+      expect(shown(tester).endPicking, isTrue);
+      expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Confirm')).onPressed, isNull);
+      await preview(tester);
+    });
+
+    testWidgets('up to a plane', (tester) async {
+      final backend = await open(tester);
+      await openExtrude(tester);
+      await tapIn(tester, find.text('Up to face'));
+      tester.widget<PartViewport>(find.byType(PartViewport)).onSelectionToggle!(
+            const SelectionEntityRef(kind: SelectionEntityKind.referencePlane, referencePlaneKind: ReferencePlaneKind.xy),
+          );
+      await _pumpUntil(tester, () => !shown(tester).endPicking);
+      expect(shown(tester).endSummary, 'the XY plane');
+      await preview(tester);
+      expect(backend.extrudeRequests.last.body['end_ref'], {'fixed_plane': 'XY'});
+    });
+
+    testWidgets('Back and Esc leave the pick first, then the panel', (tester) async {
+      final backend = await open(tester, features: [box, sketch]);
+      for (final leave in <Future<void> Function()>[
+        () => tester.binding.handlePopRoute(),
+        () => tester.sendKeyEvent(LogicalKeyboardKey.escape),
+      ]) {
+        await openExtrude(tester);
+        await preview(tester);
+        await tapIn(tester, find.text('Up to face'));
+        expect(shown(tester).endPicking, isTrue);
+        await leave();
+        await settle(tester);
+        expect(shown(tester).endPicking, isFalse);
+        await leave();
+        await settle(tester);
+        await settle(tester);
+        expect(panel, findsNothing);
+        expect(backend.features.where((f) => f['type'] == 'extrude'), isEmpty, reason: 'the preview is taken back');
+        expect(backend.meshExcludedIds.last, isEmpty);
+      }
+    });
+
+    const stored = {
+      'type': 'extrude', 'id': 'feature-2', 'sketch_feature_id': 'feature-1', 'extrude_type': 'cut', 'locked': false, //
+      'start_distance': 1.0, 'end_distance': 11.0, 'target_body_ids': ['feature-9'],
+      'thickness': 2.5, 'thickness_direction': 'symmetric',
+      'end_type': 'up_to_face', 'end_side': 'negative',
+      'end_ref': {
+        'face_ref': {'body_id': 'feature-9', 'shape_type': 'face', 'index': 0},
+      },
+      'direction_ref': {'fixed_axis': 'y'},
+    };
+
+    testWidgets('editing brings every choice back, and Cancel puts it all back', (tester) async {
+      final backend = await open(tester, features: [box, sketch, stored]);
+      await tapQuickButton(tester, 'quick-tree-fab');
+      await settle(tester);
+      await _editFromTree(tester, 'Extrude 1');
+      await _pumpUntil(tester, () => panel.evaluate().isNotEmpty);
+      final p = shown(tester);
+      expect((p.initialType, p.initialStartDistance, p.initialEndDistance), (ExtrudeType.cut, 1.0, 11.0));
+      expect((p.initialThickness, p.initialThicknessDirection), (2.5, ThicknessDirection.symmetric));
+      expect((p.initialEndType, p.endSide), (ExtrudeEnd.upToFace, ExtrudeSide.negative));
+      expect(p.initialDirection?.fixedAxis, 'y');
+      expect(p.endSummary, startsWith('a face of'));
+      expect(p.endPicking, isFalse);
+      expect(p.targetBodyCount, 1);
+
+      await tapIn(tester, find.text('Distance'));
+      await tapIn(tester, key('thin-wall-toggle'));
+      await preview(tester);
+      final changed = backend.extrudeRequests.last.body;
+      expect(changed['end_type'], 'distance');
+      expect(changed.containsKey('end_ref') && changed['end_ref'] == null, isTrue);
+      expect(changed.containsKey('thickness') && changed['thickness'] == null, isTrue);
+
+      await tapIn(tester, find.widgetWithText(TextButton, 'Cancel'));
+      await settle(tester);
+      final feature = backend.features.firstWhere((f) => f['id'] == 'feature-2');
+      for (final key in stored.keys) {
+        if (key != 'locked') expect(feature[key], stored[key], reason: key);
+      }
+    });
+
+    testWidgets('a refusal is said in words, and the panel stays to put it right', (tester) async {
+      final backend = await open(tester);
+      await openExtrude(tester);
+      backend.extrudeRefusal = {'type': 'thin_extrude_failed', 'reason': 'too_thick'};
+      await confirm(tester);
+      expect(find.textContaining('The wall is too thick for this sketch'), findsWidgets);
+      expect(panel, findsOneWidget);
+      backend.extrudeRefusal = null;
+      await confirm(tester);
+      expect(panel, findsNothing);
+    });
+
+    testWidgets('the warnings of the answer are shown', (tester) async {
+      final backend = await open(tester);
+      backend.extrudeWarnings = const ['extrude_skipped: The Extrude was left out.'];
+      await openExtrude(tester);
+      await preview(tester);
+      expect(tester.widget<Text>(key('extrude-notice')).data, 'The Extrude was left out.');
+    });
+
+    testWidgets('Sweep: an open line as a wall centred on it, edited back', (tester) async {
+      final backend = await open(tester, features: [box, sketch], sketchBackend: openLine());
+      await openMenu(tester);
+      await tester.tap(find.widgetWithText(ListTile, 'Sweep'));
+      await settle(tester);
+      tester.widget<PartViewport>(find.byType(PartViewport)).onSelectionToggle!(
+            const SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: 'feature-9', id: 0),
+          );
+      await settle(tester);
+      await tester.tap(find.byTooltip('Confirm'));
+      final sweep = find.byType(SweepPanel);
+      await _pumpUntil(tester, () => sweep.evaluate().isNotEmpty);
+      await settle(tester);
+      expect(find.text('An open line sweeps as a wall'), findsOneWidget);
+      await tapIn(tester, find.text('Both sides'));
+      await confirm(tester);
+      expect(sweep, findsNothing);
+      final sent = backend.sweepRequests.last.body;
+      expect((sent['thickness'], sent['thickness_direction']), (2.0, 'symmetric'));
+
+      await tapQuickButton(tester, 'quick-tree-fab');
+      await settle(tester);
+      await _editFromTree(tester, 'Sweep 1');
+      await _pumpUntil(tester, () => sweep.evaluate().isNotEmpty);
+      final p = tester.widget<SweepPanel>(sweep);
+      expect((p.initialThickness, p.initialThicknessDirection), (2.0, ThicknessDirection.symmetric));
+      await preview(tester);
+    });
   });
 
   testWidgets(
@@ -6392,7 +6816,7 @@ void main() {
       await tester.pump();
 
       expect(bannerKey, findsOneWidget);
-      expect(find.text('No sketch with a closed profile in this part'), findsOneWidget);
+      expect(find.text('No sketch with a closed profile or an open line in this part'), findsOneWidget);
       expect(find.text('Select a sketch to extrude'), findsNothing);
       expect(newSketchKey, findsOneWidget);
       expect(cancelKey, findsOneWidget);
@@ -6401,11 +6825,11 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
       expect(bannerKey, findsNothing);
-      expect(find.text('No sketch with a closed profile in this part'), findsNothing);
+      expect(find.text('No sketch with a closed profile or an open line in this part'), findsNothing);
       // The picker is gone: Extrude starts it afresh.
       await tapAddFeatureExtrude(tester);
       await tester.pump();
-      expect(find.text('No sketch with a closed profile in this part'), findsOneWidget);
+      expect(find.text('No sketch with a closed profile or an open line in this part'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -6443,12 +6867,12 @@ void main() {
       await tester.pump();
       // The eligible set is empty while the check runs: that is not "none".
       expect(find.text('Select a sketch to extrude'), findsOneWidget);
-      expect(find.text('No sketch with a closed profile in this part'), findsNothing);
+      expect(find.text('No sketch with a closed profile or an open line in this part'), findsNothing);
       expect(cancelKey, findsOneWidget, reason: 'Cancel is there for every picker, at once');
       expect(newSketchKey, findsNothing);
 
       gate.complete();
-      await _pumpUntil(tester, () => find.text('No sketch with a closed profile in this part').evaluate().isNotEmpty);
+      await _pumpUntil(tester, () => find.text('No sketch with a closed profile or an open line in this part').evaluate().isNotEmpty);
       expect(newSketchKey, findsOneWidget);
       expect(tester.takeException(), isNull);
     });
@@ -6586,7 +7010,7 @@ void main() {
 
       await tapAddFeatureExtrude(tester);
       // E3: the fake's check answers at once: no sketch has a closed profile, so the banner says so.
-      expect(find.text('No sketch with a closed profile in this part'), findsOneWidget);
+      expect(find.text('No sketch with a closed profile or an open line in this part'), findsOneWidget);
 
       await tester.tap(find.text('Sketch 1'));
       await tester.pump();
@@ -6594,10 +7018,10 @@ void main() {
 
       // P2: the picker is a rule of the tree's model: an ineligible sketch is locked and the banner says why (it was a SnackBar).
       expect(find.byKey(const ValueKey('tree-picker-reason')), findsOneWidget);
-      expect(find.text('Pick a sketch with a closed profile'), findsOneWidget);
+      expect(find.text('Pick a sketch with a closed profile or an open line'), findsOneWidget);
       // Still in picker mode - the banner is still up and no Extrude panel
       // opened. E3: the check has answered and no sketch is eligible, so the banner says so (with New sketch and Cancel).
-      expect(find.text('No sketch with a closed profile in this part'), findsOneWidget);
+      expect(find.text('No sketch with a closed profile or an open line in this part'), findsOneWidget);
       expect(find.byKey(const ValueKey('tree-picker-cancel')), findsOneWidget);
       expect(find.text('Confirm'), findsNothing);
       expect(backend.features.where((f) => f['type'] == 'extrude'), isEmpty);
