@@ -173,7 +173,11 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
     );
   }
 
-  void _showRecent() => unawaited(showRecentPrints(context, _slicer, now: widget.now));
+  Future<void> _showRecent() async {
+    await showRecentPrints(context, _slicer, now: widget.now);
+    // The print opened may be what a file sent here was waiting for: until then there was no printer.
+    if (_incoming is IncomingFile) await _takeIncoming();
+  }
 
   Future<void> _openPart() async {
     final PickedModel? picked;

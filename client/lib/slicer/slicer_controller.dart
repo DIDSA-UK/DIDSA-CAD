@@ -367,7 +367,8 @@ class SlicerController extends ChangeNotifier {
   Future<void> start({String? printer, bool device = false}) async {
     final turn = ++_setupTurn, before = stage, from = device ? _device! : _server;
     // Back at the server with nothing on the plate: as the user left it there, and not as it was without it.
-    final afresh = onDevice && !device && printer == null && !hasParts;
+    final afresh = _setup != null && _setupOfDevice && !device && printer == null && !hasParts;
+    final settings = (changed: _changed, rung: _rung, priority: _priority);
     stage = SlicerStage.loading;
     setupProblem = null;
     _notify();
@@ -449,7 +450,15 @@ class SlicerController extends ChangeNotifier {
       }
     }
     if (_disposed || done == null) return;
-    if (!done) return _withoutServer(setupProblem!);
+    if (!done) {
+      // What is still there was set up without the server, and gets its own settings back.
+      if (afresh) {
+        _changed = settings.changed;
+        _rung = settings.rung;
+        _priority = settings.priority;
+      }
+      return _withoutServer(setupProblem!);
+    }
     _notify();
     await _comeBack();
   }
@@ -643,7 +652,11 @@ class SlicerController extends ChangeNotifier {
     if (done == false && plain != ids.filament && _refusesMine) done = await _choose((printer: ids.printer, filament: plain, quality: ids.quality), made: ids, by: made, type: made.filament.type, fresh: fresh, quiet: quiet);
     // Not for a server that gives no answer: then the print is better off as it is.
     if (done == false && instead != null && (setupProblem == null || !const {kNoAnswer, kKeyRefused, kNoServer}.contains(setupProblem!.code))) {
-      done = await _choose((printer: instead, filament: setupProblem == null ? ids.filament : plain, quality: null), made: ids, by: made, type: made.filament.type, fresh: fresh, quiet: quiet);
+      Future<bool?> standIn(String id) => _choose((printer: id, filament: setupProblem == null ? ids.filament : plain, quality: null), made: ids, by: made, type: made.filament.type, fresh: fresh, quiet: quiet);
+      done = await standIn(instead);
+      // One of the user's own, which this server will not have: then one of the server's.
+      final own = _myPrinter(instead)?.base, next = others.contains(own) ? own : others.firstOrNull;
+      if (done == false && own != null && next != null && _refusesMine) done = await standIn(next);
     }
     _restoring = false;
     if (done != true) return done;
@@ -709,6 +722,9 @@ class SlicerController extends ChangeNotifier {
     _notify();
   }
 
+  /// Whether what is chosen was chosen for the app's own slicer.
+  bool _setupOfDevice = false;
+
   static _Wanted _idsOf(_Setup setup) => (printer: setup.printer.id, filament: setup.filament.id, quality: setup.quality.id);
   _Wanted? get _current => _setup == null ? null : _idsOf(_setup!);
 
@@ -742,6 +758,7 @@ class SlicerController extends ChangeNotifier {
       final next = _Setup(printer: details, filaments: all, filament: chosen, quality: quality, defaults: defaults);
       _movePartsToPlateOf(next.printer);
       _setup = next;
+      _setupOfDevice = onDevice;
       if (!samePrinter) _rules = PlateRules(next.printer);
       _wanted = null;
       offline = null;

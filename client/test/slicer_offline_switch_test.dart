@@ -15,6 +15,7 @@ import 'package:didsa_cad_client/slicer/slicer_api.dart';
 import 'package:didsa_cad_client/slicer/slicer_controller.dart';
 import 'package:didsa_cad_client/slicer/slicer_files.dart';
 import 'package:didsa_cad_client/slicer/slicer_part.dart';
+import 'package:didsa_cad_client/slicer/slicer_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -277,6 +278,49 @@ void main() {
       find();
       await slicer.start();
       expect((slicer.onDevice, slicer.printer!.id, slicer.store.choice.printer), (false, 'my-1', 'my-1'));
+    });
+
+    test('it goes again on the way back: neither gets the settings of the other', () async {
+      await useFakeServer();
+      await slicer.start();
+      slicer.setSetting(SettingName.nozzle, 222.0);
+      lose();
+      await slicer.useDevice();
+      await slicer.choosePrinter(kOfflineEnder);
+      slicer.setSetting(SettingName.infill, 10.0);
+      find();
+      final gone = [for (var i = 0; i < 50; i++) http.Response('', 502)];
+      server.instead['GET /defaults'] = gone;
+      await slicer.lookForServer();
+      expect((slicer.onDevice, slicer.stage, slicer.offersDevice), (false, SlicerStage.unavailable, true));
+      await slicer.start(device: true);
+      expect((slicer.printer!.id, slicer.isChanged(SettingName.nozzle), slicer.number(SettingName.infill)), (kOfflineEnder, false, 10.0));
+      server.instead['GET /defaults'] = gone;
+      await slicer.lookForServer();
+      find();
+      await slicer.start(); // Try again
+      expect((slicer.printer!.id, slicer.number(SettingName.nozzle), slicer.setupNotice), ('tested', 222.0, null));
+    });
+
+    test('a printer of their own that it will not have: one of its own takes over, with a word', () async {
+      await useFakeServer(connected: false);
+      await slicer.start();
+      await open();
+      // Based on a printer of the app's, so no server knows it.
+      final mine = MyPrinter(id: 'my-1', name: 'Mine', base: kOfflineEnder, confirmed: true, numbers: const {
+        'width_mm': 180, 'depth_mm': 180, 'height_mm': 150, 'nozzle_mm': 0.4, 'max_nozzle_c': 240, 'max_bed_c': 80, 'max_speed_mm_s': 100, 'max_acceleration_mm_s2': 800, //
+      });
+      await slicer.keepMine(mine);
+      await slicer.store.setChoice(const SlicerChoice(printer: 'my-1', printerName: 'Mine'));
+      // The server is connected; what the app remembers stays.
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('server_url', 'https://slicer.test');
+      await prefs.setString('api_key', 'key');
+      await ApiConfig.load();
+      await slicer.start();
+      expect(slicer.store.choice.printer, isNot('my-1')); // so it was asked for, and refused
+      expect((slicer.onDevice, slicer.offline, slicer.printer!.id), (false, null, 'tested'));
+      expect(slicer.setupNotice, isNotNull);
     });
 
     test('while the app is slicing: looking for it only says so', () async {

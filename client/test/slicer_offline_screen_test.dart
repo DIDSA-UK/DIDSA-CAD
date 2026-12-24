@@ -6,6 +6,7 @@ import 'package:didsa_cad_client/slicer/incoming.dart';
 import 'package:didsa_cad_client/slicer/my_profiles.dart';
 import 'package:didsa_cad_client/slicer/offline/offline_api.dart';
 import 'package:didsa_cad_client/slicer/offline/offline_profiles.dart';
+import 'package:didsa_cad_client/slicer/saved_prints.dart';
 import 'package:didsa_cad_client/slicer/slicer_controller.dart';
 import 'package:didsa_cad_client/slicer/slicer_files.dart';
 import 'package:didsa_cad_client/slicer/slicer_screen.dart';
@@ -48,11 +49,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
   }
 
-  Future<void> show(WidgetTester tester, {Size size = _phone, double text = 1, bool connected = false, Map<String, Object> remembered = const {}, SlicerIncoming? incoming}) async {
+  Future<void> show(WidgetTester tester, {Size size = _phone, double text = 1, bool connected = false, Map<String, Object> remembered = const {}, SlicerIncoming? incoming, PrintStore? prints}) async {
     await tester.binding.setSurfaceSize(size);
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await useFakeServer(connected: connected, remembered: remembered);
-    slicer = controllerFor(server, folder, pollEvery: const Duration(milliseconds: 50), device: OfflineSlicerApi(slicer: engine, temporaryFolder: () async => folder));
+    slicer = controllerFor(server, folder, prints: prints, pollEvery: const Duration(milliseconds: 50), device: OfflineSlicerApi(slicer: engine, temporaryFolder: () async => folder));
     final layout = LayoutModeController(preference: size == _pc ? LayoutPreference.desktop : LayoutPreference.phone);
     Future<SaveOutcome> keep(File file, String name) async {
       saved.add('$name: ${file.readAsStringSync()}');
@@ -231,6 +232,29 @@ void main() {
     await tap(tester, key('mine-my-1'));
     await until(tester, () => slicer.parts.isNotEmpty);
     expect((slicer.printer!.id, slicer.parts.single.name), ('my-1', 'sent.stl'));
+    await close(tester);
+  });
+
+  testWidgets('a part sent here waits for a printer, also when that comes with a recent print', (tester) async {
+    final kept = Directory('${folder.path}/kept')..createSync();
+    await show(tester, prints: PrintStore(folder: () async => kept));
+    await open(tester);
+    await until(tester, () => slicer.canSave && kept.listSync().isNotEmpty);
+    final id = kept.listSync().single.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
+    await close(tester);
+    final file = File('${folder.path}/sent.stl')..writeAsBytesSync(boxStl(30, 20, 10));
+    await show(tester,
+        prints: PrintStore(folder: () async => kept),
+        remembered: {'slicer_choice': '{"printer":"round","printer_name":"Acme Disc"}'},
+        incoming: IncomingFile(path: file.path, name: 'sent.stl', extension: 'stl'));
+    expect((slicer.stage, slicer.parts.length), (SlicerStage.unavailable, 0));
+    await tap(tester, key('recent').first);
+    await until(tester, () => key('print-$id').evaluate().isNotEmpty);
+    await tap(tester, key('print-$id'));
+    await until(tester, () => key('send-thisPlate').evaluate().isNotEmpty);
+    expect((slicer.printer!.id, slicer.parts.length), (kOfflineEnder, 1));
+    await tap(tester, key('send-thisPlate'));
+    await until(tester, () => slicer.parts.length == 2);
     await close(tester);
   });
 
