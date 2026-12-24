@@ -1,6 +1,6 @@
 # Extrude: open sketches, and where it stops
 
-Scoped 24 Dec 2026 on `main` `aea951b` (DIDSA-VR `48753bd`). Nothing is built. **Method:** `docs/how-we-build.md`. **Briefs:** `docs/extrude-worker-briefs.md`.
+Scoped 24 Dec 2026 on `main` `aea951b` (DIDSA-VR `48753bd`). The backend is built (sessions A and B); the apps are not. **Method:** `docs/how-we-build.md`. **Briefs:** `docs/extrude-worker-briefs.md`.
 
 ## 1. What we are adding
 
@@ -89,6 +89,7 @@ Method: make the prism far too long, cut it with the face (`BRepAlgoAPI_Splitter
 
 - Random check: 650 faces (crumpled splines, tori, part cylinders, cones, spheres) at random slants gave no bad solid. Two checks do it: the piece stands on the whole profile and does not reach the far end, and no part of it faces back.
 - **A line against a spline face that crosses itself can make the kernel run without end,** so rays are used only on cylinders, cones, spheres and tori.
+- **A longer surface that is met before the picked face is not used** (the near side of a hole when its far side was picked): refused.
 - One end takes 0.01 to 0.2 s here. The Pi was not measured.
 
 ### 3.3 Direction and thin Sweep: work

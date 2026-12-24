@@ -4847,3 +4847,11 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - An assembly's other files are gathered by the app: `client/lib/slicer/design_file.dart`; the questions are in `file_solids_dialog.dart`.
 - Tests: `test_slicer_files.py`, `slicer_cad_file_test`, `slicer_cad_file_screen_test`, and the live slicer test (a STEP cylinder is 0.005 mm from true, both ways in).
 - Open: a phone, the Pi and its speed, any print.
+
+## 2026-12-24 — Extrude: through all, and up to a face (extrude session B, backend)
+
+- **`end_type` on Extrude:** `through_all` (cuts, one way or both, worked out again on every rebuild) and `up_to_face` (a face, flat or curved, an origin plane or a Create Plane feature): `extrude_end.py`. Solid, thin, open walls and directions all go through it.
+- A face that does not cover the whole profile, also after being carried on, is refused (`up_to_face_misses`), never guessed. The gate and its results: `docs/extrude-scope.md` 3.2, `docs/extrude-trials/up_to_face_gate.py`. No curved kind is left out.
+- An Extrude that a later edit makes impossible is left out with a sentence in the new `warnings`, and `/mesh` still answers. The end face is followed or flagged like other references.
+- A thin Extrude of a shape with a hole works without a direction too. `api_features`: `extrude.end_conditions`. A file without an end is unchanged.
+- Tests: `test_extrude_end_conditions`. Open: the Pi's time; no app shows any of it yet (sessions C, D, E).

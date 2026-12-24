@@ -9,7 +9,7 @@ Written 24 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/extrud
 | Session | Work | Model, effort | Why | Repos | Starts when | State |
 |---|---|---|---|---|---|---|
 | **A** | Backend: open walls, direction, thin Sweep, Revolve's spline fix | Strongest, high | Kernel geometry with known traps; one rule shared by three tools | DIDSA-CAD | Documents merged | Merged, PR #539 |
-| **B** | Backend: through all, up to face, curved included | Strongest, high | Kernel geometry, saved files, and a test gate | DIDSA-CAD | A merged | Not started |
+| **B** | Backend: through all, up to face, curved included | Strongest, high | Kernel geometry, saved files, and a test gate | DIDSA-CAD | A merged | PR #PRNUM, waiting for the manager |
 | **C** | Flutter: Extrude and Sweep panels, picking, two small fixes | Strongest, high | A new pick inside `part_screen.dart` | DIDSA-CAD | B merged | Not started |
 | **D** | AI modelling: thin, draft, through all, direction | Mid-tier, high | The backend's answer is settled; the plan format follows it | DIDSA-CAD | B merged | Not started |
 | **E** | VR: the same, and profile picking | Mid-tier, high | The backend's answer is settled | DIDSA-VR (DIDSA-CAD to run the backend) | B merged | Not started |
@@ -26,7 +26,8 @@ names below, and C keeps them.**
 - `detect_open_chain` does **not** always walk the way the line was drawn: draw A, then add B at A's **start**, and the walk starts at A's end, so A is walked backwards and its left becomes its right. For Side 1, turn the chain round when its
   earliest-drawn entity is walked end to start. Do that in the new code; Loft and Surface use `detect_open_chain` too and must not change.
 - `POST .../splines` stores a row of straight pieces; it becomes smooth, and its points move a little, when the sketch is first solved (`POST .../solve`).
-- A thin Extrude of a closed shape **with a hole** and no direction fails today (`thin_extrude_failed`, saved first, then the whole `/mesh` fails). Not changed by A; with a direction it works. B fixes it (step 9).
+- A thin Extrude of a closed shape **with a hole** gives every line of it a wall, with or without a direction, and is built before it is saved (B, step 9). Without a hole or a direction it is saved without building, as before.
+- An Extrude that a rebuild has to leave out says why in `warnings`; `/mesh` still answers. It does not fail the request, so an app must show the warning.
 - References to faces and edges are found in any feature by walking its fields (`map_subshape_refs`, `backend/app/document/subshape_identity.py`), and followed or reported lost by `refresh_feature_subshape_refs` there.
 - The trial scripts name `/opt/tools/cad-env`, which only DIDSA-VR's setup makes. With only DIDSA-CAD attached: `/opt/sdks/micromamba run -n didsa-backend python <script>.py`.
 - The backend environment: `DIDSA-VR/tools/setup_test_env.sh backend`, or the session hook when only DIDSA-CAD is attached.
@@ -43,7 +44,7 @@ All fields are optional. In a PATCH, a field left out keeps its value; for the o
 | `direction_ref` (null clears) | `AxisRef`, none | Distances run along it. The backend turns it round if it points against the sketch normal | A |
 | `end_type` | `"distance"` (default), `"through_all"`, `"up_to_face"` | | B |
 | `end_side` | `"positive"` (default), `"negative"`, `"both"` | Which way, along the normal or the direction. `both` only with `through_all`. Ignored for `distance` | B |
-| `end_ref` (null clears) | `PlaneRef`, none | The face (flat or curved), fixed plane or Create Plane feature to stop at. Required for `up_to_face`, refused otherwise | B |
+| `end_ref` (null clears) | `PlaneRef`, none | The face (flat or curved), fixed plane or Create Plane feature to stop at. Required for `up_to_face`, refused otherwise. In a PATCH, an `end_type` other than `up_to_face` clears a stored one by itself | B |
 
 - `start_distance` still says where it starts, except for `through_all` + `both`, which ignores it. `end_distance` is still sent and kept, so going back to `distance` works, but is not used and not checked against the start.
 - The native file writes each new field only when it is not the default. A file without them is unchanged, byte for byte.
@@ -60,7 +61,7 @@ All fields are optional. In a PATCH, a field left out keeps its value; for the o
 | `direction_in_sketch_plane` | The direction is within 1 degree of the sketch plane | A |
 | `draft_not_supported`, with `with`: `direction`, `through_all`, `up_to_face` | P3 | A, B |
 | `through_all_needs_cut` | Through all on a boss | B |
-| `invalid_end` | `end_ref` missing or not wanted, `both` with up to face | B |
+| `invalid_end`, with `reason` | `missing`, `not_wanted`, `both_sides` (with up to face), `depends_on_this_feature` (the end is made from this Extrude) | B |
 | `up_to_face_misses` | The face does not cover the whole profile, or is behind the start | B |
 
 **Warnings:** `ExtrudeFeatureResponse.warnings: list[str] = []` (from B), `"<code>: <sentence>"` as Thicken's.
