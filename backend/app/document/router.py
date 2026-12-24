@@ -107,7 +107,9 @@ from app.document.reference_signature import measurer_for
 from app.document.subshape_identity import (
     MateReferenceState,
     apply_bound_indices,
+    put_back_ref_identity,
     refresh_feature_subshape_refs,
+    remember_replaced_refs,
     refresh_mate_references,
     stamp_mate_references,
 )
@@ -7120,6 +7122,9 @@ def _save_extrude(
     if existing is None:
         part.add_feature(feature)
         return _feature_response(part, feature)
+    if restore:
+        put_back_ref_identity(existing, feature)
+    remember_replaced_refs(existing, feature)
     for field in dataclasses.fields(ExtrudeFeature):
         setattr(existing, field.name, getattr(feature, field.name))
     return _feature_response(part, existing)
@@ -8812,9 +8817,11 @@ def update_sweep_feature(part_id: str, feature_id: str, payload: SweepFeatureUpd
     )
     if payload.restore:
         order_with(part, candidate)  # not built (see `SweepFeatureUpdate`), but a loop would fail the whole Part
+        put_back_ref_identity(feature, candidate)
     else:
         resolve_sweep(part, candidate)  # raises on an unresolvable reference
 
+    remember_replaced_refs(feature, candidate)
     feature.path_refs = candidate.path_refs
     feature.mode = candidate.mode
     feature.target_body_ids = candidate.target_body_ids

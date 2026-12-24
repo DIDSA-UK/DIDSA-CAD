@@ -70,7 +70,7 @@ All fields are optional. In a PATCH, a field left out keeps its value; for the o
 | `invalid_path_ref`, with `reason`: `depends_on_this_feature` | A Sweep's path is made from that Sweep | F1 |
 
 **Putting old values back:** `restore: bool = false`, in the PATCH of an Extrude and of a Sweep (from F1), for Cancel and Undo. It saves without building, and without the checks a changed sketch or tree can make fail. Checks on the payload itself stay, and a loop is still refused.
-It is not stored. An app sends it only when the server lists `extrude.restore`; without it the old values go as a plain PATCH, as before.
+A reference that is put back is the one it was (its signature and lost state), not whatever has its number now. It is not stored. An app sends it only when the server lists `extrude.restore`; without it the old values go as a plain PATCH, as before.
 
 **Warnings:** `ExtrudeFeatureResponse.warnings: list[str] = []` (from B), `SweepFeatureResponse.warnings` (from F1), `"<code>: <sentence>"` as Thicken's. A warning here means **the feature is left out of the part**, and the feature list says so on its row.
 F1 adds `no_usable_profile`, `no_usable_profile_thin` (the sketch has no shape the feature can use any more) and `draft_multi_profile`, which failed the whole `/mesh` before.

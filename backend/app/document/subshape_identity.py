@@ -160,6 +160,32 @@ def iter_subshape_refs(feature: Feature) -> list[tuple[str, SubShapeRef]]:
     return found
 
 
+# --- putting old values back ------------------------------------------------------------------------------------------------------------
+
+# feature id -> the references an update took out of it, so that Cancel or Undo gets back the same ones, not whatever has their index now. The latest under
+# each index; in memory only, like the document.
+_replaced_refs: dict[str, dict[SubShapeRef, SubShapeRef]] = {}
+
+
+def clear_replaced_refs() -> None:
+    _replaced_refs.clear()
+
+
+def remember_replaced_refs(stored: Feature, candidate: Feature) -> None:
+    """Called before `candidate`'s values take the place of `stored`'s."""
+    kept = {ref for _, ref in iter_subshape_refs(candidate)}
+    for _, ref in iter_subshape_refs(stored):
+        if ref not in kept:
+            _replaced_refs.setdefault(stored.id, {})[ref] = ref
+
+
+def put_back_ref_identity(stored: Feature, candidate: Feature) -> None:
+    """Gives every reference of `candidate` that `stored` has, or had before an update, its signature, lineage and lost state again (a request carries only
+    body, kind and index, by which references are equal)."""
+    known = {**_replaced_refs.get(stored.id, {}), **{ref: ref for _, ref in iter_subshape_refs(stored)}}
+    map_subshape_refs(candidate, lambda _, ref: known.get(ref, ref))
+
+
 # --- the Bodies a Feature saw as its input --------------------------------------------------------------------------------------------
 
 

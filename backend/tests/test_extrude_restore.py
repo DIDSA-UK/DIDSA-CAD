@@ -2,9 +2,14 @@
 put its values back, it always says why it is left out, and it cannot be made to depend on something later in the tree."""
 
 import pytest
-from OCC.Core.GeomAbs import GeomAbs_Cylinder
+from OCC.Core.BRepAdaptor import BRepAdaptor_Curve
+from OCC.Core.GeomAbs import GeomAbs_Cylinder, GeomAbs_Line
+from OCC.Core.TopAbs import TopAbs_EDGE
+from OCC.Core.TopExp import topexp
+from OCC.Core.TopTools import TopTools_IndexedMapOfShape
+from OCC.Core.TopoDS import topods
 
-from tests.test_extrude_end_conditions import SQUARE, block, cut, face_of_kind, feature, flat_face_at, rect, refused, rod, slanted_line, up_to
+from tests.test_extrude_end_conditions import SQUARE, block, cut, face_of_kind, faces, feature, flat_face_at, rect, refused, rod, slanted_line, up_to
 from tests.test_sweep_thin import STRAIGHT, _path
 from tests.wall_helpers import (
     bodies,
@@ -118,6 +123,69 @@ def test_an_end_that_no_longer_fits_and_a_lost_shape_can_be_put_back():
     assert lost["warnings"][0].startswith("invalid_profile_ref: ")
     fine = ok(patch_extrude(part_id, made, profile_refs=[], restore=True), 200)
     assert fine["warnings"] == [] and len(mesh(part_id)) == 2
+
+
+def _vertical_edge(part_id: str, body_id: str) -> dict:
+    for index, edge in enumerate(edges(bodies(part_id)[body_id])):
+        curve = BRepAdaptor_Curve(edge)
+        if curve.GetType() == GeomAbs_Line and abs(abs(curve.Line().Direction().Z()) - 1) < 1e-9:
+            return {"edge_ref": {"body_id": body_id, "shape_type": "edge", "index": index}}
+    raise AssertionError("no vertical edge")
+
+
+def edges(shape) -> list:
+    found = TopTools_IndexedMapOfShape()
+    topexp.MapShapes(shape, TopAbs_EDGE, found)
+    return [topods.Edge(found.FindKey(i)) for i in range(1, found.Size() + 1)]
+
+
+def test_a_sweep_along_an_edge_that_is_gone_can_be_put_back_and_is_left_out():
+    part_id = new_part()
+    other_sketch = chain_sketch(part_id, rect(100, 110, 0, 10), closed=True)
+    other = ok(post_extrude(part_id, other_sketch))
+    along_edge = [_vertical_edge(part_id, other["id"])]
+    made = ok(post_sweep(part_id, chain_sketch(part_id, SQUARE, closed=True), along_edge))
+    ok(_patch("sweep", part_id, made, path_refs=_path(part_id, STRAIGHT)), 200)
+    _open_up(other_sketch)
+    put_back = ok(_patch("sweep", part_id, made, path_refs=along_edge, restore=True), 200)
+    assert put_back["warnings"] == ["missing_reference: The face, plane or edge it uses is lost, so this Sweep is left out."]
+    assert mesh(part_id) == []  # and an answer, not an error
+
+
+@pytest.mark.parametrize("picked_another", [False, True])
+def test_putting_back_an_end_that_is_lost_does_not_take_the_face_with_its_number(picked_another):
+    part_id = new_part()
+    # A block with a rod across it (its curved side is the end) and enough pockets for the block alone to have a face with that number too.
+    stock = block(part_id, z0=-40.0, z1=-20.0)
+    ring = new_sketch(part_id, "XZ")
+    ok(client.post(f"/sketch/sketches/{ring['sketch_id']}/circles", json={"center_point_id": point(ring, 0, -20), "radius": 8}))
+    ok(post_extrude(part_id, ring, start_distance=-15.0, end_distance=15.0, target_body_ids=[stock["id"]]))
+    for x in (-18, 12):
+        ok(cut(part_id, [stock], points=rect(x, x + 4, -18, 18), end_type="distance", start_distance=-30.0, end_distance=-10.0))
+    side = face_of_kind(part_id, stock["id"], GeomAbs_Cylinder)
+    made = ok(post_extrude(part_id, chain_sketch(part_id, rect(-2, 2, -2, 2), closed=True), **up_to(side, end_side="negative")))
+    assert made["warnings"] == []
+    circle = ok(client.get(f"/sketch/sketches/{ring['sketch_id']}/circles"), 200)[0]
+    ok(client.delete(f"/sketch/sketches/{ring['sketch_id']}/circles/{circle['id']}"), 200)
+    gone = feature(part_id, made["id"])
+    assert gone["lost_references"] == ["end_ref.face_ref"] and gone["warnings"][0].startswith("missing_reference: ")
+    if picked_another:
+        ok(patch_extrude(part_id, made, **up_to({"fixed_plane": "XY"}), restore=True), 200)
+    # The number is still a face's: only what the server remembers of the old one tells them apart.
+    assert side["face_ref"]["index"] < len(faces(bodies(part_id)[stock["id"]]))
+    put_back = ok(patch_extrude(part_id, made, **up_to(side, end_side="negative"), restore=True), 200)
+    assert put_back["lost_references"] == ["end_ref.face_ref"] and put_back["warnings"] == gone["warnings"]
+
+
+def test_the_quick_mesh_does_not_say_that_something_is_left_out():
+    part_id = new_part()
+    stock = block(part_id)
+    beside = block(part_id, x0=20, x1=60, target_body_ids=[stock["id"]])  # its top and the stock's become one face, not so in the quick mesh
+    top = flat_face_at(part_id, stock["id"], 20.0)
+    made = ok(post_extrude(part_id, chain_sketch(part_id, SQUARE, closed=True), **up_to(top)))
+    assert beside["id"] not in bodies(part_id) and made["id"] in bodies(part_id)
+    ok(client.get(f"/document/parts/{part_id}/mesh", params={"tier": "coarse"}), 200)
+    assert feature(part_id, made["id"])["warnings"] == []
 
 
 def test_a_draft_on_a_sketch_that_got_a_second_shape_can_be_put_back_and_is_left_out():

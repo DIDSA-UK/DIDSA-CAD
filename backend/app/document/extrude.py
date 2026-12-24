@@ -7,6 +7,7 @@ publicly (Profile, detect_profile, Sketch.points/entities) - mirrors the
 brief's "Knows nothing about Sketch internals" requirement for Extrude.
 """
 
+import contextvars
 import copy
 import dataclasses
 import logging
@@ -802,8 +803,8 @@ def _left_out_warning(feature: ExtrudeFeature | SweepFeature, code: str) -> str:
     return f"{code}: {sentence}, so this {'Sweep' if isinstance(feature, SweepFeature) else 'Extrude'} is left out."
 
 
-class _OwnReferenceUnresolved(HTTPException):
-    """An Extrude's `direction_ref` or `end_ref` that no longer resolves: the same answer to a create or an update as the error it wraps, but
+class OwnReferenceUnresolved(HTTPException):
+    """An Extrude's `direction_ref` or `end_ref`, or a Sweep's path edge or curve, that no longer resolves: the same answer to a create or an update as the error it wraps, but
     a rebuild can tell it from the `missing_reference` of the Sketch's own plane, which must fail the whole request."""
 
 
@@ -831,7 +832,7 @@ def _extrude_direction(
     try:
         direction = axis_ref_direction(part, bodies_so_far, feature.direction_ref, excluded_feature_ids)
     except HTTPException as error:
-        raise _OwnReferenceUnresolved(status_code=error.status_code, detail=error.detail) from None
+        raise OwnReferenceUnresolved(status_code=error.status_code, detail=error.detail) from None
     along_normal = direction.Dot(normal)
     if abs(along_normal) < math.sin(_MIN_DIRECTION_ANGLE):
         raise HTTPException(status_code=422, detail={"type": "direction_in_sketch_plane"})
@@ -884,7 +885,7 @@ def _end_face(
             return topods.Face(resolve_subshape_from_bodies(bodies_so_far, ref.face_ref))
         plane = resolve_plane_ref(part, bodies_so_far, ref, excluded_feature_ids)
     except HTTPException as error:
-        raise _OwnReferenceUnresolved(status_code=error.status_code, detail=error.detail) from None
+        raise OwnReferenceUnresolved(status_code=error.status_code, detail=error.detail) from None
     return BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(*plane.origin), gp_Dir(*plane.normal)), -1.0, 1.0, -1.0, 1.0).Face()
 
 
@@ -2183,6 +2184,9 @@ def resolve_feature_tool_shape(
 # currently-unresolvable Feature.
 _feature_warnings_cache: dict[str, dict[str, list[str]]] = {}
 
+# True while the coarse bodies are made: they have stand-in gears and unmerged faces, so what is left out of them may well be in the Part.
+_coarse_pass: contextvars.ContextVar[bool] = contextvars.ContextVar("coarse_pass", default=False)
+
 
 def clear_feature_warnings_cache() -> None:
     """Mirrors `app.document.body_cache.clear()` exactly - called from the
@@ -2213,7 +2217,7 @@ def _record_feature_warnings(
     compute_with_cache`) always has an empty `excluded_feature_ids` - see
     that function's own docstring - so this is a no-op restriction for the
     one call path this cache actually exists to serve."""
-    if excluded_feature_ids:
+    if excluded_feature_ids or _coarse_pass.get():
         return
     _feature_warnings_cache.setdefault(part.id, {})[feature_id] = warnings
 
@@ -3022,10 +3026,11 @@ def _apply_feature_to_bodies_impl(
             # Sweep's Profile or path depends on) must still propagate
             # and fail the whole request, not be swallowed as "this
             # Sweep is just stale."
-            if not isinstance(exc.detail, dict) or exc.detail.get("type") not in _SWEEP_FAILURES:
+            detail = exc.detail if isinstance(exc.detail, dict) else {}
+            if detail.get("type") not in _SWEEP_FAILURES and not isinstance(exc, OwnReferenceUnresolved):
                 raise
             logger.warning("Skipping SweepFeature %s: could not be resolved", feature.id)
-            _record_feature_warnings(part, feature.id, [_left_out_warning(feature, exc.detail["type"])], excluded_feature_ids)
+            _record_feature_warnings(part, feature.id, [_left_out_warning(feature, detail.get("type", "missing_reference"))], excluded_feature_ids)
             return
         left_out = [_left_out_warning(feature, "no_usable_profile")] if result is None else []
         _record_feature_warnings(part, feature.id, left_out, excluded_feature_ids)
@@ -3286,7 +3291,7 @@ def _apply_feature_to_bodies_impl(
         own_failure = (
             detail.get("type") in _OWN_FAILURES
             or (detail.get("type") == "thin_extrude_failed" and "reason" in detail)
-            or isinstance(exc, _OwnReferenceUnresolved)
+            or isinstance(exc, OwnReferenceUnresolved)
         )
         if not own_failure:
             raise
@@ -3375,7 +3380,11 @@ def _apply_feature_to_bodies(
     step" without needing to understand any one branch's own internals."""
     before = dict(bodies)
     reference_history.begin_step(feature.id, bodies)
-    _apply_feature_to_bodies_impl(feature, part, bodies, feature_index, excluded_feature_ids)
+    coarse = _coarse_pass.set(not unify)
+    try:
+        _apply_feature_to_bodies_impl(feature, part, bodies, feature_index, excluded_feature_ids)
+    finally:
+        _coarse_pass.reset(coarse)
     if unify:
         for body_id, shape in list(bodies.items()):
             if before.get(body_id) is shape:
