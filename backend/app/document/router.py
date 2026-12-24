@@ -186,7 +186,7 @@ from app.document.native_format import NativeFormatError, export_native, import_
 
 from app.document.pattern import resolve_pattern, resolve_pattern_coarse
 from app.document.iges_export import export_iges
-from app.document import step_assembly
+from app.document import body_cache, step_assembly
 from app.document.step_export import export_step
 from app.document.models import (
     BevelGearFeature,
@@ -7043,13 +7043,17 @@ def convert_sketch_entities(part_id: str, feature_id: str, payload: ConvertSketc
 
 def _extrude_warnings(part: Part, feature: ExtrudeFeature) -> list[str]:
     """Why the last rebuild left this Extrude out, if it did. A plain solid Extrude that had nothing to say is answered without a new rebuild,
-    so that saving it stays as quick as it was. When a later Feature fails the rebuild, what this one said still stands: it may be why."""
+    so that saving it stays as quick as it was. When a later Feature fails the rebuild, what this one said still stands: it may be why.
+    When the rebuild did not get as far as this one, there is nothing to say about it."""
     is_plain = feature.thickness is None and feature.direction_ref is None and feature.end_type == ExtrudeEnd.DISTANCE
     if not is_plain or cached_feature_warnings(part, feature.id):
         try:
             compute_part_bodies(part)
         except Exception:  # noqa: BLE001 - a warning read must never fail the Extrude's own response
             logger.warning("Part %s could not be rebuilt for the response of ExtrudeFeature %s", part.id, feature.id)
+            chain = body_cache.chain_for(part.id)
+            if chain is None or feature.id not in chain.order:
+                return []
     return cached_feature_warnings(part, feature.id)
 
 

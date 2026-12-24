@@ -116,6 +116,20 @@ def slanted_line(part_id: str, dx: float, dz: float) -> dict:
     return {"sketch_line_ref": line(sketch, point(sketch, 0, 0), end)}
 
 
+def square_with_a_movable_side(part_id: str):
+    """SQUARE as a sketch, and a function that puts its far side at another y: at 25 it is no longer under the rod."""
+    sketch = new_sketch(part_id)
+    corners = [point(sketch, *p) for p in SQUARE]
+    for a, b in zip(corners, corners[1:] + corners[:1]):
+        line(sketch, a, b)
+
+    def move(y: float) -> None:
+        for corner, x in ((corners[2], 5), (corners[3], -5)):
+            ok(client.patch(f"/sketch/sketches/{sketch['sketch_id']}/points/{corner}", json={"x": x, "y": y}), 200)
+
+    return sketch, move
+
+
 def feature(part_id: str, feature_id: str) -> dict:
     return next(f for f in ok(client.get(f"/document/parts/{part_id}/features"), 200) if f["id"] == feature_id)
 
@@ -460,16 +474,9 @@ def test_an_end_face_that_is_cut_away_is_flagged_and_the_mesh_still_answers():
 def test_a_profile_moved_off_its_end_face_is_left_out_with_a_warning_until_it_is_back():
     part_id = new_part()
     end = face_of_kind(part_id, rod(part_id), GeomAbs_Cylinder)
-    sketch = new_sketch(part_id)
-    corners = [point(sketch, *p) for p in SQUARE]
-    for a, b in zip(corners, corners[1:] + corners[:1]):
-        line(sketch, a, b)
+    sketch, move = square_with_a_movable_side(part_id)
     made = ok(post_extrude(part_id, sketch, **up_to(end)))
     assert len(mesh(part_id)) == 2
-
-    def move(y: float) -> None:
-        for corner, x in ((corners[2], 5), (corners[3], -5)):
-            ok(client.patch(f"/sketch/sketches/{sketch['sketch_id']}/points/{corner}", json={"x": x, "y": y}), 200)
 
     move(25)
     assert len(mesh(part_id)) == 1
@@ -497,15 +504,8 @@ def _on_a_side_of(part_id: str, extrude: dict) -> dict:
 def test_the_warning_goes_when_the_extrude_is_repaired_and_stays_when_it_breaks_what_follows():
     part_id = new_part()
     end = face_of_kind(part_id, rod(part_id), GeomAbs_Cylinder)
-    sketch = new_sketch(part_id)
-    corners = [point(sketch, *p) for p in SQUARE]
-    for a, b in zip(corners, corners[1:] + corners[:1]):
-        line(sketch, a, b)
+    sketch, move = square_with_a_movable_side(part_id)
     made = ok(post_extrude(part_id, sketch, **up_to(end)))
-
-    def move(y: float) -> None:
-        for corner, x in ((corners[2], 5), (corners[3], -5)):
-            ok(client.patch(f"/sketch/sketches/{sketch['sketch_id']}/points/{corner}", json={"x": x, "y": y}), 200)
 
     move(25)
     assert feature(part_id, made["id"])["warnings"]
@@ -521,6 +521,20 @@ def test_the_warning_goes_when_the_extrude_is_repaired_and_stays_when_it_breaks_
     move(5)
     assert len(mesh(part_id)) == 3
     assert feature(part_id, made["id"])["warnings"] == []
+
+
+def test_an_old_warning_is_not_repeated_when_the_rebuild_stops_before_the_extrude():
+    part_id = new_part()
+    end = face_of_kind(part_id, rod(part_id), GeomAbs_Cylinder)
+    first_sketch, move_first = square_with_a_movable_side(part_id)
+    _on_a_side_of(part_id, ok(post_extrude(part_id, first_sketch, **up_to(end))))
+    sketch, move = square_with_a_movable_side(part_id)
+    second = ok(post_extrude(part_id, sketch, **up_to(end)))
+    move(25)
+    assert feature(part_id, second["id"])["warnings"]
+    move_first(25)  # what stands on the first one now stops the rebuild before it gets to the second
+    assert client.get(f"/document/parts/{part_id}/mesh").status_code == 422
+    assert ok(patch_extrude(part_id, second, end_type="distance"), 200)["warnings"] == []
 
 
 def test_inserted_earlier_in_the_tree_it_sees_only_what_is_before_it():
