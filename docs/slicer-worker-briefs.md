@@ -23,6 +23,7 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **F2** | The Slicer screen with no server | Strongest, medium | Mostly joining up what exists | DIDSA-CAD | F1 and G3 merged | Merged, #531 (24 Dec 2026) |
 | **R3** | Review of the whole plan, its fixes, and the close | Strongest, high | Problems between sessions; the last look before the owner tests | Both | F2 merged | Merged, #533 (24 Dec 2026). DIDSA-VR needed nothing |
 | **S1** | STEP, IGES and `.didsa` files in Add part (asked for by the owner after their first try) | Strongest, high | Files from outside on a small server; server and app | DIDSA-CAD | The plan closed | Merged, #537 (24 Dec 2026) |
+| **S2** | Print an assembly as one object (decided by the owner) | Strongest, high | How two slicers take touching and overlapping solids | DIDSA-CAD | S1 merged | Started 24 Dec 2026 |
 | **E** | One address, one key (server side) | Mid-tier, high | The design is settled and tried; it handles keys, so careful | DIDSA-CAD | A merged (both change the set-up files and `/health`) | Built, #498. What H needs: `docs/one-server-scope.md` section 4, "As built" |
 | **D1** | Server side of Send to slicer: chosen bodies, Arrange, best way up, overlaps | Strongest, high | Reads CAD solids, adds to the shared API | DIDSA-CAD | A merged | Merged, #499 (23 Dec 2026) |
 | **H1** | One server in DIDSA CAD: extras found by themselves, one key | Mid-tier, high | The rules are written out; keys and project addresses need care | DIDSA-CAD | E merged | Merged, #502 (23 Dec 2026) |
@@ -1070,6 +1071,33 @@ worker threads work. **If no way works on Android and Windows, stop and tell the
 
 ---
 
+## Brief S2: print an assembly as one object
+
+**Decided by the owner, 24 Dec 2026:** "Yes, assemblies should have print as one object option." One session, mostly the app.
+
+**Goal.** Several solids can go on the plate as **one object**, exactly as they stand to each other, heights included, both from **Add part** (S1's files) and from **Send to slicer** in 3D modelling.
+
+**Read:** `docs/slicer-ux-scope.md` sections 3 and 10, "Added by D3" and "Added by S1" in this file, `file_solids_dialog.dart`, `send_from_design.dart`, `_addNew`, `addFromDesign`, `_openOnServer` and the Update functions in `slicer_controller.dart`, `design_link.dart`, `slicer_part.dart`, `saved_prints.dart`, all in `client/lib/slicer/`.
+
+**Build**
+
+1. **One choice of three** in both dialogs, in place of the Keep together switch, shown when two or more solids are ticked: **Separate parts** (as now, the default), **Side by side** (today's Keep together) and **One object** ("Printed in one piece, as it is put together. Parts that touch will be joined."). Work out the best words; they must make plain that moving parts will not move.
+2. **One object is one part** on the plate, with the assembly's name: one mesh of all the solids, each where the assembly puts it. It moves, turns, lies flat, is resized, copied, saved and undone as any part, and slices with a server and offline.
+3. **How the slicers take it, tried before it is built.** With the real Orca and with Kiri:Moto: solids that are apart, share a face, share only an edge, overlap, and lie one inside another (a pin in a hole with 0 and with 0.2 mm of room; a ball in a socket). Joined parts must come out as one piece with no wall missing, no gap left hollow by mistake and no plastic counted twice; room between parts must stay. If plain meshes put together do not do it, join the solids in the CAD engine on the server, and say what that costs in time. Write what you found in the scope.
+4. **Update** for one object from Send to slicer: a newer version of any of its solids, or one that has moved in the assembly, shows "Newer version", and Update swaps the whole object where it stands. One that is gone from the design is said, not dropped without a word. Files from Add part have no Update, as in S1.
+5. **Warnings.** Bits that float in the air or are held by nothing are likely now: the print warnings and supports must count for them as for any part. Too much detail for one model is refused in words.
+6. **Saved prints:** old ones open as before. One with one object must not be damaged by an app that does not know it, as far as the format allows; say what happens.
+
+**Tests:** the shapes of point 3, by volume of plastic and by layers, one with each slicer in the live tests in CI; both ways in; hidden solids; a part placed several times, mirrored and turned; Update after a change, a move and a removal; undo, copies, saving and opening; an old saved print.
+
+**Done when:** in the Linux app against a real server, an assembly of at least three parts, some touching, goes both from a `.didsa` file and from Send to slicer to checked `.gcode` as one object with its true height, and the offline slicer slices the same object.
+
+**Not yours:** settings or a filament for each solid of an object, cutting an object apart again, 3MF, DIDSA VR.
+
+**Say you could not verify:** a phone, the Pi and its speed, any print. **Reviews:** `high`, then `medium`.
+
+---
+
 ## Not yet briefed
 
 The manager writes these when what they wait for is known.
@@ -1098,7 +1126,7 @@ What needs the owner goes in the list below and stops nothing else. The manager 
 
 **Next, in this order**
 
-**The plan is closed, 24 Dec 2026.** The hourly check is deleted. Since then the owner has begun to test, and **S1**, STEP, IGES and `.didsa` files, came from that (its brief is above; merged as #537). What is left is the owner's: "For the owner to check" and the questions below. Whoever takes up what they report starts there, and with "Left for later" in `roadmap.md`.
+**The plan is closed, 24 Dec 2026.** The hourly check is deleted. Since then the owner has begun to test, and **S1**, STEP, IGES and `.didsa` files, came from that (its brief is above; merged as #537), and so did **S2**, an assembly as one object (in flight). What is left is the owner's: "For the owner to check" and the questions below. Whoever takes up what they report starts there, and with "Left for later" in `roadmap.md`.
 
 **Left by earlier reviews, small:** shading overhangs, turning the view when a warning is tapped and recent files under Add part are not built; a full queue is shown as a refusal when Slice is tapped; no Update after reopening for a single file on a phone, or for a part sent before the design's first save; two desktop windows on one server project can overwrite each other's
 unsent record; the headset's folder of local copies (roadmap); ports 8100, 8200 and 8300 stay open until the owner's devices have moved (OS-3).
@@ -1128,7 +1156,7 @@ unsent record; the headset's folder of local copies (roadmap); ports 8100, 8200 
 | Would you print the bracket from the offline slicer (F1)? Its settings are our own: PLA at 210 °C and 60, PETG at 235 and 75, 60 mm/s, outside walls 30. Until then everything it makes says "not yet tested on a printer". The owner is on holiday (said 23 Dec 2026) and will test later. | The label stays |
 | Is the layer preview smooth on your phone, with a big print (G2)? Only a PC was measured. | Keep the limits: `kMostLinesShown` and `kMostLinesBelow` in `client/lib/slicer/layer_view.dart` |
 | Which AI answers best (G3)? No real one was asked, because there was no key here. Try **Ask an AI** once with yours: does it answer in the shape asked for, and are its settings sensible? | The app refuses whatever is not in that shape, and says why |
-| Is **Keep together** enough for an assembly file (S1)? It keeps parts side by side as they are in the file, but stands each on the plate. Printing an assembly in one piece, with its heights, would need parts that may touch each other. | Side by side only |
+| Is **Keep together** enough for an assembly file (S1)? It keeps parts side by side as they are in the file, but stands each on the plate. Printing an assembly in one piece, with its heights, would need parts that may touch each other. | **Owner, 24 Dec 2026:** no, there should be an option to print it as one object. Brief S2 |
 | Are the limits for STEP, IGES and `.didsa` files fair (S1)? 100 MB, 200 solids, 200 MB of triangles, 5 minutes, half of the server's memory. Nobody has timed a big file on a Pi. | Keep them: `backend/app/slicer/files.py`, and `SLICER_FILE_LIMIT_S` |
 | T: may we try Orca on your phone? It needs you and the phone. | Not started |
 | **Yes, said the owner, 24 Dec 2026:** one lasting key for every phone app built on GitHub (R3). It is prepared: `docs/app-signing.md`. You make the key and give it to GitHub. | Builds are signed as before until then |
