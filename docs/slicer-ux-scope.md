@@ -182,7 +182,7 @@ Tried before anything was built on it: 23 small assemblies, printed solid all th
 
 So the server joins them, for both slicers, and the part keeps that one mesh:
 
-- Solids up to **0.002 mm** apart touch and are joined. More than that stays apart in the mesh, but a gap below about **0.1 mm** is closed by Orca when it slices, and one narrower than a line or so fuses in the plastic anyway.
+- Solids up to **0.002 mm** apart touch and are joined. More than that stays apart in the mesh, but a gap below about **0.1 mm** is closed by Orca when it slices (since S3 the user can change that, see below), and one narrower than a line or so fuses in the plastic anyway.
 - Two pieces that share only an edge are drawn back from it by 0.002 mm each, or the offline slicer loses one.
 - **The result is checked** against the solids it was made of, along thousands of lines: a part left out, or room between a pin and its hole filled in, is refused in words, never sent. A mistake thinner than 0.07 mm would not be seen.
 - **What it costs** on a cloud PC: 3 parts 0.1 s, 27 parts 0.4 s, 102 parts 1.5 s; a gear train of 10 solids 6 s, with 51,000 triangles before and 21,000 after. Up to 240 MB of memory. A Pi was not measured. At most 200 parts and 5 minutes.
@@ -190,6 +190,28 @@ So the server joins them, for both slicers, and the part keeps that one mesh:
 An object that stands on one corner, with nothing under it, is refused by Orca as any part is.
 
 **A saved print with one object** opens in an older app as a print with an ordinary part: whole, in its place, and it slices. It has no Update there, and if that app saves the print, the link to the design is lost for good. Tried with the app as it was before S2. Prints saved before S2 open as they did.
+
+### Which gaps are closed (S3, 24 Dec 2026)
+
+Orca's `slice_closing_radius`, measured in its G-code on the Ender with 0.2 mm layers: two blocks, a 5 mm pin in a hole (the gap is on each side) and a slot, each with 22 gaps from 0.01 to 0.6 mm. The three agree.
+
+| Orca's radius | Our setting | Closed | Still open |
+|---|---|---|---|
+| 0 | 0 | None between two bodies, even at 0.01. A slot of 0.01 disappears | All |
+| 0.049, what Orca takes when a profile does not say | 0.098 | Up to 0.095 | From 0.1 |
+| 0.05 | 0.1 | Up to 0.1 | From 0.105 |
+| 0.1 | 0.2 | Up to 0.2 | From 0.21 |
+| 0.15 | 0.3 | Up to 0.29 | From 0.31 |
+| 0.25 | 0.5 | Up to 0.5 | From 0.51 |
+| 0.5 | 1 | All up to 0.6; 0.8 and 1 mm holes too | A 1.5 mm hole |
+
+- **It is twice the radius, sharply.** A gap of exactly the setting may go either way (0.3 at 0.3: the pin closed, the blocks did not), and a round one may fuse at a single spot, so set it clearly below or above.
+- **Sound as far as tried, a radius of 5 mm.** The bracket, a ring and an inside corner came out the same at every value up to 1 mm. We stop at 1 mm because more fills things that are meant.
+- **What a large one fills:** slots and holes as in the table. Engraved letters 4 mm high (DejaVu Sans) lose detail at 0.3 and are gone at 0.5, 6 mm ones are gone at 1, and 10 mm ones have lost more than half of their outlines at 1.
+- **What still joins two bodies at 0:** a larger **Outside size**, which Orca adds after closing gaps (0.3 closed a gap of 0.2), and a rim (**Bed grip** on), which runs across under the first layer. Both of Orca's ways of making walls keep the gap.
+- **Sideways only.** A flat gap of 0.05 or 0.1 mm between two layers was gone at any setting, and one of 0.2 left one layer open, with 0.2 mm layers. Across a slope it counts as wide as it is sideways: 0.2 mm at 45 degrees is 0.28.
+- **Two parts of the plate are never joined by it,** however close: only what is inside one part.
+- **The offline slicer closes none,** not even 0.05, and has no setting for it, so it is not offered there.
 
 **Not tested:** anything on a phone or a Pi, offline arranging, or this layout with a real user. The
 settings are tight on a small phone, so try that early.

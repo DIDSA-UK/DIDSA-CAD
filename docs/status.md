@@ -4863,3 +4863,10 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - An Extrude that a later edit makes impossible is left out with a sentence in the new `warnings`, and `/mesh` still answers. The end face is followed or flagged like other references.
 - A thin Extrude of a shape with a hole works without a direction too. `api_features`: `extrude.end_conditions`. A file without an end is unchanged.
 - Tests: `test_extrude_end_conditions`. Open: the Pi's time; no app shows any of it yet (sessions C, D, E).
+
+## 2026-12-24 — Which gaps the slicer closes, set by the user (slicer session S3)
+
+- **"Close gaps up to" in All settings,** 0 to 1 mm, by the size of the whole gap: `closed_gap_mm` in the API, Orca's `slice_closing_radius`. 0 keeps the gaps of the design. What Orca closes at which value is measured in `docs/slicer-ux-scope.md`, section 10. The notice about an object in pieces points to it.
+- The offline slicer closes no gaps and does not offer it. A setting about the part that the slicer in use lacks now waits in the print and comes back with the server.
+- Tests: `test_slicer_orca.py`, `slicer_own_test`, `slicer_own_screen_test`, `slicer_offline_switch_test`, `slicer_design_test`, and both live tests.
+- Open: a phone, the Pi, any print, any hinge.
