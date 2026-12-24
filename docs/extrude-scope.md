@@ -1,0 +1,117 @@
+# Extrude: open sketches, and where it stops
+
+Scoped 24 Dec 2026 on `main` `aea951b` (DIDSA-VR `48753bd`). Nothing is built. **Method:** `docs/how-we-build.md`. **Briefs:** `docs/extrude-worker-briefs.md`.
+
+## 1. What we are adding
+
+1. **Extrude an open sketch** (a line, an L, a U, an arc, a spline) as a wall, boss or cut.
+2. **Where it stops:** through all, and up to a face or plane, flat or curved.
+3. **Extrude along a direction:** an edge, a sketch line or an axis, as Extrude Surface has.
+4. **Thin Sweep:** closed profiles (tubes) and open ones (channels, gutters).
+5. **Symmetric** in Flutter's Extrude panel. VR has it ("Both sides").
+6. **AI modelling** can use thin walls, draft, through all and direction.
+7. **VR:** all of the above, and choosing which profiles to extrude (left out of Phase 7).
+
+Small fixes that go with it:
+- A failed profile check (a network error) reads as "No sketch with a closed profile" (`_checkExtrudeEligibility`, `_checkRevolveEligibility`).
+- Flutter never shows Thicken's "overlaps itself" warning.
+- **Found while scoping:** a thin Revolve of an open spline is refused (`invalid_ring`) for Outward and Inward (section 3.1).
+
+## 2. The owner's decisions (24 Dec 2026)
+
+| # | Decision |
+|---|---|
+| D1 | The package is section 1, direction included. |
+| D2 | Up to a **curved** face is in the plan. The session that builds it tests it before implementing (gate in brief B). |
+| D3 | An open line's wall is **Side 1 / Side 2 / Both sides**, and the preview shows which is which. |
+| D4 | A sketch with a closed shape and an open line uses the closed shape, as Revolve does, and the panel says so. |
+
+**Chosen by the planner; the owner may change any of them:**
+
+| # | Choice | Why |
+|---|---|---|
+| P1 | Side 1 is the **left** of the line as drawn, seen in the sketch | Something fixed is needed, and it must not change when a bend is added (3.1) |
+| P2 | Through all is for cuts only, one way or both ways | A boss has nothing to go through |
+| P3 | Draft works only with typed distances and no direction | Draft is worked out from the two distances; mixing them is untested |
+| P4 | With a direction, distances are measured **along** it, and it always points to the sketch normal's side | As Extrude Surface; the arrow of a picked edge is not something the user can see |
+| P5 | With a direction, wall thickness is measured in the sketch | The wall then keeps the shape that was drawn. Straight extrudes do not change |
+| P6 | A face that does not cover the whole profile is refused, never guessed | A solid that silently runs on to the far end is worse than a message |
+
+## 3. What was tried
+
+Trials on real OCCT 8.0.1 in a cloud container, on bare shapes, not through the API. Scripts: `docs/extrude-trials/` (`/opt/tools/cad-env/bin/python <script>.py`, each under a minute).
+
+### 3.1 Open walls: no single method is enough
+
+Two ways to get the wall's flat cross-section, 20 or so shapes each:
+
+| | 2D offset (`thin_profile.py`, what Revolve uses) | Thicken a short wall, take its flat base (`shell_ops.thicken_shell_to_solid`) |
+|---|---|---|
+| Lines, arcs, sharp corners | Right | Mostly right. **Wrong** for a 15 degree corner (1.4% of the area, called valid) and a tight inward spiral (refused) |
+| Splines, line + spline | **Broken** (self-crossing face, or part of the wall) | Right |
+| Wall too thick for the bend | Refused | Sometimes returned as a bad solid |
+
+- So: the 2D offset for chains of lines and arcs, the short wall for chains with a spline or an ellipse arc, and **the same checks on both**: one valid face, a sensible area, no overlap.
+- **Which side is positive flips.** `BRepOffsetAPI_MakeOffset` puts a positive offset on the **right** of a bent chain; `_straight_offset` puts it on the **left** of a straight one. Used as is, adding a bend
+  to a line would move the wall to the other side. Revolve does not notice, because it measures against its axis. The short wall is always left. Side 1 must be **measured**, not assumed.
+- `BRepCheck_Analyzer` calls a tight spline's overlapping wall valid. `BRepAlgoAPI_Check(shape, False, True)` sees it: about 20 to 110 ms for lines and arcs, up to 2.1 s for a tight spline.
+- Reproduced through the API: thin Revolve of an open spline gives 422 `invalid_ring` for Outward and Inward, and 201 for Symmetric (whose shape was not checked). The new cross-section fixes it.
+
+### 3.2 Up to a face, flat and curved: works
+
+Method: make the prism far too long, cut it with the face (`BRepAlgoAPI_Splitter`), keep the piece that touches the start. If the kept piece still reaches the far end, try again with the face **extended**
+(plane, cylinder, cone, sphere, torus); if it still does, the face does not cover the profile: refuse.
+
+| Case | Result |
+|---|---|
+| Slanted flat face smaller than the profile | Right with the extended face (3000 mm3, exact) |
+| Cylinder from outside; hole wall from inside | Within 0.01 mm3 of the hand calculation |
+| Sphere, cone, torus, spline face | Valid, no overlap (no hand calculation) |
+| A cylinder face only 3 mm long | Right with the extended face |
+| Profile wider than the cylinder, beside the torus, face behind the start, start plane crossing the face | Refused, as it should be |
+| Profile wider than a spline face | Refused: a spline face is not extended |
+| Slanted direction to a slanted face | Right |
+| Boss up to a cylinder, sphere, cone, torus and hole wall, then fused | One solid each time, volumes add up exactly |
+
+### 3.3 Direction and thin Sweep: work
+
+- A flat cross-section pushed at a slant is valid, with a flat rim. Today's thin method (hollowing) also survives a slant, but measures the wall square to its face, so the two differ (2080 against 2279 mm3 at 45 degrees). Hence P5.
+- An open line, an open U and a square tube swept along a square corner and along a bend: exact volumes, one valid solid.
+- **Closed** rings: circle and ellipse right. A closed shape mixing lines and splines is refused by `ring_for_closed_wire` (`offset_failed`), so today's thin Revolve refuses it too. A smooth closed spline came out with the right area, but
+  the overlap check complained and nobody has looked into why.
+
+### 3.4 Not tried
+
+Sketches on the XZ and YZ planes, custom and flipped planes (the side rule must hold on all of them); real sketch splines through the API; faces of imported parts; a start plane lying exactly on the end face; several profiles up to one face;
+walls overlapping themselves on purpose; closed sweep paths with an open profile; the time any of this takes on the Pi.
+
+## 4. The API
+
+In the briefs document, "Agreed between sessions". Every new field is optional, so old files load unchanged and `SCHEMA_VERSION` stays 2.
+
+## 5. Sessions
+
+| | Work | Repos |
+|---|---|---|
+| **A** | Backend: walls from open sketches, direction, thin Sweep, the Revolve fix | DIDSA-CAD |
+| **B** | Backend: through all, up to face | DIDSA-CAD |
+| **C** | Flutter: the panels, and the two small fixes | DIDSA-CAD |
+| **D** | AI modelling, backend and app | DIDSA-CAD |
+| **E** | VR | DIDSA-VR |
+
+A, then B (both change `extrude.py` and `router.py`). Then C, D and E can run together.
+
+## 6. Left for later
+
+- **Rib:** an open line that grows until it meets the part. Needs B first.
+- Draft on a thin wall, with a direction, or with through all / up to face.
+- Several open lines in one sketch; lines that branch (a T). Extrude keeps Revolve's rule: exactly one chain.
+- Up to next; an offset from the end face; up to a vertex; different end rules on the two sides.
+- The same end rules for Extrude Surface, and up to face for Revolve.
+- AI modelling choosing a face to stop at (needs a face selector for a face that does not exist yet).
+
+Looked at and left out, because they have nothing to do with Extrude: Circular Pattern's Origin axis on edit, and the bevel-pair cancel test that fails now and then. Both stay in `docs/roadmap.md`.
+
+## 7. Checks the owner will be asked for
+
+On a phone: picking an end face while the panel is open; the Side 1 / Side 2 preview; a U-channel cut; a sweep of an open profile. On the headset: the same from the design table, and picking profiles. On the Pi: how long a spline wall takes to preview.
