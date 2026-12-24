@@ -4,6 +4,10 @@ plugins {
     id "dev.flutter.flutter-gradle-plugin"
 }
 
+// One lasting key for every build, so that a new app installs over an old one. Without it Android's tools make a key for each computer, and
+// each build on GitHub runs on a new one. See docs/app-signing.md.
+def lastingKey = System.getenv("DIDSA_APP_KEY")
+
 android {
     namespace = "uk.snail_shell.didsa_cad_client"
     compileSdk = flutter.compileSdkVersion
@@ -25,10 +29,21 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        debug {
+            if (lastingKey) {
+                storeFile = file(lastingKey)
+                storeType = "pkcs12"
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = "didsa"
+                keyPassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
+            // The same as for a debug build: the lasting key, or else this computer's own.
             signingConfig = signingConfigs.debug
         }
     }

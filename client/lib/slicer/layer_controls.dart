@@ -84,7 +84,7 @@ class LayerLegend extends StatelessWidget {
           children: [
             Container(width: 14, height: 4, color: kLineColors[kind]!.withValues(alpha: 1)),
             const SizedBox(width: 5),
-            Flexible(child: Text(kind.label, style: words)),
+            Flexible(child: Text(kind == LineKind.outerWall && view.wallsAlike ? 'Walls' : kind.label, style: words)),
           ],
         );
     final notes = [

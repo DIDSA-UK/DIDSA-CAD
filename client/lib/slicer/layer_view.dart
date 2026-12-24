@@ -34,10 +34,13 @@ const int kMostLayersBelow = 100;
 
 /// One visit to the layer preview. Its [data] is null while the file is on its way, or when it could not be read ([problem]).
 class LayerView extends ChangeNotifier {
-  LayerView(this.job);
+  LayerView(this.job, {this.wallsAlike = false});
 
   /// The slicing job whose file is looked at.
   final String job;
+
+  /// The file calls every wall an outer one, so the legend must not say that they are.
+  final bool wallsAlike;
 
   GcodeLayers? get data => _data;
   GcodeLayers? _data;

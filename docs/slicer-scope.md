@@ -1,7 +1,7 @@
 # Slicer — feasibility and scope
 
-**Status:** investigation done, nothing built. Written 22 Dec 2026 and revised that day as the owner answered questions. The plan is now **OrcaSlicer inside the
-CAD backend, and Kiri:Moto inside the app for when there is no server**. **Owner** marks what the owner asked for or agreed; **Recommendation** marks a proposal
+**Status: stages 0 to 5 are built (24 Dec 2026), and nothing made by the app has been printed yet.** Written 22 Dec 2026 and revised that day as the owner answered questions. **OrcaSlicer runs inside the
+CAD backend, and Kiri:Moto inside the app for when there is no server**. Where something was built differently, "As built" says so; the whole plan against this scope is in `docs/slicer-worker-briefs.md`, "Whole-plan review". **Owner** marks what the owner asked for or agreed; **Recommendation** marks a proposal
 that still needs a yes (section 11). The server clean-up this led to is a separate piece of work: `docs/one-server-scope.md`. The plate, and moving, turning and copying parts on it: `docs/slicer-ux-scope.md`, with mock-ups.
 
 ## 1. The idea
@@ -24,9 +24,9 @@ surface: for getting ideas into the real world, not for becoming a pro at 3D pri
 | | Server connected | No server |
 |---|---|---|
 | Engine | OrcaSlicer, run by the CAD backend | Kiri:Moto, inside the app |
-| Printers | Orca's 476 models | Our own smaller, tested set |
+| Printers | Orca's 476 models | The Ender-3 V2 Neo only, with our own profile, not yet printed with; and printers of the user's own based on it |
 | Supports | Full, including tree | Basic |
-| Settings | Several hundred | About 90 |
+| Settings | The usual eight and 54 more | The same, less the 21 it cannot follow, which it names |
 | Works on | Android, Windows, iOS | Android, Windows, iOS |
 
 | Question | Answer |
@@ -117,6 +117,9 @@ our own (`offline_engine_view` in their runners), because the one package for th
 
 **Which one is used:** the server's when it is connected, otherwise Kiri. The screen always says which: **Full slicer** or **Offline slicer**. If a chosen printer is
 only on the server, the app says so rather than swapping it for a similar one.
+
+**As built (F2):** it never changes over by itself with something sliced on the screen, in either direction: it offers a button. Without a server there is no Best way up and nothing straight from a design, and Arrange is the app's own.
+**Ask an AI is there without a server too,** because it needed nothing extra: an answer may name only settings the offline slicer has, and is tried in a slice on the device. A phone slices only the print time chosen; a PC on mains power also does the others, if the first was quick.
 
 **Licences**
 
@@ -283,7 +286,7 @@ These lower the risk; they do not make an unknown profile safe. The first print 
 - **As built (G1, 23 Dec 2026):** an own printer sets size, shape, height, nozzle, zero point, highest temperatures, speed and acceleration, and is kept only once the user has confirmed the size and the temperatures. The start and end code is the base's, is shown, and cannot be changed. Nothing goes above 300 °C (nozzle) or 120 °C (plate), whoever asks.
   They are sent whole with each job; the server keeps none.
 - **What ships offline:** the Ender-3 V2 Neo first, tested on the real machine. Then a dozen or so popular printers, clearly marked **not yet tested** until someone
-  has printed with them. Bambu Lab, Creality, Elegoo and Anycubic cover most of what is sold (section 3).
+  has printed with them. Bambu Lab, Creality, Elegoo and Anycubic cover most of what is sold (section 3). **As built: the Ender only.** The dozen others wait for the first print from the offline slicer: a fault in our profile would be in all of them.
 - **Everything else** starts from the nearest printer or a generic one, by hand or by AI.
 - **Bambu Lab needs care:** its printers expect their own file format and a long maker-specific start sequence. Treat them as a separate investigation.
 
@@ -369,14 +372,14 @@ The bracket is 60 x 40 x 40 mm, 1,070 triangles. The slider figures are 17 setti
 | Which machine slices? | The Raspberry Pi 5 or a laptop, so both must work. On the Pi, fewer slider stops are sliced ahead of time. |
 | Which filaments first? | PLA, then PETG. |
 
-**Open:** is one speed figure (mm/s) enough on the main screen? Assumed yes, with the separate speeds in All settings. The plate's own questions are in
+**Open:** is one speed figure (mm/s) enough on the main screen? Built so, with the separate speeds in All settings. The plate's own questions are in
 `docs/slicer-ux-scope.md` section 11.
 
 ## 12. Stages
 
 **How it gets built:** `docs/slicer-worker-briefs.md`, following `docs/how-we-build.md`. Session A is stage 0; B1 and B2 are stage 1.
 
-Each stage ends with something the owner can try.
+Each stage ends with something the owner can try. **Stages 0 to 5 are built.** Whether each is "Done when" is in `docs/slicer-worker-briefs.md`, "The rest of the plan": every one that needs a print is still waiting for it.
 
 | Stage | Delivers | Done when |
 |---|---|---|

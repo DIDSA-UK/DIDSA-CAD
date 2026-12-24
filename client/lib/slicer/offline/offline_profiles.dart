@@ -19,7 +19,10 @@ const SlicerInfo kOfflineSlicer = SlicerInfo(available: true, engine: 'Kiri:Moto
 /// To be shown beside every result, until the owner has printed with it.
 const String kNotYetPrinted = 'Offline profile, not yet tested on a printer';
 
-const String kOfflineEnder = 'offline-ender-3-v2-neo';
+/// What every id here begins with. None of the server's does.
+const String kOfflineIds = 'offline-';
+
+const String kOfflineEnder = '${kOfflineIds}ender-3-v2-neo';
 const double _nozzleMm = 0.4;
 
 const List<PrinterSummary> kOfflinePrinters = [
@@ -152,7 +155,8 @@ SlicerDefaults offlineDefaults(PrinterDetails printer, Filament filament, String
   final layer = printer.qualities.where((q) => q.id == quality).firstOrNull?.layerHeightMm;
   if (layer == null) throw SlicerApiException('unknown_quality', field: 'quality');
   final nozzle = printer.nozzleMm, fastest = printer.maxSpeedMmS!, harder = printer.maxAccelerationMmS2!;
-  final flow = own['max_flow_mm3_s'] ?? plastic.maxFlowMm3S;
+  // Less plastic a second goes through a smaller nozzle than ours, as on the server (`filament_for_nozzle`).
+  final flow = own['max_flow_mm3_s'] ?? plastic.maxFlowMm3S * math.pow(math.min(1, printer.nozzleMm / _nozzleMm), 2);
   // The first print's machine is steady at this; a wide nozzle asks for more plastic than it can melt, so it goes slower.
   final speed = math.max(1.0, _round(math.min(math.min(60, fastest), flow / (nozzle * layer)), 1));
   double speedOf(double usual) => math.min(usual, fastest);
@@ -220,10 +224,19 @@ List<String> notFollowed(Filament filament) => [
         if (name == 'fan_low_percent' || name == 'bridge_fan_percent') name,
     ];
 
-/// The first layer's temperatures, where [filament] has its own, as the difference from the others. As the server does it, so that the user's
-/// own temperature for a print moves both.
-({double nozzle, double bed}) firstLayerHeat(Filament filament) {
+/// The first layer's temperatures when the rest is printed at [nozzle] and [bed]. Where [filament] has its own, they keep their difference, so
+/// that the user's temperature for a print moves both. The rules are the server's (`build` in `settings.py`): a cold plate stays cold, and
+/// from a filament that is usually printed on a cold plate there is no difference to keep.
+({double nozzle, double bed}) firstLayerHeat(Filament filament, {required double nozzle, required double bed}) {
   final own = filament.own?.numbers ?? const <String, double>{}, plastic = _plasticOf(filament);
-  final nozzle = own['nozzle_c'] ?? plastic.nozzleC, bed = own['bed_c'] ?? plastic.bedC;
-  return (nozzle: (own['first_layer_nozzle_c'] ?? nozzle) - nozzle, bed: (own['first_layer_bed_c'] ?? bed) - bed);
+  final usualNozzle = own['nozzle_c'] ?? plastic.nozzleC, usualBed = own['bed_c'] ?? plastic.bedC;
+  final firstBed = own['first_layer_bed_c'] ?? usualBed;
+  return (
+    nozzle: nozzle + (own['first_layer_nozzle_c'] ?? usualNozzle) - usualNozzle,
+    bed: bed == usualBed
+        ? firstBed
+        : bed == 0 || (usualBed != 0 && firstBed == 0)
+            ? 0
+            : bed + (usualBed == 0 ? 0 : firstBed - usualBed),
+  );
 }

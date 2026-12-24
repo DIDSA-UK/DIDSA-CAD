@@ -93,6 +93,10 @@ MyPrinter mine({String base = kOfflineEnder, double width = 235, double nozzle =
 Matcher fails(String code, [String? field]) =>
     throwsA(isA<SlicerApiException>().having((e) => e.code, 'code', code).having((e) => e.field, 'field', field ?? anything).having((e) => e.message, 'message', isNotEmpty));
 
+/// A filament's usual plate and first layer, what the user sets, and what the first layer then gets.
+/// The writer keeps it within what the printer may do. `test_slicer_custom.py` has the same figures: change both.
+const List<(double, double, double, double)> kFirstLayerBeds = [(60, 65, 70, 75), (60, 65, 60, 65), (60, 65, 0, 0), (0, 60, 70, 70), (0, 60, 0, 60), (60, 0, 80, 0), (60, 0, 60, 0), (60, 50, 5, 0)];
+
 void main() {
   late Directory folder;
   setUp(() => folder = Directory.systemTemp.createTempSync('offline'));
@@ -144,6 +148,11 @@ void main() {
       expect([for (final q in wide.qualities) q.layerHeightMm], [0.18, 0.3, 0.42]);
       // A wide nozzle goes slower: the filament melts no quicker.
       expect(offlineDefaults(wide, pla, 'offline-standard').settings[SettingName.speed], 50);
+      // Less goes through a small one, unless the user says how much. As on the server.
+      final small = offlineOwnPrinter(mine(nozzle: 0.2)), theirs = Filament.ofOwn(MyFilament(id: 'my-2', name: 'Red', base: 'offline-pla', numbers: const {'max_flow_mm3_s': 5}), pla);
+      expect(offlineDefaults(small, pla, 'offline-standard').maxFlowMm3S, closeTo(usual.maxFlowMm3S! / 4, 1e-9));
+      expect(offlineDefaults(small, theirs, 'offline-standard').maxFlowMm3S, 5);
+      expect(offlineDefaults(wide, pla, 'offline-standard').maxFlowMm3S, usual.maxFlowMm3S);
       expect(() => offlineOwnPrinter(mine(base: 'Creality-Ender-3')), fails('unknown_printer'));
       expect(whyNotOffline(mine(base: 'Creality-Ender-3')), contains('server'));
       expect(() => offlineOwnPrinter(mine(round: true)), fails('unknown_printer'));
@@ -324,6 +333,19 @@ void main() {
       expect(out.result.grams, closeTo(out.result.filamentMm * 2.40528 * 2.48 / 1000, 0.001));
       expect(out.notes, hasLength(2));
       expect(out.notes.last, contains('fan'));
+    });
+
+    test("the first layer's heat goes by the rules of the server when the user sets another", () async {
+      Filament own(Map<String, double> numbers) => Filament.ofOwn(MyFilament(id: 'my-2', name: 'Red', base: 'offline-pla', numbers: numbers), pla);
+      // What the server gives for the same (`build` in `settings.py`, and `test_the_first_layers_bed_when_another_is_set_for_the_print`).
+      for (final (usual, first, asked, then) in kFirstLayerBeds) {
+        final heat = firstLayerHeat(own({'bed_c': usual, 'first_layer_bed_c': first}), nozzle: 210, bed: asked);
+        expect(math.max(0, heat.bed), then, reason: '$usual, first layer $first, set to $asked');
+      }
+      expect(firstLayerHeat(own({'nozzle_c': 200, 'first_layer_nozzle_c': 212}), nozzle: 190, bed: 60).nozzle, 202);
+      expect(firstLayerHeat(pla, nozzle: 190, bed: 0), (nozzle: 190.0, bed: 0.0));
+      final cold = await slice(FakePage(), filament: own({'bed_c': 0, 'first_layer_bed_c': 60}), settings: {SettingName.bed: 70});
+      expect(cold.file.readAsLinesSync(), contains('M190 S70'));
     });
 
     test('the line at the start keeps out of the way of the part', () async {

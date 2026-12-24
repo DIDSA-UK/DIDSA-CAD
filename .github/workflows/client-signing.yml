@@ -1,0 +1,67 @@
+name: Client - app signing
+
+# That the phone app can be signed with one lasting key (docs/app-signing.md), tried with a key made for this run and thrown away. It uses no
+# secret, and publishes nothing.
+
+on:
+  push:
+    branches:
+      - "**"
+    paths:
+      - "client/android/app/build.gradle"
+      - "tools/make_app_key.sh"
+      - ".github/android_signing.sh"
+      - ".github/workflows/client-signing.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: client-signing-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      ANDROID_KEYSTORE_PASSWORD: only-for-this-run
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.47.9
+          cache: true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Two keys, made as the owner makes theirs
+        run: |
+          for name in ours other; do
+            printf '%s\n%s\n' "$ANDROID_KEYSTORE_PASSWORD" "$ANDROID_KEYSTORE_PASSWORD" | sh tools/make_app_key.sh "$RUNNER_TEMP/$name"
+          done
+          ANDROID_KEYSTORE_BASE64=$(cat "$RUNNER_TEMP/ours/ANDROID_KEYSTORE_BASE64.txt") sh .github/android_signing.sh unpack "$RUNNER_TEMP/unpacked.p12"
+      - name: An app signed with one of them
+        working-directory: client
+        env:
+          DIDSA_APP_KEY: ${{ runner.temp }}/unpacked.p12
+        run: |
+          flutter pub get
+          flutter build apk --debug --target-platform android-arm64
+          app=build/app/outputs/flutter-apk/app-debug.apk
+          sh ../.github/android_signing.sh check "$app" "$DIDSA_APP_KEY"
+          if sh ../.github/android_signing.sh check "$app" "$RUNNER_TEMP/other/didsa.p12"; then
+            echo "The check takes any key for ours."
+            exit 1
+          fi
+      - name: And without one, as before
+        working-directory: client
+        run: |
+          flutter build apk --debug --target-platform android-arm64
+          if sh ../.github/android_signing.sh check build/app/outputs/flutter-apk/app-debug.apk "$RUNNER_TEMP/unpacked.p12"; then
+            echo "Signed with the key although none was given."
+            exit 1
+          fi

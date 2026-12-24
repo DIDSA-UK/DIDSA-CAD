@@ -239,7 +239,7 @@ class _AiTuneScreenState extends State<AiTuneScreen> {
           below: [
             if (trial == null)
               busy
-                  ? OutlinedButton(key: const ValueKey('ai-try-stop'), onPressed: _stop, child: Text(switch (_phase) { SlicePhase.waiting => 'Waiting for the server. Stop', SlicePhase.slicing => 'Slicing. Stop', _ => 'Sending. Stop' }))
+                  ? OutlinedButton(key: const ValueKey('ai-try-stop'), onPressed: _stop, child: Text(_slicer.onDevice ? 'Slicing. Stop' : switch (_phase) { SlicePhase.waiting => 'Waiting for the server. Stop', SlicePhase.slicing => 'Slicing. Stop', _ => 'Sending. Stop' }))
                   : FilledButton.icon(key: const ValueKey('ai-try'), onPressed: _slicer.canSlice ? _try : null, icon: const Icon(Icons.layers_outlined), label: const Text('Try them in a slice'))
             else
               FilledButton.icon(key: const ValueKey('ai-use'), onPressed: _use, icon: const Icon(Icons.check), label: const Text('Use these settings')),

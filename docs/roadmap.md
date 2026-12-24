@@ -104,16 +104,28 @@ own doc set (`docs/dxf-io/`) - see the entry below.
 
 ## Slicer (3D printing)
 
-Investigated 22 Dec 2026, nothing built: `docs/slicer-scope.md`, and `docs/slicer-ux-scope.md` for the plate. A home-screen tile that turns a model into G-code: OrcaSlicer run
-by the CAD backend when a server is connected, Kiri:Moto (MIT) inside the app when not, so no AGPL code goes in the app. A simple
-screen with a print time slider and coloured warnings, "Send to slicer..." from the Part screen and the mesh viewer, and an AI
-hand-off for printers and filaments with no built-in profile. Next is stage 0: Orca in the backend image, and a bracket printed on
-the Ender-3 V2 Neo. Sessions and progress: `docs/slicer-worker-briefs.md`.
+**Built 23 and 24 Dec 2026, stages 0 to 5; nothing made by the app has been printed yet.** The Slicer tile turns a model into G-code: OrcaSlicer, run by the CAD backend, when a server is
+connected, and Kiri:Moto (MIT) inside the app when not, so no AGPL code is in the app. One screen: several parts on the plate, a print time slider, coloured warnings, all settings, layer preview, "Send to slicer..." from the Part screen and
+the mesh viewer, printers and filaments of your own, and an AI hand-off for settings. Scopes: `docs/slicer-scope.md`, and `docs/slicer-ux-scope.md` for the plate. Everything about the building, the review and **what the owner still has to
+check**: `docs/slicer-worker-briefs.md`.
+
+**First:** prints, a phone, the Pi and Windows (the owner's list there). Limits and ladders are guesses until then.
+
+**Left for later,** none started:
+
+- **More printers offline:** only the Ender-3 V2 Neo has a profile. A dozen popular ones once it has printed well.
+- **Orca on a phone's own server (Termux),** session T: needs the owner's phone.
+- **OctoPrint and Klipper,** Bambu Lab printers' own files, 3MF, DIDSA VR, settings for each part, a countdown for a running print, "How did it go?".
+- **Small things left out:** shading an overhang, turning the view to a warning's part, recent files under Add part, a yellow note on small holes.
+- **iPhone:** the hidden page of the offline slicer has only one of its two locks there. Add the second before a build is released.
 
 ## One server
 
-Server side built 23 Dec 2026, the apps not yet: `docs/one-server-scope.md`. One address and, by default, one key for the CAD backend, project
-store, session hub and browser relay, with only the CAD backend on unless the others are asked for. Independent of the slicer.
+**Built 23 Dec 2026 in DIDSA CAD, DIDSA VR and the server:** `docs/one-server-scope.md`. One address and, by default, one key for the CAD backend, project
+store, session hub and browser relay, with only the CAD backend on unless the others are asked for in `.env`. The apps find what is on by themselves, and a button moves projects to the one address.
+It runs on the owner's Raspberry Pi; no phone or headset has used it there yet.
+
+**Left for later:** take the old ports 8100, 8200 and 8300 out of the example once the owner's devices have moved (OS-3); managing the server from the app (put off by the owner, section 10).
 
 ## AI Modelling
 

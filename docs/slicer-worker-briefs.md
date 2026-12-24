@@ -20,7 +20,9 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **G2** | Layer preview | Mid-tier, high | One pure reader and one drawing, but big files | DIDSA-CAD | G1 merged | Merged, #525 (23 Dec 2026) |
 | **G3** | AI profiles | Strongest, medium | Untrusted input; follows the AI Modelling pattern | DIDSA-CAD | G1 merged (after G2) | Merged, #529 (23 Dec 2026) |
 | **F1** | Offline engine: Kiri inside the app, our own Ender profile, our own G-code check | Strongest, high | A web engine in a hidden view on three systems; safety code written twice | DIDSA-CAD | G1 merged | Merged, #526 (23 Dec 2026) |
-| **F2** | The Slicer screen with no server | Strongest, medium | Mostly joining up what exists | DIDSA-CAD | F1 and G3 merged | Started 24 Dec 2026 |
+| **F2** | The Slicer screen with no server | Strongest, medium | Mostly joining up what exists | DIDSA-CAD | F1 and G3 merged | Merged, #531 (24 Dec 2026) |
+| **R3** | Review of the whole plan, its fixes, and the close | Strongest, high | Problems between sessions; the last look before the owner tests | Both | F2 merged | Merged, #533 (24 Dec 2026). DIDSA-VR needed nothing |
+| **S1** | STEP, IGES and `.didsa` files in Add part (asked for by the owner after their first try) | Strongest, high | Files from outside on a small server; server and app | DIDSA-CAD | The plan closed | Started 24 Dec 2026 |
 | **E** | One address, one key (server side) | Mid-tier, high | The design is settled and tried; it handles keys, so careful | DIDSA-CAD | A merged (both change the set-up files and `/health`) | Built, #498. What H needs: `docs/one-server-scope.md` section 4, "As built" |
 | **D1** | Server side of Send to slicer: chosen bodies, Arrange, best way up, overlaps | Strongest, high | Reads CAD solids, adds to the shared API | DIDSA-CAD | A merged | Merged, #499 (23 Dec 2026) |
 | **H1** | One server in DIDSA CAD: extras found by themselves, one key | Mid-tier, high | The rules are written out; keys and project addresses need care | DIDSA-CAD | E merged | Merged, #502 (23 Dec 2026) |
@@ -193,6 +195,19 @@ out lumpy in the first print; damp filament or this speed, not known which.
 - **The app has no other web view, and must not get one without care:** on Android every web view of the app is cut off from the network (`OfflineEngineSeal.kt`).
 - **Tips and edges thinner than a line are left out,** as every slicer does, and a note says how much. A part that would be missing altogether, or on some layers, is refused.
 - **To change the engine:** `tools/offline_engine/build.mjs`; it stops at any licence it does not know. CI rebuilds it and compares.
+
+**Built by F2,** 24 Dec 2026, for the review of the whole plan:
+
+- **One interface, two slicers:** `OfflineSlicerApi implements SlicerApi` (`client/lib/slicer/offline/offline_api.dart`), so `SliceRunner`, `SliceAhead`, `trySettings()` and the forms are the same for both. It keeps the queue: one run at a time, first what somebody waits for. `SlicerController(offlineApi:)` left out means "server only", as in the older tests.
+- **`onDevice` says which one works.** Only `_switchTo` changes it: it stops every run, drops every result and forgets the server's model ids. It happens by itself only when the screen starts and nothing is sliced; otherwise `offersDevice` (server gone) or `serverIsBack` puts a button on the screen.
+- **Never swapped:** a printer the app does not have is `kOnlyOnServer` in `offline` (with a plate) or in `setupProblem` (without). `lostWith(printer)` names the settings that would go, before they go. The offline choice is remembered apart from the server's.
+- **Slicing ahead** without a server is only the stop chosen; on a PC on mains power (`mains_power.dart`), and when it was quick, the others too.
+- **Ask an AI is shown offline:** it needed nothing of its own. `checkSettings` refuses a setting the engine does not have.
+- **Not there without a server:** parts straight from a design, Best way up, the printer code to look at.
+- **`lookForServer()` or `start()`:** the first only asks, and says `serverIsBack` when something is sliced or being sliced here. The second changes over, so only a button that says so may call it.
+- **Seen in CI, not from F2:** the sealed-page test could fail to *begin* on Windows, when the number of its TCP port is reserved there for datagrams. R3: it picks another number, and first makes sure that both listeners hear.
+- **Android in CI:** a new emulator ended the app now and then (Play services restarted), or left the test waiting for ever (the system's theme changed, and Android made the app's screen anew). `.github/quiet_android_emulator.sh` lets it settle first; `android_test_log.sh` prints the reason when a test fails. The engine's test then passed 16 times of 16.
+- **The same change of theme** started the whole app anew, on any screen (another wallpaper, for instance). Fixed by R3, see "The rest of the plan"; never tried on a phone.
 
 **Ready-made pieces:** `backend/tests/data/slicer/bracket.stl` is the test bracket (60 x 40 x 40 mm, 1,070 triangles, has an overhang). `backend/install_orca.sh` installs Orca on an Ubuntu 24.04 cloud session. Supports off: 1 h 38, 15.2 g.
 Supports on: 2 h 40, 19.3 g.
@@ -970,6 +985,80 @@ worker threads work. **If no way works on Android and Windows, stop and tell the
 
 ---
 
+## Brief R3: the whole plan, reviewed
+
+**Goal.** Everything is merged. Find what is wrong **between** the sessions, fix what matters, and leave the documents true. `docs/how-we-build.md` section 7. R1 (One server) and R2 (the slicer, A to D3) looked at their halves: do not do those again, only what later sessions did to them.
+
+**Read:** `docs/slicer-scope.md`, `docs/slicer-ux-scope.md`, "Whole-plan review" below, "Built by" G1, G2, G3, F1 and F2 above, the texts of PRs #522, #525, #526, #529 and #531. `docs/one-server-scope.md` only under OS-6 and its "Done when".
+
+**A. The code as one change**
+
+1. **`/code-review high`** in DIDSA-CAD from R2's merge (#519) to `main`, on this plan's files: `backend/app/slicer/`, `client/lib/slicer/`, `client/offline_engine/`, `client/assets/offline_engine/page.html`, the runners, `tools/offline_engine/`, the workflows. In DIDSA-VR: only check that nothing merged since #136 touches this plan, and that the store and front door it calls are as it expects.
+2. **Look hardest at**
+   - The same rule in two places: limits and ranges in `backend/app/slicer/limits.py` and `my_profiles.dart`; first-layer and fan rules in `settings.py`, `more_settings.py` and `tunedNumbers` (`ai_review_screen.dart`); the two G-code checks, for a danger that one refuses and the other lets through.
+   - The change between server and offline (`_switchTo`, `lookForServer`, `lostWith`) together with undo, saved plates, Update, slicing ahead, an own printer, the layer preview, and an AI tuning on its way (`useTrial()`).
+   - A result, a warning, grams or credits shown for something that has since changed, or that the other slicer made.
+3. **What no review has read:** F1 after `c3ccb3c` (the page's own lock, the WebRTC switch on Windows), G3's two switches in `ai_ask_screen.dart`, F2 from `52ef835` on.
+
+**B. Known points: fix, or say why not**
+
+1. **A change of theme or wallpaper colours on a phone probably starts the app anew and loses unsaved work.** Android calls it "assets paths" (`80000000`), and `configChanges` in the manifest does not name it. Make it happen on an emulator in CI, then fix it in the smallest way, and say what the fix does on older Androids. If it cannot be fixed, say what is lost and put it to the owner. This is the whole app's, so touch nothing else there.
+2. **If Android ends the web view's process while slicing** (little memory), the whole app probably closes: F2 reports that `webview_flutter_android` does not handle `onRenderProcessGone`. Check it, and if so handle it so that the slice fails with a message.
+3. The sealed-page test picks another port when its number cannot be had for datagrams. **It must not become easier to pass.**
+4. Slicer tests that wait a number of steps instead of by the clock (about ten).
+5. `DIDSA_PORT`, and the guide on memory limits for a Raspberry Pi (`one-server-scope.md`, under OS-6). The owner's own override file, which puts the front door on port 8001 of its home address, must go on working unchanged.
+6. Can the live slicer test run in CI, or at least a comparison of the server's and the app's tables of settings and limits? If it is cheap, do it.
+
+**C. Against the scopes, line by line.** Every decision (S-, UX-) and every "Done when": built, built differently (then the scope says so), or missing. Under "Whole-plan review", as "The rest of the plan", with what was never tested, or only on a computer.
+
+**D. The close**
+
+1. One PR for each repo that changes, its important findings fixed, then `/code-review medium` on the fixes.
+2. `docs/roadmap.md` says what is there now ("Slicer" and "One server" still say that nothing, or half, is built), and names what is left for later.
+3. **The owner's list of checks,** a new section "For the owner to check" in this file: short, plain, in the order that finds the most first, each with what to do and what should happen. Building and installing the APK (each CI build is probably signed with a new key, so it may not install over the old app, and removing that deletes what is only on the phone:
+   say how to be safe) and the headset's update; the first slice on the Pi and its time; a print from the server's slicer, then from the offline one; the phone (touch, speed, layer preview, offline slicing time); the headset through the one address, its browser too; Windows; Ask an AI with a real one. The owner is not a programmer.
+
+**Not yours:** new features. The questions for the owner stay as they are, unless a finding answers one.
+
+**Say you could not verify:** a phone, a headset, the Pi, any print, a real AI.
+
+---
+
+## Brief S1: STEP, IGES and .didsa files on the plate
+
+**Asked for by the owner, 24 Dec 2026,** after the first try on their phone: Add part refuses the CAD app's own files. One session, server and app.
+
+**Goal.** **Add part** opens STEP, IGES and `.didsa` files when a server is connected, meshed as finely as Send to slicer does.
+
+**Read:** `docs/slicer-ux-scope.md` section 3. `backend/app/document/slicer_models.py` and `solid_mesher.py` (the fine mesher: 0.01 to 0.03 mm, in a process of its own). `convert_to_mesh`, `resolve_import` and the native import in `backend/app/document/router.py` (search, never read it whole). `client/lib/slicer/slicer_part.dart` (`kSlicerFileTypes`), `openFile` in `slicer_controller.dart`,
+`send_from_design.dart`, `client/lib/mesh_viewer/send_mesh.dart` and `brep_convert.dart`.
+
+**Build**
+
+1. **STEP and IGES.** The server reads the file, finds its solids and answers with one slicer model for each, with a name and size, as `slicer-models` does. Reuse the fine mesher. Nothing is kept but the usual hour of a slicer model, and no document or session is touched. Units come from the file: never ask for them.
+2. **`.didsa`.** The same, from the solids of the file. **It must not disturb a design that is open in 3D modelling,** here or on another device, nor be written to any project: if it needs a document session, one of its own that is always closed again. A file whose assembly needs other files that are not there says which.
+3. **Choosing.** One solid goes straight on the plate. Several: a list with names and sizes, hidden ones not ticked (UX-9), and "all as they stand" for an assembly, which keeps them where they are to each other if that is little work; say in the scope if not. Placing, copies, undo and saved plates as for any part. A saved plate keeps the mesh, so it opens without a server.
+4. **Mesh tools:** Send to slicer for a STEP or IGES file uses the fine way too. Today it sends the viewer's mesh, up to 0.5 mm off. The up axis and mirror chosen there still count.
+5. **Words.** With no server, or offline: "STEP, IGES and DIDSA files need a DIDSA server", before anything is read. An older server, without the feature in `/health`: say that the server needs an update. A file with only surfaces: "has no solid to print", never an empty plate. The list of what can be opened is right in every message and in the scope.
+6. **No Update** for these: they are files, not the open design. Say in the list that Send to slicer in 3D modelling keeps that link.
+
+**Take care**
+
+- **The file is not to be trusted,** and the owner's server is a Raspberry Pi: a limit on size and triangles, a time limit, one at a time, in a process that can be ended, cancel from the app, and other work on the server goes on meanwhile. A crash in the reader must not end the server.
+- Android's file dialog greys out files when given a list of extensions: pick any, then check, as elsewhere in the app.
+- Add the request to "Agreed between sessions: the slicer API", in the same PR.
+- The offline slicer slices what such a file gave once it is on the plate. It must not lose the part when the app changes over.
+
+**Tests:** a STEP and an IGES box and one with several solids, inches and metres; a cylinder within the tolerance; surfaces only; broken, cut off and huge files; a `.didsa` part and assembly, with a hidden body and with a missing file; a design open at the same time stays as it was; cancel; an old server; no server. The live slicer test in CI gets one STEP and one `.didsa` file, sliced by the real Orca.
+
+**Done when:** in the Linux app against a real server, a STEP file and a `.didsa` file go from Add part to a checked `.gcode`, and a cylinder from STEP is within 0.03 mm of true by both ways in (Add part and Mesh tools).
+
+**Not yours:** 3MF, JT, DXF, new export formats, `part_screen.dart`.
+
+**Say you could not verify:** a phone, the Pi and its speed, any print. **Reviews:** `high`, then `medium`.
+
+---
+
 ## Not yet briefed
 
 The manager writes these when what they wait for is known.
@@ -993,24 +1082,19 @@ What needs the owner goes in the list below and stops nothing else. The manager 
 | Session | State |
 |---|---|
 | **F1** #526 and **G3** #529 | Merged 23 Dec 2026 and checked by the manager |
-| **F2** | Started 24 Dec 2026 |
+| **F2** #531 | Merged 24 Dec 2026 and checked by the manager |
+| **R3** #533 | Merged 24 Dec 2026 and checked by the manager |
 
 **Next, in this order**
 
-1. F1 and G3: done.
-2. **F2** merges: check it.
-3. **The whole-plan review** (`how-we-build` section 7), from the base commits under Progress, both repos. One server (E, H1 to H4) and the slicer A to D3 already had a stage review, so look hardest at G1, G2, G3, F1, F2, and at what they share with the rest. Its fix session also does the two points from the owner's Pi (`DIDSA_PORT`, memory limits: `one-server-scope.md`, under OS-6),
-   looks at what no review has read (F1's last fixes: the page's own lock in `page.html`, the WebRTC switch on Windows; G3's two switches in `ai_ask_screen.dart`), at `tunedNumbers` in `ai_review_screen.dart` (it repeats the server's first-layer and fan rules), at `useTrial()` with `SliceAhead`,
-   and at slicer tests that wait a number of steps instead of by the clock (one failed so in CI),
-   and decides whether the live slicer test, or at least the comparison of the server's and the app's tables of settings, can run in CI.
-4. Close: scopes and `roadmap.md` true, the owner's list of checks written, the hourly check deleted.
+**The plan is closed, 24 Dec 2026.** The hourly check is deleted. Since then the owner has begun to test, and **S1** is in flight (its brief is above). What is left is the owner's: "For the owner to check" and the questions below. Whoever takes up what they report starts there, and with "Left for later" in `roadmap.md`.
 
 **Left by earlier reviews, small:** shading overhangs, turning the view when a warning is tapped and recent files under Add part are not built; a full queue is shown as a refusal when Slice is tapped; no Update after reopening for a single file on a phone, or for a part sent before the design's first save; two desktop windows on one server project can overwrite each other's
 unsent record; the headset's folder of local copies (roadmap); ports 8100, 8200 and 8300 stay open until the owner's devices have moved (OS-3).
 
-**The owner's own server** (Raspberry Pi) moved to the tracked compose file on 23 Dec 2026, with storage, the VR browser and the slicer on and live sessions off, on another port than 8000 through an override file. `/health` is right. **Not yet reported:** the apps against it, the first slice on a Pi and its time, the storage's move to the one address. It ran `2d8e75f`, from before G1, when last seen.
+**The owner's own server** (Raspberry Pi) moved to the tracked compose file on 23 Dec 2026, with storage, the VR browser and the slicer on and live sessions off, on another port than 8000 through an override file (still fine; `DIDSA_PORT` now does the same). `/health` is right. **Not yet reported:** the apps against it, the first slice on a Pi and its time, the storage's move to the one address. It ran `2d8e75f`, from before G1, when last seen.
 
-**The owner still has to do, no hurry:** delete the branch `claude/slicer-f1-size` (sessions may not; never merge it, it takes out the CI workflows). Update the headset before or together with the phone app. Then the checks nobody else can do: a print from the app itself, a phone (touch, speed, the layer preview), Windows, a headset.
+**The owner still has to do, no hurry:** delete the branch `claude/slicer-f1-size` (sessions may not; never merge it, it takes out the CI workflows). Update the headset before or together with the phone app. Then the checks nobody else can do: "For the owner to check" below.
 
 **Learned the hard way**
 
@@ -1034,6 +1118,7 @@ unsent record; the headset's folder of local copies (roadmap); ports 8100, 8200 
 | Is the layer preview smooth on your phone, with a big print (G2)? Only a PC was measured. | Keep the limits: `kMostLinesShown` and `kMostLinesBelow` in `client/lib/slicer/layer_view.dart` |
 | Which AI answers best (G3)? No real one was asked, because there was no key here. Try **Ask an AI** once with yours: does it answer in the shape asked for, and are its settings sensible? | The app refuses whatever is not in that shape, and says why |
 | T: may we try Orca on your phone? It needs you and the phone. | Not started |
+| **Yes, said the owner, 24 Dec 2026:** one lasting key for every phone app built on GitHub (R3). It is prepared: `docs/app-signing.md`. You make the key and give it to GitHub. | Builds are signed as before until then |
 
 **Accepted by the owner, 23 Dec 2026, "pending further test feedback"** (as built; do not ask again, change them if testing says so): copies that do not fit go on more plates, 200 parts at most; sending to a plate with parts offers this plate, a new plate or a new print; the Slicer opens with the last plate; the order of the home
 tiles; prices in £; the headset code still carries the old server's storage address and key after a change of server, with the warning; a session hub address the headset found stays until **Remove hub**; the Ender's limits of 260 °C and 100 °C, from a seller's sheet.
@@ -1061,6 +1146,61 @@ tiles; prices in £; the headset code still carries the old server's storage add
 | The printer's own "Remain" said 3 h 14 when about 1 h 35 was expected | The app shows its own finish time (added to B1). |
 
 **So:** A keeps the profile's defaults. Temperature and support speed wait for a print with dry filament.
+
+## For the owner to check
+
+In the order that finds the most first. Stop at anything that looks wrong and say what you saw: a photo or a screenshot helps. **Nothing here has been tried on your devices.**
+
+**Before you start: a copy.** On the Pi, copy the storage folder somewhere else, as `docs/backend-setup.md` shows under "Upgrading to native format 2", step 1.
+
+**1. Update the Pi.** In the `DIDSA-CAD` folder: `git pull`, then `docker compose up -d --build`. Your own override file stays as it is.
+*Should happen:* it takes some minutes, then every part says Started. If it stops, `docker compose logs` says what to put right. Your address and port stay the same.
+
+**2. Update the headset, before the phone or on the same day.** Build and install DIDSA VR the way you did last time (`docs/android-build.md` there), over the old app.
+*Should happen:* your servers are still listed. An old headset app with a new phone app can choose the wrong storage address.
+
+**3. Get the phone app.** On GitHub: **Actions**, "Client - build and test", **Run workflow**, on `main`, as you did on 10 December. When it is green (10 to 45 minutes) the file is under **Releases**, "Client debug build - main". Open it on the phone.
+
+- **If Android installs it over the old app,** everything stays. Go on to 4.
+- **If it says "App not installed"** or that it conflicts with another package, nothing is lost: the old app is untouched. Each build made on GitHub is probably signed with a new key, and Android then refuses to update. **Do not remove the old app yet.** Removing it deletes everything that is only inside it:
+  - **Unsent changes** to projects on the server. Open **Storage** with the server on, and open each server project you changed and press **Sync now**: a clash is shown there, and has to be settled first.
+  - **Server address and keys,** the AI key, and the settings. Write them down, or have them at hand.
+  - **Recent prints, My printers and My filaments** in the slicer, if you already had a version with them. Share a printer or filament to a file first.
+  - **Materials, gear presets and appearances** you added or changed: write them down. There is no way to save these to a file.
+  - Projects in a folder **you chose** on the phone are not deleted. Copy that folder to a computer all the same.
+
+  Then remove the old app, and install the new one.
+- **To never meet this again,** set up one lasting key first, about 15 minutes: `docs/app-signing.md`. Do that **before** you build the app in this step, so that the old one has to go only once.
+
+**4. Connect the phone.** **Server:** your address with its port, and your key. **Storage:** if it offers **Use the server's address**, press it.
+*Should happen:* Server, Storage and **Slicer** are lit, and the Slicer tile says "Full slicer". Your projects are there, and one opens and saves.
+
+**5. The first slice on the Pi.** Slicer, your Ender, PLA, the bracket. Note how long the slice takes.
+*Should happen:* about 1 h 38 without supports, and a warning that they are needed. Slicing took 1 s on a PC; the Pi may need several. Tell us the time, and whether the app stays quick meanwhile.
+
+**6. Print that file.** Supports on, dry filament, stay for the first few layers.
+*Should happen:* as good as `BRACKET1.gcode`, in about 2 h 30. Then, when you like, one at a **fast** stop of the slider and one at a **red** one: were the times and warnings fair?
+
+**7. The phone in your hand.** Move, turn and copy parts; Undo; **See layers**; a big model. Change the wallpaper or dark mode with something unsaved on the plate.
+*Should happen:* dragging follows your finger, buttons are big enough, nothing jumps, and the unsaved work is still there after the wallpaper.
+
+**8. The phone without a server.** Flight mode on, open the Slicer, slice the bracket. Note the time.
+*Should happen:* it says "Offline slicer", and "not yet tested on a printer". Save works. If it takes minutes, the phone gets hot or the app closes, tell us which phone.
+
+**9. Print the offline file.** Same part, same filament. **Stay with this one:** it is our own profile, and nobody has printed it.
+*Should happen:* it levels, heats, draws one line at the front, and prints much like the other. Switch the printer off at once if the nozzle digs into the plate or goes outside it. Then we can remove "not yet tested".
+
+**10. The headset through the one address.** On the phone, **Connect a VR headset**; on the headset, scan the code. Open a project, join a live session if you have them on, open the **Browser**.
+*Should happen:* all of it works with that one code. The browser through the new address is the least tried.
+
+**11. Send to slicer.** In 3D modelling, a part of yours, **Send to slicer...**. Then change the design, and go back to the plate.
+*Should happen:* the part says "Newer version", and **Update** keeps it where it was.
+
+**12. Ask an AI,** with your own AI: in the slicer, **Ask an AI**, "strong, looks don't matter".
+*Should happen:* you see everything before it goes. The answer is a list, "from, to, why", tried in a slice before you accept it. If the app refuses the answer, send us what it said.
+
+**13. Windows,** if you use it: open a file, slice with and without the server, save. Building it: `client/README.md`.
+*Should happen:* as on the phone. Without WebView2 (some Windows 10) the offline slicer says so, and the server's works.
 
 ## Whole-plan review
 
@@ -1132,4 +1272,81 @@ printer is loading is written only with the next change. The printers that answe
 - G2 and G3: a profile made by a user or by AI can have empty settings too. `Library.flatten()` mends only Orca's own filaments, so mend others the same way, or Orca crashes.
 - A slice with the real Orca over every filament takes 75 s: worth doing after each update of Orca.
 
-**The rest of the plan:** not reviewed yet.
+### The rest of the plan (R3, 24 Dec 2026)
+
+G1, G2, G3, F1 and F2 as one change, together with what they did to the earlier halves. **How it was looked at:** `/code-review high` from R2's merge (`ef893c8`) to `main` on the plan's files; what no review had read (F1's last two changes, G3's two switches, F2's last) line by line; the two G-code
+checks side by side; both scopes against the code; the live test with the real Orca. In DIDSA-VR nothing was merged since #136, and nothing it calls has changed.
+
+**Found and fixed:**
+
+| What went wrong | Where it came from |
+|---|---|
+| Offline, the first layer's plate could be heated far more than the user's own filament said, or heated though it was set to 0 | The server's rule and the app's were different. Now the same table of figures tests both |
+| Going back to the server with parts on the plate replaced the filament, quality and settings remembered for the server with the stand-ins used offline | F2 on G1 |
+| Offline, a small nozzle of the user's own was given the plastic flow of the usual one | F1 on G1 |
+| "Supports needed", worked out by one slicer, stayed on the screen after changing to the other | F2 on C1 |
+| "Newer version" and **Update** stayed after changing to offline, where Update can only fail | F2 on D3 |
+| Offline, a slice somebody asked for waited behind one nobody had asked for | F2 on C2 |
+| **Orca itself now and then crashes on a plate it slices well the next time:** about 1 in 100 here, with seven parts. The user was told that the model was at fault | The live test's third run in CI. The server now asks Orca once more, only when it gave no reason, in what is left of the time (`engine.run`), and logs it. Why Orca does it is not known |
+
+**The two G-code checks** were compared rule by rule: no danger was found that the server's refuses and the app's lets through. The app's is the stricter: it takes only commands it knows. The app's also limits the plastic in each line and the acceleration; the server's does not.
+
+**Android starting the app anew on another wallpaper or theme colour: made to happen, and fixed.** On the emulator in CI (Android 14) each change of colours ended the app's screen and made it again, so whatever was not saved was gone. The manifest's `configChanges` now names `assetsPaths`, and
+nothing else changed. `.github/android_theme_test.sh` changes the colours twice under the real app in every run and fails if it starts anew. **Older Androids:** the name is new in Android 15's tools, but it is only a number to the system, and that number was honoured on 14. Before 12 the system does not take its
+colours from the wallpaper, so the change hardly comes up. Neither was tried on anything but that emulator.
+
+**Android ending the hidden page while it slices** (little memory) would have closed the whole app: the web view package does not answer that call. Now the page is let go of, and the slice ends with a message that says memory probably ran out. A test in CI crashes the page on purpose.
+
+**Against `docs/slicer-scope.md`, the owner's decisions (section 11):**
+
+| Decision | What is there |
+|---|---|
+| Orca on the server, Kiri offline; no server needed; no other service to run | Built. |
+| No AGPL in the app | Built. The script that makes the offline engine stops at a licence it does not know. |
+| The main screen: printer, filament, temperature, speed, infill, wall thickness, layer height, slider with a priority, warnings | Built, with supports and bed grip. One speed figure; the separate ones are in All settings. |
+| A red job can be printed after "print anyway"; only unsafe or impossible is blocked | Built. |
+| Type a target time; four priorities, starting on Balanced | Built. |
+| The Pi or a laptop slices, and on the Pi fewer stops are sliced ahead | Built differently: it goes by how long the first slice took (10 s), not by the kind of machine. **Never run on the Pi.** |
+| PLA first, then PETG | Built, both offline too. |
+| Section 5: credit in the slicer, on an About screen and in the README | Built. The README's line was missing, and is there now. |
+| Section 8: a dozen popular printers offline | **Missing, on purpose:** the Ender only, until it has printed well. Now in the scope and the roadmap. |
+| Section 8: an AI's own start and end code, shown for approval | Built differently (G3): refused; the code is the base printer's. |
+
+**Against `docs/slicer-ux-scope.md` (section 11):**
+
+| Decision | What is there |
+|---|---|
+| **UX-1** the panel changes when a part is selected | Built. |
+| **UX-2** never turns a part by itself | Built. Offline there is no best way up. |
+| **UX-3** copies stay linked, with Make separate | Built. |
+| **UX-4** one set of settings for the plate | Built. |
+| **UX-5** several plates | Built (D2). |
+| **UX-6** the whole plate waits for a part that is misplaced | Built, offline too. |
+| **UX-7** Arrange asks: this plate, or all | Built. |
+| **UX-8, UX-12** warping warning, orange above 100 mm, for every printer | Built. |
+| **UX-9** hidden bodies are not ticked | Built. |
+| **UX-10** 30 recent prints, 500 MB | Built. |
+| **UX-11** parts up to 20 MB are sent and sliced at once, on mobile data too | Built. |
+| **UX-13** a changed copy saved over the original counts as the design | Left as it is. |
+| Sections 2 to 9 | Built, but for the list under "Not built, or built differently" there: overhangs not shaded, a tapped warning does not turn the view, ways up only when asked, no recent files. |
+
+**OS-1 to OS-6:** as in R1's table above. OS-3 still waits for the owner's devices. New: `DIDSA_PORT`.
+
+**"Done when":**
+
+| Stage | Met? |
+|---|---|
+| **Slicer 0** the CAD tests pass, it slices on the Pi and on the laptop, the bracket is printed | Partly. The tests pass, and the bracket is printed, from a file made by hand and not by the app. **Nothing has been sliced on the Pi.** |
+| **1** a file goes from the tile to a finished print | **No:** to a checked file, yes. Nothing printed. |
+| **2** a normal, a fast and a red stop printed; times and warnings fair | **No:** needs the three prints. |
+| **3** a part designed in DIDSA is printed without leaving the app | **No:** to a checked file, yes. |
+| **4** slices with the server off, and its bracket is good enough beside Orca's | Half: it slices with no server, on Linux and Windows and an Android emulator in CI. As numbers its bracket is close to Orca's. **Not printed.** |
+| **5** a typed-in printer gets a checked, usable profile | Checked: yes. **Usable: not known,** nothing was printed with one, and no real AI was asked. |
+| **One server 1** the owner's server starts from `.env.example`, and today's apps work unchanged | Half: it started on the owner's Pi on 23 Dec 2026. No app has been pointed at it there. |
+| **One server 2 to 4** | As R1 says: met against the real stack on a PC; a headset's browsing through the front door is not tried. |
+
+**Never tested:** a phone, an iPhone, a headset, a print from the app (either slicer), slicing on the Pi, a real AI, mobile data, a PC on battery. **Only on a computer or an emulator:** speed, touch, the layer preview, slicing without a server, sending, saving, Update.
+
+**Left, minor:** with supports on, changing "support angle" keeps what was known about supports until a slice without them. The full queue R2 names is still shown as a refusal.
+
+**Now in CI:** the live slicer test, against the real server image (`client-slicer-live.yml`). It fails when the app's and the server's tables of settings, or their limits for own printers and filaments, differ.

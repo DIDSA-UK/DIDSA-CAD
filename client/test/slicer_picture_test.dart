@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fake_slicer.dart';
+import 'support/waits.dart';
 
 void main() {
   Placement stand(Float32List mesh) => Placement(tilt: kUpright, foot: footprintOf([mesh], kUpright), x: 100, y: 100);
@@ -57,7 +58,8 @@ void main() {
           image.dispose();
           return bytes.getUint8((53 * 200 + 100) * 4);
         }))!;
-    for (var i = 0; i < 50 && await middle() < 100; i++) {
+    final watch = Stopwatch()..start();
+    while (watch.elapsed < kPatience && await middle() < 100) {
       await tester.pump(const Duration(milliseconds: 20));
     }
     expect(await middle(), greaterThan(100), reason: 'the grey of the part, not the dark behind it');

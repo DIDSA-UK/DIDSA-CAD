@@ -60,7 +60,7 @@ class OfflineSlicer {
 
     final defaults = offlineDefaults(printer, filament, quality);
     final chosen = OfflineSettings.check(settings, defaults, printer);
-    final heat = firstLayerHeat(filament);
+    final heat = firstLayerHeat(filament, nozzle: chosen.number(SettingName.nozzle), bed: chosen.number(SettingName.bed));
     final angle = chosen.number('support_angle_deg');
     final grows = math.max(0.0, chosen.number('outer_size_mm')) / 2;
     final model = await _lookOver(parts, printer, angle, grows);

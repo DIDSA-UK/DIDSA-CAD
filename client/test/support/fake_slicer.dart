@@ -405,8 +405,10 @@ Future<LoadedModel> loadHere({required String path, required String name, requir
 Future<LoadedModel> reopenHere(File stl, {required String name, required ModelUnit unit, required int maxDrawnTriangles}) async =>
     reopenModelHere(stl, name: name, unit: unit, maxDrawnTriangles: maxDrawnTriangles);
 
-SlicerController controllerFor(FakeSlicer server, Directory folder, {Duration pollEvery = Duration.zero, Duration patience = Duration.zero, Duration pause = Duration.zero, Duration bigFrom = const Duration(seconds: 10), ModelLoader loader = loadHere, PrintStore? prints, Duration designPause = Duration.zero, Duration saveAfter = Duration.zero}) => SlicerController(
+SlicerController controllerFor(FakeSlicer server, Directory folder, {Duration pollEvery = Duration.zero, Duration patience = Duration.zero, Duration pause = Duration.zero, Duration bigFrom = const Duration(seconds: 10), ModelLoader loader = loadHere, PrintStore? prints, Duration designPause = Duration.zero, Duration saveAfter = Duration.zero, SlicerApi? device, bool Function()? onMains}) => SlicerController(
       api: SlicerApi(httpClient: server.client),
+      offlineApi: device,
+      onMains: onMains ?? () => false,
       pollEvery: pollEvery,
       patience: patience,
       pause: pause,
