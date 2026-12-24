@@ -6778,6 +6778,56 @@ void main() {
       expect(backend.extrudeRequests.last.body['end_type'], 'up_to_face');
     });
 
+    testWidgets('when the Part without this Extrude cannot be read, the pick ends', (tester) async {
+      var fail = false;
+      await open(tester, features: [box, sketch], around: (request) async {
+        if (fail && request.url.path.endsWith('/mesh')) throw http.ClientException('no route to host');
+      });
+      await openExtrude(tester);
+      await preview(tester);
+      fail = true;
+      await tapIn(tester, find.text('Up to face'));
+      expect(shown(tester).endPicking, isFalse);
+      expect(panel, findsOneWidget);
+      fail = false;
+      await tapIn(tester, key('extrude-end-pick'));
+      await _tapFace(tester, 'feature-9', 0);
+      await _pumpUntil(tester, () => shown(tester).endSummary != null);
+      await preview(tester);
+    });
+
+    testWidgets('a closed shape: the panel asks again what the server can do, once for everyone who waits', (tester) async {
+      var asked = 0;
+      final backend = await open(tester, healthFeatures: null, around: (request) async {
+        if (request.url.path == '/health') asked++;
+      });
+      expect(asked, 1);
+      backend.healthFeatures = const ['extrude.end_conditions'];
+      await openExtrude(tester);
+      expect(key('extrude-end-type'), findsOneWidget);
+      expect(asked, 2);
+      await preview(tester);
+    });
+
+    testWidgets('an edit sends the end it shows, also when the server did not say what it can do', (tester) async {
+      final backend = await open(tester, healthFeatures: null, features: [box, sketch, stored]);
+      await tapQuickButton(tester, 'quick-tree-fab');
+      await settle(tester);
+      await _editFromTree(tester, 'Extrude 1');
+      await _pumpUntil(tester, () => panel.evaluate().isNotEmpty);
+      await tapIn(tester, find.byTooltip('Flip direction'));
+      await preview(tester);
+      expect(backend.extrudeRequests.last.body['end_side'], 'positive');
+      await tapIn(tester, find.text('Distance'));
+      await preview(tester);
+      expect(backend.extrudeRequests.last.body['end_type'], 'distance');
+      await tapIn(tester, find.widgetWithText(TextButton, 'Cancel'));
+      await settle(tester);
+      final sent = backend.extrudeRequests.last.body;
+      expect((sent['end_type'], sent['end_side']), ('up_to_face', 'negative'));
+      expect(sent['direction_ref'], {'fixed_axis': 'y'});
+    });
+
     testWidgets('Back while a Confirm is out does not delete the Extrude', (tester) async {
       Completer<void>? gate;
       final backend = await open(tester, around: (request) async {

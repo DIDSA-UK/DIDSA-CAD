@@ -7093,9 +7093,9 @@ class DocumentApiClient {
 
   /// B5: `GET /health`'s `api_features` (what this backend can do that an older one cannot; see `app/main.py`). An older backend
   /// answers without the key: an empty set. Null when `/health` could not be read at all, so nothing can be claimed about it.
-  Future<Set<String>?> apiFeatures() async {
+  Future<Set<String>?> apiFeatures({Duration? timeout}) async {
     try {
-      final response = await _httpClient.get(_uri('/health'), headers: _headers).timeout(ApiConfig.documentRequestTimeout);
+      final response = await _httpClient.get(_uri('/health'), headers: _headers).timeout(timeout ?? ApiConfig.documentRequestTimeout);
       if (response.statusCode < 200 || response.statusCode >= 300) return null;
       final decoded = jsonDecode(response.body);
       if (decoded is! Map<String, dynamic>) return null;

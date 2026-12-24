@@ -9405,6 +9405,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _selectionMode = true;
       _selectionFilterOverrides.push(_sweepSelectionFilter);
     });
+    unawaited(_askApiFeaturesAgain());
   }
 
   /// Mirrors [_openRevolvePanelForEdit] exactly, substituting [_sweepPathRefs]
@@ -9453,7 +9454,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _selectionFilterOverrides.push(_sweepSelectionFilter);
     });
     unawaited(_readEditedProfile(sketchFeature, () => _sweepSketchFeature, (profile) {
-      _sweepOpenProfile = profile.isOpenLineOnly && _serverLists('sweep.thin');
+      _sweepOpenProfile = profile.isOpenLineOnly && _sweepThinOffered;
     }));
     return true;
   }
@@ -9484,6 +9485,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     _previewSweepFeatureId = created.id;
   }
 
+  /// See [_extrudeEndsOffered].
+  bool get _sweepThinOffered => _serverLists('sweep.thin') || _sweepEditSnapshot?.thickness != null;
+
   Future<void> _patchSweep(
     String featureId,
     SweepMode mode,
@@ -9493,7 +9497,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     double? thickness,
     ThicknessDirection thicknessDirection,
   ) {
-    final thin = _serverLists('sweep.thin');
+    final thin = _sweepThinOffered || thickness != null;
     return withPlainExtrudeRefusals(() => _api.updateSweepFeature(
           _focusPartId,
           featureId,
@@ -15285,6 +15289,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       // hand), and a coarse answer of this refresh that lands later is dropped ([_meshFailedGeneration]).
       _meshFailedGeneration = generation;
       setState(() {
+        // The faces on screen stay the ones with the Extrude in the way: the one it stops at cannot be picked from them.
+        final previewId = _previewExtrudeFeatureId;
+        if (_extrudeEndPicking && previewId != null && !_bodiesWithout.contains(previewId)) _leaveExtrudeEndPick();
         if (_bodiesPartId != partId) {
           _bodies = const [];
           _bodiesPartId = partId;
@@ -20576,6 +20583,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     List<SketchEntityRefDto> profileRefs = const [],
     bool openProfile = false,
   }) {
+    unawaited(_askApiFeaturesAgain());
     setState(() {
       _extrudeSketchFeature = sketchFeature;
       _previewExtrudeFeatureId = null;
@@ -20674,7 +20682,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       );
     });
     unawaited(_readEditedProfile(sketchFeature, () => _extrudeSketchFeature, (profile) {
-      _extrudeOpenProfile = profile.isOpenLineOnly && _serverLists('extrude.open_wall');
+      _extrudeOpenProfile = profile.isOpenLineOnly && (_serverLists('extrude.open_wall') || _extrudeEditSnapshot?.values.thickness != null);
     }));
     return true;
   }
@@ -20696,6 +20704,12 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       // Defensive: the panel simply stays the one for a closed profile.
     }
   }
+
+  /// What the edited Extrude has already the server can do, whether its list could be read or not.
+  bool get _extrudeEndsOffered =>
+      _serverLists('extrude.end_conditions') || (_extrudeEditSnapshot?.values.endType ?? ExtrudeEnd.distance) != ExtrudeEnd.distance;
+
+  bool get _extrudeDirectionOffered => _serverLists('extrude.direction') || _extrudeEditSnapshot?.values.direction != null;
 
   /// Whether there is enough to send: Up to face waits for its face.
   bool get _extrudeCanSave => _extrudeValues.endType != ExtrudeEnd.upToFace || _extrudeEndEntity != null;
@@ -20750,7 +20764,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     List<String> targetBodyIds,
     List<SketchEntityRefDto> profileRefs,
   ) {
-    final ends = _serverLists('extrude.end_conditions');
+    // A Cancel sends what was there before, with the snapshot gone already.
+    final ends = _extrudeEndsOffered || values.endType != ExtrudeEnd.distance;
     return withPlainExtrudeRefusals(() => _api.updateExtrudeFeature(
           _focusPartId,
           featureId,
@@ -20766,7 +20781,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
           clearDraftAngle: true,
           draftOutward: values.draftOutward,
           directionRef: values.direction,
-          clearDirectionRef: _serverLists('extrude.direction'),
+          clearDirectionRef: _extrudeDirectionOffered,
           endType: ends ? values.endType.apiValue : null,
           endSide: ends ? values.endSide.apiValue : null,
           endRef: endRef,
@@ -20810,15 +20825,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       }
     });
     if (previewId == null) return;
-    unawaited(_runGuarded(() async {
-      try {
-        await _refreshMesh();
-      } on ApiException {
-        // The faces on screen stay the ones with this Extrude in the way: nothing can be picked from them.
-        if (picking && _extrudeEndPicking && mounted) setState(_leaveExtrudeEndPick);
-        rethrow;
-      }
-    }, marksDirty: false));
+    unawaited(_runGuarded(_refreshMesh, marksDirty: false));
   }
 
   /// The end pick's own state undone, for a `setState` of whoever ends it.
@@ -30132,16 +30139,30 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   Set<String>? _apiFeatureSet;
   Future<void>? _apiFeaturesAnswer;
 
-  Future<void> _askApiFeatures() => _apiFeaturesAnswer ??= _api.apiFeatures().then((f) {
-        if (mounted) setState(() => _apiFeatureSet = f);
-      });
+  Future<void> _askApiFeatures() => _apiFeaturesAnswer ??= _readApiFeatures();
 
-  /// [_askApiFeatures], and once more when there was no answer the last time.
-  Future<void> _askApiFeaturesAgain() async {
-    await _askApiFeatures();
-    if (_apiFeatureSet != null || !mounted) return;
-    _apiFeaturesAnswer = null;
-    await _askApiFeatures();
+  /// [_apiFeaturesAnswer] came back without an answer.
+  bool _apiFeaturesFailed = false;
+
+  /// Menus and pickers wait for this, and it is a small question.
+  static const Duration _apiFeaturesTimeout = Duration(seconds: 10);
+
+  Future<void> _readApiFeatures() async {
+    final f = await _api.apiFeatures(timeout: _apiFeaturesTimeout);
+    if (!mounted) return;
+    setState(() {
+      _apiFeatureSet = f;
+      _apiFeaturesFailed = f == null;
+    });
+  }
+
+  /// [_askApiFeatures], but asks anew when the last time brought no answer. Whoever asks meanwhile waits for the same request.
+  Future<void> _askApiFeaturesAgain() {
+    if (_apiFeaturesFailed) {
+      _apiFeaturesFailed = false;
+      _apiFeaturesAnswer = null;
+    }
+    return _askApiFeatures();
   }
 
   /// Whether the server is known to do [feature]. For the fields that an older server drops without a word: a through-all cut would come out
@@ -34820,8 +34841,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                       initialEndType: _extrudeValues.endType,
                       endSide: _extrudeValues.endSide,
                       initialDirection: _extrudeValues.direction,
-                      offersEnds: _serverLists('extrude.end_conditions'),
-                      offersDirection: _serverLists('extrude.direction'),
+                      offersEnds: _extrudeEndsOffered,
+                      offersDirection: _extrudeDirectionOffered,
                       openProfile: _extrudeOpenProfile,
                       openLineIgnored: _openLineIgnored,
                       endSummary: _extrudeEndSummary,
@@ -35520,7 +35541,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                       initialMode: _sweepMode,
                       initialThickness: _sweepThickness,
                       initialThicknessDirection: _sweepThicknessDirection,
-                      offersThin: _serverLists('sweep.thin'),
+                      offersThin: _sweepThinOffered,
                       openProfile: _sweepOpenProfile,
                       openLineIgnored: _openLineIgnored,
                       pathSegmentCount: _sweepPathRefs.length,
