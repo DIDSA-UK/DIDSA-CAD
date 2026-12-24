@@ -297,6 +297,22 @@ class SketchGeometry3D {
   final List<List<vm.Vector3>> textPolygons;
   final List<String> textIds;
 
+  /// The middle of the box round everything drawn; null for an empty Sketch.
+  vm.Vector3? get middle {
+    vm.Aabb3? box;
+    void add(vm.Vector3 p) => box == null ? box = vm.Aabb3.minMax(p, p) : box!.hullPoint(p);
+    for (final (a, b) in lineSegments) {
+      add(a);
+      add(b);
+    }
+    for (final curves in [circlePolygons, arcPolylines, ellipsePolygons, ellipseArcPolylines, splinePolylines, textPolygons]) {
+      for (final curve in curves) {
+        curve.forEach(add);
+      }
+    }
+    return box?.center;
+  }
+
   /// §2.3's own resize/position handles' construction-line bounding box +
   /// center lines, in world space - at most 4 (box edges) + 2 (center
   /// lines) segments, always dashed (see [buildSketchGeometryNode]'s own

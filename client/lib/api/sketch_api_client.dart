@@ -34,7 +34,11 @@ class ApiException implements Exception {
   /// A `redundant_constraint` refusal's `detail.kind`: "dimension" or "relation" (null otherwise).
   final String? detailKind;
 
-  ApiException(this.message, {this.statusCode, this.cause, this.causeStackTrace, this.detailType, this.detailKind});
+  /// A structured refusal's whole `detail`, for what the two above do not carry (`reason`, `with`); null when there was none.
+  final Map<String, dynamic>? detail;
+
+  ApiException(this.message, {this.statusCode, this.cause, this.causeStackTrace, String? detailType, this.detailKind, this.detail})
+      : detailType = detailType ?? (detail?['type'] is String ? detail!['type'] as String : null);
 
   /// Part 4a of docs/bug-report-2026-12-03-sketch-dof-plan.md: the backend refused a new constraint or dimension because it repeats what the
   /// sketch already says (`422 redundant_constraint`). Nothing was added; it is not a conflict, so nothing is taken back.
@@ -2034,8 +2038,11 @@ class ProfileDetectionDto {
   /// `ProfileResult.branch_point_ids`).
   final List<String> branchPointIds;
 
-  /// No closed profile, but exactly one open chain of lines / arcs: what a thin Revolve can use (item 5, 2026-11-11 feedback).
+  /// No closed profile, but exactly one open chain of lines / arcs: what a thin Extrude, Revolve or Sweep can use.
   final bool openChain;
+
+  /// There is a closed profile and also an open line, which Extrude, Revolve and Sweep do not use (`docs/extrude-scope.md` D4).
+  final bool openChainIgnored;
 
   ProfileDetectionDto({
     required this.status,
@@ -2043,6 +2050,7 @@ class ProfileDetectionDto {
     this.fillableLoops = const [],
     this.branchPointIds = const [],
     this.openChain = false,
+    this.openChainIgnored = false,
   });
 
   bool get isClosedLoop => status == closedLoop;
@@ -2053,6 +2061,9 @@ class ProfileDetectionDto {
   /// matching `app.document.router._require_closed_sketch_feature`'s own
   /// gate exactly.
   bool get isExtrudable => status == closedLoop || status == multipleLoops;
+
+  /// No closed profile, but one open line: what can be made from it is a wall along that line.
+  bool get isOpenLineOnly => !isExtrudable && openChain;
 
   factory ProfileDetectionDto.fromJson(Map<String, dynamic> json) {
     final profile = json['profile'] as Map<String, dynamic>?;
@@ -2065,6 +2076,7 @@ class ProfileDetectionDto {
           : (loops ?? []).map((loop) => ProfileLoopDto.fromJson(loop as Map<String, dynamic>)).toList(),
       branchPointIds: (json['branch_point_ids'] as List<dynamic>? ?? []).cast<String>(),
       openChain: json['open_chain'] as bool? ?? false,
+      openChainIgnored: json['open_chain_ignored'] as bool? ?? false,
     );
   }
 }

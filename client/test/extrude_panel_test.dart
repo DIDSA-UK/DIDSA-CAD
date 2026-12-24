@@ -21,7 +21,7 @@ void main() {
           body: ExtrudePanel(
             initialType: type,
             targetBodyCount: targetBodyCount,
-            onChanged: (_, __, ___, ____, _____, ______, _______) {},
+            onChanged: (_) {},
             onConfirm: () {},
             onCancel: () {},
           ),
@@ -69,7 +69,7 @@ void main() {
             body: ExtrudePanel(
               initialType: ExtrudeType.boss,
               targetBodyCount: 0,
-              onChanged: (_, __, ___, ____, _____, ______, _______) {},
+              onChanged: (_) {},
               onConfirm: () {},
               onCancel: () {},
             ),
@@ -102,7 +102,7 @@ void main() {
               initialStartDistance: 10,
               initialEndDistance: 0, // end <= start: invalid depth.
               targetBodyCount: 5,
-              onChanged: (_, __, ___, ____, _____, ______, _______) {},
+              onChanged: (_) {},
               onConfirm: () {},
               onCancel: () {},
             ),
@@ -129,10 +129,10 @@ void main() {
               initialStartDistance: 0,
               initialEndDistance: 10,
               targetBodyCount: 0,
-              onChanged: (type, start, end, _, __, ___, ____) {
-                lastType = type;
-                lastStart = start;
-                lastEnd = end;
+              onChanged: (v) {
+                lastType = v.type;
+                lastStart = v.start;
+                lastEnd = v.end;
               },
               onConfirm: () {},
               onCancel: () {},
@@ -163,9 +163,9 @@ void main() {
               initialStartDistance: -2,
               initialEndDistance: 8,
               targetBodyCount: 0,
-              onChanged: (_, start, end, __, ___, ____, _____) {
-                lastStart = start;
-                lastEnd = end;
+              onChanged: (v) {
+                lastStart = v.start;
+                lastEnd = v.end;
               },
               onConfirm: () {},
               onCancel: () {},
@@ -194,7 +194,7 @@ void main() {
           home: Scaffold(
             body: ExtrudePanel(
               targetBodyCount: 0,
-              onChanged: (_, __, ___, ____, _____, ______, _______) {},
+              onChanged: (_) {},
               onConfirm: () {},
               onCancel: () {},
             ),
@@ -215,7 +215,7 @@ void main() {
               initialStartDistance: 0,
               initialEndDistance: 10,
               targetBodyCount: 0,
-              onChanged: (_, __, ___, ____, _____, ______, _______) {},
+              onChanged: (_) {},
               onConfirm: () {},
               onCancel: () {},
             ),
@@ -241,8 +241,7 @@ void main() {
               initialThickness: initialThickness,
               initialDraftAngle: initialDraftAngle,
               initialDraftOutward: initialDraftOutward,
-              onChanged: (_, __, ___, ____, _____, draftAngle, draftOutward) =>
-                  emitted.add((draftAngle, draftOutward)),
+              onChanged: (v) => emitted.add((v.draftAngle, v.draftOutward)),
               onConfirm: () {},
               onCancel: () {},
             ),

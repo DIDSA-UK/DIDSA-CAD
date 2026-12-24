@@ -311,6 +311,66 @@ void main() {
   // Prompt A4: target_body_ids on the create/update calls, and FeatureDto
   // round-tripping it back - the client-side half of A1's Boss/Cut body
   // targeting, now actually wired up from the 3D-viewport picker.
+  group('DocumentApiClient Extrude ends and direction, Sweep walls', () {
+    Map<String, dynamic> sent = {};
+    final client = DocumentApiClient(
+      httpClient: MockClient((request) async {
+        sent = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response(jsonEncode({'type': 'x', 'id': 'x-1', 'locked': false, ...sent}), 200,
+            headers: {'content-type': 'application/json'});
+      }),
+    );
+    const face = PlaneRefDto(faceRef: SubShapeRefDto(bodyId: 'b', shapeType: 'face', index: 3));
+
+    test('are sent, and read back', () async {
+      final feature = await client.createExtrudeFeature('part-1',
+          sketchFeatureId: 's', extrudeType: 'boss', startDistance: 0, endDistance: 10, //
+          directionRef: const AxisRefDto.fixed('z'), endType: 'up_to_face', endSide: 'negative', endRef: face);
+      expect(sent['direction_ref'], {'fixed_axis': 'z'});
+      expect((sent['end_type'], sent['end_side']), ('up_to_face', 'negative'));
+      expect(sent['end_ref'], {
+        'face_ref': {'body_id': 'b', 'shape_type': 'face', 'index': 3},
+      });
+      expect((feature.endType, feature.endSide, feature.endRef?.faceRef?.index), ('up_to_face', 'negative', 3));
+      expect(feature.directionRef?.fixedAxis, 'z');
+    });
+
+    test('are left out when not given, and cleared only when asked', () async {
+      final feature =
+          await client.createExtrudeFeature('part-1', sketchFeatureId: 's', extrudeType: 'boss', startDistance: 0, endDistance: 10);
+      const fields = ['direction_ref', 'end_type', 'end_side', 'end_ref'];
+      expect(sent.keys.where(fields.contains), isEmpty);
+      expect((feature.endType, feature.endSide, feature.endRef), ('distance', 'positive', null));
+      await client.updateExtrudeFeature('part-1', 'x-1', endDistance: 4);
+      expect(sent.keys.where(fields.contains), isEmpty);
+      await client.updateExtrudeFeature('part-1', 'x-1', clearDirectionRef: true, clearEndRef: true);
+      expect(sent, {'direction_ref': null, 'end_ref': null});
+    });
+
+    test("a Sweep's wall", () async {
+      final feature = await client.createSweepFeature('part-1',
+          sketchFeatureId: 's', pathRefs: const [], mode: 'boss', thickness: 2, thicknessDirection: 'symmetric');
+      expect((sent['thickness'], sent['thickness_direction']), (2.0, 'symmetric'));
+      expect((feature.thickness, feature.thicknessDirection), (2.0, 'symmetric'));
+      await client.createSweepFeature('part-1', sketchFeatureId: 's', pathRefs: const [], mode: 'boss');
+      expect(sent.keys, isNot(contains('thickness')));
+      await client.updateSweepFeature('part-1', 'x-1', clearThickness: true);
+      expect(sent, {'thickness': null});
+    });
+
+    test('a refusal keeps its type and reason', () async {
+      final refusing = DocumentApiClient(
+        httpClient: MockClient((_) async => http.Response(jsonEncode({'detail': {'type': 'invalid_end', 'reason': 'missing'}}), 422)),
+      );
+      await expectLater(
+        refusing.updateExtrudeFeature('part-1', 'x-1', endType: 'up_to_face'),
+        throwsA(isA<ApiException>()
+            .having((e) => e.detailType, 'detailType', 'invalid_end')
+            .having((e) => e.detail?['reason'], 'reason', 'missing')),
+      );
+    });
+  });
+
   group('DocumentApiClient createExtrudeFeature/updateExtrudeFeature target_body_ids', () {
     http.Response jsonResponse(Object body, {int status = 201}) =>
         http.Response(jsonEncode(body), status, headers: {'content-type': 'application/json'});

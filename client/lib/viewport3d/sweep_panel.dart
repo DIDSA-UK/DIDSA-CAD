@@ -3,6 +3,10 @@ import 'package:material_ui/material_ui.dart';
 import 'resizable_tool_panel.dart';
 import 'svg_icon.dart';
 import 'keyboard_shortcuts.dart';
+import 'thin_wall_controls.dart';
+import 'tool_notice.dart';
+
+export 'thin_wall_controls.dart' show ThicknessDirection;
 
 /// The "boss" or "cut" choice for a Sweep - Boss/Cut parity with
 /// Extrude/Revolve (this feature's own resolved decision) - mirrors
@@ -57,7 +61,22 @@ class SweepPanel extends StatefulWidget {
   /// Drives Cut's "requires 1+" rule below.
   final int targetBodyCount;
 
-  final void Function(SweepMode mode) onChanged;
+  /// The stored wall thickness when editing a thin Sweep; null: solid.
+  final double? initialThickness;
+  final ThicknessDirection initialThicknessDirection;
+
+  /// Whether the server can sweep a wall. Nothing is shown when it cannot.
+  final bool offersThin;
+
+  /// The Sketch has no closed shape but one open line, so Thin is on for good. Can turn true while the panel is open.
+  final bool openProfile;
+
+  /// The Sketch has an open line beside its closed shape, which is not used.
+  final bool openLineIgnored;
+
+  /// [thickness] is null for a solid sweep; [thicknessDirection] only matters when it is set. Not called while Thin is on without a usable
+  /// thickness: the preview would silently turn solid.
+  final void Function(SweepMode mode, double? thickness, ThicknessDirection thicknessDirection) onChanged;
   final VoidCallback onConfirm;
   final VoidCallback onCancel;
 
@@ -66,6 +85,11 @@ class SweepPanel extends StatefulWidget {
     this.title = 'Sweep',
     this.tooltip,
     this.initialMode = SweepMode.boss,
+    this.initialThickness,
+    this.initialThicknessDirection = ThicknessDirection.outward,
+    this.offersThin = false,
+    this.openProfile = false,
+    this.openLineIgnored = false,
     required this.pathSegmentCount,
     required this.pathIsClosed,
     required this.targetBodyCount,
@@ -80,20 +104,61 @@ class SweepPanel extends StatefulWidget {
 
 class _SweepPanelState extends State<SweepPanel> {
   late SweepMode _mode;
+  late bool _isThin;
+  late final TextEditingController _thicknessController;
+  late ThicknessDirection _thicknessDirection;
 
   @override
   void initState() {
     super.initState();
     _mode = widget.initialMode;
+    _isThin = widget.initialThickness != null;
+    final thickness = widget.initialThickness ?? 2.0;
+    _thicknessController =
+        TextEditingController(text: thickness == thickness.roundToDouble() ? thickness.toStringAsFixed(0) : '$thickness');
+    _thicknessDirection = widget.initialThicknessDirection;
     // On-device feedback ("a preview of the body should be shown after the
     // user confirms the path selection... the preview currently only
     // generates after the user clicks somewhere on the screen"): mirrors
     // ExtrudePanel/RevolvePanel's own identical fix - onChanged was only
     // ever wired to this panel's own SegmentedButton callback, never fired
     // for the initial value this panel opens with.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) widget.onChanged(_mode);
-    });
+    _reportAfterBuild();
+  }
+
+  void _reportAfterBuild() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _report();
+      });
+
+  @override
+  void didUpdateWidget(SweepPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.openProfile && !oldWidget.openProfile) _reportAfterBuild();
+  }
+
+  @override
+  void dispose() {
+    _thicknessController.dispose();
+    super.dispose();
+  }
+
+  bool get _wall => _isThin || widget.openProfile;
+
+  /// The wall thickness, or null when there is no wall or the field holds no number above 0.
+  double? get _thickness {
+    if (!_wall) return null;
+    final value = double.tryParse(_thicknessController.text);
+    return value == null || value <= 0 ? null : value;
+  }
+
+  void _report() {
+    if (_wall && _thickness == null) return;
+    widget.onChanged(_mode, _thickness, _thicknessDirection);
+  }
+
+  void _emitChange() {
+    setState(() {});
+    _report();
   }
 
   /// Confirm is disabled for a Cut with nothing picked yet (mirrors
@@ -104,11 +169,11 @@ class _SweepPanelState extends State<SweepPanel> {
   /// resolvable path - see [PartScreen]'s own path-picking state), so there
   /// is no path-validity condition to gate on here.
   bool get _canConfirm =>
-      !(_mode == SweepMode.cut && widget.targetBodyCount == 0);
+      !(_mode == SweepMode.cut && widget.targetBodyCount == 0) && (!_wall || _thickness != null);
 
   void _onModeChanged(SweepMode mode) {
-    setState(() => _mode = mode);
-    widget.onChanged(mode);
+    _mode = mode;
+    _emitChange();
   }
 
   @override
@@ -146,6 +211,26 @@ class _SweepPanelState extends State<SweepPanel> {
               fontSize: 12,
             ),
           ),
+          if (widget.openLineIgnored) const OpenLineIgnoredNote(),
+          if (widget.offersThin)
+            ThinWallControls(
+              title: 'Thin wall',
+              isThin: _isThin,
+              onThinChanged: (value) {
+                _isThin = value;
+                _emitChange();
+              },
+              locked: widget.openProfile,
+              lockedHint: 'An open line sweeps as a wall',
+              labels: widget.openProfile ? ThinWallLabels.openLine : ThinWallLabels.closed,
+              controller: _thicknessController,
+              direction: _thicknessDirection,
+              onDirectionChanged: (direction) {
+                _thicknessDirection = direction;
+                _emitChange();
+              },
+              onChanged: _emitChange,
+            ),
           // Mirrors RevolvePanel's own Cut target-body status line -
           // picking itself happens in the 3D viewport behind this
           // panel, driven by PartScreen, not by any field in here.

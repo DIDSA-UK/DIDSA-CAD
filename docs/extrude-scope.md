@@ -121,6 +121,12 @@ walls overlapping themselves on purpose; closed sweep paths with an open profile
 
 In the briefs document, "Agreed between sessions". Every new field is optional, so old files load unchanged and `SCHEMA_VERSION` stays 2.
 
+### 4.1 The panels, as built in session C
+
+- A refused Confirm leaves the Extrude and Sweep panels open with the reason on screen. Before, the panel closed and what was typed was lost.
+- Back leaves the pick of the end face, then cancels the panel, as Esc does. Before, Back went past an open Extrude panel.
+- Symmetric shows with every server: it is only the two distances, set by the app.
+
 ## 5. Sessions
 
 | | Work | Repos |
