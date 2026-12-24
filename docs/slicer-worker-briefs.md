@@ -24,6 +24,7 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **R3** | Review of the whole plan, its fixes, and the close | Strongest, high | Problems between sessions; the last look before the owner tests | Both | F2 merged | Merged, #533 (24 Dec 2026). DIDSA-VR needed nothing |
 | **S1** | STEP, IGES and `.didsa` files in Add part (asked for by the owner after their first try) | Strongest, high | Files from outside on a small server; server and app | DIDSA-CAD | The plan closed | Merged, #537 (24 Dec 2026) |
 | **S2** | Print an assembly as one object (decided by the owner) | Strongest, high | How two slicers take touching and overlapping solids | DIDSA-CAD | S1 merged | Merged, #542 (24 Dec 2026) |
+| **S3** | Gaps to close, set by the user (asked for by the owner) | Strongest, high | One setting, but measured in the real slicer | DIDSA-CAD | S2 merged | Started 24 Dec 2026 |
 | **E** | One address, one key (server side) | Mid-tier, high | The design is settled and tried; it handles keys, so careful | DIDSA-CAD | A merged (both change the set-up files and `/health`) | Built, #498. What H needs: `docs/one-server-scope.md` section 4, "As built" |
 | **D1** | Server side of Send to slicer: chosen bodies, Arrange, best way up, overlaps | Strongest, high | Reads CAD solids, adds to the shared API | DIDSA-CAD | A merged | Merged, #499 (23 Dec 2026) |
 | **H1** | One server in DIDSA CAD: extras found by themselves, one key | Mid-tier, high | The rules are written out; keys and project addresses need care | DIDSA-CAD | E merged | Merged, #502 (23 Dec 2026) |
@@ -1111,6 +1112,33 @@ worker threads work. **If no way works on Android and Windows, stop and tell the
 
 ---
 
+## Brief S3: gaps to close, set by the user
+
+**Asked for by the owner, 24 Dec 2026:** "Can we make the gap closed variable by user? It will give option of fusing or not." One small session, server and app.
+
+**Goal.** A setting, **Close gaps up to** (mm): gaps between walls narrower than this are filled when slicing, wider ones stay. 0 leaves every gap that is in the design; a larger number fuses parts that are a little apart.
+
+**Read:** `docs/slicer-ux-scope.md` section 10 (what S2 found), "Added by S2" in this file, `backend/app/slicer/more_settings.py`, `client/lib/slicer/setting_table.dart` (group size, beside Hole size), `client/lib/slicer/place_as.dart`, `client/lib/slicer/offline/offline_settings.dart` and `offline_profiles.dart`.
+
+**Build**
+
+1. **Try first, with the real Orca:** its `slice_closing_radius` (not yet in this repo; usually 0.049, on each side, so gaps up to about 0.1 mm). Measure in the G-code which gaps between two boxes, and round a pin in a hole, are closed at 0, the usual value and larger ones: 0.05, 0.1, 0.2, 0.3 and 0.5 mm. Find out whether 0 is taken, how far up it is sound, whether anything else in Orca still joins two bodies at 0, and what a large value does to narrow slots, engraved letters and small holes.
+2. **The setting,** by the size of the whole gap, not Orca's radius, in the settings table on both sides, with the profile's own value as the usual one. A range that point 1 shows to be sound. It is in All settings, in "Ask an AI"'s list, in saved prints and in the user's own profiles, as every setting is.
+3. **Words.** Plain help: that it is for the whole plate; that it also fills narrow slots and letters; that it works sideways, not between layers (a gap above another part depends on the layer height); and that 0 does not promise that parts move, since plastic spreads: about 0.3 mm of room is usual, more for some printers. Never claim that a hinge will work.
+4. **From One object:** a line that points to the setting, where the choice is made or on the part, whichever is simpler.
+5. **Offline slicer:** it closes no gaps. If it can be done soundly there with what the engine has, do it; if not, the setting is not offered offline and the app says so, as for other settings only the server has. A print changed over must not lose the value.
+6. An older server does not offer it, and nothing fails.
+
+**Tests:** the table above as tests with the real Orca (two sizes at least, closed and open); the setting's way through table, API, saved prints and AI list; an older server; the offline slicer.
+
+**Done when:** one object made of two boxes 0.2 mm apart comes out of the real Orca as two pieces with the setting at 0 and as one with it at 0.3, set from the app.
+
+**Not yours:** a warning for narrow gaps, the joining on the server (it stays at 0.002 mm), a setting for each part.
+
+**Say you could not verify:** a phone, the Pi, any print, any hinge. **Reviews:** `high`, then `medium` if anything important was fixed.
+
+---
+
 ## Not yet briefed
 
 The manager writes these when what they wait for is known.
@@ -1139,7 +1167,7 @@ What needs the owner goes in the list below and stops nothing else. The manager 
 
 **Next, in this order**
 
-**The plan is closed, 24 Dec 2026.** The hourly check is deleted. Since then the owner has begun to test, and **S1**, STEP, IGES and `.didsa` files, came from that (its brief is above; merged as #537), and so did **S2**, an assembly as one object (merged as #542). What is left is the owner's: "For the owner to check" and the questions below. Whoever takes up what they report starts there, and with "Left for later" in `roadmap.md`.
+**The plan is closed, 24 Dec 2026.** The hourly check is deleted. Since then the owner has begun to test, and **S1**, STEP, IGES and `.didsa` files, came from that (its brief is above; merged as #537), and so did **S2**, an assembly as one object (merged as #542), and **S3**, gaps to close (in flight). What is left is the owner's: "For the owner to check" and the questions below. Whoever takes up what they report starts there, and with "Left for later" in `roadmap.md`.
 
 **Left by earlier reviews, small:** shading overhangs, turning the view when a warning is tapped and recent files under Add part are not built; a full queue is shown as a refusal when Slice is tapped; no Update after reopening for a single file on a phone, or for a part sent before the design's first save; two desktop windows on one server project can overwrite each other's
 unsent record; the headset's folder of local copies (roadmap); ports 8100, 8200 and 8300 stay open until the owner's devices have moved (OS-3).
@@ -1172,7 +1200,7 @@ unsent record; the headset's folder of local copies (roadmap); ports 8100, 8200 
 | Is **Keep together** enough for an assembly file (S1)? It keeps parts side by side as they are in the file, but stands each on the plate. Printing an assembly in one piece, with its heights, would need parts that may touch each other. | **Owner, 24 Dec 2026:** no, there should be an option to print it as one object. Brief S2 |
 | Are the limits for STEP, IGES and `.didsa` files fair (S1)? 100 MB, 200 solids, 200 MB of triangles, 5 minutes, half of the server's memory. Nobody has timed a big file on a Pi. | Keep them: `backend/app/slicer/files.py`, and `SLICER_FILE_LIMIT_S` |
 | Do the words for **One object** make it plain enough that moving parts will not move (S2)? "Printed in one piece, as it is put together. Parts that touch will be joined: hinges, wheels and other moving parts will not move." | Keep them: `client/lib/slicer/place_as.dart` |
-| Would you want a hinge printed in place to work (S2)? Parts more than 0.002 mm apart are kept apart, but Orca closes gaps below about 0.1 mm, and a printer usually needs 0.3 mm or more. | Nothing warns of a gap that is too narrow |
+| Would you want a hinge printed in place to work (S2)? Parts more than 0.002 mm apart are kept apart, but Orca closes gaps below about 0.1 mm, and a printer usually needs 0.3 mm or more. | **Owner, 24 Dec 2026:** let the user set how wide a gap is closed, to fuse or not. Brief S3 |
 | T: may we try Orca on your phone? It needs you and the phone. | Not started |
 | **Yes, said the owner, 24 Dec 2026:** one lasting key for every phone app built on GitHub (R3). It is prepared: `docs/app-signing.md`. You make the key and give it to GitHub. | Builds are signed as before until then |
 
