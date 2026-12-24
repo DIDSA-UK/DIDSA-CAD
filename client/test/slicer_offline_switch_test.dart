@@ -9,7 +9,6 @@ import 'package:didsa_cad_client/slicer/offline/mains_power.dart';
 import 'package:didsa_cad_client/slicer/offline/offline_api.dart';
 import 'package:didsa_cad_client/slicer/offline/offline_profiles.dart';
 import 'package:didsa_cad_client/slicer/part_placement.dart';
-import 'package:didsa_cad_client/slicer/plate_geometry.dart';
 import 'package:didsa_cad_client/slicer/saved_prints.dart';
 import 'package:didsa_cad_client/slicer/slice_runner.dart';
 import 'package:didsa_cad_client/slicer/slicer_api.dart';
@@ -217,7 +216,7 @@ void main() {
         await slicer.choosePrinter(kOfflineEnder);
         expect((slicer.offline, slicer.canSlice, slicer.filament!.id), (null, true, 'offline-pla'));
         await slicer.slice();
-        expect((slicer.canSave, slicer.result!.notes, slicer.info!.engine), (true, isNotEmpty, 'Kiri:Moto'));
+        expect((slicer.canSave, slicer.result!.notes.length, slicer.info!.engine), (true, 1, 'Kiri:Moto'));
       });
     }
 
@@ -254,10 +253,10 @@ void main() {
       expect((slicer.onDevice, slicer.serverIsBack, identical(slicer.result, result), slicer.canSave), (true, true, true, true));
       await slicer.start(); // the user says yes
       expect((slicer.onDevice, slicer.serverIsBack, slicer.serverProblem, slicer.result, slicer.info!.engine), (false, false, null, null, 'OrcaSlicer'));
-      expect((slicer.parts, slicer.stage, slicer.printer!.id), (hasLength(1), SlicerStage.ready, 'tested'));
+      expect((slicer.parts.length, slicer.stage, slicer.printer!.id), (1, SlicerStage.ready, 'tested'));
       expect(slicer.setupNotice, contains('Ender-3 V2 Neo'));
       await slicer.slice();
-      expect((slicer.canSave, slicer.result!.notes), (true, isEmpty));
+      expect((slicer.canSave, slicer.result!.notes.length), (true, 0));
     });
 
     test('while the app is slicing: its run is ended, and only then', () async {
@@ -445,9 +444,10 @@ void main() {
       await slicer.choosePrinter('my-1');
       await open();
       await slicer.slice();
-      expect((slicer.canSave, engine.asked.last.printer), (true, isNot(kOfflineEnder)));
+      expect((slicer.canSave, engine.asked.last.printer == kOfflineEnder), (true, false));
       await slicer.choosePrinter('my-2');
-      expect((slicer.setupProblem!.message, slicer.printer!.id), (contains('only the server knows'), 'my-1'));
+      expect(slicer.setupProblem!.message, contains('only the server knows'));
+      expect(slicer.printer!.id, 'my-1');
       slicer.dropSetupProblem();
       // And with a server, the one based on ours.
       SharedPreferences.setMockInitialValues({'server_url': 'https://slicer.test', 'api_key': 'key'});
