@@ -40,10 +40,13 @@ void main() {
     });
 
     Finder key(String name) => find.byKey(ValueKey(name));
+    // Each look draws the plate. An Android emulator draws it without a graphics card, beside the slicing, and ten times a second made the
+    // whole of it stand still for 20 seconds, long enough to lose the test.
+    final looksEvery = Duration(milliseconds: Platform.isAndroid ? 1000 : 100);
     Future<void> until(String what, bool Function() done) async {
       final watch = Stopwatch()..start();
       while (!done() && watch.elapsed < const Duration(minutes: 2)) {
-        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump(looksEvery);
       }
       final texts = [for (final text in find.byType(Text).evaluate()) (text.widget as Text).data].nonNulls.join(' | ');
       expect(done(), isTrue, reason: 'waited too long for $what; on the screen: $texts');
