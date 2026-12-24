@@ -104,6 +104,8 @@ API_FEATURES = [
     "extrude.open_wall",
     "extrude.direction",
     "sweep.thin",
+    # docs/slicer-worker-briefs.md, "Added by S1": `/slicer/files` makes a model of each solid of a STEP, IGES or .didsa file. Also without OrcaSlicer.
+    "slicer.files",
 ]
 
 

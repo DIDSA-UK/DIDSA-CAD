@@ -234,7 +234,6 @@ class _MeshViewerScreenState extends State<MeshViewerScreen> {
 
   @override
   void dispose() {
-    _shown?.close();
     super.dispose();
   }
 
@@ -410,11 +409,8 @@ class _MeshViewerScreenState extends State<MeshViewerScreen> {
         _DecodeRequest(path, extension, MeshViewerPreferences.maxTriangles, convertedGlb: converted),
       );
       final corrected = await _applyCorrectionsTo(decoded);
-      // Only for sending it on: the viewer does not need it.
-      final shown = await ShownFile.of(path, file.name, extension, converted: converted).then<ShownFile?>((s) => s, onError: (_) => null);
-      if (!mounted) return shown?.close();
-      _shown?.close();
-      _shown = shown;
+      if (!mounted) return;
+      _shown = ShownFile(path, file.name, extension);
       setState(() => _stage = _LoadStage.buildingMaterial);
       final materials = await buildMeshViewerMaterials(
         corrected,

@@ -22,7 +22,7 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **F1** | Offline engine: Kiri inside the app, our own Ender profile, our own G-code check | Strongest, high | A web engine in a hidden view on three systems; safety code written twice | DIDSA-CAD | G1 merged | Merged, #526 (23 Dec 2026) |
 | **F2** | The Slicer screen with no server | Strongest, medium | Mostly joining up what exists | DIDSA-CAD | F1 and G3 merged | Merged, #531 (24 Dec 2026) |
 | **R3** | Review of the whole plan, its fixes, and the close | Strongest, high | Problems between sessions; the last look before the owner tests | Both | F2 merged | Merged, #533 (24 Dec 2026). DIDSA-VR needed nothing |
-| **S1** | STEP, IGES and `.didsa` files in Add part (asked for by the owner after their first try) | Strongest, high | Files from outside on a small server; server and app | DIDSA-CAD | The plan closed | Started 24 Dec 2026 |
+| **S1** | STEP, IGES and `.didsa` files in Add part (asked for by the owner after their first try) | Strongest, high | Files from outside on a small server; server and app | DIDSA-CAD | The plan closed | Merged, #537 (24 Dec 2026) |
 | **E** | One address, one key (server side) | Mid-tier, high | The design is settled and tried; it handles keys, so careful | DIDSA-CAD | A merged (both change the set-up files and `/health`) | Built, #498. What H needs: `docs/one-server-scope.md` section 4, "As built" |
 | **D1** | Server side of Send to slicer: chosen bodies, Arrange, best way up, overlaps | Strongest, high | Reads CAD solids, adds to the shared API | DIDSA-CAD | A merged | Merged, #499 (23 Dec 2026) |
 | **H1** | One server in DIDSA CAD: extras found by themselves, one key | Mid-tier, high | The rules are written out; keys and project addresses need care | DIDSA-CAD | E merged | Merged, #502 (23 Dec 2026) |
@@ -246,6 +246,17 @@ Every `id` is safe to put in an address as it is (Orca's own names have spaces, 
 |---|---|
 | `GET /slicer/models/{id}` | The model as binary STL, in millimetres: how the app gets the shape of a body to draw it. 404 `model_expired` when it has gone. Asking counts as use. `/health` lists `slicer.model_files` when the server has it; without that the app does not offer Send to slicer. |
 | `POST /document/parts/{part_id}/slicer-models` | Each answer now also has `matrix`, 12 numbers as elsewhere: where the assembly puts the body, already in the model. The app needs it so that **Update** keeps a part the same way up when its component was turned in the design meanwhile. An older server leaves it out. With `fingerprints_only: true` in the request no models are made, and the answers have only `occurrence_path`, `body_id`, `name`, `matrix` and `fingerprint`: for looking whether a design has changed. |
+
+**Added by S1: files.** `/health` lists `slicer.files`, also on a server without Orca. Reading a file may take minutes on a small server, longer than some connections last (a Cloudflare tunnel gives up after 100 s), so it is a job. No document, session or project is touched.
+
+| Request | Answer |
+|---|---|
+| `POST /slicer/files?kind=step\|iges\|didsa` | Body: the file, up to 100 MB. A `.didsa` assembly is one document with every part in it, as the app sends to open it. Answer: `{file_id}`. At most 4 files at a time for all apps together, then `queue_full`; they are read one by one. |
+| `GET /slicer/files/{id}` | `{state, error, result}`, as for a job. `result`: `{solids: [{name, hidden, model_id, triangles, size_mm, closed}], missing: [...], left_out}`. Each solid is a model of its own in millimetres, placed as in the file, and kept as long as any model. `name` may be empty: the app has the file's. `hidden` only comes from `.didsa`. `missing` names files that the assembly places and that were not in it. `left_out`: how many products or bodies have surfaces, or a solid too faulty to mesh, which are not in `solids`. |
+| `DELETE /slicer/files/{id}` | Stops it. 204 |
+
+`GET /slicer/models/{id}` gives the shape, on a server without Orca too. Limits: 200 solids, 200 MB of triangles together, `SLICER_FILE_LIMIT_S` (300 s), `SLICER_MEMORY_LIMIT_MB` and never over half of the computer's memory.
+New error code: `files_missing`. Others: `not_solid` (only surfaces), `bad_model` (damaged, cut short, or a `.didsa` of another version), `too_large`, `timed_out`.
 
 **Added by C1:** error code `empty_layer`: a height with nothing in it to print, which supports may fill. It was `slicer_failed` before.
 
@@ -1087,7 +1098,7 @@ What needs the owner goes in the list below and stops nothing else. The manager 
 
 **Next, in this order**
 
-**The plan is closed, 24 Dec 2026.** The hourly check is deleted. Since then the owner has begun to test, and **S1** is in flight (its brief is above). What is left is the owner's: "For the owner to check" and the questions below. Whoever takes up what they report starts there, and with "Left for later" in `roadmap.md`.
+**The plan is closed, 24 Dec 2026.** The hourly check is deleted. Since then the owner has begun to test, and **S1**, STEP, IGES and `.didsa` files, came from that (its brief is above; merged as #537). What is left is the owner's: "For the owner to check" and the questions below. Whoever takes up what they report starts there, and with "Left for later" in `roadmap.md`.
 
 **Left by earlier reviews, small:** shading overhangs, turning the view when a warning is tapped and recent files under Add part are not built; a full queue is shown as a refusal when Slice is tapped; no Update after reopening for a single file on a phone, or for a part sent before the design's first save; two desktop windows on one server project can overwrite each other's
 unsent record; the headset's folder of local copies (roadmap); ports 8100, 8200 and 8300 stay open until the owner's devices have moved (OS-3).
@@ -1117,6 +1128,8 @@ unsent record; the headset's folder of local copies (roadmap); ports 8100, 8200 
 | Would you print the bracket from the offline slicer (F1)? Its settings are our own: PLA at 210 °C and 60, PETG at 235 and 75, 60 mm/s, outside walls 30. Until then everything it makes says "not yet tested on a printer". The owner is on holiday (said 23 Dec 2026) and will test later. | The label stays |
 | Is the layer preview smooth on your phone, with a big print (G2)? Only a PC was measured. | Keep the limits: `kMostLinesShown` and `kMostLinesBelow` in `client/lib/slicer/layer_view.dart` |
 | Which AI answers best (G3)? No real one was asked, because there was no key here. Try **Ask an AI** once with yours: does it answer in the shape asked for, and are its settings sensible? | The app refuses whatever is not in that shape, and says why |
+| Is **Keep together** enough for an assembly file (S1)? It keeps parts side by side as they are in the file, but stands each on the plate. Printing an assembly in one piece, with its heights, would need parts that may touch each other. | Side by side only |
+| Are the limits for STEP, IGES and `.didsa` files fair (S1)? 100 MB, 200 solids, 200 MB of triangles, 5 minutes, half of the server's memory. Nobody has timed a big file on a Pi. | Keep them: `backend/app/slicer/files.py`, and `SLICER_FILE_LIMIT_S` |
 | T: may we try Orca on your phone? It needs you and the phone. | Not started |
 | **Yes, said the owner, 24 Dec 2026:** one lasting key for every phone app built on GitHub (R3). It is prepared: `docs/app-signing.md`. You make the key and give it to GitHub. | Builds are signed as before until then |
 

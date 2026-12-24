@@ -41,8 +41,16 @@ It is drawn from the printer's profile, so it is always the real size.
 **+ Add part** offers:
 
 - **From this project:** the solids in the open part or assembly (not built: use **Send to slicer...** in 3D modelling)
-- **A file:** STL, OBJ, PLY, glTF
+- **A file:** STL, OBJ, PLY, glTF and GLB; and with a DIDSA server connected, also STEP, IGES and `.didsa` (S1)
 - **Recent**
+
+**STEP, IGES and `.didsa` files (S1)** are read by the server, which makes a model of each solid as finely as **Send to slicer** does. They say their size themselves, so nothing is asked about units. No open design is touched.
+
+- One solid goes straight on the plate. Several are listed with names and sizes; those hidden in the design are not ticked.
+- **Keep together** keeps them side by side as in the file, but each still stands on the plate: heights in an assembly are not kept (printing an assembly in one piece, as it stands, is not built).
+- An assembly's other files are looked for beside it, in the folders above it, and in the project used last. Those not found are named: choose them, or go on without. Where several differ and nothing says which one is meant, it is asked too, never guessed.
+- The part keeps its mesh, so a saved plate opens and slices without a server. There is no **Update** for it; the list says that **Send to slicer** in 3D modelling keeps that link.
+- Without a server: "STEP, IGES and DIDSA files need a DIDSA server." An older server is asked to be updated first.
 
 A new part goes into free space without moving the others. If there is none, it waits beside the plate, marked "Not on the plate", until it is arranged or moved.
 

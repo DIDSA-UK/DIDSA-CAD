@@ -1,4 +1,5 @@
 // The slicer screen without a server: what it says it is, what it offers, and the way from opening a part to saving its file.
+import 'dart:async';
 import 'dart:io';
 
 import 'package:didsa_cad_client/layout/layout_mode.dart';
@@ -233,14 +234,23 @@ void main() {
 
   testWidgets('a part sent here waits for a printer, also when that comes with a recent print', (tester) async {
     final kept = Directory('${folder.path}/kept')..createSync();
-    await show(tester, prints: PrintStore(folder: () async => kept));
+    // The print's folder is there before the print in it is written.
+    Future<void> closeWhenWritten(PrintStore prints) async {
+      await close(tester);
+      var written = false;
+      unawaited(prints.settled().then((_) => written = true));
+      await until(tester, () => written);
+    }
+
+    final first = PrintStore(folder: () async => kept), second = PrintStore(folder: () async => kept);
+    await show(tester, prints: first);
     await open(tester);
     await until(tester, () => slicer.canSave && kept.listSync().isNotEmpty);
     final id = kept.listSync().single.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
-    await close(tester);
+    await closeWhenWritten(first);
     final file = File('${folder.path}/sent.stl')..writeAsBytesSync(boxStl(30, 20, 10));
     await show(tester,
-        prints: PrintStore(folder: () async => kept),
+        prints: second,
         remembered: {'slicer_choice': '{"printer":"round","printer_name":"Acme Disc"}'},
         incoming: IncomingFile(path: file.path, name: 'sent.stl', extension: 'stl'));
     expect((slicer.stage, slicer.parts.length), (SlicerStage.unavailable, 0));
@@ -251,7 +261,7 @@ void main() {
     expect((slicer.printer!.id, slicer.parts.length), (kOfflineEnder, 1));
     await tap(tester, key('send-thisPlate'));
     await until(tester, () => slicer.parts.length == 2);
-    await close(tester);
+    await closeWhenWritten(second);
   });
 
   testWidgets('a server that fails is named, and is taken when it answers and the user says so', (tester) async {

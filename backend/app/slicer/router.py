@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse
 
 from app.slicer import engine, jobs, more_settings, profiles, settings
 from app.slicer.errors import SlicerError
+from app.slicer.files import MAX_FILE_BYTES
 
 _MAX_REQUEST_BYTES = 1024 * 1024
 _lock = threading.Lock()
@@ -20,11 +21,16 @@ router = APIRouter(prefix="/slicer", tags=["slicer"])
 
 def get_slicer() -> jobs.Slicer:
     """The one slicer of this server, made when first needed. SlicerError when Orca is not installed."""
+    if engine.find() is None:
+        raise SlicerError("not_installed", "This server was set up without a slicer.")
+    return get_models()
+
+
+def get_models() -> jobs.Slicer:
+    """[get_slicer] for reading files and keeping models, which needs no Orca: a phone's server has none, and its app slices by itself."""
     global _slicer
     orca = engine.find()
     with _lock:
-        if orca is None:
-            raise SlicerError("not_installed", "This server was set up without a slicer.")
         if _slicer is None or _slicer.orca != orca:
             _slicer = jobs.Slicer(orca)
         return _slicer
@@ -167,10 +173,45 @@ async def add_model(request: Request) -> dict:
 def get_model(model_id: str) -> FileResponse:
     """The model as binary STL: how the app gets the shape of a body that `slicer-models` made (docs/slicer-worker-briefs.md, "Added by D3")."""
     try:
-        path = get_slicer().model_file(model_id)
+        path = get_models().model_file(model_id)
     except SlicerError as exc:
         raise exc.http() from None
     return FileResponse(path, media_type="model/stl", filename="part.stl")
+
+
+@router.post("/files")
+async def add_file(request: Request, kind: str = "") -> dict:
+    """A STEP, IGES or `.didsa` file, to have a model made of each of its solids (docs/slicer-worker-briefs.md, "Added by S1")."""
+    one = None
+    try:
+        files = (await run_in_threadpool(get_models)).files
+        one = await run_in_threadpool(files.begin, kind)
+        with open(one.file, "wb") as f:
+            await _read_body(request, MAX_FILE_BYTES, f.write)
+        files.start(one)
+    except SlicerError as exc:
+        raise exc.http() from None
+    finally:
+        if one:
+            files.give_up(one)  # if it was refused, or the sender went away half way
+    return {"file_id": one.id}
+
+
+@router.get("/files/{file_id}")
+def file(file_id: str) -> dict:
+    try:
+        return get_models().files.about(file_id)
+    except SlicerError as exc:
+        raise exc.http() from None
+
+
+@router.delete("/files/{file_id}", status_code=204)
+def delete_file(file_id: str) -> Response:
+    try:
+        get_models().files.drop(file_id)
+    except SlicerError as exc:
+        raise exc.http() from None
+    return Response(status_code=204)
 
 
 async def read_json(request: Request):

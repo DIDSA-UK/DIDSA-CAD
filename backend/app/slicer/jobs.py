@@ -23,7 +23,7 @@ from pathlib import Path
 
 import numpy as np
 
-from app.slicer import arrange, engine, gcode_check, models, orient, outline, settings
+from app.slicer import arrange, engine, files, gcode_check, models, orient, outline, settings
 from app.slicer.errors import SlicerError
 from app.slicer.profiles import Filament, Library, Printer, Quality
 
@@ -100,9 +100,11 @@ def chosen_profiles(library: Library, printer: Printer, filament: Filament, qual
 
 
 class Slicer:
-    def __init__(self, orca: engine.Orca, clock: Callable[[], float] = time.monotonic):
+    """[orca] is None on a server without it, which can still make models of files, but not slice them."""
+
+    def __init__(self, orca: engine.Orca | None, clock: Callable[[], float] = time.monotonic):
         self.orca = orca
-        self.library = Library(orca.profiles)
+        self.library = Library(orca.profiles) if orca else None
         self.time_limit = _from_environment("SLICER_TIME_LIMIT_S", 300)
         self.memory_limit = int(_from_environment("SLICER_MEMORY_LIMIT_MB", 1536) * 1024 * 1024)
         self.disk_limit = int(_from_environment("SLICER_DISK_LIMIT_MB", 2048) * 1024 * 1024)
@@ -118,6 +120,7 @@ class Slicer:
         self._running: Job | None = None
         self._thread: threading.Thread | None = None
         self._closed = False
+        self.files = files.Reader(self, _from_environment("SLICER_FILE_LIMIT_S", 300), KEEP_S)
         atexit.register(self.close)
 
     # --- folders and clearing up ---
@@ -141,6 +144,7 @@ class Slicer:
             thread = self._thread
         if thread and thread is not threading.current_thread():
             thread.join(10)
+        self.files.close()
         if self._root:
             shutil.rmtree(self._root, ignore_errors=True)
             _ours.discard(self._root)
