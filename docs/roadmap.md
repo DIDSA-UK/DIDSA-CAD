@@ -944,7 +944,7 @@ A modelled thread (external on a cylinder face, internal in a hole) built by swe
 
 ## Extrude: open sketches, and where it stops
 
-Scoped 24 Dec 2026, nothing built: `docs/extrude-scope.md`, briefs in `docs/extrude-worker-briefs.md`. Extrude an open sketch as a wall, through all, up to a flat or curved face, along a direction; thin Sweep; the same in VR and AI
+Built 24 Dec 2026 (backend, phone, AI, VR), not tried on any device: `docs/extrude-scope.md`, briefs in `docs/extrude-worker-briefs.md`. Open: brief F, the fixes from the whole-plan review. Extrude an open sketch as a wall, through all, up to a flat or curved face, along a direction; thin Sweep; the same in VR and AI
 modelling. It takes in the "thin Extrude of an open line chain" candidate of 8 Dec. Left for later, in the scope's section 6: Rib, draft on thin walls, several open lines in one sketch.
 
 ## Candidate: cheap, local and lazy validity checks (added 2026-12-17, from W3)

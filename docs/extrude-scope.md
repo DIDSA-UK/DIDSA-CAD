@@ -1,12 +1,12 @@
 # Extrude: open sketches, and where it stops
 
-Scoped 24 Dec 2026 on `main` `aea951b` (DIDSA-VR `48753bd`). The backend is built (sessions A and B); the apps are not. **Method:** `docs/how-we-build.md`. **Briefs:** `docs/extrude-worker-briefs.md`.
+Scoped 24 Dec 2026 on `main` `aea951b` (DIDSA-VR `48753bd`). Everything in section 5 is built (sessions A to E, 24 Dec 2026) except session F, the fixes from the whole-plan review. **Method:** `docs/how-we-build.md`. **Briefs:** `docs/extrude-worker-briefs.md`.
 
 ## 1. What we are adding
 
 1. **Extrude an open sketch** (a line, an L, a U, an arc, a spline) as a wall, boss or cut.
 2. **Where it stops:** through all, and up to a face or plane, flat or curved.
-3. **Extrude along a direction:** an edge, a sketch line or an axis, as Extrude Surface has.
+3. **Extrude along a direction:** an edge, a sketch line or an axis. The server takes all three. **The apps do not offer all of them yet** (4.2).
 4. **Thin Sweep:** closed profiles (tubes) and open ones (channels, gutters).
 5. **Symmetric** in Flutter's Extrude panel. VR has it ("Both sides").
 6. **AI modelling** can use thin walls, draft, through all and direction.
@@ -112,7 +112,9 @@ Method: make the prism far too long, cut it with the face (`BRepAlgoAPI_Splitter
   (3,900 random shapes).
 - **The 2D offset can also leave out a stretch of the wall** and still give a valid face with a sensible area, so points beside the whole line are tested.
 
-### 3.4 Not tried
+### 3.4 Not tried at the time of scoping
+
+Since then sessions A and B covered all of these with tests, **except** real STEP files from customers (only ones the kernel wrote itself) and every time on the Pi.
 
 Sketches on the XZ and YZ planes, custom and flipped planes (the side rule must hold on all of them); real sketch splines through the API; faces of imported parts; a start plane lying exactly on the end face; several profiles up to one face;
 walls overlapping themselves on purpose; closed sweep paths with an open profile; the time any of this takes on the Pi.
@@ -127,6 +129,20 @@ In the briefs document, "Agreed between sessions". Every new field is optional, 
 - Back leaves the pick of the end face, then cancels the panel, as Esc does. Before, Back went past an open Extrude panel.
 - Symmetric shows with every server: it is only the two distances, set by the app.
 
+### 4.2 What each app offers
+
+| | Phone | VR | AI plan |
+|---|---|---|---|
+| Direction | X, Y, Z (as Extrude Surface; an edge or line made elsewhere is kept). Session F adds the pick of an edge or sketch line | A sketch line or an Origin axis; no edge | Axis or sketch line |
+| Up to a face or plane | Yes | Yes. While editing, a face can be picked only if the server can show the part as it was before the Extrude; else planes only | No (section 6) |
+| Through all, one or both ways | Yes | Yes | Yes |
+| Which profiles to extrude | As before | Yes, new, Sweep too | As before |
+| An Extrude that is left out | Says why in its own panel only | Says why on its Build row | - |
+
+- In VR "Both sides" is the wall's word when the sketch is an open line, so the depth's own choice is then called "Symmetric depth".
+- An AI plan's thin Revolve or Sweep walls the outer outline only; holes are dropped, as in the panels.
+- The server accepts an end or a direction from a feature **later** in the tree. That was not intended: the whole-plan review found that it can move a fillet to another edge (R2 in the briefs).
+
 ## 5. Sessions
 
 | | Work | Repos |
@@ -136,6 +152,7 @@ In the briefs document, "Agreed between sessions". Every new field is optional, 
 | **C** | Flutter: the panels, and the two small fixes | DIDSA-CAD |
 | **D** | AI modelling, backend and app | DIDSA-CAD |
 | **E** | VR | DIDSA-VR |
+| **F** | Fixes from the whole-plan review; the direction pick on the phone | Both |
 
 A, then B (both change `extrude.py` and `router.py`). Then C, D and E can run together.
 
@@ -150,6 +167,32 @@ A, then B (both change `extrude.py` and `router.py`). Then C, D and E can run to
 
 Looked at and left out, because they have nothing to do with Extrude: Circular Pattern's Origin axis on edit, and the bevel-pair cancel test that fails now and then. Both stay in `docs/roadmap.md`.
 
-## 7. Checks the owner will be asked for
+## 7. Checks the owner is asked for
 
-On a phone: picking an end face while the panel is open; the Side 1 / Side 2 preview; a U-channel cut; a sweep of an open profile. On the headset: the same from the design table, and picking profiles. On the Pi: how long a spline wall takes to preview.
+Nothing of this plan has been tried on a phone, a headset, a Pi or with a real AI. The marked ones (F) are worth trying only after session F.
+
+**Phone**
+1. Draw one open line, Extrude it. Is it clear which is Side 1 and which Side 2, and does Both sides sit on the line?
+2. Cut a U-channel with an open U. Cut a hole Through all, then make the part thicker: does it still go through?
+3. Boss with Ends at: Up to face. Pick a flat face, then a round one. Is it clear when a tap picks the face and when it picks a body? Do Back and Flip do what you expect?
+4. Does the panel fit a small phone with everything on (Thin, Up to face, Direction)?
+5. Sweep an open U along a path (a gutter), and a closed shape as a tube.
+6. Turn the network off and open Extrude: "Could not check the sketches" with Retry.
+7. (F) Break an up-to-face Extrude by moving its sketch. Does the tree say so? Then edit it and Cancel: is it as before? Extrude along a picked edge.
+
+**Headset**
+1. The same walls, ends and a direction from the design table. Can you aim at the end face and at a sketch line without the Targets pick getting in the way?
+2. Is the options panel too long now?
+3. A sketch with two shapes: pick one of them. (F) Edit that Extrude, change the depth, Apply: is it still only that one?
+4. Edit on the phone what you made in VR, and the other way round.
+
+**Raspberry Pi**
+1. How long does the preview of a wall along a spline take (0.1 to 0.5 s in the cloud)? Up to a round face (0.01 to 0.2 s)?
+2. The first wall with sharp corners starts a helper process that stays (about 80 MB, 0.4 s in the cloud). Is there memory for it beside the rest?
+
+**A real AI**
+1. "A U-channel, 2 mm wall, 40 long": does it draw one open line with a thickness, not the outline?
+2. "A plate with four through holes": does it use Through all?
+3. A drafted boss, and something at a slant (a direction). Does the summary say in plain words what will be built?
+
+**A STEP file from a customer:** an Extrude up to one of its faces.
