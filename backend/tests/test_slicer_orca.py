@@ -528,7 +528,7 @@ EACH_WAY = {
     "first_layer_acceleration_mm_s2": (100, 300), "first_layer_height_mm": (0.12, 0.3), "outer_wall_line_mm": (0.35, 0.6), "inner_wall_line_mm": (0.35, 0.6), "infill_line_mm": (0.35, 0.6),
     "top_line_mm": (0.35, 0.6), "first_layer_line_mm": (0.4, 0.7), "top_layers": (1, 8), "bottom_layers": (1, 6), "infill_pattern": ("grid", "gyroid"), "infill_overlap_percent": (5, 45),
     "seam": ("back", "random"), "wall_order": ("outer_first", "inner_outer_inner"), "top_smoothing": ("last", "all"), "hole_size_mm": (-0.3, 0.3), "outer_size_mm": (-0.3, 0.3),
-    "first_layer_shrink_mm": (0.1, 0.3), "support_shape": ("normal",), "support_from_plate_only": ("on",), "support_angle_deg": (10, 60), "support_gap_mm": (0, 0.6),
+    "first_layer_shrink_mm": (0.1, 0.3), "closed_gap_mm": (0, 0.3), "support_shape": ("normal",), "support_from_plate_only": ("on",), "support_angle_deg": (10, 60), "support_gap_mm": (0, 0.6),
     "support_gap_below_mm": (0, 0.6), "support_side_gap_mm": (0.1, 1.5), "brim_width_mm": (2, 9), "brim_gap_mm": (0, 0.8), "skirt_loops": (0, 3), "skirt_distance_mm": (1, 6),
     "fan_percent": (20, 60), "fan_low_percent": (10, 50), "bridge_fan_percent": (), "fan_off_layers": (0, 5), "layer_time_s": (0, 30), "retraction_mm": (1, 7),
     "retraction_speed_mm_s": (20, 90), "lift_mm": (0, 1), "flow_percent": (90, 110),
@@ -544,10 +544,56 @@ def test_each_of_the_other_settings_reaches_the_file(name, test_part, tmp_path):
     from concurrent.futures import ThreadPoolExecutor
 
     part = BRACKET if name == "support_angle_deg" else test_part  # which has slopes
+    if name == "closed_gap_mm":
+        part = tmp_path / "row.stl"
+        part.write_bytes(row_of_blocks())
     ways = [{}, *({name: value} for value in EACH_WAY[name])]
     with ThreadPoolExecutor(3) as pool:
         files = list(pool.map(lambda i: moves_of(part, ways[i], tmp_path / str(i)), range(len(ways))))
     assert len({"\n".join(file) for file in files}) == len(ways)
+
+
+GAPS = (0.05, 0.2, 0.4)
+
+
+def row_of_blocks(gaps=GAPS, high=3.0) -> bytes:
+    """Blocks of 8 by 8 side by side in one model, with these gaps between them."""
+    faces, x = [], -(8 * (len(gaps) + 1) + sum(gaps)) / 2
+    for gap in (*gaps, 0):
+        faces += [[(px + x + 4, py, pz) for px, py, pz in face] for face in box(8, 8, high)]
+        x += 8 + gap
+    return stl(faces)
+
+
+PLAIN = {"supports": "off", "bed_grip": "off"}
+
+
+@pytest.mark.parametrize(("closed", "pieces"), [(None, 3), (0, 4), (0.1, 3), (0.3, 2), (0.5, 1), (1, 1)])
+def test_gaps_up_to_the_setting_are_closed_and_no_others(closed, pieces):
+    """The usual value of 0.098 closes the gap of 0.05 and leaves those of 0.2 and 0.4."""
+    _, gcode = slice_it(PLAIN | ({} if closed is None else {"closed_gap_mm": closed}), data=row_of_blocks())
+    assert set(plastic(gcode)[1]) == {pieces}
+
+
+@pytest.mark.parametrize(("closed", "outlines"), [(0, 3), (0.05, 3), (0.3, 1)])
+def test_a_pin_in_its_hole_with_room_all_round(closed, outlines):
+    """0.1 mm on each side. Apart: the block, its hole and the pin. Set to that very 0.1, Orca joins them at a single spot."""
+    data = (BRACKET.parent / "joined" / "pin-0.2-of-room.stl").read_bytes()
+    _, gcode = slice_it(PLAIN | {"closed_gap_mm": closed}, data=data)
+    assert plastic(gcode)[1][24] == outlines
+
+
+def test_nothing_closes_the_gap_between_two_parts_of_the_plate():
+    printer, block = ender(), send(stl(box(8, 8, 3)))
+    gcode = ordered(printer, [{"model_id": block, "matrix": at(100 + x, 110)} for x in (0, 8.2)], settings=PLAIN | {"closed_gap_mm": 1})
+    assert set(plastic(gcode)[1]) == {2}
+
+
+def test_the_usual_closed_gap_and_its_range():
+    printer = ender()
+    filament = named(f"/slicer/printers/{printer['id']}/filaments", "Creality Generic PLA")["id"]
+    more = client.get("/slicer/defaults", params={"printer": printer["id"], "filament": filament, "quality": printer["default_quality"]}).json()["more"]
+    assert more["closed_gap_mm"] == {"value": 0.098, "low": 0, "high": 1}
 
 
 def test_the_bridge_fan_reaches_the_file(test_part, tmp_path):

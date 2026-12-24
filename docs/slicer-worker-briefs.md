@@ -24,7 +24,7 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **R3** | Review of the whole plan, its fixes, and the close | Strongest, high | Problems between sessions; the last look before the owner tests | Both | F2 merged | Merged, #533 (24 Dec 2026). DIDSA-VR needed nothing |
 | **S1** | STEP, IGES and `.didsa` files in Add part (asked for by the owner after their first try) | Strongest, high | Files from outside on a small server; server and app | DIDSA-CAD | The plan closed | Merged, #537 (24 Dec 2026) |
 | **S2** | Print an assembly as one object (decided by the owner) | Strongest, high | How two slicers take touching and overlapping solids | DIDSA-CAD | S1 merged | Merged, #542 (24 Dec 2026) |
-| **S3** | Gaps to close, set by the user (asked for by the owner) | Strongest, high | One setting, but measured in the real slicer | DIDSA-CAD | S2 merged | Started 24 Dec 2026 |
+| **S3** | Gaps to close, set by the user (asked for by the owner) | Strongest, high | One setting, but measured in the real slicer | DIDSA-CAD | S2 merged | Merged, #547 (24 Dec 2026) |
 | **E** | One address, one key (server side) | Mid-tier, high | The design is settled and tried; it handles keys, so careful | DIDSA-CAD | A merged (both change the set-up files and `/health`) | Built, #498. What H needs: `docs/one-server-scope.md` section 4, "As built" |
 | **D1** | Server side of Send to slicer: chosen bodies, Arrange, best way up, overlaps | Strongest, high | Reads CAD solids, adds to the shared API | DIDSA-CAD | A merged | Merged, #499 (23 Dec 2026) |
 | **H1** | One server in DIDSA CAD: extras found by themselves, one key | Mid-tier, high | The rules are written out; keys and project addresses need care | DIDSA-CAD | E merged | Merged, #502 (23 Dec 2026) |
@@ -220,6 +220,14 @@ out lumpy in the first print; damp filament or this speed, not known which.
 - The server keeps the exact solid beside each model it made of one, `<id>.brep`, as long as the model.
 - `backend/tests/data/slicer/joined/`: joined shapes for a slicer to be tried with. `test_slicer_join.py` has how they were made.
 
+**Built by S3,** 24 Dec 2026, for whoever adds a setting next:
+
+- **"Close gaps up to"** is `closed_gap_mm`, by the size of the whole gap. What was measured is in `slicer-ux-scope.md` section 10, "Which gaps are closed".
+- **A setting about the part that the slicer in use lacks is no longer lost.** It waits in the print (`_elsewhere` in the controller, `elsewhere` in `print.json`) and is used again as soon as a slicer has it: from the server to the offline slicer and back, or on an older server. This goes for every setting with `SettingFor.part`, not only this one.
+  The notice says so each time, and the user can forget them there. A new print starts without them. An older app passes over the field, and loses it when it saves.
+- `SettingAbout.detail` is a longer explanation, shown where the setting is changed and given to an AI, but not in the list.
+- Do not run two `flutter test` at once in one folder: they delete each other's `build/unit_test_assets` and hang.
+
 **Ready-made pieces:** `backend/tests/data/slicer/bracket.stl` is the test bracket (60 x 40 x 40 mm, 1,070 triangles, has an overhang). `backend/install_orca.sh` installs Orca on an Ubuntu 24.04 cloud session. Supports off: 1 h 38, 15.2 g.
 Supports on: 2 h 40, 19.3 g.
 
@@ -303,6 +311,7 @@ changes for it. One whose profile says something our names have no word for is n
 | `wall_order` | `inner_first`, `outer_first`, `inner_outer_inner` | |
 | `top_smoothing` | `off`, `last`, `top`, `all` | Ironing |
 | `hole_size_mm`, `outer_size_mm` | -1 to 1 | Across: 0.2 makes a hole 0.2 mm wider, or the part 0.2 mm wider. Orca counts from each side, so half of it |
+| `closed_gap_mm` **(S3)** | 0 to 1 | `slice_closing_radius`, which counts from each side, so half of it. Gaps between the walls of one part narrower than this are filled. 0 is a value: none. Usually 0.098 |
 | `first_layer_shrink_mm` | 0 to 1 | On each side |
 | `support_shape` | `tree`, `normal` | |
 | `support_from_plate_only` | `off`, `on` | |
@@ -1201,6 +1210,9 @@ unsent record; the headset's folder of local copies (roadmap); ports 8100, 8200 
 | Are the limits for STEP, IGES and `.didsa` files fair (S1)? 100 MB, 200 solids, 200 MB of triangles, 5 minutes, half of the server's memory. Nobody has timed a big file on a Pi. | Keep them: `backend/app/slicer/files.py`, and `SLICER_FILE_LIMIT_S` |
 | Do the words for **One object** make it plain enough that moving parts will not move (S2)? "Printed in one piece, as it is put together. Parts that touch will be joined: hinges, wheels and other moving parts will not move." | Keep them: `client/lib/slicer/place_as.dart` |
 | Would you want a hinge printed in place to work (S2)? Parts more than 0.002 mm apart are kept apart, but Orca closes gaps below about 0.1 mm, and a printer usually needs 0.3 mm or more. | **Owner, 24 Dec 2026:** let the user set how wide a gap is closed, to fuse or not. Brief S3 |
+| Do the words for **Close gaps up to** (S3) make it plain that 0 does not promise moving parts? "An open gap is no promise that parts will move, because plastic spreads: about 0.3 mm all round is usual, and some printers need more." | Keep them: `client/lib/slicer/setting_table.dart` |
+| Should the usual value stay the printer's own, about 0.1 mm (S3)? Then a pin with less than that all round is fused unless you set it to 0. | Keep the profile's value, as for every setting |
+| Up to 1 mm can be set (S3). Orca takes more, but then it fills slots and holes people mean to have. Enough? | 1 mm: `closed_gap_mm` in `backend/app/slicer/more_settings.py` |
 | T: may we try Orca on your phone? It needs you and the phone. | Not started |
 | **Yes, said the owner, 24 Dec 2026:** one lasting key for every phone app built on GitHub (R3). It is prepared: `docs/app-signing.md`. You make the key and give it to GitHub. | Builds are signed as before until then |
 

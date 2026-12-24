@@ -24,6 +24,7 @@ const Map<String, String> kNotOffline = {
   'top_line_mm': 'All lines are as wide as the nozzle.',
   'first_layer_line_mm': 'All lines are as wide as the nozzle.',
   'infill_line_mm': 'All lines are as wide as the nozzle.',
+  'closed_gap_mm': 'Every gap stays as wide as it is in the design.',
   'first_layer_shrink_mm': 'The first layer is as large as the part.',
   'inner_wall_speed_mm_s': 'Inside walls are printed at the speed of the inside.',
   'solid_infill_speed_mm_s': 'Solid layers are printed at the speed of the inside.',

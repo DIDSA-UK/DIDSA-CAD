@@ -171,6 +171,19 @@ void main() {
     });
   }
 
+  test('a gap is left as wide as it is in the design, however narrow', () async {
+    final piece = box(10, 10, 3);
+    for (final gap in [0.05, 0.2]) {
+      final file = await printed(piece.moved(-5 - gap / 2, 0).and(piece.moved(5 + gap / 2, 0)), settings: const {'supports': 'off', 'bed_grip': 'off'});
+      final walls = file.on(8).where((l) => l.type == 'Outer wall');
+      // Each piece has its own wall along the gap, half a line in from its edge.
+      final left = walls.where((l) => l.x0 < 110), right = walls.where((l) => l.x0 > 110);
+      expect(file.edges(left).right, closeTo(110 - gap / 2 - 0.2, 0.02), reason: '$gap');
+      expect(file.edges(right).left, closeTo(110 + gap / 2 + 0.2, 0.02), reason: '$gap');
+      expect(walls.where((l) => (l.x0 - 110) * (l.x1 - 110) < 0), isEmpty, reason: '$gap');
+    }
+  });
+
   test('300,000 triangles', () async {
     final shape = dome(40, n: 500, rings: 300);
     expect(shape.triangles, greaterThan(300000));

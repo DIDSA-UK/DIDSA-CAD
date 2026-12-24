@@ -244,6 +244,7 @@ const Map<String, Object> kMadeUpSettings = {
   'top_layers': {'value': 4, 'low': 0, 'high': 50, 'at_least': 3, 'least_mm': 0.8},
   'infill_pattern': {'value': 'grid', 'choices': ['grid', 'gyroid', 'something_new']},
   'hole_size_mm': {'value': 0.0, 'low': -1, 'high': 1},
+  'closed_gap_mm': {'value': 0.098, 'low': 0, 'high': 1},
   'fan_percent': {'value': 100.0, 'low': 0, 'high': 100},
   'fan_low_percent': {'value': 50.0, 'low': 0, 'high': 100},
   'start_code': {'value': 'G28', 'choices': ['G28']},

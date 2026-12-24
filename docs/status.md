@@ -4879,3 +4879,10 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - A server without the new features gets the old panel and none of the new fields.
 - Tests: `extrude_panel_ends_test`, `sweep_panel_test`, `extrude_end_side_test`, `extrude_errors_test`, a group in `part_screen_test`; a real server made a U-channel, a through-all cut and a boss up to a cylinder.
 - Open: a phone (touch, small screens, the Side 1 / Side 2 preview).
+
+## 2026-12-24 — Which gaps the slicer closes, set by the user (slicer session S3)
+
+- **"Close gaps up to" in All settings,** 0 to 1 mm, by the size of the whole gap: `closed_gap_mm` in the API, Orca's `slice_closing_radius`. 0 keeps the gaps of the design. What Orca closes at which value is measured in `docs/slicer-ux-scope.md`, section 10. The notice about an object in pieces points to it.
+- The offline slicer closes no gaps and does not offer it. A setting about the part that the slicer in use lacks now waits in the print and comes back with the server.
+- Tests: `test_slicer_orca.py`, `slicer_own_test`, `slicer_own_screen_test`, `slicer_offline_switch_test`, `slicer_design_test`, and both live tests.
+- Open: a phone, the Pi, any print, any hinge.
