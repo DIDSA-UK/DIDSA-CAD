@@ -1083,6 +1083,7 @@ unsent record; the headset's folder of local copies (roadmap); ports 8100, 8200 
 | Is the layer preview smooth on your phone, with a big print (G2)? Only a PC was measured. | Keep the limits: `kMostLinesShown` and `kMostLinesBelow` in `client/lib/slicer/layer_view.dart` |
 | Which AI answers best (G3)? No real one was asked, because there was no key here. Try **Ask an AI** once with yours: does it answer in the shape asked for, and are its settings sensible? | The app refuses whatever is not in that shape, and says why |
 | T: may we try Orca on your phone? It needs you and the phone. | Not started |
+| Should every phone app built on GitHub be signed with one lasting key of yours, so that a new one always installs over the old one (R3)? You would make the key and keep it in the repository's secrets; nobody here needs to see it. | No: see step 3 of "For the owner to check" |
 
 **Accepted by the owner, 23 Dec 2026, "pending further test feedback"** (as built; do not ask again, change them if testing says so): copies that do not fit go on more plates, 200 parts at most; sending to a plate with parts offers this plate, a new plate or a new print; the Slicer opens with the last plate; the order of the home
 tiles; prices in £; the headset code still carries the old server's storage address and key after a change of server, with the warning; a session hub address the headset found stays until **Remove hub**; the Ender's limits of 260 °C and 100 °C, from a seller's sheet.
