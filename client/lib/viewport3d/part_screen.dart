@@ -3541,9 +3541,11 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       return;
     }
     if (_extrudeDirectionPicking) {
-      _pickExtrudeDirection(entity);
+      unawaited(_pickExtrudeDirection(entity));
       return;
     }
+    // Select Other takes its first tap back as a toggle, also when that tap was the end or the direction and closed the pick: no target body.
+    if (_extrudeActive && entity.kind != SelectionEntityKind.body && entity.kind != SelectionEntityKind.component) return;
     // New Sketch's "tap a reference plane": in Selection mode a tap arrives
     // here rather than at [_onPlaneTap], so it has to start the sketch from
     // here too - it must not just select the plane.
@@ -20887,28 +20889,37 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   bool get _extrudeInTheWay => switch (_previewExtrudeFeatureId) { null => false, final id => !_bodiesWithout.contains(id) };
 
   /// A tap while [_extrudeDirectionPicking]: takes the straight edge, Sketch Line or Origin axis to run along, and goes back to body picking.
-  /// The one already picked is dropped instead, back to the sketch normal, and the pick goes on.
-  void _pickExtrudeDirection(SelectionEntityRef entity) {
+  /// The one already picked is dropped instead, back to the sketch normal, and the pick goes on. A picked end can be on the other side then.
+  Future<void> _pickExtrudeDirection(SelectionEntityRef entity) async {
     if (entity.kind != SelectionEntityKind.edge &&
         entity.kind != SelectionEntityKind.sketchLine &&
         entity.kind != SelectionEntityKind.originAxis) {
       return;
     }
-    if (entity.kind == SelectionEntityKind.edge && _extrudeInTheWay) return;
+    if (_extrudeInTheWay) return;
     if (_refusedOtherOccurrencePick(entity, 'The direction must be in this part')) return;
-    if (entity == _extrudeDirectionEntity) {
-      setState(() => _extrudeValues = _extrudeValues.withDirection(null));
-      _scheduleExtrudePreview();
-      return;
-    }
-    if (entity.kind == SelectionEntityKind.edge && !isStraightEdge(_edgeSegments(entity.bodyId, entity.id))) {
+    final sketchFeature = _extrudeSketchFeature;
+    if (sketchFeature == null) return;
+    final again = entity == _extrudeDirectionEntity;
+    if (!again && entity.kind == SelectionEntityKind.edge && !isStraightEdge(_edgeSegments(entity.bodyId, entity.id))) {
       _showSnack('That edge is curved. Pick a straight edge or a line.');
       return;
     }
-    final direction = _axisRefDtoForAxisEntity(entity);
-    if (direction == null) return;
+    final direction = again ? null : _axisRefDtoForAxisEntity(entity);
+    if (direction == null && !again) return;
     setState(() => _extrudeValues = _extrudeValues.withDirection(direction));
-    _setExtrudePick(null);
+    final end = _extrudeValues.endType == ExtrudeEnd.upToFace ? _extrudeEndEntity : null;
+    if (end != null) {
+      final side = await _sideOfExtrudeEnd(sketchFeature, end);
+      if (!mounted ||
+          _extrudeSketchFeature != sketchFeature ||
+          _extrudeEndEntity != end ||
+          !identical(_extrudeValues.direction, direction)) {
+        return;
+      }
+      if (side != null) setState(() => _extrudeValues = _extrudeValues.withEndSide(side));
+    }
+    if (!again) _onExtrudePicking(_ExtrudePick.direction, false);
     _scheduleExtrudePreview();
   }
 
@@ -20957,7 +20968,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         entity.kind != SelectionEntityKind.createPlane) {
       return;
     }
-    if (entity.kind == SelectionEntityKind.face && _extrudeInTheWay) return;
+    // Also for a plane: the side it is on can follow from an edge.
+    if (_extrudeInTheWay) return;
     if (_refusedOtherOccurrencePick(entity, 'The face to stop at must be in this part')) return;
     final sketchFeature = _extrudeSketchFeature;
     if (sketchFeature == null) return;

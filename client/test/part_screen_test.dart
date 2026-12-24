@@ -7003,6 +7003,70 @@ void main() {
       expect(tester.widget<PartViewport>(find.byType(PartViewport)).selectionFilter.edge, isTrue, reason: 'no filter is left behind');
     });
 
+    testWidgets('a direction picked after the end: the end is looked for on its side again', (tester) async {
+      final backend = await openWithEdges(tester);
+      (backend.meshBodies!.single['mesh'] as Map<String, dynamic>)['vertices'] = [
+        [0.0, 0.0, 20.0],
+        [1.0, 0.0, 20.0],
+        [0.0, 1.0, 22.0],
+      ];
+      await openExtrude(tester);
+      await preview(tester);
+      await tapIn(tester, find.text('Up to face'));
+      await pick(tester, face);
+      await _pumpUntil(tester, () => !shown(tester).endPicking);
+      expect(shown(tester).endSide, ExtrudeSide.positive);
+      await startDirectionPick(tester);
+      await pick(tester, slanted);
+      await _pumpUntil(tester, () => !shown(tester).directionPicking);
+      await preview(tester);
+      expect(backend.extrudeRequests.last.body['end_side'], 'negative');
+      await startDirectionPick(tester);
+      await pick(tester, slanted);
+      await tapIn(tester, key('extrude-direction-stop'));
+      await confirm(tester);
+      final sent = backend.extrudeRequests.last.body;
+      expect((sent['end_side'], sent['direction_ref']), ('positive', null));
+    });
+
+    testWidgets('a tap before the Part is shown without this Extrude picks no direction and no plane', (tester) async {
+      Completer<void>? gate;
+      final backend = await openWithEdges(tester, around: (request) async {
+        if (request.url.path.endsWith('/mesh')) await gate?.future;
+      });
+      await openExtrude(tester);
+      await preview(tester);
+      gate = Completer<void>();
+      await startDirectionPick(tester);
+      await pick(tester, slanted);
+      expect((shown(tester).directionPicking, shown(tester).direction), (true, null));
+      await tapIn(tester, find.text('Up to face'));
+      await pick(tester, const SelectionEntityRef(kind: SelectionEntityKind.referencePlane, referencePlaneKind: ReferencePlaneKind.xy));
+      expect((shown(tester).endPicking, shown(tester).endSummary), (true, null));
+      gate.complete();
+      gate = null;
+      await settle(tester);
+      await pick(tester, face);
+      await _pumpUntil(tester, () => !shown(tester).endPicking);
+      await preview(tester);
+      expect(backend.extrudeRequests.last.body['end_type'], 'up_to_face');
+    });
+
+    testWidgets('Select Other, held on after the tap that picked the direction, adds no target body', (tester) async {
+      final backend = await openWithEdges(tester);
+      await openExtrude(tester);
+      await preview(tester);
+      await startDirectionPick(tester);
+      await pick(tester, slanted);
+      expect(shown(tester).directionPicking, isFalse);
+      tester.widget<PartViewport>(find.byType(PartViewport)).onSelectOtherRequested!(const [], Offset.zero, undoToggle: slanted);
+      await settle(tester);
+      expect(shown(tester).targetBodyCount, 0);
+      await preview(tester);
+      expect(backend.extrudeRequests.last.body['target_body_ids'], isEmpty);
+      expect(backend.extrudeRequests.last.body['direction_ref'], slantedRef);
+    });
+
     for (final (name, ref, other, otherRef) in [
       ('an edge', slantedRef, line, lineRef),
       ('a sketch line', lineRef, slanted, slantedRef),
