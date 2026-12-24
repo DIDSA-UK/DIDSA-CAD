@@ -100,9 +100,10 @@ API_FEATURES = [
     # docs/origin-scope.md section 8 (O4): `POST /document/parts/{id}/occurrences/{occ}/mate-to-origin` (three coincident Origin-plane mates,
     # atomic), and mate_suggest's axis kind (an `axis_ref` against a round face, circle or axis suggests Concentric).
     "origin.mates",
-    # docs/extrude-scope.md: a wall from an open line (Extrude `thickness`), Extrude `direction_ref`, Sweep `thickness`.
+    # docs/extrude-scope.md: a wall from an open line (Extrude `thickness`), Extrude `direction_ref`, Extrude `end_type`, Sweep `thickness`.
     "extrude.open_wall",
     "extrude.direction",
+    "extrude.end_conditions",
     "sweep.thin",
     # docs/slicer-worker-briefs.md, "Added by S1": `/slicer/files` makes a model of each solid of a STEP, IGES or .didsa file. Also without OrcaSlicer.
     "slicer.files",

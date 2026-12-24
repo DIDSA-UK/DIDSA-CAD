@@ -7,6 +7,8 @@ from app.document.models import (
     BevelGearType,
     BooleanOperation,
     CurveType,
+    ExtrudeEnd,
+    ExtrudeSide,
     ExtrudeType,
     FixedAxis,
     GearChainMemberType,
@@ -251,6 +253,10 @@ class ExtrudeFeatureCreate(BaseModel):
     draft_outward: bool = True
     # The direction the distances run along; `None` is the Sketch's normal. See `ExtrudeFeature.direction_ref`.
     direction_ref: "AxisRefSchema | None" = None
+    # Where it stops: `end_distance`, through every target body, or `end_ref`. See `ExtrudeFeature.end_type`.
+    end_type: ExtrudeEnd = ExtrudeEnd.DISTANCE
+    end_side: ExtrudeSide = ExtrudeSide.POSITIVE
+    end_ref: "PlaneRefSchema | None" = None
 
 
 class ExtrudeFeatureUpdate(BaseModel):
@@ -269,7 +275,7 @@ class ExtrudeFeatureUpdate(BaseModel):
     explicit `null` clears it (turns thin-wall/draft off). Needed since the
     two are mutually exclusive - switching a preview from thin-wall to
     draft must be able to clear `thickness` in the same PATCH that sets
-    `draft_angle`, and vice versa."""
+    `draft_angle`, and vice versa. `end_ref` likewise; it is also cleared by an `end_type` that has no use for it."""
 
     extrude_type: ExtrudeType | None = None
     start_distance: float | None = None
@@ -281,6 +287,9 @@ class ExtrudeFeatureUpdate(BaseModel):
     draft_angle: float | None = None
     draft_outward: bool | None = None
     direction_ref: "AxisRefSchema | None" = None
+    end_type: ExtrudeEnd | None = None
+    end_side: ExtrudeSide | None = None
+    end_ref: "PlaneRefSchema | None" = None
 
 
 class ExtrudeFeatureResponse(FeatureResponseBase):
@@ -298,6 +307,11 @@ class ExtrudeFeatureResponse(FeatureResponseBase):
     draft_angle: float | None = None
     draft_outward: bool = True
     direction_ref: "AxisRefSchema | None" = None
+    end_type: ExtrudeEnd = ExtrudeEnd.DISTANCE
+    end_side: ExtrudeSide = ExtrudeSide.POSITIVE
+    end_ref: "PlaneRefSchema | None" = None
+    # `"<code>: <sentence>"`: set when the last rebuild had to leave this Extrude out (its end face is lost, its wall no longer fits, ...).
+    warnings: list[str] = []
     # B1: see SketchFeatureResponse.produces above - always BODY for an
     # ExtrudeFeature today (Boss and Cut alike).
     produces: Produces

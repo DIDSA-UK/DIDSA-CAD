@@ -51,7 +51,9 @@ from app.document.models import (
     DeleteBodyFeature,
     DeleteFaceFeature,
     Document,
+    ExtrudeEnd,
     ExtrudeFeature,
+    ExtrudeSide,
     ExtrudeType,
     Feature,
     FillSurfaceFeature,
@@ -1385,6 +1387,12 @@ def _feature_to_dict(feature: Feature) -> dict:
         }
         if feature.direction_ref is not None:  # written only when set: a file without one is byte-for-byte what it was
             extrude_dict["direction_ref"] = _axis_ref_to_dict(feature.direction_ref)
+        if feature.end_type != ExtrudeEnd.DISTANCE:  # likewise, each only when it is not the default
+            extrude_dict["end_type"] = feature.end_type.value
+        if feature.end_side != ExtrudeSide.POSITIVE:
+            extrude_dict["end_side"] = feature.end_side.value
+        if feature.end_ref is not None:
+            extrude_dict["end_ref"] = _plane_ref_to_dict(feature.end_ref)
         return extrude_dict
     if isinstance(feature, SurfaceFeature):
         return {
@@ -1828,6 +1836,9 @@ def _feature_from_dict(data: dict) -> Feature:
             draft_angle=data.get("draft_angle"),
             draft_outward=data.get("draft_outward", True),
             direction_ref=_axis_ref_from_dict(data["direction_ref"]) if data.get("direction_ref") else None,
+            end_type=ExtrudeEnd(data.get("end_type", ExtrudeEnd.DISTANCE.value)),
+            end_side=ExtrudeSide(data.get("end_side", ExtrudeSide.POSITIVE.value)),
+            end_ref=_plane_ref_from_dict(data["end_ref"]) if data.get("end_ref") else None,
         )
     if feature_type == "surface":
         return SurfaceFeature(

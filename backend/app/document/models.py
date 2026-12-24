@@ -113,6 +113,22 @@ class ExtrudeType(str, Enum):
     CUT = "cut"
 
 
+class ExtrudeEnd(str, Enum):
+    """Where an Extrude stops (docs/extrude-scope.md): at `end_distance`, past everything it cuts, or at `end_ref`."""
+
+    DISTANCE = "distance"
+    THROUGH_ALL = "through_all"
+    UP_TO_FACE = "up_to_face"
+
+
+class ExtrudeSide(str, Enum):
+    """Which way an Extrude that is not a typed distance goes, along the normal or the direction. `BOTH` only through all."""
+
+    POSITIVE = "positive"
+    NEGATIVE = "negative"
+    BOTH = "both"
+
+
 class ThicknessDirection(str, Enum):
     """On-device feedback ("add option to thicken in, out or from the
     middle"): which side of the profile's own sketched wire a thin
@@ -216,6 +232,12 @@ class ExtrudeFeature(Feature):
     # The direction the distances run along (docs/extrude-scope.md): `None` is the Sketch's normal. Turned round when it points against
     # the normal (P4); a wall's thickness is then measured in the Sketch (P5). Not with draft (P3).
     direction_ref: "AxisRef | None" = None
+
+    # Where it stops. `end_distance` is kept but not used unless `end_type` is `DISTANCE`; `start_distance` is, except through all both ways.
+    # `end_ref` (a face, flat or curved, or a plane) is set exactly when `end_type` is `UP_TO_FACE`. See `extrude.refuse_impossible_end`.
+    end_type: ExtrudeEnd = ExtrudeEnd.DISTANCE
+    end_side: ExtrudeSide = ExtrudeSide.POSITIVE
+    end_ref: "PlaneRef | None" = None
 
     # Extrude draft: `None` (default) is the ordinary straight-walled prism,
     # completely unchanged. Set (degrees, strictly inside (0, 90) - see
