@@ -130,12 +130,13 @@ class _Job {
   int _size = 0;
   final Set<String> _warnings = {};
 
-  void _fail(String code) {
-    if (!done.isCompleted) done.completeError(SlicerApiException(code));
+  void _fail(String code, [String? message]) {
+    if (!done.isCompleted) done.completeError(SlicerApiException(code, message: message));
   }
 
   void take(String message) {
     if (over || done.isCompleted) return;
+    if (message == kPageGone) return _fail('slicer_failed', 'The system ended the offline slicer, most likely because memory ran out. Close other apps, or slice a simpler model.');
     final Object? said;
     try {
       said = jsonDecode(message);

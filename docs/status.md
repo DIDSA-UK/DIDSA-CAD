@@ -4815,3 +4815,12 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - `client/lib/slicer/offline/offline_api.dart`, `mains_power.dart`, and the slicer's controller and screen.
 - Tests: `slicer_offline_switch_test`, `slicer_offline_screen_test`, `client/integration_test/offline_app_test.dart` (the whole app, from the tile to the file).
 - Open: a phone, a real PC on battery, and any print from it.
+
+## 2026-12-24 — The slicer plan, reviewed as a whole (slicer session R3)
+
+- **Six faults between sessions fixed:** the offline first layer's heat and a small nozzle's flow; what was left of one slicer after changing to the other (the server's choices, "Supports needed", Update); a slice asked for that waited behind one nobody asked for.
+- Android: another wallpaper or theme colour no longer starts the app anew (`assetsPaths` in the manifest), and the system ending the offline slicer's page fails the slice, not the app. Both are tested on the emulator in CI.
+- `DIDSA_PORT` in `.env`; the guide on a taken port and on memory limits on a Raspberry Pi. The slicer's tests wait by the clock.
+- OrcaSlicer crashes at random, about once in 100 slices here: the server asks it once more when it gives no reason.
+- The live slicer test runs in CI against the real server image (`client-slicer-live.yml`), and compares the app's tables and limits with the server's.
+- Both scopes line by line, and **the owner's list of checks:** `docs/slicer-worker-briefs.md`, "Whole-plan review" and "For the owner to check". Open: every print, a phone, a headset, slicing on the Pi, a real AI.

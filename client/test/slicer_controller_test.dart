@@ -13,6 +13,7 @@ import 'package:http/http.dart' as http;
 import 'package:vector_math/vector_math.dart' as vm;
 
 import 'support/fake_slicer.dart';
+import 'support/waits.dart';
 
 void main() {
   late Directory folder;
@@ -42,12 +43,7 @@ void main() {
     expect(await openBox(), isTrue);
   }
 
-  Future<void> until(bool Function() done) async {
-    for (var i = 0; i < 400 && !done(); i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 2));
-    }
-    expect(done(), isTrue);
-  }
+  Future<void> until(bool Function() done) => waitUntil(done);
 
   group('choosing', () {
     test('starts on the tested printer with plain PLA and the usual quality', () async {

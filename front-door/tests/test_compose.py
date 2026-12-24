@@ -107,6 +107,34 @@ def test_ports(tmp_path):
     }
 
 
+def _front_door(services: dict) -> list:
+    return [(port.get("host_ip"), port["published"], port["target"]) for port in services["front-door"]["ports"]]
+
+
+def test_another_port(tmp_path):
+    for line, wanted in {
+        "": (None, "8000", 8000),
+        "DIDSA_PORT=": (None, "8000", 8000),
+        "DIDSA_PORT=8001": (None, "8001", 8000),
+        "DIDSA_PORT=192.168.1.10:8001": ("192.168.1.10", "8001", 8000),
+    }.items():
+        assert _front_door(_services(tmp_path, _example() + f"\n{line}\n")) == [wanted], line
+    # As the comment in the example says it: only the # goes.
+    assert "\n#DIDSA_PORT=8001\n" in EXAMPLE
+    # One that cannot be is refused by Compose, by its name.
+    done = _compose(tmp_path, _example() + "\nDIDSA_PORT=eight\n", "config")
+    assert done.returncode != 0 and "eight" in done.stderr
+
+
+@pytest.mark.parametrize("tag, more", [("!override", []), ("", [(None, "8000", 8000)])])
+def test_an_override_file_of_ones_own_works_as_before(tmp_path, tag, more):
+    """The owner's server is on another port through one, from before DIDSA_PORT."""
+    (tmp_path / "mine.yml").write_text(f'services:\n  front-door:\n    ports: {tag}\n      - "192.168.1.10:8001:8000"\n', encoding="utf-8")
+    env_file = _example().replace("COMPOSE_FILE=docker-compose.example.yml", "COMPOSE_FILE=docker-compose.example.yml:mine.yml")
+    assert "mine.yml" in env_file
+    assert sorted(_front_door(_services(tmp_path, env_file)), key=str) == sorted([("192.168.1.10", "8001", 8000), *more], key=str)
+
+
 def test_the_slicer_can_be_left_out_from_env(tmp_path):
     assert _services(tmp_path, "CAD_API_KEY=a\n")["cad-backend"]["build"]["args"] == {"WITH_SLICER": "1"}
     assert _services(tmp_path, "CAD_API_KEY=a\nWITH_SLICER=0\n")["cad-backend"]["build"]["args"] == {"WITH_SLICER": "0"}

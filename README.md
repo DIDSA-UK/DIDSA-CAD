@@ -112,6 +112,8 @@ DIDSA Design Tools stands on the shoulders of some excellent open-source project
 
 - **[Open CASCADE Technology (OCCT)](https://dev.opencascade.org/)** via **[pythonocc-core](https://github.com/tpaviot/pythonocc-core)** — the geometry kernel doing every real solid-modelling operation
 - **[SolveSpace](https://github.com/solvespace/solvespace)** (via the [`realthunder`](https://github.com/realthunder/solvespace) fork used by FreeCAD's Assembly3 workbench) and its Python bindings, **[`py-slvs`](https://pypi.org/project/py-slvs/)** — the 2D/3D geometric constraint solver behind sketching (and, soon, assembly mates)
+- **[OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer)** (AGPL-3.0) — slicing for 3D printing, run by the backend
+- **[Kiri:Moto](https://github.com/GridSpace/grid-apps)** by GridSpace (MIT) — slicing inside the app, when there is no server
 - **[FastAPI](https://fastapi.tiangolo.com/)** — the backend API layer
 - **[Flutter](https://flutter.dev/)** and **[`flutter_scene`](https://pub.dev/packages/flutter_scene)** — the cross-platform client and its 3D viewport
 

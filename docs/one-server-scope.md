@@ -220,10 +220,11 @@ every key that is set anyway. Set a separate key when someone should host sessio
 | OS-6 | A mistake in `.env`, or an extra that does not come up: start CAD anyway? | **Owner, 23 Dec 2026:** no, the start fails unless everything that is on starts, and the message helps the person put it right |
 
 **On the owner's Raspberry Pi, 23 Dec 2026** (the owner's own output): moved from a `docker-compose.yml` of their own to the tracked file with storage and the VR browser on and four keys kept. It started first time, and `/health` answers with both paths and the slicer. No app has been pointed at it yet.
-Two things to put right in the next change here:
+What that start showed, put right since:
 
-- **Port 8000 was taken** (Portainer publishes it, as do other home servers' tools), and the example cannot use another port without an override file. Add `DIDSA_PORT` (default 8000; it must also take an address and a port, `192.168.1.10:8001`) and say so in `docs/backend-setup.md`, with what to do for "port is already allocated".
-- **Memory limits do nothing on Raspberry Pi OS as it comes:** Docker says "Your kernel does not support memory limit capabilities". Say so in the guide, with the fix.
+- **Port 8000 was taken** (Portainer publishes it, as do other home servers' tools). `DIDSA_PORT` in `.env` now sets another, or an address and a port (`192.168.1.10:8001`); `docs/backend-setup.md` says so,
+  with what to do for "port is already allocated". Without it nothing changes, and an override file that sets the front door's port, as the owner's does, still works (`front-door/tests/test_compose.py`).
+- **Memory limits do nothing on Raspberry Pi OS as it comes:** Docker says "Your kernel does not support memory limit capabilities". The guide now has the usual fix, which is optional. It was not tried on a Pi.
 
 **An upgrade catch:** with extras off by default, someone who updates an existing set-up must add the `DIDSA_STORAGE=on` and `COMPOSE_PROFILES` lines or their storage will not start. No files are
 lost, but it needs to be the first line of the upgrade notes.
@@ -240,6 +241,8 @@ lost, but it needs to be the first line of the upgrade notes.
 | **4. Moving over** | The store's permanent ID and the Move button in both apps | A project with local copies moves to the new address and keeps its history |
 
 | **5. Managing the server from the app** (put off by the owner) | Section 10 | Someone who has never edited a `.env` file can see what is running and switch extras on and off |
+
+**Stages 1 to 4 are built** (23 Dec 2026). Which are "Done when": `docs/slicer-worker-briefs.md`, "Whole-plan review".
 
 Until stage 4 the old store address simply carries on working, so nobody is stuck part-way.
 

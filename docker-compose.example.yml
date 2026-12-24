@@ -1,4 +1,4 @@
-# The DIDSA server: one address (port 8000), one key, and extras you switch on (docs/one-server-scope.md; setting it up: docs/backend-setup.md).
+# The DIDSA server: one address (port 8000 unless .env says another), one key, and extras you switch on (docs/one-server-scope.md; setting it up: docs/backend-setup.md).
 # Copy .env.example to .env, set CAD_API_KEY, then `docker compose up -d --build`. There is nothing to edit in this file, and keeping your settings
 # in .env means an update never touches them. (A docker-compose.yml of your own still works, and is gitignored, but gets none of the changes made here.)
 #
@@ -62,8 +62,9 @@ services:
 
   front-door:
     build: ./front-door
+    # DIDSA_PORT in .env when 8000 is taken: a port, or an address of this computer and a port.
     ports:
-      - "8000:8000"
+      - "${DIDSA_PORT:-8000}:8000"
     # The front door passes a request on to an extra only when it is on: one switched off may still be running (Compose leaves it).
     environment:
       - DIDSA_STORAGE=${DIDSA_STORAGE:-}

@@ -243,6 +243,7 @@ class SlicerController extends ChangeNotifier {
     for (final plate in {..._plates, for (final step in [..._undo, ..._redo]) for (final p in step.layout.plates) p.plate}) {
       plate
         ..dropResult()
+        ..forgetSupports()
         ..problem = null
         ..cancelled = false;
     }
@@ -628,9 +629,15 @@ class SlicerController extends ChangeNotifier {
 
   bool _restoring = false;
 
+  /// What is set up now, when nobody chose it: the server's printer takes the place of one that only the app has, or the last plate came back by
+  /// itself. What the user did choose stays remembered until they change something.
+  String? _notChosen;
+
+  String _asChosen() => jsonEncode([_current!.printer, _current!.filament, _current!.quality, _changed, _rung, _priority.name]);
+
   /// Sets up the printer, filament and quality of [made], or what comes nearest on this server: [_replaced] says so. The settings are [made]'s
-  /// already. False when the server failed, null when something else was chosen meanwhile.
-  Future<bool?> _restore(_Setup made, {bool fresh = false, bool quiet = false}) async {
+  /// already. False when the server failed, null when something else was chosen meanwhile. Not [picked]: see [_notChosen].
+  Future<bool?> _restore(_Setup made, {bool fresh = false, bool quiet = false, bool picked = true}) async {
     final ids = _idsOf(made);
     _replaced = null;
     _printsPrinter = made.printer.own;
@@ -638,6 +645,7 @@ class SlicerController extends ChangeNotifier {
     _gone = const [];
     if (!fresh && offline == null && _wanted == null && _current == ids && MyProfile.same(_setup!.printer.own, _myPrinter(ids.printer)) && MyProfile.same(_setup!.filament.own, _myFilament(ids.filament))) {
       _dropSettingsThatNoLongerFit(ids, made);
+      if (!picked) _notChosen = _asChosen();
       _sayGone();
       return true;
     }
@@ -647,12 +655,18 @@ class SlicerController extends ChangeNotifier {
     final instead = others.contains(base) ? base : here != ids.printer && _hasPrinter(here) ? here : usual != ids.printer && _hasPrinter(usual) ? usual : others.firstOrNull;
     _restoring = true;
     bool? done = false;
-    if (_hasPrinter(ids.printer)) done = await _choose(ids, made: ids, by: made, type: made.filament.type, fresh: fresh, quiet: quiet);
+    if (_hasPrinter(ids.printer)) done = await _choose(ids, made: ids, by: made, type: made.filament.type, fresh: fresh, quiet: quiet, picked: picked);
     final plain = made.filament.own?.base ?? ids.filament;
-    if (done == false && plain != ids.filament && _refusesMine) done = await _choose((printer: ids.printer, filament: plain, quality: ids.quality), made: ids, by: made, type: made.filament.type, fresh: fresh, quiet: quiet);
+    if (done == false && plain != ids.filament && _refusesMine) done = await _choose((printer: ids.printer, filament: plain, quality: ids.quality), made: ids, by: made, type: made.filament.type, fresh: fresh, quiet: quiet, picked: picked);
     // Not for a server that gives no answer: then the print is better off as it is.
     if (done == false && instead != null && (setupProblem == null || !const {kNoAnswer, kKeyRefused, kNoServer}.contains(setupProblem!.code))) {
-      Future<bool?> standIn(String id) => _choose((printer: id, filament: setupProblem == null ? ids.filament : plain, quality: null), made: ids, by: made, type: made.filament.type, fresh: fresh, quiet: quiet);
+      final ofDevice = !onDevice && (base ?? ids.printer).startsWith(kOfflineIds);
+      Future<bool?> standIn(String id) {
+        final theirs = ofDevice && id == usual;
+        return _choose((printer: id, filament: setupProblem == null ? ids.filament : plain, quality: null),
+            made: ids, by: made, type: made.filament.type, rather: theirs ? store.choice.filament : null, fresh: fresh, quiet: quiet, picked: picked && !theirs);
+      }
+
       done = await standIn(instead);
       // One of the user's own, which this server will not have: then one of the server's.
       final own = _myPrinter(instead)?.base, next = others.contains(own) ? own : others.firstOrNull;
@@ -730,8 +744,9 @@ class SlicerController extends ChangeNotifier {
 
   /// False when the server failed: [setupProblem] says why. Null when something else was chosen meanwhile. [made] is what the settings by hand
   /// were set for, when that is not what is on the screen, and [type] its plastic. [fresh]: perhaps another server than the last time.
-  /// [quiet]: this alone is no reason to write the saved print again, but what the user did meanwhile is.
-  Future<bool?> _choose(_Wanted wanted, {_Wanted? made, _Setup? by, String? type, bool fresh = false, bool quiet = false}) async {
+  /// [quiet]: this alone is no reason to write the saved print again, but what the user did meanwhile is. [rather]: the filament to take of
+  /// those of the same plastic, when [wanted]'s is not there. Not [picked]: see [_notChosen].
+  Future<bool?> _choose(_Wanted wanted, {_Wanted? made, _Setup? by, String? type, String? rather, bool fresh = false, bool quiet = false, bool picked = true}) async {
     final turn = ++_setupTurn;
     _wanted = wanted;
     setupProblem = null;
@@ -745,7 +760,9 @@ class SlicerController extends ChangeNotifier {
       final details = samePrinter ? before.printer : await (own == null ? api.printer(wanted.printer) : api.ownPrinter(own));
       final theirs = samePrinter ? [for (final f in before.filaments) if (f.own == null) f] : await api.filaments(details.sent);
       final all = [...theirs, ..._ownAmong(theirs)];
-      final chosen = bestFilament(all, wanted: wanted.filament, type: type ?? before?.filament.type, maker: details.maker);
+      final plastic = type ?? before?.filament.type;
+      final theirUsual = all.any((f) => f.id == wanted.filament) ? null : all.where((f) => f.id == rather && f.type == plastic).firstOrNull;
+      final chosen = theirUsual ?? bestFilament(all, wanted: wanted.filament, type: plastic, maker: details.maker);
       final quality = details.qualities.where((q) => q.id == wanted.quality).firstOrNull ??
           details.qualities.where((q) => q.id == details.defaultQuality).firstOrNull ??
           details.qualities.firstOrNull;
@@ -764,6 +781,7 @@ class SlicerController extends ChangeNotifier {
       offline = null;
       stage = SlicerStage.ready;
       _dropSettingsThatNoLongerFit(made ?? (before == null ? wanted : _idsOf(before)), by ?? before);
+      if (!picked) _notChosen = _asChosen();
       _afterChange();
       if (quiet) _unsaved = unsaved;
       return true;
@@ -2168,7 +2186,10 @@ class SlicerController extends ChangeNotifier {
     final now = _current;
     // While the app is on its own and shows a plate made for the server's printer, that is nobody's choice for next time.
     if (now != null && !(onDevice && _whyNotHere(_setup!.printer) != null)) {
-      unawaited(store.setChoice(offline: onDevice, SlicerChoice(printer: now.printer, printerName: _setup!.printer.name, filament: now.filament, quality: now.quality, changed: _changed, rung: _rung, matters: _priority.name)));
+      if (_asChosen() != _notChosen) {
+        _notChosen = null;
+        unawaited(store.setChoice(offline: onDevice, SlicerChoice(printer: now.printer, printerName: _setup!.printer.name, filament: now.filament, quality: now.quality, changed: _changed, rung: _rung, matters: _priority.name)));
+      }
     }
     _saveSoon();
     _notify();
@@ -2533,7 +2554,8 @@ class SlicerController extends ChangeNotifier {
 
   DesignNews newsOf(PlatePart part) {
     final source = part.source;
-    if (source == null || _design?.made(source) != true || !_shapes.containsKey(source.body)) return DesignNews.none;
+    // Without the server nobody can say whether it still is so, nor fetch the new one.
+    if (source == null || !takesDesigns || _design?.made(source) != true || !_shapes.containsKey(source.body)) return DesignNews.none;
     final now = _shapes[source.body];
     return now == null ? DesignNews.gone : (now == source.fingerprint ? DesignNews.none : DesignNews.newer);
   }
@@ -2902,8 +2924,8 @@ class SlicerController extends ChangeNotifier {
     return true;
   }
 
-  /// [found] on the plate, with its own printer and settings as far as the server has them.
-  Future<void> _openFound((SavedPrint, List<File>) found) async {
+  /// [found] on the plate, with its own printer and settings as far as the server has them. Not [picked]: see [_notChosen].
+  Future<void> _openFound((SavedPrint, List<File>) found, {bool picked = true}) async {
     final saved = found.$1.setup;
     bool? done = true;
     opening = true; // nothing else is to come between
@@ -2919,7 +2941,7 @@ class SlicerController extends ChangeNotifier {
       // The app has no setup of its own yet when the printer chosen last is not here: this print's may be.
       final none = _setup == null;
       none ? _useSaved(saved) : _useSettings(saved);
-      done = await _restore(_Setup.saved(saved), fresh: none || offline != null);
+      done = await _restore(_Setup.saved(saved), fresh: none || offline != null, picked: picked);
       if (_disposed) return;
       if (done == false) {
         final e = setupProblem!;
@@ -2944,7 +2966,7 @@ class SlicerController extends ChangeNotifier {
     _notify();
     final found = await _lastPrint(id);
     if (_disposed || turn != _openTurn) return;
-    if (found != null) return _openFound(found);
+    if (found != null) return _openFound(found, picked: false);
     opening = false;
     _notify();
   }

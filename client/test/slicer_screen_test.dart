@@ -22,6 +22,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
 import 'support/fake_slicer.dart';
+import 'support/waits.dart';
 
 const _phone = Size(400, 860);
 const _pc = Size(1280, 800);
@@ -50,11 +51,7 @@ void main() {
 
   /// Lets real file work and the made-up server's answers through until [done].
   Future<void> until(WidgetTester tester, bool Function() done) async {
-    for (var i = 0; i < 300 && !done(); i++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 1)));
-      await tester.pump(const Duration(milliseconds: 20));
-    }
-    expect(done(), isTrue, reason: 'waited too long');
+    await pumpUntil(tester, done);
     await tester.pump(const Duration(milliseconds: 400));
   }
 
@@ -908,10 +905,7 @@ void main() {
       expect(enabled(tester, 'slice'), isTrue);
       final where = tester.getCenter(key('slice'));
       server.busy = false;
-      for (var i = 0; i < 300 && key('save').evaluate().isEmpty; i++) {
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 1)));
-        await tester.pump(const Duration(milliseconds: 5));
-      }
+      await pumpUntil(tester, () => key('save').evaluate().isNotEmpty, step: const Duration(milliseconds: 5));
       await tester.tapAt(where);
       await tester.pump();
       expect(slicer.saving, isFalse);

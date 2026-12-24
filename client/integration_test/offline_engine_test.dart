@@ -3,12 +3,15 @@
 //   flutter test integration_test/offline_engine_test.dart -d linux     (or windows, or an Android emulator)
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:didsa_cad_client/slicer/offline/engine_page.dart';
+import 'package:didsa_cad_client/slicer/offline/offline_engine.dart' show OfflineEngine;
 import 'package:didsa_cad_client/slicer/offline/offline_profiles.dart';
 import 'package:didsa_cad_client/slicer/offline/offline_slicer.dart';
 import 'package:didsa_cad_client/slicer/slice_runner.dart' show SliceStopped;
+import 'package:didsa_cad_client/slicer/slicer_api.dart' show SlicerApiException;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -62,6 +65,28 @@ void main() {
     });
   });
 
+  testWidgets('a page that the system ends fails the slice, and not the app', (tester) async {
+    await tester.runAsync(() async {
+      final folder = Directory.systemTemp.createTempSync('offline');
+      final stl = File('${folder.path}/part.stl')..writeAsBytesSync(dome(40, n: 300, rings: 200).stl);
+      late HiddenWebView page;
+      var ended = false;
+      final slicer = OfflineSlicer(engine: OfflineEngine(page: () => page = HiddenWebView()));
+      final run = EngineRun(onProgress: (_) {
+        if (ended) return;
+        ended = true;
+        page.view.loadRequest(Uri.parse('chrome://crash')).ignore();
+      });
+      final ending = slicer.slice(run,
+          printer: offlinePrinter(kOfflineEnder)!, filament: kOfflineFilaments.first, quality: 'offline-standard', settings: const {}, parts: [(stl: stl, matrix: const [1, 0, 0, 110, 0, 1, 0, 110, 0, 0, 1, 0])], folder: folder);
+      await expectLater(ending, throwsA(isA<SlicerApiException>().having((e) => e.message, 'message', contains('memory'))));
+      expect(ended, isTrue);
+      say('its page was ended while it sliced');
+      expect((await slice(box(20, 20, 4).stl, folder)).result.layers, 20);
+      folder.deleteSync(recursive: true);
+    });
+  }, skip: !Platform.isAndroid);
+
   // Once as it is. Once more without the block in it that throws away what a script could build a way out with, so that the locks behind it
   // are tried too. On Android the lock does not hold for datagrams, so there WebRTC is only tried the first time.
   for (final bare in [false, true]) {
@@ -99,9 +124,24 @@ void main() {
   });
 }
 
+/// The same number for connections and for datagrams. Windows keeps some numbers back for the one and not for the other, a hundred in a row.
+Future<(ServerSocket, RawDatagramSocket)> _bothOnOnePort() async {
+  final any = math.Random();
+  for (var tries = 1;; tries++) {
+    ServerSocket? server;
+    try {
+      server = await ServerSocket.bind(InternetAddress.loopbackIPv4, tries == 1 ? 0 : 20000 + any.nextInt(40000));
+      return (server, await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, server.port));
+    } on SocketException {
+      await server?.close();
+      if (tries == 50) rethrow;
+    }
+  }
+}
+
 Future<void> _reachesNothing(void Function(String what) say, {required bool bare}) async {
   // A listener on this very device, so that it counts also with no network. It takes plain connections: one that says nothing counts too.
-  final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+  final (server, datagrams) = await _bothOnOnePort();
   var trying = 'nothing yet';
   final came = <String>[];
   server.listen((socket) {
@@ -114,10 +154,20 @@ Future<void> _reachesNothing(void Function(String what) say, {required bool bare
     }, onError: (_) {});
     socket.done.ignore();
   });
-  final datagrams = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, server.port);
   datagrams.listen((event) {
     if (event == RawSocketEvent.read) came.add('while trying $trying: a datagram of ${datagrams.receive()?.data.length} bytes');
   });
+  // Both are heard, or that nothing came would mean nothing.
+  trying = 'the listeners';
+  (await Socket.connect(InternetAddress.loopbackIPv4, server.port)).destroy();
+  final own = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
+  own.send(const [1, 2, 3], InternetAddress.loopbackIPv4, server.port);
+  for (var i = 0; i < 100 && came.length < 2; i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+  }
+  own.close();
+  expect(came, unorderedEquals([contains('a connection'), contains('a datagram of 3 bytes')]));
+  came.clear();
   final address = 'http://127.0.0.1:${server.port}';
   final asItIs = await rootBundle.loadString('assets/offline_engine/page.html');
   final html = bare ? asItIs.replaceFirst(RegExp(r'// <nothing-to-build-with>[\s\S]*// </nothing-to-build-with>'), '') : asItIs;

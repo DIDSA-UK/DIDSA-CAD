@@ -390,6 +390,32 @@ def test_a_failure_is_reported_and_the_next_job_still_runs(orca, mode, code, say
     assert finish(start(request))["state"] == "done"
 
 
+def test_orca_is_asked_once_more_only_when_it_gives_no_reason(orca):
+    request = order()
+    again = {"crash once": "done", "crash": "failed", "no reason": "failed"}
+    once = ("off", "empty", "conflict", "hot", "refused", "nothing", "killed")
+    for mode, runs, state in [(m, 2, s) for m, s in again.items()] + [(m, 1, "failed") for m in once]:
+        (orca.folder / "bin" / "runs").unlink(missing_ok=True)
+        orca.mode(mode)
+        job = start(request)
+        assert (finish(job)["state"], orca.runs) == (state, runs), mode
+        if state == "done":
+            assert "half a file" not in client.get(f"/slicer/jobs/{job}/gcode").text
+
+
+def test_a_crash_is_still_a_crash_when_there_is_no_time_for_a_second_try(orca, monkeypatch):
+    monkeypatch.setenv("SLICER_TIME_LIMIT_S", "1.5")
+    orca.mode("crash, then hang")
+    assert "crashed" in finish(start(order()))["error"]["message"]
+    assert orca.runs == 2
+
+
+def test_out_of_memory_is_not_tried_twice(orca):
+    orca.mode("killed")
+    error = finish(start(order()))["error"]
+    assert (error["code"], orca.runs) == ("too_large", 1) and "memory" in error["message"]
+
+
 def test_a_time_out_leaves_no_process_behind(orca, monkeypatch):
     monkeypatch.setenv("SLICER_TIME_LIMIT_S", "1.5")
     orca.mode("hang")

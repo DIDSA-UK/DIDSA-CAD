@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -26,9 +27,24 @@ EnginePage systemWebView() => Platform.isLinux || Platform.isWindows ? RunnerWeb
 
 const MethodChannel _channel = MethodChannel('didsa/offline_engine');
 
+/// Who hears what the system says of each page, by the page's number.
+final Map<int, void Function(String message)> _listening = {};
+int _last = 0;
+
+Future<void> _heard(MethodCall call) async {
+  final said = call.arguments as Map;
+  _listening[said['id']]?.call(call.method == 'message' ? said['text'] as String : kPageGone);
+}
+
+/// Its process is gone: most likely it needed more memory than it may have. Said by the system, in the page's place.
+const String kPageGone = '{"error":"gone"}';
+
 /// Android, where `OfflineEngineSeal.kt` closes the network, and iOS, which has no such lock here (iOS 17 could have one).
 class HiddenWebView implements EnginePage {
+  final int _id = ++_last;
   late final WebViewController _view;
+  @visibleForTesting
+  WebViewController get view => _view;
   bool _open = false;
   bool _closed = false;
 
@@ -47,10 +63,22 @@ class HiddenWebView implements EnginePage {
     await _view.setJavaScriptMode(JavaScriptMode.unrestricted);
     await _view.setNavigationDelegate(NavigationDelegate(
       onNavigationRequest: (request) => request.url == 'about:blank' ? NavigationDecision.navigate : NavigationDecision.prevent,
+      // An iPhone's way to say what Android says to `guard`.
+      onWebResourceError: (error) {
+        if (error.errorType == WebResourceErrorType.webContentProcessTerminated && !_closed) onMessage(kPageGone);
+      },
     ));
+    // Each of these takes a moment, in which it may be closed: nothing would ever let go of it, or end its engine, after that.
+    if (_closed) return;
+    if (platform is AndroidWebViewController) {
+      _channel.setMethodCallHandler(_heard);
+      _listening[_id] = onMessage;
+      await _channel.invokeMethod<void>('guard', {'id': _id, 'view': platform.webViewIdentifier});
+    }
     await _view.addJavaScriptChannel('DidsaSlicer', onMessageReceived: (message) {
       if (!_closed) onMessage(message.message);
     });
+    if (_closed) return;
     await _view.loadHtmlString(html);
   }
 
@@ -61,6 +89,7 @@ class HiddenWebView implements EnginePage {
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
+    _listening.remove(_id);
     if (!_open) return;
     // These are let go of when nothing refers to them any more, which can be much later. So the engine is ended by name, and then its page.
     // Not waited for: a page that never came up may not answer.
@@ -72,18 +101,7 @@ class HiddenWebView implements EnginePage {
 /// Windows and Linux: views of our own, in `windows/runner/offline_engine_view.cpp` and `linux/runner/offline_engine_view.cc`. The one package
 /// for both gives no way to close the network on Windows, and on Linux it takes Flutter's own view out of its window, which stops the app.
 class RunnerWebView implements EnginePage {
-  static final Map<int, void Function(String message)> _listening = {};
-  static int _last = 0;
-
   final int _id = ++_last;
-
-  static Future<void> _heard(MethodCall call) async {
-    final said = call.arguments as Map;
-    final listener = _listening[said['id']];
-    if (listener == null) return;
-    // Its process is gone: most likely it needed more memory than it may have.
-    listener(call.method == 'message' ? said['text'] as String : '{"error":"gone"}');
-  }
 
   @override
   Future<void> open(String html, void Function(String message) onMessage) async {

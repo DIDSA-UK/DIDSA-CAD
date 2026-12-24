@@ -1,8 +1,10 @@
 """Runs the OrcaSlicer program on files we wrote, and reads what it says. One call, one job, nothing kept."""
 
 import json
+import logging
 import os
 import re
+import shutil
 import signal
 import subprocess
 import time
@@ -18,6 +20,7 @@ from app.slicer.errors import SlicerError
 
 SOURCE_URL = "https://github.com/OrcaSlicer/OrcaSlicer/tree/v{version}"
 _POLL_S = 0.1
+log = logging.getLogger(__name__)
 
 
 class Cancelled(Exception):
@@ -105,8 +108,9 @@ def supervise(command: list[str], home: Path, deadline: float, max_bytes: int, c
 
 def _command(orca: Orca, folder: Path, options: list[str], parts: list[Path]) -> tuple[list[str], Path, Path]:
     home, out = folder / "home", folder / "out"
-    home.mkdir()
-    out.mkdir()
+    for own in (home, out):
+        shutil.rmtree(own, ignore_errors=True)  # of a run before
+        own.mkdir()
     command = [
         str(orca.program),
         "--load-settings", f"{folder / 'machine.json'};{folder / 'process.json'}",
@@ -120,7 +124,26 @@ def _command(orca: Orca, folder: Path, options: list[str], parts: list[Path]) ->
 
 def run(orca: Orca, folder: Path, parts: list[Path], deadline: float, max_bytes: int, cancelled: Callable[[], bool]) -> tuple[Path, dict]:
     """Slices `parts`, which are already in plate millimetres. `folder` holds machine.json, process.json and filament.json.
-    Answers the G-code's path and Orca's own `result.json`."""
+    Answers the G-code's path and Orca's own `result.json`.
+
+    Orca 2.4.2 now and then crashes on a plate it slices well the next time (about 1 in 100 here, with seven parts). So when it gives no reason
+    it is asked once more, in what is left of the time."""
+    try:
+        return _run(orca, folder, parts, deadline, max_bytes, cancelled)
+    except _NoReason as exc:
+        log.warning("slicer: Orca failed without a reason, once more (%s)", exc.message)
+        try:
+            return _run(orca, folder, parts, deadline, max_bytes, cancelled)
+        except SlicerError as again:
+            # That there was not enough time left for a second one is not what went wrong.
+            raise exc if again.code in ("timed_out", "too_large") else again from None
+
+
+class _NoReason(SlicerError):
+    """Orca failed, and nothing it said is about the plate."""
+
+
+def _run(orca: Orca, folder: Path, parts: list[Path], deadline: float, max_bytes: int, cancelled: Callable[[], bool]) -> tuple[Path, dict]:
     command, home, out = _command(orca, folder, ["--arrange", "0", "--slice", "0"], parts)
     code = supervise(command, home, deadline, max_bytes, cancelled)
     try:
@@ -192,12 +215,16 @@ def _failure(code: int, result: dict) -> SlicerError:
         return SlicerError("off_plate", "The part, or the outline, bed grip or supports around it, does not fit on the plate.", "items")
     if reason == -64:
         return SlicerError("slicer_failed", "Parts, or what is printed around them, get in each other's way. Move them further apart.", "items")
+    if code == -signal.SIGKILL:  # not by us: the system does that when memory runs out, and must not be driven there twice
+        return SlicerError("too_large", "The server ran out of memory. Try a simpler model, or thicker layers.")
     if code < 0:
-        return SlicerError("slicer_failed", "The slicer crashed on this model. The server is fine, and you can try again with other settings.")
+        return _NoReason("slicer_failed", "The slicer crashed on this model. The server is fine, and you can try again with other settings.")
     heights = re.findall(r"empty layer between (\d+(?:\.\d+)?) and (\d+(?:\.\d+)?)", _warnings(result))
     if heights:
         return SlicerError("empty_layer", f"There is nothing to print between {heights[0][0]} and {heights[0][1]} mm. The model may be faulty there, too thin, or need supports.")
-    return SlicerError("slicer_failed", f"The slicer could not slice this model (its error {reason if isinstance(reason, int) else code}).")
+    # Its -100 is only "failed": with nothing about the plate beside it, it came from the same random fault. Its other numbers do mean something.
+    kind = _NoReason if reason == -100 else SlicerError
+    return kind("slicer_failed", f"The slicer could not slice this model (its error {reason if isinstance(reason, int) else code}).")
 
 
 def supports_needed(result: dict) -> bool:

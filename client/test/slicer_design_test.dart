@@ -15,9 +15,11 @@ import 'package:didsa_cad_client/slicer/slicer_controller.dart';
 import 'package:didsa_cad_client/slicer/slicer_part.dart';
 import 'package:didsa_cad_client/viewport3d/selection_hit_test.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:vector_math/vector_math.dart' as vm;
 
 import 'support/fake_slicer.dart';
+import 'support/waits.dart';
 
 void main() {
   late Directory folder;
@@ -51,12 +53,7 @@ void main() {
 
   Future<bool> send(List<BodyRef> bodies, {bool together = false}) => slicer.addFromDesign(design, bodies, together: together);
 
-  Future<void> until(bool Function() done) async {
-    for (var i = 0; i < 400 && !done(); i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 2));
-    }
-    expect(done(), isTrue);
-  }
+  Future<void> until(bool Function() done) => waitUntil(done);
 
   /// What a part looks like on the plate: its middle, and how wide, deep and tall it stands.
   List<double> stands(PlatePart part) => [part.placement.x, part.placement.y, part.placement.bounds.width, part.placement.bounds.depth, part.topMm];
@@ -139,6 +136,20 @@ void main() {
     void grow() => server.design['a|peg']!
       ..stl = boxStl(12, 10, 50, at: [10, 15, 5])
       ..fingerprint = 'peg-2';
+
+    test('is not offered while there is no server to fetch it from', () async {
+      await send([plate, left]);
+      grow();
+      await comeBack();
+      expect(slicer.partsWith(DesignNews.newer), hasLength(1));
+      server.instead['GET /info'] = [http.Response('', 502)];
+      await slicer.start();
+      expect(slicer.takesDesigns, isFalse);
+      expect(slicer.partsWith(DesignNews.newer), isEmpty);
+      await slicer.start();
+      await comeBack();
+      expect(slicer.partsWith(DesignNews.newer), hasLength(1));
+    });
 
     test('is offered and swapped in: place, turn, size, side and copies stay, in one undo step', () async {
       await send([plate, left]);

@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
 import 'support/fake_slicer.dart';
+import 'support/waits.dart';
 
 void main() {
   late Directory folder;
@@ -45,12 +46,7 @@ void main() {
     return slicer.openFile(path: file.path, name: 'box.stl', extension: 'stl', askUnit: (_) async => null);
   }
 
-  Future<void> until(bool Function() done) async {
-    for (var i = 0; i < 600 && !done(); i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 2));
-    }
-    expect(done(), isTrue, reason: 'waited too long');
-  }
+  Future<void> until(bool Function() done) => waitUntil(done);
 
   Future<void> quiet() => Future<void>.delayed(const Duration(milliseconds: 60));
   int real() => slicer.timeStops.where((s) => s.real).length;

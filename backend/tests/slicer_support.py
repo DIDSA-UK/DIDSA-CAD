@@ -75,11 +75,20 @@ if mode in ("hang", "hog"):
     (here / "pids").write_text(f"{{os.getpid()}} {{child.pid}}")
     hog = bytearray(os.urandom(1) * (400 * 1024 * 1024)) if mode == "hog" else None
     time.sleep(600)
-if mode == "crash":
+if mode == "crash" or (mode == "crash once" and (here / "runs").read_text().count("run") == 1):
+    (out / "plate_1.gcode").write_text("half a file")
     os.kill(os.getpid(), signal.SIGSEGV)
 def finish(code, text="", warning=""):
     (out / "result.json").write_text(json.dumps(dict(return_code=code, error_string=text, sliced_plates=[dict(id=1, warning_message=warning)])))
     sys.exit(0 if code == 0 else 256 + code)
+if mode == "killed":
+    os.kill(os.getpid(), signal.SIGKILL)
+if mode == "crash, then hang":
+    if (here / "runs").read_text().count("run") == 1:
+        os.kill(os.getpid(), signal.SIGABRT)
+    time.sleep(600)
+if mode == "no reason" or mode == "refused":
+    finish(-100 if mode == "no reason" else -51, "Failed slicing the model.")
 if mode == "off":
     finish(-50)
 if mode == "empty":

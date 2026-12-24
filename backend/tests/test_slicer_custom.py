@@ -159,6 +159,15 @@ def test_a_filament_keeps_to_its_printers_own_limits(orca):
     assert orca.seen["filament"]["nozzle_temperature"] == ["228"] and orca.seen["filament"]["nozzle_temperature_initial_layer"] == ["230"]
 
 
+@pytest.mark.parametrize("usual, first, asked, then", [(60, 65, 70, 75), (60, 65, 60, 65), (60, 65, 0, 0), (0, 60, 70, 70), (0, 60, 0, 60), (60, 0, 80, 0), (60, 0, 60, 0), (60, 50, 5, 0)])
+def test_the_first_layers_bed_when_another_is_set_for_the_print(orca, usual, first, asked, then):
+    """The app's own slicer goes by the same rules: `kFirstLayerBeds` in `client/test/slicer_offline_test.dart` has the same figures. Change both."""
+    own = {"base": order()["filament"], "bed_c": usual, "first_layer_bed_c": first}
+    finish(start(order() | {"filament": own, "settings": {"bed_c": asked}}))
+    found = [v if isinstance(v, str) else v[0] for k, v in orca.seen["filament"].items() if k.endswith("_plate_temp_initial_layer")]
+    assert set(found) == {str(then)}
+
+
 def test_the_file_is_checked_against_the_users_printer_and_not_its_base(orca):
     orca.mode("hot")  # writes 400 C whatever it was told
     done = finish(start(order() | {"printer": mine(max_nozzle_c=300)}))
