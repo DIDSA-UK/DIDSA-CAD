@@ -4830,3 +4830,11 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - Each APK built on GitHub had a new key, so Android refuses to install one over another. With the owner's own key in two repository secrets, every manual build is signed with it, checked, and says so in the release. Without them nothing changes.
 - `docs/app-signing.md` (the owner's steps), `tools/make_app_key.sh`, `.github/android_signing.sh`, `client/android/app/build.gradle`; `client-signing.yml` tries it with a throwaway key.
 - Open: the owner makes the key. Not tried: the script with Docker on a Pi, and an update on a phone.
+
+## 2026-12-24 — Extrude: walls from an open line, a direction, and thin Sweep (extrude session A, backend)
+
+- **An open line extrudes, sweeps and revolves as a wall,** splines included, with one rule for the cross-section (`thin_profile.wall_section_open` / `wall_section_closed`, `wall_profile.py`). Side 1 is the left of the earliest-drawn line and stays there when a bend is added, on every plane, flipped too.
+- `direction_ref` on Extrude, `thickness` / `thickness_direction` on Sweep, `open_chain_ignored` in the profile answer; `api_features`: `extrude.open_wall`, `extrude.direction`, `sweep.thin`. A file without them is unchanged.
+- A wall that cannot be made is refused with a reason (`too_thick`, `overlaps`, `offset_failed`) before it is saved; one that a later edit makes impossible is skipped, and `/mesh` still answers.
+- Tests: `test_extrude_open_wall`, `test_extrude_direction`, `test_sweep_thin`, `test_revolve_thin`.
+- Open: the Pi's time for a spline wall; no app shows any of it yet (sessions C, D, E). A thin Extrude of a shape with a hole still fails without a direction, as before.

@@ -80,6 +80,15 @@ Method: make the prism far too long, cut it with the face (`BRepAlgoAPI_Splitter
 - **Closed** rings: circle and ellipse right. A closed shape mixing lines and splines is refused by `ring_for_closed_wire` (`offset_failed`), so today's thin Revolve refuses it too. A smooth closed spline came out with the right area, but
   the overlap check complained and nobody has looked into why.
 
+### 3.3a What session A found, and built differently
+
+- **The overlap check is our own,** not `BRepAlgoAPI_Check` on a prism: the section's boundary is sampled and tested for crossings, with OCCT's check on the flat face beside it. On the tight spline it finds folds the prism check misses, in
+  0.04 s instead of 2 to 5 s.
+- **Why the checker complained about a smooth closed spline:** it gave up (`BOPAlgo_OperationAborted`), it found nothing. It does the same on a solid extrude of that spline, and on open spline walls. Fusing and cutting with those is exact.
+- **Hollowing a prism does not work for lines mixed with splines:** the case tried came back as the solid block. A closed wall is instead two open walls that meet end to end.
+- **Area:** a wall outside a tight bend can be 3.5 times length x thickness and right. The limits come from the bends of the line itself.
+- A spline wall's section takes 0.1 to 0.5 s here. The Pi was not measured.
+
 ### 3.4 Not tried
 
 Sketches on the XZ and YZ planes, custom and flipped planes (the side rule must hold on all of them); real sketch splines through the API; faces of imported parts; a start plane lying exactly on the end face; several profiles up to one face;
