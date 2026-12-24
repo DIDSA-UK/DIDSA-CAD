@@ -260,6 +260,9 @@ class _ExtrudePanelState extends State<ExtrudePanel> {
 
   late AxisRefDto? _direction;
 
+  /// The direction it opened with, if that is one the menu does not have: on offer for as long as the panel is open.
+  late final AxisRefDto? _otherDirection;
+
   @override
   void initState() {
     super.initState();
@@ -276,6 +279,7 @@ class _ExtrudePanelState extends State<ExtrudePanel> {
     _depthController = TextEditingController(text: _formatDistance(depth));
     _depthWhenNotShown = depth > 0 ? depth : _defaultDepth;
     _direction = widget.initialDirection;
+    _otherDirection = _direction?.fixedAxis == null ? _direction : null;
     _isThin = widget.initialThickness != null;
     final thickness = widget.initialThickness ?? (widget.openProfile ? _defaultOpenWallThickness : null);
     _thicknessController = TextEditingController(text: thickness == null ? '' : _formatDistance(thickness));
@@ -466,13 +470,13 @@ class _ExtrudePanelState extends State<ExtrudePanel> {
   void _onRunAlongChanged(String? axis) {
     _direction = switch (axis) {
       null => null,
-      _keptDirection => widget.initialDirection,
+      _keptDirection => _otherDirection,
       _ => AxisRefDto.fixed(axis),
     };
     _emitChange();
   }
 
-  /// The menu entry of an [ExtrudePanel.initialDirection] that is no world axis.
+  /// The menu entry of [_otherDirection].
   static const String _keptDirection = 'kept';
 
   static String? _directionItem(AxisRefDto? direction) => direction == null ? null : direction.fixedAxis ?? _keptDirection;
@@ -631,9 +635,10 @@ class _ExtrudePanelState extends State<ExtrudePanel> {
   }
 
   Widget _directionRow() {
-    final kept = widget.initialDirection;
+    final kept = _otherDirection;
     return DropdownButtonFormField<String?>(
       key: const ValueKey('extrude-direction'),
+      isExpanded: true,
       initialValue: _directionItem(_direction),
       decoration: InputDecoration(labelText: 'Direction', helperText: _hasDraft ? 'Not available with draft' : null),
       items: [
@@ -641,7 +646,7 @@ class _ExtrudePanelState extends State<ExtrudePanel> {
         const DropdownMenuItem(value: 'x', child: Text('World X')),
         const DropdownMenuItem(value: 'y', child: Text('World Y')),
         const DropdownMenuItem(value: 'z', child: Text('World Z')),
-        if (kept != null && kept.fixedAxis == null)
+        if (kept != null)
           DropdownMenuItem(
             value: _keptDirection,
             child: Text(kept.edgeRef != null

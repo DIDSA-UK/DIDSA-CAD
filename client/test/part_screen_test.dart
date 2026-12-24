@@ -1288,11 +1288,9 @@ class _FakeDocumentBackend {
         'extrude_type': body['extrude_type'],
         'start_distance': body['start_distance'],
         'end_distance': body['end_distance'],
-        for (final key in _extrudeExtras)
-          if (body.containsKey(key)) key: body[key],
-        'warnings': extrudeWarnings,
         'locked': false,
       };
+      _storeExtrudeExtras(feature, body, extrudeWarnings);
       // D6: a feature made while rolled back goes in at the bar (`insert_before`, spec section 13).
       final insertBefore = request.url.queryParameters['insert_before'];
       createRequests.add((path: path, insertBefore: insertBefore));
@@ -1317,10 +1315,7 @@ class _FakeDocumentBackend {
       if (body.containsKey('extrude_type')) feature['extrude_type'] = body['extrude_type'];
       if (body.containsKey('start_distance')) feature['start_distance'] = body['start_distance'];
       if (body.containsKey('end_distance')) feature['end_distance'] = body['end_distance'];
-      for (final key in _extrudeExtras) {
-        if (body.containsKey(key)) feature[key] = body[key];
-      }
-      feature['warnings'] = extrudeWarnings;
+      _storeExtrudeExtras(feature, body, extrudeWarnings);
       return _json(feature, 200);
     }
 
@@ -1847,10 +1842,23 @@ class _FakeDocumentBackend {
 /// A tiny in-memory fake of the backend's `/sketch` API, just enough to
 /// satisfy [SketchController.adoptSketch] for a SketchScreen pushed from
 /// [PartScreen].
-/// What an Extrude has besides its type and distances.
-const _extrudeExtras = [
-  'target_body_ids', 'thickness', 'thickness_direction', 'draft_angle', 'draft_outward', 'direction_ref', 'end_type', 'end_side', 'end_ref', //
-];
+/// What an Extrude has besides its type and distances, with what each is when nothing was asked for (a seed that names none has these).
+const _extrudeExtras = <String, Object?>{
+  'target_body_ids': <String>[], 'thickness': null, 'thickness_direction': 'outward', 'draft_angle': null, 'draft_outward': true, //
+  'direction_ref': null, 'end_type': 'distance', 'end_side': 'positive', 'end_ref': null, 'warnings': <String>[],
+};
+
+void _storeExtrudeExtras(Map<String, dynamic> feature, Map<String, dynamic> body, List<String> warnings) {
+  final given = {...body, 'warnings': warnings};
+  for (final MapEntry(:key, value: usual) in _extrudeExtras.entries) {
+    if (!given.containsKey(key)) continue;
+    if (jsonEncode(given[key]) == jsonEncode(usual)) {
+      feature.remove(key);
+    } else {
+      feature[key] = given[key];
+    }
+  }
+}
 
 class _FakeSketchBackend {
   /// The `status` every `/profile` request reports - `closed_loop` by

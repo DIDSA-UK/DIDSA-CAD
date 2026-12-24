@@ -29,9 +29,10 @@ void main() {
     List<String> notices = const [],
     int bodies = 1,
     bool again = false,
+    Size size = const Size(900, 1600),
   }) async {
     tester.view.devicePixelRatio = 1.0;
-    tester.view.physicalSize = const Size(900, 1600);
+    tester.view.physicalSize = size;
     addTearDown(tester.view.reset);
     if (!again) {
       emitted = [];
@@ -247,6 +248,13 @@ void main() {
       await tester.enterText(find.widgetWithText(TextField, 'End distance'), '7');
       await tester.pump();
       expect(emitted.last.direction, same(edge));
+      // Also after another one was tried, which the owner of the panel then passes as the current one.
+      await tap(tester, key('extrude-direction'));
+      await tap(tester, find.text('World Y').last);
+      await pump(tester, direction: emitted.last.direction, again: true);
+      await tap(tester, key('extrude-direction'));
+      await tap(tester, find.text('Along the picked edge').last);
+      expect(emitted.last.direction, same(edge));
     });
   });
 
@@ -272,6 +280,19 @@ void main() {
     expect(key('extrude-end-type'), findsNothing);
     expect(key('extrude-direction'), findsNothing);
     expect(find.text('End distance'), findsOneWidget);
+  });
+
+  testWidgets('fits a small phone, whatever is on', (tester) async {
+    const phone = Size(320, 640);
+    const edge = AxisRefDto(faceRef: SubShapeRefDto(bodyId: 'b', shapeType: 'face', index: 4));
+    await pump(tester, size: phone, type: ExtrudeType.cut, openLineIgnored: true, direction: edge);
+    await tester.pumpWidget(const SizedBox());
+    await pump(tester, size: phone, type: ExtrudeType.cut, draftAngle: 4);
+    await tester.pumpWidget(const SizedBox());
+    await pump(tester, size: phone, endType: ExtrudeEnd.upToFace, openProfile: true, endPicking: true, endSummary: 'a face of a long name');
+    await tester.pumpWidget(const SizedBox());
+    await pump(tester, size: phone, type: ExtrudeType.cut, endType: ExtrudeEnd.throughAll, endSide: ExtrudeSide.both, notices: ['Left out.']);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('warnings are shown', (tester) async {
