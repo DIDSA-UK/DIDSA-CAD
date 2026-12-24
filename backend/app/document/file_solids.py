@@ -5,8 +5,9 @@ without coming near a design that is open: this program has document sessions of
 stops it when it takes too long or too much memory. FOLDER holds:
 
 - `given`, the file, and `job.json`: `{"kind": "step" | "iges" | "didsa", "most_bytes": n, "most_solids": n, "seconds": n}`
-- afterwards, `part0.stl`, ... and `done.json`: `{"solids": [{"name", "hidden"}], "missing": [...], "left_out": n}` or
-  `{"error": a code}`. `missing` are files that an assembly places and that are not in it.
+- afterwards, `part0.stl`, ..., the solids as `solid0.brep`, ... and `done.json`: `{"solids": [{"name", "hidden", "solid", "matrix"}],
+  "missing": [...], "left_out": n}` or `{"error": a code}`. `solid` is the number of its file, which several may share. `missing` are files that
+  an assembly places and that are not in it.
 """
 
 import json
@@ -19,6 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+from OCC.Core.BinTools import BinTools_FormatVersion_CURRENT, bintools
 from OCC.Core.BRep import BRep_Tool
 from OCC.Core.BRepTools import breptools
 from OCC.Core.TopAbs import TopAbs_FACE, TopAbs_SHELL, TopAbs_SOLID
@@ -258,8 +260,8 @@ def work(folder: Path) -> dict:
     by_shape: dict[int, list[Placed]] = {}
     for one in found.solids:
         by_shape.setdefault(id(one.shape), []).append(one)
-    size, number, written = 0, 0, {}
-    for places in by_shape.values():
+    size, number, written, files = 0, 0, {}, {}
+    for file, places in enumerate(by_shape.values()):
         try:
             corners = solid_mesher.mesh(places[0].shape, folder / "own.stl", job["most_bytes"])
         except solid_mesher.TooMuch:
@@ -267,6 +269,8 @@ def work(folder: Path) -> dict:
         except Exception:  # noqa: BLE001 - one faulty solid is left out, and that is told
             corners = np.zeros((0, 3, 3))
         breptools.Clean(places[0].shape)  # its triangles, for the memory
+        if len(corners) and not bintools.Write(places[0].shape, str(folder / f"solid{file}.brep"), False, False, BinTools_FormatVersion_CURRENT):
+            raise OSError("the disk is full")
         for one in places:
             if not _usable(corners, one.matrix):
                 found.left_out += 1
@@ -275,20 +279,24 @@ def work(folder: Path) -> dict:
             if size > job["most_bytes"]:
                 raise solid_mesher.TooMuch
             solid_mesher.write_placed(corners, one.matrix, folder / f"part{number}.stl")
-            written[id(one)] = number
+            written[id(one)], files[id(one)] = number, file
             number += 1
     solids = sorted((written[id(one)], one) for one in found.solids if id(one) in written)
     names = _tidy_names([one.name for _, one in solids])
-    return {"solids": [{"name": name, "hidden": one.hidden} for name, (_, one) in zip(names, solids)], "missing": list(found.missing), "left_out": found.left_out}
+    return {
+        "solids": [{"name": name, "hidden": one.hidden, "solid": files[id(one)], "matrix": list(one.matrix)} for name, (_, one) in zip(names, solids)],
+        "missing": list(found.missing),
+        "left_out": found.left_out,
+    }
 
 
-def _behave(folder: Path) -> None:
+def behave(folder: Path) -> None:
     """The server and everybody's work on it come first: this program gets what processor time is left, is the first to go when memory runs out,
     and ends by itself should the server not be there to stop it."""
     import resource
 
     job = json.loads((folder / "job.json").read_text())
-    most = 2 * max(job["most_bytes"], (folder / "given").stat().st_size)
+    most = 2 * max([job["most_bytes"], *(file.stat().st_size for file in folder.iterdir() if file.is_file())])
     seconds = int(job["seconds"] * (os.cpu_count() or 1)) + 1
     for limit, value in ((resource.RLIMIT_FSIZE, most), (resource.RLIMIT_CPU, seconds), (resource.RLIMIT_CORE, 0)):
         try:
@@ -305,7 +313,7 @@ def _behave(folder: Path) -> None:
 if __name__ == "__main__":
     here = Path(sys.argv[1])
     try:
-        _behave(here)
+        behave(here)
         answer = work(here)
     except solid_mesher.TooMuch:
         answer = {"error": "too_large"}

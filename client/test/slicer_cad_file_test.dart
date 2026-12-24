@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:didsa_cad_client/slicer/design_file.dart';
 import 'package:didsa_cad_client/slicer/offline/offline_api.dart';
+import 'package:didsa_cad_client/slicer/place_as.dart';
 import 'package:didsa_cad_client/slicer/saved_prints.dart';
 import 'package:didsa_cad_client/slicer/slicer_api.dart';
 import 'package:didsa_cad_client/slicer/slicer_controller.dart';
@@ -172,7 +173,7 @@ void main() {
     test('those chosen, in one undo step', () async {
       expect(await open('a.step', ask: (all) async {
         shown = all;
-        return (chosen: [0, 1], together: false);
+        return (chosen: [0, 1], placeAs: PlaceAs.apart);
       }), isTrue);
       expect([for (final s in shown.solids) (s.name, s.hidden, s.size.first)], [('Base', false, 40), ('', false, 10), ('Spare', true, 5)]);
       expect([for (final p in slicer.parts) p.name], ['Base', 'a 2']);
@@ -181,10 +182,73 @@ void main() {
     });
 
     test('together: as far apart as in the file, and each on the plate', () async {
-      await open('a.step', ask: (_) async => (chosen: [0, 1], together: true));
+      await open('a.step', ask: (_) async => (chosen: [0, 1], placeAs: PlaceAs.sideBySide));
       final [base, other] = slicer.parts;
       // Their middles: 20, 20 and 65, 5.
       expect([other.placement.x - base.placement.x, other.placement.y - base.placement.y], [closeTo(45, 1e-3), closeTo(-15, 1e-3)]);
+    });
+
+    group('as one object', () {
+      setUp(() {
+        server.features.add(kJoinFeature);
+        server.fileResult = found([
+          server.solid('Base', [40, 40, 5]),
+          server.solid('Post', [10, 10, 60], at: [15, 15, 5]),
+          server.solid('Spare', [5, 5, 5], hidden: true),
+        ]);
+      });
+
+      Future<bool> join({ModelPose? pose, List<int> chosen = const [0, 1]}) => open('tower.step', pose: pose, ask: (_) async => (chosen: chosen, placeAs: PlaceAs.oneObject));
+
+      test('one part with the name of the file and its true height, and only of those chosen', () async {
+        expect(await join(), isTrue);
+        final part = slicer.parts.single;
+        expect((part.name, part.source, slicer.joinsFiles), ('tower', null, true));
+        expect(part.topMm, closeTo(65, 1e-3));
+        expect(server.joins.single, hasLength(2));
+        final sent = server.calls.where((c) => c == 'POST /models').length;
+        await slicer.slice();
+        expect(server.calls.where((c) => c == 'POST /models'), hasLength(sent), reason: 'the server has it already');
+        slicer.undo();
+        expect(slicer.parts, isEmpty);
+      });
+
+      test('turned and mirrored as Mesh tools showed it', () async {
+        await join(pose: const ModelPose(yUp: true, mirrored: true));
+        expect(slicer.parts.single.topMm, closeTo(40, 1e-3));
+        expect(slicer.parts.single.model.modelId, isNull);
+      });
+
+      test('one chosen is not joined', () async {
+        await join(chosen: [1]);
+        expect(server.joins, isEmpty);
+        expect(slicer.parts.single.name, 'Post');
+      });
+
+      test('pieces that do not touch, and what was left out, are both said', () async {
+        server
+          ..pieces = 3
+          ..fileResult = {...server.fileResult, 'left_out': 1};
+        await join();
+        expect(slicer.partsNotice, allOf(contains('left out'), contains('tower is in 3 pieces')));
+      });
+
+      test('refused in words, and cancelled', () async {
+        server.joinError = (code: 'too_large', message: 'Too much detail.');
+        expect(await join(), isFalse);
+        expect(slicer.openProblem, "Couldn't open tower.step. Too much detail.");
+        server.joinError = null;
+        final joining = open('tower.step', ask: (_) async {
+          server.readsFor = 1 << 30;
+          return (chosen: [0, 1], placeAs: PlaceAs.oneObject);
+        });
+        await waitUntil(() => server.calls.where((c) => c == 'GET /files/join-2').length > 2);
+        expect(slicer.openingOnServer, 'Joining 2 parts…');
+        slicer.cancelOpening();
+        expect(await joining, isFalse);
+        await waitUntil(() => server.deleted.contains('join-2'));
+        expect((slicer.parts.length, slicer.opening), (0, false));
+      });
     });
 
     test('none chosen: nothing changes and nothing is wrong', () async {
@@ -196,7 +260,7 @@ void main() {
       expect(await open('a.step', ask: (all) async {
         server.instead['GET /models/*'] = [FakeSlicer.refusal('model_expired', status: 404)];
         server.instead['GET /models/${all.solids[1].modelId}'] = [FakeSlicer.refusal('model_expired', status: 404)];
-        return (chosen: [0, 1], together: false);
+        return (chosen: [0, 1], placeAs: PlaceAs.apart);
       }), isFalse);
       expect(slicer.parts, isEmpty);
       expect(slicer.openProblem, contains('Open the file again'));

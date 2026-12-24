@@ -10,7 +10,9 @@ import 'package:didsa_cad_client/mesh_viewer/send_mesh.dart';
 import 'package:didsa_cad_client/slicer/design_link.dart';
 import 'package:didsa_cad_client/slicer/incoming.dart';
 import 'package:didsa_cad_client/slicer/part_placement.dart';
+import 'package:didsa_cad_client/slicer/place_as.dart';
 import 'package:didsa_cad_client/slicer/send_from_design.dart';
+import 'package:didsa_cad_client/slicer/slicer_api.dart';
 import 'package:didsa_cad_client/slicer/slicer_controller.dart';
 import 'package:didsa_cad_client/slicer/slicer_part.dart';
 import 'package:didsa_cad_client/viewport3d/selection_hit_test.dart';
@@ -51,7 +53,7 @@ void main() {
     if (folder.existsSync()) folder.deleteSync(recursive: true);
   });
 
-  Future<bool> send(List<BodyRef> bodies, {bool together = false}) => slicer.addFromDesign(design, bodies, together: together);
+  Future<bool> send(List<BodyRef> bodies, {PlaceAs placeAs = PlaceAs.apart}) => slicer.addFromDesign(design, bodies, placeAs: placeAs);
 
   Future<void> until(bool Function() done) => waitUntil(done);
 
@@ -74,8 +76,8 @@ void main() {
       expect(slicer.hasParts, isFalse);
     });
 
-    test('keep together: side by side as they are in the design, each on the plate', () async {
-      await send([left, right, plate], together: true);
+    test('side by side: as they are in the design, each on the plate', () async {
+      await send([left, right, plate], placeAs: PlaceAs.sideBySide);
       final [a, b, p] = slicer.parts;
       expect(b.placement.x - a.placement.x, closeTo(100, 1e-3));
       expect(b.placement.y, closeTo(a.placement.y, 1e-3));
@@ -85,9 +87,9 @@ void main() {
       expect(slicer.misplaced, hasLength(3));
     });
 
-    test('keep together beside what is there: moved as one', () async {
+    test('side by side beside what is there: moved as one', () async {
       await send([left]);
-      await send([left, right], together: true);
+      await send([left, right], placeAs: PlaceAs.sideBySide);
       final [_, a, b] = slicer.parts;
       final dx = b.placement.x - a.placement.x, dy = b.placement.y - a.placement.y;
       expect(dx * dx + dy * dy, closeTo(100 * 100, 1e-2));
@@ -313,6 +315,343 @@ void main() {
       expect((slicer.updating, slicer.canEdit, slicer.canSlice), (true, false, false));
       await done;
       expect(slicer.canSlice, isTrue);
+    });
+  });
+
+  group('one object', () {
+    final all = [plate, left, right];
+
+    setUp(() async {
+      server.features = [...server.features, kJoinFeature];
+      // The pegs are where the assembly puts them, not only where their models are.
+      server.design['a|peg']!.matrix = [1, 0, 0, 10, 0, 1, 0, 15, 0, 0, 1, 5];
+      server.design['b|peg']!.matrix = [1, 0, 0, 110, 0, 1, 0, 15, 0, 0, 1, 5];
+      await slicer.start();
+    });
+
+    Future<bool> join([List<BodyRef>? bodies]) => send(bodies ?? all, placeAs: PlaceAs.oneObject);
+    DesignNews news() => slicer.newsOf(slicer.parts.first);
+    List<Object> places() => [for (final p in slicer.parts) (p.name, p.placement.x, p.placement.y, p.placement.turn, p.placement.scale, p.placement.mirrored, p.kept)];
+
+    void grow() => server.design['a|peg']!
+      ..stl = boxStl(10, 10, 50, at: [10, 15, 5])
+      ..fingerprint = 'peg-2';
+
+    test('one part with the name of the assembly and its true height, sliced from the one model the server made, and undone in one step', () async {
+      expect(await join(), isTrue);
+      final part = slicer.parts.single;
+      expect((part.name, part.model.name), ('Rack', 'Rack'));
+      expect(stands(part), near([100, 100, 140, 40, 35]));
+      expect(server.joins, [['model-1', 'model-2', 'model-3']]);
+      expect(server.calls.where((c) => c.startsWith('GET /models/')), ['GET /models/model-4'], reason: 'the separate ones are not fetched');
+      expect((slicer.opening, slicer.openingOnServer, slicer.partsNotice, slicer.misplaced.length), (false, null, null, 0));
+      await slicer.slice();
+      expect([for (final item in server.orders.single['items'] as List) (item as Map)['model_id']], ['model-4']);
+      expect(server.calls.where((c) => c == 'POST /models'), isEmpty);
+      slicer.undo();
+      expect(slicer.hasParts, isFalse);
+      slicer.redo();
+      expect(slicer.parts.single.topMm, closeTo(35, 1e-3));
+    });
+
+    test('several placed otherwise, and one alone, are never joined', () async {
+      await send(all);
+      await send(all, placeAs: PlaceAs.sideBySide);
+      await join([left]);
+      expect(server.joins, isEmpty);
+      expect(slicer.parts.last.source, isA<DesignLink>());
+    });
+
+    test('in pieces that do not touch: said', () async {
+      server.pieces = 2;
+      expect(await join([left, right]), isTrue);
+      expect(slicer.partsNotice, startsWith('Rack is in 2 pieces that do not touch each other.'));
+    });
+
+    test('a design without a name', () async {
+      OpenDesign.current = design = OpenDesign('design', sessionId: 'session');
+      await join();
+      expect(slicer.parts.single.name, 'Assembly');
+    });
+
+    test('what cannot be done is said, and nothing is left behind', () async {
+      server.joinError = (code: 'not_joined', message: 'The server could not join these.');
+      expect(await join(), isFalse);
+      expect(slicer.openProblem, "Couldn't get the parts from the design. The server could not join these.");
+      expect((slicer.hasParts, slicer.opening, slicer.openingOnServer), (false, false, null));
+      expect(await join(List.filled(201, plate)), isFalse);
+      expect(slicer.openProblem, contains('made of 200 parts at most'));
+      server.features = ['slicer', kSendFeature, kModelFilesFeature];
+      await slicer.start();
+      expect(await join(), isFalse);
+      expect(slicer.openProblem, contains('Update the server first'));
+    });
+
+    test('cancel while the server joins: it is told to stop, and the plate is as it was', () async {
+      server.readsFor = 1 << 30;
+      final joining = join();
+      await until(() => server.calls.where((c) => c == 'GET /files/join-1').length > 2);
+      expect((slicer.opening, slicer.openingOnServer), (true, 'Joining 3 parts…'));
+      slicer.cancelOpening();
+      expect((slicer.opening, slicer.openingOnServer), (false, null));
+      expect(await joining, isFalse);
+      await until(() => server.deleted.isNotEmpty);
+      expect(server.deleted, ['join-1']);
+      expect((slicer.hasParts, slicer.openProblem), (false, null));
+    });
+
+    test('a changed part: the whole is swapped where it stands, with its copies, in one undo step', () async {
+      await join();
+      final whole = slicer.parts.single;
+      slicer
+        ..select(whole)
+        ..turnTo(90)
+        ..resizeTo(0.5)
+        ..mirror()
+        ..chooseTool(PartTool.copies)
+        ..chooseCopies(way: CopyWay.number, count: 1)
+        ..addCopies()
+        ..rename(whole, 'my rack')
+        ..keepHere(whole, true);
+      final before = places();
+      await slicer.checkDesign();
+      expect(news(), DesignNews.none);
+      grow();
+      await slicer.checkDesign();
+      expect(slicer.partsWith(DesignNews.newer), hasLength(2));
+      expect(slicer.goneFrom(whole), isEmpty);
+      await slicer.updateFromDesign();
+      expect(server.joins, hasLength(2), reason: 'joined once for both');
+      expect(places(), before);
+      expect([for (final p in slicer.parts) p.topMm], near([27.5, 27.5]));
+      final [a, b] = slicer.parts;
+      expect((identical(a.model, b.model), identical(a.placement.foot, b.placement.foot), slicer.linkedTo(a).single), (true, true, b));
+      expect(slicer.partsWith(DesignNews.newer), isEmpty);
+      slicer.undo();
+      expect([for (final p in slicer.parts) p.topMm], near([17.5, 17.5]));
+      expect(slicer.partsWith(DesignNews.newer), hasLength(2));
+      slicer.redo();
+      expect(news(), DesignNews.none);
+    });
+
+    test('a part that moved in the assembly is news. All of it moved, or put back by the mates a hair off, is not', () async {
+      await join();
+      for (final body in server.design.values) {
+        // A quarter turn about z and a push, all of them alike.
+        final [_, _, _, x, _, _, _, y, _, _, _, z] = body.matrix;
+        body.matrix = [0, -1, 0, 7 - y, 1, 0, 0, x + 3, 0, 0, 1, z + 20 + 1e-6];
+      }
+      await slicer.checkDesign();
+      expect(news(), DesignNews.none);
+      server.design['b|peg']!
+        ..matrix = ([...server.design['b|peg']!.matrix]..[11] += 2)
+        ..stl = boxStl(10, 10, 30, at: [110, 15, 7]);
+      await slicer.checkDesign();
+      expect(news(), DesignNews.newer);
+      await slicer.updateFromDesign();
+      expect(slicer.parts.single.topMm, closeTo(37, 1e-3));
+      expect(news(), DesignNews.none);
+    });
+
+    test('a part that has gone: named, and left out by Update. When all have gone the object stays', () async {
+      await join();
+      server.design.remove('a|peg');
+      await slicer.checkDesign();
+      expect(news(), DesignNews.newer);
+      expect(slicer.goneFrom(slicer.parts.single), ['Peg']);
+      await slicer.updateFromDesign();
+      expect(server.joins.last, hasLength(2));
+      expect((news(), slicer.goneFrom(slicer.parts.single).length), (DesignNews.none, 0));
+
+      // One left needs no joining, and is still that object.
+      server.design.remove('b|peg');
+      await slicer.checkDesign();
+      await slicer.updateFromDesign();
+      expect(server.joins, hasLength(2));
+      expect(slicer.parts.single.topMm, closeTo(5, 1e-3));
+
+      slicer.undo();
+      server.design.clear();
+      await slicer.checkDesign();
+      expect(news(), DesignNews.gone);
+      expect(slicer.newlyGone, hasLength(1));
+      slicer.dropGone();
+      expect(slicer.newlyGone, isEmpty);
+      final was = slicer.parts.single.model;
+      await slicer.updateFromDesign();
+      expect(slicer.parts.single.model, was);
+    });
+
+    test('beside a part of its own of the same body: each has its own version, and one can be updated alone', () async {
+      await join();
+      await send([left]);
+      grow();
+      await slicer.checkDesign();
+      expect(slicer.partsWith(DesignNews.newer), hasLength(2));
+      await slicer.updateFromDesign(slicer.parts.last);
+      expect([for (final p in slicer.parts) p.topMm], near([35, 50]));
+      await slicer.updateFromDesign();
+      expect([for (final p in slicer.parts) p.topMm], near([55, 50]));
+    });
+
+    test('one object that cannot be joined again does not hold up the others, and is named', () async {
+      await join();
+      await send([left]);
+      grow();
+      await slicer.checkDesign();
+      server.joinError = (code: 'not_joined', message: 'It could not be joined.');
+      await slicer.updateFromDesign();
+      expect([for (final p in slicer.parts) p.topMm], near([35, 50]));
+      expect(slicer.toolProblem, "Couldn't update Rack. It could not be joined.");
+      expect(slicer.partsWith(DesignNews.newer), [slicer.parts.first]);
+      expect((slicer.updating, slicer.canEdit), (false, true));
+    });
+
+    test('a server that fails over the object still gives the others; one that is gone is not waited for again and again, and all that it kept are counted', () async {
+      final others = [for (var i = 0; i < 5; i++) BodyRef(['m$i'], 'peg')];
+      for (final ref in others) {
+        server.design['$ref'] = DesignBody('Peg', 'peg-1', boxStl(5, 5, 10));
+      }
+      await join();
+      await send(others);
+      for (final body in server.design.values) {
+        body.fingerprint += '+';
+      }
+      await slicer.checkDesign();
+      server.instead['POST /join'] = [http.Response('', 500)];
+      await slicer.updateFromDesign();
+      expect(slicer.toolProblem, startsWith("Couldn't update Rack. "));
+      expect(slicer.partsWith(DesignNews.newer), [slicer.parts.first]);
+
+      for (final body in server.design.values) {
+        body.fingerprint += '+';
+      }
+      await slicer.checkDesign();
+      // The first of the five comes, and then the connection is gone.
+      final first = server.models.length + 4; // after the three bodies of the object
+      for (var i = 1; i < 5; i++) {
+        server.instead['GET /models/model-${first + i}'] = [http.Response('', 502)];
+      }
+      server.instead['POST /join'] = [http.Response('', 502)];
+      server.calls.clear();
+      await slicer.updateFromDesign();
+      expect(server.calls.where((c) => c.startsWith('GET /models/')), hasLength(3), reason: 'two in a row did not come');
+      expect(slicer.partsWith(DesignNews.newer), hasLength(5));
+      expect(slicer.toolProblem, startsWith("Couldn't update 5 parts. "));
+    });
+
+    test('cancelled while many bodies are asked for: the rest are not', () async {
+      final many = [for (var i = 0; i < 230; i++) BodyRef(['m$i'], 'peg')];
+      for (final ref in many) {
+        server.design['$ref'] = DesignBody('Peg', 'peg-1', boxStl(1, 1, 1));
+      }
+      await join(many.sublist(0, 115));
+      await join(many.sublist(115));
+      for (final ref in many) {
+        server.design['$ref']!.fingerprint = 'peg-2';
+      }
+      await slicer.checkDesign();
+      server.asked.clear();
+      final gate = Completer<void>();
+      server.hold['POST /document/parts/design/slicer-models'] = gate.future;
+      final updating = slicer.updateFromDesign();
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      slicer.cancelOpening();
+      gate.complete();
+      await updating;
+      expect(server.asked, hasLength(1));
+      expect((slicer.updating, slicer.toolProblem, slicer.partsWith(DesignNews.newer).length), (false, null, 2));
+    });
+
+    test('more bodies than the server takes at once are asked about in turns', () async {
+      final many = [for (var i = 0; i < 230; i++) BodyRef(['m$i'], 'peg')];
+      for (final ref in many) {
+        server.design['$ref'] = DesignBody('Peg', 'peg-1', boxStl(1, 1, 1));
+      }
+      await join(many.sublist(0, 115));
+      await join(many.sublist(115));
+      server.design['m3|peg']!.fingerprint = 'peg-2';
+      server.design.remove('m229|peg');
+      server.asked.clear();
+      await slicer.checkDesign();
+      expect([for (final (_, bodies) in server.asked) bodies.length], [200, 30, 29]);
+      expect(slicer.partsWith(DesignNews.newer), hasLength(2));
+      expect(slicer.goneFrom(slicer.parts.last), ['Peg']);
+      await slicer.updateFromDesign();
+      expect((slicer.toolProblem, slicer.partsWith(DesignNews.newer).length), (null, 0));
+    });
+
+    for (final updating in [false, true]) {
+      test('leaving the screen while the server ${updating ? 'joins for an Update' : 'joins'}: it is told to stop before the connection closes', () async {
+        if (updating) {
+          await join();
+          grow();
+          await slicer.checkDesign();
+        }
+        final id = updating ? 'join-2' : 'join-1';
+        server.readsFor = 1 << 30;
+        unawaited(updating ? slicer.updateFromDesign() : join());
+        await until(() => server.calls.where((c) => c == 'GET /files/$id').length > 1);
+        final told = Completer<void>();
+        server.hold['DELETE /files/*'] = told.future;
+        slicer.dispose();
+        await until(() => server.calls.contains('DELETE /files/$id'));
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        expect(server.closed, isFalse);
+        told.complete();
+        await until(() => server.closed);
+        expect(server.deleted, [id]);
+        slicer = controllerFor(server, folder);
+      });
+    }
+
+    test('changed, and all of it turned over in the design: it keeps the way up it has here', () async {
+      await join();
+      // A quarter turn about x of the whole: what was up is now along -y.
+      server.design['|plate']!
+        ..stl = boxStl(140, 5, 40, at: [0, -5, 0])
+        ..matrix = [1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0];
+      for (final (key, x) in [('a|peg', 10.0), ('b|peg', 110.0)]) {
+        server.design[key]!
+          ..stl = boxStl(10, 45, 10, at: [x, -50, 15])
+          ..matrix = [1, 0, 0, x, 0, 0, -1, -5, 0, 1, 0, 15]
+          ..fingerprint = 'peg-2';
+      }
+      await slicer.checkDesign();
+      await slicer.updateFromDesign();
+      expect(stands(slicer.parts.single).sublist(2), near([140, 40, 50]));
+    });
+
+    test('one of them turned over: the object stands as the assembly does', () async {
+      await join();
+      server.design['a|peg']!
+        ..stl = boxStl(30, 10, 10, at: [10, 15, 5])
+        ..matrix = [0, 0, 1, 10, 0, 1, 0, 15, -1, 0, 0, 15];
+      await slicer.checkDesign();
+      expect(news(), DesignNews.newer);
+      await slicer.updateFromDesign();
+      expect(stands(slicer.parts.single).sublist(2), near([140, 40, 35]));
+    });
+
+    test('an Update can be cancelled, and one that fails changes nothing', () async {
+      await join();
+      grow();
+      await slicer.checkDesign();
+      server.readsFor = 1 << 30;
+      final updating = slicer.updateFromDesign();
+      await until(() => server.calls.where((c) => c == 'GET /files/join-2').length > 1);
+      expect(slicer.updateCanStop, isTrue);
+      slicer.cancelOpening();
+      await updating;
+      expect((slicer.updating, slicer.updateCanStop, slicer.toolProblem, slicer.canEdit), (false, false, null, true));
+      expect(slicer.parts.single.topMm, closeTo(35, 1e-3));
+      expect(news(), DesignNews.newer);
+      server
+        ..readsFor = 0
+        ..joinError = (code: 'too_large', message: 'Too much detail.');
+      await slicer.updateFromDesign();
+      expect(slicer.toolProblem, "Couldn't update from the design. Too much detail.");
+      expect(slicer.parts.single.topMm, closeTo(35, 1e-3));
     });
   });
 

@@ -23,6 +23,7 @@ on:
       - "client/windows/**"
       - "client/android/**"
       - "tools/offline_engine/**"
+      - "backend/tests/data/slicer/**"
       - ".github/workflows/client-offline-slicer.yml"
       - ".github/*android*.sh"
   pull_request:

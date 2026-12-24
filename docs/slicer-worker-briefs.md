@@ -23,7 +23,7 @@ Base commit for the whole-plan review: DIDSA-CAD `e9ddca3` (22 Dec 2026, plan ch
 | **F2** | The Slicer screen with no server | Strongest, medium | Mostly joining up what exists | DIDSA-CAD | F1 and G3 merged | Merged, #531 (24 Dec 2026) |
 | **R3** | Review of the whole plan, its fixes, and the close | Strongest, high | Problems between sessions; the last look before the owner tests | Both | F2 merged | Merged, #533 (24 Dec 2026). DIDSA-VR needed nothing |
 | **S1** | STEP, IGES and `.didsa` files in Add part (asked for by the owner after their first try) | Strongest, high | Files from outside on a small server; server and app | DIDSA-CAD | The plan closed | Merged, #537 (24 Dec 2026) |
-| **S2** | Print an assembly as one object (decided by the owner) | Strongest, high | How two slicers take touching and overlapping solids | DIDSA-CAD | S1 merged | Started 24 Dec 2026 |
+| **S2** | Print an assembly as one object (decided by the owner) | Strongest, high | How two slicers take touching and overlapping solids | DIDSA-CAD | S1 merged | Merged, #542 (24 Dec 2026) |
 | **E** | One address, one key (server side) | Mid-tier, high | The design is settled and tried; it handles keys, so careful | DIDSA-CAD | A merged (both change the set-up files and `/health`) | Built, #498. What H needs: `docs/one-server-scope.md` section 4, "As built" |
 | **D1** | Server side of Send to slicer: chosen bodies, Arrange, best way up, overlaps | Strongest, high | Reads CAD solids, adds to the shared API | DIDSA-CAD | A merged | Merged, #499 (23 Dec 2026) |
 | **H1** | One server in DIDSA CAD: extras found by themselves, one key | Mid-tier, high | The rules are written out; keys and project addresses need care | DIDSA-CAD | E merged | Merged, #502 (23 Dec 2026) |
@@ -210,6 +210,15 @@ out lumpy in the first print; damp filament or this speed, not known which.
 - **Android in CI:** a new emulator ended the app now and then (Play services restarted), or left the test waiting for ever (the system's theme changed, and Android made the app's screen anew). `.github/quiet_android_emulator.sh` lets it settle first; `android_test_log.sh` prints the reason when a test fails. The engine's test then passed 16 times of 16.
 - **The same change of theme** started the whole app anew, on any screen (another wallpaper, for instance). Fixed by R3, see "The rest of the plan"; never tried on a phone.
 
+**Built by S2,** 24 Dec 2026, for whoever works on the plate next:
+
+- **Never give a slicer several solids as loose meshes in one model.** Orca copes, the offline one leaves areas out in silence. `backend/app/document/solid_joiner.py` joins them and checks the result; the reasons and figures are in `slicer-ux-scope.md` section 10.
+- `PlatePart.source` is a `DesignSource`: a `DesignLink` (one body) or a `JoinedLink` (several, each with its fingerprint and place). `newsFrom` says what is newer; `subject` is the same for parts made of the same bodies; `turnedBetween` keeps the way up in an Update.
+- `PlaceAs` (`place_as.dart`) is the choice of three, one widget for both dialogs.
+- A saved part has `joined` where a single body has `source`. `kPrintVersion` is still 1, so that an older app opens it: a new version would hide the whole print from it.
+- The server keeps the exact solid beside each model it made of one, `<id>.brep`, as long as the model.
+- `backend/tests/data/slicer/joined/`: joined shapes for a slicer to be tried with. `test_slicer_join.py` has how they were made.
+
 **Ready-made pieces:** `backend/tests/data/slicer/bracket.stl` is the test bracket (60 x 40 x 40 mm, 1,070 triangles, has an overhang). `backend/install_orca.sh` installs Orca on an Ubuntu 24.04 cloud session. Supports off: 1 h 38, 15.2 g.
 Supports on: 2 h 40, 19.3 g.
 
@@ -258,6 +267,10 @@ Every `id` is safe to put in an address as it is (Orca's own names have spaces, 
 
 `GET /slicer/models/{id}` gives the shape, on a server without Orca too. Limits: 200 solids, 200 MB of triangles together, `SLICER_FILE_LIMIT_S` (300 s), `SLICER_MEMORY_LIMIT_MB` and never over half of the computer's memory.
 New error code: `files_missing`. Others: `not_solid` (only surfaces), `bad_model` (damaged, cut short, or a `.didsa` of another version), `too_large`, `timed_out`.
+
+**Added by S2: one object.** `/health` lists `slicer.join`, also on a server without Orca.
+`POST /slicer/join` with `{models: [model_id, ...]}`, 2 to 200 of them, answers `{file_id}`, to be asked about and stopped as a file is (`/slicer/files/{id}`; it counts as one of the 4). `result` has one entry in `solids`, the whole, with an empty name, and `pieces`: how many it falls into that do not touch.
+Only for models that the server itself made of solids, by `/slicer/files` or `slicer-models`, each where it stood there. An uploaded mesh is `not_solid`, one that is gone `model_expired`, both with `field` `models[i]`. Others: `too_large`, `timed_out`, and new, `not_joined`: the result was not the shape of the parts, so there is none.
 
 **Added by C1:** error code `empty_layer`: a height with nothing in it to print, which supports may fill. It was `slicer_failed` before.
 
@@ -1126,7 +1139,7 @@ What needs the owner goes in the list below and stops nothing else. The manager 
 
 **Next, in this order**
 
-**The plan is closed, 24 Dec 2026.** The hourly check is deleted. Since then the owner has begun to test, and **S1**, STEP, IGES and `.didsa` files, came from that (its brief is above; merged as #537), and so did **S2**, an assembly as one object (in flight). What is left is the owner's: "For the owner to check" and the questions below. Whoever takes up what they report starts there, and with "Left for later" in `roadmap.md`.
+**The plan is closed, 24 Dec 2026.** The hourly check is deleted. Since then the owner has begun to test, and **S1**, STEP, IGES and `.didsa` files, came from that (its brief is above; merged as #537), and so did **S2**, an assembly as one object (merged as #542). What is left is the owner's: "For the owner to check" and the questions below. Whoever takes up what they report starts there, and with "Left for later" in `roadmap.md`.
 
 **Left by earlier reviews, small:** shading overhangs, turning the view when a warning is tapped and recent files under Add part are not built; a full queue is shown as a refusal when Slice is tapped; no Update after reopening for a single file on a phone, or for a part sent before the design's first save; two desktop windows on one server project can overwrite each other's
 unsent record; the headset's folder of local copies (roadmap); ports 8100, 8200 and 8300 stay open until the owner's devices have moved (OS-3).
@@ -1158,6 +1171,8 @@ unsent record; the headset's folder of local copies (roadmap); ports 8100, 8200 
 | Which AI answers best (G3)? No real one was asked, because there was no key here. Try **Ask an AI** once with yours: does it answer in the shape asked for, and are its settings sensible? | The app refuses whatever is not in that shape, and says why |
 | Is **Keep together** enough for an assembly file (S1)? It keeps parts side by side as they are in the file, but stands each on the plate. Printing an assembly in one piece, with its heights, would need parts that may touch each other. | **Owner, 24 Dec 2026:** no, there should be an option to print it as one object. Brief S2 |
 | Are the limits for STEP, IGES and `.didsa` files fair (S1)? 100 MB, 200 solids, 200 MB of triangles, 5 minutes, half of the server's memory. Nobody has timed a big file on a Pi. | Keep them: `backend/app/slicer/files.py`, and `SLICER_FILE_LIMIT_S` |
+| Do the words for **One object** make it plain enough that moving parts will not move (S2)? "Printed in one piece, as it is put together. Parts that touch will be joined: hinges, wheels and other moving parts will not move." | Keep them: `client/lib/slicer/place_as.dart` |
+| Would you want a hinge printed in place to work (S2)? Parts more than 0.002 mm apart are kept apart, but Orca closes gaps below about 0.1 mm, and a printer usually needs 0.3 mm or more. | Nothing warns of a gap that is too narrow |
 | T: may we try Orca on your phone? It needs you and the phone. | Not started |
 | **Yes, said the owner, 24 Dec 2026:** one lasting key for every phone app built on GitHub (R3). It is prepared: `docs/app-signing.md`. You make the key and give it to GitHub. | Builds are signed as before until then |
 
@@ -1236,6 +1251,9 @@ In the order that finds the most first. Stop at anything that looks wrong and sa
 
 **11. Send to slicer.** In 3D modelling, a part of yours, **Send to slicer...**. Then change the design, and go back to the plate.
 *Should happen:* the part says "Newer version", and **Update** keeps it where it was.
+
+**11a. One object.** The same with an assembly of a few parts: tick them, choose **One object**, slice. Then move one of them in the design, and go back to the plate.
+*Should happen:* one part as tall as the assembly, with a warning if something in it hangs in the air; "Newer version" after the move, and **Update** swaps it. Tell us how long the Pi takes to join them.
 
 **12. Ask an AI,** with your own AI: in the slicer, **Ask an AI**, "strong, looks don't matter".
 *Should happen:* you see everything before it goes. The answer is a list, "from, to, why", tried in a slice before you accept it. If the app refuses the answer, send us what it said.

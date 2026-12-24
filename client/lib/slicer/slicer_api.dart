@@ -13,7 +13,6 @@ import 'package:http/http.dart' as http;
 import '../config.dart';
 import 'design_link.dart';
 import 'my_profiles.dart';
-import 'part_placement.dart' show Turn3, kUpright;
 
 /// In `/health`: the server turns bodies into models, arranges parts and finds ways up.
 const String kSendFeature = 'slicer.send';
@@ -29,6 +28,15 @@ const String kOwnProfilesFeature = 'slicer.custom';
 
 /// In `/health`: the server makes models of the solids in a STEP, IGES or `.didsa` file. It may be one without a slicer.
 const String kFilesFeature = 'slicer.files';
+
+/// In `/health`: the server makes one model of several solids, each where it stands.
+const String kJoinFeature = 'slicer.join';
+
+/// The most bodies of a design it takes in one request.
+const int kMostBodies = 200;
+
+/// The most it joins.
+const int kMostJoined = 200;
 
 /// The largest file it takes.
 const int kMostFileBytes = 100 * 1024 * 1024;
@@ -399,19 +407,18 @@ class UploadedModel {
 
 /// A body of a design that the server has made a model of.
 class DesignModel {
-  const DesignModel({required this.body, required this.name, required this.fingerprint, required this.modelId, required this.triangles, required this.turn});
+  const DesignModel({required this.body, required this.name, required this.fingerprint, required this.modelId, required this.triangles, this.matrix = kUnmoved});
 
-  factory DesignModel.fromJson(Map<String, dynamic> json) {
-    final matrix = json['matrix'] == null ? null : _matrix(json['matrix']);
-    return DesignModel(
-      body: BodyRef([for (final step in json['occurrence_path'] as List) step as String], json['body_id'] as String),
-      name: json['name'] as String,
-      fingerprint: json['fingerprint'] as String,
-      modelId: json['model_id'] as String,
-      triangles: (json['triangles'] as num).toInt(),
-      turn: matrix == null ? kUpright : [for (final i in const [0, 1, 2, 4, 5, 6, 8, 9, 10]) matrix[i]],
-    );
-  }
+  factory DesignModel.fromJson(Map<String, dynamic> json) => DesignModel(
+        body: BodyRef([for (final step in json['occurrence_path'] as List) step as String], json['body_id'] as String),
+        name: json['name'] as String,
+        fingerprint: json['fingerprint'] as String,
+        modelId: json['model_id'] as String,
+        triangles: (json['triangles'] as num).toInt(),
+        matrix: _placed(json),
+      );
+
+  static List<double> _placed(Map<String, dynamic> json) => json['matrix'] == null ? kUnmoved : _matrix(json['matrix']);
 
   final BodyRef body;
   final String name;
@@ -419,10 +426,12 @@ class DesignModel {
   final String modelId;
   final int triangles;
 
-  /// How the assembly has it turned. The model is turned already.
-  final Turn3 turn;
+  /// Where the assembly has it, as in [BodyState]. The model is turned and moved already.
+  final List<double> matrix;
 
-  DesignLink linkTo(OpenDesign design) => DesignLink(design: design.token, file: design.file, body: body, fingerprint: fingerprint, turn: turn);
+  BodyState get state => (fingerprint: fingerprint, matrix: matrix);
+  JoinedBody get joined => JoinedBody(body: body, name: name, fingerprint: fingerprint, matrix: matrix);
+  DesignLink linkTo(OpenDesign design) => DesignLink(design: design.token, file: design.file, body: body, fingerprint: fingerprint, turn: joined.turn);
 }
 
 /// A solid of a file that the server has made a model of, placed as in the file.
@@ -449,17 +458,21 @@ class FileSolid {
 
 /// [missing] are files that an assembly needs and that were not in it. [leftOut]: how much of it is not among the [solids], for being only a surface or faulty.
 class FileSolids {
-  const FileSolids({required this.solids, this.missing = const [], this.leftOut = 0});
+  const FileSolids({required this.solids, this.missing = const [], this.leftOut = 0, this.pieces = 1});
 
   factory FileSolids.fromJson(Map<String, dynamic> json) => FileSolids(
         solids: [for (final solid in json['solids'] as List) FileSolid.fromJson(solid as Map<String, dynamic>)],
         missing: [for (final name in json['missing'] as List) name as String],
         leftOut: (json['left_out'] as num).toInt(),
+        pieces: (json['pieces'] as num? ?? 1).toInt(),
       );
 
   final List<FileSolid> solids;
   final List<String> missing;
   final int leftOut;
+
+  /// Of solids that were joined: how many pieces they make that do not touch each other.
+  final int pieces;
 }
 
 /// One part of an order: a model and where it stands, 12 numbers, the first three rows of a 4x4 matrix, row by row.
@@ -652,6 +665,13 @@ class SlicerApi {
         (json) => (json as Map<String, dynamic>)['file_id'] as String,
       );
 
+  /// Has the solids of these models, each where it stands, made into one model, and answers an id to ask [file] about. For a server with
+  /// [kJoinFeature], and models it made of solids itself.
+  Future<String> join(List<String> modelIds) async => _read(
+        await _send('POST', _uri('/join'), body: jsonEncode({'models': modelIds}), within: orderTimeout),
+        (json) => (json as Map<String, dynamic>)['file_id'] as String,
+      );
+
   /// What came of it. Null while it waits or is being read.
   Future<FileSolids?> file(String id) async => _read(await _send('GET', _uri('/files/$id')), (json) {
         final now = json as Map<String, dynamic>;
@@ -668,8 +688,9 @@ class SlicerApi {
   /// Makes a model of each of these bodies of [design], as they are now. The server may take a minute over many.
   Future<List<DesignModel>> designModels(OpenDesign design, List<BodyRef> bodies) => _design(design, bodies, DesignModel.fromJson);
 
-  /// Only the fingerprints of these bodies as they are now: no models are made for it.
-  Future<List<String>> designFingerprints(OpenDesign design, List<BodyRef> bodies) => _design(design, bodies, (json) => json['fingerprint'] as String, more: const {'fingerprints_only': true});
+  /// Only how these bodies are now: no models are made for it.
+  Future<List<BodyState>> designStates(OpenDesign design, List<BodyRef> bodies) =>
+      _design(design, bodies, (json) => (fingerprint: json['fingerprint'] as String, matrix: DesignModel._placed(json)), more: const {'fingerprints_only': true});
 
   Future<List<T>> _design<T>(OpenDesign design, List<BodyRef> bodies, T Function(Map<String, dynamic>) read, {Map<String, Object> more = const {}}) async {
     final List<T> made;

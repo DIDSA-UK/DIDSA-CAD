@@ -9,6 +9,9 @@ on:
       - "**"
     paths:
       - "backend/app/slicer/**"
+      - "backend/app/document/slicer_models.py"
+      - "backend/app/document/file_solids.py"
+      - "backend/app/document/solid_joiner.py"
       - "backend/Dockerfile"
       - "backend/install_orca.sh"
       - "client/lib/slicer/**"
@@ -17,6 +20,9 @@ on:
   pull_request:
     paths:
       - "backend/app/slicer/**"
+      - "backend/app/document/slicer_models.py"
+      - "backend/app/document/file_solids.py"
+      - "backend/app/document/solid_joiner.py"
       - "backend/Dockerfile"
       - "backend/install_orca.sh"
       - "client/lib/slicer/**"

@@ -123,7 +123,8 @@ def _to_models(slicer: jobs.Slicer, folder: Path, about: list[dict], meshes: boo
             raise SlicerError("too_large", "These bodies have too much detail to send together. Choose fewer.", "bodies")
         if "error" in done:
             raise SlicerError("slicer_failed", "The server could not turn this design into a model to print.")
-        models = slicer.add_models([folder / f"part{i}.stl" for i in range(len(about))]) if meshes else [None] * len(about)
+        solids = [(folder / f"{one['solid']}.brep", one["matrix"]) for one in about]
+        models = slicer.add_models([folder / f"part{i}.stl" for i in range(len(about))], solids) if meshes else [None] * len(about)
     return [
         {
             **{k: v for k, v in one.items() if k != "solid"},
