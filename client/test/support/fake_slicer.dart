@@ -96,6 +96,12 @@ class FakeSlicer {
   ({String code, String message})? fileError;
   int readsFor = 0;
 
+  /// What was asked to be joined, how many pieces that comes to, and why it cannot be.
+  final List<List<String>> joins = [];
+  int pieces = 1;
+  ({String code, String message})? joinError;
+  final Map<String, Map<String, Object?>> _joined = {};
+
   /// A solid for [fileResult], which the server then has.
   Map<String, Object?> solid(String name, List<double> size, {List<double> at = const [0, 0, 0], bool hidden = false}) => {
         'name': name,
@@ -163,11 +169,29 @@ class FakeSlicer {
       case ('POST', 'files'):
         files.add((kind: request.url.queryParameters['kind']!, bytes: request.bodyBytes));
         return json({'file_id': 'file-${files.length}'});
+      case ('POST', 'join'):
+        final ids = ((jsonDecode(request.body) as Map)['models'] as List).cast<String>();
+        for (final (i, id) in ids.indexed) {
+          if (!knownModels.contains(id)) return refusal('model_expired', message: 'Gone.', field: 'models[$i]', status: 404);
+        }
+        joins.add(ids);
+        // Only put side by side: good enough to see where each of them is.
+        final all = encodeSliceStl(Float32List.fromList([for (final id in ids) ...stlCorners(models[int.parse(id.split('-').last) - 1])]));
+        _joined['join-${joins.length}'] = {
+          'solids': [
+            {'name': '', 'hidden': false, 'model_id': _keep(all), 'triangles': (all.length - 84) ~/ 50, 'size_mm': [1, 1, 1], 'closed': true},
+          ],
+          'missing': <String>[],
+          'left_out': 0,
+          'pieces': pieces,
+        };
+        return json({'file_id': 'join-${joins.length}'});
       case ('GET', 'files'):
         final asked = _asked[parts[1]] = (_asked[parts[1]] ?? 0) + 1;
         if (asked <= readsFor) return json({'state': asked == 1 ? 'queued' : 'running', 'error': null, 'result': null});
-        if (fileError case final e?) return json({'state': 'failed', 'error': {'code': e.code, 'message': e.message, 'field': null}, 'result': null});
-        return json({'state': 'done', 'error': null, 'result': fileResult});
+        final joined = _joined[parts[1]];
+        if (joined == null ? fileError : joinError case final e?) return json({'state': 'failed', 'error': {'code': e.code, 'message': e.message, 'field': null}, 'result': null});
+        return json({'state': 'done', 'error': null, 'result': joined ?? fileResult});
       case ('DELETE', 'files'):
         deleted.add(parts[1]);
         return http.Response('', 204);

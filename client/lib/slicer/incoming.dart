@@ -2,19 +2,20 @@
 library;
 
 import 'design_link.dart';
+import 'place_as.dart';
 import 'slicer_part.dart';
 
 sealed class SlicerIncoming {
   const SlicerIncoming();
 }
 
-/// Bodies of the design open in 3D modelling, each to be a part of its own. [together]: side by side as they are in the design.
+/// Bodies of the design open in 3D modelling, and what is to become of them when there are several.
 class IncomingBodies extends SlicerIncoming {
-  const IncomingBodies(this.design, this.bodies, {this.together = false});
+  const IncomingBodies(this.design, this.bodies, {this.placeAs = PlaceAs.apart});
 
   final OpenDesign design;
   final List<BodyRef> bodies;
-  final bool together;
+  final PlaceAs placeAs;
 }
 
 /// A model file. [pose] is how it was shown; [unit] when that is known.

@@ -62,7 +62,7 @@ class Plate {
   }
 }
 
-typedef PartState = ({PlatePart part, LoadedModel model, DesignLink? source, Placement at, String name, int link, bool kept});
+typedef PartState = ({PlatePart part, LoadedModel model, DesignSource? source, Placement at, String name, int link, bool kept});
 
 PartState _stateOf(PlatePart p) => (part: p, model: p.model, source: p.source, at: p.placement, name: p.name, link: p.link, kept: p.kept);
 

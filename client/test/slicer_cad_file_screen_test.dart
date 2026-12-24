@@ -2,6 +2,7 @@
 import 'dart:io';
 
 import 'package:didsa_cad_client/layout/layout_mode.dart';
+import 'package:didsa_cad_client/slicer/place_as.dart';
 import 'package:didsa_cad_client/slicer/slicer_api.dart';
 import 'package:didsa_cad_client/slicer/slicer_controller.dart';
 import 'package:didsa_cad_client/slicer/slicer_files.dart';
@@ -100,7 +101,7 @@ void main() {
 
     await tap(tester, key('solids-none'));
     expect(tester.widget<FilledButton>(key('solids-ok')).onPressed, isNull);
-    expect(key('solids-together'), findsNothing);
+    expect(key('place-apart'), findsNothing);
     await tap(tester, key('solids-all'));
     expect(find.text('Add 3 parts'), findsOneWidget);
     await tap(tester, key('solid-0'));
@@ -111,7 +112,7 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('kept together, and left', (tester) async {
+  testWidgets('side by side, and left', (tester) async {
     await show(tester);
     await add(tester, 'solids-dialog');
     await tap(tester, key('solids-cancel'));
@@ -119,10 +120,39 @@ void main() {
     expect((slicer.parts.length, slicer.openProblem), (0, null));
 
     await add(tester, 'solids-dialog');
-    await tap(tester, key('solids-together'));
+    await tap(tester, key('place-sideBySide'));
     await tap(tester, key('solids-ok'));
     await pumpUntil(tester, () => slicer.parts.length == 2);
     expect(slicer.parts[1].placement.x - slicer.parts[0].placement.x, closeTo(50, 1e-3));
+    await close(tester);
+  });
+
+  testWidgets('one object: says that nothing in it will move, and is one part', (tester) async {
+    server.features = [...server.features, kJoinFeature];
+    await show(tester);
+    await add(tester, 'solids-dialog');
+    expect(find.textContaining('moving parts will not move'), findsOneWidget);
+    await tap(tester, key('place-oneObject'));
+    expect(find.text('Add as one object'), findsOneWidget);
+    // With one left there is nothing to join.
+    await tap(tester, key('solid-0'));
+    expect(key('place-oneObject'), findsNothing);
+    expect(find.text('Add'), findsOneWidget);
+    await tap(tester, key('solid-0'));
+    await tap(tester, key('solids-ok'));
+    await pumpUntil(tester, () => slicer.parts.isNotEmpty);
+    expect([for (final p in slicer.parts) p.name], ['set']);
+    await close(tester);
+  });
+
+  testWidgets('one object needs a newer server: said, and cannot be chosen', (tester) async {
+    await show(tester);
+    await add(tester, 'solids-dialog');
+    expect(find.text(kJoinNeedsUpdate), findsOneWidget);
+    await tester.tap(key('place-oneObject'), warnIfMissed: false);
+    await tester.pump();
+    expect(find.text('Add 2 parts'), findsOneWidget);
+    await tap(tester, key('solids-cancel'));
     await close(tester);
   });
 
@@ -178,7 +208,7 @@ void main() {
       await show(tester, size: size, text: text);
       await add(tester, 'solids-dialog');
       expect(tester.takeException(), isNull);
-      await tester.scrollUntilVisible(key('solids-together'), 60, scrollable: find.descendant(of: key('solids-dialog'), matching: find.byType(Scrollable)).first);
+      await tester.scrollUntilVisible(key('place-oneObject'), 60, scrollable: find.descendant(of: key('solids-dialog'), matching: find.byType(Scrollable)).first);
       expect(tester.takeException(), isNull);
       await tap(tester, key('solids-cancel'));
       await pumpUntil(tester, () => !slicer.opening);

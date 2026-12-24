@@ -12,6 +12,7 @@ import 'package:didsa_cad_client/slicer/offline/offline_profiles.dart';
 import 'package:didsa_cad_client/slicer/offline/offline_slicer.dart';
 import 'package:didsa_cad_client/slicer/slice_runner.dart' show SliceStopped;
 import 'package:didsa_cad_client/slicer/slicer_api.dart';
+import 'package:didsa_cad_client/slicer/part_placement.dart' show stlPieces;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../slicer_offline_read.dart';
@@ -21,6 +22,26 @@ import 'offline_chromium.dart';
 final bool _on = Platform.environment['DIDSA_LIVE_OFFLINE'] != null;
 
 Matcher fails(String code, [String? field]) => throwsA(isA<SlicerApiException>().having((e) => e.code, 'code', code).having((e) => e.field, 'field', field ?? anything));
+
+/// The area of a closed mesh at a height.
+double _across(List<double> corners, double z) {
+  var area = 0.0;
+  for (var t = 0; t < corners.length; t += 9) {
+    final cut = <(double, double)>[];
+    // Up through the plane, then down: the two in that order go round the solid the same way for every triangle.
+    for (final up in [true, false]) {
+      for (var i = 0; i < 9; i += 3) {
+        final a = t + i, b = t + (i + 3) % 9, za = corners[a + 2] - z, zb = corners[b + 2] - z;
+        if (up ? za < 0 && zb >= 0 : za >= 0 && zb < 0) {
+          final part = za / (za - zb);
+          cut.add((corners[a] + part * (corners[b] - corners[a]), corners[a + 1] + part * (corners[b + 1] - corners[a + 1])));
+        }
+      }
+    }
+    if (cut case [final p, final q]) area += (p.$1 * q.$2 - q.$1 * p.$2) / 2;
+  }
+  return area.abs();
+}
 
 void main() {
   if (!_on) {
@@ -121,6 +142,34 @@ void main() {
       expect(body / shape.volume, closeTo(1, 0.06), reason: name);
     }
   }, timeout: const Timeout(Duration(minutes: 2)));
+
+  // Several solids as one object, as the server joined them (`backend/tests/test_slicer_join.py` has the shapes, and `table` is an assembly of
+  // four parts that touch). Solid all through: too little plastic in a layer is something left hollow, too much is something printed twice.
+  // How many outlines there are at 5 mm tells whether what must be apart is.
+  const joined = {'a-face': 1, 'an-edge-on-a-base': 2, 'overlapping': 1, 'one-inside': 1, 'pin-no-room': 1, 'pin-0.2-of-room': 3, 'table': 1};
+  for (final MapEntry(key: name, value: outlines) in joined.entries) {
+    test('several solids as one object: $name', () async {
+      final model = File('../backend/tests/data/slicer/joined/$name.stl'), corners = stlPieces(model).expand((p) => p).toList();
+      final low = [for (var i = 2; i < corners.length; i += 3) corners[i]].reduce(math.min), high = [for (var i = 2; i < corners.length; i += 3) corners[i]].reduce(math.max);
+      final out = await slice(model, settings: {'infill_percent': 100, 'walls': 1, 'supports': 'off', 'bed_grip': 'off'}, at: [1, 0, 0, 90, 0, 1, 0, 90, 0, 0, 1, -low]);
+      final file = PrintedFile(out.file);
+      expect(file.layers, ((high - low) / 0.2).round());
+      var sum = 0.0, all = 0.0, worst = 0.0;
+      for (var layer = 0; layer < file.layers; layer++) {
+        final wanted = _across(corners, low + layer * 0.2 + 0.1) * 0.2, came = file.mm3(file.on(layer).where((l) => l.type != 'Skirt'));
+        sum += came;
+        all += wanted;
+        worst = math.max(worst, (came / wanted - 1).abs());
+      }
+      final walls = file.on(24).where((l) => l.type == 'Outer wall').toList();
+      final loops = [for (final (i, l) in walls.indexed) if (i == 0 || (l.x0 - walls[i - 1].x1).abs() > 1e-6 || (l.y0 - walls[i - 1].y1).abs() > 1e-6) l].length;
+      // ignore: avoid_print
+      print('$name: ${file.layers} layers, ${(sum / all * 100).toStringAsFixed(1)}% of its volume, a layer is off by at most ${(worst * 100).toStringAsFixed(1)}%, $loops outlines');
+      expect(sum / all, closeTo(1, 0.03));
+      expect(worst, lessThan(0.08));
+      expect(loops, outlines);
+    });
+  }
 
   test('300,000 triangles', () async {
     final shape = dome(40, n: 500, rings: 300);

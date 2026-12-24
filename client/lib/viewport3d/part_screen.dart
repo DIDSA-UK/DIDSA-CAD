@@ -64,7 +64,7 @@ import '../home/home_theme.dart' show pushHomeRoute;
 import '../slicer/design_link.dart';
 import '../slicer/incoming.dart';
 import '../slicer/send_from_design.dart';
-import '../slicer/slicer_api.dart' show kModelFilesFeature, kSendFeature;
+import '../slicer/slicer_api.dart' show kJoinFeature, kModelFilesFeature, kSendFeature;
 import '../slicer/slicer_screen.dart';
 import '../didsa_logo_button.dart';
 import '../gear/bevel_design_screen.dart';
@@ -13960,7 +13960,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final session = SendSession(design, () async {
       final mesh = await _api.getAssemblyMesh(part.id);
       return sendableBodies(mesh, rootName: part.name, names: _selectionBodyNames, hiddenPaths: _hiddenRowPaths());
-    })
+    }, canJoin: _apiFeatureSet?.contains(kJoinFeature) ?? false)
       ..addListener(_onSendChanged);
     setState(() {
       _sending = session;

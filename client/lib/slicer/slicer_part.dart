@@ -159,8 +159,8 @@ class PlatePart {
   /// Another one after Update. Only the controller changes this and the next four.
   LoadedModel model;
 
-  /// The body it is in a design, if it was sent from one.
-  DesignLink? source;
+  /// What it is in a design, if it was sent from one.
+  DesignSource? source;
 
   /// As the user knows it.
   String name;

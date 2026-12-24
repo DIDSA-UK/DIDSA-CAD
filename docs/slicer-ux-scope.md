@@ -47,7 +47,10 @@ It is drawn from the printer's profile, so it is always the real size.
 **STEP, IGES and `.didsa` files (S1)** are read by the server, which makes a model of each solid as finely as **Send to slicer** does. They say their size themselves, so nothing is asked about units. No open design is touched.
 
 - One solid goes straight on the plate. Several are listed with names and sizes; those hidden in the design are not ticked.
-- **Keep together** keeps them side by side as in the file, but each still stands on the plate: heights in an assembly are not kept (printing an assembly in one piece, as it stands, is not built).
+- With two or more ticked, here and in **Send to slicer**, one choice of three (S2):
+  - **Separate parts**, unless another is chosen: each goes where there is room.
+  - **Side by side:** separate parts, as far apart as they are now. Each still stands on the plate, so heights are not kept.
+  - **One object:** "Printed in one piece, as it is put together. Parts that touch will be joined: hinges, wheels and other moving parts will not move." It is one part on the plate, with the assembly's name.
 - An assembly's other files are looked for beside it, in the folders above it, and in the project used last. Those not found are named: choose them, or go on without. Where several differ and nothing says which one is meant, it is asked too, never guessed.
 - The part keeps its mesh, so a saved plate opens and slices without a server. There is no **Update** for it; the list says that **Send to slicer** in 3D modelling keeps that link.
 - Without a server: "STEP, IGES and DIDSA files need a DIDSA server." An older server is asked to be updated first.
@@ -58,6 +61,9 @@ A new part goes into free space without moving the others. If there is none, it 
 
 **When the design changes,** the part shows "Newer version" and **Update** swaps it in place, keeping its position, turn and copies. Being able to do this is the main advantage
 of having the slicer inside the CAD app.
+
+**One object (S2)** sent from 3D modelling shows "Newer version" when any of its bodies has changed, or has moved among the others. **Update** joins it again and swaps the whole. A body that is gone from the design is named first, and Update leaves it out. When all are gone the object stays as it is.
+The whole assembly moved or turned as one is nothing new. An object that is in pieces that do not touch says so, since each piece has to stand on the plate or on supports.
 
 **The plate saves itself** as you go, with everything on it, and appears under **Recent prints**. The Slicer screen opens with the last one, also when there is no server; slicing waits for the server.
 
@@ -163,6 +169,27 @@ not. We use this, and Orca's placement list only for Arrange. **But overlapping 
 - The list has no field for turning a part, so we send the part already turned.
 
 One command with a turned part and `--ensure-on-bed` crashed Orca. We do not need that option, but it shows why it must run as a separate program.
+
+### Several solids as one object (S2, 24 Dec 2026)
+
+Tried before anything was built on it: 23 small assemblies, printed solid all through, with the plastic of every layer measured against the true shape. Solids that share a face, an edge or a part of their volume, one inside another, the same one twice, pins in holes with and without room, balls, and all of it tipped.
+
+| What the slicer is given | OrcaSlicer 2.4.2 | Offline slicer (Kiri:Moto) |
+|---|---|---|
+| The solids' own meshes in one file | Right, all 23 | **Wrong without a word:** a face shared by two left 138 mm² of a layer out, two that overlap were printed twice there, one of two that meet at an edge was lost. Three were refused |
+| Joined by the CAD kernel as it comes | Right | Still leaves areas out where faces are up to 0.0001 mm apart, as mates leave them, and a whole piece where two meet only at an edge |
+| **Joined as we do it** | Right | Right, all 23: at most 1.4 mm² off in a layer |
+
+So the server joins them, for both slicers, and the part keeps that one mesh:
+
+- Solids up to **0.002 mm** apart touch and are joined. More than that stays apart in the mesh, but a gap below about **0.1 mm** is closed by Orca when it slices, and one narrower than a line or so fuses in the plastic anyway.
+- Two pieces that share only an edge are drawn back from it by 0.002 mm each, or the offline slicer loses one.
+- **The result is checked** against the solids it was made of, along thousands of lines: a part left out, or room between a pin and its hole filled in, is refused in words, never sent. A mistake thinner than 0.07 mm would not be seen.
+- **What it costs** on a cloud PC: 3 parts 0.1 s, 27 parts 0.4 s, 102 parts 1.5 s; a gear train of 10 solids 6 s, with 51,000 triangles before and 21,000 after. Up to 240 MB of memory. A Pi was not measured. At most 200 parts and 5 minutes.
+
+An object that stands on one corner, with nothing under it, is refused by Orca as any part is.
+
+**A saved print with one object** opens in an older app as a print with an ordinary part: whole, in its place, and it slices. It has no Update there, and if that app saves the print, the link to the design is lost for good. Tried with the app as it was before S2. Prints saved before S2 open as they did.
 
 **Not tested:** anything on a phone or a Pi, offline arranging, or this layout with a real user. The
 settings are tight on a small phone, so try that early.
