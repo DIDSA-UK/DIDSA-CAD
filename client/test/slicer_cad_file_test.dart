@@ -271,7 +271,7 @@ void main() {
 
     test('a file that cannot be used here lists what can', () async {
       await slicer.start();
-      expect(await why('a.pdf'), contains('STL, OBJ, PLY, glTF, GLB, STEP, IGES or DIDSA'));
+      expect(await why('a.pdf'), contains('STL, OBJ, PLY, glTF or GLB file or, with a DIDSA server, a STEP, IGES or DIDSA file'));
     });
   });
 

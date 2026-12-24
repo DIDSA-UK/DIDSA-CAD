@@ -1128,6 +1128,8 @@ unsent record; the headset's folder of local copies (roadmap); ports 8100, 8200 
 | Would you print the bracket from the offline slicer (F1)? Its settings are our own: PLA at 210 °C and 60, PETG at 235 and 75, 60 mm/s, outside walls 30. Until then everything it makes says "not yet tested on a printer". The owner is on holiday (said 23 Dec 2026) and will test later. | The label stays |
 | Is the layer preview smooth on your phone, with a big print (G2)? Only a PC was measured. | Keep the limits: `kMostLinesShown` and `kMostLinesBelow` in `client/lib/slicer/layer_view.dart` |
 | Which AI answers best (G3)? No real one was asked, because there was no key here. Try **Ask an AI** once with yours: does it answer in the shape asked for, and are its settings sensible? | The app refuses whatever is not in that shape, and says why |
+| Is **Keep together** enough for an assembly file (S1)? It keeps parts side by side as they are in the file, but stands each on the plate. Printing an assembly in one piece, with its heights, would need parts that may touch each other. | Side by side only |
+| Are the limits for STEP, IGES and `.didsa` files fair (S1)? 100 MB, 200 solids, 200 MB of triangles, 5 minutes, half of the server's memory. Nobody has timed a big file on a Pi. | Keep them: `backend/app/slicer/files.py`, and `SLICER_FILE_LIMIT_S` |
 | T: may we try Orca on your phone? It needs you and the phone. | Not started |
 | **Yes, said the owner, 24 Dec 2026:** one lasting key for every phone app built on GitHub (R3). It is prepared: `docs/app-signing.md`. You make the key and give it to GitHub. | Builds are signed as before until then |
 

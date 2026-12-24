@@ -1337,7 +1337,7 @@ class SlicerController extends ChangeNotifier {
     _notify();
     LoadedModel? model;
     try {
-      if (!kSlicerFileTypes.contains(extension)) throw const FormatException('Choose an STL, OBJ, PLY, glTF, GLB, STEP, IGES or DIDSA file.');
+      if (!kSlicerFileTypes.contains(extension)) throw const FormatException('Choose an STL, OBJ, PLY, glTF or GLB file or, with a DIDSA server, a STEP, IGES or DIDSA file.');
       await MeshViewerPreferences.load(); // how many triangles this device can draw
       Future<LoadedModel> load(ModelUnit unit) async => _loader(
             path: path,

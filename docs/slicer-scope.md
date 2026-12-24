@@ -144,7 +144,7 @@ This is an engineer's reading, not legal advice.
 |---|---|---|
 | 3D modelling | **Send to slicer...**, tap the solid bodies, Done | The server slices the chosen bodies directly. It needs a way to mesh only those, finely enough: today's STL export merges every body. Placed assembly parts need the same. |
 | Mesh viewer | **Send to slicer...**, pick the solid if there are several | The viewer thins out large meshes on load (3,000,000 triangles by default). Slice the original file, with the same up-axis and mirror choices. |
-| The tile | Open a file: STL, OBJ, PLY, glTF | 3MF import later. |
+| The tile | Open a file: STL, OBJ, PLY, glTF, GLB; with a server also STEP, IGES and `.didsa` | 3MF import later. |
 
 ### The main screen
 
