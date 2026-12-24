@@ -249,6 +249,8 @@ class ExtrudeFeatureCreate(BaseModel):
     # Meaningful only when `draft_angle` is set: True tapers outward (wider
     # away from the Sketch plane), False inward.
     draft_outward: bool = True
+    # The direction the distances run along; `None` is the Sketch's normal. See `ExtrudeFeature.direction_ref`.
+    direction_ref: "AxisRefSchema | None" = None
 
 
 class ExtrudeFeatureUpdate(BaseModel):
@@ -261,7 +263,7 @@ class ExtrudeFeatureUpdate(BaseModel):
     omitted-vs-empty-list convention - omitted keeps the Feature's current
     selection, an explicit `[]` reverts to "every outer profile".
 
-    `thickness` and `draft_angle` distinguish omitted from an explicit
+    `thickness`, `direction_ref` and `draft_angle` distinguish omitted from an explicit
     `null` (via pydantic's `model_fields_set` - see `app.document.router.
     update_extrude_feature`): omitted keeps the Feature's current value, an
     explicit `null` clears it (turns thin-wall/draft off). Needed since the
@@ -278,6 +280,7 @@ class ExtrudeFeatureUpdate(BaseModel):
     thickness_direction: ThicknessDirection | None = None
     draft_angle: float | None = None
     draft_outward: bool | None = None
+    direction_ref: "AxisRefSchema | None" = None
 
 
 class ExtrudeFeatureResponse(FeatureResponseBase):
@@ -294,6 +297,7 @@ class ExtrudeFeatureResponse(FeatureResponseBase):
     thickness_direction: ThicknessDirection = ThicknessDirection.OUTWARD
     draft_angle: float | None = None
     draft_outward: bool = True
+    direction_ref: "AxisRefSchema | None" = None
     # B1: see SketchFeatureResponse.produces above - always BODY for an
     # ExtrudeFeature today (Boss and Cut alike).
     produces: Produces
@@ -1263,18 +1267,24 @@ class SweepFeatureCreate(BaseModel):
     mode: SweepMode
     target_body_ids: list[str] = []
     profile_refs: list[SketchEntityRefSchema] = []
+    # Thin sweep: `None` is solid; more than 0 otherwise. See `SweepFeature.thickness`.
+    thickness: float | None = None
+    thickness_direction: ThicknessDirection = ThicknessDirection.OUTWARD
 
 
 class SweepFeatureUpdate(BaseModel):
     """Partial update for live-preview re-solves, same omitted-vs-current-
     value convention as `ExtrudeFeatureUpdate`/`RevolveFeatureUpdate` -
     `sketch_feature_id` is never revised, only the path/mode/targets/
-    profile selection of whichever Sketch this Feature already sweeps."""
+    profile selection of whichever Sketch this Feature already sweeps.
+    `thickness`: omitted keeps it, an explicit `null` goes back to solid."""
 
     path_refs: list[SketchOrEdgeRefSchema] | None = None
     mode: SweepMode | None = None
     target_body_ids: list[str] | None = None
     profile_refs: list[SketchEntityRefSchema] | None = None
+    thickness: float | None = None
+    thickness_direction: ThicknessDirection | None = None
 
 
 class SweepFeatureResponse(FeatureResponseBase):
@@ -1286,6 +1296,8 @@ class SweepFeatureResponse(FeatureResponseBase):
     locked: bool
     target_body_ids: list[str] = []
     profile_refs: list[SketchEntityRefSchema] = []
+    thickness: float | None = None
+    thickness_direction: ThicknessDirection = ThicknessDirection.OUTWARD
     # B1: see SketchFeatureResponse.produces above - always BODY for a
     # SweepFeature (Boss and Cut alike, mirroring ExtrudeFeature/
     # RevolveFeature).

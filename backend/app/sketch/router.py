@@ -1795,16 +1795,17 @@ def get_text_preview(sketch_id: str, text_id: str) -> TextPreviewResponse:
 
 def _profile_detection_response(sketch: Sketch) -> ProfileDetectionResponse:
     result = detect_profile(sketch)
+    has_closed_profile = result.status in (ProfileStatus.CLOSED_LOOP, ProfileStatus.MULTIPLE_LOOPS)
+    open_status = detect_open_chain(sketch).status
     return ProfileDetectionResponse(
         status=result.status,
         detail=result.detail,
         profile=_profile_response(result.profile) if result.profile else None,
         branch_point_ids=result.branch_point_ids,
         loops=[_profile_response(loop) for loop in result.loops],
-        open_chain=(
-            result.status not in (ProfileStatus.CLOSED_LOOP, ProfileStatus.MULTIPLE_LOOPS)
-            and detect_open_chain(sketch).status == OpenChainStatus.SINGLE_CHAIN
-        ),
+        open_chain=not has_closed_profile and open_status == OpenChainStatus.SINGLE_CHAIN,
+        open_chain_ignored=has_closed_profile
+        and open_status in (OpenChainStatus.SINGLE_CHAIN, OpenChainStatus.MULTIPLE_CHAINS),
     )
 
 

@@ -143,8 +143,10 @@ from app.document.extrude import (
     coarse_eligible_feature_ids,
     compute_part_bodies,
     compute_part_bodies_coarse,
+    draft_not_supported,
     edge_endpoint_vertex_refs,
     resolve_circular_edge_arc,
+    resolve_extrude,
     resolve_full_circular_edge,
     resolve_full_elliptical_edge,
     resolve_subshape_from_bodies,
@@ -1309,6 +1311,7 @@ def _feature_response_unflagged(part: Part, feature: Feature) -> FeatureResponse
             thickness_direction=feature.thickness_direction,
             draft_angle=feature.draft_angle,
             draft_outward=feature.draft_outward,
+            direction_ref=_axis_ref_to_schema(feature.direction_ref) if feature.direction_ref else None,
             produces=feature.produces,
         )
     if isinstance(feature, SurfaceFeature):
@@ -1428,6 +1431,8 @@ def _feature_response_unflagged(part: Part, feature: Feature) -> FeatureResponse
             locked=part.is_locked(feature.id),
             target_body_ids=feature.target_body_ids,
             profile_refs=[_sketch_entity_ref_to_schema(ref) for ref in feature.profile_refs],
+            thickness=feature.thickness,
+            thickness_direction=feature.thickness_direction,
             produces=feature.produces,
         )
     if isinstance(feature, MirrorFeature):
@@ -2912,20 +2917,31 @@ def _require_closed_sketch_feature(part: Part, sketch_feature_id: str) -> Sketch
     return feature
 
 
-def _require_revolvable_sketch_feature(part: Part, sketch_feature_id: str, *, thin: bool) -> SketchFeature:
-    """`_require_closed_sketch_feature` for a Revolve: a thin one (`thickness` set) may also revolve a Sketch with no closed profile
-    but a single open chain (a cup, bowl or bell wall); a solid one still needs a closed profile. A closed profile always wins."""
+def _is_open_line_sketch(sketch_feature: SketchFeature) -> bool:
+    """No closed profile, but exactly one open chain: what a thin Extrude, Sweep or Revolve makes a wall along."""
+    sketch = get_sketch_or_404(sketch_feature.sketch_id)
+    if detect_profile(sketch).status in (ProfileStatus.CLOSED_LOOP, ProfileStatus.MULTIPLE_LOOPS):
+        return False
+    return detect_open_chain(sketch).status == OpenChainStatus.SINGLE_CHAIN
+
+
+def _require_profile_or_open_line(part: Part, sketch_feature_id: str, *, thin: bool) -> SketchFeature:
+    """`_require_closed_sketch_feature` for Extrude, Sweep and Revolve: a thin one (`thickness` set) may also use a Sketch with no closed
+    profile but a single open chain; a solid one still needs a closed profile. A closed profile always wins."""
     feature = part.get_feature(sketch_feature_id)
-    if thin and isinstance(feature, SketchFeature):
-        sketch = get_sketch_or_404(feature.sketch_id)
-        if detect_profile(sketch).status not in (ProfileStatus.CLOSED_LOOP, ProfileStatus.MULTIPLE_LOOPS):
-            if detect_open_chain(sketch).status == OpenChainStatus.SINGLE_CHAIN:
-                return feature
+    if isinstance(feature, SketchFeature) and _is_open_line_sketch(feature):
+        if thin:
+            return feature
+        status = detect_profile(get_sketch_or_404(feature.sketch_id)).status
+        raise HTTPException(
+            status_code=400,
+            detail=f"Sketch does not contain a closed profile (status: {status.value}). It has an open line: turn Thin on to make a wall of it",
+        )
     return _require_closed_sketch_feature(part, sketch_feature_id)
 
 
-def _validate_thin_revolve_thickness(thickness: float | None) -> None:
-    """A thin Revolve's `thickness`, when set, is a magnitude: > 0 (its side is `thickness_direction`, never the sign)."""
+def _validate_thin_wall_thickness(thickness: float | None) -> None:
+    """A thin Revolve's or Sweep's `thickness`, or that of a wall along an open line, when set, is a magnitude: > 0 (its side is `thickness_direction`, never the sign)."""
     if thickness is not None and not thickness > 0:
         raise HTTPException(status_code=400, detail="thickness must be greater than 0")
 
@@ -2957,7 +2973,9 @@ def _validate_profile_refs(sketch_feature: SketchFeature, profile_refs: list[Ske
     return select_profiles(candidates, profile_refs)
 
 
-def _validate_draft_payload(draft_angle: float | None, thickness: float | None, profile_count: int) -> None:
+def _validate_draft_payload(
+    draft_angle: float | None, thickness: float | None, profile_count: int, direction_ref: AxisRef | None = None
+) -> None:
     """Extrude draft (v1): a no-op when `draft_angle` is None (no draft).
     Otherwise:
 
@@ -2975,7 +2993,9 @@ def _validate_draft_payload(draft_angle: float | None, thickness: float | None, 
       detected one when it's empty) - 422. A MultiProfile draft is left out
       of v1's scope; `app.document.extrude._solid_for_extrude_feature`
       re-checks this at resolve time in case the Sketch later drifts into
-      several loops."""
+      several loops.
+    - Not with a direction (docs/extrude-scope.md, P3) - 422
+      `draft_not_supported`."""
     if draft_angle is None:
         return
     if not 0 < draft_angle < 90:
@@ -2991,6 +3011,8 @@ def _validate_draft_payload(draft_angle: float | None, thickness: float | None, 
             detail="Extrude draft requires a single profile - this Extrude selects "
             f"{profile_count} profiles",
         )
+    if direction_ref is not None:
+        raise draft_not_supported("direction")
 
 
 def _validate_surface_payload(
@@ -7013,19 +7035,40 @@ def convert_sketch_entities(part_id: str, feature_id: str, payload: ConvertSketc
     return ConvertSketchResponse(items=items, skipped=skipped)
 
 
+def _validate_extrude_shape(
+    sketch_feature: SketchFeature,
+    is_open_wall: bool,
+    profile_refs: list[SketchEntityRef],
+    thickness: float | None,
+    draft_angle: float | None,
+    direction_ref: AxisRef | None,
+) -> None:
+    """The checks Extrude's create and update share. `profile_refs` is for closed profiles only: a wall along an open line ignores it, as a
+    thin Revolve does."""
+    if is_open_wall:
+        _validate_thin_wall_thickness(thickness)
+        profile_count = 1
+    else:
+        profile_count = len(_validate_profile_refs(sketch_feature, profile_refs))
+        _validate_thickness_nonzero(thickness)
+    if direction_ref is not None:
+        _validate_axis_ref(direction_ref, "direction_ref", direction_only=True)
+    _validate_draft_payload(draft_angle, thickness, profile_count, direction_ref)
+
+
 @router.post(
     "/parts/{part_id}/extrude-features", response_model=ExtrudeFeatureResponse, status_code=201
 )
 @takes_insert_before
 def create_extrude_feature(part_id: str, payload: ExtrudeFeatureCreate) -> ExtrudeFeatureResponse:
     part = get_part_or_404(part_id)
-    sketch_feature = _require_closed_sketch_feature(part, payload.sketch_feature_id)
+    sketch_feature = _require_profile_or_open_line(part, payload.sketch_feature_id, thin=payload.thickness is not None)
+    is_open_wall = _is_open_line_sketch(sketch_feature)
     _validate_extrude_distances(payload.start_distance, payload.end_distance)
     _validate_target_body_ids(part, payload.extrude_type == ExtrudeType.CUT, payload.target_body_ids)
     profile_refs = [_sketch_entity_ref_to_domain(ref) for ref in payload.profile_refs]
-    selected_profiles = _validate_profile_refs(sketch_feature, profile_refs)
-    _validate_thickness_nonzero(payload.thickness)
-    _validate_draft_payload(payload.draft_angle, payload.thickness, len(selected_profiles))
+    direction_ref = _axis_ref_to_domain(payload.direction_ref) if payload.direction_ref else None
+    _validate_extrude_shape(sketch_feature, is_open_wall, profile_refs, payload.thickness, payload.draft_angle, direction_ref)
     feature = ExtrudeFeature(
         id=str(uuid.uuid4()),
         sketch_feature_id=payload.sketch_feature_id,
@@ -7038,7 +7081,10 @@ def create_extrude_feature(part_id: str, payload: ExtrudeFeatureCreate) -> Extru
         thickness_direction=payload.thickness_direction,
         draft_angle=payload.draft_angle,
         draft_outward=payload.draft_outward,
+        direction_ref=direction_ref,
     )
+    if is_open_wall or direction_ref is not None:
+        resolve_extrude(part, feature)  # raises when it cannot be built; a plain Extrude is saved without building, as before
     part.add_feature(feature)
     return _feature_response(part, feature)
 
@@ -7084,19 +7130,36 @@ def update_extrude_feature(
         if payload.profile_refs is not None
         else feature.profile_refs
     )
-    sketch_feature = _require_closed_sketch_feature(part, feature.sketch_feature_id)
-    selected_profiles = _validate_profile_refs(sketch_feature, new_profile_refs)
-    # `thickness`/`draft_angle`: omitted keeps the current value, an
+    # `thickness`/`direction_ref`/`draft_angle`: omitted keeps the current value, an
     # explicit `null` clears it - see `ExtrudeFeatureUpdate`'s own docstring.
     fields_set = payload.model_fields_set
     new_thickness = payload.thickness if "thickness" in fields_set else feature.thickness
-    _validate_thickness_nonzero(new_thickness)
+    sketch_feature = _require_profile_or_open_line(part, feature.sketch_feature_id, thin=new_thickness is not None)
+    is_open_wall = _is_open_line_sketch(sketch_feature)
+    new_direction_ref = feature.direction_ref
+    if "direction_ref" in fields_set:
+        new_direction_ref = _axis_ref_to_domain(payload.direction_ref) if payload.direction_ref else None
     new_thickness_direction = (
         payload.thickness_direction if payload.thickness_direction is not None else feature.thickness_direction
     )
     new_draft_angle = payload.draft_angle if "draft_angle" in fields_set else feature.draft_angle
     new_draft_outward = payload.draft_outward if payload.draft_outward is not None else feature.draft_outward
-    _validate_draft_payload(new_draft_angle, new_thickness, len(selected_profiles))
+    _validate_extrude_shape(sketch_feature, is_open_wall, new_profile_refs, new_thickness, new_draft_angle, new_direction_ref)
+    if is_open_wall or new_direction_ref is not None:
+        candidate = dataclasses.replace(
+            feature,
+            extrude_type=new_extrude_type,
+            start_distance=new_start,
+            end_distance=new_end,
+            target_body_ids=list(new_target_body_ids),
+            profile_refs=new_profile_refs,
+            thickness=new_thickness,
+            thickness_direction=new_thickness_direction,
+            draft_angle=new_draft_angle,
+            draft_outward=new_draft_outward,
+            direction_ref=new_direction_ref,
+        )
+        resolve_extrude(part, candidate)  # raises when it cannot be built, before anything is changed
 
     feature.extrude_type = new_extrude_type
     feature.start_distance = new_start
@@ -7107,6 +7170,7 @@ def update_extrude_feature(
     feature.thickness_direction = new_thickness_direction
     feature.draft_angle = new_draft_angle
     feature.draft_outward = new_draft_outward
+    feature.direction_ref = new_direction_ref
     return _feature_response(part, feature)
 
 
@@ -8527,9 +8591,9 @@ def create_revolve_feature(part_id: str, payload: RevolveFeatureCreate) -> Revol
     `revolve_failed`/`missing_reference` rather than ever persisting an
     unresolvable Revolve."""
     part = get_part_or_404(part_id)
-    _require_revolvable_sketch_feature(part, payload.sketch_feature_id, thin=payload.thickness is not None)
+    _require_profile_or_open_line(part, payload.sketch_feature_id, thin=payload.thickness is not None)
     _validate_revolve_angle(payload.angle)
-    _validate_thin_revolve_thickness(payload.thickness)
+    _validate_thin_wall_thickness(payload.thickness)
     _validate_target_body_ids(part, payload.mode == RevolveMode.CUT, payload.target_body_ids)
     feature = RevolveFeature(
         id=str(uuid.uuid4()),
@@ -8590,9 +8654,9 @@ def update_revolve_feature(
     new_thickness_direction = (
         payload.thickness_direction if payload.thickness_direction is not None else feature.thickness_direction
     )
-    _require_revolvable_sketch_feature(part, feature.sketch_feature_id, thin=new_thickness is not None)
+    _require_profile_or_open_line(part, feature.sketch_feature_id, thin=new_thickness is not None)
     _validate_revolve_angle(new_angle)
-    _validate_thin_revolve_thickness(new_thickness)
+    _validate_thin_wall_thickness(new_thickness)
     _validate_target_body_ids(part, new_mode == RevolveMode.CUT, new_target_body_ids)
 
     candidate = RevolveFeature(
@@ -8632,7 +8696,8 @@ def create_sweep_feature(part_id: str, payload: SweepFeatureCreate) -> SweepFeat
     `invalid_path_ref`/`disconnected_path`/`sweep_failed`/`missing_
     reference` rather than ever persisting an unresolvable Sweep."""
     part = get_part_or_404(part_id)
-    _require_closed_sketch_feature(part, payload.sketch_feature_id)
+    _require_profile_or_open_line(part, payload.sketch_feature_id, thin=payload.thickness is not None)
+    _validate_thin_wall_thickness(payload.thickness)
     path_refs = [_sketch_or_edge_ref_to_domain(ref) for ref in payload.path_refs]
     _validate_sweep_path_refs(path_refs)
     _validate_target_body_ids(part, payload.mode == SweepMode.CUT, payload.target_body_ids)
@@ -8643,6 +8708,8 @@ def create_sweep_feature(part_id: str, payload: SweepFeatureCreate) -> SweepFeat
         mode=payload.mode,
         target_body_ids=list(payload.target_body_ids),
         profile_refs=[_sketch_entity_ref_to_domain(ref) for ref in payload.profile_refs],
+        thickness=payload.thickness,
+        thickness_direction=payload.thickness_direction,
     )
     # profile_refs' own validity (invalid_profile_ref) is checked as part of
     # this same resolve - resolve_sweep_from_bodies calls select_profiles
@@ -8686,6 +8753,14 @@ def update_sweep_feature(part_id: str, feature_id: str, payload: SweepFeatureUpd
         if payload.profile_refs is not None
         else feature.profile_refs
     )
+    # `thickness`: omitted keeps the current value, an explicit null goes back to a solid sweep (Extrude's convention).
+    new_thickness = payload.thickness if "thickness" in payload.model_fields_set else feature.thickness
+    new_thickness_direction = (
+        payload.thickness_direction if payload.thickness_direction is not None else feature.thickness_direction
+    )
+    _validate_thin_wall_thickness(new_thickness)
+    if "thickness" in payload.model_fields_set:  # any other update never checked the Sketch, and still does not
+        _require_profile_or_open_line(part, feature.sketch_feature_id, thin=new_thickness is not None)
     _validate_sweep_path_refs(new_path_refs)
     _validate_target_body_ids(part, new_mode == SweepMode.CUT, new_target_body_ids)
 
@@ -8696,6 +8771,8 @@ def update_sweep_feature(part_id: str, feature_id: str, payload: SweepFeatureUpd
         mode=new_mode,
         target_body_ids=list(new_target_body_ids),
         profile_refs=new_profile_refs,
+        thickness=new_thickness,
+        thickness_direction=new_thickness_direction,
     )
     resolve_sweep(part, candidate)  # raises on an unresolvable reference
 
@@ -8703,6 +8780,8 @@ def update_sweep_feature(part_id: str, feature_id: str, payload: SweepFeatureUpd
     feature.mode = candidate.mode
     feature.target_body_ids = candidate.target_body_ids
     feature.profile_refs = candidate.profile_refs
+    feature.thickness = candidate.thickness
+    feature.thickness_direction = candidate.thickness_direction
     return _feature_response(part, feature)
 
 
