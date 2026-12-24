@@ -7042,14 +7042,14 @@ def convert_sketch_entities(part_id: str, feature_id: str, payload: ConvertSketc
 
 
 def _extrude_warnings(part: Part, feature: ExtrudeFeature) -> list[str]:
-    """Why the last rebuild left this Extrude out, if it did. A plain solid Extrude is answered from the last rebuild without making a new
-    one, so that saving it stays as quick as it was."""
-    if feature.thickness is not None or feature.direction_ref is not None or feature.end_type != ExtrudeEnd.DISTANCE:
+    """Why the last rebuild left this Extrude out, if it did. A plain solid Extrude that had nothing to say is answered without a new rebuild,
+    so that saving it stays as quick as it was. When a later Feature fails the rebuild, what this one said still stands: it may be why."""
+    is_plain = feature.thickness is None and feature.direction_ref is None and feature.end_type == ExtrudeEnd.DISTANCE
+    if not is_plain or cached_feature_warnings(part, feature.id):
         try:
             compute_part_bodies(part)
         except Exception:  # noqa: BLE001 - a warning read must never fail the Extrude's own response
-            logger.warning("ExtrudeFeature %s could not be resolved for its response", feature.id)
-            return []
+            logger.warning("Part %s could not be rebuilt for the response of ExtrudeFeature %s", part.id, feature.id)
     return cached_feature_warnings(part, feature.id)
 
 

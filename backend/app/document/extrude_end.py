@@ -40,6 +40,8 @@ _SAME_PLACE = 1e-4
 _LEANS_BACK = 1e-3
 _MAX_RAYS = 60
 _NORMALS_PER_SIDE = 16
+# How far a cross-section may go to a carried-on curved surface, in sizes of the two and the way between them: a slant of 89 degrees.
+_LONGEST_WAY = 60
 
 
 class UpToFaceMisses(Exception):
@@ -84,8 +86,7 @@ def _longer_faces(face: TopoDS_Face, reach: float) -> Iterator[tuple[TopoDS_Face
     around = (surface.FirstUParameter(), surface.LastUParameter())
     turn = (0.0, 2 * math.pi)
     if kind == GeomAbs_Plane:
-        middle = _middle(face)
-        plane = gp_Pln(middle, surface.Plane().Axis().Direction())
+        plane = gp_Pln(_on_plane(surface.Plane(), _middle(face)), surface.Plane().Axis().Direction())
         yield BRepBuilderAPI_MakeFace(plane, -reach, reach, -reach, reach).Face(), False
     elif kind == GeomAbs_Cylinder:
         along = (surface.FirstVParameter() - reach, surface.LastVParameter() + reach)
@@ -109,6 +110,22 @@ def _middle(face: TopoDS_Face) -> gp_Pnt:
     corners = _corners(face)
     low, high = corners[0], corners[-1]
     return gp_Pnt((low.X() + high.X()) / 2, (low.Y() + high.Y()) / 2, (low.Z() + high.Z()) / 2)
+
+
+def _on_plane(plane: gp_Pln, point: gp_Pnt) -> gp_Pnt:
+    """The place on `plane` straight above or below `point`: the middle of a tilted face's box need not lie on the face's plane."""
+    normal = gp_Vec(plane.Axis().Direction())
+    return point.Translated(normal.Multiplied(-gp_Vec(plane.Location(), point).Dot(normal)))
+
+
+def _way_to_plane(section: TopoDS_Face, travel: gp_Dir, plane: gp_Pln) -> float:
+    """How far the whole cross-section must go to be past `plane`: far, when it runs along it at a small angle. 0 when it never is."""
+    normal = gp_Vec(plane.Axis().Direction())
+    lean = gp_Vec(travel).Dot(normal)
+    if abs(lean) < _LEANS_BACK:
+        return 0.0
+    furthest = max(gp_Vec(corner, plane.Location()).Dot(normal) / lean for corner in _corners(section))
+    return furthest + _size(section) + _MARGIN if furthest > 0 else 0.0
 
 
 def _points_in(section: TopoDS_Face) -> list[gp_Pnt]:
@@ -154,17 +171,13 @@ def _is_met_where_picked(
     return bool(pairs) and all(first is not None and abs(mine - first) < 10 * _SAME_PLACE for mine, first in pairs)
 
 
-def _folds_back(solid: TopoDS_Shape, section: TopoDS_Face, travel: gp_Dir) -> bool:
-    """True when some part of `solid`, other than the cross-section it stands on, faces back along the travel."""
+def _folds_back(faces: list[TopoDS_Face], travel: gp_Dir) -> bool:
+    """True when some part of `faces`, a solid's without those it stands on, faces back along the travel."""
     backwards = gp_Vec(travel).Reversed()
-    for face in _faces(solid):
+    for face in faces:
         surface = BRepAdaptor_Surface(face)
         if surface.GetType() == GeomAbs_Plane:
             spots = [(surface.FirstUParameter(), surface.FirstVParameter())]
-            if abs(surface.Plane().Distance(_middle(section))) < _SAME_PLACE and surface.Plane().Axis().Direction().IsParallel(
-                BRepAdaptor_Surface(section).Plane().Axis().Direction(), 1e-6
-            ):
-                continue
         else:
             u0, u1, v0, v1 = breptools.UVBounds(face)
             inside = BRepTopAdaptor_FClass2d(face, 1e-7)
@@ -219,7 +232,8 @@ def _kept_piece(section: TopoDS_Face, travel: gp_Dir, length: float, tool: TopoD
         return None
     if any(face.Orientation() not in (TopAbs_FORWARD, TopAbs_REVERSED) for face in faces):
         return None  # the tool ends inside the piece
-    if not BRepCheck_Analyzer(solid).IsValid() or _folds_back(solid, section, travel):
+    others = [face for face in faces if not any(face.IsSame(near_face) for near_face in near_faces)]
+    if not BRepCheck_Analyzer(solid).IsValid() or _folds_back(others, travel):
         return None
     return solid
 
@@ -227,11 +241,15 @@ def _kept_piece(section: TopoDS_Face, travel: gp_Dir, length: float, tool: TopoD
 def trim_to_face(section: TopoDS_Face, travel: gp_Dir, target: TopoDS_Face) -> TopoDS_Shape:
     """The solid from the flat cross-section `section` (already where the Extrude starts) along `travel` to `target`."""
     size = _size(section) + _size(target) + _middle(section).Distance(_middle(target)) + _MARGIN
-    length = 4 * size
-    solid = _kept_piece(section, travel, length, target)
+    # Nothing on the face itself is farther than this. A surface that is carried on can be met much later, along a shallow direction.
+    solid = _kept_piece(section, travel, 4 * size, target)
     if solid is not None:
         return solid
-    for longer, has_other_sides in _longer_faces(target, 8 * size):
+    surface = BRepAdaptor_Surface(target)
+    length = _way_to_plane(section, travel, surface.Plane()) if surface.GetType() == GeomAbs_Plane else _LONGEST_WAY * size
+    if length <= 0:
+        raise UpToFaceMisses
+    for longer, has_other_sides in _longer_faces(target, 2 * (size + length)):
         if has_other_sides and not _is_met_where_picked(longer, target, section, travel, length):
             continue
         solid = _kept_piece(section, travel, length, longer)

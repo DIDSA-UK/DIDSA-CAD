@@ -41,7 +41,7 @@ from OCC.Core.TopTools import TopTools_IndexedMapOfShape, TopTools_ListOfShape
 from app.document import body_cache, reference_history
 from app.document.extrude_end import UpToFaceMisses, far_distance, trim_to_face
 from app.document.reference_history import ReShapeHistory
-from app.document.graph import CycleError, base_feature_id, build_feature_graph, excluded_feature_ids_after, topological_order
+from app.document.graph import CycleError, base_feature_id, build_feature_graph, topological_order
 from app.document.shell_ops import thicken_capped_solid_to_solid, thicken_shell_to_solid
 from app.document.plane_geometry import (
     resolve_planar_ellipse,
@@ -1919,9 +1919,11 @@ def resolve_feature_tool_shape_as_it_ran(
     """`resolve_feature_tool_shape` for an already-persisted Feature, resolved against the Part exactly as it stood right before that
     Feature ran (every Feature from it on excluded, as well as `excluded_feature_ids`), not against some later state of the Bodies:
     the tool shape re-derives the Feature's own upstream references (its Sketch's anchor Plane's `face_ref`, say), and a raw face index
-    resolved against a Body the Feature itself has already cut can name a different face (see `excluded_feature_ids_after`). The one
+    resolved against a Body the Feature itself has already cut can name a different face (see `graph.excluded_feature_ids_after`). The one
     place this snapshot is taken, for Pattern's and Mirror's tool Features and for which Feature made a face (`face_owner.py`)."""
-    tool_excluded = excluded_feature_ids | {feature_id} | excluded_feature_ids_after(part, feature_id)
+    order = topological_order(build_feature_graph(part))  # not the list's: an Extrude may be edited to use a Body made after it
+    not_yet_run = order[order.index(feature_id) :] if feature_id in order else ()
+    tool_excluded = excluded_feature_ids | {feature_id} | frozenset(not_yet_run)
     tool_bodies = compute_part_bodies(part, tool_excluded)
     return resolve_feature_tool_shape(part, tool_bodies, feature_id, tool_excluded)
 

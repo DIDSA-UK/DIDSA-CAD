@@ -9,16 +9,18 @@ from pathlib import Path
 
 import pytest
 from OCC.Core.BRepAdaptor import BRepAdaptor_Surface
+from OCC.Core.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon, BRepBuilderAPI_Transform
 from OCC.Core.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCone, BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakeSphere, BRepPrimAPI_MakeTorus
 from OCC.Core.BRepAlgoAPI import BRepAlgoAPI_Cut
 from OCC.Core.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_Sphere, GeomAbs_Torus
-from OCC.Core.gp import gp_Ax2, gp_Dir, gp_Pnt
+from OCC.Core.gp import gp_Ax1, gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf
 from OCC.Core.STEPControl import STEPControl_AsIs, STEPControl_Writer
 from OCC.Core.TopAbs import TopAbs_FACE
 from OCC.Core.TopExp import topexp
 from OCC.Core.TopoDS import topods
 from OCC.Core.TopTools import TopTools_IndexedMapOfShape
 
+from app.document.extrude_end import UpToFaceMisses, trim_to_face
 from tests.wall_helpers import (
     assert_good,
     bodies,
@@ -200,6 +202,20 @@ def test_a_pattern_and_a_mirror_repeat_a_through_all_cut():
     assert volume(only_body(part_id)) == pytest.approx((3200 - 200) * 70)
 
 
+def test_the_copies_of_a_cut_see_a_target_made_after_it():
+    part_id = new_part()
+    base = block(part_id, -40, 40)
+    made = ok(cut(part_id, [base], rect(-35, -25, -5, 5)))
+    body = {
+        "source_body_ids": [], "pattern_type": "rectangular", "direction_1": {"fixed_axis": "x"}, "count_1": 3, "spacing_1": 20.0,
+        "merge": "fuse_into_one", "tool_feature_id": made["id"],
+    }
+    ok(client.post(f"/document/parts/{part_id}/pattern-features", json=body))
+    later = block(part_id, -40, 40, z0=30.0, z1=90.0)
+    ok(patch_extrude(part_id, made, target_body_ids=[later["id"]]), 200)
+    assert volume(bodies(part_id)[later["id"]]) == pytest.approx((3200 - 300) * 60)
+
+
 # --- up to a face
 
 
@@ -316,6 +332,53 @@ def test_two_profiles_are_trimmed_one_by_one_and_one_that_misses_refuses_both():
     assert len(mesh(part_id)) == 2  # the rod, and the picked profile alone: the first Extrude, which takes every profile, is left out
 
 
+def flat(*corners) -> object:
+    outline = BRepBuilderAPI_MakePolygon()
+    for corner in corners:
+        outline.Add(gp_Pnt(*corner))
+    outline.Close()
+    return BRepBuilderAPI_MakeFace(outline.Wire()).Face()
+
+
+@pytest.mark.parametrize("size, start", [(60, 0), (12, 48)])
+def test_a_corner_face_tilted_every_way_is_carried_on_in_its_own_plane(size, start):
+    """The plane x + y + z = 60: over a square round the origin its mean height is 60, whichever triangle of it was picked."""
+    across = 60 - size  # a small triangle of it, away from the square
+    corner = flat((size, 0, across), (0, size, across), (0, 0, 60)) if size == 60 else flat((across, 0, 12), (across, 12, 0), (60, 0, 0))
+    square = flat(*[(x, y, 0) for x, y in SQUARE])
+    solid = trim_to_face(square, gp_Dir(0, 0, 1), corner)
+    assert volume(solid) == pytest.approx(6000)
+    assert_good(solid)
+
+
+def test_a_lopsided_profile_on_a_sketch_tilted_every_way():
+    ell = flat((0, 0, 0), (30, 0, 0), (30, 5, 0), (5, 5, 0), (5, 20, 0), (0, 20, 0))
+    end = flat((-90, -90, 50), (90, -90, 50), (90, 90, 50), (-90, 90, 50))
+    turn = gp_Trsf()
+    turn.SetRotation(gp_Ax1(gp_Pnt(3, 4, 5), gp_Dir(1, 2, 0.5)), math.radians(37))
+    ell, end = (topods.Face(BRepBuilderAPI_Transform(face, turn, True).Shape()) for face in (ell, end))
+    solid = trim_to_face(ell, gp_Dir(0, 0, 1).Transformed(turn), end)
+    assert volume(solid) == pytest.approx((150 + 75) * 50)
+    assert_good(solid)
+
+
+@pytest.mark.parametrize("degrees", [0, 78, 80, 85, 88.9])
+def test_a_plane_is_reached_along_a_shallow_direction_and_when_it_is_steep(degrees):
+    square = flat(*[(x, y, 0) for x, y in SQUARE])
+    a = math.radians(degrees)
+    solid = trim_to_face(square, gp_Dir(math.sin(a), 0, math.cos(a)), flat((-1, -1, 100), (1, -1, 100), (0, 1, 100)))
+    assert volume(solid) == pytest.approx(100 * 100)
+    steep = flat((-100, -1, 0), (-100, 1, 0), (-100 + math.cos(a), 0, math.sin(a)))
+    assert volume(trim_to_face(square, gp_Dir(0, 0, 1), steep)) == pytest.approx(100 * 100 * math.tan(a)) if degrees else True
+
+
+def test_a_plane_along_the_travel_or_behind_is_never_met():
+    square = flat(*[(x, y, 0) for x, y in SQUARE])
+    for end in (flat((20, -1, 0), (20, 1, 0), (20, 0, 5)), flat((-1, -1, -3), (1, -1, -3), (0, 1, -3))):
+        with pytest.raises(UpToFaceMisses):
+            trim_to_face(square, gp_Dir(0, 0, 1), end)
+
+
 # --- what goes together
 
 
@@ -415,6 +478,49 @@ def test_a_profile_moved_off_its_end_face_is_left_out_with_a_warning_until_it_is
     ]
     move(5)
     assert feature(part_id, made["id"])["warnings"] == [] and len(mesh(part_id)) == 2
+
+
+def _on_a_side_of(part_id: str, extrude: dict) -> dict:
+    """An Extrude from a sketch on a Create Plane on one of the side faces of `extrude`: it cannot be made when that one is left out."""
+    side = next(
+        index
+        for index, face in enumerate(faces(bodies(part_id)[extrude["id"]]))
+        if BRepAdaptor_Surface(face).GetType() == GeomAbs_Plane and abs(BRepAdaptor_Surface(face).Plane().Axis().Direction().X()) > 0.99
+    )
+    ref = {"face_ref": {"body_id": extrude["id"], "shape_type": "face", "index": side}}
+    plane = ok(client.post(f"/document/parts/{part_id}/create-plane-features", json={"plane_type": "offset_face", "face_refs": [ref], "offset": 0.0}))
+    on_it = new_sketch(part_id, None, plane_feature_id=plane["id"])
+    chain(on_it, rect(0, 2, 0, 2), closed=True)
+    return ok(post_extrude(part_id, on_it))
+
+
+def test_the_warning_goes_when_the_extrude_is_repaired_and_stays_when_it_breaks_what_follows():
+    part_id = new_part()
+    end = face_of_kind(part_id, rod(part_id), GeomAbs_Cylinder)
+    sketch = new_sketch(part_id)
+    corners = [point(sketch, *p) for p in SQUARE]
+    for a, b in zip(corners, corners[1:] + corners[:1]):
+        line(sketch, a, b)
+    made = ok(post_extrude(part_id, sketch, **up_to(end)))
+
+    def move(y: float) -> None:
+        for corner, x in ((corners[2], 5), (corners[3], -5)):
+            ok(client.patch(f"/sketch/sketches/{sketch['sketch_id']}/points/{corner}", json={"x": x, "y": y}), 200)
+
+    move(25)
+    assert feature(part_id, made["id"])["warnings"]
+    assert ok(patch_extrude(part_id, made, end_type="distance"), 200)["warnings"] == []
+    assert feature(part_id, made["id"])["warnings"] == []
+
+    move(5)
+    ok(patch_extrude(part_id, made, **up_to(end)), 200)
+    _on_a_side_of(part_id, made)
+    move(25)
+    assert client.get(f"/document/parts/{part_id}/mesh").status_code == 422  # the plane has lost its face
+    assert feature(part_id, made["id"])["warnings"][0].startswith("up_to_face_misses: ")
+    move(5)
+    assert len(mesh(part_id)) == 3
+    assert feature(part_id, made["id"])["warnings"] == []
 
 
 def test_inserted_earlier_in_the_tree_it_sees_only_what_is_before_it():
