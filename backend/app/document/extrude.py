@@ -7,6 +7,7 @@ publicly (Profile, detect_profile, Sketch.points/entities) - mirrors the
 brief's "Knows nothing about Sketch internals" requirement for Extrude.
 """
 
+import copy
 import logging
 import math
 
@@ -38,7 +39,7 @@ from OCC.Core.TopTools import TopTools_IndexedMapOfShape, TopTools_ListOfShape
 
 from app.document import body_cache, reference_history
 from app.document.reference_history import ReShapeHistory
-from app.document.graph import base_feature_id, build_feature_graph, excluded_feature_ids_after, topological_order
+from app.document.graph import CycleError, base_feature_id, build_feature_graph, excluded_feature_ids_after, topological_order
 from app.document.shell_ops import thicken_capped_solid_to_solid, thicken_shell_to_solid
 from app.document.plane_geometry import (
     resolve_planar_ellipse,
@@ -114,7 +115,7 @@ from app.sketch.models import (
     Spline,
     TextEntity,
 )
-from app.sketch.profile import Profile, ProfileStatus, detect_profile
+from app.sketch.profile import OpenChainStatus, Profile, ProfileStatus, detect_open_chain, detect_profile
 from app.sketch.store import get_sketch_or_404, resolve_sketch_entity
 from app.sketch.text_geometry import text_contour_wire
 
@@ -738,14 +739,110 @@ def cached_feature_edge_provenance(part: Part, feature_id: str) -> dict[str, dic
     return _feature_edge_provenance_cache.get(part.id, {}).get(feature_id)
 
 
-def _thin_extrude_failed(feature_id: str) -> HTTPException:
+def _thin_extrude_failed(feature_id: str, reason: str | None = None) -> HTTPException:
     """A structurally-valid thin Extrude (a real profile, a nonzero
     thickness) that OCCT nonetheless couldn't thicken into a solid -
     mirrors `app.document.loft._loft_failed`'s own "resolvable parameters,
-    unresolvable geometry" distinction."""
-    return HTTPException(
-        status_code=422, detail={"type": "thin_extrude_failed", "feature_id": feature_id}
-    )
+    unresolvable geometry" distinction. `reason` (`too_thick`, `overlaps`,
+    `offset_failed`) for the walls `thin_profile` builds: an open line, or a
+    direction."""
+    detail = {"type": "thin_extrude_failed", "feature_id": feature_id}
+    if reason is not None:
+        detail["reason"] = reason
+    return HTTPException(status_code=422, detail=detail)
+
+
+class _DirectionUnresolved(HTTPException):
+    """An Extrude's `direction_ref` that no longer resolves: the same answer to a create or an update as the error it wraps, but a rebuild
+    can tell it from the `missing_reference` of the Sketch's own plane, which must fail the whole request."""
+
+
+def draft_not_supported(with_: str) -> HTTPException:
+    return HTTPException(status_code=422, detail={"type": "draft_not_supported", "with": with_})
+
+
+# A direction closer to the Sketch plane than this gives no usable solid.
+_MIN_DIRECTION_ANGLE = math.radians(1.0)
+
+
+def _extrude_direction(
+    part: Part,
+    feature: ExtrudeFeature,
+    basis: ResolvedPlane,
+    bodies_so_far: dict[str, TopoDS_Shape],
+    excluded_feature_ids: frozenset[str],
+) -> gp_Dir:
+    """The unit direction the distances run along: the Sketch's normal, or `direction_ref`, turned round when it points against it."""
+    from app.document.origin_refs import axis_ref_direction
+
+    normal = basis_normal(basis)
+    if feature.direction_ref is None:
+        return normal
+    try:
+        direction = axis_ref_direction(part, bodies_so_far, feature.direction_ref, excluded_feature_ids)
+    except HTTPException as error:
+        raise _DirectionUnresolved(status_code=error.status_code, detail=error.detail) from None
+    along_normal = direction.Dot(normal)
+    if abs(along_normal) < math.sin(_MIN_DIRECTION_ANGLE):
+        raise HTTPException(status_code=422, detail={"type": "direction_in_sketch_plane"})
+    return direction if along_normal > 0 else direction.Reversed()
+
+
+def _prism_of_section(section: TopoDS_Shape, feature: ExtrudeFeature, direction: gp_Dir) -> TopoDS_Shape:
+    """A wall's cross-section, lying in the Sketch plane, between the feature's two distances along `direction`."""
+    along = gp_Vec(direction)
+    start = gp_Trsf()
+    start.SetTranslation(along.Multiplied(feature.start_distance))
+    moved = BRepBuilderAPI_Transform(section, start, True).Shape()
+    return BRepPrimAPI_MakePrism(moved, along.Multiplied(feature.end_distance - feature.start_distance)).Shape()
+
+
+def _closed_wall_prisms(
+    sketch: Sketch, profiles: list[Profile], feature: ExtrudeFeature, basis: ResolvedPlane, direction: gp_Dir
+) -> TopoDS_Shape:
+    """A closed thin Extrude along a direction: the wall is measured in the Sketch (P5), so it is its flat cross-section, pushed. Every
+    selected profile gets a wall, and so does each of its holes. Walls that touch each other are refused."""
+    from app.document.thin_profile import ThinProfileError, refuse_touching_sections
+    from app.document.wall_profile import closed_wall_section
+
+    thickness, side = feature.thickness, feature.thickness_direction
+    sections = []
+    try:
+        for profile in profiles:
+            sections.append(closed_wall_section(sketch, profile, basis, thickness, side))
+            sections += [closed_wall_section(sketch, hole, basis, thickness, side, is_hole=True) for hole in profile.inner_loops]
+        refuse_touching_sections(sections)
+    except ThinProfileError as error:
+        raise _thin_extrude_failed(feature.id, error.reason) from None
+    return _one_or_compound([_prism_of_section(section, feature, direction) for section in sections])
+
+
+def _open_wall_prism(
+    sketch: Sketch, unexpanded: Sketch, feature: ExtrudeFeature, basis: ResolvedPlane, direction: gp_Dir
+) -> TopoDS_Shape | None:
+    """A thin Extrude of a Sketch with no closed profile: the wall along its one open chain, or None when there is not exactly one."""
+    from app.document.thin_profile import ThinProfileError
+    from app.document.wall_profile import open_wall_section
+
+    found = detect_open_chain(unexpanded)
+    if found.status != OpenChainStatus.SINGLE_CHAIN:
+        return None
+    try:
+        section = open_wall_section(sketch, found.chain, basis, feature.thickness, feature.thickness_direction)
+    except ThinProfileError as error:
+        raise _thin_extrude_failed(feature.id, error.reason) from None
+    return _prism_of_section(section, feature, direction)
+
+
+def _one_or_compound(solids: list[TopoDS_Shape]) -> TopoDS_Shape:
+    if len(solids) == 1:
+        return solids[0]
+    builder = BRep_Builder()
+    compound = TopoDS_Compound()
+    builder.MakeCompound(compound)
+    for solid in solids:
+        builder.Add(compound, solid)
+    return compound
 
 
 def _thin_wall_solid_for_direction(
@@ -943,10 +1040,10 @@ def _drafted_prism_for_face(
 
 
 def _prism_for_profile(
-    sketch: Sketch, profile: Profile, feature: ExtrudeFeature, basis: ResolvedPlane
+    sketch: Sketch, profile: Profile, feature: ExtrudeFeature, basis: ResolvedPlane, along: gp_Dir
 ) -> tuple[TopoDS_Shape, dict[str, dict[str, EdgeProvenanceEntry]] | None]:
-    """One profile's face, moved to `feature.start_distance` along the
-    Sketch plane's normal and swept the remaining span to
+    """One profile's face, moved to `feature.start_distance` along `along`
+    (the Sketch plane's normal, or `feature.direction_ref`'s direction) and swept the remaining span to
     `feature.end_distance` - the single-profile half of what used to be
     `_solid_for_extrude_feature` before C2 split it out so it can be
     called once per sub-profile of a MultiProfile. Also returns (Workstream
@@ -954,8 +1051,7 @@ def _prism_for_profile(
     resolved - the caller (`_solid_for_extrude_feature`) decides whether
     it's actually safe to record (only the single-profile, no-target
     case)."""
-    normal = basis_normal(basis)
-    direction = gp_Vec(normal.X(), normal.Y(), normal.Z())
+    direction = gp_Vec(along.X(), along.Y(), along.Z())
 
     # start_distance/end_distance are both signed offsets along `direction`
     # from the sketch plane - the solid spans literally from one to the
@@ -1150,7 +1246,7 @@ def _solid_for_extrude_feature(
     part_bodies` call, which would recurse forever."""
     from app.document.create_plane import resolve_sketch_basis
 
-    sketch = get_sketch_or_404(sketch_feature.sketch_id)
+    sketch = unexpanded = get_sketch_or_404(sketch_feature.sketch_id)
     result = detect_profile(sketch)
     # Sketcher-roadmap Phase 7 (2D Pattern/Mirror): `detect_profile` already
     # expanded its own local `sketch` to resolve pattern/mirror instances'
@@ -1163,6 +1259,14 @@ def _solid_for_extrude_feature(
     # no-op for every pre-Phase-7 sketch.
     sketch = sketch.expand_pattern_and_mirror_instances()
     if result.status not in EXTRUDABLE_STATUSES:
+        if feature.thickness is not None:
+            # docs/extrude-scope.md: a wall along the Sketch's one open chain.
+            basis = resolve_sketch_basis(part, sketch_feature, bodies_so_far, excluded_feature_ids)
+            wall = _open_wall_prism(
+                sketch, unexpanded, feature, basis, _extrude_direction(part, feature, basis, bodies_so_far, excluded_feature_ids)
+            )
+            if wall is not None:
+                return wall
         logger.warning(
             "Skipping ExtrudeFeature %s: sketch %s has no closed profile (status=%s)",
             feature.id,
@@ -1180,7 +1284,13 @@ def _solid_for_extrude_feature(
     profiles = select_profiles(candidates, feature.profile_refs)
     if feature.draft_angle is not None and len(profiles) > 1:
         raise _draft_multi_profile(feature.id)
-    prism_results = [_prism_for_profile(sketch, profile, feature, basis) for profile in profiles]
+    along = _extrude_direction(part, feature, basis, bodies_so_far, excluded_feature_ids)
+    if feature.direction_ref is not None:
+        if feature.draft_angle is not None:
+            raise draft_not_supported("direction")
+        if feature.thickness is not None:
+            return _closed_wall_prisms(sketch, profiles, feature, basis, along)
+    prism_results = [_prism_for_profile(sketch, profile, feature, basis, along) for profile in profiles]
     solids = [shape for shape, _provenance in prism_results]
 
     if len(solids) == 1:
@@ -1200,12 +1310,30 @@ def _solid_for_extrude_feature(
             _record_feature_edge_provenance(part, feature.id, provenance, excluded_feature_ids)
         return solids[0]
 
-    builder = BRep_Builder()
-    compound = TopoDS_Compound()
-    builder.MakeCompound(compound)
-    for solid in solids:
-        builder.Add(compound, solid)
-    return compound
+    return _one_or_compound(solids)
+
+
+def resolve_extrude(part: Part, feature: ExtrudeFeature) -> TopoDS_Shape | None:
+    """Builds `feature`'s tool shape for the router, to refuse a wall or a direction that cannot be built before saving it (a plain Extrude is
+    still saved without building). For an update `feature` is the candidate, and it is built on the bodies a rebuild would have at its
+    turn: without itself and without what comes after it, which may stand on it or have changed the edge its direction follows. A
+    direction taken from something that depends on this very Extrude is refused: no order could rebuild the Part."""
+    sketch_feature = part.get_feature(feature.sketch_feature_id)
+    if not isinstance(sketch_feature, SketchFeature):
+        raise HTTPException(status_code=400, detail="sketch_feature_id does not refer to a SketchFeature in this Part")
+    if part.get_feature(feature.id) is None:
+        return _solid_for_extrude_feature(feature, sketch_feature, part, compute_part_bodies(part), frozenset({feature.id}))
+    edited = copy.copy(part)
+    edited.features = [feature if f.id == feature.id else f for f in part.features]
+    try:
+        order = topological_order(build_feature_graph(edited))
+    except CycleError:
+        raise HTTPException(
+            status_code=422, detail={"type": "invalid_direction_ref", "reason": "depends_on_this_feature"}
+        ) from None
+    not_yet_run = frozenset(order[order.index(feature.id) :])
+    bodies = compute_part_bodies(part, not_yet_run)
+    return _solid_for_extrude_feature(feature, sketch_feature, part, bodies, not_yet_run)
 
 
 def _explode_solids(shape: TopoDS_Shape) -> list[TopoDS_Shape]:
@@ -2719,6 +2847,7 @@ def _apply_feature_to_bodies_impl(
                 "invalid_path_ref",
                 "disconnected_path",
                 "sweep_failed",
+                "thin_sweep_failed",
                 "invalid_profile_ref",
             ):
                 raise
@@ -2973,7 +3102,17 @@ def _apply_feature_to_bodies_impl(
         # before profile_refs existed; only `invalid_profile_ref`
         # itself is a "this Extrude specifically has stale data"
         # failure worth swallowing).
-        if not isinstance(exc.detail, dict) or exc.detail.get("type") != "invalid_profile_ref":
+        #
+        # docs/extrude-scope.md: likewise a wall along an open line, or
+        # along a direction, that a later edit made impossible (a `reason`
+        # is only on those), and a direction whose edge or face is lost.
+        detail = exc.detail if isinstance(exc.detail, dict) else {}
+        own_failure = (
+            detail.get("type") in ("invalid_profile_ref", "direction_in_sketch_plane", "draft_not_supported")
+            or (detail.get("type") == "thin_extrude_failed" and "reason" in detail)
+            or isinstance(exc, _DirectionUnresolved)
+        )
+        if not own_failure:
             raise
         logger.warning("Skipping ExtrudeFeature %s: could not be resolved", feature.id)
         return

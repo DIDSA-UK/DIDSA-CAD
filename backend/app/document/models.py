@@ -213,6 +213,10 @@ class ExtrudeFeature(Feature):
     # before this field existed keeps its current wall side unchanged).
     thickness_direction: ThicknessDirection = ThicknessDirection.OUTWARD
 
+    # The direction the distances run along (docs/extrude-scope.md): `None` is the Sketch's normal. Turned round when it points against
+    # the normal (P4); a wall's thickness is then measured in the Sketch (P5). Not with draft (P3).
+    direction_ref: "AxisRef | None" = None
+
     # Extrude draft: `None` (default) is the ordinary straight-walled prism,
     # completely unchanged. Set (degrees, strictly inside (0, 90) - see
     # `app.document.router._validate_draft_payload`), every lateral face of
@@ -1005,6 +1009,11 @@ class SweepFeature(Feature):
     # exactly - which outer profile(s) of the backing Sketch to sweep,
     # empty meaning every one currently detected.
     profile_refs: list[SketchEntityRef] = field(default_factory=list)
+
+    # Thin sweep (docs/extrude-scope.md): `None` is solid. Set (> 0), the wall along the profile's outer wire is swept, or along the
+    # Sketch's single open chain when it has no closed profile. The side is `ExtrudeFeature.thickness_direction`'s.
+    thickness: float | None = None
+    thickness_direction: ThicknessDirection = ThicknessDirection.OUTWARD
 
     @property
     def type(self) -> str:
