@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../api/document_api_client.dart' show AxisRefDto;
 import 'resizable_tool_panel.dart';
 import 'svg_icon.dart';
 import 'keyboard_shortcuts.dart';
 import 'thin_wall_controls.dart';
+import 'tool_notice.dart';
 
 export 'thin_wall_controls.dart' show ThicknessDirection;
 
@@ -19,6 +21,84 @@ enum ExtrudeType {
 
   static ExtrudeType fromApiValue(String value) => ExtrudeType.values
       .firstWhere((t) => t.apiValue == value, orElse: () => ExtrudeType.boss);
+}
+
+/// Where an Extrude ends (`end_type`).
+enum ExtrudeEnd {
+  distance('distance'),
+  throughAll('through_all'),
+  upToFace('up_to_face');
+
+  final String apiValue;
+  const ExtrudeEnd(this.apiValue);
+
+  static ExtrudeEnd fromApiValue(String value) =>
+      ExtrudeEnd.values.firstWhere((e) => e.apiValue == value, orElse: () => ExtrudeEnd.distance);
+}
+
+/// Which way Through all and Up to face go (`end_side`): along the sketch's normal (or the direction), against it, or, for Through all,
+/// both.
+enum ExtrudeSide {
+  positive,
+  negative,
+  both;
+
+  String get apiValue => name;
+
+  static ExtrudeSide fromApiValue(String value) =>
+      ExtrudeSide.values.firstWhere((s) => s.apiValue == value, orElse: () => ExtrudeSide.positive);
+}
+
+/// Everything [ExtrudePanel] is a form for. The target bodies and the face to stop at are not here: they are picked in the viewport, and
+/// [PartScreen] keeps them.
+@immutable
+class ExtrudeValues {
+  final ExtrudeType type;
+  final double start;
+
+  /// Always past [start]. Where it ends for [ExtrudeEnd.distance]; for the other ends only what going back to a distance brings back.
+  final double end;
+
+  /// `null`: solid.
+  final double? thickness;
+  final ThicknessDirection thicknessDirection;
+
+  /// `null`: no draft.
+  final double? draftAngle;
+  final bool draftOutward;
+  final ExtrudeEnd endType;
+
+  /// Means nothing for [ExtrudeEnd.distance].
+  final ExtrudeSide endSide;
+
+  /// `null`: along the sketch's normal.
+  final AxisRefDto? direction;
+
+  const ExtrudeValues({
+    this.type = ExtrudeType.boss,
+    this.start = 0.0,
+    this.end = 10.0,
+    this.thickness,
+    this.thicknessDirection = ThicknessDirection.outward,
+    this.draftAngle,
+    this.draftOutward = true,
+    this.endType = ExtrudeEnd.distance,
+    this.endSide = ExtrudeSide.positive,
+    this.direction,
+  });
+
+  ExtrudeValues withEndSide(ExtrudeSide side) => ExtrudeValues(
+        type: type,
+        start: start,
+        end: end,
+        thickness: thickness,
+        thicknessDirection: thicknessDirection,
+        draftAngle: draftAngle,
+        draftOutward: draftOutward,
+        endType: endType,
+        endSide: side,
+        direction: direction,
+      );
 }
 
 /// The bottom-sheet-style panel [PartScreen] opens via the long-press
@@ -82,12 +162,37 @@ class ExtrudePanel extends StatefulWidget {
   /// Drives Cut's "requires 1+" rule below.
   final int targetBodyCount;
 
-  /// [draftAngle] is `null` whenever the Draft toggle is off, or its Angle
-  /// field doesn't currently hold a value strictly inside (0, 90) - Confirm
-  /// is disabled in that second case, mirroring [thickness]'s own
-  /// "null while invalid" convention.
-  final void Function(ExtrudeType type, double startDistance, double endDistance,
-      double? thickness, ThicknessDirection thicknessDirection, double? draftAngle, bool draftOutward) onChanged;
+  final ExtrudeEnd initialEndType;
+
+  /// Also read after the panel is open: [PartScreen] turns it to the side a newly picked face is on.
+  final ExtrudeSide endSide;
+
+  /// One the panel cannot make itself (an edge, a line, a face's axis: the VR app can) stays on offer as it is.
+  final AxisRefDto? initialDirection;
+
+  /// Whether the server can end an Extrude at something other than a distance, and run it along a direction. Nothing is shown for what it
+  /// cannot do.
+  final bool offersEnds;
+  final bool offersDirection;
+
+  /// The Sketch has no closed shape but one open line, so Thin is on for good. Can turn true while the panel is open.
+  final bool openProfile;
+
+  /// The Sketch has an open line beside its closed shape, which is not used.
+  final bool openLineIgnored;
+
+  /// What was picked to stop at, in words; null while nothing is.
+  final String? endSummary;
+
+  /// A tap in the viewport picks the face to stop at, not a body.
+  final bool endPicking;
+  final ValueChanged<bool>? onEndPickingChanged;
+
+  /// The backend's warnings, in words (it had to leave this Extrude out of the Part).
+  final List<String> notices;
+
+  /// Not called while a field holds something that cannot be built, so that the preview does not turn into something else meanwhile.
+  final ValueChanged<ExtrudeValues> onChanged;
   final VoidCallback onConfirm;
   final VoidCallback onCancel;
 
@@ -102,6 +207,17 @@ class ExtrudePanel extends StatefulWidget {
     this.initialThicknessDirection = ThicknessDirection.outward,
     this.initialDraftAngle,
     this.initialDraftOutward = true,
+    this.initialEndType = ExtrudeEnd.distance,
+    this.endSide = ExtrudeSide.positive,
+    this.initialDirection,
+    this.offersEnds = false,
+    this.offersDirection = false,
+    this.openProfile = false,
+    this.openLineIgnored = false,
+    this.endSummary,
+    this.endPicking = false,
+    this.onEndPickingChanged,
+    this.notices = const [],
     required this.targetBodyCount,
     required this.onChanged,
     required this.onConfirm,
@@ -129,28 +245,50 @@ class _ExtrudePanelState extends State<ExtrudePanel> {
   late bool _draftOutward;
 
   static const double _defaultDraftAngle = 5;
+  static const double _defaultOpenWallThickness = 2;
+  static const double _defaultDepth = 10;
 
-  /// The depth implied by the current start/end fields - `null` once they
-  /// no longer parse as numbers, so [build] can fall back to not showing a
-  /// value rather than a stale one. Mirrors the backend's own validation
-  /// (end_distance must exceed start_distance - see
-  /// app.document.router._validate_extrude_distances) so the user sees why
-  /// a Confirm/preview update would be rejected before they even try it,
-  /// rather than only finding out from a rejected request.
-  double? _depth;
+  /// One depth, half of it each way; [_depthController] is then the only distance shown. Only with [ExtrudeEnd.distance].
+  late bool _symmetric;
+  late final TextEditingController _depthController;
+
+  late ExtrudeEnd _endType;
+  late ExtrudeSide _endSide;
+
+  /// The side of the picked face, kept while the Extrude ends at something else.
+  ExtrudeSide? _faceSide;
+
+  /// The start that the fields shown for a distance were worked out from, and what they were then: put back if they are still that.
+  ({double start, ExtrudeSide side, (double, double) fields})? _leftForDistance;
+
+  /// The depth to go back to when [_endType] becomes a distance again.
+  late double _depthWhenNotShown;
+
+  late AxisRefDto? _direction;
+
+  /// The direction it opened with, if that is one the menu does not have: on offer for as long as the panel is open.
+  late final AxisRefDto? _otherDirection;
 
   @override
   void initState() {
     super.initState();
+    final depth = widget.initialEndDistance - widget.initialStartDistance;
     _type = widget.initialType;
     _startController = TextEditingController(
         text: _formatDistance(widget.initialStartDistance));
     _endController =
         TextEditingController(text: _formatDistance(widget.initialEndDistance));
-    _depth = widget.initialEndDistance - widget.initialStartDistance;
+    _endType = widget.initialEndType;
+    // A distance has its side in its own signs.
+    _endSide = _endType == ExtrudeEnd.distance ? ExtrudeSide.positive : widget.endSide;
+    _symmetric = _endType == ExtrudeEnd.distance && depth > 0 && widget.initialStartDistance == -widget.initialEndDistance;
+    _depthController = TextEditingController(text: _formatDistance(depth));
+    _depthWhenNotShown = depth > 0 ? depth : _defaultDepth;
+    _direction = widget.initialDirection;
+    _otherDirection = _direction?.fixedAxis == null ? _direction : null;
     _isThin = widget.initialThickness != null;
-    _thicknessController = TextEditingController(
-        text: widget.initialThickness == null ? '' : _formatDistance(widget.initialThickness!));
+    final thickness = widget.initialThickness ?? (widget.openProfile ? _defaultOpenWallThickness : null);
+    _thicknessController = TextEditingController(text: thickness == null ? '' : _formatDistance(thickness));
     _thicknessDirection = widget.initialThicknessDirection;
     _hasDraft = widget.initialDraftAngle != null;
     _draftAngleController =
@@ -160,18 +298,29 @@ class _ExtrudePanelState extends State<ExtrudePanel> {
     // until the user actually edits a field - onChanged was only ever wired
     // to the TextField/SegmentedButton callbacks, never fired for the
     // initial values this panel opens with.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        widget.onChanged(_type, widget.initialStartDistance, widget.initialEndDistance,
-            widget.initialThickness, _thicknessDirection, _draftAngle, _draftOutward);
-      }
-    });
+    _reportAfterBuild();
+  }
+
+  void _reportAfterBuild() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _report();
+      });
+
+  @override
+  void didUpdateWidget(ExtrudePanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.endSide != oldWidget.endSide) _endSide = widget.endSide;
+    if (widget.openProfile && !oldWidget.openProfile) {
+      _hasDraft = false;
+      if (_thickness == null) _thicknessController.text = _formatDistance(_defaultOpenWallThickness);
+      _reportAfterBuild();
+    }
   }
 
   @override
   void dispose() {
     _startController.dispose();
     _endController.dispose();
+    _depthController.dispose();
     _thicknessController.dispose();
     _draftAngleController.dispose();
     super.dispose();
@@ -181,15 +330,34 @@ class _ExtrudePanelState extends State<ExtrudePanel> {
       ? value.toStringAsFixed(0)
       : value.toString();
 
-  /// Confirm is disabled for an invalid depth (pre-existing rule) or, new in
-  /// Prompt A4, for a Cut with nothing picked yet - Boss has no such
-  /// requirement, 0 selected is exactly how a Boss starts a brand-new Body.
-  /// The current thin-wall thickness, or `null` when [_isThin] is off or
-  /// the field doesn't parse as a nonzero number yet.
+  /// Where it starts and ends as the fields stand, or null when they are not numbers.
+  (double, double)? get _distances {
+    if (_endType == ExtrudeEnd.distance && _symmetric) {
+      final depth = double.tryParse(_depthController.text);
+      return depth == null ? null : (-depth / 2, depth / 2);
+    }
+    final start = double.tryParse(_startController.text);
+    if (_endType == ExtrudeEnd.distance) {
+      final end = double.tryParse(_endController.text);
+      return start == null || end == null ? null : (start, end);
+    }
+    // Both ways through everything starts nowhere: its field is not shown, so it cannot be wrong.
+    final from = start ?? (_endSide == ExtrudeSide.both ? 0.0 : null);
+    return from == null ? null : (from, from + _depthWhenNotShown);
+  }
+
+  bool get _distancesValid => switch (_distances) { null => false, (final start, final end) => end > start };
+
+  bool get _wall => _isThin || widget.openProfile;
+
+  /// The current thin-wall thickness, or `null` when there is no wall or
+  /// the field doesn't hold a usable number yet. A wall along an open line
+  /// takes its side from [_thicknessDirection] alone, never from the sign.
   double? get _thickness {
-    if (!_isThin) return null;
+    if (!_wall) return null;
     final value = double.tryParse(_thicknessController.text);
-    return (value == null || value == 0) ? null : value;
+    if (value == null || value == 0 || (widget.openProfile && value < 0)) return null;
+    return value;
   }
 
   /// Feature 5: the Draft field's angle when [_hasDraft] is on and it
@@ -202,30 +370,139 @@ class _ExtrudePanelState extends State<ExtrudePanel> {
     return (value == null || value <= 0 || value >= 90) ? null : value;
   }
 
+  /// Why Draft cannot be turned on now, or null (`docs/extrude-scope.md` P3: typed distances along the sketch normal only).
+  String? get _draftBlockedReason {
+    if (_wall) return 'Not available with thin extrude';
+    if (_endType != ExtrudeEnd.distance) return 'Only with typed distances';
+    if (_direction != null) return 'Not available with a direction';
+    return null;
+  }
+
+  /// Confirm is disabled for invalid fields, for a Cut with nothing picked
+  /// yet (Prompt A4; Boss has no such requirement, 0 selected is exactly how
+  /// a Boss starts a brand-new Body), and for Up to face with no face.
   bool get _canConfirm =>
-      _depth != null &&
-      _depth! > 0 &&
+      _distancesValid &&
       !(_type == ExtrudeType.cut && widget.targetBodyCount == 0) &&
-      (!_isThin || _thickness != null) &&
+      !(_endType == ExtrudeEnd.upToFace && widget.endSummary == null) &&
+      (!_wall || _thickness != null) &&
       (!_hasDraft || _draftAngle != null);
 
   void _emitChange() {
-    final start = double.tryParse(_startController.text);
-    final end = double.tryParse(_endController.text);
-    setState(
-        () => _depth = (start != null && end != null) ? end - start : null);
-    if (start == null || end == null) return;
+    setState(() {});
+    _report();
+  }
+
+  void _report() {
+    final distances = _distances;
+    if (distances == null) return;
     // While the Draft field holds an invalid angle, don't fire a preview
     // update at all (Confirm is disabled) - otherwise the preview would
-    // silently flip back to an undrafted extrude mid-typing.
+    // silently flip back to an undrafted extrude mid-typing. Likewise an
+    // open line with no usable thickness: there is no solid to show.
     if (_hasDraft && _draftAngle == null) return;
-    widget.onChanged(_type, start, end, _thickness, _thicknessDirection, _draftAngle, _draftOutward);
+    if (widget.openProfile && _thickness == null) return;
+    widget.onChanged(ExtrudeValues(
+      type: _type,
+      start: distances.$1,
+      end: distances.$2,
+      thickness: _thickness,
+      thicknessDirection: _thicknessDirection,
+      draftAngle: _draftAngle,
+      draftOutward: _draftOutward,
+      endType: _endType,
+      endSide: _endSide,
+      direction: _direction,
+    ));
   }
 
   void _onTypeChanged(ExtrudeType type) {
-    setState(() => _type = type);
+    _type = type;
+    if (type == ExtrudeType.boss && _endType == ExtrudeEnd.throughAll) _setEndType(ExtrudeEnd.distance);
     _emitChange();
   }
+
+  /// Keeps what was typed: an Extrude that ran backwards (-10 to 0) goes on backwards from where it started, and going back to a distance
+  /// gives the same depth on the same side.
+  void _setEndType(ExtrudeEnd next) {
+    final was = _endType;
+    if (was == ExtrudeEnd.upToFace) _faceSide = _endSide;
+    if (was == ExtrudeEnd.distance && next != ExtrudeEnd.distance) {
+      final (start, end) = _distancesValid ? _distances! : (0.0, _depthWhenNotShown);
+      _depthWhenNotShown = end - start;
+      final left = _leftForDistance;
+      if (left != null && !_symmetric && left.fields == (start, end)) {
+        _endSide = left.side;
+        _startController.text = _formatDistance(left.start);
+      } else {
+        final backwards = !_symmetric && start + end < 0;
+        _endSide = backwards ? ExtrudeSide.negative : ExtrudeSide.positive;
+        _startController.text = _formatDistance(_symmetric ? 0 : (backwards ? end : start));
+      }
+      _symmetric = false;
+    } else if (was != ExtrudeEnd.distance && next == ExtrudeEnd.distance) {
+      final start = double.tryParse(_startController.text) ?? 0;
+      final backwards = _endSide == ExtrudeSide.negative;
+      _startController.text = _formatDistance(backwards ? start - _depthWhenNotShown : start);
+      _endController.text = _formatDistance(backwards ? start : start + _depthWhenNotShown);
+      _leftForDistance = (
+        start: start,
+        side: backwards ? ExtrudeSide.negative : ExtrudeSide.positive,
+        fields: (double.parse(_startController.text), double.parse(_endController.text)),
+      );
+      _endSide = ExtrudeSide.positive;
+    }
+    if (next == ExtrudeEnd.upToFace) {
+      if (widget.endSummary != null && _faceSide != null) {
+        _endSide = _faceSide!;
+      } else if (_endSide == ExtrudeSide.both) {
+        _endSide = ExtrudeSide.positive;
+      }
+    }
+    _endType = next;
+  }
+
+  void _onEndTypeChanged(ExtrudeEnd next) {
+    _setEndType(next);
+    _emitChange();
+    if (next != ExtrudeEnd.upToFace) {
+      if (widget.endPicking) widget.onEndPickingChanged?.call(false);
+    } else if (widget.endSummary == null) {
+      widget.onEndPickingChanged?.call(true);
+    }
+  }
+
+  void _onBothWaysToggled(bool value) {
+    _endSide = value ? ExtrudeSide.both : ExtrudeSide.positive;
+    _emitChange();
+  }
+
+  void _onSymmetricToggled(bool value) {
+    final distances = _distances;
+    if (value) {
+      final depth = distances == null ? 0.0 : distances.$2 - distances.$1;
+      _depthController.text = _formatDistance(depth > 0 ? depth : _defaultDepth);
+    } else if (distances != null) {
+      _startController.text = _formatDistance(distances.$1);
+      _endController.text = _formatDistance(distances.$2);
+    }
+    _symmetric = value;
+    _emitChange();
+  }
+
+  void _onRunAlongChanged(String? axis) {
+    _direction = switch (axis) {
+      null => null,
+      _keptDirection => _otherDirection,
+      _ => AxisRefDto.fixed(axis),
+    };
+    _emitChange();
+  }
+
+  /// The menu entry of [_otherDirection].
+  static const String _keptDirection = 'kept';
+
+  static String? _directionItem(AxisRefDto? direction) => direction == null ? null : direction.fixedAxis ?? _keptDirection;
 
   void _onThinToggled(bool value) {
     setState(() => _isThin = value);
@@ -257,7 +534,14 @@ class _ExtrudePanelState extends State<ExtrudePanel> {
   /// [_canConfirm]/the backend both enforce; swapping first keeps
   /// `end > start` automatically (it held before negation, so it still
   /// holds after negating and swapping the pair).
+  ///
+  /// With another end than a distance it turns [_endSide] round; the start stays where it is.
   void _flipDirection() {
+    if (_endType != ExtrudeEnd.distance) {
+      _endSide = _endSide == ExtrudeSide.negative ? ExtrudeSide.positive : ExtrudeSide.negative;
+      _emitChange();
+      return;
+    }
     final start = double.tryParse(_startController.text);
     final end = double.tryParse(_endController.text);
     if (start == null || end == null) return;
@@ -266,8 +550,142 @@ class _ExtrudePanelState extends State<ExtrudePanel> {
     _emitChange();
   }
 
+  List<Widget> _endTypeChoice() => [
+        SegmentedButton<ExtrudeEnd>(
+          key: const ValueKey('extrude-end-type'),
+          showSelectedIcon: false,
+          segments: [
+            const ButtonSegment(value: ExtrudeEnd.distance, label: Text('Distance')),
+            if (_type == ExtrudeType.cut)
+              ButtonSegment(value: ExtrudeEnd.throughAll, label: const Text('Through all'), enabled: !_hasDraft),
+            ButtonSegment(value: ExtrudeEnd.upToFace, label: const Text('Up to face'), enabled: !_hasDraft),
+          ],
+          selected: {_endType},
+          onSelectionChanged: (selection) => _onEndTypeChanged(selection.first),
+        ),
+        const SizedBox(height: 8),
+      ];
+
+  Widget _distanceField(TextEditingController controller, String label) => TextField(
+        controller: controller,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+        decoration: InputDecoration(labelText: label),
+        onChanged: (_) => _emitChange(),
+      );
+
+  List<Widget> _distanceFields(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    if (_endType != ExtrudeEnd.distance) {
+      final bothWays = _endSide == ExtrudeSide.both;
+      return [
+        if (!bothWays) _distanceField(_startController, 'Start distance'),
+        if (!bothWays && _distances == null)
+          Text('Enter a number for the start', style: TextStyle(color: scheme.error, fontSize: 12)),
+        if (_endType == ExtrudeEnd.throughAll)
+          CheckboxListTile(
+            key: const ValueKey('extrude-both-ways'),
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            title: const Text('Both ways'),
+            value: bothWays,
+            onChanged: (value) => _onBothWaysToggled(value ?? false),
+          )
+        else
+          _endFaceRow(scheme),
+      ];
+    }
+    final distances = _distances;
+    final depth = distances == null ? null : distances.$2 - distances.$1;
+    return [
+      if (_symmetric)
+        _distanceField(_depthController, 'Depth')
+      else
+        Row(
+          children: [
+            Expanded(child: _distanceField(_startController, 'Start distance')),
+            const SizedBox(width: 12),
+            Expanded(child: _distanceField(_endController, 'End distance')),
+          ],
+        ),
+      const SizedBox(height: 8),
+      Text(
+        depth == null
+            ? (_symmetric ? 'Enter a valid number for the depth' : 'Enter valid numbers for both distances')
+            : depth > 0
+                ? (_symmetric ? '${_formatDistance(depth / 2)} each way' : 'Depth: ${_formatDistance(depth)}')
+                : (_symmetric ? 'Depth must be greater than 0' : 'End distance must be greater than start distance'),
+        style: TextStyle(color: depth == null || depth <= 0 ? scheme.error : scheme.onSurfaceVariant, fontSize: 12),
+      ),
+      CheckboxListTile(
+        key: const ValueKey('extrude-symmetric'),
+        contentPadding: EdgeInsets.zero,
+        controlAffinity: ListTileControlAffinity.leading,
+        title: const Text('Symmetric'),
+        value: _symmetric,
+        onChanged: (value) => _onSymmetricToggled(value ?? false),
+      ),
+    ];
+  }
+
+  /// What it stops at, and what a tap in the viewport picks right now: that, or a body.
+  Widget _endFaceRow(ColorScheme scheme) {
+    final summary = widget.endSummary;
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(summary == null ? 'No face picked' : 'Stops at $summary', key: const ValueKey('extrude-end-summary')),
+                Text(
+                  widget.endPicking ? 'A tap picks the face or plane to stop at, not a body' : 'A tap picks a body',
+                  key: const ValueKey('extrude-end-tap-hint'),
+                  style: TextStyle(color: widget.endPicking ? scheme.primary : scheme.onSurfaceVariant, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+          TextButton(
+            key: const ValueKey('extrude-end-pick'),
+            onPressed: () => widget.onEndPickingChanged?.call(!widget.endPicking),
+            child: Text(widget.endPicking ? 'Stop picking' : (summary == null ? 'Pick' : 'Change')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _directionRow() {
+    final kept = _otherDirection;
+    return DropdownButtonFormField<String?>(
+      key: const ValueKey('extrude-direction'),
+      isExpanded: true,
+      initialValue: _directionItem(_direction),
+      decoration: InputDecoration(labelText: 'Direction', helperText: _hasDraft ? 'Not available with draft' : null),
+      items: [
+        const DropdownMenuItem(value: null, child: Text('Normal to sketch plane')),
+        const DropdownMenuItem(value: 'x', child: Text('World X')),
+        const DropdownMenuItem(value: 'y', child: Text('World Y')),
+        const DropdownMenuItem(value: 'z', child: Text('World Z')),
+        if (kept != null)
+          DropdownMenuItem(
+            value: _keptDirection,
+            child: Text(kept.edgeRef != null
+                ? 'Along the picked edge'
+                : kept.faceRef != null
+                    ? "Along the picked face's axis"
+                    : 'Along the picked line'),
+          ),
+      ],
+      onChanged: _hasDraft ? null : _onRunAlongChanged,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final draftBlockedReason = _draftBlockedReason;
     return ResizableToolPanel(
       title: widget.title,
       tooltip: widget.tooltip,
@@ -299,53 +717,23 @@ class _ExtrudePanelState extends State<ExtrudePanel> {
               IconButton(
                 tooltip: 'Flip direction',
                 icon: const Icon(Icons.swap_vert),
-                onPressed: _flipDirection,
+                // The same both ways: nothing to turn round.
+                onPressed: _symmetric || _endSide == ExtrudeSide.both ? null : _flipDirection,
               ),
             ],
           ),
           const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _startController,
-                  keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true, signed: true),
-                  decoration:
-                      const InputDecoration(labelText: 'Start distance'),
-                  onChanged: (_) => _emitChange(),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: TextField(
-                  controller: _endController,
-                  keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true, signed: true),
-                  decoration: const InputDecoration(labelText: 'End distance'),
-                  onChanged: (_) => _emitChange(),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            _depth == null
-                ? 'Enter valid numbers for both distances'
-                : _depth! > 0
-                    ? 'Depth: ${_formatDistance(_depth!)}'
-                    : 'End distance must be greater than start distance',
-            style: TextStyle(
-              color: (_depth == null || _depth! <= 0)
-                  ? Theme.of(context).colorScheme.error
-                  : Theme.of(context).colorScheme.onSurfaceVariant,
-              fontSize: 12,
-            ),
-          ),
+          if (widget.offersEnds) ..._endTypeChoice(),
+          ..._distanceFields(context),
+          if (widget.offersDirection) _directionRow(),
           const SizedBox(height: 4),
+          if (widget.openLineIgnored) const OpenLineIgnoredNote(),
           ThinWallControls(
             title: 'Thin extrude',
             isThin: _isThin,
+            locked: widget.openProfile,
+            lockedHint: 'An open line extrudes as a wall',
+            labels: widget.openProfile ? ThinWallLabels.openLine : ThinWallLabels.closed,
             onThinChanged: _hasDraft ? null : _onThinToggled,
             thinDisabledSubtitle: 'Not available with draft',
             controller: _thicknessController,
@@ -358,9 +746,9 @@ class _ExtrudePanelState extends State<ExtrudePanel> {
             contentPadding: EdgeInsets.zero,
             controlAffinity: ListTileControlAffinity.leading,
             title: const Text('Draft'),
-            subtitle: _isThin ? const Text('Not available with thin extrude') : null,
+            subtitle: draftBlockedReason == null ? null : Text(draftBlockedReason),
             value: _hasDraft,
-            onChanged: _isThin ? null : (value) => _onDraftToggled(value ?? false),
+            onChanged: draftBlockedReason == null ? (value) => _onDraftToggled(value ?? false) : null,
           ),
           if (_hasDraft) ...[
             Padding(
@@ -413,11 +801,16 @@ class _ExtrudePanelState extends State<ExtrudePanel> {
                 ),
               ),
             ),
+          for (final notice in widget.notices) ToolNotice(notice, textKey: const ValueKey('extrude-notice')),
           const SizedBox(height: 12),
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              ToolPanelKeys(onConfirm: _canConfirm ? widget.onConfirm : null, onCancel: widget.onCancel),
+              ToolPanelKeys(
+                onConfirm: _canConfirm ? widget.onConfirm : null,
+                // Esc leaves the end pick first, then the panel.
+                onCancel: widget.endPicking ? () => widget.onEndPickingChanged?.call(false) : widget.onCancel,
+              ),
               TextButton(
                   onPressed: widget.onCancel, child: const Text('Cancel')),
               const SizedBox(width: 8),

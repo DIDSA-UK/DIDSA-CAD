@@ -4,6 +4,7 @@ import 'resizable_tool_panel.dart';
 import 'svg_icon.dart';
 import 'keyboard_shortcuts.dart';
 import 'thin_wall_controls.dart';
+import 'tool_notice.dart';
 
 export 'thin_wall_controls.dart' show ThicknessDirection;
 
@@ -57,6 +58,9 @@ class RevolvePanel extends StatefulWidget {
   /// Thin is on and locked, with a hint, and the direction reads against the axis ("Away from axis / Toward axis / Both sides").
   final bool openProfile;
 
+  /// The Sketch has an open line beside its closed shape, which is not used.
+  final bool openLineIgnored;
+
   /// Whether an axis Line is currently picked in the viewport (see
   /// [PartScreen]'s own axis-picking selection filter) - read live on every
   /// build, same as [ExtrudePanel.targetBodyCount] reads live rather than
@@ -82,6 +86,7 @@ class RevolvePanel extends StatefulWidget {
     this.initialThickness,
     this.initialThicknessDirection = ThicknessDirection.outward,
     this.openProfile = false,
+    this.openLineIgnored = false,
     required this.hasAxis,
     required this.targetBodyCount,
     required this.onChanged,
@@ -212,13 +217,14 @@ class _RevolvePanelState extends State<RevolvePanel> {
             onChanged: (_) => _emitChange(),
           ),
           const SizedBox(height: 8),
+          if (widget.openLineIgnored) const OpenLineIgnoredNote(),
           ThinWallControls(
             title: 'Thin wall',
             isThin: _isThin,
             onThinChanged: _onThinToggled,
             locked: widget.openProfile,
             lockedHint: 'An open profile revolves as a thin wall',
-            openProfile: widget.openProfile,
+            labels: widget.openProfile ? ThinWallLabels.aroundAxis : ThinWallLabels.closed,
             controller: _thicknessController,
             direction: _thicknessDirection,
             onDirectionChanged: _onThicknessDirectionChanged,

@@ -4870,3 +4870,12 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - The dry run refuses what the API refuses (`router.check_extrude`), with a sentence the assistant can act on. `api_features`: `ai_plan.thin_wall`, `.draft`, `.through_all`, `.direction`; the app says so before building on an older backend.
 - The prompt grew by about 1,900 characters in every mode, so its size limits in `ai_scoping_prompt_test.dart` were raised.
 - Open: no real AI provider has used it.
+
+## 2026-12-24 — Extrude and Sweep panels (extrude session C, app)
+
+- **An open line extrudes and sweeps as a wall:** Side 1, Side 2 or Both sides, from every way in. An open line beside a closed shape is said to be unused, in Extrude, Revolve and Sweep.
+- **Extrude ends at** a distance, through all (cuts, one way or both) or a picked face or plane; also Symmetric and a direction. `extrude_end_side.dart` chooses the side. While the end is picked the Part is shown without this Extrude, as the server numbers its faces.
+- Refusals are in plain words (`extrude_errors.dart`), and a refused Confirm keeps the panel open. Extrude and Thicken show their warnings. A failed sketch check says so, with Retry.
+- A server without the new features gets the old panel and none of the new fields.
+- Tests: `extrude_panel_ends_test`, `sweep_panel_test`, `extrude_end_side_test`, `extrude_errors_test`, a group in `part_screen_test`; a real server made a U-channel, a through-all cut and a boss up to a cylinder.
+- Open: a phone (touch, small screens, the Side 1 / Side 2 preview).
