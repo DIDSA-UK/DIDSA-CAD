@@ -32,6 +32,9 @@ const String kFilesFeature = 'slicer.files';
 /// In `/health`: the server makes one model of several solids, each where it stands.
 const String kJoinFeature = 'slicer.join';
 
+/// The most bodies of a design it takes in one request.
+const int kMostBodies = 200;
+
 /// The most it joins.
 const int kMostJoined = 200;
 

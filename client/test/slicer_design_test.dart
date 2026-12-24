@@ -494,6 +494,61 @@ void main() {
       expect([for (final p in slicer.parts) p.topMm], near([55, 50]));
     });
 
+    test('one object that cannot be joined again does not hold up the others, and is named', () async {
+      await join();
+      await send([left]);
+      grow();
+      await slicer.checkDesign();
+      server.joinError = (code: 'not_joined', message: 'It could not be joined.');
+      await slicer.updateFromDesign();
+      expect([for (final p in slicer.parts) p.topMm], near([35, 50]));
+      expect(slicer.toolProblem, "Couldn't update Rack. It could not be joined.");
+      expect(slicer.partsWith(DesignNews.newer), [slicer.parts.first]);
+      expect((slicer.updating, slicer.canEdit), (false, true));
+    });
+
+    test('more bodies than the server takes at once are asked about in turns', () async {
+      final many = [for (var i = 0; i < 230; i++) BodyRef(['m$i'], 'peg')];
+      for (final ref in many) {
+        server.design['$ref'] = DesignBody('Peg', 'peg-1', boxStl(1, 1, 1));
+      }
+      await join(many.sublist(0, 115));
+      await join(many.sublist(115));
+      server.design['m3|peg']!.fingerprint = 'peg-2';
+      server.design.remove('m229|peg');
+      server.asked.clear();
+      await slicer.checkDesign();
+      expect([for (final (_, bodies) in server.asked) bodies.length], [200, 30, 29]);
+      expect(slicer.partsWith(DesignNews.newer), hasLength(2));
+      expect(slicer.goneFrom(slicer.parts.last), ['Peg']);
+      await slicer.updateFromDesign();
+      expect((slicer.toolProblem, slicer.partsWith(DesignNews.newer).length), (null, 0));
+    });
+
+    for (final updating in [false, true]) {
+      test('leaving the screen while the server ${updating ? 'joins for an Update' : 'joins'}: it is told to stop before the connection closes', () async {
+        if (updating) {
+          await join();
+          grow();
+          await slicer.checkDesign();
+        }
+        final id = updating ? 'join-2' : 'join-1';
+        server.readsFor = 1 << 30;
+        unawaited(updating ? slicer.updateFromDesign() : join());
+        await until(() => server.calls.where((c) => c == 'GET /files/$id').length > 1);
+        final told = Completer<void>();
+        server.hold['DELETE /files/*'] = told.future;
+        slicer.dispose();
+        await until(() => server.calls.contains('DELETE /files/$id'));
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        expect(server.closed, isFalse);
+        told.complete();
+        await until(() => server.closed);
+        expect(server.deleted, [id]);
+        slicer = controllerFor(server, folder);
+      });
+    }
+
     test('changed, and all of it turned over in the design: it keeps the way up it has here', () async {
       await join();
       // A quarter turn about x of the whole: what was up is now along -y.

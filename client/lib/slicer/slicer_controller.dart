@@ -1529,7 +1529,22 @@ class SlicerController extends ChangeNotifier {
 
   /// One model, called [name], of all the solids that [on] has under [ids], each where it stands. [pieces]: what to say when they do not
   /// all touch. Null when nobody waits for it any more.
-  Future<({LoadedModel model, String? pieces})?> _joined(SlicerApi on, List<String> ids, String name, Future<void> stop, bool Function() over, {ModelPose? pose}) async {
+  Future<({LoadedModel model, String? pieces})?> _joined(SlicerApi on, List<String> ids, String name, Future<void> stop, bool Function() over, {ModelPose? pose}) {
+    final work = _joinOn(on, ids, name, stop, over, pose);
+    _beforeLeaving(work);
+    return work;
+  }
+
+  /// What must have ended before the connection is closed, or the server goes on working for nobody. All of it ends soon after [dispose].
+  final Set<Future<void>> _ending = {};
+
+  void _beforeLeaving(Future<Object?> work) {
+    final done = work.then<void>((_) {}, onError: (_) {});
+    _ending.add(done);
+    unawaited(done.whenComplete(() => _ending.remove(done)));
+  }
+
+  Future<({LoadedModel model, String? pieces})?> _joinOn(SlicerApi on, List<String> ids, String name, Future<void> stop, bool Function() over, ModelPose? pose) async {
     final joining = await on.join(ids);
     var ended = false;
     try {
@@ -1547,7 +1562,7 @@ class SlicerController extends ChangeNotifier {
         pieces: made.pieces > 1 ? '$name is in ${made.pieces} pieces that do not touch each other. Each has to stand on the plate or on supports.' : null,
       );
     } finally {
-      if (!ended) unawaited(on.deleteFile(joining).then((_) {}, onError: (_) {}));
+      if (!ended) _beforeLeaving(on.deleteFile(joining));
     }
   }
 
@@ -2871,19 +2886,27 @@ class SlicerController extends ChangeNotifier {
 
   /// The bodies as they are now, and those that are no longer solids in the design. The server names one of these at a time.
   Future<(List<T>, List<BodyRef>)> _askDesign<T>(Future<List<T>> Function(List<BodyRef> left) ask, List<BodyRef> bodies) async {
-    final left = [...bodies], gone = <BodyRef>[];
-    while (left.isNotEmpty) {
-      try {
-        return (await ask([...left]), gone);
-      } on SlicerApiException catch (e) {
-        final at = int.tryParse(RegExp(r'^bodies\[(\d+)\]$').firstMatch(e.field ?? '')?.group(1) ?? '');
-        if ((e.code != 'unknown_body' && e.code != 'not_solid')) rethrow;
-        // Nothing solid at all is said of the whole design, not of one body.
-        if (at == null || at >= left.length) return (<T>[], [...gone, ...left]);
-        gone.add(left.removeAt(at));
+    final made = <T>[], gone = <BodyRef>[];
+    // Objects of many bodies can come to more than the server takes at once.
+    for (var from = 0; from < bodies.length; from += kMostBodies) {
+      final left = bodies.sublist(from, math.min(from + kMostBodies, bodies.length));
+      while (left.isNotEmpty) {
+        try {
+          made.addAll(await ask([...left]));
+          break;
+        } on SlicerApiException catch (e) {
+          final at = int.tryParse(RegExp(r'^bodies\[(\d+)\]$').firstMatch(e.field ?? '')?.group(1) ?? '');
+          if ((e.code != 'unknown_body' && e.code != 'not_solid')) rethrow;
+          // Nothing solid at all is said of the whole design, not of one body.
+          if (at == null || at >= left.length) {
+            gone.addAll(left);
+            break;
+          }
+          gone.add(left.removeAt(at));
+        }
       }
     }
-    return (<T>[], gone);
+    return (made, gone);
   }
 
   /// Newer models are being fetched.
@@ -2914,6 +2937,9 @@ class SlicerController extends ChangeNotifier {
     var now = <BodyRef, BodyState?>{};
     bool swapped(PlatePart part) => design.made(part.source) && swaps.containsKey(part.source!.subject) && part.source!.newsFrom(now) == DesignNews.newer;
     String? wrong;
+    // Those that could not be fetched or joined. The others are updated all the same.
+    final failed = <String>[];
+    String said(Object e) => e is FormatException ? e.message : '$e';
     try {
       final (made, gone) = await _askDesign((left) => api.designModels(design, left), {for (final source in wanted.values) ...source.bodies}.toList());
       now = {..._states(made), for (final body in gone) body: null};
@@ -2923,35 +2949,43 @@ class SlicerController extends ChangeNotifier {
         if (over()) break;
         final left = [for (final body in source.bodies) if (by[body] case final one?) one];
         if (left.isEmpty) continue;
-        switch (source) {
-          case DesignLink():
-            swaps[subject] = (source: left.single.linkTo(design), model: await _fetchBody(left.single), pieces: null);
-          case JoinedLink():
-            final link = JoinedLink(design: design.token, file: design.file, of: [for (final one in left) one.joined]);
-            if (left.length == 1) {
-              swaps[subject] = (source: link, model: await _fetchBody(left.single), pieces: null);
-              break;
-            }
-            final name = _allParts.firstWhere((part) => design.made(part.source) && part.source!.subject == subject).model.name;
-            final whole = await _joined(api, [for (final one in left) one.modelId], name, stop.future, over);
-            if (whole != null) swaps[subject] = (source: link, model: whole.model, pieces: whole.pieces);
-        }
-        for (final part in _allParts.where(swapped).toList()) {
-          final source = part.source!, at = part.placement, key = (at.foot, source.standing);
-          if (source.subject != subject || feet.containsKey(key)) continue;
-          final swap = swaps[subject]!;
-          final (before, after) = turnedBetween(source, swap.source);
-          final tilt = tiltAfter(at, before, after);
-          feet[key] = (tilt, await swap.model.footprint(tilt, like: at));
+        final first = _allParts.firstWhere((part) => design.made(part.source) && part.source!.subject == subject);
+        try {
+          switch (source) {
+            case DesignLink():
+              swaps[subject] = (source: left.single.linkTo(design), model: await _fetchBody(left.single), pieces: null);
+            case JoinedLink():
+              final link = JoinedLink(design: design.token, file: design.file, of: [for (final one in left) one.joined]);
+              if (left.length == 1) {
+                swaps[subject] = (source: link, model: await _fetchBody(left.single), pieces: null);
+                break;
+              }
+              final whole = await _joined(api, [for (final one in left) one.modelId], first.model.name, stop.future, over);
+              if (whole != null) swaps[subject] = (source: link, model: whole.model, pieces: whole.pieces);
+          }
+          for (final part in _allParts.where(swapped).toList()) {
+            final source = part.source!, at = part.placement, key = (at.foot, source.standing);
+            if (source.subject != subject || feet.containsKey(key)) continue;
+            final swap = swaps[subject]!;
+            final (before, after) = turnedBetween(source, swap.source);
+            final tilt = tiltAfter(at, before, after);
+            feet[key] = (tilt, await swap.model.footprint(tilt, like: at));
+          }
+        } catch (e) {
+          if (swaps.remove(subject) case final swap?) _discard(swap.model);
+          failed.add(first.name);
+          wrong ??= said(e);
+          if (e is SlicerApiException && e.code == kNoAnswer) break; // nor will it answer for the next
         }
       }
+      if (wrong != null) wrong = "Couldn't update ${swaps.isEmpty ? 'from the design' : failed.join(', ')}. $wrong";
     } catch (e) {
-      wrong = "Couldn't update from the design. ${e is FormatException ? e.message : e}";
+      wrong = "Couldn't update from the design. ${said(e)}";
     }
     _stopUpdate = null;
     if (_disposed) return;
     updating = false;
-    if (wrong != null || stop.isCompleted) {
+    if (swaps.isEmpty || stop.isCompleted) {
       for (final swap in swaps.values) {
         _discard(swap.model);
       }
@@ -2974,8 +3008,11 @@ class SlicerController extends ChangeNotifier {
       }
     });
     final bad = [for (final part in changed) if (part.problem != null && fitted.contains(part)) part.name];
-    if (bad.isNotEmpty) {
-      toolProblem = bad.length == 1 ? '${bad.single} was updated, and no longer fits where it stands.' : '${bad.length} parts were updated, and no longer fit where they stand.';
+    if (bad.isNotEmpty || wrong != null) {
+      toolProblem = [
+        if (wrong != null) wrong,
+        if (bad.isNotEmpty) bad.length == 1 ? '${bad.single} was updated, and no longer fits where it stands.' : '${bad.length} parts were updated, and no longer fit where they stand.',
+      ].join(' ');
       _notify();
     }
   }
@@ -3388,6 +3425,9 @@ class SlicerController extends ChangeNotifier {
       await runner.settled();
     }
     if (!_asking) await _serverWork; // a question nobody is there to answer any more would keep it for ever
+    while (_ending.isNotEmpty) {
+      await Future.wait([..._ending]);
+    }
     _server.close();
     _device?.close();
     await clear();
@@ -3397,6 +3437,7 @@ class SlicerController extends ChangeNotifier {
   void dispose() {
     _stopSlice();
     _endOpening();
+    if (_stopUpdate case final stop? when !stop.isCompleted) stop.complete();
     if (_arranging case final run?) _runner.stop(run);
     _search?.stop();
     _ahead.close();
