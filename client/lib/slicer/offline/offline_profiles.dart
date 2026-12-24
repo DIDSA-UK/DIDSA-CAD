@@ -19,7 +19,10 @@ const SlicerInfo kOfflineSlicer = SlicerInfo(available: true, engine: 'Kiri:Moto
 /// To be shown beside every result, until the owner has printed with it.
 const String kNotYetPrinted = 'Offline profile, not yet tested on a printer';
 
-const String kOfflineEnder = 'offline-ender-3-v2-neo';
+/// What every id here begins with. None of the server's does.
+const String kOfflineIds = 'offline-';
+
+const String kOfflineEnder = '${kOfflineIds}ender-3-v2-neo';
 const double _nozzleMm = 0.4;
 
 const List<PrinterSummary> kOfflinePrinters = [

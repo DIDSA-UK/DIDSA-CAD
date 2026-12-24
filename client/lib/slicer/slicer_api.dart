@@ -475,6 +475,7 @@ class SliceResult {
     required this.gcodeBytes,
     required this.supportsNeeded,
     required this.fullyChecked,
+    this.notes = const [],
   });
 
   factory SliceResult.fromJson(Map<String, dynamic> json) => SliceResult(
@@ -496,6 +497,20 @@ class SliceResult {
 
   /// False: some of the printer's steps are its own macros, so only part of the file could be checked.
   final bool fullyChecked;
+
+  /// What the user must be told beside it, in whole sentences. Only the offline slicer has any, and it always has the first.
+  final List<String> notes;
+
+  SliceResult withNotes(List<String> notes) => SliceResult(
+        seconds: seconds,
+        grams: grams,
+        filamentMm: filamentMm,
+        layers: layers,
+        gcodeBytes: gcodeBytes,
+        supportsNeeded: supportsNeeded,
+        fullyChecked: fullyChecked,
+        notes: notes,
+      );
 }
 
 enum SliceJobState { queued, running, done, failed, cancelled }

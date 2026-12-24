@@ -1,4 +1,4 @@
-/// The Slicer: open a model, see it on the printer's plate, slice it on the server, save the print file.
+/// The Slicer: open a model, see it on the printer's plate, slice it on the server or, without one, in the app, and save the print file.
 ///
 /// Phone: printer and filament on top, the plate in the middle, settings and the result below. PC: parts on the left, the plate in the
 /// middle, everything else on the right (`docs/slicer-ux/`).
@@ -27,6 +27,8 @@ import 'layer_controls.dart';
 import 'layer_view.dart';
 import 'my_profiles.dart';
 import 'my_profiles_screen.dart';
+import 'offline/offline_api.dart';
+import 'offline/offline_profiles.dart' show kNotYetPrinted;
 import 'part_placement.dart';
 import 'parts_list.dart';
 import 'plate_geometry.dart';
@@ -68,7 +70,7 @@ class SlicerScreen extends StatefulWidget {
 }
 
 class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver {
-  late final SlicerController _slicer = widget.controller ?? SlicerController(api: SlicerApi(httpClient: widget.httpClient), prints: PrintStore.shared);
+  late final SlicerController _slicer = widget.controller ?? SlicerController(api: SlicerApi(httpClient: widget.httpClient), offlineApi: OfflineSlicerApi(), prints: PrintStore.shared);
   late SlicerIncoming? _incoming = widget.incoming;
   final GlobalKey<PlateViewState> _plate = GlobalKey<PlateViewState>();
 
@@ -130,7 +132,7 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
   Future<void> _takeIncoming() async {
     final sent = _incoming;
     if (sent == null || !mounted || _slicer.stage != SlicerStage.ready) return;
-    if (sent is IncomingBodies && _slicer.offline != null) return _say('What you sent is put on the plate once the server can be reached.');
+    if (sent is IncomingBodies && (_slicer.offline != null || _slicer.onDevice)) return _say('What you sent is put on the plate once the server can be reached.');
     _incoming = null;
     String? problem;
     while (_slicer.hasParts) {
@@ -214,19 +216,52 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
   /// Says so when there is no server to ask for others.
   bool _noChoice() {
     if (_slicer.offline == null) return false;
-    _say('Connect the server to choose another.');
+    _say(_slicer.onDevice ? 'Choose a printer first.' : 'Connect the server to choose another.');
     return true;
   }
 
   Future<void> _pickPrinter() async {
     if (_slicer.printers.isEmpty && _noChoice()) return;
-    final id = await pickPrinter(context, printers: _slicer.printers, mine: _slicer.takesOwn ? _slicer.myPrinters : const [], chosen: _slicer.printer?.id, offersOwn: _slicer.takesOwn);
-    if (id == null) return;
+    final id = await pickPrinter(context, printers: _slicer.printers, mine: _slicer.onDevice ? _slicer.myPrintersHere : _slicer.takesOwn ? _slicer.myPrinters : const [], chosen: _slicer.printer?.id, offersOwn: _slicer.takesOwn);
+    if (id == null || !mounted) return;
     if (id == kOpenMine) return _showMine(printers: true);
-    final offline = _slicer.offline != null;
-    await _slicer.choosePrinter(id);
+    final offline = _slicer.offline != null || _slicer.stage != SlicerStage.ready;
+    if (_slicer.onDevice && offline && !await _agreesToLose(id)) return;
+    _slicer.stage == SlicerStage.ready ? await _slicer.choosePrinter(id) : await _slicer.start(printer: id, device: true);
     // What was sent has waited for the server.
     if (offline && mounted && _slicer.offline == null) await _afterStart();
+  }
+
+  /// From the server's printer to one of the app's own: some of what was set by hand may have no place there. Nothing goes without a yes.
+  Future<bool> _agreesToLose(String printer) async {
+    final Map<String, String> lost;
+    try {
+      lost = await _slicer.lostWith(printer);
+    } on SlicerApiException catch (e) {
+      _say(e.message);
+      return false;
+    }
+    if (lost.isEmpty) return true;
+    if (!mounted) return false;
+    return await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            key: const ValueKey('ask-reset'),
+            title: const Text('Reset these settings?'),
+            scrollable: true,
+            content: dialogBody(
+              children: [
+                const Text('You set these, and the offline slicer cannot follow them:'),
+                for (final MapEntry(key: label, value: instead) in lost.entries) Padding(padding: const EdgeInsets.only(top: 8), child: Text('$label. $instead')),
+              ],
+            ),
+            actions: [
+              TextButton(key: const ValueKey('keep-settings'), onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
+              FilledButton(key: const ValueKey('reset-settings'), onPressed: () => Navigator.of(context).pop(true), child: const Text('Reset them')),
+            ],
+          ),
+        ) ??
+        false;
   }
 
   Future<void> _pickFilament() async {
@@ -403,12 +438,13 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
             _FinishTime(seconds: facts.seconds, now: widget.now, withDuration: true),
             const SizedBox(height: 8),
             const Text("Go by this time. The time left on a printer's own screen can be far out."),
-            if (facts.first) ...[
+            // Every time, until the owner has printed with the offline profiles.
+            if (facts.first || facts.notes.isNotEmpty) ...[
               const SizedBox(height: 12),
-              const Text(
-                'This is your first file for this printer and filament. Stay with the print for the first few layers, and stop it if anything looks wrong.',
-                key: ValueKey('first-print'),
-                style: TextStyle(fontWeight: FontWeight.w600),
+              Text(
+                '${facts.notes.contains('$kNotYetPrinted.') ? '$kNotYetPrinted.' : 'This is your first file for this printer and filament.'} Stay with the print for the first few layers, and stop it if anything looks wrong.',
+                key: const ValueKey('first-print'),
+                style: const TextStyle(fontWeight: FontWeight.w600),
               ),
             ],
           ],
@@ -423,11 +459,18 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
   }
 
   Future<void> _openServer() async {
-    await pushHomeRoute<bool>(context, (_) => ServerScreen(httpClient: widget.httpClient, note: 'Connect a server to use the slicer.'));
-    if (mounted) await _start();
+    await pushHomeRoute<bool>(context, (_) => ServerScreen(httpClient: widget.httpClient, note: _slicer.onDevice || _slicer.offersDevice ? 'Connect a server to use the full slicer.' : 'Connect a server to use the slicer.'));
+    if (!mounted) return;
+    await _slicer.lookForServer();
+    await _afterStart();
   }
 
-  void _openAbout() => unawaited(pushHomeRoute<void>(context, (_) => AboutCreditsScreen(info: _slicer.info, httpClient: widget.httpClient)));
+  Future<void> _useDevice() async {
+    await _slicer.useDevice();
+    await _afterStart();
+  }
+
+  void _openAbout() => unawaited(pushHomeRoute<void>(context, (_) => AboutCreditsScreen(info: _slicer.onDevice ? null : _slicer.info, httpClient: widget.httpClient)));
 
   // ---------------------------------------------------------------------------------------------- the screen
 
@@ -447,7 +490,7 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
             automaticallyImplyLeading: layers == null,
             titleSpacing: layers == null ? null : 4,
             title: layers == null
-                ? const Text('Slicer')
+                ? Text(_slicer.stage == SlicerStage.loading || (!ready && !_slicer.onDevice) ? 'Slicer' : _slicer.onDevice ? 'Offline slicer' : 'Full slicer', key: const ValueKey('which-slicer'))
                 : Align(
                     alignment: Alignment.centerLeft,
                     child: TextButton.icon(key: const ValueKey('back-to-plate'), onPressed: _slicer.hideLayers, icon: const Icon(Icons.arrow_back), label: const Text('Back to plate')),
@@ -596,7 +639,7 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
   String get _openLabel => _slicer.hasParts ? 'Add part' : 'Open a part';
 
   Widget _unavailable(BuildContext context) {
-    final problem = _slicer.setupProblem;
+    final problem = _slicer.setupProblem, device = _slicer.onDevice;
     final needsServer = const {kNoServer, kNoSlicer, kKeyRefused, 'not_installed'}.contains(problem?.code);
     return Center(
       child: SingleChildScrollView(
@@ -607,19 +650,23 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
             key: const ValueKey('slicer-unavailable'),
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.cloud_off_outlined, size: 40, color: Theme.of(context).colorScheme.primary),
+              Icon(device ? Icons.print_outlined : Icons.cloud_off_outlined, size: 40, color: Theme.of(context).colorScheme.primary),
               const SizedBox(height: 16),
-              Text(needsServer ? 'The slicer needs a server' : "The slicer isn't available", style: Theme.of(context).textTheme.titleLarge, textAlign: TextAlign.center),
+              Text(device ? 'Choose a printer' : needsServer ? 'The slicer needs a server' : "The slicer isn't available", style: Theme.of(context).textTheme.titleLarge, textAlign: TextAlign.center),
               const SizedBox(height: 8),
-              Text(problem?.message ?? '', textAlign: TextAlign.center),
+              Text([if (device) _slicer.serverProblem?.message, problem?.message].nonNulls.join('\n\n'), textAlign: TextAlign.center),
               const SizedBox(height: 20),
               Wrap(
                 spacing: 12,
                 runSpacing: 8,
                 alignment: WrapAlignment.center,
                 children: [
-                  FilledButton(key: const ValueKey('slicer-server'), onPressed: _openServer, child: const Text('Server settings')),
-                  if (problem?.code != kNoServer) OutlinedButton(key: const ValueKey('slicer-retry'), onPressed: _start, child: const Text('Try again')),
+                  if (device) FilledButton(key: const ValueKey('slicer-choose'), onPressed: _pickPrinter, child: const Text('Choose a printer')),
+                  device
+                      ? OutlinedButton(key: const ValueKey('slicer-server'), onPressed: _openServer, child: const Text('Server settings'))
+                      : FilledButton(key: const ValueKey('slicer-server'), onPressed: _openServer, child: const Text('Server settings')),
+                  if (_slicer.offersDevice) OutlinedButton(key: const ValueKey('use-offline'), onPressed: _useDevice, child: const Text('Use the offline slicer')),
+                  if (problem?.code != kNoServer && _slicer.serverProblem?.code != kNoServer) OutlinedButton(key: const ValueKey('slicer-retry'), onPressed: _start, child: const Text('Try again')),
                 ],
               ),
             ],
@@ -857,6 +904,13 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
             avatar: const Icon(Icons.threed_rotation, size: 18),
             label: const Text('Best way up'),
             onPressed: _slicer.canFindWaysUp ? _showWaysUp : null,
+          )
+        else if (_slicer.onDevice)
+          ActionChip(
+            key: const ValueKey('best-way-up'),
+            avatar: const Icon(Icons.threed_rotation, size: 18),
+            label: const Text('Best way up'),
+            onPressed: () => _say('Finding the best way up needs a server. You can still tip a part over, or lay it on a face.'),
           ),
       ];
 
@@ -1121,16 +1175,33 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
     if (await askAi(context, _slicer, AiJob.tune, doors: widget.ai) != null) _say('The new settings are in. Each one can be put back under All settings.');
   }
 
+  (String, VoidCallback) get _toServer => _slicer.serverProblem?.code == kNoServer ? ('Server settings', _openServer) : ('Try the server', _start);
+
+  /// The server has gone in the middle: it is offered, and never done by itself.
+  bool _deviceInstead(SlicerApiException problem) => _slicer.offersDevice && kServerGone.contains(problem.code);
+
   List<Widget> _messages(BuildContext context) {
     final setup = _slicer.setupProblem, open = _slicer.openProblem, slice = _slicer.sliceProblem;
     final result = _slicer.outOfDate ? null : _slicer.result;
     return [
       if (_slicer.offline case final problem?)
-        SlicerMessage(
-          key: const ValueKey('offline'),
-          text: '${problem.message} The plate is as you left it, but it can\'t be sliced now.',
-          actions: [if (problem.code != kNoServer) ('Try again', _start), ('Server settings', _openServer)],
-        ),
+        _slicer.onDevice
+            ? SlicerMessage(
+                key: const ValueKey('offline'),
+                text: '${problem.message} The plate stays as it is. To slice it here, choose another printer.',
+                actions: [('Choose a printer', _pickPrinter), _toServer],
+              )
+            : SlicerMessage(
+                key: const ValueKey('offline'),
+                text: '${problem.message} The plate is as you left it, but it can\'t be sliced now.',
+                actions: [if (_slicer.offersDevice) ('Use the offline slicer', _useDevice), if (problem.code != kNoServer) ('Try again', _start), ('Server settings', _openServer)],
+              )
+      // On its own because the server failed, not because there is none.
+      else if (_slicer.onDevice && !_slicer.serverIsBack)
+        if (_slicer.serverProblem case final problem? when problem.code != kNoServer)
+          SlicerMessage(key: const ValueKey('no-server-now'), text: '${problem.message} The app slices by itself meanwhile.', actions: [_toServer, ('Server settings', _openServer)]),
+      if (_slicer.serverIsBack)
+        SlicerMessage(key: const ValueKey('server-is-back'), text: 'The server can slice this now. What was sliced here is then sliced again.', actions: [('Use the full slicer', _start)]),
       if (!LayoutModeScope.isDesktop(context)) ..._partMessages(),
       ..._designMessages(),
       if (_slicer.keepProblem case final problem?) SlicerMessage(key: const ValueKey('keep-problem'), bad: true, text: problem, actions: [('OK', _slicer.dropKeepProblem)]),
@@ -1139,14 +1210,17 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
           key: const ValueKey('setup-problem'),
           bad: true,
           text: setup.message,
-          actions: [('Try again', _slicer.retrySetup), ('Keep the old one', _slicer.dropSetupProblem)],
+          actions: [('Try again', _slicer.retrySetup), ('Keep the old one', _slicer.dropSetupProblem), if (_deviceInstead(setup)) ('Use the offline slicer', _useDevice)],
         ),
       if (result != null && _slicer.parts.length >= kManyParts)
         SlicerMessage(key: const ValueKey('many-parts'), text: '${_slicer.parts.length} parts in one print of ${formatPrintTime(result.seconds)}. If one comes loose it can spoil the others.'),
       if (_slicer.setupNotice case final notice?) SlicerMessage(key: const ValueKey('setup-notice'), bad: true, text: notice, actions: [('OK', _slicer.dropSetupNotice)]),
       if (_slicer.partsNotice case final notice?) SlicerMessage(key: const ValueKey('parts-notice'), bad: true, text: notice, actions: [('OK', _slicer.dropPartsNotice)]),
       if (open != null) SlicerMessage(key: const ValueKey('open-problem'), bad: true, text: open, actions: [('OK', _slicer.dropOpenProblem)]),
-      if (slice != null) SlicerMessage(key: const ValueKey('slice-problem'), bad: true, text: slice.message),
+      if (slice != null) SlicerMessage(key: const ValueKey('slice-problem'), bad: true, text: slice.message, actions: [if (_deviceInstead(slice)) ('Use the offline slicer', _useDevice)]),
+      // The first is beside the result, always.
+      if (result != null)
+        for (final (i, note) in result.notes.skip(1).indexed) SlicerMessage(key: ValueKey('slice-note-$i'), text: note),
       if (_warnings.firstOrNull case final worst? when worst.level != WarningLevel.yellow)
         SlicerMessage(
           key: ValueKey('warning-${worst.id}'),
@@ -1183,6 +1257,12 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (_warnings.isNotEmpty) WorstWarning(key: const ValueKey('worst-warning'), warnings: _warnings, lines: cramped ? 1 : 2, onTap: _showWarnings),
+          if (_showsResult)
+            if (_slicer.result!.notes.firstOrNull case final note?)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text(note, key: const ValueKey('offline-note'), style: _small(context).copyWith(fontWeight: FontWeight.w600), maxLines: cramped ? 1 : 2, overflow: TextOverflow.ellipsis),
+              ),
           Row(children: [Expanded(child: ConstrainedBox(constraints: BoxConstraints(maxHeight: mostText), child: SingleChildScrollView(child: _resultText(context)))), const SizedBox(width: 8), ..._buttons()]),
           // On one line, whatever the size of the text: a short screen has no height to spare.
           Row(
@@ -1194,7 +1274,7 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
                   onTap: _openAbout,
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: Text('Slicing by ${_slicer.info?.engine ?? 'OrcaSlicer'}', style: _small(context), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    child: Text('Slicing by ${_slicer.onDevice ? 'Kiri:Moto (GridSpace)' : _slicer.info?.engine ?? 'OrcaSlicer'}', style: _small(context), maxLines: 1, overflow: TextOverflow.ellipsis),
                   ),
                 ),
               ),
@@ -1229,7 +1309,7 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
       child = Text('Slicing plate ${_slicer.numberOf(_slicer.slicingPlate!)}…', key: const ValueKey('slice-progress'));
     } else if (_slicer.slicing && !elsewhere) {
       child = Text(
-        switch (_slicer.phase) {
+        _slicer.onDevice ? 'Slicing on this device…' : switch (_slicer.phase) {
           SlicePhase.sending => _slicer.parts.length > 1 ? 'Sending the parts…' : 'Sending the part…',
           SlicePhase.ordering => _slicer.parts.length > 1 ? 'The server is checking the parts…' : 'The server is checking the part…',
           SlicePhase.waiting => 'Waiting for the server…',
@@ -1286,7 +1366,7 @@ class _SlicerScreenState extends State<SlicerScreen> with WidgetsBindingObserver
           IconButton(key: const ValueKey('share'), tooltip: 'Share', onPressed: _slicer.canSave ? () => _keep(share) : null, icon: const Icon(Icons.share_outlined)),
           const SizedBox(width: 4),
         ],
-        FilledButton(key: const ValueKey('save'), onPressed: _slicer.canSave ? () => _keep(save) : null, child: Text(_slicer.saving ? 'Fetching…' : 'Save')),
+        FilledButton(key: const ValueKey('save'), onPressed: _slicer.canSave ? () => _keep(save) : null, child: Text(_slicer.saving && !_slicer.onDevice ? 'Fetching…' : 'Save')),
       ];
     }
     return [

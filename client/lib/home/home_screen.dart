@@ -22,7 +22,7 @@ import 'storage_screen.dart';
 /// The first screen: the logo and six tiles, in one of three styles (`HomeStyle`, chosen from the settings wheel).
 ///
 /// * **Mesh tools** - always available (on-device, no server).
-/// * **Slicer** - opens always; without a server that slices it explains itself.
+/// * **Slicer** - opens always; without a server that slices, the app slices by itself.
 /// * **CAD tools** - needs a server (greyed, with a lock, without one); opens the tool chooser.
 /// * **Server** - define or connect the CAD server, or the on-device one; a green / red / grey light.
 /// * **Storage** - local folder and cloud storage; a green / red / grey light.
@@ -178,7 +178,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       HomeTile(
         id: 'slicer',
         title: 'Slicer',
-        subtitle: status.hasSlicer ? 'Full slicer' : (status.server == ServerLight.checking ? 'Checking…' : 'Needs a server'),
+        subtitle: status.hasSlicer ? 'Full slicer' : (status.server == ServerLight.checking ? 'Checking…' : 'Offline slicer'),
         icon: Icons.layers_outlined,
         onTap: _openSlicer,
       ),

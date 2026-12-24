@@ -172,9 +172,18 @@ class SliceRunner {
 
   final Map<LoadedModel, _Upload> _uploads = {};
 
+  /// Something else slices from now on: a model on its way here gets no name that the other would not know.
+  bool _retired = false;
+  void retire() {
+    _retired = true;
+    dropUploads();
+  }
+
   _Upload _begin(LoadedModel model) {
     final upload = _Upload();
-    upload.done = api.addModel(model.stl, abort: upload.abort.future).then((sent) => model.modelId = sent.id).whenComplete(() {
+    upload.done = api.addModel(model.stl, abort: upload.abort.future).then((sent) {
+      if (!_retired) model.modelId = sent.id;
+    }).whenComplete(() {
       if (identical(_uploads[model], upload)) _uploads.remove(model);
     });
     return upload;

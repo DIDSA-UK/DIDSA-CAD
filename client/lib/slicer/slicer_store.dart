@@ -9,9 +9,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'my_profiles.dart';
 
 class SlicerChoice {
-  const SlicerChoice({this.printer, this.filament, this.quality, this.changed = const {}, this.rung = 0, this.matters});
+  const SlicerChoice({this.printer, this.printerName, this.filament, this.quality, this.changed = const {}, this.rung = 0, this.matters});
 
   final String? printer;
+
+  /// For saying which it was where nobody knows its id.
+  final String? printerName;
   final String? filament;
   final String? quality;
 
@@ -25,6 +28,7 @@ class SlicerChoice {
 
 class SlicerStore {
   static const choiceKey = 'slicer_choice';
+  static const offlineChoiceKey = 'slicer_offline_choice';
   static const pricesKey = 'slicer_filament_prices';
   static const currencyKey = 'slicer_currency';
   static const savedKey = 'slicer_saved_with';
@@ -46,12 +50,17 @@ class SlicerStore {
     }
   }
 
-  SlicerChoice get choice {
-    final json = _map(choiceKey);
+  /// What was chosen last with the server's slicer, and with the app's own: neither knows the other's printers.
+  SlicerChoice get choice => _choice(choiceKey);
+  SlicerChoice get offlineChoice => _choice(offlineChoiceKey);
+
+  SlicerChoice _choice(String key) {
+    final json = _map(key);
     String? text(String key) => json[key] is String ? json[key] as String : null;
     final changed = json['changed'];
     return SlicerChoice(
       printer: text('printer'),
+      printerName: text('printer_name'),
       filament: text('filament'),
       quality: text('quality'),
       changed: {
@@ -64,9 +73,9 @@ class SlicerStore {
     );
   }
 
-  Future<void> setChoice(SlicerChoice value) async => _prefs?.setString(
-        choiceKey,
-        jsonEncode({'printer': value.printer, 'filament': value.filament, 'quality': value.quality, 'changed': value.changed, 'rung': value.rung, 'matters': value.matters}),
+  Future<void> setChoice(SlicerChoice value, {bool offline = false}) async => _prefs?.setString(
+        offline ? offlineChoiceKey : choiceKey,
+        jsonEncode({'printer': value.printer, 'printer_name': value.printerName, 'filament': value.filament, 'quality': value.quality, 'changed': value.changed, 'rung': value.rung, 'matters': value.matters}),
       );
 
   /// The saved print to come back to, or null for an empty plate.
