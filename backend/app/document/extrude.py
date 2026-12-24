@@ -8,6 +8,7 @@ brief's "Knows nothing about Sketch internals" requirement for Extrude.
 """
 
 import copy
+import dataclasses
 import logging
 import math
 from collections.abc import Callable
@@ -41,7 +42,14 @@ from OCC.Core.TopTools import TopTools_IndexedMapOfShape, TopTools_ListOfShape
 from app.document import body_cache, reference_history
 from app.document.extrude_end import UpToFaceMisses, far_distance, trim_to_face
 from app.document.reference_history import ReShapeHistory
-from app.document.graph import CycleError, base_feature_id, build_feature_graph, topological_order
+from app.document.graph import (
+    CycleError,
+    _axis_dependency,
+    _plane_ref_dependency,
+    base_feature_id,
+    build_feature_graph,
+    topological_order,
+)
 from app.document.shell_ops import thicken_capped_solid_to_solid, thicken_shell_to_solid
 from app.document.plane_geometry import (
     resolve_planar_ellipse,
@@ -759,16 +767,39 @@ def _thin_extrude_failed(feature_id: str, reason: str | None = None) -> HTTPExce
 
 # The errors that are about one Extrude only, so that a rebuild leaves it out with a warning instead of failing the whole Part.
 _OWN_FAILURES = frozenset(
-    {"invalid_profile_ref", "direction_in_sketch_plane", "draft_not_supported", "invalid_end", "through_all_needs_cut", "up_to_face_misses"}
+    {
+        "invalid_profile_ref",
+        "direction_in_sketch_plane",
+        "draft_not_supported",
+        "draft_multi_profile",
+        "invalid_end",
+        "through_all_needs_cut",
+        "up_to_face_misses",
+    }
 )
+# The same for a Sweep.
+_SWEEP_FAILURES = frozenset({"invalid_path_ref", "disconnected_path", "sweep_failed", "thin_sweep_failed", "invalid_profile_ref"})
 _LEFT_OUT_BECAUSE = {
+    "no_usable_profile": "Its sketch no longer has a closed shape",
+    "no_usable_profile_thin": "Its sketch no longer has a closed shape or one single open line",
     "invalid_profile_ref": "A shape it was made from is no longer in the sketch",
+    "draft_multi_profile": "Its sketch now has several shapes, and draft works with one",
     "direction_in_sketch_plane": "Its direction now lies in the sketch plane",
     "thin_extrude_failed": "Its wall no longer fits",
     "missing_reference": "The face, plane or edge it uses is lost",
     "missing_plane": "The plane it stops at is gone",
     "up_to_face_misses": "The face it stops at no longer covers the whole profile",
+    "invalid_path_ref": "Its path is lost",
+    "disconnected_path": "Its path is no longer in one piece",
+    "thin_sweep_failed": "Its wall no longer fits",
 }
+
+
+def _left_out_warning(feature: ExtrudeFeature | SweepFeature, code: str) -> str:
+    """The one warning of an Extrude or Sweep that a rebuild leaves out. `no_usable_profile` is no error: the Sketch has nothing to use."""
+    thin = code == "no_usable_profile" and feature.thickness is not None
+    sentence = _LEFT_OUT_BECAUSE.get(f"{code}_thin" if thin else code, "It can no longer be built")
+    return f"{code}: {sentence}, so this {'Sweep' if isinstance(feature, SweepFeature) else 'Extrude'} is left out."
 
 
 class _OwnReferenceUnresolved(HTTPException):
@@ -1419,21 +1450,18 @@ def _solid_for_extrude_feature(
     return _one_or_compound(solids)
 
 
-def resolve_extrude(part: Part, feature: ExtrudeFeature) -> TopoDS_Shape | None:
-    """Builds `feature`'s tool shape for the router, to refuse a wall or a direction that cannot be built before saving it (a plain Extrude is
-    still saved without building). For an update `feature` is the candidate, and it is built on the bodies a rebuild would have at its
-    turn: without itself and without what comes after it, which may stand on it or have changed the edge its direction follows. A
-    direction taken from something that depends on this very Extrude is refused: no order could rebuild the Part."""
-    sketch_feature = part.get_feature(feature.sketch_feature_id)
-    if not isinstance(sketch_feature, SketchFeature):
-        raise HTTPException(status_code=400, detail="sketch_feature_id does not refer to a SketchFeature in this Part")
-    if part.get_feature(feature.id) is None:
-        return _solid_for_extrude_feature(feature, sketch_feature, part, compute_part_bodies(part), frozenset({feature.id}))
+def order_with(part: Part, feature: ExtrudeFeature | SweepFeature) -> list[str]:
+    """The order a rebuild would take with the candidate `feature` in place of the stored one. 422 when there is none: it uses something that
+    depends on itself, which would fail the whole Part."""
     edited = copy.copy(part)
     edited.features = [feature if f.id == feature.id else f for f in part.features]
     try:
-        order = topological_order(build_feature_graph(edited))
+        if isinstance(feature, SweepFeature) and any(ref.edge_ref is not None and base_feature_id(ref.edge_ref.body_id) == feature.id for ref in feature.path_refs):
+            raise CycleError("a Sweep along its own edge")  # the graph drops an edge from a feature to itself
+        return topological_order(build_feature_graph(edited))
     except CycleError:
+        if isinstance(feature, SweepFeature):
+            raise HTTPException(status_code=422, detail={"type": "invalid_path_ref", "reason": "depends_on_this_feature"}) from None
         if feature.end_ref is not None:
             edited.features = [copy.copy(f) for f in edited.features]
             edited.get_feature(feature.id).end_ref = None
@@ -1446,6 +1474,40 @@ def resolve_extrude(part: Part, feature: ExtrudeFeature) -> TopoDS_Shape | None:
         raise HTTPException(
             status_code=422, detail={"type": "invalid_direction_ref", "reason": "depends_on_this_feature"}
         ) from None
+
+
+def _refuse_later_references(part: Part, feature: ExtrudeFeature) -> None:
+    """422 `reference_not_upstream` for a `direction_ref` or `end_ref` made by something after this Extrude in the tree: the rebuild would run
+    the Extrude after it, and what stands between them would lose its place. One that is already stored (a file, an update that sends it
+    back) is let through. What is after a new Extrude is only known when it is inserted earlier (`insert_before`)."""
+    from app.document.feature_insert import held_back_features
+
+    stored = part.get_feature(feature.id)
+    later = held_back_features(part) if stored is None else part.features[part.features.index(stored) + 1 :]
+    whole = dataclasses.replace(part, features=[*part.features, *later]) if stored is None else part
+    later_ids = {f.id for f in later}
+    for field in ("direction_ref", "end_ref"):
+        ref = getattr(feature, field)
+        if ref is None or (stored is not None and ref == getattr(stored, field)):
+            continue
+        source = _axis_dependency(whole, ref) if field == "direction_ref" else _plane_ref_dependency(ref)
+        if source in later_ids:
+            raise HTTPException(status_code=422, detail={"type": "reference_not_upstream", "field": field})
+
+
+def resolve_extrude(part: Part, feature: ExtrudeFeature) -> TopoDS_Shape | None:
+    """Builds `feature`'s tool shape for the router, to refuse a wall or a direction that cannot be built before saving it (a plain Extrude is
+    still saved without building). For an update `feature` is the candidate, and it is built on the bodies a rebuild would have at its
+    turn: without itself and without what comes after it, which may stand on it or have changed the edge its direction follows. A
+    direction or an end taken from something that depends on this very Extrude is refused (`order_with`), and so is one from later in the tree."""
+    sketch_feature = part.get_feature(feature.sketch_feature_id)
+    if not isinstance(sketch_feature, SketchFeature):
+        raise HTTPException(status_code=400, detail="sketch_feature_id does not refer to a SketchFeature in this Part")
+    if part.get_feature(feature.id) is None:
+        _refuse_later_references(part, feature)
+        return _solid_for_extrude_feature(feature, sketch_feature, part, compute_part_bodies(part), frozenset({feature.id}))
+    order = order_with(part, feature)
+    _refuse_later_references(part, feature)
     not_yet_run = frozenset(order[order.index(feature.id) :])
     bodies = compute_part_bodies(part, not_yet_run)
     return _solid_for_extrude_feature(feature, sketch_feature, part, bodies, not_yet_run)
@@ -2960,16 +3022,13 @@ def _apply_feature_to_bodies_impl(
             # Sweep's Profile or path depends on) must still propagate
             # and fail the whole request, not be swallowed as "this
             # Sweep is just stale."
-            if not isinstance(exc.detail, dict) or exc.detail.get("type") not in (
-                "invalid_path_ref",
-                "disconnected_path",
-                "sweep_failed",
-                "thin_sweep_failed",
-                "invalid_profile_ref",
-            ):
+            if not isinstance(exc.detail, dict) or exc.detail.get("type") not in _SWEEP_FAILURES:
                 raise
             logger.warning("Skipping SweepFeature %s: could not be resolved", feature.id)
+            _record_feature_warnings(part, feature.id, [_left_out_warning(feature, exc.detail["type"])], excluded_feature_ids)
             return
+        left_out = [_left_out_warning(feature, "no_usable_profile")] if result is None else []
+        _record_feature_warnings(part, feature.id, left_out, excluded_feature_ids)
         if result is None:
             return
         solid, target_body_ids, is_cut = result
@@ -3232,11 +3291,11 @@ def _apply_feature_to_bodies_impl(
         if not own_failure:
             raise
         logger.warning("Skipping ExtrudeFeature %s: could not be resolved", feature.id)
-        code = detail.get("type", "missing_reference")
-        sentence = _LEFT_OUT_BECAUSE.get(code, "It can no longer be built")
-        _record_feature_warnings(part, feature.id, [f"{code}: {sentence}, so this Extrude is left out."], excluded_feature_ids)
+        warning = _left_out_warning(feature, detail.get("type", "missing_reference"))
+        _record_feature_warnings(part, feature.id, [warning], excluded_feature_ids)
         return
-    _record_feature_warnings(part, feature.id, [], excluded_feature_ids)
+    left_out = [_left_out_warning(feature, "no_usable_profile")] if result is None else []
+    _record_feature_warnings(part, feature.id, left_out, excluded_feature_ids)
     if result is None:
         return
 

@@ -104,6 +104,7 @@ API_FEATURES = [
     "extrude.open_wall",
     "extrude.direction",
     "extrude.end_conditions",
+    "extrude.restore",  # PATCH `restore` on Extrude and Sweep, and Sweep's `warnings`
     "sweep.thin",
     # The same in an AI plan's steps: `thickness` / `thickness_direction` (extrude, revolve, sweep), extrude `draft_angle` / `draft_outward`,
     # `end_type` "through_all" / `end_side`, and `direction`.

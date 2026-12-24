@@ -275,7 +275,10 @@ class ExtrudeFeatureUpdate(BaseModel):
     explicit `null` clears it (turns thin-wall/draft off). Needed since the
     two are mutually exclusive - switching a preview from thin-wall to
     draft must be able to clear `thickness` in the same PATCH that sets
-    `draft_angle`, and vice versa. `end_ref` likewise; it is also cleared by an `end_type` that has no use for it."""
+    `draft_angle`, and vice versa. `end_ref` likewise; it is also cleared by an `end_type` that has no use for it.
+
+    `restore`: these are the values it had before (Cancel, Undo). They are saved without building and without the checks that a changed
+    Sketch can make fail; a rebuild leaves the Extrude out, with its warning, when it can no longer be built."""
 
     extrude_type: ExtrudeType | None = None
     start_distance: float | None = None
@@ -290,6 +293,7 @@ class ExtrudeFeatureUpdate(BaseModel):
     end_type: ExtrudeEnd | None = None
     end_side: ExtrudeSide | None = None
     end_ref: "PlaneRefSchema | None" = None
+    restore: bool = False
 
 
 class ExtrudeFeatureResponse(FeatureResponseBase):
@@ -1291,7 +1295,8 @@ class SweepFeatureUpdate(BaseModel):
     value convention as `ExtrudeFeatureUpdate`/`RevolveFeatureUpdate` -
     `sketch_feature_id` is never revised, only the path/mode/targets/
     profile selection of whichever Sketch this Feature already sweeps.
-    `thickness`: omitted keeps it, an explicit `null` goes back to solid."""
+    `thickness`: omitted keeps it, an explicit `null` goes back to solid.
+    `restore`: as `ExtrudeFeatureUpdate`'s."""
 
     path_refs: list[SketchOrEdgeRefSchema] | None = None
     mode: SweepMode | None = None
@@ -1299,6 +1304,7 @@ class SweepFeatureUpdate(BaseModel):
     profile_refs: list[SketchEntityRefSchema] | None = None
     thickness: float | None = None
     thickness_direction: ThicknessDirection | None = None
+    restore: bool = False
 
 
 class SweepFeatureResponse(FeatureResponseBase):
@@ -1312,6 +1318,8 @@ class SweepFeatureResponse(FeatureResponseBase):
     profile_refs: list[SketchEntityRefSchema] = []
     thickness: float | None = None
     thickness_direction: ThicknessDirection = ThicknessDirection.OUTWARD
+    # As `ExtrudeFeatureResponse.warnings`: why the last rebuild left this Sweep out.
+    warnings: list[str] = []
     # B1: see SketchFeatureResponse.produces above - always BODY for a
     # SweepFeature (Boss and Cut alike, mirroring ExtrudeFeature/
     # RevolveFeature).
