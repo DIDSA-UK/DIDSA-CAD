@@ -4880,6 +4880,14 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - Tests: `extrude_panel_ends_test`, `sweep_panel_test`, `extrude_end_side_test`, `extrude_errors_test`, a group in `part_screen_test`; a real server made a U-channel, a through-all cut and a boss up to a cylinder.
 - Open: a phone (touch, small screens, the Side 1 / Side 2 preview).
 
+## 2026-12-24 — Extrude and Sweep: fixes from the whole-plan review (extrude session F1)
+
+- **Cancel and Undo put the old values back** though the shape no longer builds: `restore` on the Extrude and Sweep PATCH (`api_features`: `extrude.restore`).
+- **An end or direction later in the tree is refused** (`reference_not_upstream`) when new or changed; stored ones still work.
+- **What is left out is said:** a Sweep has `warnings`, an unusable sketch gives one, and the phone's tree row says "Left out" in red.
+- An AI plan with walls, draft, through all or a direction stops when `/health` can't be read. A depth VR kept as a negative number is remembered.
+- Tests: `test_extrude_restore`, and cases beside the existing app tests. Open: a phone and a headset.
+
 ## 2026-12-24 — Which gaps the slicer closes, set by the user (slicer session S3)
 
 - **"Close gaps up to" in All settings,** 0 to 1 mm, by the size of the whole gap: `closed_gap_mm` in the API, Orca's `slice_closing_radius`. 0 keeps the gaps of the design. What Orca closes at which value is measured in `docs/slicer-ux-scope.md`, section 10. The notice about an object in pieces points to it.

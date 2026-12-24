@@ -107,7 +107,9 @@ from app.document.reference_signature import measurer_for
 from app.document.subshape_identity import (
     MateReferenceState,
     apply_bound_indices,
+    put_back_ref_identity,
     refresh_feature_subshape_refs,
+    remember_replaced_refs,
     refresh_mate_references,
     stamp_mate_references,
 )
@@ -147,6 +149,7 @@ from app.document.extrude import (
     refuse_impossible_end,
     edge_endpoint_vertex_refs,
     resolve_circular_edge_arc,
+    order_with,
     resolve_extrude,
     resolve_full_circular_edge,
     resolve_full_elliptical_edge,
@@ -1439,6 +1442,7 @@ def _feature_response_unflagged(part: Part, feature: Feature) -> FeatureResponse
             profile_refs=[_sketch_entity_ref_to_schema(ref) for ref in feature.profile_refs],
             thickness=feature.thickness,
             thickness_direction=feature.thickness_direction,
+            warnings=_left_out_warnings(part, feature),
             produces=feature.produces,
         )
     if isinstance(feature, MirrorFeature):
@@ -7046,27 +7050,49 @@ def _extrude_warnings(part: Part, feature: ExtrudeFeature) -> list[str]:
     so that saving it stays as quick as it was. When a later Feature fails the rebuild, what this one said still stands: it may be why.
     When the rebuild did not get as far as this one, there is nothing to say about it."""
     is_plain = feature.thickness is None and feature.direction_ref is None and feature.end_type == ExtrudeEnd.DISTANCE
-    if not is_plain or cached_feature_warnings(part, feature.id):
-        try:
-            compute_part_bodies(part)
-        except Exception:  # noqa: BLE001 - a warning read must never fail the Extrude's own response
-            logger.warning("Part %s could not be rebuilt for the response of ExtrudeFeature %s", part.id, feature.id)
-            chain = body_cache.chain_for(part.id)
-            if chain is None or feature.id not in chain.order:
-                return []
+    if is_plain and not cached_feature_warnings(part, feature.id) and _sketch_still_fits(part, feature):
+        return []
+    return _left_out_warnings(part, feature)
+
+
+def _sketch_still_fits(part: Part, feature: ExtrudeFeature) -> bool:
+    """Whether the Sketch still has the shapes a plain solid Extrude uses (no kernel work)."""
+    sketch_feature = part.get_feature(feature.sketch_feature_id)
+    if not isinstance(sketch_feature, SketchFeature):
+        return False
+    try:
+        profiles = _validate_profile_refs(sketch_feature, feature.profile_refs)
+    except HTTPException:
+        return False
+    return len(profiles) == 1 or (len(profiles) > 1 and feature.draft_angle is None)
+
+
+def _left_out_warnings(part: Part, feature: ExtrudeFeature | SweepFeature) -> list[str]:
+    """What the rebuild of the Part as it is now says about `feature`."""
+    try:
+        compute_part_bodies(part)
+    except Exception:  # noqa: BLE001 - a warning read must never fail the feature's own response
+        logger.warning("Part %s could not be rebuilt for the response of feature %s", part.id, feature.id)
+        chain = body_cache.chain_for(part.id)
+        if chain is None or feature.id not in chain.order:
+            return []
     return cached_feature_warnings(part, feature.id)
 
 
-def check_extrude(part: Part, feature: ExtrudeFeature) -> bool:
+def check_extrude(part: Part, feature: ExtrudeFeature, *, restore: bool = False) -> bool:
     """What Extrude refuses before building anything, shared with the AI plan's dry run (`ai_plan.py`, which always builds). True when the
     router has to build the Extrude before saving it: a wall along an open line, a direction, an end other than a distance, or a thin
-    shape with a hole. `profile_refs` is for closed profiles only: a wall along an open line ignores it."""
-    sketch_feature = _require_profile_or_open_line(part, feature.sketch_feature_id, thin=feature.thickness is not None)
+    shape with a hole. `profile_refs` is for closed profiles only: a wall along an open line ignores it.
+    `restore` (`ExtrudeFeatureUpdate`) asks nothing of the Sketch, which may have changed since these values were saved."""
+    sketch_feature = None if restore else _require_profile_or_open_line(part, feature.sketch_feature_id, thin=feature.thickness is not None)
     if feature.end_type == ExtrudeEnd.DISTANCE:
         _validate_extrude_distances(feature.start_distance, feature.end_distance)
     _validate_target_body_ids(part, feature.extrude_type == ExtrudeType.CUT, feature.target_body_ids)
     build_first = feature.direction_ref is not None or feature.end_type != ExtrudeEnd.DISTANCE
-    if _is_open_line_sketch(sketch_feature):
+    if sketch_feature is None:
+        _validate_thickness_nonzero(feature.thickness)
+        profile_count = 1
+    elif _is_open_line_sketch(sketch_feature):
         _validate_thin_wall_thickness(feature.thickness)
         profile_count, build_first = 1, True
     else:
@@ -7083,14 +7109,22 @@ def check_extrude(part: Part, feature: ExtrudeFeature) -> bool:
     return build_first
 
 
-def _save_extrude(part: Part, feature: ExtrudeFeature, existing: ExtrudeFeature | None = None) -> ExtrudeFeatureResponse:
+def _save_extrude(
+    part: Part, feature: ExtrudeFeature, existing: ExtrudeFeature | None = None, restore: bool = False
+) -> ExtrudeFeatureResponse:
     """The checks Extrude's create and update (of `existing`) share (`check_extrude`), on the Extrude as it would become; then it is saved.
-    Nothing is changed when it is refused. A plain Extrude is saved without building."""
-    if check_extrude(part, feature):
+    Nothing is changed when it is refused. A plain Extrude is saved without building, and so is one that is put back (`restore`)."""
+    build_first = check_extrude(part, feature, restore=restore)
+    if restore:
+        order_with(part, feature)  # still refused: a loop, which would fail the whole Part
+    elif build_first:
         resolve_extrude(part, feature)  # raises when it cannot be built
     if existing is None:
         part.add_feature(feature)
         return _feature_response(part, feature)
+    if restore:
+        put_back_ref_identity(existing, feature)
+    remember_replaced_refs(existing, feature)
     for field in dataclasses.fields(ExtrudeFeature):
         setattr(existing, field.name, getattr(feature, field.name))
     return _feature_response(part, existing)
@@ -7178,7 +7212,7 @@ def update_extrude_feature(
         changes["end_ref"] = _plane_ref_to_domain(payload.end_ref) if payload.end_ref else None
     elif payload.end_type not in (None, ExtrudeEnd.UP_TO_FACE):
         changes["end_ref"] = None  # the face it used to stop at has no use any more
-    return _save_extrude(part, dataclasses.replace(feature, **changes), existing=feature)
+    return _save_extrude(part, dataclasses.replace(feature, **changes), existing=feature, restore=payload.restore)
 
 
 @router.post("/parts/{part_id}/surface-features", response_model=SurfaceFeatureResponse, status_code=201)
@@ -8766,7 +8800,7 @@ def update_sweep_feature(part_id: str, feature_id: str, payload: SweepFeatureUpd
         payload.thickness_direction if payload.thickness_direction is not None else feature.thickness_direction
     )
     _validate_thin_wall_thickness(new_thickness)
-    if "thickness" in payload.model_fields_set:  # any other update never checked the Sketch, and still does not
+    if "thickness" in payload.model_fields_set and not payload.restore:  # any other update never checked the Sketch, and still does not
         _require_profile_or_open_line(part, feature.sketch_feature_id, thin=new_thickness is not None)
     _validate_sweep_path_refs(new_path_refs)
     _validate_target_body_ids(part, new_mode == SweepMode.CUT, new_target_body_ids)
@@ -8781,8 +8815,13 @@ def update_sweep_feature(part_id: str, feature_id: str, payload: SweepFeatureUpd
         thickness=new_thickness,
         thickness_direction=new_thickness_direction,
     )
-    resolve_sweep(part, candidate)  # raises on an unresolvable reference
+    if payload.restore:
+        order_with(part, candidate)  # not built (see `SweepFeatureUpdate`), but a loop would fail the whole Part
+        put_back_ref_identity(feature, candidate)
+    else:
+        resolve_sweep(part, candidate)  # raises on an unresolvable reference
 
+    remember_replaced_refs(feature, candidate)
     feature.path_refs = candidate.path_refs
     feature.mode = candidate.mode
     feature.target_body_ids = candidate.target_body_ids

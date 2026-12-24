@@ -33,6 +33,10 @@ String? extrudeRefusalMessage(ApiException error) {
       };
     case 'invalid_direction_ref' when reason == 'depends_on_this_feature':
       return 'That direction is made from this Extrude. Choose another one.';
+    case 'reference_not_upstream':
+      return detail?['field'] == 'direction_ref'
+          ? 'That direction comes after this Extrude in the tree. Choose one that is there before it.'
+          : 'That face or plane comes after this Extrude in the tree. Pick one that is there before it.';
     case 'up_to_face_misses':
       return 'That face does not cover the whole profile on this side. Pick another face, or tap Flip direction.';
     default:

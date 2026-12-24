@@ -119,6 +119,15 @@ void main() {
         })), 'open to re-select');
   });
 
+  test('an Extrude and a Sweep say why they were left out; the warnings of other features are notes', () {
+    FeatureDto made(String type, List<String> warnings) => FeatureDto.fromJson({'type': type, 'id': 'f1', 'locked': false, 'warnings': warnings});
+    expect(leftOutReason(made('extrude', ['up_to_face_misses: The face it stops at no longer covers the whole profile, so this Extrude is left out.'])),
+        'The face it stops at no longer covers the whole profile');
+    expect(leftOutReason(made('sweep', ['thin_sweep_failed: Its wall no longer fits, so this Sweep is left out.'])), 'Its wall no longer fits');
+    expect(leftOutReason(made('extrude', const [])), isNull);
+    expect(leftOutReason(made('split', ['split_no_cut: nothing is split'])), isNull);
+  });
+
   test('an import and a Fill Surface have no edit panel; pin to coarse is for the coarse-eligible types only', () {
     expect(featureTypeHasEditPanel('import'), isFalse);
     expect(featureTypeHasEditPanel('fill_surface'), isFalse);

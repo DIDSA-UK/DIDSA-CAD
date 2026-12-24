@@ -545,7 +545,7 @@ key.
 
 **Inputs** (`live`): `key` (the live row's key, `K`); `features`, in build order, each `{id, label, type, lost_reference,
 moved_reference, pending_detail, rolled_back, hidden}` (`lost_reference` is the reason as a string, or null when not lost; the
-rest are booleans, false when absent); `bodies`, `surfaces`, `curves` (`{id, label, hidden}`); `origin_items_hidden`
+rest are booleans, false when absent; optional `left_out`, a string: why the server left the feature out of the part); `bodies`, `surfaces`, `curves` (`{id, label, hidden}`); `origin_items_hidden`
 (`{origin, x, y, z, xy, xz, yz}`, a missing key false; version 7, renamed from `default_planes_hidden` (`{xy, xz, yz}`) with the backend's
 `Part.hidden_origin_items`). If `key` names no row of the tree, or a missing row, `live` is ignored: nothing is added (rows still carry a
 null `type`). The live row is always `expandable` (its Origin folder is always there), unless it is missing.
@@ -593,7 +593,7 @@ the default planes keep `K#plane:xy` / `xz` / `yz`, so the two can never share a
 
 | State | When | Suggested look |
 |---|---|---|
-| `lost_reference` | `lost_reference` is not null (the reason is the tooltip and the bar's text) | red |
+| `lost_reference` | `lost_reference` is not null (the reason is the tooltip and the bar's text), or `left_out` is not null (then "Left out: " and that reason comes first) | red |
 | `moved_reference` | `moved_reference` | amber |
 | `pending_detail` | `pending_detail` (waiting for detail) | the pending marker |
 | `rolled_back` | `rolled_back` (after the rollback point) | dimmed |

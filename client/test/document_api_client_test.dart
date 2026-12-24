@@ -356,6 +356,10 @@ void main() {
       expect(sent.keys, isNot(contains('thickness')));
       await client.updateSweepFeature('part-1', 'x-1', clearThickness: true);
       expect(sent, {'thickness': null});
+      await client.updateSweepFeature('part-1', 'x-1', mode: 'cut', restore: true);
+      expect(sent, {'mode': 'cut', 'restore': true});
+      await client.updateExtrudeFeature('part-1', 'x-1', endDistance: 4, restore: true);
+      expect(sent, {'end_distance': 4.0, 'restore': true});
     });
 
     test('a refusal keeps its type and reason', () async {

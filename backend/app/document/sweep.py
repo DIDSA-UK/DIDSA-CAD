@@ -45,6 +45,7 @@ from app.document.create_plane import resolve_sketch_basis
 from app.document.extrude import (
     EXTRUDABLE_STATUSES,
     EdgeProvenanceEntry,
+    OwnReferenceUnresolved,
     _edge_provenance_from_builder,
     _ellipse_axis,
     _explode_solids,
@@ -592,10 +593,13 @@ def _resolve_segment(
 ) -> _PathSegment:
     """Dispatches one `SketchOrEdgeRef` to whichever of its three resolvers
     applies - see `resolve_path_wire`'s own doc comment."""
-    if ref.curve_feature_id is not None:
-        return _resolve_curve_path_segment(part, ref.curve_feature_id, bodies_so_far, excluded_feature_ids)
-    if ref.edge_ref is not None:
-        return _resolve_edge_path_segment(bodies_so_far, ref.edge_ref)
+    try:
+        if ref.curve_feature_id is not None:
+            return _resolve_curve_path_segment(part, ref.curve_feature_id, bodies_so_far, excluded_feature_ids)
+        if ref.edge_ref is not None:
+            return _resolve_edge_path_segment(bodies_so_far, ref.edge_ref)
+    except HTTPException as error:  # lost: a Sweep is left out for it, the Part is not failed
+        raise OwnReferenceUnresolved(status_code=error.status_code, detail=error.detail) from None
     assert ref.sketch_entity_ref is not None
     return _resolve_path_segment(part, ref.sketch_entity_ref, bodies_so_far, excluded_feature_ids)
 

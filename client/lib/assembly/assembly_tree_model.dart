@@ -231,7 +231,7 @@ class AssemblyFolderItem {
 }
 
 /// A feature of the live part (spec section 13): what the tree needs to draw its row. [lostReference] is the reason, or null when no reference is
-/// lost; the other flags are false when absent.
+/// lost, and [leftOut] why the last rebuild left the feature out, or null when it is there; the other flags are false when absent.
 class AssemblyLiveFeature {
   final String id;
   final String label;
@@ -239,6 +239,7 @@ class AssemblyLiveFeature {
   /// The backend's feature `type` (`sketch`, `extrude`, `create_plane`...).
   final String type;
   final String? lostReference;
+  final String? leftOut;
   final bool movedReference;
   final bool pendingDetail;
   final bool rolledBack;
@@ -249,6 +250,7 @@ class AssemblyLiveFeature {
     required this.label,
     required this.type,
     this.lostReference,
+    this.leftOut,
     this.movedReference = false,
     this.pendingDetail = false,
     this.rolledBack = false,
@@ -260,6 +262,7 @@ class AssemblyLiveFeature {
         label: j['label'] as String,
         type: j['type'] as String,
         lostReference: j['lost_reference'] as String?,
+        leftOut: j['left_out'] as String?,
         movedReference: j['moved_reference'] == true,
         pendingDetail: j['pending_detail'] == true,
         rolledBack: j['rolled_back'] == true,
@@ -268,7 +271,7 @@ class AssemblyLiveFeature {
 
   /// The one state the row shows: the most severe that applies (spec section 13).
   AssemblyRowState get state {
-    if (lostReference != null) return AssemblyRowState.lostReference;
+    if (lostReference != null || leftOut != null) return AssemblyRowState.lostReference;
     if (movedReference) return AssemblyRowState.movedReference;
     if (pendingDetail) return AssemblyRowState.pendingDetail;
     if (rolledBack) return AssemblyRowState.rolledBack;
@@ -491,6 +494,9 @@ class AssemblyTreeRow {
   /// The reason a live feature's reference is lost (its tooltip and the bar's text); null otherwise.
   final String? lostReason;
 
+  /// A live feature that the last rebuild left out: why. Its state is [AssemblyRowState.lostReference] (the red one), lost reference or not.
+  final String? leftOutReason;
+
   /// What the model's picker says about this row ([AssemblyTreeModel.setPicker]) and, when it is locked, why.
   final AssemblyPickState pick;
   final String? pickReason;
@@ -518,6 +524,7 @@ class AssemblyTreeRow {
     this.live = false,
     this.type,
     this.lostReason,
+    this.leftOutReason,
     this.pick = AssemblyPickState.none,
     this.pickReason,
   });
@@ -554,6 +561,7 @@ class AssemblyTreeRow {
         live: live,
         type: type,
         lostReason: lostReason,
+        leftOutReason: leftOutReason,
         pick: pick ?? this.pick,
         pickReason: pick == null ? this.pickReason : pickReason,
       );
@@ -2274,6 +2282,7 @@ class AssemblyTreeModel {
           label: f.label,
           state: f.state,
           lostReason: f.lostReference,
+          leftOutReason: f.leftOut,
           hidden: f.hidden,
           featureId: f.id,
           type: f.type,

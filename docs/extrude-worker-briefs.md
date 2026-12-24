@@ -13,7 +13,7 @@ Written 24 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/extrud
 | **C** | Flutter: Extrude and Sweep panels, picking, two small fixes | Strongest, high | A new pick inside `part_screen.dart` | DIDSA-CAD | B merged | Merged, PR #546 |
 | **D** | AI modelling: thin, draft, through all, direction | Mid-tier, high | The backend's answer is settled; the plan format follows it | DIDSA-CAD | B merged | Merged, PR #544 |
 | **E** | VR: the same, and profile picking | Mid-tier, high | The backend's answer is settled | DIDSA-VR (DIDSA-CAD to run the backend) | B merged | Merged, DIDSA-VR PR #137 |
-| **F1** | Brief F part 1: fixes from the whole-plan review | Strongest, high | What the server saves, and Cancel in `part_screen.dart` | Both | The review merged | Not started |
+| **F1** | Brief F part 1: fixes from the whole-plan review | Strongest, high | What the server saves, and Cancel in `part_screen.dart` | Both | The review merged | PRs open: #553, then DIDSA-VR #138 |
 | **F2** | Brief F part 2: the direction pick on the phone | Strongest, high | A new pick inside `part_screen.dart` | DIDSA-CAD | F1 merged | Not started |
 | **G** | VR: an edge as the direction | Mid-tier, high | One more kind of target in a pick that exists | DIDSA-VR | F1 merged | Not started |
 
@@ -66,10 +66,16 @@ All fields are optional. In a PATCH, a field left out keeps its value; for the o
 | `through_all_needs_cut` | Through all on a boss | B |
 | `invalid_end`, with `reason` | `missing`, `not_wanted`, `both_sides` (with up to face), `depends_on_this_feature` (the end is made from this Extrude) | B |
 | `up_to_face_misses` | The face does not cover the whole profile, or is behind the start | B |
+| `reference_not_upstream`, with `field`: `end_ref` or `direction_ref` | A **new or changed** end or direction comes from a feature listed after this Extrude (for a create with `insert_before`: after that place). A stored one still opens, builds and can be edited | F1 |
+| `invalid_path_ref`, with `reason`: `depends_on_this_feature` | A Sweep's path is made from that Sweep | F1 |
 
-**Warnings:** `ExtrudeFeatureResponse.warnings: list[str] = []` (from B), `"<code>: <sentence>"` as Thicken's.
+**Putting old values back:** `restore: bool = false`, in the PATCH of an Extrude and of a Sweep (from F1), for Cancel and Undo. It saves without building, and without the checks a changed sketch or tree can make fail. Checks on the payload itself stay, and a loop is still refused.
+A reference that is put back is the one it was (its signature and lost state), not whatever has its number now. It is not stored. An app sends it only when the server lists `extrude.restore`; without it the old values go as a plain PATCH, as before.
 
-**`api_features`** (`backend/app/main.py`): `extrude.open_wall`, `extrude.direction`, `sweep.thin` (A); `extrude.end_conditions` (B). An app hides what the server does not list.
+**Warnings:** `ExtrudeFeatureResponse.warnings: list[str] = []` (from B), `SweepFeatureResponse.warnings` (from F1), `"<code>: <sentence>"` as Thicken's. A warning here means **the feature is left out of the part**, and the feature list says so on its row.
+F1 adds `no_usable_profile`, `no_usable_profile_thin` (the sketch has no shape the feature can use any more) and `draft_multi_profile`, which failed the whole `/mesh` before.
+
+**`api_features`** (`backend/app/main.py`): `extrude.open_wall`, `extrude.direction`, `sweep.thin` (A); `extrude.end_conditions` (B); `extrude.restore` (F1). An app hides what the server does not list.
 
 ## Brief A. Backend: walls from open sketches, direction, thin Sweep
 

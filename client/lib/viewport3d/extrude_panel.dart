@@ -283,7 +283,8 @@ class _ExtrudePanelState extends State<ExtrudePanel> {
     _endSide = _endType == ExtrudeEnd.distance ? ExtrudeSide.positive : widget.endSide;
     _symmetric = _endType == ExtrudeEnd.distance && depth > 0 && widget.initialStartDistance == -widget.initialEndDistance;
     _depthController = TextEditingController(text: _formatDistance(depth));
-    _depthWhenNotShown = depth > 0 ? depth : _defaultDepth;
+    // Kept with its sign by the VR client: an end that goes backwards has 0 to -5.
+    _depthWhenNotShown = depth == 0 ? _defaultDepth : depth.abs();
     _direction = widget.initialDirection;
     _otherDirection = _direction?.fixedAxis == null ? _direction : null;
     _isThin = widget.initialThickness != null;

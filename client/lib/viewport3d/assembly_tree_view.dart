@@ -2193,6 +2193,8 @@ class _AssemblyTreeViewState extends State<AssemblyTreeView> with SingleTickerPr
   static String? _stateText(AssemblyTreeRow row) => !row.live
       ? null
       : switch (row.state) {
+        AssemblyRowState.lostReference when row.leftOutReason != null =>
+          'Left out: ${row.leftOutReason}${row.lostReason == null || row.lostReason!.isEmpty ? '' : ' (${row.lostReason})'}',
         AssemblyRowState.lostReference => row.lostReason == null || row.lostReason!.isEmpty ? 'Lost reference' : 'Lost reference: ${row.lostReason}',
         AssemblyRowState.movedReference => 'Reference may have moved - open to check',
         AssemblyRowState.pendingDetail => 'Loading full detail...',

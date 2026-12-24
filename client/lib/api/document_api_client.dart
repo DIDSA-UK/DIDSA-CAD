@@ -4215,7 +4215,8 @@ class DocumentApiClient {
   /// (omitted still means "keep"), needed since the two are mutually
   /// exclusive and switching from one to the other must clear the old one
   /// in the same PATCH. [clearDirectionRef]/[clearEndRef] do the same for
-  /// `direction_ref`/`end_ref`.
+  /// `direction_ref`/`end_ref`. [restore]: these are the values it had before (Cancel), so the
+  /// server saves them also when they no longer build. Only for one that lists `extrude.restore`.
   Future<FeatureDto> updateExtrudeFeature(
     String partId,
     String featureId, {
@@ -4236,6 +4237,7 @@ class DocumentApiClient {
     String? endSide,
     PlaneRefDto? endRef,
     bool clearEndRef = false,
+    bool restore = false,
   }) =>
       _send(
         () => _httpClient.patch(
@@ -4256,6 +4258,7 @@ class DocumentApiClient {
                 if (endType != null) 'end_type': endType,
                 if (endSide != null) 'end_side': endSide,
                 if (endRef != null || clearEndRef) 'end_ref': endRef?.toJson(),
+                if (restore) 'restore': true,
               }),
             ),
         (body) => FeatureDto.fromJson(body as Map<String, dynamic>),
@@ -5329,7 +5332,7 @@ class DocumentApiClient {
   /// Partial update for an existing SweepFeature - any subset of
   /// [pathRefs]/[mode]/[targetBodyIds]/[profileRefs] may be supplied,
   /// mirroring [updateRevolveFeature]'s omitted-vs-current-value
-  /// convention. Used for the live-preview debounced re-solve.
+  /// convention. Used for the live-preview debounced re-solve. [restore] as in [updateExtrudeFeature].
   Future<FeatureDto> updateSweepFeature(
     String partId,
     String featureId, {
@@ -5340,6 +5343,7 @@ class DocumentApiClient {
     double? thickness,
     bool clearThickness = false,
     String? thicknessDirection,
+    bool restore = false,
   }) =>
       _send(
         () => _httpClient.patch(
@@ -5353,6 +5357,7 @@ class DocumentApiClient {
                   'profile_refs': profileRefs.map((r) => r.toJson()).toList(),
                 if (thickness != null || clearThickness) 'thickness': thickness,
                 if (thicknessDirection != null) 'thickness_direction': thicknessDirection,
+                if (restore) 'restore': true,
               }),
             ),
         (body) => FeatureDto.fromJson(body as Map<String, dynamic>),

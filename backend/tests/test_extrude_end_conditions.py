@@ -297,9 +297,10 @@ def test_up_to_a_flat_face_downwards_and_along_a_direction():
     part_id = new_part()
     base = block(part_id, z0=-50.0, z1=-30.0)
     end = flat_face_at(part_id, base["id"], -30)
+    slanted = slanted_line(part_id, 30, 40)
     made = ok(post_extrude(part_id, chain_sketch(part_id, SQUARE, closed=True), start_distance=-3.0, **up_to(end, end_side="negative")))
     assert volume(bodies(part_id)[made["id"]]) == pytest.approx(100 * 27)
-    ok(patch_extrude(part_id, made, direction_ref=slanted_line(part_id, 30, 40), start_distance=0.0), 200)
+    ok(patch_extrude(part_id, made, direction_ref=slanted, start_distance=0.0), 200)
     leaning = bodies(part_id)[made["id"]]
     assert volume(leaning) == pytest.approx(100 * 30)
     assert inside(leaning, -20, 0, -29)

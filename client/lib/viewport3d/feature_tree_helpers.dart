@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/document_api_client.dart';
+import 'tool_notice.dart' show warningSentences;
 
 // What the build tree's rows share with the rest of the client: feature names, the feature icons, which features offer "pin to coarse" and an
 // edit panel, and what the sketcher's Convert Entities hands its tree. Moved here from the old build tree panel when it was retired (P3 of
@@ -211,6 +212,12 @@ String lostReferenceReason(FeatureDto f) {
   final n = f.lostReferences.length;
   return n > 1 ? '$n lost - open to re-select' : 'open to re-select';
 }
+
+/// Why the last rebuild left [f] out ("Its sketch no longer has a closed shape"), or null when it did not. The `warnings` of an Extrude and a Sweep
+/// say only this; those of the other features are notes on something that was built.
+String? leftOutReason(FeatureDto f) => (f.type != 'extrude' && f.type != 'sweep') || f.warnings.isEmpty
+    ? null
+    : warningSentences(f.warnings).first.replaceFirst(RegExp(r', so this \w+ is left out\.$'), '');
 
 const String _worldAxisPathPrefix = 'world_axis_lines.';
 
