@@ -68,6 +68,8 @@ class HiddenWebView implements EnginePage {
         if (error.errorType == WebResourceErrorType.webContentProcessTerminated && !_closed) onMessage(kPageGone);
       },
     ));
+    // Each of these takes a moment, in which it may be closed: nothing would ever let go of it, or end its engine, after that.
+    if (_closed) return;
     if (platform is AndroidWebViewController) {
       _channel.setMethodCallHandler(_heard);
       _listening[_id] = onMessage;
@@ -76,6 +78,7 @@ class HiddenWebView implements EnginePage {
     await _view.addJavaScriptChannel('DidsaSlicer', onMessageReceived: (message) {
       if (!_closed) onMessage(message.message);
     });
+    if (_closed) return;
     await _view.loadHtmlString(html);
   }
 

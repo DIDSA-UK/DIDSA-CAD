@@ -1,6 +1,6 @@
 # Slicer: the plate and its controls — UX scope
 
-**Status:** scoped, nothing built. Written 22 Dec 2026. Goes with `docs/slicer-scope.md`, which covers the engines, the main settings, the time slider and the warnings. The
+**Status:** built (23 and 24 Dec 2026), except what section 11 lists under "Not built, or built differently". Never tried on a phone. Written 22 Dec 2026. Goes with `docs/slicer-scope.md`, which covers the engines, the main settings, the time slider and the warnings. The
 pictures are mock-ups, not screenshots, but the times and weights in them are OrcaSlicer's own for that bracket.
 
 **Owner:** see the plate, in different sizes; add parts, then add more; move, rotate and pattern them on the plate. Let the slicer do as much of the work as it can.
@@ -126,7 +126,7 @@ result out of date rather than letting an old file be saved by mistake.
 network.
 
 **With no server,** Kiri's slicing engine takes one part at a time and its arranging belongs to its own app. So offline needs a simple arranger of ours, using each part's rectangular
-footprint. It will waste a little more space. The parts then go to Kiri joined as one model. Not tried.
+footprint. It will waste a little more space. The parts then go to Kiri joined as one model. **Built like that (F2),** with the arranger of session D2.
 
 **Reused from the app:** the 3D view and its orbit and zoom, the ray and ring sums in `component_gizmo.dart`, the tap-to-pick code, the mesh file readers, the tool panel and the
 phone / PC layout switch. The mesh viewer shows one mesh, so a view holding many movable parts is new.
@@ -189,6 +189,7 @@ settings are tight on a small phone, so try that early.
 
 - **An overhang is not shaded,** and **tapping a warning does not turn the view** to its part (section 7). The warning names the part instead. Shading needs the overhanging triangles, which nothing works out yet.
 - **Other ways up are tried when asked,** not in the background (section 4): each is a whole slice. Where supports are needed, the warning offers **Try other ways up**.
+- **After slicing,** Save and Share are under the layers, and **Back to plate** at the top, as in section 8. The slider has up and down buttons too.
 - **Add part has no list of recent files** (section 3). Recent prints opens whole plates.
 - **Update after a design was closed** works again once it is opened from the same file or project folder. Not on a phone for a file opened by itself, whose place the system does not tell us, nor for a part sent before the design was first saved: send
   it again. A copy of the file somewhere else is another design; one saved over the same file counts as that design.
@@ -202,6 +203,6 @@ The stages in `docs/slicer-scope.md` section 12 stay as they are. This adds:
 | **1. The simple screen** | The plate at its real size, one part: move, turn, lay flat, tip over, undo, off-the-plate and too-tall checks |
 | **2. Time slider and warnings** | Problems shown on the part, better ways up suggested |
 | **3. Send to slicer** | More parts, copies and grids, Arrange, size, several plates, update from the design, saved plates |
-| **4. Offline** | Our own simple arranger |
+| **4. Offline** | Our own simple arranger. No best way up |
 | **5. AI profiles and all settings** | Layer preview, custom plate sizes and shapes |
 | **6. Later** | Settings for each part, VR (moving parts on a life-size plate by hand suits it well) |

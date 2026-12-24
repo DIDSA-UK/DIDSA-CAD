@@ -303,6 +303,12 @@ void main() {
       final now = slicer.store.choice;
       expect((now.printer, now.filament, now.quality), (theirs.printer, theirs.filament, theirs.quality));
       expect(now.changed, theirs.changed);
+      // Nor did anybody choose it when the app is started anew, and the same plate comes back by itself.
+      await restart();
+      expect((slicer.parts.length, slicer.filament!.type, slicer.number(SettingName.infill)), (1, 'PLA', 10.0));
+      final later = slicer.store.choice;
+      expect((later.printer, later.filament, later.quality), (theirs.printer, theirs.filament, theirs.quality));
+      expect(later.changed, theirs.changed);
       // Until they say otherwise.
       slicer.setSetting(SettingName.infill, 20.0);
       expect((slicer.store.choice.filament, slicer.store.choice.changed[SettingName.infill]), (slicer.filament!.id, 20.0));

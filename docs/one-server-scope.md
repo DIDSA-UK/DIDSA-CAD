@@ -242,6 +242,8 @@ lost, but it needs to be the first line of the upgrade notes.
 
 | **5. Managing the server from the app** (put off by the owner) | Section 10 | Someone who has never edited a `.env` file can see what is running and switch extras on and off |
 
+**Stages 1 to 4 are built** (23 Dec 2026). Which are "Done when": `docs/slicer-worker-briefs.md`, "Whole-plan review".
+
 Until stage 4 the old store address simply carries on working, so nobody is stuck part-way.
 
 ## 10. Managing the server from the app (put off)
