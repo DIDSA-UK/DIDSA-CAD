@@ -64,9 +64,13 @@ class PartHand {
 
   /// In the tree: the row, then Edit.
   Future<void> editRow(String name) async {
-    await tester.longPress(find.byKey(const ValueKey('start-fab')));
-    await settle();
-    await tester.tap(find.byKey(const ValueKey('quick-tree-fab')));
+    // It does not open while the part is still loading, and the sketches are there before that is done.
+    final tree = find.byKey(const ValueKey('quick-tree-fab'));
+    for (var i = 0; i < 25 && tree.evaluate().isEmpty; i++) {
+      await tester.longPress(find.byKey(const ValueKey('start-fab')));
+      await settle();
+    }
+    await tester.tap(tree);
     await settle();
     await tester.tap(find.descendant(of: find.byType(AssemblyTreeView), matching: find.text(name)));
     await settle();
