@@ -13,7 +13,6 @@ import 'package:didsa_cad_client/ai/ai_plan_features.dart';
 import 'package:didsa_cad_client/ai/ai_plan_summary.dart';
 import 'package:didsa_cad_client/ai/ai_plan_translator.dart';
 import 'package:didsa_cad_client/ai/ai_scoping_prompt.dart';
-import 'package:didsa_cad_client/ai/ai_sketch_3d_api.dart';
 import 'package:didsa_cad_client/ai/ai_tool_groups.dart';
 import 'package:didsa_cad_client/ai/ai_validation_feedback.dart';
 import 'package:didsa_cad_client/api/document_api_client.dart';
@@ -78,7 +77,18 @@ MockClient _backend(List<String> calls, Map<String, dynamic> bodies, {List<Strin
           ],
         });
       }
-      if (path.endsWith('/ai-sketch-3d-features')) return _json({'id': 'feat-rail', 'type': 'sketch_3d'}, 201);
+      if (path.endsWith('/ai-sketch-3d-features')) {
+        // As the server answers: a whole 3D sketch, whose `warnings` are objects, not words.
+        return _json({
+          'type': 'sketch_3d',
+          'id': 'feat-rail',
+          'locked': false,
+          'state': <String, Object>{},
+          'warnings': [
+            {'type': 'bend_too_short', 'point_id': 'top_a'},
+          ],
+        }, 201);
+      }
       if (path.endsWith('/features/sketch')) {
         return _json({'type': 'sketch', 'id': 'feat-s', 'locked': false, 'sketch_id': 'sketch-1'});
       }
@@ -102,7 +112,6 @@ MockClient _backend(List<String> calls, Map<String, dynamic> bodies, {List<Strin
 PlanTranslator _translator(MockClient mock) => PlanTranslator(
       documentApi: DocumentApiClient(httpClient: mock),
       sketchApi: SketchApiClient(httpClient: mock),
-      sketch3DApi: AiSketch3DApi(httpClient: mock),
     );
 
 void main() {
@@ -128,6 +137,25 @@ void main() {
     ]);
     // Undo deletes it with the rest.
     expect(result.createdFeatureIds, ['feat-rail', 'feat-s', 'feat-tube']);
+  });
+
+  test('on a rolled-back Part the 3D sketch goes in at the bar, so the sweep along it works', () async {
+    final sent = <String, String?>{};
+    final mock = _backend([], {});
+    final documentApi = DocumentApiClient(
+      httpClient: MockClient((request) async {
+        sent[request.url.path.split('/').last] = request.url.queryParameters['insert_before'];
+        return http.Response.fromStream(await mock.send(http.Request(request.method, request.url)..body = request.body));
+      }),
+    )..insertBeforeProvider = (partId) => partId == 'part-1' ? 'feat-later' : null;
+    final translator = PlanTranslator(documentApi: documentApi, sketchApi: SketchApiClient(httpClient: mock));
+
+    final result = await translator.execute(plan: _handrail(), partId: 'part-1');
+
+    expect(result.outcome, PlanTranslationOutcome.success, reason: result.errorMessage);
+    expect(sent['ai-sketch-3d-features'], 'feat-later');
+    expect(sent['sweep-features'], 'feat-later');
+    expect(sent['validate'], 'feat-later');
   });
 
   test('a backend without it is named before anything is built', () async {
@@ -194,7 +222,13 @@ void main() {
 
   test('a 3D sketch already in the Part is described, and not offered as a 2D one', () async {
     final summary = await summarizeExistingPartForPrompt(SketchApiClient(httpClient: MockClient((_) async => http.Response('', 404))), [
-      FeatureDto.fromJson(const {'type': 'sketch_3d', 'id': 'f3', 'locked': false, 'produces': 'sketch'}),
+      FeatureDto.fromJson(const {
+        'type': 'sketch_3d',
+        'id': 'f3',
+        'locked': false,
+        'produces': 'sketch',
+        'state': <String, dynamic>{},
+      }),
     ]);
 
     expect(summary, contains('3D sketch'));

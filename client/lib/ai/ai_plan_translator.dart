@@ -52,7 +52,6 @@ import '../storage/project_root.dart';
 import '../storage/storage_service.dart';
 import 'ai_plan.dart';
 import 'ai_plan_features.dart';
-import 'ai_sketch_3d_api.dart';
 import 'ai_validation_feedback.dart' show formatAiStepError;
 
 /// Where a step landed in [PlanTranslator.execute]'s walk - drives the
@@ -300,7 +299,6 @@ String _resolveId(String localId, Map<String, String> ids) =>
 class PlanTranslator {
   final DocumentApiClient documentApi;
   final SketchApiClient sketchApi;
-  final AiSketch3DApi sketch3DApi;
 
   /// Assembly support Phase 18 (`docs/assembly-scope.md` §6 `[2]`): both
   /// nullable - only an `add_component` step needs either, and a plan with
@@ -320,10 +318,8 @@ class PlanTranslator {
     this.storageService,
     this.projectRoot,
     this.composer,
-    AiSketch3DApi? sketch3DApi,
   })  : documentApi = documentApi ?? DocumentApiClient(),
-        sketchApi = sketchApi ?? SketchApiClient(),
-        sketch3DApi = sketch3DApi ?? AiSketch3DApi();
+        sketchApi = sketchApi ?? SketchApiClient();
 
   /// `04`'s own "Pre-flight" + "Real execution" sections, back to back:
   /// validates the whole plan first (nothing runs for real on any `ok:
@@ -799,7 +795,7 @@ class PlanTranslator {
         return feature.id;
 
       case AiSketch3DStep():
-        return await sketch3DApi.create(partId, step.toJson());
+        return (await documentApi.createAiSketch3DFeature(partId, step.toJson())).id;
 
       case AiFilletStep():
         final planEdges = resolvedEdgesByLocalId[step.localId]!;

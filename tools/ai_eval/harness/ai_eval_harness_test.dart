@@ -60,7 +60,6 @@ import 'package:didsa_cad_client/ai/ai_plan_detection.dart';
 import 'package:didsa_cad_client/ai/ai_plan_translator.dart';
 import 'package:didsa_cad_client/ai/ai_provider.dart';
 import 'package:didsa_cad_client/ai/ai_scoping_prompt.dart';
-import 'package:didsa_cad_client/ai/ai_sketch_3d_api.dart';
 import 'package:didsa_cad_client/ai/ai_validation_feedback.dart';
 import 'package:didsa_cad_client/api/document_api_client.dart';
 import 'package:didsa_cad_client/api/sketch_api_client.dart';
@@ -150,7 +149,7 @@ void main() {
     final part = await docApi.createPart('AI Modelling Part');
     report['part_id'] = part.id;
 
-    final result = await PlanTranslator(documentApi: docApi, sketchApi: SketchApiClient(httpClient: client), sketch3DApi: AiSketch3DApi(httpClient: client))
+    final result = await PlanTranslator(documentApi: docApi, sketchApi: SketchApiClient(httpClient: client))
         .execute(plan: plan, partId: part.id);
     report['outcome'] = result.outcome.name;
     report['error'] = result.errorMessage;
@@ -307,7 +306,7 @@ void main() {
       final part = await env_.docApi.createPart(sub.name);
       final split = splitPlacementAndMates(plan);
       final placement = split.placement ?? plan;
-      final result = await PlanTranslator(documentApi: env_.docApi, sketchApi: env_.sketchApi, sketch3DApi: env_.sketch3DApi, storageService: env_.storage, projectRoot: env_.root, composer: env_.composer)
+      final result = await PlanTranslator(documentApi: env_.docApi, sketchApi: env_.sketchApi, storageService: env_.storage, projectRoot: env_.root, composer: env_.composer)
           .execute(plan: placement, partId: part.id);
       entry['outcome'] = result.outcome.name;
       entry['error'] = result.errorMessage;
@@ -347,7 +346,6 @@ class _Env {
   final DesktopProjectRoot root;
   final DesktopStorageService storage;
   final Map<String, dynamic> report = {'parts': <Map<String, dynamic>>[]};
-  late final AiSketch3DApi sketch3DApi = AiSketch3DApi(httpClient: client);
 
   /// What add_component composes a sub-assembly file with; its file cache in a temp dir (the app's default one needs
   /// `path_provider`, which a test run has no platform for).
@@ -402,7 +400,7 @@ Future<bool> _buildParts(
     }
     File('$runDir/part_${n}_plan.json').writeAsStringSync(_json.convert(plan.toJson()));
     final part = await e.docApi.createPart(parts[i]['name'] as String);
-    final result = await PlanTranslator(documentApi: e.docApi, sketchApi: e.sketchApi, sketch3DApi: e.sketch3DApi, storageService: e.storage, projectRoot: e.root, composer: e.composer)
+    final result = await PlanTranslator(documentApi: e.docApi, sketchApi: e.sketchApi, storageService: e.storage, projectRoot: e.root, composer: e.composer)
         .execute(plan: plan, partId: part.id);
     entry['outcome'] = result.outcome.name;
     entry['error'] = result.errorMessage;
@@ -454,7 +452,7 @@ Future<void> _runAssemblyPlan(_Env e, AiGenerationPlan plan,
   final asmPart = await e.docApi.createPart('Assembly');
   final split = splitPlacementAndMates(plan);
   final placement = split.placement ?? plan;
-  final translator = PlanTranslator(documentApi: e.docApi, sketchApi: e.sketchApi, sketch3DApi: e.sketch3DApi, storageService: e.storage, projectRoot: e.root, composer: e.composer);
+  final translator = PlanTranslator(documentApi: e.docApi, sketchApi: e.sketchApi, storageService: e.storage, projectRoot: e.root, composer: e.composer);
   final result = await translator.execute(plan: placement, partId: asmPart.id);
   asm['outcome'] = result.outcome.name;
   asm['error'] = result.errorMessage;
@@ -503,7 +501,7 @@ Future<Map<String, dynamic>> _carriedMates(_Env e, AiGenerationPlan plan, String
   File('${e.runDir}/mates_plan.json').writeAsStringSync(_json.convert(plan.toJson()));
   final PlanTranslationResult result;
   try {
-    result = await PlanTranslator(documentApi: e.docApi, sketchApi: e.sketchApi, sketch3DApi: e.sketch3DApi, storageService: e.storage, projectRoot: e.root, composer: e.composer)
+    result = await PlanTranslator(documentApi: e.docApi, sketchApi: e.sketchApi, storageService: e.storage, projectRoot: e.root, composer: e.composer)
         .execute(plan: plan, partId: assemblyPartId);
   } on ApiException catch (ex) {
     // The validate call refused the plan outright (HTTP 422, a field the schema does not accept): the app records it

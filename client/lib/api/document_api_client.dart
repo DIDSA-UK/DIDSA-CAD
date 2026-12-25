@@ -5330,6 +5330,17 @@ class DocumentApiClient {
   /// and each possibly naming a different Sketch - confirmed decision, see
   /// the backend's `SweepFeature` docstring) - mirrors [createRevolveFeature]
   /// exactly, substituting [pathRefs] for [axisRef]/`angle`.
+  /// The 3D sketch of an AI plan's `sketch_3d` step, which the server builds from the step as written. Here rather than on
+  /// `Sketch3DApi` so that, on a rolled-back Part, it goes in at the bar with the plan's other features ([insertBeforeProvider]).
+  Future<FeatureDto> createAiSketch3DFeature(String partId, Map<String, dynamic> step) => _send(
+        () => _httpClient.post(
+              _uri('/document/parts/$partId/ai-sketch-3d-features'),
+              headers: _headers,
+              body: jsonEncode(step),
+            ),
+        (body) => FeatureDto.fromJson(body as Map<String, dynamic>),
+      );
+
   Future<FeatureDto> createSweepFeature(
     String partId, {
     required String sketchFeatureId,

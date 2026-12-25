@@ -298,3 +298,26 @@ def test_it_goes_in_at_the_bar() -> None:
     first = ok(build(part, RAIL))
     second = ok(build(part, frame(), insert_before=first["id"]))
     assert [f["id"] for f in feature_list(part)] == [second["id"], first["id"]]
+
+
+def test_a_sweep_along_one_made_at_the_bar() -> None:
+    # As the app builds a plan on a rolled-back Part: every call takes the same `insert_before`.
+    part = new_part()
+    later = ok(build(part, frame()))["id"]
+    bar = {"insert_before": later}
+    made = ok(build(part, RAIL, **bar))["id"]
+    profile = ok(client.post(f"/document/parts/{part}/features/sketch", json={"plane": "XZ"}, params=bar))
+    point = ok(client.post(f"/sketch/sketches/{profile['sketch_id']}/points", json={"x": 0, "y": 0}))
+    ok(client.post(f"/sketch/sketches/{profile['sketch_id']}/circles", json={"center_point_id": point["id"], "radius": 21.2}))
+    swept = ok(
+        client.post(
+            f"/document/parts/{part}/sweep-features",
+            json={
+                "sketch_feature_id": profile["id"],
+                "path_refs": [{"sketch_3d_feature_id": made, "sketch_3d_line_id": line} for line in ("foot_a-top_a", "top_a-top_b")],
+                "mode": "boss",
+            },
+            params=bar,
+        )
+    )
+    assert [f["id"] for f in feature_list(part)] == [made, profile["id"], swept["id"], later]
