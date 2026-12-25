@@ -8,9 +8,11 @@ import '../sketch/marquee_selection.dart' show kCrossingBoxColor;
 import '../viewport3d/triad.dart' show triadColorX, triadColorY, triadColorZ;
 import 'geometry.dart';
 import 'notes.dart';
+import 'part_shapes.dart';
 import 'proposal.dart';
 import 'sketch_3d_session.dart';
 import 'sketch_3d_state.dart';
+import 'targets.dart';
 import 'view_fit.dart';
 
 const List<Color> axisColors = [triadColorX, triadColorY, triadColorZ];
@@ -22,6 +24,9 @@ const Color _selected = Color(0xFF9C27B0);
 /// A relation or size that does not go with the others.
 const Color _wrong = Color(0xFFD32F2F);
 const Color _noteInk = Color(0xFF1A1C1E);
+
+/// What the next tap goes to, or is level with.
+const Color _caught = Color(0xFFFF8F00);
 
 /// Paints an open 3D sketch: axes, the plane, the lines and points, and what the next tap will do. [ink] is what reads well on the background.
 class Sketch3DPainter extends CustomPainter {
@@ -56,15 +61,46 @@ class Sketch3DPainter extends CustomPainter {
     for (final (a, b) in drawing.walked) {
       _line(a, b, ink.withValues(alpha: 0.6), 1.5, dash: (2, 4));
     }
+    _planes();
+    _ofPart(session.toPart ?? session.partPointed, session.toPart == null ? _caught : _selected);
     _sketch(session.shown);
     _notes();
-    if (drawingNow) {
+    if (drawingNow && session.pickingPlane) {
+      _cursor();
+    } else if (drawingNow) {
       if (session.look.proposal case final Proposal next) _next(next);
       _cursor();
     } else if (session.mode == Sketch3DMode.select) {
       _cursor();
       _box();
     }
+  }
+
+  /// The plane features to choose from.
+  void _planes() {
+    for (final corners in session.planesShown) {
+      final at = [for (final c in corners) _at(c)];
+      if (at.contains(null)) continue;
+      final outline = Path()..addPolygon([for (final c in at) c!], true);
+      _canvas.drawPath(outline, Paint()..color = _caught.withValues(alpha: 0.12));
+      _canvas.drawPath(
+          outline,
+          Paint()
+            ..color = _caught
+            ..style = PaintingStyle.stroke);
+    }
+  }
+
+  /// Shows an edge or a corner of the part, or the borders of a face.
+  void _ofPart(Caught? c, Color color) {
+    if (c?.piece?.edge case final e?) _line(e.a, e.b, color.withValues(alpha: 0.6), 5);
+    if (c?.face case final MeshFace f) {
+      for (final (a, b) in f.borders) {
+        _line(a, b, color.withValues(alpha: 0.8), 3);
+      }
+    }
+    if (c?.partPoint == null) return;
+    if (_at(c!.at) case final at?) _canvas.drawCircle(at, 9, Paint()..color = color.withValues(alpha: 0.5));
   }
 
   /// The box a mouse draws to select in.
@@ -338,6 +374,7 @@ class Sketch3DPainter extends CustomPainter {
     } else if (next.fromEnd case final d? when end != null) {
       _label('${plainNumber(d, 2)} mm from the end', end + const Offset(0, -26), ink);
     }
+    _ofPart(next.caught, _caught);
     if (end == null) return;
     _canvas.drawCircle(end, 5, Paint()..color = color);
     // What it goes to or is level with.
@@ -355,10 +392,10 @@ class Sketch3DPainter extends CustomPainter {
           at,
           11,
           Paint()
-            ..color = const Color(0xFFFF8F00)
+            ..color = _caught
             ..strokeWidth = 2
             ..style = PaintingStyle.stroke);
-      if (p != next.end) _line(p, next.end, const Color(0xFFFF8F00).withValues(alpha: 0.7), 1, dash: (3, 4));
+      if (p != next.end) _line(p, next.end, _caught.withValues(alpha: 0.7), 1, dash: (3, 4));
     }
   }
 

@@ -130,6 +130,17 @@ The full rules, with the table of keys and buttons, are in the investigation, 4.
 - **What was typed or dragged is a guess until the server answers.** Undo of it is sent, but it is not offered for Redo before that: `PUT state` does not solve.
 - **Not done, for E2:** making relations and `to_plane` sizes to the part. The app shows and deletes those that are there, and changes the sizes. No arc shows an angle between lines that do not meet: a thread joins them.
 
+**As built (brief E3, steps 1 to 5: the part in the sketch), where it says more than the brief or departs from it:**
+- **What is near** is what is near the cursor, and what is near where the line would end without the part: the rules are asked twice. So a line along X still meets a face that the cursor is only beside.
+- **Centres of round edges are read from the mesh** and agree with the server to 1e-13 mm. An arc under about 60 degrees has too few points and has no centre.
+- **On a part, an empty sketch does not start at the origin by itself:** the first tap says where, and that can be the origin.
+- **Numbers on a picked face go from its corner nearest to the tap.** On a plane feature they go from its origin.
+- **To put a relation or size to the part on something else,** select it, tap the other thing and take what is offered. One Undo brings the old one back.
+- **Hidden things are not caught,** and nothing is while the part is hidden with its button. Edges of imported meshes are left out: the server has no name for them.
+- **Not done: step 6,** 3D lines and points in other tools. It is a PR of its own.
+- **By itself the view goes no closer than it was** on a part, and the origin only counts for it once a line uses it. Zoom to fit shows the sketch.
+- **A gap in the server: the JSON of `/mesh` has no `edge_ref_indices` and no `edge_kinds`,** though the server works both out. An edge's number in the mesh is not its number in the body after an edge without length: the tip of a cone, the pole of a ball, a corner where three rounded edges meet. On a box with all its edges rounded that is from the 17th of 48. The sketch leaves out what it cannot be sure of: straight edges, middles and centres from the first face that is round but no cylinder, and straight edges along such faces, which could be short arcs. **Every other pick of an edge in the app takes the wrong number there** (from the code, not tried).
+
 **As built (brief F), AI plans:**
 - **The server turns a plan's `sketch_3d` step into the sketch** (`ai_plan_sketch_3d.py`), for the dry run and for `POST .../ai-sketch-3d-features`, so the two cannot differ. A line's id is its two point names, sorted and joined by `-`.
 - **A size that only says what the coordinates and axes already give is left out.** One that disagrees moves points, and the dry run says so.

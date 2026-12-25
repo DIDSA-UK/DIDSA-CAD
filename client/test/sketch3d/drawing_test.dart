@@ -75,6 +75,12 @@ void main() {
       // Small in the view: closer.
       expect(fitView(view, [Vector3.zero(), Vector3(50, 0, 0)])!.mmPerPixel, lessThan(1));
       expect(fitView(view, [Vector3.zero()]), isNull);
+      // On a part: never closer, and one point out of sight is brought into view.
+      expect(fitView(view, [Vector3.zero(), Vector3(50, 0, 0)], closer: false), isNull);
+      expect(fitView(view, [Vector3.zero()], closer: false), isNull);
+      final one = fitView(view, [Vector3(3000, 0, 0)], closer: false)!;
+      expect(one.middle, near(Vector3(3000, 0, 0)));
+      expect(one.mmPerPixel, 5);
     });
 
     test('a typed length whose end is out of sight moves the view, and keeps its direction', () {

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:didsa_cad_client/sketch3d/sketch_3d_state.dart';
 import 'package:didsa_cad_client/sketch3d/sketch_3d_steps.dart';
 import 'package:http/http.dart' as http;
+import 'package:vector_math/vector_math_64.dart' show Vector3;
 
 import 'fake_sketch_server.dart';
 
@@ -29,7 +30,10 @@ class FakeSketchHttp {
   /// Answers `edit`, `state` and `get` in place of the server: null does as usual.
   Future<http.Response?> Function(String call)? before;
 
-  FakeSketchServer add([Sketch3DState? state]) => sketches['s${++_made}'] = FakeSketchServer(state, const {}, true);
+  FakeSketchServer add([Sketch3DState? state]) => sketches['s${++_made}'] = FakeSketchServer(state, parts, true);
+
+  /// As [FakeSketchServer.parts], for the sketches made after this.
+  Map<String, List<Vector3>> parts = const {};
 
   Map<String, dynamic> feature(String id, {Map<int, List<String>> made = const {}}) => {
         'type': 'sketch_3d',
