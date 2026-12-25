@@ -296,6 +296,9 @@ def split(work: Work, step: dict) -> None:
     for n in range(1, parts):
         row.append(make.point(tuple(p + (q - p) * n / parts for p, q in zip(a, b))))
     row.append(line.b)
+    for relation in work.relations.values():
+        if relation.lines == [line.id] and relation.kind in ("on_line", "middle") and relation.points[0] in row:
+            relation.inferred = False  # a point that a cursor caught there is now the user's, like the new ones
     for n in range(1, parts):
         if parts == 2:
             make.relation("middle", [row[n]], [line.id])

@@ -76,7 +76,8 @@ class Shared:
         shared coordinates mean the same number."""
         return tuple(next((known for known, _ in self._values[k] if abs(known - c) <= SAME_MM), c) for k, c in enumerate(place))
 
-    def _join(self, c1: Coordinate, c2: Coordinate) -> bool:
+    def join(self, c1: Coordinate, c2: Coordinate) -> bool:
+        """Whether that did something. Two different fixed values stay apart, and are a `clash`."""
         r1, r2 = self.root(*c1), self.root(*c2)
         if r1 == r2:
             return False
@@ -91,16 +92,16 @@ class Shared:
     def _fix(self, point_id: str, axis: int, value: float) -> bool:
         for known, node in self._values[axis]:
             if abs(known - value) <= SAME_MM:
-                return self._join((point_id, axis), node)
+                return self.join((point_id, axis), node)
         node = ("", 3 * len(self._values[axis]) + axis)
         self._values[axis].append((value, node))
         self.fixed[node] = value
-        return self._join((point_id, axis), node)
+        return self.join((point_id, axis), node)
 
     def _share(self, relation: Relation3D, axes: Iterable[int], *point_ids: str) -> bool:
         first, axes = point_ids[0], list(axes)
         self.links.setdefault(relation.id, set()).update((first, other, k) for k in axes for other in point_ids[1:])
-        return any([self._join((first, k), (other, k)) for k in axes for other in point_ids[1:]])
+        return any([self.join((first, k), (other, k)) for k in axes for other in point_ids[1:]])
 
     def _apply(self, relation: Relation3D) -> bool:
         kind, points = relation.kind, relation.points

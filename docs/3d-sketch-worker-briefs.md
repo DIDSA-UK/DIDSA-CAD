@@ -112,7 +112,7 @@ Deleting uses the ordinary feature delete. **The answer** to all of them:
 | `set_line` | `id, construction` |
 | `set_bend` | `point_id, radius` (null takes it off) |
 | `move` | `points: {id: [x, y, z]}` |
-| `delete` | `ids`: any mix. Relations and sizes on a deleted thing go too, and a size between a deleted line's own ends. An end of a deleted line that no line uses goes, unless it is `pinned` or has a `follow`, the user put it on a line that stays (Split, or an `on_line` or `middle` that is not `inferred`), or a size measures from it to a line or a point that a line uses. What was level by way of it stays level (new `same`s, in `made`). All of it: scope, section 4, "As built" |
+| `delete` | `ids`: any mix. Relations and sizes on a deleted thing go too. An end of a deleted line that no line uses goes, unless it is `pinned` or has a `follow`, the user put it on a line that stays (Split, or an `on_line` or `middle` that is not `inferred`), or a size from it to a line, or to a point that a line uses, holds something that would else move more. What was level by way of it stays level (new `inferred` relations, in `made`). All of it: scope, section 4, "As built" |
 | `split` | `line_id`, and `parts` or `spacing`. New points are kept on the line and evenly spaced |
 | `pull` | `line_ids, axis, distance, copies, join`. A negative `distance` goes the other way along the axis; 0 is `invalid_step` |
 | `mirror` | `line_ids, axis`, and about: `point_id` or `line_id` (its middle) |

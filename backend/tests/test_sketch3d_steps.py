@@ -11,7 +11,7 @@ import pytest
 
 from app.sketch3d.models import ORIGIN, PlaneAt, PointAt, Sketch3D, Sketch3DError
 from app.sketch3d.solver import Problem
-from app.sketch3d.steps import edit
+from app.sketch3d.steps import edit, solve
 from app.sketch3d.validate import check_state
 from tests.sketch3d_support import A_CORNER, A_PLANE, from_line, line, made, near, places, point, rel, set_size, size, then
 
@@ -786,25 +786,43 @@ def test_the_middle_line_of_a_chain():
     assert near(places(then(answer, {"op": "move", "points": {"a": [500, 650, 30]}}).state)["d"], (2000, 650, 30))
 
 
-def test_a_point_that_a_size_measures_from_stays_while_what_it_measures_does():
+def test_a_point_that_a_size_measures_from_stays_while_that_holds_something():
     """A walk of 2000 from the foot of a post, and a rafter up from there. The post goes."""
     start = made(
-        point("foot", 0, 0, 0), point("top", 0, 900, 0), point("from", 2000, 0, 0), point("to", 3000, 700, 0),
+        point("foot", 300, 0, 0), point("top", 300, 900, 0), point("from", 2300, 0, 0), point("to", 3300, 700, 0),
         line("post", "foot", "top"), line("rafter", "from", "to"), rel("level", "same", ["foot", "from"], axes="yz", inferred=True),
         size("walk", "along", 2000, ["foot", "from"], axis="x"),
     )  # fmt: skip
+    # The foot can go anywhere, so the size from it holds nothing: the rafter goes where it is taken, with or without it.
     answer = then(start, delete("post"))
-    assert without_lines(answer) == {"foot"} and [s.id for s in answer.state.sizes] == ["walk"]
-    answer = then(answer, set_size("walk", 2500))
-    assert places(answer.state)["from"][0] - places(answer.state)["foot"][0] == pytest.approx(2500)
+    assert {p.id for p in answer.state.points} == {"from", "to"} and answer.state.sizes == []
+
+    start = then(start, rel("floor", "same", ["origin", "foot"], axes="yz"), size("at", "along", 300, ["origin", "foot"], axis="x"))
+    answer = then(start, delete("post"))
+    assert without_lines(answer) == {"foot"} and [s.id for s in answer.state.sizes] == ["walk", "at"]
+    assert near(places(then(answer, set_size("walk", 2500)).state)["from"], (2800, 0, 0))
     assert then(answer, delete("rafter")).state == Sketch3D()
 
-    on_a_line = then(start, point("k", 500, 0, 300), point("m", 500, 100, 900), line("knee", "k", "m"),
-                     size("off", "to_line", 400, ["k"], ["post"]))  # fmt: skip
-    distance = dataclasses.replace(on_a_line.state.sizes[-1])
-    answer = then(on_a_line, delete("knee"))
-    assert without_lines(answer) == {"k"} and answer.state.sizes[-1] == distance
-    assert not without_lines(then(answer, delete("post"))) - {"foot"}
+
+@pytest.mark.parametrize("copies", [1, 2])
+def test_deleting_the_far_end_of_a_pulled_frame_takes_the_size_of_the_pull_too(copies):
+    start = goal()
+    answer = then(start, pull(["l1", "l2", "l3"], "z", 400, copies=copies))
+    at = places(answer.state)
+    answer = then(answer, delete(*(li.id for li in answer.state.lines if at[li.a][2] or at[li.b][2])))
+    assert answer.state == start.state
+
+
+def test_a_box_deleted_corner_by_corner():
+    """The corner that carries the width stays for the corners that take it from there, and no longer."""
+    start = FRAMES["box"]()
+    (width,) = [s for s in start.state.sizes if s.axis == "x"]
+    corner = width.points[1]
+    answer = then(start, delete(*(li.id for li in start.state.lines if corner in (li.a, li.b))))
+    assert without_lines(answer) == {corner} and answer.freedoms == start.freedoms
+    at = places(answer.state)
+    answer = then(answer, delete(*(li.id for li in answer.state.lines if at[corner][0] in (at[li.a][0], at[li.b][0]))))
+    assert not without_lines(answer) and [s.axis for s in answer.state.sizes if s.id == width.id] == []
 
 
 def test_a_typed_sloping_line_goes_whole():
@@ -869,7 +887,11 @@ def test_a_point_dropped_on_another_leaves_it_where_it_was_held():
 def test_a_mirrored_post_stays_upright_without_the_first_and_joists_stay_square():
     half = then(half_portal(), mirror(["post", "rafter"], "x", point_id="r"))
     top, foot = at_place(half, 12000, 4000, 0), at_place(half, 12000, 0, 0)
-    answer = then(then(half, delete("post", "rafter")), {"op": "move", "points": {top: [13000, 4100, 0]}})
+    answer = then(half, delete("post", "rafter"))
+    assert without_lines(answer) == {"e"}  # the sizes from it still place the ridge
+    assert near(places(then(answer, set_size("half", 6500)).state)[top], (13000, 4000, 0))
+    answer = then(then(half, delete("post", "rafter", "half", "rise")), {"op": "move", "points": {top: [13000, 4100, 0]}})
+    assert not without_lines(answer)
     at = places(answer.state)
     assert near(at[top], (13000, 4100, 0)) and near(at[foot], (13000, 0, 0))
 
@@ -890,3 +912,63 @@ def test_a_relation_deleted_with_its_line_is_not_kept():
     top, foot = places(answer.state)["b"], places(answer.state)["a"]
     answer = then(answer, {"op": "move", "points": {"b": [300, 700, 80]}})
     assert near(places(answer.state)["b"], (300, 700, 80)) and places(answer.state)["a"] == foot and top != foot
+
+
+# Found by the first review of brief S.
+
+
+def test_lines_can_be_deleted_from_a_sketch_that_cannot_follow_the_part():
+    """a and c each follow a corner, and were level by way of b. One corner has gone up: that a and c are level is not asked for again."""
+    level = {"va": PointAt((0, 0, 0)), "vc": PointAt((900, 0, 0))}
+    start = made(point("a", 0, 0, 0), point("b", 400, 0, 300), point("c", 900, 0, 0), line("l1", "a", "b"), line("l2", "b", "c"),
+                 rel("va", "follow", ["a"], part=A_CORNER), rel("vc", "follow", ["c"], part=A_CORNER),
+                 rel("ab", "same", ["a", "b"], axes="y", inferred=True), resolved=level)  # fmt: skip
+    start.state.relations.append(dataclasses.replace(start.state.relations[-1], id="bc", points=["b", "c"]))
+    raised = {**level, "vc": PointAt((900, 10, 0))}
+    assert not solve(start.state, raised).solved
+    answer = then(start, delete("l1", "l2"), resolved=raised)
+    assert without_lines(answer) == {"a", "c"} and {r.id for r in answer.state.relations} == {"va", "vc"}
+
+
+def test_a_box_keeps_its_width_when_one_edge_goes_and_a_corner_its_place():
+    start = FRAMES["box"]()
+    for li in start.state.lines:
+        answer = then(start, delete(li.id))
+        assert answer.state.sizes == start.state.sizes and answer.freedoms == start.freedoms
+
+
+def test_a_point_that_only_the_origin_has_in_common_with_a_deleted_line_stays():
+    start = made(point("p", 500, 300, 0), size("x", "along", 500, ["origin", "p"], axis="x"),
+                 size("y", "along", 300, ["origin", "p"], axis="y"), point("a", 0, 0, 90), point("b", 700, 50, 90),
+                 line("l", "a", "b"), rel("floor", "same", ["origin", "a"], axes="y"))  # fmt: skip
+    answer = then(start, delete("l"))
+    assert [p.id for p in answer.state.points] == ["p"] and len(answer.state.sizes) == 2
+
+
+@pytest.mark.parametrize("parts, kind, x", [(3, "on_line", 300), (2, "middle", 450), (2, "on_line", 450)])
+def test_a_point_that_a_cursor_caught_and_split_then_uses_is_the_users(parts, kind, x):
+    start = made(point("a", 0, 0, 0), point("b", 900, 0, 0), line("beam", "a", "b"), point("m", x, 0, 0), point("n", x, 500, 0),
+                 line("post", "m", "n"), rel("caught", kind, ["m"], ["beam"], inferred=True))  # fmt: skip
+    answer = then(start, {"op": "split", "line_id": "beam", "parts": parts}, delete("post"))
+    assert "m" in without_lines(answer) and len(without_lines(answer)) == parts - 1
+    answer = then(answer, delete("beam"))
+    assert answer.state == Sketch3D()
+
+
+@pytest.mark.parametrize("kind", ["parallel", "in_line", "equal"])
+def test_lines_that_were_alike_by_way_of_the_one_deleted_still_are(kind):
+    step = {"parallel": (0, 90, 0), "equal": (0, 90, 0), "in_line": (600, 800, 0)}[kind]
+    steps = []
+    for n in range(3):
+        x, y, z = (n * d for d in step)
+        steps += [point(f"a{n}", x, y, z), point(f"b{n}", x + 300, y + 400, z), line(f"l{n}", f"a{n}", f"b{n}")]
+    start = made(*steps, rel("r1", kind, lines=["l0", "l1"]), rel("r2", kind, lines=["l1", "l2"]))
+    answer = then(start, delete("l1"))
+    (made_,) = answer.state.relations
+    assert (made_.kind, made_.lines, made_.inferred) == (kind, ["l0", "l2"], True) and answer.made == {0: [made_.id]}
+    assert then(start, delete("l1", "r1")).state.relations == []
+
+
+def test_two_copies_of_a_sloping_line_stay_parallel_without_the_original():
+    start = then(made(point("b", 300, 400, 600), line("l", "origin", "b")), pull(["l"], "z", 900, copies=2, join=False))
+    assert [r.kind for r in then(start, delete("l")).state.relations].count("parallel") == 1

@@ -1,12 +1,12 @@
 """What a deleted point passed on. If a, which goes, was level with b and with c, then b and c were level with each other, and they
 stay so: a deleted line must not set free what is left (docs/3d-sketch-worker-briefs.md, brief S).
 
-Two things keep it. A relation of the point that goes moves to one that stays and is level with it in all that the relation is about: the
-first corner of a rectangle drawn on a face has the `in_plane`, the others are level with it. And an inferred `same` goes between points
-that were level only by way of what is gone.
+Three things keep it. A relation of the point that goes moves to one that stays and is level with it in all that the relation is about:
+the first corner of a rectangle drawn on a face has the `in_plane`, the others are level with it. An inferred `same` goes between points
+that were level only by way of what is gone, and an inferred `parallel`, `in_line` or `equal` between lines that were so only by way of
+a line that is gone.
 
-What no relation can say is not kept: that a point is above the middle of a line, when the middle goes, or the even spacing of points of
-which one goes. Nor is what only a size said."""
+What no relation can say is not kept (the scope, section 4, "As built", has the list). Nor is what only a size said."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ Link = tuple[str, str, int]  # two points and the axis they are level on
 
 
 class _Levels:
-    """Points in groups that links join, for each axis."""
+    """Points in groups that links join, for each axis. (`_alike` has lines in it, all on axis 0.)"""
 
     def __init__(self, links: Iterable[Link] = ()):
         self._parent: dict[tuple[str, int], tuple[str, int]] = {}
@@ -54,7 +54,7 @@ def keep(work: Work, before: Sketch3D, asked: set[str]) -> None:
     """Makes up in `work`, from which things were just deleted, for what went with them. `before` is the sketch as it was. `asked`: the
     ids that the user deleted; what those relations said goes."""
     relations = [r for r in before.relations if r.id not in asked and (r.kind == "follow" or not is_lost(r, work.resolved))]
-    lost = [r for r in relations if (now := work.relations.get(r.id)) is None or len(now.points) < len(r.points)]
+    lost = [r for r in relations if (left := work.relations.get(r.id)) is None or len(left.points) < len(r.points)]
     if not lost:
         return
     was = Shared(before.points, {line.id: line for line in before.lines}, relations, work.resolved)
@@ -66,13 +66,24 @@ def keep(work: Work, before: Sketch3D, asked: set[str]) -> None:
         _hand_over(work, relation, levels, stay, was)
 
     now, axes = work.shared(), {}
-    level = _Levels((p, q, k) for k in range(3) for p, q in _in_a_row(stay, lambda p: now.root(p, k)))
     for k in range(3):
         for p, q in _in_a_row(stay, lambda p: levels.root((p, k))):
-            if level.join(p, q, k):
+            if now.join((p, k), (q, k)):
                 axes.setdefault((p, q), []).append(k)
     for (p, q), which in axes.items():
-        work.put_same(p, q, "".join(AXES[k] for k in which))
+        work.put_inferred("same", points=[p, q], axes="".join(AXES[k] for k in which))
+    for kind in ("in_line", "parallel", "equal"):
+        _alike(work, kind, [r for r in relations if r.kind == kind])
+
+
+def _alike(work: Work, kind: str, relations: list[Relation3D]) -> None:
+    """Two lines that were each parallel to one that goes are still parallel to each other, and so on. `relations`: those of one kind."""
+    was = _Levels((r.lines[0], other, 0) for r in relations for other in r.lines[1:])
+    now = _Levels((r.lines[0], other, 0) for r in work.relations.values() if r.kind == kind for other in r.lines[1:])
+    named = [line_id for line_id in dict.fromkeys(i for r in relations for i in r.lines) if line_id in work.lines]
+    for one, other in _in_a_row(named, lambda line_id: was.root((line_id, 0))):
+        if now.join(one, other, 0):
+            work.put_inferred(kind, lines=[one, other])
 
 
 def _in_a_row(points: list[str], group_of: Callable[[str], object]) -> list[tuple[str, str]]:
