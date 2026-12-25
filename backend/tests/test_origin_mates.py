@@ -11,7 +11,10 @@ import pytest
 
 from app.document.mate_suggest import AXIS, CIRCLE, FLAT, OTHER, ROUND, SUGGEST_CONCENTRIC, suggest_type
 from app.document.native_format import SCHEMA_VERSION
+from tests.sketch3d_support import line as line_3d
+from tests.sketch3d_support import point as point_3d
 from tests.test_origin_refs import _TOL, _box, _cylinder, _face, _part, _point, _sketch, client
+from tests.test_sketch_3d_feature import edited, new_sketch_3d, ref_3d
 
 
 def _assembly(placements: dict[str, tuple[str, tuple, tuple, float]], root_builder=None, fixed: frozenset[str] = frozenset()) -> str:
@@ -98,6 +101,24 @@ def test_an_origin_point_of_one_occurrence_to_an_origin_plane_of_another():
     assert _transform(root_id, "occ-a")["translation"][2] == pytest.approx(12.0, abs=_TOL)  # onto occ-b's XY plane, 12 up
 
 
+def test_an_origin_axis_concentric_with_a_line_of_a_3d_sketch():
+    driven = _part()
+    _cylinder(driven, radius=2.5, height=20.0)
+    sketches = []
+
+    def upright(root_id: str) -> None:
+        sketches.append(new_sketch_3d(root_id, point_3d("a", 7, 4, 0), point_3d("b", 7, 4, 30), line_3d("ab", "a", "b")))
+
+    root_id = _assembly({"occ-a": (driven, (-30.0, 12.0, 9.0), (1.0, 0.0, 0.0), 35.0)}, root_builder=upright)
+    along = ref_3d(sketches[0], "line", "ab")
+    response = _mate(root_id, "concentric", _origin("occ-a", axis_ref={"fixed_axis": "z"}), _origin("", axis_ref=along))
+    assert response.status_code == 201, response.text
+    assert _transform(root_id, "occ-a")["translation"][:2] == pytest.approx([7.0, 4.0], abs=_TOL)
+    edited(root_id, sketches[0], {"op": "delete", "ids": ["ab"]})
+    for call in ("mates", "assembly-mesh", "features"):
+        assert client.get(f"/document/parts/{root_id}/{call}").status_code == 200
+
+
 def test_an_origin_axis_concentric_with_a_holes_face():
     """The driven part's Z axis concentric with a hole cut through a plate in the root's own content (a hole at (7, 4))."""
 
@@ -117,7 +138,7 @@ def test_an_origin_axis_concentric_with_a_holes_face():
     root_id = _assembly({"occ-a": (driven, (-30.0, 12.0, 9.0), (1.0, 0.0, 0.0), 35.0)}, root_builder=plate_with_hole)
     plate = client.get(f"/document/parts/{root_id}/mesh").json()[0]["body_id"]
     hole = _face(root_id, plate, cylindrical=True)
-    axis = {"fixed_axis": "z", "edge_ref": None, "face_ref": None, "sketch_line_ref": None}
+    axis = {"fixed_axis": "z", "edge_ref": None, "face_ref": None, "sketch_line_ref": None, "sketch_3d_ref": None}
     response = _mate(root_id, "concentric", _origin("occ-a", axis_ref={"fixed_axis": "z"}), _origin("", subshape_ref=hole))
     assert response.status_code == 201, response.text
     assert response.json()["references"][0]["axis_ref"] == axis
