@@ -14,7 +14,7 @@ Written 25 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/3d-ske
 | **D** | Flutter: the screen; draw, walk, plane, type, undo, open again | Strongest, high | A new interaction in the largest files | DIDSA-CAD | B and C merged | Merged, PR #563. Step 9 went to E |
 | **Owner** | **Tries D on a phone and with a mouse.** Changes go into E's brief | | | | D merged | |
 | **E** | Flutter: select, sizes, relations, drag, Pull, Mirror, the rest | Strongest, high | | DIDSA-CAD | The owner has tried D | Brief in outline |
-| **F** | AI plans can make a 3D sketch | Mid-tier, high | The server's steps are settled | DIDSA-CAD | B and C merged | PR #562. What it adds: scope, section 5, "As built (brief F)" |
+| **F** | AI plans can make a 3D sketch | Mid-tier, high | The server's steps are settled | DIDSA-CAD | B and C merged | Merged, PR #562 |
 | **G** | VR: draw and change one on the table | Strongest, high | A new interaction | DIDSA-VR (DIDSA-CAD to run the backend) | E merged | Not yet briefed |
 
 A and C can run side by side, and so can D and F: neither pair shares a file. **F is merged after D,** because D makes the app able to open a Sweep along a 3D line. Then the whole-plan review, then the owner's checks on real devices. **Only after those does Fabrications start.**
@@ -315,6 +315,11 @@ The manager completes this from what the owner says about D. Known now:
 7. **From D, its step 9:** any plane or flat face as the drawing plane, and catching the part's corners and edges. C's rules can do it: give `Drawing.part` a `PartTargets`, and `setPlane` a picked `SketchPlane`. What is missing is reading them from the part's mesh, and a way to pick a face in `Sketch3DScreen`.
 8. **D left ready:** `Sketch3DMode.select` with `pointedLine`, `Drawing.change(steps)` for any edit that is not the cursor's, `Drawing.offersCopies`, and test helpers (`client/test/sketch3d/screen_hand.dart`, `part_hand.dart`, `fake_sketch_http.dart`). `_tryHandleSketch3DTap` in `part_screen.dart` is what turns 3D lines away from the tools.
 
+**The owner's first words on D (25 Dec 2026, questions; not yet a verdict on drawing with it):**
+- "Front, right, top names may not make sense." **The drawing planes become XY, YZ and XZ** in every button and sentence, as everywhere else in the app (New Sketch, the tree, gears). The view cube keeps Front, Right and Top: those are views. The names in the file and the API (`front`, `right`, `top`) stay. Change the words in `docs/3d-sketch-cases.json` too, before G copies them.
+- "The sketch tab in the part lens start menu doesn't seem to serve a purpose." Right: on the phone New Sketch, 3D Sketch and Plane are also under Features, and Sketch on face is offered when a flat face is selected. **Take the tab out of the Start menu** (`_ribbonTabs`, `part_screen.dart`). The desktop ribbon shares the list: the owner is asked whether it goes there too.
+- "Does the 3d sketcher UI match the rest of the tools in the app." Not fully: it has its own top bar and a fixed number pad, where the 2D sketcher has the app bar, round floating buttons and a bar that comes up for each tool. The owner is asked how far to bring it in line.
+
 **If this is more than one PR can hold, split it: 1 to 4, then 5 and 6.**
 
 ## Brief F. AI plans
@@ -355,7 +360,7 @@ The manager completes this from what the owner says about D. Known now:
 
 ## Hand-over
 
-**25 Dec 2026, manager.** A, B, C and D are merged. The manager ran D's live test (7 cases) on a real server before merging. **In flight:** F (#562) is bringing in D and fixing one thing (a 3D sketch on a rolled-back part must go at the bar); merge it when CI passes.
+**25 Dec 2026, manager.** A, B, C and D are merged. The manager ran D's live test (7 cases) on a real server before merging. F (#562) is merged too. **In flight:** nothing.
 **The owner owes:** what they think of D on a phone and with a mouse. **Next:** complete E's brief from their answer, start E (split in two if it is too big), then write G's.
 **The owner on merging,** 25 Dec, to the manager: "You are authorised to merge that and all other PRs in the 3d sketch plan".
 
