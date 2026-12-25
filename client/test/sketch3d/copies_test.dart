@@ -329,6 +329,64 @@ void main() {
     expect(server.calls, isEmpty);
   });
 
+  testWidgets('Esc in Turn closes the tool and keeps what is selected', (tester) async {
+    final h = await open(tester, true, portal());
+    for (final (tool, id) in [(DrawTool.pull, 'left'), (DrawTool.mirror, 'left'), (DrawTool.split, 'left'), (DrawTool.bend, 'c')]) {
+      await h.press('mode-select');
+      h.session.clearSelection();
+      h.session.choose(id);
+      h.session.startTool(tool);
+      await h.press('mode-turn');
+      expect(h.session.tool, tool);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await h.settle();
+      expect(h.session.tool, DrawTool.draw);
+      expect(h.session.mode, Sketch3DMode.turn);
+      expect(h.drawing.selection, {id});
+      // Whatever else empties the selection takes the tool with it.
+      await h.press('mode-select');
+      h.session.startTool(tool);
+      h.session.clearSelection();
+      await h.settle();
+      expect(h.session.tool, DrawTool.draw);
+      expect(tester.takeException(), isNull);
+    }
+    expect(server.calls, isEmpty);
+  });
+
+  testWidgets('a bend whose corner has become straight can still be taken off', (tester) async {
+    final h = await open(
+        tester,
+        false,
+        Sketch3DState.fromJson({
+          'points': [
+            {'id': 'a', 'x': 0, 'y': 0, 'z': 0},
+            {'id': 'b', 'x': 300, 'y': 0, 'z': 0},
+            {'id': 'c', 'x': 600, 'y': 0, 'z': 0},
+          ],
+          'lines': [
+            {'id': 'ab', 'a': 'a', 'b': 'b'},
+            {'id': 'bc', 'a': 'b', 'b': 'c'},
+          ],
+          'bends': [
+            {'point_id': 'b', 'radius': 50}
+          ],
+        }));
+    await h.press('mode-select');
+    h.session.choose('b');
+    await h.settle();
+    await h.press('has-bend');
+    expect(h.session.tool, DrawTool.bend);
+    await h.type('60');
+    expect(h.session.look.says, contains('can only be taken off'));
+    await h.press('tool-do');
+    expect(server.calls, isEmpty);
+    await h.press('unbend');
+    await h.answered();
+    expect(there().bends, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a run that was left for Select does not take the place of what is selected there', (tester) async {
     final h = await open(tester, false, null);
     for (final (to, digits) in [(y, '400'), (x, '600')]) {

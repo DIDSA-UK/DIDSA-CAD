@@ -214,7 +214,7 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
     VoidCallback? lock(int? axis) => locks ? () => session.set((d) => d.setLock(axis)) : null;
     void turn(double yaw, double pitch) => _viewport.currentState?.orbitByDegrees(yaw, pitch);
     return {
-      CadShortcut.cancel: draw ? session.finishRun : (sizing ? session.cancelSize : session.clearSelection),
+      CadShortcut.cancel: draw || session.tool != DrawTool.draw ? session.finishRun : (sizing ? session.cancelSize : session.clearSelection),
       CadShortcut.confirm: draw ? session.tap : (sizing ? session.setSizing : null),
       CadShortcut.undo: session.undo,
       CadShortcut.redo: session.redo,

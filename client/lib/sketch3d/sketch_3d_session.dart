@@ -502,6 +502,8 @@ class Sketch3DSession extends ChangeNotifier {
   }
 
   void clearSelection() {
+    // A tool works on what is selected.
+    _closeTool();
     drawing.selection = {};
     _sizing = null;
     _forgetRefusal();

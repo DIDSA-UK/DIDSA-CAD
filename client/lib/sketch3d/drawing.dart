@@ -335,7 +335,8 @@ class Drawing {
         return _digits[1].isEmpty ? 'Type 2 bays or more' : 'The whole line is no wider than that';
       case DrawTool.bend:
         final r = _number(0), most = bends.largestBend(_state, selection.single);
-        if (r == null || most == null) return null;
+        if (most == null) return 'No corner of two lines any more: the bend can only be taken off';
+        if (r == null) return null;
         if (r <= samePlace) return 'Type a radius more than 0';
         return r <= most * (1 + 1e-9) ? null : 'The lines are too short for that: ${plainNumber((most * 10 + 1e-6).floor() / 10)} mm at most';
     }
@@ -752,7 +753,9 @@ class Drawing {
         DrawTool.pull || DrawTool.mirror => selectedLines.isNotEmpty,
         DrawTool.box => _from != null && _run.isEmpty && !_from!.walked,
         DrawTool.split => selection.length == 1 && selectedLines.length == 1,
-        DrawTool.bend => selection.length == 1 && bends.cornerLines(_state, selection.single) != null,
+        // A bend whose corner has become straight can still be taken off.
+        DrawTool.bend => selection.length == 1 &&
+            (bends.cornerLines(_state, selection.single) != null || bends.bendRadius(_state, selection.single) != null),
       };
 
   /// One of the tools that take numbers. Nothing when it does not fit.
