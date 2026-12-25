@@ -247,6 +247,31 @@ def test_a_rounded_diagonal_is_left_out_not_a_side(diagonal: float, first: bool)
     assert at["c"] == pytest.approx((100, 100, 0), abs=1e-6)
 
 
+@pytest.mark.parametrize("diagonal", [141.42, 141.4])
+def test_two_rounded_diagonals_are_both_left_out(diagonal: float) -> None:
+    step = square([length("a", "b", 100), length("b", "c", 100), length("a", "c", diagonal), length("b", "d", diagonal)])
+    step["lines"] += [["a", "c"], ["b", "d"]]
+    result = validate(new_part(), step)["f"]
+    assert result["ok"] and not result.get("warnings"), result
+    made = ok(build(new_part(), step))
+    assert sorted(s["value"] for s in made["state"]["sizes"]) == [100, 100]
+
+
+def test_rounded_rafters_of_a_gable_are_left_out() -> None:
+    along = [{"kind": "along", "points": ["l", "a"], "axis": axis, "value": v} for axis, v in (("x", 1000), ("y", 500))]
+    step = {
+        "local_id": "g",
+        "kind": "sketch_3d",
+        "points": {"l": [0, 0, 0], "r": [2000, 0, 0], "a": [1000, 500, 0]},
+        "lines": [["l", "r"], ["l", "a"], ["r", "a"]],
+        "sizes": along + [length("l", "r", 2000), length("l", "a", 1118.03), length("r", "a", 1118.03)],
+    }
+    result = validate(new_part(), step)["g"]
+    assert result["ok"] and not result.get("warnings"), result
+    step["sizes"][3]["value"] = 1200
+    assert not validate(new_part(), step)["g"]["ok"]
+
+
 def test_sizes_that_move_points_are_said() -> None:
     result = validate(new_part(), square([length("b", "c", 80)]))["f"]
     assert result["ok"]

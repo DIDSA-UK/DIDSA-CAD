@@ -31,9 +31,10 @@ BOX_CORNERS: dict[tuple[int, int, int], str] = {
     (1, 1, 1): "top_front_right",
 }
 
-# How far a size may be from what the sketch already fixes and still say the same thing, and how far a point may move before it is
-# told. Not SAME_PLACE: a diagonal written to two places, or one, puts a few hundredths on the side worked out from it.
+# How far a size may be from what the sketch already fixes and still say the same thing. Not SAME_PLACE: a diagonal written to two
+# places, or one, puts a few hundredths on the side worked out from it.
 _AGREES_MM = 0.05
+_MOVED_MM = 1e-3  # how far a point may move before it is told
 _LISTED = 12  # names in one message
 
 _REASONS = {
@@ -41,7 +42,7 @@ _REASONS = {
     "bend_corner": "a bend needs exactly two lines meeting at that point, at an angle",
     "bend_too_short": "the radius is too large for the lines at this corner: use a smaller one or longer lines",
     "use_relation": "a size cannot be 0: give the two points the same coordinate instead",
-    "out_of_range": "out of range: coordinates must be within 10,000,000 mm of 0; sizes and radii must be more than 0",
+    "out_of_range": "out of range: nothing may be over 10,000,000 mm, and sizes and radii must be more than 0",
     "not_a_number": "that is not a number",
 }
 
@@ -87,9 +88,10 @@ def build(step: Sketch3DStep) -> PlanSketch:
     sketch = _edit(sketch, shape)
     inferred = {r.id for r in sketch.relations if r.inferred}
     state = _held(sketch, inferred, False)
-    for work in (straight, last):
-        if work:
-            state = _edit(state, work)
+    if straight:
+        state = _edit(state, straight)
+    if last:
+        state = _last(state, last)
     state = _held(state, inferred, True)
     try:
         check_state(state)
@@ -249,14 +251,15 @@ def _steps(step: Sketch3DStep, places: dict[str, Vec], box: Sketch3D) -> tuple[_
             relation = {"op": "add_relation", "id": f"rel--{len(shape)}", "kind": "same", "points": [a, b], "axes": level}
             shape.append((f"line {a}-{b}", {**relation, "inferred": True}))
     straight: _Work = []
-    last: _Work = [(f"bend at {name}", {"op": "set_bend", "point_id": name, "radius": r}) for name, r in step.bends.items()]
+    last: _Work = []
+    bends: _Work = [(f"bend at {name}", {"op": "set_bend", "point_id": name, "radius": r}) for name, r in step.bends.items()]
     for index, size in enumerate(step.sizes):
         a, b = size.points
         sloping = size.kind == "length" and sum(abs(places[a][k] - places[b][k]) > SAME_PLACE for k in range(3)) > 1
         more = {"lines": [line_id(a, b)]} if size.kind == "length" else {"points": [a, b], "axis": size.axis}
         add = {"op": "add_size", "id": f"size--{index}", "kind": size.kind, "value": size.value, **more}
         (last if sloping else straight).append((f"sizes[{index}] ({size.kind} {a}-{b})", add))
-    return shape, straight, last
+    return shape, straight, last + bends
 
 
 def _edit(sketch: Sketch3D, work: _Work) -> Sketch3D:
@@ -277,6 +280,31 @@ def _edit(sketch: Sketch3D, work: _Work) -> Sketch3D:
             if not said_already:
                 raise _refused(error, work) from None
             del work[index]
+
+
+def _last(sketch: Sketch3D, work: _Work) -> Sketch3D:
+    """`_edit`, and if that refuses, again with one step at a time: two rounded diagonals in one solve do not fit together, and
+    neither is then found to say only what is already so. A rounded diagonal between points that other sizes hold is said not to
+    fit rather than to be there already, so that too is left out if the line is that long now."""
+    try:
+        return _edit(sketch, work)
+    except PlanSketchError:
+        for one in work:
+            try:
+                sketch = _edit(sketch, [one])
+            except PlanSketchError as error:
+                if not (error.detail["type"] == "sketch_3d_cannot_solve" and _as_long(sketch, one[1])):
+                    raise
+        return sketch
+
+
+def _as_long(sketch: Sketch3D, step: dict) -> bool:
+    """Whether a sloping line is already as long as this step would size it."""
+    if step["op"] != "add_size":
+        return False
+    a, b = step["lines"][0].split("-")
+    at = {p.id: p.at for p in sketch.points}
+    return abs(norm(sub(at[a], at[b])) - step["value"]) <= _AGREES_MM
 
 
 def _refused(error: Sketch3DError, work: _Work) -> PlanSketchError:
@@ -316,7 +344,7 @@ def _warnings(places: dict[str, Vec], state: Sketch3D) -> list[str]:
     held = set(ends) | {p for item in state.sizes for p in item.points}
     if alone := sorted(p.id for p in state.points if p.id not in held):
         warnings.append(f"points on no line: {_names(alone)}")
-    if moved := [p for p in state.points if norm(sub(p.at, places[p.id])) > _AGREES_MM]:
+    if moved := [p for p in state.points if norm(sub(p.at, places[p.id])) > _MOVED_MM]:
         warnings.append(
             "the sizes and the coordinates disagree, so points were moved: "
             + _names([f"{p.id} to {_mm(p.at)}" for p in moved])
