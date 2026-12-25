@@ -116,7 +116,9 @@ Deleting uses the ordinary feature delete. **The answer** to all of them:
 | `mirror` | `line_ids, axis`, and about: `point_id` or `line_id` (its middle) |
 | `box` | `at` (a point id), `width, depth, height` (x, z, y), `feet`: false leaves the four bottom lines out |
 
-`pull` and `mirror` keep the relation between copy and original as the investigation 3.2 did. `join` joins corners (points where two or more of the lines meet), never loose ends. No step ever lays a line over another: that part of the step does nothing.
+`pull.distance` may be negative: the other way along the axis. `pull` and `mirror` keep the relation between copy and original as the investigation 3.2 did. `join` joins corners (points where two or more of the lines meet), never loose ends. No step ever lays a line over another: that part of the step does nothing.
+
+**No size kind** holds a typed distance along a *sloping* line, or a typed angle on a *sloping* plane: the point goes there, the number is not kept, and the app does not say it is. A typed 0 or square angle arrives as `same` with `inferred: true`, so it is dropped, never refused.
 
 **Errors,** 422 with `detail.type`; nothing is saved:
 
@@ -267,6 +269,9 @@ the plane `onPl` 107-124; an axis `rail` 125-132; which of them `aim` 133-138; a
 **Goal.** The owner can make a 3D sketch on a phone and with a mouse: open, draw, walk, plane, type, undo, close, open again. **Not yours:** changing sizes and relations, Pull, Mirror and the rest (E); using a 3D line in other tools (E).
 
 **Read:** the scope, sections 1 and 2 (lines 9-39); C's and B's entries in `docs/status.md` (`grep -n "3D sketch" docs/status.md | tail -5`, then those lines); `docs/flutter-widget-test-lessons.md` before the widget tests (4k tokens).
+
+**What C built** (`client/lib/sketch3d/`): `Drawing` (`drawing.dart`) holds the run and gives a `DrawingEdit` for each action; `DrawingPointer` is the finger or mouse on it; `Sketch3DApi` makes the calls. Send edits **one at a time** and pass each answer to `accepted(edit, ...)` or `refused(edit, ...)`.
+`undo(edit)` takes it back and everything after it; put `Drawing.state` back on the server once `waiting` is 0. `finish`, `startPull`, `startMirror` and `startHere` can each return an edit to send. A line that would cover part of another is not drawn, and the view says so. C has only met a small fake server: test against the real one early.
 
 **Where**
 
