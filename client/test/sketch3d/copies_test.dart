@@ -189,7 +189,9 @@ void main() {
     expect(h.keeps, 'Will make 12 lines');
     await h.press('feet');
     expect(h.keeps, 'Will make 8 lines');
+    expect(find.text('−Z'), findsOneWidget);
     await h.press('flip-Z');
+    expect(find.text('−Z'), findsNothing);
     await way.enter();
     await h.answered();
     expect(server.steps.single, {'op': 'box', 'at': 'origin', 'width': 1200.0, 'depth': 600.0, 'height': 750.0, 'feet': false});

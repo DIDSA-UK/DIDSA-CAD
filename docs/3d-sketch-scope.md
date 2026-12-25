@@ -134,7 +134,7 @@ The full rules, with the table of keys and buttons, are in the investigation, 4.
 - **Each tool is a mode of its own** (`DrawTool`, `sketch_3d_tools.dart`) with its boxes on the pad, a dashed preview, "Will make n lines", and Cancel. Afterwards the app is back in the mode the tool was started from. Turn keeps the tool open.
 - **Pull has two boxes, Apart and Copies.** Joined corners get a third line, so a bend there is taken off, and the app says so.
 - **A mirror goes through the point under the cursor,** and the view does not follow the preview while you aim: the far side can be out of sight until it is made.
-- **Box frame starts from the picked point,** or from the origin in an empty sketch. Its three directions are X+, Y+ and Z− at first; the axis keys turn them round.
+- **Box frame starts from the picked point,** or from the origin in an empty sketch. Its three directions are X, Y and −Z at first; the axis keys turn them round. They show no plus sign: that is kept for Walk (brief E4).
 - **Split leaves the line whole** and puts points on it, as the server does. The app offers 200 bays at most.
 - **Bend shows the largest radius that fits.** The faint sharp corner stays, because it is the point the sizes hold.
 - **What a step made is selected,** unless you selected something else before the answer came.

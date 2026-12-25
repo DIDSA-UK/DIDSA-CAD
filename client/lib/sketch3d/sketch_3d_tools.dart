@@ -48,7 +48,7 @@ extension _Tools on Sketch3DScreenState {
   /// In the row of the axes: which way a box frame goes.
   Widget _boxWays(bool active) => _KeyRow([
         for (var k = 0; k < 3; k++)
-          _Key('${axisNames[k]} ${_drawing.boxSigns[k] > 0 ? '+' : '−'}',
+          _Key('${_drawing.boxSigns[k] > 0 ? '' : '−'}${axisNames[k]}',
               key: ValueKey('sketch3d-flip-${axisNames[k]}'), color: axisColors[k], onTap: active ? () => session.set((d) => d.flipBox(k)) : null),
       ]);
 
