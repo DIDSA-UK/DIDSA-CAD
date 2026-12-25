@@ -33,6 +33,9 @@ class Shared:
         self.clash = False
         # Relations that joined something no relation before them had joined.
         self.did_something: set[str] = set()
+        # What each relation joins, by its id: pairs of points and the axis, also where they were one number already. Not a value that
+        # the part or a pin gives, so two points that only happen to be at one height are not in it.
+        self.links: dict[str, set[tuple[str, str, int]]] = {}
         for k in range(3):
             self._fix(ORIGIN, k, 0.0)
         todo = list(relations)
@@ -73,7 +76,8 @@ class Shared:
         shared coordinates mean the same number."""
         return tuple(next((known for known, _ in self._values[k] if abs(known - c) <= SAME_MM), c) for k, c in enumerate(place))
 
-    def _join(self, c1: Coordinate, c2: Coordinate) -> bool:
+    def join(self, c1: Coordinate, c2: Coordinate) -> bool:
+        """Whether that did something. Two different fixed values stay apart, and are a `clash`."""
         r1, r2 = self.root(*c1), self.root(*c2)
         if r1 == r2:
             return False
@@ -88,43 +92,44 @@ class Shared:
     def _fix(self, point_id: str, axis: int, value: float) -> bool:
         for known, node in self._values[axis]:
             if abs(known - value) <= SAME_MM:
-                return self._join((point_id, axis), node)
+                return self.join((point_id, axis), node)
         node = ("", 3 * len(self._values[axis]) + axis)
         self._values[axis].append((value, node))
         self.fixed[node] = value
-        return self._join((point_id, axis), node)
+        return self.join((point_id, axis), node)
 
-    def _share(self, axes: Iterable[int], *point_ids: str) -> bool:
-        first = point_ids[0]
-        return any([self._join((first, k), (other, k)) for k in axes for other in point_ids[1:]])
+    def _share(self, relation: Relation3D, axes: Iterable[int], *point_ids: str) -> bool:
+        first, axes = point_ids[0], list(axes)
+        self.links.setdefault(relation.id, set()).update((first, other, k) for k in axes for other in point_ids[1:])
+        return any([self.join((first, k), (other, k)) for k in axes for other in point_ids[1:]])
 
     def _apply(self, relation: Relation3D) -> bool:
         kind, points = relation.kind, relation.points
         ends = [(self.lines[line_id].a, self.lines[line_id].b) for line_id in relation.lines]
         where = self.resolved.get(relation.id)
         if kind in ("same", "mirror"):
-            return self._share(axes_of(relation), *points[:2])
+            return self._share(relation, axes_of(relation), *points[:2])
         if kind == "pinned" or (kind == "follow" and where is None):  # what it followed is lost: it stays where it is
             return any([self._fix(points[0], k, self.points[points[0]][k]) for k in range(3)])
         if kind == "follow":
             return any([self._fix(points[0], k, where.point[k]) for k in range(3)])
         if kind == "on_line":
-            return self._share(self.level_axes(*ends[0]), *ends[0], points[0])
+            return self._share(relation, self.level_axes(*ends[0]), *ends[0], points[0])
         if kind == "middle":
             trio = (points[0], *(ends[0] if ends else points[1:]))
             pairs = ((0, 1), (0, 2), (1, 2))
-            return self._share([k for k in range(3) if any(self.together(k, trio[i], trio[j]) for i, j in pairs)], *trio)
+            return self._share(relation, [k for k in range(3) if any(self.together(k, trio[i], trio[j]) for i, j in pairs)], *trio)
         if kind == "parallel":
             level = {k for pair in ends for k in self.level_axes(*pair)}
-            return any([self._share(level, *pair) for pair in ends])
+            return any([self._share(relation, level, *pair) for pair in ends])
         if kind == "in_line":
-            return self._share({k for pair in ends for k in self.level_axes(*pair)}, *ends[0], *ends[1])
+            return self._share(relation, {k for pair in ends for k in self.level_axes(*pair)}, *ends[0], *ends[1])
         if kind == "square":
             done = False
             for one, other in (ends, ends[::-1]):
                 level = self.level_axes(*one)
                 if len(level) == 2:
-                    done |= self._share({0, 1, 2} - set(level), *other)
+                    done |= self._share(relation, {0, 1, 2} - set(level), *other)
             return done
         if where is None:
             return False
@@ -134,9 +139,9 @@ class Shared:
             return len(axis) == 1 and any([self._fix(point_id, axis[0], where.point[axis[0]]) for point_id in points])
         if kind == "beside":
             axis = [k for k, part in enumerate(tidy_direction(where.normal)) if part]
-            return len(axis) == 1 and self._share(axis, *ends[0])
+            return len(axis) == 1 and self._share(relation, axis, *ends[0])
         if kind == "square_to":
-            return self._share([k for k, part in enumerate(tidy_direction(where.normal)) if not part], *ends[0])
+            return self._share(relation, [k for k, part in enumerate(tidy_direction(where.normal)) if not part], *ends[0])
         if kind == "on_edge":
             direction = tidy_direction(where.direction)
             return any([self._fix(points[0], k, where.point[k]) for k in range(3) if not direction[k]])
