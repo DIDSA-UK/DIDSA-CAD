@@ -553,3 +553,37 @@ def test_pull_of_a_line_that_only_lies_along_the_axis():
     answer = then(free, size("s", "length", 700, lines=["l"]), pull(["l"], "y", 1000))
     answer = then(answer, set_size("s", 500))
     assert at_place(answer, 0, 1000, 0) and at_place(answer, 0, 1500, 0)
+
+
+# Found by the second review.
+
+
+def test_a_blocked_move_gets_there_once_a_later_step_makes_room():
+    held = made(point("b", 100, 0, 0), line("l", "origin", "b"), rel("x", "same", ["origin", "b"], axes="yz"),
+                size("s", "length", 100, lines=["l"]), point("c", 0, 0, 500))  # fmt: skip
+    answer = then(held, {"op": "move", "points": {"b": [200, 0, 0]}}, {"op": "move", "points": {"c": [0, 0, 900]}},
+                  {"op": "delete", "ids": ["s"]})  # fmt: skip
+    assert near(places(answer.state)["b"], (200, 0, 0)) and near(places(answer.state)["c"], (0, 0, 900))
+
+
+@pytest.mark.parametrize("parts", [2, 3, 5])
+def test_deleting_a_split_line_leaves_no_loose_points(parts):
+    row = then(made(point("b", 900, 300, 0), line("l", "origin", "b")), {"op": "split", "line_id": "l", "parts": parts})
+    assert then(row, {"op": "delete", "ids": ["l"]}).state == Sketch3D()
+
+
+def test_the_copy_of_a_brace_follows_it_through_level():
+    answer = then(made(point("b", 500, 700, 0), line("l", "origin", "b")), pull(["l"], "y", 1000))
+    for height in (0, 300, 0, -200):
+        answer = then(answer, {"op": "move", "points": {"b": [500, height, 0]}})
+        assert near(places(answer.state)["b"], (500, height, 0)) and at_place(answer, 500, 1000 + height, 0)
+
+
+@pytest.mark.parametrize("copies", [pull(["l1"], "z", 600), mirror(["l1"], "z", point_id="m")])
+def test_a_copy_on_a_point_that_cannot_follow(copies):
+    """The size is still to be solved when the copy is made, so k is where b was, and k is held there."""
+    there = made(point("b", 0, 700, 0), line("l1", "origin", "b"), rel("up", "same", ["origin", "b"], axes="xz"),
+                 size("h", "length", 700, lines=["l1"]), point("m", 0, 0, 300), point("k", 0, 700, 600), point("far", 900, 700, 600),
+                 line("other", "k", "far"), rel("held", "pinned", ["k"]))  # fmt: skip
+    answer = then(there, set_size("h", 500), copies)
+    assert near(places(answer.state)["b"], (0, 500, 0)) and near(places(answer.state)["k"], (0, 700, 600))

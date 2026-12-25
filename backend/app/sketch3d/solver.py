@@ -125,7 +125,7 @@ class Problem:
         self.lines = {line.id: line for line in sketch.lines}
         self.ids = [ORIGIN, *(point.id for point in sketch.points)]
         stored = np.array([(0.0, 0.0, 0.0), *(point.at for point in sketch.points)])
-        self.scale = own_size(stored, sketch)
+        self.scale = _scale(stored, sketch)
         self.items: list[Item] = [i for i in (*sketch.sizes, *sketch.relations) if i.kind == "follow" or not is_lost(i, resolved)]
         self.lost = [i.id for i in (*sketch.sizes, *sketch.relations) if is_lost(i, resolved)]
 
@@ -281,31 +281,64 @@ class Problem:
 
     def _solve_group(self, group: Group) -> bool:
         found, came = self._go(group, self.x)
-        if found is None and self._dead_point(self.places(self.x), self.places(came)):
-            # Two lines in one direction do not say which way an angle opens. From a little to one side they do; always the same side,
-            # so the same steps give the same sketch.
-            aside = self.x.copy()
-            columns = np.array(group.columns)
-            aside[columns] += 0.1 * self._room()[columns] * np.random.default_rng(1).uniform(0.5, 1.0, size=len(columns))
-            found, _ = self._go(group, aside)
-            if found is not None and self._turned_over(self.places(self.x, 0.0), self.places(found)):
-                found = None
+        if found is None and (stuck := self._stuck(group, self.places(came))):
+            found = self._from_aside(group, stuck)
         if found is None:
             return False
         self.x = found
         return True
 
-    def _dead_point(self, start: np.ndarray, came: np.ndarray) -> bool:
-        """Whether a group that got from `start` to `came` and no further could not set out at all, or was on its way to turn a line
-        round through nothing."""
+    def _stuck(self, group: Group, came: np.ndarray) -> list[Equation]:
+        """What is at a dead point: it does not hold and no small movement changes that, or on the way to `came`, where the group got to
+        and no further, one of its lines was turning round through nothing."""
+        start = self.places(self.x)
         one, other = (np.linalg.norm(at[self.line_ends[:, 0]] - at[self.line_ends[:, 1]], axis=1) for at in (start, came))
-        return bool(np.abs(came - start).max() < HOLDS or (other < 0.1 * one).any())
+        shrunk = {line.id for line, gone in zip(self.sketch.lines, other < 0.1 * one) if gone}
+        at, stuck = self.at(start), []
+        for equation in group.equations:
+            try:
+                off = [grad for residual, grad in equation.rows(at) if abs(residual) > HOLDS]
+            except Collapsed:
+                stuck.append(equation)
+                continue
+            if any(max(map(norm, grad.values()), default=0.0) < 1e-6 for grad in off) or (off and shrunk & set(equation.item.lines)):
+                stuck.append(equation)
+        return [e for e in stuck if all(norm(sub(at[self.lines[i].b], at[self.lines[i].a])) > 0 for i in e.item.lines)]
 
-    def _room(self) -> np.ndarray:
-        """For every free coordinate the length of the shortest line at its points (1 where there is none)."""
-        room = np.ones(len(self.start))
-        np.minimum.at(room, self.index.ravel(), np.repeat(self._shortest_at(self.places(self.x)), 3))
-        return room[: self.free]
+    def _from_aside(self, group: Group, stuck: list[Equation]) -> np.ndarray | None:
+        """The solution of a group at a dead point: two lines in one direction do not say which way an angle opens. With the points of
+        what is `stuck` a little to one side they do: up if that helps, else along X, along Z, or all three, always across the
+        line. Always the same, so the same steps give the same sketch."""
+        at, places, room = self.at(self.places(self.x)), self.places(self.x), self._shortest_at(self.places(self.x))
+        for towards in ((0.0, 1.0, 0.0), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0), (1.0, 1.0, 1.0)):
+            x = self.x.copy()
+            for equation in stuck:
+                across = np.array(towards)
+                if equation.item.lines:
+                    line = self.lines[equation.item.lines[0]]
+                    along = np.array(sub(at[line.b], at[line.a])) / norm(sub(at[line.b], at[line.a]))
+                    across -= (across @ along) * along
+                if (size := np.linalg.norm(across)) < 1e-3:
+                    continue
+                for point_id, way in self._bent(equation.item).items():
+                    n = self.ids.index(point_id)
+                    aside = places[n] + across / size * 0.07 * room[n] * way
+                    for column, value in zip(self.index[n], aside):
+                        if column < self.free:
+                            x[column] = value
+            if np.array_equal(x, self.x):
+                continue
+            found, _ = self._go(group, x)
+            if found is not None and not self._turned_over(self.places(self.x, 0.0), self.places(found)):
+                return found
+        return None
+
+    def _bent(self, item: Item) -> dict[str, int]:
+        """The way (1 or -1) to take an item's points, so that they are no longer in a row: a point one way and its lines the other,
+        the corner of two lines one way and their far ends the other, or else the two ends of a line."""
+        ends = [(self.lines[i].a, self.lines[i].b) for i in item.lines]
+        one_way = set(item.points) or set.intersection(set(ends[0]), *map(set, ends[1:])) or {ends[0][0]}
+        return {p: 1 if p in one_way else -1 for p in (*item.points, *(p for pair in ends for p in pair))}
 
     def _go(self, group: Group, x: np.ndarray) -> tuple[np.ndarray | None, np.ndarray]:
         """`x` with the group solved, reached from `x` in as many stages as it takes, or None; and how far it came."""
@@ -560,7 +593,7 @@ class Problem:
         return count, can_move, all_add
 
 
-def own_size(stored: np.ndarray, sketch: Sketch3D) -> float:
+def _scale(stored: np.ndarray, sketch: Sketch3D) -> float:
     """The sketch's own size, in mm: what its points span, or the largest length asked for."""
     places = stored[1:] if len(stored) > 1 else stored  # the origin counts only through the points it holds
     spans = float(np.linalg.norm(places.max(axis=0) - places.min(axis=0)))

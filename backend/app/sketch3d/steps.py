@@ -183,7 +183,8 @@ class Work:
         self.made: dict[int, list[str]] = {}
         self.instead: dict[str, str] = {}  # a line asked for where there is one: its id, and the id of the one there is
         self.warnings: list[dict] = []
-        self.targets: dict[str, Vec] = {}  # where dragged points were taken to
+        self.moves: list[dict[str, Vec]] = []  # where points were dragged to, by step
+        self.ties: set[str] = set()  # what `shapes` added only to tie a point that was there already; it goes if it cannot hold
 
     # The steps.
 
@@ -329,9 +330,7 @@ class Work:
             problem.drag(targets)
             if problem.holds():
                 _put(sketch, problem.solved_places())
-        # A point an earlier move took somewhere, and this one took along, has no target of its own any more.
-        self.targets = {p: t for p, t in self.targets.items() if p in self.points and norm(sub(self.place(p), t)) < SAME_PLACE}
-        self.targets.update(targets)
+        self.moves.append(targets)
 
     def _delete(self, step: dict) -> None:
         ids = [self.instead.get(i, i) for i in step["ids"]]
@@ -347,7 +346,8 @@ class Work:
         only loses the one that goes, while enough are left.
 
         The end of a deleted line that is left with no line, no size and one single relation goes too: that relation says where the
-        point is and nothing about anything else (it is "along X" from the start, and would stay as a loose dot)."""
+        point is and nothing about anything else (it is "along X" from the start, and would stay as a loose dot). So does a point that
+        loses a relation with what is deleted (those `split` put on the line); not one whose own relation or size was deleted."""
         gone, may_go, ends = set(ids), set(), set()
         while gone:
             for line in [line for line in self.lines.values() if line.id in gone or line.a in gone or line.b in gone]:
@@ -362,8 +362,10 @@ class Work:
                     left_lines = [line_id for line_id in item.lines if line_id not in gone]
                     if item.id not in gone and len(left_points) == len(item.points) and len(left_lines) == len(item.lines):
                         continue
-                    may_go |= set(item.points)
-                    may_go |= {end for i in left_lines for end in (self.lines[i].a, self.lines[i].b)}
+                    its_points = {*item.points, *(end for i in left_lines for end in (self.lines[i].a, self.lines[i].b))}
+                    may_go |= its_points
+                    if item.id not in ids:
+                        ends |= its_points
                     enough = (item.kind == "equal" and len(left_lines) > 1) or (item.kind == "in_plane" and left_points)
                     if enough and item.id not in gone:
                         item.points, item.lines = left_points, left_lines
@@ -438,7 +440,7 @@ class Work:
 
     def finish(self) -> Answer:
         dropped: list[str] = []
-        problem = self._solve()
+        problem = self._solve_with_ties()
         if self.added or any(self.made.values()):
             dropped = self._leave_out_implied(problem)
         sketch = self.state()
@@ -453,6 +455,20 @@ class Work:
         }
         answer.warnings = self.warnings + answer.warnings
         return answer
+
+    def _solve_with_ties(self) -> Problem:
+        """`_solve`; if it cannot be, without the ties that are to blame, and then without any."""
+        for only_blamed in (True, False):
+            ties = self.ties & {*self.relations, *self.sizes}
+            if not ties:
+                break
+            try:
+                return self._solve()
+            except Sketch3DError as error:
+                for tie in (only_blamed and ties & set(error.detail.get("blamed", ()))) or ties:
+                    self.relations.pop(tie, None)
+                    self.sizes.pop(tie, None)
+        return self._solve()
 
     def _solve(self) -> Problem:
         sketch = self.state()
@@ -469,13 +485,14 @@ class Work:
         if failed is not None or not problem.holds():
             raise self._why_not(problem, failed or problem.equations)
         _put(sketch, problem.solved_places())
-        targets = {p: place for p, place in self.targets.items() if p in self.points}
-        if any(norm(sub(self.place(p), place)) > 0 for p, place in targets.items()):
-            # The rest of this edit may have taken a dragged point along, or made room for it.
-            before = problem.x.copy()
-            problem.drag(targets)
-            if not problem.holds():
-                problem.x = before
+        if any(p in self.points and self.points[p].at != place for targets in self.moves for p, place in targets.items()):
+            # The rest of this edit may have taken a dragged point along, or made room for it. In the order asked for, so that a later
+            # move wins from an earlier one.
+            for targets in self.moves:
+                before = problem.x.copy()
+                problem.drag({p: place for p, place in targets.items() if p in self.points})
+                if not problem.holds():
+                    problem.x = before
             _put(sketch, problem.solved_places())
         return problem
 

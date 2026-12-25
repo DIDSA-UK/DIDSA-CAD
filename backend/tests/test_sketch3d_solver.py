@@ -428,3 +428,15 @@ def test_what_brings_a_line_together_is_named():
                   rel("g", "follow", ["q"], part=A_CORNER), resolved=apart)  # fmt: skip
     after = solve(answer.state, {**apart, "g": apart["f"]})
     assert after.warnings[-1] == {"type": "cannot_solve", "blamed": ["f", "g"], "line_id": "l"} and after.state == answer.state
+
+
+@pytest.mark.parametrize("slope", [0, 0.5])
+def test_opening_a_corner_moves_only_what_it_must(slope):
+    """Lines in a row, on the floor or sloping, with a post square to one of them."""
+    row = [point("b", 1000, 1000 * slope, 0), point("c", 1800, 1800 * slope, 0), line("l", "origin", "b"), line("m", "b", "c")]
+    start = made(*row, point("e", 1000, 1000 * slope, 700), line("n", "b", "e"), rel("eq", "square", lines=["l", "n"]))
+    before = places(start.state)
+    after = places(then(start, size("i", "angle", 135, lines=["l", "m"])).state)
+    assert abs(after["b"][2]) < 50 and abs(after["c"][2]) < 50 and math.dist(after["e"], before["e"]) < 250  # it opens upwards
+    for p in "bc":
+        assert abs(math.hypot(*after[p]) / math.hypot(*before[p]) - 1) < 0.08
