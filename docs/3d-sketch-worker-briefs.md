@@ -10,7 +10,7 @@ Written 25 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/3d-ske
 |---|---|---|---|---|---|---|
 | **A** | Backend: the model, the solver, the steps | Strongest, high | A solver with known traps; everything stands on it | DIDSA-CAD | Documents merged | |
 | **B** | Backend: the feature in a part, saved files, use by other tools | Strongest, high | A saved format and shared reference types | DIDSA-CAD | A merged | |
-| **C** | Flutter: the drawing rules, no screen; the shared cases | Strongest, high | A new way of working, and the reference for VR | DIDSA-CAD | Documents merged; beside A | |
+| **C** | Flutter: the drawing rules, no screen; the shared cases | Strongest, high | A new way of working, and the reference for VR | DIDSA-CAD | Documents merged; beside A | Built, PR open |
 | **D** | Flutter: the screen; draw, walk, plane, type, undo, open again | Strongest, high | A new interaction in the largest files | DIDSA-CAD | B and C merged | |
 | **Owner** | **Tries D on a phone and with a mouse.** Changes go into E's brief | | | | D merged | |
 | **E** | Flutter: select, sizes, relations, drag, Pull, Mirror, the rest | Strongest, high | | DIDSA-CAD | The owner has tried D | Brief in outline |

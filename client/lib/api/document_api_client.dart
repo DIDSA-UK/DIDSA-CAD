@@ -399,7 +399,19 @@ class PathRefDto {
   final SubShapeRefDto? edgeRef;
   final String? curveFeatureId;
 
-  const PathRefDto._({this.sketchId, this.entityType, this.entityId, this.edgeRef, this.curveFeatureId});
+  /// A line of a 3D sketch.
+  final String? sketch3DFeatureId;
+  final String? sketch3DLineId;
+
+  const PathRefDto._({
+    this.sketchId,
+    this.entityType,
+    this.entityId,
+    this.edgeRef,
+    this.curveFeatureId,
+    this.sketch3DFeatureId,
+    this.sketch3DLineId,
+  });
 
   factory PathRefDto.sketchEntity({
     required String sketchId,
@@ -412,6 +424,9 @@ class PathRefDto {
 
   factory PathRefDto.curveFeature(String curveFeatureId) => PathRefDto._(curveFeatureId: curveFeatureId);
 
+  factory PathRefDto.sketch3DLine({required String featureId, required String lineId}) =>
+      PathRefDto._(sketch3DFeatureId: featureId, sketch3DLineId: lineId);
+
   factory PathRefDto.fromJson(Map<String, dynamic> json) => PathRefDto._(
         sketchId: json['sketch_id'] as String?,
         entityType: json['entity_type'] as String?,
@@ -420,6 +435,8 @@ class PathRefDto {
             ? null
             : SubShapeRefDto.fromJson(json['edge_ref'] as Map<String, dynamic>),
         curveFeatureId: json['curve_feature_id'] as String?,
+        sketch3DFeatureId: json['sketch_3d_feature_id'] as String?,
+        sketch3DLineId: json['sketch_3d_line_id'] as String?,
       );
 
   Map<String, dynamic> toJson() => {
@@ -428,6 +445,8 @@ class PathRefDto {
         if (entityId != null) 'entity_id': entityId,
         if (edgeRef != null) 'edge_ref': edgeRef!.toJson(),
         if (curveFeatureId != null) 'curve_feature_id': curveFeatureId,
+        if (sketch3DFeatureId != null) 'sketch_3d_feature_id': sketch3DFeatureId,
+        if (sketch3DLineId != null) 'sketch_3d_line_id': sketch3DLineId,
       };
 
   // [SubShapeRefDto] has no `==` of its own (plain data class, compared by
@@ -444,11 +463,13 @@ class PathRefDto {
       other.edgeRef?.bodyId == edgeRef?.bodyId &&
       other.edgeRef?.shapeType == edgeRef?.shapeType &&
       other.edgeRef?.index == edgeRef?.index &&
-      other.curveFeatureId == curveFeatureId;
+      other.curveFeatureId == curveFeatureId &&
+      other.sketch3DFeatureId == sketch3DFeatureId &&
+      other.sketch3DLineId == sketch3DLineId;
 
   @override
-  int get hashCode =>
-      Object.hash(sketchId, entityType, entityId, edgeRef?.bodyId, edgeRef?.shapeType, edgeRef?.index, curveFeatureId);
+  int get hashCode => Object.hash(sketchId, entityType, entityId, edgeRef?.bodyId, edgeRef?.shapeType, edgeRef?.index, curveFeatureId,
+      sketch3DFeatureId, sketch3DLineId);
 }
 
 /// The wire counterpart to the backend's `LoftSectionSchema` - one cross-
