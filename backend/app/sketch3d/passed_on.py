@@ -28,7 +28,7 @@ Link = tuple[str, str, int]  # two points and the axis they are level on
 
 
 class _Levels:
-    """Points in groups that links join, for each axis. (`_alike` has lines in it, all on axis 0.)"""
+    """Points in groups that links join, for each axis. (`_alike` has lines in it, on axis 0.)"""
 
     def __init__(self, links: Iterable[Link] = ()):
         self._parent: dict[tuple[str, int], tuple[str, int]] = {}
@@ -62,8 +62,9 @@ def keep(work: Work, before: Sketch3D, asked: set[str]) -> None:
     links = {link for r in lost for link in was.links.get(r.id, ())}
     links |= _by_halves(relations, {r.id for r in lost}, was, stay)
     levels = _Levels(links)
+    alike = {kind: _alike(relations, kind) for kind in ("in_line", "parallel", "equal")}
     for relation in lost:
-        _hand_over(work, relation, levels, stay, was)
+        _hand_over(work, relation, levels, stay, was, alike)
 
     now, axes = work.shared(), {}
     for k in range(3):
@@ -72,18 +73,17 @@ def keep(work: Work, before: Sketch3D, asked: set[str]) -> None:
                 axes.setdefault((p, q), []).append(k)
     for (p, q), which in axes.items():
         work.put_inferred("same", points=[p, q], axes="".join(AXES[k] for k in which))
-    for kind in ("in_line", "parallel", "equal"):
-        _alike(work, kind, [r for r in relations if r.kind == kind])
+    for kind, groups in alike.items():
+        said = _alike(work.relations.values(), kind)
+        for one, other in _in_a_row([i for i in was.lines if i in work.lines], lambda line_id: groups.root((line_id, 0))):
+            if said.join(one, other, 0):
+                work.put_inferred(kind, lines=[one, other])
 
 
-def _alike(work: Work, kind: str, relations: list[Relation3D]) -> None:
-    """Two lines that were each parallel to one that goes are still parallel to each other, and so on. `relations`: those of one kind."""
-    was = _Levels((r.lines[0], other, 0) for r in relations for other in r.lines[1:])
-    now = _Levels((r.lines[0], other, 0) for r in work.relations.values() if r.kind == kind for other in r.lines[1:])
-    named = [line_id for line_id in dict.fromkeys(i for r in relations for i in r.lines) if line_id in work.lines]
-    for one, other in _in_a_row(named, lambda line_id: was.root((line_id, 0))):
-        if now.join(one, other, 0):
-            work.put_inferred(kind, lines=[one, other])
+def _alike(relations: Iterable[Relation3D], kind: str) -> _Levels:
+    """The lines that relations of a kind say are parallel to each other, and so on. Lines in one row are parallel too."""
+    kinds = (kind, "in_line") if kind == "parallel" else (kind,)
+    return _Levels((r.lines[0], other, 0) for r in relations if r.kind in kinds for other in r.lines[1:])
 
 
 def _in_a_row(points: list[str], group_of: Callable[[str], object]) -> list[tuple[str, str]]:
@@ -148,10 +148,20 @@ def _about(relation: Relation3D, place: int, was: Shared) -> list[int] | None:
     return None
 
 
-def _hand_over(work: Work, lost: Relation3D, levels: _Levels, stay: list[str], was: Shared) -> None:
-    """Gives a relation's points that are gone to points that stay, if there is one for each and its lines are there."""
-    if any(line_id not in work.lines for line_id in lost.lines):
-        return
+# What a line that goes had, a line that was so to it can have: a line parallel to it, or in one row with it.
+_GOES_TO = {"square": "parallel", "beside": "parallel", "square_to": "parallel", "on_line": "in_line"}
+
+
+def _hand_over(work: Work, lost: Relation3D, levels: _Levels, stay: list[str], was: Shared, alike: dict[str, _Levels]) -> None:
+    """Gives a relation's points and lines that are gone to ones that stay, if there is one for each."""
+    lines = []
+    for line_id in lost.lines:
+        if line_id not in work.lines:
+            groups = alike.get(_GOES_TO.get(lost.kind, ""))
+            line_id = groups and next((i for i in was.lines if i in work.lines and groups.together(i, line_id, 0)), None)
+            if line_id is None:
+                return
+        lines.append(line_id)
     points = []
     for place, p in enumerate(lost.points):
         if p != ORIGIN and p not in work.points:
@@ -163,8 +173,9 @@ def _hand_over(work: Work, lost: Relation3D, levels: _Levels, stay: list[str], w
                 return
             p = other
         points.append(p)
-    ends = {end for i in lost.lines for end in (work.lines[i].a, work.lines[i].b)}
-    points = list(dict.fromkeys(points))
-    if not points or (lost.kind != "in_plane" and (len(points) < len(lost.points) or ends & set(points))):
+    ends = {end for i in lines for end in (work.lines[i].a, work.lines[i].b)}
+    points, lines = list(dict.fromkeys(points)), list(dict.fromkeys(lines))
+    if len(lines) < len(lost.lines) or not (points or lines) or ends & set(points):
         return
-    work.relations[lost.id] = dataclasses.replace(lost, points=points)
+    if len(points) == len(lost.points) or (points and lost.kind == "in_plane"):
+        work.relations[lost.id] = dataclasses.replace(lost, points=points, lines=lines)

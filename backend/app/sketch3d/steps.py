@@ -9,6 +9,7 @@ import dataclasses
 import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from functools import cached_property
 
 import numpy as np
 
@@ -188,6 +189,8 @@ class Work:
         self.moves: list[dict[str, Vec]] = []  # where points were dragged to, by step
         # What a step added that goes if it cannot hold: ties of a point that was there already, and what a deleted one passed on.
         self.ties: set[str] = set()
+        self.measured: set[str] = set()  # points without a line that only a size keeps, for `delete`
+        self._first = _copy(sketch)
 
     def _hold(self, sketch: Sketch3D) -> None:
         self.points = {p.id: p for p in sketch.points}
@@ -360,44 +363,52 @@ class Work:
         put on a line (`_put_on_lines`) stay, and so do those whose sizes hold something else (`_take_away_unless_it_frees`). What the
         ones that go passed on between those that stay is kept (`passed_on`). A point that only loses a relation or size that was itself
         deleted goes when nothing at all is left on it."""
-        by_size = self._take_away(ids)
-        while by_size:
-            left = [p for p in by_size if p in self.points]
+        self.measured = set()
+        self._take_away(ids)
+        tried: set[str] = set()
+        while left := [p for p in self.points if p in self.measured - tried]:
+            ways = self._ways()
             # All at once if that can be: a frame of which one end is deleted leaves many.
-            if not left or self._take_away_unless_it_frees(left):
-                return
-            if not any([self._take_away_unless_it_frees([p]) for p in left if len(left) > 1 and p in self.points]):
-                return
+            if ways is None or len(left) == 1 or not self._take_away_unless_it_frees(left, ways):
+                for point_id in left:
+                    if point_id in self.points and self._take_away_unless_it_frees([point_id], ways) and ways is None:
+                        ways = self._ways()
+            tried |= set(left)
 
-    def _take_away_unless_it_frees(self, point_ids: list[str]) -> bool:
-        """Deletes points that only a size keeps, and says so; unless something that stays could then move more than it could: a size
-        that only says where such a point is, is not worth a loose point, but the width of a box is."""
+    def _take_away_unless_it_frees(self, point_ids: list[str], ways: int | None) -> bool:
+        """Deletes points that only a size keeps, and says so; unless something that stays could then move more than it could (`ways`): a
+        size that only says where such a point is, is not worth a loose point, but the width of a box is. In a sketch that cannot be
+        solved (`ways` is None), they go if that is what it takes."""
         now, made, ties = _copy(self.state()), {i: list(ids) for i, ids in self.made.items()}, set(self.ties)
-        problem = Problem(_copy(now), self.resolved, self.sides)
-        if problem.shared.collapsed_line() is None and problem.solve() is None:
-            places = problem.solved_places()
-            _put(problem.sketch, places)
-            self._take_away(point_ids)
-            after = _copy(self.state())
-            _put(after, places)
-            held = _copy(problem.sketch)
-            held.relations += [Relation3D(f" {p.id}", "pinned", [p.id]) for p in after.points]  # no id has a space
-            try:
-                free, alone, then = (Problem(s, self.resolved, self.sides).freedom()[0] for s in (problem.sketch, held, after))
-                if then <= free - alone:  # `alone`: the ways in which only what went could move
-                    return True
-            except equations.Collapsed:
-                pass
+        self._take_away(point_ids)
+        then = self._ways()
+        if then is not None and (ways is None or then <= ways):
+            return True
         self._hold(now)
         self.made, self.ties = made, ties
         return False
 
-    def _take_away(self, ids: list[str]) -> list[str]:
-        """`delete`, but that every size from a point to a line, or to a point that a line uses, keeps it. Returns the points without a
-        line that only a size kept."""
+    def _ways(self) -> int | None:
+        """In how many ways the points can move that stay whatever the sizes say (`_firm`); None when the sketch cannot be solved.
+        Leaves it solved: what an earlier step of the edit asked for is done before anything that says it goes."""
+        sketch = self.state()
+        problem = Problem(sketch, self.resolved, self.sides)
+        if problem.shared.collapsed_line() is not None or problem.solve() is not None or not problem.holds():
+            return None
+        _put(sketch, problem.solved_places())
+        held, firm = self.state(), self._firm()
+        held.relations += [Relation3D(f" {p}", "pinned", [p]) for p in self.points if p in firm]  # no id has a space
+        try:
+            free, alone = (Problem(s, self.resolved, self.sides).freedom()[0] for s in (sketch, held))
+        except equations.Collapsed:
+            return None
+        return free - alone
+
+    def _take_away(self, ids: list[str]) -> None:
+        """`delete`, but that every size from a point to a line, or to a point that a line uses, keeps it. The points without a line that
+        only a size kept are added to `measured`."""
         before = _copy(self.state())
-        gone, may_go, ends = set(ids), set(), set()
-        by_size: list[str] = []
+        gone, may_go, ends, measured = set(ids), set(), set(), set()
         own_ends: set[str] = set()  # of the deleted lines
         while gone:
             for line in [line for line in self.lines.values() if line.id in gone or line.a in gone or line.b in gone]:
@@ -423,16 +434,22 @@ class Work:
                         del things[item.id]
             for point_id in gone & set(self.points):
                 del self.points[point_id]
-            # A size that kept a point there may now lead to one that no line uses any more.
-            ends |= own_ends | {p for size in self.sizes.values() if own_ends & set(size.points) for p in size.points}
             used = {end for line in self.lines.values() for end in (line.a, line.b)}
-            fixed = {p for r in self.relations.values() if r.kind in ("pinned", "follow") for p in r.points}
-            loose = [p for p in self.points if p in ends and p not in used | fixed | self._put_on_lines()]
-            by_size = [p for p in loose if self._is_measured(p, used)]
-            gone = set(loose) - set(by_size)
+            # A size that kept a point there may now lead to one that no line uses any more.
+            unused = own_ends - used
+            ends |= own_ends | {p for size in self.sizes.values() if unused & set(size.points) for p in size.points}
+            loose = (ends & set(self.points)) - self._firm()
+            measured = {p for p in loose if self._is_measured(p, used)}
+            gone = loose - measured
             gone |= {p for p in (may_go - ends) & set(self.points) if p not in used and not self._is_held(p)}
+        self.measured |= measured
         passed_on.keep(self, before, set(ids))
-        return by_size
+
+    def _firm(self) -> set[str]:
+        """The points that stay when a line at them goes: another line uses them, they are pinned or follow the part, or were put on a
+        line."""
+        fixed = {p for r in self.relations.values() if r.kind in ("pinned", "follow") for p in r.points}
+        return fixed | {end for line in self.lines.values() for end in (line.a, line.b)} | self._put_on_lines()
 
     def _put_on_lines(self) -> set[str]:
         """The points that the user put on a line that is there: by `split`, or by a relation that is not `inferred`. Of the points of a
@@ -511,12 +528,18 @@ class Work:
         self.sides[size.id] = equations.side_of(size, at, self.lines, self.resolved)
 
     def put_inferred(self, kind: str, points: Iterable[str] = (), lines: Iterable[str] = (), axes: str = "") -> None:
-        """Adds a relation as a cursor does. Like what `shapes` adds, it goes again if the sketch says it already, or cannot hold it."""
+        """Adds a relation as a cursor does. Like what `shapes` adds, it goes again if the sketch says it already. In a
+        sketch that could not be solved before this edit it also goes if it cannot hold: lines must be there to delete."""
         relation = Relation3D("r" + uuid.uuid4().hex[:12], kind, list(points), list(lines), axes, inferred=True)
         self.relations[relation.id] = relation
-        self.ties.add(relation.id)
+        if self._came_unsolved:
+            self.ties.add(relation.id)
         self.step_of[relation.id] = self.index
         self.made.setdefault(self.index, []).append(relation.id)
+
+    @cached_property
+    def _came_unsolved(self) -> bool:
+        return Problem(self._first, self.resolved, self.sides).solve() is not None
 
     def state(self) -> Sketch3D:
         """The sketch now; it shares its parts with this one."""

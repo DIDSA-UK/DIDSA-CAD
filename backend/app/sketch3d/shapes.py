@@ -299,6 +299,7 @@ def split(work: Work, step: dict) -> None:
     for relation in work.relations.values():
         if relation.lines == [line.id] and relation.kind in ("on_line", "middle") and relation.points[0] in row:
             relation.inferred = False  # a point that a cursor caught there is now the user's, like the new ones
+            work.added.discard(relation.id)  # but not something they asked for, to be refused when the split says it too
     for n in range(1, parts):
         if parts == 2:
             make.relation("middle", [row[n]], [line.id])

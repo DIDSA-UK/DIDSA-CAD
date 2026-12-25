@@ -972,3 +972,87 @@ def test_lines_that_were_alike_by_way_of_the_one_deleted_still_are(kind):
 def test_two_copies_of_a_sloping_line_stay_parallel_without_the_original():
     start = then(made(point("b", 300, 400, 600), line("l", "origin", "b")), pull(["l"], "z", 900, copies=2, join=False))
     assert [r.kind for r in then(start, delete("l")).state.relations].count("parallel") == 1
+
+
+# Found by the second review of brief S.
+
+
+def test_a_point_measured_from_a_corner_that_stays_is_left_alone():
+    start = made(point("c", 100, 0, 0), point("d", 900, 0, 0), point("e", 100, 800, 0), line("cd", "c", "d"), line("ce", "c", "e"),
+                 point("q", 300, 50, 0), size("x", "along", 200, ["c", "q"], axis="x"),
+                 size("y", "along", 50, ["c", "q"], axis="y"))  # fmt: skip
+    answer = then(start, delete("ce"))
+    assert {p.id for p in answer.state.points} == {"c", "d", "q"} and answer.state.sizes == start.state.sizes
+
+
+@pytest.mark.parametrize("parts, x", [(2, 450), (3, 300)])
+def test_a_point_caught_and_a_split_in_one_edit(parts, x):
+    answer = made(point("b", 900, 600, 0), line("beam", "origin", "b"), point("m", x, x / 1.5, 0),
+                  rel("on", "on_line", ["m"], ["beam"], inferred=True), {"op": "split", "line_id": "beam", "parts": parts})  # fmt: skip
+    assert len(answer.state.points) == parts and answer.freedoms == 3
+
+
+def test_a_line_can_be_deleted_whose_own_size_is_what_cannot_hold():
+    there = {"on": PointAt((0, 0, 0)), "u": PointAt((500, 0, 0)), "v": PointAt((500, 0, 900))}
+    start = made(point("p", 0, 0, 0), point("q", 300, 0, 0), line("pq", "p", "q"), point("u", 500, 0, 0), point("v", 500, 0, 900),
+                 line("uv", "u", "v"), *(rel(i, "follow", [p], part=A_CORNER) for i, p in (("on", "p"), ("u_", "u"), ("v_", "v"))),
+                 rel("flat", "same", ["p", "q"], axes="yz"), size("x", "along", 300, ["p", "q"], axis="x"),
+                 size("off", "to_line", 200, ["q"], ["uv"]), resolved={**there, "u_": there["u"], "v_": there["v"]})  # fmt: skip
+    moved = {"on": there["on"], "u_": PointAt((1000, 0, 0)), "v_": PointAt((1000, 0, 900))}
+    assert not solve(start.state, moved).solved
+    answer = then(start, delete("pq"), resolved=moved)
+    assert "q" not in places(answer.state) and answer.state.sizes == []
+
+
+def test_a_point_that_only_the_second_look_sets_loose_goes_too():
+    start = made(point("u", 0, 0, 0), point("v", 0, 900, 0), line("uv", "u", "v"), point("e", 400, 0, 0), point("e2", 400, 700, 50),
+                 line("ee", "e", "e2"), size("ue", "along", 400, ["u", "e"], axis="x"), point("q", 400, 30, 300),
+                 rel("qe", "same", ["e", "q"], axes="x"), size("uq", "along", 30, ["u", "q"], axis="y"))  # fmt: skip
+    answer = then(start, delete("ee"))
+    assert {p.id for p in answer.state.points} == {"u", "v"} and answer.state.sizes == [] and answer.state.relations == []
+
+
+def test_two_loose_points_do_not_keep_each_other():
+    """Beside them is a point that must stay: it holds two posts apart."""
+    start = made(
+        point("u", 0, 0, 0), point("v", 0, 900, 0), line("uv", "u", "v"), point("p1", 200, 300, 0), point("p2", 200, 300, 500),
+        point("f1", 200, 700, 80), point("f2", 260, 300, 900), line("l1", "p1", "f1"), line("l2", "p2", "f2"),
+        rel("both", "same", ["p1", "p2"], axes="xy"), size("s1", "along", 200, ["u", "p1"], axis="x"),
+        size("s2", "along", 300, ["u", "p2"], axis="y"), point("w", 1000, 0, 0), point("w2", 1000, 900, 0), line("ww", "w", "w2"),
+        point("e", 500, 40, 0), point("e2", 520, 640, 0), line("ee", "e", "e2"), size("a", "along", 500, ["u", "e"], axis="x"),
+        size("b", "along", 500, ["e", "w"], axis="x"),
+    )  # fmt: skip
+    answer = then(start, delete("l1", "l2", "ee"))
+    assert without_lines(answer) == {"e"} and {s.id for s in answer.state.sizes} == {"a", "b"} and answer.state.relations == []
+
+
+@pytest.mark.parametrize("first, second", itertools.permutations(["parallel", "in_line", "square"], 2))
+def test_what_a_deleted_line_was_to_two_others_of_different_kinds(first, second):
+    way = {"parallel": ((0, 90, 0), (300, 400, 0)), "in_line": ((600, 800, 0), (300, 400, 0)), "square": ((0, 0, 700), (-400, 300, 0))}
+    steps = [point("a", 0, 0, 0), point("b", 300, 400, 0), line("l1", "a", "b")]
+    for n, kind in ((0, first), (2, second)):
+        at, along = way[kind]
+        steps += [point(f"a{n}", *at), point(f"b{n}", *(p + q for p, q in zip(at, along))), line(f"l{n}", f"a{n}", f"b{n}"),
+                  rel(f"r{n}", kind, lines=["l1", f"l{n}"])]  # fmt: skip
+    answer = then(made(*steps), delete("l1"))
+    (kept,) = answer.state.relations
+    assert kept.kind == ("square" if "square" in (first, second) else "parallel") and set(kept.lines) == {"l0", "l2"}
+
+
+def test_a_size_changed_in_the_same_edit_as_a_delete_is_done_first():
+    """The foot can go anywhere, so it goes with the size from it; the rafter has moved by then."""
+    start = made(point("foot", 300, 0, 0), point("top", 300, 900, 0), point("from", 2300, 0, 0), point("to", 3300, 700, 0),
+                 line("post", "foot", "top"), line("rafter", "from", "to"), rel("level", "same", ["foot", "from"], axes="yz"),
+                 size("walk", "along", 2000, ["foot", "from"], axis="x"))  # fmt: skip
+    two = then(then(start, set_size("walk", 2500)), delete("post"))
+    assert then(start, set_size("walk", 2500), delete("post")).state == two.state
+    assert two.state.sizes == [] and places(two.state)["from"][0] > 2400
+
+
+def test_what_was_passed_on_refuses_a_size_that_says_otherwise():
+    start = made(point("a", 0, 0, 0), point("a2", 0, 0, 500), point("b", 400, 0, 0), point("c", 900, 0, 0), point("c2", 900, 0, 500),
+                 line("la", "a", "a2"), line("lc", "c", "c2"), line("ab", "a", "b"), line("bc", "b", "c"),
+                 rel("r1", "same", ["a", "b"], axes="y", inferred=True),
+                 rel("r2", "same", ["b", "c"], axes="y", inferred=True))  # fmt: skip
+    size_ = size("s", "along", 50, ["a", "c"], axis="y")
+    assert refusal(start, delete("ab", "bc"), size_)["type"] == refusal(then(start, delete("ab", "bc")), size_)["type"] == "cannot_solve"
