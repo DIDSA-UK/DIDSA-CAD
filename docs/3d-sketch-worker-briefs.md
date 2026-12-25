@@ -13,7 +13,7 @@ Written 25 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/3d-ske
 | **C** | Flutter: the drawing rules, no screen; the shared cases | Strongest, high | A new way of working, and the reference for VR | DIDSA-CAD | Documents merged; beside A | Merged, PR #558 |
 | **D** | Flutter: the screen; draw, walk, plane, type, undo, open again | Strongest, high | A new interaction in the largest files | DIDSA-CAD | B and C merged | Merged, PR #563. Step 9 went to E |
 | **Owner** | **Tries D on a phone and with a mouse.** Changes go into E's brief | | | | D merged | |
-| **S** | Backend: no stray points after deleting lines (the owner found them) | Strongest, high | What a delete may take is a judgement, and it touches saved sketches | DIDSA-CAD | D merged | |
+| **S** | Backend: no stray points after deleting lines (the owner found them) | Strongest, high | What a delete may take is a judgement, and it touches saved sketches | DIDSA-CAD | D merged | PR open. What it adds to "Agreed": the `delete` row, and scope, section 4, "As built" |
 | **E1** | Flutter: select, sizes, relations, drag; the owner's changes to the look | Strongest, high | A new interaction | DIDSA-CAD | The owner has tried D; beside S | |
 | **E2** | Flutter: Pull, Mirror, Box frame, Split, bends; faces and corners of the part; 3D lines in other tools | Strongest, high | The largest files | DIDSA-CAD | E1 merged | Brief in outline |
 | **F** | AI plans can make a 3D sketch | Mid-tier, high | The server's steps are settled | DIDSA-CAD | B and C merged | Merged, PR #562 |
@@ -112,7 +112,7 @@ Deleting uses the ordinary feature delete. **The answer** to all of them:
 | `set_line` | `id, construction` |
 | `set_bend` | `point_id, radius` (null takes it off) |
 | `move` | `points: {id: [x, y, z]}` |
-| `delete` | `ids`: any mix. Relations and sizes on a deleted thing go too; a point that no line, relation or size uses any more goes too |
+| `delete` | `ids`: any mix. Relations and sizes on a deleted thing go too, and a size between a deleted line's own ends. An end of a deleted line that no line uses goes, unless it is `pinned` or has a `follow`, the user put it on a line that stays (Split, or an `on_line` or `middle` that is not `inferred`), or a size measures from it to a line or a point that a line uses. What was level by way of it stays level (new `same`s, in `made`). All of it: scope, section 4, "As built" |
 | `split` | `line_id`, and `parts` or `spacing`. New points are kept on the line and evenly spaced |
 | `pull` | `line_ids, axis, distance, copies, join`. A negative `distance` goes the other way along the axis; 0 is `invalid_step` |
 | `mirror` | `line_ids, axis`, and about: `point_id` or `line_id` (its middle) |

@@ -6,11 +6,12 @@ frames. Entry points: `edit` (the steps), `solve` (the part changed under the sk
 from __future__ import annotations
 
 import dataclasses
+import uuid
 from dataclasses import dataclass, field
 
 import numpy as np
 
-from app.sketch3d import equations
+from app.sketch3d import equations, passed_on
 from app.sketch3d.equations import Side
 from app.sketch3d.implied import blamed, find_implied
 from app.sketch3d.models import (
@@ -346,17 +347,21 @@ class Work:
         self.delete(ids)
 
     def delete(self, ids: list[str]) -> None:
-        """Deletes things, what is on them, and the points that then hold nothing. A relation between many (`equal`, `in_plane`)
+        """Deletes things, what is on them, and the points that were only there for them. A relation between many (`equal`, `in_plane`)
         only loses the one that goes, while enough are left.
 
-        The end of a deleted line that is left with no line, no size and one single relation goes too: that relation says where the
-        point is and nothing about anything else (it is "along X" from the start, and would stay as a loose dot). So does a point that
-        loses a relation with what is deleted (those `split` put on the line); not one whose own relation or size was deleted."""
+        An end of a deleted line that no other line uses goes, with every relation and size on it; so does a point without a line that
+        loses a relation or a size with what is deleted (those `split` put on the line). `_put_on_lines` and `_is_kept` say which stay.
+        What the ones that go passed on between those that stay is kept (`passed_on`). A point that only loses a relation or size that
+        was itself deleted goes when nothing at all is left on it."""
+        before = _copy(self.state())
         gone, may_go, ends = set(ids), set(), set()
         while gone:
             for line in [line for line in self.lines.values() if line.id in gone or line.a in gone or line.b in gone]:
                 del self.lines[line.id]
                 gone.add(line.id)
+                # A size from one of its ends to the other is the line's own, like its `length`.
+                gone |= {size.id for size in self.sizes.values() if set(size.points) == {line.a, line.b}}
                 ends |= {line.a, line.b}
                 for end in (line.a, line.b):
                     self.bends.pop(end, None)
@@ -377,12 +382,45 @@ class Work:
                         del things[item.id]
             for point_id in gone & set(self.points):
                 del self.points[point_id]
-            gone = {p for p in (may_go | ends) & set(self.points) if self._holds_nothing(p, spare_relations=int(p in ends))}
+            # A size that kept a point there may now lead to one that no line uses any more.
+            ends |= {p for size in self.sizes.values() if ends & set(size.points) for p in size.points}
+            used = {end for line in self.lines.values() for end in (line.a, line.b)}
+            gone = {p for p in (ends & set(self.points)) - self._put_on_lines() if not self._is_kept(p, used)}
+            gone |= {p for p in (may_go - ends) & set(self.points) if p not in used and not self._is_held(p)}
+        passed_on.keep(self, before, set(ids))
 
-    def _holds_nothing(self, point_id: str, spare_relations: int) -> bool:
-        if any(point_id in (line.a, line.b) for line in self.lines.values()) or any(point_id in s.points for s in self.sizes.values()):
-            return False
-        return sum(point_id in r.points for r in self.relations.values()) <= spare_relations
+    def _put_on_lines(self) -> set[str]:
+        """The points that the user put on a line that is there: by `split`, or by a relation that is not `inferred`. Of the points of a
+        `split` in three or more only the first may be `on_line`: the others are on it because each is in the middle of its neighbours."""
+        on: dict[str, set[str]] = {}  # the lines that a point is on
+        relations = [r for r in self.relations.values() if not r.inferred]
+        for relation in relations:
+            for line_id in relation.lines if relation.points else ():
+                for p in (*relation.points, self.lines[line_id].a, self.lines[line_id].b):
+                    on.setdefault(p, set()).add(line_id)
+        middles = [r.points for r in relations if r.kind == "middle" and not r.lines]
+        more = True
+        while more:
+            more = False
+            for trio in middles:
+                p, q, r = (on.get(i, set()) for i in trio)
+                for i in trio:
+                    if new := (p & q | p & r | q & r) - on.get(i, set()):
+                        on.setdefault(i, set()).update(new)
+                        more = True
+        return set(on)
+
+    def _is_kept(self, point_id: str, used: set[str]) -> bool:
+        """Whether a point stays when a line at it goes: another line uses it, it is pinned or follows the part, or a size measures
+        from it to a line or to a point that a line uses (`used`)."""
+        return (
+            point_id in used
+            or any(r.kind in ("pinned", "follow") and point_id in r.points for r in self.relations.values())
+            or any(point_id in s.points and (s.lines or used & set(s.points)) for s in self.sizes.values())
+        )
+
+    def _is_held(self, point_id: str) -> bool:
+        return any(point_id in item.points for item in (*self.relations.values(), *self.sizes.values()))
 
     # What the steps are made of; `shapes` uses these too.
 
@@ -431,6 +469,13 @@ class Work:
         self.sizes[size.id] = size
         at = {p: self.place(p) for p in (ORIGIN, *self.points)}
         self.sides[size.id] = equations.side_of(size, at, self.lines, self.resolved)
+
+    def put_same(self, p: str, q: str, axes: str) -> None:
+        """Holds two points level, as a cursor does. Like what `shapes` adds, it goes again if the sketch says it already."""
+        relation = Relation3D("r" + uuid.uuid4().hex[:12], "same", [p, q], axes=axes, inferred=True)
+        self.relations[relation.id] = relation
+        self.step_of[relation.id] = self.index
+        self.made.setdefault(self.index, []).append(relation.id)
 
     def state(self) -> Sketch3D:
         """The sketch now; it shares its parts with this one."""

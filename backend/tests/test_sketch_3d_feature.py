@@ -189,6 +189,23 @@ def test_putting_a_state_back_brings_back_exactly_that_answer():
     assert ok(put_state(part_id, sketch, before["state"]), 200) == before == read(part_id, sketch)
 
 
+def test_a_rectangle_deleted_line_by_line_is_empty_and_putting_the_state_back_brings_it_all_back():
+    part_id = new_part()
+    corners = {"a": (0, 0, 0), "b": (0, 700, 0), "c": (900, 700, 0), "d": (900, 0, 0)}
+    steps = [{"op": "add_point", "id": i, "x": x, "y": y, "z": z} for i, (x, y, z) in corners.items()]
+    steps += [{"op": "add_line", "id": a + b, "a": a, "b": b} for a, b in ("ab", "bc", "cd", "da")]
+    level = {"ab": "xz", "bc": "yz", "cd": "xz", "ad": "y"}
+    steps += [rel(f"r{pair}", "same", list(pair), axes=axes, inferred=True) for pair, axes in level.items()]
+    sketch = new_sketch_3d(part_id, *steps, size("h", "length", 700, lines=["ab"]), size("w", "length", 900, lines=["bc"]))
+    before = read(part_id, sketch)
+    less = edited(part_id, sketch, {"op": "delete", "ids": ["ab", "bc"]})
+    assert {p["id"] for p in less["state"]["points"]} == {"a", "c", "d"}
+    for line_id in ("cd", "da"):
+        less = edited(part_id, sketch, {"op": "delete", "ids": [line_id]})
+    assert less["state"] == {"points": [], "lines": [], "bends": [], "relations": [], "sizes": []} and less["freedoms"] == 0
+    assert ok(put_state(part_id, sketch, before["state"]), 200) == before == read(part_id, sketch)
+
+
 def test_insert_before_puts_it_there_and_a_rolled_back_part_does_without_it():
     part_id = new_part()
     base = block(part_id)
