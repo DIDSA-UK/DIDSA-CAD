@@ -241,6 +241,9 @@ class FakeSketchServer {
       case 'beside':
         final p = _of(r.part!.plane!.toJson());
         return [(at) => way(at, r.lines.single).dot(p[1])];
+      case 'square_to':
+        final p = _of(r.part!.plane!.toJson());
+        return three((at) => way(at, r.lines.single).cross(p[1]));
       case 'on_edge':
         final e = _of(r.part!.edge!.toJson());
         return three((at) => (at(r.points.single) - e[0]).cross((e[1] - e[0]).normalized()));
@@ -283,6 +286,9 @@ class FakeSketchServer {
       case 'to_line':
         final l = now.lineById(s.lines.single)!;
         return [(at) => (at(s.points.single) - at(l.a)).cross((at(l.b) - at(l.a)).normalized()).length - s.value];
+      case 'to_plane':
+        final p = _of(s.part!.plane!.toJson()), side = (now.placeOf(s.points.single)! - p[0]).dot(p[1]) < 0 ? -1.0 : 1.0;
+        return [(at) => (at(s.points.single) - p[0]).dot(p[1]) - side * s.value];
       default:
         throw Refused('invalid_step', s.kind);
     }

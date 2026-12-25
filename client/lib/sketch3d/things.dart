@@ -86,7 +86,7 @@ String sizeName(Sketch3DSize z) => switch (z.kind) {
       'slope' => 'Slope on ${planeWordOf(z.plane)}',
       'angle' => 'Angle',
       'to_line' => 'Distance to a line',
-      'to_plane' => z.part?.plane?.fixedPlane == null ? 'Distance to a plane of the part' : 'Distance to the ${z.part!.plane!.fixedPlane} plane',
+      'to_plane' => z.part?.plane?.fixedPlane == null ? 'Distance to the part' : 'Distance to the ${z.part!.plane!.fixedPlane} plane',
       _ => z.kind,
     };
 

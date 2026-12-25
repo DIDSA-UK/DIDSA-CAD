@@ -64,12 +64,14 @@ class DrawingEdit {
 /// Whatever returns a [DrawingEdit] wants it sent to `/edit`. Lines are shown before the server answers, so the next one can be drawn at
 /// once: send the edits one after another, each when the one before it is answered, and pass every answer to [accepted] or [refused].
 class Drawing {
-  Drawing({Sketch3DState? state, String Function()? newId, this.part = PartTargets.none, this.pointing = Pointing.finger})
+  Drawing({Sketch3DState? state, String Function()? newId, this.part = PartTargets.none, this.pointing = Pointing.finger, this.startsAtOrigin = true})
       : _state = state ?? Sketch3DState(),
         _newId = newId ?? const Uuid().v4 {
-    // An empty sketch has only the origin to start from.
-    if (_state.points.isEmpty) _startAt(originId);
+    if (startsAtOrigin && _state.points.isEmpty) _startAt(originId);
   }
+
+  /// An empty sketch has only the origin to start from, unless there is a part.
+  final bool startsAtOrigin;
 
   final String Function() _newId;
 
@@ -198,10 +200,13 @@ class Drawing {
 
   // Looking.
 
+  /// Where the next tap goes: [aim], or while digits are typed the way that was meant then.
+  Aim aimMeant(Aim aim) => hasDigits ? _latched ?? aim : aim;
+
   /// What the next tap does. Null when [aim] points nowhere, and when it is [still] on the end of the line just drawn.
   Aimed? proposal(Aim aim, {bool still = false, bool walking = false}) {
     if (still) return null;
-    final at = hasDigits ? _latched ?? aim : aim;
+    final at = aimMeant(aim);
     switch (_tool) {
       case DrawTool.draw:
         return propose(_state, at, from: _from, mode: mode, typed: typed, part: part, through: _through, walking: walking);
@@ -698,8 +703,7 @@ class Drawing {
   /// The points may have moved, or gone.
   void _follow() {
     _followPoints();
-    // With nothing left there is only the origin to start from.
-    if (_from == null && _tool == DrawTool.draw && _state.points.isEmpty && _waiting.isEmpty) _startAt(originId);
+    if (startsAtOrigin && _from == null && _tool == DrawTool.draw && _state.points.isEmpty && _waiting.isEmpty) _startAt(originId);
   }
 
   void _followPoints() {
