@@ -227,6 +227,26 @@ def test_a_size_that_says_what_is_already_so_is_left_out() -> None:
     assert made["freedoms"] == 3
 
 
+@pytest.mark.parametrize("diagonal", [141.42, 141.4])
+@pytest.mark.parametrize("first", [True, False])
+def test_a_rounded_diagonal_is_left_out_not_a_side(diagonal: float, first: bool) -> None:
+    sides = [length("a", "b", 100), length("b", "c", 100)]
+    brace = [length("a", "c", diagonal)]
+    step = {
+        "local_id": "f",
+        "kind": "sketch_3d",
+        "points": {"a": [0, 0, 0], "b": [100, 0, 0], "c": [100, 100, 0]},
+        "lines": [["a", "b"], ["b", "c"], ["a", "c"]],
+        "sizes": brace + sides if first else sides + brace,
+    }
+    result = validate(new_part(), step)["f"]
+    assert result["ok"] and not result.get("warnings"), result
+    made = ok(build(new_part(), step))
+    assert sorted(s["value"] for s in made["state"]["sizes"]) == [100, 100]
+    at = places(made)
+    assert at["c"] == pytest.approx((100, 100, 0), abs=1e-6)
+
+
 def test_sizes_that_move_points_are_said() -> None:
     result = validate(new_part(), square([length("b", "c", 80)]))["f"]
     assert result["ok"]

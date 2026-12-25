@@ -166,6 +166,10 @@ void main() {
     expect(off, isNot(contains(sketch3DVocabularyText)));
     expect(off, contains('turned off'));
     expect(off, contains(label));
+    // With Sweep off, the sketch is still offered and no sweep along it.
+    final noSweep = buildAiScopingSystemPrompt(sketch3D: true, disabledToolGroups: {'sweep'});
+    expect(noSweep, contains(sketch3DDrawingText));
+    expect(noSweep, isNot(contains(sketch3DSweepText)));
     // An older backend has no such tool to turn off.
     expect(buildAiScopingSystemPrompt(disabledToolGroups: {'sketch_3d'}), isNot(contains(label)));
   });

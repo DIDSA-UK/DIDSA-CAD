@@ -31,8 +31,9 @@ BOX_CORNERS: dict[tuple[int, int, int], str] = {
     (1, 1, 1): "top_front_right",
 }
 
-# How far a size may be from what the sketch already fixes and still say the same thing, and how far a point may move before it is told.
-_AGREES_MM = 1e-3
+# How far a size may be from what the sketch already fixes and still say the same thing, and how far a point may move before it is
+# told. Not SAME_PLACE: a diagonal written to two places, or one, puts a few hundredths on the side worked out from it.
+_AGREES_MM = 0.05
 _LISTED = 12  # names in one message
 
 _REASONS = {
@@ -40,7 +41,7 @@ _REASONS = {
     "bend_corner": "a bend needs exactly two lines meeting at that point, at an angle",
     "bend_too_short": "the radius is too large for the lines at this corner: use a smaller one or longer lines",
     "use_relation": "a size cannot be 0: give the two points the same coordinate instead",
-    "out_of_range": "the value is out of range (sizes and radii must be more than 0)",
+    "out_of_range": "out of range: coordinates must be within 10,000,000 mm of 0; sizes and radii must be more than 0",
     "not_a_number": "that is not a number",
 }
 
@@ -75,16 +76,20 @@ def _mm(at: Vec) -> str:
 def build(step: Sketch3DStep) -> PlanSketch:
     """Raises `PlanSketchError`.
 
-    Two edits: the points and lines, then the bends and sizes. In the second the lines' own relations are held as firmly as a
-    user's: in one edit a size would push out an `inferred` relation that says the same, and a rectangle sized on both of two
-    opposite sides would be left free to skew."""
+    Three edits: the points and lines, then the sizes, then the bends and the sizes of sloping lines. In the last two the lines'
+    own relations are held as firmly as a user's: in one edit a size would push out an `inferred` relation that says the same,
+    and a rectangle sized on both of two opposite sides would be left free to skew. Sloping lines come last so that where one
+    size only says what the others give, it is the rounded diagonal that is left out and not a side."""
     places = _places(step)
     _check_names(step, places)
     sketch = _box(step) if step.box_frame is not None else Sketch3D()
-    shape, sized = _steps(step, places, sketch)
+    shape, straight, last = _steps(step, places, sketch)
     sketch = _edit(sketch, shape)
     inferred = {r.id for r in sketch.relations if r.inferred}
-    state = _edit(_held(sketch, inferred, False), sized)
+    state = _held(sketch, inferred, False)
+    for work in (straight, last):
+        if work:
+            state = _edit(state, work)
     state = _held(state, inferred, True)
     try:
         check_state(state)
@@ -225,8 +230,8 @@ def _box(step: Sketch3DStep) -> Sketch3D:
 _Work = list[tuple[str, dict]]
 
 
-def _steps(step: Sketch3DStep, places: dict[str, Vec], box: Sketch3D) -> tuple[_Work, _Work]:
-    """What the plan's own points and lines, and then its bends and sizes, are as edit steps."""
+def _steps(step: Sketch3DStep, places: dict[str, Vec], box: Sketch3D) -> tuple[_Work, _Work, _Work]:
+    """The edit steps for the plan's own points and lines, for its sizes, and for its bends and sloping lines' sizes."""
     shape: _Work = []
     for name in step.points:
         if name != ORIGIN:
@@ -243,13 +248,15 @@ def _steps(step: Sketch3DStep, places: dict[str, Vec], box: Sketch3D) -> tuple[_
         if len(level) == 2:
             relation = {"op": "add_relation", "id": f"rel--{len(shape)}", "kind": "same", "points": [a, b], "axes": level}
             shape.append((f"line {a}-{b}", {**relation, "inferred": True}))
-    sized: _Work = [(f"bend at {name}", {"op": "set_bend", "point_id": name, "radius": r}) for name, r in step.bends.items()]
+    straight: _Work = []
+    last: _Work = [(f"bend at {name}", {"op": "set_bend", "point_id": name, "radius": r}) for name, r in step.bends.items()]
     for index, size in enumerate(step.sizes):
         a, b = size.points
+        sloping = size.kind == "length" and sum(abs(places[a][k] - places[b][k]) > SAME_PLACE for k in range(3)) > 1
         more = {"lines": [line_id(a, b)]} if size.kind == "length" else {"points": [a, b], "axis": size.axis}
         add = {"op": "add_size", "id": f"size--{index}", "kind": size.kind, "value": size.value, **more}
-        sized.append((f"sizes[{index}] ({size.kind} {a}-{b})", add))
-    return shape, sized
+        (last if sloping else straight).append((f"sizes[{index}] ({size.kind} {a}-{b})", add))
+    return shape, straight, last
 
 
 def _edit(sketch: Sketch3D, work: _Work) -> Sketch3D:

@@ -368,7 +368,10 @@ const String revolveVocabularyText = '''
   outlines only (inner loops are dropped).''';
 
 /// `Sketch3DStep` vocabulary (`ai_tool_groups.dart`'s `'sketch_3d'` group), sent only when the backend has it.
-const String sketch3DVocabularyText = '''
+const String sketch3DVocabularyText = '$sketch3DDrawingText\n$sketch3DSweepText';
+
+/// What a `sketch_3d` step is: given whatever else is turned off.
+const String sketch3DDrawingText = '''
 - sketch_3d: {local_id, kind:"sketch_3d", points?:{<name>:[x, y, z]},
   lines?:[[<name>, <name>]], bends?:{<name>: radius}, sizes?:[{"kind":
   "length", "points":[a, b], "value"} or {"kind":"along", "points":[a, b],
@@ -390,7 +393,11 @@ const String sketch3DVocabularyText = '''
     {left|right} (e.g. "top_front_left"; front is larger Z, right larger X).
     "feet": false leaves out the four bottom lines. "lines" may add braces
     between those names, and "points" further points.
-  * It makes no solid by itself. To make tube or bar along it, use a sweep
+  * It makes no solid by itself.''';
+
+/// Sweeping along one: left out while Sweep is turned off.
+const String sketch3DSweepText = '''
+  * To make tube or bar along a sketch_3d, use a sweep
     whose path_refs are "<local_id>/<name>-<name>", one per line, in travel
     order. A sweep follows ONE unbranched run, so a frame needs a sweep per
     run; a closed run that is not flat cannot be swept; a bend is made only
@@ -968,7 +975,8 @@ substitute a workaround for it.''';
         [
           group('revolve', revolveVocabularyText),
           group('sweep', sweepVocabularyText),
-          if (sketch3D) group('sketch_3d', sketch3DVocabularyText),
+          if (sketch3D) group('sketch_3d', sketch3DDrawingText),
+          if (sketch3D && !disabledToolGroups.contains('sketch_3d')) group('sweep', sketch3DSweepText),
           group('loft', loftVocabularyText),
         ]
             .where((s) => s.isNotEmpty)
