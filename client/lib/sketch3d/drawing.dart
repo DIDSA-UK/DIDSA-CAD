@@ -43,9 +43,15 @@ class DrawingSnapshot {
 
 /// One call to `/edit`. It remembers what to go back to when it is refused or undone.
 class DrawingEdit {
-  DrawingEdit._(this.steps, this._before);
+  DrawingEdit._(this.steps, this._before, {this.moved = const {}, this.guessed = false});
 
   final List<Sketch3DStep> steps;
+
+  /// Where a drag left the points: shown there until the server says where they are.
+  final Map<String, Vector3> moved;
+
+  /// The server may make something else of it than is shown.
+  final bool guessed;
 
   /// Until the edits sent before this one are answered, their answers go in here too.
   DrawingSnapshot get before => _before;
@@ -104,8 +110,14 @@ class Drawing {
   /// Points this run made without a line. Those still without one when it ends are taken away again.
   Set<String> _loose = {};
 
-  /// The lines Pull and Mirror work on. A finished run is selected.
+  /// What is selected: lines and points, or else one relation or size. A finished run is selected.
   Set<String> selection = {};
+
+  /// The lines Pull and Mirror work on.
+  Set<String> get selectedLines => {for (final id in selection) if (_state.lineById(id) != null) id};
+
+  /// An id for something the user makes without drawing it.
+  String newId() => _newId();
 
   /// What the last action has to say. Gone with the next move.
   String note = '';
@@ -194,9 +206,9 @@ class Drawing {
       case DrawTool.draw:
         return propose(_state, at, from: _from, mode: mode, typed: typed, part: part, through: _through, walking: walking);
       case DrawTool.pull:
-        return proposePull(_state, at, _pullBase!, lock: _lock, typed: typed.length, snap: _snap, lines: selection.length, part: part);
+        return proposePull(_state, at, _pullBase!, lock: _lock, typed: typed.length, snap: _snap, lines: selectedLines.length, part: part);
       case DrawTool.mirror:
-        return proposeMirror(_state, at, selection, lock: _lock);
+        return proposeMirror(_state, at, selectedLines, lock: _lock);
     }
   }
 
@@ -380,7 +392,7 @@ class Drawing {
           return null;
         }
         cursorPlace = next.at;
-        return _copy(mirror(selection, axisKeys[next.axis], pointId: next.pointId, lineId: next.lineId), 'Mirrored');
+        return _copy(mirror(selectedLines, axisKeys[next.axis], pointId: next.pointId, lineId: next.lineId), 'Mirrored');
       case DrawTool.pull:
         if (next is! Proposal) {
           note = moveFirst;
@@ -388,7 +400,7 @@ class Drawing {
         }
         cursorPlace = next.end;
         final k = next.axis!, distance = double.parse((next.end[k] - _pullBase![k]).toStringAsFixed(6));
-        return _copy(pull(selection, axisKeys[k], distance, copies: _copies, join: _join), 'Pulled');
+        return _copy(pull(selectedLines, axisKeys[k], distance, copies: _copies, join: _join), 'Pulled');
       case DrawTool.draw:
     }
     if (_from == null) {
@@ -530,7 +542,7 @@ class Drawing {
 
   /// Pull [selection], from its point nearest the user. Like [finish] it may give an edit to send.
   DrawingEdit? startPull(Aim aim) {
-    if (selection.isEmpty) return null;
+    if (selectedLines.isEmpty) return null;
     final edit = _tool == DrawTool.draw ? finish() : null;
     _tool = DrawTool.pull;
     note = '';
@@ -557,7 +569,7 @@ class Drawing {
 
   /// Mirror [selection]. Like [finish] it may give an edit to send.
   DrawingEdit? startMirror() {
-    if (selection.isEmpty) return null;
+    if (selectedLines.isEmpty) return null;
     final edit = _tool == DrawTool.draw ? finish() : null;
     _pullBase = null;
     _tool = DrawTool.mirror;
@@ -599,14 +611,14 @@ class Drawing {
   Sketch3DState get settled => _waiting.isEmpty ? _state : _waiting.first._before.state;
 
   /// Whether what is waiting may come back as something else than is shown here: the server clears up after a deletion, and pulls by itself.
-  bool get isGuessed => _waiting.any((e) => e.steps.any((s) => s['op'] == 'delete') || withDrawn(e._before.state, e.steps) == null);
+  bool get isGuessed => _waiting.any((e) => e.guessed || e.steps.any((s) => s['op'] == 'delete') || withDrawn(e._before.state, e.steps) == null);
 
-  /// Steps that no cursor drew: a deletion, a size. They show at once where that needs no solving.
-  DrawingEdit change(List<Sketch3DStep> steps) {
+  /// Steps that no cursor drew: a deletion, a size, a drag that left the points as in [moved]. They show at once where that needs no solving.
+  DrawingEdit change(List<Sketch3DStep> steps, {Map<String, Vector3> moved = const {}}) {
     final before = _snapshot();
     note = '';
-    _state = withDrawn(_state, steps) ?? _state;
-    final edit = _edit(steps, before);
+    final edit = _edit(steps, before, moved: moved, guessed: steps.any((s) => s['op'] != 'set_line'));
+    _state = _shown(_state, edit);
     _followPoints();
     return edit;
   }
@@ -627,10 +639,13 @@ class Drawing {
     _waiting.addAll(waiting);
   }
 
+  /// [state] with [edit], as far as that can be told here.
+  static Sketch3DState _shown(Sketch3DState state, DrawingEdit edit) => (withDrawn(state, edit.steps) ?? state).moved(edit.moved);
+
   void _add(List<Sketch3DStep> steps) => _state = withDrawn(_state, steps)!;
 
-  DrawingEdit _edit(List<Sketch3DStep> steps, DrawingSnapshot before) {
-    final edit = DrawingEdit._(steps, before);
+  DrawingEdit _edit(List<Sketch3DStep> steps, DrawingSnapshot before, {Map<String, Vector3> moved = const {}, bool guessed = false}) {
+    final edit = DrawingEdit._(steps, before, moved: moved, guessed: guessed);
     _waiting.add(edit);
     return edit;
   }
@@ -675,7 +690,7 @@ class Drawing {
     var now = state;
     for (final later in _waiting) {
       later._before = later._before._on(now);
-      now = withDrawn(now, later.steps) ?? now;
+      now = _shown(now, later);
     }
     _state = now;
   }
@@ -688,7 +703,7 @@ class Drawing {
   }
 
   void _followPoints() {
-    selection = {for (final id in selection) if (_state.lineById(id) != null) id};
+    selection = {for (final id in selection) if (_state.has(id)) id};
     _run = [for (final id in _run) if (_state.lineById(id) != null) id];
     if (_state.placeOf(_last) == null) _last = originId;
     final f = _from;

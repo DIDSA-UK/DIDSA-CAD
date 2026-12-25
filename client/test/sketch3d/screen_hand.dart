@@ -1,4 +1,6 @@
 import 'package:didsa_cad_client/api/sketch_3d_api.dart';
+import 'package:didsa_cad_client/layout/layout_mode.dart';
+import 'package:didsa_cad_client/sketch/sketch_screen.dart' show SketchReferenceSource;
 import 'package:didsa_cad_client/sketch3d/drawing.dart';
 import 'package:didsa_cad_client/sketch3d/sketch_3d_screen.dart';
 import 'package:didsa_cad_client/sketch3d/sketch_3d_session.dart';
@@ -35,17 +37,22 @@ class ScreenHand {
   /// How the screen was left.
   Sketch3DLeft? left;
 
-  Future<void> open(Sketch3DApi api, String partId, Sketch3DAnswer opened, {Size size = phoneSize, String Function()? newId, bool snap = true, bool infer = true}) async {
+  Future<void> open(Sketch3DApi api, String partId, Sketch3DAnswer opened, {Size size = phoneSize, String Function()? newId, bool snap = true, bool infer = true, bool? desktop, SketchReferenceSource? source, Widget Function(BuildContext, VoidCallback)? tree}) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = size;
     addTearDown(tester.view.reset);
     left = null;
     await tester.pumpWidget(MaterialApp(
       key: UniqueKey(),
+      builder: (_, child) => LayoutModeScope(
+        controller: LayoutModeController(preference: desktop ?? size == deskSize ? LayoutPreference.desktop : LayoutPreference.phone),
+        child: child!,
+      ),
       home: Builder(
         builder: (context) => TextButton(
           onPressed: () async => left = await Navigator.of(context).push(MaterialPageRoute<Sketch3DLeft>(
-              builder: (_) => Sketch3DScreen(api: api, partId: partId, opened: opened, newId: newId, snap: snap, infer: infer))),
+              builder: (_) => Sketch3DScreen(
+                  api: api, partId: partId, opened: opened, newId: newId, snap: snap, infer: infer, source: source, featureTreeBuilder: tree))),
           child: const Text('open'),
         ),
       ),
@@ -125,10 +132,110 @@ class ScreenHand {
     await settle();
   }
 
-  Future<void> press(String key) async {
-    await tester.tap(find.byKey(ValueKey('sketch3d-$key')));
+  /// A finger that taps right on [p].
+  Future<void> tapOn(Vector3 p) async {
+    await tester.tapAt(at(p));
     await settle();
   }
+
+  /// A finger or, with [mouse], a pressed button from one place to the other.
+  Future<void> pull(Offset from, Offset to, {bool mouse = false, void Function()? halfway}) async {
+    final TestGesture g;
+    if (mouse) {
+      await _movesTo(from);
+      g = _mouse!;
+      await g.down(from);
+    } else {
+      g = await tester.startGesture(from);
+    }
+    for (var i = 0; i < 8; i++) {
+      await g.moveBy((to - from) / 8);
+      await tester.pump(const Duration(milliseconds: 16));
+      if (i == 6) halfway?.call();
+    }
+    await g.up();
+    await settle();
+  }
+
+  bool shows(String key) => find.byKey(ValueKey('sketch3d-$key')).evaluate().isNotEmpty;
+
+  /// The rows of the bar of what is selected: what there is, and what can be added. Both go on to the right.
+  Finder get _rows => find.descendant(of: find.byKey(const ValueKey('sketch3d-selection-bar')), matching: find.byType(Scrollable));
+
+  /// The words on every button of the bar whose key starts so.
+  Future<List<String>> words(String keys) async {
+    final all = <String, String>{};
+    for (var row = 0; row < _rows.evaluate().length; row++) {
+      final position = tester.state<ScrollableState>(_rows.at(row)).position;
+      for (var at = 0.0;; at += 100) {
+        position.jumpTo(at.clamp(0, position.maxScrollExtent));
+        await tester.pump();
+        for (final e in find.byWidgetPredicate((w) => switch (w.key) { ValueKey(value: final String v) => v.startsWith('sketch3d-$keys'), _ => false }).evaluate()) {
+          all[(e.widget.key! as ValueKey<String>).value] = (find.descendant(of: find.byWidget(e.widget), matching: find.byType(Text)).evaluate().first.widget as Text).data!;
+        }
+        if (at >= position.maxScrollExtent) break;
+      }
+      position.jumpTo(0);
+      await tester.pump();
+    }
+    return [...all.values];
+  }
+
+  /// The button with these words in the bar of what is selected.
+  Future<void> choose(String words) async {
+    final it = find.descendant(of: find.byKey(const ValueKey('sketch3d-selection-bar')), matching: find.text(words));
+    for (var row = 0; row < _rows.evaluate().length && it.evaluate().isEmpty; row++) {
+      final position = tester.state<ScrollableState>(_rows.at(row)).position;
+      for (var at = 0.0; it.evaluate().isEmpty && at <= position.maxScrollExtent + 100; at += 100) {
+        position.jumpTo(at.clamp(0, position.maxScrollExtent));
+        await tester.pump();
+      }
+    }
+    await tester.ensureVisible(it.first);
+    await tester.pump();
+    await tester.tap(it.first);
+    await settle();
+  }
+
+  /// Holding Ctrl.
+  Future<void> control(LogicalKeyboardKey key) async {
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await strike(key);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+  }
+
+  /// With the number keys.
+  Future<void> typeKeys(String digits) async {
+    for (final k in digits.split('')) {
+      final key = k == '.' ? LogicalKeyboardKey.period : LogicalKeyboardKey(LogicalKeyboardKey.digit0.keyId + int.parse(k));
+      await strike(key, character: k);
+    }
+  }
+
+  Future<void> press(String key) async {
+    if (key == 'cancel') {
+      // It is in the menu at the end of the bar.
+      await tester.tap(find.byKey(const ValueKey('sketch3d-menu')));
+      await settle();
+    }
+    final button = find.byKey(ValueKey('sketch3d-$key'));
+    await tester.tap(button.evaluate().isEmpty && _onRibbon.containsKey(key) ? find.byKey(ValueKey('ribbon-${_onRibbon[key]}')) : button);
+    await settle();
+  }
+
+  /// Where the desktop has the round buttons and the modes.
+  static const Map<String, String> _onRibbon = {
+    'mode-draw': 'Draw',
+    'mode-select': 'Select',
+    'mode-turn': 'Turn',
+    'snap': 'Snap',
+    'infer': 'Infer',
+    'construction': 'Construct',
+    'delete': 'Delete',
+    'fit': 'Zoom to fit',
+    'part': 'Part',
+    'tree': 'Tree',
+  };
 
   /// On the pad.
   Future<void> type(String digits) async {
@@ -141,14 +248,16 @@ class ScreenHand {
 
   TestGesture? _mouse;
 
-  Future<void> mouseTo(Vector3 p) async {
+  Future<void> mouseTo(Vector3 p) => _movesTo(at(p));
+
+  Future<void> _movesTo(Offset place) async {
     final mouse = _mouse ??= await () async {
       final m = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await m.addPointer(location: _corner + const Offset(30, 100));
       return m;
     }();
-    await mouse.moveTo(at(p) + const Offset(9, -9));
-    await mouse.moveTo(at(p));
+    await mouse.moveTo(place + const Offset(9, -9));
+    await mouse.moveTo(place);
     await tester.pump();
   }
 

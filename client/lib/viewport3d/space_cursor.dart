@@ -19,15 +19,25 @@ abstract interface class SpaceCursor {
   /// The user moves or zooms the view: from now on it is theirs.
   void viewMovedByHand();
 
-  void fingerDown();
+  /// The first finger, at a place in the view.
+  void fingerDown(double x, double y);
 
-  /// In logical pixels, already slowed down as every cursor swipe is.
-  void swiped(double dx, double dy);
+  /// In logical pixels, already slowed down as every cursor swipe is. [x] and [y]: where the finger itself is now.
+  void swiped(double dx, double dy, double x, double y);
 
   void mouseAt(double x, double y);
 
-  /// A tap anywhere, or a click.
-  void tapped();
+  /// The left button, after [mouseAt] for the same place. Until it is up, [mouseAt] is a drag.
+  void mouseDown(double x, double y);
+
+  /// A tap anywhere, or a click. Then [released] does not come.
+  void tapped(double x, double y);
+
+  /// The finger or the button is up after a drag.
+  void released();
+
+  /// What the finger or the button was doing does not count: a second finger came, or the system took the pointer.
+  void interrupted();
 
   /// The user asked to see everything (a double middle click).
   void fitAsked();

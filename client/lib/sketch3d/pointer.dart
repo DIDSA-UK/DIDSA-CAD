@@ -128,7 +128,7 @@ class DrawingPointer {
   bool get isBlank => _points.every((p) => p.length2 == 0);
 
   /// Where the view should go now, or null to stay: to hold the whole sketch, and the end of what is being typed when that is out of sight.
-  ViewFit? fit({bool always = false}) {
+  ViewFit? fit({bool always = false, double covered = 0}) {
     final points = _points;
     if (drawing.hasDigits) {
       final next = proposal;
@@ -139,6 +139,6 @@ class DrawingPointer {
       return seen ? null : fitView(_view, [...points, next.end], always: true);
     }
     if (isBlank) return blankFit(_view.width, _view.height);
-    return fitView(_view, points, always: always);
+    return fitView(_view, points, always: always, covered: covered);
   }
 }

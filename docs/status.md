@@ -4943,3 +4943,10 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - **An end that no line uses goes with its line,** with every relation and size on it, unless something that stays needs it. Which stay, and what is kept of what they said (`backend/app/sketch3d/passed_on.py`): `docs/3d-sketch-scope.md`, section 4, "As built".
 - A `delete` can now add `inferred` relations; their ids are in `made`. No route or shape changed.
 - Tests: `test_sketch3d_steps.py` (from "Deleting lines leaves no stray points"), `test_sketch_3d_feature.py`. Open: the app and VR against it; stray points in sketches saved before this stay until something they are related to is deleted.
+
+## 2026-12-25 — 3D sketch: select, sizes, relations, drag, and the look of the app (3D sketch session E1)
+
+- **Select** (`sketch_3d_session.dart`, `selection_bar.dart`): tap lines and points, or a box with a mouse; the bar lists their sizes and relations and offers those that fit (`things.dart`). Sizes are typed on the same pad, also from their label; a drag of a point is solved on release (`point_drag.dart`).
+- **Labels and marks** are placed by `notes.dart`: along the line, never over each other, none where too small. What the server blames is red.
+- **The frame is the 2D sketcher's:** app bar, round buttons, the ribbon and status bar on a desktop, the tree. The planes are XY, YZ and XZ everywhere (also in `docs/3d-sketch-cases.json`), and the phone's Start menu has no Sketch tab. "Walk" is one constant, `walkWord`.
+- What departs from the brief is in `docs/3d-sketch-scope.md`, section 5, "As built (brief E1)". Tests: `client/test/sketch3d/`, the live test, pictures in `docs/3d-sketch-screenshots/`. Open: a phone, a real mouse; the part's faces and corners, Pull, Mirror (E2).

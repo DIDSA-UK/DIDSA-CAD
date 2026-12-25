@@ -1,18 +1,22 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart' show Offset, Rect;
 import 'package:vector_math/vector_math_64.dart';
 
 import '../api/sketch_3d_api.dart';
 import '../api/sketch_api_client.dart' show ApiException;
 import 'drawing.dart';
 import 'geometry.dart';
+import 'notes.dart';
 import 'pointer.dart';
+import 'point_drag.dart';
 import 'proposal.dart';
 import 'sketch_3d_state.dart';
 import 'sketch_3d_steps.dart';
-import 'targets.dart';
+import 'things.dart';
 import 'view_fit.dart';
 
 enum Sketch3DMode { draw, select, turn }
@@ -28,6 +32,16 @@ class _Did {
 
   /// How things were when it was undone, for Redo.
   DrawingSnapshot? after;
+}
+
+/// A size being typed: a new one, or one that is there.
+class Sizing {
+  Sizing(this.size, {required this.isNew});
+
+  /// As it is now: the server's answer may change it while it is typed.
+  Sketch3DSize size;
+  final bool isNew;
+  String digits = '';
 }
 
 /// One open 3D sketch: the [drawing], the finger or mouse on it, and the server. Everything the user does shows at once and is sent in order,
@@ -76,6 +90,7 @@ class Sketch3DSession extends ChangeNotifier {
   /// The view moved: see `SpaceCursor.viewChanged`. Tells nobody; the caller rebuilds what shows words when it can.
   void viewChanged(SketchView view) {
     _looked = null;
+    _notes = null;
     if (_pointer case final p?) {
       p.view = view;
     } else {
@@ -94,7 +109,7 @@ class Sketch3DSession extends ChangeNotifier {
   ({Aimed? proposal, String says, String keeps}) _look() {
     final p = _pointer;
     if (p == null) return (proposal: null, says: '', keeps: '');
-    if (mode == Sketch3DMode.select) return (proposal: null, says: _saysSelected(), keeps: '');
+    if (mode == Sketch3DMode.select) return (proposal: null, says: _saysSelected(), keeps: _keepsSelected());
     if (mode == Sketch3DMode.turn) return (proposal: null, says: 'Swipe to turn the view', keeps: '');
     final next = p.proposal, note = drawing.note;
     return (
@@ -105,93 +120,412 @@ class Sketch3DSession extends ChangeNotifier {
   }
 
   Sketch3DMode _mode = Sketch3DMode.draw;
+
+  /// What is selected comes from drawing, not from Select.
+  bool _runSelected = true;
+
   Sketch3DMode get mode => _mode;
   set mode(Sketch3DMode to) {
+    // Drawing leaves its run selected, for Pull and Mirror. A tap in Select would take a line off that.
+    if (to == Sketch3DMode.select && _runSelected) drawing.selection = {};
+    _runSelected = to == Sketch3DMode.draw || _runSelected && to == Sketch3DMode.turn;
     _mode = to;
+    _letGo();
+    _sizing = null;
+    _forgetRefusal();
     _changed();
+    if (to == Sketch3DMode.select) _fit();
   }
+
+  /// How much of the view's height the bar of what is selected takes. In Select the sketch is kept clear of it, so that the view does not have to
+  /// move when the bar comes.
+  double barHeight = 0;
+  double get _covered => mode == Sketch3DMode.select && view != null ? math.min(barHeight, view!.height * 0.4) : 0;
 
   /// What went wrong last, for a while: unlike `drawing.note` it does not go with the next move.
   String get notice => _notice;
   String _notice = '';
   Timer? _noticeEnds;
 
-  void _tell(String words) {
+  void _tell(String words, {bool stays = false}) {
     _notice = words;
     _noticeEnds?.cancel();
+    if (stays) return;
     _noticeEnds = Timer(const Duration(seconds: 8), () {
+      _forgetRefusal();
       _notice = '';
-      notifyListeners();
+      _changed();
     });
   }
 
+  /// The last thing the server refused, until the user goes on: what is to blame, and what could be done instead.
+  Sketch3DRefused? _refused;
+
+  /// For a size that can not be 0: the relation that means the same, and the size it would take the place of.
+  Sketch3DRelation? get instead => _instead;
+  Sketch3DRelation? _instead;
+  String? _insteadOf;
+
+  void _forgetRefusal() {
+    if (_refused == null) return;
+    _noticeEnds?.cancel();
+    _notice = '';
+    _refused = null;
+    _instead = null;
+    _insteadOf = null;
+  }
+
+  /// The relations and sizes that do not go together, as the server says.
+  Set<String> get blamed => {
+        for (final id in [...?_refused?.blamed, for (final w in answer.warnings) ...w.blamed])
+          if (drawing.state.has(id)) id,
+      };
+
   void _changed() {
+    _looked = null;
+    _notes = null;
+    if (_sizing case final z?) {
+      if (!_isThere(z)) {
+        _sizing = null;
+      } else {
+        z.size = z.isNew ? z.size.withValue(measured(drawing.state, z.size) ?? z.size.value) : drawing.state.sizeById(z.size.id)!;
+      }
+    }
+    // The server, or Delete, may have taken the point away under the finger.
+    if (dragged ?? _grabbed case final id? when drawing.state.placeOf(id) == null) _letGo();
+    if (!_disposed) notifyListeners();
+  }
+
+  /// As [_changed] when only the pointer did: the labels stay where they are.
+  void _pointerMoved() {
     _looked = null;
     if (!_disposed) notifyListeners();
   }
 
-  // Pointing.
+  bool _isThere(Sizing z) => z.isNew ? [...z.size.points, ...z.size.lines].every(drawing.state.has) : drawing.state.sizeById(z.size.id) != null;
 
-  void fingerDown() {
+  // Pointing. In Select a finger that starts on a point, or a mouse button pressed on one, drags it.
+
+  /// Where the finger or the button went down.
+  Vector2? _pressed;
+
+  /// The point that will move once the pointer has.
+  String? _grabbed;
+  PointDrag? _drag;
+
+  /// The point that is being dragged.
+  String? get dragged => _drag?.pointId;
+
+  /// The box a mouse draws, from where it was pressed.
+  Rect? get box => _box;
+  Rect? _box;
+
+  /// Drawn from right to left, a box takes what it touches; the other way only what is inside it. As everywhere in the app.
+  bool get boxCrosses => _box != null && _pressed != null && _pointer != null && _pointer!.at.x < _pressed!.x;
+
+  /// A finger has put the cursor somewhere since the last tap, so the tap is for what is there. If not, it is for what the finger is on.
+  bool _aimedByFinger = false;
+
+  /// As far as the viewport lets a tap move.
+  static const double _tapSlop = 10;
+
+  /// A finger hides what it is on, so it may be this much further off than a cursor.
+  static const double _fingerSlack = 8;
+
+  void _letGo() {
+    _pressed = null;
+    _grabbed = null;
+    _drag = null;
+    _box = null;
+    _onHeldPoint = false;
+    _aimedByFinger = false;
+  }
+
+  String? _pointToDrag(Vector2 at, double slack) {
+    final id = _pointAt(at, slack);
+    return id != null && PointDrag.canMove(answer.shared, id) ? id : null;
+  }
+
+  void fingerDown([Vector2? at]) {
     _pointer?.fingerDown();
+    _pressed = at;
+    _grabbed = at == null || mode != Sketch3DMode.select ? null : _pointToDrag(at, _fingerSlack);
     _changed();
   }
 
-  void swiped(double dx, double dy) {
+  /// [at]: where the finger is now. The cursor goes slower than that.
+  void swiped(double dx, double dy, [Vector2? at]) {
+    if (_grabbed != null && at != null) return _dragTo(at);
+    if (mode == Sketch3DMode.select) {
+      // A finger is never quite still in a tap.
+      if (!_aimedByFinger && at != null && _pressed != null && _pressed!.distanceTo(at) <= _tapSlop) return;
+      _aimedByFinger = true;
+    }
     _pointer?.swipe(dx, dy);
-    _changed();
+    _pointerMoved();
   }
+
+  void mouseDown(Vector2 at) {
+    if (mode != Sketch3DMode.select) return;
+    _pressed = at;
+    _grabbed = _pointToDrag(at, 0);
+    final id = _grabbed == null ? _pointAt(at, 0) : null;
+    _onHeldPoint = id != null && id != originId;
+  }
+
+  /// The mouse was pressed on a point that can not move: pulling at it says why nothing happens.
+  bool _onHeldPoint = false;
 
   void mouseAt(double x, double y) {
     _pointer?.mouseTo(x, y);
+    final from = _pressed, at = Vector2(x, y);
+    if (from == null || mode != Sketch3DMode.select) return _pointerMoved();
+    if (_grabbed != null) return _dragTo(at);
+    if (_onHeldPoint) {
+      if (from.distanceTo(at) > _tapSlop) {
+        _onHeldPoint = false;
+        _pressed = null;
+        _tell('That point can not move: its sizes and relations hold it');
+      }
+    } else if (_box != null || from.distanceTo(at) > _tapSlop) {
+      _box = Rect.fromPoints(Offset(from.x, from.y), Offset(x, y));
+    }
+    _pointerMoved();
+  }
+
+  void _dragTo(Vector2 at) {
+    final v = view, from = _pressed;
+    if (v == null || from == null) return;
+    if (_drag == null) {
+      if (from.distanceTo(at) <= _tapSlop) return;
+      _sizing = null;
+      _forgetRefusal();
+      _drag = PointDrag(drawing.state, _grabbed!, answer.shared);
+    }
+    // The point keeps the place it was taken at under the finger.
+    if (v.toScreen(_drag!.from) case final start?) _drag!.moveTo(v.aimAt(start + (at - from)), snap: drawing.snap);
     _changed();
   }
 
-  /// A tap anywhere, a click, Enter or the big button.
-  void tap() {
+  /// The finger or the button is up after a drag.
+  void released() {
+    final drag = _drag, box = _box, crosses = boxCrosses;
+    final aimed = _aimedByFinger;
+    _letGo();
+    _aimedByFinger = aimed;
+    if (drag != null) {
+      final places = drag.places;
+      if (places.isNotEmpty) _do(() => drawing.change([move({drag.pointId: drag.to})], moved: places));
+    }
+    if (box != null) _selectIn(box, crosses);
+    _changed();
+  }
+
+  /// A second finger came, or the pointer was taken away: what it was doing does not count.
+  void interrupted() {
+    _letGo();
+    _changed();
+  }
+
+  /// The sketch as it is shown: with the points where a drag has them.
+  Sketch3DState get shown => switch (_drag) { final d? => _shownDrag(d), _ => drawing.state };
+  Sketch3DState _shownDrag(PointDrag d) => _dragged?.$1 == d.to && identical(_dragged?.$2, drawing.state) ? _dragged!.$3 : (_dragged = (d.to, drawing.state, drawing.state.moved(d.places))).$3;
+  (Vector3, Sketch3DState, Sketch3DState)? _dragged;
+
+  /// A tap anywhere, a click, Enter or the big button. [at]: where the finger was.
+  void tap([Vector2? at]) {
     final p = _pointer;
     if (p == null) return;
-    if (mode == Sketch3DMode.select) return _select();
+    if (mode == Sketch3DMode.select) return _select(at);
     if (mode == Sketch3DMode.draw) _do(p.tap);
   }
 
   // Selecting.
 
-  /// The line under the cursor in Select.
-  String? get pointedLine {
-    final p = _pointer;
-    if (p == null || mode != Sketch3DMode.select) return null;
-    return Targets(drawing.state, PartTargets.none, p.aim).onPiece()?.piece?.line?.id;
+  /// How large labels and marks are drawn.
+  double noteScale = 1;
+
+  List<Note>? _notes;
+
+  /// The labels of the sizes and the marks of the relations, as they are on the screen now.
+  List<Note> get notes => _notes ??= _placeNotes();
+
+  List<Note> _placeNotes() {
+    final v = view;
+    if (v == null) return const [];
+    final select = mode == Sketch3DMode.select;
+    return placeNotes(shown, v,
+        relations: select, keep: {if (select) ...drawing.selection, ...blamed}, added: _sizing?.isNew ?? false ? _sizing!.size : null, ratio: slopeAsRatio, scale: noteScale);
   }
 
-  void _select() {
-    final id = pointedLine, now = drawing.selection;
-    drawing.selection = id == null
-        ? {}
-        : now.contains(id)
-            ? ({...now}..remove(id))
-            : {...now, id};
+  static const double _pointReach = 16, _lineReach = 11;
+
+  /// The point nearest to [at]; of two behind each other the one in front.
+  String? _pointAt(Vector2 at, double slack) {
+    final v = view;
+    if (v == null) return null;
+    return _nearest([
+      for (final p in drawing.state.places)
+        if (v.toScreen(p.value) case final q?) (p.key, q.distanceTo(at), p.value),
+    ], _pointReach + slack);
+  }
+
+  String? _nearest(List<(String, double, Vector3)> all, double within) {
+    final towards = view!.aimAt(Vector2(view!.width / 2, view!.height / 2)).direction;
+    (String, double, Vector3)? best;
+    for (final one in all) {
+      if (one.$2 > within) continue;
+      final gap = best == null ? -1.0 : one.$2 - best.$2;
+      if (gap < -0.5 || gap <= 0.5 && one.$3.dot(towards) < best!.$3.dot(towards) - samePlace) best = one;
+    }
+    return best?.$1;
+  }
+
+  String? _lineAt(Vector2 at, double slack) {
+    final found = <(String, double, Vector3)>[];
+    for (final l in drawing.state.lines) {
+      final a = drawing.state.placeOf(l.a), b = drawing.state.placeOf(l.b);
+      if (a == null || b == null) continue;
+      final p = view!.toScreen(a), q = view!.toScreen(b);
+      if (p == null || q == null) continue;
+      final d = q - p, t = d.length2 == 0 ? 0.0 : ((at - p).dot(d) / d.length2).clamp(0.0, 1.0);
+      found.add((l.id, (p + d * t).distanceTo(at), a + (b - a) * t));
+    }
+    return _nearest(found, _lineReach + slack);
+  }
+
+  /// What a pointer at [at] is on: a label or a mark, then a point, then a line. Close to a label is only on it when there is nothing else: they
+  /// lie beside their lines.
+  String? _thingAt(Vector2 at, [double slack = 0]) {
+    if (view == null) return null;
+    String? noteAt(double slack) {
+      for (final n in notes) {
+        if (drawing.state.has(n.id) && n.contains(Offset(at.x, at.y), slack)) return n.id;
+      }
+      return null;
+    }
+
+    return noteAt(0) ?? _pointAt(at, slack) ?? _lineAt(at, slack) ?? (slack > 0 ? noteAt(slack) : null);
+  }
+
+  /// What is under the cursor in Select.
+  String? get pointed {
+    final p = _pointer;
+    return p == null || mode != Sketch3DMode.select || _drag != null || _box != null ? null : _thingAt(p.at);
+  }
+
+  bool _isLineOrPoint(String id) => drawing.state.placeOf(id) != null || drawing.state.lineById(id) != null;
+
+  void _select(Vector2? finger) {
+    final direct = finger != null && !_pointer!.isMouse && !_aimedByFinger;
+    final id = direct ? _thingAt(finger, _fingerSlack) : pointed;
+    _letGo();
+    if (id == null) return clearSelection();
+    choose(id);
+  }
+
+  /// A tap on [id]. Lines and points add up, a relation or a size is alone; a second tap takes it off again. A size opens for typing, and then
+  /// what it is about stays selected.
+  void choose(String id) {
+    if (drawing.state.sizeById(id) case final z? when aboutSelection(drawing.state, drawing.selection).sizes.contains(z)) {
+      return _sizing?.size.id == id ? cancelSize() : startSize(z);
+    }
+    final had = drawing.selection.contains(id);
+    _sizing = null;
+    _forgetRefusal();
+    if (_isLineOrPoint(id)) {
+      final now = {for (final s in drawing.selection) if (_isLineOrPoint(s)) s};
+      drawing.selection = had ? (now..remove(id)) : {...now, id};
+    } else {
+      drawing.selection = had ? {} : {id};
+      if (drawing.state.sizeById(id) case final z? when !had) _sizing = Sizing(z, isNew: false);
+    }
     _changed();
   }
 
   void clearSelection() {
     drawing.selection = {};
+    _sizing = null;
+    _forgetRefusal();
     _changed();
   }
 
+  /// Every line. Points come with them.
+  void selectAll() {
+    if (mode != Sketch3DMode.select) return;
+    drawing.selection = {for (final l in drawing.state.lines) l.id};
+    _sizing = null;
+    _forgetRefusal();
+    _changed();
+  }
+
+  /// Adds the lines in [box], or where there are none the points.
+  void _selectIn(Rect box, bool crosses) {
+    final v = view!, state = drawing.state;
+    Offset? at(String id) => switch (v.toScreen(state.placeOf(id)!)) { final q? => Offset(q.x, q.y), _ => null };
+    final found = <String>{};
+    for (final l in state.lines) {
+      final a = at(l.a), b = at(l.b);
+      if (a == null || b == null) continue;
+      final inside = box.contains(a) && box.contains(b);
+      if (inside || crosses && (box.contains(a) || box.contains(b) || clipToRect(a, b, box) != null)) found.add(l.id);
+    }
+    if (found.isEmpty) {
+      for (final p in state.places) {
+        if (at(p.key) case final q? when box.contains(q)) found.add(p.key);
+      }
+    }
+    _sizing = null;
+    _forgetRefusal();
+    drawing.selection = {for (final id in drawing.selection) if (_isLineOrPoint(id)) id, ...found};
+  }
+
+  /// What Delete takes: the size that is open, or else what is selected.
+  Set<String> get _toDelete => switch (_sizing) { final z? when !z.isNew => {z.size.id}, _ => {...drawing.selection}..remove(originId) };
+
+  bool get canDelete => _toDelete.isNotEmpty;
+
   void deleteSelection() {
-    if (drawing.selection.isEmpty) return;
-    final lines = drawing.selection;
-    _do(() => drawing.change([delete(lines)]));
+    final ids = _toDelete;
+    if (ids.isEmpty) return;
+    _do(() => drawing.change([delete(ids)]));
+  }
+
+  /// Whether all the selected lines are for construction; null when no line is selected.
+  bool? get isConstruction {
+    final lines = partsOf(drawing.state, drawing.selection).lines;
+    return lines.isEmpty ? null : lines.every((l) => l.construction);
+  }
+
+  void toggleConstruction() {
+    final to = isConstruction;
+    if (to == null) return;
+    _do(() => drawing.change([
+          for (final l in partsOf(drawing.state, drawing.selection).lines)
+            if (l.construction == to) setLine(l.id, construction: !to),
+        ]));
   }
 
   String _saysSelected() {
-    final lines = [for (final id in drawing.selection) if (drawing.state.lineById(id) case final l?) l];
-    if (lines.isEmpty) return '${drawing.pointing.click} a line to select it';
+    final state = shown;
+    String place(Vector3 p) => [for (var k = 0; k < 3; k++) '${axisNames[k]} ${plainNumber(p[k])}'].join(', ');
+    if (_drag case final d?) return place(d.to);
+    if (_sizing case final z? when !z.isNew) return sizeWords(z.size, ratio: slopeAsRatio);
+    final chosen = drawing.selection;
+    if (chosen.isEmpty) return '${drawing.pointing.click} a line or a point to select it';
+    if (state.relationById(chosen.first) case final r?) return relationWords(state, r);
+    if (state.sizeById(chosen.first) case final z?) return sizeWords(z, ratio: slopeAsRatio);
+    final (:points, :lines) = partsOf(state, chosen);
+    if (lines.isEmpty) {
+      if (points.length == 1) return points.single == originId ? 'The origin' : 'A point at ${place(state.placeOf(points.single)!)}';
+      if (points.length > 2) return '${points.length} points';
+      return '2 points, ${plainNumber(state.placeOf(points[0])!.distanceTo(state.placeOf(points[1])!), 2)} mm apart';
+    }
+    if (points.isNotEmpty) return '${_count(lines.length, 'line')} and ${_count(points.length, 'point')}';
     var length = 0.0;
     int? axis;
     for (final l in lines) {
-      final way = drawing.state.placeOf(l.b)! - drawing.state.placeOf(l.a)!;
+      final way = state.placeOf(l.b)! - state.placeOf(l.a)!;
       length += way.length;
       axis = axisOf(way);
     }
@@ -200,9 +534,116 @@ class Sketch3DSession extends ChangeNotifier {
     return axis == null ? 'A sloping line, $mm' : 'A line along ${axisNames[axis]}, $mm';
   }
 
+  static String _count(int n, String thing) => n == 1 ? '1 $thing' : '$n ${thing}s';
+
+  /// What to do with the size that is open.
+  String _keepsSelected() => switch (_sizing) {
+        null => '',
+        final z when z.isNew && z.digits.isEmpty => '${sizeName(z.size)}: type it, or Set to keep it as it is',
+        final z => '${sizeName(z.size)}: type it, then Set',
+      };
+
+  // Sizes and relations by hand.
+
+  Sizing? get sizing => _sizing;
+  Sizing? _sizing;
+
+  /// Slopes are shown and typed as "1 in n".
+  bool get slopeAsRatio => _slopeAsRatio;
+  bool _slopeAsRatio = false;
+  set slopeAsRatio(bool to) {
+    _slopeAsRatio = to;
+    _sizing?.digits = '';
+    _changed();
+  }
+
+  bool _ratioFor(Sketch3DSize z) => z.kind == 'slope' && slopeAsRatio;
+
+  /// What can be given to what is selected.
+  List<Sketch3DSize> get sizesToAdd => mode == Sketch3DMode.select ? offeredSizes(drawing.state, drawing.selection) : const [];
+  List<Sketch3DRelation> get relationsToAdd =>
+      mode == Sketch3DMode.select ? offeredRelations(drawing.state, drawing.selection, isFree: (id) => !isSettled || answer.freePointIds.contains(id)) : const [];
+
+  /// The size the digits are for: the open one, or the first that typing would open.
+  Sketch3DSize? get sizeToType {
+    if (mode != Sketch3DMode.select) return null;
+    if (_sizing case final z?) return z.size;
+    final (:points, :lines) = partsOf(drawing.state, drawing.selection);
+    if (points.isEmpty && lines.length == 1) {
+      for (final z in drawing.state.sizes) {
+        if (z.kind == 'length' && z.lines.single == lines.single.id) return z;
+      }
+    }
+    return sizesToAdd.firstOrNull;
+  }
+
+  /// Opens [size] for typing: one that is there, or one of [sizesToAdd].
+  void startSize(Sketch3DSize size) {
+    _forgetRefusal();
+    _sizing = Sizing(size, isNew: drawing.state.sizeById(size.id) == null);
+    _changed();
+  }
+
+  void cancelSize() {
+    _sizing = null;
+    _forgetRefusal();
+    _changed();
+  }
+
+  void _typeSize(String k) {
+    if (_sizing == null) {
+      final z = sizeToType;
+      if (z == null || k == '<') return;
+      startSize(z);
+    }
+    final z = _sizing!, d = z.digits;
+    if (k == '<') {
+      if (d.isNotEmpty) z.digits = d.substring(0, d.length - 1);
+    } else if (d.length < 9 && !(k == '.' && d.contains('.'))) {
+      z.digits = k == '.' && d.isEmpty ? '0.' : '$d$k';
+    }
+    _changed();
+  }
+
+  /// Keeps the size that is open: as typed, or with nothing typed as it is now.
+  void setSizing() {
+    final z = _sizing;
+    if (z == null) return;
+    if (z.digits.isEmpty && !z.isNew) return cancelSize();
+    if (z.digits.isEmpty && drawing.isGuessed) {
+      // "As it is" is known when the server has answered. Never sent later by itself: the user may do something else first.
+      _tell('The last change is still being worked out: press Set again in a moment');
+      _changed();
+      return;
+    }
+    var value = z.size.value;
+    if (z.digits.isNotEmpty) {
+      value = double.parse(z.digits);
+      // "1 in 0" goes straight up.
+      if (_ratioFor(z.size)) value = value == 0 ? 90 : degreesOf(value);
+    }
+    final size = z.size;
+    _sizing = null;
+    if (!z.isNew) {
+      _do(() => drawing.change([setSize(size.id, value)]));
+      return;
+    }
+    final id = drawing.newId();
+    _do(() => drawing.change([
+          addSize(Sketch3DSize(id: id, kind: size.kind, points: size.points, lines: size.lines, axis: size.axis, plane: size.plane, part: size.part, value: value)),
+        ]));
+  }
+
+  /// Puts one of [relationsToAdd] on, or [instead].
+  void relate(Sketch3DRelation relation) {
+    final id = drawing.newId(), gone = identical(relation, _instead) ? _insteadOf : null;
+    _do(() => drawing.change([if (gone != null) delete([gone]), addRelation(relation.named(id, (n) => n))]));
+  }
+
   // Drawing.
 
   void key(String k) {
+    if (mode == Sketch3DMode.select) return _typeSize(k);
     if (mode != Sketch3DMode.draw) return;
     _pointer?.key(k);
     _changed();
@@ -242,6 +683,7 @@ class Sketch3DSession extends ChangeNotifier {
   /// Does [action], remembers it for Undo and sends what it gives.
   void _do(DrawingEdit? Function() action) {
     final before = drawing.snapshot, edit = action();
+    if (mode == Sketch3DMode.select) _forgetRefusal();
     if (edit != null || drawing.movedOnSince(before)) {
       _done.add(_Did(before, edit));
       _undone.clear();
@@ -257,7 +699,7 @@ class Sketch3DSession extends ChangeNotifier {
     if (p == null) return;
     if (viewByHand && _isSeen(drawing.cursorPlace) && !drawing.hasDigits) return;
     if (onPart && p.isBlank && !drawing.hasDigits) return _fitPart();
-    final to = p.fit();
+    final to = p.fit(covered: _covered);
     if (to == null) return;
     viewByHand = false;
     _goTo(to);
@@ -289,7 +731,7 @@ class Sketch3DSession extends ChangeNotifier {
       _leftPart = true;
       return _fitPart();
     }
-    final to = _pointer?.fit(always: true);
+    final to = _pointer?.fit(always: true, covered: _covered);
     if (to != null) _goTo(to);
   }
 
@@ -313,6 +755,9 @@ class Sketch3DSession extends ChangeNotifier {
     _redoWhenSettled = 0;
     if (_done.isEmpty) return;
     final did = _done.removeLast(), edit = did.edit;
+    _letGo();
+    _sizing = null;
+    _forgetRefusal();
     // Only what is known to be the server's sketch too can be put back.
     final known = edit == null || !drawing.isGuessed;
     did.after = drawing.snapshot;
@@ -337,6 +782,9 @@ class Sketch3DSession extends ChangeNotifier {
       return;
     }
     final did = _undone.removeLast();
+    _letGo();
+    _sizing = null;
+    _forgetRefusal();
     if (did.edit == null) {
       drawing.putRunBack(did.after!);
     } else {
@@ -430,7 +878,7 @@ class Sketch3DSession extends ChangeNotifier {
     if (edit != null) {
       final waited = _takeBack(edit);
       if (error is Sketch3DRefused) {
-        if (waited) _tell(error.message);
+        if (waited) _tellRefused(error, edit.steps);
         return;
       }
     } else {
@@ -459,10 +907,45 @@ class Sketch3DSession extends ChangeNotifier {
         : 'The server can not be reached. What you did last is not saved');
   }
 
+  /// Why, with the names of what is to blame. In Select it stays until the user goes on, for there is something to look at or to choose.
+  void _tellRefused(Sketch3DRefused error, List<Sketch3DStep> steps) {
+    _forgetRefusal();
+    _refused = error;
+    final state = drawing.state, at = error.index, step = at != null && at >= 0 && at < steps.length ? steps[at] : null;
+    var words = error.message;
+    final size = switch (step?['op']) {
+      'add_size' => Sketch3DSize.fromJson(step!),
+      'set_size' => state.sizeById(step!['id'] as String),
+      _ => null,
+    };
+    if (error.wantsRelation && size != null) {
+      _instead = relationInstead(state, size, (step!['value'] as num).toDouble());
+      _insteadOf = step['op'] == 'set_size' ? size.id : null;
+      words = isAngle(size)
+          ? 'A size can not say that. ${_instead == null ? 'The line is held already' : 'Use a relation instead'}'
+          : _instead == null
+              ? 'That would make a line vanish'
+              : words;
+    } else if (error.measured case final now? when size != null) {
+      final it = Sketch3DSize(kind: size.kind, points: size.points, lines: size.lines, axis: size.axis, plane: size.plane, value: now);
+      words = 'The sketch already fixes that: ${sizeWords(it, ratio: slopeAsRatio)}';
+    } else if (error.blamed.isNotEmpty) {
+      final names = [
+        for (final id in error.blamed)
+          if (state.relationById(id) case final r?) relationWords(state, r) else if (state.sizeById(id) case final z?) sizeWords(z, ratio: slopeAsRatio),
+      ];
+      if (names.isNotEmpty) words = '$words: ${names.take(4).join('; ')}${names.length > 4 ? ' and ${names.length - 4} more' : ''}';
+    }
+    _tell(words, stays: mode == Sketch3DMode.select);
+  }
+
   /// Whether [edit] was still there to take back, with all that came after it.
   bool _takeBack(DrawingEdit edit) {
     if (!drawing.isWaiting(edit)) return false;
+    final chosen = drawing.selection;
     drawing.refused(edit, '');
+    // What the user picked while it was on its way stays picked.
+    if (!_runSelected) drawing.selection = {for (final id in chosen) if (drawing.state.has(id)) id};
     _forgetTakenBack();
     final at = _done.indexWhere((d) => d.edit == edit);
     if (at >= 0) _done.removeRange(at, _done.length);

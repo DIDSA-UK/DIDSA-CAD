@@ -20,19 +20,25 @@ class FakeSketchHttp {
   /// The warnings of every answer.
   List<Map<String, dynamic>> warnings = [];
 
+  /// Every step of every `edit`.
+  final List<Sketch3DStep> steps = [];
+
+  /// The fake itself went wrong.
+  String? broken;
+
   /// Answers `edit`, `state` and `get` in place of the server: null does as usual.
   Future<http.Response?> Function(String call)? before;
 
-  FakeSketchServer add([Sketch3DState? state]) => sketches['s${++_made}'] = FakeSketchServer(state);
+  FakeSketchServer add([Sketch3DState? state]) => sketches['s${++_made}'] = FakeSketchServer(state, const {}, true);
 
   Map<String, dynamic> feature(String id, {Map<int, List<String>> made = const {}}) => {
         'type': 'sketch_3d',
         'id': id,
         'state': sketches[id]!.state.toJson(),
         'solved': true,
-        'freedoms': 0,
-        'free_point_ids': <String>[],
-        'shared': <String, dynamic>{},
+        'freedoms': sketches[id]!.freedoms,
+        'free_point_ids': sketches[id]!.freePoints,
+        'shared': sketches[id]!.shared,
         'dropped': <String>[],
         'made': {for (final e in made.entries) '${e.key}': e.value},
         'warnings': warnings,
@@ -57,6 +63,7 @@ class FakeSketchHttp {
     if (sketch == null) return json({'detail': 'Unknown feature'}, 404);
     if (what == null) return await before?.call('get') ?? json(feature(id));
     calls.add(what);
+    if (what == 'edit') steps.addAll((body['steps'] as List).cast());
     if (await before?.call(what) case final instead?) return instead;
     if (what == 'state') {
       sketch.state = Sketch3DState.fromJson(body['state'] as Map<String, dynamic>);
@@ -66,7 +73,11 @@ class FakeSketchHttp {
       final (state: _, :made) = sketch.edit([for (final s in body['steps'] as List) s as Sketch3DStep]);
       return json(feature(id, made: made));
     } on Refused catch (e) {
-      return json({'detail': {'type': e.type, 'detail': e.why}}, 422);
+      return json({'detail': {'type': e.type, 'detail': e.why, ...e.more}}, 422);
+    } on Object catch (e, at) {
+      // The app would only say that the server can not be reached.
+      broken = '$e\n$at';
+      rethrow;
     }
   }
 }

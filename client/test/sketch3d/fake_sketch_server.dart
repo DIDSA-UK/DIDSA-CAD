@@ -4,23 +4,30 @@ import 'dart:math' as math;
 import 'package:didsa_cad_client/sketch3d/geometry.dart';
 import 'package:didsa_cad_client/sketch3d/sketch_3d_state.dart';
 import 'package:didsa_cad_client/sketch3d/sketch_3d_steps.dart';
+import 'package:didsa_cad_client/sketch3d/things.dart' show measured, outward;
 import 'package:vector_math/vector_math_64.dart';
 
 /// What the real server would refuse.
 class Refused implements Exception {
-  Refused(this.type, this.why);
+  Refused(this.type, this.why, [this.more = const {}]);
 
   final String type;
   final String why;
+
+  /// The rest of what the server answers.
+  final Map<String, dynamic> more;
 
   @override
   String toString() => 'Refused $type: $why';
 }
 
-/// A small stand-in for `/edit`. It does not solve: it checks that everything the drawing rules send is already true where the points are,
-/// that each inferred relation or size fixes something new, and does Pull and Mirror. Its rules are written from "Agreed between sessions".
+/// A small stand-in for `/edit`. It checks that everything the drawing rules send is already true where the points are, that each inferred
+/// relation or size fixes something new, and does Pull and Mirror. With [solves] it moves the points for what the user puts on by hand, by a few
+/// steps of least change. Its rules are written from "Agreed between sessions".
 class FakeSketchServer {
-  FakeSketchServer([Sketch3DState? state, this.parts = const {}]) : state = state ?? Sketch3DState();
+  FakeSketchServer([Sketch3DState? state, this.parts = const {}, this.solves = false]) : state = state ?? Sketch3DState();
+
+  final bool solves;
 
   Sketch3DState state;
 
@@ -37,46 +44,130 @@ class FakeSketchServer {
     var now = state;
     final made = <int, List<String>>{};
     for (final (i, s) in steps.indexed) {
-      switch (s['op']) {
-        case 'add_relation':
-          final r = Sketch3DRelation.fromJson(s);
-          _check(now, r.id, r.points, r.lines);
-          final rows = _relation(now, r);
-          _isTrue(now, rows, '$s');
-          if (_rank(now, [..._all(now), ...rows]) == _rank(now, _all(now))) {
-            if (!r.inferred) throw Refused('already_implied', '$s');
-            dropped.add(r);
-            continue;
-          }
-          now = withDrawn(now, [s])!;
-        case 'add_size':
-          final z = Sketch3DSize.fromJson(s);
-          _check(now, z.id, z.points, z.lines);
-          if (!(z.value > 0)) throw Refused('invalid_step', 'no size may be 0: $s');
-          final rows = _size(now, z);
-          _isTrue(now, rows, '$s');
-          if (_rank(now, [..._all(now), ...rows]) == _rank(now, _all(now))) throw Refused('already_implied', '$s');
-          now = withDrawn(now, [s])!;
-        case 'add_line':
-          final l = Sketch3DLine.fromJson(s);
-          _check(now, l.id, [l.a, l.b], const []);
-          if (now.placeOf(l.a)!.distanceTo(now.placeOf(l.b)!) < samePlace) throw Refused('collapses_line', '$s');
-          now = withDrawn(now, [s])!;
-        case 'add_point':
-          _check(now, s['id'] as String, const [], const []);
-          now = withDrawn(now, [s])!;
-        case 'delete':
-          now = withDrawn(now, [s])!;
-        case 'pull':
-          now = _pull(now, s, made[i] = []);
-        case 'mirror':
-          now = _mirror(now, s, made[i] = []);
-        default:
-          throw Refused('invalid_step', '$s');
-      }
+      now = _step(now, i, s, made);
     }
     state = now;
     return (state: now, made: made);
+  }
+
+  Sketch3DState _step(Sketch3DState now, int i, Sketch3DStep s, Map<int, List<String>> made) {
+    switch (s['op']) {
+      case 'add_relation':
+        final r = Sketch3DRelation.fromJson(s);
+        _check(now, r.id, r.points, r.lines);
+        final rows = _relation(now, r);
+        final byHand = solves && !r.inferred;
+        if (!byHand) _isTrue(now, rows, '$s');
+        if (_rank(now, [..._all(now), ...rows]) == _rank(now, _all(now)) && (!byHand || _areTrue(now, rows))) {
+          if (!r.inferred) throw Refused('already_implied', '$s', {'index': i});
+          dropped.add(r);
+          return now;
+        }
+        now = withDrawn(now, [s])!;
+        if (byHand) now = _solve(now, i);
+      case 'add_size':
+        final z = Sketch3DSize.fromJson(s);
+        _check(now, z.id, z.points, z.lines);
+        _canBe(z.kind, z.value, i);
+        final rows = _size(now, z);
+        if (!solves) _isTrue(now, rows, '$s');
+        if (_rank(now, [..._all(now), ...rows]) == _rank(now, _all(now))) throw Refused('already_implied', '$s', {'index': i, 'measured': measured(now, z)});
+        now = withDrawn(now, [s])!;
+        if (solves) now = _solve(now, i);
+      case 'set_size':
+        final z = now.sizeById(s['id'] as String) ?? (throw Refused('invalid_step', 'no size $s'));
+        _canBe(z.kind, (s['value'] as num).toDouble(), i);
+        now = _solve(
+            Sketch3DState(points: now.points, lines: now.lines, bends: now.bends, relations: now.relations, sizes: [
+              for (final other in now.sizes) other.id == z.id ? Sketch3DSize.fromJson({...z.toJson(), 'value': s['value']}) : other,
+            ]),
+            i);
+      case 'set_line':
+        if (now.lineById(s['id'] as String) == null) throw Refused('invalid_step', 'no line $s');
+        now = withDrawn(now, [s])!;
+      case 'move':
+        final numbers = shared, by = <int, double>{}, sent = s['points'] as Map<String, dynamic>;
+        for (final e in sent.entries) {
+          for (var k = 0; k < 3; k++) {
+            by[numbers[e.key]![k]] = ((e.value as List)[k] as num) - now.placeOf(e.key)![k];
+          }
+        }
+        by[0] = 0;
+        now = _solve(now.moved({
+          for (final p in now.points) p.id: p.at + Vector3(by[numbers[p.id]![0]] ?? 0, by[numbers[p.id]![1]] ?? 0, by[numbers[p.id]![2]] ?? 0),
+        }), i);
+      case 'add_line':
+        final l = Sketch3DLine.fromJson(s);
+        _check(now, l.id, [l.a, l.b], const []);
+        if (now.placeOf(l.a)!.distanceTo(now.placeOf(l.b)!) < samePlace) throw Refused('collapses_line', '$s');
+        now = withDrawn(now, [s])!;
+      case 'add_point':
+        _check(now, s['id'] as String, const [], const []);
+        now = withDrawn(now, [s])!;
+      case 'delete':
+        now = withDrawn(now, [s])!;
+      case 'pull':
+        now = _pull(now, s, made[i] = []);
+      case 'mirror':
+        now = _mirror(now, s, made[i] = []);
+      default:
+        throw Refused('invalid_step', '$s');
+    }
+    return now;
+  }
+
+  void _canBe(String kind, double value, int i) {
+    if (!(value > 0) || kind == 'slope' && !(value < 90) || kind == 'angle' && !(value < 180)) {
+      throw Refused('invalid_step', 'there is a relation for that', {'index': i, 'reason': kind == 'length' ? 'out_of_range' : 'use_relation'});
+    }
+  }
+
+  /// For each point the numbers of its coordinates, as `shared` in the answers.
+  Map<String, List<int>> get shared {
+    final group = <(String, int), (String, int)>{};
+    (String, int) root((String, int) c) => group[c] == null ? c : root(group[c]!);
+    void join((String, int) a, (String, int) b) {
+      final p = root(a), q = root(b);
+      if (p != q) p.$1 == originId ? group[q] = p : group[p] = q;
+    }
+
+    for (final r in state.relations) {
+      for (var k = 0; k < 3; k++) {
+        if (r.kind == 'same' && r.axes.contains('xyz'[k])) join((r.points[0], k), (r.points[1], k));
+        if (r.kind == 'pinned') join((originId, 0), (r.points.single, k));
+      }
+    }
+    final numbers = {root((originId, 0)): 0, root((originId, 1)): 0, root((originId, 2)): 0};
+    return {
+      for (final p in state.points) p.id: [for (var k = 0; k < 3; k++) numbers.putIfAbsent(root((p.id, k)), () => numbers.length)],
+    };
+  }
+
+  /// The points that can still move.
+  List<String> get freePoints {
+    final basis = _basis(state, _all(state));
+    double left(int i) => 1 - basis.fold(0.0, (sum, b) => sum + b[i] * b[i]);
+    return [for (final (i, p) in state.points.indexed) if ([0, 1, 2].any((k) => left(3 * i + k) > 1e-6)) p.id];
+  }
+
+  bool _areTrue(Sketch3DState now, List<double Function(Vector3 Function(String))> rows) => rows.every((f) => f((id) => now.placeOf(id)!).abs() <= 0.02);
+
+  /// The points of [now] moved by as little as it takes for all to hold.
+  Sketch3DState _solve(Sketch3DState now, int step) {
+    final rows = _all(now);
+    for (var again = 0; again < 60; again++) {
+      if (rows.every((f) => f((id) => now.placeOf(id)!).abs() < 1e-7)) break;
+      final by = List.filled(now.points.length * 3, 0.0);
+      _basis(now, rows, solution: by);
+      now = now.moved({for (final (i, p) in now.points.indexed) p.id: p.at + Vector3(by[3 * i], by[3 * i + 1], by[3 * i + 2])});
+    }
+    if (rows.any((f) => !(f((id) => now.placeOf(id)!).abs() < 1e-4))) {
+      throw Refused('cannot_solve', 'it does not fit', {'index': step, 'blamed': [for (final z in now.sizes) z.id]});
+    }
+    for (final l in now.lines) {
+      if (now.placeOf(l.a)!.distanceTo(now.placeOf(l.b)!) < samePlace) throw Refused('collapses_line', l.id, {'index': step, 'line_id': l.id});
+    }
+    return now;
   }
 
   /// Coordinates that nothing fixes.
@@ -116,6 +207,9 @@ class FakeSketchServer {
       case 'on_line':
         final l = now.lineById(r.lines.single)!;
         return three((at) => (at(r.points.single) - at(l.a)).cross(way(at, l.id).normalized()));
+      case 'middle' when r.lines.isEmpty:
+        final [middle, a, b] = r.points;
+        return three((at) => at(middle) - (at(a) + at(b)) * 0.5);
       case 'middle':
         final l = now.lineById(r.lines.single)!;
         return three((at) => at(r.points.single) - (at(l.a) + at(l.b)) * 0.5);
@@ -123,6 +217,24 @@ class FakeSketchServer {
         return three((at) => way(at, r.lines[0]).normalized().cross(way(at, r.lines[1]).normalized()) * 1000);
       case 'square':
         return [(at) => way(at, r.lines[0]).normalized().dot(way(at, r.lines[1]).normalized()) * 1000];
+      case 'in_line':
+        final one = now.lineById(r.lines[0])!, two = now.lineById(r.lines[1])!;
+        return [
+          for (final end in [two.a, two.b])
+            if (end != one.a && end != one.b) ...three((at) => (at(end) - at(one.a)).cross(way(at, one.id).normalized())),
+        ];
+      case 'equal':
+        return [for (final id in r.lines.skip(1)) (at) => way(at, id).length - way(at, r.lines.first).length];
+      case 'pinned':
+        final place = now.placeOf(r.points.single)!;
+        return three((at) => at(r.points.single) - place);
+      case 'mirror':
+        final [one, two, middle] = r.points;
+        final k = 'xyz'.indexOf(r.axes);
+        return [
+          (at) => at(one)[k] + at(two)[k] - 2 * at(middle)[k],
+          for (final j in [0, 1, 2]) if (j != k) (at) => at(one)[j] - at(two)[j],
+        ];
       case 'in_plane':
         final p = _of(r.part!.plane!.toJson());
         return [for (final id in r.points) (at) => (at(id) - p[0]).dot(p[1])];
@@ -160,6 +272,17 @@ class FakeSketchServer {
             return (math.atan2(d[other].abs(), d[level].abs()) - s.value * math.pi / 180) * 1000;
           }
         ];
+      case 'angle':
+        final (one, two) = outward(now.lineById(s.lines[0])!, now.lineById(s.lines[1])!);
+        return [
+          (at) {
+            final d = at(one.$2) - at(one.$1), e = at(two.$2) - at(two.$1);
+            return (math.atan2(d.cross(e).length, d.dot(e)) - s.value * math.pi / 180) * 1000;
+          }
+        ];
+      case 'to_line':
+        final l = now.lineById(s.lines.single)!;
+        return [(at) => (at(s.points.single) - at(l.a)).cross((at(l.b) - at(l.a)).normalized()).length - s.value];
       default:
         throw Refused('invalid_step', s.kind);
     }
@@ -176,7 +299,12 @@ class FakeSketchServer {
   }
 
   /// How many coordinates the equations fix.
-  int _rank(Sketch3DState now, List<double Function(Vector3 Function(String))> rows) {
+  int _rank(Sketch3DState now, List<double Function(Vector3 Function(String))> rows) => _basis(now, rows).length;
+
+  /// The directions the equations fix, square to each other. [solution] becomes the smallest change that makes all of them true, as far as they
+  /// are straight.
+  List<List<double>> _basis(Sketch3DState now, List<double Function(Vector3 Function(String))> rows, {List<double>? solution}) {
+    final along = <double>[];
     final ids = [for (final p in now.points) p.id], size = now.points.length * 3, basis = <List<double>>[];
     for (final f in rows) {
       final row = List.filled(size, 0.0);
@@ -186,10 +314,11 @@ class FakeSketchServer {
         row[i] = (moved(0.5) - moved(-0.5));
       }
       double norm() => math.sqrt(row.fold(0, (s, v) => s + v * v));
+      var off = solution == null ? 0.0 : -f((id) => now.placeOf(id)!);
       final before = norm();
       if (before < 1e-9) continue;
       for (var again = 0; again < 2; again++) {
-        for (final b in basis) {
+        for (final (n, b) in basis.indexed) {
           var d = 0.0;
           for (var i = 0; i < size; i++) {
             d += row[i] * b[i];
@@ -197,13 +326,22 @@ class FakeSketchServer {
           for (var i = 0; i < size; i++) {
             row[i] -= d * b[i];
           }
+          off -= d * along[n];
         }
       }
       final after = norm();
       if (after < 1e-4 * before) continue;
       basis.add([for (final v in row) v / after]);
+      along.add(off / after);
     }
-    return basis.length;
+    if (solution != null) {
+      for (final (n, b) in basis.indexed) {
+        for (var i = 0; i < size; i++) {
+          solution[i] += along[n] * b[i];
+        }
+      }
+    }
+    return basis;
   }
 
   // Pull and Mirror. No line is laid over another.

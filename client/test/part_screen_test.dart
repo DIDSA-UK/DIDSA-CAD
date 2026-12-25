@@ -2839,12 +2839,14 @@ void main() {
       await _pumpUntil(tester, () => find.text('Part 1').evaluate().isNotEmpty);
     }
 
-    testWidgets('the Part lens offers Features, Sketch, Evaluate and View, and Features lists every feature', (tester) async {
+    testWidgets('the Part lens offers Features, Evaluate and View, no Sketch, and Features lists every feature', (tester) async {
       await pumpScreen(tester);
       await openStartMenu(tester);
-      for (final id in ['features', 'sketch', 'evaluate', 'view']) {
+      for (final id in ['features', 'evaluate', 'view']) {
         expect(find.byKey(ValueKey('ribbon-tab-$id')), findsOneWidget, reason: id);
       }
+      // All of it is in Features, or offered on a selected face.
+      expect(find.byKey(const ValueKey('ribbon-tab-sketch')), findsNothing);
       expect(find.byKey(const ValueKey('ribbon-tab-assembly')), findsNothing);
       expect(find.byKey(const ValueKey('start-tile-New Sketch')), findsOneWidget);
       // The group titles and every tile come from the picker's own table.
