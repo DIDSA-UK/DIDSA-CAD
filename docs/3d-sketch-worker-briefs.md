@@ -89,7 +89,7 @@ sizes:     [{id, kind, points: [], lines: [], axis: "", plane: "", part: null, v
 | `POST` (takes `insert_before`) | `{state?}` | Makes one; an empty one is allowed |
 | `GET /{id}` | | |
 | `POST /{id}/edit` | `{steps: [...], dry_run: false}` | All or nothing. `dry_run` answers without saving |
-| `PUT /{id}/state` | `{state}` | Puts a whole state back, for Undo and Cancel. Checked, not solved |
+| `PUT /{id}/state` | `{state}` | Puts a whole state back, for Undo and Cancel. Checked, not solved; `index` is null in its errors |
 
 Deleting uses the ordinary feature delete. **The answer** to all of them:
 
@@ -116,7 +116,7 @@ Deleting uses the ordinary feature delete. **The answer** to all of them:
 | `mirror` | `line_ids, axis`, and about: `point_id` or `line_id` (its middle) |
 | `box` | `at` (a point id), `width, depth, height` (x, z, y), `feet`: false leaves the four bottom lines out |
 
-`pull.distance` may be negative: the other way along the axis. `pull` and `mirror` keep the relation between copy and original as the investigation 3.2 did. `join` joins corners (points where two or more of the lines meet), never loose ends. No step ever lays a line over another: that part of the step does nothing.
+`pull` and `mirror` keep the relation between copy and original as the investigation 3.2 did. `join` joins corners (points where two or more of the lines meet), never loose ends. No step ever lays a line over another: that part of the step does nothing.
 
 **No size kind** holds a typed distance along a *sloping* line, or a typed angle on a *sloping* plane: the point goes there, the number is not kept, and the app does not say it is. A typed 0 or square angle arrives as `same` with `inferred: true`, so it is dropped, never refused.
 
@@ -210,7 +210,7 @@ Then `grep -n` the three reference types' names in `backend/app/document/*.py` f
 
 **Build**
 1. `Sketch3DFeature` with the state as nested dataclasses, `Produces.SKETCH`. In a new `sketch_3d_routes.py`, not in `router.py` (follow `gears_routes.py`): the four calls.
-2. Resolve `part` references against the bodies **before** this feature, and hand A's solver numbers.
+2. Resolve `part` references against the bodies **before** this feature, and hand A's solver numbers. After a change of the part, give `steps.solve` the old planes too (`before`), or a `to_plane` size can end up on the wrong side. A's entry points: `steps.edit`, `steps.solve`, `steps.read`, `validate.check_state`; what it adds to "Agreed": the scope, section 4, "As built".
 3. When the part changes, the sketch follows: solve again during the rebuild on a **copy**, never by changing the saved sketch in a read. A lost reference keeps its last position and is reported as every other lost one is; a sketch that no longer solves keeps its last shape and carries a warning. `/mesh` always answers.
 4. Every reader (the answer, Sweep, planes, axes) gets the points through **one** function, `resolved_sketch_3d(part, feature, bodies, excluded)`.
 5. `sketch_3d_ref` in the three reference types, with their dependencies and cascade delete. Deleting a line that a later feature uses is that feature's lost reference, not an error.
@@ -271,7 +271,7 @@ the plane `onPl` 107-124; an axis `rail` 125-132; which of them `aim` 133-138; a
 **Read:** the scope, sections 1 and 2 (lines 9-39); C's and B's entries in `docs/status.md` (`grep -n "3D sketch" docs/status.md | tail -5`, then those lines); `docs/flutter-widget-test-lessons.md` before the widget tests (4k tokens).
 
 **What C built** (`client/lib/sketch3d/`): `Drawing` (`drawing.dart`) holds the run and gives a `DrawingEdit` for each action; `DrawingPointer` is the finger or mouse on it; `Sketch3DApi` makes the calls. Send edits **one at a time** and pass each answer to `accepted(edit, ...)` or `refused(edit, ...)`.
-`undo(edit)` takes it back and everything after it; put `Drawing.state` back on the server once `waiting` is 0. `finish`, `startPull`, `startMirror` and `startHere` can each return an edit to send. A line that would cover part of another is not drawn, and the view says so. C has only met a small fake server: test against the real one early.
+`undo(edit)` takes it back and everything after it; put `Drawing.state` back on the server once `waiting` is 0. `finish`, `startPull`, `startMirror` and `startHere` can each return an edit to send. A line that would cover part of another is not drawn, and the view says so. C has only met a small fake server: test against the real one early. `cannot_solve` can come with an empty `blamed`: it needs a plain message of its own.
 
 **Where**
 
