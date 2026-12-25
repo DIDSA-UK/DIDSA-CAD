@@ -50,7 +50,8 @@ void main() {
   });
 
   test('with nothing disabled, every tool group\'s vocabulary is present and no "turned off" block appears', () {
-    final prompt = buildAiScopingSystemPrompt();
+    // `sketch3D`: the 3D Sketch group is only there for a backend that has it.
+    final prompt = buildAiScopingSystemPrompt(sketch3D: true);
     for (final group in aiToolGroups.values) {
       expect(prompt, contains(group.vocabularyText));
     }

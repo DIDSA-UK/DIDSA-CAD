@@ -367,6 +367,53 @@ const String revolveVocabularyText = '''
   toward it, "symmetric" centred on the line. Its wall follows outer
   outlines only (inner loops are dropped).''';
 
+/// `Sketch3DStep` vocabulary (`ai_tool_groups.dart`'s `'sketch_3d'` group), sent only when the backend has it.
+const String sketch3DVocabularyText = '''
+- sketch_3d: {local_id, kind:"sketch_3d", points?:{<name>:[x, y, z]},
+  lines?:[[<name>, <name>]], bends?:{<name>: radius}, sizes?:[{"kind":
+  "length", "points":[a, b], "value"} or {"kind":"along", "points":[a, b],
+  "axis":"x"|"y"|"z", "value"}], box_frame?:{width, depth, height, feet?}}
+  Points and straight lines anywhere in space, for frames, handrails and
+  runs of tube or pipe. Use it when the lines leave one plane or are easier
+  to give as named corners; for one flat profile use "sketch".
+  * Coordinates are WORLD mm (X right, Y up, Z to the front), never a
+    sketch plane's local ones. "sketch_3d" has no sketch_feature_id.
+  * Names: letters, digits and _ (no - or /). Name a point for where it is,
+    and use ONE name per corner - two names at one place are refused.
+  * A line along an axis stays along it by itself. Nothing else is kept.
+  * The coordinates give the shape. Add a size only for a dimension the
+    user will want to change, and make it agree with the coordinates.
+  * A bend rounds a corner where exactly two lines meet, and each line must
+    be long enough for it.
+  * box_frame is a rectangular frame from the origin: width along X, height
+    along Y, depth along Z. Its corners are named {bottom|top}_{back|front}_
+    {left|right} (e.g. "top_front_left"; front is larger Z, right larger X).
+    "feet": false leaves out the four bottom lines. "lines" may add braces
+    between those names, and "points" further points.
+  * It makes no solid by itself. To make tube or bar along it, use a sweep
+    whose path_refs are "<local_id>/<name>-<name>", one per line, in travel
+    order. A sweep follows ONE unbranched run, so a frame needs a sweep per
+    run; a closed run that is not flat cannot be swept; a bend is made only
+    when both its lines are in that sweep. The profile is an ordinary 2D
+    sketch on a fixed plane through the run's FIRST point, square to its
+    first line, centred on that point - so start each run where that is
+    possible: a first line along Y starting at y = 0 (XZ, centre at local
+    (-X, Z)), along X from x = 0 (YZ, local (Y, Z)), along Z from z = 0 (XY,
+    local (X, Y)).
+  * Example - a bent handrail of 42.4 x 2 tube, 900 high and 1500 long:
+    {"local_id":"rail","kind":"sketch_3d","points":{"foot_a":[0,0,0],
+    "top_a":[0,900,0],"top_b":[1500,900,0],"foot_b":[1500,0,0]},"lines":
+    [["foot_a","top_a"],["top_a","top_b"],["top_b","foot_b"]],"bends":
+    {"top_a":100,"top_b":100}},
+    {"local_id":"s","kind":"sketch","plane":"XZ"},
+    {"local_id":"c","kind":"sketch_point","sketch_feature_id":"s","x":0,
+    "y":0},
+    {"local_id":"o","kind":"sketch_circle","sketch_feature_id":"s",
+    "center_point_id":"c","radius":21.2},
+    {"local_id":"tube","kind":"sweep","sketch_feature_id":"s","path_refs":
+    ["rail/foot_a-top_a","rail/top_a-top_b","rail/top_b-foot_b"],"mode":
+    "boss","thickness":2,"thickness_direction":"inward"}''';
+
 /// `SweepStep` vocabulary (`ai_tool_groups.dart`'s `'sweep'` group).
 const String sweepVocabularyText = '''
 - sweep: {local_id, kind:"sweep", sketch_feature_id, path_refs (at least
@@ -894,11 +941,12 @@ pattern_component) still emit a plan for that remaining part.''';
 /// is a `const` built purely from already-defined string constants here,
 /// and this is a plain function evaluated only at call time, well after
 /// every top-level `const` in both files is already initialized.
-String _vocabularyReference({required Set<String> disabledToolGroups}) {
+String _vocabularyReference({required Set<String> disabledToolGroups, required bool sketch3D}) {
   String group(String id, String text) => disabledToolGroups.contains(id) ? '' : text;
   final disabledEntries = [
     for (final id in disabledToolGroups)
-      if (aiToolGroups.containsKey(id)) aiToolGroups[id]!,
+      // A tool this backend does not have is not "turned off": it is not there.
+      if (aiToolGroups.containsKey(id) && (sketch3D || id != 'sketch_3d')) aiToolGroups[id]!,
   ];
   final disabledBlock = disabledEntries.isEmpty
       ? ''
@@ -917,7 +965,12 @@ substitute a workaround for it.''';
   return _vocabularyTemplate
       .replaceFirst(
         '{{OPTIONAL_REVOLVE_SWEEP_LOFT_BULLETS}}',
-        [group('revolve', revolveVocabularyText), group('sweep', sweepVocabularyText), group('loft', loftVocabularyText)]
+        [
+          group('revolve', revolveVocabularyText),
+          group('sweep', sweepVocabularyText),
+          if (sketch3D) group('sketch_3d', sketch3DVocabularyText),
+          group('loft', loftVocabularyText),
+        ]
             .where((s) => s.isNotEmpty)
             .join('\n'),
       )
@@ -1642,6 +1695,8 @@ String buildAiScopingSystemPrompt({
   // mates paragraphs for the version an external chat can follow (mates inside 99_assembly.json, components named by
   // their add_component local_id). Never set for the in-app assistant's own turns.
   bool externalHandoff = false,
+  // Whether the backend lists `ai_plan.sketch_3d` (`ai_plan_features.dart`): an older one refuses the step.
+  bool sketch3D = false,
 }) {
   final hasExistingPart = existingPartSummary != null && existingPartSummary.trim().isNotEmpty;
   final assistantInstructions =
@@ -1651,7 +1706,7 @@ String buildAiScopingSystemPrompt({
   final addOnBlocks = [for (final id in enabledAddOns) if (aiPromptAddOns.containsKey(id)) aiPromptAddOns[id]!.text];
   return [
     assistantInstructions,
-    _vocabularyReference(disabledToolGroups: disabledToolGroups),
+    _vocabularyReference(disabledToolGroups: disabledToolGroups, sketch3D: sketch3D),
     _unitsConvention,
     _drawingConventions,
     _fewShotExamples,
@@ -1675,8 +1730,8 @@ String get defaultAssistantInstructions => _defaultAssistantInstructions;
 /// without being able to edit it. Takes [disabledToolGroups] so that
 /// preview reflects the tools the user has actually turned off, rather than
 /// showing stale vocabulary a toggle just removed.
-String lockedSystemPromptContent({Set<String> disabledToolGroups = const {}}) => [
-      _vocabularyReference(disabledToolGroups: disabledToolGroups),
+String lockedSystemPromptContent({Set<String> disabledToolGroups = const {}, bool sketch3D = true}) => [
+      _vocabularyReference(disabledToolGroups: disabledToolGroups, sketch3D: sketch3D),
       _unitsConvention,
       _drawingConventions,
       _fewShotExamples,

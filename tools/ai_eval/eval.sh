@@ -68,7 +68,10 @@ case "${1:-}" in
     run_harness "AI_EVAL_REPLY=$D/reply.txt" "AI_EVAL_OUT=$D" 'run plan' > "$D/harness.log" 2>&1 || true
     if [ -f "$D/model.step" ]; then
       "$CAD_PY" -I "$HERE/harness/inspect_step.py" "$D/model.step" "$D/geometry.json" > /dev/null 2>&1
-      python3 -I "$HERE/harness/expected.py" "$sketch" "$D/geometry.json" > "$D/score.json"
+      # Only a drawing in sketches/ has an answer key: anything else (selftest/) is built and measured, not scored.
+      if compgen -G "$HERE/sketches/$sketch*" > /dev/null; then
+        python3 -I "$HERE/harness/expected.py" "$sketch" "$D/geometry.json" > "$D/score.json"
+      fi
     fi
     python3 -I -c "import json,sys; r=json.load(open(sys.argv[1])); print(r.get('outcome') or ('no plan' if not r.get('plan_detected') else '?'))" "$D/result.json"
     [ -f "$D/score.json" ] && cat "$D/score.json" && echo

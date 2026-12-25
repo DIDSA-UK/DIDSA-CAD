@@ -621,6 +621,8 @@ sealed class AiPlanStep {
         return AiRevolveStep.fromJson(json);
       case 'sweep':
         return AiSweepStep.fromJson(json);
+      case 'sketch_3d':
+        return AiSketch3DStep.fromJson(json);
       case 'fillet':
         return AiFilletStep.fromJson(json);
       case 'chamfer':
@@ -1179,6 +1181,88 @@ class AiSweepStep extends AiPlanStep {
         'profile_refs': profileRefs,
         if (thickness != null) 'thickness': thickness,
         if (thicknessDirection != null) 'thickness_direction': thicknessDirection!.wireValue,
+      };
+}
+
+/// A typed size in an [AiSketch3DStep]: `length` (of the line between the two [points]) or `along` an [axis].
+class AiSketch3DSize {
+  final String kind;
+  final List<String> points;
+  final String? axis;
+  final double value;
+
+  const AiSketch3DSize({required this.kind, required this.points, this.axis, required this.value});
+
+  factory AiSketch3DSize.fromJson(Map<String, dynamic> json) => AiSketch3DSize(
+        kind: json['kind'] as String,
+        points: _asStringList(json['points']),
+        axis: json['axis'] as String?,
+        value: _asDouble(json['value']),
+      );
+
+  Map<String, dynamic> toJson() => {'kind': kind, 'points': points, if (axis != null) 'axis': axis, 'value': value};
+}
+
+/// [AiSketch3DStep]'s box frame shorthand: [width] along X, [height] along Y, [depth] along Z, from the origin.
+class AiBoxFrame {
+  final double width;
+  final double depth;
+  final double height;
+  final bool feet;
+
+  const AiBoxFrame({required this.width, required this.depth, required this.height, this.feet = true});
+
+  factory AiBoxFrame.fromJson(Map<String, dynamic> json) => AiBoxFrame(
+        width: _asDouble(json['width']),
+        depth: _asDouble(json['depth']),
+        height: _asDouble(json['height']),
+        feet: json['feet'] as bool? ?? true,
+      );
+
+  Map<String, dynamic> toJson() => {'width': width, 'depth': depth, 'height': height, 'feet': feet};
+}
+
+/// `Sketch3DStep`: a 3D sketch of named points (world mm) and the lines between them. The server checks it and builds it
+/// (`app/document/ai_plan_sketch_3d.py`); a Sweep's `pathRefs` names a line of it as `<localId>/<name>-<name>`.
+class AiSketch3DStep extends AiPlanStep {
+  final Map<String, List<double>> points;
+  final List<List<String>> lines;
+  final Map<String, double> bends;
+  final List<AiSketch3DSize> sizes;
+  final AiBoxFrame? boxFrame;
+
+  const AiSketch3DStep({
+    required super.localId,
+    this.points = const {},
+    this.lines = const [],
+    this.bends = const {},
+    this.sizes = const [],
+    this.boxFrame,
+  }) : super(kind: 'sketch_3d');
+
+  factory AiSketch3DStep.fromJson(Map<String, dynamic> json) => AiSketch3DStep(
+        localId: json['local_id'] as String,
+        points: {
+          for (final e in ((json['points'] as Map<String, dynamic>?) ?? const {}).entries)
+            e.key: [for (final v in e.value as List) _asDouble(v)],
+        },
+        lines: [for (final line in (json['lines'] as List?) ?? const []) _asStringList(line)],
+        bends: {
+          for (final e in ((json['bends'] as Map<String, dynamic>?) ?? const {}).entries) e.key: _asDouble(e.value),
+        },
+        sizes: [for (final s in (json['sizes'] as List?) ?? const []) AiSketch3DSize.fromJson(s as Map<String, dynamic>)],
+        boxFrame: json['box_frame'] == null ? null : AiBoxFrame.fromJson(json['box_frame'] as Map<String, dynamic>),
+      );
+
+  @override
+  Map<String, dynamic> toJson() => {
+        'local_id': localId,
+        'kind': kind,
+        if (points.isNotEmpty) 'points': points,
+        if (lines.isNotEmpty) 'lines': lines,
+        if (bends.isNotEmpty) 'bends': bends,
+        if (sizes.isNotEmpty) 'sizes': [for (final s in sizes) s.toJson()],
+        if (boxFrame != null) 'box_frame': boxFrame!.toJson(),
       };
 }
 

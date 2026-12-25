@@ -60,6 +60,13 @@ const Map<String, AiToolGroup> aiToolGroups = {
     vocabularyText: sweepVocabularyText,
     manualToolHint: 'the Sweep tool in the Feature toolbar',
   ),
+  // Offered only when the backend lists `ai_plan.sketch_3d` (`buildAiScopingSystemPrompt(sketch3D:)`).
+  'sketch_3d': AiToolGroup(
+    label: '3D Sketch',
+    kinds: {'sketch_3d'},
+    vocabularyText: sketch3DVocabularyText,
+    manualToolHint: 'the 3D Sketch tool in the Add menu',
+  ),
   'loft': AiToolGroup(
     label: 'Loft',
     kinds: {'loft'},

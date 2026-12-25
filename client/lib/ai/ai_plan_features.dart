@@ -23,6 +23,8 @@ const String kFeatureThinWall = 'ai_plan.thin_wall';
 const String kFeatureDraft = 'ai_plan.draft';
 const String kFeatureThroughAll = 'ai_plan.through_all';
 const String kFeatureDirection = 'ai_plan.direction';
+/// A `sketch_3d` step, and a Sweep along its lines (docs/3d-sketch-scope.md).
+const String kFeatureAiSketch3D = 'ai_plan.sketch_3d';
 const Set<String> kExtrudePlanFeatures = {kFeatureThinWall, kFeatureDraft, kFeatureThroughAll, kFeatureDirection};
 
 /// The backend features [plan] depends on, as `/health` names them.
@@ -44,6 +46,7 @@ Set<String> requiredApiFeatures(AiGenerationPlan plan) {
       _ => null,
     };
     if (thickness != null) needed.add(kFeatureThinWall);
+    if (step is AiSketch3DStep) needed.add(kFeatureAiSketch3D);
     if (step is AiExtrudeStep) {
       if (step.draftAngle != null) needed.add(kFeatureDraft);
       if (step.endType == AiExtrudeEnd.throughAll) needed.add(kFeatureThroughAll);

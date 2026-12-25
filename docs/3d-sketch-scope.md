@@ -106,6 +106,11 @@ The full rules, with the table of keys and buttons, are in the investigation, 4.
 - **Loops:** `depends_on_this_feature` with `index` from `edit`, with `feature_id` from `PUT state` and from the update of another feature. Sweep, and an Extrude with an end or a direction, keep their own errors, with that as `reason`.
 - **A deleted line or point** is in the later feature's `reference_reasons` as `line_missing` or `point_missing`; the feature is left out. A `PointRef` takes any point and `origin`; an `AxisRef` a line. The X axis of a 2D sketch does not take one, and a plane "square to a 3D line at its end" does not exist yet.
 
+**As built (brief F), AI plans:**
+- **The server turns a plan's `sketch_3d` step into the sketch** (`ai_plan_sketch_3d.py`), for the dry run and for `POST .../ai-sketch-3d-features`, so the two cannot differ. A line's id is its two point names, sorted and joined by `-`.
+- **A size that only says what the coordinates and axes already give is left out.** One that disagrees moves points, and the dry run says so.
+- **A plan cannot use a 3D sketch already in the part,** and on a part that is rolled back the new one is added at the end, not at the bar.
+
 ## 6. What could go wrong
 
 | Risk | Answer |

@@ -537,6 +537,19 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
   // path.
   String _availableComponentFilesSummary = '';
 
+  // What the backend can do (`/health`'s `api_features`), asked once; the prompt offers a 3D sketch only when it is listed.
+  Future<void>? _backendFeaturesAsked;
+  bool _backendHasSketch3D = false;
+
+  Future<void> _askBackendFeatures() => _backendFeaturesAsked ??= () async {
+        final features = await _documentApi.apiFeatures(timeout: const Duration(seconds: 4));
+        if (features == null) {
+          _backendFeaturesAsked = null; // not reached: ask again at the next turn
+        } else {
+          _backendHasSketch3D = features.contains(kFeatureAiSketch3D);
+        }
+      }();
+
   /// Gap-closure (`13-...md`'s own E-1): best-effort fetch of every native
   /// file under the project root, offered on the manifest-confirm panel as
   /// an "insert into an existing assembly" target. Same degrade as
@@ -757,6 +770,7 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
         multiBodyPartMode: _mode == AiGenerationMode.multiBodyPart,
         assemblyMode: _mode == AiGenerationMode.assembly,
         externalHandoff: externalHandoff,
+        sketch3D: _backendHasSketch3D,
       );
 
   Future<void> _send() async {
@@ -816,6 +830,7 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
         setState(() => _transcript = [..._transcript, extractionMessage]);
       }
 
+      await _askBackendFeatures();
       final systemPrompt = _buildSystemPrompt();
       final result = await provider.sendScopingTurn(_transcript, systemPrompt: systemPrompt);
       final assistantMessage = AiChatMessage(role: AiMessageRole.assistant, text: result.assistantText);
@@ -1221,6 +1236,7 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
     });
     _scrollToBottom();
     try {
+      await _askBackendFeatures();
       final result = await provider.sendScopingTurn(_transcript, systemPrompt: _buildSystemPrompt());
       final plan = detectPlanInAssistantText(result.assistantText);
       if (!mounted) return null;
@@ -1762,6 +1778,7 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
       if (bundle != null) {
         detectedPlan = bundle.partPlans[index];
       } else {
+        await _askBackendFeatures();
         final result = await provider.sendScopingTurn(_transcript, systemPrompt: _buildSystemPrompt());
         final assistantMessage = AiChatMessage(role: AiMessageRole.assistant, text: result.assistantText);
         if (!mounted) return;
@@ -2040,6 +2057,7 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
     }
     try {
       final provider = widget.provider ?? AiProviderPreferences.active;
+      await _askBackendFeatures();
       final systemPrompt = buildAiScopingSystemPrompt(
         assistantInstructionsOverride: AiSystemPromptPreferences.override,
         enabledAddOns: AiSystemPromptPreferences.enabledAddOns,
@@ -2049,6 +2067,7 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
         availableComponentFilesSummary: partsListing,
         multiBodyPartMode: _mode == AiGenerationMode.multiBodyPart,
         assemblyMode: _mode == AiGenerationMode.assembly,
+        sketch3D: _backendHasSketch3D,
       );
       AiGenerationPlan? detectedPlan;
       if (bundle != null) {
@@ -2998,6 +3017,7 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
   /// established, so the user can send it straight to an installed chat
   /// app, AirDrop it, or save it to Files.
   Future<void> _shareExternalHandoff() async {
+    await _askBackendFeatures();
     final systemPrompt = _buildSystemPrompt(externalHandoff: true);
     final package = buildExternalHandoffPackage(
       systemPrompt: systemPrompt,
@@ -3196,6 +3216,7 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
     if (assemblyPartId == null || root == null || storage == null || _repairingMates) return;
     setState(() => _repairingMates = true);
     try {
+      await _askBackendFeatures();
       final systemPrompt = _buildSystemPrompt();
       final bundle = _importedBundle;
       if (bundle != null) {
@@ -4319,6 +4340,8 @@ class _AiModellingScreenState extends State<AiModellingScreen> {
     if (faceCount != null) return 'ok ($faceCount face${faceCount == 1 ? '' : 's'})';
     final holeCount = r.holeCount;
     if (holeCount != null && holeCount > 0) return 'ok — includes $holeCount hole${holeCount == 1 ? '' : 's'}';
+    // A 3D sketch's loose ends, and points a size moved.
+    if (r.warnings.isNotEmpty) return 'ok — ${r.warnings.join('; ')}';
     return 'ok';
   }
 

@@ -52,6 +52,7 @@ import '../storage/project_root.dart';
 import '../storage/storage_service.dart';
 import 'ai_plan.dart';
 import 'ai_plan_features.dart';
+import 'ai_sketch_3d_api.dart';
 import 'ai_validation_feedback.dart' show formatAiStepError;
 
 /// Where a step landed in [PlanTranslator.execute]'s walk - drives the
@@ -229,6 +230,7 @@ const Set<String> _featureProducingKinds = {
   'extrude',
   'revolve',
   'sweep',
+  'sketch_3d',
   'fillet',
   'chamfer',
   'shell',
@@ -298,6 +300,7 @@ String _resolveId(String localId, Map<String, String> ids) =>
 class PlanTranslator {
   final DocumentApiClient documentApi;
   final SketchApiClient sketchApi;
+  final AiSketch3DApi sketch3DApi;
 
   /// Assembly support Phase 18 (`docs/assembly-scope.md` §6 `[2]`): both
   /// nullable - only an `add_component` step needs either, and a plan with
@@ -317,8 +320,10 @@ class PlanTranslator {
     this.storageService,
     this.projectRoot,
     this.composer,
+    AiSketch3DApi? sketch3DApi,
   })  : documentApi = documentApi ?? DocumentApiClient(),
-        sketchApi = sketchApi ?? SketchApiClient();
+        sketchApi = sketchApi ?? SketchApiClient(),
+        sketch3DApi = sketch3DApi ?? AiSketch3DApi();
 
   /// `04`'s own "Pre-flight" + "Real execution" sections, back to back:
   /// validates the whole plan first (nothing runs for real on any `ok:
@@ -335,9 +340,13 @@ class PlanTranslator {
   }) async {
     // docs/extrude-scope.md: an older backend drops a wall's, draft's, through-all's or direction's fields without a word and builds
     // something else, so ask before anything runs, and stop when there is no answer.
-    if (requiredApiFeatures(plan).any(kExtrudePlanFeatures.contains)) {
+    // A 3D sketch is checked here too, to say "update the backend" rather than refuse the whole plan's shape; an older one builds
+    // nothing wrong from it, so no answer does not stop it.
+    final needed = requiredApiFeatures(plan);
+    final changesShape = needed.any(kExtrudePlanFeatures.contains);
+    if (changesShape || needed.contains(kFeatureAiSketch3D)) {
       final offered = await documentApi.apiFeatures();
-      if (offered == null) throw BackendTooOldException(kBackendNotAskedMessage);
+      if (offered == null && changesShape) throw BackendTooOldException(kBackendNotAskedMessage);
       final missing = missingApiFeatures(plan, offered);
       if (missing.isNotEmpty) throw BackendTooOldException(backendTooOldMessage(missing));
     }
@@ -780,10 +789,7 @@ class PlanTranslator {
           // exists in the AI plan schema) - each one is widened into a
           // [PathRefDto.sketchEntity] to match `createSweepFeature`'s own
           // now-generalized `pathRefs` element type.
-          pathRefs: [
-            for (final r in _entityRefs(plan, ids, sketchIds, step.pathRefs))
-              PathRefDto.sketchEntity(sketchId: r.sketchId, entityType: r.entityType, entityId: r.entityId),
-          ],
+          pathRefs: [for (final ref in step.pathRefs) _pathRef(plan, ids, sketchIds, ref)],
           mode: step.mode.wireValue,
           targetBodyIds: [for (final t in step.targetBodyIds) _resolveId(t, ids)],
           profileRefs: _entityRefs(plan, ids, sketchIds, step.profileRefs),
@@ -791,6 +797,9 @@ class PlanTranslator {
           thicknessDirection: step.thicknessDirection?.wireValue,
         );
         return feature.id;
+
+      case AiSketch3DStep():
+        return await sketch3DApi.create(partId, step.toJson());
 
       case AiFilletStep():
         final planEdges = resolvedEdgesByLocalId[step.localId]!;
@@ -1246,6 +1255,18 @@ class PlanTranslator {
     List<String> localIds,
   ) =>
       [for (final id in localIds) _entityRef(plan, ids, sketchIds, id)];
+
+  /// A Sweep path's entry: a sketch entity, or a 3D sketch's line as `<local_id>/<name>-<name>`. A 3D line's id is its two
+  /// names in order (`ai_plan_sketch_3d.line_id`), and the dry run has already checked that it is one.
+  PathRefDto _pathRef(AiGenerationPlan plan, Map<String, String> ids, Map<String, String> sketchIds, String ref) {
+    final slash = ref.lastIndexOf('/');
+    if (slash > 0 && plan.stepById(ref) == null) {
+      final names = ref.substring(slash + 1).split('-')..sort();
+      return PathRefDto.sketch3DLine(featureId: _resolveId(ref.substring(0, slash), ids), lineId: names.join('-'));
+    }
+    final r = _entityRefs(plan, ids, sketchIds, [ref]).single;
+    return PathRefDto.sketchEntity(sketchId: r.sketchId, entityType: r.entityType, entityId: r.entityId);
+  }
 
   /// Every plan axis (`AiAxisStep`: Revolve's axis, Pattern's directions and axis, Move Body's rotation axis): an Origin axis
   /// as it is, a sketch line as the Sketch Line it became.

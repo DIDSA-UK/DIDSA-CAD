@@ -64,6 +64,7 @@ from app.document.ai_plan_edges import (
     resolve_mate_face_selector,
     resolve_mate_face_selector_with_distance,
 )
+from app.document.ai_plan_sketch_3d import PlanSketchError, line_id, build as build_sketch_3d
 from app.document.ai_plan_schemas import (
     AddComponentStep,
     AxisStep,
@@ -104,6 +105,7 @@ from app.document.ai_plan_schemas import (
     SketchPolygonStep,
     SketchRectangleStep,
     SketchSlotStep,
+    Sketch3DStep,
     SketchStep,
     StepResult,
     SweepStep,
@@ -156,6 +158,9 @@ from app.document.models import (
     RigidTransform,
     ScaleBodyFeature,
     ShellFeature,
+    Sketch3DEntityRef,
+    Sketch3DEntityType,
+    Sketch3DFeature,
     SketchFeature,
     SubShapeType,
     SweepFeature,
@@ -286,6 +291,9 @@ class _Resolved:
     resolved_mate_references: list[SubShapeRefSchema | None] | None = None
     # shell steps only - see `StepResult.resolved_faces`'s own doc comment.
     resolved_faces: list[SubShapeRefSchema] | None = None
+    # sketch_3d steps only: the ids of its lines, and what the dry run has to say about it (loose ends, points a size moved).
+    line_ids: frozenset[str] = frozenset()
+    warnings: list[str] | None = None
 
 
 class _PlanValidator:
@@ -409,7 +417,7 @@ class _PlanValidator:
             if step.kind in self.disabled_kinds:
                 raise _StepError({"type": "kind_disabled", "kind": step.kind})
             _HANDLERS[step.kind](self, step)
-        except (HTTPException, _StepError) as exc:
+        except (HTTPException, _StepError, PlanSketchError) as exc:
             self.failed.add(step.local_id)
             detail = exc.detail
             if not isinstance(detail, dict):
@@ -423,6 +431,7 @@ class _PlanValidator:
         return StepResult(
             local_id=step.local_id,
             ok=True,
+            warnings=(resolved.warnings or []) if resolved is not None else [],
             resolved_edges=resolved_edges,
             hole_count=hole_count,
             resolved_mate_references=resolved_mate_references,
@@ -492,6 +501,16 @@ class _PlanValidator:
             # apply here - see `03-structured-plan-schema.md`'s own
             # reference kind-checking rules).
             return _Resolved(kind="extrude", feature_id=feature.id)
+        if isinstance(feature, Sketch3DFeature):
+            raise _StepError(
+                {
+                    "type": "existing_id_not_allowed_here",
+                    "field": field,
+                    "local_id": local_id,
+                    "message": "that is a 3D sketch already in the Part, which a plan cannot use: make the 2D sketch or the "
+                    "sketch_3d the step needs",
+                }
+            )
         raise _StepError(
             {
                 "type": "existing_id_not_allowed_here",
@@ -991,14 +1010,54 @@ def _curve_ref(v: _PlanValidator, resolved: "_Resolved") -> SketchOrEdgeRef:
     return SketchOrEdgeRef(sketch_entity_ref=v._entity_ref(resolved, _ENTITY_TYPE_FOR_KIND[resolved.kind]))
 
 
+def _path_ref(v: _PlanValidator, ref: str) -> SketchOrEdgeRef:
+    """One `path_refs` entry: a 2D sketch entity's local id, or a 3D sketch's line as `<local_id>/<name>-<name>`."""
+    if ref in v.resolved or ref in v.failed or "/" not in ref:
+        if (found := v.resolved.get(ref)) is not None and found.kind == "sketch_3d":
+            raise _StepError(
+                {
+                    "type": "wrong_kind_reference",
+                    "field": "path_refs",
+                    "local_id": ref,
+                    "message": f"name the lines of the 3D sketch to sweep along, each as \"{ref}/<name>-<name>\"",
+                }
+            )
+        return _curve_ref(v, v._lookup(ref, _PATH_ELIGIBLE_KINDS, "path_refs"))
+    local_id, _, pair = ref.rpartition("/")
+    sketch = v._lookup(local_id, frozenset({"sketch_3d"}), "path_refs")
+    names = pair.split("-")
+    if len(names) != 2 or line_id(*names) not in sketch.line_ids:
+        lines = sorted(sketch.line_ids)
+        more = ", ..." if len(lines) > 20 else ""
+        raise _StepError(
+            {
+                "type": "unknown_3d_line",
+                "field": "path_refs",
+                "local_id": ref,
+                "message": f"\"{local_id}\" has no line \"{pair}\"; its lines are {', '.join(lines[:20])}{more}",
+            }
+        )
+    line = Sketch3DEntityRef(feature_id=sketch.feature_id, entity_type=Sketch3DEntityType.LINE, entity_id=line_id(*names))
+    return SketchOrEdgeRef(sketch_3d_ref=line)
+
+
+def _handle_sketch_3d(v: _PlanValidator, step: Sketch3DStep) -> None:
+    built = build_sketch_3d(step)
+    feature = Sketch3DFeature(id=str(uuid.uuid4()), state=built.state)
+    v.part.add_feature(feature)
+    v.resolved[step.local_id] = _Resolved(
+        kind="sketch_3d",
+        feature_id=feature.id,
+        line_ids=frozenset(line.id for line in built.state.lines),
+        warnings=built.warnings,
+    )
+
+
 def _handle_sweep(v: _PlanValidator, step: SweepStep) -> None:
     sk = v._lookup(step.sketch_feature_id, frozenset({"sketch"}), "sketch_feature_id")
     if not step.path_refs:
         raise _StepError({"type": "invalid_step_payload", "message": "sweep requires at least one path_refs entry"})
-    path_refs = []
-    for p in step.path_refs:
-        resolved = v._lookup(p, _PATH_ELIGIBLE_KINDS, "path_refs")
-        path_refs.append(_curve_ref(v, resolved))
+    path_refs = [_path_ref(v, p) for p in step.path_refs]
     target_body_ids = [v._lookup_body(t, "target_body_ids").feature_id for t in step.target_body_ids]
     if step.mode == SweepMode.CUT and not target_body_ids:
         raise _StepError({"type": "invalid_step_payload", "message": "cut requires at least one target_body_ids entry"})
@@ -1015,13 +1074,38 @@ def _handle_sweep(v: _PlanValidator, step: SweepStep) -> None:
         thickness_direction=step.thickness_direction,
     )
     _check_thin_wall(v, sk, step.thickness, "no_sweepable_profile")
-    result = resolve_sweep(v.part, feature)
+    try:
+        result = resolve_sweep(v.part, feature)
+    except HTTPException as error:
+        if not any(ref.sketch_3d_ref is not None for ref in path_refs):
+            raise
+        raise _StepError(_path_advice(error.detail)) from None
     if result is None:
         raise _StepError({"type": "no_sweepable_profile", "sketch_feature_id": step.sketch_feature_id})
     v.part.add_feature(feature)
     # As a thin Revolve: a wall of the outer outline only, so no holes to report.
     hole_count = _hole_count(sk.sketch_id, profile_refs) if step.thickness is None else 0
     v.resolved[step.local_id] = _Resolved(kind="sweep", feature_id=feature.id, hole_count=hole_count)
+
+
+def _path_advice(detail: object) -> dict:
+    """A Sweep's refusal, for a path of 3D lines: the plan's author cannot see which of them is meant."""
+    if not isinstance(detail, dict):
+        return {"type": "error", "message": str(detail)}
+    if detail.get("type") == "disconnected_path":
+        return {
+            "type": "disconnected_path",
+            "index": detail.get("index"),
+            "message": f"path_refs[{detail.get('index')}] does not meet the lines before it: list them in travel order, each starting "
+            "where the last one ended",
+        }
+    if detail.get("type") == "sweep_failed":
+        return {
+            **detail,
+            "message": "the profile could not be swept along these lines. A closed path that is not flat cannot be: sweep it as "
+            "separate open runs. Also check the profile is small against the shortest line and the bends",
+        }
+    return detail
 
 
 def _loft_section_point_ref(
@@ -1849,6 +1933,7 @@ _HANDLERS = {
     "sketch_polygon": _handle_sketch_polygon,
     "sketch_slot": _handle_sketch_slot,
     "sketch_rectangle": _handle_sketch_rectangle,
+    "sketch_3d": _handle_sketch_3d,
     "extrude": _handle_extrude,
     "revolve": _handle_revolve,
     "sweep": _handle_sweep,

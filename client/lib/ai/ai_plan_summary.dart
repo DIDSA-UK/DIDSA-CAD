@@ -127,6 +127,15 @@ String _summarizeStep(AiGenerationPlan plan, AiPlanStep step) {
           : ', ${_wallLabel(plan, step.sketchFeatureId, step.thickness!, step.thicknessDirection, revolve: true)}';
       return 'Revolve ${_fmt(step.angle)}°${_aboutAxis(step.axis)}$wall (${step.mode.wireValue}$cutSuffix)';
 
+    case AiSketch3DStep():
+      final box = step.boxFrame;
+      final parts = [
+        if (box != null) 'box frame ${_fmt(box.width)}×${_fmt(box.depth)}×${_fmt(box.height)}mm${box.feet ? '' : ' on feet'}',
+        if (step.lines.isNotEmpty) '${step.lines.length} line(s)',
+        if (step.bends.isNotEmpty) '${step.bends.length} bend(s)',
+      ];
+      return '3D sketch: ${parts.join(', ')}';
+
     case AiSweepStep():
       final cutSuffix = step.mode == AiSweepMode.cut ? _cutTargetSuffix(step.targetBodyIds) : '';
       final wall = step.thickness == null ? '' : ', ${_wallLabel(plan, step.sketchFeatureId, step.thickness!, step.thicknessDirection)}';

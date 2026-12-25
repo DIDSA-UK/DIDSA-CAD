@@ -61,6 +61,12 @@ String listAiPlanValidationProblems(AiGenerationPlan plan, List<AiPlanStepResult
     buffer.writeln('($dependents later step${dependents == 1 ? '' : 's'} also failed only because '
         '${dependents == 1 ? 'it depends' : 'they depend'} on a failed step.)');
   }
+  // What passed but is worth knowing when fixing the rest: a 3D sketch's loose ends, say.
+  for (final r in results.where((r) => r.ok)) {
+    for (final warning in r.warnings) {
+      buffer.writeln('(note on "${r.localId}": $warning)');
+    }
+  }
   return buffer.toString().trimRight();
 }
 

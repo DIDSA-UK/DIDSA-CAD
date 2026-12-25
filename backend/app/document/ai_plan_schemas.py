@@ -227,13 +227,47 @@ class SweepStep(BaseModel):
     kind: Literal["sweep"] = "sweep"
     sketch_feature_id: str
     # local_ids of earlier Line/Arc/Ellipse steps (Spline excluded - out of
-    # v1 generation scope per 00-conventions.md), at least one required.
+    # v1 generation scope per 00-conventions.md), at least one required. A
+    # line of a `sketch_3d` step is `<local_id>/<name>-<name>`.
     path_refs: list[str]
     mode: SweepMode
     target_body_ids: list[str] = []
     profile_refs: list[str] = []
     thickness: float | None = None
     thickness_direction: ThicknessDirection = ThicknessDirection.OUTWARD
+
+
+class Sketch3DPlanSize(BaseModel):
+    """A typed size in a `sketch_3d` step. Both kinds name two points: `length` the two ends of a line, `along` any two, with
+    the `axis` the distance is measured along."""
+
+    kind: Literal["length", "along"]
+    points: list[str]
+    axis: Literal["x", "y", "z"] | None = None
+    value: float
+
+
+class BoxFrame(BaseModel):
+    """`width` along X, `height` along Y (up), `depth` along Z, from the origin. Its corners have fixed names
+    (`app.document.ai_plan_sketch_3d.BOX_CORNERS`); `feet` false leaves the four bottom lines out."""
+
+    width: float
+    depth: float
+    height: float
+    feet: bool = True
+
+
+class Sketch3DStep(BaseModel):
+    """A 3D sketch (`app.sketch3d`): named points in mm and straight lines between them. A Sweep's `path_refs` names one of its
+    lines as `<local_id>/<name>-<name>`."""
+
+    local_id: str
+    kind: Literal["sketch_3d"] = "sketch_3d"
+    points: dict[str, tuple[float, float, float]] = {}
+    lines: list[tuple[str, str]] = []
+    bends: dict[str, float] = {}  # point name: radius
+    sizes: list[Sketch3DPlanSize] = []
+    box_frame: BoxFrame | None = None
 
 
 class EdgeSelectorKind(str, Enum):
@@ -789,6 +823,7 @@ PlanStep = Annotated[
         HideComponentStep,
         IsolateComponentStep,
         PatternComponentStep,
+        Sketch3DStep,
     ],
     Field(discriminator="kind"),
 ]

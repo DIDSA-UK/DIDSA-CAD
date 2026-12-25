@@ -22,3 +22,16 @@ server with HTTP 422 and shows as `mates: validationFailed` with the placed asse
 not scored. Run it the same way, under `runs/asm_castor_sub/`. Expected (2026-11-04): 4 parts built, the sub-assembly
 built with 2 mates, the assembly with 4, 4 solids, bbox 54 x 80 x 80, no overlap, and the completeness check showing
 the bracket fixed and the castor and axle free only to spin about z (both declared).
+
+`sketch_3d_frame/reply.txt` (**written by hand, not by a model**) is a plan with two `sketch_3d` steps: a bent handrail
+swept into 42.4 x 2 tube, and a `box_frame` with a diagonal brace. It has no key, so it is not scored; it says nothing
+about whether a model writes good plans. Run it with:
+
+```
+mkdir -p tools/ai_eval/runs/sketch_3d_frame/selftest-r1
+cp tools/ai_eval/selftest/sketch_3d_frame/reply.txt tools/ai_eval/runs/sketch_3d_frame/selftest-r1/
+tools/ai_eval/eval.sh build tools/ai_eval/runs/sketch_3d_frame/selftest-r1
+```
+
+Expected: `success`; `result.json` has the loose ends of both sketches in `preflight`; `geometry.json` one solid, about
+816,000 mm3 (the tube; a 3D sketch makes no solid).

@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:didsa_cad_client/ai/ai_modelling_screen.dart';
 import 'package:didsa_cad_client/ai/ai_provider.dart';
+import 'package:didsa_cad_client/ai/ai_scoping_prompt.dart';
 import 'package:didsa_cad_client/ai/ai_provider_preferences.dart';
 import 'package:didsa_cad_client/api/document_api_client.dart';
 import 'package:didsa_cad_client/api/sketch_api_client.dart';
@@ -544,6 +545,7 @@ Here's the plan:
     expect(find.textContaining('1 of 1 step(s) failed validation - nothing was created'), findsOneWidget);
     // Only create-Part and validate calls happened, once per attempt - no execution.
     expect(requestedPaths, [
+      '/health', // what the backend can do, for the prompt: asked once
       '/document/new',
       '/document/parts',
       '/document/parts/part-1/ai-plan/validate',
@@ -846,6 +848,25 @@ Here's the plan:
     expect(capturedThirdSystemPrompt, isNot(contains('## Editing an existing Part')));
   });
 
+  testWidgets('the prompt offers a 3D sketch when the backend lists it', (tester) async {
+    final client = DocumentApiClient(
+      httpClient: MockClient((request) async => jsonResponse({
+            'status': 'ok',
+            'api_features': ['ai_plan.sketch_3d'],
+          })),
+    );
+    String? sent;
+    final provider = FakeAiProvider((transcript, systemPrompt) async {
+      sent = systemPrompt;
+      return const AiTurnResult(assistantText: 'ok');
+    });
+
+    await tester.pumpWidget(MaterialApp(home: AiModellingScreen(provider: provider, documentApi: client)));
+    await sendMessage(tester, 'A handrail');
+
+    expect(sent, contains(sketch3DVocabularyText));
+  });
+
   testWidgets('Generate on a gear_request-only plan stops before executing and never fakes a success', (tester) async {
     final requestedPaths = <String>[];
     final client = DocumentApiClient(
@@ -887,6 +908,7 @@ Here's the plan:
     // silently degrades from (caught broadly in `_refreshExistingPartContext`,
     // not just `ApiException` - see that method's own doc comment).
     expect(requestedPaths, [
+      '/health',
       '/document/new',
       '/document/parts',
       '/document/parts/part-1/ai-plan/validate',

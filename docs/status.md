@@ -4925,3 +4925,8 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - **It follows the part** as the part was at the sketch's own place in the history (`PartBodies`). A lost corner keeps its last place and is reported; a line deleted from the sketch is the later feature's lost reference; `/mesh` answers.
 - **One loop check for every feature that is updated:** `extrude.refuse_loop`. A path that OCCT throws on is `sweep_failed`, no longer a 500.
 - Tests: `test_sketch_3d_feature.py`, `test_sketch_3d_references.py`. Open: the app against this server, speed on the Pi, a phone.
+
+## 2026-12-25 — 3D sketch: AI plans (3D sketch session F)
+
+- **A plan step `sketch_3d`** (points by name, lines, bends, sizes, or a `box_frame`); a Sweep's `path_refs` takes `"<local_id>/<name>-<name>"`. The prompt offers it only when the server lists `ai_plan.sketch_3d`.
+- Tests: `test_ai_plan_sketch_3d.py`, `ai_plan_sketch_3d_test.dart`; a hand-written reply in `tools/ai_eval/selftest/sketch_3d_frame`, run against a real server. Open: a real model's plans, any device, insert-at-the-bar.
