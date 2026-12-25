@@ -24,7 +24,7 @@ enum Pointing {
 
 /// Everything about the drawing that Undo puts back.
 class DrawingSnapshot {
-  const DrawingSnapshot._(this.state, this._from, this._walked, this._run, this._firstId, this._loose, this.selection, this._through);
+  const DrawingSnapshot._(this.state, this._from, this._walked, this._run, this._firstId, this._loose, this.selection, this._last, this._onPicked, this._beforeRun);
 
   final Sketch3DState state;
   final DrawFrom? _from;
@@ -33,22 +33,30 @@ class DrawingSnapshot {
   final String? _firstId;
   final Set<String> _loose;
   final Set<String> selection;
-  final String? _through;
+  final String _last;
+  final bool _onPicked;
+  final (String, bool) _beforeRun;
+
+  DrawingSnapshot _on(Sketch3DState state) =>
+      DrawingSnapshot._(state, _from, _walked, _run, _firstId, _loose, selection, _last, _onPicked, _beforeRun);
 }
 
 /// One call to `/edit`, and what to go back to when it is refused or undone.
 class DrawingEdit {
-  const DrawingEdit(this.steps, this.before);
+  DrawingEdit._(this.steps, this._before);
 
   final List<Sketch3DStep> steps;
-  final DrawingSnapshot before;
+
+  /// Until the edits sent before this one are answered, their answers go in here too.
+  DrawingSnapshot get before => _before;
+  DrawingSnapshot _before;
 }
 
 /// Drawing in 3D, step by step: what a tap, a digit and each button do. It knows only an [Aim]; `pointer.dart` turns a finger or a mouse into
 /// one.
 ///
 /// Whatever returns a [DrawingEdit] wants it sent to `/edit`. Lines are shown before the server answers, so the next one can be drawn at
-/// once: send the edits one after another, and pass each answer to [accepted] or [refused] in the same order.
+/// once: send the edits one after another, each when the one before it is answered, and pass every answer to [accepted] or [refused].
 class Drawing {
   Drawing({Sketch3DState? state, String Function()? newId, this.part = PartTargets.none, this.pointing = Pointing.finger})
       : _state = state ?? Sketch3DState(),
@@ -107,8 +115,17 @@ class Drawing {
   /// The first plane Tab turned on: back at it, the next Tab goes to the axes.
   SketchPlane? _firstPlane;
 
-  /// The point the plane goes through between runs: where the user was drawing last. Null for a picked plane, which is where it is.
-  String? _through = originId;
+  /// Where the user was drawing last.
+  String _last = originId;
+
+  /// A picked plane was turned on between runs, and nothing has been drawn since.
+  bool _onPicked = false;
+
+  /// [_last] and [_onPicked] before this run, for one that comes to nothing.
+  (String, bool) _beforeRun = (originId, false);
+
+  /// The point the plane goes through between runs. Null for a picked plane, which is where it is until something is drawn on it.
+  String? get _through => _onPicked && _plane?.at != null ? null : _last;
 
   /// Where the plane is drawn.
   Vector3 get planeAt => _from?.base ?? (_through == null ? _plane?.at : _state.placeOf(_through!)) ?? Vector3.zero();
@@ -132,7 +149,7 @@ class Drawing {
 
   final List<String> _digits = ['', ''];
   int _field = 0;
-  int get field => _field;
+  int get field => hasTwoFields ? _field : 0;
   bool _acrossUp = false;
 
   /// The first direction that was typed for, kept while the aim stays near it.
@@ -148,7 +165,8 @@ class Drawing {
   bool get _measuresLine {
     final at = _latched;
     if (at == null || _from != null || _plane == null || !hasDigits) return false;
-    final next = propose(_state, at, mode: mode, part: part, through: _through);
+    // Any length will do that no line is shorter than.
+    final next = propose(_state, at, mode: mode, typed: const Typed(length: samePlace * 2), part: part, through: _through);
     return next is Proposal && next.fromEnd != null;
   }
 
@@ -234,7 +252,8 @@ class Drawing {
     if (_tool == DrawTool.mirror) return;
     note = '';
     final had = hasDigits;
-    var d = _digits[_field];
+    final box = field;
+    var d = _digits[box];
     if (k == '<') {
       if (d.isNotEmpty) d = d.substring(0, d.length - 1);
     } else if (k == '.') {
@@ -246,7 +265,7 @@ class Drawing {
     } else {
       return;
     }
-    _digits[_field] = d;
+    _digits[box] = d;
     if (!hasDigits) {
       _unlatch();
     } else if (!had && !still) {
@@ -318,12 +337,7 @@ class Drawing {
     _firstPlane = plane;
     _lock = null;
     _clear();
-    // A picked plane is where it is, until something is drawn on it.
-    if (plane?.at != null && _from == null) {
-      _through = null;
-    } else {
-      _through ??= originId;
-    }
+    _onPicked = plane?.at != null && _from == null;
   }
 
   /// Plane: on, starting with the one that faces the user most, and off.
@@ -392,6 +406,7 @@ class Drawing {
   DrawingEdit? _start(Proposal at) {
     final before = snapshot(), steps = at.steps(newId: _newId), id = at.endId ?? steps.first['id'] as String;
     if (steps.isNotEmpty) _add(steps);
+    _beforeRun = (_last, _onPicked);
     _startAt(id);
     if (at.endId == null) _loose = {id};
     selection = {};
@@ -405,7 +420,8 @@ class Drawing {
     _run = [];
     _walked = [];
     _loose = {};
-    _through = id;
+    _last = id;
+    _onPicked = false;
     cursorPlace = _from!.base;
   }
 
@@ -413,15 +429,17 @@ class Drawing {
     final before = snapshot(), steps = to.steps(startId: _from!.startId, newId: _newId);
     final id = to.endId ?? steps.first['id'] as String;
     if (steps.isNotEmpty) _add(steps);
-    _run = [..._run, for (final s in steps) if (s['op'] == 'add_line') s['id'] as String];
+    final drawn = [for (final s in steps) if (s['op'] == 'add_line') s['id'] as String];
+    _run = [..._run, ...drawn];
     if (to.overLine != null && to.endId == null) _loose = {..._loose, id};
     _from = DrawFrom.point(id, _state.placeOf(id)!);
     _walked = [];
-    _through = id;
+    _last = id;
     _lock = null;
     _clear();
     cursorPlace = _from!.base;
-    if (_run.length > 1 && id == _firstId) {
+    // Going back over lines that are there closes nothing.
+    if (drawn.isNotEmpty && _run.length > 1 && id == _firstId) {
       steps.addAll(_finishRun());
       note = 'Closed. The lines you just drew are selected.';
     }
@@ -438,7 +456,7 @@ class Drawing {
       return;
     }
     _walked = [..._walked, (_from!.base, next.end)];
-    _from = DrawFrom(_from!.startId, next.end, next.holds, walked: true);
+    _from = DrawFrom(_from!.startId, next.end, next.holds, walked: true, caught: next.caught, onPlane: next.onPlane);
     cursorPlace = next.end;
     _lock = null;
     _clear();
@@ -484,7 +502,7 @@ class Drawing {
         if (holds(points)) again = gone.remove(points[0]) || again;
       }
     }
-    _through = _from?.startId ?? _through;
+    _last = _from?.startId ?? _last;
     cursorPlace = _from?.base ?? cursorPlace;
     _from = null;
     _walked = [];
@@ -497,16 +515,19 @@ class Drawing {
     if (gone.isEmpty) return [];
     final steps = [delete(gone)];
     _add(steps);
-    if (gone.contains(_through)) _through = originId;
+    if (gone.contains(_last)) {
+      _last = _state.placeOf(_beforeRun.$1) == null ? originId : _beforeRun.$1;
+      _onPicked = _beforeRun.$2;
+    }
     return steps;
   }
 
   // Pull and Mirror.
 
-  /// Pull [selection], from its point nearest the user.
-  void startPull(Aim aim) {
-    if (selection.isEmpty) return;
-    if (_from != null) finish();
+  /// Pull [selection], from its point nearest the user. Like [finish] it may give an edit to send.
+  DrawingEdit? startPull(Aim aim) {
+    if (selection.isEmpty) return null;
+    final edit = _tool == DrawTool.draw ? finish() : null;
     _tool = DrawTool.pull;
     note = '';
     _copies = 1;
@@ -527,15 +548,19 @@ class Drawing {
     } else {
       cursorPlace = near;
     }
+    return edit;
   }
 
-  void startMirror() {
-    if (selection.isEmpty) return;
-    if (_from != null) finish();
+  /// Mirror [selection]. Like [finish] it may give an edit to send.
+  DrawingEdit? startMirror() {
+    if (selection.isEmpty) return null;
+    final edit = _tool == DrawTool.draw ? finish() : null;
+    _pullBase = null;
     _tool = DrawTool.mirror;
     note = '';
     _lock = null;
     _clear();
+    return edit;
   }
 
   void cancelTool() {
@@ -567,20 +592,17 @@ class Drawing {
   void _add(List<Sketch3DStep> steps) => _state = withDrawn(_state, steps)!;
 
   DrawingEdit _edit(List<Sketch3DStep> steps, DrawingSnapshot before) {
-    final edit = DrawingEdit(steps, before);
+    final edit = DrawingEdit._(steps, before);
     _waiting.add(edit);
     return edit;
   }
 
-  /// The server did the oldest unanswered edit, and [state] is what it made of the sketch. [made]: the ids of what each step made.
-  void accepted(Sketch3DState state, {Map<int, List<String>> made = const {}}) {
-    if (_waiting.isEmpty) return replaced(state);
-    final edit = _waiting.removeAt(0);
-    var now = state;
-    for (final later in _waiting) {
-      now = withDrawn(now, later.steps) ?? now;
-    }
-    _state = now;
+  /// The server did [edit], and [state] is what it made of the sketch. [made]: the ids of what each step made. The answer to an edit that has
+  /// been undone or refused meanwhile changes nothing.
+  void accepted(DrawingEdit edit, Sketch3DState state, {Map<int, List<String>> made = const {}}) {
+    if (!_waiting.contains(edit)) return;
+    _waiting.removeRange(0, _waiting.indexOf(edit) + 1);
+    _putUnder(state);
     final op = edit.steps.first['op'];
     if ((op == 'pull' || op == 'mirror') && _from == null) {
       selection = {...selection, for (final id in made.values.expand((ids) => ids)) if (_state.lineById(id) != null) id};
@@ -588,24 +610,40 @@ class Drawing {
     _follow();
   }
 
-  /// The server refused the oldest unanswered edit: back to before it, and everything after it goes too. Do not send those.
-  void refused(String why) {
-    if (_waiting.isNotEmpty) restore(_waiting.first.before);
+  /// The server refused [edit]: back to before it, and everything after it goes too. Do not send those.
+  void refused(DrawingEdit edit, String why) {
+    if (!_waiting.contains(edit)) return;
+    restore(edit.before);
     note = why;
   }
 
-  /// The sketch changed some other way: a size, a drag, a Cancel.
+  /// The sketch changed some other way, such as a size or a drag. What was drawn since and is not answered yet stays.
   void replaced(Sketch3DState state) {
-    _state = state;
+    _putUnder(state);
     _follow();
+  }
+
+  /// [state] is what the server has: the edits still waiting go on top of it.
+  void _putUnder(Sketch3DState state) {
+    var now = state;
+    for (final later in _waiting) {
+      later._before = later._before._on(now);
+      now = withDrawn(now, later.steps) ?? now;
+    }
+    _state = now;
   }
 
   /// The points may have moved, or gone.
   void _follow() {
+    _followPoints();
+    // With nothing left there is only the origin to start from.
+    if (_from == null && _tool == DrawTool.draw && _state.points.isEmpty && _waiting.isEmpty) _startAt(originId);
+  }
+
+  void _followPoints() {
     selection = {for (final id in selection) if (_state.lineById(id) != null) id};
     _run = [for (final id in _run) if (_state.lineById(id) != null) id];
-    if (_through != null && _state.placeOf(_through!) == null) _through = originId;
-    if (_from == null && _tool == DrawTool.draw && _state.points.isEmpty && _waiting.isEmpty) _startAt(originId);
+    if (_state.placeOf(_last) == null) _last = originId;
     final f = _from;
     if (f == null) return;
     final at = _state.placeOf(f.startId);
@@ -614,13 +652,33 @@ class Drawing {
       _walked = [];
       _loose = {};
       _clear();
-    } else if (!f.walked) {
+    } else if (!f.walked || f.holds.any((h) => h != null && _state.placeOf(h.point) == null)) {
+      if (f.walked || at.distanceTo(f.base) > samePlace) cursorPlace = at;
+      _walked = [];
       _from = DrawFrom.point(f.startId, at);
+    } else {
+      _moveWalk(f, at);
     }
   }
 
+  /// A walk goes with the points it is measured from.
+  void _moveWalk(DrawFrom f, Vector3 start) {
+    final base = f.base.clone();
+    for (var k = 0; k < 3; k++) {
+      if (f.holds[k] case final h?) base[k] = _state.placeOf(h.point)![k] + h.offset;
+    }
+    final by = base - f.base;
+    if (by.length <= samePlace && start.distanceTo(_walked.first.$1) <= samePlace) return;
+    _walked = [
+      for (final (i, (a, b)) in _walked.indexed) (i == 0 ? start : a + by, b + by),
+    ];
+    // What it came to may not have moved the same way.
+    _from = DrawFrom(f.startId, base, f.holds, walked: true, onPlane: f.onPlane);
+    cursorPlace = base;
+  }
+
   DrawingSnapshot snapshot() =>
-      DrawingSnapshot._(_state, _from, [..._walked], [..._run], _firstId, {..._loose}, {...selection}, _through);
+      DrawingSnapshot._(_state, _from, [..._walked], [..._run], _firstId, {..._loose}, {...selection}, _last, _onPicked, _beforeRun);
 
   /// Undo, or a refusal: the sketch and the run as they were. The caller puts [DrawingSnapshot.state] back on the server.
   void restore(DrawingSnapshot to) {
@@ -634,7 +692,9 @@ class Drawing {
     _firstId = to._firstId;
     _loose = {...to._loose};
     selection = {...to.selection};
-    _through = to._through;
+    _last = to._last;
+    _onPicked = to._onPicked;
+    _beforeRun = to._beforeRun;
     _lock = null;
     note = '';
     _clear();

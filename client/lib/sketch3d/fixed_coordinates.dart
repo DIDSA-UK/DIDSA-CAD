@@ -1,3 +1,5 @@
+import 'package:vector_math/vector_math_64.dart';
+
 import 'geometry.dart';
 import 'sketch_3d_state.dart';
 
@@ -6,8 +8,12 @@ import 'sketch_3d_state.dart';
 ///
 /// Two points are [shared] on an axis when relations make that coordinate one and the same, and [known] when the distance between them along
 /// that axis is fixed, by the same or by sizes. A point that follows the part, or is pinned, is known from the origin.
+///
+/// [measures] asks less: whether one more size of that distance would say what is said already, where the points are now. The length of a line
+/// that lies along an axis is one, whether or not anything keeps the line there.
 class FixedCoordinates {
   FixedCoordinates(Sketch3DState state) {
+    final mirrored = <(int, List<String>)>[];
     for (final r in state.relations) {
       switch (r.kind) {
         case 'same' when r.points.length == 2:
@@ -16,7 +22,10 @@ class FixedCoordinates {
           }
         case 'mirror' when r.points.length == 3:
           for (var k = 0; k < 3; k++) {
-            if (_axes(r.axes).contains(k)) continue;
+            if (_axes(r.axes).contains(k)) {
+              mirrored.add((k, r.points));
+              continue;
+            }
             _share(k, r.points[0], r.points[1]);
             _share(k, r.points[0], r.points[2]);
           }
@@ -74,16 +83,36 @@ class FixedCoordinates {
           if (middle && known(k, l.a, l.b)) _know(k, p, l.a);
         }
       }
+      for (final (k, points) in mirrored) {
+        final [a, b, c] = points;
+        if (known(k, a, b) || known(k, a, c) || known(k, b, c)) {
+          _know(k, a, b);
+          _know(k, a, c);
+        }
+      }
     } while (_changed);
+    for (var k = 0; k < 3; k++) {
+      _measuredUp[k].addAll(_knownUp[k]);
+    }
+    for (final id in lengths) {
+      final l = state.lineById(id), a = state.placeOf(l?.a ?? ''), b = state.placeOf(l?.b ?? '');
+      if (l == null || a == null || b == null) continue;
+      if (axisOf(b - a) case final k?) _join(_measuredUp[k], l.a, l.b);
+    }
   }
 
   final List<Map<String, String>> _sharedUp = [{}, {}, {}];
   final List<Map<String, String>> _knownUp = [{}, {}, {}];
+  final List<Map<String, String>> _measuredUp = [{}, {}, {}];
   bool _changed = false;
 
   bool shared(int axis, String a, String b) => _top(_sharedUp[axis], a) == _top(_sharedUp[axis], b);
 
   bool known(int axis, String a, String b) => _top(_knownUp[axis], a) == _top(_knownUp[axis], b);
+
+  /// Whether the distance between [a] and [b], which lie [apart], is fixed as they are now.
+  bool measures(String a, String b, Vector3 apart) =>
+      [for (var k = 0; k < 3; k++) if (apart[k].abs() > samePlace) k].every((k) => _top(_measuredUp[k], a) == _top(_measuredUp[k], b));
 
   static List<int> _axes(String names) => [for (var k = 0; k < 3; k++) if (names.contains(axisKeys[k])) k];
 

@@ -17,7 +17,7 @@ export 'kept.dart' show AxisHold, Holds, newLine, newPoint, noHolds;
 
 /// Where the next line is drawn from: the point it starts at, and [base], which is somewhere else after a walk.
 class DrawFrom {
-  const DrawFrom(this.startId, this.base, this.holds, {this.walked = false});
+  const DrawFrom(this.startId, this.base, this.holds, {this.walked = false, this.caught, this.onPlane});
 
   /// Straight from a point.
   DrawFrom.point(String id, Vector3 at) : this(id, at, [AxisHold(id), AxisHold(id), AxisHold(id)]);
@@ -26,6 +26,10 @@ class DrawFrom {
   final Vector3 base;
   final Holds holds;
   final bool walked;
+
+  /// What the walk came to, and the picked plane it was made on: a point put here is kept on them.
+  final Caught? caught;
+  final SketchPlane? onPlane;
 }
 
 /// What the user has typed. [length] and [angle] go together, or [across] and [up].
@@ -93,6 +97,8 @@ class Proposal extends Aimed {
     this.holds = noHolds,
     this.free = false,
     this.fromEnd,
+    this.caught,
+    this.onPlane,
   });
 
   final Vector3 end;
@@ -131,6 +137,10 @@ class Proposal extends Aimed {
   /// For a place on a line or an edge: how far from its nearer end. A typed length is this distance.
   final double? fromEnd;
 
+  /// What it came to, and the picked plane it is on, for a walk to remember.
+  final Caught? caught;
+  final SketchPlane? onPlane;
+
   /// Just a place on the plane, for a first point: nothing caught it.
   final bool free;
 
@@ -164,9 +174,12 @@ Aimed? propose(
     _Rules(state, aim, mode, typed, part, from, through, walking).aimed();
 
 /// A point at the place a walk has come to ("Start here").
-Proposal placeHere(Sketch3DState state, DrawFrom from, {bool infer = true}) =>
-    _Rules(state, null, DrawMode(infer: infer), Typed.nothing, PartTargets.none, null, null, false)
-        ._finish(_Pick(from.base, 'start here', holds: from.holds)) as Proposal;
+Proposal placeHere(Sketch3DState state, DrawFrom from, {bool infer = true}) {
+  // The sketch may have changed since the walk.
+  final line = from.caught?.middleOf ?? from.caught?.piece?.line, there = line == null || state.lineById(line.id) != null;
+  return _Rules(state, null, DrawMode(infer: infer), Typed.nothing, PartTargets.none, null, null, false)
+      ._finish(_Pick(from.base, 'start here', holds: from.holds, caught: there ? from.caught : null, plane: from.onPlane)) as Proposal;
+}
 
 /// How far along which axis a pull goes, from [base]. Null: not pointed anywhere yet.
 Aimed? proposePull(Sketch3DState state, Aim aim, Vector3 base,
@@ -211,6 +224,7 @@ MirrorProposal? proposeMirror(Sketch3DState state, Aim aim, Iterable<String> lin
 const String typeMore = 'Type a length more than 0';
 const String typeLessAngle = 'Type an angle less than 360';
 const String moveFirst = 'Move in a direction first';
+const String partlyThere = 'A line is already there part of the way. Go to its end first';
 
 String edgeOn(SketchPlane plane) => 'The ${plane.name} plane is edge on. Turn the view, or pick another plane.';
 
@@ -299,9 +313,11 @@ class _Rules {
 
   Object? _start() {
     if (typed.across == null && typed.up == null && mode.snap) {
-      if (targets.point() case final c?) return _Pick(c.at, 'start at ${_nameOf(c)}', caught: c);
-      final on = _onPiece((_) => true);
+      // A typed distance is along a line, also from its very end or near its middle.
+      final on = typed.length != null ? _onPiece((_) => true) : null;
       if (on != null) return on;
+      if (targets.point() case final c?) return _Pick(c.at, 'start at ${_nameOf(c)}', caught: c);
+      if (_onPiece((_) => true) case final on?) return on;
       if (mode.plane == null) {
         if (targets.face() case final c?) return _Pick(c.at, 'start on a flat face', caught: c);
       }
@@ -351,7 +367,7 @@ class _Rules {
         if (targets.point(allowed: (p) => !_same(p, b)) case final c?) return _to(c);
       }
       // Asked without the typed length too, so that typing does not change what was caught.
-      final on = _onPiece((p) => placeOnPiece(b, p.a, p.b) == null);
+      final on = _isOnPoint(b) ? null : _onPiece((p) => placeOnPiece(b, p.a, p.b) == null);
       if (on is _Pick || on is CannotAim) {
         final rail = _rail(b, typing: false);
         if (rail is! _Pick || !rail.met || aim.gap(rail.at) >= Reach.meets) return on;
@@ -359,6 +375,9 @@ class _Rules {
     }
     return _rail(b);
   }
+
+  /// Digits typed while the aim is on a point go towards it. They are not a distance along a line that happens to end there.
+  bool _isOnPoint(Vector3 b) => typed.length != null && targets.point(allowed: (p) => !_same(p, b)) != null;
 
   _Pick _to(Caught c, {Vector3? off, String? what}) => _Pick(c.at, 'to ${what ?? _nameOf(c)}', caught: c, off: off);
 
@@ -501,7 +520,7 @@ class _Rules {
     if (typed.across != null || typed.up != null) return _acrossUp(plane, b, a, u, hit);
 
     _Pick? on;
-    if (mode.snap && typed.angle == null) {
+    if (mode.snap && typed.angle == null && !_isOnPoint(b)) {
       bool inPlane(Piece p) => plane.holds(p.a, b) && plane.holds(p.b, b) && placeOnPiece(b, p.a, p.b) == null;
       final found = _onPiece(inPlane);
       if (found is CannotAim) return found;
@@ -697,12 +716,9 @@ class _Rules {
 
     String? over;
     if (start != null && !walking) {
-      for (final l in state.lines) {
-        final a = state.placeOf(l.a), b = state.placeOf(l.b);
-        if (a == null || b == null || placeOnPiece(start, a, b) == null || placeOnPiece(at, a, b) == null) continue;
-        over = l.id;
-        break;
-      }
+      final (covered, line) = _covered(start, at);
+      if (covered && line == null) return const CannotAim(partlyThere);
+      over = line;
     }
 
     // A length is a size of the new line. After a walk, or with no new line, it is a distance along the axis from a point.
@@ -718,7 +734,7 @@ class _Rules {
     // Between two points that are both there already, only a line straight along an axis, or a typed number, says anything new.
     if (endId != null && (start == null || axisOf(at - start) == null)) {
       for (var k = 0; k < 3; k++) {
-        if (holds[k]?.typed == false) holds[k] = null;
+        if (start == null || holds[k]?.typed == false) holds[k] = null;
       }
     }
 
@@ -759,7 +775,40 @@ class _Rules {
       holds: carried,
       free: pick.free,
       fromEnd: pick.measured ? pick.caught!.distance : null,
+      caught: pick.caught,
+      onPlane: pick.plane,
     );
+  }
+
+  /// Whether lines that are there already cover any of the way from [start] to [end], and if they cover all of it the one that [end] is on.
+  (bool, String?) _covered(Vector3 start, Vector3 end) {
+    final way = end - start, l = way.length, unit = way / l;
+    final pieces = <(double, double, String)>[];
+    for (final line in state.lines) {
+      final a = state.placeOf(line.a), b = state.placeOf(line.b);
+      if (a == null || b == null) continue;
+      final its = b - a, length = its.length;
+      if (length <= samePlace) continue;
+      // In one line: the ends of the shorter one are on the longer one.
+      double off(Vector3 p, Vector3 on, Vector3 u) => ((p - on) - u * (p - on).dot(u)).length;
+      final apart = length < l ? math.max(off(a, start, unit), off(b, start, unit)) : math.max(off(start, a, its / length), off(end, a, its / length));
+      if (apart > samePlace) continue;
+      final p = (a - start).dot(unit), q = (b - start).dot(unit);
+      final from = math.max(0.0, math.min(p, q)), to = math.min(l, math.max(p, q));
+      if (to - from > samePlace) pieces.add((from, to, line.id));
+    }
+    if (pieces.isEmpty) return (false, null);
+    pieces.sort((a, b) => a.$1.compareTo(b.$1));
+    var reached = 0.0;
+    String? last;
+    for (final (from, to, id) in pieces) {
+      if (from > reached + samePlace) return (true, null);
+      if (to > reached) {
+        reached = to;
+        last = id;
+      }
+    }
+    return (true, reached >= l - samePlace ? last : null);
   }
 
   String _words(_Pick pick, Vector3? start, String? endId, String? over) {

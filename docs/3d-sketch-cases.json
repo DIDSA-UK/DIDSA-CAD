@@ -244,6 +244,40 @@
       "expect": {"end": [0, 0, 0], "end_id": "origin", "relations": [], "sizes": [], "words": "line along X", "keeps": "Will keep: joined"}
     },
     {
+      "name": "Digits typed on a point go towards it, not along the line that ends there",
+      "sketch": "portal",
+      "from": {"start": "origin"},
+      "mode": {"plane": null, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [3751.9652, 2135.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"length": 800},
+      "expect": {"end": [800, 0, 0], "end_id": null, "relations": [{"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "yz", "part": null}], "sizes": [{"kind": "length", "points": [], "lines": ["*line"], "axis": "", "plane": "", "value": 800}], "words": "line along X", "keeps": "Will keep: along X, the length"}
+    },
+    {
+      "name": "The same on a plane: the length, and the angle by eye",
+      "sketch": "two posts, nothing between them",
+      "from": {"start": "origin"},
+      "mode": {"plane": "front", "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [3747.7657, 3129.6973, 3925.8042], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"length": 1000},
+      "expect": {"end": [866.0254, 500.0, 0], "end_id": null, "relations": [{"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "z", "part": null}], "sizes": [{"kind": "length", "points": [], "lines": ["*line"], "axis": "", "plane": "", "value": 1000}], "words": "line at 30°", "keeps": "Will keep: on the Front plane, the length"}
+    },
+    {
+      "name": "A line over part of one that is there",
+      "sketch": "portal",
+      "from": {"start": "p1"},
+      "mode": {"plane": null, "lock": "x", "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [4247.7657, 3129.6973, 3925.8042], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "expect": {"cannot": "A line is already there part of the way. Go to its end first"}
+    },
+    {
+      "name": "A typed distance counts near the middle of the line too",
+      "sketch": "portal",
+      "mode": {"plane": null, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2979.749, 3135.4877, 3932.9786], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"length": 400},
+      "expect": {"end": [400, 1000, 0], "end_id": null, "relations": [{"kind": "on_line", "points": ["*point"], "lines": ["l2"], "axes": "", "part": null}], "sizes": [{"kind": "along", "points": ["p1", "*point"], "lines": [], "axis": "x", "plane": "", "value": 400}], "words": "start 400 mm from the end of a line", "keeps": "Will keep: on that line, the distance"}
+    },
+    {
       "name": "Start at a point",
       "sketch": "portal",
       "mode": {"plane": null, "lock": null, "snap": true, "infer": true, "other": false},

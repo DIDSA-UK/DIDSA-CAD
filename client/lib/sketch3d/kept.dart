@@ -133,7 +133,7 @@ class Kept {
         } else if (h.point == startId && (endId != null || _through[k] != null)) {
           _heldAlready.add(k);
         }
-      } else if (_fixes(k, h.point)) {
+      } else if (endId != null ? !_state.fixed.measures(h.point, endId!, axisVector(k)) : _fixes(k, h.point)) {
         sizes.add(Sketch3DSize(kind: 'along', points: [h.point, _end], axis: axisKeys[k], value: _typed(h.offset.abs())));
         if (!_sizeWords.contains('the distance')) _sizeWords.add('the distance');
       }
@@ -158,11 +158,7 @@ class Kept {
   bool _known(int k) => _state.fixed.known(k, startId!, endId!) || (_same[startId]?.contains(k) ?? false);
 
   void length(Vector3 start, double value) {
-    if (endId != null
-        ? [0, 1, 2].every(_known)
-        : !_held.add(at - start)) {
-      return;
-    }
+    if (endId != null ? _state.fixed.measures(startId!, endId!, at - start) : !_held.add(at - start)) return;
     sizes.add(Sketch3DSize(kind: 'length', lines: const [newLine], value: value));
     _sizeWords.add('the length');
   }

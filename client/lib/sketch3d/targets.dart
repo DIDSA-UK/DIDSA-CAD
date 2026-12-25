@@ -146,8 +146,7 @@ class Targets {
       if (allowed != null && !allowed(p)) continue;
       final l = p.direction.length;
       if (l <= samePlace) continue;
-      final q = aim.along(p.a, p.direction / l);
-      if (q < 0 || q > l) continue;
+      final q = aim.along(p.a, p.direction / l).clamp(0.0, l);
       final g = aim.gap(p.a + p.direction * (q / l));
       if (g >= Reach.line || g > gap - 1e-9) continue;
       best = p;

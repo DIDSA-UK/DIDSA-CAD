@@ -248,6 +248,45 @@ void main() {
       expect(h.state.sizes.where((s) => s.kind == 'along'), hasLength(1));
     });
 
+    test('walk to the middle of a line, then start here: it stays on the middle', () {
+      final h = Hand();
+      draw(h, x, '1000');
+      h.finish();
+      h.swipeTo(Vector3.zero());
+      h.tap();
+      h.swipeTo(Vector3(500, 0, 0));
+      h.walk();
+      h.send(h.drawing.startHere());
+      h.pointer.drawingChanged();
+      draw(h, y, '700');
+      expect(h.state.relations.map((r) => r.kind), contains('middle'));
+      expect(h.lines, contains(piece(Vector3(500, 0, 0), Vector3(500, 700, 0))));
+    });
+
+    test('going back over two lines lays no third, and closes nothing', () {
+      final h = Hand();
+      draw(h, x, '1000');
+      draw(h, x, '1000');
+      h.swipeTo(Vector3.zero());
+      h.tap();
+      expect(h.state.lines, hasLength(2));
+      expect(h.drawing.isDrawing, isTrue);
+      expect(h.drawing.note, '');
+    });
+
+    test('a line over part of another is not drawn, and the view says why', () {
+      final h = Hand();
+      draw(h, x, '1000');
+      h.finish();
+      h.swipeTo(Vector3.zero());
+      h.tap();
+      h.towards(x);
+      h.type('1500');
+      expect(h.pointer.says, 'A line is already there part of the way. Go to its end first');
+      h.tap();
+      expect(h.state.lines, hasLength(1));
+    });
+
     test('walk onto a point: what follows is measured from that one', () {
       final h = Hand(state: loose({'a': [900, 300, -400]}));
       h.swipeTo(Vector3.zero());
@@ -328,12 +367,22 @@ void main() {
     test('a flat face is drawn on where it is; between runs it goes with the drawing', () {
       final ref = PlaneRefDto(faceRef: const SubShapeRefDto(bodyId: 'b', shapeType: 'face', index: 3));
       final h = Hand(parts: {'{"face_ref":{"body_id":"b","shape_type":"face","index":3}}': [Vector3(0, 0, 250), Vector3(0, 0, 1)]});
-      h.drawing.finish();
-      final d = Drawing(state: loose({'a': [10, 0, 0]}), newId: () => 'n');
+      final d = h.drawing;
+      draw(h, x, '1000');
+      h.finish();
       d.setPlane(SketchPlane.picked(at: Vector3(0, 0, 250), normal: Vector3(0, 0, 1), ref: ref));
       expect(d.planeAt, near(Vector3(0, 0, 250)));
+      // A start that comes to nothing leaves it there.
+      h.swipeTo(Vector3(300, 400, 250));
+      h.tap();
+      expect(d.base!.z, 250);
+      expect(h.state.relations.last.kind, 'in_plane');
+      h.tap();
+      expect(d.isDrawing, isFalse);
+      expect(d.planeAt, near(Vector3(0, 0, 250)));
+      // Front goes back to where the user was drawing.
       d.setPlane(SketchPlane.front);
-      expect(d.planeAt, near(Vector3.zero()));
+      expect(d.planeAt, near(Vector3(1000, 0, 0)));
     });
 
     test('digits for a first point on a line are the distance from its end, with a plane on too', () {
@@ -370,10 +419,10 @@ void main() {
       final h = Hand(), d = h.drawing;
       draw(h, x, '1000');
       h.towards(y);
-      h.pointer.tap();
+      final edit = h.pointer.tap()!;
       expect(d.state.lines, hasLength(2));
       expect(d.waiting, 1);
-      d.refused('That does not fit');
+      d.refused(edit, 'That does not fit');
       expect(d.state.lines, hasLength(1));
       expect(d.base, near(Vector3(1000, 0, 0)));
       expect(d.say(h.pointer.aim), 'That does not fit');
@@ -428,6 +477,102 @@ void main() {
       ]);
     });
 
+    test('a line drawn before a Pull is answered: undoing it leaves the copies', () {
+      final h = Hand(late: 5), d = h.drawing;
+      draw(h, y, '1000');
+      draw(h, x, '400');
+      h.finish();
+      h.answer();
+      h.pointer.startPull();
+      h.towards(-z);
+      h.type('500');
+      h.tap();
+      h.swipeTo(Vector3.zero());
+      h.tap();
+      draw(h, x, '300');
+      expect(h.state.lines, hasLength(3));
+      h.answer();
+      expect(h.state.lines, hasLength(6));
+      expect(h.edits.last.before.state.lines, hasLength(5));
+      d.restore(h.edits.last.before);
+      expect(h.state.lines, hasLength(5));
+    });
+
+    test('an answer to an edit that was undone changes nothing', () {
+      final h = Hand(), d = h.drawing;
+      h.towards(x);
+      h.type('1000');
+      final first = h.pointer.tap()!;
+      final late = h.server.edit(first.steps);
+      d.restore(first.before);
+      h.pointer.drawingChanged();
+      h.towards(y);
+      h.type('700');
+      final second = h.pointer.tap()!;
+      d.accepted(first, late.state, made: late.made);
+      expect(d.waiting, 1);
+      expect(d.base, near(Vector3(0, 700, 0)));
+      d.refused(first, 'Too late');
+      expect(d.note, '');
+      d.accepted(second, d.state);
+      expect(d.waiting, 0);
+      expect(h.lines, pieces([([0, 0, 0], [0, 700, 0])]));
+    });
+
+    test('Pull and Mirror in the middle of a run give the edit that ends it', () {
+      for (final mirror in [false, true]) {
+        final h = Hand(), d = h.drawing;
+        draw(h, x, '1000');
+        h.finish();
+        h.swipeTo(Vector3(400, 0, 0));
+        h.tap();
+        d.selection = {h.state.lines.single.id};
+        final edit = mirror ? d.startMirror() : h.pointer.startPull();
+        expect(edit!.steps.single['op'], 'delete');
+        h.send(edit);
+        expect(d.waiting, 0);
+        expect(d.tool, mirror ? DrawTool.mirror : DrawTool.pull);
+        expect(h.server.state.points, hasLength(1));
+      }
+    });
+
+    test('a change of another kind keeps the lines still waiting, and the end goes where its point goes', () {
+      final h = Hand(), d = h.drawing;
+      draw(h, x, '1000');
+      final id = h.state.points.single.id, before = h.state;
+      Sketch3DState longer(double to) => Sketch3DState(
+          points: [Sketch3DPoint(id, Vector3(to, 0, 0))], lines: before.lines, relations: before.relations, sizes: before.sizes);
+      d.replaced(longer(1500));
+      expect(d.base, near(Vector3(1500, 0, 0)));
+      // The finger's cursor went with it, so a tap finishes.
+      expect(h.pointer.at.distanceTo(h.screen(Vector3(1500, 0, 0))), lessThan(0.01));
+      expect(h.pointer.says, 'Tap: finish here');
+
+      h.towards(y);
+      h.type('300');
+      final edit = h.pointer.tap()!;
+      d.replaced(longer(1200));
+      expect(h.state.lines, hasLength(2));
+      expect(d.isDrawing, isTrue);
+      expect(edit.before.state.points.single.at.x, 1200);
+    });
+
+    test('a walk goes with the point it is measured from', () {
+      final h = Hand(), d = h.drawing;
+      draw(h, x, '1000');
+      final id = h.state.points.single.id, before = h.state;
+      h.towards(x);
+      h.type('500');
+      h.walk();
+      d.replaced(Sketch3DState(points: [Sketch3DPoint(id, Vector3(1400, 0, 0))], lines: before.lines, relations: before.relations));
+      expect(d.base, near(Vector3(1900, 0, 0)));
+      expect(d.walked.single.$1, near(Vector3(1400, 0, 0)));
+      expect(d.walked.single.$2, near(Vector3(1900, 0, 0)));
+      d.replaced(Sketch3DState());
+      expect(d.startId, originId);
+      expect(d.walked, isEmpty);
+    });
+
     test('Pull and Mirror are one step each', () {
       final h = Hand(), d = h.drawing;
       draw(h, y, '1000');
@@ -479,6 +624,35 @@ void main() {
     h.tap();
     expect(h.state.relations, isEmpty);
     expect(h.state.sizes, hasLength(1));
+  });
+
+  test('Infer off: a distance that lands on the end of a sized line is not a second size', () {
+    final h = Hand(), d = h.drawing;
+    d.toggleInfer();
+    draw(h, y, '1000');
+    h.finish();
+    h.swipeTo(Vector3(0, 300, 0));
+    h.type('1000');
+    h.tap();
+    expect(d.base, near(Vector3(0, 1000, 0)));
+    expect(h.edits, hasLength(1));
+  });
+
+  test('digits go into the box that shows', () {
+    final h = Hand(), d = h.drawing;
+    draw(h, y, '1000');
+    h.finish();
+    d.setPlane(SketchPlane.front);
+    h.swipeTo(Vector3(500, 600, 0));
+    h.type('300');
+    d.tab(h.pointer.aim);
+    h.type('250');
+    expect(d.field, 1);
+    h.swipeTo(Vector3(0, 300, 0));
+    expect(d.hasTwoFields, isFalse);
+    expect(d.field, 0);
+    h.type('<');
+    expect(d.digits.first, '30');
   });
 
   test('digits: seven at most, one point, and taken off again', () {
@@ -539,6 +713,14 @@ void main() {
     hear();
     h.finish();
     hear();
+    h.swipeTo(Vector3.zero());
+    h.tap();
+    h.towards(x);
+    h.type('900');
+    hear();
+    h.type('<<<');
+    h.finish();
+    h.drawing.selection = {h.state.lines.single.id};
     h.swipeTo(Vector3(300, 900, 0));
     hear();
     h.drawing.setPlane(SketchPlane.front);
@@ -666,6 +848,7 @@ void main() {
       r'^The Right plane is edge on\. Turn the view, or pick another plane\.$',
       r'^Z points at you\. Turn the view to draw along it\.$',
       r'^Point along X, or take the lock off$',
+      r'^A line is already there part of the way\. Go to its end first$',
     ];
     final used = <String>{};
     for (final s in said) {

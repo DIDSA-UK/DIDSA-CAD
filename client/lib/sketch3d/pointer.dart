@@ -11,21 +11,19 @@ import 'view_fit.dart';
 /// The screen feeds it: [fingerDown], [swipe] and [tap] for a finger, [mouseTo] and [tap] for a mouse, and [view] each time its camera moves,
 /// every frame of a zoom too. After each action it asks [fit] where the view should go.
 class DrawingPointer {
-  DrawingPointer(this.drawing, this._view) : at = _view.toScreen(drawing.cursorPlace) ?? Vector2(_view.width / 2, _view.height / 2) {
-    _isMouse = drawing.pointing == Pointing.mouse;
-    _on = drawing.cursorPlace;
-  }
+  DrawingPointer(this.drawing, this._view) : _at = Vector2(_view.width / 2, _view.height / 2), _isMouse = drawing.pointing == Pointing.mouse;
 
   final Drawing drawing;
 
   /// Where the cursor is on the screen.
-  Vector2 at;
+  Vector2 get at => (_sits ? _view.toScreen(drawing.cursorPlace) : null) ?? _at;
+  Vector2 _at;
 
   bool get isMouse => _isMouse;
-  late bool _isMouse;
+  bool _isMouse;
 
-  /// The place in the sketch the cursor sits on, until it is swiped off.
-  Vector3? _on;
+  /// A finger's cursor sits on the place the last action ended at, also when that moves, until it is swiped off.
+  bool _sits = true;
 
   /// Where a mouse was when it drew the last line. Until it moves from there a click means finish: the view zooms under it, so it may no
   /// longer be on the end of that line.
@@ -46,15 +44,17 @@ class DrawingPointer {
 
   /// The view moved, or turned. A finger's cursor moves with it: a swipe made while it zooms must still go the way it was meant.
   set view(SketchView to) {
-    if (!_isMouse) {
-      final by = _on ?? drawing.base ?? drawing.cursorPlace, was = _view.toScreen(by), now = to.toScreen(by);
-      if (now != null && was != null) at = _on != null ? now : at + (now - was);
+    if (!_isMouse && !_sits) {
+      final by = drawing.base ?? drawing.cursorPlace, was = _view.toScreen(by), now = to.toScreen(by);
+      if (now != null && was != null) _at = _at + (now - was);
     }
     _view = to;
     drawing.viewChanged(aim);
   }
 
   void _use({required bool mouse}) {
+    _at = at;
+    _sits = false;
     _isMouse = mouse;
     drawing.pointing = mouse ? Pointing.mouse : Pointing.finger;
   }
@@ -64,30 +64,26 @@ class DrawingPointer {
     if (!_isMouse) return;
     _use(mouse: false);
     _drewAt = null;
-    if (!drawing.hasDigits) _sit();
+    if (!drawing.hasDigits) _sits = true;
   }
 
   void swipe(double dx, double dy) {
     fingerDown();
-    _on = null;
-    at = Vector2((at.x + dx).clamp(_margin, _view.width - _margin), (at.y + dy).clamp(_margin, _view.height - _margin));
+    final from = at;
+    _sits = false;
+    _at = Vector2((from.x + dx).clamp(_margin, _view.width - _margin), (from.y + dy).clamp(_margin, _view.height - _margin));
     drawing.moved(aim);
   }
 
   void mouseTo(double x, double y) {
     if (!_isMouse) _use(mouse: true);
-    _on = null;
-    at = Vector2(x, y);
+    _sits = false;
+    _at = Vector2(x, y);
     if (_drewAt case final from?) {
-      if (from.distanceTo(at) < _margin) return;
+      if (from.distanceTo(_at) < _margin) return;
       _drewAt = null;
     }
     drawing.moved(aim);
-  }
-
-  void _sit() {
-    _on = drawing.cursorPlace;
-    at = _view.toScreen(_on!) ?? at;
   }
 
   /// Something was done: a finger's cursor goes to where it ended, and a mouse that has not moved since has not pointed anywhere yet.
@@ -95,14 +91,14 @@ class DrawingPointer {
     if (_isMouse) {
       _drewAt = drawing.isDrawing ? at.clone() : null;
     } else {
-      _sit();
+      _sits = true;
     }
   }
 
   /// Call after an action that is not one of this class: Undo, Done, a button of [drawing] that moves the drawing on.
   void drawingChanged() {
     _drewAt = null;
-    if (!_isMouse) _sit();
+    if (!_isMouse) _sits = true;
   }
 
   DrawingEdit? tap() {
@@ -120,9 +116,10 @@ class DrawingPointer {
 
   void key(String k) => drawing.key(k, aim, still: isStill);
 
-  void startPull() {
-    drawing.startPull(aim);
+  DrawingEdit? startPull() {
+    final edit = drawing.startPull(aim);
     drawingChanged();
+    return edit;
   }
 
   /// Where the view should go now, or null to stay: to hold the whole sketch, and the end of what is being typed when that is out of sight.

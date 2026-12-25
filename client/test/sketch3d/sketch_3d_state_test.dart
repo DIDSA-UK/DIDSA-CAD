@@ -102,6 +102,14 @@ void main() {
       ]).fixed;
       expect(f.known(0, 'a', 'b'), isTrue);
       expect([for (var k = 0; k < 3; k++) f.shared(k, 'a', 'c')], [false, true, true]);
+      expect(f.known(0, 'a', 'c'), isFalse);
+      // With the original and the middle fixed, so is the copy.
+      final fixed = state(relations: const [
+        Sketch3DRelation(id: '1', kind: 'pinned', points: ['a']),
+        Sketch3DRelation(id: '2', kind: 'follow', points: ['m']),
+        Sketch3DRelation(id: '3', kind: 'mirror', points: ['a', 'c', 'm'], axes: 'x'),
+      ]).fixed;
+      expect(fixed.known(0, 'c', originId), isTrue);
     });
   });
 

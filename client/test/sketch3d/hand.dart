@@ -41,9 +41,9 @@ class Hand {
 
   void answer([int left = 0]) {
     while (_sent.length > left) {
-      final (:state, :made) = server.edit(_sent.removeAt(0).steps);
-      drawing.accepted(state, made: made);
-      pointer.view = pointer.view;
+      final edit = _sent.removeAt(0);
+      final (:state, :made) = server.edit(edit.steps);
+      drawing.accepted(edit, state, made: made);
     }
   }
 
