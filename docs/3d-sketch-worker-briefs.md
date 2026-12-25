@@ -8,9 +8,9 @@ Written 25 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/3d-ske
 
 | Session | Work | Model, effort | Why | Repos | Starts when | State |
 |---|---|---|---|---|---|---|
-| **A** | Backend: the model, the solver, the steps | Strongest, high | A solver with known traps; everything stands on it | DIDSA-CAD | Documents merged | Built, PR open. Gate passed. What it adds to "Agreed": scope, section 4, "As built" |
+| **A** | Backend: the model, the solver, the steps | Strongest, high | A solver with known traps; everything stands on it | DIDSA-CAD | Documents merged | Merged, PR #559. Gate passed. What it adds to "Agreed": scope, section 4, "As built" |
 | **B** | Backend: the feature in a part, saved files, use by other tools | Strongest, high | A saved format and shared reference types | DIDSA-CAD | A merged | |
-| **C** | Flutter: the drawing rules, no screen; the shared cases | Strongest, high | A new way of working, and the reference for VR | DIDSA-CAD | Documents merged; beside A | Built, reviewed: PR #558 |
+| **C** | Flutter: the drawing rules, no screen; the shared cases | Strongest, high | A new way of working, and the reference for VR | DIDSA-CAD | Documents merged; beside A | Merged, PR #558 |
 | **D** | Flutter: the screen; draw, walk, plane, type, undo, open again | Strongest, high | A new interaction in the largest files | DIDSA-CAD | B and C merged | |
 | **Owner** | **Tries D on a phone and with a mouse.** Changes go into E's brief | | | | D merged | |
 | **E** | Flutter: select, sizes, relations, drag, Pull, Mirror, the rest | Strongest, high | | DIDSA-CAD | The owner has tried D | Brief in outline |
@@ -352,7 +352,7 @@ The manager completes this from what the owner says about D. Known now:
 
 ## Hand-over
 
-**25 Dec 2026, planner to manager.** Nothing is started. **Next:** section 5 of `docs/how-we-build.md`, then A and C, side by side. **The owner owes:** nothing for A and C.
+**25 Dec 2026, manager.** A and C are merged; the plan was checked against the code first. 264 edits from C's tests were run through A's real steps: all accepted, same lines. **Next:** B, then D and F side by side. **The owner owes:** nothing until D is merged; they confirmed on 25 Dec that the manager may merge.
 The planning session offered to check the finished work with the wider view it has; the whole-plan review is the place for it.
 
 ## Whole-plan review
