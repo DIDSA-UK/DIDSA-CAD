@@ -6,6 +6,7 @@ import 'package:vector_math/vector_math.dart' as vm;
 
 import '../config.dart';
 import 'import_assembly_dto.dart';
+import 'sketch_3d_api.dart' show Sketch3DAnswer;
 import 'sketch_api_client.dart' show ApiException, decodeOrUnreadable;
 
 export 'import_assembly_dto.dart';
@@ -1266,6 +1267,9 @@ class FeatureDto {
   /// Only on a `"spring"` Feature: its numbers and what they work out to.
   final SpringDto? spring;
 
+  /// Only on a `"sketch_3d"` Feature: its points, lines and all else the server says about it. Its warnings are in [warnings] too, in words.
+  final Sketch3DAnswer? sketch3D;
+
   /// Boolean family, Subtract/Common - only present on a `"boolean"`
   /// Feature: which Bodies (1+ ids, the backend's `BooleanFeature.tool_
   /// body_ids`) are folded into/against [targetBodyIds] (also 1+ entries
@@ -1502,6 +1506,7 @@ class FeatureDto {
     this.curveSketchFeatureIdB,
     this.helixPitchPoints = const [],
     this.spring,
+    this.sketch3D,
     this.toolBodyIds = const [],
     this.consumeToolBodies = true,
     this.targetBodyId,
@@ -1653,7 +1658,9 @@ class FeatureDto {
         toolFeatureId: json['tool_feature_id'] as String?,
         toolFeatureIds: (json['tool_feature_ids'] as List?)?.cast<String>() ??
             ((json['tool_feature_id'] as String?) != null ? [json['tool_feature_id'] as String] : const []),
-        warnings: (json['warnings'] as List?)?.cast<String>() ?? const [],
+        warnings: json['type'] == 'sketch_3d'
+            ? [for (final w in Sketch3DAnswer.fromJson(json).warnings) w.words]
+            : (json['warnings'] as List?)?.cast<String>() ?? const [],
         directionRef: json['direction_ref'] == null
             ? null
             : AxisRefDto.fromJson(json['direction_ref'] as Map<String, dynamic>),
@@ -1680,6 +1687,7 @@ class FeatureDto {
               ]
             : const [],
         spring: json['type'] == 'spring' ? SpringDto.fromJson(json) : null,
+        sketch3D: json['type'] == 'sketch_3d' ? Sketch3DAnswer.fromJson(json) : null,
         toolBodyIds: (json['tool_body_ids'] as List?)?.cast<String>() ?? const [],
         consumeToolBodies: json['consume_tool_bodies'] as bool? ?? true,
         targetBodyId: json['target_body_id'] as String?,

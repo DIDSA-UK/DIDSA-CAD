@@ -1,0 +1,386 @@
+import 'dart:async';
+
+import 'package:didsa_cad_client/api/sketch_3d_api.dart';
+import 'package:didsa_cad_client/sketch3d/sketch_3d_preferences.dart';
+import 'package:didsa_cad_client/sketch3d/sketch_3d_screen.dart';
+import 'package:didsa_cad_client/sketch3d/sketch_3d_session.dart';
+import 'package:didsa_cad_client/sketch3d/sketch_3d_state.dart';
+import 'package:didsa_cad_client/viewport3d/part_viewport.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart' show ValueKey;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:vector_math/vector_math_64.dart';
+
+import 'fake_sketch_http.dart';
+import 'hand.dart' show near, piece, pieces, x, y, z;
+import 'screen_hand.dart';
+
+Set<String> linesOf(Sketch3DState s) => {for (final l in s.lines) piece(s.placeOf(l.a)!, s.placeOf(l.b)!)};
+
+void main() {
+  late FakeSketchHttp server;
+  var n = 0;
+
+  setUpAll(findThereIsNoGpu);
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    server = FakeSketchHttp()..add();
+  });
+
+  Future<ScreenHand> open(WidgetTester tester, {Size size = phoneSize}) async {
+    final h = ScreenHand(tester);
+    final api = Sketch3DApi(httpClient: MockClient((r) async => (await server.handle(r))!));
+    await h.open(api, 'p1', await api.get('p1', 's1'), size: size, newId: () => 'n${n++}');
+    return h;
+  }
+
+  Sketch3DState there() => server.sketches['s1']!.state;
+
+  /// [lengths] along the axes, one after the other.
+  Future<void> run(ScreenHand h, List<(Vector3, String)> lengths) async {
+    for (final (way, digits) in lengths) {
+      await h.towards(way);
+      await h.type(digits);
+      await h.press('line');
+    }
+  }
+
+  testWidgets('a finger draws, and closing keeps it', (tester) async {
+    final h = await open(tester);
+    expect(h.says, startsWith('Swipe in a direction'));
+    await h.towards(x);
+    await h.type('600');
+    expect(h.says, 'Tap: line along X');
+    expect(h.keeps, startsWith('Will keep: '));
+    await h.tap();
+    await run(h, [(y, '300')]);
+    await h.answered();
+    final want = pieces([([0, 0, 0], [600, 0, 0]), ([600, 0, 0], [600, 300, 0])]);
+    expect(linesOf(there()), want);
+    expect(linesOf(h.drawing.state), want);
+    expect(server.calls, ['edit', 'edit'], reason: 'one call for each line');
+    await h.press('close');
+    await h.isLeft();
+    expect(h.left, Sketch3DLeft.kept);
+  });
+
+  testWidgets('a mouse and the keyboard draw the same', (tester) async {
+    final h = await open(tester, size: deskSize);
+    await h.mouseTo(Vector3(400, 0, 0));
+    expect(h.says, startsWith('Click: '));
+    for (final (key, digit) in [(LogicalKeyboardKey.digit6, '6'), (LogicalKeyboardKey.digit0, '0'), (LogicalKeyboardKey.digit0, '0')]) {
+      await h.strike(key, character: digit);
+    }
+    expect(h.drawing.digits.first, '600');
+    await h.strike(LogicalKeyboardKey.enter);
+    expect(h.drawing.base, near(Vector3(600, 0, 0)));
+    // The up arrow holds the next line to Y.
+    await h.strike(LogicalKeyboardKey.arrowUp);
+    expect(h.drawing.lock, 1);
+    await h.mouseTo(Vector3(600, 250, 0));
+    await h.click();
+    expect(h.drawing.state.lines, hasLength(2));
+    await h.strike(LogicalKeyboardKey.escape);
+    expect(h.drawing.isDrawing, isFalse);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await h.strike(LogicalKeyboardKey.keyZ);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await h.answered();
+    expect(h.drawing.state.lines, hasLength(1));
+    expect(linesOf(there()), linesOf(h.drawing.state));
+  });
+
+  testWidgets('the arrows turn the view when there is no axis to choose', (tester) async {
+    final h = await open(tester, size: deskSize);
+    await h.press('mode-turn');
+    final before = h.session.view!.right.clone();
+    await h.strike(LogicalKeyboardKey.arrowRight);
+    expect(h.session.view!.right.distanceTo(before), greaterThan(0.01));
+  });
+
+  testWidgets('the number pad stays where it is', (tester) async {
+    final h = await open(tester);
+    Rect pad() => tester.getRect(find.byKey(const ValueKey('sketch3d-key-7')));
+    final at = pad(), size = tester.getSize(find.byType(PartViewport));
+    for (final key in ['plane', 'axes', 'mode-select', 'mode-turn', 'mode-draw']) {
+      await h.press(key);
+      expect(pad(), at, reason: key);
+    }
+    await run(h, [(x, '600')]);
+    await h.press('done');
+    expect(pad(), at);
+    expect(tester.getSize(find.byType(PartViewport)), size);
+  });
+
+  testWidgets('everything fits on a small phone', (tester) async {
+    final h = await open(tester, size: const Size(320, 560));
+    await run(h, [(x, '600')]);
+    await h.press('plane');
+    await h.type('12345.5');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('two fingers and the wheel move the view, and it stays there', (tester) async {
+    final h = await open(tester);
+    await run(h, [(x, '600')]);
+    final middle = tester.getCenter(find.byType(PartViewport)), was = h.session.view!.mmPerPixel, place = h.session.pointer!.at.clone();
+    final a = await tester.startGesture(middle - const Offset(40, 0), pointer: 7), b = await tester.startGesture(middle + const Offset(40, 0), pointer: 8);
+    for (var i = 0; i < 5; i++) {
+      await a.moveBy(const Offset(-4, 0));
+      await b.moveBy(const Offset(4, 0));
+    }
+    await a.up();
+    await b.up();
+    await h.settle();
+    final now = h.session.view!.mmPerPixel;
+    expect(now, lessThan(was * 0.8));
+    expect(h.drawing.state.lines, hasLength(1), reason: 'no tap came of it');
+    expect(h.session.pointer!.at.distanceTo(place), greaterThan(1), reason: 'the cursor sits on the point');
+    await tester.sendEventToBinding(PointerScrollEvent(position: middle, scrollDelta: const Offset(0, 60)));
+    await h.settle();
+    expect(h.session.view!.mmPerPixel, isNot(closeTo(now, 1e-6)));
+    await h.press('fit');
+    expect(h.session.view!.mmPerPixel, closeTo(was, was * 0.01));
+  });
+
+  testWidgets('Turn turns with one finger and draws nothing', (tester) async {
+    final h = await open(tester);
+    await h.press('mode-turn');
+    final before = h.session.view!.right.clone();
+    await tester.drag(find.byType(PartViewport), const Offset(60, 0));
+    await h.settle();
+    expect(h.session.view!.right.distanceTo(before), greaterThan(0.1));
+    await h.tap();
+    expect(h.drawing.state.lines, isEmpty);
+  });
+
+  testWidgets('a line is there before the server answers, and taps wait their turn', (tester) async {
+    final gate = Completer<void>();
+    server.before = (_) async {
+      await gate.future;
+      return null;
+    };
+    final h = await open(tester);
+    await run(h, [(x, '600'), (y, '300'), (-x, '600')]);
+    expect(h.drawing.state.lines, hasLength(3));
+    expect(there().lines, isEmpty);
+    expect(server.calls, ['edit'], reason: 'one at a time');
+    gate.complete();
+    await h.answered();
+    expect(there().lines, hasLength(3));
+    expect(linesOf(h.drawing.state), linesOf(there()));
+  });
+
+  testWidgets('a refused line goes again with those after it, and the view says why', (tester) async {
+    final h = await open(tester);
+    await run(h, [(x, '600')]);
+    await h.answered();
+    final gate = Completer<void>();
+    server.before = (_) async {
+      await gate.future;
+      server.before = null;
+      return json({'detail': {'type': 'invalid_step', 'reason': 'line_over_line', 'index': 1}}, 422);
+    };
+    await run(h, [(y, '300'), (-x, '600')]);
+    expect(h.drawing.state.lines, hasLength(3));
+    gate.complete();
+    await h.answered();
+    expect(h.drawing.state.lines, hasLength(1));
+    expect(there().lines, hasLength(1));
+    expect(find.text('There is a line there already'), findsOneWidget);
+    expect(h.drawing.base, near(Vector3(600, 0, 0)), reason: 'the run goes on from where it was');
+    await run(h, [(z, '100')]);
+    await h.answered();
+    expect(linesOf(there()), linesOf(h.drawing.state));
+    // It goes away by itself.
+    await tester.pump(const Duration(seconds: 9));
+    expect(find.text('There is a line there already'), findsNothing);
+  });
+
+  testWidgets('a call that got lost: the whole sketch is sent before the next line', (tester) async {
+    final h = await open(tester);
+    await run(h, [(x, '600')]);
+    await h.answered();
+    server.before = (_) async {
+      server.before = null;
+      // It did arrive, but its answer did not.
+      server.sketches['s1']!.state = Sketch3DState();
+      throw http.ClientException('gone');
+    };
+    await run(h, [(y, '300')]);
+    await h.answered();
+    expect(h.drawing.state.lines, hasLength(1));
+    expect(find.textContaining('can not be reached'), findsOneWidget);
+    server.calls.clear();
+    await run(h, [(y, '200')]);
+    await h.answered();
+    expect(server.calls, ['state', 'edit']);
+    expect(linesOf(there()), pieces([([0, 0, 0], [600, 0, 0]), ([600, 0, 0], [600, 200, 0])]));
+  });
+
+  testWidgets('no server at all: closing asks, and one can stay', (tester) async {
+    final h = await open(tester);
+    server.before = (_) async => throw http.ClientException('gone');
+    await run(h, [(x, '600')]);
+    await h.answered();
+    await h.press('close');
+    expect(find.text('The server can not be reached'), findsOneWidget);
+    await tester.tap(find.text('Stay'));
+    await h.settle();
+    expect(h.left, isNull);
+    server.before = null;
+    expect(h.says, 'Tap: start at the origin');
+    await h.tap();
+    await run(h, [(x, '500')]);
+    await h.press('close');
+    await h.isLeft();
+    expect(h.left, Sketch3DLeft.kept);
+    expect(linesOf(there()), pieces([([0, 0, 0], [500, 0, 0])]));
+  });
+
+  testWidgets('Undo and Redo, back to the start and forward again', (tester) async {
+    final h = await open(tester);
+    final steps = <Set<String>>[linesOf(h.drawing.state)];
+    for (final one in [(x, '600'), (y, '300'), (-x, '600')]) {
+      await run(h, [one]);
+      steps.add(linesOf(h.drawing.state));
+    }
+    await h.answered();
+    expect(h.session.canRedo, isFalse);
+    for (var i = 2; i >= 0; i--) {
+      await h.press('undo');
+      await h.answered();
+      expect(linesOf(h.drawing.state), steps[i]);
+      expect(linesOf(there()), steps[i]);
+    }
+    expect(h.session.canUndo, isFalse);
+    for (var i = 1; i <= 3; i++) {
+      await h.press('redo');
+      await h.answered();
+      expect(linesOf(h.drawing.state), steps[i]);
+      expect(linesOf(there()), steps[i]);
+    }
+    // The run goes on from the end of the last line.
+    expect(h.drawing.base, near(Vector3(0, 300, 0)));
+    await h.press('undo');
+    await run(h, [(z, '50')]);
+    await h.answered();
+    expect(h.session.canRedo, isFalse, reason: 'something new was done');
+    expect(linesOf(there()), linesOf(h.drawing.state));
+  });
+
+  testWidgets('Undo and Redo faster than the server', (tester) async {
+    server.before = (_) => Future.delayed(const Duration(seconds: 1), () => null);
+    final h = await open(tester);
+    await run(h, [(x, '600'), (y, '300')]);
+    for (final key in ['undo', 'undo', 'redo', 'redo']) {
+      await tester.tap(find.byKey(ValueKey('sketch3d-$key')));
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    await h.answered();
+    expect(h.drawing.state.lines, hasLength(2));
+    expect(linesOf(there()), linesOf(h.drawing.state));
+    expect(h.session.canRedo, isFalse);
+  });
+
+  testWidgets('Walk draws one line to where it led, and Undo takes a walk back', (tester) async {
+    final h = await open(tester);
+    await h.towards(x);
+    await h.type('3000');
+    await h.press('walk');
+    expect(server.calls, isEmpty);
+    await h.press('undo');
+    expect(h.drawing.walked, isEmpty);
+    await h.press('redo');
+    expect(h.drawing.walked, hasLength(1));
+    await h.towards(y);
+    await h.type('1250');
+    await h.press('line');
+    await h.answered();
+    expect(linesOf(there()), pieces([([0, 0, 0], [3000, 1250, 0])]));
+  });
+
+  testWidgets('Cancel puts the sketch back as it was', (tester) async {
+    final h = await open(tester);
+    await run(h, [(x, '600')]);
+    await h.press('close');
+    await h.isLeft();
+    final kept = there().toJson();
+    final again = await open(tester);
+    await again.swipeTo(Vector3(600, 0, 0));
+    await again.tap();
+    await run(again, [(y, '300')]);
+    await again.answered();
+    expect(there().lines, hasLength(2));
+    await again.press('cancel');
+    await tester.tap(find.text('Go on drawing'));
+    await again.settle();
+    expect(again.left, isNull);
+    await again.press('cancel');
+    await tester.tap(find.text('Put it back'));
+    await again.isLeft();
+    expect(again.left, Sketch3DLeft.cancelled);
+    expect(there().toJson(), kept);
+  });
+
+  testWidgets('Cancel with nothing done asks nothing and sends nothing', (tester) async {
+    final h = await open(tester);
+    await h.press('cancel');
+    await h.isLeft();
+    expect(h.left, Sketch3DLeft.cancelled);
+    expect(server.calls, isEmpty);
+  });
+
+  testWidgets('Select: a line shows its length and can be deleted', (tester) async {
+    final h = await open(tester);
+    await run(h, [(x, '600'), (y, '300')]);
+    await h.press('done');
+    await h.press('mode-select');
+    if (h.drawing.selection.isNotEmpty) await h.press('select-none');
+    await h.swipeTo(Vector3(300, 0, 0));
+    await h.tap();
+    expect(h.says, 'A line along X, 600 mm');
+    await h.press('delete');
+    await h.answered();
+    expect(linesOf(there()), pieces([([600, 0, 0], [600, 300, 0])]));
+    await h.press('undo');
+    await h.answered();
+    expect(there().lines, hasLength(2));
+  });
+
+  testWidgets('Snap and Infer are remembered', (tester) async {
+    final h = await open(tester);
+    await h.press('snap');
+    await h.press('infer');
+    expect(h.drawing.snap, isFalse);
+    expect(await Sketch3DPreferences.load(), (snap: false, infer: false));
+    await h.strike(LogicalKeyboardKey.keyS);
+    expect(h.drawing.snap, isTrue);
+    expect(await Sketch3DPreferences.load(), (snap: true, infer: false));
+  });
+
+  testWidgets('what the server warns about stays in sight', (tester) async {
+    server.warnings = [
+      {'type': 'lost_reference', 'id': 'r1'}
+    ];
+    await open(tester);
+    expect(find.textContaining('that this sketch follows is gone'), findsOneWidget);
+  });
+
+  testWidgets('the words never speak of Pull or Mirror, which are not there yet', (tester) async {
+    final h = await open(tester);
+    await run(h, [(x, '600'), (y, '300')]);
+    await h.press('done');
+    for (final mode in Sketch3DMode.values) {
+      await h.press('mode-${mode.name}');
+      expect('${h.says} ${h.keeps}', isNot(matches(RegExp('pull|mirror', caseSensitive: false))));
+    }
+  });
+}

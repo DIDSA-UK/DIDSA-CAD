@@ -8,6 +8,48 @@ import '../sketch3d/sketch_3d_steps.dart';
 import 'document_api_client.dart' show InsertBeforeClient;
 import 'sketch_api_client.dart' show ApiException, decodeOrUnreadable;
 
+/// Something the server says about a sketch it did solve, or could not solve after the part changed.
+class Sketch3DWarning {
+  const Sketch3DWarning({required this.type, this.id, this.pointId, this.lineId, this.axes = '', this.blamed = const []});
+
+  factory Sketch3DWarning.fromJson(Map<String, dynamic> json) => Sketch3DWarning(
+        type: json['type'] as String,
+        id: json['id'] as String?,
+        pointId: json['point_id'] as String?,
+        lineId: json['line_id'] as String?,
+        axes: json['axes'] as String? ?? '',
+        blamed: ((json['blamed'] as List?) ?? const []).cast<String>().toList(),
+      );
+
+  final String type;
+
+  /// The relation or size it is about.
+  final String? id;
+  final String? pointId;
+
+  /// For `cannot_solve`: the line that would vanish, if that is why.
+  final String? lineId;
+
+  /// For `relation_narrowed`: the axes that are left.
+  final String axes;
+
+  /// For `cannot_solve`: the relations and sizes that do not go together. Can be empty.
+  final List<String> blamed;
+
+  /// For the user.
+  String get words => switch (type) {
+        'lost_reference' => 'Something of the part that this sketch follows is gone. The sketch stays where it was',
+        'cannot_solve' when lineId != null => 'The sketch no longer fits the part: a line would vanish',
+        'cannot_solve' when blamed.isEmpty => 'The sketch can not be solved. It stays as it was',
+        'cannot_solve' => 'Some sizes and relations no longer fit together',
+        'bend_corner' => 'A bend is left out: exactly two lines must meet at its corner',
+        'bend_too_short' => 'A bend is left out: a line at its corner is too short for the radius',
+        'bend_removed' => 'A bend was taken off: its corner is gone',
+        'relation_narrowed' => 'A relation now holds less, because a size already gives the rest',
+        _ => 'The server has a remark about this sketch ($type)',
+      };
+}
+
 /// What the server answers to every call about a 3D sketch.
 class Sketch3DAnswer {
   const Sketch3DAnswer({
@@ -35,7 +77,7 @@ class Sketch3DAnswer {
       },
       dropped: strings(json['dropped']),
       made: {for (final e in ((json['made'] as Map<String, dynamic>?) ?? const {}).entries) int.parse(e.key): strings(e.value)},
-      warnings: strings(json['warnings']),
+      warnings: [for (final w in (json['warnings'] as List?) ?? const []) Sketch3DWarning.fromJson(w as Map<String, dynamic>)],
     );
   }
 
@@ -56,7 +98,7 @@ class Sketch3DAnswer {
 
   /// The ids of what each step made, by the step's place in the list.
   final Map<int, List<String>> made;
-  final List<String> warnings;
+  final List<Sketch3DWarning> warnings;
 }
 
 /// The server refused steps (422). Nothing was saved.
@@ -92,12 +134,27 @@ class Sketch3DRefused extends ApiException {
   /// A size of 0 was asked for: the relation that means the same can be offered.
   bool get wantsRelation => type == 'invalid_step' && reason == 'use_relation';
 
+  static const Map<String, String> _reasons = {
+    'line_over_line': 'There is a line there already',
+    'same_ends': 'A line needs two different ends',
+    'out_of_range': 'That number is too large or too small',
+    'not_a_number': 'That is not a number',
+    'bend_too_short': 'The lines are too short for that radius',
+    'bend_corner': 'Only a corner where exactly two lines meet can be bent',
+    'reference_not_upstream': 'The sketch can only follow what was there before it',
+    'lost_reference': 'That is not in the part at this point of its history',
+    'not_flat': 'That face is not flat',
+    'not_round': 'That edge is not round',
+    'not_straight': 'That edge is not straight',
+  };
+
   /// Why, for the user.
   static String wordsFor(Map<String, dynamic> detail) => switch (detail['type']) {
         'invalid_step' when detail['reason'] == 'use_relation' => 'A size can not be 0. Use a relation instead',
-        'invalid_step' => 'The server can not do that: ${detail['reason'] ?? 'the step is not valid'}',
+        'invalid_step' => _reasons[detail['reason']] ?? 'The server can not do that: ${detail['reason'] ?? 'the step is not valid'}',
         'collapses_line' => 'That would make a line vanish',
         'already_implied' => 'The sketch already fixes that',
+        'cannot_solve' when ((detail['blamed'] as List?) ?? const []).isEmpty => 'No way was found to fit that in. Try it in smaller steps',
         'cannot_solve' => 'That does not fit the other sizes and relations',
         'sketch_too_large' => 'A 3D sketch can have 1,000 lines at most',
         'depends_on_this_feature' => 'The sketch can not follow something that is built from it',

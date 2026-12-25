@@ -80,6 +80,7 @@ String featureDisplayName(List<FeatureDto> features, int index) {
     // `'boolean'` above already uses for Subtract/Common.
     'curve' => feature.curveType == 'intersection' ? 'Intersection Curve' : 'Helix',
     'spring' => 'Spring',
+    'sketch_3d' => '3D Sketch',
     'fill_surface' => 'Fill Surface',
     _ => 'Sketch',
   };
@@ -92,6 +93,7 @@ String featureDisplayName(List<FeatureDto> features, int index) {
 /// appear here too since Features lists every Feature unfiltered).
 String assemblyTreeFeatureAsset(String type, {String? curveType}) => switch (type) {
       'sketch' => 'assets/icons/feature/feature_new_sketch.svg',
+      'sketch_3d' => 'assets/icons/feature/feature_sketch_3d.svg',
       'extrude' => 'assets/icons/feature/feature_extrude.svg',
       'surface' => 'assets/icons/feature/feature_surface.svg',
       'create_plane' => 'assets/icons/feature/feature_plane.svg',
