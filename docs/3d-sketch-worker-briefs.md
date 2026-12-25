@@ -9,7 +9,7 @@ Written 25 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/3d-ske
 | Session | Work | Model, effort | Why | Repos | Starts when | State |
 |---|---|---|---|---|---|---|
 | **A** | Backend: the model, the solver, the steps | Strongest, high | A solver with known traps; everything stands on it | DIDSA-CAD | Documents merged | Merged, PR #559. Gate passed. What it adds to "Agreed": scope, section 4, "As built" |
-| **B** | Backend: the feature in a part, saved files, use by other tools | Strongest, high | A saved format and shared reference types | DIDSA-CAD | A merged | PR #560, checked by the manager. What it adds to "Agreed": scope, section 5, "As built (brief B)" |
+| **B** | Backend: the feature in a part, saved files, use by other tools | Strongest, high | A saved format and shared reference types | DIDSA-CAD | A merged | Merged, PR #560. What it adds to "Agreed": scope, section 5, "As built (brief B)" |
 | **C** | Flutter: the drawing rules, no screen; the shared cases | Strongest, high | A new way of working, and the reference for VR | DIDSA-CAD | Documents merged; beside A | Merged, PR #558 |
 | **D** | Flutter: the screen; draw, walk, plane, type, undo, open again | Strongest, high | A new interaction in the largest files | DIDSA-CAD | B and C merged | |
 | **Owner** | **Tries D on a phone and with a mouse.** Changes go into E's brief | | | | D merged | |
@@ -353,8 +353,8 @@ The manager completes this from what the owner says about D. Known now:
 
 ## Hand-over
 
-**25 Dec 2026, manager.** A and C are merged; B (#560) is checked and ready. C's 264 test edits were run through A's real steps, and 255 of them (those that use no part) through B's calls, with undo, redo and the native file: same lines each time. **Next:** when B is merged, D and F side by side; F is merged after D; then stop for the owner's try-out.
-**The owner owes:** the merge of #560 if the manager's tools refuse it. They confirmed on 25 Dec that the manager may merge.
+**25 Dec 2026, manager.** A, C and B are merged. C's 264 test edits were run through A's real steps, and 255 of them (those that use no part) through B's calls, with undo, redo and the native file: same lines each time. **In flight:** D and F, side by side; F is merged after D; then stop for the owner's try-out.
+**The owner owes:** nothing until D is merged. On 25 Dec they said to the manager: "You are authorised to merge that and all other PRs in the 3d sketch plan".
 
 **To settle later:**
 - There is no plane "square to a 3D line at its end" to draw a tube's profile on. A line that starts along an axis can use Front, Right or Top; a sloping one cannot. Ask the owner after D: in E, or left to Fabrications?
