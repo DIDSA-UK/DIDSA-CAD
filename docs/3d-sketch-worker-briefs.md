@@ -13,11 +13,12 @@ Written 25 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/3d-ske
 | **C** | Flutter: the drawing rules, no screen; the shared cases | Strongest, high | A new way of working, and the reference for VR | DIDSA-CAD | Documents merged; beside A | Merged, PR #558 |
 | **D** | Flutter: the screen; draw, walk, plane, type, undo, open again | Strongest, high | A new interaction in the largest files | DIDSA-CAD | B and C merged | Merged, PR #563. Step 9 went to E |
 | **Owner** | **Tries D on a phone and with a mouse.** Changes go into E's brief | | | | D merged | |
-| **S** | Backend: no stray points after deleting lines (the owner found them) | Strongest, high | What a delete may take is a judgement, and it touches saved sketches | DIDSA-CAD | D merged | PR open. What it adds to "Agreed": the `delete` row, and scope, section 4, "As built" |
-| **E1** | Flutter: select, sizes, relations, drag; the owner's changes to the look | Strongest, high | A new interaction | DIDSA-CAD | The owner has tried D; beside S | PR open, all ten steps. What it adds: scope, section 5, "As built (brief E1)" |
-| **E2** | Flutter: Pull, Mirror, Box frame, Split, bends; faces and corners of the part; 3D lines in other tools | Strongest, high | The largest files | DIDSA-CAD | E1 merged | Brief in outline |
+| **S** | Backend: no stray points after deleting lines (the owner found them) | Strongest, high | What a delete may take is a judgement, and it touches saved sketches | DIDSA-CAD | D merged | Merged, PR #567. What it adds to "Agreed": the `delete` row, and scope, section 4, "As built" |
+| **E1** | Flutter: select, sizes, relations, drag; the owner's changes to the look | Strongest, high | A new interaction | DIDSA-CAD | The owner has tried D; beside S | Merged, PR #568. What it adds: scope, section 5, "As built (brief E1)" |
+| **E2** | Flutter: Pull, Mirror, Box frame, Split, bends | Strongest, high | A new interaction | DIDSA-CAD | E1 merged | |
+| **E3** | Flutter: faces and corners of the part in the sketch; 3D lines in other tools | Strongest, high | The largest files | DIDSA-CAD | E1 merged; beside E2 | |
 | **F** | AI plans can make a 3D sketch | Mid-tier, high | The server's steps are settled | DIDSA-CAD | B and C merged | Merged, PR #562 |
-| **G** | VR: draw and change one on the table | Strongest, high | A new interaction | DIDSA-VR (DIDSA-CAD to run the backend) | E2 merged | Not yet briefed |
+| **G** | VR: draw and change one on the table | Strongest, high | A new interaction | DIDSA-VR (DIDSA-CAD to run the backend) | E2 and E3 merged | Not yet briefed |
 
 A and C can run side by side, and so can D and F: neither pair shares a file. **F is merged after D,** because D makes the app able to open a Sweep along a 3D line. Then the whole-plan review, then the owner's checks on real devices. **Only after those does Fabrications start.**
 
@@ -35,7 +36,7 @@ It does not replace the owner's try-out after D, or their device checks at the e
 - **Read only the line ranges your brief gives.** They are for `75c3859`. If a line has moved, `grep -n` the symbol and read as many lines from there.
 - **Files too big to read whole, besides those in `CLAUDE.md`:** `backend/app/document/` `schemas.py` (53k tokens), `extrude.py` (52k), `models.py` (49k), `native_format.py` (34k), `ai_plan.py` (24k), `gears_routes.py` (21k); `backend/app/sketch/solver.py` (19k);
   `client/lib/sketch/sketch_screen.dart` (49k), `client/lib/viewport3d/sketch_geometry_3d.dart` (27k), `client/lib/ai/ai_scoping_prompt.dart` (25k); `docs/3d-sketch-model/index.html` (12k, very long lines).
-- **Tests:** while working, only your own. A, C and F add files or touch little: leave the whole suite to CI, and wait for it before saying "done". B, D, S, E1 and E2 run it once at the end, because they touch shared code. `2>&1 | tail -30`.
+- **Tests:** while working, only your own. A, C and F add files or touch little: leave the whole suite to CI, and wait for it before saying "done". B, D, S, E1, E2 and E3 run it once at the end, because they touch shared code. `2>&1 | tail -30`.
 
 ## Facts every worker needs
 
@@ -369,13 +370,70 @@ the plane `onPl` 107-124; an axis `rail` 125-132; which of them `aim` 133-138; a
 
 **Say what you could not verify.** Never that it works on a phone.
 
-## Brief E2. Flutter: copy, and use (outline)
+## Brief E2. Flutter: copies
 
-The manager completes this when E1 is merged. Known now:
-1. Pull, Mirror, Box frame, Split, bend radius (`Drawing.offersCopies` turns the words for Pull and Mirror on).
-2. Pick a 3D line wherever a path, an axis or a point is picked: `_togglePathPick` (`part_screen.dart:9214`), `_pointRefDtoFor` (22713), `_axisRefDtoForAxisEntity` (21434), `PathRefDto` (C added its 3D line form), `PointRefDto` (`document_api_client.dart:597`), `AxisRefDto` (769), `SelectionEntityKind` (`selection_hit_test.dart:62`). `_tryHandleSketch3DTap` (18561) is what turns 3D lines away from the tools now.
-3. Any plane or flat face as the drawing plane, and catching the part's corners and edges. C's rules can do it: give `Drawing.part` a `PartTargets`, and `setPlane` a picked `SketchPlane`. What is missing is reading them from the part's mesh, and a way to pick a face in `Sketch3DScreen`.
-4. If the owner wants it: a plane square to the end of a 3D line, for a tube's profile (server too).
+**Goal.** A frame takes few taps: draw one side, Pull or Mirror it; or place a box; split a line into bays; round a corner. **Not yours:** the part's faces and corners, `part_screen.dart` and other tools (E3, beside you); the server. Stay in `client/lib/sketch3d/` and its tests; keep changes to `_ways`, `_view` and the taps in `sketch_3d_screen.dart` small, E3 changes those too.
+
+**Read:** the scope, section 4 and section 5, "As built" of D and E1; the investigation, lines 118-162.
+
+**Where** (line numbers for `62e36e9`)
+
+| File | Lines |
+|---|---|
+| `client/lib/sketch3d/drawing.dart` | `offersCopies` 88; `proposal` to `say` 200-235; `tap`, the cases for pull and mirror 380-405; `startPull` to `_copy` 544-605. The rules for Pull and Mirror are built and tested (C); only the screen lacks them |
+| `client/lib/sketch3d/pointer.dart` | `startPull` 119 |
+| `client/lib/sketch3d/sketch_3d_session.dart` | `mode`, `_runSelected` 120-140 |
+| `client/lib/sketch3d/sketch_3d_screen.dart`, `selection_bar.dart` | whole: the bar, the pad, the ribbon |
+| `client/lib/sketch3d/sketch_3d_steps.dart` | whole: a step the app cannot work out itself waits for the server (`isGuessed`) |
+| `client/lib/sketch3d/sketch_3d_geometry.dart`, `sketch_3d_painter.dart` `_sketch` | a bend is drawn sharp today |
+
+**Build**
+1. **Pull and Mirror** for the selected lines, in Select and right after a finished run in Draw (the run is still selected there; going to Select clears it). Use `Drawing.selectedLines`. Pull: the way by cursor or lock, the distance on the pad, copies 1 to 20, join corners on or off. Mirror: tap the point or the middle of a line, X, Y or Z by lock. Turn `offersCopies` on. What will be made is shown dashed before the tap.
+2. **Box frame:** from the start point (or the origin in an empty sketch): width, depth, height on the pad, bottom lines on or off, shown before it is made. Offered in Draw when no line is under way.
+3. **Split** one selected line, by number of bays or by greatest spacing. The answer has new ids: take them from `made`.
+4. **Bend radius** on a selected point where exactly two lines meet; change it, take it off. Drawn round in the sketch **and** in the part view. Show the server's warnings (`bend_corner`, `bend_too_short`, `bend_removed`) in plain words, on the drawing where there is a place.
+5. All by touch, by mouse and keys, and in the desktop ribbon, on one state; undo and redo of each. New shortcuts go into the shortcut list, and none that is taken.
+
+**Tests:** widget tests with the fake server for each, in both ways of pointing; the live test gets: a portal pulled three times 2,000 apart, one bay split in 4, a corner bent, then all undone, equal to the start; a box frame whose width is changed; a side mirrored. Count the taps for the portal frame and the table of the investigation (lines 146-156), and put them in the PR beside the numbers there.
+
+**Done when:** the tests and the live test pass, and the PR says what to try, in a few plain lines.
+
+**Say what you could not verify.** Never that it works on a phone.
+
+## Brief E3. Flutter: the part and other tools
+
+**Goal.** A 3D sketch can be drawn on and to the part, and its lines can be used: a tube swept along them, a plane or an axis taken from them. **Not yours:** Pull, Mirror, Box, Split, bends (E2, beside you): keep changes to `selection_bar.dart` and the number pad small. Nothing in the server: it takes all of this already (B). If something is missing there, tell the manager.
+
+**Read:** the scope, section 5, "As built" of B, D and E1 ("What it follows is the part as it was before the sketch"); the relations to the part in "Agreed".
+
+**Where** (line numbers for `62e36e9`)
+
+| File | Lines |
+|---|---|
+| `client/lib/sketch3d/targets.dart` | whole: `PartPoint`, `PartEdge`, `PartFace`, `PartTargets`. C's rules use them, with tests (`frames_test.dart`, `cases_test.dart`); nothing fills them yet |
+| `client/lib/sketch3d/drawing.dart` | `Drawing.part`; `setPlane`, `togglePlane`, `facing` |
+| `client/lib/sketch3d/sketch_3d_screen.dart` | `source` (a `SketchReferenceSource`: the bodies shown), `_ways` (the row of planes), the taps |
+| `client/lib/sketch3d/things.dart` | how relations to the part are named; what is offered |
+| `client/lib/api/document_api_client.dart` | `MeshDto` 1746-1810: edges by `edgeIds`, corners by `topologyVertexIds`, `faceEdgeIds`, `faceIsPlanar`; `PathRefDto` 397 (has its 3D line form); `PointRefDto` 597 and `AxisRefDto` 769 (do not: the server's field is `sketch_3d_ref`, `backend/app/document/schemas.py` 778, 791) |
+| `client/lib/viewport3d/part_viewport.dart` | `planarFaceNormal` 4760 |
+| `client/lib/viewport3d/part_screen.dart` | `_tryHandleSketch3DTap` 18569, which turns 3D lines away from every tool today; `_isOf3DSketch` above it; `_togglePathPick` 9214 and `_pathRefWorldEndpoints` 9046; `_axisRefDtoForAxisEntity` 21442 and its inverse below it; `_pointRefDtoFor` 22721 |
+
+**Build**
+1. **Read the part** (a new file in `client/lib/sketch3d/`): corners, straight edges, edge middles, centres of round edges and flat faces from the bodies' meshes, each with its `SubShapeRef`. The mesh has no centres: get them from the points of a round edge only if that is exact enough to agree with the server (test it live); if not, leave centres out and say so. Only what is near the cursor goes to `Drawing.part` (`PartTargets` says so); a part with 5,000 edges must stay under 8 ms a move here.
+2. **Draw from and to the part:** a corner, an edge, a face. What is kept (`follow`, `on_edge`, `in_plane`) comes from C's rules. What cannot be seen, because the body hides it, is not caught.
+3. **Any plane or flat face as the drawing plane:** a button in the row of planes, then tap a face or a plane feature. The sheet is drawn on it; Tab steps past it as for the three planes.
+4. **Relations and `to_plane` sizes to the part by hand,** in Select: select a point or a line, then a corner, edge or face of the part; only what fits is offered. Selecting something of the part never selects it for good: it is let go when the sketch's own selection is.
+5. **When the part changes,** `lost_reference` shows as a red mark, and the user can delete or replace it.
+6. **3D lines and points in other tools:** in the part view, wherever a path (Sweep, surface paths, loft guides), an axis or a point (Plane, Move, Pattern, Revolve, Mirror and the like) is picked, one of a 3D sketch can be too, and shows again when the feature is opened. The last lines of a chain are offered as in 2D. A tool the server does not take it for still says so, by its name: test each kind of pick against the server. A tap with no tool open opens the sketch, as now.
+7. Both apps' filter `:sketches` keeps meaning 2D sketches.
+
+**If it gets too big for one PR, stop after 5, say so, and 6 is a PR of its own.**
+
+**Tests:** widget tests with the fake server; `part_screen_test` for each kind of pick; the live test gets: a box, a sketch line from its corner to a point 300 above its top face, the box made taller, and the line follows; a line on a sloping face; a tube swept along three 3D lines and opened again; a plane through a 3D point; a pattern along a 3D line.
+
+**Done when:** the tests and the live test pass, and the PR says what to try, in a few plain lines.
+
+**Say what you could not verify.** Never that it works on a phone.
 
 ## Brief F. AI plans
 
@@ -417,8 +475,8 @@ The manager completes this when E1 is merged. Known now:
 
 ## Hand-over
 
-**25 Dec 2026, manager.** A, B, C and D are merged. The manager ran D's live test (7 cases) on a real server before merging. F (#562) is merged too. **In flight:** S and E1.
-**The owner owes:** a better word for "Walk"; whether points come from a file, and which; a tube's profile square to a sloping line: E2 or Fabrications? None of it holds S or E1. **Next:** S and E1 side by side, then E2's brief.
+**25 Dec 2026, manager.** A, B, C, D, F, S and E1 are merged. The manager ran the live tests of D and E1 (9 of 9) on a real server, and 30,000 random deletes on S's rule: nothing moved, and nothing was left when every line had gone. **In flight:** E2 and E3.
+**The owner owes:** a better word for "Walk" (one constant, `walkWord` in `client/lib/sketch3d/things.dart`; the pictures and the investigation keep the old one); whether points come from a CSV file; a tube's profile square to a sloping line: now or Fabrications? None of it holds E2 or E3. **They can try E1 now;** what they say goes to a small PR, or into the whole-plan fixes. **Next:** G's brief when E2 and E3 are merged (DIDSA-VR has to be attached first, and its base commit checked), then the whole-plan review.
 **The owner on merging,** 25 Dec, to the manager: "You are authorised to merge that and all other PRs in the 3d sketch plan".
 
 **To settle later:**
