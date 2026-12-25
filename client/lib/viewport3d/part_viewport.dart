@@ -1429,6 +1429,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     _camera.setTarget(target);
     _hasFramedCamera = true;
     _lastAutoFramedTarget = target;
+    _lastAutoFramedGeometry = target;
   }
 
   /// On-device feedback: "after selecting axis for revolve, 3d viewport
@@ -1458,6 +1459,9 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// without also fighting a deliberate user pan - see that method's own doc
   /// comment.
   vm.Vector3? _lastAutoFramedTarget;
+
+  /// Where the middle of the bodies was then ([_followedBounds]). It is not always [_lastAutoFramedTarget]: Fit also shows the 3D sketches.
+  vm.Vector3? _lastAutoFramedGeometry;
 
   /// World-space distance (relative to the current scene radius) below
   /// which [reframeCameraIfStillFollowing] treats [_camera.target] as "the
@@ -2987,6 +2991,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       _camera.setTarget(target);
       _hasFramedCamera = true;
       _lastAutoFramedTarget = target;
+      _lastAutoFramedGeometry = target;
     }
     // Near/far clip and min/max zoom bounds still track the current
     // geometry on every update (a body that's grown significantly must not
@@ -3064,6 +3069,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         _camera.setTarget(assemblyBounds.center);
         _hasFramedCamera = true;
         _lastAutoFramedTarget = assemblyBounds.center;
+        _lastAutoFramedGeometry = assemblyBounds.center;
       }
     }
     if (widget.assemblyInstances.isEmpty) return;
@@ -7147,6 +7153,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// double-click): the same framing, looking the way the view already
   /// looks, as SOLIDWORKS does - only Reset view turns back to isometric.
   void _doRecentre({bool keepOrientation = false}) {
+    _stopFit();
     // Never lower a far clip that is already in force (the View-menu override, or an earlier auto-fit): Reset view
     // may only raise it when the framed geometry needs more.
     final previousFarClip = widget.farClip ?? _camera.farClip;
@@ -7180,7 +7187,10 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     final radius = bounds.boundingSphereRadius;
     final center = bounds.center;
     _camera.setTarget(center);
+    // Also when there is only a 3D sketch yet: the first body must not take the view off it.
+    _hasFramedCamera = true;
     _lastAutoFramedTarget = center;
+    _lastAutoFramedGeometry = _followedBounds()?.center;
     _camera.nearClip = kDefaultNearClip;
     // On-device feedback: "Reset view" alone left the camera at a fixed
     // distance tuned only for the reference planes' own size, too close to
@@ -7273,17 +7283,31 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     if (!_hasFramedCamera) return;
     final lastAutoFramed = _lastAutoFramedTarget;
     if (lastAutoFramed == null) return;
-    // The same as Fit framed, or this would move the view off it again.
-    final bounds = _framingBounds();
-    if (bounds == null || bounds.boundingSphereRadius <= 0) return;
-    final radius = bounds.boundingSphereRadius, center = bounds.center;
-    final epsilon = math.max(radius, 1.0) * _autoFrameFollowRelativeEpsilon;
+    final bounds = _followedBounds();
+    if (bounds == null) return;
+    final center = bounds.center, was = _lastAutoFramedGeometry;
+    // The first body in a view that was framed for something else.
+    if (was == null) {
+      _lastAutoFramedGeometry = center;
+      return;
+    }
+    final epsilon = math.max(bounds.boundingSphereRadius, 1.0) * _autoFrameFollowRelativeEpsilon;
     if ((_camera.target - lastAutoFramed).length > epsilon) return; // user has panned away - never fight that
-    if ((center - lastAutoFramed).length <= epsilon) return; // geometry centre hasn't moved meaningfully
+    if ((center - was).length <= epsilon) return; // geometry centre hasn't moved meaningfully
     setState(() {
-      _camera.setTarget(center);
-      _lastAutoFramedTarget = center;
+      final target = lastAutoFramed + (center - was);
+      _camera.setTarget(target);
+      _lastAutoFramedTarget = target;
+      _lastAutoFramedGeometry = center;
     });
+  }
+
+  /// The bodies, or the placed components when those are larger.
+  MeshBounds? _followedBounds() {
+    final bodies = boundsOfBodies(widget.bodies), placed = _assemblyInstanceBounds(forFraming: true);
+    final bodyRadius = bodies?.boundingSphereRadius ?? 0, placedRadius = placed?.boundingSphereRadius ?? 0;
+    if (math.max(bodyRadius, placedRadius) <= 0) return null;
+    return placedRadius > bodyRadius ? placed : bodies;
   }
 
   // -----------------------------------------------------------------------

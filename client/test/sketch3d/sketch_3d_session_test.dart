@@ -78,6 +78,36 @@ void main() {
       });
     });
 
+    test('Cancel that fails still hears what became of the line on its way', () {
+      run((time, s) {
+        slow({'edit': json({'detail': {'type': 'invalid_step', 'reason': 'line_over_line', 'index': 1}}, 422), 'state': http.Response('', 503)});
+        _line(s, 1, 750);
+        _line(s, 0, 900);
+        s.cancel();
+        time.elapse(wait);
+        expect(s.drawing.state.lines, isEmpty, reason: 'the server refused it');
+        expect(s.drawing.waiting, 0);
+      });
+    });
+
+    test('a server that keeps failing on the sketch as it is here: its own is taken over, and drawing goes on', () {
+      run((time, s) {
+        _line(s, 1, 750);
+        _line(s, 0, 900);
+        time.elapse(wait);
+        server.before = (call) async => call == 'state' ? http.Response('', 500) : null;
+        s.undo();
+        time.elapse(wait);
+        _line(s, 2, 500);
+        time.elapse(wait);
+        expect(s.isInStep, isTrue);
+        expect(s.drawing.state.lines, hasLength(2));
+        _line(s, 2, 500);
+        time.elapse(wait);
+        expect(server.sketches['s1']!.state.lines, hasLength(3));
+      });
+    });
+
     test('an undo that does not arrive holds, also for the line drawn after it', () {
       for (final trouble in [http.Response('', 502), json({'detail': 'no'}, 422)]) {
         server.sketches['s1'] = FakeSketchServer();
@@ -166,6 +196,12 @@ void main() {
         expect(sketch, greaterThan(0));
         s.fitAll();
         expect(part, 1);
+        s.undo();
+        time.elapse(wait);
+        expect(s.drawing.state.lines, isEmpty);
+        expect(part, 2, reason: 'the view was on the line that is gone');
+        s.tap();
+        expect(part, 2);
       });
     });
   });

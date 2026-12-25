@@ -255,13 +255,26 @@ class Sketch3DSession extends ChangeNotifier {
   void _fit() {
     final p = _pointer;
     if (p == null) return;
-    // The view is on the part, and there is nothing else to see.
-    if (onPart && p.isBlank && !drawing.hasDigits) return;
     if (viewByHand && _isSeen(drawing.cursorPlace) && !drawing.hasDigits) return;
+    if (onPart && p.isBlank && !drawing.hasDigits) return _fitPart();
     final to = p.fit();
     if (to == null) return;
     viewByHand = false;
+    _goTo(to);
+  }
+
+  /// The view went to the sketch, and so off the part.
+  bool _leftPart = false;
+
+  void _goTo(ViewFit to) {
+    _leftPart = true;
     onFit?.call(to);
+  }
+
+  /// Back to the part when there is no sketch to see any more. Where it is already, the view is left alone.
+  void _fitPart() {
+    if (_leftPart) onFitPart?.call();
+    _leftPart = false;
   }
 
   bool _isSeen(Vector3 place) {
@@ -272,9 +285,12 @@ class Sketch3DSession extends ChangeNotifier {
   /// To see all of the sketch, or the part while there is none.
   void fitAll() {
     viewByHand = false;
-    if (onPart && (_pointer?.isBlank ?? false)) return onFitPart?.call();
+    if (onPart && (_pointer?.isBlank ?? false)) {
+      _leftPart = true;
+      return _fitPart();
+    }
     final to = _pointer?.fit(always: true);
-    if (to != null) onFit?.call(to);
+    if (to != null) _goTo(to);
   }
 
   // Undo and Redo.
@@ -374,6 +390,7 @@ class Sketch3DSession extends ChangeNotifier {
       try {
         final got = edit == null ? await api.putState(partId, featureId, drawing.settled) : await api.edit(partId, featureId, edit.steps);
         _calls.remove(call);
+        _errorsInARow = 0;
         if (edit == null) {
           _answer = got;
           drawing.replaced(got.state);
@@ -398,9 +415,15 @@ class Sketch3DSession extends ChangeNotifier {
 
   int _failures = 0;
 
-  /// The server will not take it, however often it is sent. Anything else may pass.
-  static bool _isRefusal(Object error) =>
-      error is ApiException && switch (error.statusCode) { 408 || 429 => false, final code? => code >= 400 && code < 500, null => false };
+  /// How often the server was there but could not take the whole sketch, since it last took anything.
+  int _errorsInARow = 0;
+
+  /// The server will not take it, however often it is sent. Another error may pass, but not when it comes twice.
+  bool _isRefusal(Object error) {
+    final code = error is ApiException ? error.statusCode : null;
+    if (code == null) return false;
+    return ++_errorsInARow > 1 || code >= 400 && code < 500 && code != 408 && code != 429;
+  }
 
   Future<void> _failed(DrawingEdit? edit, Object error) async {
     _failures++;

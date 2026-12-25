@@ -648,10 +648,11 @@ class Drawing {
     _follow();
   }
 
-  /// The server refused [edit]: back to before it, and everything after it goes too. Do not send those.
+  /// The server refused [edit]: back to before it, and everything after it goes too. Do not send those. What was sent before it stays, as in
+  /// [undo].
   void refused(DrawingEdit edit, String why) {
     if (!_waiting.contains(edit)) return;
-    _restore(edit.before);
+    undo(edit);
     note = why;
   }
 
