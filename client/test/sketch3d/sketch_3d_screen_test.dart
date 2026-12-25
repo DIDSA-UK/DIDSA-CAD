@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:didsa_cad_client/api/sketch_3d_api.dart';
 import 'package:didsa_cad_client/sketch3d/sketch_3d_preferences.dart';
 import 'package:didsa_cad_client/sketch3d/sketch_3d_screen.dart';
-import 'package:didsa_cad_client/sketch3d/sketch_3d_session.dart';
 import 'package:didsa_cad_client/sketch3d/sketch_3d_state.dart';
 import 'package:didsa_cad_client/viewport3d/part_viewport.dart';
 import 'package:flutter/gestures.dart';
@@ -391,13 +390,14 @@ void main() {
     expect(find.textContaining('that this sketch follows is gone'), findsOneWidget);
   });
 
-  testWidgets('the words never speak of Pull or Mirror, which are not there yet', (tester) async {
+  testWidgets('the words speak of Pull and Mirror when there is something to copy', (tester) async {
     final h = await open(tester);
     await run(h, [(x, '600'), (y, '300')]);
+    expect(h.shows('tool-pull'), isFalse);
     await h.press('done');
-    for (final mode in Sketch3DMode.values) {
-      await h.press('mode-${mode.name}');
-      expect('${h.says} ${h.keeps}', isNot(matches(RegExp('pull|mirror', caseSensitive: false))));
-    }
+    await h.towards(z);
+    expect(h.says, 'Pull or Mirror these, or move onto a point to draw more');
+    expect(h.shows('tool-pull'), isTrue);
+    expect(h.shows('tool-box'), isFalse);
   });
 }

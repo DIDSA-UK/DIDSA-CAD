@@ -35,6 +35,18 @@ Sketch3DStep pull(Iterable<String> lineIds, String axis, double distance, {int c
 Sketch3DStep mirror(Iterable<String> lineIds, String axis, {String? pointId, String? lineId}) =>
     {'op': 'mirror', 'line_ids': [...lineIds], 'axis': axis, if (pointId != null) 'point_id': pointId, if (lineId != null) 'line_id': lineId};
 
+/// A box frame from one of its bottom corners, [at]: [width] along X, [depth] along Z and [height] along Y, negative the other way. [feet]: with
+/// the four lines at the bottom.
+Sketch3DStep box(String at, {required double width, required double depth, required double height, bool feet = true}) =>
+    {'op': 'box', 'at': at, 'width': width, 'depth': depth, 'height': height, 'feet': feet};
+
+/// Evenly spaced points on a line: [parts] bays, or as many as it takes for none to be wider than [spacing].
+Sketch3DStep split(String lineId, {int? parts, double? spacing}) =>
+    {'op': 'split', 'line_id': lineId, if (parts != null) 'parts': parts, if (spacing != null) 'spacing': spacing};
+
+/// Rounds the corner at a point. Null takes the bend off.
+Sketch3DStep setBend(String pointId, double? radius) => {'op': 'set_bend', 'point_id': pointId, 'radius': radius};
+
 /// [state] after [steps], as long as they only add things that already fit, as a line that was just drawn does, or change or delete things. Null when a
 /// step needs the server, or something that is not there.
 Sketch3DState? withDrawn(Sketch3DState state, List<Sketch3DStep> steps) {
@@ -50,6 +62,8 @@ Sketch3DState? withDrawn(Sketch3DState state, List<Sketch3DStep> steps) {
         final l = Sketch3DLine.fromJson(s);
         if (!there([l.a, l.b])) return null;
         lines.add(l);
+        // Three lines meet there now.
+        bends.removeWhere((b) => b.pointId == l.a || b.pointId == l.b);
       case 'add_relation':
         final r = Sketch3DRelation.fromJson(s);
         if (!there(r.points, r.lines)) return null;
@@ -62,15 +76,24 @@ Sketch3DState? withDrawn(Sketch3DState state, List<Sketch3DStep> steps) {
         final at = lines.indexWhere((l) => l.id == s['id']);
         if (at < 0) return null;
         lines[at] = Sketch3DLine(lines[at].id, lines[at].a, lines[at].b, construction: s['construction'] as bool);
+      case 'set_bend':
+        final id = s['point_id'] as String, radius = s['radius'] as num?;
+        if (!there([id])) return null;
+        // In its place, as the server keeps it.
+        final at = bends.indexWhere((b) => b.pointId == id);
+        if (at >= 0) bends.removeAt(at);
+        if (radius != null) bends.insert(at < 0 ? bends.length : at, Sketch3DBend(id, radius.toDouble()));
       case 'delete':
         final gone = {...(s['ids'] as List).cast<String>()};
         points.removeWhere((p) => gone.contains(p.id));
         lines.removeWhere((l) {
           final goes = gone.contains(l.id) || gone.contains(l.a) || gone.contains(l.b);
-          if (goes) gone.add(l.id);
+          if (goes) {
+            gone.add(l.id);
+            bends.removeWhere((b) => b.pointId == l.a || b.pointId == l.b);
+          }
           return goes;
         });
-        bends.removeWhere((b) => gone.contains(b.pointId));
         relations.removeWhere((r) => [r.id, ...r.points, ...r.lines].any(gone.contains));
         sizes.removeWhere((z) => [z.id, ...z.points, ...z.lines].any(gone.contains));
       default:

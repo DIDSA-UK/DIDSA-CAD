@@ -2,13 +2,30 @@ import 'package:uuid/uuid.dart';
 import 'package:vector_math/vector_math_64.dart';
 
 import 'aim.dart';
+import 'bends.dart' as bends;
 import 'geometry.dart';
+import 'preview.dart';
 import 'proposal.dart';
 import 'sketch_3d_state.dart';
 import 'sketch_3d_steps.dart';
 import 'targets.dart';
 
-enum DrawTool { draw, pull, mirror }
+/// What a tap makes. All but [draw] are for one step, and then [draw] is back.
+enum DrawTool {
+  draw('Draw'),
+  pull('Pull', aims: true),
+  mirror('Mirror', aims: true),
+  box('Box frame'),
+  split('Split'),
+  bend('Bend');
+
+  const DrawTool(this.words, {this.aims = false});
+
+  final String words;
+
+  /// The cursor shows where it goes, along an axis. The others only want numbers.
+  final bool aims;
+}
 
 /// How the user points, for the words.
 enum Pointing {
@@ -24,7 +41,7 @@ enum Pointing {
 
 /// Everything about the drawing that Undo puts back.
 class DrawingSnapshot {
-  const DrawingSnapshot._(this.state, this._from, this._walked, this._run, this._firstId, this._loose, this.selection, this._last, this._onPicked, this._beforeRun);
+  const DrawingSnapshot._(this.state, this._from, this._walked, this._run, this._firstId, this._loose, this.selection, this._last, this._onPicked, this._beforeRun, this._picks);
 
   final Sketch3DState state;
   final DrawFrom? _from;
@@ -36,14 +53,15 @@ class DrawingSnapshot {
   final String _last;
   final bool _onPicked;
   final (String, bool) _beforeRun;
+  final int _picks;
 
   DrawingSnapshot _on(Sketch3DState state) =>
-      DrawingSnapshot._(state, _from, _walked, _run, _firstId, _loose, selection, _last, _onPicked, _beforeRun);
+      DrawingSnapshot._(state, _from, _walked, _run, _firstId, _loose, selection, _last, _onPicked, _beforeRun, _picks);
 }
 
 /// One call to `/edit`. It remembers what to go back to when it is refused or undone.
 class DrawingEdit {
-  DrawingEdit._(this.steps, this._before, {this.moved = const {}, this.guessed = false});
+  DrawingEdit._(this.steps, this._before, {this.moved = const {}, this.guessed = false, this.picks, this.preview = Preview.nothing});
 
   final List<Sketch3DStep> steps;
 
@@ -52,6 +70,12 @@ class DrawingEdit {
 
   /// The server may make something else of it than is shown.
   final bool guessed;
+
+  /// For one whose result is selected: which selection it was done with ([Drawing._picks]).
+  final int? picks;
+
+  /// What the server will make of it, to show until it has.
+  final Preview preview;
 
   /// Until the edits sent before this one are answered, their answers go in here too.
   DrawingSnapshot get before => _before;
@@ -84,9 +108,6 @@ class Drawing {
 
   Pointing pointing;
 
-  /// Whether the screen has buttons for Pull and Mirror: the words then mention them.
-  bool offersCopies = true;
-
   DrawTool _tool = DrawTool.draw;
   DrawTool get tool => _tool;
 
@@ -98,6 +119,7 @@ class Drawing {
 
   /// Where the next piece goes on from, or a pull starts. Null between runs.
   Vector3? get base => _tool == DrawTool.pull ? _pullBase : _from?.base;
+  Vector3? get _pullBase => _pullFrom == null ? null : _state.placeOf(_pullFrom!);
 
   /// Each walk since the last line, from where to where.
   List<(Vector3, Vector3)> get walked => List.unmodifiable(_walked);
@@ -111,7 +133,15 @@ class Drawing {
   Set<String> _loose = {};
 
   /// What is selected: lines and points, or else one relation or size. A finished run is selected.
-  Set<String> selection = {};
+  Set<String> get selection => _selection;
+  Set<String> _selection = {};
+  set selection(Set<String> to) {
+    _selection = to;
+    _picks++;
+  }
+
+  /// Changes with every new selection.
+  int _picks = 0;
 
   /// The lines Pull and Mirror work on.
   Set<String> get selectedLines => {for (final id in selection) if (_state.lineById(id) != null) id};
@@ -158,26 +188,49 @@ class Drawing {
   int get copies => _copies;
   bool _join = true;
   bool get join => _join;
-  Vector3? _pullBase;
+
+  /// The point a pull starts from.
+  String? _pullFrom;
+
+  /// The next digit begins the number of copies again.
+  bool _freshCopies = true;
+
+  /// Box frame: which way it goes from the start along X, Y and Z. Back into the view, as frames are drawn.
+  final List<int> _signs = [1, 1, -1];
+  List<int> get boxSigns => List.unmodifiable(_signs);
+  bool _feet = true;
+
+  /// Box frame: with the four lines at the bottom.
+  bool get feet => _feet;
 
   // Digits.
 
-  final List<String> _digits = ['', ''];
+  final List<String> _digits = ['', '', ''];
   int _field = 0;
-  int get field => hasTwoFields ? _field : 0;
+  int get field => fields > 1 ? _field : 0;
+
+  /// How many number boxes there are. Pull: the distance and the copies. Box frame: width, depth, height. Split: bays, or the widest they may be.
+  int get fields => switch (_tool) {
+        DrawTool.draw => hasTwoFields ? 2 : 1,
+        DrawTool.pull || DrawTool.split => 2,
+        DrawTool.mirror => 0,
+        DrawTool.box => 3,
+        DrawTool.bend => 1,
+      };
   bool _acrossUp = false;
 
   /// The first direction that was typed for, kept while the aim stays near it.
   Aim? _latched;
   Vector2? _latchedFrom;
 
-  /// The two number boxes: length and angle, or across and up. On the axes only the first.
-  List<String> get digits => List.unmodifiable(_digits);
+  /// The number boxes: length and angle, or across and up. On the axes only the first. A tool has its own ([fields]).
+  List<String> get digits => List.unmodifiable(_digits.take(_tool == DrawTool.box ? 3 : 2));
   bool get hasDigits => _digits.any((d) => d.isNotEmpty);
   bool get hasTwoFields => _tool == DrawTool.draw && _plane != null && !_measuresLine;
 
   /// Digits for a first point on a line are the distance from its nearer end, with a plane on too.
   bool get _measuresLine {
+    if (_tool != DrawTool.draw) return false;
     final at = _latched;
     if (at == null || _from != null || _plane == null || !hasDigits) return false;
     // Any length will do that no line is shorter than.
@@ -209,7 +262,120 @@ class Drawing {
         return proposePull(_state, at, _pullBase!, lock: _lock, typed: typed.length, snap: _snap, lines: selectedLines.length, part: part);
       case DrawTool.mirror:
         return proposeMirror(_state, at, selectedLines, lock: _lock);
+      case DrawTool.box || DrawTool.split || DrawTool.bend:
+        return null;
     }
+  }
+
+  /// What a tap makes besides one line: the copies [next] leads to, or what the numbers say.
+  Preview previewOf(Aimed? next) {
+    final key = (_state, _tool, selection, next, _digits.join(' '), _copies, _join, _feet, _signs.join(' '), startId);
+    if (_previewed?.$1 != key) _previewed = (key, _preview(next));
+    return _previewed!.$2;
+  }
+
+  (Object, Preview)? _previewed;
+
+  Preview _preview(Aimed? next) {
+    switch (_tool) {
+      case DrawTool.pull when next is Proposal:
+        return pulled(_state, selectedLines, next.end - _pullBase!, copies: _copies, join: _join);
+      case DrawTool.mirror when next is MirrorProposal:
+        return mirrored(_state, selectedLines, next.axis, next.at);
+      case DrawTool.box:
+        return boxed(_state, _from!.base, boxReach, feet: _feet);
+      case DrawTool.split:
+        final l = _state.lineById(selectedLines.single)!, bays = _bays;
+        return bays == null || bays > _mostBays ? Preview.nothing : splitInto(_state.placeOf(l.a)!, _state.placeOf(l.b)!, bays);
+      case DrawTool.bend:
+        final arc = _number(0) == null ? null : bends.roundCorner(_state, selection.single, _number(0)!)?.arc;
+        return arc == null || _whyNot(next) != null ? Preview.nothing : Preview(lines: [for (var i = 1; i < arc.length; i++) (arc[i - 1], arc[i])]);
+      default:
+        return Preview.nothing;
+    }
+  }
+
+  double? _number(int i) => _digits[i].isEmpty ? null : double.parse(_digits[i]);
+
+  /// Box frame: how far it goes along X, Y and Z. 0 for what is not typed yet.
+  Vector3 get boxReach => Vector3((_number(0) ?? 0) * _signs[0], (_number(2) ?? 0) * _signs[1], (_number(1) ?? 0) * _signs[2]);
+
+  /// Split: how many bays the numbers come to.
+  int? get _bays {
+    final l = _state.lineById(selectedLines.single)!, widest = _number(1);
+    if (widest != null) return widest <= samePlace ? null : baysFor(_state.placeOf(l.a)!.distanceTo(_state.placeOf(l.b)!), widest);
+    return _number(0)?.toInt();
+  }
+
+  static const int _mostBays = 200;
+
+  /// Why the tool can not do what [next] or the numbers say, or null.
+  String? _whyNot(Aimed? next) {
+    if (next is CannotAim) return next.words;
+    switch (_tool) {
+      case DrawTool.draw:
+        return null;
+      case DrawTool.pull || DrawTool.mirror:
+        if (next == null) return null;
+        final made = previewOf(next).lines.length;
+        if (_state.lines.length + made > mostLines) return 'That is more than $mostLines lines, the most a 3D sketch can have';
+        return made == 0 ? 'Nothing new there: the lines are there already' : null;
+      case DrawTool.box:
+        for (final (i, name) in boxNames.indexed) {
+          final v = _number(i);
+          if (v != null && v <= samePlace) return 'Type a ${name.toLowerCase()} more than 0';
+        }
+        return isTyped && previewOf(next).isEmpty ? 'Nothing new there: the lines are there already' : null;
+      case DrawTool.split:
+        if (!hasDigits) return null;
+        final bays = _bays;
+        if (bays == null) return 'Type a width more than 0';
+        if (bays > _mostBays) return 'That is more than $_mostBays bays';
+        if (bays > 1) return null;
+        return _digits[1].isEmpty ? 'Type 2 bays or more' : 'The whole line is no wider than that';
+      case DrawTool.bend:
+        final r = _number(0), most = bends.largestBend(_state, selection.single);
+        if (r == null || most == null) return null;
+        if (r <= samePlace) return 'Type a radius more than 0';
+        return r <= most * (1 + 1e-9) ? null : 'The lines are too short for that: ${plainNumber((most * 10 + 1e-6).floor() / 10)} mm at most';
+    }
+  }
+
+  static const List<String> boxNames = ['Width', 'Depth', 'Height'];
+
+  /// The numbers the tool wants are there, so a tap makes something.
+  bool get isTyped => _tool == DrawTool.box ? _digits.every((d) => d.isNotEmpty) : hasDigits;
+
+  /// Box frame: the first number that is missing, from the one being typed on. Null when all are there.
+  int? get _nextBox => [for (var i = 0; i < 3; i++) (_field + i) % 3].where((i) => _digits[i].isEmpty).firstOrNull;
+
+  /// What a tool that wants numbers says.
+  String _sayTool() {
+    if (!isTyped) {
+      return switch (_tool) {
+        DrawTool.box when _digits[_field].isEmpty => 'Type the ${boxNames[_field].toLowerCase()} of the frame',
+        DrawTool.box => 'Next: the ${boxNames[_nextBox!].toLowerCase()}',
+        DrawTool.split => 'Type how many bays, or how wide they may be',
+        _ => 'Type the radius of the bend',
+      };
+    }
+    String mm(double v) => plainNumber(v.abs(), 2);
+    switch (_tool) {
+      case DrawTool.box:
+        return 'box frame, ${[for (var i = 0; i < 3; i++) mm(_number(i)!)].join(' by ')}';
+      case DrawTool.split:
+        final l = _state.lineById(selectedLines.single)!, n = _bays!;
+        return 'split into $n bays of ${mm(_state.placeOf(l.a)!.distanceTo(_state.placeOf(l.b)!) / n)} mm';
+      default:
+        return 'bend with a radius of ${mm(_number(0)!)} mm';
+    }
+  }
+
+  /// How many lines a tap makes, for Pull, Mirror and Box frame.
+  String makes(Aimed? next) {
+    if (note.isNotEmpty || _tool == DrawTool.draw || _tool == DrawTool.bend || _whyNot(next) != null) return '';
+    final n = previewOf(next).lines.length;
+    return n == 0 || _tool == DrawTool.box && !isTyped ? '' : 'Will make ${n == 1 ? '1 line' : '$n lines'}';
   }
 
   /// What the view says: the last [note], or what the next tap does.
@@ -217,12 +383,13 @@ class Drawing {
 
   String sayOf(Aimed? next, Aim aim) {
     final click = pointing.click;
-    if (next is CannotAim) return next.words;
-    if (next is Proposal && next.free && selection.isNotEmpty && offersCopies) return 'Pull or Mirror these, or ${click.toLowerCase()} to start here';
+    if (_whyNot(next) case final why?) return why;
+    if (_tool != DrawTool.draw && !_tool.aims) return isTyped ? '$click: ${_sayTool()}' : _sayTool();
+    if (next is Proposal && next.free && selectedLines.isNotEmpty) return 'Pull or Mirror these, or ${click.toLowerCase()} to start here';
     if (next != null) return '$click: ${next.words}';
     if (_tool == DrawTool.mirror) return 'Move onto the point to mirror about';
     if (_tool == DrawTool.pull) return '${pointing.move} the way to pull';
-    if (_from == null) return selection.isNotEmpty && offersCopies ? 'Pull or Mirror these, or move onto a point to draw more' : 'Move onto a point or a line to start';
+    if (_from == null) return selectedLines.isNotEmpty ? 'Pull or Mirror these, or move onto a point to draw more' : 'Move onto a point or a line to start';
     if (_plane != null && isEdgeOn(_plane!, aim)) return edgeOn(_plane!);
     if (hasDigits) return 'Now move in a direction';
     return _canFinish ? '$click: finish here' : '${pointing.move} in a direction, then type a length';
@@ -266,13 +433,14 @@ class Drawing {
   void key(String k, Aim aim, {bool still = false}) {
     if (_tool == DrawTool.mirror) return;
     note = '';
+    if (_tool == DrawTool.pull && field == 1) return _typeCopies(k);
     final had = hasDigits;
     final box = field;
     var d = _digits[box];
     if (k == '<') {
       if (d.isNotEmpty) d = d.substring(0, d.length - 1);
     } else if (k == '.') {
-      if (d.contains('.') || d.length >= 7) return;
+      if (d.contains('.') || d.length >= 7 || _tool == DrawTool.split && box == 0) return;
       d = d.isEmpty ? '0.' : '$d.';
     } else if (k.length == 1 && '0123456789'.contains(k)) {
       if (d.length >= 7) return;
@@ -281,6 +449,9 @@ class Drawing {
       return;
     }
     _digits[box] = d;
+    // Bays, or how wide: not both.
+    if (_tool == DrawTool.split && d.isNotEmpty) _digits[1 - box] = '';
+    if (_tool != DrawTool.draw && !_tool.aims) return;
     if (!hasDigits) {
       _unlatch();
     } else if (!had && !still) {
@@ -290,13 +461,31 @@ class Drawing {
     }
   }
 
+  void _typeCopies(String k) {
+    final d = int.tryParse(k);
+    if (k == '<') {
+      _freshCopies = _copies < 10;
+      _copies = _freshCopies ? 1 : _copies ~/ 10;
+    } else if (d != null) {
+      final n = _freshCopies ? d : _copies * 10 + d;
+      if (n > mostCopies) {
+        note = '$mostCopies copies at most';
+      } else if (n > 0) {
+        _copies = n;
+        _freshCopies = false;
+      }
+    }
+  }
+
   void _unlatch() {
     _latched = null;
     _latchedFrom = null;
   }
 
   void setField(int i) {
-    if (hasTwoFields) _field = i;
+    if (i < 0 || i >= fields) return;
+    _field = i;
+    _freshCopies = true;
   }
 
   void swapFields() {
@@ -306,7 +495,7 @@ class Drawing {
 
   void _clear() {
     _other = false;
-    _digits.fillRange(0, 2, '');
+    _digits.fillRange(0, _digits.length, '');
     _field = 0;
     _unlatch();
   }
@@ -360,7 +549,10 @@ class Drawing {
 
   /// Tab: the plane that faces the user most, the other two, then the axes again. With digits typed it goes to the other box.
   void tab(Aim aim) {
-    if (_tool != DrawTool.draw) return;
+    if (_tool != DrawTool.draw) {
+      if (fields > 1) setField((_field + 1) % fields);
+      return;
+    }
     if (_plane != null && hasDigits) {
       if (hasTwoFields) _field = 1 - _field;
       return;
@@ -381,18 +573,32 @@ class Drawing {
   DrawingEdit? tap(Aim aim, {bool still = false}) {
     note = '';
     final next = proposal(aim, still: still);
-    if (next is CannotAim) {
-      note = next.words;
+    if (_whyNot(next) case final why?) {
+      note = why;
       return null;
     }
     switch (_tool) {
+      case DrawTool.box:
+        // The next number first.
+        if (_nextBox case final next?) {
+          setField(next);
+          return null;
+        }
+        return _makeBox();
+      case DrawTool.split || DrawTool.bend when !isTyped:
+        note = _sayTool();
+        return null;
+      case DrawTool.split:
+        return _copy(split(selectedLines.single, parts: _bays), 'Split into $_bays bays', next);
+      case DrawTool.bend:
+        return _setBend(_number(0), 'Bent');
       case DrawTool.mirror:
         if (next is! MirrorProposal) {
           note = 'Move onto a point to mirror about';
           return null;
         }
         cursorPlace = next.at;
-        return _copy(mirror(selectedLines, axisKeys[next.axis], pointId: next.pointId, lineId: next.lineId), 'Mirrored');
+        return _copy(mirror(selectedLines, axisKeys[next.axis], pointId: next.pointId, lineId: next.lineId), 'Mirrored', next);
       case DrawTool.pull:
         if (next is! Proposal) {
           note = moveFirst;
@@ -400,7 +606,7 @@ class Drawing {
         }
         cursorPlace = next.end;
         final k = next.axis!, distance = double.parse((next.end[k] - _pullBase![k]).toStringAsFixed(6));
-        return _copy(pull(selectedLines, axisKeys[k], distance, copies: _copies, join: _join), 'Pulled');
+        return _copy(pull(selectedLines, axisKeys[k], distance, copies: _copies, join: _join), 'Pulled', next);
       case DrawTool.draw:
     }
     if (_from == null) {
@@ -540,13 +746,69 @@ class Drawing {
 
   // Pull and Mirror.
 
+  /// Whether [tool] fits what is selected or, for a box frame, whether a run has a start and no line yet.
+  bool canStart(DrawTool tool) => switch (tool) {
+        DrawTool.draw => true,
+        DrawTool.pull || DrawTool.mirror => selectedLines.isNotEmpty,
+        DrawTool.box => _from != null && _run.isEmpty && !_from!.walked,
+        DrawTool.split => selection.length == 1 && selectedLines.length == 1,
+        DrawTool.bend => selection.length == 1 && bends.cornerLines(_state, selection.single) != null,
+      };
+
+  /// One of the tools that take numbers. Nothing when it does not fit.
+  void startNumbers(DrawTool tool) {
+    if (tool.aims || !canStart(tool)) return;
+    cancelTool();
+    note = '';
+    _tool = tool;
+    _signs.setAll(0, const [1, 1, -1]);
+    _feet = true;
+  }
+
+  /// The radius of the bend at the selected point, if it has one.
+  double? get bendThere => _tool == DrawTool.bend ? bends.bendRadius(_state, selection.single) : null;
+
+  /// Takes the bend off.
+  DrawingEdit? unbend() => bendThere == null ? null : _setBend(null, 'The corner is sharp again');
+
+  DrawingEdit _setBend(double? radius, String done) {
+    final before = _snapshot(), steps = [setBend(selection.single, radius)];
+    cancelTool();
+    _add(steps);
+    note = done;
+    return _edit(steps, before);
+  }
+
+  DrawingEdit _makeBox() {
+    final before = _snapshot(), at = _from!.startId, reach = boxReach, preview = previewOf(null);
+    final steps = [box(at, width: reach.x, depth: reach.z, height: reach.y, feet: _feet)];
+    cancelTool();
+    // The start stays: the frame stands on it.
+    steps.addAll(_finishRun(keep: at));
+    note = 'Box frame made';
+    selection = {};
+    return _edit(steps, before, picks: _picks, preview: preview);
+  }
+
+  /// Box frame: the other way along [axis].
+  void flipBox(int axis) {
+    note = '';
+    _signs[axis] = -_signs[axis];
+  }
+
+  void toggleFeet() {
+    note = '';
+    _feet = !_feet;
+  }
+
   /// Pull [selection], from its point nearest the user. Like [finish] it may give an edit to send.
   DrawingEdit? startPull(Aim aim) {
     if (selectedLines.isEmpty) return null;
-    final edit = _tool == DrawTool.draw ? finish() : null;
+    final edit = _endRun();
     _tool = DrawTool.pull;
     note = '';
     _copies = 1;
+    _freshCopies = true;
     _join = true;
     _lock = null;
     _clear();
@@ -554,11 +816,13 @@ class Drawing {
     for (final id in selection) {
       final l = _state.lineById(id);
       if (l == null) continue;
-      for (final p in [_state.placeOf(l.a)!, _state.placeOf(l.b)!]) {
-        if (near == null || p.dot(aim.direction) < near.dot(aim.direction) - 1e-9) near = p;
+      for (final end in [l.a, l.b]) {
+        final p = _state.placeOf(end)!;
+        if (near != null && p.dot(aim.direction) >= near.dot(aim.direction) - 1e-9) continue;
+        near = p;
+        _pullFrom = end;
       }
     }
-    _pullBase = near;
     if (near == null) {
       _tool = DrawTool.draw;
     } else {
@@ -570,8 +834,8 @@ class Drawing {
   /// Mirror [selection]. Like [finish] it may give an edit to send.
   DrawingEdit? startMirror() {
     if (selectedLines.isEmpty) return null;
-    final edit = _tool == DrawTool.draw ? finish() : null;
-    _pullBase = null;
+    final edit = _endRun();
+    _pullFrom = null;
     _tool = DrawTool.mirror;
     note = '';
     _lock = null;
@@ -579,23 +843,33 @@ class Drawing {
     return edit;
   }
 
+  /// Before Pull and Mirror. What is selected stays: it may be other lines than those of the run.
+  DrawingEdit? _endRun() {
+    if (_tool != DrawTool.draw) return null;
+    final chosen = selectedLines, edit = finish();
+    selection = chosen;
+    return edit;
+  }
+
   void cancelTool() {
     _tool = DrawTool.draw;
-    _pullBase = null;
+    _pullFrom = null;
     _lock = null;
     _clear();
   }
 
-  void setCopies(int n) => _copies = n.clamp(1, 20);
+  static const int mostCopies = 20;
+
+  void setCopies(int n) => _copies = n.clamp(1, mostCopies);
 
   void toggleJoin() => _join = !_join;
 
-  DrawingEdit _copy(Sketch3DStep step, String done) {
-    final before = _snapshot();
+  DrawingEdit _copy(Sketch3DStep step, String done, Aimed? next) {
+    final before = _snapshot(), preview = previewOf(next);
     // The plane stays where the user was drawing: it does not follow the copies to the back of the frame.
     cancelTool();
     note = done;
-    return _edit([step], before);
+    return _edit([step], before, picks: _picks, preview: preview);
   }
 
   // The server.
@@ -604,6 +878,9 @@ class Drawing {
 
   /// Edits sent and not answered yet.
   int get waiting => _waiting.length;
+
+  /// What the server is making just now.
+  Iterable<Preview> get making => [for (final e in _waiting) e.preview];
 
   bool isWaiting(DrawingEdit edit) => _waiting.contains(edit);
 
@@ -617,7 +894,7 @@ class Drawing {
   DrawingEdit change(List<Sketch3DStep> steps, {Map<String, Vector3> moved = const {}}) {
     final before = _snapshot();
     note = '';
-    final edit = _edit(steps, before, moved: moved, guessed: steps.any((s) => s['op'] != 'set_line'));
+    final edit = _edit(steps, before, moved: moved, guessed: steps.any((s) => s['op'] != 'set_line' && s['op'] != 'set_bend'));
     _state = _shown(_state, edit);
     _followPoints();
     return edit;
@@ -644,8 +921,8 @@ class Drawing {
 
   void _add(List<Sketch3DStep> steps) => _state = withDrawn(_state, steps)!;
 
-  DrawingEdit _edit(List<Sketch3DStep> steps, DrawingSnapshot before, {Map<String, Vector3> moved = const {}, bool guessed = false}) {
-    final edit = DrawingEdit._(steps, before, moved: moved, guessed: guessed);
+  DrawingEdit _edit(List<Sketch3DStep> steps, DrawingSnapshot before, {Map<String, Vector3> moved = const {}, bool guessed = false, int? picks, Preview preview = Preview.nothing}) {
+    final edit = DrawingEdit._(steps, before, moved: moved, guessed: guessed, picks: picks, preview: preview);
     _waiting.add(edit);
     return edit;
   }
@@ -657,8 +934,12 @@ class Drawing {
     _waiting.removeRange(0, _waiting.indexOf(edit) + 1);
     _putUnder(state);
     final op = edit.steps.first['op'];
-    if ((op == 'pull' || op == 'mirror') && _from == null) {
-      selection = {...selection, for (final id in made.values.expand((ids) => ids)) if (_state.lineById(id) != null) id};
+    // Not when the user has gone on to something else meanwhile.
+    if (edit.picks == _picks && _tool == DrawTool.draw) {
+      final now = made.values.expand((ids) => ids);
+      final lines = {for (final id in now) if (_state.lineById(id) != null) id}, points = {for (final id in now) if (_state.placeOf(id) != null) id};
+      // A split makes points only.
+      _selection = op == 'split' ? (points.isEmpty ? selection : points) : {...selection, ...lines};
     }
     _follow();
   }
@@ -703,9 +984,15 @@ class Drawing {
   }
 
   void _followPoints() {
-    selection = {for (final id in selection) if (_state.has(id)) id};
+    _selection = {for (final id in selection) if (_state.has(id)) id};
     _run = [for (final id in _run) if (_state.lineById(id) != null) id];
     if (_state.placeOf(_last) == null) _last = originId;
+    _followRun();
+    // What the tool works on may be gone.
+    if (_tool != DrawTool.draw && (!canStart(_tool) || _tool == DrawTool.pull && _pullBase == null)) cancelTool();
+  }
+
+  void _followRun() {
     final f = _from;
     if (f == null) return;
     final at = _state.placeOf(f.startId);
@@ -740,20 +1027,21 @@ class Drawing {
   }
 
   DrawingSnapshot _snapshot() =>
-      DrawingSnapshot._(_state, _from, [..._walked], [..._run], _firstId, {..._loose}, {...selection}, _last, _onPicked, _beforeRun);
+      DrawingSnapshot._(_state, _from, [..._walked], [..._run], _firstId, {..._loose}, {...selection}, _last, _onPicked, _beforeRun, _picks);
 
   /// The sketch and the run as they were.
   void _restore(DrawingSnapshot to) {
     _waiting.clear();
     _tool = DrawTool.draw;
-    _pullBase = null;
+    _pullFrom = null;
     _state = to.state;
     _from = to._from;
     _walked = [...to._walked];
     _run = [...to._run];
     _firstId = to._firstId;
     _loose = {...to._loose};
-    selection = {...to.selection};
+    _selection = {...to.selection};
+    _picks = to._picks;
     _last = to._last;
     _onPicked = to._onPicked;
     _beforeRun = to._beforeRun;

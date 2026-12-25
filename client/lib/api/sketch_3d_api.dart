@@ -44,9 +44,17 @@ class Sketch3DWarning {
         'cannot_solve' => 'Some sizes and relations no longer fit together',
         'bend_corner' => 'A bend is left out: exactly two lines must meet at its corner',
         'bend_too_short' => 'A bend is left out: a line at its corner is too short for the radius',
-        'bend_removed' => 'A bend was taken off: its corner is gone',
+        'bend_removed' => 'A bend was taken off: it is no corner of two lines any more',
         'relation_narrowed' => 'A relation now holds less, because a size already gives the rest',
         _ => 'The server has a remark about this sketch ($type)',
+      };
+
+  /// At its place in the drawing, for one with a [pointId].
+  String get shortWords => switch (type) {
+        'bend_corner' => 'No bend: not two lines',
+        'bend_too_short' => 'No bend: too short',
+        'bend_removed' => 'Bend taken off',
+        _ => '!',
       };
 }
 

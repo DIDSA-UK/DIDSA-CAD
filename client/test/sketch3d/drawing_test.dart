@@ -840,6 +840,11 @@ void main() {
     hear();
     h.tap();
     hear();
+    // About its own middle a line is its own copy.
+    h.swipeTo(Vector3.zero());
+    hear();
+    h.tap();
+    hear();
     h.pointer.startPull();
     hear();
     h.tap();
@@ -934,6 +939,7 @@ void main() {
       r'^Move onto a point to mirror about$',
       r'^Swipe the way to pull$',
       r'^(Pulled|Mirrored)$',
+      r'^Nothing new there: the lines are there already$',
       '^Tap: mirror along [XYZ] about $place\$',
       r'^Tap: pull (1 line|\d+ lines) along [XYZ](, level with a point)?$',
       '^Tap: start (at $place|on a flat face|at this place on the plane|\\d+ mm from the end of (a line|an edge))\$',

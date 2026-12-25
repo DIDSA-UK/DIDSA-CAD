@@ -6,8 +6,11 @@ import 'package:vector_math/vector_math_64.dart' show Vector3;
 
 import '../sketch/marquee_selection.dart' show kCrossingBoxColor;
 import '../viewport3d/triad.dart' show triadColorX, triadColorY, triadColorZ;
+import 'bends.dart';
+import 'drawing.dart' show DrawTool;
 import 'geometry.dart';
 import 'notes.dart';
+import 'preview.dart';
 import 'proposal.dart';
 import 'sketch_3d_session.dart';
 import 'sketch_3d_state.dart';
@@ -50,7 +53,7 @@ class Sketch3DPainter extends CustomPainter {
       _line(axisVector(k, -_far), axisVector(k, _far), axisColors[k].withValues(alpha: 0.5), 1, dash: (1.5, 5));
     }
     final drawing = session.drawing, drawingNow = session.mode == Sketch3DMode.draw;
-    if (drawingNow && drawing.plane != null) _sheet(drawing.plane!, drawing.planeAt);
+    if (drawingNow && drawing.tool == DrawTool.draw && drawing.plane != null) _sheet(drawing.plane!, drawing.planeAt);
     if (drawingNow && drawing.base != null) _rails(drawing.base!);
     _axisNames(drawingNow ? drawing.base ?? Vector3.zero() : Vector3.zero());
     for (final (a, b) in drawing.walked) {
@@ -58,14 +61,50 @@ class Sketch3DPainter extends CustomPainter {
     }
     _sketch(session.shown);
     _notes();
+    drawing.making.forEach(_preview);
     if (drawingNow) {
-      if (session.look.proposal case final Proposal next) _next(next);
-      _cursor();
+      _preview(session.look.preview);
+      switch (session.look.proposal) {
+        case final Proposal next:
+          _next(next);
+        case final MirrorProposal next:
+          if (_at(next.at) case final at?) _ring(at);
+        default:
+          if (drawing.tool == DrawTool.box) _boxSizes(drawing.base!, drawing.boxReach);
+      }
+      if (drawing.tool == DrawTool.draw || drawing.tool.aims) _cursor();
     } else if (session.mode == Sketch3DMode.select) {
       _cursor();
       _box();
     }
   }
+
+  /// What a tool will make, or the server is making.
+  void _preview(Preview made) {
+    for (final (a, b) in made.lines) {
+      final k = axisOf(b - a);
+      _line(a, b, k == null ? ink : axisColors[k], 2.5, dash: (8, 5));
+    }
+    for (final p in made.points) {
+      if (_at(p) case final at?) _canvas.drawCircle(at, 5, Paint()..color = _selected);
+    }
+  }
+
+  /// The numbers of a box frame, on the lines from its start.
+  void _boxSizes(Vector3 from, Vector3 reach) {
+    for (var k = 0; k < 3; k++) {
+      if (reach[k] == 0) continue;
+      if (_at(from + axisVector(k, reach[k] / 2)) case final at?) _label('${plainNumber(reach[k].abs(), 2)} mm', at, axisColors[k]);
+    }
+  }
+
+  void _ring(Offset at) => _canvas.drawCircle(
+      at,
+      11,
+      Paint()
+        ..color = const Color(0xFFFF8F00)
+        ..strokeWidth = 2
+        ..style = PaintingStyle.stroke);
 
   /// The box a mouse draws to select in.
   void _box() {
@@ -130,6 +169,34 @@ class Sketch3DPainter extends CustomPainter {
     _canvas.drawPoints(PointMode.lines, marks, paint);
   }
 
+  /// A line, or one with part of a bend at an end.
+  void _curve(List<Vector3> places, Color color, double width, {(double, double)? dash}) {
+    final at = [for (final p in places) _at(p)];
+    if (places.length > 2 && dash == null && !at.contains(null)) {
+      // In one go: where pieces of a pale line lie over each other it would be darker.
+      _canvas.drawPath(
+          Path()..addPolygon([for (final p in at) p!], false),
+          Paint()
+            ..color = color
+            ..strokeWidth = width
+            ..strokeCap = StrokeCap.round
+            ..strokeJoin = StrokeJoin.round
+            ..style = PaintingStyle.stroke);
+      return;
+    }
+    for (var i = 1; i < places.length; i++) {
+      _line(places[i - 1], places[i], color, width, dash: dash);
+    }
+  }
+
+  /// The radius of a bend, inside it. None where it is too small.
+  void _radius(RoundCorner c) {
+    final on = _at(c.middle), centre = _at(c.centre), from = _at(c.arc.first), to = _at(c.arc.last);
+    if (on == null || centre == null || from == null || to == null || (to - from).distance < 14) return;
+    final way = centre - on, scale = session.noteScale;
+    _words('R ${plainNumber(c.radius, 2)}', on + (way.distance < 1 ? Offset.zero : way / way.distance * 18 * scale), null, scale);
+  }
+
   /// Faint lines on the ground (Y is up), to see depth by.
   void _ground() {
     final step = niceStep(48 * _view.mmPerPixel), faint = ink.withValues(alpha: 0.09);
@@ -160,7 +227,7 @@ class Sketch3DPainter extends CustomPainter {
   }
 
   void _rails(Vector3 base) {
-    final plane = session.drawing.plane;
+    final plane = session.drawing.tool == DrawTool.draw ? session.drawing.plane : null;
     if (plane != null) {
       for (final way in [plane.across, plane.up]) {
         final k = axisOf(way, 1e-6);
@@ -188,9 +255,7 @@ class Sketch3DPainter extends CustomPainter {
   }
 
   void _sketch(Sketch3DState state) {
-    // While drawing, what is selected is only for Pull and Mirror.
-    final shown = session.mode == Sketch3DMode.select || session.drawing.offersCopies;
-    final chosen = shown ? session.drawing.selection : const <String>{}, pointed = session.pointed, blamed = session.blamed;
+    final chosen = session.drawing.selection, pointed = session.pointed, blamed = session.blamed;
     // A relation or a size shows what it is about.
     final about = <String>{}, wrong = <String>{};
     for (final (ids, on) in [({...chosen, if (pointed != null) pointed}, about), (blamed, wrong)]) {
@@ -203,17 +268,26 @@ class Sketch3DPainter extends CustomPainter {
         }
       }
     }
+    final corners = roundCorners(state), bent = bentLines(state, corners);
+    for (final c in corners) {
+      // Where the lines would meet: the point is still there, to select and to measure from.
+      final corner = state.placeOf(c.pointId)!;
+      for (final end in [c.arc.first, c.arc.last]) {
+        _line(corner, end, ink.withValues(alpha: 0.35), 1, dash: (3, 4));
+      }
+    }
     for (final l in state.lines) {
       final a = state.placeOf(l.a), b = state.placeOf(l.b);
       if (a == null || b == null) continue;
       final k = axisOf(b - a), dash = l.construction ? (8.0, 6.0) : null;
       if (chosen.contains(l.id) || l.id == pointed) {
-        _line(a, b, _selected.withValues(alpha: chosen.contains(l.id) ? 0.6 : 0.35), 9);
+        _curve(bent[l.id] ?? [a, b], _selected.withValues(alpha: chosen.contains(l.id) ? 0.6 : 0.35), 9);
       } else if (wrong.contains(l.id) || about.contains(l.id)) {
-        _line(a, b, (wrong.contains(l.id) ? _wrong : _selected).withValues(alpha: 0.35), 9);
+        _curve(bent[l.id] ?? [a, b], (wrong.contains(l.id) ? _wrong : _selected).withValues(alpha: 0.35), 9);
       }
-      _line(a, b, k == null ? ink : axisColors[k], l.construction ? 1.5 : 3, dash: dash);
+      _curve(bent[l.id] ?? [a, b], k == null ? ink : axisColors[k], l.construction ? 1.5 : 3, dash: dash);
     }
+    corners.forEach(_radius);
     final free = session.answer.freePointIds.toSet(), known = {for (final p in session.answer.state.points) p.id};
     void ring(String id, Offset at) {
       final strong = chosen.contains(id) || id == session.dragged, on = strong || id == pointed;
@@ -227,6 +301,18 @@ class Sketch3DPainter extends CustomPainter {
       ring(p.id, at);
       // One the server has not answered about yet counts as free.
       _canvas.drawCircle(at, 4.5, Paint()..color = known.contains(p.id) && !free.contains(p.id) ? _held : ink);
+    }
+    for (final w in session.answer.warnings) {
+      final place = w.pointId == null ? null : state.placeOf(w.pointId!), at = place == null ? null : _at(place);
+      if (at == null) continue;
+      _canvas.drawCircle(
+          at,
+          11,
+          Paint()
+            ..color = _wrong
+            ..strokeWidth = 2
+            ..style = PaintingStyle.stroke);
+      _words(w.shortWords, at + const Offset(0, -20), _wrong, session.noteScale);
     }
     if (_at(Vector3.zero()) case final at?) {
       ring(originId, at);
@@ -351,19 +437,14 @@ class Sketch3DPainter extends CustomPainter {
     for (final p in rings) {
       final at = _at(p);
       if (at == null) continue;
-      _canvas.drawCircle(
-          at,
-          11,
-          Paint()
-            ..color = const Color(0xFFFF8F00)
-            ..strokeWidth = 2
-            ..style = PaintingStyle.stroke);
+      _ring(at);
       if (p != next.end) _line(p, next.end, const Color(0xFFFF8F00).withValues(alpha: 0.7), 1, dash: (3, 4));
     }
   }
 
   String _measure(Proposal next) {
     final drawing = session.drawing, across = next.across, up = next.up;
+    if (drawing.tool == DrawTool.pull) return '${plainNumber(next.length, 2)} mm${drawing.copies > 1 ? ' × ${drawing.copies}' : ''}';
     if (drawing.plane == null || across == null || up == null) return '${plainNumber(next.length, 2)} mm';
     if (drawing.acrossUp) return '${plainNumber(across.abs(), 2)} across, ${plainNumber(up.abs(), 2)} up';
     final angle = next.angle;
@@ -390,8 +471,8 @@ class Sketch3DPainter extends CustomPainter {
         textDirection: TextDirection.ltr,
       )..layout();
 
-  void _words(String words, Offset middle, [Color? color]) {
-    final text = _text(words, color ?? ink.withValues(alpha: 0.7), 12);
+  void _words(String words, Offset middle, [Color? color, double scale = 1]) {
+    final text = _text(words, color ?? ink.withValues(alpha: 0.7), 12 * scale);
     text.paint(_canvas, middle - Offset(text.width / 2, text.height / 2));
     text.dispose();
   }
