@@ -163,6 +163,9 @@ class Sketch3DSize {
   /// Where the label is drawn. The server only keeps it.
   final Object? label;
 
+  Sketch3DSize withValue(double to) =>
+      Sketch3DSize(id: id, kind: kind, points: points, lines: lines, axis: axis, plane: plane, part: part, value: to, label: label);
+
   Sketch3DSize named(String id, String Function(String) name) => Sketch3DSize(
       id: id,
       kind: kind,

@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:didsa_cad_client/api/sketch_3d_api.dart';
 import 'package:didsa_cad_client/sketch3d/sketch_3d_preferences.dart';
 import 'package:didsa_cad_client/sketch3d/sketch_3d_session.dart';
 import 'package:didsa_cad_client/sketch3d/sketch_3d_state.dart';
+import 'package:didsa_cad_client/sketch3d/sketch_3d_steps.dart';
 import 'package:didsa_cad_client/viewport3d/part_viewport.dart';
 import 'package:flutter/foundation.dart' show ValueKey;
 import 'package:flutter/services.dart';
@@ -254,6 +257,121 @@ void main() {
     for (final p in there().places) {
       expect(bar.contains(h.at(p.value)), isFalse, reason: p.key);
     }
+  });
+
+  testWidgets('Backspace takes off a digit, and Delete the size', (tester) async {
+    final h = await open(tester, size: deskSize);
+    await h.mouseTo(onBeam);
+    await h.click();
+    await h.typeKeys('75');
+    await h.strike(LogicalKeyboardKey.backspace);
+    expect(h.session.sizing!.digits, '7');
+    await h.strike(LogicalKeyboardKey.backspace);
+    await h.strike(LogicalKeyboardKey.backspace);
+    expect(server.calls, isEmpty);
+    expect(h.drawing.selection, {'beam'});
+    await h.strike(LogicalKeyboardKey.delete);
+    await h.answered();
+    expect(there().sizeById('span'), isNull);
+    expect(there().lines, hasLength(3));
+  });
+
+  testWidgets('a finger that shakes a little still taps what it is on', (tester) async {
+    final h = await open(tester);
+    final finger = await tester.startGesture(h.at(onBeam));
+    await finger.moveBy(const Offset(2, 1));
+    await finger.moveBy(const Offset(-1, 1));
+    await finger.up();
+    await h.settle();
+    expect(h.drawing.selection, {'beam'});
+  });
+
+  testWidgets('by way of Turn too, Select starts with nothing, but keeps its own selection', (tester) async {
+    final h = await open(tester);
+    await h.press('mode-draw');
+    h.drawing.selection = {'left', 'beam'};
+    await h.press('mode-turn');
+    await h.press('mode-select');
+    expect(h.drawing.selection, isEmpty);
+    await h.tapOn(onBeam);
+    await h.press('mode-turn');
+    await h.press('mode-select');
+    expect(h.drawing.selection, {'beam'});
+  });
+
+  testWidgets('while the server is slow: the point goes from under the finger', (tester) async {
+    final gate = Completer<void>();
+    final h = await open(tester);
+    h.session.choose('right');
+    await h.settle();
+    server.before = (_) async {
+      await gate.future;
+      server.before = null;
+      // It takes the loose end with the line, which the app does not know yet.
+      server.sketches['s1']!.edit([delete(['d'])]);
+      return json(server.feature('s1'));
+    };
+    await h.press('delete');
+    expect(h.drawing.state.placeOf('d'), isNotNull);
+    final finger = await tester.startGesture(h.at(Vector3(600, 0, 0)));
+    await finger.moveBy(const Offset(20, 0));
+    await tester.pump();
+    gate.complete();
+    await h.answered();
+    expect(h.drawing.state.placeOf('d'), isNull);
+    await finger.moveBy(const Offset(20, 0));
+    await finger.up();
+    await h.answered();
+    expect(tester.takeException(), isNull);
+    expect(h.session.notice, isEmpty);
+    expect(server.calls, ['edit']);
+  });
+
+  testWidgets('while the server is slow: a refusal leaves the selection, and Set keeps what is there by then', (tester) async {
+    Completer<void> gate = Completer();
+    final h = await open(tester);
+    server.before = (_) async {
+      await gate.future;
+      server.before = null;
+      return json({'detail': {'type': 'cannot_solve', 'index': 0, 'blamed': <String>[]}}, 422);
+    };
+    await h.tapOn(onBeam);
+    await h.type('750');
+    await h.press('size-set');
+    await h.press('select-none');
+    h.session.choose('right');
+    gate.complete();
+    await h.answered();
+    expect(h.session.notice, isNotEmpty);
+    expect(h.drawing.selection, {'right'});
+
+    gate = Completer();
+    server.before = (_) async {
+      await gate.future;
+      server.before = null;
+      return null;
+    };
+    await h.press('select-none');
+    h.session.choose('beam');
+    await h.settle();
+    await h.type('750');
+    await h.press('size-set');
+    await h.press('select-none');
+    h.session
+      ..choose('left')
+      ..choose('d');
+    final to = h.session.sizesToAdd.single;
+    expect(to.value, closeTo(600, 1e-6));
+    h.session
+      ..startSize(to)
+      ..setSizing();
+    gate.complete();
+    await h.answered();
+    // Only now it was sent, with what it is since the answer. The server knew that already.
+    await h.answered();
+    expect(server.steps.last['kind'], 'to_line');
+    expect(server.steps.last['value'], closeTo(750, 1e-3));
+    expect(h.session.notice, 'The sketch already fixes that: Distance to a line, 750 mm');
   });
 
   testWidgets('a size of 0 offers the relation that means the same', (tester) async {

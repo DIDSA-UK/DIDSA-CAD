@@ -18536,7 +18536,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final switches = await Sketch3DPreferences.load();
     if (!mounted) return Sketch3DLeft.cancelled;
     final feature = _featureById(sketch.id);
-    final source = feature == null ? null : SketchReferenceSource(bodies: _visibleBodies, otherSketchGeometries: _otherSketchGeometriesFor(feature));
+    final source = SketchReferenceSource(bodies: _visibleBodies, otherSketchGeometries: feature == null ? const {} : _otherSketchGeometriesFor(feature));
     _sketchSource = source;
     _sketchSourceFeature = feature;
     try {
@@ -18558,7 +18558,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     } finally {
       _sketchSource = null;
       _sketchSourceFeature = null;
-      source?.dispose();
+      source.dispose();
     }
   }
 

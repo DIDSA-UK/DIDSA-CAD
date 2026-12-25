@@ -216,7 +216,7 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
       CadShortcut.confirm: draw ? session.tap : (sizing ? session.setSizing : null),
       CadShortcut.undo: session.undo,
       CadShortcut.redo: session.redo,
-      CadShortcut.delete: select && !(sizing && session.sizing!.isNew) ? session.deleteSelection : null,
+      CadShortcut.delete: select && !(sizing && session.sizing!.isNew) ? _delete : null,
       CadShortcut.selectAll: select ? session.selectAll : null,
       CadShortcut.zoomToFit: session.fitAll,
       CadShortcut.sketch3DWalk: draw ? session.walk : null,
@@ -358,6 +358,12 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
 
   /// No key is for a button here: Enter draws, and Tab changes the plane. The feature tree has text to type in.
   static Widget _keyless(Widget child) => ExcludeFocus(child: child);
+
+  /// While a size is open, Backspace takes off a digit. The shortcuts hear it too.
+  void _delete() {
+    if (session.sizing != null && HardwareKeyboard.instance.isLogicalKeyPressed(LogicalKeyboardKey.backspace)) return;
+    session.deleteSelection();
+  }
 
   void _toggleTree() => setState(() => _treeOpen = !_treeOpen);
 

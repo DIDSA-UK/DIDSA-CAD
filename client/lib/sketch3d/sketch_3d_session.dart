@@ -38,7 +38,8 @@ class _Did {
 class Sizing {
   Sizing(this.size, {required this.isNew});
 
-  final Sketch3DSize size;
+  /// As it is now: the server's answer may change it while it is typed.
+  Sketch3DSize size;
   final bool isNew;
   String digits = '';
 }
@@ -119,10 +120,15 @@ class Sketch3DSession extends ChangeNotifier {
   }
 
   Sketch3DMode _mode = Sketch3DMode.draw;
+
+  /// What is selected comes from drawing, not from Select.
+  bool _runSelected = true;
+
   Sketch3DMode get mode => _mode;
   set mode(Sketch3DMode to) {
     // Drawing leaves its run selected, for Pull and Mirror. A tap in Select would take a line off that.
-    if (_mode == Sketch3DMode.draw && to == Sketch3DMode.select) drawing.selection = {};
+    if (to == Sketch3DMode.select && _runSelected) drawing.selection = {};
+    _runSelected = to == Sketch3DMode.draw || _runSelected && to == Sketch3DMode.turn;
     _mode = to;
     _letGo();
     _sizing = null;
@@ -178,7 +184,15 @@ class Sketch3DSession extends ChangeNotifier {
   void _changed() {
     _looked = null;
     _notes = null;
-    if (_sizing case final z? when !_isThere(z)) _sizing = null;
+    if (_sizing case final z?) {
+      if (!_isThere(z)) {
+        _sizing = null;
+      } else {
+        z.size = z.isNew ? z.size.withValue(measured(drawing.state, z.size) ?? z.size.value) : drawing.state.sizeById(z.size.id)!;
+      }
+    }
+    // The server, or Delete, may have taken the point away under the finger.
+    if (dragged ?? _grabbed case final id? when drawing.state.placeOf(id) == null) _letGo();
     if (!_disposed) notifyListeners();
   }
 
@@ -242,8 +256,12 @@ class Sketch3DSession extends ChangeNotifier {
   /// [at]: where the finger is now. The cursor goes slower than that.
   void swiped(double dx, double dy, [Vector2? at]) {
     if (_grabbed != null && at != null) return _dragTo(at);
+    if (mode == Sketch3DMode.select) {
+      // A finger is never quite still in a tap.
+      if (!_aimedByFinger && at != null && _pressed != null && _pressed!.distanceTo(at) <= _tapSlop) return;
+      _aimedByFinger = true;
+    }
     _pointer?.swipe(dx, dy);
-    if (mode == Sketch3DMode.select) _aimedByFinger = true;
     _pointerMoved();
   }
 
@@ -592,6 +610,13 @@ class Sketch3DSession extends ChangeNotifier {
     final z = _sizing;
     if (z == null) return;
     if (z.digits.isEmpty && !z.isNew) return cancelSize();
+    if (z.digits.isEmpty && drawing.isGuessed) {
+      // "As it is" is known when the server has answered.
+      unawaited(settled.then((_) {
+        if (!_disposed && identical(_sizing, z)) setSizing();
+      }));
+      return;
+    }
     var value = z.size.value;
     if (z.digits.isNotEmpty) {
       value = double.parse(z.digits);
@@ -918,7 +943,10 @@ class Sketch3DSession extends ChangeNotifier {
   /// Whether [edit] was still there to take back, with all that came after it.
   bool _takeBack(DrawingEdit edit) {
     if (!drawing.isWaiting(edit)) return false;
+    final chosen = drawing.selection;
     drawing.refused(edit, '');
+    // What the user picked while it was on its way stays picked.
+    if (mode == Sketch3DMode.select) drawing.selection = {for (final id in chosen) if (drawing.state.has(id)) id};
     _forgetTakenBack();
     final at = _done.indexWhere((d) => d.edit == edit);
     if (at >= 0) _done.removeRange(at, _done.length);

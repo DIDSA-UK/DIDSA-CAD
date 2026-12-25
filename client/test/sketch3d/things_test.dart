@@ -47,6 +47,19 @@ void main() {
     expect(offeredSizes(skew, ['gone']), isEmpty);
   });
 
+  test('the middle of a mirror is only held along its axis', () {
+    final s = Sketch3DState(points: [
+      Sketch3DPoint('a', Vector3(0, 400, 0)),
+      Sketch3DPoint('b', Vector3(600, 400, 0)),
+      Sketch3DPoint('m', Vector3(300, 0, 0)),
+    ], relations: const [
+      Sketch3DRelation(id: 'r', kind: 'mirror', points: ['a', 'b', 'm'], axes: 'x'),
+    ]);
+    expect(relations(s, ['a', 'm']), contains('Same Y'));
+    expect(sizes(s, ['a', 'm']), contains('Distance along Y, 400 mm'));
+    expect(relations(s, ['a', 'b']), isNot(contains('Same Y')));
+  });
+
   test('two parallel lines get the distance between them', () {
     final s = _loose([(Vector3(0, 0, 0), Vector3(300, 0, 0)), (Vector3(50, 80, 0), Vector3(350, 80, 0))]);
     expect(sizes(s, ['l0', 'l1']), ['Distance to a line, 80 mm']);

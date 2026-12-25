@@ -20,6 +20,9 @@ class FakeSketchHttp {
   /// The warnings of every answer.
   List<Map<String, dynamic>> warnings = [];
 
+  /// Every step of every `edit`.
+  final List<Sketch3DStep> steps = [];
+
   /// The fake itself went wrong.
   String? broken;
 
@@ -60,6 +63,7 @@ class FakeSketchHttp {
     if (sketch == null) return json({'detail': 'Unknown feature'}, 404);
     if (what == null) return await before?.call('get') ?? json(feature(id));
     calls.add(what);
+    if (what == 'edit') steps.addAll((body['steps'] as List).cast());
     if (await before?.call(what) case final instead?) return instead;
     if (what == 'state') {
       sketch.state = Sketch3DState.fromJson(body['state'] as Map<String, dynamic>);

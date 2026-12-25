@@ -27,7 +27,6 @@ class FixedCoordinates {
               continue;
             }
             _share(k, r.points[0], r.points[1]);
-            _share(k, r.points[0], r.points[2]);
           }
         case 'pinned' || 'follow' when r.points.length == 1:
           for (var k = 0; k < 3; k++) {
