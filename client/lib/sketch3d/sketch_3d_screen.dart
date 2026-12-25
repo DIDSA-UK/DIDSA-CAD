@@ -69,10 +69,13 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
     api: widget.api,
     partId: widget.partId,
     opened: widget.opened,
+    onPart: widget.bodies.isNotEmpty,
     snap: widget.snap,
     infer: widget.infer,
     newId: widget.newId,
-  )..onFit = _goTo;
+  )
+    ..onFit = _goTo
+    ..onFitPart = () => _viewport.currentState?.zoomToFit();
 
   @override
   void didChangeDependencies() {
@@ -223,7 +226,7 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
 
   Future<void> _cancel() async {
     if (_leaving) return;
-    if (session.canUndo && !await _ask('Put the sketch back?', 'Everything you did since you opened it is lost.', yes: 'Put it back', no: 'Go on drawing')) return;
+    if (session.isChanged && !await _ask('Put the sketch back?', 'Everything you did since you opened it is lost.', yes: 'Put it back', no: 'Go on drawing')) return;
     if (!mounted) return;
     setState(() => _leaving = true);
     final done = await session.cancel();

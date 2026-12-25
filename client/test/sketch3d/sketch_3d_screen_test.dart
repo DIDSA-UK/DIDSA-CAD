@@ -147,6 +147,23 @@ void main() {
     expect(h.session.view!.mmPerPixel, closeTo(was, was * 0.01));
   });
 
+  testWidgets('a second finger after a swipe does not make the view jump', (tester) async {
+    final h = await open(tester);
+    final middle = tester.getCenter(find.byType(PartViewport)), was = h.session.view!;
+    final a = await tester.startGesture(middle - const Offset(100, 0), pointer: 7);
+    for (var i = 0; i < 10; i++) {
+      await a.moveBy(const Offset(15, 0));
+    }
+    final b = await tester.startGesture(middle + const Offset(110, 0), pointer: 8);
+    await a.moveBy(const Offset(1, 0));
+    await tester.pump();
+    expect(h.session.view!.mmPerPixel, closeTo(was.mmPerPixel, was.mmPerPixel * 0.05));
+    expect(h.session.view!.middle.distanceTo(was.middle), lessThan(10 * was.mmPerPixel));
+    await a.up();
+    await b.up();
+    await h.settle();
+  });
+
   testWidgets('Turn turns with one finger and draws nothing', (tester) async {
     final h = await open(tester);
     await h.press('mode-turn');
@@ -160,8 +177,8 @@ void main() {
 
   testWidgets('a line is there before the server answers, and taps wait their turn', (tester) async {
     final gate = Completer<void>();
-    server.before = (_) async {
-      await gate.future;
+    server.before = (call) async {
+      if (call != 'get') await gate.future;
       return null;
     };
     final h = await open(tester);
@@ -274,7 +291,7 @@ void main() {
   });
 
   testWidgets('Undo and Redo faster than the server', (tester) async {
-    server.before = (_) => Future.delayed(const Duration(seconds: 1), () => null);
+    server.before = (call) => call == 'get' ? Future.value() : Future.delayed(const Duration(seconds: 1), () => null);
     final h = await open(tester);
     await run(h, [(x, '600'), (y, '300')]);
     for (final key in ['undo', 'undo', 'redo', 'redo']) {

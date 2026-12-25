@@ -5565,6 +5565,8 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       if (event.kind == PointerDeviceKind.mouse) {
         space.mouseAt(event.localPosition.dx, event.localPosition.dy);
       } else if (_activeTouches.length < 2) {
+        // Where a second finger's pinch starts from.
+        _activeTouches[event.pointer] = event.localPosition;
         final by = event.delta * _cursorDragSensitivity;
         space.swiped(by.dx, by.dy);
       } else {
@@ -7271,13 +7273,10 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     if (!_hasFramedCamera) return;
     final lastAutoFramed = _lastAutoFramedTarget;
     if (lastAutoFramed == null) return;
-    final bodyBounds = boundsOfBodies(widget.bodies);
-    final assemblyBounds = _assemblyInstanceBounds(forFraming: true);
-    final bodyRadius = bodyBounds?.boundingSphereRadius ?? 0;
-    final assemblyRadius = assemblyBounds?.boundingSphereRadius ?? 0;
-    final radius = math.max(bodyRadius, assemblyRadius);
-    if (radius <= 0) return;
-    final center = assemblyRadius > bodyRadius ? assemblyBounds!.center : bodyBounds!.center;
+    // The same as Fit framed, or this would move the view off it again.
+    final bounds = _framingBounds();
+    if (bounds == null || bounds.boundingSphereRadius <= 0) return;
+    final radius = bounds.boundingSphereRadius, center = bounds.center;
     final epsilon = math.max(radius, 1.0) * _autoFrameFollowRelativeEpsilon;
     if ((_camera.target - lastAutoFramed).length > epsilon) return; // user has panned away - never fight that
     if ((center - lastAutoFramed).length <= epsilon) return; // geometry centre hasn't moved meaningfully

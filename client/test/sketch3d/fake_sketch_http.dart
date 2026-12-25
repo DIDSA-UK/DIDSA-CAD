@@ -20,7 +20,7 @@ class FakeSketchHttp {
   /// The warnings of every answer.
   List<Map<String, dynamic>> warnings = [];
 
-  /// Answers the next edits in place of the server: null does as usual.
+  /// Answers `edit`, `state` and `get` in place of the server: null does as usual.
   Future<http.Response?> Function(String call)? before;
 
   FakeSketchServer add([Sketch3DState? state]) => sketches['s${++_made}'] = FakeSketchServer(state);
@@ -55,7 +55,7 @@ class FakeSketchHttp {
     }
     final sketch = sketches[id];
     if (sketch == null) return json({'detail': 'Unknown feature'}, 404);
-    if (what == null) return json(feature(id));
+    if (what == null) return await before?.call('get') ?? json(feature(id));
     calls.add(what);
     if (await before?.call(what) case final instead?) return instead;
     if (what == 'state') {

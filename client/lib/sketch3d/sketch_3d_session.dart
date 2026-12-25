@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:vector_math/vector_math_64.dart';
@@ -32,7 +33,7 @@ class _Did {
 /// One open 3D sketch: the [drawing], the finger or mouse on it, and the server. Everything the user does shows at once and is sent in order,
 /// one call at a time; what the server refuses is taken back.
 class Sketch3DSession extends ChangeNotifier {
-  Sketch3DSession({required this.api, required this.partId, required Sketch3DAnswer opened, bool snap = true, bool infer = true, String Function()? newId})
+  Sketch3DSession({required this.api, required this.partId, required Sketch3DAnswer opened, this.onPart = false, bool snap = true, bool infer = true, String Function()? newId})
       : featureId = opened.id,
         _opened = opened.state,
         _answer = opened,
@@ -48,6 +49,9 @@ class Sketch3DSession extends ChangeNotifier {
   final String featureId;
   final Drawing drawing;
 
+  /// There are bodies to see beside the sketch.
+  final bool onPart;
+
   final Sketch3DState _opened;
 
   /// The last answer that still holds: which points are free, and the warnings.
@@ -56,6 +60,9 @@ class Sketch3DSession extends ChangeNotifier {
 
   /// Asked for after an action: the view should go there.
   void Function(ViewFit to)? onFit;
+
+  /// The view should show the part: there is no sketch to see yet.
+  void Function()? onFitPart;
 
   // Looking.
 
@@ -248,6 +255,8 @@ class Sketch3DSession extends ChangeNotifier {
   void _fit() {
     final p = _pointer;
     if (p == null) return;
+    // The view is on the part, and there is nothing else to see.
+    if (onPart && p.isBlank && !drawing.hasDigits) return;
     if (viewByHand && _isSeen(drawing.cursorPlace) && !drawing.hasDigits) return;
     final to = p.fit();
     if (to == null) return;
@@ -260,10 +269,11 @@ class Sketch3DSession extends ChangeNotifier {
     return at != null && at.x > 0 && at.x < v.width && at.y > 0 && at.y < v.height;
   }
 
-  /// To see all of the sketch.
+  /// To see all of the sketch, or the part while there is none.
   void fitAll() {
-    final to = _pointer?.fit(always: true);
     viewByHand = false;
+    if (onPart && (_pointer?.isBlank ?? false)) return onFitPart?.call();
+    final to = _pointer?.fit(always: true);
     if (to != null) onFit?.call(to);
   }
 
@@ -280,12 +290,15 @@ class Sketch3DSession extends ChangeNotifier {
   /// Whether the server was asked to change anything since the sketch was opened.
   bool _sentAnything = false;
 
+  /// Whether [cancel] would lose anything. Undo alone does not say: its history goes when the server's sketch had to be taken over.
+  bool get isChanged => canUndo || (_sentAnything && jsonEncode(drawing.state) != jsonEncode(_opened));
+
   void undo() {
     _redoWhenSettled = 0;
     if (_done.isEmpty) return;
     final did = _done.removeLast(), edit = did.edit;
-    // What the server made of it is not known yet, so what it adds itself (a pull) could not be put back.
-    final known = edit == null || !drawing.isWaiting(edit) || withDrawn(edit.before.state, edit.steps) != null;
+    // Only what is known to be the server's sketch too can be put back.
+    final known = edit == null || !drawing.isGuessed;
     did.after = drawing.snapshot;
     if (edit == null) {
       drawing.putRunBack(did.before);
@@ -385,39 +398,39 @@ class Sketch3DSession extends ChangeNotifier {
 
   int _failures = 0;
 
+  /// The server will not take it, however often it is sent. Anything else may pass.
+  static bool _isRefusal(Object error) =>
+      error is ApiException && switch (error.statusCode) { 408 || 429 => false, final code? => code >= 400 && code < 500, null => false };
+
   Future<void> _failed(DrawingEdit? edit, Object error) async {
     _failures++;
-    final refused = error is Sketch3DRefused;
     if (edit != null) {
       final waited = _takeBack(edit);
-      if (refused) {
+      if (error is Sketch3DRefused) {
         if (waited) _tell(error.message);
         return;
       }
-      _outOfStep = !_calls.any((c) => c.edit == null);
-    } else if (error is ApiException && error.statusCode != null) {
-      // The server does not want the sketch as it is here, so here it becomes as it is there.
-      try {
-        final got = await api.get(partId, featureId);
-        for (final c in [..._calls]) {
-          if (c.edit case final later?) _takeBack(later);
-        }
-        _calls.clear();
-        _answer = got;
-        drawing.replaced(got.state);
-        _done.clear();
-        _undone.clear();
-        _tell('That could not be put back: ${error.message}');
-        return;
-      } on Object {
-        _outOfStep = true;
-      }
     } else {
-      for (final c in [..._calls]) {
-        if (c.edit case final later?) _takeBack(later);
+      if (_isRefusal(error)) {
+        // The server does not want the sketch as it is here, so here it becomes as it is there.
+        try {
+          final got = await api.get(partId, featureId);
+          _takeBackAll();
+          _calls.clear();
+          _answer = got;
+          drawing.replaced(got.state);
+          _done.clear();
+          _undone.clear();
+          _tell('That could not be put back: ${(error as ApiException).message}');
+          return;
+        } on Object {
+          // It is as if the server was not there.
+        }
       }
-      _outOfStep = !_calls.any((c) => c.edit == null);
+      // They were drawn on a sketch the server does not have.
+      _takeBackAll();
     }
+    _outOfStep = !_calls.any((c) => c.edit == null);
     _tell(error is ApiException && error.statusCode != null
         ? 'That was not saved: ${error.message}'
         : 'The server can not be reached. What you did last is not saved');
@@ -436,6 +449,13 @@ class Sketch3DSession extends ChangeNotifier {
     return true;
   }
 
+  /// Every edit that has not gone to the server.
+  void _takeBackAll() {
+    for (final c in [..._calls]) {
+      if (c.edit case final edit? when !c.sent) _takeBack(edit);
+    }
+  }
+
   /// The user is done with the sketch: ends the run and waits for the server. False when the server does not have it all.
   Future<bool> save() async {
     final failures = _failures;
@@ -449,8 +469,9 @@ class Sketch3DSession extends ChangeNotifier {
     return !_outOfStep && failures == _failures;
   }
 
-  /// Puts the sketch back as it was when it was opened. False when the server did not.
+  /// Puts the sketch back as it was when it was opened. False when the server did not: then what had not gone to it yet is no longer shown.
   Future<bool> cancel() async {
+    _takeBackAll();
     _calls.removeWhere((c) => !c.sent);
     await settled;
     if (!_sentAnything) return true;

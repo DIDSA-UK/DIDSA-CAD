@@ -14339,6 +14339,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         _featuresPartId = partId;
         _pruneBar(partId);
         _recomputeCreatePlaneGeometries();
+        _takeSketch3DGeometries();
       });
     });
     if (!applied) return;
@@ -15861,6 +15862,18 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _pointsByFeatureId = updatedPoints;
       _recomputeVisibleSketchGeometries();
     });
+  }
+
+  /// The features themselves say where the 3D sketches are now, so one that follows the part moves with it.
+  void _takeSketch3DGeometries() {
+    if (!_features.any((f) => f.sketch3D != null)) return;
+    _allSketchGeometries = {..._allSketchGeometries};
+    for (final f in _features) {
+      final state = f.sketch3D?.state;
+      if (state == null) continue;
+      state.points.isEmpty ? _allSketchGeometries.remove(f.id) : _allSketchGeometries[f.id] = sketch3DGeometry(state);
+    }
+    _recomputeVisibleSketchGeometries();
   }
 
   /// Filters [_allSketchGeometries] down to [_visibleSketchGeometries] by
@@ -18547,7 +18560,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// A tap on a line or point of a 3D sketch opens the sketch. No tool takes one yet.
   bool _tryHandleSketch3DTap(SelectionEntityRef entity) {
     if (!_isOf3DSketch(entity)) return false;
-    if (_anyToolSessionActive || _anyFeatureOrSourcePickerSessionActive || _pickingSketchOrigin || _pickingSketchAlignment) {
+    if (_anyToolSessionActive || _anyToolPanelOpen || _anyFeatureOrSourcePickerSessionActive || _pickingSketchOrigin || _pickingSketchAlignment) {
       _showSnack('A 3D sketch can not be picked here yet');
     } else if (!_busy) {
       unawaited(_onFeatureTap(_featureById(entity.sketchFeatureId)!));

@@ -598,6 +598,9 @@ class Drawing {
   /// The sketch without what is waiting: what the server should have when everything before that is answered.
   Sketch3DState get settled => _waiting.isEmpty ? _state : _waiting.first._before.state;
 
+  /// Whether what is waiting may come back as something else than is shown here: the server clears up after a deletion, and pulls by itself.
+  bool get isGuessed => _waiting.any((e) => e.steps.any((s) => s['op'] == 'delete') || withDrawn(e._before.state, e.steps) == null);
+
   /// Steps that no cursor drew: a deletion, a size. They show at once where that needs no solving.
   DrawingEdit change(List<Sketch3DStep> steps) {
     final before = _snapshot();

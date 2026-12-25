@@ -3,6 +3,7 @@ import 'package:didsa_cad_client/sketch3d/sketch_3d_screen.dart';
 import 'package:didsa_cad_client/sketch3d/sketch_3d_state.dart';
 import 'package:didsa_cad_client/viewport3d/feature_picker_sheet.dart';
 import 'package:didsa_cad_client/viewport3d/feature_tree_helpers.dart';
+import 'package:didsa_cad_client/viewport3d/fillet_panel.dart';
 import 'package:didsa_cad_client/viewport3d/sweep_panel.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -21,6 +22,22 @@ Sketch3DState _bent() => Sketch3DState(
       points: [Sketch3DPoint('p', Vector3(600, 0, 0)), Sketch3DPoint('q', Vector3(600, 300, 0))],
       lines: const [Sketch3DLine('a', originId, 'p'), Sketch3DLine('b', 'p', 'q', construction: true)],
     );
+
+/// A 2D sketch, and the Sweep of it along [line] of `s1`.
+List<Map<String, dynamic>> _sweepAlong(String line) => [
+      {'type': 'sketch', 'id': 'f2', 'sketch_id': 'k', 'locked': true, 'produces': 'sketch'},
+      {
+        'type': 'sweep',
+        'id': 'f3',
+        'sketch_feature_id': 'f2',
+        'mode': 'boss',
+        'locked': false,
+        'produces': 'body',
+        'path_refs': [
+          {'sketch_3d_feature_id': 's1', 'sketch_3d_line_id': line},
+        ],
+      },
+    ];
 
 /// One Part whose features are 3D sketches, and a 2D sketch and a Sweep that go around with them.
 class _Backend {
@@ -47,9 +64,10 @@ class _Backend {
       sketches.sketches.remove(path.split('/').last);
       return http.Response('', 204);
     }
+    if (r.method == 'PATCH' && path.endsWith('/fillet-features/f3')) return json(others.last);
     if (path.endsWith('/mesh')) {
       notBuilt.addAll(r.url.queryParametersAll['rollback_excluded_feature_ids'] ?? const []);
-      return json({'bodies': <Object>[]});
+      return json(<Object>[]);
     }
     if (path == '/sketch/sketches/k') return json({'id': 'k', 'plane': 'XY', 'flip': false, 'rotation_quarter_turns': 0, 'point_count': 0});
     if (path.startsWith('/sketch/sketches/k/profile')) return json({'status': 'closed', 'loops': <Object>[]});
@@ -160,6 +178,50 @@ void main() {
     expect(server.notBuilt.where((id) => id == 's2').length, lessThan(3));
   });
 
+  testWidgets('one that moved with the part is drawn where it is now', (tester) async {
+    server.sketches
+      ..add(_bent())
+      ..add(_bent());
+    server.others = [
+      {
+        'type': 'fillet',
+        'id': 'f3',
+        'edge_refs': [
+          {'body_id': 'b', 'shape_type': 'edge', 'index': 0},
+        ],
+        'radius': 2.0,
+        'locked': false,
+        'produces': 'body',
+      },
+    ];
+    final p = await open(tester);
+    // As the server does when it finds the part changed.
+    server.sketches.sketches['s2']!.state = Sketch3DState(
+      points: [Sketch3DPoint('p', Vector3(620, 0, 0))],
+      lines: const [Sketch3DLine('a', originId, 'p')],
+    );
+    // This asks for the features again, and not for the sketches.
+    await p.editRow('Fillet 1');
+    await tester.tap(find.descendant(of: find.byType(FilletPanel), matching: find.text('Confirm')));
+    await p.settle();
+    expect(p.viewport.sketchGeometries['s2']!.lineSegments.single.$2.x, 620);
+    expect(p.viewport.sketchGeometries['s1']!.lineSegments, hasLength(2));
+    expect(p.viewport.framedSketchIds, {'s1', 's2'});
+  });
+
+  testWidgets('with Section open, a tap on a line does not open the sketch', (tester) async {
+    server.sketches.add(_bent());
+    final p = await open(tester);
+    await p.start();
+    await tester.tap(find.byKey(const ValueKey('ribbon-tab-evaluate')));
+    await p.settle();
+    await tester.tap(find.byKey(const ValueKey('start-tile-Section')));
+    await p.settle();
+    await p.tapInView('s1', 'a');
+    expect(find.byType(Sketch3DScreen), findsNothing);
+    expect(find.text('A 3D sketch can not be picked here yet'), findsOneWidget);
+  });
+
   testWidgets('its row in the tree opens it too', (tester) async {
     server.sketches.add(_bent());
     final p = await open(tester);
@@ -172,20 +234,7 @@ void main() {
 
   testWidgets('a Sweep along a 3D line opens for editing', (tester) async {
     server.sketches.add(_bent());
-    server.others = [
-      {'type': 'sketch', 'id': 'f2', 'sketch_id': 'k', 'locked': true, 'produces': 'sketch'},
-      {
-        'type': 'sweep',
-        'id': 'f3',
-        'sketch_feature_id': 'f2',
-        'mode': 'boss',
-        'locked': false,
-        'produces': 'body',
-        'path_refs': [
-          {'sketch_3d_feature_id': 's1', 'sketch_3d_line_id': 'a'},
-        ],
-      },
-    ];
+    server.others = _sweepAlong('a');
     final p = await open(tester);
     await p.editRow('Sweep 1');
     expect(find.byType(SweepPanel), findsOneWidget);
