@@ -31,7 +31,7 @@ from app.sketch3d.models import (
     sub,
 )
 from app.sketch3d.shared import Shared
-from app.sketch3d.solver import Equation, Problem, is_lost
+from app.sketch3d.solver import HOLDS, Equation, Problem, is_lost
 from app.sketch3d.validate import (
     check_bends,
     check_id,
@@ -67,12 +67,13 @@ class _Step(dict):
         raise refuse("missing_field", field=name)
 
 
-def edit(sketch: Sketch3D, steps: list[dict], resolved: Resolved | None = None) -> Answer:
+def edit(sketch: Sketch3D, steps: list[dict], resolved: Resolved | None = None, before: Resolved | None = None) -> Answer:
     """The sketch after `steps`; `sketch` itself is not changed. Raises `Sketch3DError`, and then nothing is.
 
     A step is its JSON, but that `part` is a `Sketch3DPartRef`. `resolved` has what every `part` in the sketch and in the steps is now,
-    by relation or size id, and `sketch` is solved against it (after a change of the part, `solve` comes first)."""
-    work = Work(sketch, resolved or {})
+    by relation or size id, and `sketch` is solved against it (after a change of the part, `solve` comes first). `before`, as in `solve`,
+    is only for a sketch that `solve` could not solve."""
+    work = Work(sketch, resolved or {}, before)
     for index, step in enumerate(steps):
         work.do(index, step)
     return work.finish()
@@ -122,7 +123,10 @@ def read(sketch: Sketch3D, resolved: Resolved | None = None) -> Answer:
     """The answer for a sketch as it is, not solved again."""
     copy = _copy(sketch)
     problem = Problem(copy, resolved or {}, _sides(copy, resolved or {}))
-    return _answer(copy, problem, solved=not problem.shared.clash and problem.holds())
+    # `holds` is of the places the solver would start from, where what follows the part has moved with it already.
+    there = problem.solved_places()
+    moved = max((norm(sub(there[point.id], point.at)) for point in copy.points), default=0.0) > HOLDS * problem.scale
+    return _answer(copy, problem, solved=not problem.shared.clash and not moved and problem.holds())
 
 
 def _copy(sketch: Sketch3D) -> Sketch3D:
@@ -167,7 +171,7 @@ def _answer(sketch: Sketch3D, problem: Problem, solved: bool = True) -> Answer:
 class Work:
     """A sketch while its steps are done."""
 
-    def __init__(self, sketch: Sketch3D, resolved: Resolved):
+    def __init__(self, sketch: Sketch3D, resolved: Resolved, before: Resolved | None = None):
         copy = _copy(sketch)
         self.resolved = resolved
         self.points = {p.id: p for p in copy.points}
@@ -175,7 +179,7 @@ class Work:
         self.bends = {b.point_id: b for b in copy.bends}
         self.relations = {r.id: r for r in copy.relations}
         self.sizes = {s.id: s for s in copy.sizes}
-        self.sides = _sides(copy, resolved)
+        self.sides = _sides(copy, {**resolved, **(before or {})})
         self.index = 0
         # The step that added a line, relation or size, or changed a size's value; and what a step made by itself.
         self.step_of: dict[str, int] = {}

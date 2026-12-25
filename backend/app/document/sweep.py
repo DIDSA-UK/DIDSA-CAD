@@ -20,6 +20,7 @@ module level, so extrude.py cannot import this module back at its own
 module level.
 """
 
+import dataclasses
 import logging
 from dataclasses import dataclass
 
@@ -103,6 +104,10 @@ def _path_ref_error_detail(ref: SketchEntityRef | SketchOrEdgeRef) -> dict:
             "entity_type": ref.sketch_entity_ref.entity_type.value,
             "entity_id": ref.sketch_entity_ref.entity_id,
         }
+    if ref.sketch_3d_ref is not None:
+        return dataclasses.asdict(ref.sketch_3d_ref)
+    if ref.curve_feature_id is not None:
+        return {"curve_feature_id": ref.curve_feature_id}
     assert ref.edge_ref is not None
     return {
         "body_id": ref.edge_ref.body_id,
@@ -276,10 +281,13 @@ def _sweep_wire(
     pipe_maker.SetTransitionMode(BRepBuilderAPI_RightCorner)
     if fixed_binormal is not None:
         pipe_maker.SetMode(fixed_binormal)
-    pipe_maker.Add(wire)
-    pipe_maker.Build()
-    if not pipe_maker.IsDone() or not pipe_maker.MakeSolid():
-        raise _sweep_failed()
+    try:
+        pipe_maker.Add(wire)
+        pipe_maker.Build()
+        if not pipe_maker.IsDone() or not pipe_maker.MakeSolid():
+            raise _sweep_failed()
+    except RuntimeError as exc:  # OCCT throws for a path that turns straight back on itself
+        raise _sweep_failed() from exc
     shape = pipe_maker.Shape()
     # Defense-in-depth (same convention as app.document.extrude/move_face/
     # solid_from_surfaces), scoped to the new `fixed_binormal` path only -
@@ -674,12 +682,22 @@ def resolve_path_wire(
 
     Each entry resolves via `_resolve_path_segment` (a Sketch entity,
     `ref.sketch_entity_ref`), `_resolve_edge_path_segment` (a Body edge,
-    `ref.edge_ref`), or (Curve features) `_resolve_curve_path_segment` (a
-    Curve feature, `ref.curve_feature_id`) - see `SketchOrEdgeRef`'s own doc
+    `ref.edge_ref`), (Curve features) `_resolve_curve_path_segment` (a
+    Curve feature, `ref.curve_feature_id`), or, for the lines of 3D sketches,
+    `app.document.sketch_3d.path_segments` - see `SketchOrEdgeRef`'s own doc
     comment; the router's payload-shape validation already guarantees
     exactly one is set per entry, so this dispatches on whichever is,
     rather than re-checking."""
-    segments = [_resolve_segment(part, ref, bodies_so_far, excluded_feature_ids) for ref in path_refs]
+    from app.document.sketch_3d import path_segments
+
+    # Together, not one by one: a bend belongs to two lines.
+    lines_3d = path_segments(part, path_refs, bodies_so_far, excluded_feature_ids)
+    segments = [
+        _PathSegment(gp_Pnt(*lines_3d[index].start), gp_Pnt(*lines_3d[index].end), lines_3d[index].edges)
+        if index in lines_3d
+        else _resolve_segment(part, ref, bodies_so_far, excluded_feature_ids)
+        for index, ref in enumerate(path_refs)
+    ]
 
     if len(segments) == 1 and segments[0].closed:
         wire_maker = BRepBuilderAPI_MakeWire()
@@ -693,6 +711,7 @@ def resolve_path_wire(
 
     points: list[gp_Pnt] = []
     reversed_flags: list[bool] = []
+    at_front: set[int] = set()  # the segments put before the chain
     for index, (ref, segment) in enumerate(zip(path_refs, segments)):
         start_world, end_world = segment.start, segment.end
         if not points:
@@ -710,15 +729,19 @@ def resolve_path_wire(
         elif front.Distance(start_world) < _PATH_POINT_TOLERANCE:
             points.insert(0, end_world)
             reversed_flags.append(True)
+            at_front.add(index)
         elif front.Distance(end_world) < _PATH_POINT_TOLERANCE:
             points.insert(0, start_world)
             reversed_flags.append(False)
+            at_front.add(index)
         else:
             raise _disconnected_path(ref, index)
 
     wire_maker = BRepBuilderAPI_MakeWire()
-    for segment, is_reversed in zip(segments, reversed_flags):
+    for index, (segment, is_reversed) in enumerate(zip(segments, reversed_flags)):
         edges = [_reversed_edge(edge) for edge in reversed(segment.edges)] if is_reversed else segment.edges
+        if index in at_front:  # its last edge is the one that touches the chain, and `Add` refuses one that touches nothing
+            edges = edges[::-1]
         for edge in edges:
             wire_maker.Add(edge)
     return wire_maker.Wire(), None
@@ -823,6 +846,9 @@ def resolve_sweep_from_bodies(
         candidates = result.loops
     profiles = select_profiles(candidates, feature.profile_refs)
 
+    # Round a loop of 3D lines that is not in one plane the profile, turned as little as possible at each corner, comes back at another angle
+    # than it left at. MakePipeShell joins the two ends all the same, into a solid that is not one.
+    is_3d_loop = BRep_Tool.IsClosed(path_wire) and any(ref.sketch_3d_ref is not None for ref in feature.path_refs)
     solids = []
     provenance_by_profile: list[dict[str, dict[str, EdgeProvenanceEntry]] | None] = []
     for profile in profiles:
@@ -858,6 +884,8 @@ def resolve_sweep_from_bodies(
             # pre-Cut outer solid no longer correspond to real edges in
             # this rebuilt one, so they must not be recorded.
             provenance = None
+        if is_3d_loop and not BRepCheck_Analyzer(solid).IsValid():
+            raise _sweep_failed()
         solids.append(solid)
         provenance_by_profile.append(provenance)
 

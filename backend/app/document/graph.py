@@ -68,6 +68,8 @@ from app.document.models import (
     PlaneType,
     Produces,
     RackFeature,
+    Sketch3DFeature,
+    Sketch3DPartRef,
     SpringFeature,
     RevolveFeature,
     RevolveMode,
@@ -447,6 +449,8 @@ def _sketch_or_edge_ref_dependency(part: Part, ref: SketchOrEdgeRef) -> str | No
         return base_feature_id(ref.edge_ref.body_id)
     if ref.curve_feature_id is not None:
         return ref.curve_feature_id
+    if ref.sketch_3d_ref is not None:
+        return ref.sketch_3d_ref.feature_id
     assert ref.sketch_entity_ref is not None
     return sketch_feature_id_for_sketch(part, ref.sketch_entity_ref.sketch_id)
 
@@ -498,6 +502,8 @@ def _sketch_origin_dependencies(part: Part, feature: SketchFeature) -> tuple[str
             owner = sketch_feature_id_for_sketch(part, origin.point_ref.sketch_point_ref.sketch_id)
             if owner is not None and owner != feature.id:
                 found.append(owner)
+        if origin.point_ref.sketch_3d_ref is not None:
+            found.append(origin.point_ref.sketch_3d_ref.feature_id)
     return tuple(found)
 
 
@@ -652,6 +658,8 @@ def build_feature_graph(part: Part) -> list[GraphNode]:
             depends_on = _create_plane_dependencies(part, feature)
         elif isinstance(feature, CurveFeature):
             depends_on = _curve_dependencies(part, feature)
+        elif isinstance(feature, Sketch3DFeature):
+            depends_on = _sketch_3d_dependencies(feature)
         elif isinstance(feature, FillSurfaceFeature):
             depends_on = _fill_surface_dependencies(part, feature)
         elif isinstance(feature, FilletFeature):
@@ -1073,7 +1081,23 @@ def _axis_dependency(part: Part, ref: AxisRef | None) -> str | None:
         return base_feature_id(ref.face_ref.body_id)
     if ref.sketch_line_ref is not None:
         return sketch_feature_id_for_sketch(part, ref.sketch_line_ref.sketch_id)
+    if ref.sketch_3d_ref is not None:
+        return ref.sketch_3d_ref.feature_id
     return None
+
+
+def sketch_3d_part_dependency(ref: Sketch3DPartRef) -> str | None:
+    """The Feature a relation or size of a 3D sketch takes its plane, edge, corner or circle from; None for a reference plane."""
+    if ref.plane is not None:
+        return _plane_ref_dependency(ref.plane)
+    shape = ref.edge or ref.vertex or ref.circle_centre or ref.edge_middle
+    return base_feature_id(shape.body_id) if shape is not None else None
+
+
+def _sketch_3d_dependencies(feature: Sketch3DFeature) -> tuple[str, ...]:
+    items = (*feature.state.relations, *feature.state.sizes)
+    found = {sketch_3d_part_dependency(item.part) for item in items if item.part is not None}
+    return tuple(sorted(dep for dep in found if dep is not None))
 
 
 def _pattern_dependencies(part: Part, feature: PatternFeature) -> tuple[str, ...]:
@@ -1150,6 +1174,8 @@ def _create_plane_dependencies(part: Part, feature: CreatePlaneFeature) -> tuple
                 )
                 if sketch_feature_id is not None:
                     deps.add(sketch_feature_id)
+            elif point_ref.sketch_3d_ref is not None:
+                deps.add(point_ref.sketch_3d_ref.feature_id)
         return tuple(deps)
     if feature.plane_type == PlaneType.NORMAL_TO_CURVE_FEATURE_AT_PARAMETER:
         return (feature.curve_feature_id,) if feature.curve_feature_id is not None else ()

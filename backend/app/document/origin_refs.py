@@ -25,7 +25,7 @@ from OCC.Core.TopoDS import TopoDS_Shape, topods
 from app.document.create_plane import resolve_sketch_basis
 from app.document.extrude import basis_point_to_world, resolve_subshape_from_bodies
 from app.document.graph import sketch_feature_id_for_sketch
-from app.document.models import AxisRef, FixedAxis, Part, ResolvedPlane, SketchFeature, SubShapeRef
+from app.document.models import AxisRef, FixedAxis, Part, ResolvedPlane, Sketch3DEntityRef, SketchFeature, SubShapeRef
 from app.sketch.models import Line, SketchEntityRef, SketchEntityType
 from app.sketch.store import get_sketch_or_404, resolve_sketch_entity
 
@@ -92,6 +92,14 @@ def _sketch_line_axis(
     return gp_Ax1(origin, gp_Dir(direction))
 
 
+def _sketch_3d_line_axis(part: Part, bodies: dict[str, TopoDS_Shape], ref: Sketch3DEntityRef, excluded_feature_ids: frozenset[str]) -> gp_Ax1:
+    """A 3D sketch line's axis: its `a`, towards its `b`."""
+    from app.document.sketch_3d import line_ends
+
+    start, end = (gp_Pnt(*place) for place in line_ends(part, ref, bodies, excluded_feature_ids))
+    return gp_Ax1(start, gp_Dir(gp_Vec(start, end)))
+
+
 def _cylinder_axis(bodies: dict[str, TopoDS_Shape], face_ref: SubShapeRef) -> gp_Ax1:
     surface = BRepAdaptor_Surface(topods.Face(resolve_subshape_from_bodies(bodies, face_ref)), True)
     if surface.GetType() != GeomAbs_Cylinder:
@@ -109,7 +117,8 @@ def resolve_axis_ref(
     - `fixed_axis`: through (0, 0, 0) along +X / +Y / +Z;
     - `edge_ref`: a circular edge's axis through its centre, or a straight edge's line (`unsupported_axis_edge` for any other curve);
     - `face_ref`: a cylinder's axis (`non_cylindrical_face` otherwise);
-    - `sketch_line_ref`: the Line from start to end (`invalid_axis_ref` when it cannot be used).
+    - `sketch_line_ref`: the Line from start to end (`invalid_axis_ref` when it cannot be used);
+    - `sketch_3d_ref`: a 3D sketch's line, the same way (`missing_reference` when it is gone).
     Exactly one is set (`router._validate_axis_ref`); none is `invalid_axis_ref`."""
     if ref.fixed_axis is not None:
         return gp_Ax1(gp_Pnt(0.0, 0.0, 0.0), FIXED_AXIS_DIRECTIONS[ref.fixed_axis])
@@ -127,6 +136,8 @@ def resolve_axis_ref(
         return _cylinder_axis(bodies, ref.face_ref)
     if ref.sketch_line_ref is not None:
         return _sketch_line_axis(part, bodies, ref.sketch_line_ref, excluded_feature_ids, _invalid_axis_ref(ref))
+    if ref.sketch_3d_ref is not None:
+        return _sketch_3d_line_axis(part, bodies, ref.sketch_3d_ref, excluded_feature_ids)
     raise _invalid_axis_ref()
 
 
@@ -138,7 +149,7 @@ def axis_ref_direction(
 ) -> gp_Dir:
     """The world-space unit direction `ref` names, for the uses that need no point (a Rectangular Pattern's directions, Surface and
     Move Face direction): a fixed axis, a straight edge (`non_linear_edge` for a curved one, a circle included), a cylinder's axis
-    direction (`non_cylindrical_face`) or a Sketch Line (`invalid_direction_ref`). None set is `invalid_direction_ref`."""
+    direction (`non_cylindrical_face`), a Sketch Line (`invalid_direction_ref`) or a line of a 3D sketch. None set is `invalid_direction_ref`."""
     if ref.fixed_axis is not None:
         return FIXED_AXIS_DIRECTIONS[ref.fixed_axis]
     if ref.edge_ref is not None:
@@ -150,6 +161,8 @@ def axis_ref_direction(
         return _cylinder_axis(bodies, ref.face_ref).Direction()
     if ref.sketch_line_ref is not None:
         return _sketch_line_axis(part, bodies, ref.sketch_line_ref, excluded_feature_ids, _invalid_direction_ref()).Direction()
+    if ref.sketch_3d_ref is not None:
+        return _sketch_3d_line_axis(part, bodies, ref.sketch_3d_ref, excluded_feature_ids).Direction()
     raise _invalid_direction_ref()
 
 

@@ -43,7 +43,7 @@ def _edges_for_boundary_ref(
     excluded_feature_ids: frozenset[str],
 ) -> list[TopoDS_Edge]:
     """One `boundary_refs` entry's own edge(s), regardless of which of the
-    three `SketchOrEdgeRef` kinds it is - a Sketch entity may itself build
+    `SketchOrEdgeRef` kinds it is - a Sketch entity may itself build
     more than one edge (a Spline's per-segment Bezier edges, via
     `app.document.sweep._resolve_path_segment`'s own `_PathSegment.edges`),
     and a Curve feature's own wire may hold more than one (an Intersection
@@ -58,6 +58,10 @@ def _edges_for_boundary_ref(
         return edges
     if ref.edge_ref is not None:
         return [topods.Edge(resolve_subshape_from_bodies(bodies_so_far, ref.edge_ref))]
+    if ref.sketch_3d_ref is not None:
+        from app.document.sketch_3d import line_edge, line_ends
+
+        return [line_edge(*line_ends(part, ref.sketch_3d_ref, bodies_so_far, excluded_feature_ids))]
     assert ref.sketch_entity_ref is not None
     return _resolve_path_segment(part, ref.sketch_entity_ref, bodies_so_far, excluded_feature_ids).edges
 

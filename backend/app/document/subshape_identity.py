@@ -39,6 +39,7 @@ from OCC.Core.TopoDS import TopoDS_Shape
 from app.document import body_cache
 from app.document.graph import build_feature_graph, topological_order
 from app.document.models import Document, Feature, Mate, MateEntityRef, Part, SubShapeRef, SubShapeType
+from app.document.part_bodies import PartBodies
 from app.document.reference_history import ReferenceHistory
 from app.document.reference_signature import measurer_for
 from app.sketch.reference_signature import (
@@ -108,10 +109,10 @@ def measure_signature(body: TopoDS_Shape, ref: SubShapeRef, index: int) -> Shape
 # --- walking a Feature's references --------------------------------------------------------------------------------------------------
 
 
-def _rebuild(value, path: str, fn):
-    """`value` with every `SubShapeRef` inside it replaced by `fn(path, ref)`; the very same object when nothing changed. Descends dataclasses (frozen ones are
-    rebuilt with `dataclasses.replace`), lists, tuples and dicts."""
-    if isinstance(value, SubShapeRef):
+def _rebuild(value, path: str, fn, kind: type = SubShapeRef):
+    """`value` with every `SubShapeRef` (or `kind`) inside it replaced by `fn(path, ref)`; the very same object when nothing changed. Descends dataclasses (frozen
+    ones are rebuilt with `dataclasses.replace`), lists, tuples and dicts."""
+    if isinstance(value, kind):
         return fn(path, value)
     if value is None or isinstance(value, (str, int, float, bool, Enum)):
         return value
@@ -119,18 +120,18 @@ def _rebuild(value, path: str, fn):
         changes = {}
         for f in dataclasses.fields(value):
             current = getattr(value, f.name)
-            rebuilt = _rebuild(current, f"{path}.{f.name}" if path else f.name, fn)
+            rebuilt = _rebuild(current, f"{path}.{f.name}" if path else f.name, fn, kind)
             if rebuilt is not current:
                 changes[f.name] = rebuilt
         return dataclasses.replace(value, **changes) if changes else value
     if isinstance(value, list):
-        rebuilt_items = [_rebuild(item, f"{path}[{i}]", fn) for i, item in enumerate(value)]
+        rebuilt_items = [_rebuild(item, f"{path}[{i}]", fn, kind) for i, item in enumerate(value)]
         return rebuilt_items if any(a is not b for a, b in zip(rebuilt_items, value)) else value
     if isinstance(value, tuple):
-        rebuilt_items = tuple(_rebuild(item, f"{path}[{i}]", fn) for i, item in enumerate(value))
+        rebuilt_items = tuple(_rebuild(item, f"{path}[{i}]", fn, kind) for i, item in enumerate(value))
         return rebuilt_items if any(a is not b for a, b in zip(rebuilt_items, value)) else value
     if isinstance(value, dict):
-        rebuilt_map = {k: _rebuild(v, f"{path}[{k}]", fn) for k, v in value.items()}
+        rebuilt_map = {k: _rebuild(v, f"{path}[{k}]", fn, kind) for k, v in value.items()}
         return rebuilt_map if any(rebuilt_map[k] is not value[k] for k in value) else value
     return value
 
@@ -148,16 +149,21 @@ def map_subshape_refs(feature: Feature, fn) -> bool:
     return changed
 
 
-def iter_subshape_refs(feature: Feature) -> list[tuple[str, SubShapeRef]]:
-    found: list[tuple[str, SubShapeRef]] = []
+def find_refs(holder, kind: type) -> list[tuple[str, object]]:
+    """Every object of class `kind` anywhere in the dataclass `holder`, with its path."""
+    found = []
 
-    def collect(path: str, ref: SubShapeRef) -> SubShapeRef:
+    def collect(path: str, ref):
         found.append((path, ref))
         return ref
 
-    for f in dataclasses.fields(feature):
-        _rebuild(getattr(feature, f.name), f.name, collect)
+    for f in dataclasses.fields(holder):
+        _rebuild(getattr(holder, f.name), f.name, collect, kind)
     return found
+
+
+def iter_subshape_refs(feature: Feature) -> list[tuple[str, SubShapeRef]]:
+    return find_refs(feature, SubShapeRef)
 
 
 # --- putting old values back ------------------------------------------------------------------------------------------------------------
@@ -199,7 +205,7 @@ def bodies_before_feature(part: Part, feature_id: str) -> dict[str, TopoDS_Shape
         if chain is not None and chain.order[: position + 1] == order[: position + 1] and len(chain.snapshots) > position:
             fresh = [body_cache.feature_fingerprint(part.get_feature(order[i])) for i in range(position)]
             if chain.fingerprints[:position] == fresh:
-                return dict(chain.snapshots[position - 1]) if position > 0 else {}
+                return PartBodies(chain.snapshots[position - 1] if position > 0 else None)
         if attempt == 0:
             try:
                 compute_part_bodies(part)  # brings the chain up to date (cheap when it already is)

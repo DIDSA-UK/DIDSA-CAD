@@ -51,6 +51,7 @@ from app.document.graph import (
     build_feature_graph,
     topological_order,
 )
+from app.document.part_bodies import PartBodies
 from app.document.shell_ops import thicken_capped_solid_to_solid, thicken_shell_to_solid
 from app.document.plane_geometry import (
     resolve_planar_ellipse,
@@ -97,6 +98,7 @@ from app.document.models import (
     PlaneRef,
     PlanetaryGearFeature,
     RackFeature,
+    Sketch3DFeature,
     SpringFeature,
     RackType,
     ResolvedPlane,
@@ -1477,6 +1479,19 @@ def order_with(part: Part, feature: ExtrudeFeature | SweepFeature) -> list[str]:
         ) from None
 
 
+def refuse_loop(part: Part, candidate: Feature) -> None:
+    """422 `depends_on_this_feature` when `candidate`, in place of the stored Feature of its id, would depend on something that depends on
+    it. A 3D sketch can follow what was made before it and be used by what comes after, so an update of any Feature that takes a plane, an
+    axis, a point or a path can close such a ring, and then nothing in the Part would build (docs/3d-sketch-worker-briefs.md, brief B).
+    An Extrude and a Sweep have `order_with`, whose refusals name the field."""
+    edited = copy.copy(part)
+    edited.features = [candidate if f.id == candidate.id else f for f in part.features]
+    try:
+        topological_order(build_feature_graph(edited))
+    except CycleError:
+        raise HTTPException(status_code=422, detail={"type": "depends_on_this_feature", "feature_id": candidate.id}) from None
+
+
 def _refuse_later_references(part: Part, feature: ExtrudeFeature) -> None:
     """422 `reference_not_upstream` for a `direction_ref` or `end_ref` made by something after this Extrude in the tree: the rebuild would run
     the Extrude after it, and what stands between them would lose its place. One that is already stored (a file, an update that sends it
@@ -2562,6 +2577,14 @@ def _apply_feature_to_bodies_impl(
         bodies[feature.id] = resolved.wire
         return
 
+    if isinstance(feature, Sketch3DFeature):
+        # No Body, but its points as they are at this place in the history, for whatever uses them further on.
+        from app.document.sketch_3d import solve_sketch
+
+        if isinstance(bodies, PartBodies):
+            bodies.sketches_3d[feature.id] = solve_sketch(part, feature, bodies, excluded_feature_ids)
+        return
+
     if isinstance(feature, FillSurfaceFeature):
         # Mirrors SweptSurfaceFeature's own tolerance shape just above -
         # a stale/edited-away boundary reference is skipped, not a hard
@@ -3378,11 +3401,16 @@ def _apply_feature_to_bodies(
     (`is not`) reliably distinguishes "this key's shape actually changed
     this call" from "this key already existed, untouched, from an earlier
     step" without needing to understand any one branch's own internals."""
+    from app.document.sketch_3d import Sketch3DEntityLost
+
     before = dict(bodies)
     reference_history.begin_step(feature.id, bodies)
     coarse = _coarse_pass.set(not unify)
     try:
         _apply_feature_to_bodies_impl(feature, part, bodies, feature_index, excluded_feature_ids)
+    except Sketch3DEntityLost:
+        # Whatever the Feature is: a line or a point deleted from a 3D sketch is this Feature's lost reference, never a failure of the Part.
+        logger.warning("Skipping %s %s: a line or point of a 3D sketch it uses is gone", feature.type, feature.id)
     finally:
         _coarse_pass.reset(coarse)
     if unify:
@@ -3465,7 +3493,7 @@ def compute_part_bodies(
     order = topological_order(build_feature_graph(part))
 
     if excluded_feature_ids:
-        bodies: dict[str, TopoDS_Shape] = {}
+        bodies: dict[str, TopoDS_Shape] = PartBodies()
         for feature_id in order:
             feature = part.get_feature(feature_id)
             if feature.id in excluded_feature_ids:
@@ -3521,14 +3549,13 @@ def compute_part_bodies_coarse(
     from app.document.loft import resolve_loft_coarse_from_bodies
     from app.document.pattern import resolve_pattern_coarse_from_bodies
     from app.document.planetary_gear import resolve_planetary_coarse_from_bodies
+    from app.document.sketch_3d import Sketch3DEntityLost
 
     feature_index = {feature.id: i for i, feature in enumerate(part.features)}
     order = topological_order(build_feature_graph(part))
-    bodies: dict[str, TopoDS_Shape] = {}
-    for feature_id in order:
-        feature = part.get_feature(feature_id)
-        if feature.id in excluded_feature_ids:
-            continue
+    bodies: dict[str, TopoDS_Shape] = PartBodies()
+
+    def apply(feature: Feature) -> None:
 
         if isinstance(feature, GearFeature):
             try:
@@ -3540,11 +3567,11 @@ def compute_part_bodies_coarse(
                 ):
                     raise
                 logger.warning("Skipping coarse GearFeature %s: could not be resolved", feature.id)
-                continue
+                return
             _apply_boss_or_cut(
                 bodies, feature.id, feature_index, feature.gear_type == GearType.CUT, feature.target_body_ids, solid
             )
-            continue
+            return
 
         if isinstance(feature, BevelGearFeature):
             try:
@@ -3556,7 +3583,7 @@ def compute_part_bodies_coarse(
                 ):
                     raise
                 logger.warning("Skipping coarse BevelGearFeature %s: could not be resolved", feature.id)
-                continue
+                return
             _apply_boss_or_cut(
                 bodies,
                 feature.id,
@@ -3565,7 +3592,7 @@ def compute_part_bodies_coarse(
                 feature.target_body_ids,
                 solid,
             )
-            continue
+            return
 
         if isinstance(feature, BevelPairFeature):
             try:
@@ -3577,9 +3604,9 @@ def compute_part_bodies_coarse(
                 ):
                     raise
                 logger.warning("Skipping coarse BevelPairFeature %s: could not be resolved", feature.id)
-                continue
+                return
             _register_solids(bodies, feature.id, shape)
-            continue
+            return
 
         if isinstance(feature, GearChainFeature):
             try:
@@ -3596,9 +3623,9 @@ def compute_part_bodies_coarse(
                 ):
                     raise
                 logger.warning("Skipping coarse GearChainFeature %s: could not be resolved", feature.id)
-                continue
+                return
             _register_solids(bodies, feature.id, shape)
-            continue
+            return
 
         if isinstance(feature, PlanetaryGearFeature):
             try:
@@ -3611,9 +3638,9 @@ def compute_part_bodies_coarse(
                 ):
                     raise
                 logger.warning("Skipping coarse PlanetaryGearFeature %s: could not be resolved", feature.id)
-                continue
+                return
             _register_solids(bodies, feature.id, shape)
-            continue
+            return
 
         if isinstance(feature, PatternFeature):
             # `docs/lod-strategy/01-design.md` SS3: mirrors the real
@@ -3631,9 +3658,9 @@ def compute_part_bodies_coarse(
                 shape = resolve_pattern_coarse_from_bodies(part, bodies, feature, excluded_feature_ids)
             except HTTPException:
                 logger.warning("Skipping coarse PatternFeature %s: could not be resolved", feature.id)
-                continue
+                return
             _register_solids(bodies, feature.id, shape)
-            continue
+            return
 
         if isinstance(feature, LoftFeature):
             try:
@@ -3645,13 +3672,21 @@ def compute_part_bodies_coarse(
                 ):
                     raise
                 logger.warning("Skipping coarse LoftFeature %s: could not be resolved", feature.id)
-                continue
+                return
             _apply_boss_or_cut(
                 bodies, feature.id, feature_index, feature.mode == LoftMode.CUT, feature.target_body_ids, solid
             )
-            continue
+            return
 
         _apply_feature_to_bodies(feature, part, bodies, feature_index, excluded_feature_ids, unify=False)
+
+    for feature_id in order:
+        if feature_id in excluded_feature_ids:
+            continue
+        try:
+            apply(part.get_feature(feature_id))
+        except Sketch3DEntityLost:  # see `_apply_feature_to_bodies`
+            logger.warning("Skipping coarse feature %s: a line or point of a 3D sketch it uses is gone", feature_id)
 
     return bodies
 

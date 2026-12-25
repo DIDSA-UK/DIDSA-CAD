@@ -11,6 +11,7 @@ of its own helpers exist). The shared per-type touchpoints (`_feature_response` 
 payload validators, domain<->schema converters) intentionally stay in `router.py`.
 """
 
+from app.document.extrude import refuse_loop
 from app.document.feature_insert import refuses_insert_before, takes_insert_before
 from app.document.bevel import _spiral_hand_from_feature, resolve_bevel_gear, resolve_bevel_gear_coarse
 from app.document.bevel_math import BevelGearGeometry, bevel_gear_geometry, bevel_pair_mesh_preview, max_recommended_face_width, pitch_cone_half_angles, spiral_hand_mismatch_warning
@@ -208,6 +209,7 @@ def update_gear_feature(part_id: str, feature_id: str, payload: GearFeatureUpdat
         points_per_flank=new_points_per_flank,
         bore_diameter=new_bore_diameter,
     )
+    refuse_loop(part, candidate)
     _, warnings = resolve_gear(part, candidate)  # raises on an unresolvable/invalid gear
 
     feature.plane_ref = candidate.plane_ref
@@ -309,6 +311,7 @@ def update_rack_feature(part_id: str, feature_id: str, payload: RackFeatureUpdat
         backing_height=new_backing_height,
         target_body_ids=new_target_body_ids,
     )
+    refuse_loop(part, candidate)
     resolve_rack(part, candidate)  # raises on an unresolvable/invalid rack
 
     feature.plane_ref = candidate.plane_ref
@@ -459,6 +462,7 @@ def update_bevel_gear_feature(part_id: str, feature_id: str, payload: BevelGearF
         spiral_hand=new_spiral_hand,
         bore_diameter=new_bore_diameter,
     )
+    refuse_loop(part, candidate)
     _, warnings = resolve_bevel_gear(part, candidate)  # raises on an unresolvable/invalid bevel gear
 
     feature.plane_ref = candidate.plane_ref
@@ -585,6 +589,7 @@ def update_gear_chain_feature(
         start_direction_degrees=new_start_direction_degrees,
         print_clearance_margin=new_print_clearance_margin,
     )
+    refuse_loop(part, candidate)
     _, warnings = resolve_gear_chain(part, candidate)  # raises on an unresolvable/invalid chain
 
     feature.plane_ref = candidate.plane_ref
@@ -705,6 +710,7 @@ def update_planetary_gear_feature(
         ring_outer_diameter=new_ring_outer_diameter,
         pressure_angle_degrees=new_pressure_angle_degrees,
     )
+    refuse_loop(part, candidate)
     resolve_planetary(part, candidate)  # raises (blocking) on an invalid/unresolvable planetary set
 
     feature.plane_ref = candidate.plane_ref
@@ -912,6 +918,7 @@ def update_bevel_pair_feature(part_id: str, feature_id: str, payload: BevelPairF
         points_per_flank=new_points_per_flank,
         spiral_angle_degrees=new_spiral_angle_degrees,
     )
+    refuse_loop(part, candidate)
     _, warnings = resolve_bevel_pair(part, candidate)  # raises on an unresolvable/invalid bevel pair
 
     feature.plane_ref = candidate.plane_ref
