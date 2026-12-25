@@ -3,25 +3,32 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:vector_math/vector_math.dart' as vm;
+import 'package:vector_math/vector_math_64.dart' show Vector2;
 
 import '../api/document_api_client.dart' show BodyMeshDto;
 import '../api/sketch_3d_api.dart';
+import '../didsa_logo_button.dart';
 import '../layout/layout_mode.dart';
-import '../sketch/sketch_screen.dart' show kSketchEntryBodyOpacity;
+import '../sketch/sketch_screen.dart' show SketchReferenceSource, SketchScreen, kSketchEntryBodyOpacity;
 import '../viewport3d/camera_sketch_view.dart';
+import '../viewport3d/desktop_chrome.dart';
 import '../viewport3d/keyboard_shortcuts.dart';
 import '../viewport3d/part_viewport.dart';
 import '../viewport3d/reference_planes.dart';
 import '../viewport3d/render_mode.dart';
 import '../viewport3d/sketch_geometry_3d.dart';
 import '../viewport3d/space_cursor.dart';
+import '../viewport3d/svg_icon.dart';
 import '../viewport3d/view_preferences.dart';
 import 'drawing.dart';
 import 'geometry.dart';
 import 'proposal.dart';
+import 'selection_bar.dart';
 import 'sketch_3d_painter.dart';
 import 'sketch_3d_preferences.dart';
 import 'sketch_3d_session.dart';
+import 'sketch_3d_state.dart';
+import 'things.dart';
 import 'view_fit.dart';
 
 /// How the 3D sketcher was left. A sketch that was cancelled is on the server as it was when it was opened.
@@ -36,21 +43,28 @@ class Sketch3DScreen extends StatefulWidget {
     required this.partId,
     required this.opened,
     this.title = '3D Sketch',
-    this.bodies = const [],
-    this.otherSketches = const {},
     this.snap = true,
     this.infer = true,
+    this.slopeAsRatio = false,
+    this.source,
+    this.featureTreeBuilder,
     this.newId,
   });
 
   final Sketch3DApi api;
   final String partId;
 
+  /// The bodies and the other sketches, as they were before this one: the feature tree hides and shows them.
+  final SketchReferenceSource? source;
+
+  /// As [SketchScreen.featureTreeBuilder]: without it there is no button for the tree.
+  final Widget Function(BuildContext context, VoidCallback onClose)? featureTreeBuilder;
+
+  final bool slopeAsRatio;
+
   /// The sketch as the server has it now.
   final Sketch3DAnswer opened;
   final String title;
-  final List<BodyMeshDto> bodies;
-  final Map<String, SketchGeometry3D> otherSketches;
   final bool snap;
   final bool infer;
 
@@ -69,11 +83,12 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
     api: widget.api,
     partId: widget.partId,
     opened: widget.opened,
-    onPart: widget.bodies.isNotEmpty,
+    onPart: _bodies.isNotEmpty,
     snap: widget.snap,
     infer: widget.infer,
     newId: widget.newId,
   )
+    ..slopeAsRatio = widget.slopeAsRatio
     ..onFit = _goTo
     ..onFitPart = () => _viewport.currentState?.zoomToFit();
 
@@ -82,6 +97,9 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
     super.didChangeDependencies();
     // The words are for a mouse until a finger comes, or the other way round.
     if (session.view == null && LayoutModeScope.isDesktop(context)) session.drawing.pointing = Pointing.mouse;
+    // Larger on a desktop, as the 2D sketcher's sizes are.
+    session.barHeight = Sketch3DSelectionBar.height + 16;
+    session.noteScale = MediaQuery.textScalerOf(context).scale(1) * (_desktop ? 1.15 : 1);
   }
 
   /// Leaving: the last calls are on their way.
@@ -125,7 +143,7 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
 
   /// The whole sketch, or else the part, or else room to draw in.
   void _firstLook() {
-    if (session.drawing.state.points.isEmpty && widget.bodies.isNotEmpty) {
+    if (session.drawing.state.points.isEmpty && _bodies.isNotEmpty) {
       _viewport.currentState?.zoomToFit();
     } else {
       final to = session.pointer!.fit(always: true);
@@ -137,18 +155,27 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
   void viewMovedByHand() => session.viewByHand = true;
 
   @override
-  void fingerDown() => session.fingerDown();
+  void fingerDown(double x, double y) => session.fingerDown(Vector2(x, y));
 
   @override
-  void swiped(double dx, double dy) => session.swiped(dx, dy);
+  void swiped(double dx, double dy, double x, double y) => session.swiped(dx, dy, Vector2(x, y));
 
   @override
   void mouseAt(double x, double y) => session.mouseAt(x, y);
 
   @override
-  void tapped() {
-    if (!_leaving) session.tap();
+  void mouseDown(double x, double y) => session.mouseDown(Vector2(x, y));
+
+  @override
+  void tapped(double x, double y) {
+    if (!_leaving) session.tap(Vector2(x, y));
   }
+
+  @override
+  void released() => session.released();
+
+  @override
+  void interrupted() => session.interrupted();
 
   @override
   void fitAsked() => session.fitAll();
@@ -163,29 +190,34 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
 
   /// The digits, as if on the pad. The other keys are in [_shortcuts].
   bool _onDigitKey(KeyEvent event) {
-    if (event is KeyUpEvent || !mounted || _leaving || session.mode != Sketch3DMode.draw) return false;
+    if (event is KeyUpEvent || !mounted || _leaving || textInputHasFocus()) return false;
+    // In Select a digit starts a size, and Backspace is Delete until one is open.
+    if (session.mode != Sketch3DMode.draw && session.sizeToType == null) return false;
     if (!(ModalRoute.of(context)?.isCurrent ?? true)) return false;
     final keyboard = HardwareKeyboard.instance;
     if (keyboard.isControlPressed || keyboard.isAltPressed || keyboard.isMetaPressed) return false;
     final typed = event.logicalKey == LogicalKeyboardKey.backspace ? '<' : (event.character == ',' ? '.' : event.character);
     if (typed == null || typed.length != 1 || !'0123456789.<'.contains(typed) || typed == '<' && event.logicalKey != LogicalKeyboardKey.backspace) return false;
+    if (typed == '<' && session.mode == Sketch3DMode.select && session.sizing == null) return false;
     session.key(typed);
     return true;
   }
 
   Map<CadShortcut, VoidCallback?> _shortcuts() {
     if (_leaving) return const {};
-    final draw = session.mode == Sketch3DMode.draw, drawing = session.drawing;
+    final draw = session.mode == Sketch3DMode.draw, select = session.mode == Sketch3DMode.select, drawing = session.drawing;
+    final sizing = session.sizing != null;
     // The arrows turn the view when there is no axis to choose.
     final locks = draw && drawing.isDrawing && drawing.plane == null;
     VoidCallback? lock(int? axis) => locks ? () => session.set((d) => d.setLock(axis)) : null;
     void turn(double yaw, double pitch) => _viewport.currentState?.orbitByDegrees(yaw, pitch);
     return {
-      CadShortcut.cancel: draw ? session.finishRun : session.clearSelection,
-      CadShortcut.confirm: draw ? session.tap : null,
+      CadShortcut.cancel: draw ? session.finishRun : (sizing ? session.cancelSize : session.clearSelection),
+      CadShortcut.confirm: draw ? session.tap : (sizing ? session.setSizing : null),
       CadShortcut.undo: session.undo,
       CadShortcut.redo: session.redo,
-      CadShortcut.delete: session.mode == Sketch3DMode.select ? session.deleteSelection : null,
+      CadShortcut.delete: select && !(sizing && session.sizing!.isNew) ? session.deleteSelection : null,
+      CadShortcut.selectAll: select ? session.selectAll : null,
       CadShortcut.zoomToFit: session.fitAll,
       CadShortcut.sketch3DWalk: draw ? session.walk : null,
       CadShortcut.sketch3DPlane: draw && session.pointer != null ? session.nextPlane : null,
@@ -249,9 +281,15 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
       ) ??
       false;
 
-  // What is on the screen.
+  // What is on the screen. The frame is that of the 2D sketcher (`SketchScreen`).
 
   static const double _wideFrom = 720;
+
+  bool get _desktop => LayoutModeScope.isDesktop(context);
+
+  bool _treeOpen = false;
+  double _treeWidth = 280;
+  bool _partHidden = false;
 
   @override
   Widget build(BuildContext context) {
@@ -262,25 +300,52 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
       },
       child: CadShortcutScope(
         bindings: _shortcuts,
-        child: Scaffold(
-          body: SafeArea(
-            // No key is for a button here: Enter draws, and Tab changes the plane.
-            child: ExcludeFocus(
-              child: AbsorbPointer(
-                absorbing: _leaving,
+        child: AbsorbPointer(
+          absorbing: _leaving,
+          child: ListenableBuilder(
+            listenable: widget.source ?? const AlwaysStoppedAnimation(0),
+            builder: (context, _) => Scaffold(
+              appBar: PreferredSize(
+                preferredSize: Size.fromHeight(_desktop ? kDesktopBarHeight : kToolbarHeight),
+                child: _keyless(_live(_appBar)),
+              ),
+              body: SafeArea(
                 child: LayoutBuilder(builder: (context, constraints) {
                   final wide = constraints.maxWidth >= _wideFrom;
+                  final tree = widget.featureTreeBuilder;
                   final view = Expanded(child: _view());
                   return Column(children: [
-                    _bar(wide),
-                    if (!wide) ...[_Row(children: [_modes()]), view, _pad()],
+                    if (_desktop) _keyless(_live(_ribbon)),
+                    if (!wide) ...[
+                      _keyless(_Row(children: [_modes()])),
+                      view,
+                      _keyless(_pad()),
+                    ],
                     if (wide)
                       Expanded(
                         child: Row(children: [
+                          if (_desktop && _treeOpen && tree != null)
+                            DesktopLeftPane(
+                              width: _treeWidth,
+                              onResize: (by) => setState(() => _treeWidth = (_treeWidth + by).clamp(DesktopLeftPane.minWidth, DesktopLeftPane.maxWidth)),
+                              child: tree(context, _toggleTree),
+                            ),
                           view,
-                          SizedBox(width: 320, child: Align(alignment: Alignment.topCenter, child: SingleChildScrollView(child: _pad()))),
+                          SizedBox(
+                            width: 320,
+                            child: Align(
+                              alignment: Alignment.topCenter,
+                              child: SingleChildScrollView(
+                                child: _keyless(Column(children: [
+                                  if (!_desktop) _Row(children: [_modes()]),
+                                  _pad(),
+                                ])),
+                              ),
+                            ),
+                          ),
                         ]),
                       ),
+                    if (_desktop) _live(_statusBar),
                   ]);
                 }),
               ),
@@ -291,36 +356,172 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
     );
   }
 
+  /// No key is for a button here: Enter draws, and Tab changes the plane. The feature tree has text to type in.
+  static Widget _keyless(Widget child) => ExcludeFocus(child: child);
+
+  void _toggleTree() => setState(() => _treeOpen = !_treeOpen);
+
   /// Rebuilds [build] at every change of the session, and nothing else.
   Widget _live(Widget Function(BuildContext context) build) => ListenableBuilder(listenable: session, builder: (context, _) => build(context));
 
-  Widget _bar(bool wide) => _live((context) => _Row(children: [
-        IconButton(key: const ValueKey('sketch3d-cancel'), tooltip: 'Cancel: put the sketch back', icon: const Icon(Icons.close), onPressed: _cancel),
-        if (wide) _modes(),
-        Expanded(child: Text(widget.title, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleMedium)),
-        IconButton(
-            key: const ValueKey('sketch3d-undo'),
-            tooltip: withShortcut('Undo', CadShortcut.undo),
-            icon: const Icon(Icons.undo),
-            onPressed: session.canUndo ? session.undo : null),
-        IconButton(
-            key: const ValueKey('sketch3d-redo'),
-            tooltip: withShortcut('Redo', CadShortcut.redo),
-            icon: const Icon(Icons.redo),
-            onPressed: session.canRedo ? session.redo : null),
-        const SizedBox(width: 4),
-        FilledButton.icon(
-          key: const ValueKey('sketch3d-close'),
-          onPressed: _leave,
-          icon: _leaving ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.check),
-          label: const Text('Close'),
+  bool get _isHeld => session.answer.freedoms == 0;
+
+  Widget _appBar(BuildContext context) {
+    final theme = Theme.of(context), colors = theme.colorScheme;
+    Widget action(String key, String tooltip, Widget icon, VoidCallback? onPressed) => IconButton(
+        key: ValueKey('sketch3d-$key'), padding: const EdgeInsets.symmetric(horizontal: 4), tooltip: tooltip, icon: icon, onPressed: onPressed);
+    Widget undo(bool on) => SvgIcon('assets/icons/sketchbar/sketchbar_undo.svg', size: 30, color: on ? colors.onSurface : theme.disabledColor);
+    return AppBar(
+      toolbarHeight: _desktop ? kDesktopBarHeight : null,
+      leading: DidsaLogoButton(height: _desktop ? 24 : 32),
+      leadingWidth: _desktop ? 84 : 100,
+      centerTitle: false,
+      title: Row(mainAxisSize: MainAxisSize.min, children: [
+        if (session.drawing.state.lines.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: SvgIcon(_isHeld ? 'assets/icons/sketchbar/sketchbar_lock_full.svg' : 'assets/icons/sketchbar/sketchbar_lock_partial.svg',
+                key: ValueKey(_isHeld ? 'sketch3d-held' : 'sketch3d-not-held'), size: 24, color: colors.onSurface),
+          ),
+        Flexible(child: Text(widget.title, overflow: TextOverflow.ellipsis, maxLines: 1)),
+      ]),
+      actions: [
+        if (_desktop) TextButton.icon(key: const ValueKey('sketch3d-close'), onPressed: _leave, icon: const Icon(Icons.logout, size: 18), label: const Text('Exit Sketch')),
+        action('undo', withShortcut('Undo', CadShortcut.undo), undo(session.canUndo), session.canUndo ? session.undo : null),
+        action('redo', withShortcut('Redo', CadShortcut.redo), Transform.flip(flipX: true, child: undo(session.canRedo)), session.canRedo ? session.redo : null),
+        if (session.mode == Sketch3DMode.select)
+          action('select-all', withShortcut('Select all', CadShortcut.selectAll),
+              SvgIcon('assets/icons/sketchbar/sketchbar_select_all.svg', size: 30, color: colors.onSurface), session.selectAll),
+        PopupMenuButton<void>(
+          key: const ValueKey('sketch3d-menu'),
+          tooltip: 'More',
+          padding: EdgeInsets.zero,
+          itemBuilder: (context) => [
+            PopupMenuItem(key: const ValueKey('sketch3d-cancel'), onTap: () => unawaited(_cancel()), child: const Text('Cancel: put the sketch back')),
+          ],
         ),
-      ]));
+      ],
+    );
+  }
+
+  static const Map<Sketch3DMode, (String, String)> _modeNames = {
+    Sketch3DMode.draw: ('Draw', 'assets/icons/sketch_tools/sketch_tool_line.svg'),
+    Sketch3DMode.select: ('Select', 'assets/icons/viewport/viewport_selection_mode.svg'),
+    Sketch3DMode.turn: ('Turn', 'assets/icons/viewport/viewport_orbit_mode.svg'),
+  };
 
   Widget _modes() => _live((context) => Row(mainAxisSize: MainAxisSize.min, children: [
-        for (final (mode, name) in const [(Sketch3DMode.draw, 'Draw'), (Sketch3DMode.select, 'Select'), (Sketch3DMode.turn, 'Turn')])
+        for (final MapEntry(key: mode, value: (name, _)) in _modeNames.entries)
           _Key(name, key: ValueKey('sketch3d-mode-${mode.name}'), on: session.mode == mode, onTap: () => session.mode = mode),
       ]));
+
+  Widget _ribbon(BuildContext context) {
+    final drawing = session.drawing, construction = session.mode == Sketch3DMode.select ? session.isConstruction : null;
+    return DesktopRibbon(
+      selectedId: 'sketch3d',
+      onSelect: (_) {},
+      showTabStrip: false,
+      tabs: [
+        RibbonTabData(id: 'sketch3d', label: '3D Sketch', groups: [
+          RibbonGroup([
+            for (final MapEntry(key: mode, value: (name, svg)) in _modeNames.entries)
+              RibbonCommand(label: name, svg: svg, selected: session.mode == mode, onPressed: () => session.mode = mode),
+          ]),
+          RibbonGroup([
+            RibbonCommand(
+                label: 'Snap',
+                icon: drawing.snap ? _snapOn : _snapOff,
+                tooltip: _snapWords,
+                shortcut: kCadShortcuts[CadShortcut.sketch3DSnap]!.keys,
+                selected: drawing.snap,
+                onPressed: _toggleSnap),
+            RibbonCommand(label: 'Infer', icon: drawing.infer ? Icons.link : Icons.link_off, tooltip: _inferWords, selected: drawing.infer, onPressed: _toggleInfer),
+          ]),
+          RibbonGroup([
+            RibbonCommand(
+                label: 'Construct',
+                icon: Icons.format_line_spacing,
+                tooltip: 'Make the selected lines construction lines (or back)',
+                selected: construction ?? false,
+                onPressed: construction == null ? null : session.toggleConstruction),
+            RibbonCommand(
+                label: 'Delete',
+                svg: 'assets/icons/ribbon/ribbon_delete.svg',
+                shortcut: kCadShortcuts[CadShortcut.delete]!.keys,
+                onPressed: session.mode == Sketch3DMode.select && session.canDelete ? session.deleteSelection : null),
+          ]),
+          RibbonGroup([
+            RibbonCommand(
+                label: 'Zoom to fit',
+                svg: 'assets/icons/dimbar/dimbar_zoom_to_fit.svg',
+                shortcut: kCadShortcuts[CadShortcut.zoomToFit]!.keys,
+                onPressed: session.fitAll),
+            if (_hasPart) RibbonCommand(label: 'Part', svg: _partIcon, tooltip: _partWords, selected: !_partHidden, onPressed: _togglePart),
+            if (widget.featureTreeBuilder != null)
+              RibbonCommand(label: 'Tree', svg: 'assets/icons/feature/feature_tree.svg', tooltip: 'Feature tree', selected: _treeOpen, onPressed: _toggleTree),
+          ]),
+        ]),
+      ],
+    );
+  }
+
+  Widget _statusBar(BuildContext context) {
+    final chosen = session.mode == Sketch3DMode.select ? session.drawing.selection.length : 0, free = session.answer.freedoms;
+    return DesktopStatusBar(
+      left: [_modeNames[session.mode]!.$1, if (chosen > 0) '$chosen selected'],
+      right: [if (session.drawing.state.lines.isNotEmpty) _isHeld ? 'Fully constrained' : 'Under-constrained: $free ${free == 1 ? 'way' : 'ways'} to move'],
+    );
+  }
+
+  // The switches: round buttons over the view, or the ribbon.
+
+  static const IconData _snapOn = Icons.grid_4x4, _snapOff = Icons.grid_off;
+  String get _snapWords => session.drawing.snap ? 'Snap on: round lengths' : 'Snap off';
+  String get _inferWords => session.drawing.infer ? 'Infer on: what the cursor catches is kept' : 'Infer off: only what you type is kept';
+  void _toggleInfer() => _switch((d) => d.toggleInfer());
+
+  bool get _hasPart => _bodies.isNotEmpty || _otherSketches.isNotEmpty;
+  String get _partIcon => _partHidden ? 'assets/icons/sketchbar/sketchbar_show_reference_body.svg' : 'assets/icons/sketchbar/sketchbar_hide_reference_body.svg';
+  String get _partWords => _partHidden ? 'Show the part' : 'Hide the part';
+  void _togglePart() => setState(() => _partHidden = !_partHidden);
+
+  List<BodyMeshDto> get _bodies => widget.source?.bodies ?? const [];
+  Map<String, SketchGeometry3D> get _otherSketches => widget.source?.otherSketchGeometries ?? const {};
+
+  /// A round button over the view. [on]: a switch that is on; null for one that is no switch.
+  Widget _round(String key, String tooltip, Widget icon, VoidCallback onPressed, {bool? on}) {
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: FloatingActionButton.small(
+        key: ValueKey('sketch3d-$key'),
+        heroTag: 'sketch3d-$key',
+        tooltip: tooltip,
+        backgroundColor: switch (on) { null => null, true => colors.primary, false => colors.surfaceContainerHighest },
+        foregroundColor: switch (on) { null => null, true => colors.onPrimary, false => colors.onSurfaceVariant },
+        onPressed: onPressed,
+        child: icon,
+      ),
+    );
+  }
+
+  Widget _leftButtons(BuildContext context) {
+    final drawing = session.drawing;
+    return Column(children: [
+      if (widget.featureTreeBuilder != null)
+        _round('tree', 'Feature tree', const SvgIcon('assets/icons/feature/feature_tree.svg'), _toggleTree, on: _treeOpen ? true : null),
+      if (session.mode == Sketch3DMode.draw) ...[
+        _round('snap', _snapWords, Icon(drawing.snap ? _snapOn : _snapOff), _toggleSnap, on: drawing.snap),
+        _round('infer', _inferWords, Icon(drawing.infer ? Icons.link : Icons.link_off), _toggleInfer, on: drawing.infer),
+      ],
+    ]);
+  }
+
+  Widget _rightButtons(BuildContext context) => Column(children: [
+        _round('close', 'Exit Sketch', const SvgIcon('assets/icons/sketchbar/sketchbar_exit.svg', size: 30), _leave),
+        _round('fit', withShortcut('Zoom to fit', CadShortcut.zoomToFit), const SvgIcon('assets/icons/dimbar/dimbar_zoom_to_fit.svg'), session.fitAll),
+        if (_hasPart) _round('part', _partWords, SvgIcon(_partIcon, size: 30), _togglePart),
+      ]);
 
   /// Along the axes, or on a plane.
   Widget _ways() => _live((context) {
@@ -363,12 +564,13 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
         Positioned.fill(
           child: PartViewport(
             key: _viewport,
-            bodies: widget.bodies,
+            bodies: _bodies,
+            bodiesHidden: _partHidden,
             selectedPlane: null,
             onPlaneTap: (_) {},
             onBackgroundTap: () {},
             spaceCursor: this,
-            sketchGeometries: widget.otherSketches,
+            sketchGeometries: _partHidden ? const {} : _otherSketches,
             hiddenReferencePlanes: kAllReferencePlanes,
             hiddenOriginItems: const {'origin', 'x', 'y', 'z'},
             renderMode: ViewportRenderMode.shadedWithEdges,
@@ -380,17 +582,24 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
             showTriad: false,
           ),
         ),
-        Positioned(left: 12, right: 60, top: 8, child: IgnorePointer(child: _live(_words))),
-        Positioned(
-          right: 4,
-          top: 4,
-          child: IconButton(
-              key: const ValueKey('sketch3d-fit'),
-              tooltip: withShortcut('See all of it', CadShortcut.zoomToFit),
-              icon: Icon(Icons.zoom_out_map, color: _ink),
-              onPressed: session.fitAll),
-        ),
-        Positioned(left: 8, right: 8, bottom: 8, child: _live(_chips)),
+        Positioned(left: _desktop ? 12 : 64, right: _desktop ? 12 : 64, top: 8, child: IgnorePointer(child: _live(_words))),
+        if (!_desktop) ...[
+          Positioned(left: 8, top: 8, child: _keyless(_live(_leftButtons))),
+          Positioned(right: 8, top: 8, child: _keyless(_live(_rightButtons))),
+        ],
+        Positioned(left: 8, right: 8, bottom: 8, child: _keyless(_live(_below))),
+        if (_treeOpen && !_desktop)
+          if (widget.featureTreeBuilder case final tree?)
+            Positioned.fill(
+              child: TweenAnimationBuilder<double>(
+                key: const ValueKey('sketch3d-tree-overlay'),
+                tween: Tween(begin: -1, end: 0),
+                duration: const Duration(milliseconds: 200),
+                curve: Curves.easeOut,
+                builder: (context, dx, child) => FractionalTranslation(translation: Offset(dx, 0), child: child),
+                child: tree(context, _toggleTree),
+              ),
+            ),
       ]);
 
   Widget _words(BuildContext context) {
@@ -409,21 +618,25 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
     ]);
   }
 
-  Widget _chips(BuildContext context) {
+  /// What there is to choose now: for the line that is being drawn, or for what is selected.
+  Widget _below(BuildContext context) {
     final drawing = session.drawing;
-    final other = session.mode == Sketch3DMode.draw ? drawing.otherWords(session.look.proposal) : null;
-    return Wrap(spacing: 2, runSpacing: 4, children: [
-      if (session.mode == Sketch3DMode.draw) ...[
-        _Key('Snap', key: const ValueKey('sketch3d-snap'), on: drawing.snap, onTap: _toggleSnap),
-        _Key('Infer', key: const ValueKey('sketch3d-infer'), on: drawing.infer, onTap: () => _switch((d) => d.toggleInfer())),
-        if (drawing.walked.isNotEmpty) _Key('Start here', key: const ValueKey('sketch3d-start-here'), onTap: session.startHere),
-        if (other != null) _Key(other, key: const ValueKey('sketch3d-other'), onTap: () => session.set((d) => d.toggleOther())),
-      ],
-      if (session.mode == Sketch3DMode.select && drawing.selection.isNotEmpty) ...[
-        _Key('Delete', key: const ValueKey('sketch3d-delete'), onTap: session.deleteSelection),
-        _Key('Select none', key: const ValueKey('sketch3d-select-none'), onTap: session.clearSelection),
-      ],
-    ]);
+    switch (session.mode) {
+      case Sketch3DMode.draw:
+        final other = drawing.otherWords(session.look.proposal);
+        return Padding(
+          // Beside the round buttons, which come down this far in a small view.
+          padding: EdgeInsets.symmetric(horizontal: _desktop ? 0 : 56),
+          child: Wrap(spacing: 2, runSpacing: 4, children: [
+            if (drawing.walked.isNotEmpty) _Key('Start here', key: const ValueKey('sketch3d-start-here'), onTap: session.startHere),
+            if (other != null) _Key(other, key: const ValueKey('sketch3d-other'), onTap: () => session.set((d) => d.toggleOther())),
+          ]),
+        );
+      case Sketch3DMode.select:
+        return drawing.selection.isEmpty && session.blamed.isEmpty ? const SizedBox.shrink() : Sketch3DSelectionBar(session);
+      case Sketch3DMode.turn:
+        return const SizedBox.shrink();
+    }
   }
 
   /// The numbers and the big buttons. It keeps its size and place in every mode.
@@ -443,14 +656,20 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
                           key: ValueKey('sketch3d-key-$k'),
                           icon: k == '<' ? Icons.backspace_outlined : null,
                           big: true,
-                          onTap: session.mode == Sketch3DMode.draw ? () => session.key(k) : null),
+                          onTap: session.mode == Sketch3DMode.draw || session.sizeToType != null ? () => session.key(k) : null),
                     ),
                 ])),
           _live((context) {
             final draw = session.mode == Sketch3DMode.draw, drawing = session.drawing.isDrawing;
+            if (session.sizing != null) {
+              return Row(children: [
+                Expanded(flex: 4, child: _Key('Cancel', key: const ValueKey('sketch3d-size-cancel'), big: true, onTap: session.cancelSize)),
+                Expanded(flex: 3, child: _Key('Set', key: const ValueKey('sketch3d-size-set'), big: true, on: true, onTap: session.setSizing)),
+              ]);
+            }
             return Row(children: [
               Expanded(flex: 2, child: _Key('Done', key: const ValueKey('sketch3d-done'), big: true, onTap: draw && drawing ? session.finishRun : null)),
-              Expanded(flex: 2, child: _Key('Walk', key: const ValueKey('sketch3d-walk'), big: true, onTap: draw && drawing ? session.walk : null)),
+              Expanded(flex: 2, child: _Key(walkWord, key: const ValueKey('sketch3d-walk'), big: true, onTap: draw && drawing ? session.walk : null)),
               Expanded(
                   flex: 3, child: _Key(drawing ? 'Line' : 'Start', key: const ValueKey('sketch3d-line'), big: true, on: draw, onTap: draw ? session.tap : null)),
             ]);
@@ -460,6 +679,7 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
 
   /// What was typed, or else what the cursor shows.
   Widget _boxes(BuildContext context) {
+    if (session.sizeToType case final z?) return _sizeBox(z);
     final drawing = session.drawing, next = session.look.proposal, two = drawing.hasTwoFields, acrossUp = drawing.acrossUp;
     String seen(double? v, [int digits = 1]) => v == null ? '' : plainNumber(v.abs(), digits);
     final values = next is! Proposal || drawing.base == null
@@ -491,6 +711,38 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
               onPressed: () => session.set((d) => d.swapFields())),
       ]),
     );
+  }
+
+  /// The size that is being typed, or that typing would open.
+  Widget _sizeBox(Sketch3DSize z) {
+    final slope = z.kind == 'slope', ratio = slope && session.slopeAsRatio, typed = session.sizing?.digits ?? '';
+    return SizedBox(
+      height: 48,
+      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Expanded(
+          child: _Box(
+            key: const ValueKey('sketch3d-size-box'),
+            name: ratio ? '${sizeName(z)}: 1 in' : sizeName(z),
+            typed: typed,
+            seen: plainNumber(ratio ? ratioOf(z.value) : z.value, 2),
+            unit: ratio ? '' : (isAngle(z) ? '°' : 'mm'),
+            on: session.sizing != null,
+            onTap: () => session.startSize(z),
+          ),
+        ),
+        if (slope)
+          IconButton(
+              key: const ValueKey('sketch3d-ratio'),
+              tooltip: ratio ? 'Type degrees' : 'Type it as 1 in n',
+              icon: const Icon(Icons.swap_horiz),
+              onPressed: _toggleRatio),
+      ]),
+    );
+  }
+
+  void _toggleRatio() {
+    session.slopeAsRatio = !session.slopeAsRatio;
+    unawaited(Sketch3DPreferences.saveSlopeAsRatio(session.slopeAsRatio));
   }
 }
 

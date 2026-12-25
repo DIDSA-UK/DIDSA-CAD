@@ -198,6 +198,132 @@ void main() {
     });
   }
 
+  for (final (screen, size) in [('phone', phoneSize), ('desktop', deskSize)]) {
+    testWidgets('a portal is changed by hand, and undone, on a $screen', (tester) async {
+      final h = ScreenHand(tester);
+      final opened = (await tester.runAsync(() async {
+        await post('/document/new', {});
+        part = (await post('/document/parts', {'name': 'p'}))['id'] as String;
+        return api.create(part);
+      }))!;
+      await h.open(api, part, opened, size: size);
+      Sketch3DState now() => h.drawing.state;
+      Future<Sketch3DState> there() async => (await tester.runAsync(() => api.get(part, opened.id)))!.state;
+      Vector3 at(int line, double share) => now().placeOf(now().lines[line].a)! * (1 - share) + now().placeOf(now().lines[line].b)! * share;
+      Future<void> pick(Vector3 p) async {
+        if (size == phoneSize) return h.tapOn(p);
+        await h.mouseTo(p);
+        await h.click();
+      }
+
+      Future<void> set(String digits) async {
+        await h.type(digits);
+        await h.press('size-set');
+        await h.answered();
+        expect(h.session.notice, isEmpty);
+      }
+
+      // Two legs and a beam that slopes 1 in 5.
+      await h.towards(y);
+      await h.type('2000');
+      await h.press('line');
+      await h.press('plane');
+      await h.press('plane-XY');
+      await h.towards(Vector3(5, 1, 0));
+      await h.type('3000');
+      await h.press('box-1');
+      await h.type('11.31');
+      await h.press('line');
+      await h.press('axes');
+      await h.towards(-y);
+      await h.type('1500');
+      await h.press('line');
+      await h.press('done');
+      await h.answered();
+      expect(h.session.notice, isEmpty);
+      final start = await there();
+      expect(start.lines, hasLength(3));
+      var steps = 0;
+
+      await h.press('mode-select');
+      // The span.
+      await pick(at(1, 0.62));
+      expect(h.says, 'A sloping line, 3000 mm');
+      await h.choose('Length, 3000 mm');
+      await set('3600');
+      steps++;
+      expect((now().placeOf(now().lines[1].b)! - now().placeOf(now().lines[1].a)!).length, closeTo(3600, 1e-3));
+      // Its slope.
+      await h.choose('Slope on XY, 11.31°');
+      await h.press('ratio');
+      await set('10');
+      steps++;
+      var beam = now().placeOf(now().lines[1].b)! - now().placeOf(now().lines[1].a)!;
+      expect(beam.y / beam.x, closeTo(0.1, 1e-6));
+      // Along Y goes from the right leg, and an angle takes its place.
+      await h.press('select-none');
+      await pick(at(2, 0.62));
+      await h.choose('Along Y');
+      await h.press('delete');
+      await h.answered();
+      steps++;
+      expect(h.session.notice, isEmpty);
+      await pick(at(2, 0.62));
+      await pick(at(1, 0.62));
+      await h.choose('Angle');
+      await set('100');
+      steps++;
+      beam = now().placeOf(now().lines[1].a)! - now().placeOf(now().lines[1].b)!;
+      final leg = now().placeOf(now().lines[2].b)! - now().placeOf(now().lines[2].a)!;
+      expect(beam.angleTo(leg) * 180 / math.pi, closeTo(100, 1e-3));
+      // The left leg gets free, and its top is dragged.
+      await h.press('select-none');
+      await pick(at(0, 0.62));
+      await h.choose('Length, 2000 mm');
+      await h.press('delete');
+      await h.answered();
+      steps++;
+      final top = now().lines[0].b, was = now().placeOf(top)!;
+      await h.press('select-none');
+      await h.pull(h.at(was), h.at(was + Vector3(0, 400, 0)), mouse: size == deskSize);
+      await h.answered();
+      steps++;
+      expect(h.session.notice, isEmpty);
+      expect(now().placeOf(top)!.y, closeTo(2400, 60));
+      expect(now().placeOf(top)!.x, closeTo(0, 1e-6));
+      expect(jsonEncode(await there()), jsonEncode(now()));
+
+      // 0 is no size.
+      await pick(at(1, 0.62));
+      await h.choose('Slope on XY, 1 in 10');
+      await h.press('ratio');
+      await h.type('0');
+      await h.press('size-set');
+      await h.answered();
+      expect(h.session.instead!.axes, 'y');
+      for (var i = 0; i < steps; i++) {
+        await h.press('undo');
+        await h.answered();
+        expect(h.session.notice, isEmpty);
+      }
+      expect(jsonEncode(now()), jsonEncode(start));
+      expect(jsonEncode(await there()), jsonEncode(start));
+
+      // Legs of 2000 and 1500 can not be equal: what does not go together is named, and nothing changes.
+      await h.press('select-none');
+      await pick(at(0, 0.62));
+      await pick(at(2, 0.62));
+      await h.choose('Equal length');
+      await h.answered();
+      expect(h.session.blamed, containsAll([for (final z in start.sizes) if (z.kind == 'length' && z.value < 2500) z.id]));
+      expect(h.session.notice, contains('Length, 2000 mm'));
+      expect(jsonEncode(await there()), jsonEncode(start));
+      await h.press('close');
+      await h.isLeft();
+      api.close();
+    }, skip: _server == null);
+  }
+
   testWidgets('from the Add menu to a Sweep along it', (tester) async {
     late http.Client client;
     late String part;
@@ -255,7 +381,7 @@ void main() {
     await p.tapInView(id, lines.first);
     await p.until(() => find.byType(Sketch3DScreen).evaluate().isNotEmpty);
     await h.ready();
-    expect(tester.widget<Sketch3DScreen>(find.byType(Sketch3DScreen)).bodies, isEmpty);
+    expect(tester.widget<Sketch3DScreen>(find.byType(Sketch3DScreen)).source!.bodies, isEmpty);
     await h.swipeTo(Vector3(0, 300, 500));
     await h.tap();
     await h.towards(x);

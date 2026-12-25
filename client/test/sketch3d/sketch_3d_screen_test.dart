@@ -377,10 +377,10 @@ void main() {
     await h.press('snap');
     await h.press('infer');
     expect(h.drawing.snap, isFalse);
-    expect(await Sketch3DPreferences.load(), (snap: false, infer: false));
+    expect(await Sketch3DPreferences.load(), (snap: false, infer: false, slopeAsRatio: false));
     await h.strike(LogicalKeyboardKey.keyS);
     expect(h.drawing.snap, isTrue);
-    expect(await Sketch3DPreferences.load(), (snap: true, infer: false));
+    expect(await Sketch3DPreferences.load(), (snap: true, infer: false, slopeAsRatio: false));
   });
 
   testWidgets('what the server warns about stays in sight', (tester) async {

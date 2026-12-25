@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import '../sketch3d/things.dart' show walkWord;
 import 'number_field_nudge.dart';
 
 /// Desktop input D3 (`docs/desktop-input-scope.md` R3): the app's keyboard
@@ -382,7 +383,7 @@ final Map<CadShortcut, CadShortcutInfo> kCadShortcuts = {
     activators: [_key(LogicalKeyboardKey.keyX)],
   ),
   CadShortcut.sketch3DWalk: CadShortcutInfo(
-    label: 'Walk: move without drawing (Enter draws)',
+    label: '$walkWord: move without drawing (Enter draws)',
     keys: 'Shift+Enter',
     group: _sketch3D,
     activators: [_key(LogicalKeyboardKey.enter, shift: true), _key(LogicalKeyboardKey.numpadEnter, shift: true)],

@@ -169,7 +169,7 @@ void main() {
     expect(screen.opened.id, 's1');
     expect(screen.title, '3D Sketch 1');
     expect(server.notBuilt, contains('s2'));
-    expect(screen.otherSketches, isEmpty, reason: 'the later one is not there');
+    expect(screen.source!.otherSketchGeometries, isEmpty, reason: 'the later one is not there');
     server.notBuilt.clear();
     await ScreenHand(tester).press('close');
     await p.settle();

@@ -372,12 +372,12 @@ void main() {
         d.tab(h.pointer.aim);
         seen.add(d.plane?.name);
       }
-      expect(seen, ['Front', 'Right', 'Top', null, 'Front']);
+      expect(seen, ['XY', 'YZ', 'XZ', null, 'XY']);
       h.towards(x + y);
       h.type('5');
       d.tab(h.pointer.aim);
       expect(d.field, 1);
-      expect(d.plane!.name, 'Front');
+      expect(d.plane!.name, 'XY');
     });
 
     test('after a Pull it is still where the user was drawing', () {
@@ -433,7 +433,7 @@ void main() {
       h.tap();
       expect(d.isDrawing, isFalse);
       expect(d.planeAt, near(Vector3(0, 0, 250)));
-      // Front goes back to where the user was drawing.
+      // XY goes back to where the user was drawing.
       d.setPlane(SketchPlane.front);
       expect(d.planeAt, near(Vector3(1000, 0, 0)));
     });
@@ -706,9 +706,9 @@ void main() {
     expect(h.pointer.says, 'Tap: line along Z');
     d.setPlane(SketchPlane.front);
     h.swipeTo(Vector3(900, 800, 0));
-    expect(h.pointer.keeps, 'Will keep: on the Front plane');
+    expect(h.pointer.keeps, 'Will keep: on the XY plane');
     h.type('700');
-    expect(h.pointer.keeps, 'Will keep: on the Front plane, the length');
+    expect(h.pointer.keeps, 'Will keep: on the XY plane, the length');
     h.tap();
     expect(h.state.points.last.at.length, closeTo(700, 0.01));
     d.finish();
@@ -945,7 +945,7 @@ void main() {
       r'^Tap: line at [\d.]+°(, level with a point)?$',
       r'^Tap: line along X, in line with a point off the axis$',
       r'^Tap: line to a point off the axis$',
-      r'^The Right plane is edge on\. Turn the view, or pick another plane\.$',
+      r'^The YZ plane is edge on\. Turn the view, or pick another plane\.$',
       r'^Z points at you\. Turn the view to draw along it\.$',
       r'^Point along X, or take the lock off$',
       r'^A line is already there part of the way\. Go to its end first$',

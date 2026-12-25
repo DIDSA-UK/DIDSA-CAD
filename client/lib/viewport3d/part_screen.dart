@@ -18536,22 +18536,30 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final switches = await Sketch3DPreferences.load();
     if (!mounted) return Sketch3DLeft.cancelled;
     final feature = _featureById(sketch.id);
-    return Navigator.of(context).push<Sketch3DLeft>(MaterialPageRoute(
-      builder: (context) => Sketch3DScreen(
-        api: _sketch3DApi,
-        partId: _focusPartId,
-        opened: sketch,
-        title: feature == null ? '3D Sketch' : _surfaceFeatureDisplayName(feature),
-        bodies: _visibleBodies,
-        // Without the later ones: the part is as it was before this sketch.
-        otherSketches: {
-          for (final e in _visibleSketchGeometries.entries)
-            if (e.key != sketch.id && !_rollbackExcludedFeatureIds.contains(e.key)) e.key: e.value,
-        },
-        snap: switches.snap,
-        infer: switches.infer,
-      ),
-    ));
+    final source = feature == null ? null : SketchReferenceSource(bodies: _visibleBodies, otherSketchGeometries: _otherSketchGeometriesFor(feature));
+    _sketchSource = source;
+    _sketchSourceFeature = feature;
+    try {
+      return await Navigator.of(context).push<Sketch3DLeft>(MaterialPageRoute(
+        builder: (context) => Sketch3DScreen(
+          api: _sketch3DApi,
+          partId: _focusPartId,
+          opened: sketch,
+          title: feature == null ? '3D Sketch' : _surfaceFeatureDisplayName(feature),
+          source: source,
+          featureTreeBuilder: feature == null
+              ? null
+              : (context, onClose) => _buildSketchTreePanel(feature, onClose, docked: LayoutModeScope.isDesktop(context)),
+          snap: switches.snap,
+          infer: switches.infer,
+          slopeAsRatio: switches.slopeAsRatio,
+        ),
+      ));
+    } finally {
+      _sketchSource = null;
+      _sketchSourceFeature = null;
+      source?.dispose();
+    }
   }
 
   bool _isOf3DSketch(SelectionEntityRef entity) =>
@@ -31548,10 +31556,11 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   }
 
   /// The other sketches' geometry the sketcher draws for context: this sketch's own entry is left out, since the sketcher
-  /// renders it live from its controller.
+  /// renders it live from its controller. A 3D sketch does not get the later ones: the part is shown as it was before it.
   Map<String, SketchGeometry3D> _otherSketchGeometriesFor(FeatureDto sketchFeature) => {
         for (final entry in _visibleSketchGeometries.entries)
-          if (entry.key != sketchFeature.id) entry.key: entry.value,
+          if (entry.key != sketchFeature.id && !(sketchFeature.type == 'sketch_3d' && _rollbackExcludedFeatureIds.contains(entry.key)))
+            entry.key: entry.value,
       };
 
   /// Bug report 2026-11-18 part C3: the sketch Features before ([earlier]) or after [sketchFeature] in the feature list. Convert Entities can take
@@ -32627,7 +32636,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       ),
     ];
     if (!touch) return tabs;
-    final shown = part ? const {'features', 'sketch', 'evaluate', 'view'} : const {'assembly', 'evaluate', 'view'};
+    // Everything on the Sketch tab is in Features too, but Sketch on face, which a selected flat face offers by itself.
+    final shown = part ? const {'features', 'evaluate', 'view'} : const {'assembly', 'evaluate', 'view'};
     return [for (final tab in tabs) if (shown.contains(tab.id)) tab];
   }
 

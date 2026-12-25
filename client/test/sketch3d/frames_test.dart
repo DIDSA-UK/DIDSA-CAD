@@ -31,7 +31,7 @@ void main() {
         d.setField(1);
         h.type('75');
         expect(h.pointer.says, 'Tap: line at 75°, level with a point');
-        expect(h.pointer.keeps, 'Will keep: on the Front plane, level with the point, the angle');
+        expect(h.pointer.keeps, 'Will keep: on the XY plane, level with the point, the angle');
         h.tap();
         expect(d.base, near(Vector3(2 * foot, 0, 0)));
         h.tap();
@@ -130,14 +130,14 @@ void main() {
         h.towards(y);
         h.type('1500');
         expect(h.pointer.says, 'Tap: line sloping to here');
-        expect(h.pointer.keeps, 'Will keep: on the Front plane, the distance');
+        expect(h.pointer.keeps, 'Will keep: on the XY plane, the distance');
         h.tap();
         expect(d.base, near(Vector3(6000, 5500, 0)));
         h.towards(x);
         h.type('6000');
         h.walk();
         h.swipeTo(Vector3(12000, 4010, 0));
-        expect(h.pointer.keeps, 'Will keep: on the Front plane, level with the point, the distance');
+        expect(h.pointer.keeps, 'Will keep: on the XY plane, level with the point, the distance');
         h.tap();
         h.swipeTo(Vector3(12000, 20, 0));
         h.tap();

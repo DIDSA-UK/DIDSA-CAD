@@ -4,8 +4,10 @@ import 'dart:ui' show PointMode;
 import 'package:flutter/rendering.dart';
 import 'package:vector_math/vector_math_64.dart' show Vector3;
 
+import '../sketch/marquee_selection.dart' show kCrossingBoxColor;
 import '../viewport3d/triad.dart' show triadColorX, triadColorY, triadColorZ;
 import 'geometry.dart';
+import 'notes.dart';
 import 'proposal.dart';
 import 'sketch_3d_session.dart';
 import 'sketch_3d_state.dart';
@@ -16,6 +18,10 @@ const List<Color> axisColors = [triadColorX, triadColorY, triadColorZ];
 /// The colour of what the 2D sketcher shows as fully held (`SketchCanvas`).
 const Color _held = Color(0xFF2E7D32);
 const Color _selected = Color(0xFF9C27B0);
+
+/// A relation or size that does not go with the others.
+const Color _wrong = Color(0xFFD32F2F);
+const Color _noteInk = Color(0xFF1A1C1E);
 
 /// Paints an open 3D sketch: axes, the plane, the lines and points, and what the next tap will do. [ink] is what reads well on the background.
 class Sketch3DPainter extends CustomPainter {
@@ -50,13 +56,28 @@ class Sketch3DPainter extends CustomPainter {
     for (final (a, b) in drawing.walked) {
       _line(a, b, ink.withValues(alpha: 0.6), 1.5, dash: (2, 4));
     }
-    _sketch(drawing.state);
+    _sketch(session.shown);
+    _notes();
     if (drawingNow) {
       if (session.look.proposal case final Proposal next) _next(next);
       _cursor();
     } else if (session.mode == Sketch3DMode.select) {
       _cursor();
+      _box();
     }
+  }
+
+  /// The box a mouse draws to select in.
+  void _box() {
+    final box = session.box;
+    if (box == null) return;
+    final color = session.boxCrosses ? kCrossingBoxColor : _selected;
+    _canvas.drawRect(box, Paint()..color = color.withValues(alpha: 0.12));
+    _canvas.drawRect(
+        box,
+        Paint()
+          ..color = color
+          ..style = PaintingStyle.stroke);
   }
 
   /// Longer than anything in sight.
@@ -169,22 +190,46 @@ class Sketch3DPainter extends CustomPainter {
   void _sketch(Sketch3DState state) {
     // While drawing, what is selected is only for Pull and Mirror.
     final shown = session.mode == Sketch3DMode.select || session.drawing.offersCopies;
-    final chosen = shown ? session.drawing.selection : const <String>{}, pointed = session.pointedLine;
+    final chosen = shown ? session.drawing.selection : const <String>{}, pointed = session.pointed, blamed = session.blamed;
+    // A relation or a size shows what it is about.
+    final about = <String>{}, wrong = <String>{};
+    for (final (ids, on) in [({...chosen, if (pointed != null) pointed}, about), (blamed, wrong)]) {
+      for (final id in ids) {
+        final r = state.relationById(id), z = state.sizeById(id);
+        final points = r?.points ?? z?.points ?? const <String>[];
+        on.addAll([...points, ...?r?.lines, ...?z?.lines]);
+        if (points.length == 2) {
+          if (state.lineBetween(points[0], points[1]) case final l?) on.add(l.id);
+        }
+      }
+    }
     for (final l in state.lines) {
       final a = state.placeOf(l.a), b = state.placeOf(l.b);
       if (a == null || b == null) continue;
       final k = axisOf(b - a), dash = l.construction ? (8.0, 6.0) : null;
-      if (chosen.contains(l.id) || l.id == pointed) _line(a, b, _selected.withValues(alpha: l.id == pointed ? 0.35 : 0.6), 9);
+      if (chosen.contains(l.id) || l.id == pointed) {
+        _line(a, b, _selected.withValues(alpha: chosen.contains(l.id) ? 0.6 : 0.35), 9);
+      } else if (wrong.contains(l.id) || about.contains(l.id)) {
+        _line(a, b, (wrong.contains(l.id) ? _wrong : _selected).withValues(alpha: 0.35), 9);
+      }
       _line(a, b, k == null ? ink : axisColors[k], l.construction ? 1.5 : 3, dash: dash);
     }
     final free = session.answer.freePointIds.toSet(), known = {for (final p in session.answer.state.points) p.id};
+    void ring(String id, Offset at) {
+      final strong = chosen.contains(id) || id == session.dragged, on = strong || id == pointed;
+      if (!on && !about.contains(id) && !wrong.contains(id)) return;
+      _canvas.drawCircle(at, 9, Paint()..color = (on || !wrong.contains(id) ? _selected : _wrong).withValues(alpha: strong ? 0.6 : 0.35));
+    }
+
     for (final p in state.points) {
       final at = _at(p.at);
       if (at == null) continue;
+      ring(p.id, at);
       // One the server has not answered about yet counts as free.
       _canvas.drawCircle(at, 4.5, Paint()..color = known.contains(p.id) && !free.contains(p.id) ? _held : ink);
     }
     if (_at(Vector3.zero()) case final at?) {
+      ring(originId, at);
       _canvas.drawCircle(at, 5, Paint()..color = _held);
       _canvas.drawCircle(
           at,
@@ -193,6 +238,85 @@ class Sketch3DPainter extends CustomPainter {
             ..color = ink.withValues(alpha: 0.6)
             ..style = PaintingStyle.stroke);
       if (state.points.isEmpty) _words('Origin', at + const Offset(-34, 14));
+    }
+  }
+
+  /// The labels of the sizes and the marks of the relations.
+  void _notes() {
+    final chosen = session.mode == Sketch3DMode.select ? session.drawing.selection : const <String>{};
+    final pointed = session.pointed, blamed = session.blamed, scale = session.noteScale, open = session.sizing?.size.id;
+    for (final n in session.notes) {
+      final on = chosen.contains(n.id) || n.id == open, wrong = blamed.contains(n.id);
+      final color = wrong ? _wrong : on || n.id == pointed ? _selected : _noteInk;
+      for (final (a, b) in n.guides) {
+        _line(a, b, (wrong || on ? color : ink).withValues(alpha: wrong || on ? 1 : 0.45), 1, dash: (3, 3));
+      }
+      _canvas.save();
+      _canvas.translate(n.middle.dx, n.middle.dy);
+      _canvas.rotate(n.angle);
+      final box = RRect.fromRectAndRadius(Rect.fromCenter(center: Offset.zero, width: n.half.dx * 2, height: n.half.dy * 2), const Radius.circular(4));
+      final strong = wrong || on || n.id == pointed;
+      _canvas.drawRRect(box, Paint()..color = (n.isSize ? const Color(0xFFFFFFFF) : const Color(0xFFFFF3D6)).withValues(alpha: strong ? 1 : 0.92));
+      _canvas.drawRRect(
+          box,
+          Paint()
+            ..color = strong ? color : const Color(0xFF9E9E9E)
+            ..strokeWidth = strong ? 2 : 1
+            ..style = PaintingStyle.stroke);
+      if (n.isSize || n.picture == MarkPicture.letters) {
+        final text = n.isSize ? noteText(n.text, color, scale) : markText(n.text, color, scale);
+        text.paint(_canvas, Offset(-text.width / 2, -text.height / 2));
+        text.dispose();
+      } else {
+        _canvas.scale(scale);
+        _picture(n.picture!, color);
+      }
+      _canvas.restore();
+    }
+  }
+
+  /// A relation's small picture, 12 by 12 around the middle.
+  void _picture(MarkPicture picture, Color color) {
+    final pen = Paint()
+      ..color = color
+      ..strokeWidth = 1.5
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+    void line(double x, double y, double u, double v) => _canvas.drawLine(Offset(x, y), Offset(u, v), pen);
+    void dot(double x, double y) => _canvas.drawCircle(Offset(x, y), 2, Paint()..color = color);
+    switch (picture) {
+      case MarkPicture.letters:
+        break;
+      case MarkPicture.parallel:
+        line(-4, 4, 0, -4);
+        line(0, 4, 4, -4);
+      case MarkPicture.square:
+        line(-4, 4, 4, 4);
+        line(0, 4, 0, -4);
+      case MarkPicture.equal:
+        line(-4, -2, 4, -2);
+        line(-4, 2, 4, 2);
+      case MarkPicture.inLine:
+        line(-5, 0, -1.5, 0);
+        line(1.5, 0, 5, 0);
+      case MarkPicture.onLine:
+        line(-5, 4, 5, -4);
+        dot(0, 0);
+      case MarkPicture.middle:
+        line(-5, 0, 5, 0);
+        line(-5, -3, -5, 3);
+        line(5, -3, 5, 3);
+        dot(0, 0);
+      case MarkPicture.pinned:
+        dot(0, -3);
+        line(0, -1, 0, 5);
+      case MarkPicture.mirror:
+        line(0, -5, 0, 5);
+        _canvas.drawPath(Path()..addPolygon(const [Offset(-2, 0), Offset(-5, -3), Offset(-5, 3)], true), pen);
+        _canvas.drawPath(Path()..addPolygon(const [Offset(2, 0), Offset(5, -3), Offset(5, 3)], true), pen);
+      case MarkPicture.part:
+        _canvas.drawRect(const Rect.fromLTRB(-4, -4, 4, 4), pen);
+        dot(4, -4);
     }
   }
 
@@ -285,19 +409,4 @@ class Sketch3DPainter extends CustomPainter {
     text.paint(_canvas, middle - Offset(text.width / 2, text.height / 2));
     text.dispose();
   }
-}
-
-/// The part of the line from [a] to [b] inside [box], or null.
-(Offset, Offset)? clipToRect(Offset a, Offset b, Rect box) {
-  var from = 0.0, to = 1.0;
-  final d = b - a;
-  for (final (way, room) in [(-d.dx, a.dx - box.left), (d.dx, box.right - a.dx), (-d.dy, a.dy - box.top), (d.dy, box.bottom - a.dy)]) {
-    if (way == 0) {
-      if (room < 0) return null;
-      continue;
-    }
-    final t = room / way;
-    way < 0 ? from = math.max(from, t) : to = math.min(to, t);
-  }
-  return from >= to ? null : (a + d * from, a + d * to);
 }

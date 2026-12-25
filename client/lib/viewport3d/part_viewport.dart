@@ -5453,8 +5453,11 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       _handlePointerDown(event);
       if (event.kind == PointerDeviceKind.mouse) {
         space.mouseAt(event.localPosition.dx, event.localPosition.dy);
+        space.mouseDown(event.localPosition.dx, event.localPosition.dy);
       } else if (_activeTouches.length == 1) {
-        space.fingerDown();
+        space.fingerDown(event.localPosition.dx, event.localPosition.dy);
+      } else {
+        space.interrupted();
       }
       return;
     }
@@ -5574,7 +5577,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         // Where a second finger's pinch starts from.
         _activeTouches[event.pointer] = event.localPosition;
         final by = event.delta * _cursorDragSensitivity;
-        space.swiped(by.dx, by.dy);
+        space.swiped(by.dx, by.dy, event.localPosition.dx, event.localPosition.dy);
       } else {
         _hadMultiTouch = true;
         final before = Map<int, Offset>.from(_activeTouches);
@@ -5705,7 +5708,13 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         _activeTouches.remove(event.pointer);
         if (_activeTouches.isEmpty) _hadMultiTouch = false;
       }
-      if (wasTap) space.tapped();
+      if (wasTap) {
+        space.tapped(event.localPosition.dx, event.localPosition.dy);
+      } else if (event is PointerUpEvent) {
+        space.released();
+      } else {
+        space.interrupted();
+      }
       setState(_resyncCameraDependentOverlays);
       return;
     }

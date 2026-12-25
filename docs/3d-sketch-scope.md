@@ -115,6 +115,16 @@ The full rules, with the table of keys and buttons, are in the investigation, 4.
 - **Select is only a start:** a line shows its length and can be deleted. The words leave out Pull and Mirror until E turns `Drawing.offersCopies` on.
 - **Not done, now in brief E:** the drawing plane on any plane or flat face, and catching the part's corners and edges. A bend made elsewhere is drawn as a sharp corner. No tool takes a 3D line from the view yet: it says so. The filter `:sketches` still means 2D sketches in both apps (`docs/assembly-tree/spec.md`).
 
+**As built (brief E1), where it says more than the brief or departs from it:**
+- **The planes are XY, YZ and XZ for the user;** the tables above and the server still say Front, Right and Top (`front`, `right`, `top`). Only the view cube shows those.
+- **A tap in Select is for what is under the finger,** unless the finger has moved the cursor since the last tap: then it is for what the cursor is on. In Draw nothing changed.
+- **Lines and points add up; a relation or a size is selected alone.** A size opens for typing at once. Delete takes the size that is open before it takes the selection.
+- **The sketch is kept clear of the bar** of what is selected when Select is opened, so the view does not move when the bar comes. Going from Draw to Select starts with nothing selected.
+- **Cancel ("put the sketch back") is in the menu at the end of the app bar:** the 2D sketcher has no such button to follow. Snap has no icon in the app yet, so it is a grid from Material's set.
+- **A dragged point moves in one plane:** of those it is free in, the one that faces the user most. Turn the view for the others.
+- **What was typed or dragged is a guess until the server answers.** Undo of it is sent, but it is not offered for Redo before that: `PUT state` does not solve.
+- **Not done, for E2:** making relations and `to_plane` sizes to the part. The app shows and deletes those that are there, and changes the sizes. No arc shows an angle between lines that do not meet: a thread joins them.
+
 **As built (brief F), AI plans:**
 - **The server turns a plan's `sketch_3d` step into the sketch** (`ai_plan_sketch_3d.py`), for the dry run and for `POST .../ai-sketch-3d-features`, so the two cannot differ. A line's id is its two point names, sorted and joined by `-`.
 - **A size that only says what the coordinates and axes already give is left out.** One that disagrees moves points, and the dry run says so.

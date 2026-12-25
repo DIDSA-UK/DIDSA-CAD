@@ -236,6 +236,34 @@ class Sketch3DState {
     return null;
   }
 
+  late final Map<String, Sketch3DRelation> _relations = {for (final r in relations) r.id: r};
+  late final Map<String, Sketch3DSize> _sizes = {for (final s in sizes) s.id: s};
+
+  Sketch3DRelation? relationById(String id) => _relations[id];
+
+  Sketch3DSize? sizeById(String id) => _sizes[id];
+
+  /// Whether there is a point, line, relation or size [id].
+  bool has(String id) => _places.containsKey(id) || _lines.containsKey(id) || _relations.containsKey(id) || _sizes.containsKey(id);
+
+  /// The line from [a] to [b] or back.
+  Sketch3DLine? lineBetween(String a, String b) {
+    for (final l in lines) {
+      if (l.a == a && l.b == b || l.a == b && l.b == a) return l;
+    }
+    return null;
+  }
+
+  /// The same sketch with the points of [places] there.
+  Sketch3DState moved(Map<String, Vector3> places) => places.isEmpty
+      ? this
+      : Sketch3DState(
+          points: [for (final p in points) if (places[p.id] case final at?) Sketch3DPoint(p.id, at) else p],
+          lines: lines,
+          bends: bends,
+          relations: relations,
+          sizes: sizes);
+
   bool usesPoint(String id) => lines.any((l) => l.a == id || l.b == id);
 
   Map<String, dynamic> toJson() => {

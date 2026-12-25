@@ -13,6 +13,9 @@ const List<String> axisKeys = ['x', 'y', 'z'];
 /// The plane square to each axis, as a `slope` names it.
 const List<String> planeNames = ['right', 'top', 'front'];
 
+/// The same for the user. The app names its planes by their axes; only the view cube says Front, Right and Top.
+const List<String> planeWords = ['YZ', 'XZ', 'XY'];
+
 /// Two places closer than this (mm) are one place.
 const double samePlace = 0.01;
 
@@ -61,14 +64,14 @@ double? placeOnPiece(Vector3 p, Vector3 a, Vector3 b) {
 class SketchPlane {
   const SketchPlane._(this.name, this.normal, this.across, this.up, {this.at, this.ref});
 
-  static final SketchPlane front = SketchPlane._('Front', Vector3(0, 0, 1), Vector3(1, 0, 0), Vector3(0, 1, 0));
-  static final SketchPlane right = SketchPlane._('Right', Vector3(1, 0, 0), Vector3(0, 0, 1), Vector3(0, 1, 0));
-  static final SketchPlane top = SketchPlane._('Top', Vector3(0, 1, 0), Vector3(1, 0, 0), Vector3(0, 0, 1));
+  static final SketchPlane front = SketchPlane._('XY', Vector3(0, 0, 1), Vector3(1, 0, 0), Vector3(0, 1, 0));
+  static final SketchPlane right = SketchPlane._('YZ', Vector3(1, 0, 0), Vector3(0, 0, 1), Vector3(0, 1, 0));
+  static final SketchPlane top = SketchPlane._('XZ', Vector3(0, 1, 0), Vector3(1, 0, 0), Vector3(0, 0, 1));
 
   /// In the order Tab steps through them.
   static final List<SketchPlane> main = [front, right, top];
 
-  /// A plane or flat face of the part. "Across" is level in it and "up" is the way up it; one that faces as Front, Right or Top does has
+  /// A plane or flat face of the part. "Across" is level in it and "up" is the way up it; one that faces as XY, YZ or XZ does has
   /// their directions.
   factory SketchPlane.picked({required Vector3 at, required Vector3 normal, required PlaneRefDto ref, String name = 'picked'}) {
     final n = normal.normalized();
@@ -89,7 +92,7 @@ class SketchPlane {
   final Vector3 across;
   final Vector3 up;
 
-  /// A place on it, and what of the part it is. Null for Front, Right and Top, which go through whatever point is being drawn from.
+  /// A place on it, and what of the part it is. Null for XY, YZ and XZ, which go through whatever point is being drawn from.
   final Vector3? at;
   final PlaneRefDto? ref;
 
