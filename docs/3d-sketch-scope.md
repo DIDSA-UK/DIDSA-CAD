@@ -115,6 +115,11 @@ The full rules, with the table of keys and buttons, are in the investigation, 4.
 - **Select is only a start:** a line shows its length and can be deleted. The words leave out Pull and Mirror until E turns `Drawing.offersCopies` on.
 - **Not done, now in brief E:** the drawing plane on any plane or flat face, and catching the part's corners and edges. A bend made elsewhere is drawn as a sharp corner. No tool takes a 3D line from the view yet: it says so. The filter `:sketches` still means 2D sketches in both apps (`docs/assembly-tree/spec.md`).
 
+**As built (brief F), AI plans:**
+- **The server turns a plan's `sketch_3d` step into the sketch** (`ai_plan_sketch_3d.py`), for the dry run and for `POST .../ai-sketch-3d-features`, so the two cannot differ. A line's id is its two point names, sorted and joined by `-`.
+- **A size that only says what the coordinates and axes already give is left out.** One that disagrees moves points, and the dry run says so.
+- **A plan cannot use a 3D sketch already in the part.**
+
 ## 6. What could go wrong
 
 | Risk | Answer |

@@ -102,7 +102,7 @@ void main() {
     // "Available Component Files" section until the assembly turn).
     final assembly = env['AI_EVAL_MODE'] == 'assembly';
     File('$out/system_prompt.txt').writeAsStringSync(
-      buildAiScopingSystemPrompt(multiBodyPartMode: !assembly, assemblyMode: assembly),
+      buildAiScopingSystemPrompt(multiBodyPartMode: !assembly, assemblyMode: assembly, sketch3D: true),
     );
     File('$out/extraction_prompt.txt').writeAsStringSync(aiImageExtractionPrompt);
   });
@@ -114,7 +114,7 @@ void main() {
     // `AiModellingScreen._shareExternalHandoff` in Assembly mode with nothing said yet: the images are attached in
     // the external chat by hand, so the package is all there is.
     File('$out/handoff.md').writeAsStringSync(buildExternalHandoffPackage(
-      systemPrompt: buildAiScopingSystemPrompt(assemblyMode: true, externalHandoff: true),
+      systemPrompt: buildAiScopingSystemPrompt(assemblyMode: true, externalHandoff: true, sketch3D: true),
       transcript: const [],
       assemblyMode: true,
     ));
@@ -199,8 +199,8 @@ void main() {
     final listing = [for (var i = 0; i < paths.length; i++) '${i + 1}. ${paths[i]} - "${manifest.parts[i].name}"'].join('\n');
     File('$out/requests/assembly.txt').writeAsStringSync(assemblyModeAssemblyRequestText(listing));
     // The assembly turn's system prompt is the same one plus an "Available Component Files" section.
-    final base = buildAiScopingSystemPrompt(assemblyMode: true);
-    final withFiles = buildAiScopingSystemPrompt(assemblyMode: true, availableComponentFilesSummary: listing);
+    final base = buildAiScopingSystemPrompt(assemblyMode: true, sketch3D: true);
+    final withFiles = buildAiScopingSystemPrompt(assemblyMode: true, availableComponentFilesSummary: listing, sketch3D: true);
     File('$out/requests/assembly_system_section.txt').writeAsStringSync(_insertedText(base, withFiles));
     File('$out/manifest.json').writeAsStringSync(_json.convert({
       'detected': true,

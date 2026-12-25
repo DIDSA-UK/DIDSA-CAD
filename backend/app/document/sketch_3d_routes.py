@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 
 from fastapi import APIRouter, HTTPException
 
+from app.document.ai_plan_schemas import Sketch3DStep
+from app.document.ai_plan_sketch_3d import PlanSketchError, build as build_plan_sketch
 from app.document.extrude import refuse_loop
 from app.document.feature_insert import held_back_features, takes_insert_before
 from app.document.graph import build_feature_graph, sketch_3d_part_dependency, transitive_dependents
@@ -256,6 +258,20 @@ def create_sketch_3d_feature(part_id: str, payload: Sketch3DFeatureCreate) -> Sk
     part.add_feature(feature)
     solved = solve_sketch(part, feature, _bodies_before(part, feature), _NOTHING_LEFT_OUT)
     feature.planes = planes_of_sizes(state, solved.resolved, {})
+    return _feature_response(part, feature)
+
+
+@sketch_3d_router.post("/parts/{part_id}/ai-sketch-3d-features", response_model=Sketch3DFeatureResponse, status_code=201)
+@takes_insert_before
+def create_sketch_3d_feature_from_plan(part_id: str, payload: Sketch3DStep) -> Sketch3DFeatureResponse:
+    """Makes the 3D sketch of an AI plan's `sketch_3d` step: what the dry run checked, built the same way (`ai_plan_sketch_3d`)."""
+    part = get_part_or_404(part_id)
+    try:
+        state = build_plan_sketch(payload).state
+    except PlanSketchError as error:
+        raise HTTPException(status_code=422, detail=error.detail) from None
+    feature = Sketch3DFeature(id=str(uuid.uuid4()), state=state)
+    part.add_feature(feature)
     return _feature_response(part, feature)
 
 

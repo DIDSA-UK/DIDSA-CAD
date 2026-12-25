@@ -4932,3 +4932,8 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - **`PartViewport.spaceCursor`** is a new mode (`space_cursor.dart`): the viewport gives fingers, mouse and its camera (`CameraSketchView`), and knows no drawing rule. The sketch is painted over the scene, so it also works in a test without a GPU.
 - 3D sketches are drawn in the part view; a tap on a line, or Edit on the row, opens one. Fit counts them. A Sweep along a 3D line opens for editing. What departs from the brief is in `docs/3d-sketch-scope.md`, section 5, "As built (brief D)".
 - Tests: `client/test/sketch3d/`, `camera_sketch_view_test.dart`, and `test/live/sketch_3d_live_test.dart` on a real server (not in CI). Pictures of the Linux app: `docs/3d-sketch-screenshots/`. Open: a phone, a real mouse; changing sizes and relations, Pull, Mirror, picking planes and corners of the part (session E).
+
+## 2026-12-25 — 3D sketch: AI plans (3D sketch session F)
+
+- **A plan step `sketch_3d`** (points by name, lines, bends, sizes, or a `box_frame`); a Sweep's `path_refs` takes `"<local_id>/<name>-<name>"`. The prompt offers it only when the server lists `ai_plan.sketch_3d`.
+- Tests: `test_ai_plan_sketch_3d.py`, `ai_plan_sketch_3d_test.dart`; a hand-written reply in `tools/ai_eval/selftest/sketch_3d_frame`, run against a real server. Open: a real model's plans, any device.

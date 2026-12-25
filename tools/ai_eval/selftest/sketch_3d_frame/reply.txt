@@ -1,0 +1,112 @@
+A bent handrail of 42.4 x 2 tube, and a 600 x 400 x 500 box frame with a brace.
+
+```json
+{
+ "version": 1,
+ "steps": [
+  {
+   "local_id": "rail",
+   "kind": "sketch_3d",
+   "points": {
+    "foot_a": [
+     0,
+     0,
+     0
+    ],
+    "top_a": [
+     0,
+     900,
+     0
+    ],
+    "top_b": [
+     1500,
+     900,
+     0
+    ],
+    "foot_b": [
+     1500,
+     0,
+     0
+    ]
+   },
+   "lines": [
+    [
+     "foot_a",
+     "top_a"
+    ],
+    [
+     "top_a",
+     "top_b"
+    ],
+    [
+     "top_b",
+     "foot_b"
+    ]
+   ],
+   "bends": {
+    "top_a": 100,
+    "top_b": 100
+   },
+   "sizes": [
+    {
+     "kind": "along",
+     "points": [
+      "foot_a",
+      "top_a"
+     ],
+     "axis": "y",
+     "value": 900
+    }
+   ]
+  },
+  {
+   "local_id": "s",
+   "kind": "sketch",
+   "plane": "XZ"
+  },
+  {
+   "local_id": "c",
+   "kind": "sketch_point",
+   "sketch_feature_id": "s",
+   "x": 0,
+   "y": 0
+  },
+  {
+   "local_id": "o",
+   "kind": "sketch_circle",
+   "sketch_feature_id": "s",
+   "center_point_id": "c",
+   "radius": 21.2
+  },
+  {
+   "local_id": "tube",
+   "kind": "sweep",
+   "sketch_feature_id": "s",
+   "path_refs": [
+    "rail/foot_a-top_a",
+    "rail/top_a-top_b",
+    "rail/top_b-foot_b"
+   ],
+   "mode": "boss",
+   "thickness": 2,
+   "thickness_direction": "inward"
+  },
+  {
+   "local_id": "frame",
+   "kind": "sketch_3d",
+   "box_frame": {
+    "width": 600,
+    "depth": 400,
+    "height": 500,
+    "feet": false
+   },
+   "lines": [
+    [
+     "bottom_back_left",
+     "top_front_right"
+    ]
+   ]
+  }
+ ]
+}
+```
