@@ -309,6 +309,19 @@ void main() {
       expect(jsonEncode(now()), jsonEncode(start));
       expect(jsonEncode(await there()), jsonEncode(start));
 
+      // The beam and a leg go, and the ends they leave go with them.
+      await h.press('select-none');
+      await pick(at(1, 0.62));
+      await pick(at(2, 0.62));
+      await h.press('delete');
+      await h.answered();
+      expect(now().lines, hasLength(1));
+      expect(now().points, hasLength(1), reason: 'no stray points');
+      expect(jsonEncode(await there()), jsonEncode(now()));
+      await h.press('undo');
+      await h.answered();
+      expect(jsonEncode(await there()), jsonEncode(start));
+
       // Legs of 2000 and 1500 can not be equal: what does not go together is named, and nothing changes.
       await h.press('select-none');
       await pick(at(0, 0.62));
