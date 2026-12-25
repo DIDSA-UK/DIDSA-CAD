@@ -3,6 +3,7 @@ import 'package:vector_math/vector_math_64.dart';
 import 'aim.dart';
 import 'drawing.dart';
 import 'proposal.dart';
+import 'sketch_3d_state.dart' show originId;
 import 'view_fit.dart';
 
 /// One cursor for a finger and a mouse on a [Drawing]. A finger swipes it and taps anywhere; a mouse puts it where it points. Changing from one
@@ -122,12 +123,18 @@ class DrawingPointer {
     return edit;
   }
 
-  List<Vector3> get _points => [for (final p in drawing.state.places) p.value, if (drawing.base case final b?) b];
+  /// On a part the origin may be far from the sketch, and is of no use until something is drawn from it.
+  List<Vector3> get _points => [
+        for (final p in drawing.state.places)
+          if (p.key != originId || drawing.startsAtOrigin || drawing.state.usesPoint(originId)) p.value,
+        if (drawing.base case final b?) b,
+      ];
 
   /// Nothing is drawn, or walked to, away from the origin.
   bool get isBlank => _points.every((p) => p.length2 == 0);
 
-  /// Where the view should go now, or null to stay: to hold the whole sketch, and the end of what is being typed when that is out of sight.
+  /// Where the view should go now, or null to stay: to hold the whole sketch, and the end of what is being typed when that is out of sight. On a
+  /// part it goes no closer by itself, so that the part stays in view.
   ViewFit? fit({bool always = false, double covered = 0}) {
     final points = _points;
     if (drawing.hasDigits) {
@@ -136,9 +143,9 @@ class DrawingPointer {
       final end = _view.toScreen(next.end);
       const side = 20, top = 40;
       final seen = end != null && end.x > side && end.x < _view.width - side && end.y > top && end.y < _view.height - top;
-      return seen ? null : fitView(_view, [...points, next.end], always: true);
+      return seen ? null : fitView(_view, [...points, next.end], always: true, closer: drawing.startsAtOrigin);
     }
     if (isBlank) return blankFit(_view.width, _view.height);
-    return fitView(_view, points, always: always, covered: covered);
+    return fitView(_view, points, always: always, closer: always || drawing.startsAtOrigin, covered: covered);
   }
 }

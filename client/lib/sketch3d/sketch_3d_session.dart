@@ -180,6 +180,8 @@ class Sketch3DSession extends ChangeNotifier {
       return _changed();
     }
     _pickingPlane = false;
+    // A plane goes through where a run is. The run that an empty sketch starts with is not the user's.
+    if (drawing.startsAtOrigin && drawing.state.points.isEmpty) drawing.finish();
     var at = plane?.at ?? found!.at;
     // Numbers on a face go from its nearest corner.
     if (face != null && face.corners.isNotEmpty) at = face.corners.reduce((a, b) => b.distanceTo(found!.at) < a.distanceTo(found.at) ? b : a);
@@ -286,12 +288,21 @@ class Sketch3DSession extends ChangeNotifier {
       if (!_isThere(z)) {
         _sizing = null;
       } else {
-        z.size = z.isNew ? z.size.withValue(measured(drawing.state, z.size) ?? z.size.value) : drawing.state.sizeById(z.size.id)!;
+        z.size = z.isNew ? z.size.withValue(_measured(z.size) ?? z.size.value) : drawing.state.sizeById(z.size.id)!;
       }
     }
     // The server, or Delete, may have taken the point away under the finger.
     if (dragged ?? _grabbed case final id? when drawing.state.placeOf(id) == null) _letGo();
     if (!_disposed) notifyListeners();
+  }
+
+  /// What a new size is now. One to the part that takes the place of another keeps the value of that.
+  double? _measured(Sketch3DSize size) {
+    if (_toPart?.face case final f? when size.part != null) {
+      final at = size.points.isEmpty ? null : drawing.state.placeOf(size.points.single);
+      return at == null || toReplace(drawing.state, drawing.selection) != null ? null : (at - f.at).dot(f.normal).abs();
+    }
+    return measured(drawing.state, size);
   }
 
   /// As [_changed] when only the pointer did: the labels stay where they are.
@@ -754,8 +765,8 @@ class Sketch3DSession extends ChangeNotifier {
     }
     final id = drawing.newId();
     _do(() => drawing.change([
-          if (old != null) old,
           addSize(Sketch3DSize(id: id, kind: size.kind, points: size.points, lines: size.lines, axis: size.axis, plane: size.plane, part: size.part, value: value)),
+          if (old != null) old,
         ]));
   }
 
@@ -764,7 +775,8 @@ class Sketch3DSession extends ChangeNotifier {
     final id = drawing.newId(), gone = identical(relation, _instead) ? _insteadOf : null;
     final old = _replaced;
     _toPart = null;
-    _do(() => drawing.change([if (gone != null) delete([gone]), if (old != null) old, addRelation(relation.named(id, (n) => n))]));
+    // The new one comes first: a point that nothing holds or uses is taken away with the old one.
+    _do(() => drawing.change([addRelation(relation.named(id, (n) => n)), if (gone != null) delete([gone]) else if (old != null) old]));
   }
 
   // Drawing.
@@ -865,7 +877,9 @@ class Sketch3DSession extends ChangeNotifier {
       return _fitPart();
     }
     final to = _pointer?.fit(always: true, covered: _covered);
-    if (to != null) _goTo(to);
+    if (to != null) return _goTo(to);
+    // One point has no size.
+    if (onPart) onFitPart?.call();
   }
 
   // Undo and Redo.
@@ -1046,6 +1060,9 @@ class Sketch3DSession extends ChangeNotifier {
     _refused = error;
     final state = drawing.state, at = error.index, step = at != null && at >= 0 && at < steps.length ? steps[at] : null;
     var words = error.message;
+    // What was to be replaced is back, and is selected as before.
+    final old = steps.length < 2 ? null : [for (final s in steps) if (s['op'] == 'delete') ...(s['ids'] as List).cast<String>()].firstOrNull;
+    if (mode == Sketch3DMode.select && drawing.selection.isEmpty && old != null && state.has(old)) drawing.selection = {old};
     final size = switch (step?['op']) {
       'add_size' => Sketch3DSize.fromJson(step!),
       'set_size' => state.sizeById(step!['id'] as String),
@@ -1053,7 +1070,7 @@ class Sketch3DSession extends ChangeNotifier {
     };
     if (error.wantsRelation && size != null) {
       _instead = relationInstead(state, size, (step!['value'] as num).toDouble());
-      _insteadOf = step['op'] == 'set_size' ? size.id : null;
+      _insteadOf = step['op'] == 'set_size' ? size.id : old;
       words = isAngle(size)
           ? 'A size can not say that. ${_instead == null ? 'The line is held already' : 'Use a relation instead'}'
           : _instead == null
@@ -1098,6 +1115,7 @@ class Sketch3DSession extends ChangeNotifier {
   /// The user is done with the sketch: ends the run and waits for the server. False when the server does not have it all.
   Future<bool> save() async {
     final failures = _failures;
+    _pickingPlane = false;
     finishRun();
     await settled;
     if (_outOfStep) {

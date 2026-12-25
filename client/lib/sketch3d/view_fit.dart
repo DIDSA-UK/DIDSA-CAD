@@ -94,8 +94,9 @@ class ViewFit {
 ViewFit blankFit(double width, double height) => ViewFit(Vector3(500, 450, -200), 2500 / math.min(width, height * 1.25));
 
 /// The view that shows [points], or null when the present one still does: nothing is near an edge, and the sketch is not small in it. The
-/// first length sets the scale this way. [always]: the view was asked for. [covered]: pixels at the bottom that something lies over.
-ViewFit? fitView(SketchView view, Iterable<Vector3> points, {bool always = false, double covered = 0}) {
+/// first length sets the scale this way. [always]: the view was asked for. [closer]: also to make a small
+/// sketch larger. [covered]: pixels at the bottom that something lies over.
+ViewFit? fitView(SketchView view, Iterable<Vector3> points, {bool always = false, bool closer = true, double covered = 0}) {
   final all = points.toList();
   if (all.isEmpty || view.width <= 0 || view.height <= 0) return null;
   final x = [for (final p in all) p.dot(view.right)], y = [for (final p in all) p.dot(view.up)];
@@ -109,7 +110,8 @@ ViewFit? fitView(SketchView view, Iterable<Vector3> points, {bool always = false
   // A line that points nearly at the viewer still gets room.
   final wide = math.max(high(x) - low(x), size / 4), tall = math.max(high(y) - low(y), size / 4);
   final small = view.width < 600, clear = view.height - covered;
-  final scale = math.max(wide / (view.width * (small ? 0.62 : 0.5)), tall / (clear * (small ? 0.6 : 0.55)));
+  final fits = math.max(wide / (view.width * (small ? 0.62 : 0.5)), tall / (clear * (small ? 0.6 : 0.55)));
+  final scale = closer ? fits : math.max(fits, view.mmPerPixel);
   if (!scale.isFinite) return null;
   final outside = all.any((p) {
     final at = view.toScreen(p);

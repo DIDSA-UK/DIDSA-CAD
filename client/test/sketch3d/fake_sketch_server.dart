@@ -43,8 +43,10 @@ class FakeSketchServer {
     steps = [for (final s in jsonDecode(jsonEncode(steps)) as List) s as Map<String, dynamic>];
     var now = state;
     final made = <int, List<String>>{};
-    for (final (i, s) in steps.indexed) {
-      now = _step(now, i, s, made);
+    // The real one solves once, at the end: what is deleted then holds nothing any more. This one solves at every step.
+    final there = [for (final (i, s) in steps.indexed) if (s['op'] == 'delete' && (s['ids'] as List).every((id) => state.has(id as String))) i];
+    for (final i in [...there, for (var i = 0; i < steps.length; i++) if (!there.contains(i)) i]) {
+      now = _step(now, i, steps[i], made);
     }
     state = now;
     return (state: now, made: made);
@@ -249,7 +251,7 @@ class FakeSketchServer {
         return three((at) => (at(r.points.single) - e[0]).cross((e[1] - e[0]).normalized()));
       case 'follow':
         final p = _of((r.part!.vertex ?? r.part!.circleCentre ?? r.part!.edgeMiddle)!.toJson());
-        return three((at) => at(r.points.single) - p.single);
+        return three((at) => at(r.points.single) - (p.first + p.last) * 0.5);
       default:
         throw Refused('invalid_step', r.kind);
     }

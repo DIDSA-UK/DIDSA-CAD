@@ -4955,5 +4955,5 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 
 - **Corners, straight edges, their middles, centres of round edges and flat faces** of the part are read from the meshes (`client/lib/sketch3d/part_shapes.dart`) and given to the drawing rules, only near the cursor and only what can be seen. About 2 ms a move on a part with 5,000 edges, in a test.
 - **"Pick" in the row of planes** takes a flat face or a plane feature to draw on. In Select, a corner, edge or face tapped after a point or line offers what fits (`part_offers.dart`); the same puts a red (lost) one on something else.
-- What departs from the brief, and a gap in `/mesh` for bodies with a cone's tip or a sphere: `docs/3d-sketch-scope.md`, section 5, "As built (brief E3)".
+- **Found:** after a corner where three rounded edges meet, a cone's tip or a ball, the app's edge numbers are not the server's (`/mesh` does not send `edge_ref_indices`). The sketch leaves such edges out; other tools do not. This and what departs from the brief: `docs/3d-sketch-scope.md`, section 5, "As built (brief E3)".
 - Tests: `part_shapes_test.dart`, `on_part_test.dart`, and live ones on a real server (`on_part_live_test.dart`, `part_shapes_live_test.dart`, not in CI). Open: 3D lines in other tools (step 6), a phone, a real mouse.

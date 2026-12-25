@@ -83,6 +83,37 @@ void main() {
     expect(read.faces, isEmpty);
   });
 
+  group('what the mesh leaves in doubt is left out:', () {
+    /// A box that says its high y side, face 3, is round. Its triangles do not show how.
+    final m = boxMesh(Vector3.zero(), Vector3.all(10)).mesh;
+    PartShapes withRound(int face) => PartShapes([
+          BodyMeshDto(
+              bodyId: 'm',
+              source: 'computed',
+              mesh: MeshDto(
+                vertices: m.vertices,
+                normals: m.normals,
+                triangleIndices: m.triangleIndices,
+                edges: m.edges,
+                edgeIds: m.edgeIds,
+                faceIds: m.faceIds,
+                topologyVertices: m.topologyVertices,
+                topologyVertexIds: m.topologyVertexIds,
+                faceEdgeIds: m.faceEdgeIds,
+                faceIsPlanar: [for (var i = 0; i < 6; i++) i != face],
+              )),
+        ]);
+    test('edges that may be short arcs, or have another number at the server', () {
+      final read = withRound(2);
+      // Of the eight edges of the first two faces, two are along the round one.
+      expect(read.edges.map((e) => e.ref.index), unorderedEquals([...m.faceEdgeIds[0], ...m.faceEdgeIds[1]].where((e) => !m.faceEdgeIds[2].contains(e))));
+      expect(read.points.where((p) => p.kind == PartPointKind.middle), hasLength(6));
+      expect(read.points.where((p) => p.kind == PartPointKind.corner), hasLength(8));
+      expect(read.faces, hasLength(5));
+    });
+    test('all of them when the first face is in doubt', () => expect(withRound(0).edges, isEmpty));
+  });
+
   test('a plane is picked in front of a face, and not behind it', () {
     PartPlane level(double y) => PartPlane(at: Vector3(150, y, 50), normal: Vector3(0, 1, 0), ref: const PlaneRefDto(planeFeatureId: 'f'));
     final aim = view.aimAt(view.toScreen(Vector3(150, 200, 50)));

@@ -41,21 +41,24 @@ void main() {
   tearDown(() => expect(server.broken, isNull));
 
   /// [state] on the box, drawn on by finger and by mouse. [pick] taps or clicks right on a place.
-  void both(String name, Sketch3DState? state, Future<void> Function(ScreenHand h, Future<void> Function(Vector3) pick, bool mouse) body, {bool plane = false}) {
+  void both(String name, Sketch3DState? state, Future<void> Function(ScreenHand h, Future<void> Function(Vector3) pick, bool mouse) body, {bool plane = false, bool bodies = true}) {
     for (final mouse in [false, true]) {
       testWidgets('$name, by ${mouse ? 'mouse and keys' : 'touch'}', (tester) async {
         final h = ScreenHand(tester), api = Sketch3DApi(httpClient: MockClient((r) async => (await server.handle(r))!));
         server.add(state);
         if (identical(state, lost)) server.warnings = [{'type': 'lost_reference', 'id': 'gone'}];
         await h.open(api, 'p1', await api.get('p1', 's1'),
-            size: mouse ? deskSize : phoneSize, newId: () => 'n${n++}', source: source, planes: () => [if (plane) PartPlane.fromFeature('f7', [250, 230, 50], [0, 1, 0])]);
+            size: mouse ? deskSize : phoneSize, newId: () => 'n${n++}', source: bodies ? source : null, planes: () => [if (plane) PartPlane.fromFeature('f7', [250, 230, 50], [0, 1, 0])]);
+        // All of the box, and room round it.
+        h.session.onFit!(ViewFit(Vector3(250, 150, 80), mouse ? 0.8 : 1.3));
+        await h.settle();
         await body(h, (p) async {
           if (!mouse) return h.tapOn(p);
           await h.mouseTo(p);
           await h.click();
         }, mouse);
         expect(tester.takeException(), isNull);
-        expect(h.session.notice, isEmpty);
+        if (h.left == null) expect(h.session.notice, isEmpty);
       });
     }
   }
@@ -118,9 +121,6 @@ void main() {
   });
 
   both('on a face that was picked to draw on', null, (h, pick, mouse) async {
-    // All of the box, and room round it.
-    h.session.onFit!(ViewFit(Vector3(250, 100, 50), mouse ? 0.8 : 1.3));
-    await h.settle();
     await h.press('plane');
     await h.press('plane-pick');
     expect(h.says, contains('a flat face or a plane to draw on'));
@@ -157,10 +157,10 @@ void main() {
     await pick(Vector3(260, 230, 60));
     expect(h.drawing.plane!.ref!.planeFeatureId, 'f7');
     expect(h.session.planesShown, isEmpty);
-    await go(h, Vector3(290, 230, 90), mouse);
+    await go(h, Vector3(200, 230, 10), mouse);
     await h.answered();
     expect(there().points.single.at.y, closeTo(230, 1e-6));
-    expect(there().relations.single.part!.plane!.planeFeatureId, 'f7');
+    expect(there().relations.firstWhere((r) => r.kind == 'in_plane').part!.plane!.planeFeatureId, 'f7');
   }, plane: true);
 
   /// A line in the air, from p to q.
@@ -241,5 +241,80 @@ void main() {
     source.update(bodies: const <BodyMeshDto>[], otherSketchGeometries: const {});
     await h.settle();
     expect(h.says, isNot(contains('corner')));
+  });
+
+  both('left while a face is being picked', null, (h, pick, mouse) async {
+    await go(h, corner, mouse);
+    await h.answered();
+    expect(there().points, hasLength(1));
+    await h.press('plane');
+    await h.press('plane-pick');
+    await h.press('close');
+    await h.isLeft();
+    expect(there().points, isEmpty, reason: 'a point nothing came of is not kept');
+  });
+
+  both('a plane feature, and no body yet', null, (h, pick, mouse) async {
+    await h.press('plane');
+    await h.press('plane-pick');
+    await pick(Vector3(260, 230, 60));
+    expect(h.drawing.plane!.at!.y, 230);
+    expect(h.drawing.isDrawing, isFalse);
+    await go(h, Vector3(290, 230, 90), mouse);
+    await h.answered();
+    expect(there().relations.single.part!.plane!.planeFeatureId, 'f7');
+  }, plane: true, bodies: false);
+
+  both('the view stays on the part', null, (h, pick, mouse) async {
+    double size() => h.session.view!.mmPerPixel;
+    // Far from the origin, which is out of sight.
+    h.session.onFit!(ViewFit(corner, 0.5));
+    await h.settle();
+    final was = size();
+    await go(h, corner, mouse);
+    await h.answered();
+    expect(size(), closeTo(was, 1e-9));
+    // A short line does not fill the view.
+    await go(h, corner - Vector3(20, 0, 0), mouse);
+    await h.answered();
+    expect(there().lines, hasLength(1));
+    expect(size(), closeTo(was, 1e-9));
+    await h.press('fit');
+    expect(size(), lessThan(was));
+  });
+
+  final far = Sketch3DState(
+    points: loose().points,
+    lines: loose().lines,
+    sizes: [Sketch3DSize.fromJson({'id': 'gone', 'kind': 'to_plane', 'points': ['p'], 'value': 60, 'part': {'plane': {'face_ref': shapeRef('face', 5)}}})],
+  );
+  both('a distance takes the place of another, and 0 of it does not leave the old one', far, (h, pick, mouse) async {
+    await h.press('mode-select');
+    h.drawing.selection = {'gone'};
+    await h.session.settled;
+    await pick(Vector3(400, 100, 50));
+    expect(h.session.sizesToAdd.single.value, 60);
+    mouse ? await h.typeKeys('0') : await h.type('0');
+    mouse ? await h.strike(LogicalKeyboardKey.enter) : await h.press('size-set');
+    await h.answered();
+    expect(there().sizes.single.id, 'gone');
+    await h.press('instead');
+    await h.answered();
+    expect(there().sizes, isEmpty);
+    expect(there().relations.single.kind, 'in_plane');
+    expect(there().placeOf('p')!.x, closeTo(400, 1e-3));
+    // The new one first: a point nothing holds would go with the old one.
+    expect(server.steps.map((s) => s['op']).skip(server.steps.length - 2), ['add_relation', 'delete']);
+  });
+
+  both('a distance to a face that is open goes with the point', loose(), (h, pick, mouse) async {
+    await h.press('mode-select');
+    await pick(Vector3(150, 300, 160));
+    await pick(Vector3(250, 100, 100));
+    h.session.startSize(h.session.sizesToAdd.single);
+    expect(h.session.sizing!.size.value, closeTo(60, 1e-6));
+    h.drawing.replaced(Sketch3DState(points: [Sketch3DPoint('p', Vector3(150, 300, 185)), loose().points[1]], lines: loose().lines));
+    h.session.set((_) {});
+    expect(h.session.sizing!.size.value, closeTo(85, 1e-6));
   });
 }

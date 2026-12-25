@@ -75,8 +75,9 @@ class PartPlane {
 
 /// What a 3D sketch can follow of the bodies in view, read from their meshes. Reading waits until it is first asked for something.
 ///
-/// The mesh does not say which edges are round, so that is told from the points along them. An arc of less than about 60 degrees has too few
-/// points for that and is left out.
+/// The mesh does not say which edges are straight or round, nor the server's numbers for them. What it leaves in doubt is left out: a wrong number
+/// would tie the sketch to another edge. That is an arc of less than about 60 degrees, a short edge along a round face that is not a cylinder,
+/// and every edge that comes after a face which can have a tip: see [_Read._edgesToTrust].
 class PartShapes {
   PartShapes(this._bodies);
 
@@ -292,20 +293,39 @@ class _Read {
     for (var i = 0; i < mesh.topologyVertexIds.length && i < mesh.topologyVertices.length; i++) {
       points.add(PartPoint(_at(mesh.topologyVertices[i]), ref('vertex', mesh.topologyVertexIds[i]), PartPointKind.corner));
     }
+    final triangles = <int, List<Vector3>>{};
+    for (final (i, t) in mesh.triangleIndices.indexed) {
+      if (i < mesh.faceIds.length) (triangles[mesh.faceIds[i]] ??= []).addAll([for (final v in t) _at(mesh.vertices[v])]);
+    }
+    bool isFlat(int face) => face < mesh.faceIsPlanar.length && mesh.faceIsPlanar[face];
+    final along = {for (final MapEntry(key: face, value: its) in triangles.entries) if (!isFlat(face)) face: _wayAlong(its)};
+    final trusted = _edgesToTrust(mesh, isFlat, along);
+    final beside = <int, List<int>>{};
+    for (final (face, ids) in mesh.faceEdgeIds.indexed) {
+      for (final id in ids) {
+        (beside[id] ??= []).add(face);
+      }
+    }
+    // A short arc has two points as well. Between two flat faces an edge is straight, and so is one that goes the way a cylinder does.
+    bool isStraight(int id, Vector3 way) {
+      final round = [for (final face in beside[id] ?? const <int>[]) if (!isFlat(face)) along[face]];
+      return round.isEmpty || round.any((d) => d != null && d.cross(way).length <= 1e-6 * way.length);
+    }
+
     final centres = <int, Vector3>{};
     lines.forEach((id, line) {
       if (line.length > 2) {
         final centre = centreOf(line);
         if (centre == null) return;
         centres[id] = centre;
+        if (!trusted.contains(id)) return;
         points.add(PartPoint(centre, ref('edge', id), PartPointKind.centre));
-      } else if (line.first.distanceTo(line.last) > samePlace) {
+      } else if (trusted.contains(id) && line.first.distanceTo(line.last) > samePlace && isStraight(id, line.last - line.first)) {
         edges.add(PartEdge(line.first, line.last, ref('edge', id)));
         points.add(PartPoint((line.first + line.last) * 0.5, ref('edge', id), PartPointKind.middle));
       }
     });
 
-    final flat = <int, List<Vector3>>{};
     final start = _count;
     for (final (i, t) in mesh.triangleIndices.indexed) {
       final corners = [for (final v in t) _at(mesh.vertices[v])];
@@ -313,12 +333,11 @@ class _Read {
         p.copyIntoArray(_triangles, 9 * _count + 3 * k);
       }
       final face = i < mesh.faceIds.length ? mesh.faceIds[i] : -1;
-      final isFlat = face >= 0 && face < mesh.faceIsPlanar.length && mesh.faceIsPlanar[face];
-      faceOf[_count++] = isFlat ? face : -1;
-      if (isFlat) (flat[face] ??= []).addAll(corners);
+      faceOf[_count++] = face >= 0 && isFlat(face) ? face : -1;
     }
     final index = <int, int>{};
-    flat.forEach((id, corners) {
+    triangles.forEach((id, corners) {
+      if (!isFlat(id)) return;
       // The largest triangle says best which way it faces.
       Vector3? normal;
       late Vector3 at;
@@ -347,6 +366,30 @@ class _Read {
       if (faceOf[i] >= 0) faceOf[i] = index[faceOf[i]] ?? -1;
     }
   }
+
+  /// The way a round face goes straight on: along a cylinder. Null for a face that is round in two ways, and when its triangles do not show it.
+  static Vector3? _wayAlong(List<Vector3> triangles) {
+    final normals = <Vector3>[];
+    for (var i = 0; i < triangles.length; i += 3) {
+      final n = (triangles[i + 1] - triangles[i]).cross(triangles[i + 2] - triangles[i]);
+      if (n.length2 > 1e-18) normals.add(n.normalized());
+    }
+    var way = Vector3.zero();
+    for (final n in normals) {
+      final d = normals.first.cross(n);
+      if (d.length2 > way.length2) way = d;
+    }
+    if (way.length < 1e-3) return null;
+    way.normalize();
+    return normals.every((n) => n.dot(way).abs() < 1e-6) ? way : null;
+  }
+
+  /// The edges whose number here is the server's too. The mesh leaves out edges without length and numbers the rest on, but the server counts them:
+  /// the tip of a cone, the pole of a ball, a corner where three rounded edges meet. They are only on a face that is round and no cylinder. Edges
+  /// are numbered face by face, so all that are on a face before the first such one are right.
+  static Set<int> _edgesToTrust(MeshDto mesh, bool Function(int face) isFlat, Map<int, Vector3?> along) => {
+        for (final (_, ids) in mesh.faceEdgeIds.indexed.takeWhile((f) => isFlat(f.$1) || along[f.$1] != null)) ...ids,
+      };
 
   // Rays. Triangles that follow each other lie near each other, so a box around every few of them saves most of the work.
 
