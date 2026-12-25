@@ -44,8 +44,10 @@ class FakeSketchServer {
     steps = [for (final s in jsonDecode(jsonEncode(steps)) as List) s as Map<String, dynamic>];
     var now = state;
     final made = <int, List<String>>{};
-    for (final (i, s) in steps.indexed) {
-      now = _step(now, i, s, made);
+    // The real one solves once, at the end: what is deleted then holds nothing any more. This one solves at every step.
+    final there = [for (final (i, s) in steps.indexed) if (s['op'] == 'delete' && (s['ids'] as List).every((id) => state.has(id as String))) i];
+    for (final i in [...there, for (var i = 0; i < steps.length; i++) if (!there.contains(i)) i]) {
+      now = _step(now, i, steps[i], made);
     }
     state = now;
     return (state: now, made: made);
@@ -254,12 +256,15 @@ class FakeSketchServer {
       case 'beside':
         final p = _of(r.part!.plane!.toJson());
         return [(at) => way(at, r.lines.single).dot(p[1])];
+      case 'square_to':
+        final p = _of(r.part!.plane!.toJson());
+        return three((at) => way(at, r.lines.single).cross(p[1]));
       case 'on_edge':
         final e = _of(r.part!.edge!.toJson());
         return three((at) => (at(r.points.single) - e[0]).cross((e[1] - e[0]).normalized()));
       case 'follow':
         final p = _of((r.part!.vertex ?? r.part!.circleCentre ?? r.part!.edgeMiddle)!.toJson());
-        return three((at) => at(r.points.single) - p.single);
+        return three((at) => at(r.points.single) - (p.first + p.last) * 0.5);
       default:
         throw Refused('invalid_step', r.kind);
     }
@@ -296,6 +301,9 @@ class FakeSketchServer {
       case 'to_line':
         final l = now.lineById(s.lines.single)!;
         return [(at) => (at(s.points.single) - at(l.a)).cross((at(l.b) - at(l.a)).normalized()).length - s.value];
+      case 'to_plane':
+        final p = _of(s.part!.plane!.toJson()), side = (now.placeOf(s.points.single)! - p[0]).dot(p[1]) < 0 ? -1.0 : 1.0;
+        return [(at) => (at(s.points.single) - p[0]).dot(p[1]) - side * s.value];
       default:
         throw Refused('invalid_step', s.kind);
     }

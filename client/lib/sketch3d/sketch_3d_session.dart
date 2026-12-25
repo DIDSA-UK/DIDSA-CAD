@@ -11,12 +11,15 @@ import '../api/sketch_api_client.dart' show ApiException;
 import 'drawing.dart';
 import 'geometry.dart';
 import 'notes.dart';
+import 'part_offers.dart';
+import 'part_shapes.dart';
 import 'pointer.dart';
 import 'point_drag.dart';
 import 'preview.dart';
 import 'proposal.dart';
 import 'sketch_3d_state.dart';
 import 'sketch_3d_steps.dart';
+import 'targets.dart';
 import 'things.dart';
 import 'view_fit.dart';
 
@@ -52,7 +55,7 @@ class Sketch3DSession extends ChangeNotifier {
       : featureId = opened.id,
         _opened = opened.state,
         _answer = opened,
-        drawing = Drawing(state: opened.state, newId: newId) {
+        drawing = Drawing(state: opened.state, newId: newId, startsAtOrigin: !onPart) {
     if (!snap) drawing.toggleSnap();
     if (!infer) drawing.toggleInfer();
     drawing.note = '';
@@ -112,7 +115,11 @@ class Sketch3DSession extends ChangeNotifier {
     if (p == null) return (proposal: null, says: '', keeps: '', preview: none);
     if (mode == Sketch3DMode.select) return (proposal: null, says: _saysSelected(), keeps: _keepsSelected(), preview: none);
     if (mode == Sketch3DMode.turn) return (proposal: null, says: 'Swipe to turn the view', keeps: '', preview: none);
-    final next = p.proposal, note = drawing.note;
+    if (pickingPlane) {
+      final says = drawing.note.isNotEmpty ? drawing.note : '${drawing.pointing.click} a flat face or a plane to draw on';
+      return (proposal: null, says: says, keeps: '', preview: none);
+    }
+    final next = _proposalOnPart(p), note = drawing.note;
     return (
       proposal: next,
       says: note.isNotEmpty ? note : drawing.sayOf(next, p.aim),
@@ -120,6 +127,94 @@ class Sketch3DSession extends ChangeNotifier {
       preview: drawing.previewOf(next),
     );
   }
+
+  // The part.
+
+  /// The bodies that can be seen, to draw on and to.
+  PartShapes get part => _part;
+  PartShapes _part = PartShapes.none;
+
+  /// The plane features that can be seen.
+  List<PartPlane> _planes = const [];
+
+  /// Tells nobody, as [viewChanged].
+  void showPart(PartShapes part, List<PartPlane> planes) {
+    if (!identical(part, _part)) _toPart = null;
+    _part = part;
+    _planes = planes;
+    _looked = null;
+    if (!canPickPlane) _pickingPlane = false;
+  }
+
+  /// What the next tap does, with what of the part is near where it goes.
+  Aimed? _proposalOnPart(DrawingPointer p) {
+    drawing.part = PartTargets.none;
+    final first = p.proposal;
+    if (part.isEmpty) return first;
+    drawing.part = part.near(p.view, drawing.aimMeant(p.aim), from: drawing.base, to: first is Proposal ? first.end : null);
+    return p.proposal;
+  }
+
+  bool get canPickPlane => !part.isEmpty || _planes.isNotEmpty;
+
+  /// The next tap picks a plane or a flat face to draw on.
+  bool get pickingPlane => _pickingPlane;
+  bool _pickingPlane = false;
+  set pickingPlane(bool to) {
+    _pickingPlane = to && canPickPlane && mode == Sketch3DMode.draw;
+    drawing.note = '';
+    _aimedByFinger = false;
+    _changed();
+  }
+
+  /// Half the side of the square a plane feature is shown as.
+  double get _halfPlane => view == null ? 0 : math.min(view!.width, view!.height) * 0.22 * view!.mmPerPixel;
+
+  /// The plane features to choose from, each as its corners.
+  List<List<Vector3>> get planesShown => pickingPlane ? [for (final p in _planes) p.corners(_halfPlane)] : const [];
+
+  void _pickPlane(Vector2? finger) {
+    final p = _pointer!, direct = finger != null && !p.isMouse && !_aimedByFinger;
+    final found = planeAt(part, _planes, view!.aimAt(direct ? finger : p.at), _halfPlane);
+    _letGo();
+    final face = found?.face, plane = found?.plane;
+    if (face == null && plane == null) {
+      drawing.note = found == null ? 'Nothing there. ${drawing.pointing.click} a flat face or a plane' : 'That face is not flat';
+      return _changed();
+    }
+    _pickingPlane = false;
+    // A plane goes through where a run is. The run that an empty sketch starts with is not the user's.
+    if (drawing.startsAtOrigin && drawing.state.points.isEmpty && drawing.walked.isEmpty) drawing.finish();
+    var at = plane?.at ?? found!.at;
+    // Numbers on a face go from its nearest corner.
+    if (face != null && face.corners.isNotEmpty) at = face.corners.reduce((a, b) => b.distanceTo(found!.at) < a.distanceTo(found.at) ? b : a);
+    set((d) => d.setPlane(SketchPlane.picked(at: at, normal: plane?.normal ?? face!.normal, ref: plane?.ref ?? face!.plane)));
+  }
+
+  /// What of the part was tapped in Select, for the point or line that is selected. It goes with that.
+  Caught? get toPart => _toPart;
+  Caught? _toPart;
+
+  /// What of the part a tap would take now.
+  Caught? get partPointed {
+    final p = _pointer;
+    if (p == null || part.isEmpty) return null;
+    if (pickingPlane) {
+      final found = planeAt(part, _planes, view!.aimAt(p.at), _halfPlane);
+      return found?.face == null ? null : Caught(found!.at, face: found.face);
+    }
+    return mode == Sketch3DMode.select && _drag == null && _box == null && drawing.selection.isNotEmpty && pointed == null ? part.at(view!, p.at) : null;
+  }
+
+  ({List<Sketch3DRelation> relations, List<Sketch3DSize> sizes}) get _offeredToPart {
+    final old = toReplace(drawing.state, drawing.selection);
+    final (:points, :lines) = partsOf(drawing.state, drawing.selection);
+    return offeredToPart(drawing.state, old?.points ?? points, old?.lines ?? [for (final l in lines) l.id], _toPart!,
+        isFree: old != null || !isSettled ? null : answer.freePointIds.contains, value: old?.value);
+  }
+
+  /// What a new relation or size to the part takes the place of, if anything.
+  Sketch3DStep? get _replaced => switch (_toPart == null ? null : toReplace(drawing.state, drawing.selection)) { final old? => delete([old.id]), _ => null };
 
   Sketch3DMode _mode = Sketch3DMode.draw;
 
@@ -134,6 +229,8 @@ class Sketch3DSession extends ChangeNotifier {
     if (to == Sketch3DMode.select && _runSelected) drawing.selection = {};
     if (tool == DrawTool.draw) _runSelected = to == Sketch3DMode.draw || _runSelected && to == Sketch3DMode.turn;
     _mode = to;
+    _toPart = null;
+    _pickingPlane = false;
     _letGo();
     _sizing = null;
     _forgetRefusal();
@@ -163,6 +260,8 @@ class Sketch3DSession extends ChangeNotifier {
     final from = _toolFrom ?? _mode;
     _letGo();
     _sizing = null;
+    _toPart = null;
+    _pickingPlane = false;
     _forgetRefusal();
     _toolFrom = from;
     _mode = Sketch3DMode.draw;
@@ -234,24 +333,37 @@ class Sketch3DSession extends ChangeNotifier {
 
   /// The relations and sizes that do not go together, as the server says.
   Set<String> get blamed => {
-        for (final id in [...?_refused?.blamed, for (final w in answer.warnings) ...w.blamed])
+        for (final id in [...?_refused?.blamed, for (final w in answer.warnings) ...w.blamed, ...lost])
           if (drawing.state.has(id)) id,
       };
 
+  /// The relations and sizes whose thing of the part is gone.
+  Set<String> get lost => {for (final w in answer.warnings) if (w.type == 'lost_reference' && w.id != null) w.id!};
+
   void _changed() {
     if (_toolFrom != null && tool == DrawTool.draw) _backFromTool();
+    if (drawing.selection.isEmpty) _toPart = null;
     _looked = null;
     _notes = null;
     if (_sizing case final z?) {
       if (!_isThere(z)) {
         _sizing = null;
       } else {
-        z.size = z.isNew ? z.size.withValue(measured(drawing.state, z.size) ?? z.size.value) : drawing.state.sizeById(z.size.id)!;
+        z.size = z.isNew ? z.size.withValue(_measured(z.size) ?? z.size.value) : drawing.state.sizeById(z.size.id)!;
       }
     }
     // The server, or Delete, may have taken the point away under the finger.
     if (dragged ?? _grabbed case final id? when drawing.state.placeOf(id) == null) _letGo();
     if (!_disposed) notifyListeners();
+  }
+
+  /// What a new size is now. One to the part that takes the place of another keeps the value of that.
+  double? _measured(Sketch3DSize size) {
+    if (_toPart?.face case final f? when size.part != null) {
+      final at = size.points.isEmpty ? null : drawing.state.placeOf(size.points.single);
+      return at == null || toReplace(drawing.state, drawing.selection) != null ? null : (at - f.at).dot(f.normal).abs();
+    }
+    return measured(drawing.state, size);
   }
 
   /// As [_changed] when only the pointer did: the labels stay where they are.
@@ -314,7 +426,7 @@ class Sketch3DSession extends ChangeNotifier {
   /// [at]: where the finger is now. The cursor goes slower than that.
   void swiped(double dx, double dy, [Vector2? at]) {
     if (_grabbed != null && at != null) return _dragTo(at);
-    if (mode == Sketch3DMode.select) {
+    if (mode == Sketch3DMode.select || pickingPlane) {
       // A finger is never quite still in a tap.
       if (!_aimedByFinger && at != null && _pressed != null && _pressed!.distanceTo(at) <= _tapSlop) return;
       _aimedByFinger = true;
@@ -395,8 +507,14 @@ class Sketch3DSession extends ChangeNotifier {
     final p = _pointer;
     if (p == null) return;
     if (mode == Sketch3DMode.select) return _select(at);
-    if (mode == Sketch3DMode.draw) _do(p.tap);
+    if (mode != Sketch3DMode.draw) return;
+    if (pickingPlane) return _pickPlane(at);
+    _lookNow();
+    _do(p.tap);
   }
+
+  /// What a tap does goes by what of the part is near the cursor now, also when nothing was painted since it moved.
+  void _lookNow() => look;
 
   // Selecting.
 
@@ -477,7 +595,14 @@ class Sketch3DSession extends ChangeNotifier {
   void _select(Vector2? finger) {
     final direct = finger != null && !_pointer!.isMouse && !_aimedByFinger;
     final id = direct ? _thingAt(finger, _fingerSlack) : pointed;
+    final ofPart = id != null || drawing.selection.isEmpty ? null : part.at(view!, direct ? finger : _pointer!.at, slack: direct ? _fingerSlack : 0);
     _letGo();
+    if (ofPart != null) {
+      _sizing = null;
+      _forgetRefusal();
+      _toPart = ofPart;
+      return _changed();
+    }
     if (id == null) return clearSelection();
     choose(id);
   }
@@ -496,6 +621,7 @@ class Sketch3DSession extends ChangeNotifier {
       drawing.selection = had ? (now..remove(id)) : {...now, id};
     } else {
       drawing.selection = had ? {} : {id};
+      _toPart = null;
       if (drawing.state.sizeById(id) case final z? when !had) _sizing = Sizing(z, isNew: false);
     }
     _changed();
@@ -513,6 +639,7 @@ class Sketch3DSession extends ChangeNotifier {
   /// Every line. Points come with them.
   void selectAll() {
     if (mode != Sketch3DMode.select) return;
+    _toPart = null;
     drawing.selection = {for (final l in drawing.state.lines) l.id};
     _sizing = null;
     _forgetRefusal();
@@ -573,6 +700,11 @@ class Sketch3DSession extends ChangeNotifier {
     if (_sizing case final z? when !z.isNew) return sizeWords(z.size, ratio: slopeAsRatio);
     final chosen = drawing.selection;
     if (chosen.isEmpty) return '${drawing.pointing.click} a line or a point to select it';
+    if (_toPart case final to?) {
+      final (:relations, :sizes) = _offeredToPart;
+      return 'With ${partWords(to)}${relations.isEmpty && sizes.isEmpty ? ': nothing to add' : ''}';
+    }
+    if (lost.contains(chosen.first)) return 'What this follows of the part is gone. ${drawing.pointing.click} something else of the part, or delete it';
     if (state.relationById(chosen.first) case final r?) return relationWords(state, r);
     if (state.sizeById(chosen.first) case final z?) return sizeWords(z, ratio: slopeAsRatio);
     final (:points, :lines) = partsOf(state, chosen);
@@ -620,9 +752,14 @@ class Sketch3DSession extends ChangeNotifier {
   bool _ratioFor(Sketch3DSize z) => z.kind == 'slope' && slopeAsRatio;
 
   /// What can be given to what is selected.
-  List<Sketch3DSize> get sizesToAdd => mode == Sketch3DMode.select ? offeredSizes(drawing.state, drawing.selection) : const [];
-  List<Sketch3DRelation> get relationsToAdd =>
-      mode == Sketch3DMode.select ? offeredRelations(drawing.state, drawing.selection, isFree: (id) => !isSettled || answer.freePointIds.contains(id)) : const [];
+  List<Sketch3DSize> get sizesToAdd => mode != Sketch3DMode.select
+      ? const []
+      : _toPart != null
+          ? _offeredToPart.sizes
+          : offeredSizes(drawing.state, drawing.selection);
+  List<Sketch3DRelation> get relationsToAdd => mode == Sketch3DMode.select && _toPart != null
+      ? _offeredToPart.relations
+      : mode == Sketch3DMode.select ? offeredRelations(drawing.state, drawing.selection, isFree: (id) => !isSettled || answer.freePointIds.contains(id)) : const [];
 
   /// The size the digits are for: the open one, or the first that typing would open.
   Sketch3DSize? get sizeToType {
@@ -682,8 +819,9 @@ class Sketch3DSession extends ChangeNotifier {
       // "1 in 0" goes straight up.
       if (_ratioFor(z.size)) value = value == 0 ? 90 : degreesOf(value);
     }
-    final size = z.size;
+    final size = z.size, old = z.isNew ? _replaced : null;
     _sizing = null;
+    _toPart = null;
     if (!z.isNew) {
       _do(() => drawing.change([setSize(size.id, value)]));
       return;
@@ -691,27 +829,33 @@ class Sketch3DSession extends ChangeNotifier {
     final id = drawing.newId();
     _do(() => drawing.change([
           addSize(Sketch3DSize(id: id, kind: size.kind, points: size.points, lines: size.lines, axis: size.axis, plane: size.plane, part: size.part, value: value)),
+          if (old != null) old,
         ]));
   }
 
   /// Puts one of [relationsToAdd] on, or [instead].
   void relate(Sketch3DRelation relation) {
     final id = drawing.newId(), gone = identical(relation, _instead) ? _insteadOf : null;
-    _do(() => drawing.change([if (gone != null) delete([gone]), addRelation(relation.named(id, (n) => n))]));
+    final old = _replaced;
+    _toPart = null;
+    // The new one comes first: a point that nothing holds or uses is taken away with the old one.
+    _do(() => drawing.change([addRelation(relation.named(id, (n) => n)), if (gone != null) delete([gone]) else if (old != null) old]));
   }
 
   // Drawing.
 
   void key(String k) {
     if (mode == Sketch3DMode.select) return _typeSize(k);
-    if (mode != Sketch3DMode.draw) return;
+    if (mode != Sketch3DMode.draw || pickingPlane) return;
+    _lookNow();
     _pointer?.key(k);
     _changed();
     _fit();
   }
 
   void walk() {
-    if (mode != Sketch3DMode.draw) return;
+    if (mode != Sketch3DMode.draw || pickingPlane) return;
+    _lookNow();
     _do(() {
       _pointer?.walk();
       return null;
@@ -721,10 +865,14 @@ class Sketch3DSession extends ChangeNotifier {
   void startHere() => _doAndSit(drawing.startHere);
 
   /// Done: the run ends.
-  void finishRun() => _doAndSit(drawing.finish);
+  void finishRun() {
+    if (!pickingPlane) return _doAndSit(drawing.finish);
+    pickingPlane = false;
+  }
 
   /// A change of how the next line is drawn: a plane, a lock, a box, a switch.
   void set(void Function(Drawing drawing) how) {
+    _pickingPlane = false;
     how(drawing);
     _changed();
   }
@@ -792,7 +940,9 @@ class Sketch3DSession extends ChangeNotifier {
       return _fitPart();
     }
     final to = _pointer?.fit(always: true, covered: _covered);
-    if (to != null) _goTo(to);
+    if (to != null) return _goTo(to);
+    // One point has no size.
+    if (onPart && drawing.state.lines.isEmpty && !drawing.hasDigits) onFitPart?.call();
   }
 
   // Undo and Redo.
@@ -973,6 +1123,9 @@ class Sketch3DSession extends ChangeNotifier {
     _refused = error;
     final state = drawing.state, at = error.index, step = at != null && at >= 0 && at < steps.length ? steps[at] : null;
     var words = error.message;
+    // What was to be replaced is back, and is selected as before.
+    final old = steps.length < 2 ? null : [for (final s in steps) if (s['op'] == 'delete') ...(s['ids'] as List).cast<String>()].firstOrNull;
+    if (mode == Sketch3DMode.select && drawing.selection.isEmpty && old != null && state.has(old)) drawing.selection = {old};
     final size = switch (step?['op']) {
       'add_size' => Sketch3DSize.fromJson(step!),
       'set_size' => state.sizeById(step!['id'] as String),
@@ -980,7 +1133,7 @@ class Sketch3DSession extends ChangeNotifier {
     };
     if (error.wantsRelation && size != null) {
       _instead = relationInstead(state, size, (step!['value'] as num).toDouble());
-      _insteadOf = step['op'] == 'set_size' ? size.id : null;
+      _insteadOf = step['op'] == 'set_size' ? size.id : old;
       words = isAngle(size)
           ? 'A size can not say that. ${_instead == null ? 'The line is held already' : 'Use a relation instead'}'
           : _instead == null
@@ -1025,6 +1178,7 @@ class Sketch3DSession extends ChangeNotifier {
   /// The user is done with the sketch: ends the run and waits for the server. False when the server does not have it all.
   Future<bool> save() async {
     final failures = _failures;
+    _pickingPlane = false;
     _closeTool();
     finishRun();
     await settled;

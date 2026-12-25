@@ -94,8 +94,9 @@ class ViewFit {
 ViewFit blankFit(double width, double height) => ViewFit(Vector3(500, 450, -200), 2500 / math.min(width, height * 1.25));
 
 /// The view that shows [points], or null when the present one still does: nothing is near an edge, and the sketch is not small in it. The
-/// first length sets the scale this way. [always]: the view was asked for. [covered]: pixels at the bottom that something lies over.
-ViewFit? fitView(SketchView view, Iterable<Vector3> points, {bool always = false, double covered = 0}) {
+/// first length sets the scale this way. [always]: the view was asked for. [closer]: also to make a small
+/// sketch larger. [covered]: pixels at the bottom that something lies over.
+ViewFit? fitView(SketchView view, Iterable<Vector3> points, {bool always = false, bool closer = true, double covered = 0}) {
   final all = points.toList();
   if (all.isEmpty || view.width <= 0 || view.height <= 0) return null;
   final x = [for (final p in all) p.dot(view.right)], y = [for (final p in all) p.dot(view.up)];
@@ -105,16 +106,18 @@ ViewFit? fitView(SketchView view, Iterable<Vector3> points, {bool always = false
   for (final p in all) {
     size = math.max(size, p.distanceTo(all.first));
   }
-  if (size <= 0) return null;
-  // A line that points nearly at the viewer still gets room.
-  final wide = math.max(high(x) - low(x), size / 4), tall = math.max(high(y) - low(y), size / 4);
   final small = view.width < 600, clear = view.height - covered;
-  final scale = math.max(wide / (view.width * (small ? 0.62 : 0.5)), tall / (clear * (small ? 0.6 : 0.55)));
-  if (!scale.isFinite) return null;
   final outside = all.any((p) {
     final at = view.toScreen(p);
     return at == null || at.x < view.width * 0.08 || at.x > view.width * 0.92 || at.y < clear * 0.16 || at.y > clear * 0.9;
   });
+  // One place has no size, but it can be brought into view.
+  if (size <= 0) return closer || !outside ? null : ViewFit(all.first - view.up * (covered / 2 * view.mmPerPixel), view.mmPerPixel);
+  // A line that points nearly at the viewer still gets room.
+  final wide = math.max(high(x) - low(x), size / 4), tall = math.max(high(y) - low(y), size / 4);
+  final fits = math.max(wide / (view.width * (small ? 0.62 : 0.5)), tall / (clear * (small ? 0.6 : 0.55)));
+  final scale = closer ? fits : math.max(fits, view.mmPerPixel);
+  if (!scale.isFinite) return null;
   if (!always && !outside && view.mmPerPixel < scale / 0.55) return null;
   // The middle of what is seen, at the depth of the middle of the sketch.
   final centre = all.fold(Vector3.zero(), (Vector3 sum, p) => sum + p) / all.length.toDouble();

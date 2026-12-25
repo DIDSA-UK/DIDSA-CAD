@@ -103,6 +103,7 @@ import 'create_plane_geometry_3d.dart';
 import 'create_plane_panel.dart';
 import 'curve_panel.dart';
 import '../api/sketch_3d_api.dart';
+import '../sketch3d/part_shapes.dart' show PartPlane;
 import '../sketch3d/sketch_3d_geometry.dart';
 import '../sketch3d/sketch_3d_preferences.dart';
 import '../sketch3d/sketch_3d_screen.dart';
@@ -18547,6 +18548,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
           opened: sketch,
           title: feature == null ? '3D Sketch' : _surfaceFeatureDisplayName(feature),
           source: source,
+          planes: _planesFor3DSketch,
           featureTreeBuilder: feature == null
               ? null
               : (context, onClose) => _buildSketchTreePanel(feature, onClose, docked: LayoutModeScope.isDesktop(context)),
@@ -18561,6 +18563,12 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       source.dispose();
     }
   }
+
+  /// The plane features in view that come before the open 3D sketch.
+  List<PartPlane> _planesFor3DSketch() => [
+        for (final f in _features)
+          if (_createPlaneGeometries.containsKey(f.id) && !_rollbackExcludedFeatureIds.contains(f.id)) PartPlane.fromFeature(f.id, f.origin!, f.normal!),
+      ];
 
   bool _isOf3DSketch(SelectionEntityRef entity) =>
       entity.sketchFeatureId.isNotEmpty && _featureById(entity.sketchFeatureId)?.type == 'sketch_3d';

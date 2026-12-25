@@ -2,6 +2,7 @@ import 'package:didsa_cad_client/api/sketch_3d_api.dart';
 import 'package:didsa_cad_client/layout/layout_mode.dart';
 import 'package:didsa_cad_client/sketch/sketch_screen.dart' show SketchReferenceSource;
 import 'package:didsa_cad_client/sketch3d/drawing.dart';
+import 'package:didsa_cad_client/sketch3d/part_shapes.dart' show PartPlane;
 import 'package:didsa_cad_client/sketch3d/sketch_3d_screen.dart';
 import 'package:didsa_cad_client/sketch3d/sketch_3d_session.dart';
 import 'package:didsa_cad_client/viewport3d/part_viewport.dart';
@@ -40,7 +41,7 @@ class ScreenHand {
   /// How the screen was left.
   Sketch3DLeft? left;
 
-  Future<void> open(Sketch3DApi api, String partId, Sketch3DAnswer opened, {Size size = phoneSize, String Function()? newId, bool snap = true, bool infer = true, bool? desktop, SketchReferenceSource? source, Widget Function(BuildContext, VoidCallback)? tree}) async {
+  Future<void> open(Sketch3DApi api, String partId, Sketch3DAnswer opened, {Size size = phoneSize, String Function()? newId, bool snap = true, bool infer = true, bool? desktop, SketchReferenceSource? source, List<PartPlane> Function()? planes, Widget Function(BuildContext, VoidCallback)? tree}) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = size;
     addTearDown(tester.view.reset);
@@ -55,7 +56,7 @@ class ScreenHand {
         builder: (context) => TextButton(
           onPressed: () async => left = await Navigator.of(context).push(MaterialPageRoute<Sketch3DLeft>(
               builder: (_) => Sketch3DScreen(
-                  api: api, partId: partId, opened: opened, newId: newId, snap: snap, infer: infer, source: source, featureTreeBuilder: tree))),
+                  api: api, partId: partId, opened: opened, newId: newId, snap: snap, infer: infer, source: source, planes: planes, featureTreeBuilder: tree))),
           child: const Text('open'),
         ),
       ),

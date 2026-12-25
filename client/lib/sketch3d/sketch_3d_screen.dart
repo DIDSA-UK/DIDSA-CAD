@@ -22,6 +22,7 @@ import '../viewport3d/svg_icon.dart';
 import '../viewport3d/view_preferences.dart';
 import 'drawing.dart';
 import 'geometry.dart';
+import 'part_shapes.dart';
 import 'proposal.dart';
 import 'selection_bar.dart';
 import 'sketch_3d_painter.dart';
@@ -49,6 +50,7 @@ class Sketch3DScreen extends StatefulWidget {
     this.infer = true,
     this.slopeAsRatio = false,
     this.source,
+    this.planes,
     this.featureTreeBuilder,
     this.newId,
   });
@@ -58,6 +60,9 @@ class Sketch3DScreen extends StatefulWidget {
 
   /// The bodies and the other sketches, as they were before this one: the feature tree hides and shows them.
   final SketchReferenceSource? source;
+
+  /// The plane features in view that came before this sketch. Asked for at every change of [source].
+  final List<PartPlane> Function()? planes;
 
   /// As [SketchScreen.featureTreeBuilder]: without it there is no button for the tree.
   final Widget Function(BuildContext context, VoidCallback onClose)? featureTreeBuilder;
@@ -145,11 +150,11 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
 
   /// The whole sketch, or else the part, or else room to draw in.
   void _firstLook() {
-    if (session.drawing.state.points.isEmpty && _bodies.isNotEmpty) {
+    final to = session.drawing.state.points.isEmpty && _bodies.isNotEmpty ? null : session.pointer!.fit(always: true);
+    if (to != null) {
+      _viewport.currentState?.animateToFit(to, duration: Duration.zero);
+    } else if (_bodies.isNotEmpty) {
       _viewport.currentState?.zoomToFit();
-    } else {
-      final to = session.pointer!.fit(always: true);
-      if (to != null) _viewport.currentState?.animateToFit(to, duration: Duration.zero);
     }
   }
 
@@ -314,6 +319,7 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
               ),
               body: SafeArea(
                 child: LayoutBuilder(builder: (context, constraints) {
+                  _showPart();
                   final wide = constraints.maxWidth >= _wideFrom;
                   final tree = widget.featureTreeBuilder;
                   final view = Expanded(child: _view());
@@ -501,6 +507,17 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
   String get _partWords => _partHidden ? 'Show the part' : 'Hide the part';
   void _togglePart() => setState(() => _partHidden = !_partHidden);
 
+  /// The bodies [_shapes] is of.
+  List<BodyMeshDto> _shapesOf = const [];
+  PartShapes _shapes = PartShapes.none;
+
+  /// Only what is shown can be drawn on.
+  void _showPart() {
+    final bodies = _partHidden ? const <BodyMeshDto>[] : _bodies;
+    if (!identical(bodies, _shapesOf)) _shapes = PartShapes([for (final b in _shapesOf = bodies) if (b.source == 'computed') b]);
+    session.showPart(_shapes, _partHidden ? const [] : widget.planes?.call() ?? const []);
+  }
+
   List<BodyMeshDto> get _bodies => widget.source?.bodies ?? const [];
   Map<String, SketchGeometry3D> get _otherSketches => widget.source?.otherSketchGeometries ?? const {};
 
@@ -553,6 +570,11 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
                   on: identical(p, plane),
                   color: axisColors[p.axis!],
                   onTap: on(() => session.set((d) => d.setPlane(p)))),
+            if (session.canPickPlane || plane.ref != null)
+              _Key(plane.ref == null || session.pickingPlane ? 'Pick' : plane.ref!.faceRef != null ? 'Face' : 'Plane',
+                  key: const ValueKey('sketch3d-plane-pick'),
+                  on: session.pickingPlane || plane.ref != null,
+                  onTap: on(() => session.pickingPlane = !session.pickingPlane)),
           ]);
         }
         return _KeyRow([
@@ -851,8 +873,11 @@ class _Box extends StatelessWidget {
             border: Border.all(color: on || typed.isNotEmpty ? colors.primary : colors.outlineVariant, width: on ? 2 : 1),
             borderRadius: BorderRadius.circular(8),
           ),
-          child: Row(children: [
-            Text(name, style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12)),
+          child: LayoutBuilder(builder: (context, room) => Row(children: [
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: room.maxWidth * 0.6),
+              child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12)),
+            ),
             Expanded(
               child: Text(
                 typed.isNotEmpty ? typed : seen,
@@ -868,7 +893,7 @@ class _Box extends StatelessWidget {
               const SizedBox(width: 4),
               Text(unit, style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12)),
             ],
-          ]),
+          ])),
         ),
       ),
     );
