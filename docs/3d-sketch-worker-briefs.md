@@ -9,7 +9,7 @@ Written 25 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/3d-ske
 | Session | Work | Model, effort | Why | Repos | Starts when | State |
 |---|---|---|---|---|---|---|
 | **A** | Backend: the model, the solver, the steps | Strongest, high | A solver with known traps; everything stands on it | DIDSA-CAD | Documents merged | Merged, PR #559. Gate passed. What it adds to "Agreed": scope, section 4, "As built" |
-| **B** | Backend: the feature in a part, saved files, use by other tools | Strongest, high | A saved format and shared reference types | DIDSA-CAD | A merged | Built, PR open. What it adds to "Agreed": scope, section 5, "As built (brief B)" |
+| **B** | Backend: the feature in a part, saved files, use by other tools | Strongest, high | A saved format and shared reference types | DIDSA-CAD | A merged | Merged, PR #560. What it adds to "Agreed": scope, section 5, "As built (brief B)" |
 | **C** | Flutter: the drawing rules, no screen; the shared cases | Strongest, high | A new way of working, and the reference for VR | DIDSA-CAD | Documents merged; beside A | Merged, PR #558 |
 | **D** | Flutter: the screen; draw, walk, plane, type, undo, open again | Strongest, high | A new interaction in the largest files | DIDSA-CAD | B and C merged | |
 | **Owner** | **Tries D on a phone and with a mouse.** Changes go into E's brief | | | | D merged | |
@@ -286,7 +286,8 @@ the plane `onPl` 107-124; an axis `rail` 125-132; which of them `aim` 133-138; a
 | `client/lib/viewport3d/keyboard_shortcuts.dart` | 325-380: how a letter key is added |
 
 **Build**
-1. `FeatureDto` gets the 3D sketch. The calls themselves are C's `sketch_3d_api.dart`.
+1. `FeatureDto` gets the 3D sketch. The calls themselves are C's `sketch_3d_api.dart`. **Fix that file first:** it reads `warnings` as texts and the server sends objects, so any answer with a warning cannot be read. Its test must use the real shape; show the user each warning in plain words.
+   **While the sketch is open, show the part as it was before it:** it may only follow that (`reference_not_upstream`). More about the server: the scope, section 5, "As built (brief B)".
 2. `PartViewport`: one new mode, **space cursor**. It moves the cursor as today and hands out an `Aim` and the pixel scale; it does **not** know the drawing rules. Tap, swipe, two fingers, wheel and middle drag as today. A way to ask it to fit the view with animation.
 3. `Sketch3DScreen` (`client/lib/sketch3d/`): the bodies behind, Draw / Select / Turn, axes and planes with their colours, Line / Walk / Done, the number pad that never moves (with a mouse: just type), the sentence and "Will keep", Snap (key S) and Infer, both remembered, Undo and Redo.
 4. Drawing: lines in axis colours, sloping ones neutral; the plane as a faint sheet; rails; the live line with its length; a ring on the point it lines up with; construction dashed; freedom colours as the 2D sketcher (`free_point_ids`).
@@ -336,7 +337,7 @@ The manager completes this from what the owner says about D. Known now:
 **Build**
 1. A step `sketch_3d`: `local_id`, `points: {name: [x, y, z]}`, `lines: [[name, name]]`, `bends: {name: radius}`, `sizes` (`length` and `along`, by name). Names become ids. Lines along an axis get their `same` relation by themselves; nothing else is inferred.
 2. A shorthand `box_frame`: `width`, `depth`, `height`, `feet`, with fixed names for its eight corners.
-3. Sweep's `path_refs` accepts `"<local_id>/<name>-<name>"`. In the app, C's new form of `PathRefDto` carries it: `document_api_client.dart` is D's, do not change it.
+3. (On the server a path line is `sketch_3d_feature_id` and `sketch_3d_line_id`; a bend counts only when both its lines are in the path; a closed path that is not flat may be refused, `sweep_failed`.) Sweep's `path_refs` accepts `"<local_id>/<name>-<name>"`. In the app, C's new form of `PathRefDto` carries it: `document_api_client.dart` is D's, do not change it.
 4. The dry run says which name is wrong, and lists loose ends.
 5. The prompt says when to use it, with one example, only when the server lists `ai_plan.sketch_3d`. The "Weldments" add-on stays until Fabrications.
 
@@ -352,8 +353,12 @@ The manager completes this from what the owner says about D. Known now:
 
 ## Hand-over
 
-**25 Dec 2026, manager.** A and C are merged; the plan was checked against the code first. 264 edits from C's tests were run through A's real steps: all accepted, same lines. **Next:** B, then D and F side by side. **The owner owes:** nothing until D is merged; they confirmed on 25 Dec that the manager may merge.
-The planning session offered to check the finished work with the wider view it has; the whole-plan review is the place for it.
+**25 Dec 2026, manager.** A, C and B are merged. C's 264 test edits were run through A's real steps, and 255 of them (those that use no part) through B's calls, with undo, redo and the native file: same lines each time. **In flight:** D and F, side by side; F is merged after D; then stop for the owner's try-out.
+**The owner owes:** nothing until D is merged. On 25 Dec they said to the manager: "You are authorised to merge that and all other PRs in the 3d sketch plan".
+
+**To settle later:**
+- There is no plane "square to a 3D line at its end" to draw a tube's profile on. A line that starts along an axis can use Front, Right or Top; a sloping one cannot. Ask the owner after D: in E, or left to Fabrications?
+- When server processes overlap, numpy's threads get in each other's way: a 300-member edit took 2.7 s instead of 50 ms, and `OPENBLAS_NUM_THREADS=1` cured it (75 ms). For the whole-plan fixes: set it in the Docker image, and check that nothing else slows down.
 
 ## Whole-plan review
 
