@@ -8,6 +8,17 @@ project spec, see `docs/project-brief.md`.
 
 ---
 
+## 3D sketches and Fabrications
+
+Planned 25 Dec 2026, nothing built. **3D sketch first:** `docs/3d-sketch-scope.md`, `docs/3d-sketch-worker-briefs.md`. **Then Fabrications** (weldments), only after the owner has tried the 3D sketch on devices: `docs/fabrications-scope.md`,
+`docs/fabrications-worker-briefs.md`. What others do, the trials and the owner's decisions: `docs/fabrications-investigation.md`.
+
+Later, not in either plan:
+- **Bodies to parts and back,** for any bodies: "Send out as parts" (each different piece becomes one part file, placed as many times as it occurs, in a new assembly) and "Bring in as a body". To decide: whether a sent-out part stays linked. Investigation 4.3.
+- T-slot, timber, Japanese and Australian sections; weld symbols; notch templates to wrap round a tube; arcs and splines in 3D sketches.
+
+---
+
 ## Gear design tool
 
 Full scope in `docs/gear-design/` (`README.md` is the index - start
@@ -671,6 +682,10 @@ Anything promoted out of this list should get its own scoping doc before it is b
   newest version, or a waiting save can be dropped. Until it is fixed: sync everything before changing the folder. A tried version is in DIDSA-VR's history, commits `27fdc85` to `930d883`.
 
 ## Other open items
+
+- **An angle dimension on long lines is called over-defined** (found 25 Dec 2026 while planning 3D sketches, not fixed). `solve_sketch` on two lines of 6 m or more with a 15 degree angle gives the right shape but `result_code` 5,
+  so "not converged"; 3 m is fine. The solver's rank test uses a fixed limit, and an angle changes too little per mm on a long line. Solving in units of the sketch's own size cured it in the 3D trials (`docs/fabrications-investigation.md` 3.2). In 2D
+  that also touches the calibrated limits in `freedom.py` and `redundancy.py`. Tried on the solver directly, not through an app.
 
 - **A gear test that fails now and then** (seen once in CI, 23 Dec 2026, on `fd7d04b`, passed on every commit since; cause not looked for): `backend/tests/test_bevel_pair_jobs.py::test_cancel_during_an_active_phase_search_pool_kills_workers_and_never_persists`, "settled on running, not cancelled". The last one of these
   in the slicer turned out to be a real fault.

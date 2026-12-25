@@ -1,0 +1,99 @@
+# 3D sketch: scope
+
+25 Dec 2026, on DIDSA-CAD `main` `75c3859` and DIDSA-VR `6b8808f`. **Nothing here is built.** **Method:** `docs/how-we-build.md`. **Briefs:** `docs/3d-sketch-worker-briefs.md`.
+**The evidence, the drawing rules and the solver trials are in `docs/fabrications-investigation.md`** (this scope's parts of it: sections 3.1, 3.2 and 4.1). This document says what is decided, what is in and what is out.
+
+**What it is:** a new item in the feature tree, "3D Sketch": points and straight lines anywhere in space, with relations and sizes, drawn on the part. It is for frames, handrails and paths. A Sweep can follow it, a plane or an axis can use it, and
+**Fabrications** (`docs/fabrications-scope.md`) will build on it. Fabrications does not start until the owner has tried this on their own devices and said it works.
+
+## 1. The owner's decisions
+
+| # | Decision | Said |
+|---|---|---|
+| D1 | One cursor for finger and mouse, starting from only an origin. **Draw, Select and Turn** are a switch | "actually feels quite good. The toggle between draw, select and orbit work" |
+| D2 | Two ways to draw: along the **axes**, or on a **plane** the user picks and sees | "works well with the switch between plane and axis mode" |
+| D3 | Relations are added by themselves, there are relations only 3D needs, and the cursor catches points off the plane or axis | "my feeling is yes" |
+| D6 | **Snap goes to points off the plane,** and a **Snap switch** turns catching on and off | "toggle to turn snap on/off. Do snap to points off plane. It's common to connect up chains" |
+| D4 | Server first, then Flutter, then VR, all in this plan | Accepted |
+| D5 | The user must be able to go from finger to mouse without thinking about it | "The move from touch to m&k should feel smooth" |
+
+**Assumed, and easy to change:**
+- "Stay on the plane" (key G) makes this one line stay on the plane, in line with the point, instead of going to it.
+- An axis the user has **locked** by hand lasts one line, so it wins: the line stays on the axis, in line with the point, and G goes to the point.
+- A run ends only when it closes on its own first point, as in both 2D sketchers, or by tapping again. It carries on through other existing points, so zigzag bracing is one chain.
+- An angle that only *caught* at 15 degrees is not kept; a typed one is.
+- The name in the menus is "3D Sketch".
+
+## 2. How it works for the user
+
+The full rules, with the table of keys and buttons, are in the investigation, 4.1. In short:
+
+1. **3D Sketch** in the Add menu opens on the part, with the origin as the only point. The view turns a little to one side.
+2. Point, type a length, press **Line**. **Walk** moves without drawing. **Plane** turns a visible plane on; then type a length and an angle, or across and up.
+3. A line goes to the point it is aimed at, on the plane or off it, and the plane moves there too. **Snap** and **Infer** are two switches, as on the VR table: Snap is what catches the cursor, Infer is what is kept.
+4. The view always says what the next tap does, and what will be kept.
+5. A finished run stays selected: **Pull** and **Mirror** copy it.
+6. In **Select**, tap a line to see and change its sizes and relations.
+
+**The clickable model is the reference for feel:** `docs/3d-sketch-model/index.html`. Open it in a browser. Its script is a worked example of the rules, not code to copy line by line: it has no server and enforces no relations.
+
+## 3. In and out
+
+| In this plan | Later |
+|---|---|
+| Points, straight lines, construction lines | Free arcs, circles, splines; tangency |
+| A bend radius on a corner | A different radius each side |
+| Axes; Front, Right, Top; any plane or flat face of the part | Drawing on curved faces |
+| The relations and sizes in section 4 | Distance between two skew lines; sizes driven by formulas |
+| Catching the part's corners, middles of edges, hole centres, straight edges, flat faces | Curved edges |
+| Pull with copies, Mirror, Box frame, Split a line into bays | Patterns inside a sketch |
+| Use in Sweep and the surface tools' paths, planes, axes | Lines of a 3D sketch as Extrude profiles |
+| AI plans can make one | AI editing an existing one |
+| Flutter and VR | Other apps |
+
+## 4. Relations and sizes
+
+**The rule: what caught the cursor is kept, what was typed becomes a size, what merely happens to match is not kept.**
+
+| Relation | Kind in the file | How it is held |
+|---|---|---|
+| Joined; along X, Y or Z; on Front, Right or Top; level with; in line with; a pulled copy with its original | `same`: two points share some of x, y, z | Shared coordinates. Cannot over-define |
+| On a line; on the middle | `on_line`, `middle` | Equation |
+| Parallel, square, equal length, in one line | `parallel`, `square`, `equal`, `in_line` | Equation |
+| In a plane or flat face; parallel to one; square to one; on a straight edge | `in_plane`, `beside`, `square_to`, `on_edge` | Equation, against the part |
+| On a corner, a hole's centre, the middle of an edge | `follow` | The point takes that position |
+| Pinned | `pinned` | The point does not move |
+| Mirrored | `mirror` | Two shared coordinates and one equation |
+
+"Where a line passes through the plane" needs no kind of its own: it is `on_line` plus `same`.
+
+| Size | Kind | |
+|---|---|---|
+| Length of a line | `length` | |
+| Distance along X, Y or Z between two points | `along` | Keeps its side |
+| Slope of a line in Front, Right or Top | `slope` | From level (on Top, from X). Keeps its quarter. Shown in degrees or as 1 in n |
+| Angle between two lines | `angle` | |
+| Point to a line, point to a plane | `to_line`, `to_plane` | |
+
+## 5. How it is built
+
+- **A separate model, `Sketch3D`,** in `backend/app/sketch3d/`. The 2D `Sketch` is not widened (investigation, section 2).
+- **The sketch lives inside its feature** (`Sketch3DFeature`), not in a store of its own as 2D sketches do. The body cache, copying a part, and following faces and edges all work by walking a feature's fields, so they should need little new code. Undo and loops do need some: brief B.
+- **One call per action.** `POST .../edit` takes a list of steps and answers with the whole solved sketch. A Line is one round trip, which matters on the Pi.
+- **The client makes the ids** of new points, lines, relations and sizes, so that one call can add a point and a line that uses it.
+- **Pull, Mirror, Split and Box frame run on the server,** so Flutter, VR and AI cannot differ.
+- **What catches the cursor is worked out in the client,** because it must follow the finger. The rules are written twice (Dart and GDScript) and held together by one file of cases, `docs/3d-sketch-cases.json`, as label placement is (`docs/sketch-label-placement-cases.json`).
+- **Dragging uses no solver in the client:** the server says which coordinates are shared, so the client moves those together, and the server solves on release.
+
+## 6. What could go wrong
+
+| Risk | Answer |
+|---|---|
+| "Over-defined" when the user knows it is not: the common complaint about every rival | Shared coordinates, and the two rules in the investigation, 3.2. Brief A tries them first, through its own code |
+| The solver is wrong or slow on large skew frames | 90 to 300 members were tried, 5 to 100 ms (3.1). **From badly wrong starting positions 90 or more failed;** 30 solved. So a big change of size goes in stages, from the last good positions |
+| The cursor feels wrong on a real phone | Only simulated touch was tried. **The owner tries brief D before E starts** |
+| `part_viewport.dart` and `part_screen.dart` are huge | The editor is a new screen that uses the viewport through one small new interface |
+
+## 7. Not tested
+
+A real phone, a headset, the Pi, real mouse and keyboard in the app (the model was driven by script), and anything through the API.

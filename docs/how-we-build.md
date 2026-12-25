@@ -43,8 +43,8 @@ Everything lives in the repo. A decision that exists only in a chat is lost when
 A good brief lets a session start with no questions and no exploring. Each has:
 
 - **Goal,** in a sentence or two, and what is **not** its job
-- **Read:** the exact documents and section numbers, and nothing else
-- **Where:** files with line numbers and symbol names (line numbers drift, so always give the symbol)
+- **Read:** the exact documents, section numbers and line ranges, and nothing else
+- **Where:** a table of files with line **ranges** and symbol names (line numbers drift, so always give the symbol, and say which commit they are for)
 - **Build:** numbered steps, with names and data shapes that other sessions rely on written out exactly
 - **Tests:** new test files and the cases each must cover
 - **Done when:** something that can be checked
@@ -56,6 +56,7 @@ And around them:
 - **Group work that touches the same files** into one session. Sessions that share a large file run one after another, never side by side.
 - **A session should end in one PR per repo** that can be reviewed in one go. If it needs more than about ten numbered steps, split it.
 - **Rules every worker follows** are in section 8. Briefs do not repeat them.
+- **Every briefs document has "Reading as little as possible"** (section 11). Before you hand over, check it: each brief has line ranges, each big file it names is listed, and no brief says to read a big file or a long document whole.
 
 ## 5. The manager
 
@@ -178,8 +179,10 @@ if there is one. Then tell me in plain words: where we are, what to start next, 
 **Worker**
 
 ```
-You are a worker. Follow brief <X> in docs/<feature>-worker-briefs.md and the worker rules in docs/how-we-build.md section 8. Read only what
-the brief names. You may commit and push to your session's branch and open the PR. Do both code reviews before you report back.
+You are a worker for brief <X> of docs/<feature>-worker-briefs.md. Do not read that file whole. Print your part with:
+awk '/^## /{p=/^## (Reading|Facts|Agreed|Brief <X>)/} p' docs/<feature>-worker-briefs.md
+Follow it and section 8 of docs/how-we-build.md. Read only what the brief names. You may commit and push to your session's branch and open the PR.
+Do both code reviews (how-we-build section 6) before you report back.
 ```
 
 **Whole-plan review**
@@ -196,10 +199,21 @@ review and the check against the scope. Write the result into the briefs documen
 Scope: ...   Method: docs/how-we-build.md
 
 ## Progress        | Session | Work | Model, effort, why | Repos | Starts when | State, PR |   (and each repo's base commit)
+## Reading as little as possible  (below)
 ## Facts every worker needs
 ## Agreed between sessions        (API, file formats, names)
 ## Brief A ... Brief B ...
 ## Not yet briefed                (one line each, and what they are waiting for)
 ## Hand-over                      (manager: in flight, owner owes, next step)
 ## Whole-plan review
+```
+
+Keep the headings as they are: the worker's start line (section 10) prints its part by them. Under "Reading as little as possible":
+
+```
+The rules are in docs/how-we-build.md, section 8. For this plan:
+- Do not read this document whole. Your start line prints the part you need.
+- Read only the line ranges your brief gives. They are for <commit>. If a line has moved, grep -n the symbol and read as many lines from there.
+- Files too big to read whole, besides those in CLAUDE.md: <file (size in tokens), ...>      (about 10k tokens or more; bytes / 4)
+- Tests: only your own while working. <Letters> leave the whole suite to CI; <letters> run it once at the end, because they touch shared code.
 ```
