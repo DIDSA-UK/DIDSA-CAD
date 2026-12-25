@@ -29,6 +29,7 @@ from OCC.Core.TopExp import topexp
 from OCC.Core.TopoDS import TopoDS_Shape
 from OCC.Core.TopTools import TopTools_IndexedMapOfShape
 
+from app.document.part_bodies import PartBodies
 from app.document.reference_signature import measurer_for
 from app.sketch.reference_signature import (
     LineageOrigin,
@@ -301,7 +302,7 @@ def compute_history_trace(part, excluded_feature_ids: frozenset[str]) -> History
     feature_index = {feature.id: i for i, feature in enumerate(part.features)}
     recorder = _Recorder()
     token = _active.set(recorder)
-    bodies: dict[str, TopoDS_Shape] = {}
+    bodies: dict[str, TopoDS_Shape] = PartBodies()
     try:
         for feature_id in topological_order(build_feature_graph(part)):
             feature = part.get_feature(feature_id)

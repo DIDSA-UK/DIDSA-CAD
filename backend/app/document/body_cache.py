@@ -52,6 +52,7 @@ import dataclasses
 from typing import Callable
 
 from app.document.models import Feature
+from app.document.part_bodies import PartBodies
 from app.sketch.store import all_sketches
 
 
@@ -190,10 +191,10 @@ def compute_with_cache(
             reuse_count += 1
 
     if cached is not None and reuse_count > 0:
-        bodies: dict[str, object] = dict(cached.snapshots[reuse_count - 1])
+        bodies: dict[str, object] = PartBodies(cached.snapshots[reuse_count - 1])
         snapshots = list(cached.snapshots[:reuse_count])
     else:
-        bodies = {}
+        bodies = PartBodies()
         snapshots = []
 
     for feature_id in order[reuse_count:]:
@@ -205,7 +206,7 @@ def compute_with_cache(
             done = len(snapshots)
             _cache[part_id] = _CheckpointChain(order=list(order[:done]), fingerprints=fingerprints[:done], snapshots=snapshots)
             raise
-        snapshots.append(dict(bodies))
+        snapshots.append(PartBodies(bodies))
 
     _cache[part_id] = _CheckpointChain(order=list(order), fingerprints=fingerprints, snapshots=snapshots)
     return bodies

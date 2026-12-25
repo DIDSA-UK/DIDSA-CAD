@@ -21,6 +21,7 @@ from app.document.models import (
     PlaneType,
     Produces,
     RackType,
+    Sketch3DEntityType,
     SpringEnd,
     RevolveMode,
     SpiralBevelHand,
@@ -755,6 +756,14 @@ class ConvertFaceResponse(BaseModel):
     center_point: PointResponse | None = None
 
 
+class Sketch3DEntityRefSchema(BaseModel):
+    """The wire counterpart to `app.document.models.Sketch3DEntityRef`: a line or a point of a 3D sketch."""
+
+    feature_id: str
+    entity_type: Sketch3DEntityType
+    entity_id: str
+
+
 class PointRefSchema(BaseModel):
     """C4: the wire counterpart to `app.document.models.PointRef` - exactly
     one of `vertex_ref`/`sketch_point_ref` should be supplied, matching
@@ -764,8 +773,9 @@ class PointRefSchema(BaseModel):
 
     vertex_ref: SubShapeRefSchema | None = None
     sketch_point_ref: SketchEntityRefSchema | None = None
-    # The part origin (`docs/origin-scope.md` section 4.2): exactly one of the three (`app.document.router._validate_point_ref`).
+    # The part origin (`docs/origin-scope.md` section 4.2): exactly one of the four (`app.document.router._validate_point_ref`).
     fixed_point: Literal["origin"] | None = None
+    sketch_3d_ref: Sketch3DEntityRefSchema | None = None  # a point
 
 
 class AxisRefSchema(BaseModel):
@@ -778,6 +788,7 @@ class AxisRefSchema(BaseModel):
     face_ref: SubShapeRefSchema | None = None
     sketch_line_ref: SketchEntityRefSchema | None = None
     fixed_axis: FixedAxis | None = None
+    sketch_3d_ref: Sketch3DEntityRefSchema | None = None  # a line
 
 
 class SketchOriginSchema(BaseModel):
@@ -894,13 +905,17 @@ class SketchOrEdgeRefSchema(BaseModel):
     `curve_feature_id` (Curve features): names a `CurveFeature` in this Part
     instead of a Sketch entity or a Body edge - exactly one of the three is
     ever set now, same additive widening reasoning as `edge_ref`'s own
-    addition above."""
+    addition above.
+
+    `sketch_3d_feature_id` + `sketch_3d_line_id`: a line of a 3D sketch, the fourth kind, flat like the first."""
 
     sketch_id: str | None = None
     entity_type: SketchEntityType | None = None
     entity_id: str | None = None
     edge_ref: SubShapeRefSchema | None = None
     curve_feature_id: str | None = None
+    sketch_3d_feature_id: str | None = None
+    sketch_3d_line_id: str | None = None
 
 
 SketchFeatureResponse.model_rebuild()
@@ -1104,6 +1119,143 @@ class CurveFeatureResponse(FeatureResponseBase):
     # same soft-fail convention `CreatePlaneFeatureResponse.origin` uses.
     length: float | None = None
     closed: bool | None = None
+    locked: bool
+    produces: Produces
+
+
+# --- 3D sketches (docs/3d-sketch-worker-briefs.md, "Agreed between sessions"). What each kind takes is checked by `app.sketch3d.validate`,
+# whose refusals name the step and the reason; here only the types.
+
+
+class Sketch3DPartRefSchema(BaseModel):
+    """What a relation or size takes from the Part: exactly one of these, and which one depends on its kind."""
+
+    plane: PlaneRefSchema | None = None
+    edge: SubShapeRefSchema | None = None
+    vertex: SubShapeRefSchema | None = None
+    circle_centre: SubShapeRefSchema | None = None
+    edge_middle: SubShapeRefSchema | None = None
+
+
+class Point3DSchema(BaseModel):
+    id: str
+    x: float
+    y: float
+    z: float
+
+
+class Line3DSchema(BaseModel):
+    id: str
+    a: str
+    b: str
+    construction: bool = False
+
+
+class Bend3DSchema(BaseModel):
+    point_id: str
+    radius: float
+
+
+class Relation3DSchema(BaseModel):
+    id: str
+    kind: str
+    points: list[str] = []
+    lines: list[str] = []
+    axes: str = ""
+    part: Sketch3DPartRefSchema | None = None
+    inferred: bool = False
+
+
+class Size3DSchema(BaseModel):
+    id: str
+    kind: str
+    points: list[str] = []
+    lines: list[str] = []
+    axis: str = ""
+    plane: str = ""
+    part: Sketch3DPartRefSchema | None = None
+    value: float
+    label: str | None = None
+
+
+class Sketch3DStateSchema(BaseModel):
+    """A whole 3D sketch, millimetres and degrees."""
+
+    points: list[Point3DSchema] = []
+    lines: list[Line3DSchema] = []
+    bends: list[Bend3DSchema] = []
+    relations: list[Relation3DSchema] = []
+    sizes: list[Size3DSchema] = []
+
+
+class Sketch3DStepSchema(BaseModel):
+    """One step: `op`, and the fields that step takes (the others are left out). `points` is a list of ids, but in `move` a place for each
+    id."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    op: str
+    id: str | None = None
+    x: float | None = None
+    y: float | None = None
+    z: float | None = None
+    a: str | None = None
+    b: str | None = None
+    construction: bool | None = None
+    kind: str | None = None
+    points: list[str] | dict[str, tuple[float, float, float]] | None = None
+    lines: list[str] | None = None
+    axes: str | None = None
+    axis: str | None = None
+    plane: str | None = None
+    part: Sketch3DPartRefSchema | None = None
+    inferred: bool | None = None
+    value: float | None = None
+    label: str | None = None
+    point_id: str | None = None
+    radius: float | None = None
+    ids: list[str] | None = None
+    line_id: str | None = None
+    parts: int | None = None
+    spacing: float | None = None
+    line_ids: list[str] | None = None
+    distance: float | None = None
+    copies: int | None = None
+    join: bool | None = None
+    at: str | None = None
+    width: float | None = None
+    depth: float | None = None
+    height: float | None = None
+    feet: bool | None = None
+
+
+class Sketch3DFeatureCreate(BaseModel):
+    state: Sketch3DStateSchema | None = None
+
+
+class Sketch3DEditRequest(BaseModel):
+    steps: list[Sketch3DStepSchema]
+    dry_run: bool = False
+
+
+class Sketch3DStateUpdate(BaseModel):
+    state: Sketch3DStateSchema
+
+
+class Sketch3DFeatureResponse(FeatureResponseBase):
+    """The answer of every 3D sketch call, and its entry in the feature list. `state` is the sketch as solved against the Part now. `shared`:
+    for each point three numbers; equal ones are one coordinate and 0 cannot move. `dropped` and `made` are about the edit just done."""
+
+    type: Literal["sketch_3d"] = "sketch_3d"
+    id: str
+    state: Sketch3DStateSchema
+    solved: bool
+    freedoms: int
+    free_point_ids: list[str]
+    shared: dict[str, tuple[int, int, int]]
+    dropped: list[str] = []
+    made: dict[int, list[str]] = {}
+    warnings: list[dict[str, Any]] = []
     locked: bool
     produces: Produces
 
@@ -3277,6 +3429,7 @@ FeatureResponse = Union[
     OffsetSurfaceFeatureResponse,
     CurveFeatureResponse,
     FillSurfaceFeatureResponse,
+    Sketch3DFeatureResponse,
 ]
 """Pre-existing bug fix (found while verifying LOD Phase 2 chunk 3's own new
 `PlanetaryGearFeature` job-mode tests): `GearChainFeatureResponse`/`Planetary

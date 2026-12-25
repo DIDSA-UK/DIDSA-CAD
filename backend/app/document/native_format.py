@@ -100,6 +100,10 @@ from app.document.models import (
     PointRef,
     RackFeature,
     SpringEnd,
+    Sketch3DEntityRef,
+    Sketch3DEntityType,
+    Sketch3DFeature,
+    Sketch3DPartRef,
     SpringFeature,
     RackType,
     RevolveFeature,
@@ -125,6 +129,8 @@ from app.document.models import (
     ThickenFeature,
     ThicknessDirection,
 )
+from app.sketch3d.models import Bend3D, Line3D, PlaneAt, Point3D, Relation3D, Size3D, Sketch3D, Sketch3DError
+from app.sketch3d.validate import check_state
 from app.sketch.constraints import (
     AngleConstraint,
     ArcLengthConstraint,
@@ -1097,6 +1103,15 @@ def _chamfer_edge_options_from_dict(data: dict) -> ChamferEdgeOptions:
     )
 
 
+def _sketch_3d_entity_ref_to_dict(ref: Sketch3DEntityRef) -> dict:
+    return {"feature_id": ref.feature_id, "entity_type": ref.entity_type.value, "entity_id": ref.entity_id}
+
+
+def _sketch_3d_entity_ref_from_dict(data: dict) -> Sketch3DEntityRef:
+    entity_type = _known_value(Sketch3DEntityType, _require(data, "entity_type"), "entity_type")
+    return Sketch3DEntityRef(_require(data, "feature_id"), entity_type, _require(data, "entity_id"))
+
+
 def _sketch_or_edge_ref_to_dict(ref: SketchOrEdgeRef) -> dict:
     """`SketchOrEdgeRef`'s native-export counterpart to `app.document.
     router._sketch_or_edge_ref_to_schema` - same flat-fields-plus-optional-
@@ -1113,6 +1128,8 @@ def _sketch_or_edge_ref_to_dict(ref: SketchOrEdgeRef) -> dict:
         return {"curve_feature_id": ref.curve_feature_id}
     if ref.edge_ref is not None:
         return {"edge_ref": _subshape_ref_to_dict(ref.edge_ref)}
+    if ref.sketch_3d_ref is not None:
+        return {"sketch_3d_ref": _sketch_3d_entity_ref_to_dict(ref.sketch_3d_ref)}
     assert ref.sketch_entity_ref is not None
     return _sketch_entity_ref_to_dict(ref.sketch_entity_ref)
 
@@ -1124,6 +1141,8 @@ def _sketch_or_edge_ref_from_dict(data: dict) -> SketchOrEdgeRef:
     edge_ref = data.get("edge_ref")
     if edge_ref is not None:
         return SketchOrEdgeRef(edge_ref=_subshape_ref_from_dict(edge_ref))
+    if data.get("sketch_3d_ref") is not None:
+        return SketchOrEdgeRef(sketch_3d_ref=_sketch_3d_entity_ref_from_dict(data["sketch_3d_ref"]))
     return SketchOrEdgeRef(sketch_entity_ref=_sketch_entity_ref_from_dict(data))
 
 
@@ -1247,6 +1266,8 @@ def _gear_chain_stage_from_dict(data: dict) -> GearChainStage:
 
 
 def _point_ref_to_dict(ref: PointRef) -> dict:
+    if ref.sketch_3d_ref is not None:  # its key is written only when it is set: a file without a 3D sketch is byte for byte what it was
+        return {"sketch_3d_ref": _sketch_3d_entity_ref_to_dict(ref.sketch_3d_ref)}
     return {
         "vertex_ref": _subshape_ref_to_dict(ref.vertex_ref) if ref.vertex_ref else None,
         "sketch_point_ref": _sketch_entity_ref_to_dict(ref.sketch_point_ref) if ref.sketch_point_ref else None,
@@ -1254,8 +1275,8 @@ def _point_ref_to_dict(ref: PointRef) -> dict:
     }
 
 
-def _origin_enum(enum_type, value, field_name: str):
-    """An origin reference's `fixed_point` / `fixed_axis` value, or `NativeFormatError` (a 422 on import, not a 500) for one it does not know."""
+def _known_value(enum_type, value, field_name: str):
+    """A reference's enum value (`fixed_point`, `fixed_axis`, ...), or `NativeFormatError` (a 422 on import, not a 500) for one it does not know."""
     try:
         return enum_type(value)
     except ValueError:
@@ -1268,7 +1289,8 @@ def _point_ref_from_dict(data: dict) -> PointRef:
         sketch_point_ref=_sketch_entity_ref_from_dict(data["sketch_point_ref"])
         if data.get("sketch_point_ref")
         else None,
-        fixed_point=_origin_enum(FixedPoint, data["fixed_point"], "fixed_point") if data.get("fixed_point") else None,
+        fixed_point=_known_value(FixedPoint, data["fixed_point"], "fixed_point") if data.get("fixed_point") else None,
+        sketch_3d_ref=_sketch_3d_entity_ref_from_dict(data["sketch_3d_ref"]) if data.get("sketch_3d_ref") else None,
     )
 
 
@@ -1321,6 +1343,8 @@ def _split_tool_ref_from_dict(data: dict) -> SplitToolRef:
 
 
 def _axis_ref_to_dict(ref: AxisRef) -> dict:
+    if ref.sketch_3d_ref is not None:  # as `_point_ref_to_dict`
+        return {"sketch_3d_ref": _sketch_3d_entity_ref_to_dict(ref.sketch_3d_ref)}
     return {
         "fixed_axis": ref.fixed_axis.value if ref.fixed_axis else None,
         "edge_ref": _subshape_ref_to_dict(ref.edge_ref) if ref.edge_ref else None,
@@ -1333,10 +1357,11 @@ def _axis_ref_from_dict(data: dict) -> AxisRef:
     if not isinstance(data, dict):
         raise NativeFormatError("An axis reference must be an object")
     return AxisRef(
-        fixed_axis=_origin_enum(FixedAxis, data["fixed_axis"], "fixed_axis") if data.get("fixed_axis") else None,
+        fixed_axis=_known_value(FixedAxis, data["fixed_axis"], "fixed_axis") if data.get("fixed_axis") else None,
         edge_ref=_subshape_ref_from_dict(data["edge_ref"]) if data.get("edge_ref") else None,
         face_ref=_subshape_ref_from_dict(data["face_ref"]) if data.get("face_ref") else None,
         sketch_line_ref=_sketch_entity_ref_from_dict(data["sketch_line_ref"]) if data.get("sketch_line_ref") else None,
+        sketch_3d_ref=_sketch_3d_entity_ref_from_dict(data["sketch_3d_ref"]) if data.get("sketch_3d_ref") else None,
     )
 
 
@@ -1355,6 +1380,78 @@ def _offset_source_ref_from_dict(data: dict) -> OffsetSourceRef:
 
 
 # --- Features --------------------------------------------------------------
+
+
+def _sketch_3d_part_ref_to_dict(ref: Sketch3DPartRef) -> dict:
+    if ref.plane is not None:
+        return {"plane": _plane_ref_to_dict(ref.plane)}
+    name = next(name for name in _SKETCH_3D_SHAPES if getattr(ref, name) is not None)
+    return {name: _subshape_ref_to_dict(getattr(ref, name))}
+
+
+def _sketch_3d_part_ref_from_dict(data: dict) -> Sketch3DPartRef:
+    if data.get("plane"):
+        return Sketch3DPartRef(plane=_plane_ref_from_dict(data["plane"]))
+    return Sketch3DPartRef(**{name: _subshape_ref_from_dict(data[name]) for name in _SKETCH_3D_SHAPES if data.get(name)})
+
+
+_SKETCH_3D_SHAPES = ("edge", "vertex", "circle_centre", "edge_middle")
+
+
+def _sketch_3d_to_dict(feature: Sketch3DFeature) -> dict:
+    """The state in the shape the API gives it, but that a `part` keeps its signature (as every sub-shape reference in a file does)."""
+
+    def item(one) -> dict:
+        data = {f.name: getattr(one, f.name) for f in dataclasses.fields(one)}
+        return {**data, "part": _sketch_3d_part_ref_to_dict(one.part) if one.part is not None else None}
+
+    state = feature.state
+    data = {
+        "type": "sketch_3d",
+        "id": feature.id,
+        "state": {
+            "points": [dataclasses.asdict(point) for point in state.points],
+            "lines": [dataclasses.asdict(line) for line in state.lines],
+            "bends": [dataclasses.asdict(bend) for bend in state.bends],
+            "relations": [item(relation) for relation in state.relations],
+            "sizes": [item(size) for size in state.sizes],
+        },
+    }
+    if feature.planes:
+        data["planes"] = {
+            size_id: {"point": list(plane.point), "normal": list(plane.normal)} for size_id, plane in feature.planes.items()
+        }
+    return data
+
+
+def _sketch_3d_from_dict(data: dict) -> Sketch3DFeature:
+    def made(kind, one: dict):
+        known = {f.name for f in dataclasses.fields(kind)}
+        values = {name: value for name, value in one.items() if name in known}
+        if values.get("part"):
+            values["part"] = _sketch_3d_part_ref_from_dict(values["part"])
+        return kind(**values)
+
+    def triple(values) -> tuple[float, float, float]:
+        x, y, z = (float(v) for v in values)
+        return (x, y, z)
+
+    try:
+        saved = _require(data, "state")
+        kinds = {"points": Point3D, "lines": Line3D, "bends": Bend3D, "relations": Relation3D, "sizes": Size3D}
+        state = Sketch3D(**{name: [made(kind, one) for one in saved.get(name, [])] for name, kind in kinds.items()})
+        for one in (*state.relations, *state.sizes):
+            if one.part is not None and not one.part.is_well_formed():
+                raise NativeFormatError("A 3D sketch takes something from the part that is of the wrong kind")
+        check_state(state)
+        planes = {
+            size_id: PlaneAt(triple(plane["point"]), triple(plane["normal"])) for size_id, plane in (data.get("planes") or {}).items()
+        }
+    except Sketch3DError as error:
+        raise NativeFormatError(f"A 3D sketch that cannot be read: {error.detail}") from None
+    except (TypeError, KeyError, AttributeError, ValueError) as error:
+        raise NativeFormatError(f"A 3D sketch that cannot be read: {error}") from None
+    return Sketch3DFeature(id=_require(data, "id"), state=state, planes=planes)
 
 
 def _feature_to_dict(feature: Feature) -> dict:
@@ -1501,6 +1598,8 @@ def _feature_to_dict(feature: Feature) -> dict:
             "sketch_feature_id_b": feature.sketch_feature_id_b,
             "profile_refs_b": [_sketch_entity_ref_to_dict(r) for r in feature.profile_refs_b],
         }
+    if isinstance(feature, Sketch3DFeature):
+        return _sketch_3d_to_dict(feature)
     if isinstance(feature, FillSurfaceFeature):
         return {
             "type": "fill_surface",
@@ -1935,6 +2034,8 @@ def _feature_from_dict(data: dict) -> Feature:
             sketch_feature_id_b=data.get("sketch_feature_id_b"),
             profile_refs_b=[_sketch_entity_ref_from_dict(r) for r in data.get("profile_refs_b", [])],
         )
+    if feature_type == "sketch_3d":
+        return _sketch_3d_from_dict(data)
     if feature_type == "fill_surface":
         return FillSurfaceFeature(
             id=feature_id,

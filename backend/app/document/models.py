@@ -6,6 +6,7 @@ from enum import Enum
 from app.document.appearance import Appearance
 from app.sketch.models import Plane, SketchEntityRef
 from app.sketch.reference_signature import LineageOrigin, ShapeSignature
+from app.sketch3d.models import PlaneAt, Sketch3D
 
 
 class Produces(str, Enum):
@@ -439,6 +440,21 @@ class ResolvedPlane:
     y_axis: tuple[float, float, float]
 
 
+class Sketch3DEntityType(str, Enum):
+    LINE = "line"
+    POINT = "point"
+
+
+@dataclass(frozen=True)
+class Sketch3DEntityRef:
+    """A line or a point of a 3D sketch of this Part (`Sketch3DFeature`), by the id its maker gave it. Which of the two is wanted
+    depends on where it is used: a point in a `PointRef`, a line in an `AxisRef` and a `SketchOrEdgeRef`."""
+
+    feature_id: str
+    entity_type: Sketch3DEntityType
+    entity_id: str
+
+
 @dataclass(frozen=True)
 class PointRef:
     """C4: a reference to one point usable in a `THREE_POINTS`
@@ -455,8 +471,10 @@ class PointRef:
     vertex_ref: SubShapeRef | None = None
     sketch_point_ref: SketchEntityRef | None = None
     # The Origin's point (`docs/origin-scope.md` section 3): the part origin, (0, 0, 0) in the Part's own frame. Exactly one of
-    # the three fields is set (`app.document.router._validate_point_ref`).
+    # the fields is set (`app.document.router._validate_point_ref`).
     fixed_point: "FixedPoint | None" = None
+    # A point of a 3D sketch.
+    sketch_3d_ref: Sketch3DEntityRef | None = None
 
 
 class FixedPoint(str, Enum):
@@ -478,11 +496,12 @@ class FixedAxis(str, Enum):
 @dataclass(frozen=True)
 class AxisRef:
     """An axis (a line in space) or, for the direction-only uses, just its direction (`docs/origin-scope.md` section 4.1).
-    Exactly one of four (router-validated: `app.document.router._validate_axis_ref`):
+    Exactly one of five (router-validated: `app.document.router._validate_axis_ref`):
     - `fixed_axis`: an Origin axis, through (0, 0, 0) along +X / +Y / +Z;
     - `edge_ref`: a straight Body edge (its line) or, for a full axis, a circular one (its axis through its centre);
     - `face_ref`: a cylindrical Body face (its axis);
-    - `sketch_line_ref`: a Sketch Line (`SketchEntityType.LINE`), start to end, in any Sketch of the Part.
+    - `sketch_line_ref`: a Sketch Line (`SketchEntityType.LINE`), start to end, in any Sketch of the Part;
+    - `sketch_3d_ref`: a line of a 3D sketch, from its `a` to its `b`.
     Resolved by `app.document.origin_refs` (`resolve_axis_ref` for an axis, `axis_ref_direction` for a direction). Replaces the
     old `PatternDirectionRef` (Pattern directions, Surface and Move Face direction) and `PatternAxisRef` (Circular Pattern
     axis, Move Body rotation axis), and the Sketch-Line-only Revolve axis."""
@@ -491,6 +510,7 @@ class AxisRef:
     edge_ref: SubShapeRef | None = None
     face_ref: SubShapeRef | None = None
     sketch_line_ref: SketchEntityRef | None = None
+    sketch_3d_ref: Sketch3DEntityRef | None = None
 
 
 # The Origin's items (`docs/origin-scope.md` section 3), the same in every Part: the point, the three axes, the three planes.
@@ -539,11 +559,15 @@ class SketchOrEdgeRef:
     a Helix or Intersection curve be used as a whole path/boundary segment
     anywhere this type was already accepted (Sweep/Swept-Surface `path_
     refs`, Fill Surface `boundary_refs`) with no change to those features'
-    own resolution beyond the new dispatch case."""
+    own resolution beyond the new dispatch case.
+
+    `sketch_3d_ref`: a line of a 3D sketch, the fourth of the kinds. In a path (`path_refs`, a guide), two of them that meet at a corner
+    with a bend are joined by its arc (`app.document.sketch_3d.path_segments`)."""
 
     sketch_entity_ref: SketchEntityRef | None = None
     edge_ref: SubShapeRef | None = None
     curve_feature_id: str | None = None
+    sketch_3d_ref: Sketch3DEntityRef | None = None
 
 
 @dataclass(frozen=True)
@@ -581,6 +605,18 @@ class Sketch3DPartRef:
     vertex: SubShapeRef | None = None
     circle_centre: SubShapeRef | None = None
     edge_middle: SubShapeRef | None = None
+
+    def is_well_formed(self) -> bool:
+        """Each sub-shape is of the kind its field takes, and a plane is one thing. How many fields are set, `app.sketch3d.validate` checks."""
+        kinds = ((self.edge, "edge"), (self.vertex, "vertex"), (self.circle_centre, "edge"), (self.edge_middle, "edge"))
+        if any(ref is not None and ref.shape_type != kind for ref, kind in kinds):
+            return False
+        plane = self.plane
+        if plane is None:
+            return True
+        if plane.face_ref is not None and plane.face_ref.shape_type != SubShapeType.FACE:
+            return False
+        return sum(x is not None for x in (plane.face_ref, plane.fixed_plane, plane.plane_feature_id)) == 1
 
 
 @dataclass
@@ -767,6 +803,29 @@ class CurveFeature(Feature):
     @property
     def produces(self) -> Produces:
         return Produces.CURVE
+
+
+@dataclass
+class Sketch3DFeature(Feature):
+    """A 3D sketch: points and straight lines in space, bends, relations and sizes (`app.sketch3d`, docs/3d-sketch-scope.md). Unlike a
+    `SketchFeature` it holds its own data. It makes no Body.
+
+    `state` is the sketch as it was last saved. When what it follows in the Part has changed since, it is solved again on a copy, every
+    time it is read (`app.document.sketch_3d.resolved_sketch_3d`): nothing but an edit, Undo or Cancel changes the saved positions.
+    `planes`: for each `to_plane` size, by id, where its plane was when the state was saved. The positions alone cannot say which side
+    of the plane the point is on once the plane has moved past it."""
+
+    id: str
+    state: Sketch3D = field(default_factory=Sketch3D)
+    planes: dict[str, PlaneAt] = field(default_factory=dict)
+
+    @property
+    def type(self) -> str:
+        return "sketch_3d"
+
+    @property
+    def produces(self) -> Produces:
+        return Produces.SKETCH
 
 
 class SpringEnd(str, Enum):

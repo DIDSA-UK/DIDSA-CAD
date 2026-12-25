@@ -137,6 +137,7 @@ from app.document.create_plane import (
     sketch_alignment_is_upstream,
     sketch_origin_is_upstream,
 )
+from app.document.sketch_3d import lost_entities
 from app.document.sketch_origin import auto_sketch_origin
 from app.document.extrude import (
     _register_solids,
@@ -150,6 +151,7 @@ from app.document.extrude import (
     edge_endpoint_vertex_refs,
     resolve_circular_edge_arc,
     order_with,
+    refuse_loop,
     resolve_extrude,
     resolve_full_circular_edge,
     resolve_full_elliptical_edge,
@@ -254,6 +256,9 @@ from app.document.models import (
     Produces,
     RackFeature,
     RevolveFeature,
+    Sketch3DEntityRef,
+    Sketch3DEntityType,
+    Sketch3DFeature,
     SpringFeature,
     RevolveMode,
     RevolveSurfaceFeature,
@@ -464,6 +469,7 @@ from app.document.schemas import (
     RuledSurfaceSectionSchema,
     SectionBodyMeshResponse,
     SectionPreviewRequest,
+    Sketch3DEntityRefSchema,
     SketchEntityRefSchema,
     SketchFeatureCreate,
     SketchFeatureResponse,
@@ -790,6 +796,19 @@ def _bevel_pair_member_to_schema(member: BevelPairMemberSpec) -> BevelPairMember
     )
 
 
+def _sketch_3d_ref_to_domain(schema: Sketch3DEntityRefSchema) -> Sketch3DEntityRef:
+    return Sketch3DEntityRef(schema.feature_id, schema.entity_type, schema.entity_id)
+
+
+def _sketch_3d_ref_to_schema(ref: Sketch3DEntityRef) -> Sketch3DEntityRefSchema:
+    return Sketch3DEntityRefSchema(feature_id=ref.feature_id, entity_type=ref.entity_type, entity_id=ref.entity_id)
+
+
+def _validate_sketch_3d_ref(ref: Sketch3DEntityRef, field_name: str, wanted: Sketch3DEntityType) -> None:
+    if ref.entity_type != wanted:
+        raise HTTPException(status_code=422, detail=f"{field_name}.sketch_3d_ref must have entity_type={wanted.name}")
+
+
 def _point_ref_to_domain(schema: PointRefSchema) -> PointRef:
     return PointRef(
         vertex_ref=_subshape_ref_to_domain(schema.vertex_ref) if schema.vertex_ref else None,
@@ -797,6 +816,7 @@ def _point_ref_to_domain(schema: PointRefSchema) -> PointRef:
         if schema.sketch_point_ref
         else None,
         fixed_point=FixedPoint(schema.fixed_point) if schema.fixed_point else None,
+        sketch_3d_ref=_sketch_3d_ref_to_domain(schema.sketch_3d_ref) if schema.sketch_3d_ref else None,
     )
 
 
@@ -821,6 +841,7 @@ def _point_ref_to_schema(ref: PointRef) -> PointRefSchema:
         if ref.sketch_point_ref
         else None,
         fixed_point=ref.fixed_point.value if ref.fixed_point else None,
+        sketch_3d_ref=_sketch_3d_ref_to_schema(ref.sketch_3d_ref) if ref.sketch_3d_ref else None,
     )
 
 
@@ -836,6 +857,10 @@ def _sketch_or_edge_ref_to_domain(schema: SketchOrEdgeRefSchema) -> SketchOrEdge
         return SketchOrEdgeRef(curve_feature_id=schema.curve_feature_id)
     if schema.edge_ref is not None:
         return SketchOrEdgeRef(edge_ref=_subshape_ref_to_domain(schema.edge_ref))
+    if schema.sketch_3d_feature_id is not None and schema.sketch_3d_line_id is not None:
+        return SketchOrEdgeRef(
+            sketch_3d_ref=Sketch3DEntityRef(schema.sketch_3d_feature_id, Sketch3DEntityType.LINE, schema.sketch_3d_line_id)
+        )
     if schema.sketch_id is not None and schema.entity_type is not None and schema.entity_id is not None:
         return SketchOrEdgeRef(
             sketch_entity_ref=SketchEntityRef(
@@ -850,6 +875,10 @@ def _sketch_or_edge_ref_to_schema(ref: SketchOrEdgeRef) -> SketchOrEdgeRefSchema
         return SketchOrEdgeRefSchema(curve_feature_id=ref.curve_feature_id)
     if ref.edge_ref is not None:
         return SketchOrEdgeRefSchema(edge_ref=_subshape_ref_to_schema(ref.edge_ref))
+    if ref.sketch_3d_ref is not None:
+        return SketchOrEdgeRefSchema(
+            sketch_3d_feature_id=ref.sketch_3d_ref.feature_id, sketch_3d_line_id=ref.sketch_3d_ref.entity_id
+        )
     assert ref.sketch_entity_ref is not None
     return SketchOrEdgeRefSchema(
         sketch_id=ref.sketch_entity_ref.sketch_id,
@@ -862,19 +891,21 @@ def _validate_sketch_or_edge_refs(refs: list[SketchOrEdgeRef]) -> None:
     """Payload-shape validation for a `list[SketchOrEdgeRef]` (Sweep/Swept-
     Surface `path_refs`, Loft/Loft-Surface `guide_curves` (each guide), Fill Surface
     `boundary_refs`) - each entry must set exactly one of `sketch_entity_
-    ref`/`edge_ref`/`curve_feature_id`, mirroring `PointRef`'s identical
+    ref`/`edge_ref`/`curve_feature_id`/`sketch_3d_ref`, mirroring `PointRef`'s identical
     "exactly one of N" convention and its own validation site (`_validate_
     create_plane_payload`)."""
     for index, ref in enumerate(refs):
         set_count = sum(
-            1 for value in (ref.sketch_entity_ref, ref.edge_ref, ref.curve_feature_id) if value is not None
+            1
+            for value in (ref.sketch_entity_ref, ref.edge_ref, ref.curve_feature_id, ref.sketch_3d_ref)
+            if value is not None
         )
         if set_count != 1:
             raise HTTPException(
                 status_code=400,
                 detail=(
                     f"path_refs[{index}] must set exactly one of "
-                    "sketch_entity_ref, edge_ref, or curve_feature_id"
+                    "sketch_entity_ref, edge_ref, curve_feature_id, or a line of a 3D sketch"
                 ),
             )
 
@@ -931,6 +962,7 @@ def _axis_ref_to_domain(schema: AxisRefSchema) -> AxisRef:
         edge_ref=_subshape_ref_to_domain(schema.edge_ref) if schema.edge_ref else None,
         face_ref=_subshape_ref_to_domain(schema.face_ref) if schema.face_ref else None,
         sketch_line_ref=_sketch_entity_ref_to_domain(schema.sketch_line_ref) if schema.sketch_line_ref else None,
+        sketch_3d_ref=_sketch_3d_ref_to_domain(schema.sketch_3d_ref) if schema.sketch_3d_ref else None,
     )
 
 
@@ -940,6 +972,7 @@ def _axis_ref_to_schema(ref: AxisRef) -> AxisRefSchema:
         edge_ref=_subshape_ref_to_schema(ref.edge_ref) if ref.edge_ref else None,
         face_ref=_subshape_ref_to_schema(ref.face_ref) if ref.face_ref else None,
         sketch_line_ref=_sketch_entity_ref_to_schema(ref.sketch_line_ref) if ref.sketch_line_ref else None,
+        sketch_3d_ref=_sketch_3d_ref_to_schema(ref.sketch_3d_ref) if ref.sketch_3d_ref else None,
     )
 
 
@@ -1196,6 +1229,10 @@ def _feature_response(part: Part, feature: Feature) -> FeatureResponse:
         response.moved_references = state.moved
         response.followed_references = state.followed
         response.reference_reasons = {**response.reference_reasons, **state.reasons}
+    if lost := lost_entities(part, feature):  # lines and points of 3D sketches
+        response.has_lost_reference = True
+        response.lost_references = [*response.lost_references, *lost]
+        response.reference_reasons = {**response.reference_reasons, **lost}
     if isinstance(feature, SketchFeature) and feature.x_axis_ref is not None and not _sketch_alignment_resolves(part, feature):
         # An alignment that does not resolve (a deleted Sketch Line, a lost or curved edge, one that became parallel to the plane normal): the frame is the unaligned one.
         path = "x_axis_ref.edge_ref" if feature.x_axis_ref.edge_ref is not None else "x_axis_ref.sketch_entity_ref"
@@ -1398,6 +1435,8 @@ def _feature_response_unflagged(part: Part, feature: Feature) -> FeatureResponse
         return _create_plane_feature_response(part, feature)
     if isinstance(feature, CurveFeature):
         return _curve_feature_response(part, feature)
+    if isinstance(feature, Sketch3DFeature):
+        return sketch_3d_feature_response(part, feature)
     if isinstance(feature, FillSurfaceFeature):
         return _fill_surface_feature_response(part, feature)
     if isinstance(feature, FilletFeature):
@@ -2716,18 +2755,20 @@ def _validate_tool_feature_id(
 
 def _validate_axis_ref(ref: AxisRef, field_name: str, direction_only: bool) -> None:
     """Payload shape of an `AxisRef` (`docs/origin-scope.md` section 4.3), for every axis field: exactly one of `fixed_axis` /
-    `edge_ref` / `face_ref` / `sketch_line_ref`; an `edge_ref` must have `shape_type=EDGE`, a `face_ref` `shape_type=FACE`, and a
+    `edge_ref` / `face_ref` / `sketch_line_ref` / `sketch_3d_ref` (a line); an `edge_ref` must have `shape_type=EDGE`, a `face_ref` `shape_type=FACE`, and a
     `sketch_line_ref` `entity_type=LINE` is left to the resolver (its `invalid_axis_ref` / `invalid_direction_ref`). `direction_only`
     (a Rectangular Pattern's directions, Surface and Move Face direction) and a full axis (Circular Pattern, Move Body, Revolve) take
-    the same four kinds; what each kind may resolve to (a straight edge only for a direction, a straight or circular one for an axis;
+    the same five kinds; what each kind may resolve to (a straight edge only for a direction, a straight or circular one for an axis;
     a cylindrical face) is the resolver's (`app.document.origin_refs`), which raises the kept error types. `fixed_axis` needs no
     further check: `FixedAxis` is a closed enum, so pydantic rejects anything else."""
-    set_count = sum(x is not None for x in (ref.fixed_axis, ref.edge_ref, ref.face_ref, ref.sketch_line_ref))
+    set_count = sum(x is not None for x in (ref.fixed_axis, ref.edge_ref, ref.face_ref, ref.sketch_line_ref, ref.sketch_3d_ref))
     if set_count != 1:
         raise HTTPException(
             status_code=422,
-            detail=f"{field_name} must have exactly one of fixed_axis, edge_ref, face_ref, or sketch_line_ref",
+            detail=f"{field_name} must have exactly one of fixed_axis, edge_ref, face_ref, sketch_line_ref, or sketch_3d_ref",
         )
+    if ref.sketch_3d_ref is not None:
+        _validate_sketch_3d_ref(ref.sketch_3d_ref, field_name, Sketch3DEntityType.LINE)
     if ref.edge_ref is not None and ref.edge_ref.shape_type != SubShapeType.EDGE:
         raise HTTPException(status_code=422, detail=f"{field_name} edge_ref must have shape_type=EDGE")
     if ref.face_ref is not None and ref.face_ref.shape_type != SubShapeType.FACE:
@@ -2736,13 +2777,15 @@ def _validate_axis_ref(ref: AxisRef, field_name: str, direction_only: bool) -> N
 
 def _validate_point_ref(ref: PointRef, field_name: str) -> None:
     """Payload shape of a `PointRef` (`docs/origin-scope.md` section 4.3), for every point field (a three-point plane's points, a
-    Sketch origin's `point_ref`, a mate's `point_ref`): exactly one of `vertex_ref` / `sketch_point_ref` / `fixed_point`; a
+    Sketch origin's `point_ref`, a mate's `point_ref`): exactly one of `vertex_ref` / `sketch_point_ref` / `fixed_point` / `sketch_3d_ref` (a point); a
     `vertex_ref` must have `shape_type=VERTEX`, a `sketch_point_ref` `entity_type=POINT`."""
-    if sum(x is not None for x in (ref.vertex_ref, ref.sketch_point_ref, ref.fixed_point)) != 1:
+    if sum(x is not None for x in (ref.vertex_ref, ref.sketch_point_ref, ref.fixed_point, ref.sketch_3d_ref)) != 1:
         raise HTTPException(
             status_code=422,
-            detail=f"{field_name} must have exactly one of vertex_ref, sketch_point_ref, or fixed_point",
+            detail=f"{field_name} must have exactly one of vertex_ref, sketch_point_ref, fixed_point, or sketch_3d_ref",
         )
+    if ref.sketch_3d_ref is not None:
+        _validate_sketch_3d_ref(ref.sketch_3d_ref, field_name, Sketch3DEntityType.POINT)
     if ref.vertex_ref is not None and ref.vertex_ref.shape_type != SubShapeType.VERTEX:
         raise HTTPException(status_code=422, detail=f"{field_name}.vertex_ref must have shape_type=VERTEX")
     if ref.sketch_point_ref is not None and ref.sketch_point_ref.entity_type != SketchEntityType.POINT:
@@ -5906,6 +5949,11 @@ def _validate_sketch_origin(part: Part, origin: SketchOrigin, feature: SketchFea
             owner_id = sketch_feature_id_for_sketch(part, point_ref.sketch_point_ref.sketch_id)
             if owner_id is None or (feature is not None and not sketch_origin_is_upstream(part, dataclasses.replace(feature, origin=origin))):
                 raise HTTPException(status_code=422, detail={"type": "origin_reference_not_upstream"})
+        if point_ref.sketch_3d_ref is not None and feature is not None:
+            if not sketch_origin_is_upstream(part, dataclasses.replace(feature, origin=origin)):
+                raise HTTPException(status_code=422, detail={"type": "origin_reference_not_upstream"})
+    if feature is not None:
+        refuse_loop(part, dataclasses.replace(feature, origin=origin))
     excluded = excluded_feature_ids_after(part, feature.id) if feature is not None else frozenset()
     bodies = compute_part_bodies(part, excluded)
     if origin.circle_centre_ref is not None:
@@ -5944,6 +5992,7 @@ def _validate_sketch_alignment(part: Part, feature: SketchFeature, ref: SketchOr
     if ref.sketch_entity_ref is not None:
         if sketch_feature_id_for_sketch(part, ref.sketch_entity_ref.sketch_id) is None or not sketch_alignment_is_upstream(part, candidate):
             raise HTTPException(status_code=422, detail={"type": "alignment_reference_not_upstream"})
+    refuse_loop(part, candidate)
     excluded = excluded_feature_ids_after(part, feature.id)
     bodies = compute_part_bodies(part, excluded)
     direction = resolve_alignment_direction(part, candidate, bodies, excluded)
@@ -7119,6 +7168,8 @@ def _save_extrude(
         order_with(part, feature)  # still refused: a loop, which would fail the whole Part
     elif build_first:
         resolve_extrude(part, feature)  # raises when it cannot be built
+    else:
+        refuse_loop(part, feature)  # joined to, or cut from, a tube along a 3D sketch that follows this Extrude
     if existing is None:
         part.add_feature(feature)
         return _feature_response(part, feature)
@@ -7279,6 +7330,7 @@ def update_surface_feature(
     )
     _validate_surface_payload(part, new_sketch_feature_id, new_direction_ref)
     _validate_extrude_distances(new_start, new_end)
+    refuse_loop(part, dataclasses.replace(feature, sketch_feature_id=new_sketch_feature_id, direction_ref=new_direction_ref))
 
     feature.sketch_feature_id = new_sketch_feature_id
     feature.start_distance = new_start
@@ -7353,6 +7405,7 @@ def update_planar_surface_feature(
     candidate = PlanarSurfaceFeature(
         id=feature.id, sketch_feature_id=new_sketch_feature_id, profile_refs=new_profile_refs
     )
+    refuse_loop(part, candidate)
     resolve_planar_surface(part, candidate)  # raises on an unresolvable/invalid profile
 
     feature.sketch_feature_id = candidate.sketch_feature_id
@@ -7428,6 +7481,7 @@ def update_revolve_surface_feature(
         angle=new_angle,
         profile_refs=new_profile_refs,
     )
+    refuse_loop(part, candidate)
     resolve_revolve_surface(part, candidate)  # raises on an unresolvable reference or unusable sketch
 
     feature.axis = candidate.axis
@@ -7504,6 +7558,7 @@ def update_swept_surface_feature(
         path_refs=new_path_refs,
         profile_refs=new_profile_refs,
     )
+    refuse_loop(part, candidate)
     resolve_swept_surface(part, candidate)  # raises on an unresolvable reference or unusable path/profile
 
     feature.path_refs = candidate.path_refs
@@ -7567,6 +7622,7 @@ def update_loft_surface_feature(
     candidate = LoftSurfaceFeature(
         id=feature.id, sections=new_sections, ruled=new_ruled, guide_curves=new_guide_curves
     )
+    refuse_loop(part, candidate)
     _, warnings = resolve_loft_surface(part, candidate)  # raises on an unresolvable/invalid loft
 
     feature.sections = candidate.sections
@@ -7620,6 +7676,7 @@ def update_ruled_surface_feature(
     _validate_ruled_surface_sections(new_sections)
 
     candidate = RuledSurfaceFeature(id=feature.id, sections=new_sections)
+    refuse_loop(part, candidate)
     resolve_ruled_surface(part, candidate)  # raises on an unresolvable/invalid section pair
 
     feature.sections = candidate.sections
@@ -7770,6 +7827,7 @@ def update_thicken_feature(
     candidate = ThickenFeature(
         id=feature.id, surface_feature_id=new_surface_feature_id, thickness=new_thickness
     )
+    refuse_loop(part, candidate)
     resolve_thicken(part, candidate)  # raises on an unresolvable reference or failed thicken
 
     feature.surface_feature_id = candidate.surface_feature_id
@@ -7821,6 +7879,7 @@ def update_knit_surface_feature(
     _validate_knit_surface_payload(part, new_surface_feature_ids)
 
     candidate = KnitSurfaceFeature(id=feature.id, surface_feature_ids=new_surface_feature_ids)
+    refuse_loop(part, candidate)
     resolve_knit_surface(part, candidate)  # raises on an unresolvable reference
 
     feature.surface_feature_ids = candidate.surface_feature_ids
@@ -7878,6 +7937,7 @@ def update_solid_from_surfaces_feature(
     _validate_solid_from_surfaces_payload(part, new_surface_feature_ids)
 
     candidate = SolidFromSurfacesFeature(id=feature.id, surface_feature_ids=new_surface_feature_ids)
+    refuse_loop(part, candidate)
     resolve_solid_from_surfaces(part, candidate)  # raises not_watertight, or an unresolvable reference
 
     feature.surface_feature_ids = candidate.surface_feature_ids
@@ -7933,6 +7993,7 @@ def update_offset_surface_feature(
     _validate_offset_surface_distance(new_distance)
 
     candidate = OffsetSurfaceFeature(id=feature.id, source=new_source, distance=new_distance)
+    refuse_loop(part, candidate)
     resolve_offset_surface(part, candidate)  # raises on an unresolvable reference or failed offset
 
     feature.source = candidate.source
@@ -8088,6 +8149,7 @@ def update_create_plane_feature(
         curve_feature_id=new_curve_feature_id,
         curve_parameter=new_curve_parameter,
     )
+    refuse_loop(part, candidate)
     resolve_create_plane(part, candidate)  # raises on an unresolvable reference
 
     feature.face_refs = candidate.face_refs
@@ -8222,6 +8284,7 @@ def update_curve_feature(part_id: str, feature_id: str, payload: CurveFeatureUpd
         sketch_feature_id_b=new_sketch_feature_id_b,
         profile_refs_b=new_profile_refs_b,
     )
+    refuse_loop(part, candidate)
     resolve_curve(part, candidate)  # raises on an unresolvable reference or failed construction
 
     feature.axis_ref = candidate.axis_ref
@@ -8276,6 +8339,7 @@ def update_fill_surface_feature(
     _validate_fill_surface_payload(new_boundary_refs)
     _validate_sketch_or_edge_refs(new_boundary_refs)
     candidate = FillSurfaceFeature(id=feature.id, boundary_refs=new_boundary_refs)
+    refuse_loop(part, candidate)
     resolve_fill_surface(part, candidate)  # raises on an unresolvable reference or failed construction
 
     feature.boundary_refs = candidate.boundary_refs
@@ -8711,6 +8775,7 @@ def update_revolve_feature(
         thickness=new_thickness,
         thickness_direction=new_thickness_direction,
     )
+    refuse_loop(part, candidate)
     resolve_revolve(part, candidate)  # raises on an unresolvable reference
 
     feature.axis = candidate.axis
@@ -8815,8 +8880,8 @@ def update_sweep_feature(part_id: str, feature_id: str, payload: SweepFeatureUpd
         thickness=new_thickness,
         thickness_direction=new_thickness_direction,
     )
-    if payload.restore:
-        order_with(part, candidate)  # not built (see `SweepFeatureUpdate`), but a loop would fail the whole Part
+    order_with(part, candidate)  # a loop would fail the whole Part
+    if payload.restore:  # not built (see `SweepFeatureUpdate`)
         put_back_ref_identity(feature, candidate)
     else:
         resolve_sweep(part, candidate)  # raises on an unresolvable reference
@@ -8962,6 +9027,7 @@ def update_loft_feature(part_id: str, feature_id: str, payload: LoftFeatureUpdat
         thin_from_closed_profile=new_thin_from_closed_profile,
         guide_curves=new_guide_curves,
     )
+    refuse_loop(part, candidate)
     _, warnings = resolve_loft(part, candidate)  # raises on an unresolvable/invalid loft
 
     feature.sections = candidate.sections
@@ -9062,6 +9128,7 @@ def update_mirror_feature(
         tool_feature_id=new_tool_feature_id,
         extra_tool_feature_ids=new_tool_ids[1:],
     )
+    refuse_loop(part, candidate)
     resolve_mirror(part, candidate)  # raises on an unresolvable reference
 
     feature.source_body_ids = candidate.source_body_ids
@@ -9343,6 +9410,7 @@ def update_move_body_feature(
         rotation_angle_degrees=new_rotation_angle_degrees,
         make_copy=new_make_copy,
     )
+    refuse_loop(part, candidate)
     resolve_move_body(part, candidate)  # raises on an unresolvable/degenerate move
 
     feature.body_id = candidate.body_id
@@ -9515,6 +9583,7 @@ def update_move_face_feature(
         direction_ref=new_direction_ref,
         direction_distance=new_direction_distance,
     )
+    refuse_loop(part, candidate)
     resolve_move_face(part, candidate)  # raises on an unresolvable/degenerate move
 
     feature.face_refs = candidate.face_refs
@@ -9571,6 +9640,7 @@ def update_split_feature(
     candidate = SplitFeature(id=feature.id, target_body_id=new_target_body_id, tool=new_tool)
     # A PATCH that changes nothing (the Split panel's Cancel puts the stored Split back) is not refused for no longer cutting.
     unchanged = (candidate.target_body_id, candidate.tool) == (feature.target_body_id, feature.tool)
+    refuse_loop(part, candidate)
     resolve_split(part, candidate, require_cut=not unchanged)  # raises on an unresolvable reference
 
     feature.target_body_id = candidate.target_body_id
@@ -9859,6 +9929,7 @@ def update_pattern_feature(
         tool_feature_id=new_tool_feature_id,
         extra_tool_feature_ids=new_tool_ids[1:],
     )
+    refuse_loop(part, candidate)
     resolve_pattern(part, candidate)  # raises on an unresolvable reference
 
     feature.source_body_ids = candidate.source_body_ids
@@ -11307,10 +11378,12 @@ def export_part_assembly_glb(part_id: str) -> Response:
 
 # Gear-family routes live in gears_routes.py; included last so every helper they import from this module exists.
 from app.document.gears_routes import gear_router  # noqa: E402
+from app.document.sketch_3d_routes import sketch_3d_feature_response, sketch_3d_router  # noqa: E402
 from app.document.slicer_models import slicer_models_router  # noqa: E402
 from app.document.spring_routes import spring_router  # noqa: E402
 
 router.include_router(gear_router)
+router.include_router(sketch_3d_router)
 router.include_router(slicer_models_router)
 router.include_router(spring_router)
 router.include_router(appearance_router)

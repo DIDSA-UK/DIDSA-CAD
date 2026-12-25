@@ -82,8 +82,11 @@ def _shell_for_wire(path_wire: TopoDS_Wire, wire: TopoDS_Wire) -> TopoDS_Shape:
     point a solid-vs-shell result is decided: no `.MakeSolid()` call here."""
     pipe_maker = BRepOffsetAPI_MakePipeShell(path_wire)
     pipe_maker.SetTransitionMode(BRepBuilderAPI_RightCorner)
-    pipe_maker.Add(wire)
-    pipe_maker.Build()
+    try:
+        pipe_maker.Add(wire)
+        pipe_maker.Build()
+    except RuntimeError as exc:  # as in `_sweep_wire`
+        raise _swept_surface_failed() from exc
     if not pipe_maker.IsDone():
         raise _swept_surface_failed()
     return pipe_maker.Shape()

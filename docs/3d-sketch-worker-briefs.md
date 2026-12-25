@@ -9,7 +9,7 @@ Written 25 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/3d-ske
 | Session | Work | Model, effort | Why | Repos | Starts when | State |
 |---|---|---|---|---|---|---|
 | **A** | Backend: the model, the solver, the steps | Strongest, high | A solver with known traps; everything stands on it | DIDSA-CAD | Documents merged | Merged, PR #559. Gate passed. What it adds to "Agreed": scope, section 4, "As built" |
-| **B** | Backend: the feature in a part, saved files, use by other tools | Strongest, high | A saved format and shared reference types | DIDSA-CAD | A merged | |
+| **B** | Backend: the feature in a part, saved files, use by other tools | Strongest, high | A saved format and shared reference types | DIDSA-CAD | A merged | Built, PR open. What it adds to "Agreed": scope, section 5, "As built (brief B)" |
 | **C** | Flutter: the drawing rules, no screen; the shared cases | Strongest, high | A new way of working, and the reference for VR | DIDSA-CAD | Documents merged; beside A | Merged, PR #558 |
 | **D** | Flutter: the screen; draw, walk, plane, type, undo, open again | Strongest, high | A new interaction in the largest files | DIDSA-CAD | B and C merged | |
 | **Owner** | **Tries D on a phone and with a mouse.** Changes go into E's brief | | | | D merged | |
@@ -97,7 +97,7 @@ Deleting uses the ordinary feature delete. **The answer** to all of them:
 {id, type, state, solved: true, freedoms: 3, free_point_ids: [], shared: {point_id: [gx, gy, gz]}, dropped: [relation ids], made: {step index: [ids]}, warnings: []}
 ```
 
-`shared`: numbers; equal numbers are one coordinate; 0 means it cannot move. `dropped`: `inferred` relations left out because the sketch already implied them.
+`shared`: numbers; equal numbers are one coordinate; 0 means it cannot move. `dropped`: `inferred` relations left out because the sketch already implied them. `warnings`: objects `{type, ...}`, not texts: `lost_reference` (`id`: the relation or size), `cannot_solve` (`blamed`, `line_id?`), `bend_corner`, `bend_too_short` and `bend_removed` (`point_id`), `relation_narrowed` (`id`, `axes`). As every feature, the answer also has `locked`, `produces`, `has_lost_reference`, `lost_references` and `reference_reasons`.
 
 **Steps** (`op`), done in order, then **one** solve. A later step may use what an earlier one made.
 

@@ -166,7 +166,7 @@ def _line_ref(sketch_id: str, entity_id: str, entity_type: str = "line") -> dict
 
 
 def _axis(**kind) -> dict:
-    return {"fixed_axis": None, "edge_ref": None, "face_ref": None, "sketch_line_ref": None, **kind}
+    return {"fixed_axis": None, "edge_ref": None, "face_ref": None, "sketch_line_ref": None, "sketch_3d_ref": None, **kind}
 
 
 def _bbox(part_id: str, body_id: str) -> list[tuple[float, float]]:
@@ -559,7 +559,7 @@ def test_a_three_point_plane_through_the_origin():
     )
     assert response.status_code == 201, response.text
     body = response.json()
-    assert body["point_refs"][0] == {"vertex_ref": None, "sketch_point_ref": None, "fixed_point": "origin"}
+    assert body["point_refs"][0] == {"vertex_ref": None, "sketch_point_ref": None, "fixed_point": "origin", "sketch_3d_ref": None}
     assert _parallel(body["normal"], (0, 1, 0))
     assert abs(body["origin"][1]) < _TOL  # the plane is XZ itself
 

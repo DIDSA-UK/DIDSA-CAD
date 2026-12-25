@@ -358,6 +358,14 @@ def test_reading_does_not_solve():
     assert off(solve(wrong.state).state) == {"s": 0.0}
 
 
+def test_reading_says_that_a_corner_has_moved_away_from_its_point():
+    """Also when nothing else is on the point: the solver has its coordinates from the corner, and would find nothing wrong."""
+    answer = made(point("b", 1, 2, 3), rel("f", "follow", ["b"], part=A_CORNER), resolved={"f": PointAt((1, 2, 3))})
+    now = {"f": PointAt((1, 2, 9))}
+    assert not read(answer.state, now).solved
+    assert places(solve(answer.state, now).state)["b"] == (1, 2, 9)
+
+
 def test_a_line_that_ends_up_with_no_length_is_a_collapse():
     """ "Along X" on a line that was drawn along Y: its end may still go anywhere along X, but where it is now is the start."""
     start = made(point("b", 0, 100, 0), point("c", 0, 100, 50), line("l", "origin", "b"), line("m", "b", "c"))

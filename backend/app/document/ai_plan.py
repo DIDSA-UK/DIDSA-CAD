@@ -386,7 +386,7 @@ class _PlanValidator:
         self._existing_sketch_snapshots: dict[str, dict] = {
             f.sketch_id: sketch_to_dict(get_sketch_or_404(f.sketch_id))
             for f in part.features
-            if f.produces == Produces.SKETCH
+            if isinstance(f, SketchFeature)  # not `produces`: a 3D sketch is one too, and has no Sketch
         }
 
     def run(self, steps: list[PlanStep]) -> list[StepResult]:
@@ -475,7 +475,7 @@ class _PlanValidator:
         feature = self._existing_by_id.get(local_id[len(_EXISTING_ID_PREFIX) :])
         if feature is None:
             raise _StepError({"type": "unknown_existing_id", "field": field, "local_id": local_id})
-        if expected_kinds == frozenset({"sketch"}) and feature.produces == Produces.SKETCH:
+        if expected_kinds == frozenset({"sketch"}) and isinstance(feature, SketchFeature):
             return _Resolved(kind="sketch", feature_id=feature.id, sketch_id=feature.sketch_id)
         if expected_kinds == frozenset({"create_plane"}) and feature.produces == Produces.PLANE:
             return _Resolved(kind="create_plane", feature_id=feature.id)

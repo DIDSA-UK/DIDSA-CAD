@@ -597,9 +597,14 @@ def sketch_origin_is_upstream(part: Part, sketch_feature: SketchFeature) -> bool
     `part.features` (never the Sketch itself). A Body vertex / circular edge is upstream by construction (`basis_for_sketch` resolves it against the Bodies as of the
     Sketch's place in the history, so a Body made later cannot resolve). True for no origin at all."""
     origin = sketch_feature.origin
-    if origin is None or origin.point_ref is None or origin.point_ref.sketch_point_ref is None:
+    if origin is None or origin.point_ref is None:
         return True
-    other_id = sketch_feature_id_for_sketch(part, origin.point_ref.sketch_point_ref.sketch_id)
+    if origin.point_ref.sketch_3d_ref is not None:
+        other_id = origin.point_ref.sketch_3d_ref.feature_id
+    elif origin.point_ref.sketch_point_ref is not None:
+        other_id = sketch_feature_id_for_sketch(part, origin.point_ref.sketch_point_ref.sketch_id)
+    else:
+        return True
     if other_id is None or other_id == sketch_feature.id:
         return False
     ids = [f.id for f in part.features]
@@ -1100,6 +1105,10 @@ def resolve_point_ref_position(
     through it, a Sketch whose placement origin is it (projected onto its plane), a mate to it."""
     if point_ref.fixed_point is not None:
         return (0.0, 0.0, 0.0)
+    if point_ref.sketch_3d_ref is not None:
+        from app.document.sketch_3d import point_position
+
+        return point_position(part, point_ref.sketch_3d_ref, bodies, excluded_feature_ids)
     if point_ref.vertex_ref is not None:
         point = _resolve_vertex_position(bodies, point_ref.vertex_ref)
         return (point.X(), point.Y(), point.Z())

@@ -96,6 +96,16 @@ The full rules, with the table of keys and buttons, are in the investigation, 4.
 - **What catches the cursor is worked out in the client,** because it must follow the finger. The rules are written twice (Dart and GDScript) and held together by one file of cases, `docs/3d-sketch-cases.json`, as label placement is (`docs/sketch-label-placement-cases.json`).
 - **Dragging uses no solver in the client:** the server says which coordinates are shared, so the client moves those together, and the server solves on release.
 
+**As built (brief B), where it says more than the agreed text or departs from it:**
+- **What it follows is the part as it was before the sketch.** What a later feature made is refused (`invalid_step`, `reference_not_upstream`), and so is a corner it only changed (`lost_reference`), so an app shows the part at that point of the history while the sketch is open. A thing of the wrong kind is `not_flat`, `not_round`, `not_straight` or `wrong_part`.
+- **A bend is made in a path only when both its lines are in it.** Otherwise the line runs on to the sharp corner. A bend that no longer fits is left out, with the sketch's warning. As a boundary of Fill Surface, lines are always sharp.
+- **A profile does not twist:** at each corner and arc it turns by the smallest rotation. So round a closed path that is **not flat** it can come back at another angle than it left; that is refused (`sweep_failed`). Flat closed frames work, also with bends.
+- **Undo goes by the id of the relation or size, not by the index in the old state** (as `remember_replaced_refs` does): an index may have moved on since, and an id is used once. What a sketch had is remembered until the server lets go of the part.
+- **The plane of each `to_plane` size is saved beside the state** (`planes` in the native file, in no answer), or the side would be lost when a face moves past the point. `steps.edit` takes `before` too, for a sketch that could not be solved.
+- **An edit starts from the sketch where the part has taken it,** and saves that. A read or a rebuild saves nothing.
+- **Loops:** `depends_on_this_feature` with `index` from `edit`, with `feature_id` from `PUT state` and from the update of another feature. Sweep, and an Extrude with an end or a direction, keep their own errors, with that as `reason`.
+- **A deleted line or point** is in the later feature's `reference_reasons` as `line_missing` or `point_missing`; the feature is left out. A `PointRef` takes any point and `origin`; an `AxisRef` a line. The X axis of a 2D sketch does not take one, and a plane "square to a 3D line at its end" does not exist yet.
+
 ## 6. What could go wrong
 
 | Risk | Answer |

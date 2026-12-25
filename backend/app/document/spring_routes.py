@@ -6,6 +6,7 @@ import uuid
 
 from fastapi import APIRouter, HTTPException
 
+from app.document.extrude import refuse_loop
 from app.document.feature_insert import takes_insert_before
 from app.document.models import Part, SpringFeature
 from app.document.router import _default_plane_ref, _feature_response, _plane_ref_to_domain, _validate_plane_ref
@@ -67,6 +68,7 @@ def update_spring_feature(part_id: str, feature_id: str, payload: SpringFeatureU
         finish_end=payload.finish_end if payload.finish_end is not None else feature.finish_end,
         right_handed=changes.get("right_handed", feature.right_handed),
     )
+    refuse_loop(part, candidate)
     resolve_spring(part, candidate)
 
     feature.plane_ref = candidate.plane_ref

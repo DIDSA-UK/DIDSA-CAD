@@ -106,6 +106,8 @@ API_FEATURES = [
     "extrude.end_conditions",
     "extrude.restore",  # PATCH `restore` on Extrude and Sweep, and Sweep's `warnings`
     "sweep.thin",
+    # docs/3d-sketch-scope.md: `/sketch-3d-features`, and `sketch_3d_ref` wherever an axis or a point is taken, `sketch_3d_line_id` in a path.
+    "sketch_3d",
     # The same in an AI plan's steps: `thickness` / `thickness_direction` (extrude, revolve, sweep), extrude `draft_angle` / `draft_outward`,
     # `end_type` "through_all" / `end_side`, and `direction`.
     "ai_plan.thin_wall",
