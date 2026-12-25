@@ -1,7 +1,7 @@
 # 3D sketches and Fabrications: investigation
 
 24 Dec 2026, on `main` `75c3859` (DIDSA-VR `6b8808f`). **Nothing here is built.** It gathers what other CAD does, what our code gives us, what was tried, the proposals,
-and the owner's decisions (section 7; Q1 has one point to confirm). After that come two scopes, each with its own briefs: `3d-sketch` first, `fabrications` second. **Method:** `docs/how-we-build.md`.
+and the owner's decisions (section 7; one detail of Q1 is to confirm). After that come two scopes, each with its own briefs: `3d-sketch` first, `fabrications` second. **Method:** `docs/how-we-build.md`.
 
 **Fabrications:** pick a steel (or other) section, pick lines, get a frame with proper joints, a cut list and masses. SOLIDWORKS calls it weldments. **3D sketch:** lines that are not all on one plane.
 
@@ -72,7 +72,21 @@ Real OCCT 8.0.1 and our patched py-slvs, in a cloud container, on bare shapes, n
 
 **So: "along X / Y / Z" and "in this plane" are never constraints that can fight. They are shared coordinates.** Dragging gets easy too: moving a post moves every point that shares its position, with no solver in the client.
 
-### 3.2 The joints
+### 3.2 Relations the sketch adds by itself (25 Dec, `solver_inferred.py`)
+
+| Tried | Result |
+|---|---|
+| A stretcher with both ends on the legs, everything on one plane, written the plain 3D way | **Over-defined** (5), though nothing is wrong. "Point on line", "parallel" and "middle of" are two or three equations in space, and the plane already says one of them |
+| The same, written *in the plane* when the points share a coordinate | Solves, 0 freedoms; legs 900 to 1200 and it stays level and on both legs |
+| Perpendicular | One equation either way: fine. (Two nearly parallel lines told to be square do not solve: start near the answer) |
+| An end in line with a point behind the plane | Takes two coordinates from it, one from the plane; follows when that point moves |
+| A pulled copy, sharing two coordinates with its original | A table is 3 sizes and nothing else. Height 750 to 900 moves all four legs |
+| A half portal mirrored about its driven middle | Two shared coordinates and one equation; half span 6000 to 7500 puts the far eaves at 15000 |
+| **An angle on long members, in mm** | **Right answer, but called over-defined from about 3 m up.** The solver judges by a fixed number, and an angle changes very little per mm on a long line. Solved in units of the frame's own size: right from 10 mm to 40 m |
+
+**The last one is in the app today:** a 2D sketch with two 6 m lines and an angle between them comes back "not converged" (`solve_sketch`, code 5; 3 m is fine). Listed in the roadmap.
+
+### 3.3 The joints
 
 | Tried | Result |
 |---|---|
@@ -104,9 +118,9 @@ else the nearest axis by angle. Along an axis it also stops level with points al
 **Plane: any angle, with no geometry needed.** The owner's point: axes and snaps alone cannot draw a sloping line freely. The plane is one the user **picks and sees**, never one the app guesses:
 - **Plane** turns it on, starting with the one that faces you most; **Front, Right, Top** switch it, **Axes** turns it off. It passes through the last point and stays on from line to line. Edge on, it says so.
 - Draw by eye, or type **length and angle**, or **across and up**. Type only one, and the other follows the cursor: at 75 degrees it stops level with the first foot, or where it meets a line. Angles catch every 15 degrees.
-- While a line is being drawn only things *lying in the plane* catch the cursor, so nothing behind pulls the line out of it. Between lines anything can be picked, and the plane moves to it. A first point can go anywhere on it.
+- The plane picked is obeyed: aiming at a point off it lines up with that point and stays on the plane (see "What catches the cursor"). Between lines anything can be picked, and the plane moves to it. A first point can go anywhere on it.
 - Keys: Tab turns it on and steps through; once a digit is typed Tab goes to the angle. Not `P`: that is perspective / orthographic.
-- For the solver: a line drawn on Front keeps "same Z" as a shared coordinate (3.1), so it can never over-define; only a typed length or angle is a real constraint.
+- For the solver: a line drawn on Front keeps "same Z" as a shared coordinate (3.1), so it can never over-define.
 - **In the app, not in the model:** pick any plane or flat face of the part as the plane (roof bracing, a sloping plate).
 
 | | Finger | Mouse and keys | VR table |
@@ -141,8 +155,39 @@ Tried in a clickable model that starts with only the origin (link in the plannin
 - With a mouse the view zooms under a still pointer, so "click again to finish" drew a stray line: until the mouse moves, a click means finish.
 - After a Pull the plane had moved to the back of the frame and the front could not be picked.
 
-**Also in version 1:** Box frame (width, depth, height), Split a line into bays, a bend radius on a corner, construction lines; along X / Y / Z, in plane, length, distance along an axis, angle, parallel, perpendicular,
-equal, midpoint, point on line, joined; live references to 2D sketches and the part. **Later:** free arcs and splines, tangency, drawing on curved faces.
+**Also in version 1:** Box frame (width, depth, height), Split a line into bays, a bend radius on a corner, construction lines. **Later:** free arcs and splines, tangency, drawing on curved faces.
+
+#### What catches the cursor
+
+| What | Axes, automatic | Plane picked, or an axis locked |
+|---|---|---|
+| A point, or the middle of a line | The line goes to it | On the plane or axis: goes to it. **Off it: the line stays on what was picked, in line with that point.** "Go to the point" (Space) goes to the point itself |
+| A line | A place on it; where the axis crosses it wins | In the plane: the same. Not in it: where it passes through the plane |
+| Level with a point | Along the axis | Across and up, each by itself, from points anywhere |
+| Sloping lines nearby | - | Parallel, square; else every 15 degrees |
+| The part: corners, middles of edges, hole centres, edges, flat faces | Yes | As points and lines above |
+
+#### What is kept
+
+**What caught the cursor is kept. What was typed becomes a size. What merely happens to match is not kept.** The view says it before the tap ("Will keep: along X, level with the point"), and a small mark shows it afterwards; tap the mark to remove it.
+One *Infer* switch turns it all off, as in 2D and VR. Differences from the 2D sketcher (`_combinedLineInference`), both because a point in space has three freedoms:
+- **More than one may be kept at once,** as long as each fixes a different coordinate. 2D keeps one.
+- **Level with is kept.** In 2D the guide line is only a guide. In a frame, feet level with each other must stay level.
+
+#### Relations and sizes
+
+| Kept by sharing a coordinate: can never over-define | Kept by an equation | Sizes |
+|---|---|---|
+| Joined | On a line; on the middle | Length |
+| Along X, Y, Z | Parallel, square | Distance along X, Y or Z (keeps its side) |
+| On a plane (Front, Right, Top through a point) | Equal length | Angle between lines |
+| Level with (one coordinate), in line with (two) | In a sloping plane or face | Slope from level, in degrees or 1 in n |
+| A pulled copy with its original | Square to a face; in one line; crossing | Point to plane, point to line |
+| | Mirrored; pinned | |
+
+**New compared with 2D:** along Z and on a plane, level / in line with, in a sloping plane, square to a face, crossing, distance along an axis, slope, point to plane. **Not needed:** horizontal and vertical (they are "along"); tangent and
+concentric (a bend is a radius on a corner). Two rules for the builder: an equation is **written in the plane when its points share a coordinate**, and the solver works **in units of the sketch's own size**. An inferred relation the sketch already implies is dropped silently, one the user adds is refused politely, as in 2D
+(`redundancy.py`).
 
 ### 4.2 Fabrications
 
@@ -231,7 +276,7 @@ Choosing a section offers the materials it is sold in. Names show both systems w
 
 | # | Question | Decision |
 |---|---|---|
-| Q1 | How 3D drawing works | One cursor for finger and mouse, starting from only an origin: the owner tried it and it feels good. **To confirm:** the switchable plane, added after that (4.1) |
+| Q1 | How 3D drawing works | One cursor for finger and mouse, starting from only an origin, with axes and a switchable plane: the owner tried both and they work well (25 Dec). Inferred relations, 3D relations and snapping to points off the plane or axis: yes, as in 4.1. **To confirm:** aiming at a point off the plane lines up with it, and a button goes to it |
 | Q2 | Which app first | Server, then Flutter, then VR, all inside the 3D sketch plan; fabrications starts after the owner has tried it on devices |
 | Q3 | Joints | A default for each kind, changed by tapping the joint |
 | Q4 | Sections | Europe and UK steel in full first; America and aluminium next; the rest later. **Custom sections must be possible,** perhaps with AI's help (4.4) |

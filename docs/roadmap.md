@@ -672,6 +672,10 @@ Anything promoted out of this list should get its own scoping doc before it is b
 
 ## Other open items
 
+- **An angle dimension on long lines is called over-defined** (found 25 Dec 2026 while planning 3D sketches, not fixed). `solve_sketch` on two lines of 6 m or more with a 15 degree angle gives the right shape but `result_code` 5,
+  so "not converged"; 3 m is fine. The solver's rank test uses a fixed limit, and an angle changes too little per mm on a long line. Solving in units of the sketch's own size cured it in the 3D trials (`docs/fabrications-investigation.md` 3.2). In 2D
+  that also touches the calibrated limits in `freedom.py` and `redundancy.py`. Tried on the solver directly, not through an app.
+
 - **A gear test that fails now and then** (seen once in CI, 23 Dec 2026, on `fd7d04b`, passed on every commit since; cause not looked for): `backend/tests/test_bevel_pair_jobs.py::test_cancel_during_an_active_phase_search_pool_kills_workers_and_never_persists`, "settled on running, not cancelled". The last one of these
   in the slicer turned out to be a real fault.
 - **Mouse, keyboard and big-screen use (Samsung DeX, Android desktop mode, Windows):** SOLIDWORKS-style mouse navigation in every
