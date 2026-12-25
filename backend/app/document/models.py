@@ -570,6 +570,19 @@ class PlaneRef:
     plane_feature_id: str | None = None
 
 
+@dataclass(frozen=True)
+class Sketch3DPartRef:
+    """What a relation or a size of a 3D sketch takes from the part ("part" in docs/3d-sketch-worker-briefs.md, "Agreed between
+    sessions"): exactly one field is set, and which one depends on the kind (`app.sketch3d.validate`). It lives here, not in
+    `app.sketch3d.models`, because a Feature in this file holds that model: `app.sketch3d` imports nothing from `app.document`."""
+
+    plane: PlaneRef | None = None
+    edge: SubShapeRef | None = None
+    vertex: SubShapeRef | None = None
+    circle_centre: SubShapeRef | None = None
+    edge_middle: SubShapeRef | None = None
+
+
 @dataclass
 class CreatePlaneFeature(Feature):
     """C2/C3/C4/C5: a reference-only Plane, fully determined by one of six

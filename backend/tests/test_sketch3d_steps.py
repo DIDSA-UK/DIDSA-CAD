@@ -1,0 +1,498 @@
+"""The steps of `app.sketch3d`: the investigation's four frames made by them, changing sizes, copying, deleting (brief A)."""
+
+import math
+import random
+import time
+
+import pytest
+
+from app.sketch3d.models import Sketch3D, Sketch3DError
+from app.sketch3d.steps import edit
+from app.sketch3d.validate import check_state
+from tests.sketch3d_support import line, made, near, places, point, rel, set_size, size, then
+
+
+def refusal(answer, *steps) -> dict:
+    before = places(answer.state)
+    with pytest.raises(Sketch3DError) as refused:
+        edit(answer.state, list(steps))
+    assert places(answer.state) == before
+    return refused.value.detail
+
+
+def at_place(answer, *place) -> str:
+    """The point there."""
+    (found,) = [i for i, p in places(answer.state).items() if near(p, place)]
+    return found
+
+
+def same_places(got, wanted) -> bool:
+    left = list(wanted)
+    for p in got:
+        if (match := next((q for q in left if near(p, q)), None)) is None:
+            return False
+        left.remove(match)
+    return not left
+
+
+def pull(line_ids, axis, distance, copies=1, join=True):
+    return {"op": "pull", "line_ids": line_ids, "axis": axis, "distance": distance, "copies": copies, "join": join}
+
+
+def mirror(line_ids, axis, **about):
+    return {"op": "mirror", "line_ids": line_ids, "axis": axis, **about}
+
+
+def flat(*ids):
+    return [rel(f"flat_{i}", "same", ["origin", i], axes="z", inferred=True) for i in ids]
+
+
+# The four frames.
+
+TRESTLE = [
+    point("b", 240, 860, 0), point("c", 470, 4, 0), point("p", 60, 245, 0), point("q", 400, 240, 0),
+    line("leg1", "origin", "b"), line("leg2", "b", "c"), line("bar", "p", "q"), *flat("b", "c", "p", "q"),
+    rel("floor", "same", ["origin", "c"], axes="y", inferred=True), rel("level", "same", ["p", "q"], axes="y", inferred=True),
+    rel("on1", "on_line", ["p"], ["leg1"], inferred=True), rel("on2", "on_line", ["q"], ["leg2"], inferred=True),
+    rel("legs", "equal", lines=["leg1", "leg2"]),
+]  # fmt: skip
+
+
+def test_trestle():
+    # On the plane 4 points have 8 freedoms. Floor, level, on the legs twice, equal legs: 5. Three are left for three sizes.
+    drawn = made(*TRESTLE)
+    assert drawn.freedoms == 3
+    answer = then(drawn, size("leg", "length", 900, lines=["leg1"]), size("foot", "slope", 75, lines=["leg1"], plane="front"),
+                  size("up", "along", 250, ["origin", "p"], axis="y"))  # fmt: skip
+    assert answer.freedoms == 0 and answer.free_point_ids == []
+
+    def right(a, leg, foot, up):
+        x, y = leg * math.cos(math.radians(foot)), leg * math.sin(math.radians(foot))
+        at = places(a.state)
+        assert near(at["b"], (x, y, 0)) and near(at["c"], (2 * x, 0, 0))
+        assert near(at["p"], (up * x / y, up, 0)) and near(at["q"], (2 * x - up * x / y, up, 0))
+
+    right(answer, 900, 75, 250)
+    for leg, foot, up in ((1200, 75, 250), (1200, 60, 250), (1200, 60, 40), (9000, 60, 4000), (300, 85, 10)):
+        answer = then(answer, set_size("up", 5), set_size("leg", leg), set_size("foot", foot))
+        answer = then(answer, set_size("up", up))
+        right(answer, leg, foot, up)
+    assert refusal(then(answer, set_size("up", 250)), set_size("foot", 90))["reason"] == "use_relation"
+
+
+def table() -> object:
+    """A goal post pulled back, and four rails between its legs."""
+    goal = made(
+        point("b", 0, 740, 0), point("c", 1190, 740, 0), point("d", 1190, 0, 0),
+        line("l1", "origin", "b"), line("l2", "b", "c"), line("l3", "c", "d"),
+        rel("up", "same", ["origin", "b"], axes="xz", inferred=True), rel("top", "same", ["b", "c"], axes="yz", inferred=True),
+        rel("down", "same", ["c", "d"], axes="xz", inferred=True), rel("floor", "same", ["origin", "d"], axes="y", inferred=True),
+        size("h", "length", 750, lines=["l1"]), size("w", "length", 1200, lines=["l2"]),
+    )  # fmt: skip
+    return then(goal, pull(["l1", "l2", "l3"], "z", -600))
+
+
+def test_table():
+    answer = table()
+    # Two goal posts of three lines, and the two corners joined; the feet are loose ends.
+    assert len(answer.state.lines) == 8 and len(answer.state.points) == 7
+    assert answer.freedoms == 0 and len(answer.state.sizes) == 3  # "a table is 3 sizes and nothing else"
+    (depth,) = [s for s in answer.state.sizes if s.id not in ("h", "w")]
+    assert depth.id in answer.made[0] and depth.axis == "z" and depth.value == 600
+
+    legs = [("origin", "b"), (at_place(answer, 0, 0, -600), at_place(answer, 0, 750, -600)),
+            (at_place(answer, 1200, 0, -600), at_place(answer, 1200, 750, -600)), ("d", "c")]  # fmt: skip
+    names = {frozenset((li.a, li.b)): li.id for li in answer.state.lines}
+    steps = [size("low", "along", 150, ["origin", "k0"], axis="y")]
+    for n, (foot, top) in enumerate(legs):
+        x, _, z = places(answer.state)[foot]
+        steps.insert(n, point(f"k{n}", x, 150, z))
+        steps.append(rel(f"on{n}", "on_line", [f"k{n}"], [names[frozenset((foot, top))]], inferred=True))
+        if n:
+            steps.append(rel(f"level{n}", "same", [f"k{n - 1}", f"k{n}"], axes="y", inferred=True))
+    steps += [line(f"rail{n}", f"k{n}", f"k{(n + 1) % 4}") for n in range(4)]
+    answer = then(answer, *steps)
+    assert len(answer.state.lines) == 12 and answer.freedoms == 0 and answer.dropped == []
+
+    for height, width, deep, low in ((900, 1200, 600, 150), (900, 300, 600, 150), (900, 5, 2000, 899), (400, 3000, 10, 1)):
+        answer = then(answer, set_size("low", low), set_size("h", height), set_size("w", width), set_size(depth.id, deep))
+        corners = {(x, y, z) for x in (0, width) for y in (0, height, low) for z in (0, -deep)}
+        assert same_places(places(answer.state).values(), corners)
+
+
+def test_portal():
+    """Half a frame, mirrored about its ridge, and pulled into five."""
+    # Post 2 + rafter 3: the eave is over the foot (1 left), the ridge is on the plane (2 left). Three sizes: none left.
+    half = made(
+        point("e", 0, 3900, 0), point("r", 5800, 5400, 0), line("post", "origin", "e"), line("rafter", "e", "r"),
+        rel("up", "same", ["origin", "e"], axes="xz", inferred=True), rel("flat", "same", ["origin", "r"], axes="z", inferred=True),
+        size("eaves", "length", 4000, lines=["post"]), size("half", "along", 6000, ["e", "r"], axis="x"),
+        size("rise", "along", 1500, ["e", "r"], axis="y"),
+    )  # fmt: skip
+    assert half.freedoms == 0
+    whole = then(half, mirror(["post", "rafter"], "x", point_id="r"))
+    assert whole.freedoms == 0 and len(whole.state.lines) == 4 and len(whole.state.points) == 4
+    assert at_place(whole, 12000, 4000, 0) and at_place(whole, 12000, 0, 0)
+
+    ids = [li.id for li in whole.state.lines]
+    five = then(whole, pull(ids, "z", -5000, copies=4))
+    # Five frames of four lines, and both eaves and the ridge joined four times: 32, as in the investigation.
+    assert len(five.state.lines) == 32 and five.freedoms == 0 and len(five.state.sizes) == 4
+    (bay,) = five.state.sizes[3:]
+    five = then(five, set_size("half", 7500), set_size(bay.id, 6000), set_size("rise", 900), set_size("eaves", 5000))
+    wanted = {(x, y, -6000.0 * n) for n in range(5) for x, y in ((0, 0), (0, 5000), (7500, 5900), (15000, 5000), (15000, 0))}
+    assert same_places(places(five.state).values(), wanted)
+
+
+def test_platform():
+    """A box without its bottom, two joists, and a knee brace at 45 degrees at each leg."""
+    start = made({"op": "box", "at": "origin", "width": 3000, "depth": 2000, "height": 2500, "feet": False})
+    assert start.freedoms == 0 and len(start.state.lines) == 8 and len(start.state.points) == 7
+    line_of = {frozenset((places(start.state)[li.a], places(start.state)[li.b])): li.id for li in start.state.lines}
+    front = line_of[frozenset(((0, 2500, 0), (3000, 2500, 0)))]
+    back = line_of[frozenset(((0, 2500, 2000), (3000, 2500, 2000)))]
+    steps = [{"op": "split", "line_id": front, "parts": 3}, {"op": "split", "line_id": back, "parts": 3}]
+    answer = then(start, *steps)
+    assert answer.freedoms == 0 and answer.dropped == []
+    steps = [line(f"joist{n}", at_place(answer, x, 2500, 0), at_place(answer, x, 2500, 2000)) for n, x in enumerate((1000, 2000))]
+    for n, (x, z, turn) in enumerate(((0, 0, 1), (3000, 0, -1), (0, 2000, 1), (3000, 2000, -1))):
+        leg, beam = line_of[frozenset(((x, 0, z), (x, 2500, z)))], (front if z == 0 else back)
+        top = at_place(answer, x, 2500, z)
+        steps += [
+            point(f"low{n}", x, 1950, z), point(f"high{n}", x + turn * 480, 2500, z), line(f"knee{n}", f"low{n}", f"high{n}"),
+            rel(f"leg{n}", "on_line", [f"low{n}"], [leg], inferred=True), rel(f"beam{n}", "on_line", [f"high{n}"], [beam], inferred=True),
+            size(f"down{n}", "along", 500, [top, f"low{n}"], axis="y"), size(f"at{n}", "slope", 45, lines=[f"knee{n}"], plane="front"),
+        ]  # fmt: skip
+    answer = then(answer, *steps)
+    assert len(answer.state.lines) == 14 and answer.freedoms == 0
+    width = next(s.id for s in answer.state.sizes if s.axis == "x")
+    height = next(s.id for s in answer.state.sizes if s.axis == "y" and s.value == 2500)
+    depth = next(s.id for s in answer.state.sizes if s.axis == "z")
+    for w, h, d in ((6000, 2500, 2000), (1200, 3000, 900), (40000, 900, 5)):
+        answer = then(answer, set_size(width, w), set_size(height, h), set_size(depth, d))
+        at = places(answer.state)
+        assert near(at["high1"], (w - 500, h, 0)) and near(at["low3"], (w, h - 500, d)) and near(at["high2"], (500, h, d))
+        joists = [li for li in answer.state.lines if li.id.startswith("joist")]
+        assert sorted(at[li.a][0] for li in joists) == pytest.approx([w / 3, 2 * w / 3])
+
+
+# Changing a size.
+
+
+def test_a_brace_follows_a_width_from_1500_to_5():
+    answer = made(
+        point("b", 1500, 0, 0), point("c", 1400, 800, 0), line("beam", "origin", "b"), line("post", "b", "c"),
+        line("brace", "origin", "c"), rel("x", "same", ["origin", "b"], axes="yz"), rel("y", "same", ["b", "c"], axes="xz"),
+        size("w", "length", 1500, lines=["beam"]), size("at", "slope", 30, lines=["brace"], plane="front"),
+    )  # fmt: skip
+    assert answer.freedoms == 0
+    for w in (1500, 300, 5, 900, 40000, 5):
+        answer = then(answer, set_size("w", w))
+        assert near(places(answer.state)["c"], (w, w * math.tan(math.radians(30)), 0), 1e-5)
+
+
+def test_a_change_that_a_straight_solve_gets_wrong_goes_in_stages():
+    """Three legs of 1000 on a 900 mm triangle, brought down to 525 (the least is 519.6): the top must not fall through the floor."""
+    r = 900 / math.sqrt(3)
+    feet = [(r * math.cos(a), 0, r * math.sin(a)) for a in (0.2, 0.2 + 2 * math.pi / 3, 0.2 + 4 * math.pi / 3)]
+    steps = [point(f"f{n}", *f) for n, f in enumerate(feet)] + [point("top", 3, 800, 4)]
+    steps += [rel(f"pin{n}", "pinned", [f"f{n}"]) for n in range(3)] + [line(f"leg{n}", f"f{n}", "top") for n in range(3)]
+    steps += [size(f"s{n}", "length", 1000, lines=[f"leg{n}"]) for n in range(3)]
+    answer = made(*steps)
+    for leg in (525, 5000, 520, 1000, 519.7):
+        answer = then(answer, *(set_size(f"s{n}", leg) for n in range(3)))
+        assert near(places(answer.state)["top"], (0, math.sqrt(leg**2 - r**2), 0), 1e-4)
+    detail = refusal(answer, *(set_size(f"s{n}", 519) for n in range(3)))
+    assert detail["type"] == "cannot_solve" and {"s0", "s1", "s2"} <= set(detail["blamed"]) and "index" not in detail
+
+
+def _corners(answer) -> list[float]:
+    """The signed volume at every three lines that meet, as a share of a cube of their lengths."""
+    at, meeting = places(answer.state), {}
+    for li in answer.state.lines:
+        meeting.setdefault(li.a, []).append(li.b)
+        meeting.setdefault(li.b, []).append(li.a)
+    found = []
+    for corner in sorted(meeting):
+        ends = sorted(meeting[corner])[:3]
+        if len(ends) == 3:
+            u, v, w = ([p - q for p, q in zip(at[e], at[corner])] for e in ends)
+            volume = sum(u[n] * (v[(n + 1) % 3] * w[(n + 2) % 3] - v[(n + 2) % 3] * w[(n + 1) % 3]) for n in range(3))
+            found.append(volume / (math.hypot(*u) * math.hypot(*v) * math.hypot(*w)))
+    return found
+
+
+def test_500_random_changes_never_turn_a_corner_over():
+    """Two pyramids on one base, one up and one down, held by lengths alone, with drags in between."""
+    random_ = random.Random(3)
+    steps = [point("b", 1000, 0, 0), point("c", 450, 0, 900), point("up", 480, 700, 300), point("down", 500, -650, 280)]
+    steps += [rel("x", "same", ["origin", "b"], axes="yz"), rel("floor", "same", ["origin", "c"], axes="y")]
+    ends = [("origin", "b"), ("b", "c"), ("c", "origin"), *((f, t) for t in ("up", "down") for f in ("origin", "b", "c"))]
+    steps += [line(f"l{n}", a, b) for n, (a, b) in enumerate(ends)]
+    drawn = made(*steps)
+    lengths = [math.dist(places(drawn.state)[a], places(drawn.state)[b]) for a, b in ends]
+    answer = then(drawn, *(size(f"s{n}", "length", v, lines=[f"l{n}"]) for n, v in enumerate(lengths)))
+    assert answer.freedoms == 0
+    signs = [math.copysign(1, v) for v in _corners(answer)]
+    solved = refused = 0
+    for _ in range(500):
+        n = random_.randrange(len(ends))
+        try:
+            if random_.random() < 0.1:
+                step = {"op": "move", "points": {random_.choice(("up", "down")): [random_.uniform(-900, 900) for _ in range(3)]}}
+            else:
+                step = set_size(f"s{n}", lengths[n] * random_.uniform(0.45, 1.9))
+            answer = edit(answer.state, [step])
+            solved += 1
+        except Sketch3DError as error:
+            assert error.type == "cannot_solve"
+            refused += 1
+        assert [math.copysign(1, v) for v in _corners(answer)] == signs
+    assert solved > 150 and refused > 20  # both really happened
+
+
+def _tower(points: int) -> list[dict]:
+    """A skew tower of tetrahedra: every new point is held by three lengths."""
+    at = [(0.0, 0.0, 0.0), (1000.0, 0.0, 0.0), (500.0, 0.0, 800.0)]
+    ends = [(0, 1), (1, 2), (0, 2)]
+    while len(at) < points:
+        n = len(at)
+        a, b, c = at[n - 3 :]
+        u, v = [q - p for p, q in zip(a, b)], [q - p for p, q in zip(a, c)]
+        up = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
+        at.append(tuple((p + q + r) / 3 - 800 * w / math.hypot(*up) for p, q, r, w in zip(a, b, c, up)))
+        ends += [(n - 3, n), (n - 2, n), (n - 1, n)]
+    name = lambda n: f"n{n}" if n else "origin"  # noqa: E731
+    steps = [point(name(n), *p) for n, p in enumerate(at) if n]
+    steps += [line(f"l{n}", name(a), name(b)) for n, (a, b) in enumerate(ends)]
+    steps += [rel("x", "same", ["origin", "n1"], axes="yz"), rel("floor", "same", ["origin", "n2"], axes="y")]
+    return steps + [size(f"s{n}", "length", math.dist(at[a], at[b]), lines=[f"l{n}"]) for n, (a, b) in enumerate(ends)]
+
+
+def test_300_members():
+    answer = made(*_tower(102))
+    assert len(answer.state.lines) == 300 and answer.freedoms == 0
+    took = []
+    for value in (1010, 1100, 960):
+        begin = time.perf_counter()
+        edit(answer.state, [set_size("s150", value)])
+        took.append(time.perf_counter() - begin)
+    print("300 members, one size changed:", [f"{t * 1000:.0f} ms" for t in took])
+    assert min(took) < 2  # measured 50 to 70 ms; the target is 500 ms, and a busy CI machine is not held to it
+
+
+def test_more_than_1000_lines_is_refused():
+    row = [
+        step for n in range(1, 1002) for step in (point(f"p{n}", n, n % 2, 0), line(f"l{n}", f"p{n - 1}" if n > 1 else "origin", f"p{n}"))
+    ]
+    with pytest.raises(Sketch3DError) as refused:
+        edit(Sketch3D(), row)
+    assert refused.value.detail == {"type": "sketch_too_large"}
+
+
+# Pull, mirror, split, box.
+
+
+def goal(*more):
+    return made(
+        point("b", 0, 700, 0), point("c", 900, 850, 0), point("d", 900, 0, 0),
+        line("l1", "origin", "b"), line("l2", "b", "c"), line("l3", "c", "d"), *flat("b", "c", "d"), *more,
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize("join", [True, False])
+def test_pull_five_copies(join):
+    start = goal()
+    answer = then(start, pull(["l1", "l2", "l3"], "z", 400, copies=5, join=join))
+    assert len(answer.state.points) == 3 + 5 * 4 and len(answer.state.lines) == 3 + 5 * 3 + (5 * 2 if join else 0)
+    assert answer.freedoms == start.freedoms + 0  # the pull brings one size, which spaces all five
+    assert len(answer.made[0]) == len(set(answer.made[0])) and "b" not in answer.made[0]
+    (spacing,) = answer.state.sizes
+    answer = then(answer, set_size(spacing.id, 550), {"op": "move", "points": {"c": [1000, 900, 0]}})
+    assert sorted({round(p[2], 6) for p in places(answer.state).values()}) == [550 * n for n in range(6)]
+    assert at_place(answer, 1000, 900, 2750)
+
+    twice = then(answer, pull(["l1", "l2", "l3"], "z", 550, copies=5, join=join))
+    assert twice.state == answer.state and twice.made == {0: []}
+
+
+def test_pull_onto_what_is_there():
+    """Three copies where there are two already: only the third is new, spaced with the others."""
+    answer = then(goal(), pull(["l1", "l2", "l3"], "z", 400, copies=2))
+    (spacing,) = answer.state.sizes
+    more = then(answer, pull(["l1", "l2", "l3"], "z", 400, copies=3))
+    assert len(more.state.points) == len(answer.state.points) + 4 and len(more.state.sizes) == 1
+    more = then(more, set_size(spacing.id, 100))
+    assert sorted({round(p[2], 6) for p in places(more.state).values()}) == [0, 100, 200, 300]
+
+
+def test_pull_along_what_is_not_level():
+    """Along X the lines of a goal post are not level: each copy keeps to its original, whatever is changed."""
+    start = goal(rel("up", "same", ["origin", "b"], axes="x"), size("w", "along", 900, ["b", "c"], axis="x"))
+    answer = then(start, pull(["l1", "l2", "l3"], "x", 2000, join=False))
+    assert answer.freedoms == start.freedoms
+    answer = then(answer, set_size("w", 500), {"op": "move", "points": {"d": [800, 0, 0], "c": [500, 300, 0]}})
+    at = places(answer.state)
+    copies = [p for i, p in at.items() if i not in ("origin", "b", "c", "d")]
+    assert same_places(copies, [(x + 2000, y, z) for x, y, z in (at[i] for i in ("origin", "b", "c", "d"))])
+
+
+def test_pull_never_lays_a_line_over_another():
+    post = made(point("b", 0, 1000, 0), line("l", "origin", "b"), rel("up", "same", ["origin", "b"], axes="xz"))
+    assert then(post, pull(["l"], "y", 400)).state == post.state  # half over itself
+    chain = then(post, pull(["l"], "y", 1000))  # end to end
+    assert len(chain.state.lines) == 2 and len(chain.state.points) == 2 and chain.freedoms == post.freedoms
+
+
+def test_pull_of_two_points_in_one_place():
+    """Two lines that meet without being joined: their copies share the one copied point."""
+    start = made(point("b", 0, 500, 0), point("c", 0, 500, 0), point("d", 700, 500, 0), line("l", "origin", "b"), line("m", "c", "d"))
+    answer = then(start, pull(["l", "m"], "z", 300))
+    check_state(answer.state)
+    assert len(answer.state.points) == 3 + 3
+
+
+def test_mirror_about_a_point_and_about_a_middle_that_then_moves():
+    start = made(
+        point("b", 0, 600, 0), point("c", 1000, 600, 0), point("k", 0, 400, 0), point("n", 200, 600, 0),
+        line("post", "origin", "b"), line("beam", "b", "c"), line("knee", "k", "n"),
+        rel("up", "same", ["origin", "b"], axes="xz"), rel("top", "same", ["b", "c"], axes="yz"),
+        rel("on1", "on_line", ["k"], ["post"]), rel("on2", "on_line", ["n"], ["beam"]),
+        size("w", "length", 1000, lines=["beam"]),
+    )  # fmt: skip
+    answer = then(start, mirror(["post", "beam", "knee"], "x", line_id="beam"))
+    assert len(answer.state.lines) == 5  # the beam is its own mirror image
+    assert answer.freedoms == start.freedoms and at_place(answer, 500, 600, 0) and at_place(answer, 1000, 400, 0)
+    answer = then(answer, set_size("w", 1600), {"op": "move", "points": {"n": [300, 600, 0]}})
+    assert at_place(answer, 1300, 600, 0) and at_place(answer, 1600, 0, 0)
+    assert then(answer, mirror(["post", "beam", "knee"], "x", line_id="beam")).state == answer.state
+
+    about = then(start, mirror(["post", "knee"], "x", point_id="c"))
+    assert at_place(about, 2000, 0, 0) and about.freedoms == start.freedoms
+    about = then(about, set_size("w", 700))
+    assert at_place(about, 1400, 600, 0)
+
+
+def test_split():
+    start = made(point("b", 900, 300, -600), line("l", "origin", "b"))
+    for step, bays in (({"parts": 2}, 2), ({"parts": 5}, 5), ({"spacing": 300}, 4), ({"spacing": 1e6}, 1)):
+        answer = then(start, {"op": "split", "line_id": "l", **step})  # 1122.5 long
+        assert len(answer.state.lines) == 1 and len(answer.state.points) == bays and answer.freedoms == 3
+        answer = then(answer, {"op": "move", "points": {"b": [100, 2000, 0]}})
+        assert all(at_place(answer, 100 * n / bays, 2000 * n / bays, 0) for n in range(bays + 1))
+    finer = then(then(start, {"op": "split", "line_id": "l", "parts": 2}), {"op": "split", "line_id": "l", "parts": 4})
+    assert len(finer.state.points) == 4 and finer.freedoms == 3
+
+
+def test_box():
+    answer = made(point("k", 100, 0, 50), {"op": "box", "at": "k", "width": -400, "depth": 300, "height": 200})
+    assert len(answer.state.lines) == 12 and len(answer.state.points) == 8 and answer.freedoms == 3
+    answer = then(answer, {"op": "move", "points": {"k": [0, 0, 0]}})
+    assert same_places(places(answer.state).values(), [(0, 0, 0), *((x, y, z) for x in (0, -400) for y in (0, 200) for z in (0, 300))])
+
+
+# The plain steps.
+
+
+def test_a_corner_dragged_as_far_as_it_goes():
+    rod = made(point("b", 300, 0, 0), line("l", "origin", "b"), size("s", "length", 300, lines=["l"]))
+    pulled = then(rod, {"op": "move", "points": {"b": [0, 900, 0]}})
+    assert near(places(pulled.state)["b"], (0, 300, 0), 1e-3)
+    loose = made(point("a", 0, 0, 0), point("b", 300, 0, 0), line("l", "a", "b"), size("s", "length", 300, lines=["l"]))
+    pulled = then(loose, {"op": "move", "points": {"b": [1000, 40, 0]}})
+    assert near(places(pulled.state)["b"], (1000, 40, 0), 1e-4)  # it goes where it is taken, and the other end comes along
+    fixed = then(rod, rel("pin", "pinned", ["b"]))
+    assert then(fixed, {"op": "move", "points": {"b": [0, 1, 0]}}).state == fixed.state
+
+
+def test_drop_on_a_point():
+    """What an app sends when a dragged end is dropped on another point: a move and a relation, in one edit."""
+    start = made(point("a", 0, 0, 90), point("b", 300, 0, 0), point("c", 310, 200, 0), line("l", "a", "b"))
+    answer = then(start, {"op": "move", "points": {"b": [310, 200, 0]}}, rel("on", "same", ["b", "c"], axes="xyz", inferred=True))
+    assert places(answer.state) == {**places(start.state), "b": (310, 200, 0)}
+
+
+def test_delete_takes_what_is_on_it_and_what_then_holds_nothing():
+    answer = goal(rel("up", "same", ["origin", "b"], axes="x", inferred=True), rel("eq", "equal", lines=["l1", "l2", "l3"]),
+                  size("h", "length", 700, lines=["l1"]), size("w", "along", 600, ["b", "c"], axis="x"))  # fmt: skip
+    less = then(answer, {"op": "delete", "ids": ["l3"]})
+    assert [p.id for p in less.state.points] == ["b", "c"]  # d was only level with the origin
+    assert {r.id: r.lines for r in less.state.relations}["eq"] == ["l1", "l2"]
+    less = then(less, {"op": "delete", "ids": ["l2"]})
+    assert "eq" not in {r.id for r in less.state.relations} and [p.id for p in less.state.points] == ["b", "c"]  # c has a size
+    less = then(less, {"op": "delete", "ids": ["w"]})
+    assert [p.id for p in less.state.points] == ["b"]
+    assert then(less, {"op": "delete", "ids": ["b"]}).state == Sketch3D()
+    assert refusal(answer, {"op": "delete", "ids": ["l1", "nothing"]})["reason"] == "unknown_id"
+
+
+def test_a_line_where_there_is_one_does_nothing_and_its_id_still_works():
+    answer = then(goal(), line("again", "b", "origin"), size("h", "length", 650, lines=["again"]))
+    assert len(answer.state.lines) == 3 and answer.state.sizes[0].lines == ["l1"]
+    assert refusal(goal(), point("e", 0, 350, 0), line("over", "origin", "e"))["reason"] == "line_over_line"
+
+
+def test_bends():
+    answer = goal({"op": "set_bend", "point_id": "b", "radius": 80})
+    assert [(b.point_id, b.radius) for b in answer.state.bends] == [("b", 80)] and near(places(answer.state)["b"], (0, 700, 0))
+    wide = {"op": "set_bend", "point_id": "b", "radius": 5000}
+    assert refusal(answer, wide) == {"type": "invalid_step", "index": 0, "reason": "bend_too_short", "point_id": "b"}
+    assert refusal(answer, {"op": "set_bend", "point_id": "d", "radius": 5})["reason"] == "bend_corner"
+    # Each fits, both do not: the line between them is 912 mm.
+    both = [{"op": "set_bend", "point_id": i, "radius": 500} for i in "bc"]
+    then(answer, both[0])
+    assert refusal(answer, *both)["reason"] == "bend_too_short"
+    branch = then(answer, point("e", 0, 700, 300), line("l4", "b", "e"))
+    assert branch.state.bends == [] and {"type": "bend_removed", "point_id": "b"} in branch.warnings
+    assert then(answer, {"op": "set_bend", "point_id": "b", "radius": None}).state.bends == []
+
+
+@pytest.mark.parametrize(
+    ("step", "reason"),
+    [
+        ({"op": "fly"}, "unknown_op"),
+        ({"op": "add_point", "id": "n", "x": 1, "y": 2}, "missing_field"),
+        (point("b", 1, 2, 3), "id_in_use"),
+        (point("no spaces", 1, 2, 3), "bad_id"),
+        (point("origin", 1, 2, 3), "bad_id"),
+        (point("n" * 65, 1, 2, 3), "bad_id"),
+        (point("n", 1, float("nan"), 3), "not_a_number"),
+        (point("n", 1, 1e9, 3), "out_of_range"),
+        (line("n", "b", "b"), "same_ends"),
+        (line("n", "b", "z"), "unknown_id"),
+        (rel("n", "touching", ["b"]), "unknown_kind"),
+        (rel("n", "same", ["b", "c"]), "wrong_axes"),
+        (rel("n", "same", ["b", "c"], axes="xx"), "wrong_axes"),
+        (rel("n", "same", ["b", "b"], axes="x"), "used_twice"),
+        (rel("n", "parallel", lines=["l1"]), "wrong_shape"),
+        (rel("n", "on_line", ["b"], ["l1"]), "own_end"),
+        (rel("n", "in_plane", ["b"]), "wrong_part"),
+        (rel("n", "pinned", ["origin"]), "origin"),
+        (size("n", "length", -5, lines=["l1"]), "out_of_range"),
+        (size("n", "slope", 95, lines=["l1"], plane="front"), "out_of_range"),
+        (size("n", "slope", 5, lines=["l1"]), "wrong_plane"),
+        (size("n", "along", 5, ["b", "c"]), "wrong_axes"),
+        (set_size("n", 5), "unknown_id"),
+        (pull([], "z", 5), "wrong_shape"),
+        (pull(["l1"], "z", 0), "out_of_range"),
+        (mirror(["l1"], "x"), "wrong_shape"),
+        ({"op": "move", "points": {"origin": [1, 2, 3]}}, "origin"),
+    ],
+)
+def test_a_step_that_is_wrong(step, reason):
+    detail = refusal(goal(), {"op": "move", "points": {}}, step)
+    assert (detail["type"], detail["index"], detail["reason"]) == ("invalid_step", 1, reason)
+
+
+def test_a_whole_state_is_checked():
+    state = table().state
+    check_state(state)
+    state.lines[0].b = "nowhere"
+    with pytest.raises(Sketch3DError) as refused:
+        check_state(state)
+    assert refused.value.detail == {"type": "invalid_step", "index": None, "reason": "unknown_id", "id": "nowhere"}
+    state = table().state
+    state.points[0].x, state.points[0].y = 0.0, 0.0
+    with pytest.raises(Sketch3DError) as refused:
+        check_state(state)
+    assert refused.value.type == "collapses_line"

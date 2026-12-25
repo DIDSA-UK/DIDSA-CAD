@@ -1,0 +1,551 @@
+"""Changing a 3D sketch: a list of steps, done in order on a copy, then one solve. All of it or nothing.
+
+The steps and the refusals are the ones in docs/3d-sketch-worker-briefs.md, "Agreed between sessions"; `shapes` has the four that make
+frames. Entry points: `edit` (the steps), `solve` (the part changed under the sketch) and `read` (nothing changed)."""
+
+from __future__ import annotations
+
+import dataclasses
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from app.sketch3d import equations
+from app.sketch3d.equations import Side
+from app.sketch3d.implied import blamed, find_implied
+from app.sketch3d.models import (
+    MAX_LINES,
+    ORIGIN,
+    SAME_PLACE,
+    Bend3D,
+    Item,
+    Line3D,
+    Point3D,
+    Relation3D,
+    Resolved,
+    Size3D,
+    Sketch3D,
+    Sketch3DError,
+    Vec,
+    norm,
+    sub,
+)
+from app.sketch3d.shared import Shared
+from app.sketch3d.solver import Equation, Problem, is_lost
+from app.sketch3d.validate import (
+    check_bends,
+    check_id,
+    check_item,
+    check_line,
+    check_number,
+    check_point,
+    check_radius,
+    check_size_value,
+    lines_at,
+    refuse,
+)
+
+
+@dataclass
+class Answer:
+    """What every call answers with (`id` and `type` are the feature's)."""
+
+    state: Sketch3D
+    solved: bool
+    freedoms: int
+    free_point_ids: list[str]
+    shared: dict[str, list[int]]
+    dropped: list[str] = field(default_factory=list)
+    made: dict[int, list[str]] = field(default_factory=dict)
+    warnings: list[dict] = field(default_factory=list)
+
+
+class _Step(dict):
+    """A step's fields; one that is needed and not there refuses the step."""
+
+    def __missing__(self, name: str):
+        raise refuse("missing_field", field=name)
+
+
+def edit(sketch: Sketch3D, steps: list[dict], resolved: Resolved | None = None) -> Answer:
+    """The sketch after `steps`; `sketch` itself is not changed. Raises `Sketch3DError`, and then nothing is.
+
+    A step is its JSON, but that `part` is a `Sketch3DPartRef`. `resolved` has what every `part` in the sketch and in the steps is now,
+    by relation or size id, and `sketch` is solved against it (after a change of the part, `solve` comes first)."""
+    work = Work(sketch, resolved or {})
+    for index, step in enumerate(steps):
+        work.do(index, step)
+    return work.finish()
+
+
+def solve(sketch: Sketch3D, resolved: Resolved | None = None, before: Resolved | None = None) -> Answer:
+    """The sketch solved again after something it follows has moved, from where it was. Never raises for that: a sketch that cannot be
+    solved keeps its positions, with `solved` False and a `cannot_solve` warning.
+
+    `before`: what the parts were when the sketch was last solved. Only a `to_plane` size needs it: a face that has moved past the
+    point would else look like one the point was always on the other side of."""
+    resolved = resolved or {}
+    copy = _copy(sketch)
+    problem = Problem(copy, resolved, _sides(copy, {**resolved, **(before or {})}))
+    failed = problem.solve() if problem.shared.collapsed_line() is None else problem.equations
+    if failed is not None or not problem.holds():
+        answer = read(sketch, resolved)
+        answer.solved = False
+        answer.warnings.append({"type": "cannot_solve", "blamed": blamed(problem, failed or problem.equations)})
+        return answer
+    _put(copy, problem.solved_places())
+    return _answer(copy, problem)
+
+
+def read(sketch: Sketch3D, resolved: Resolved | None = None) -> Answer:
+    """The answer for a sketch as it is, not solved again."""
+    copy = _copy(sketch)
+    problem = Problem(copy, resolved or {}, _sides(copy, resolved or {}))
+    return _answer(copy, problem, solved=not problem.shared.clash and problem.holds())
+
+
+def _copy(sketch: Sketch3D) -> Sketch3D:
+    def items(things):
+        return [dataclasses.replace(i, points=list(i.points), lines=list(i.lines)) for i in things]
+
+    return Sketch3D(
+        points=[dataclasses.replace(p) for p in sketch.points],
+        lines=[dataclasses.replace(line) for line in sketch.lines],
+        bends=[dataclasses.replace(b) for b in sketch.bends],
+        relations=items(sketch.relations),
+        sizes=items(sketch.sizes),
+    )
+
+
+def _put(sketch: Sketch3D, places: dict[str, Vec]) -> None:
+    for point in sketch.points:
+        point.x, point.y, point.z = places[point.id]
+
+
+def _sides(sketch: Sketch3D, resolved: Resolved) -> dict[str, Side]:
+    at, lines = equations.positions(sketch), {line.id: line for line in sketch.lines}
+    return {size.id: equations.side_of(size, at, lines, resolved) for size in sketch.sizes}
+
+
+def _answer(sketch: Sketch3D, problem: Problem, solved: bool = True) -> Answer:
+    """`problem` at the positions of `sketch`."""
+    try:
+        freedoms, can_move, _ = problem.freedom()
+    except equations.Collapsed:  # only for a state that was put here unsolved
+        freedoms, can_move, solved = problem.free, set(range(problem.free)), False
+    shared, numbers = {}, {}
+    for point in sketch.points:
+        columns = problem.columns_of[point.id]
+        shared[point.id] = [numbers.setdefault(c, len(numbers) + 1) if c in can_move else 0 for c in columns]
+    warnings: list[dict] = [{"type": "lost_reference", "id": item_id} for item_id in problem.lost]
+    if bend := check_bends(sketch):
+        warnings.append({"type": bend[1], "point_id": bend[0]})
+    return Answer(sketch, solved, freedoms, [p for p, groups in shared.items() if any(groups)], shared, warnings=warnings)
+
+
+class Work:
+    """A sketch while its steps are done."""
+
+    def __init__(self, sketch: Sketch3D, resolved: Resolved):
+        copy = _copy(sketch)
+        self.resolved = resolved
+        self.points = {p.id: p for p in copy.points}
+        self.lines = {line.id: line for line in copy.lines}
+        self.bends = {b.point_id: b for b in copy.bends}
+        self.relations = {r.id: r for r in copy.relations}
+        self.sizes = {s.id: s for s in copy.sizes}
+        self.sides = _sides(copy, resolved)
+        self.index = 0
+        # The step that added a line, relation or size, or changed a size's value; and what a step made by itself.
+        self.step_of: dict[str, int] = {}
+        self.added: set[str] = set()
+        self.made: dict[int, list[str]] = {}
+        self.instead: dict[str, str] = {}  # a line asked for where there is one: its id, and the id of the one there is
+        self.warnings: list[dict] = []
+        self.targets: dict[str, Vec] = {}  # where dragged points were taken to
+
+    # The steps.
+
+    def do(self, index: int, step: dict) -> None:
+        from app.sketch3d import shapes
+
+        self.index = index
+        steps = {
+            "add_point": self._add_point,
+            "add_line": self._add_line,
+            "add_relation": self._add_relation,
+            "add_size": self._add_size,
+            "set_size": self._set_size,
+            "set_line": self._set_line,
+            "set_bend": self._set_bend,
+            "move": self._move,
+            "delete": self._delete,
+            "split": lambda s: shapes.split(self, s),
+            "pull": lambda s: shapes.pull(self, s),
+            "mirror": lambda s: shapes.mirror(self, s),
+            "box": lambda s: shapes.box(self, s),
+        }
+        try:
+            action = steps.get(step.get("op"))
+            if action is None:
+                raise refuse("unknown_op")
+            action(_Step(step))
+        except Sketch3DError as error:
+            if error.type == "invalid_step":
+                error.detail["index"] = index
+            raise
+        if len(self.lines) > MAX_LINES:
+            raise Sketch3DError("sketch_too_large")
+
+    def _new_id(self, new_id: object) -> str:
+        check_id(new_id)
+        if any(new_id in things for things in (self.points, self.lines, self.relations, self.sizes, self.instead)):
+            raise refuse("id_in_use")
+        return new_id
+
+    def _line_ids(self, ids: list[str]) -> list[str]:
+        return [self.instead.get(line_id, line_id) for line_id in ids]
+
+    def _add_point(self, step: dict) -> None:
+        point = Point3D(self._new_id(step["id"]), step["x"], step["y"], step["z"])
+        check_point(point)
+        self.points[point.id] = point
+
+    def _add_line(self, step: dict) -> None:
+        line = Line3D(self._new_id(step["id"]), step["a"], step["b"], bool(step.get("construction", False)))
+        check_line(line, self.points)
+        there = self.line_between(line.a, line.b)
+        if there is not None:
+            self.instead[line.id] = there.id
+            return
+        if self.lies_over(line.a, line.b):
+            raise refuse("line_over_line")
+        self.put_line(line)
+
+    def _add_relation(self, step: dict) -> None:
+        relation = Relation3D(
+            id=self._new_id(step["id"]),
+            kind=step["kind"],
+            points=list(step.get("points") or []),
+            lines=self._line_ids(step.get("lines") or []),
+            axes=step.get("axes") or "",
+            part=step.get("part"),
+            inferred=bool(step.get("inferred", False)),
+        )
+        self._check_new(relation)
+        self.relations[relation.id] = relation
+
+    def _add_size(self, step: dict) -> None:
+        size = Size3D(
+            id=self._new_id(step["id"]),
+            kind=step["kind"],
+            points=list(step.get("points") or []),
+            lines=self._line_ids(step.get("lines") or []),
+            axis=step.get("axis") or "",
+            plane=step.get("plane") or "",
+            part=step.get("part"),
+            value=step["value"],
+            label=step.get("label"),
+        )
+        self._check_new(size)
+        self.put_size(size)
+
+    def _check_new(self, item: Item) -> None:
+        check_item(item, self.points, self.lines)
+        if is_lost(item, self.resolved):
+            raise refuse("lost_reference")
+        self.step_of[item.id] = self.index
+        self.added.add(item.id)
+
+    def _set_size(self, step: dict) -> None:
+        size = self.sizes.get(step["id"])
+        if size is None:
+            raise refuse("unknown_id", id=step["id"])
+        if "value" not in step and "label" not in step:
+            raise refuse("missing_field", field="value")
+        if step.get("value") is not None:
+            size.value = step["value"]
+            check_size_value(size)
+            self.step_of[size.id] = self.index
+        if "label" in step:
+            size.label = step["label"]
+
+    def _set_line(self, step: dict) -> None:
+        self.line(step["id"]).construction = bool(step["construction"])
+
+    def _set_bend(self, step: dict) -> None:
+        point_id = self.known_point(step["point_id"])
+        if step["radius"] is None:
+            self.bends.pop(point_id, None)
+            return
+        bend = Bend3D(point_id, step["radius"])
+        check_radius(bend)
+        if len(lines_at(point_id, list(self.lines.values()))) != 2:
+            raise refuse("bend_corner", point_id=point_id)
+        self.bends[point_id] = bend
+        self.step_of["bend " + point_id] = self.index
+
+    def _move(self, step: dict) -> None:
+        targets = {}
+        for point_id, place in step["points"].items():
+            if point_id == ORIGIN:
+                raise refuse("origin")
+            self.known_point(point_id)
+            if len(place) != 3:
+                raise refuse("wrong_shape")
+            targets[point_id] = tuple(check_number(v) for v in place)
+        # What was there before this edit goes on holding while the points move; what this edit added or changed is solved at the end.
+        sketch = self.state()
+        at, lines = equations.positions(sketch), self.lines
+        sketch.relations = [r for r in sketch.relations if r.id not in self.step_of]
+        sketch.sizes = [
+            dataclasses.replace(s, value=equations.measure(s, at, lines, self.resolved)) if s.id in self.step_of else s
+            for s in sketch.sizes
+            if s.id not in self.added and not is_lost(s, self.resolved)
+        ]
+        problem = Problem(sketch, self.resolved, self.sides)
+        if problem.solve() is None:
+            problem.drag(targets)
+            if problem.holds():
+                _put(sketch, problem.solved_places())
+        self.targets.update(targets)
+
+    def _delete(self, step: dict) -> None:
+        ids = [self.instead.get(i, i) for i in step["ids"]]
+        for thing in ids:
+            if thing == ORIGIN:
+                raise refuse("origin")
+            if not any(thing in things for things in (self.points, self.lines, self.relations, self.sizes)):
+                raise refuse("unknown_id", id=thing)
+        self.delete(ids)
+
+    def delete(self, ids: list[str]) -> None:
+        """Deletes things, what is on them, and the points that then hold nothing. A relation between many (`equal`, `in_plane`)
+        only loses the one that goes, while enough are left.
+
+        A point that is left with no line, no size and one single relation goes too: that relation says where the point is and
+        nothing about anything else (the end of a deleted line is "along X" from its start, and would stay as a loose dot)."""
+        gone, may_go = set(ids), set()
+        while gone:
+            for line in [line for line in self.lines.values() if line.id in gone or line.a in gone or line.b in gone]:
+                del self.lines[line.id]
+                gone.add(line.id)
+                may_go |= {line.a, line.b}
+                for end in (line.a, line.b):
+                    self.bends.pop(end, None)
+            for things in (self.relations, self.sizes):
+                for item in list(things.values()):
+                    left_points = [p for p in item.points if p not in gone]
+                    left_lines = [line_id for line_id in item.lines if line_id not in gone]
+                    if item.id not in gone and len(left_points) == len(item.points) and len(left_lines) == len(item.lines):
+                        continue
+                    may_go |= set(item.points)
+                    may_go |= {end for i in left_lines for end in (self.lines[i].a, self.lines[i].b)}
+                    enough = (item.kind == "equal" and len(left_lines) > 1) or (item.kind == "in_plane" and left_points)
+                    if enough and item.id not in gone:
+                        item.points, item.lines = left_points, left_lines
+                    else:
+                        del things[item.id]
+            for point_id in gone & set(self.points):
+                del self.points[point_id]
+            may_go &= set(self.points)
+            gone = {p for p in may_go if self._holds_nothing(p)}
+            may_go -= gone
+
+    def _holds_nothing(self, point_id: str) -> bool:
+        if any(point_id in (line.a, line.b) for line in self.lines.values()) or any(point_id in s.points for s in self.sizes.values()):
+            return False
+        return sum(point_id in r.points for r in self.relations.values()) <= 1
+
+    # What the steps are made of; `shapes` uses these too.
+
+    def place(self, point_id: str) -> Vec:
+        return (0.0, 0.0, 0.0) if point_id == ORIGIN else self.points[point_id].at
+
+    def known_point(self, point_id: str) -> str:
+        if point_id != ORIGIN and point_id not in self.points:
+            raise refuse("unknown_id", id=point_id)
+        return point_id
+
+    def line(self, line_id: str) -> Line3D:
+        line = self.lines.get(self.instead.get(line_id, line_id))
+        if line is None:
+            raise refuse("unknown_id", id=line_id)
+        return line
+
+    def line_between(self, a: str, b: str) -> Line3D | None:
+        return next((line for line in self.lines.values() if {line.a, line.b} == {a, b}), None)
+
+    def lies_over(self, a: str, b: str) -> bool:
+        """Whether a line from a to b would run along part of one there is."""
+        if not self.lines:
+            return False
+        begin, end = np.array(self.place(a)), np.array(self.place(b))
+        length = float(np.linalg.norm(end - begin))
+        if length < SAME_PLACE:
+            return False
+        u = (end - begin) / length
+        lines = list(self.lines.values())
+        starts = np.array([self.place(line.a) for line in lines]) - begin
+        ends = np.array([self.place(line.b) for line in lines]) - begin
+        off = [np.linalg.norm(v - np.outer(v @ u, u), axis=1) for v in (starts, ends)]
+        low, high = np.minimum(starts @ u, ends @ u), np.maximum(starts @ u, ends @ u)
+        overlap = np.minimum(high, length) - np.maximum(low, 0.0)
+        return bool(((off[0] < SAME_PLACE) & (off[1] < SAME_PLACE) & (overlap > SAME_PLACE)).any())
+
+    def put_line(self, line: Line3D) -> None:
+        for end in (line.a, line.b):
+            if self.bends.pop(end, None):
+                self.warnings.append({"type": "bend_removed", "point_id": end})
+        self.lines[line.id] = line
+        self.step_of[line.id] = self.index
+
+    def put_size(self, size: Size3D) -> None:
+        self.sizes[size.id] = size
+        at = {p: self.place(p) for p in (ORIGIN, *self.points)}
+        self.sides[size.id] = equations.side_of(size, at, self.lines, self.resolved)
+
+    def state(self) -> Sketch3D:
+        """The sketch now; it shares its parts with this one."""
+        return Sketch3D(*(list(things.values()) for things in (self.points, self.lines, self.bends, self.relations, self.sizes)))
+
+    def shared(self) -> Shared:
+        relations = [r for r in self.relations.values() if r.kind == "follow" or not is_lost(r, self.resolved)]
+        return Shared(self.points.values(), self.lines, relations, self.resolved)
+
+    # The end.
+
+    def finish(self) -> Answer:
+        dropped: list[str] = []
+        problem = self._solve()
+        if self.added or any(self.made.values()):
+            dropped = self._leave_out_implied(problem)
+        sketch = self.state()
+        if bend := check_bends(sketch):
+            index = self.step_of.get("bend " + bend[0], self.index)
+            raise Sketch3DError("invalid_step", index=index, reason=bend[1], point_id=bend[0])
+        answer = _answer(sketch, Problem(sketch, self.resolved, self.sides))
+        answer.dropped = dropped
+        answer.made = {
+            index: [i for i in ids if any(i in things for things in (self.points, self.lines, self.relations, self.sizes))]
+            for index, ids in self.made.items()
+        }
+        answer.warnings = self.warnings + answer.warnings
+        return answer
+
+    def _solve(self) -> Problem:
+        sketch = self.state()
+        problem = Problem(sketch, self.resolved, self.sides)
+        if (line_id := problem.shared.collapsed_line()) is not None:
+            raise self._collapse(line_id)
+        for line in sketch.lines:
+            if norm(sub(self.place(line.a), self.place(line.b))) < SAME_PLACE:
+                raise self._no_length(line.id)
+        failed = problem.solve()
+        line_id, length = problem.shortest_line()
+        if failed is None and length < SAME_PLACE:
+            raise self._no_length(line_id)
+        if failed is not None or not problem.holds():
+            raise self._why_not(problem, failed or problem.equations)
+        _put(sketch, problem.solved_places())
+        if targets := {p: place for p, place in self.targets.items() if p in self.points and self.points[p].at != place}:
+            # The rest of this edit may have taken a dragged point along, or made room for it.
+            before = problem.x.copy()
+            problem.drag(targets)
+            if not problem.holds():
+                problem.x = before
+            _put(sketch, problem.solved_places())
+        return problem
+
+    def _collapse(self, line_id: str) -> Sketch3DError:
+        """Which step was the first to bring a line's ends together."""
+        for index in sorted(set(self.step_of.values())):
+            relations = [r for r in self.relations.values() if self.step_of.get(r.id, -1) <= index]
+            lines = {i: line for i, line in self.lines.items() if self.step_of.get(i, -1) <= index}
+            known = [r for r in relations if (r.kind == "follow" or not is_lost(r, self.resolved)) and set(r.lines) <= set(lines)]
+            if (first := Shared(self.points.values(), lines, known, self.resolved).collapsed_line()) is not None:
+                return Sketch3DError("collapses_line", index=index, line_id=first)
+        return Sketch3DError("collapses_line", index=self.index, line_id=line_id)
+
+    def _no_length(self, line_id: str) -> Sketch3DError:
+        """A line whose ends came to the same place, though nothing says they are one: "along X" on a line drawn along Y. The last step
+        that has to do with its ends did it."""
+        ends = {self.lines[line_id].a, self.lines[line_id].b}
+        lines = {line.id for line in self.lines.values() if ends & {line.a, line.b}}
+        items = [i for i in (*self.relations.values(), *self.sizes.values()) if ends & set(i.points) or lines & set(i.lines)]
+        steps = [self.step_of[i] for i in (*(item.id for item in items), *lines) if i in self.step_of]
+        return Sketch3DError("collapses_line", index=max(steps, default=self.index), line_id=line_id)
+
+    def _why_not(self, problem: Problem, failed: list[Equation]) -> Sketch3DError:
+        for size_id in [s for s in self.sizes if s in self.added][:20]:
+            if (measured := self._fixed_at(size_id)) is not None:
+                return Sketch3DError("already_implied", index=self.step_of[size_id], measured=measured)
+        names = blamed(problem, failed)
+        changed = [i for i in (*self.sizes, *self.relations) if i in self.step_of]
+        if not any(name in self.step_of for name in names):
+            names += [i for i in changed if i not in names]
+        steps = {self.step_of[name] for name in names if name in self.step_of}
+        more = {"index": steps.pop()} if len(steps) == 1 else {}
+        return Sketch3DError("cannot_solve", **more, blamed=names)
+
+    def _fixed_at(self, size_id: str) -> float | None:
+        """What a size that cannot be had is held at by the user's own sizes and relations, or None when they do not fix it."""
+        size = self.sizes[size_id]
+        sketch = _copy(self.state())
+        sketch.sizes = [s for s in sketch.sizes if s.id != size_id]
+        problem = Problem(sketch, self.resolved, self.sides)
+        if problem.solve() is not None:
+            return None
+        _put(sketch, problem.solved_places())
+        try:
+            measured = equations.measure(size, equations.positions(sketch), self.lines, self.resolved)
+            as_it_is = dataclasses.replace(size, value=measured)
+            sketch.sizes.append(as_it_is)
+            sides = {**self.sides, size_id: _sides(sketch, self.resolved)[size_id]}
+            problem = Problem(sketch, self.resolved, sides)
+            others = [i for i in problem.items if i.id != size_id and not getattr(i, "inferred", False)]
+            return measured if size_id in find_implied(problem, [*others, as_it_is], {size_id}).whole else None
+        except equations.Collapsed:
+            return None
+
+    def _leave_out_implied(self, problem: Problem) -> list[str]:
+        """Takes out what the solved sketch says already, and refuses what the user added that it says. In this order, each against
+        the ones before it: the user's sizes, their relations, the relations a cursor added, and what this edit's own steps made. Of
+        each, the older first. Returns the inferred ones that went."""
+        if problem.freedom()[2]:
+            return []
+        by_step = {i for ids in self.made.values() for i in ids}
+
+        def rank(item: Item) -> tuple[int, bool]:
+            new = item.id in self.added
+            if item.id in by_step:
+                return (3, isinstance(item, Relation3D))
+            if isinstance(item, Size3D):
+                return (0, new)
+            return (4 if new else 2, False) if item.inferred else (1, new)
+
+        order = sorted(problem.items, key=rank)
+        can_go = {i.id for i in order if i.id in by_step or getattr(i, "inferred", False)}
+        found = find_implied(problem, order, can_go)
+        dropped = [r.id for r in self.relations.values() if r.id in found.whole and r.id not in by_step]
+        for item_id in found.whole:
+            self.relations.pop(item_id, None)
+            self.sizes.pop(item_id, None)
+        for relation_id, axes in found.axes.items():
+            self.relations[relation_id].axes = axes
+            if relation_id not in by_step:
+                self.warnings.append({"type": "relation_narrowed", "id": relation_id, "axes": axes})
+
+        asked = [i for i in order if i.id in self.added and i.id not in can_go]
+        if asked:
+            sketch = self.state()
+            problem = Problem(sketch, self.resolved, self.sides)
+            others = [i for i in problem.items if all(i.id != a.id for a in asked)]
+            whole = find_implied(problem, [*others, *asked], {i.id for i in asked}).whole
+            for item in asked:
+                if item.id in whole:
+                    more = {}
+                    if isinstance(item, Size3D):
+                        more["measured"] = equations.measure(item, equations.positions(sketch), self.lines, self.resolved)
+                    raise Sketch3DError("already_implied", index=self.step_of[item.id], **more)
+        return dropped

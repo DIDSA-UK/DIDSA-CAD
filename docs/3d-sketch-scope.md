@@ -67,6 +67,15 @@ The full rules, with the table of keys and buttons, are in the investigation, 4.
 
 "Where a line passes through the plane" needs no kind of its own: it is `on_line` plus `same`.
 
+**As built (brief A), where it says more than the agreed text or departs from it:**
+- **`middle` also takes three points** (the middle one first, no line). `split` needs it: nothing else keeps points evenly spaced on a sloping line. An app only has to show it.
+- **`split` does not cut the line.** The points lie on it, and it keeps its sizes and relations, so a chord stays one member.
+- **The user's own come before what the cursor added.** A size that an inferred relation already gives is accepted, and that relation goes (`dropped`) or loses the axes that are said twice (warning `relation_narrowed`). `already_implied` is for what the user's own things say.
+- **`pull`'s later copies are held by `mirror`,** so one size spaces them all. What `pull`, `mirror`, `split` and `box` add is not `inferred`.
+- **An angle** is measured from the corner two lines share, or else each from its `a` to its `b`.
+- **Deleting a line** also deletes an end that is left with one single relation and nothing else, or every deleted line would leave a loose dot.
+- **`to_plane` and a face that moves past the point:** the state cannot say which side it was on. Whoever solves after a change of the part gives the old plane too (`steps.solve`, `before`).
+
 | Size | Kind | |
 |---|---|---|
 | Length of a line | `length` | |

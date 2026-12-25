@@ -84,6 +84,10 @@ Real OCCT 8.0.1 and our patched py-slvs, in a cloud container, on bare shapes, n
 | A half portal mirrored about its driven middle | Two shared coordinates and one equation; half span 6000 to 7500 puts the far eaves at 15000 |
 | **An angle on long members, in mm** | **Right answer, but called over-defined from about 3 m up.** The solver judges by a fixed number, and an angle changes very little per mm on a long line. Solved in units of the frame's own size: right from 10 mm to 40 m |
 
+**The gate of 3D sketch brief A (25 Dec, `backend/app/sketch3d/`): passed.** Every kind of relation and size, in space, on a plane and with a line on an axis, at 10 mm, 1 m, 6 m and 40 m: with the two rules py-slvs says "solved" to all 252. In mm it calls 15 of the 63 over-defined at 40 m.
+It still says it of a right answer when a relation lies in a *sloping* plane (parallel lines on a sloping face), where no coordinate is shared. **So its code is not used.** The app has its own equations with exact derivatives: an answer counts when all of them hold to 1e-9 of the sketch's size,
+no line has lost its length, and no corner has turned over; what is implied and the freedoms are the rank of the same equations. **The other way round happens too:** a line running backwards along its slope is code 0 to py-slvs. The app's equations refuse it. No wrong answer was accepted, in the tests or in several minutes of random sketches and steps checked by formulas of their own.
+
 **The last one is in the app today:** a 2D sketch with two 6 m lines and an angle between them comes back "not converged" (`solve_sketch`, code 5; 3 m is fine). Listed in the roadmap.
 
 ### 3.3 The joints
