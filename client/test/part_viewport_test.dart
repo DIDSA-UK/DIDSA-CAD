@@ -5,7 +5,9 @@ import 'package:vector_math/vector_math.dart' as vm;
 import 'package:didsa_cad_client/api/document_api_client.dart';
 import 'gpu_ready.dart';
 import 'package:didsa_cad_client/viewport3d/assembly_hover_link.dart';
+import 'package:didsa_cad_client/viewport3d/mesh_geometry.dart' show boundsOfMesh;
 import 'package:didsa_cad_client/viewport3d/part_viewport.dart';
+import 'package:didsa_cad_client/viewport3d/sketch_geometry_3d.dart' show SketchGeometry3D;
 import 'package:didsa_cad_client/viewport3d/render_mode.dart';
 import 'package:didsa_cad_client/viewport3d/selection_hit_test.dart';
 
@@ -294,6 +296,42 @@ void main() {
       expect(targetAfterSecondUpdate.z, targetAfterFirstFrame.z);
     },
   );
+
+  testWidgets('a 3D sketch beside the body is part of what Fit shows, and does not move the view after an edit that moved nothing', (tester) async {
+    final key = GlobalKey<PartViewportState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PartViewport(
+          key: key,
+          bodies: [BodyMeshDto(bodyId: 'body-1', source: 'computed', mesh: _boxMesh)],
+          sketchGeometries: {
+            's': SketchGeometry3D(
+              lineSegments: [(vm.Vector3.zero(), vm.Vector3(2000, 0, 0))],
+              lineIds: const ['l'],
+              // The origin is not one of its points.
+              points: [vm.Vector3(2000, 0, 0)],
+              pointIds: const ['b'],
+              circlePolygons: const [],
+              circleIds: const [],
+            ),
+          },
+          framedSketchIds: const {'s'},
+          selectedPlane: null,
+          onPlaneTap: (_) {},
+          onBackgroundTap: () {},
+        ),
+      ),
+    );
+    await tester.pump();
+    final framed = key.currentState!.debugFramingBounds!;
+    for (final end in [vm.Vector3.zero(), vm.Vector3(2000, 0, 0), vm.Vector3(5, 5, 0)]) {
+      expect(framed.center.distanceTo(end), lessThanOrEqualTo(framed.boundingSphereRadius + 1e-3));
+    }
+    key.currentState!.debugMarkFramedAt(boundsOfMesh(_boxMesh)!.center);
+    final was = key.currentState!.debugCameraTarget.clone();
+    key.currentState!.reframeCameraIfStillFollowing();
+    expect(key.currentState!.debugCameraTarget.distanceTo(was), lessThan(1e-6));
+  });
 
   testWidgets(
     'bug fix (bug report: "when orbiting a part, it sometimes orbits about the wrong point"): '

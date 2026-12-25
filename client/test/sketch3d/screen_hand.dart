@@ -1,0 +1,174 @@
+import 'package:didsa_cad_client/api/sketch_3d_api.dart';
+import 'package:didsa_cad_client/sketch3d/drawing.dart';
+import 'package:didsa_cad_client/sketch3d/sketch_3d_screen.dart';
+import 'package:didsa_cad_client/sketch3d/sketch_3d_session.dart';
+import 'package:didsa_cad_client/viewport3d/part_viewport.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_scene/scene.dart' show Scene;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:vector_math/vector_math_64.dart';
+
+const Size phoneSize = Size(390, 780);
+const Size deskSize = Size(1280, 800);
+
+/// For `setUpAll`. The answer is kept for the whole test file, so it must not come on the clock of its first test.
+Future<void> findThereIsNoGpu() => Scene.initializeStaticResources().then((_) {}, onError: (_) {});
+
+/// A user at the real [Sketch3DScreen]: real fingers, mouse and keys on the real viewport, which has no 3D scene in a test.
+class ScreenHand {
+  ScreenHand(this.tester);
+
+  final WidgetTester tester;
+
+  /// Time for what does not follow the test's clock: a real server, and the viewport finding out that there is no GPU.
+  Future<void> really() async {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+    await tester.pump(const Duration(milliseconds: 1));
+  }
+
+  Sketch3DScreenState get screen => tester.state(find.byType(Sketch3DScreen));
+  Sketch3DSession get session => screen.session;
+  Drawing get drawing => session.drawing;
+
+  /// How the screen was left.
+  Sketch3DLeft? left;
+
+  Future<void> open(Sketch3DApi api, String partId, Sketch3DAnswer opened, {Size size = phoneSize, String Function()? newId, bool snap = true, bool infer = true}) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = size;
+    addTearDown(tester.view.reset);
+    left = null;
+    await tester.pumpWidget(MaterialApp(
+      key: UniqueKey(),
+      home: Builder(
+        builder: (context) => TextButton(
+          onPressed: () async => left = await Navigator.of(context).push(MaterialPageRoute<Sketch3DLeft>(
+              builder: (_) => Sketch3DScreen(api: api, partId: partId, opened: opened, newId: newId, snap: snap, infer: infer))),
+          child: const Text('open'),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('open'));
+    await ready();
+  }
+
+  /// The screen is open and its view is there.
+  Future<void> ready() async {
+    await settle();
+    for (var i = 0; i < 1000 && session.view == null; i++) {
+      await really();
+    }
+    await settle();
+  }
+
+  /// The view has stopped moving.
+  Future<void> settle() async {
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  /// The server has answered everything.
+  Future<void> answered() async {
+    for (var i = 0; i < 400 && !session.isSettled; i++) {
+      await really();
+    }
+    expect(session.isSettled, isTrue, reason: 'the server never answered');
+    await settle();
+  }
+
+  /// The screen has gone.
+  Future<void> isLeft() async {
+    for (var i = 0; i < 400 && left == null; i++) {
+      await really();
+    }
+    await tester.pumpAndSettle();
+  }
+
+  Offset get _corner => tester.getTopLeft(find.byType(PartViewport));
+  Offset at(Vector3 p) {
+    final s = session.view!.toScreen(p)!;
+    return _corner + Offset(s.x, s.y);
+  }
+
+  Offset get cursor => _corner + Offset(session.pointer!.at.x, session.pointer!.at.y);
+
+  /// A finger from the middle of the view that moves until the cursor is at [p], as a user watching it does.
+  Future<void> swipeTo(Vector3 p, {int bites = 4}) async {
+    final finger = await tester.startGesture(tester.getCenter(find.byType(PartViewport)));
+    for (var i = bites; i > 0; i--) {
+      // The cursor goes slower than the finger.
+      await finger.moveBy((at(p) - cursor) / 0.6 / i.toDouble());
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await finger.up();
+    await tester.pump();
+  }
+
+  /// A swipe by [pixels] of the cursor the way [direction] looks.
+  Future<void> towards(Vector3 direction, [double pixels = 60]) async {
+    final from = drawing.cursorPlace, way = at(from + direction.normalized() * 100) - at(from);
+    final finger = await tester.startGesture(tester.getCenter(find.byType(PartViewport)));
+    for (var i = 0; i < 4; i++) {
+      await finger.moveBy(way / way.distance * pixels / 0.6 / 4);
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await finger.up();
+    await tester.pump();
+  }
+
+  /// A tap anywhere in the view.
+  Future<void> tap() async {
+    await tester.tapAt(tester.getCenter(find.byType(PartViewport)) + const Offset(20, 60));
+    await settle();
+  }
+
+  Future<void> press(String key) async {
+    await tester.tap(find.byKey(ValueKey('sketch3d-$key')));
+    await settle();
+  }
+
+  /// On the pad.
+  Future<void> type(String digits) async {
+    for (final k in digits.split('')) {
+      await tester.tap(find.byKey(ValueKey('sketch3d-key-$k')));
+      await tester.pump();
+    }
+    await settle();
+  }
+
+  TestGesture? _mouse;
+
+  Future<void> mouseTo(Vector3 p) async {
+    final mouse = _mouse ??= await () async {
+      final m = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await m.addPointer(location: _corner + const Offset(30, 100));
+      return m;
+    }();
+    await mouse.moveTo(at(p) + const Offset(9, -9));
+    await mouse.moveTo(at(p));
+    await tester.pump();
+  }
+
+  Future<void> click() async {
+    final where = cursor;
+    await _mouse!.down(where);
+    await _mouse!.up();
+    await settle();
+  }
+
+  Future<void> strike(LogicalKeyboardKey key, {String? character}) async {
+    await tester.sendKeyEvent(key, character: character);
+    await settle();
+  }
+
+  String _text(String key) {
+    final found = find.byKey(ValueKey('sketch3d-$key'));
+    return found.evaluate().isEmpty ? '' : (tester.widget(found) as Text).data!;
+  }
+
+  String get says => _text('says');
+  String get keeps => _text('keeps');
+}

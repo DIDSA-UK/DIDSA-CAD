@@ -106,6 +106,15 @@ The full rules, with the table of keys and buttons, are in the investigation, 4.
 - **Loops:** `depends_on_this_feature` with `index` from `edit`, with `feature_id` from `PUT state` and from the update of another feature. Sweep, and an Extrude with an end or a direction, keep their own errors, with that as `reason`.
 - **A deleted line or point** is in the later feature's `reference_reasons` as `line_missing` or `point_missing`; the feature is left out. A `PointRef` takes any point and `origin`; an `AxisRef` a line. The X axis of a 2D sketch does not take one, and a plane "square to a 3D line at its end" does not exist yet.
 
+**As built (brief D), where it says more than the brief or departs from it:**
+- **The space cursor's place is kept by `DrawingPointer`,** not by the viewport: the viewport hands out swipes, mouse places and its camera. Its view is without perspective while a 3D sketch is open.
+- **The sketch is painted over the 3D scene,** so a line behind a body is still seen.
+- **A new sketch is on the server from the start.** Cancel, or closing with nothing drawn, deletes it.
+- **Fit and Reset in the part view count 3D sketches** (not 2D ones), and the view is fitted after closing when some of the sketch is out of sight.
+- **Undo goes to the server as `PUT state`,** and Redo waits until the server has answered. When a call got lost, the whole sketch is sent before the next edit; closing says so if that fails too.
+- **Select is only a start:** a line shows its length and can be deleted. The words leave out Pull and Mirror until E turns `Drawing.offersCopies` on.
+- **Not done, now in brief E:** the drawing plane on any plane or flat face, and catching the part's corners and edges. A bend made elsewhere is drawn as a sharp corner. No tool takes a 3D line from the view yet: it says so. The filter `:sketches` still means 2D sketches in both apps (`docs/assembly-tree/spec.md`).
+
 ## 6. What could go wrong
 
 | Risk | Answer |

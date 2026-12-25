@@ -22,6 +22,9 @@ import 'edge_batching.dart';
 import 'mesh_geometry.dart';
 import 'mate_pick_point.dart';
 import 'controls_preferences.dart';
+import 'camera_sketch_view.dart';
+import 'space_cursor.dart';
+import '../sketch3d/view_fit.dart' show ViewFit;
 import 'box_select.dart';
 import 'view_cube.dart' show ViewCubeBasis, normalToUp, viewCubeEyeAndUp;
 import 'mouse_navigation.dart';
@@ -286,6 +289,9 @@ class PartViewport extends StatefulWidget {
   /// instance triggers a full GPU geometry rebuild of every entry.
   final Map<String, SketchGeometry3D> sketchGeometries;
 
+  /// Which of [sketchGeometries] Fit and Reset show whole, as they do bodies: the 3D sketches, which are often all there is of a frame.
+  final Set<String> framedSketchIds;
+
   /// Bug fix (on-device feedback: "when editing a sketch, the entities in
   /// that sketch should be visible, selectable... it shouldn't be obscured
   /// or restricted by bodies, faces which should remain visual and active
@@ -400,6 +406,11 @@ class PartViewport extends StatefulWidget {
   /// pattern P10/P12 already established. Requires [sketchPlaneBasis] to be
   /// non-null to resolve to anything (see [_recomputeDrawCursor]).
   final bool drawCursorMode;
+
+  /// The 3D sketcher's cursor, which moves in free space and not on [sketchPlaneBasis]. Set, it has every finger and the left mouse button,
+  /// ahead of [selectionMode] and [drawCursorMode]; two fingers, the wheel and the middle button move the view as always. It also works, without
+  /// the scene behind it, where the device can not draw in 3D.
+  final SpaceCursor? spaceCursor;
 
   /// P16/P17: fired with the resolved sketch-plane world point every time
   /// the draw cursor moves while [drawCursorMode] is true (not just on
@@ -1154,6 +1165,7 @@ class PartViewport extends StatefulWidget {
     required this.onPlaneTap,
     required this.onBackgroundTap,
     this.sketchGeometries = const {},
+    this.framedSketchIds = const {},
     this.activeSketchFeatureId = '',
     this.patternMirrorGhostSegments = const {},
     this.patternMirrorSketchFeatureId = '',
@@ -1165,6 +1177,7 @@ class PartViewport extends StatefulWidget {
     this.sketchPlaneBasis,
     this.onSketchPlaneTap,
     this.drawCursorMode = false,
+    this.spaceCursor,
     this.onDrawCursorMoved,
     this.onDrawCursorCommit,
     this.drawCursorHoverColor,
@@ -1416,6 +1429,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     _camera.setTarget(target);
     _hasFramedCamera = true;
     _lastAutoFramedTarget = target;
+    _lastAutoFramedGeometry = target;
   }
 
   /// On-device feedback: "after selecting axis for revolve, 3d viewport
@@ -1445,6 +1459,9 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// without also fighting a deliberate user pan - see that method's own doc
   /// comment.
   vm.Vector3? _lastAutoFramedTarget;
+
+  /// Where the middle of the bodies was then ([_followedBounds]). It is not always [_lastAutoFramedTarget]: Fit also shows the 3D sketches.
+  vm.Vector3? _lastAutoFramedGeometry;
 
   /// World-space distance (relative to the current scene radius) below
   /// which [reframeCameraIfStillFollowing] treats [_camera.target] as "the
@@ -1796,6 +1813,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
 
   /// One orbit step of [dx] / [dy] pixels: about the rotation pivot when one is set, else about the view target.
   void _orbitBy(double dx, double dy) {
+    _stopFit();
     _noteViewMoving();
     final pivot = _touchPivot;
     if (pivot != null) {
@@ -2238,6 +2256,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     _selectOtherHoldTimer?.cancel();
     _hoverPauseTimer?.cancel();
     _cursorMoves.dispose();
+    _stopFit();
     super.dispose();
   }
 
@@ -2972,6 +2991,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       _camera.setTarget(target);
       _hasFramedCamera = true;
       _lastAutoFramedTarget = target;
+      _lastAutoFramedGeometry = target;
     }
     // Near/far clip and min/max zoom bounds still track the current
     // geometry on every update (a body that's grown significantly must not
@@ -3049,6 +3069,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         _camera.setTarget(assemblyBounds.center);
         _hasFramedCamera = true;
         _lastAutoFramedTarget = assemblyBounds.center;
+        _lastAutoFramedGeometry = assemblyBounds.center;
       }
     }
     if (widget.assemblyInstances.isEmpty) return;
@@ -3426,7 +3447,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     // The sketch grid's corners count as sketch content: the camera's depth
     // range is fitted to these bounds, and the grid must not be clipped.
     final sketchPoints = [
-      ...widget.sketchGeometries.values.expand((geometry) => geometry.points),
+      ...widget.sketchGeometries.values.expand(_pointsAndEnds),
       ..._sketchGridCorners(),
     ];
     final sketchBounds = boundsOfPoints(sketchPoints);
@@ -3434,16 +3455,21 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     final bodyRadius = bodyBounds?.boundingSphereRadius ?? 0;
     final sketchRadius = sketchBounds?.boundingSphereRadius ?? 0;
     final assemblyRadius = assemblyBounds?.boundingSphereRadius ?? 0;
-    final radius = math.max(bodyRadius, math.max(sketchRadius, assemblyRadius));
+    var radius = math.max(bodyRadius, math.max(sketchRadius, assemblyRadius));
     // Center paired with whichever bound actually contributed [radius] above
     // - see [OrbitCamera.setZoomBoundsForRadius]'s own doc comment for why
     // this (not [OrbitCamera.target]) drives near-clip against the real
     // geometry's own extent.
-    final center = radius <= 0
+    var center = radius <= 0
         ? null
         : (radius == assemblyRadius
             ? assemblyBounds!.center
             : (bodyRadius >= sketchRadius ? bodyBounds!.center : sketchBounds!.center));
+    if (_spaceBounds case final space?) {
+      final all = center == null ? space : _enclosingBounds(MeshBounds(center: center, boundingSphereRadius: radius), space)!;
+      radius = all.boundingSphereRadius;
+      center = all.center;
+    }
     _camera.setZoomBoundsForRadius(radius, center: center);
     // The orbit sphere must clear the scene or the camera sits inside a long part - see
     // [OrbitCamera.keepOrbitOutsideScene] (the visible window at the target is preserved).
@@ -4583,6 +4609,52 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// everything without turning the view.
   void zoomToFit() => setState(() => _doRecentre(keepOrientation: true));
 
+  AnimationController? _fitting;
+
+  /// What the 3D sketch reaches to, for the zoom and depth range: its lines are painted over the scene and are not in it.
+  MeshBounds? _spaceBounds;
+
+  /// [byHand]: because the user moves or zooms the view, not because it is going somewhere else or turning.
+  void _stopFit({bool byHand = false}) {
+    _fitting?.dispose();
+    _fitting = null;
+    if (byHand) widget.spaceCursor?.viewMovedByHand();
+  }
+
+  /// Takes the view to [to] without turning it (`DrawingPointer.fit` says where). The user moving the view, or a next fit, takes over.
+  void animateToFit(ViewFit to, {Duration duration = const Duration(milliseconds: 300)}) {
+    _stopFit();
+    if (_viewportSize.isEmpty) return;
+    _hasFramedCamera = true;
+    final from = CameraSketchView(_camera, _viewportSize), middle = vm.Vector3(to.middle.x, to.middle.y, to.middle.z);
+    final reach = to.mmPerPixel * math.max(_viewportSize.width, _viewportSize.height) / 2;
+    _spaceBounds = _enclosingBounds(_spaceBounds, MeshBounds(center: middle, boundingSphereRadius: reach));
+    void show(double share) {
+      final now = to.from(from, share);
+      _camera.lookAtMiddle(vm.Vector3(now.middle.x, now.middle.y, now.middle.z), now.mmPerPixel, _viewportSize.height);
+    }
+
+    if (duration == Duration.zero) {
+      setState(() {
+        _syncZoomBounds(boundsOfBodies(widget.bodies));
+        show(1);
+        _resyncCameraDependentOverlays();
+      });
+      return;
+    }
+    _syncZoomBounds(boundsOfBodies(widget.bodies));
+    final fitting = _fitting = AnimationController(vsync: this, duration: duration);
+    fitting.addListener(() {
+      _noteViewMoving();
+      setState(() => show(Curves.easeInOut.transform(fitting.value)));
+    });
+    fitting.forward().then((_) {
+      if (_fitting != fitting) return;
+      _stopFit();
+      if (mounted) setState(_resyncCameraDependentOverlays);
+    });
+  }
+
   /// Desktop input D5: the last place a pointer was over this viewport
   /// (local), so the view cube can open under the cursor. Null until one
   /// has been seen.
@@ -5272,6 +5344,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// The lens zoom shared by the wheel and a Shift+middle drag: a
   /// [scaleFactor] above 1 zooms out, anchored on [screenPoint].
   void _zoomCameraToward(double scaleFactor, Offset screenPoint) {
+    _stopFit(byHand: true);
     _noteViewMoving();
     if (_camera.isPerspective) {
       _camera.zoomFovTowardScreenPoint(scaleFactor, screenPoint, _viewportSize);
@@ -5302,6 +5375,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// distance-based dolly that (in orthographic mode) no longer does
   /// anything visible at all.
   void _applyPinchPan(Map<int, Offset> before, Map<int, Offset> after) {
+    _stopFit(byHand: true);
     final beforeCentroid = _centroidOf(before.values);
     final afterCentroid = _centroidOf(after.values);
     final beforeSpread = _averageSpread(before.values, beforeCentroid);
@@ -5363,7 +5437,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       // Desktop input D2: a middle double-click fits the view (the Reset
       // view button) and starts no drag.
       if (middleDoubleClick) {
-        zoomToFit();
+        widget.spaceCursor == null ? zoomToFit() : widget.spaceCursor!.fitAsked();
         return;
       }
       _mouseNavPointer = event.pointer;
@@ -5372,6 +5446,16 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       _mouseNavIsMiddle = event.buttons == kMiddleMouseButton;
       _mouseNavTravel = 0;
       _orbitPivot = event.buttons & kMiddleMouseButton != 0 ? _orbitPivotAt(event.localPosition) : null;
+      return;
+    }
+    if (_activeSpaceCursor case final space?) {
+      _drawCursorGestureTravel = 0;
+      _handlePointerDown(event);
+      if (event.kind == PointerDeviceKind.mouse) {
+        space.mouseAt(event.localPosition.dx, event.localPosition.dy);
+      } else if (_activeTouches.length == 1) {
+        space.fingerDown();
+      }
       return;
     }
     // Sectioning Tool: a gizmo-handle grab takes top priority over every
@@ -5469,6 +5553,12 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     _handlePointerDown(event);
   }
 
+  /// [PartViewport.spaceCursor] when it has the pointer: null also while it leaves turning the view to this widget.
+  SpaceCursor? get _activeSpaceCursor {
+    final space = widget.spaceCursor;
+    return space == null || space.turns ? null : space;
+  }
+
   void _onPointerMove(PointerMoveEvent event) {
     InputDebug.note('move', event, navPointer: _mouseNavPointer);
     if (event.pointer == _mouseNavPointer) {
@@ -5476,6 +5566,23 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       return;
     }
     _noteDeviceKind(event.kind);
+    if (_activeSpaceCursor case final space?) {
+      _drawCursorGestureTravel += event.delta.distance;
+      if (event.kind == PointerDeviceKind.mouse) {
+        space.mouseAt(event.localPosition.dx, event.localPosition.dy);
+      } else if (_activeTouches.length < 2) {
+        // Where a second finger's pinch starts from.
+        _activeTouches[event.pointer] = event.localPosition;
+        final by = event.delta * _cursorDragSensitivity;
+        space.swiped(by.dx, by.dy);
+      } else {
+        _hadMultiTouch = true;
+        final before = Map<int, Offset>.from(_activeTouches);
+        _activeTouches[event.pointer] = event.localPosition;
+        _applyPinchPan(before, _activeTouches);
+      }
+      return;
+    }
     // Bug fix: only the pointer that started this drag continues it - see
     // [_sectionDragPointerId]'s own doc comment. Any other pointer's move
     // falls through to the normal handling below, which keeps
@@ -5590,6 +5697,16 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     InputDebug.note(event is PointerCancelEvent ? 'cancel' : 'up', event, navPointer: _mouseNavPointer);
     if (event.pointer == _mouseNavPointer) {
       _endMouseNavigation(event);
+      return;
+    }
+    if (_activeSpaceCursor case final space?) {
+      final wasTap = event is PointerUpEvent && !_hadMultiTouch && _drawCursorGestureTravel < _tapTravelThreshold;
+      if (event.kind != PointerDeviceKind.mouse) {
+        _activeTouches.remove(event.pointer);
+        if (_activeTouches.isEmpty) _hadMultiTouch = false;
+      }
+      if (wasTap) space.tapped();
+      setState(_resyncCameraDependentOverlays);
       return;
     }
     // Bug fix: only the pointer that started this drag can end it - see
@@ -5733,6 +5850,10 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     InputDebug.note('hover', event, navPointer: _mouseNavPointer);
     _lastPointerLocal = event.localPosition;
     _noteDeviceKind(event.kind);
+    if (widget.spaceCursor != null) {
+      _activeSpaceCursor?.mouseAt(event.localPosition.dx, event.localPosition.dy);
+      return;
+    }
     if (widget.selectionMode) {
       _handleSelectionPointerHover(event.localPosition);
       return;
@@ -5763,6 +5884,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     if (action == null) return;
     setState(() {
       _mouseNavAction = action;
+      _stopFit(byHand: action == MouseNavAction.pan);
       switch (action) {
         case MouseNavAction.orbit:
           // Desktop input D5: the Controls setting scales a mouse orbit's speed.
@@ -5808,6 +5930,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       }
     }
     if (isMiddleClick) widget.onMouseMiddleClick?.call();
+    _activeSpaceCursor?.mouseAt(event.localPosition.dx, event.localPosition.dy);
     if (widget.selectionMode) {
       _handleSelectionPointerHover(event.localPosition);
     } else if (widget.drawCursorMode) {
@@ -5823,7 +5946,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     final navAction = _mouseNavAction;
     if (navAction != null) return mouseNavCursor(navAction);
     if (_sectionDragHandle != null || _componentGizmoDragHandle != null) return SystemMouseCursors.grabbing;
-    if (widget.drawCursorMode && !widget.suppressDrawCursor) return SystemMouseCursors.precise;
+    if (_activeSpaceCursor != null || widget.drawCursorMode && !widget.suppressDrawCursor) return SystemMouseCursors.precise;
     return SystemMouseCursors.basic;
   }
 
@@ -7030,6 +7153,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// double-click): the same framing, looking the way the view already
   /// looks, as SOLIDWORKS does - only Reset view turns back to isometric.
   void _doRecentre({bool keepOrientation = false}) {
+    _stopFit();
     // Never lower a far clip that is already in force (the View-menu override, or an earlier auto-fit): Reset view
     // may only raise it when the framed geometry needs more.
     final previousFarClip = widget.farClip ?? _camera.farClip;
@@ -7063,7 +7187,10 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     final radius = bounds.boundingSphereRadius;
     final center = bounds.center;
     _camera.setTarget(center);
+    // Also when there is only a 3D sketch yet: the first body must not take the view off it.
+    _hasFramedCamera = true;
     _lastAutoFramedTarget = center;
+    _lastAutoFramedGeometry = _followedBounds()?.center;
     _camera.nearClip = kDefaultNearClip;
     // On-device feedback: "Reset view" alone left the camera at a fixed
     // distance tuned only for the reference planes' own size, too close to
@@ -7086,12 +7213,38 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// [PartViewport.focusWorldTransformMatrix]), so its bounds are moved to where it is drawn before being combined.
   MeshBounds? _framingBounds() {
     final bodies = boundsOfBodies(widget.bodies);
-    if (!widget.soloFocus) return _enclosingBounds(bodies, _assemblyInstanceBounds(forFraming: true));
     final focus = widget.focusWorldTransformMatrix;
+    final sketches = boundsOfPoints([for (final id in widget.framedSketchIds) ..._sketchPointsInWorld(id)]);
+    if (!widget.soloFocus) return _enclosingBounds(_enclosingBounds(bodies, _assemblyInstanceBounds(forFraming: true)), sketches);
     final placed = bodies == null || focus == null
         ? bodies
         : MeshBounds(center: focus.transformed3(bodies.center), boundingSphereRadius: bodies.boundingSphereRadius);
-    return _enclosingBounds(placed, _assemblyInstanceBounds(forFraming: true));
+    return _enclosingBounds(_enclosingBounds(placed, _assemblyInstanceBounds(forFraming: true)), sketches);
+  }
+
+  /// The ends of the lines too: a line of a 3D sketch can begin at the origin, which is not one of its points.
+  static Iterable<vm.Vector3> _pointsAndEnds(SketchGeometry3D sketch) =>
+      sketch.points.followedBy(sketch.lineSegments.expand((l) => [l.$1, l.$2]));
+
+  Iterable<vm.Vector3> _sketchPointsInWorld(String id) {
+    final sketch = widget.sketchGeometries[id], focus = widget.focusWorldTransformMatrix;
+    if (sketch == null) return const [];
+    final points = _pointsAndEnds(sketch);
+    return focus == null ? points : points.map((p) => focus.transformed3(p));
+  }
+
+  /// What Fit shows. A test has no GPU, and so no view to fit.
+  @visibleForTesting
+  MeshBounds? get debugFramingBounds => _framingBounds();
+
+  /// Fits the view, not turned, unless all of the sketch [id] is in sight already.
+  void showSketch(String id) {
+    if (_viewportSize.isEmpty) return;
+    final camera = _camera.cameraFor(_viewportSize), screen = Offset.zero & _viewportSize;
+    for (final p in _sketchPointsInWorld(id)) {
+      final at = worldToScreen(camera, _viewportSize, p);
+      if (at == null || !screen.contains(at)) return zoomToFit();
+    }
   }
 
   /// The smallest sphere enclosing both bounds - [_doRecentre] used to take whichever of the body/assembly spheres
@@ -7140,20 +7293,31 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     if (!_hasFramedCamera) return;
     final lastAutoFramed = _lastAutoFramedTarget;
     if (lastAutoFramed == null) return;
-    final bodyBounds = boundsOfBodies(widget.bodies);
-    final assemblyBounds = _assemblyInstanceBounds(forFraming: true);
-    final bodyRadius = bodyBounds?.boundingSphereRadius ?? 0;
-    final assemblyRadius = assemblyBounds?.boundingSphereRadius ?? 0;
-    final radius = math.max(bodyRadius, assemblyRadius);
-    if (radius <= 0) return;
-    final center = assemblyRadius > bodyRadius ? assemblyBounds!.center : bodyBounds!.center;
-    final epsilon = math.max(radius, 1.0) * _autoFrameFollowRelativeEpsilon;
+    final bounds = _followedBounds();
+    if (bounds == null) return;
+    final center = bounds.center, was = _lastAutoFramedGeometry;
+    // The first body in a view that was framed for something else.
+    if (was == null) {
+      _lastAutoFramedGeometry = center;
+      return;
+    }
+    final epsilon = math.max(bounds.boundingSphereRadius, 1.0) * _autoFrameFollowRelativeEpsilon;
     if ((_camera.target - lastAutoFramed).length > epsilon) return; // user has panned away - never fight that
-    if ((center - lastAutoFramed).length <= epsilon) return; // geometry centre hasn't moved meaningfully
+    if ((center - was).length <= epsilon) return; // geometry centre hasn't moved meaningfully
     setState(() {
-      _camera.setTarget(center);
-      _lastAutoFramedTarget = center;
+      final target = lastAutoFramed + (center - was);
+      _camera.setTarget(target);
+      _lastAutoFramedTarget = target;
+      _lastAutoFramedGeometry = center;
     });
+  }
+
+  /// The bodies, or the placed components when those are larger.
+  MeshBounds? _followedBounds() {
+    final bodies = boundsOfBodies(widget.bodies), placed = _assemblyInstanceBounds(forFraming: true);
+    final bodyRadius = bodies?.boundingSphereRadius ?? 0, placedRadius = placed?.boundingSphereRadius ?? 0;
+    if (math.max(bodyRadius, placedRadius) <= 0) return null;
+    return placedRadius > bodyRadius ? placed : bodies;
   }
 
   // -----------------------------------------------------------------------
@@ -8226,9 +8390,9 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
       );
     }
     final gpuUnavailable = _gpuUnavailable;
-    if (gpuUnavailable != null) return gpuUnavailableMessage(context, gpuUnavailable);
+    if (gpuUnavailable != null && widget.spaceCursor == null) return gpuUnavailableMessage(context, gpuUnavailable);
     final scene = _scene;
-    if (scene == null) {
+    if (scene == null && gpuUnavailable == null) {
       return const Center(child: CircularProgressIndicator());
     }
     // Clipped to the viewport's own box: the overlay painters (dimensions, constraint glyphs) draw wherever the camera projects
@@ -8253,6 +8417,8 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
         // The rotation pivot's marker: null when none is set or it is behind the camera.
         final pivotMarkerScreen =
             _touchPivot == null ? null : worldToScreen(_camera.cameraFor(size), size, _touchPivot!);
+        final space = widget.spaceCursor;
+        if (space != null) space.viewChanged(CameraSketchView(_camera, size));
         return Stack(
           children: [
             // On-device feedback ("put it behind the cursor, dynamic
@@ -8305,6 +8471,8 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
                 if (mounted) _reportHoverOccurrence();
               },
               child: Listener(
+                // Also where nothing is painted: see [PartViewport.spaceCursor].
+                behavior: HitTestBehavior.opaque,
                 onPointerDown: _onPointerDown,
                 onPointerMove: _onPointerMove,
                 onPointerUp: _onPointerEnd,
@@ -8313,7 +8481,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
                 onPointerSignal: _onPointerSignal,
                 child: CustomPaint(
                   size: size,
-                  painter: _ScenePainter(
+                  painter: scene == null ? null : _ScenePainter(
                     scene: scene,
                     camera: _camera,
                     size: size,
@@ -8481,6 +8649,15 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
                 if (anchor == null) return const SizedBox.shrink();
                 return widget.activeConstraintOverlayItemBuilder!(anchor);
               }),
+            if (space != null)
+              IgnorePointer(
+                child: RepaintBoundary(
+                  child: ListenableBuilder(
+                    listenable: space.changes,
+                    builder: (context, _) => CustomPaint(size: size, painter: space.painter),
+                  ),
+                ),
+              ),
             // Desktop input D1: not for a mouse - the system cursor is
             // already there, and the hover pre-highlight shows what's under
             // it (see [_lastPointerKind]).

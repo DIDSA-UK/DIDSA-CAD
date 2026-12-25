@@ -42,6 +42,8 @@ enum FeaturePickerAction {
   // in the same family, not with "Reference" (Plane) or "Surfacing".
   helix,
   intersectionCurve,
+  // Points and lines anywhere in space (`docs/3d-sketch-scope.md`), only when the server lists `sketch_3d`.
+  sketch3D,
   // A Spring (a compression spring as one Body, from its numbers) - next to Helix, its nearest
   // relative; `part_screen.dart`'s `_startSpring` opens [SpringPanel].
   spring,
@@ -106,7 +108,9 @@ enum FeaturePickerAction {
 /// across 3 sections). The two-column area gets a bounded height (a fraction
 /// of the screen) so each column's
 /// own [SingleChildScrollView] has something concrete to scroll within.
-Future<FeaturePickerAction?> showFeaturePickerSheet(BuildContext context) {
+///
+/// [offered]: whether the server lists a feature; an entry that [FeatureEntrySpec.needs] one it does not list is left out.
+Future<FeaturePickerAction?> showFeaturePickerSheet(BuildContext context, {bool Function(String feature)? offered}) {
   return showAdaptiveSheet<FeaturePickerAction>(
     context: context,
     // C3: added a sixth entry (Plane) - scroll-controlled so this sheet can
@@ -125,7 +129,7 @@ Future<FeaturePickerAction?> showFeaturePickerSheet(BuildContext context) {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  for (final group in groups) _FeatureSection(group: group),
+                  for (final group in groups) _FeatureSection(group: group, offered: offered ?? (_) => false),
                   const SizedBox(height: 8),
                 ],
               ),
@@ -158,11 +162,14 @@ Future<FeaturePickerAction?> showFeaturePickerSheet(BuildContext context) {
 
 /// One feature the picker (and the phone Start menu's Features tab) offers.
 class FeatureEntrySpec {
-  const FeatureEntrySpec(this.label, this.icon, this.action);
+  const FeatureEntrySpec(this.label, this.icon, this.action, {this.needs});
 
   final String label;
   final String icon;
   final FeaturePickerAction action;
+
+  /// What the server must list for this to be offered, or null.
+  final String? needs;
 }
 
 /// A titled run of [FeatureEntrySpec]s.
@@ -171,6 +178,10 @@ class FeatureGroupSpec {
 
   final String title;
   final List<FeatureEntrySpec> entries;
+
+  /// The [entries] a server that lists what [offered] says yes to can do.
+  List<FeatureEntrySpec> entriesOn(bool Function(String feature) offered) =>
+      [for (final e in entries) if (e.needs == null || offered(e.needs!)) e];
 }
 
 /// How many of [kFeatureGroups] the picker puts in its left column (the rest go right).
@@ -188,6 +199,7 @@ const int kFeaturePickerLeftColumnGroups = 5;
 ///   both the header and the row).
 const List<FeatureGroupSpec> kFeatureGroups = [
   FeatureGroupSpec('Sketch-based', [
+    FeatureEntrySpec('3D Sketch', 'assets/icons/feature/feature_sketch_3d.svg', FeaturePickerAction.sketch3D, needs: 'sketch_3d'),
     FeatureEntrySpec('Extrude', 'assets/icons/feature/feature_extrude.svg', FeaturePickerAction.extrude),
     FeatureEntrySpec('Revolve', 'assets/icons/feature/feature_revolve.svg', FeaturePickerAction.revolve),
     FeatureEntrySpec('Sweep', 'assets/icons/feature/feature_sweep.svg', FeaturePickerAction.sweep),
@@ -245,8 +257,9 @@ const List<FeatureGroupSpec> kFeatureGroups = [
 /// sheet showed more rows than fit most viewports at once.
 class _FeatureSection extends StatelessWidget {
   final FeatureGroupSpec group;
+  final bool Function(String feature) offered;
 
-  const _FeatureSection({required this.group});
+  const _FeatureSection({required this.group, required this.offered});
 
   @override
   Widget build(BuildContext context) {
@@ -261,7 +274,7 @@ class _FeatureSection extends StatelessWidget {
         style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
       ),
       children: [
-        for (final entry in group.entries)
+        for (final entry in group.entriesOn(offered))
           ListTile(
             leading: SvgIcon(entry.icon),
             title: Text(entry.label),
