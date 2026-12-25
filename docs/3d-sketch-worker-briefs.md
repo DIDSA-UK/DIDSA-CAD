@@ -75,10 +75,12 @@ sizes:     [{id, kind, points: [], lines: [], axis: "", plane: "", part: null, v
 | Size `kind` | Takes | `value` |
 |---|---|---|
 | `length` | 1 line | mm, more than 0 |
-| `along` | 2 points, `axis` | mm, 0 or more; which side is taken from where the points are |
-| `slope` | 1 line, `plane`: `front`, `right`, `top`, `a` as its start | degrees from level, 0 to 90 (on `top`, from X); the quarter is taken from where the line is |
+| `along` | 2 points, `axis` | mm, more than 0. The side is where the points are now (level with each other: the positive side) |
+| `slope` | 1 line, `plane`: `front`, `right`, `top`, `a` as its start | degrees from level (on `top`, from X), more than 0 and less than 90; the quarter is where the line is now |
 | `angle` | 2 lines | degrees, more than 0, less than 180 |
 | `to_line`; `to_plane` | 1 point and 1 line; 1 point and `part.plane` | mm |
+
+**No size may be 0** (nor a slope 90): the side would be forgotten, and the frame could flip when it is changed back. It is `invalid_step`, reason `use_same`, and the app offers the matching `same` relation instead.
 
 **The feature:** `type` `"sketch_3d"`. All under `/document/parts/{part_id}/sketch-3d-features`:
 
@@ -125,6 +127,7 @@ Deleting uses the ordinary feature delete. **The answer** to all of them:
 | `already_implied` | `index`: a relation or size the **user** added that the sketch already fixes. For a size, `measured`: what it is now |
 | `cannot_solve` | `index` if one step is to blame, `blamed`: relation and size ids |
 | `sketch_too_large` | more than 1,000 lines |
+| `depends_on_this_feature` | `index`: the sketch would follow something built from itself, such as a corner of a tube swept along it |
 
 **Using it elsewhere.** `Sketch3DEntityRef {feature_id, entity_type: "line" | "point", entity_id}`, as a new optional field `sketch_3d_ref`:
 - `SketchOrEdgeRef` (a line): Sweep, surface paths, loft guides. In the flat API shape: `sketch_3d_feature_id`, `sketch_3d_line_id`.
@@ -194,9 +197,10 @@ investigation, 3.2. **If a wrong answer can pass as solved, stop and ask.**
 | `fill_surface.py` | 39-62 |
 | `origin_refs.py` | `_sketch_line_axis` 62-93, `resolve_axis_ref` 102-150 |
 | `create_plane.py` | `resolve_point_ref_position` 1080-1115 |
-| `extrude.py` | `_apply_feature_to_bodies_impl`: only 2544-2563, how a feature with no body is handled |
+| `extrude.py` | `_apply_feature_to_bodies_impl`: only 2544-2563, how a feature with no body is handled; `order_with` 1454-1485: how a loop is refused |
 | `body_cache.py` | `feature_fingerprint` 101-120 |
-| `subshape_identity.py` | `map_subshape_refs` 138-160, `refresh_feature_subshape_refs` 229-300 |
+| `subshape_identity.py` | `map_subshape_refs` 138-160; `remember_replaced_refs` and `put_back_ref_identity` 163-184, used in `router.py` 7112-7130 and 8812-8826; `refresh_feature_subshape_refs` 229-300 |
+| `ai_plan.py` | 383-391 and 474-482: both read `sketch_id` of every feature whose `produces` is `SKETCH` |
 | `remint_identity.py` | 25-74 |
 | `backend/app/main.py` | `API_FEATURES` 77-100 |
 
@@ -209,16 +213,21 @@ Then `grep -n` the three reference types' names in `backend/app/document/*.py` f
 4. Every reader (the answer, Sweep, planes, axes) gets the points through **one** function, `resolved_sketch_3d(part, feature, bodies, excluded)`.
 5. `sketch_3d_ref` in the three reference types, with their dependencies and cascade delete. Deleting a line that a later feature uses is that feature's lost reference, not an error.
 6. Sweep: lines in space, and the arc of a bend. Check that the profile does not twist round a 3D corner; say what it does.
-7. Native file, both directions; copying a part; opening a file into a session that already holds it.
-8. The feature list's answer: enough for an app to draw a 3D sketch without a second call (`state` and `shared`).
-9. `api_features`, `docs/status.md`.
+7. **Undo keeps what a point follows.** A state from an app has only body, kind and index. Call `put_back_ref_identity` and `remember_replaced_refs` whenever a state or a relation is replaced, as Extrude and Sweep do.
+8. **Refuse a loop** (`depends_on_this_feature`) in `edit`, `PUT state` and creation, before saving. `CurveFeature` has no such check; `order_with` is the pattern. A loop would stop the whole part from building.
+9. **AI plans must still work on a part that has a 3D sketch:** in the two places in `ai_plan.py`, look for a `SketchFeature`, not for `Produces.SKETCH`.
+10. Native file, both directions; copying a part; opening a file into a session that already holds it.
+11. The feature list's answer: enough for an app to draw a 3D sketch without a second call (`state` and `shared`).
+12. `api_features`, `docs/status.md`.
 
 **Tests:** `test_sketch_3d_feature.py`, `test_sketch_3d_references.py`.
 - Through the API: each call, each error, `dry_run` saves nothing, `insert_before`, roll-back.
 - A tube swept along a bent 3D line: volume against area times length. A plane through three 3D points; a revolve or pattern about a 3D line.
 - A point on a body's corner and one on its face: change the body, both follow, and so does the Sweep. Remove the corner: reported, `/mesh` answers.
 - Round trip; an old file gives identical output; copy of a part; the body cache notices a changed size.
-- Undo: `PUT state` with the state from before an edit brings back exactly that answer.
+- Undo: `PUT state` with the state from before an edit brings back exactly that answer; and with a point on a body's corner, change the body afterwards: the point still follows the **same** corner.
+- A sketch point snapped to a tube swept along that sketch is refused, and the part still builds.
+- An AI plan's dry run on a part that has a 3D sketch.
 
 **Done when:** the tests and the core suite pass.
 
@@ -226,12 +235,12 @@ Then `grep -n` the three reference types' names in `backend/app/document/*.py` f
 
 ## Brief C. Flutter: the drawing rules
 
-**Goal.** Pure Dart that says, for a view, a cursor and a sketch, what the next tap does, and what is kept; and the API client for the calls in "Agreed". No widgets, no viewport. **Not yours:** the screen (D). Any file outside `client/lib/sketch3d/`, `client/lib/api/sketch_3d_api.dart`, their tests and the cases file.
+**Goal.** Pure Dart that says, for a view, a cursor and a sketch, what the next tap does, and what is kept; and the API client for the calls in "Agreed". No widgets, no viewport. **Not yours:** the screen (D). Any file outside `client/lib/sketch3d/`, `client/lib/api/sketch_3d_api.dart`, their tests and the cases file, except step 11.
 
 **Read:** the scope, sections 1, 2 and 4 (lines 9-39 and 54-77); the investigation, 4.1 (lines 107-194).
 
 **The clickable model** is the reference where the words are not enough. Its lines are very long, so **do not open the file**: print one function when you need it, with `sed -n '<line>p' docs/3d-sketch-model/index.html`. Lines: what catches the cursor `onGeometry` 95 to `meets` 106;
-the plane `onPl` 107-124; an axis `rail` 125-132; which of them `aim` 133-138; a tap `commit` 142-148; what is kept `keeps` 172; the zoom `refit` and `go` 82-88; typed digits `key` 187-191.
+the plane `onPl` 107-124; an axis `rail` 125-132; which of them `aim` 133-138; a tap `commit` 143-149; what is kept `keeps` 173; the zoom `refit` and `go` 82-88; typed digits `key` 188-192.
 **How the 2D sketcher ends a run:** `_chainFirstPointId`, `client/lib/sketch/sketch_controller.dart:3524` and `4301`, 20 lines each.
 
 **Build** (`client/lib/sketch3d/`)
@@ -240,11 +249,12 @@ the plane `onPl` 107-124; an axis `rail` 125-132; which of them `aim` 133-138; a
 3. `targets.dart`: what the cursor catches, in the order of the investigation's table, on axes, on an axis lock, on Front, Right, Top or any plane, and for the part's corners, middles, centres, edges and flat faces (passed in as points, segments and planes).
 4. `proposal.dart`: `Proposal {end, relations, sizes, words, keeps, off_point}`: exactly what a tap will send. Each kept relation fixes a coordinate nothing before it fixes. Order: joined or on a line, along an axis or on the plane, level or in line with, parallel or square.
 5. Typed digits: length; length and angle; across and up. An untyped one follows the cursor. A typed number is a size (`length`, `slope`, `along`), and one that was not typed never is.
-6. `drawing.dart`: the state machine, giving steps for `/edit`: start, line, walk and start here, finish by tapping again, lock, plane on and off, Snap and Infer on and off, "Stay on the plane" (and "Go to the point" on a locked axis; key G). A run goes on through existing points and ends only on its own first point or by tapping again. The plane goes back to where the user was drawing after a Pull or Mirror.
+6. `drawing.dart`: the state machine, giving steps for `/edit`: start, line, walk and start here, finish by tapping again, **Pull (with copies, corners joined or not) and Mirror on the finished run,** each one step of `/edit` (E draws their buttons), lock, plane on and off, Snap and Infer on and off, "Stay on the plane" (and "Go to the point" on a locked axis; key G). A run goes on through existing points and ends only on its own first point or by tapping again. The plane goes back to where the user was drawing after a Pull or Mirror.
 7. Finger and mouse on one state: changing keeps the line and the digits; back on a finger the cursor sits at the end of the line; with a mouse, a click before the pointer has moved means finish; the cursor moves with the view while it zooms.
 8. `view_fit.dart`: the first length sets the scale; when to zoom, and by how much.
 9. `docs/3d-sketch-cases.json`, for Dart and VR: at least 40 cases of sketch, mode, aim and digits against end point, relations and sizes. Choose the aims so that nothing sits on the edge of a reach.
 10. `client/lib/api/sketch_3d_api.dart`: the four calls and their errors, tested with a fake HTTP client. D and F both use it.
+11. `client/lib/api/document_api_client.dart:395-460`: `PathRefDto` gets its 3D line form (`sketch_3d_feature_id`, `sketch_3d_line_id`), in `==` and `hashCode` too. F and E use it. Nothing else in that file.
 
 **Tests:** `client/test/sketch3d/`: the cases file; every trap in the investigation's list; the four frames drawn by scripted swipes with a small fake server; a chain through four points on different planes; Snap off; every sentence the view can say.
 
@@ -281,7 +291,7 @@ the plane `onPl` 107-124; an axis `rail` 125-132; which of them `aim` 133-138; a
 8. 3D sketches drawn in the part view.
 9. Pick any plane or flat face as the drawing plane, and catch the part's points and edges. **If the session grows too big, this step goes to E.**
 
-**Tests:** widget tests with a fake server; a live test against a real backend (follow `client/test/live/`): the trestle and the table, drawn by swipes, saved, opened again and equal. Pictures at phone and desktop size in the PR.
+**Tests:** widget tests with a fake server; a live test against a real backend (follow `client/test/live/`): a trestle end (two sloping legs and a stretcher, on a plane), an open box drawn as chains through existing points, and a rafter by Walk, all drawn by swipes **without Pull or Mirror,** saved, opened again and equal. Pictures at phone and desktop size in the PR.
 
 **Done when:** the tests pass, the live test passes, and the PR lists what the owner should try, in a few plain lines.
 
@@ -295,7 +305,7 @@ The manager completes this from what the owner says about D. Known now:
 3. Relations by hand: pick, and only what fits is offered. `already_implied` says what it is now and offers to replace nothing.
 4. Dragging a point: move all that `shared` ties to it, solve on release.
 5. Pull, Mirror, Box frame, Split, bend radius, construction.
-6. Pick a 3D line wherever a path, an axis or a point is picked: `_togglePathPick` (`part_screen.dart:9190-9225`), `PathRefDto` (`document_api_client.dart:395`), `PointRefDto` (575), `AxisRefDto` (747), `SelectionEntityKind` (`selection_hit_test.dart:62`).
+6. Pick a 3D line wherever a path, an axis or a point is picked: `_togglePathPick` (`part_screen.dart:9190-9225`), `PathRefDto` (C added its 3D line form), `PointRefDto` (`document_api_client.dart:575`), `AxisRefDto` (747), `SelectionEntityKind` (`selection_hit_test.dart:62`).
 
 **If this is more than one PR can hold, split it: 1 to 4, then 5 and 6.**
 
@@ -315,12 +325,13 @@ The manager completes this from what the owner says about D. Known now:
 | `client/lib/ai/ai_plan_translator.dart` | 225-240, 774-800 |
 | `client/lib/ai/ai_scoping_prompt.dart` | the Sweep text 365-400; how groups are chosen 910-930 |
 | `client/lib/ai/ai_tool_groups.dart`, `ai_plan_summary.dart` | 50-70; 125-140 |
+| `client/lib/ai/ai_existing_part_summary.dart` | 40-70: what the AI is told about a sketch that exists |
 | `tools/ai_eval/README.md` | `grep -n -i "fixture\|key"` first |
 
 **Build**
 1. A step `sketch_3d`: `local_id`, `points: {name: [x, y, z]}`, `lines: [[name, name]]`, `bends: {name: radius}`, `sizes` (`length` and `along`, by name). Names become ids. Lines along an axis get their `same` relation by themselves; nothing else is inferred.
 2. A shorthand `box_frame`: `width`, `depth`, `height`, `feet`, with fixed names for its eight corners.
-3. Sweep's `path_refs` accepts `"<local_id>/<name>-<name>"`.
+3. Sweep's `path_refs` accepts `"<local_id>/<name>-<name>"`. In the app, C's new form of `PathRefDto` carries it: `document_api_client.dart` is D's, do not change it.
 4. The dry run says which name is wrong, and lists loose ends.
 5. The prompt says when to use it, with one example, only when the server lists `ai_plan.sketch_3d`. The "Weldments" add-on stays until Fabrications.
 

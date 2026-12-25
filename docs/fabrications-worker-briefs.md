@@ -90,7 +90,7 @@ What fails is refused for that joint, listed in the scope, and told to the owner
 7. For each piece: length, the angle at each end, volume and mass, and whether both ends are plain cuts.
 8. Checks: valid, one solid, no overlap with its neighbours. A joint that fails falls back to a flat cut with a warning.
 
-**Tests:** `backend/tests/test_fabrication_shapes.py`, `test_fabrication_joints.py`: volumes by hand for every shape and joint; no two members overlap, and joined ones touch; each frame of the investigation's 4.1 built in square and in round tube; a member turned, mirrored and on each anchor; the pieces of a table are found to be alike.
+**Tests:** `backend/tests/test_fabrication_shapes.py`, `test_fabrication_joints.py`: volumes by hand for every shape and joint; no two members overlap, joined ones touch, and **each has the length worked out by hand** (a cut on the wrong diagonal passes the overlap test: it happened in the trials); unequal tubes mitred warn when their walls do not meet; each frame of the investigation's 4.1 built in square and in round tube; a member turned, mirrored and on each anchor; the pieces of a table are found to be alike.
 
 **Done when:** the gate's numbers are written down, and the tests and CI pass.
 

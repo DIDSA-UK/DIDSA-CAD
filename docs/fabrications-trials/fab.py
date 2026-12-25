@@ -42,9 +42,9 @@ if __name__=='__main__':
     for n,f,ref in (('SHS 50x3',rhs(50,50,3),4.25),('SHS 40x3',rhs(40,40,3),3.30),('SHS 100x5',rhs(100,100,5),14.4),('SHS 100x8',rhs(100,100,8),21.4),('RHS 100x50x4',rhs(100,50,4),8.59),('CHS 48.3x3.2',chs(48.3,3.2),3.56),('CHS 60.3x5',chs(60.3,5),6.82)): print(' ',n,round(area(f)*7.85e-3,3),'ref',ref)
     F=rhs(50,50,3); s2=math.sqrt(.5)
     # mitre at corner of L: along X then up Z
-    t=time.time(); a=halfcut(member(F,(0,0,0),(1000,0,0),0,100),(1000,0,0),(s2,0,s2*-1)); 
-    b=halfcut(member(F,(1000,0,0),(1000,0,800),100,0),(1000,0,0),(-s2,0,s2*1))
-    a=halfcut(member(F,(0,0,0),(1000,0,0),0,100),(1000,0,0),(s2,0,-s2)) ; print('n',ok(a),vol(a)/area(F))
+    # the cut removes the side of the OTHER member: (its direction away from the corner) - (this one's)
+    t=time.time(); a=halfcut(member(F,(0,0,0),(1000,0,0),0,100),(1000,0,0),(s2,0,s2)); b=halfcut(member(F,(1000,0,0),(1000,0,800),100,0),(1000,0,0),(-s2,0,-s2))
+    print('centre-line lengths (should be 1000, 800)',round(vol(a)/area(F),3),round(vol(b)/area(F),3),'joined',ok(BRepAlgoAPI_Fuse(a,b).Shape()))
     c=BRepAlgoAPI_Common(a,b).Shape(); print('mitre pair',ok(a),ok(b),'overlap',round(vol(c),4),'%.0f ms'%((time.time()-t)*1e3))
     # brace 45deg butted to post face (plane) and coped to round
     for nm,post in (('cope to CHS 60.3',member(chs(60.3,5),(0,0,0),(0,0,1000))),('cope to SHS',member(F,(0,0,0),(0,0,1000)))):

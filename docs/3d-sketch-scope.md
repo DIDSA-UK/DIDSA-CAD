@@ -78,7 +78,7 @@ The full rules, with the table of keys and buttons, are in the investigation, 4.
 ## 5. How it is built
 
 - **A separate model, `Sketch3D`,** in `backend/app/sketch3d/`. The 2D `Sketch` is not widened (investigation, section 2).
-- **The sketch lives inside its feature** (`Sketch3DFeature`), not in a store of its own as 2D sketches do. The body cache, copying a part, and following faces and edges all work by walking a feature's fields, so they work without new code. To be proved in brief B.
+- **The sketch lives inside its feature** (`Sketch3DFeature`), not in a store of its own as 2D sketches do. The body cache, copying a part, and following faces and edges all work by walking a feature's fields, so they should need little new code. Undo and loops do need some: brief B.
 - **One call per action.** `POST .../edit` takes a list of steps and answers with the whole solved sketch. A Line is one round trip, which matters on the Pi.
 - **The client makes the ids** of new points, lines, relations and sizes, so that one call can add a point and a line that uses it.
 - **Pull, Mirror, Split and Box frame run on the server,** so Flutter, VR and AI cannot differ.
@@ -90,7 +90,7 @@ The full rules, with the table of keys and buttons, are in the investigation, 4.
 | Risk | Answer |
 |---|---|
 | "Over-defined" when the user knows it is not: the common complaint about every rival | Shared coordinates, and the two rules in the investigation, 3.2. Brief A tries them first, through its own code |
-| The solver is wrong or slow on large skew frames | 90 to 300 members were tried, 5 to 100 ms (3.1). Fails above that from bad starting positions |
+| The solver is wrong or slow on large skew frames | 90 to 300 members were tried, 5 to 100 ms (3.1). **From badly wrong starting positions 90 or more failed;** 30 solved. So a big change of size goes in stages, from the last good positions |
 | The cursor feels wrong on a real phone | Only simulated touch was tried. **The owner tries brief D before E starts** |
 | `part_viewport.dart` and `part_screen.dart` are huge | The editor is a new screen that uses the viewport through one small new interface |
 

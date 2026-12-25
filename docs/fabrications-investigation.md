@@ -91,7 +91,7 @@ Real OCCT 8.0.1 and our patched py-slvs, in a cloud container, on bare shapes, n
 | Tried | Result |
 |---|---|
 | Areas of 7 hollow sections from our formula against catalogue kg/m | All within 0.2%. The catalogue figures were from memory, so a worker must check against a real table |
-| Mitre of equal sections; 50 to 40 mm; a three-way cube corner | Valid, no overlap. A 50 to 40 mitre leaves a step |
+| Mitre of equal sections; 50 to 40 mm; a three-way cube corner | Valid, no overlap, and the right length each (corrected 25 Dec: the first script cut on the wrong diagonal, which the overlap test could not show). **A 50 to 40 mitre in 3 mm wall does not touch at all:** one wall lies inside the other. So unequal sections must not be mitred by default, and choosing it warns |
 | Cope (fish-mouth) of round and square tubes on round and square, equal sizes included, at 45 degrees | 8 of 8 are one valid piece that touches and does not overlap; 140 to 560 ms each |
 | One tube bent through a 3D corner, round and square | One valid piece, exact volume; 50 and 640 ms |
 | Speed of plain cuts | A square tube with two cut ends takes 33 to 47 ms, round 13 to 15 ms. **200 members took 9.9 s** |

@@ -19,8 +19,8 @@ for nm,S in (('SHS',F),('CHS',C)):
 print('same cut, area*centreline check',round(area(F)*1000,1),round(area(C)*1000,1))
 # different size mitre: 50 to 40 (bisector leaves a step); 3-way corner
 K=lambda a,b:round(vol(BRepAlgoAPI_Common(a,b).Shape()),3)
-G=rhs(40,40,3); a=halfcut(member(F,(0,0,0),(1000,0,0),0,100),(1000,0,0),(s2,0,-s2)); b=halfcut(member(G,(1000,0,0),(1000,0,800),100,0),(1000,0,0),(-s2,0,s2))
-print('50/40 mitre',ok(a),ok(b),'overlap',K(a,b))
+G=rhs(40,40,3); a=halfcut(member(F,(0,0,0),(1000,0,0),0,100),(1000,0,0),(s2,0,s2)); b=halfcut(member(G,(1000,0,0),(1000,0,800),100,0),(1000,0,0),(-s2,0,-s2))
+print('50/40 mitre',ok(a),ok(b),'lengths (1000, 800)',round(vol(a)/area(F),3),round(vol(b)/area(G),3),'joined',ok(BRepAlgoAPI_Fuse(a,b).Shape()),'overlap',K(a,b))
 # 3-way cube corner: each member cut by the 2 bisector planes with the others
 def bis(d1,d2): v=[d2[i]-d1[i] for i in range(3)]; L=math.sqrt(sum(x*x for x in v)); return tuple(x/L for x in v)
 ds=[(1,0,0),(0,1,0),(0,0,1)]; ms=[]
