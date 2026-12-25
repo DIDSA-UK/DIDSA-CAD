@@ -1,15 +1,16 @@
 """The steps of `app.sketch3d`: the investigation's four frames made by them, changing sizes, copying, deleting (brief A)."""
 
+import dataclasses
 import math
 import random
 import time
 
 import pytest
 
-from app.sketch3d.models import Sketch3D, Sketch3DError
+from app.sketch3d.models import PlaneAt, Sketch3D, Sketch3DError
 from app.sketch3d.steps import edit
 from app.sketch3d.validate import check_state
-from tests.sketch3d_support import line, made, near, places, point, rel, set_size, size, then
+from tests.sketch3d_support import A_PLANE, line, made, near, places, point, rel, set_size, size, then
 
 
 def refusal(answer, *steps) -> dict:
@@ -587,3 +588,41 @@ def test_a_copy_on_a_point_that_cannot_follow(copies):
                  line("other", "k", "far"), rel("held", "pinned", ["k"]))  # fmt: skip
     answer = then(there, set_size("h", 500), copies)
     assert near(places(answer.state)["b"], (0, 500, 0)) and near(places(answer.state)["k"], (0, 700, 600))
+
+
+# Asked by the client's session.
+
+
+@pytest.mark.parametrize("copies", [1, 3])
+def test_pull_the_other_way(copies):
+    start = goal(size("w", "along", 900, ["b", "c"], axis="x"))
+    answer = then(start, pull(["l1", "l2", "l3"], "z", -400, copies=copies))
+    (spacing,) = [s for s in answer.state.sizes if s.id != "w"]
+    assert spacing.value == 400 and answer.freedoms == start.freedoms
+    assert {p[2] for p in places(answer.state).values()} == {-400.0 * n for n in range(copies + 1)}
+    answer = then(answer, set_size(spacing.id, 250))  # it stays on that side
+    assert {round(p[2], 6) for p in places(answer.state).values()} == {-250.0 * n for n in range(copies + 1)}
+    assert refusal(start, pull(["l1"], "z", 0))["type"] == "invalid_step"
+
+
+@pytest.mark.parametrize("axes", ["x", "z", "xz"])
+@pytest.mark.parametrize("said_by", ["same", "chain", "square", "face"])
+def test_a_typed_zero_or_square_that_is_implied_is_dropped(said_by, axes):
+    """An app sends them as an inferred `same`: said already, it goes and is listed; it is never refused."""
+    said = {
+        "same": [rel("up", "same", ["origin", "b"], axes="xz")],
+        "chain": [point("q", 0, 90, 0), rel("r1", "same", ["origin", "q"], axes="xz"), rel("r2", "same", ["b", "q"], axes="xz")],
+        "square": [rel("r1", "same", ["origin", "b"], axes="z"), rel("r2", "same", ["origin", "k"], axes="yz"),
+                   rel("r3", "square", lines=["l", "m"])],
+        "face": [rel("r1", "square_to", lines=["l"], part=A_PLANE)],
+    }[said_by]  # fmt: skip
+    resolved = {"r1": PlaneAt((0, 0, 0), (0, 1, 0))} if said_by == "face" else None
+    start = made(point("b", 0, 700, 0), point("k", 300, 0, 0), line("l", "origin", "b"), line("m", "origin", "k"), *said, resolved=resolved)
+    for inferred_too in (False, True):  # said by the user's own, and by an earlier inferred one
+        before = start if not inferred_too else dataclasses.replace(start, state=_inferred(start.state))
+        answer = then(before, rel("typed", "same", ["origin", "b"], axes=axes, inferred=True), resolved=resolved)
+        assert answer.dropped == ["typed"] and answer.state == before.state and answer.freedoms == start.freedoms
+
+
+def _inferred(state):
+    return dataclasses.replace(state, relations=[dataclasses.replace(r, inferred=True) for r in state.relations])

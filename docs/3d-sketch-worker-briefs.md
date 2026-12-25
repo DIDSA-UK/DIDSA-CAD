@@ -112,7 +112,7 @@ Deleting uses the ordinary feature delete. **The answer** to all of them:
 | `move` | `points: {id: [x, y, z]}` |
 | `delete` | `ids`: any mix. Relations and sizes on a deleted thing go too; a point that no line, relation or size uses any more goes too |
 | `split` | `line_id`, and `parts` or `spacing`. New points are kept on the line and evenly spaced |
-| `pull` | `line_ids, axis, distance, copies, join` |
+| `pull` | `line_ids, axis, distance, copies, join`. A negative `distance` goes the other way along the axis; 0 is `invalid_step` |
 | `mirror` | `line_ids, axis`, and about: `point_id` or `line_id` (its middle) |
 | `box` | `at` (a point id), `width, depth, height` (x, z, y), `feet`: false leaves the four bottom lines out |
 
