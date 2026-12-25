@@ -5324,12 +5324,6 @@ class DocumentApiClient {
         (body) => FeatureDto.fromJson(body as Map<String, dynamic>),
       );
 
-  /// Creates a SweepFeature from an existing SketchFeature's closed Profile,
-  /// swept along [pathRefs] (an *ordered* list of path segments, each
-  /// independently naming a Sketch entity, a Body edge, or a Curve feature,
-  /// and each possibly naming a different Sketch - confirmed decision, see
-  /// the backend's `SweepFeature` docstring) - mirrors [createRevolveFeature]
-  /// exactly, substituting [pathRefs] for [axisRef]/`angle`.
   /// The 3D sketch of an AI plan's `sketch_3d` step, which the server builds from the step as written. Here rather than on
   /// `Sketch3DApi` so that, on a rolled-back Part, it goes in at the bar with the plan's other features ([insertBeforeProvider]).
   Future<FeatureDto> createAiSketch3DFeature(String partId, Map<String, dynamic> step) => _send(
@@ -5341,6 +5335,12 @@ class DocumentApiClient {
         (body) => FeatureDto.fromJson(body as Map<String, dynamic>),
       );
 
+  /// Creates a SweepFeature from an existing SketchFeature's closed Profile,
+  /// swept along [pathRefs] (an *ordered* list of path segments, each
+  /// independently naming a Sketch entity, a Body edge, or a Curve feature,
+  /// and each possibly naming a different Sketch - confirmed decision, see
+  /// the backend's `SweepFeature` docstring) - mirrors [createRevolveFeature]
+  /// exactly, substituting [pathRefs] for [axisRef]/`angle`.
   Future<FeatureDto> createSweepFeature(
     String partId, {
     required String sketchFeatureId,
