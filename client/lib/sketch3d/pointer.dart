@@ -122,9 +122,14 @@ class DrawingPointer {
     return edit;
   }
 
+  List<Vector3> get _points => [for (final p in drawing.state.places) p.value, if (drawing.base case final b?) b];
+
+  /// Nothing is drawn, or walked to, away from the origin.
+  bool get isBlank => _points.every((p) => p.length2 == 0);
+
   /// Where the view should go now, or null to stay: to hold the whole sketch, and the end of what is being typed when that is out of sight.
   ViewFit? fit({bool always = false}) {
-    final points = [for (final p in drawing.state.places) p.value, if (drawing.base case final b?) b];
+    final points = _points;
     if (drawing.hasDigits) {
       final next = proposal;
       if (next is! Proposal) return null;
@@ -133,7 +138,7 @@ class DrawingPointer {
       final seen = end != null && end.x > side && end.x < _view.width - side && end.y > top && end.y < _view.height - top;
       return seen ? null : fitView(_view, [...points, next.end], always: true);
     }
-    if (points.every((p) => p.length2 == 0)) return blankFit(_view.width, _view.height);
+    if (isBlank) return blankFit(_view.width, _view.height);
     return fitView(_view, points, always: always);
   }
 }

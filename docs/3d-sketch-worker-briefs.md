@@ -11,10 +11,10 @@ Written 25 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/3d-ske
 | **A** | Backend: the model, the solver, the steps | Strongest, high | A solver with known traps; everything stands on it | DIDSA-CAD | Documents merged | Merged, PR #559. Gate passed. What it adds to "Agreed": scope, section 4, "As built" |
 | **B** | Backend: the feature in a part, saved files, use by other tools | Strongest, high | A saved format and shared reference types | DIDSA-CAD | A merged | Merged, PR #560. What it adds to "Agreed": scope, section 5, "As built (brief B)" |
 | **C** | Flutter: the drawing rules, no screen; the shared cases | Strongest, high | A new way of working, and the reference for VR | DIDSA-CAD | Documents merged; beside A | Merged, PR #558 |
-| **D** | Flutter: the screen; draw, walk, plane, type, undo, open again | Strongest, high | A new interaction in the largest files | DIDSA-CAD | B and C merged | |
+| **D** | Flutter: the screen; draw, walk, plane, type, undo, open again | Strongest, high | A new interaction in the largest files | DIDSA-CAD | B and C merged | In review, PR #563. Step 9 went to E |
 | **Owner** | **Tries D on a phone and with a mouse.** Changes go into E's brief | | | | D merged | |
 | **E** | Flutter: select, sizes, relations, drag, Pull, Mirror, the rest | Strongest, high | | DIDSA-CAD | The owner has tried D | Brief in outline |
-| **F** | AI plans can make a 3D sketch | Mid-tier, high | The server's steps are settled | DIDSA-CAD | B and C merged | PR open, not merged: merge after D. What it adds: scope, section 5, "As built (brief F)" |
+| **F** | AI plans can make a 3D sketch | Mid-tier, high | The server's steps are settled | DIDSA-CAD | B and C merged | PR #562. What it adds: scope, section 5, "As built (brief F)" |
 | **G** | VR: draw and change one on the table | Strongest, high | A new interaction | DIDSA-VR (DIDSA-CAD to run the backend) | E merged | Not yet briefed |
 
 A and C can run side by side, and so can D and F: neither pair shares a file. **F is merged after D,** because D makes the app able to open a Sweep along a 3D line. Then the whole-plan review, then the owner's checks on real devices. **Only after those does Fabrications start.**
@@ -312,6 +312,8 @@ The manager completes this from what the owner says about D. Known now:
 4. Dragging a point: move all that `shared` ties to it, solve on release.
 5. Pull, Mirror, Box frame, Split, bend radius, construction.
 6. Pick a 3D line wherever a path, an axis or a point is picked: `_togglePathPick` (`part_screen.dart:9190-9225`), `PathRefDto` (C added its 3D line form), `PointRefDto` (`document_api_client.dart:575`), `AxisRefDto` (747), `SelectionEntityKind` (`selection_hit_test.dart:62`).
+7. **From D, its step 9:** any plane or flat face as the drawing plane, and catching the part's corners and edges. C's rules can do it: give `Drawing.part` a `PartTargets`, and `setPlane` a picked `SketchPlane`. What is missing is reading them from the part's mesh, and a way to pick a face in `Sketch3DScreen`.
+8. **D left ready:** `Sketch3DMode.select` with `pointedLine`, `Drawing.change(steps)` for any edit that is not the cursor's, `Drawing.offersCopies`, and test helpers (`client/test/sketch3d/screen_hand.dart`, `part_hand.dart`, `fake_sketch_http.dart`). `_tryHandleSketch3DTap` in `part_screen.dart` is what turns 3D lines away from the tools.
 
 **If this is more than one PR can hold, split it: 1 to 4, then 5 and 6.**
 

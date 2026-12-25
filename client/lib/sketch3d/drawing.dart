@@ -78,6 +78,9 @@ class Drawing {
 
   Pointing pointing;
 
+  /// Whether the screen has buttons for Pull and Mirror: the words then mention them.
+  bool offersCopies = true;
+
   DrawTool _tool = DrawTool.draw;
   DrawTool get tool => _tool;
 
@@ -203,11 +206,11 @@ class Drawing {
   String sayOf(Aimed? next, Aim aim) {
     final click = pointing.click;
     if (next is CannotAim) return next.words;
-    if (next is Proposal && next.free && selection.isNotEmpty) return 'Pull or Mirror these, or ${click.toLowerCase()} to start here';
+    if (next is Proposal && next.free && selection.isNotEmpty && offersCopies) return 'Pull or Mirror these, or ${click.toLowerCase()} to start here';
     if (next != null) return '$click: ${next.words}';
     if (_tool == DrawTool.mirror) return 'Move onto the point to mirror about';
     if (_tool == DrawTool.pull) return '${pointing.move} the way to pull';
-    if (_from == null) return selection.isNotEmpty ? 'Pull or Mirror these, or move onto a point to draw more' : 'Move onto a point or a line to start';
+    if (_from == null) return selection.isNotEmpty && offersCopies ? 'Pull or Mirror these, or move onto a point to draw more' : 'Move onto a point or a line to start';
     if (_plane != null && isEdgeOn(_plane!, aim)) return edgeOn(_plane!);
     if (hasDigits) return 'Now move in a direction';
     return _canFinish ? '$click: finish here' : '${pointing.move} in a direction, then type a length';
@@ -590,6 +593,40 @@ class Drawing {
   /// Edits sent and not answered yet.
   int get waiting => _waiting.length;
 
+  bool isWaiting(DrawingEdit edit) => _waiting.contains(edit);
+
+  /// The sketch without what is waiting: what the server should have when everything before that is answered.
+  Sketch3DState get settled => _waiting.isEmpty ? _state : _waiting.first._before.state;
+
+  /// Whether what is waiting may come back as something else than is shown here: the server clears up after a deletion, and pulls by itself.
+  bool get isGuessed => _waiting.any((e) => e.steps.any((s) => s['op'] == 'delete') || withDrawn(e._before.state, e.steps) == null);
+
+  /// Steps that no cursor drew: a deletion, a size. They show at once where that needs no solving.
+  DrawingEdit change(List<Sketch3DStep> steps) {
+    final before = _snapshot();
+    note = '';
+    _state = withDrawn(_state, steps) ?? _state;
+    final edit = _edit(steps, before);
+    _followPoints();
+    return edit;
+  }
+
+  /// The sketch and the run as they are, for [putBack] and [putRunBack].
+  DrawingSnapshot get snapshot => _snapshot();
+
+  /// Whether a start or a walk happened since [then], with or without an edit.
+  bool movedOnSince(DrawingSnapshot then) => _from != null && !identical(_from, then._from);
+
+  /// Redo: the sketch and the run as in [to]. Only when nothing is [waiting]. Put [state] on the server too.
+  void putBack(DrawingSnapshot to) => _restore(to);
+
+  /// Undo of a start or a walk, for which nothing was sent: the run as in [to], in the sketch as it is.
+  void putRunBack(DrawingSnapshot to) {
+    final waiting = [..._waiting], now = _state;
+    _restore(to._on(now));
+    _waiting.addAll(waiting);
+  }
+
   void _add(List<Sketch3DStep> steps) => _state = withDrawn(_state, steps)!;
 
   DrawingEdit _edit(List<Sketch3DStep> steps, DrawingSnapshot before) {
@@ -611,10 +648,11 @@ class Drawing {
     _follow();
   }
 
-  /// The server refused [edit]: back to before it, and everything after it goes too. Do not send those.
+  /// The server refused [edit]: back to before it, and everything after it goes too. Do not send those. What was sent before it stays, as in
+  /// [undo].
   void refused(DrawingEdit edit, String why) {
     if (!_waiting.contains(edit)) return;
-    _restore(edit.before);
+    undo(edit);
     note = why;
   }
 

@@ -29,7 +29,18 @@ void main() {
     'shared': {'a': [1, 0, 2]},
     'dropped': ['r1'],
     'made': {'0': ['p1', 'l1'], '10': []},
-    'warnings': ['Look out'],
+    'warnings': [
+      {'type': 'lost_reference', 'id': 'r1'},
+      {'type': 'cannot_solve', 'blamed': <String>[]},
+      {'type': 'cannot_solve', 'blamed': ['s1'], 'line_id': 'l1'},
+      {'type': 'bend_removed', 'point_id': 'a'},
+      {'type': 'relation_narrowed', 'id': 'r2', 'axes': 'y'},
+    ],
+    'locked': false,
+    'produces': 'sketch',
+    'has_lost_reference': true,
+    'lost_references': ['state.relations[0].part.vertex'],
+    'reference_reasons': {'state.relations[0].part.vertex': 'gone'},
   };
 
   late List<http.Request> sent;
@@ -84,7 +95,16 @@ void main() {
     expect(got.shared, {'a': [1, 0, 2]});
     expect(got.dropped, ['r1']);
     expect(got.made, {0: ['p1', 'l1'], 10: isEmpty});
-    expect(got.warnings, ['Look out']);
+    expect([for (final w in got.warnings) w.type], ['lost_reference', 'cannot_solve', 'cannot_solve', 'bend_removed', 'relation_narrowed']);
+    expect(got.warnings[0].id, 'r1');
+    expect(got.warnings[2].lineId, 'l1');
+    expect(got.warnings[2].blamed, ['s1']);
+    expect(got.warnings[3].pointId, 'a');
+    expect(got.warnings[4].axes, 'y');
+    for (final w in got.warnings) {
+      expect(w.words, isNot(contains('_')));
+    }
+    expect({for (final w in got.warnings) w.words}, hasLength(5));
   });
 
   test('a new sketch goes in where the Part is rolled back to; an edit does not say so', () async {
@@ -120,6 +140,9 @@ void main() {
     final cannot = await refused({'type': 'cannot_solve', 'blamed': ['r1', 's1']});
     expect(cannot.index, isNull);
     expect(cannot.blamed, ['r1', 's1']);
+    final nobody = await refused({'type': 'cannot_solve', 'blamed': <String>[]});
+    expect(nobody.message, isNot(cannot.message));
+    expect((await refused({'type': 'invalid_step', 'index': 0, 'reason': 'line_over_line'})).message, 'There is a line there already');
     expect((await refused({'type': 'sketch_too_large'})).blamed, isEmpty);
     expect((await refused({'type': 'depends_on_this_feature', 'index': 3})).message, contains('built from it'));
     expect(Sketch3DRefused.types, hasLength(6));

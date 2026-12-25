@@ -102,6 +102,10 @@ import 'create_plane_context_sheet.dart';
 import 'create_plane_geometry_3d.dart';
 import 'create_plane_panel.dart';
 import 'curve_panel.dart';
+import '../api/sketch_3d_api.dart';
+import '../sketch3d/sketch_3d_geometry.dart';
+import '../sketch3d/sketch_3d_preferences.dart';
+import '../sketch3d/sketch_3d_screen.dart';
 import 'spring_panel.dart';
 import 'delete_body_panel.dart';
 import 'delete_face_panel.dart';
@@ -413,6 +417,9 @@ class PartScreen extends StatefulWidget {
   /// calls in a test either.
   final SketchApiClient Function()? sketchApiFactory;
 
+  /// Overridable for tests: the calls of the 3D sketcher.
+  final Sketch3DApi Function()? sketch3DApiFactory;
+
   /// Native Load: when set, [_loadPart] opens this existing Part (via
   /// [DocumentApiClient.getPart]) instead of the default "always start
   /// fresh" `createPart` call - set by [_PartScreenState._openBundlePayload]/
@@ -535,6 +542,7 @@ class PartScreen extends StatefulWidget {
     super.key,
     this.documentApi,
     this.sketchApiFactory,
+    this.sketch3DApiFactory,
     this.initialPartId,
     this.initialHiddenFeatureIds = const [],
     this.initialSectionPlanes = const [],
@@ -657,6 +665,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// for the 3D viewport - separate from the per-push client
   /// [_openSketch]/[SketchController] builds for the 2D canvas itself.
   late final SketchApiClient _sketchApi;
+  late final Sketch3DApi _sketch3DApi;
 
   final GlobalKey<PartViewportState> _viewportKey = GlobalKey<PartViewportState>();
 
@@ -3531,6 +3540,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       sending.tapped(entity, _focusStack?.currentOccurrencePath ?? const []);
       return;
     }
+    if (_tryHandleSketch3DTap(entity)) return;
     // The orientation step's Pick origin: a corner, a Sketch Point or a circle sets the Sketch's origin.
     if (_pickingSketchOrigin) {
       unawaited(_onSketchOriginPicked(entity));
@@ -4143,6 +4153,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   void _onBoxSelect(List<SelectionEntityRef> entities, {bool crossing = false, bool additive = false}) {
     if (_sending case final sending?) return sending.boxed(entities, _focusStack?.currentOccurrencePath ?? const []);
     if (_extrudePick != null) return; // One face or one direction, by a tap.
+    entities = [for (final e in entities) if (!_isOf3DSketch(e)) e];
     if (_anyToolSessionActive) {
       for (final entity in entities) {
         if (!_selectedEntities.contains(entity)) _toggleSelectedEntity(entity);
@@ -9037,9 +9048,19 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (curveFeatureId != null) return _curveFeatureWorldEndpoints(curveFeatureId);
     final edgeRef = ref.edgeRef;
     if (edgeRef != null) return _edgeWorldEndpoints(edgeRef);
+    if (ref.sketch3DFeatureId case final id?) return _line3DWorldEndpoints(id, ref.sketch3DLineId!);
     final sketchFeatureId = _sketchFeatureIdForSketchId(ref.sketchId!);
     if (sketchFeatureId == null) return null;
     return _pathSegmentWorldEndpoints(sketchFeatureId, ref.entityId!, ref.entityType!);
+  }
+
+  /// The two ends of a line of a 3D sketch, or null when either is gone.
+  (vm.Vector3, vm.Vector3)? _line3DWorldEndpoints(String featureId, String lineId) {
+    final state = _featureById(featureId)?.sketch3D?.state;
+    final line = state?.lineById(lineId);
+    if (line == null) return null;
+    final [a, b] = [for (final id in [line.a, line.b]) state!.placeOf(id)!];
+    return (vm.Vector3(a.x, a.y, a.z), vm.Vector3(b.x, b.y, b.z));
   }
 
   /// Whether [ref] is inherently closed with no free endpoints to chain
@@ -9147,6 +9168,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final edgeRef = ref.edgeRef;
     if (edgeRef != null) {
       return SelectionEntityRef(kind: SelectionEntityKind.edge, bodyId: edgeRef.bodyId, id: edgeRef.index);
+    }
+    if (ref.sketch3DFeatureId case final id?) {
+      return SelectionEntityRef(kind: SelectionEntityKind.sketchLine, sketchFeatureId: id, sketchEntityId: ref.sketch3DLineId!);
     }
     return SelectionEntityRef(
       kind: _pathSelectionKindFor(ref.entityType!),
@@ -12339,6 +12363,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     // D6 (#17): a feature made while the Part is rolled back goes in at the bar (`insert_before`, spec section 13).
     _api.insertBeforeProvider = _insertBeforeFor;
     _sketchApi = widget.sketchApiFactory?.call() ?? SketchApiClient();
+    _sketch3DApi = (widget.sketch3DApiFactory?.call() ?? Sketch3DApi())..insertBeforeProvider = _insertBeforeFor;
     _storageService = widget.storageService ?? createStorageService();
     _assemblyDocumentClient = widget.assemblyDocumentClient ??
         AssemblyDocumentClient(storageService: _storageService, documentApiClient: _api);
@@ -13615,6 +13640,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         builder: (context) => PartScreen(
           documentApi: widget.documentApi,
           sketchApiFactory: widget.sketchApiFactory,
+          sketch3DApiFactory: widget.sketch3DApiFactory,
           storageService: widget.storageService,
           assemblyDocumentClient: widget.assemblyDocumentClient,
           canPersistFilePathForReuse: widget.canPersistFilePathForReuse,
@@ -13798,6 +13824,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         builder: (context) => PartScreen(
           documentApi: widget.documentApi,
           sketchApiFactory: widget.sketchApiFactory,
+          sketch3DApiFactory: widget.sketch3DApiFactory,
           storageService: widget.storageService,
           assemblyDocumentClient: widget.assemblyDocumentClient,
           canPersistFilePathForReuse: widget.canPersistFilePathForReuse,
@@ -13852,6 +13879,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         builder: (context) => PartScreen(
           documentApi: widget.documentApi,
           sketchApiFactory: widget.sketchApiFactory,
+          sketch3DApiFactory: widget.sketch3DApiFactory,
           storageService: widget.storageService,
           assemblyDocumentClient: widget.assemblyDocumentClient,
           canPersistFilePathForReuse: widget.canPersistFilePathForReuse,
@@ -14106,6 +14134,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final editDone = _mateEditDone;
     if (editDone != null && !editDone.isCompleted) editDone.complete(false);
     _api.insertBeforeProvider = null;
+    _sketch3DApi.close();
     _viewportHoverThrottle.dispose();
     _treeHover.dispose();
     _viewportHoverPath.dispose();
@@ -14223,6 +14252,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       }
       await _refreshSketchGeometries();
       debugPrint('[PartScreen] refreshFeatures done');
+      unawaited(_askApiFeatures());
       // Multi-part/assembly overhaul, Phase E (`docs/ai-modelling/13-
       // multi-part-assembly-overhaul.md`): opens directly into Assembly
       // lens when asked to - the same tree-then-mesh sequencing
@@ -14309,6 +14339,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         _featuresPartId = partId;
         _pruneBar(partId);
         _recomputeCreatePlaneGeometries();
+        _takeSketch3DGeometries();
       });
     });
     if (!applied) return;
@@ -15739,6 +15770,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     final updatedArcs = <String, List<ArcDto>>{};
     final updatedPoints = <String, List<PointDto>>{};
     for (final feature in _features) {
+      if (feature.sketch3D?.state case final state? when state.points.isNotEmpty) updated[feature.id] = sketch3DGeometry(state);
       final sketchId = feature.sketchId;
       if (sketchId == null) continue; // An ExtrudeFeature - no Sketch of its own.
       try {
@@ -15830,6 +15862,18 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       _pointsByFeatureId = updatedPoints;
       _recomputeVisibleSketchGeometries();
     });
+  }
+
+  /// The features themselves say where the 3D sketches are now, so one that follows the part moves with it.
+  void _takeSketch3DGeometries() {
+    if (!_features.any((f) => f.sketch3D != null)) return;
+    _allSketchGeometries = {..._allSketchGeometries};
+    for (final f in _features) {
+      final state = f.sketch3D?.state;
+      if (state == null) continue;
+      state.points.isEmpty ? _allSketchGeometries.remove(f.id) : _allSketchGeometries[f.id] = sketch3DGeometry(state);
+    }
+    _recomputeVisibleSketchGeometries();
   }
 
   /// Filters [_allSketchGeometries] down to [_visibleSketchGeometries] by
@@ -16740,6 +16784,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// pop-then-act order the Add menu it replaces used, so a tool opens on a clear screen.
   Future<void> _onStartPressed() async {
     if (_busy) return;
+    // What the menu lists depends on it. Asked for when the part was opened, too.
+    unawaited(_askApiFeaturesAgain());
     setState(() {
       _startMenuOpen = true;
       _quickColumnOpen = false;
@@ -18110,7 +18156,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// are wired up; the rest render disabled in the sheet itself and so
   /// never produce an action here.
   Future<void> _onFeaturePressed() async {
-    final action = await showFeaturePickerSheet(context);
+    final action = await showFeaturePickerSheet(context, offered: _serverLists);
     if (!mounted || action == null) return;
     await _runFeatureAction(action);
   }
@@ -18199,6 +18245,8 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         await _startHelix();
       case FeaturePickerAction.intersectionCurve:
         await _startIntersectionCurve();
+      case FeaturePickerAction.sketch3D:
+        await _startSketch3D();
       case FeaturePickerAction.spring:
         await _startSpring();
       case FeaturePickerAction.fillSurface:
@@ -18432,6 +18480,92 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       await _refreshFeatures();
       await _refreshMesh();
     });
+  }
+
+  /// The Add menu's 3D Sketch: makes an empty one and opens it. One that is cancelled, or closed with nothing in it, goes again.
+  Future<void> _startSketch3D() async {
+    if (_part == null || _busy) return;
+    Sketch3DAnswer? created;
+    await _runGuarded(() async {
+      created = await _sketch3DApi.create(_focusPartId);
+      await _refreshFeatures();
+    });
+    final sketch = created;
+    if (sketch == null || !mounted) return;
+    final left = await _showSketch3D(sketch);
+    if (!mounted) return;
+    await _runGuarded(() async {
+      var kept = left == Sketch3DLeft.kept;
+      if (kept) {
+        final now = (await _sketch3DApi.get(_focusPartId, sketch.id)).state;
+        kept = now.points.isNotEmpty;
+      }
+      if (!kept) await _api.deleteFeature(_focusPartId, sketch.id);
+      await _refreshFeatures();
+      await _refreshSketchGeometries();
+      await _refreshMesh();
+    });
+    _bringSketch3DInSight(sketch.id);
+  }
+
+  /// [_openFeatureForEdit]'s 3D sketch branch: the part is rolled back to the sketch already.
+  Future<void> _openSketch3DForEdit(FeatureDto feature) async {
+    Sketch3DAnswer? sketch;
+    await _runGuarded(() async => sketch = await _sketch3DApi.get(_focusPartId, feature.id));
+    final opened = sketch;
+    if (opened == null || !mounted) return;
+    await _showSketch3D(opened);
+    if (!mounted) return;
+    await _runGuarded(() async {
+      await _refreshFeatures();
+      await _refreshSketchGeometries();
+      await _refreshMesh();
+    });
+    _bringSketch3DInSight(opened.id);
+  }
+
+  /// The part view was zoomed for what was there before.
+  void _bringSketch3DInSight(String id) {
+    if (!mounted) return;
+    // Once the viewport has the new lines.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _viewportKey.currentState?.showSketch(id));
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
+  Future<Sketch3DLeft?> _showSketch3D(Sketch3DAnswer sketch) async {
+    final switches = await Sketch3DPreferences.load();
+    if (!mounted) return Sketch3DLeft.cancelled;
+    final feature = _featureById(sketch.id);
+    return Navigator.of(context).push<Sketch3DLeft>(MaterialPageRoute(
+      builder: (context) => Sketch3DScreen(
+        api: _sketch3DApi,
+        partId: _focusPartId,
+        opened: sketch,
+        title: feature == null ? '3D Sketch' : _surfaceFeatureDisplayName(feature),
+        bodies: _visibleBodies,
+        // Without the later ones: the part is as it was before this sketch.
+        otherSketches: {
+          for (final e in _visibleSketchGeometries.entries)
+            if (e.key != sketch.id && !_rollbackExcludedFeatureIds.contains(e.key)) e.key: e.value,
+        },
+        snap: switches.snap,
+        infer: switches.infer,
+      ),
+    ));
+  }
+
+  bool _isOf3DSketch(SelectionEntityRef entity) =>
+      entity.sketchFeatureId.isNotEmpty && _featureById(entity.sketchFeatureId)?.type == 'sketch_3d';
+
+  /// A tap on a line or point of a 3D sketch opens the sketch. No tool takes one yet.
+  bool _tryHandleSketch3DTap(SelectionEntityRef entity) {
+    if (!_isOf3DSketch(entity)) return false;
+    if (_anyToolSessionActive || _anyToolPanelOpen || _anyFeatureOrSourcePickerSessionActive || _pickingSketchOrigin || _pickingSketchAlignment) {
+      _showSnack('A 3D sketch can not be picked here yet');
+    } else if (!_busy) {
+      unawaited(_onFeatureTap(_featureById(entity.sketchFeatureId)!));
+    }
+    return true;
   }
 
   /// The "Add" FAB's Spring entry: [SpringPanel] in a sheet, the spring standing on an already
@@ -19175,7 +19309,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// Feature types edited on a screen or a sheet of their own (a sketch's entities, a gear's design): their own flows, left as they were (the
   /// unsaved mark stays after them).
   bool _editWritesElsewhere(FeatureDto f) =>
-      f.type == 'sketch' || f.type == 'spring' || f.type == 'curve' || _gearFamilyFeatureTypes.contains(f.type);
+      f.type == 'sketch' || f.type == 'sketch_3d' || f.type == 'spring' || f.type == 'curve' || _gearFamilyFeatureTypes.contains(f.type);
 
   /// Takes the edit's record before its panel opens. When the Part has no unsaved changes, what Save would write for it ([_readSavedForm]) is
   /// read first and kept, unless anything marked a Part unsaved while that read was out (its answer may then hold that change).
@@ -19307,6 +19441,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     if (!mounted) return;
     if (feature.type == 'sketch') {
       await _openSketchWithAnimation(feature);
+      if (!mounted) return;
+      await _endRollback();
+    } else if (feature.type == 'sketch_3d') {
+      await _openSketch3DForEdit(feature);
       if (!mounted) return;
       await _endRollback();
     } else if (feature.type == 'extrude') {
@@ -19966,7 +20104,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// the selection, the selection stays. While a tool is open and gathering
   /// picks a right click must not add one, so it only opens the menu.
   void _selectForContextMenu(SelectionEntityRef entity) {
-    if (_selectedEntities.contains(entity) || _anyToolSessionActive) return;
+    if (_selectedEntities.contains(entity) || _anyToolSessionActive || _isOf3DSketch(entity)) return;
     _selectClick = SelectClick.replace;
     _toggleSelectedEntity(entity);
   }
@@ -32236,6 +32374,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
           svg: entry.icon,
           onPressed: when(part, () => unawaited(_runFeatureAction(entry.action))),
         );
+    final sketch3D = [if (_serverLists('sketch_3d')) feature('3D Sketch', 'feature_sketch_3d', FeaturePickerAction.sketch3D)];
     RibbonCommand standardView(String label, StandardView view, String keys) => RibbonCommand(
           label: label,
           icon: Icons.view_in_ar_outlined,
@@ -32271,7 +32410,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                   ),
                 ]),
                 for (final group in kFeatureGroups)
-                  RibbonGroup([for (final entry in group.entries) featureAt(entry)], title: group.title),
+                  RibbonGroup([for (final entry in group.entriesOn(_serverLists)) featureAt(entry)], title: group.title),
               ]
             : [
           ...exitEditAloneGroup,
@@ -32281,6 +32420,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
               svg: 'assets/icons/feature/feature_new_sketch.svg',
               onPressed: when(part, _startNewSketchPicker),
             ),
+            ...sketch3D,
           ]),
           RibbonGroup([
             feature('Extrude', 'feature_extrude', FeaturePickerAction.extrude),
@@ -32335,6 +32475,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                 () => unawaited(_onNewSketchOnFaceTapped()),
               ),
             ),
+            ...sketch3D,
             feature('Plane', 'feature_plane', FeaturePickerAction.plane),
           ]),
         ],
@@ -34548,6 +34689,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                   primaryLook: _primaryLook,
                   selectedPlane: _selectedPlane ?? _selectedHiddenPlane,
                   sketchGeometries: _visibleSketchGeometries,
+                  framedSketchIds: {
+                    for (final id in _visibleSketchGeometries.keys)
+                      if (_featureById(id)?.type == 'sketch_3d') id,
+                  },
                   createPlanes: _createPlaneGeometries,
                   onCreatePlaneTap: _onCreatePlaneFeatureTap,
                   selectedCreatePlaneFeatureId: _selectedCreatePlaneFeatureId,

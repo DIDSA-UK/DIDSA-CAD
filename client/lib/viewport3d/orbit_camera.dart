@@ -552,6 +552,18 @@ class OrbitCamera {
     distance = (distance * scaleFactor).clamp(minDistance, maxDistance);
   }
 
+  /// Puts [middle] in the middle of a view [viewportHeight] pixels high, at [mmPerPixel] there, without turning.
+  void lookAtMiddle(vm.Vector3 middle, double mmPerPixel, double viewportHeight) {
+    target = middle;
+    final half = mmPerPixel * viewportHeight / 2;
+    if (isPerspective) {
+      distance = (half / math.tan(fovRadiansY / 2)).clamp(minDistance, maxDistance);
+    } else {
+      halfHeight = half.clamp(minHalfHeight, maxHalfHeight);
+      distance = (half / math.tan(_defaultFovRadiansY / 2)).clamp(minDistance, maxDistance);
+    }
+  }
+
   /// [zoomByFactor]'s cursor-anchored counterpart - scroll-wheel zoom's own
   /// call site ([PartViewportState._handlePointerSignal]) uses this instead.
   ///

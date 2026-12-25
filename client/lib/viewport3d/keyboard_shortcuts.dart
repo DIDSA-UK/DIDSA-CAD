@@ -55,6 +55,14 @@ enum CadShortcut {
   sketchDimension,
   sketchTrim,
   sketchConstruction,
+  sketch3DWalk,
+  sketch3DPlane,
+  sketch3DOther,
+  sketch3DSnap,
+  sketch3DLockX,
+  sketch3DLockY,
+  sketch3DLockZ,
+  sketch3DUnlock,
 }
 
 /// One row of [kCadShortcuts].
@@ -88,6 +96,7 @@ const _general = 'General';
 const _file = 'File';
 const _view = 'View';
 const _sketch = 'Sketch';
+const _sketch3D = '3D sketch';
 
 SingleActivator _key(LogicalKeyboardKey key, {bool control = false, bool shift = false, bool repeats = false}) =>
     SingleActivator(key, control: control, shift: shift, includeRepeats: repeats);
@@ -372,6 +381,54 @@ final Map<CadShortcut, CadShortcutInfo> kCadShortcuts = {
     group: _sketch,
     activators: [_key(LogicalKeyboardKey.keyX)],
   ),
+  CadShortcut.sketch3DWalk: CadShortcutInfo(
+    label: 'Walk: move without drawing (Enter draws)',
+    keys: 'Shift+Enter',
+    group: _sketch3D,
+    activators: [_key(LogicalKeyboardKey.enter, shift: true), _key(LogicalKeyboardKey.numpadEnter, shift: true)],
+  ),
+  CadShortcut.sketch3DPlane: CadShortcutInfo(
+    label: 'Next plane, then the axes; with a number typed, the other box',
+    keys: 'Tab',
+    group: _sketch3D,
+    activators: [_key(LogicalKeyboardKey.tab)],
+  ),
+  CadShortcut.sketch3DOther: CadShortcutInfo(
+    label: 'Go to the point, or stay on the plane or axis',
+    keys: 'G',
+    group: _sketch3D,
+    activators: [_key(LogicalKeyboardKey.keyG)],
+  ),
+  CadShortcut.sketch3DSnap: CadShortcutInfo(
+    label: 'Snap on / off',
+    keys: 'S',
+    group: _sketch3D,
+    activators: [_key(LogicalKeyboardKey.keyS)],
+  ),
+  CadShortcut.sketch3DLockX: CadShortcutInfo(
+    label: 'While drawing: along X (→), Y (↑) or Z (←) only; ↓ any',
+    keys: 'Arrow keys',
+    group: _sketch3D,
+    activators: [_key(LogicalKeyboardKey.arrowRight)],
+  ),
+  CadShortcut.sketch3DLockY: CadShortcutInfo(
+    label: 'Along Y only',
+    keys: '↑',
+    group: _sketch3D,
+    activators: [_key(LogicalKeyboardKey.arrowUp)],
+  ),
+  CadShortcut.sketch3DLockZ: CadShortcutInfo(
+    label: 'Along Z only',
+    keys: '←',
+    group: _sketch3D,
+    activators: [_key(LogicalKeyboardKey.arrowLeft)],
+  ),
+  CadShortcut.sketch3DUnlock: CadShortcutInfo(
+    label: 'Along any axis',
+    keys: '↓',
+    group: _sketch3D,
+    activators: [_key(LogicalKeyboardKey.arrowDown)],
+  ),
 };
 
 /// The shortcut sheet shows one row for each of these families (the
@@ -386,6 +443,9 @@ const Set<CadShortcut> _sheetFollowers = {
   CadShortcut.panRight,
   CadShortcut.panUp,
   CadShortcut.panDown,
+  CadShortcut.sketch3DLockY,
+  CadShortcut.sketch3DLockZ,
+  CadShortcut.sketch3DUnlock,
 };
 
 /// [tooltip] with [shortcut]'s keys after it: "Undo (Ctrl+Z)".
