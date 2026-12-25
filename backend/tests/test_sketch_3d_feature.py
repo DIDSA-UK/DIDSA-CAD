@@ -102,6 +102,17 @@ def test_an_edit_is_solved_and_saved_and_the_list_has_what_an_app_draws():
     assert (listed["state"], listed["shared"]) == (answer["state"], answer["shared"])
 
 
+def test_steps_with_every_field_as_the_app_sends_them():
+    """`client/lib/sketch3d/sketch_3d_steps.dart` and `Sketch3DRelation.toJson`: what is not used is empty or null."""
+    part_id = new_part()
+    sketch = new_sketch_3d(part_id, *BENT[:4], line("ab", "a", "b", construction=False))
+    relation = {"id": "r", "kind": "same", "points": ["a", "b"], "lines": [], "axes": "xy", "part": None, "inferred": True}
+    length = {"id": "s", "kind": "length", "points": [], "lines": ["ab"], "axis": "", "plane": "", "part": None, "value": 120.0, "label": None}
+    answer = edited(part_id, sketch, {"op": "add_relation", **relation}, {"op": "add_size", **length}, dry_run=False)
+    assert (answer["state"]["relations"], answer["state"]["sizes"]) == ([relation], [length])
+    assert ok(put_state(part_id, sketch, answer["state"]), 200)["state"] == answer["state"]
+
+
 def test_made_and_dropped_are_what_the_edit_did():
     part_id = new_part()
     sketch = new_sketch_3d(part_id, *BENT)

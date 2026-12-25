@@ -4918,3 +4918,10 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - **Relations on axes and planes are shared coordinates** (`shared.py`); py-slvs solves the rest, and the module's own equations decide what counts as solved. The gate's result is in `docs/fabrications-investigation.md`, 3.2; what departs from the agreed text is in `docs/3d-sketch-scope.md`, section 4.
 - A change of size that would turn a corner over goes in stages, or is refused. 300 members: 60 to 80 ms for a changed size on the cloud machine; 1,000: about 0.4 s, and up to 8 s to refuse an impossible one.
 - Tests: `test_sketch3d_solver.py`, `test_sketch3d_steps.py`. Open: speed on the Pi; a relation added to a very rough sketch is now and then refused although it could be met.
+
+## 2026-12-25 — 3D sketch: a feature of the part (3D sketch session B)
+
+- **`sketch_3d` features:** four calls (`backend/app/document/sketch_3d_routes.py`), the native file both ways, `sketch_3d` in `api_features`. A Sweep, surface paths and loft guides run along its lines, with the arcs of its bends; planes, axes and sketch origins use its points and lines. What departs from the brief is in `docs/3d-sketch-scope.md`, section 5, "As built (brief B)".
+- **It follows the part** as the part was at the sketch's own place in the history (`PartBodies`). A lost corner keeps its last place and is reported; a line deleted from the sketch is the later feature's lost reference; `/mesh` answers.
+- **One loop check for every feature that is updated:** `extrude.refuse_loop`. A path that OCCT throws on is `sweep_failed`, no longer a 500.
+- Tests: `test_sketch_3d_feature.py`, `test_sketch_3d_references.py`. Open: the app against this server, speed on the Pi, a phone.
