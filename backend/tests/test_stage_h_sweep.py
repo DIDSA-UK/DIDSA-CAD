@@ -325,7 +325,7 @@ def test_boss_sweep_along_a_path_spanning_two_different_sketches_succeeds():
     # `edge_ref` field (None for a Sketch-entity entry) alongside the
     # original flat sketch_id/entity_type/entity_id fields.
     assert response.json()["path_refs"] == [
-        {**ref, "edge_ref": None, "curve_feature_id": None} for ref in path_refs
+        {**ref, "edge_ref": None, "curve_feature_id": None, "sketch_3d_feature_id": None, "sketch_3d_line_id": None} for ref in path_refs
     ]
 
     mesh = _mesh(part["id"])

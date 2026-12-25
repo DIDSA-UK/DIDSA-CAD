@@ -11,9 +11,9 @@ from dataclasses import dataclass, field
 from fastapi import APIRouter, HTTPException
 
 from app.document.extrude import refuse_loop
-from app.document.feature_insert import takes_insert_before
+from app.document.feature_insert import held_back_features, takes_insert_before
 from app.document.graph import build_feature_graph, sketch_3d_part_dependency, transitive_dependents
-from app.document.models import Part, Sketch3DFeature, Sketch3DPartRef
+from app.document.models import Feature, Part, Sketch3DFeature, Sketch3DPartRef
 from app.document.part_bodies import PartBodies
 from app.document.router import (
     _feature_response,
@@ -171,6 +171,17 @@ def sketch_3d_feature_response(part: Part, feature: Sketch3DFeature) -> Sketch3D
     return _response(part, feature, solved.answer, solved.lost)
 
 
+def _refuse_later(ref: Sketch3DPartRef, later: list[Feature]) -> None:
+    """`reference_not_upstream` for something made after the sketch in the tree, as an Extrude refuses it: the rebuild would run the sketch,
+    and all that is made along it, after that. One that is stored already is let through."""
+    if sketch_3d_part_dependency(ref) in {feature.id for feature in later}:
+        raise refuse("reference_not_upstream")
+
+
+def _after(part: Part, feature: Sketch3DFeature) -> list[Feature]:
+    return part.features[part.features.index(feature) + 1 :]
+
+
 # --- Saving ---------------------------------------------------------------------------------------------------------------------------
 
 
@@ -237,6 +248,8 @@ def create_sketch_3d_feature(part_id: str, payload: Sketch3DFeatureCreate) -> Sk
     part = get_part_or_404(part_id)
     try:
         state = _state_to_domain(payload.state) if payload.state is not None else Sketch3D()
+        for item in items_with_part(state):
+            _refuse_later(item.part, held_back_features(part))
     except Sketch3DError as error:
         raise _refused(error) from None
     feature = Sketch3DFeature(id=str(uuid.uuid4()), state=state)
@@ -270,6 +283,7 @@ def _read_steps(part: Part, feature: Sketch3DFeature, schemas: list[Sketch3DStep
             if ref is not None and "id" in step:
                 if sketch_3d_part_dependency(ref) in after:
                     raise Sketch3DError("depends_on_this_feature")
+                _refuse_later(ref, _after(part, feature))
                 where = resolve_part_ref(part, bodies, ref, _NOTHING_LEFT_OUT)
                 if not isinstance(where, str):
                     resolved[step["id"]] = where
@@ -311,14 +325,16 @@ def put_sketch_3d_state(part_id: str, feature_id: str, payload: Sketch3DStateUpd
     """Puts a whole state back, for Undo and Cancel. Checked, not solved; but the answer is, as every answer, the sketch in the Part now."""
     part = get_part_or_404(part_id)
     feature = _get_sketch_3d_feature_or_404(part, feature_id)
+    had = _had(feature)
     try:
         state = _state_to_domain(payload.state)
+        _put_back_parts(had, state)
+        refuse_loop(part, candidate := Sketch3DFeature(id=feature.id, state=state))
+        for item in items_with_part(state):
+            if item.part is not had.parts.get(item.id):
+                _refuse_later(item.part, _after(part, feature))
     except Sketch3DError as error:
         raise _refused(error) from None
-    had = _had(feature)
-    _put_back_parts(had, state)
-    candidate = Sketch3DFeature(id=feature.id, state=state)
-    refuse_loop(part, candidate)
     now = solve_sketch(part, candidate, _bodies_before(part, feature), _NOTHING_LEFT_OUT)
     _save(feature, state, _put_back_planes(had, state, now.resolved))
     return _feature_response(part, feature)

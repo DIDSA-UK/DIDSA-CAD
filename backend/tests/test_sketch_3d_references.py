@@ -29,6 +29,7 @@ from tests.wall_helpers import (
     post_sweep,
     volume,
 )
+from tests.wall_helpers import point as flat_point
 
 
 def subshapes(shape, kind) -> list:
@@ -342,6 +343,59 @@ def test_a_plane_an_axis_and_a_sketch_origin_cannot_make_a_loop_either():
     origin = {"origin": {"point_ref": ref_3d(second, "point", "b")}}
     answer = client.patch(f"/document/parts/{part_id}/features/{profile['id']}/sketch-origin", json=origin)
     assert refused(answer) == {"type": "origin_reference_not_upstream"}
+    assert mesh(part_id)
+
+
+def test_an_extrude_that_a_sketch_follows_cannot_be_joined_to_the_tube_along_it():
+    part_id = new_part()
+    base, _, tube = from_a_corner(part_id)
+    before = export_native(part_id)
+    loop_error(patch_extrude(part_id, base, target_body_ids=[tube["id"]]))
+    assert export_native(part_id) == before
+    assert mesh(part_id)
+
+
+def plane_through(part_id: str, sketch: dict, *point_ids: str) -> dict:
+    points = [{"sketch_point_ref": {"sketch_id": sketch["sketch_id"], "entity_type": "point", "entity_id": i}} for i in point_ids]
+    body = {"plane_type": "three_points", "point_refs": points}
+    return ok(client.post(f"/document/parts/{part_id}/create-plane-features", json=body))
+
+
+def test_a_sketch_cannot_follow_what_is_made_after_it():
+    part_id = new_part()
+    sketch, _ = bent_tube(part_id)
+    flat = new_sketch(part_id)
+    later = plane_through(part_id, flat, *(flat_point(flat, *at) for at in [(0, 0), (9, 0), (0, 9)]))
+    after = block(part_id, 200, 240)
+    wanted = {"type": "invalid_step", "index": 0, "reason": "reference_not_upstream"}
+    on_plane = rel("r", "in_plane", ["d"], part={"plane": {"plane_feature_id": later["id"]}})
+    on_block = rel("r", "follow", ["d"], part=corner(part_id, after["id"], 200, 20, 20))
+    for step in (on_plane, on_block):
+        assert refused(edit(part_id, sketch, step)) == wanted
+        state = {**sketch["state"], "relations": [{k: v for k, v in step.items() if k != "op"}]}
+        assert refused(put_state(part_id, sketch, state)) == {**wanted, "index": None}
+        answer = client.post(f"/document/parts/{part_id}/sketch-3d-features", json={"state": state}, params={"insert_before": flat["id"]})
+        assert refused(answer) == {**wanted, "index": None}
+        assert ok(client.post(f"/document/parts/{part_id}/sketch-3d-features", json={"state": state}))["solved"]
+
+
+@pytest.mark.parametrize("call, body", [("sketch-origin", "origin"), ("sketch-alignment", "x_axis_ref")])
+def test_the_origin_and_the_direction_of_a_2d_sketch_cannot_close_a_ring(call, body):
+    """The ring: this sketch, a plane through its points, a 3D sketch on that plane, a tube along it, and the tube's own corner or edge. A
+    3D sketch refuses to follow what is made after it, so it takes a file to have one."""
+    part_id = new_part()
+    sketch, tube = bent_tube(part_id)
+    flat = new_sketch(part_id)
+    later = plane_through(part_id, flat, *(flat_point(flat, *at) for at in [(0, 0), (9, 0), (0, 9)]))
+    saved = export_native(part_id)
+    state = next(f for f in saved["document"]["parts"][0]["features"] if f["id"] == sketch["id"])["state"]
+    state["relations"].append({"id": "r", "kind": "in_plane", "points": ["a"], "lines": [], "axes": "", "part": {"plane": {"plane_feature_id": later["id"]}}, "inferred": False})
+    import_native(saved)
+    assert mesh(part_id)
+    ref = {"origin": {"point_ref": {"vertex_ref": {"body_id": tube["id"], "shape_type": "vertex", "index": 0}}}}
+    if body == "x_axis_ref":
+        ref = {"x_axis_ref": {"edge_ref": {"body_id": tube["id"], "shape_type": "edge", "index": 0}}}
+    loop_error(client.patch(f"/document/parts/{part_id}/features/{flat['id']}/{call}", json=ref))
     assert mesh(part_id)
 
 

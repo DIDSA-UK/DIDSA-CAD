@@ -1483,7 +1483,7 @@ def refuse_loop(part: Part, candidate: Feature) -> None:
     """422 `depends_on_this_feature` when `candidate`, in place of the stored Feature of its id, would depend on something that depends on
     it. A 3D sketch can follow what was made before it and be used by what comes after, so an update of any Feature that takes a plane, an
     axis, a point or a path can close such a ring, and then nothing in the Part would build (docs/3d-sketch-worker-briefs.md, brief B).
-    An Extrude and a Sweep have `order_with`, whose refusals name the field."""
+    A Sweep, and an Extrude that is built before it is saved, have `order_with`, whose refusals name the field."""
     edited = copy.copy(part)
     edited.features = [candidate if f.id == candidate.id else f for f in part.features]
     try:

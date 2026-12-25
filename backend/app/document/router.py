@@ -5950,10 +5950,10 @@ def _validate_sketch_origin(part: Part, origin: SketchOrigin, feature: SketchFea
             if owner_id is None or (feature is not None and not sketch_origin_is_upstream(part, dataclasses.replace(feature, origin=origin))):
                 raise HTTPException(status_code=422, detail={"type": "origin_reference_not_upstream"})
         if point_ref.sketch_3d_ref is not None and feature is not None:
-            candidate = dataclasses.replace(feature, origin=origin)
-            if not sketch_origin_is_upstream(part, candidate):
+            if not sketch_origin_is_upstream(part, dataclasses.replace(feature, origin=origin)):
                 raise HTTPException(status_code=422, detail={"type": "origin_reference_not_upstream"})
-            refuse_loop(part, candidate)
+    if feature is not None:
+        refuse_loop(part, dataclasses.replace(feature, origin=origin))
     excluded = excluded_feature_ids_after(part, feature.id) if feature is not None else frozenset()
     bodies = compute_part_bodies(part, excluded)
     if origin.circle_centre_ref is not None:
@@ -5992,6 +5992,7 @@ def _validate_sketch_alignment(part: Part, feature: SketchFeature, ref: SketchOr
     if ref.sketch_entity_ref is not None:
         if sketch_feature_id_for_sketch(part, ref.sketch_entity_ref.sketch_id) is None or not sketch_alignment_is_upstream(part, candidate):
             raise HTTPException(status_code=422, detail={"type": "alignment_reference_not_upstream"})
+    refuse_loop(part, candidate)
     excluded = excluded_feature_ids_after(part, feature.id)
     bodies = compute_part_bodies(part, excluded)
     direction = resolve_alignment_direction(part, candidate, bodies, excluded)
@@ -7167,6 +7168,8 @@ def _save_extrude(
         order_with(part, feature)  # still refused: a loop, which would fail the whole Part
     elif build_first:
         resolve_extrude(part, feature)  # raises when it cannot be built
+    else:
+        refuse_loop(part, feature)  # joined to, or cut from, a tube along a 3D sketch that follows this Extrude
     if existing is None:
         part.add_feature(feature)
         return _feature_response(part, feature)

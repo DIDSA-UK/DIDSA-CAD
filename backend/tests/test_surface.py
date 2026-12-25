@@ -346,6 +346,7 @@ def test_surface_feature_round_trips_through_native_export_import():
             "face_ref": None,
             "sketch_line_ref": None,
             "fixed_axis": "x",
+            "sketch_3d_ref": None,
         }
     finally:
         replace_document(saved_document)
