@@ -21,6 +21,13 @@ Base commits for the whole-plan review: to be recorded by the manager when sessi
 | **H** | VR | Strongest, high | | DIDSA-VR | E merged | Outline |
 | **I** | End caps, gussets, base plates; American and aluminium sections | To be planned | | Both | The owner has used the first release | Not planned |
 
+## Reading as little as possible
+
+As in `docs/how-we-build.md`, section 8, and "Reading as little as possible" in `docs/3d-sketch-worker-briefs.md` (its list of big files, and tests). Do not read this document whole; for A:
+`awk '/^## /{p=/^## (Facts|Agreed|Brief A)/} p' docs/fabrications-worker-briefs.md`. Line numbers are for `75c3859`: **the manager brings them up to date before session A starts,** because the 3D sketch will have moved them.
+
+**Start line for a worker:** the one in `docs/3d-sketch-worker-briefs.md`, with this file's name.
+
 ## Facts every worker needs
 
 - Trials: `docs/fabrications-trials/fab.py` (section faces, members, cuts, copes) and `member_cuts.py` (mitres, three-way corner, bent tube, times). Run with `/opt/sdks/micromamba run -n didsa-backend python <script>.py`. Results: investigation, 3.3.
@@ -60,7 +67,7 @@ Section axes: `x` right along `b`, `y` up along `h`, 0,0 in the middle of the bo
 
 **Goal.** A module that turns lines, sections and joint choices into clean solids, fast enough. **Not yours:** the feature, the API, files (C); section tables (B: use the shapes above with your own few sizes).
 
-**Read:** the scope, sections 4 and 5; the investigation, 3.3 and 4.2; "Facts" and "Agreed" above; both trial scripts.
+**Read:** the scope, sections 4 and 5; the investigation, 3.3 (lines 89-102) and 4.2 (lines 195-218); `fab.py` (62 lines) and `member_cuts.py` (51 lines).
 
 **Gate, first,** in a trial script beside the others, results into the investigation, 3.3:
 1. Speed: 200 square members, two mitres each, all the same and all different; then change one joint. **Aim: 200 with 10 different pieces under 1 s here, one joint changed under 0.2 s.** Report the all-different time as it is.
@@ -70,7 +77,7 @@ Section axes: `x` right along `b`, `y` up along `h`, 0,0 in the middle of the bo
 
 What fails is refused for that joint, listed in the scope, and told to the owner. **If the speed aim is missed by more than three times, stop and ask.**
 
-**Where to look:** `backend/app/document/sweep.py` (`_sweep_wire`), `boolean.py`, `offset_process.py`, `body_cache.py`.
+**Where to look** (`backend/app/document/`): `sweep.py` `_sweep_wire` 217-300; `boolean.py` (98 lines); `offset_process.py` (124 lines), only if something crashes the kernel.
 
 **Build** (`backend/app/fabrication/`)
 1. `section_shape.py`: an outline and a face for every shape in "Agreed", with radii; area and centroid by formula **and** by the kernel, which must agree.
@@ -92,9 +99,9 @@ What fails is refused for that joint, listed in the scope, and told to the owner
 
 **Goal.** The catalogue, its API, and the materials. **Not yours:** 3D shapes (A), any sheet in the app (D).
 
-**Read:** the investigation, section 6; "Facts" and "Agreed" above.
+**Read:** the investigation, section 6 (lines 248-277).
 
-**Where:** `backend/app/main.py` (`API_FEATURES`), `backend/app/document/gears_routes.py` (a small routes file to follow); `client/lib/materials/`: `material_seed_data.dart`, `material.dart`, and the store that writes the seeds.
+**Where:** `backend/app/main.py` 77-100 (`API_FEATURES`); `backend/app/document/gears_routes.py` 1-70 only (how a separate routes file is laid out); `client/lib/materials/`: `material_seed_data.dart` (83 lines), `material.dart` (121), `material_store.dart` (103).
 
 **Build**
 1. `backend/app/sections/`: one data file for each family, with standard, edition and the sources used. The first group of section 6: square, rectangular and round tube (cold formed; hot finished kept apart), angles, PFC, UPE, UPN, IPE, HEA, HEB, UB, UC, flat, round, square, tee.

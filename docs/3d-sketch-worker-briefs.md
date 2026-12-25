@@ -19,17 +19,36 @@ Written 25 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/3d-ske
 
 A and C can run side by side, and so can D and F: neither pair shares a file. Then the whole-plan review, then the owner's checks on real devices. **Only after those does Fabrications start.**
 
+## Reading as little as possible
+
+**The rules are in `docs/how-we-build.md`, section 8** ("Keep tokens down"). For this plan:
+- **Do not read this document whole.** Print the facts, the agreement and your own brief, here for B:
+  `awk '/^## /{p=/^## (Facts|Agreed|Brief B)/} p' docs/3d-sketch-worker-briefs.md`
+- **Read only the line ranges your brief gives.** They are for `75c3859`. If a line has moved, `grep -n` the symbol and read as many lines from there.
+- **Files too big to read whole, besides those in `CLAUDE.md`:** `backend/app/document/` `schemas.py` (53k tokens), `extrude.py` (52k), `models.py` (49k), `native_format.py` (34k), `ai_plan.py` (24k), `gears_routes.py` (21k); `backend/app/sketch/solver.py` (19k);
+  `client/lib/sketch/sketch_screen.dart` (49k), `client/lib/viewport3d/sketch_geometry_3d.dart` (27k), `client/lib/ai/ai_scoping_prompt.dart` (25k); `docs/3d-sketch-model/index.html` (12k, very long lines).
+- **Tests:** while working, only your own. A, C and F add files or touch little: leave the whole suite to CI, and wait for it before saying "done". B, D and E run it once at the end, because they touch shared code. `2>&1 | tail -30`.
+
+**Start line for a worker** (put the letter in all three places):
+
+```
+You are a worker for brief <X> of docs/3d-sketch-worker-briefs.md. Do not read that file whole. Print your part with:
+awk '/^## /{p=/^## (Facts|Agreed|Brief <X>)/} p' docs/3d-sketch-worker-briefs.md
+Follow it and section 8 of docs/how-we-build.md. Read only what the brief names. You may commit and push to your session's branch and open the PR.
+Do both code reviews (how-we-build section 6) before you report back. Your brief is <X>.
+```
+
 ## Facts every worker needs
 
 - **The app is Y up.** X red, Y green, Z blue. Front is XY, Right is YZ, Top is XZ. Backend units are millimetres.
 - Trial scripts: `docs/fabrications-trials/`. `sk3.py` is a 50-line solver with shared coordinates; `solver_inferred.py` has the plane form and the scaling. Run with `/opt/sdks/micromamba run -n didsa-backend python <script>.py`. Do not repeat what they show; add cases if you need them.
 - **Two rules that stop false "over-defined" answers** (investigation, 3.2). (1) When all the points of a relation share a coordinate, write its equation in that plane (py-slvs `wrkpln`). (2) Solve in units of the sketch's own size, not in mm.
 - "Along X" and "along Y" on one line, or any `same` that would put a line's two ends together, must be refused **before** solving. The solver would collapse the line and call it solved.
-- py-slvs result 5 can come with a **right** answer. The 2D code treats code 0 as solved and nothing else (`solve_is_accepted`, `backend/app/sketch/solver.py`).
-- `base_feature_id` (`backend/app/document/graph.py`) cuts a body id at the first `#`.
-- Touch in the viewport today: `_handleDrawCursorMove`, `_recomputeDrawCursor` and `_commitDrawCursor` in `client/lib/viewport3d/part_viewport.dart`; `_cursorDragSensitivity`; a gesture under `_tapTravelThreshold` (10 px) is a tap. They only know a sketch **plane**.
-- Keys already taken in the 3D view: `client/lib/viewport3d/keyboard_shortcuts.dart` (P is perspective, X and Z are used, plain arrows turn the view).
-- The clickable model: `docs/3d-sketch-model/index.html`. Functions worth reading, by name: `aim`, `rail`, `onPl`, `offPl`, `onGeometry`, `meets`, `keeps`, `commit`, `refit`, `go`.
+- py-slvs result 5 can come with a **right** answer. The 2D code treats code 0 as solved and nothing else (`solve_is_accepted`, `backend/app/sketch/solver.py:1193`).
+- `base_feature_id` (`backend/app/document/graph.py:152`) cuts a body id at the first `#`.
+- Touch in the viewport today: `client/lib/viewport3d/part_viewport.dart`, `_handleDrawCursorMove` (6824), `_recomputeDrawCursor` (6891), `_commitDrawCursor` (6915), `_cursorDragSensitivity` (2033); a gesture under `_tapTravelThreshold` (1851, 10 px) is a tap. They only know a sketch **plane**.
+- Keys already taken in the 3D view (`client/lib/viewport3d/keyboard_shortcuts.dart`): A, C, D, F, L, P, R, T, X, Z alone; plain arrows turn the view. Space opens the view cube. **S, G and Tab are free there.**
+- The clickable model: `docs/3d-sketch-model/index.html`. Only C needs its code.
 
 ## Agreed between sessions
 
@@ -121,9 +140,15 @@ Deleting uses the ordinary feature delete. **The answer** to all of them:
 
 **Goal.** `backend/app/sketch3d/`: a sketch in memory, solved correctly, changed by the steps above. **Not yours:** routes, files, parts (B). Anything in `backend/app/sketch/`.
 
-**Read:** the scope; the investigation, 3.1, 3.2 and "Relations and sizes" in 4.1; "Facts" and "Agreed" above; `docs/fabrications-trials/sk3.py` and `solver_inferred.py`.
+**Read:** the scope, sections 4 to 6 (lines 54-96); the investigation, 3.1 and 3.2 (lines 60-88) and "Relations and sizes" (lines 180-194); `docs/fabrications-trials/sk3.py` (50 lines) and `solver_inferred.py` (89 lines).
 
-**Where to look** (`backend/app/sketch/`, to follow, not to change): `solver.py` (`_PySlvsBuilder`, `_build_system`, `solve_is_accepted`, `_independent_constraint_groups`), `freedom.py` (its docstring's first 40 lines: when py-slvs's own count is exact), `redundancy.py` (`check_redundancy`).
+**Where to look** (`backend/app/sketch/`, to follow, not to change)
+
+| File | Lines |
+|---|---|
+| `solver.py` | `_PySlvsBuilder` 349-440; `_independent_constraint_groups` 996-1020; `_build_system` 1070-1130; `solve_is_accepted` 1193-1230 |
+| `freedom.py` | 1-25: when py-slvs's own count is exact |
+| `redundancy.py` | `check_redundancy` 71-126 |
 
 **Gate, first.** Rebuild the cases of `solver_inferred.py` on your own model, at 10 mm, 1 m and 40 m. If a correct frame still comes back over-defined, decide by a test of your own and not by the code alone: every equation holds, and adding it did not raise the rank of the system. Write what you did into the
 investigation, 3.2. **If a wrong answer can pass as solved, stop and ask.**
@@ -155,16 +180,30 @@ investigation, 3.2. **If a wrong answer can pass as solved, stop and ask.**
 
 **Goal.** A 3D sketch is a feature: made, changed, saved, copied, followed and used. **Not yours:** the solver (A), the apps, AI plans (F).
 
-**Read:** the scope, section 5; "Facts" and "Agreed" above; A's `docs/status.md` entry.
+**Read:** the scope, section 5 (lines 78-87); A's entry in `docs/status.md` (`grep -n "3D sketch" docs/status.md | tail -3`, then those lines).
 
-**Where** (`backend/app/document/`; `CurveFeature` is the pattern to follow at each stop)
-- `models.py`: `Feature`, `Produces`, `CurveFeature`, `SketchOrEdgeRef`, `AxisRef`, `PointRef`
-- `router.py`: `create_curve_feature` and its update, `_feature_response`, `_sketch_or_edge_ref_to_domain` / `_to_schema`, `_validate_sketch_or_edge_refs`, `_validate_axis_ref`; every other place that reads one of the three reference types (`grep` their names); `feature_insert.py`: `takes_insert_before`
-- `schemas.py`: `SketchOrEdgeRefSchema`; `native_format.py`: the `CurveFeature` branches, `_sketch_or_edge_ref_to_dict` / `_from_dict`
-- `graph.py`: `build_feature_graph`, `_sketch_or_edge_ref_dependency`, `_axis_dependency`, `_create_plane_dependencies`
-- `sweep.py`: `_resolve_path_segment`, `resolve_path_wire`; `fill_surface.py:51`; `origin_refs.py`: `resolve_axis_ref`, `_sketch_line_axis`; `create_plane.py`: `resolve_point_ref_position`
-- `extrude.py`: `_apply_feature_to_bodies_impl` (a 3D sketch adds **no** body); `body_cache.py`: `feature_fingerprint`; `subshape_identity.py`: `map_subshape_refs`, `refresh_feature_subshape_refs`; `remint_identity.py`
-- `main.py`: `API_FEATURES`
+**Where** (`backend/app/document/`; `CurveFeature` is the pattern to follow at each stop). Read about 40 lines from each number unless a range is given.
+
+| File | Lines |
+|---|---|
+| `models.py` | `Feature` 27, `PointRef` 443, `AxisRef` 479, `SketchOrEdgeRef` 518-546, `CurveFeature` 743-765 (its fields) |
+| `router.py` | the three reference converters 793-885; the feature list's `CurveFeature` case 1008-1050 and 1399; `_feature_response` 1187; `_validate_axis_ref` 2717; `create_curve_feature` 8105-8220 with its update |
+| `gears_routes.py` | 1-170 only: how a separate routes file is laid out |
+| `feature_insert.py` | `takes_insert_before` 130 |
+| `schemas.py` | `SketchOrEdgeRefSchema` 877-905, `CurveFeatureResponse` 1082 |
+| `native_format.py` | 1100-1130, 1488-1510, 1924-1945 |
+| `graph.py` | `_sketch_or_edge_ref_dependency` 434-452, `build_feature_graph` 625-660, `_axis_dependency` 1061, `_create_plane_dependencies` 1109, `_curve_dependencies` 1162 |
+| `sweep.py` | `_resolve_path_segment` 401-450, `resolve_path_wire` 670-740 (the text before it explains direction) |
+| `fill_surface.py` | 39-62 |
+| `origin_refs.py` | `_sketch_line_axis` 62-93, `resolve_axis_ref` 102-150 |
+| `create_plane.py` | `resolve_point_ref_position` 1080-1115 |
+| `extrude.py` | `_apply_feature_to_bodies_impl`: only 2544-2563, how a feature with no body is handled |
+| `body_cache.py` | `feature_fingerprint` 101-120 |
+| `subshape_identity.py` | `map_subshape_refs` 138-160, `refresh_feature_subshape_refs` 229-300 |
+| `remint_identity.py` | 25-74 |
+| `backend/app/main.py` | `API_FEATURES` 77-100 |
+
+Then `grep -n` the three reference types' names in `backend/app/document/*.py` for places not listed here, and read only the hits.
 
 **Build**
 1. `Sketch3DFeature` with the state as nested dataclasses, `Produces.SKETCH`. In a new `sketch_3d_routes.py`, not in `router.py` (follow `gears_routes.py`): the four calls.
@@ -192,7 +231,11 @@ investigation, 3.2. **If a wrong answer can pass as solved, stop and ask.**
 
 **Goal.** Pure Dart that says, for a view, a cursor and a sketch, what the next tap does, and what is kept; and the API client for the calls in "Agreed". No widgets, no viewport. **Not yours:** the screen (D). Any file outside `client/lib/sketch3d/`, `client/lib/api/sketch_3d_api.dart`, their tests and the cases file.
 
-**Read:** the scope, sections 1 to 4; the investigation, 4.1 whole; "Facts" and "Agreed" above; the clickable model: open it and draw the four frames, then read its script.
+**Read:** the scope, sections 1, 2 and 4 (lines 9-39 and 54-77); the investigation, 4.1 (lines 107-194).
+
+**The clickable model** is the reference where the words are not enough. Its lines are very long, so **do not open the file**: print one function when you need it, with `sed -n '<line>p' docs/3d-sketch-model/index.html`. Lines: what catches the cursor `onGeometry` 95 to `meets` 106;
+the plane `onPl` 107-124; an axis `rail` 125-132; which of them `aim` 133-138; a tap `commit` 142-148; what is kept `keeps` 172; the zoom `refit` and `go` 82-88; typed digits `key` 187-191.
+**How the 2D sketcher ends a run:** `_chainFirstPointId`, `client/lib/sketch/sketch_controller.dart:3524` and `4301`, 20 lines each.
 
 **Build** (`client/lib/sketch3d/`)
 1. `sketch_3d_state.dart`: the state in "Agreed", from and to JSON.
@@ -200,7 +243,7 @@ investigation, 3.2. **If a wrong answer can pass as solved, stop and ask.**
 3. `targets.dart`: what the cursor catches, in the order of the investigation's table, on axes, on an axis lock, on Front, Right, Top or any plane, and for the part's corners, middles, centres, edges and flat faces (passed in as points, segments and planes).
 4. `proposal.dart`: `Proposal {end, relations, sizes, words, keeps, off_point}`: exactly what a tap will send. Each kept relation fixes a coordinate nothing before it fixes. Order: joined or on a line, along an axis or on the plane, level or in line with, parallel or square.
 5. Typed digits: length; length and angle; across and up. An untyped one follows the cursor. A typed number is a size (`length`, `slope`, `along`), and one that was not typed never is.
-6. `drawing.dart`: the state machine, giving steps for `/edit`: start, line, walk and start here, finish by tapping again, lock, plane on and off, Snap and Infer on and off, "Stay on the plane" (and "Go to the point" on a locked axis). A run goes on through existing points and ends only on its own first point or by tapping again. The plane goes back to where the user was drawing after a Pull or Mirror.
+6. `drawing.dart`: the state machine, giving steps for `/edit`: start, line, walk and start here, finish by tapping again, lock, plane on and off, Snap and Infer on and off, "Stay on the plane" (and "Go to the point" on a locked axis; key G). A run goes on through existing points and ends only on its own first point or by tapping again. The plane goes back to where the user was drawing after a Pull or Mirror.
 7. Finger and mouse on one state: changing keeps the line and the digits; back on a finger the cursor sits at the end of the line; with a mouse, a click before the pointer has moved means finish; the cursor moves with the view while it zooms.
 8. `view_fit.dart`: the first length sets the scale; when to zoom, and by how much.
 9. `docs/3d-sketch-cases.json`, for Dart and VR: at least 40 cases of sketch, mode, aim and digits against end point, relations and sizes. Choose the aims so that nothing sits on the edge of a reach.
@@ -216,13 +259,19 @@ investigation, 3.2. **If a wrong answer can pass as solved, stop and ask.**
 
 **Goal.** The owner can make a 3D sketch on a phone and with a mouse: open, draw, walk, plane, type, undo, close, open again. **Not yours:** changing sizes and relations, Pull, Mirror and the rest (E); using a 3D line in other tools (E).
 
-**Read:** the scope, sections 1 and 2; "Facts" and "Agreed" above; the notes C and B left; `docs/flutter-widget-test-lessons.md`.
+**Read:** the scope, sections 1 and 2 (lines 9-39); C's and B's entries in `docs/status.md` (`grep -n "3D sketch" docs/status.md | tail -5`, then those lines); `docs/flutter-widget-test-lessons.md` before the widget tests (4k tokens).
 
 **Where**
-- `client/lib/viewport3d/part_viewport.dart`: the draw cursor (see Facts), `_toLocalRay`, `sketchGeometries`, `drawGhostPolylines`, the crosshair near `suppressDrawCursor`
-- `client/lib/sketch/sketch_screen.dart`: `_buildBaseLayer`, for how the viewport is used by a sketch screen; `client/lib/viewport3d/sketch_geometry_3d.dart`: `SketchGeometry3D`
-- `client/lib/viewport3d/part_screen.dart`: `_openSketch`, `_openSketchWithAnimation`, `_refreshSketchGeometries`, `_startSpring` (a feature that starts from the Add menu); `feature_picker_sheet.dart`, `feature_tree_helpers.dart`
-- `client/lib/api/document_api_client.dart`: `FeatureDto`, `createSpringFeature`; `keyboard_shortcuts.dart`
+
+| File | Lines |
+|---|---|
+| `client/lib/viewport3d/part_viewport.dart` | the draw cursor's fields 395-470; what a gesture does in `drawCursorMode` 5462-5475, 5568-5580, 5710-5750, 5813-5830; `_toLocalRay` 5073; the cursor 6817-6990; the crosshair 8525-8545. For `sketchGeometries` (287) `grep -n` only |
+| `client/lib/sketch/sketch_screen.dart` | `_buildBaseLayer` 1720-1760 and 1779-1870: how a sketch screen uses the viewport |
+| `client/lib/viewport3d/sketch_geometry_3d.dart` | `SketchGeometry3D` 259-342: its fields |
+| `client/lib/viewport3d/part_screen.dart` | `_openSketch` 31335-31415; `_openSketchWithAnimation` 19978-20000; `_refreshSketchGeometries` 15736-15850; the Add menu 18195-18206; `_startSpring` 18437-18475; tapping a row 19300-19312 and 19460-19480; 19178 |
+| `client/lib/viewport3d/feature_picker_sheet.dart`, `feature_tree_helpers.dart` | 190-200; 75-90 and 165-175 |
+| `client/lib/api/document_api_client.dart` | `FeatureDto` 857-960, and its `spring` at 1661 |
+| `client/lib/viewport3d/keyboard_shortcuts.dart` | 325-380: how a letter key is added |
 
 **Build**
 1. `FeatureDto` gets the 3D sketch. The calls themselves are C's `sketch_3d_api.dart`.
@@ -249,7 +298,7 @@ The manager completes this from what the owner says about D. Known now:
 3. Relations by hand: pick, and only what fits is offered. `already_implied` says what it is now and offers to replace nothing.
 4. Dragging a point: move all that `shared` ties to it, solve on release.
 5. Pull, Mirror, Box frame, Split, bend radius, construction.
-6. Pick a 3D line wherever a path, an axis or a point is picked: `_togglePathPick` in `part_screen.dart`, `PathRefDto`, `AxisRefDto`, `PointRefDto`, `SelectionEntityKind`.
+6. Pick a 3D line wherever a path, an axis or a point is picked: `_togglePathPick` (`part_screen.dart:9190-9225`), `PathRefDto` (`document_api_client.dart:395`), `PointRefDto` (575), `AxisRefDto` (747), `SelectionEntityKind` (`selection_hit_test.dart:62`).
 
 **If this is more than one PR can hold, split it: 1 to 4, then 5 and 6.**
 
@@ -257,9 +306,19 @@ The manager completes this from what the owner says about D. Known now:
 
 **Goal.** An AI plan can contain a 3D sketch and sweep along it. **Not yours:** fabrications.
 
-**Read:** "Agreed" above; the investigation, section 5.
+**Read:** the investigation, section 5 (lines 235-247).
 
-**Where:** `backend/app/document/ai_plan_schemas.py` (`SketchLineStep`, `SweepStep`), `ai_plan.py` (`_handle_sweep` and the table of handlers); `client/lib/ai/`: `ai_plan.dart`, `ai_plan_translator.dart`, `ai_scoping_prompt.dart`, `ai_tool_groups.dart`, `ai_plan_summary.dart`; `tools/ai_eval/README.md`.
+**Where** (a Sweep step is the pattern to follow)
+
+| File | Lines |
+|---|---|
+| `backend/app/document/ai_plan_schemas.py` | 47-75, `SweepStep` 225-236 |
+| `backend/app/document/ai_plan.py` | `_handle_sweep` 994-1030; the table of handlers 1840-1890 |
+| `client/lib/ai/ai_plan.dart` | 610-630, `AiSweepStep` 1140-1185 |
+| `client/lib/ai/ai_plan_translator.dart` | 225-240, 774-800 |
+| `client/lib/ai/ai_scoping_prompt.dart` | the Sweep text 365-400; how groups are chosen 910-930 |
+| `client/lib/ai/ai_tool_groups.dart`, `ai_plan_summary.dart` | 50-70; 125-140 |
+| `tools/ai_eval/README.md` | `grep -n -i "fixture\|key"` first |
 
 **Build**
 1. A step `sketch_3d`: `local_id`, `points: {name: [x, y, z]}`, `lines: [[name, name]]`, `bends: {name: radius}`, `sizes` (`length` and `along`, by name). Names become ids. Lines along an axis get their `same` relation by themselves; nothing else is inferred.

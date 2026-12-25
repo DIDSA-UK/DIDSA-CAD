@@ -161,7 +161,7 @@ Tried in a clickable model that starts with only the origin (link in the plannin
 
 | What | Axes, automatic | Plane picked | Axis locked by hand (one line) |
 |---|---|---|---|
-| A point, or the middle of a line | The line goes to it | **The line goes to it, on the plane or off it.** "Stay on the plane" (Space): stays, in line with it | Stays on the axis, in line with it. Space goes to it |
+| A point, or the middle of a line | The line goes to it | **The line goes to it, on the plane or off it.** "Stay on the plane" (G): stays, in line with it | Stays on the axis, in line with it. G goes to it |
 | A line | A place on it; where the axis crosses it wins | In the plane: the same. Not in it: where it passes through the plane | Where the axis meets it |
 | Level with a point | Along the axis | Across and up, each by itself, from points anywhere | Along the axis |
 | Sloping lines nearby | - | Parallel, square; else every 15 degrees | - |

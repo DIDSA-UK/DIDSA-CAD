@@ -18,8 +18,8 @@
 | D5 | The user must be able to go from finger to mouse without thinking about it | "The move from touch to m&k should feel smooth" |
 
 **Assumed, and easy to change:**
-- "Stay on the plane" (Space) makes this one line stay on the plane, in line with the point, instead of going to it.
-- An axis the user has **locked** by hand lasts one line, so it wins: the line stays on the axis, in line with the point, and Space goes to the point.
+- "Stay on the plane" (key G) makes this one line stay on the plane, in line with the point, instead of going to it.
+- An axis the user has **locked** by hand lasts one line, so it wins: the line stays on the axis, in line with the point, and G goes to the point.
 - A run ends only when it closes on its own first point, as in both 2D sketchers, or by tapping again. It carries on through other existing points, so zigzag bracing is one chain.
 - An angle that only *caught* at 15 degrees is not kept; a typed one is.
 - The name in the menus is "3D Sketch".
