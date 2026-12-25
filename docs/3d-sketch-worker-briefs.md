@@ -1,0 +1,288 @@
+# 3D sketch: worker briefs
+
+Written 25 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/3d-sketch-scope.md`. The drawing rules and trials it rests on: `docs/fabrications-investigation.md`, sections 3.1, 3.2 and 4.1 only.
+
+## Progress
+
+**Base commits for the whole-plan review:** DIDSA-CAD `75c3859`, DIDSA-VR `6b8808f`. The manager checks the plan against both and corrects these if `main` has moved.
+
+| Session | Work | Model, effort | Why | Repos | Starts when | State |
+|---|---|---|---|---|---|---|
+| **A** | Backend: the model, the solver, the steps | Strongest, high | A solver with known traps; everything stands on it | DIDSA-CAD | Documents merged | |
+| **B** | Backend: the feature in a part, saved files, use by other tools | Strongest, high | A saved format and shared reference types | DIDSA-CAD | A merged | |
+| **C** | Flutter: the drawing rules, no screen; the shared cases | Strongest, high | A new way of working, and the reference for VR | DIDSA-CAD | Documents merged; beside A | |
+| **D** | Flutter: the screen; draw, walk, plane, type, undo, open again | Strongest, high | A new interaction in the largest files | DIDSA-CAD | B and C merged | |
+| **Owner** | **Tries D on a phone and with a mouse.** Changes go into E's brief | | | | D merged | |
+| **E** | Flutter: select, sizes, relations, drag, Pull, Mirror, the rest | Strongest, high | | DIDSA-CAD | The owner has tried D | Brief in outline |
+| **F** | AI plans can make a 3D sketch | Mid-tier, high | The server's steps are settled | DIDSA-CAD | B and C merged | |
+| **G** | VR: draw and change one on the table | Strongest, high | A new interaction | DIDSA-VR (DIDSA-CAD to run the backend) | E merged | Not yet briefed |
+
+A and C can run side by side, and so can D and F: neither pair shares a file. Then the whole-plan review, then the owner's checks on real devices. **Only after those does Fabrications start.**
+
+## Facts every worker needs
+
+- **The app is Y up.** X red, Y green, Z blue. Front is XY, Right is YZ, Top is XZ. Backend units are millimetres.
+- Trial scripts: `docs/fabrications-trials/`. `sk3.py` is a 50-line solver with shared coordinates; `solver_inferred.py` has the plane form and the scaling. Run with `/opt/sdks/micromamba run -n didsa-backend python <script>.py`. Do not repeat what they show; add cases if you need them.
+- **Two rules that stop false "over-defined" answers** (investigation, 3.2). (1) When all the points of a relation share a coordinate, write its equation in that plane (py-slvs `wrkpln`). (2) Solve in units of the sketch's own size, not in mm.
+- "Along X" and "along Y" on one line, or any `same` that would put a line's two ends together, must be refused **before** solving. The solver would collapse the line and call it solved.
+- py-slvs result 5 can come with a **right** answer. The 2D code treats code 0 as solved and nothing else (`solve_is_accepted`, `backend/app/sketch/solver.py`).
+- `base_feature_id` (`backend/app/document/graph.py`) cuts a body id at the first `#`.
+- Touch in the viewport today: `_handleDrawCursorMove`, `_recomputeDrawCursor` and `_commitDrawCursor` in `client/lib/viewport3d/part_viewport.dart`; `_cursorDragSensitivity`; a gesture under `_tapTravelThreshold` (10 px) is a tap. They only know a sketch **plane**.
+- Keys already taken in the 3D view: `client/lib/viewport3d/keyboard_shortcuts.dart` (P is perspective, X and Z are used, plain arrows turn the view).
+- The clickable model: `docs/3d-sketch-model/index.html`. Functions worth reading, by name: `aim`, `rail`, `onPl`, `offPl`, `onGeometry`, `meets`, `keeps`, `commit`, `refit`, `go`.
+
+## Agreed between sessions
+
+**The sketch** (`state` in every answer; also what the native file holds). Ids are strings of up to 64 letters, digits, `-` and `_`, made by whoever adds the thing and used once. `origin` always exists, at 0, 0, 0, and is not listed.
+
+```
+points:    [{id, x, y, z}]
+lines:     [{id, a, b, construction: false}]
+bends:     [{point_id, radius}]                   a corner where exactly two lines meet
+relations: [{id, kind, points: [], lines: [], axes: "", part: null, inferred: false}]
+sizes:     [{id, kind, points: [], lines: [], axis: "", plane: "", part: null, value, label: null}]
+```
+
+| Relation `kind` | Takes |
+|---|---|
+| `same` | 2 points (either may be `origin`); `axes`: any of `x`, `y`, `z` together, such as `yz` for a line along X |
+| `on_line`, `middle` | 1 point, 1 line |
+| `parallel`, `square`, `in_line` | 2 lines |
+| `equal` | 2 or more lines |
+| `in_plane` | 1 or more points; `part.plane` (a `PlaneRef`) |
+| `beside`, `square_to` | 1 line; `part.plane`. `beside`: the line runs parallel to the plane, at any distance (drawn on a plane taken from a face, but through another point) |
+| `on_edge` | 1 point; `part.edge` (a straight body edge, `SubShapeRef`) |
+| `follow` | 1 point; one of `part.vertex`, `part.circle_centre`, `part.edge_middle` (`SubShapeRef`) |
+| `pinned` | 1 point; its present position |
+| `mirror` | 3 points: one, its copy, the middle; `axes`: the one axis it is mirrored along |
+
+| Size `kind` | Takes | `value` |
+|---|---|---|
+| `length` | 1 line | mm, more than 0 |
+| `along` | 2 points, `axis` | mm, 0 or more; which side is taken from where the points are |
+| `slope` | 1 line, `plane`: `front`, `right`, `top`, `a` as its start | degrees from level, 0 to 90 (on `top`, from X); the quarter is taken from where the line is |
+| `angle` | 2 lines | degrees, more than 0, less than 180 |
+| `to_line`; `to_plane` | 1 point and 1 line; 1 point and `part.plane` | mm |
+
+**The feature:** `type` `"sketch_3d"`. All under `/document/parts/{part_id}/sketch-3d-features`:
+
+| Call | Body | |
+|---|---|---|
+| `POST` (takes `insert_before`) | `{state?}` | Makes one; an empty one is allowed |
+| `GET /{id}` | | |
+| `POST /{id}/edit` | `{steps: [...], dry_run: false}` | All or nothing. `dry_run` answers without saving |
+| `PUT /{id}/state` | `{state}` | Puts a whole state back, for Undo and Cancel. Checked, not solved |
+
+Deleting uses the ordinary feature delete. **The answer** to all of them:
+
+```
+{id, type, state, solved: true, freedoms: 3, free_point_ids: [], shared: {point_id: [gx, gy, gz]}, dropped: [relation ids], made: {step index: [ids]}, warnings: []}
+```
+
+`shared`: numbers; equal numbers are one coordinate; 0 means it cannot move. `dropped`: `inferred` relations left out because the sketch already implied them.
+
+**Steps** (`op`), done in order, then **one** solve. A later step may use what an earlier one made.
+
+| `op` | Fields |
+|---|---|
+| `add_point` | `id, x, y, z` |
+| `add_line` | `id, a, b, construction` |
+| `add_relation`, `add_size` | the shapes above |
+| `set_size` | `id, value` (or `label`) |
+| `set_line` | `id, construction` |
+| `set_bend` | `point_id, radius` (null takes it off) |
+| `move` | `points: {id: [x, y, z]}` |
+| `delete` | `ids`: any mix. Relations and sizes on a deleted thing go too; a point that no line, relation or size uses any more goes too |
+| `split` | `line_id`, and `parts` or `spacing`. New points are kept on the line and evenly spaced |
+| `pull` | `line_ids, axis, distance, copies, join` |
+| `mirror` | `line_ids, axis`, and about: `point_id` or `line_id` (its middle) |
+| `box` | `at` (a point id), `width, depth, height` (x, z, y), `feet`: false leaves the four bottom lines out |
+
+`pull` and `mirror` keep the relation between copy and original as the investigation 3.2 did. `join` joins corners (points where two or more of the lines meet), never loose ends. No step ever lays a line over another: that part of the step does nothing.
+
+**Errors,** 422 with `detail.type`; nothing is saved:
+
+| `type` | With |
+|---|---|
+| `invalid_step` | `index`, `reason` |
+| `collapses_line` | `index`, `line_id` |
+| `already_implied` | `index`: a relation or size the **user** added that the sketch already fixes. For a size, `measured`: what it is now |
+| `cannot_solve` | `index` if one step is to blame, `blamed`: relation and size ids |
+| `sketch_too_large` | more than 1,000 lines |
+
+**Using it elsewhere.** `Sketch3DEntityRef {feature_id, entity_type: "line" | "point", entity_id}`, as a new optional field `sketch_3d_ref`:
+- `SketchOrEdgeRef` (a line): Sweep, surface paths, loft guides. In the flat API shape: `sketch_3d_feature_id`, `sketch_3d_line_id`.
+- `AxisRef` (a line) and `PointRef` (a point).
+- The native file writes the field only when it is set, so **a file without a 3D sketch stays the same, byte for byte.** `SCHEMA_VERSION` stays 2: an older server refuses the unknown feature type, which is right.
+
+**`api_features`:** `sketch_3d` (B); `ai_plan.sketch_3d` (F). An app hides the tool when the server does not list it.
+
+## Brief A. Backend: the model, the solver, the steps
+
+**Goal.** `backend/app/sketch3d/`: a sketch in memory, solved correctly, changed by the steps above. **Not yours:** routes, files, parts (B). Anything in `backend/app/sketch/`.
+
+**Read:** the scope; the investigation, 3.1, 3.2 and "Relations and sizes" in 4.1; "Facts" and "Agreed" above; `docs/fabrications-trials/sk3.py` and `solver_inferred.py`.
+
+**Where to look** (`backend/app/sketch/`, to follow, not to change): `solver.py` (`_PySlvsBuilder`, `_build_system`, `solve_is_accepted`, `_independent_constraint_groups`), `freedom.py` (its docstring's first 40 lines: when py-slvs's own count is exact), `redundancy.py` (`check_redundancy`).
+
+**Gate, first.** Rebuild the cases of `solver_inferred.py` on your own model, at 10 mm, 1 m and 40 m. If a correct frame still comes back over-defined, decide by a test of your own and not by the code alone: every equation holds, and adding it did not raise the rank of the system. Write what you did into the
+investigation, 3.2. **If a wrong answer can pass as solved, stop and ask.**
+
+**Build**
+1. `models.py`: plain dataclasses for "Agreed". `part` is one small dataclass with the reference types of `app.document.models` (check for an import circle; if there is one, move the dataclass to `document/models.py`). `validate.py`: shapes, ids, unknown ids, a line with two equal ends.
+2. `shared.py`: shared coordinates (union-find) from `same`, `pinned`, `follow` and `origin`. A clash (a line's ends brought together) is `collapses_line`.
+3. `solver.py`: py-slvs over the shared coordinates, in units of the sketch's size, with the plane form. Side and quarter come from where things are before the solve. `follow`, `in_plane`, `beside`, `square_to`, `on_edge` and `to_plane` take already resolved positions, passed in as numbers.
+4. A solve that fails changes nothing and names what is to blame (`blamed`).
+5. Freedoms: the count, `free_point_ids`, and `shared`.
+6. Implied relations: an `inferred` one is dropped and listed; a user's is `already_implied`. Order matters: the user's sizes first, then their relations, then inferred ones.
+7. `steps.py`: the plain steps, all or nothing on a copy, one solve at the end. Changing a size must not flip a frame: from 1500 to 5 goes in stages if a straight solve would flip or fail.
+8. `pull`, `mirror`, `split`, `box` as steps, with their relations.
+9. A bend: refused when the two lines are too short for the radius, or when the corner has other than two lines. The sketch keeps the sharp corner; the arc is geometry for B.
+
+**Tests:** `backend/tests/test_sketch3d_*.py`.
+- The investigation's four frames (trestle, table, portal, platform), each made by steps, each `solved`, with the freedoms worked out by hand; then change every size and check positions.
+- Every relation and size kind: alone, on one plane, on an axis line, in space; and one that is already implied, both inferred and the user's.
+- Sizes 10 mm, 1 m, 6 m, 40 m for `slope`, `angle`, `square`, `parallel`.
+- Pull with 5 copies, joined and not; pull twice in the same place adds nothing; mirror about a point and about a middle that then moves.
+- Two loose frames in one sketch; an impossible size is refused and nothing moves; a random walk of 500 changes never flips a corner.
+- 300 members under 0.5 s here (say what you measured).
+
+**Done when:** the tests and the core suite pass, and the gate's result is written down.
+
+**Say what you could not verify.**
+
+## Brief B. Backend: the feature in a part
+
+**Goal.** A 3D sketch is a feature: made, changed, saved, copied, followed and used. **Not yours:** the solver (A), the apps, AI plans (F).
+
+**Read:** the scope, section 5; "Facts" and "Agreed" above; A's `docs/status.md` entry.
+
+**Where** (`backend/app/document/`; `CurveFeature` is the pattern to follow at each stop)
+- `models.py`: `Feature`, `Produces`, `CurveFeature`, `SketchOrEdgeRef`, `AxisRef`, `PointRef`
+- `router.py`: `create_curve_feature` and its update, `_feature_response`, `_sketch_or_edge_ref_to_domain` / `_to_schema`, `_validate_sketch_or_edge_refs`, `_validate_axis_ref`; every other place that reads one of the three reference types (`grep` their names); `feature_insert.py`: `takes_insert_before`
+- `schemas.py`: `SketchOrEdgeRefSchema`; `native_format.py`: the `CurveFeature` branches, `_sketch_or_edge_ref_to_dict` / `_from_dict`
+- `graph.py`: `build_feature_graph`, `_sketch_or_edge_ref_dependency`, `_axis_dependency`, `_create_plane_dependencies`
+- `sweep.py`: `_resolve_path_segment`, `resolve_path_wire`; `fill_surface.py:51`; `origin_refs.py`: `resolve_axis_ref`, `_sketch_line_axis`; `create_plane.py`: `resolve_point_ref_position`
+- `extrude.py`: `_apply_feature_to_bodies_impl` (a 3D sketch adds **no** body); `body_cache.py`: `feature_fingerprint`; `subshape_identity.py`: `map_subshape_refs`, `refresh_feature_subshape_refs`; `remint_identity.py`
+- `main.py`: `API_FEATURES`
+
+**Build**
+1. `Sketch3DFeature` with the state as nested dataclasses, `Produces.SKETCH`. In a new `sketch_3d_routes.py`, not in `router.py` (follow `gears_routes.py`): the four calls.
+2. Resolve `part` references against the bodies **before** this feature, and hand A's solver numbers.
+3. When the part changes, the sketch follows: solve again during the rebuild on a **copy**, never by changing the saved sketch in a read. A lost reference keeps its last position and is reported as every other lost one is; a sketch that no longer solves keeps its last shape and carries a warning. `/mesh` always answers.
+4. Every reader (the answer, Sweep, planes, axes) gets the points through **one** function, `resolved_sketch_3d(part, feature, bodies, excluded)`.
+5. `sketch_3d_ref` in the three reference types, with their dependencies and cascade delete. Deleting a line that a later feature uses is that feature's lost reference, not an error.
+6. Sweep: lines in space, and the arc of a bend. Check that the profile does not twist round a 3D corner; say what it does.
+7. Native file, both directions; copying a part; opening a file into a session that already holds it.
+8. The feature list's answer: enough for an app to draw a 3D sketch without a second call (`state` and `shared`).
+9. `api_features`, `docs/status.md`.
+
+**Tests:** `test_sketch_3d_feature.py`, `test_sketch_3d_references.py`.
+- Through the API: each call, each error, `dry_run` saves nothing, `insert_before`, roll-back.
+- A tube swept along a bent 3D line: volume against area times length. A plane through three 3D points; a revolve or pattern about a 3D line.
+- A point on a body's corner and one on its face: change the body, both follow, and so does the Sweep. Remove the corner: reported, `/mesh` answers.
+- Round trip; an old file gives identical output; copy of a part; the body cache notices a changed size.
+- Undo: `PUT state` with the state from before an edit brings back exactly that answer.
+
+**Done when:** the tests and the core suite pass.
+
+**Say what you could not verify.**
+
+## Brief C. Flutter: the drawing rules
+
+**Goal.** Pure Dart that says, for a view, a cursor and a sketch, what the next tap does, and what is kept; and the API client for the calls in "Agreed". No widgets, no viewport. **Not yours:** the screen (D). Any file outside `client/lib/sketch3d/`, `client/lib/api/sketch_3d_api.dart`, their tests and the cases file.
+
+**Read:** the scope, sections 1 to 4; the investigation, 4.1 whole; "Facts" and "Agreed" above; the clickable model: open it and draw the four frames, then read its script.
+
+**Build** (`client/lib/sketch3d/`)
+1. `sketch_3d_state.dart`: the state in "Agreed", from and to JSON.
+2. `aim.dart`: `Aim {ray origin, ray direction, right, up, reach(depth) in mm}`. The rules know only this, so that a finger, a mouse and a VR controller are the same. "Nearest axis" and distances are worked out square to the ray.
+3. `targets.dart`: what the cursor catches, in the order of the investigation's table, on axes, on an axis lock, on Front, Right, Top or any plane, and for the part's corners, middles, centres, edges and flat faces (passed in as points, segments and planes).
+4. `proposal.dart`: `Proposal {end, relations, sizes, words, keeps, off_point}`: exactly what a tap will send. Each kept relation fixes a coordinate nothing before it fixes. Order: joined or on a line, along an axis or on the plane, level or in line with, parallel or square.
+5. Typed digits: length; length and angle; across and up. An untyped one follows the cursor. A typed number is a size (`length`, `slope`, `along`), and one that was not typed never is.
+6. `drawing.dart`: the state machine, giving steps for `/edit`: start, line, walk and start here, finish by tapping again, lock, plane on and off, "Go to the point", Infer off. The plane goes back to where the user was drawing after a Pull or Mirror.
+7. Finger and mouse on one state: changing keeps the line and the digits; back on a finger the cursor sits at the end of the line; with a mouse, a click before the pointer has moved means finish; the cursor moves with the view while it zooms.
+8. `view_fit.dart`: the first length sets the scale; when to zoom, and by how much.
+9. `docs/3d-sketch-cases.json`, for Dart and VR: at least 40 cases of sketch, mode, aim and digits against end point, relations and sizes. Choose the aims so that nothing sits on the edge of a reach.
+10. `client/lib/api/sketch_3d_api.dart`: the four calls and their errors, tested with a fake HTTP client. D and F both use it.
+
+**Tests:** `client/test/sketch3d/`: the cases file; every trap in the investigation's list; the four frames drawn by scripted swipes with a small fake server; every sentence the view can say.
+
+**Done when:** the tests pass and `flutter analyze` is clean.
+
+**Say what you could not verify.**
+
+## Brief D. Flutter: the screen
+
+**Goal.** The owner can make a 3D sketch on a phone and with a mouse: open, draw, walk, plane, type, undo, close, open again. **Not yours:** changing sizes and relations, Pull, Mirror and the rest (E); using a 3D line in other tools (E).
+
+**Read:** the scope, sections 1 and 2; "Facts" and "Agreed" above; the notes C and B left; `docs/flutter-widget-test-lessons.md`.
+
+**Where**
+- `client/lib/viewport3d/part_viewport.dart`: the draw cursor (see Facts), `_toLocalRay`, `sketchGeometries`, `drawGhostPolylines`, the crosshair near `suppressDrawCursor`
+- `client/lib/sketch/sketch_screen.dart`: `_buildBaseLayer`, for how the viewport is used by a sketch screen; `client/lib/viewport3d/sketch_geometry_3d.dart`: `SketchGeometry3D`
+- `client/lib/viewport3d/part_screen.dart`: `_openSketch`, `_openSketchWithAnimation`, `_refreshSketchGeometries`, `_startSpring` (a feature that starts from the Add menu); `feature_picker_sheet.dart`, `feature_tree_helpers.dart`
+- `client/lib/api/document_api_client.dart`: `FeatureDto`, `createSpringFeature`; `keyboard_shortcuts.dart`
+
+**Build**
+1. `FeatureDto` gets the 3D sketch. The calls themselves are C's `sketch_3d_api.dart`.
+2. `PartViewport`: one new mode, **space cursor**. It moves the cursor as today and hands out an `Aim` and the pixel scale; it does **not** know the drawing rules. Tap, swipe, two fingers, wheel and middle drag as today. A way to ask it to fit the view with animation.
+3. `Sketch3DScreen` (`client/lib/sketch3d/`): the bodies behind, Draw / Select / Turn, axes and planes with their colours, Line / Walk / Done, the number pad that never moves (with a mouse: just type), the sentence and "Will keep", Undo and Redo.
+4. Drawing: lines in axis colours, sloping ones neutral; the plane as a faint sheet; rails; the live line with its length; a ring on the point it lines up with; construction dashed; freedom colours as the 2D sketcher (`free_point_ids`).
+5. Each action is one `/edit`. Show the line at once; when the answer comes, take its positions; if it is refused, take the line back and say why in plain words. Taps made while waiting are queued, not lost.
+6. Undo and Redo put a whole state back (`PUT state`). Cancel puts back the one from the start.
+7. "3D Sketch" in the Add menu, only when the server lists `sketch_3d`; tapping its row or its lines opens it again; its own icon; hide and show, rename, delete and roll-back as other sketches.
+8. 3D sketches drawn in the part view.
+9. Pick any plane or flat face as the drawing plane, and catch the part's points and edges. **If the session grows too big, this step goes to E.**
+
+**Tests:** widget tests with a fake server; a live test against a real backend (follow `client/test/live/`): the trestle and the table, drawn by swipes, saved, opened again and equal. Pictures at phone and desktop size in the PR.
+
+**Done when:** the tests pass, the live test passes, and the PR lists what the owner should try, in a few plain lines.
+
+**Say what you could not verify.** Never that it works on a phone.
+
+## Brief E. Flutter: change it, and use it (outline)
+
+The manager completes this from what the owner says about D. Known now:
+1. Select: tap a line, box select, a list of its sizes and relations. A small mark for each relation; tap the mark, then Delete.
+2. Sizes: every kind in "Agreed", tapped and typed; shown on the drawing. Label placement as in the 2D sketcher, but in the view, not on a plane.
+3. Relations by hand: pick, and only what fits is offered. `already_implied` says what it is now and offers to replace nothing.
+4. Dragging a point: move all that `shared` ties to it, solve on release.
+5. Pull, Mirror, Box frame, Split, bend radius, construction, Infer.
+6. Pick a 3D line wherever a path, an axis or a point is picked: `_togglePathPick` in `part_screen.dart`, `PathRefDto`, `AxisRefDto`, `PointRefDto`, `SelectionEntityKind`.
+
+**If this is more than one PR can hold, split it: 1 to 4, then 5 and 6.**
+
+## Brief F. AI plans
+
+**Goal.** An AI plan can contain a 3D sketch and sweep along it. **Not yours:** fabrications.
+
+**Read:** "Agreed" above; the investigation, section 5.
+
+**Where:** `backend/app/document/ai_plan_schemas.py` (`SketchLineStep`, `SweepStep`), `ai_plan.py` (`_handle_sweep` and the table of handlers); `client/lib/ai/`: `ai_plan.dart`, `ai_plan_translator.dart`, `ai_scoping_prompt.dart`, `ai_tool_groups.dart`, `ai_plan_summary.dart`; `tools/ai_eval/README.md`.
+
+**Build**
+1. A step `sketch_3d`: `local_id`, `points: {name: [x, y, z]}`, `lines: [[name, name]]`, `bends: {name: radius}`, `sizes` (`length` and `along`, by name). Names become ids. Lines along an axis get their `same` relation by themselves; nothing else is inferred.
+2. A shorthand `box_frame`: `width`, `depth`, `height`, `feet`, with fixed names for its eight corners.
+3. Sweep's `path_refs` accepts `"<local_id>/<name>-<name>"`.
+4. The dry run says which name is wrong, and lists loose ends.
+5. The prompt says when to use it, with one example, only when the server lists `ai_plan.sketch_3d`. The "Weldments" add-on stays until Fabrications.
+
+**Tests:** schema, dry run, translation, a bent handrail made and swept through a real backend. If `tools/ai_eval` can run without a key, add a fixture; else say so.
+
+**Done when:** the tests pass.
+
+**Say what you could not verify,** including whether a real model writes good plans.
+
+## Not yet briefed
+
+- **G, VR.** Waits for E, because VR follows what the owner settles on the phone. Known: the rules of C in GDScript against the same cases file; the controller tip within reach, the laser beyond; the plane as a glass sheet; new files beside `sketch_session.gd` and `sketch_view.gd`, with small hooks in `table_editor.gd` and `table_tools.gd`.
+
+## Hand-over
+
+**25 Dec 2026, planner to manager.** Nothing is started. **Next:** section 5 of `docs/how-we-build.md`, then A and C, side by side. **The owner owes:** a look at one detail (scope, "Assumed": aiming at a point off the plane), which only touches C.
+The planning session offered to check the finished work with the wider view it has; the whole-plan review is the place for it.
+
+## Whole-plan review
+
+(After the last session.)

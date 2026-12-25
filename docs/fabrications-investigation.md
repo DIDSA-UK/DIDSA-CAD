@@ -1,7 +1,7 @@
 # 3D sketches and Fabrications: investigation
 
 24 Dec 2026, on `main` `75c3859` (DIDSA-VR `6b8808f`). **Nothing here is built.** It gathers what other CAD does, what our code gives us, what was tried, the proposals,
-and the owner's decisions (section 7; one detail of Q1 is to confirm). After that come two scopes, each with its own briefs: `3d-sketch` first, `fabrications` second. **Method:** `docs/how-we-build.md`.
+and the owner's decisions (section 7; one detail of Q1 is to confirm). The two scopes made from it, each with its own briefs: `docs/3d-sketch-scope.md` first, `docs/fabrications-scope.md` second. **Method:** `docs/how-we-build.md`.
 
 **Fabrications:** pick a steel (or other) section, pick lines, get a frame with proper joints, a cut list and masses. SOLIDWORKS calls it weldments. **3D sketch:** lines that are not all on one plane.
 
@@ -102,7 +102,7 @@ Not tried: a joint with four or more skew members; copes on open sections (angle
 
 ## 4. How it would work
 
-Two clickable models go with this document (links in the planning session): joints and cut list, and the 3D sketch from a blank screen. The first one's *drawing* is superseded by 4.1.
+Two clickable models go with this document (links in the planning session): joints and cut list, and the 3D sketch from a blank screen (also in the repo: `docs/3d-sketch-model/index.html`). The first one's *drawing* is superseded by 4.1.
 
 ### 4.1 Drawing in 3D (third version; the owner: "feels quite good", draw / select / orbit works, but slopes needed a plane)
 
@@ -181,7 +181,7 @@ One *Infer* switch turns it all off, as in 2D and VR. Differences from the 2D sk
 | Joined | On a line; on the middle | Length |
 | Along X, Y, Z | Parallel, square | Distance along X, Y or Z (keeps its side) |
 | On a plane (Front, Right, Top through a point) | Equal length | Angle between lines |
-| Level with (one coordinate), in line with (two) | In a sloping plane or face | Slope from level, in degrees or 1 in n |
+| Level with (one coordinate), in line with (two) | In a sloping plane or face, or parallel to one | Slope from level, in degrees or 1 in n |
 | A pulled copy with its original | Square to a face; in one line; crossing | Point to plane, point to line |
 | | Mirrored; pinned | |
 

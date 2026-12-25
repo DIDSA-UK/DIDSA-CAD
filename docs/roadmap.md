@@ -8,6 +8,17 @@ project spec, see `docs/project-brief.md`.
 
 ---
 
+## 3D sketches and Fabrications
+
+Planned 25 Dec 2026, nothing built. **3D sketch first:** `docs/3d-sketch-scope.md`, `docs/3d-sketch-worker-briefs.md`. **Then Fabrications** (weldments), only after the owner has tried the 3D sketch on devices: `docs/fabrications-scope.md`,
+`docs/fabrications-worker-briefs.md`. What others do, the trials and the owner's decisions: `docs/fabrications-investigation.md`.
+
+Later, not in either plan:
+- **Bodies to parts and back,** for any bodies: "Send out as parts" (each different piece becomes one part file, placed as many times as it occurs, in a new assembly) and "Bring in as a body". To decide: whether a sent-out part stays linked. Investigation 4.3.
+- T-slot, timber, Japanese and Australian sections; weld symbols; notch templates to wrap round a tube; arcs and splines in 3D sketches.
+
+---
+
 ## Gear design tool
 
 Full scope in `docs/gear-design/` (`README.md` is the index - start
