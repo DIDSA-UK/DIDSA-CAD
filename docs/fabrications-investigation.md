@@ -1,7 +1,7 @@
 # 3D sketches and Fabrications: investigation
 
 24 Dec 2026, on `main` `75c3859` (DIDSA-VR `6b8808f`). **Nothing here is built.** It gathers what other CAD does, what our code gives us, what was tried, the proposals,
-and the owner's decisions (section 7; one detail of Q1 is to confirm). The two scopes made from it, each with its own briefs: `docs/3d-sketch-scope.md` first, `docs/fabrications-scope.md` second. **Method:** `docs/how-we-build.md`.
+and the owner's decisions (section 7). The two scopes made from it, each with its own briefs: `docs/3d-sketch-scope.md` first, `docs/fabrications-scope.md` second. **Method:** `docs/how-we-build.md`.
 
 **Fabrications:** pick a steel (or other) section, pick lines, get a frame with proper joints, a cut list and masses. SOLIDWORKS calls it weldments. **3D sketch:** lines that are not all on one plane.
 
@@ -118,7 +118,7 @@ else the nearest axis by angle. Along an axis it also stops level with points al
 **Plane: any angle, with no geometry needed.** The owner's point: axes and snaps alone cannot draw a sloping line freely. The plane is one the user **picks and sees**, never one the app guesses:
 - **Plane** turns it on, starting with the one that faces you most; **Front, Right, Top** switch it, **Axes** turns it off. It passes through the last point and stays on from line to line. Edge on, it says so.
 - Draw by eye, or type **length and angle**, or **across and up**. Type only one, and the other follows the cursor: at 75 degrees it stops level with the first foot, or where it meets a line. Angles catch every 15 degrees.
-- The plane picked is obeyed: aiming at a point off it lines up with that point and stays on the plane (see "What catches the cursor"). Between lines anything can be picked, and the plane moves to it. A first point can go anywhere on it.
+- **A line goes to the point it is aimed at, off the plane too, and the plane moves there with it** (the owner, 25 Dec: "It's common to connect up chains"). See "What catches the cursor". Between lines anything can be picked, and the plane moves to it. A first point can go anywhere on it.
 - Keys: Tab turns it on and steps through; once a digit is typed Tab goes to the angle. Not `P`: that is perspective / orthographic.
 - For the solver: a line drawn on Front keeps "same Z" as a shared coordinate (3.1), so it can never over-define.
 - **In the app, not in the model:** pick any plane or flat face of the part as the plane (roof bracing, a sloping plate).
@@ -142,10 +142,10 @@ Tried in a clickable model that starts with only the origin (link in the plannin
 
 | Frame | Lines | Actions (swipe, tap, digit and button each count one) |
 |---|---|---|
-| Trestle, 900 mm legs at 75 degrees, two stretchers (Plane only, no construction) | 7 | 33 |
+| Trestle, 900 mm legs at 75 degrees, two stretchers (Plane only, no construction) | 7 | 34 |
 | Table, 1200 x 600 x 750, low rails at 150 | 12 | 30 |
 | Portal frame, 12 m span, 4 m eaves, 5.5 m apex, 5 frames at 5 m | 32 | 31 |
-| Support platform, 3000 x 2000 x 2500, 2 joists, 4 knee braces | 14 | 49 |
+| Support platform, 3000 x 2000 x 2500, 2 joists, 4 knee braces | 14 | 50 |
 
 **Traps found, which the briefs must cover:**
 - A blank sketch has no scale: the first typed length sets it and the view zooms to fit. The cursor must move *with* the view while it zooms, or a quick next swipe goes the wrong way (this happened).
@@ -159,18 +159,21 @@ Tried in a clickable model that starts with only the origin (link in the plannin
 
 #### What catches the cursor
 
-| What | Axes, automatic | Plane picked, or an axis locked |
-|---|---|---|
-| A point, or the middle of a line | The line goes to it | On the plane or axis: goes to it. **Off it: the line stays on what was picked, in line with that point.** "Go to the point" (Space) goes to the point itself |
-| A line | A place on it; where the axis crosses it wins | In the plane: the same. Not in it: where it passes through the plane |
-| Level with a point | Along the axis | Across and up, each by itself, from points anywhere |
-| Sloping lines nearby | - | Parallel, square; else every 15 degrees |
-| The part: corners, middles of edges, hole centres, edges, flat faces | Yes | As points and lines above |
+| What | Axes, automatic | Plane picked | Axis locked by hand (one line) |
+|---|---|---|---|
+| A point, or the middle of a line | The line goes to it | **The line goes to it, on the plane or off it.** "Stay on the plane" (Space): stays, in line with it | Stays on the axis, in line with it. Space goes to it |
+| A line | A place on it; where the axis crosses it wins | In the plane: the same. Not in it: where it passes through the plane | Where the axis meets it |
+| Level with a point | Along the axis | Across and up, each by itself, from points anywhere | Along the axis |
+| Sloping lines nearby | - | Parallel, square; else every 15 degrees | - |
+| The part: corners, middles of edges, hole centres, edges, flat faces | Yes | As points and lines above | The same |
+
+**A Snap switch** (S) turns all of this off; the axes, the plane and typed sizes still hold. **A run carries on through existing points** and ends on its own first point, as in both 2D sketchers (`chain_first` in VR's `sketch_session.gd`, `_chainFirstPointId` in Flutter),
+or by tapping again. The model first ended it on any existing point, which broke chains.
 
 #### What is kept
 
 **What caught the cursor is kept. What was typed becomes a size. What merely happens to match is not kept.** The view says it before the tap ("Will keep: along X, level with the point"), and a small mark shows it afterwards; tap the mark to remove it.
-One *Infer* switch turns it all off, as in 2D and VR. Differences from the 2D sketcher (`_combinedLineInference`), both because a point in space has three freedoms:
+One *Infer* switch, beside Snap, turns the keeping off, as in 2D and VR. Differences from the 2D sketcher (`_combinedLineInference`), both because a point in space has three freedoms:
 - **More than one may be kept at once,** as long as each fixes a different coordinate. 2D keeps one.
 - **Level with is kept.** In 2D the guide line is only a guide. In a frame, feet level with each other must stay level.
 
@@ -276,7 +279,7 @@ Choosing a section offers the materials it is sold in. Names show both systems w
 
 | # | Question | Decision |
 |---|---|---|
-| Q1 | How 3D drawing works | One cursor for finger and mouse, starting from only an origin, with axes and a switchable plane: the owner tried both and they work well (25 Dec). Inferred relations, 3D relations and snapping to points off the plane or axis: yes, as in 4.1. **To confirm:** aiming at a point off the plane lines up with it, and a button goes to it |
+| Q1 | How 3D drawing works | One cursor for finger and mouse, starting from only an origin, with axes and a switchable plane: the owner tried both and they work well (25 Dec). Inferred relations, 3D relations and snapping to points off the plane or axis: yes, as in 4.1. A line goes to a point off the plane, and Snap can be switched off |
 | Q2 | Which app first | Server, then Flutter, then VR, all inside the 3D sketch plan; fabrications starts after the owner has tried it on devices |
 | Q3 | Joints | A default for each kind, changed by tapping the joint |
 | Q4 | Sections | Europe and UK steel in full first; America and aluminium next; the rest later. **Custom sections must be possible,** perhaps with AI's help (4.4) |

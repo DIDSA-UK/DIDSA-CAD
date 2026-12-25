@@ -13,11 +13,14 @@
 | D1 | One cursor for finger and mouse, starting from only an origin. **Draw, Select and Turn** are a switch | "actually feels quite good. The toggle between draw, select and orbit work" |
 | D2 | Two ways to draw: along the **axes**, or on a **plane** the user picks and sees | "works well with the switch between plane and axis mode" |
 | D3 | Relations are added by themselves, there are relations only 3D needs, and the cursor catches points off the plane or axis | "my feeling is yes" |
+| D6 | **Snap goes to points off the plane,** and a **Snap switch** turns catching on and off | "toggle to turn snap on/off. Do snap to points off plane. It's common to connect up chains" |
 | D4 | Server first, then Flutter, then VR, all in this plan | Accepted |
 | D5 | The user must be able to go from finger to mouse without thinking about it | "The move from touch to m&k should feel smooth" |
 
-**Assumed, and easy to change** (the owner has seen the first in the model and has been asked):
-- Aiming at a point off the plane or axis stays on what was picked, in line with that point. "Go to the point" (Space) goes to it instead.
+**Assumed, and easy to change:**
+- "Stay on the plane" (Space) makes this one line stay on the plane, in line with the point, instead of going to it.
+- An axis the user has **locked** by hand lasts one line, so it wins: the line stays on the axis, in line with the point, and Space goes to the point.
+- A run ends only when it closes on its own first point, as in both 2D sketchers, or by tapping again. It carries on through other existing points, so zigzag bracing is one chain.
 - An angle that only *caught* at 15 degrees is not kept; a typed one is.
 - The name in the menus is "3D Sketch".
 
@@ -27,9 +30,10 @@ The full rules, with the table of keys and buttons, are in the investigation, 4.
 
 1. **3D Sketch** in the Add menu opens on the part, with the origin as the only point. The view turns a little to one side.
 2. Point, type a length, press **Line**. **Walk** moves without drawing. **Plane** turns a visible plane on; then type a length and an angle, or across and up.
-3. The view always says what the next tap does, and what will be kept.
-4. A finished run stays selected: **Pull** and **Mirror** copy it.
-5. In **Select**, tap a line to see and change its sizes and relations.
+3. A line goes to the point it is aimed at, on the plane or off it, and the plane moves there too. **Snap** and **Infer** are two switches, as on the VR table: Snap is what catches the cursor, Infer is what is kept.
+4. The view always says what the next tap does, and what will be kept.
+5. A finished run stays selected: **Pull** and **Mirror** copy it.
+6. In **Select**, tap a line to see and change its sizes and relations.
 
 **The clickable model is the reference for feel:** `docs/3d-sketch-model/index.html`. Open it in a browser. Its script is a worked example of the rules, not code to copy line by line: it has no server and enforces no relations.
 

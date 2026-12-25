@@ -200,13 +200,13 @@ investigation, 3.2. **If a wrong answer can pass as solved, stop and ask.**
 3. `targets.dart`: what the cursor catches, in the order of the investigation's table, on axes, on an axis lock, on Front, Right, Top or any plane, and for the part's corners, middles, centres, edges and flat faces (passed in as points, segments and planes).
 4. `proposal.dart`: `Proposal {end, relations, sizes, words, keeps, off_point}`: exactly what a tap will send. Each kept relation fixes a coordinate nothing before it fixes. Order: joined or on a line, along an axis or on the plane, level or in line with, parallel or square.
 5. Typed digits: length; length and angle; across and up. An untyped one follows the cursor. A typed number is a size (`length`, `slope`, `along`), and one that was not typed never is.
-6. `drawing.dart`: the state machine, giving steps for `/edit`: start, line, walk and start here, finish by tapping again, lock, plane on and off, "Go to the point", Infer off. The plane goes back to where the user was drawing after a Pull or Mirror.
+6. `drawing.dart`: the state machine, giving steps for `/edit`: start, line, walk and start here, finish by tapping again, lock, plane on and off, Snap and Infer on and off, "Stay on the plane" (and "Go to the point" on a locked axis). A run goes on through existing points and ends only on its own first point or by tapping again. The plane goes back to where the user was drawing after a Pull or Mirror.
 7. Finger and mouse on one state: changing keeps the line and the digits; back on a finger the cursor sits at the end of the line; with a mouse, a click before the pointer has moved means finish; the cursor moves with the view while it zooms.
 8. `view_fit.dart`: the first length sets the scale; when to zoom, and by how much.
 9. `docs/3d-sketch-cases.json`, for Dart and VR: at least 40 cases of sketch, mode, aim and digits against end point, relations and sizes. Choose the aims so that nothing sits on the edge of a reach.
 10. `client/lib/api/sketch_3d_api.dart`: the four calls and their errors, tested with a fake HTTP client. D and F both use it.
 
-**Tests:** `client/test/sketch3d/`: the cases file; every trap in the investigation's list; the four frames drawn by scripted swipes with a small fake server; every sentence the view can say.
+**Tests:** `client/test/sketch3d/`: the cases file; every trap in the investigation's list; the four frames drawn by scripted swipes with a small fake server; a chain through four points on different planes; Snap off; every sentence the view can say.
 
 **Done when:** the tests pass and `flutter analyze` is clean.
 
@@ -227,7 +227,7 @@ investigation, 3.2. **If a wrong answer can pass as solved, stop and ask.**
 **Build**
 1. `FeatureDto` gets the 3D sketch. The calls themselves are C's `sketch_3d_api.dart`.
 2. `PartViewport`: one new mode, **space cursor**. It moves the cursor as today and hands out an `Aim` and the pixel scale; it does **not** know the drawing rules. Tap, swipe, two fingers, wheel and middle drag as today. A way to ask it to fit the view with animation.
-3. `Sketch3DScreen` (`client/lib/sketch3d/`): the bodies behind, Draw / Select / Turn, axes and planes with their colours, Line / Walk / Done, the number pad that never moves (with a mouse: just type), the sentence and "Will keep", Undo and Redo.
+3. `Sketch3DScreen` (`client/lib/sketch3d/`): the bodies behind, Draw / Select / Turn, axes and planes with their colours, Line / Walk / Done, the number pad that never moves (with a mouse: just type), the sentence and "Will keep", Snap (key S) and Infer, both remembered, Undo and Redo.
 4. Drawing: lines in axis colours, sloping ones neutral; the plane as a faint sheet; rails; the live line with its length; a ring on the point it lines up with; construction dashed; freedom colours as the 2D sketcher (`free_point_ids`).
 5. Each action is one `/edit`. Show the line at once; when the answer comes, take its positions; if it is refused, take the line back and say why in plain words. Taps made while waiting are queued, not lost.
 6. Undo and Redo put a whole state back (`PUT state`). Cancel puts back the one from the start.
@@ -248,7 +248,7 @@ The manager completes this from what the owner says about D. Known now:
 2. Sizes: every kind in "Agreed", tapped and typed; shown on the drawing. Label placement as in the 2D sketcher, but in the view, not on a plane.
 3. Relations by hand: pick, and only what fits is offered. `already_implied` says what it is now and offers to replace nothing.
 4. Dragging a point: move all that `shared` ties to it, solve on release.
-5. Pull, Mirror, Box frame, Split, bend radius, construction, Infer.
+5. Pull, Mirror, Box frame, Split, bend radius, construction.
 6. Pick a 3D line wherever a path, an axis or a point is picked: `_togglePathPick` in `part_screen.dart`, `PathRefDto`, `AxisRefDto`, `PointRefDto`, `SelectionEntityKind`.
 
 **If this is more than one PR can hold, split it: 1 to 4, then 5 and 6.**
@@ -280,7 +280,7 @@ The manager completes this from what the owner says about D. Known now:
 
 ## Hand-over
 
-**25 Dec 2026, planner to manager.** Nothing is started. **Next:** section 5 of `docs/how-we-build.md`, then A and C, side by side. **The owner owes:** a look at one detail (scope, "Assumed": aiming at a point off the plane), which only touches C.
+**25 Dec 2026, planner to manager.** Nothing is started. **Next:** section 5 of `docs/how-we-build.md`, then A and C, side by side. **The owner owes:** nothing for A and C.
 The planning session offered to check the finished work with the wider view it has; the whole-plan review is the place for it.
 
 ## Whole-plan review
