@@ -15,7 +15,7 @@ Written 25 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/3d-ske
 | **Owner** | **Tries D on a phone and with a mouse.** Changes go into E's brief | | | | D merged | |
 | **S** | Backend: no stray points after deleting lines (the owner found them) | Strongest, high | What a delete may take is a judgement, and it touches saved sketches | DIDSA-CAD | D merged | Merged, PR #567. What it adds to "Agreed": the `delete` row, and scope, section 4, "As built" |
 | **E1** | Flutter: select, sizes, relations, drag; the owner's changes to the look | Strongest, high | A new interaction | DIDSA-CAD | The owner has tried D; beside S | Merged, PR #568. What it adds: scope, section 5, "As built (brief E1)" |
-| **E2** | Flutter: Pull, Mirror, Box frame, Split, bends | Strongest, high | A new interaction | DIDSA-CAD | E1 merged |  PR #PRNUM. What it adds: scope, section 5, "As built (brief E2)" |
+| **E2** | Flutter: Pull, Mirror, Box frame, Split, bends | Strongest, high | A new interaction | DIDSA-CAD | E1 merged |  PR #570. What it adds: scope, section 5, "As built (brief E2)" |
 | **E3** | Flutter: faces and corners of the part in the sketch; 3D lines in other tools | Strongest, high | The largest files | DIDSA-CAD | E1 merged; beside E2 | |
 | **F** | AI plans can make a 3D sketch | Mid-tier, high | The server's steps are settled | DIDSA-CAD | B and C merged | Merged, PR #562 |
 | **G** | VR: draw and change one on the table | Strongest, high | A new interaction | DIDSA-VR (DIDSA-CAD to run the backend) | E2 and E3 merged | Not yet briefed |
