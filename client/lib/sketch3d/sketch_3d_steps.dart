@@ -25,20 +25,28 @@ Sketch3DStep mirror(Iterable<String> lineIds, String axis, {String? pointId, Str
     {'op': 'mirror', 'line_ids': [...lineIds], 'axis': axis, if (pointId != null) 'point_id': pointId, if (lineId != null) 'line_id': lineId};
 
 /// [state] after [steps], as long as they only add things that already fit, as a line that was just drawn does, or delete things. Null when a
-/// step needs the server.
+/// step needs the server, or something that is not there.
 Sketch3DState? withDrawn(Sketch3DState state, List<Sketch3DStep> steps) {
   final points = [...state.points], lines = [...state.lines], bends = [...state.bends];
   final relations = [...state.relations], sizes = [...state.sizes];
+  bool there(List<String> pointIds, [List<String> lineIds = const []]) =>
+      pointIds.every((id) => id == originId || points.any((p) => p.id == id)) && lineIds.every((id) => lines.any((l) => l.id == id));
   for (final s in steps) {
     switch (s['op']) {
       case 'add_point':
         points.add(Sketch3DPoint.fromJson(s));
       case 'add_line':
-        lines.add(Sketch3DLine.fromJson(s));
+        final l = Sketch3DLine.fromJson(s);
+        if (!there([l.a, l.b])) return null;
+        lines.add(l);
       case 'add_relation':
-        relations.add(Sketch3DRelation.fromJson(s));
+        final r = Sketch3DRelation.fromJson(s);
+        if (!there(r.points, r.lines)) return null;
+        relations.add(r);
       case 'add_size':
-        sizes.add(Sketch3DSize.fromJson(s));
+        final z = Sketch3DSize.fromJson(s);
+        if (!there(z.points, z.lines)) return null;
+        sizes.add(z);
       case 'delete':
         final gone = {...(s['ids'] as List).cast<String>()};
         points.removeWhere((p) => gone.contains(p.id));

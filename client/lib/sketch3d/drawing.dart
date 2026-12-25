@@ -41,7 +41,7 @@ class DrawingSnapshot {
       DrawingSnapshot._(state, _from, _walked, _run, _firstId, _loose, selection, _last, _onPicked, _beforeRun);
 }
 
-/// One call to `/edit`, and what to go back to when it is refused or undone.
+/// One call to `/edit`. It remembers what to go back to when it is refused or undone.
 class DrawingEdit {
   DrawingEdit._(this.steps, this._before);
 
@@ -404,7 +404,7 @@ class Drawing {
   }
 
   DrawingEdit? _start(Proposal at) {
-    final before = snapshot(), steps = at.steps(newId: _newId), id = at.endId ?? steps.first['id'] as String;
+    final before = _snapshot(), steps = at.steps(newId: _newId), id = at.endId ?? steps.first['id'] as String;
     if (steps.isNotEmpty) _add(steps);
     _beforeRun = (_last, _onPicked);
     _startAt(id);
@@ -426,7 +426,7 @@ class Drawing {
   }
 
   DrawingEdit? _line(Proposal to) {
-    final before = snapshot(), steps = to.steps(startId: _from!.startId, newId: _newId);
+    final before = _snapshot(), steps = to.steps(startId: _from!.startId, newId: _newId);
     final id = to.endId ?? steps.first['id'] as String;
     if (steps.isNotEmpty) _add(steps);
     final drawn = [for (final s in steps) if (s['op'] == 'add_line') s['id'] as String];
@@ -466,13 +466,14 @@ class Drawing {
   DrawingEdit? startHere() {
     if (!isDrawing || !_from!.walked) return null;
     note = '';
-    final before = snapshot(), at = placeHere(_state, _from!, infer: _infer);
+    final before = _snapshot(), at = placeHere(_state, _from!, infer: _infer);
     final steps = at.steps(newId: _newId), id = at.endId ?? steps.first['id'] as String;
     if (steps.isNotEmpty) _add(steps);
     // The new point may be measured from the one the walk began at, which then has to stay.
     if (at.endId == null) _loose = {..._loose, id};
     final loose = {..._loose};
     steps.addAll(_finishRun(keep: id));
+    _beforeRun = (_last, _onPicked);
     _startAt(id);
     _loose = {for (final p in loose) if (_state.placeOf(p) != null) p};
     selection = {};
@@ -487,7 +488,7 @@ class Drawing {
       return null;
     }
     if (_from == null) return null;
-    final before = snapshot(), steps = _finishRun();
+    final before = _snapshot(), steps = _finishRun();
     return steps.isEmpty ? null : _edit(steps, before);
   }
 
@@ -575,7 +576,7 @@ class Drawing {
   void toggleJoin() => _join = !_join;
 
   DrawingEdit _copy(Sketch3DStep step, String done) {
-    final before = snapshot();
+    final before = _snapshot();
     // The plane stays where the user was drawing: it does not follow the copies to the back of the frame.
     cancelTool();
     note = done;
@@ -613,8 +614,16 @@ class Drawing {
   /// The server refused [edit]: back to before it, and everything after it goes too. Do not send those.
   void refused(DrawingEdit edit, String why) {
     if (!_waiting.contains(edit)) return;
-    restore(edit.before);
+    _restore(edit.before);
     note = why;
+  }
+
+  /// Takes back [edit] and everything after it. Edits sent before it that are not answered yet stay: pass their answers to [accepted] as usual.
+  /// When none is left ([waiting] is 0), put [state] back on the server.
+  void undo(DrawingEdit edit) {
+    final at = _waiting.indexOf(edit), earlier = at < 0 ? const <DrawingEdit>[] : _waiting.sublist(0, at);
+    _restore(edit.before);
+    _waiting.addAll(earlier);
   }
 
   /// The sketch changed some other way, such as a size or a drag. What was drawn since and is not answered yet stays.
@@ -677,11 +686,11 @@ class Drawing {
     cursorPlace = base;
   }
 
-  DrawingSnapshot snapshot() =>
+  DrawingSnapshot _snapshot() =>
       DrawingSnapshot._(_state, _from, [..._walked], [..._run], _firstId, {..._loose}, {...selection}, _last, _onPicked, _beforeRun);
 
-  /// Undo, or a refusal: the sketch and the run as they were. The caller puts [DrawingSnapshot.state] back on the server.
-  void restore(DrawingSnapshot to) {
+  /// The sketch and the run as they were.
+  void _restore(DrawingSnapshot to) {
     _waiting.clear();
     _tool = DrawTool.draw;
     _pullBase = null;
@@ -699,5 +708,7 @@ class Drawing {
     note = '';
     _clear();
     cursorPlace = planeAt;
+    // The sketch in it may be newer than the run.
+    _followPoints();
   }
 }

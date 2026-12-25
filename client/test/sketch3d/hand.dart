@@ -103,10 +103,10 @@ class Hand {
   }
 
   void undo() {
-    final back = edits.removeLast().before;
-    _sent.clear();
-    drawing.restore(back);
-    server.state = back.state;
+    final edit = edits.removeLast();
+    _sent.remove(edit);
+    drawing.undo(edit);
+    if (drawing.waiting == 0) server.state = drawing.state;
     pointer.drawingChanged();
     see();
   }

@@ -175,10 +175,18 @@ Aimed? propose(
 
 /// A point at the place a walk has come to ("Start here").
 Proposal placeHere(Sketch3DState state, DrawFrom from, {bool infer = true}) {
-  // The sketch may have changed since the walk.
-  final line = from.caught?.middleOf ?? from.caught?.piece?.line, there = line == null || state.lineById(line.id) != null;
   return _Rules(state, null, DrawMode(infer: infer), Typed.nothing, PartTargets.none, null, null, false)
-      ._finish(_Pick(from.base, 'start here', holds: from.holds, caught: there ? from.caught : null, plane: from.onPlane)) as Proposal;
+      ._finish(_Pick(from.base, 'start here', holds: from.holds, caught: _stillThere(state, from) ? from.caught : null, plane: from.onPlane)) as Proposal;
+}
+
+/// Whether what a walk came to is still where the walk ended: the sketch may have changed since.
+bool _stillThere(Sketch3DState state, DrawFrom from) {
+  final c = from.caught, line = c?.middleOf ?? c?.piece?.line;
+  if (c == null || c.at.distanceTo(from.base) > samePlace) return false;
+  if (line == null) return true;
+  final a = state.placeOf(line.a), b = state.placeOf(line.b);
+  if (state.lineById(line.id) == null || a == null || b == null) return false;
+  return c.middleOf != null ? ((a + b) * 0.5).distanceTo(from.base) <= samePlace : placeOnPiece(from.base, a, b) != null;
 }
 
 /// How far along which axis a pull goes, from [base]. Null: not pointed anywhere yet.
@@ -709,7 +717,7 @@ class _Rules {
   Aimed _finish(_Pick pick) {
     final startId = from?.startId, start = startId == null ? null : state.placeOf(startId), at = pick.at;
     final endId = pick.caught?.pointId ?? state.pointAt(at, samePlace);
-    if (startId != null && endId == startId && !walking) return const CannotAim(moveFirst);
+    if (start != null && !walking && (endId == startId || _same(at, start))) return const CannotAim(moveFirst);
     final base = from?.base ?? start ?? at, along = axisOf(at - base);
     // Measured from where the user is now, that is not from the start of a line.
     final indirect = from == null || from!.walked || walking;
@@ -734,7 +742,7 @@ class _Rules {
     // Between two points that are both there already, only a line straight along an axis, or a typed number, says anything new.
     if (endId != null && (start == null || axisOf(at - start) == null)) {
       for (var k = 0; k < 3; k++) {
-        if (start == null || holds[k]?.typed == false) holds[k] = null;
+        if (holds[k]?.typed == false) holds[k] = null;
       }
     }
 

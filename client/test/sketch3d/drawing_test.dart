@@ -263,6 +263,59 @@ void main() {
       expect(h.lines, contains(piece(Vector3(500, 0, 0), Vector3(500, 700, 0))));
     });
 
+    test('walk to the middle of a line that is then made longer: nothing says it is the middle', () {
+      final h = Hand(), d = h.drawing;
+      draw(h, x, '1000');
+      final id = h.state.points.single.id, before = h.state;
+      h.finish();
+      h.swipeTo(Vector3.zero());
+      h.tap();
+      h.swipeTo(Vector3(500, 0, 0));
+      h.walk();
+      d.replaced(Sketch3DState(points: [Sketch3DPoint(id, Vector3(1500, 0, 0))], lines: before.lines, relations: before.relations));
+      final edit = d.startHere()!;
+      expect(edit.steps.map((s) => s['kind']), isNot(contains('middle')));
+      expect(d.base, near(Vector3(500, 0, 0)));
+    });
+
+    test('start here, then done: the plane is where the user was drawing', () {
+      final h = Hand(), d = h.drawing;
+      draw(h, y, '1000');
+      d.setPlane(SketchPlane.front);
+      h.towards(x);
+      h.type('500');
+      h.walk();
+      h.send(d.startHere());
+      h.pointer.drawingChanged();
+      h.finish();
+      expect(h.state.points, hasLength(1));
+      expect(d.planeAt, near(Vector3(0, 1000, 0)));
+    });
+
+    test('two points in one place: no line of no length', () {
+      final h = Hand(state: loose({'a': [500, 0, 0], 'b': [500, 0, 0], 'c': [500, 800, 0]}, [('b', 'c')])), d = h.drawing;
+      h.swipeTo(Vector3(500, 800, 0));
+      h.tap();
+      // Down to that place; it takes the first of the two, over the line that is there.
+      h.swipeTo(Vector3(500, 0, 0));
+      h.tap();
+      h.towards(x);
+      h.walk();
+      h.swipeTo(Vector3(500, 0, 0));
+      h.tap();
+      expect(d.note, 'Move in a direction first');
+      expect(h.state.lines, hasLength(1));
+    });
+
+    test('a typed distance to a point that is there is kept when nothing fixes it', () {
+      final h = Hand(state: loose({'a': [0, 200, 0], 'b': [0, 1200, 0]}, [('a', 'b')]));
+      h.swipeTo(Vector3(0, 500, 0));
+      h.type('1000');
+      h.tap();
+      expect(h.drawing.startId, 'b');
+      expect(h.state.sizes.single.toJson(), containsPair('value', 1000.0));
+    });
+
     test('going back over two lines lays no third, and closes nothing', () {
       final h = Hand();
       draw(h, x, '1000');
@@ -494,8 +547,55 @@ void main() {
       h.answer();
       expect(h.state.lines, hasLength(6));
       expect(h.edits.last.before.state.lines, hasLength(5));
-      d.restore(h.edits.last.before);
+      d.undo(h.edits.last);
       expect(h.state.lines, hasLength(5));
+    });
+
+    test('undoing a line does not lose a Pull that is not answered yet', () {
+      final h = Hand(late: 5), d = h.drawing;
+      draw(h, y, '1000');
+      draw(h, x, '400');
+      h.finish();
+      h.answer();
+      h.pointer.startPull();
+      h.towards(-z);
+      h.type('500');
+      h.tap();
+      h.swipeTo(Vector3.zero());
+      h.tap();
+      draw(h, x, '300');
+      h.undo();
+      expect(d.waiting, 1);
+      expect(h.state.lines, hasLength(2));
+      h.answer();
+      expect(d.waiting, 0);
+      expect(h.state.lines, hasLength(5));
+    });
+
+    test('a refusal after the sketch changed: the run goes on from where its point is now', () {
+      final h = Hand(), d = h.drawing;
+      draw(h, x, '1000');
+      final id = h.state.points.single.id, before = h.state;
+      h.towards(y);
+      final edit = h.pointer.tap()!;
+      d.replaced(Sketch3DState(points: [Sketch3DPoint(id, Vector3(1200, 0, 0))], lines: before.lines, relations: before.relations));
+      d.refused(edit, 'No');
+      expect(d.base, near(Vector3(1200, 0, 0)));
+      expect(d.cursorPlace, near(Vector3(1200, 0, 0)));
+      expect(d.note, 'No');
+    });
+
+    test('a line whose point was taken away meanwhile is not shown', () {
+      final h = Hand(), d = h.drawing;
+      draw(h, x, '1000');
+      h.towards(y);
+      h.pointer.tap();
+      d.finish();
+      d.replaced(Sketch3DState());
+      expect(h.state.lines, isEmpty);
+      expect(d.selection, isEmpty);
+      h.pointer.startPull();
+      expect(d.tool, DrawTool.draw);
     });
 
     test('an answer to an edit that was undone changes nothing', () {
@@ -504,7 +604,7 @@ void main() {
       h.type('1000');
       final first = h.pointer.tap()!;
       final late = h.server.edit(first.steps);
-      d.restore(first.before);
+      d.undo(first);
       h.pointer.drawingChanged();
       h.towards(y);
       h.type('700');
