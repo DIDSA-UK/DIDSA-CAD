@@ -46,6 +46,7 @@ class Sketch3DPainter extends CustomPainter {
     final drawing = session.drawing, drawingNow = session.mode == Sketch3DMode.draw;
     if (drawingNow && drawing.plane != null) _sheet(drawing.plane!, drawing.planeAt);
     if (drawingNow && drawing.base != null) _rails(drawing.base!);
+    _axisNames(drawingNow ? drawing.base ?? Vector3.zero() : Vector3.zero());
     for (final (a, b) in drawing.walked) {
       _line(a, b, ink.withValues(alpha: 0.6), 1.5, dash: (2, 4));
     }
@@ -153,8 +154,22 @@ class Sketch3DPainter extends CustomPainter {
     }
   }
 
+  /// X, Y and Z, each on the side of [from] where it grows.
+  void _axisNames(Vector3 from) {
+    final at = _at(from);
+    if (at == null) return;
+    for (var k = 0; k < 3; k++) {
+      final on = _at(from + axisVector(k, 60 * _view.mmPerPixel));
+      if (on == null || (on - at).distance < 12) continue;
+      final way = (on - at) / (on - at).distance;
+      _words(axisNames[k], at + way * 74 + Offset(way.dy.abs(), -way.dx.abs()) * 11, axisColors[k]);
+    }
+  }
+
   void _sketch(Sketch3DState state) {
-    final chosen = session.drawing.selection, pointed = session.pointedLine;
+    // While drawing, what is selected is only for Pull and Mirror.
+    final shown = session.mode == Sketch3DMode.select || session.drawing.offersCopies;
+    final chosen = shown ? session.drawing.selection : const <String>{}, pointed = session.pointedLine;
     for (final l in state.lines) {
       final a = state.placeOf(l.a), b = state.placeOf(l.b);
       if (a == null || b == null) continue;
@@ -190,7 +205,11 @@ class Sketch3DPainter extends CustomPainter {
       final from = _at(base);
       if (from != null && end != null) {
         final piece = clipToRect(from, end, _screen.deflate(24));
-        if (piece != null) _label(_measure(next), (piece.$1 + piece.$2) / 2, color);
+        if (piece != null) {
+          // On a line too short for it, it goes above.
+          final short = (piece.$2 - piece.$1).distance < 90;
+          _label(_measure(next), (piece.$1 + piece.$2) / 2 - Offset(0, short ? 34 : 0), color);
+        }
       }
     } else if (next.fromEnd case final d? when end != null) {
       _label('${plainNumber(d, 2)} mm from the end', end + const Offset(0, -26), ink);
@@ -247,8 +266,8 @@ class Sketch3DPainter extends CustomPainter {
         textDirection: TextDirection.ltr,
       )..layout();
 
-  void _words(String words, Offset middle) {
-    final text = _text(words, ink.withValues(alpha: 0.7), 12);
+  void _words(String words, Offset middle, [Color? color]) {
+    final text = _text(words, color ?? ink.withValues(alpha: 0.7), 12);
     text.paint(_canvas, middle - Offset(text.width / 2, text.height / 2));
     text.dispose();
   }

@@ -1,14 +1,8 @@
 import 'package:didsa_cad_client/api/document_api_client.dart';
-import 'package:didsa_cad_client/api/sketch_3d_api.dart';
-import 'package:didsa_cad_client/api/sketch_api_client.dart';
 import 'package:didsa_cad_client/sketch3d/sketch_3d_screen.dart';
 import 'package:didsa_cad_client/sketch3d/sketch_3d_state.dart';
-import 'package:didsa_cad_client/viewport3d/assembly_tree_view.dart';
 import 'package:didsa_cad_client/viewport3d/feature_picker_sheet.dart';
 import 'package:didsa_cad_client/viewport3d/feature_tree_helpers.dart';
-import 'package:didsa_cad_client/viewport3d/part_screen.dart';
-import 'package:didsa_cad_client/viewport3d/part_viewport.dart';
-import 'package:didsa_cad_client/viewport3d/selection_hit_test.dart';
 import 'package:didsa_cad_client/viewport3d/sweep_panel.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;

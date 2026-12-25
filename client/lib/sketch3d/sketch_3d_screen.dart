@@ -6,6 +6,7 @@ import 'package:vector_math/vector_math.dart' as vm;
 
 import '../api/document_api_client.dart' show BodyMeshDto;
 import '../api/sketch_3d_api.dart';
+import '../layout/layout_mode.dart';
 import '../sketch/sketch_screen.dart' show kSketchEntryBodyOpacity;
 import '../viewport3d/camera_sketch_view.dart';
 import '../viewport3d/keyboard_shortcuts.dart';
@@ -72,6 +73,13 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
     infer: widget.infer,
     newId: widget.newId,
   )..onFit = _goTo;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // The words are for a mouse until a finger comes, or the other way round.
+    if (session.view == null && LayoutModeScope.isDesktop(context)) session.drawing.pointing = Pointing.mouse;
+  }
 
   /// Leaving: the last calls are on their way.
   bool _leaving = false;
@@ -365,6 +373,8 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
             bgColourHex: ViewPreferences.bgColourHex,
             initialViewBasis: _startBasis,
             showResetViewButton: false,
+            // The axes have their names in the drawing, and the switches are where it would be.
+            showTriad: false,
           ),
         ),
         Positioned(left: 12, right: 60, top: 8, child: IgnorePointer(child: _live(_words))),
@@ -467,7 +477,7 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
         );
     return SizedBox(
       height: 48,
-      child: Row(children: [
+      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         box(0, acrossUp ? 'Across' : 'Length', values.$1, 'mm'),
         if (two) box(1, acrossUp ? 'Up' : 'Angle', values.$2, acrossUp ? 'mm' : '°'),
         if (two && drawing.isDrawing)

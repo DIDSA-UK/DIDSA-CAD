@@ -2851,7 +2851,8 @@ void main() {
       final list = find.descendant(of: find.byKey(const ValueKey('start-menu')), matching: find.byType(Scrollable)).first;
       for (final group in kFeatureGroups) {
         await tester.scrollUntilVisible(find.text(group.title), 200, scrollable: list);
-        for (final entry in group.entries) {
+        // This server lists no features of its own, so what needs one is left out.
+        for (final entry in group.entriesOn((_) => false)) {
           await tester.scrollUntilVisible(find.byKey(ValueKey('start-tile-${entry.label}')), 200, scrollable: list);
         }
       }

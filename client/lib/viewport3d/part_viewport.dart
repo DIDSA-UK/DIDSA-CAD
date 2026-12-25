@@ -289,6 +289,9 @@ class PartViewport extends StatefulWidget {
   /// instance triggers a full GPU geometry rebuild of every entry.
   final Map<String, SketchGeometry3D> sketchGeometries;
 
+  /// Which of [sketchGeometries] Fit and Reset show whole, as they do bodies: the 3D sketches, which are often all there is of a frame.
+  final Set<String> framedSketchIds;
+
   /// Bug fix (on-device feedback: "when editing a sketch, the entities in
   /// that sketch should be visible, selectable... it shouldn't be obscured
   /// or restricted by bodies, faces which should remain visual and active
@@ -1162,6 +1165,7 @@ class PartViewport extends StatefulWidget {
     required this.onPlaneTap,
     required this.onBackgroundTap,
     this.sketchGeometries = const {},
+    this.framedSketchIds = const {},
     this.activeSketchFeatureId = '',
     this.patternMirrorGhostSegments = const {},
     this.patternMirrorSketchFeatureId = '',
@@ -7197,12 +7201,28 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
   /// [PartViewport.focusWorldTransformMatrix]), so its bounds are moved to where it is drawn before being combined.
   MeshBounds? _framingBounds() {
     final bodies = boundsOfBodies(widget.bodies);
-    if (!widget.soloFocus) return _enclosingBounds(bodies, _assemblyInstanceBounds(forFraming: true));
     final focus = widget.focusWorldTransformMatrix;
+    final sketches = boundsOfPoints([for (final id in widget.framedSketchIds) ..._sketchPointsInWorld(id)]);
+    if (!widget.soloFocus) return _enclosingBounds(_enclosingBounds(bodies, _assemblyInstanceBounds(forFraming: true)), sketches);
     final placed = bodies == null || focus == null
         ? bodies
         : MeshBounds(center: focus.transformed3(bodies.center), boundingSphereRadius: bodies.boundingSphereRadius);
-    return _enclosingBounds(placed, _assemblyInstanceBounds(forFraming: true));
+    return _enclosingBounds(_enclosingBounds(placed, _assemblyInstanceBounds(forFraming: true)), sketches);
+  }
+
+  Iterable<vm.Vector3> _sketchPointsInWorld(String id) {
+    final points = widget.sketchGeometries[id]?.points ?? const <vm.Vector3>[], focus = widget.focusWorldTransformMatrix;
+    return focus == null ? points : points.map((p) => focus.transformed3(p));
+  }
+
+  /// Fits the view, not turned, unless all of the sketch [id] is in sight already.
+  void showSketch(String id) {
+    if (_viewportSize.isEmpty) return;
+    final camera = _camera.cameraFor(_viewportSize), screen = Offset.zero & _viewportSize;
+    for (final p in _sketchPointsInWorld(id)) {
+      final at = worldToScreen(camera, _viewportSize, p);
+      if (at == null || !screen.contains(at)) return zoomToFit();
+    }
   }
 
   /// The smallest sphere enclosing both bounds - [_doRecentre] used to take whichever of the body/assembly spheres

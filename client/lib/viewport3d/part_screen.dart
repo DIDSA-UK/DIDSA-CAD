@@ -18492,6 +18492,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       await _refreshSketchGeometries();
       await _refreshMesh();
     });
+    _bringSketch3DInSight(sketch.id);
   }
 
   /// [_openFeatureForEdit]'s 3D sketch branch: the part is rolled back to the sketch already.
@@ -18507,6 +18508,15 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
       await _refreshSketchGeometries();
       await _refreshMesh();
     });
+    _bringSketch3DInSight(opened.id);
+  }
+
+  /// The part view was zoomed for what was there before.
+  void _bringSketch3DInSight(String id) {
+    if (!mounted) return;
+    // Once the viewport has the new lines.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _viewportKey.currentState?.showSketch(id));
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   Future<Sketch3DLeft?> _showSketch3D(Sketch3DAnswer sketch) async {
@@ -34666,6 +34676,10 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
                   primaryLook: _primaryLook,
                   selectedPlane: _selectedPlane ?? _selectedHiddenPlane,
                   sketchGeometries: _visibleSketchGeometries,
+                  framedSketchIds: {
+                    for (final id in _visibleSketchGeometries.keys)
+                      if (_featureById(id)?.type == 'sketch_3d') id,
+                  },
                   createPlanes: _createPlaneGeometries,
                   onCreatePlaneTap: _onCreatePlaneFeatureTap,
                   selectedCreatePlaneFeatureId: _selectedCreatePlaneFeatureId,
