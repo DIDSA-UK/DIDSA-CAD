@@ -1,0 +1,663 @@
+{
+  "about": [
+    "Worked cases of the 3D sketch's drawing rules, for the app (client/test/sketch3d/cases_test.dart) and for VR.",
+    "The rules: docs/fabrications-investigation.md, 4.1. The shapes of a sketch, a relation and a size: docs/3d-sketch-worker-briefs.md, 'Agreed between sessions'.",
+    "sketch: a name in 'sketches'. from: the point the line starts at; after a walk also the place it has come to and, for each axis, the point that coordinate is held to and how far from it (null: nothing holds it). No from: the first point of a run, on the plane through 'through'.",
+    "mode: plane is front, right, top, or a flat face (at, normal, ref); lock is an axis locked by hand; other is key G.",
+    "aim: a ray, the user's right and up, and the reach in mm: reach_at_0 + reach_per_mm * depth. What the part offers to catch is in 'part'.",
+    "typed: length and angle, or across and up. Anything not typed follows the aim.",
+    "expect: end within 0.01 mm; end_id when it is a point that is there. Relations and sizes are compared without ids, in this order; *point and *line are the new point and line. Every relation is sent with inferred true.",
+    "expect nothing: the user has not pointed anywhere. expect cannot: why nothing can be drawn.",
+    "No aim is near the edge of a reach: moving any of them by a twentieth of a reach changes neither what is kept nor the end."
+  ],
+  "sketches": {
+    "empty": {"points": [], "lines": [], "bends": [], "relations": [], "sizes": []},
+    "portal": {"points": [{"id": "p1", "x": 0, "y": 1000, "z": 0}, {"id": "p2", "x": 1500, "y": 1000, "z": 0}, {"id": "p3", "x": 1500, "y": 0, "z": 0}], "lines": [{"id": "l1", "a": "origin", "b": "p1", "construction": false}, {"id": "l2", "a": "p1", "b": "p2", "construction": false}, {"id": "l3", "a": "p2", "b": "p3", "construction": false}], "bends": [], "relations": [{"id": "r1", "kind": "same", "points": ["origin", "p1"], "lines": [], "axes": "xz", "part": null, "inferred": true}, {"id": "r2", "kind": "same", "points": ["p1", "p2"], "lines": [], "axes": "yz", "part": null, "inferred": true}, {"id": "r3", "kind": "same", "points": ["p2", "p3"], "lines": [], "axes": "xz", "part": null, "inferred": true}, {"id": "r4", "kind": "same", "points": ["origin", "p3"], "lines": [], "axes": "y", "part": null, "inferred": true}], "sizes": [{"id": "s5", "kind": "length", "points": [], "lines": ["l1"], "axis": "", "plane": "", "part": null, "value": 1000, "label": null}]},
+    "portal with a point on the left post": {"points": [{"id": "p1", "x": 0, "y": 1000, "z": 0}, {"id": "p2", "x": 1500, "y": 1000, "z": 0}, {"id": "p3", "x": 1500, "y": 0, "z": 0}, {"id": "h", "x": 0, "y": 400, "z": 0}], "lines": [{"id": "l1", "a": "origin", "b": "p1", "construction": false}, {"id": "l2", "a": "p1", "b": "p2", "construction": false}, {"id": "l3", "a": "p2", "b": "p3", "construction": false}], "bends": [], "relations": [{"id": "r1", "kind": "same", "points": ["origin", "p1"], "lines": [], "axes": "xz", "part": null, "inferred": true}, {"id": "r2", "kind": "same", "points": ["p1", "p2"], "lines": [], "axes": "yz", "part": null, "inferred": true}, {"id": "r3", "kind": "same", "points": ["p2", "p3"], "lines": [], "axes": "xz", "part": null, "inferred": true}, {"id": "r4", "kind": "same", "points": ["origin", "p3"], "lines": [], "axes": "y", "part": null, "inferred": true}, {"id": "r6", "kind": "on_line", "points": ["h"], "lines": ["l1"], "axes": "", "part": null, "inferred": true}], "sizes": [{"id": "s5", "kind": "length", "points": [], "lines": ["l1"], "axis": "", "plane": "", "part": null, "value": 1000, "label": null}]},
+    "two posts, nothing between them": {"points": [{"id": "p1", "x": 0, "y": 1000, "z": 0}, {"id": "q0", "x": 1500, "y": 0, "z": 0}, {"id": "q1", "x": 1500, "y": 1000, "z": 0}], "lines": [{"id": "l1", "a": "origin", "b": "p1", "construction": false}, {"id": "l2", "a": "q0", "b": "q1", "construction": false}], "bends": [], "relations": [{"id": "r7", "kind": "same", "points": ["origin", "p1"], "lines": [], "axes": "xz", "part": null, "inferred": true}], "sizes": []},
+    "going back": {"points": [{"id": "a", "x": 0, "y": 1000, "z": 0}, {"id": "b", "x": 0, "y": 1000, "z": -700}], "lines": [{"id": "l1", "a": "origin", "b": "a", "construction": false}, {"id": "l2", "a": "a", "b": "b", "construction": false}], "bends": [], "relations": [{"id": "r8", "kind": "same", "points": ["origin", "a"], "lines": [], "axes": "xz", "part": null, "inferred": true}, {"id": "r9", "kind": "same", "points": ["a", "b"], "lines": [], "axes": "xy", "part": null, "inferred": true}], "sizes": []},
+    "a point off the plane": {"points": [{"id": "d", "x": 600, "y": 400, "z": -900}, {"id": "d2", "x": 600, "y": 1400, "z": -900}], "lines": [{"id": "l1", "a": "d", "b": "d2", "construction": false}], "bends": [], "relations": [], "sizes": []},
+    "a line through the Front plane": {"points": [{"id": "a", "x": 800, "y": 300, "z": -400}, {"id": "b", "x": 800, "y": 300, "z": 1000}], "lines": [{"id": "l1", "a": "a", "b": "b", "construction": false}], "bends": [], "relations": [], "sizes": []},
+    "a sloping line": {"points": [{"id": "a", "x": 600, "y": 250, "z": 0}, {"id": "b", "x": 1000, "y": 0, "z": 0}], "lines": [{"id": "l1", "a": "origin", "b": "a", "construction": false}], "bends": [], "relations": [{"id": "r10", "kind": "same", "points": ["origin", "a"], "lines": [], "axes": "z", "part": null, "inferred": true}], "sizes": []},
+    "points here and there": {"points": [{"id": "a", "x": 700, "y": -500, "z": -300}, {"id": "b", "x": -400, "y": 560, "z": -600}], "lines": [], "bends": [], "relations": [], "sizes": []},
+    "one leg": {"points": [{"id": "t", "x": 232.937137, "y": 869.333244, "z": 0}], "lines": [{"id": "l1", "a": "origin", "b": "t", "construction": false}], "bends": [], "relations": [{"id": "r11", "kind": "same", "points": ["origin", "t"], "lines": [], "axes": "z", "part": null, "inferred": true}], "sizes": [{"id": "s12", "kind": "length", "points": [], "lines": ["l1"], "axis": "", "plane": "", "part": null, "value": 900, "label": null}]},
+    "three sides": {"points": [{"id": "a", "x": 0, "y": 800, "z": 0}, {"id": "b", "x": 1200, "y": 800, "z": 0}, {"id": "c", "x": 1200, "y": 0, "z": 0}], "lines": [{"id": "l1", "a": "origin", "b": "a", "construction": false}, {"id": "l2", "a": "a", "b": "b", "construction": false}, {"id": "l3", "a": "b", "b": "c", "construction": false}], "bends": [], "relations": [{"id": "r13", "kind": "same", "points": ["origin", "a"], "lines": [], "axes": "xz", "part": null, "inferred": true}, {"id": "r14", "kind": "same", "points": ["a", "b"], "lines": [], "axes": "yz", "part": null, "inferred": true}, {"id": "r15", "kind": "same", "points": ["b", "c"], "lines": [], "axes": "xz", "part": null, "inferred": true}], "sizes": [{"id": "s16", "kind": "length", "points": [], "lines": ["l1"], "axis": "", "plane": "", "part": null, "value": 800, "label": null}, {"id": "s17", "kind": "length", "points": [], "lines": ["l2"], "axis": "", "plane": "", "part": null, "value": 1200, "label": null}, {"id": "s18", "kind": "length", "points": [], "lines": ["l3"], "axis": "", "plane": "", "part": null, "value": 800, "label": null}]},
+    "three sides, no sizes": {"points": [{"id": "a", "x": 0, "y": 800, "z": 0}, {"id": "b", "x": 1200, "y": 800, "z": 0}, {"id": "c", "x": 1200, "y": 0, "z": 0}], "lines": [{"id": "l1", "a": "origin", "b": "a", "construction": false}, {"id": "l2", "a": "a", "b": "b", "construction": false}, {"id": "l3", "a": "b", "b": "c", "construction": false}], "bends": [], "relations": [{"id": "r13", "kind": "same", "points": ["origin", "a"], "lines": [], "axes": "xz", "part": null, "inferred": true}, {"id": "r14", "kind": "same", "points": ["a", "b"], "lines": [], "axes": "yz", "part": null, "inferred": true}, {"id": "r15", "kind": "same", "points": ["b", "c"], "lines": [], "axes": "xz", "part": null, "inferred": true}], "sizes": []},
+    "a post 4000 high": {"points": [{"id": "p", "x": 0, "y": 4000, "z": 0}], "lines": [{"id": "l1", "a": "origin", "b": "p", "construction": false}], "bends": [], "relations": [{"id": "r19", "kind": "same", "points": ["origin", "p"], "lines": [], "axes": "xz", "part": null, "inferred": true}], "sizes": [{"id": "s20", "kind": "length", "points": [], "lines": ["l1"], "axis": "", "plane": "", "part": null, "value": 4000, "label": null}]}
+  },
+  "cases": [
+    {
+      "name": "Along X by eye stops at a round length",
+      "sketch": "empty",
+      "from": {"start": "origin"},
+      "mode": {"plane": null, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [3061.9652, 2135.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "expect": {"end": [800, 0, 0], "end_id": null, "relations": [{"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "yz", "part": null}], "sizes": [], "words": "line along X", "keeps": "Will keep: along X"}
+    },
+    {
+      "name": "Along X with a typed length",
+      "sketch": "empty",
+      "from": {"start": "origin"},
+      "mode": {"plane": null, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2951.9652, 2135.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"length": 1200},
+      "expect": {"end": [1200, 0, 0], "end_id": null, "relations": [{"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "yz", "part": null}], "sizes": [{"kind": "length", "points": [], "lines": ["*line"], "axis": "", "plane": "", "value": 1200}], "words": "line along X", "keeps": "Will keep: along X, the length"}
+    },
+    {
+      "name": "Along Z, away from the user, with a typed length",
+      "sketch": "empty",
+      "from": {"start": "origin"},
+      "mode": {"plane": null, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2251.9652, 2135.4877, 3220.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"length": 500},
+      "expect": {"end": [0, 0, -500], "end_id": null, "relations": [{"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "xy", "part": null}], "sizes": [{"kind": "length", "points": [], "lines": ["*line"], "axis": "", "plane": "", "value": 500}], "words": "line along Z", "keeps": "Will keep: along Z, the length"}
+    },
+    {
+      "name": "Along Y, downwards",
+      "sketch": "empty",
+      "from": {"start": "origin"},
+      "mode": {"plane": null, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2251.9652, 1725.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "expect": {"end": [0, -400, 0], "end_id": null, "relations": [{"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "xz", "part": null}], "sizes": [], "words": "line along Y", "keeps": "Will keep: along Y"}
+    },
+    {
+      "name": "Snap off: still along the axis",
+      "sketch": "empty",
+      "from": {"start": "origin"},
+      "mode": {"plane": null, "lock": null, "snap": false, "infer": true, "other": false},
+      "aim": {"origin": [3061.9652, 2135.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "expect": {"end": [800, 0, 0], "end_id": null, "relations": [{"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "yz", "part": null}], "sizes": [], "words": "line along X", "keeps": "Will keep: along X"}
+    },
+    {
+      "name": "Infer off: only what was typed is kept",
+      "sketch": "empty",
+      "from": {"start": "origin"},
+      "mode": {"plane": null, "lock": null, "snap": true, "infer": false, "other": false},
+      "aim": {"origin": [2951.9652, 2135.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"length": 1200},
+      "expect": {"end": [1200, 0, 0], "end_id": null, "relations": [], "sizes": [{"kind": "length", "points": [], "lines": ["*line"], "axis": "", "plane": "", "value": 1200}], "words": "line along X", "keeps": "Will keep: the length"}
+    },
+    {
+      "name": "Still at the end of the line: not pointed anywhere",
+      "sketch": "portal",
+      "from": {"start": "p2"},
+      "mode": {"plane": null, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [3751.9652, 3135.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "expect": {"nothing": true}
+    },
+    {
+      "name": "Y locked by hand though X looks nearer",
+      "sketch": "empty",
+      "from": {"start": "origin"},
+      "mode": {"plane": null, "lock": "y", "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2751.9652, 2445.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "expect": {"end": [0, 200, 0], "end_id": null, "relations": [{"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "xz", "part": null}], "sizes": [], "words": "line along Y", "keeps": "Will keep: along Y"}
+    },
+    {
+      "name": "The locked axis points at the user",
+      "sketch": "empty",
+      "from": {"start": "origin"},
+      "mode": {"plane": null, "lock": "z", "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [506.4, 306.4, 5000.0], "direction": [0.0, 0.0, -1.0], "right": [1.0, 0.0, 0.0], "up": [0.0, 1.0, 0.0], "reach_at_0": 64, "reach_per_mm": 0},
+      "expect": {"cannot": "Z points at you. Turn the view to draw along it."}
+    },
+    {
+      "name": "Pointing square to the locked axis says so",
+      "sketch": "empty",
+      "from": {"start": "origin"},
+      "mode": {"plane": null, "lock": "x", "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [3.2, 500.0, 5000.0], "direction": [0.0, 0.0, -1.0], "right": [1.0, 0.0, 0.0], "up": [0.0, 1.0, 0.0], "reach_at_0": 64, "reach_per_mm": 0},
+      "expect": {"cannot": "Point along X, or take the lock off"}
+    },
+    {
+      "name": "A length of 0",
+      "sketch": "empty",
+      "from": {"start": "origin"},
+      "mode": {"plane": null, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2951.9652, 2135.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"length": 0},
+      "expect": {"cannot": "Type a length more than 0"}
+    },
+    {
+      "name": "To a point that is there: what the sketch holds already is not kept again",
+      "sketch": "portal",
+      "from": {"start": "p3"},
+      "mode": {"plane": null, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2251.9652, 2135.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "expect": {"end": [0, 0, 0], "end_id": "origin", "relations": [], "sizes": [], "words": "line to the origin", "keeps": "Will keep: joined"}
+    },
+    {
+      "name": "To a point that is there, straight along an axis: that is kept",
+      "sketch": "two posts, nothing between them",
+      "from": {"start": "p1"},
+      "mode": {"plane": null, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [3751.9652, 3135.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "expect": {"end": [1500, 1000, 0], "end_id": "q1", "relations": [{"kind": "same", "points": ["p1", "q1"], "lines": [], "axes": "yz", "part": null}], "sizes": [], "words": "line to an existing point", "keeps": "Will keep: joined, along X"}
+    },
+    {
+      "name": "To a point that is there, sloping",
+      "sketch": "portal",
+      "from": {"start": "origin"},
+      "mode": {"plane": null, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [3751.9652, 3135.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "expect": {"end": [1500, 1000, 0], "end_id": "p2", "relations": [], "sizes": [], "words": "line to an existing point", "keeps": "Will keep: joined"}
+    },
+    {
+      "name": "To the middle of a line",
+      "sketch": "portal",
+      "from": {"start": "origin"},
+      "mode": {"plane": null, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [3001.9652, 3135.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "expect": {"end": [750, 1000, 0], "end_id": null, "relations": [{"kind": "middle", "points": ["*point"], "lines": ["l2"], "axes": "", "part": null}], "sizes": [], "words": "line to the middle of a line", "keeps": "Will keep: on the middle"}
+    },
+    {
+      "name": "To a place on a line, by eye",
+      "sketch": "portal",
+      "from": {"start": "origin"},
+      "mode": {"plane": null, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2661.9652, 3135.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "expect": {"end": [400, 1000, 0], "end_id": null, "relations": [{"kind": "on_line", "points": ["*point"], "lines": ["l2"], "axes": "", "part": null}], "sizes": [], "words": "line to 400 mm from the end of a line", "keeps": "Will keep: on that line"}
+    },
+    {
+      "name": "To a typed distance from the end of a line",
+      "sketch": "portal",
+      "from": {"start": "origin"},
+      "mode": {"plane": null, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2661.9652, 3135.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"length": 300},
+      "expect": {"end": [300, 1000, 0], "end_id": null, "relations": [{"kind": "on_line", "points": ["*point"], "lines": ["l2"], "axes": "", "part": null}], "sizes": [{"kind": "along", "points": ["p1", "*point"], "lines": [], "axis": "x", "plane": "", "value": 300}], "words": "line to 300 mm from the end of a line", "keeps": "Will keep: on that line, the distance"}
+    },
+    {
+      "name": "A typed distance from the end the cursor is nearer to",
+      "sketch": "portal",
+      "from": {"start": "origin"},
+      "mode": {"plane": null, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [3351.9652, 3135.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"length": 300},
+      "expect": {"end": [1200, 1000, 0], "end_id": null, "relations": [{"kind": "on_line", "points": ["*point"], "lines": ["l2"], "axes": "", "part": null}], "sizes": [{"kind": "along", "points": ["p2", "*point"], "lines": [], "axis": "x", "plane": "", "value": 300}], "words": "line to 300 mm from the end of a line", "keeps": "Will keep: on that line, the distance"}
+    },
+    {
+      "name": "A typed distance longer than the line",
+      "sketch": "portal",
+      "from": {"start": "origin"},
+      "mode": {"plane": null, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2661.9652, 3135.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"length": 1600},
+      "expect": {"cannot": "That line is only 1500 mm long"}
+    },
+    {
+      "name": "Where the axis meets a line",
+      "sketch": "portal with a point on the left post",
+      "from": {"start": "h"},
+      "mode": {"plane": null, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [3751.9652, 2535.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "expect": {"end": [1500, 400, 0], "end_id": null, "relations": [{"kind": "on_line", "points": ["*point"], "lines": ["l3"], "axes": "", "part": null}, {"kind": "same", "points": ["h", "*point"], "lines": [], "axes": "y", "part": null}], "sizes": [], "words": "line along X, meets a line", "keeps": "Will keep: on that line, along X"}
+    },
+    {
+      "name": "Level with a point, along the axis",
+      "sketch": "going back",
+      "from": {"start": "origin"},
+      "mode": {"plane": null, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2251.9652, 2135.4877, 3235.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "expect": {"end": [0, 0, -700], "end_id": null, "relations": [{"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "xy", "part": null}, {"kind": "same", "points": ["b", "*point"], "lines": [], "axes": "z", "part": null}], "sizes": [], "words": "line along Z, level with a point", "keeps": "Will keep: along Z, level with the point"}
+    },
+    {
+      "name": "Snap off: not level with it",
+      "sketch": "going back",
+      "from": {"start": "origin"},
+      "mode": {"plane": null, "lock": null, "snap": false, "infer": true, "other": false},
+      "aim": {"origin": [2251.9652, 2135.4877, 3180.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "expect": {"end": [0, 0, -750], "end_id": null, "relations": [{"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "xy", "part": null}], "sizes": [], "words": "line along Z", "keeps": "Will keep: along Z"}
+    },
+    {
+      "name": "Snap off: a point does not catch",
+      "sketch": "two posts, nothing between them",
+      "from": {"start": "p1"},
+      "mode": {"plane": null, "lock": null, "snap": false, "infer": true, "other": false},
+      "aim": {"origin": [3751.9652, 3135.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "expect": {"end": [1500, 1000, 0], "end_id": "q1", "relations": [{"kind": "same", "points": ["p1", "q1"], "lines": [], "axes": "yz", "part": null}], "sizes": [], "words": "line along X", "keeps": "Will keep: joined, along X"}
+    },
+    {
+      "name": "Over a line that is there: no second line",
+      "sketch": "portal",
+      "from": {"start": "p1"},
+      "mode": {"plane": null, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [3261.9652, 3135.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "expect": {"end": [1000, 1000, 0], "end_id": null, "relations": [{"kind": "on_line", "points": ["*point"], "lines": ["l2"], "axes": "", "part": null}], "sizes": [], "words": "carry on along X: a line is already there", "keeps": "Will keep: on that line", "over_line": "l2"}
+    },
+    {
+      "name": "A typed length that ends on a point: joined, and its size is new",
+      "sketch": "three sides, no sizes",
+      "from": {"start": "c"},
+      "mode": {"plane": null, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2851.9652, 2135.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"length": 1200},
+      "expect": {"end": [0, 0, 0], "end_id": "origin", "relations": [{"kind": "same", "points": ["c", "origin"], "lines": [], "axes": "y", "part": null}], "sizes": [{"kind": "length", "points": [], "lines": ["*line"], "axis": "", "plane": "", "value": 1200}], "words": "line along X", "keeps": "Will keep: joined, along X, the length"}
+    },
+    {
+      "name": "A typed length that the sketch fixes already is not sent",
+      "sketch": "three sides",
+      "from": {"start": "c"},
+      "mode": {"plane": null, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2851.9652, 2135.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"length": 1200},
+      "expect": {"end": [0, 0, 0], "end_id": "origin", "relations": [], "sizes": [], "words": "line along X", "keeps": "Will keep: joined"}
+    },
+    {
+      "name": "Digits typed on a point go towards it, not along the line that ends there",
+      "sketch": "portal",
+      "from": {"start": "origin"},
+      "mode": {"plane": null, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [3751.9652, 2135.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"length": 800},
+      "expect": {"end": [800, 0, 0], "end_id": null, "relations": [{"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "yz", "part": null}], "sizes": [{"kind": "length", "points": [], "lines": ["*line"], "axis": "", "plane": "", "value": 800}], "words": "line along X", "keeps": "Will keep: along X, the length"}
+    },
+    {
+      "name": "The same on a plane: the length, and the angle by eye",
+      "sketch": "two posts, nothing between them",
+      "from": {"start": "origin"},
+      "mode": {"plane": "front", "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [3747.7657, 3129.6973, 3925.8042], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"length": 1000},
+      "expect": {"end": [866.0254, 500.0, 0], "end_id": null, "relations": [{"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "z", "part": null}], "sizes": [{"kind": "length", "points": [], "lines": ["*line"], "axis": "", "plane": "", "value": 1000}], "words": "line at 30°", "keeps": "Will keep: on the Front plane, the length"}
+    },
+    {
+      "name": "A line over part of one that is there",
+      "sketch": "portal",
+      "from": {"start": "p1"},
+      "mode": {"plane": null, "lock": "x", "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [4247.7657, 3129.6973, 3925.8042], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "expect": {"cannot": "A line is already there part of the way. Go to its end first"}
+    },
+    {
+      "name": "A typed distance counts near the middle of the line too",
+      "sketch": "portal",
+      "mode": {"plane": null, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2979.749, 3135.4877, 3932.9786], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"length": 400},
+      "expect": {"end": [400, 1000, 0], "end_id": null, "relations": [{"kind": "on_line", "points": ["*point"], "lines": ["l2"], "axes": "", "part": null}], "sizes": [{"kind": "along", "points": ["p1", "*point"], "lines": [], "axis": "x", "plane": "", "value": 400}], "words": "start 400 mm from the end of a line", "keeps": "Will keep: on that line, the distance"}
+    },
+    {
+      "name": "Start at a point",
+      "sketch": "portal",
+      "mode": {"plane": null, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2251.9652, 3135.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "expect": {"end": [0, 1000, 0], "end_id": "p1", "relations": [], "sizes": [], "words": "start at an existing point", "keeps": "Will keep: joined"}
+    },
+    {
+      "name": "Start so far up a line",
+      "sketch": "portal",
+      "mode": {"plane": null, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2251.9652, 2305.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"length": 150},
+      "expect": {"end": [0, 150, 0], "end_id": null, "relations": [{"kind": "on_line", "points": ["*point"], "lines": ["l1"], "axes": "", "part": null}], "sizes": [{"kind": "along", "points": ["origin", "*point"], "lines": [], "axis": "y", "plane": "", "value": 150}], "words": "start 150 mm from the end of a line", "keeps": "Will keep: on that line, the distance"}
+    },
+    {
+      "name": "Nothing to start from",
+      "sketch": "portal",
+      "mode": {"plane": null, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2951.9652, 2635.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "expect": {"nothing": true}
+    },
+    {
+      "name": "Start anywhere on a plane",
+      "sketch": "empty",
+      "through": "origin",
+      "mode": {"plane": "front", "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2991.9652, 2545.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "expect": {"end": [750, 400, 0], "end_id": null, "relations": [{"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "z", "part": null}], "sizes": [], "words": "start at this place on the plane", "keeps": "Will keep: on the Front plane"}
+    },
+    {
+      "name": "Start a typed way across and up a plane",
+      "sketch": "empty",
+      "through": "origin",
+      "mode": {"plane": "front", "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2991.9652, 2545.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"across": 200, "up": 300},
+      "expect": {"end": [200, 300, 0], "end_id": null, "relations": [{"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "z", "part": null}], "sizes": [{"kind": "along", "points": ["origin", "*point"], "lines": [], "axis": "x", "plane": "", "value": 200}, {"kind": "along", "points": ["origin", "*point"], "lines": [], "axis": "y", "plane": "", "value": 300}], "words": "start at this place on the plane", "keeps": "Will keep: on the Front plane, the distance"}
+    },
+    {
+      "name": "Length and angle",
+      "sketch": "empty",
+      "from": {"start": "origin"},
+      "mode": {"plane": "front", "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2401.9652, 2635.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"length": 900, "angle": 75},
+      "expect": {"end": [232.9371, 869.3332, 0], "end_id": null, "relations": [{"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "z", "part": null}], "sizes": [{"kind": "length", "points": [], "lines": ["*line"], "axis": "", "plane": "", "value": 900}, {"kind": "slope", "points": [], "lines": ["*line"], "axis": "", "plane": "front", "value": 75}], "words": "line at 75°", "keeps": "Will keep: on the Front plane, the length, the angle"}
+    },
+    {
+      "name": "Length and angle, in the quarter the cursor is in",
+      "sketch": "empty",
+      "from": {"start": "origin"},
+      "mode": {"plane": "front", "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2101.9652, 1635.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"length": 900, "angle": 75},
+      "expect": {"end": [-232.9371, -869.3332, 0], "end_id": null, "relations": [{"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "z", "part": null}], "sizes": [{"kind": "length", "points": [], "lines": ["*line"], "axis": "", "plane": "", "value": 900}, {"kind": "slope", "points": [], "lines": ["*line"], "axis": "", "plane": "front", "value": 75}], "words": "line at 75°", "keeps": "Will keep: on the Front plane, the length, the angle"}
+    },
+    {
+      "name": "Angle 0 is a relation, not a size",
+      "sketch": "empty",
+      "from": {"start": "origin"},
+      "mode": {"plane": "front", "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [1851.9652, 1985.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"length": 500, "angle": 0},
+      "expect": {"end": [-500, 0, 0], "end_id": null, "relations": [{"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "yz", "part": null}], "sizes": [{"kind": "length", "points": [], "lines": ["*line"], "axis": "", "plane": "", "value": 500}], "words": "line along X", "keeps": "Will keep: along X, the length"}
+    },
+    {
+      "name": "Angle 90 is a relation, not a size",
+      "sketch": "empty",
+      "from": {"start": "origin"},
+      "mode": {"plane": "front", "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2351.9652, 2535.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"length": 500, "angle": 90},
+      "expect": {"end": [0, 500, 0], "end_id": null, "relations": [{"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "xz", "part": null}], "sizes": [{"kind": "length", "points": [], "lines": ["*line"], "axis": "", "plane": "", "value": 500}], "words": "line along Y", "keeps": "Will keep: along Y, the length"}
+    },
+    {
+      "name": "Angle 90 is kept with Infer off, because it was typed",
+      "sketch": "empty",
+      "from": {"start": "origin"},
+      "mode": {"plane": "front", "lock": null, "snap": true, "infer": false, "other": false},
+      "aim": {"origin": [2351.9652, 2535.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"length": 500, "angle": 90},
+      "expect": {"end": [0, 500, 0], "end_id": null, "relations": [{"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "x", "part": null}], "sizes": [{"kind": "length", "points": [], "lines": ["*line"], "axis": "", "plane": "", "value": 500}], "words": "line along Y", "keeps": "Will keep: on the Right plane, the length"}
+    },
+    {
+      "name": "Angle 180 is the other way along",
+      "sketch": "empty",
+      "from": {"start": "origin"},
+      "mode": {"plane": "front", "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2651.9652, 2285.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"length": 500, "angle": 180},
+      "expect": {"end": [-500, 0, 0], "end_id": null, "relations": [{"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "yz", "part": null}], "sizes": [{"kind": "length", "points": [], "lines": ["*line"], "axis": "", "plane": "", "value": 500}], "words": "line along X", "keeps": "Will keep: along X, the length"}
+    },
+    {
+      "name": "Angle 270 is straight down",
+      "sketch": "empty",
+      "from": {"start": "origin"},
+      "mode": {"plane": "front", "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2651.9652, 2285.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"length": 500, "angle": 270},
+      "expect": {"end": [0, -500, 0], "end_id": null, "relations": [{"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "xz", "part": null}], "sizes": [{"kind": "length", "points": [], "lines": ["*line"], "axis": "", "plane": "", "value": 500}], "words": "line along Y", "keeps": "Will keep: along Y, the length"}
+    },
+    {
+      "name": "An angle over 90 is the whole direction, and its size the slope",
+      "sketch": "empty",
+      "from": {"start": "origin"},
+      "mode": {"plane": "front", "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2651.9652, 2285.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"length": 400, "angle": 120},
+      "expect": {"end": [-200, 346.4102, 0], "end_id": null, "relations": [{"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "z", "part": null}], "sizes": [{"kind": "length", "points": [], "lines": ["*line"], "axis": "", "plane": "", "value": 400}, {"kind": "slope", "points": [], "lines": ["*line"], "axis": "", "plane": "front", "value": 60}], "words": "line at 60°", "keeps": "Will keep: on the Front plane, the length, the angle"}
+    },
+    {
+      "name": "Across and up",
+      "sketch": "empty",
+      "from": {"start": "origin"},
+      "mode": {"plane": "front", "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2551.9652, 2435.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"across": 400, "up": 300},
+      "expect": {"end": [400, 300, 0], "end_id": null, "relations": [{"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "z", "part": null}], "sizes": [{"kind": "along", "points": ["origin", "*point"], "lines": [], "axis": "x", "plane": "", "value": 400}, {"kind": "along", "points": ["origin", "*point"], "lines": [], "axis": "y", "plane": "", "value": 300}], "words": "line at 36.9°", "keeps": "Will keep: on the Front plane, the distance"}
+    },
+    {
+      "name": "0 across is a relation, up by eye",
+      "sketch": "empty",
+      "from": {"start": "origin"},
+      "mode": {"plane": "front", "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2367.7657, 2489.6973, 3925.8042], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"across": 0},
+      "expect": {"end": [0, 350, 0], "end_id": null, "relations": [{"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "xz", "part": null}], "sizes": [], "words": "line along Y", "keeps": "Will keep: along Y"}
+    },
+    {
+      "name": "0 up is a relation",
+      "sketch": "empty",
+      "from": {"start": "origin"},
+      "mode": {"plane": "front", "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2551.9652, 2235.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"across": 600, "up": 0},
+      "expect": {"end": [600, 0, 0], "end_id": null, "relations": [{"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "yz", "part": null}], "sizes": [{"kind": "along", "points": ["origin", "*point"], "lines": [], "axis": "x", "plane": "", "value": 600}], "words": "line along X", "keeps": "Will keep: along X, the distance"}
+    },
+    {
+      "name": "0 across and 0 up",
+      "sketch": "empty",
+      "from": {"start": "origin"},
+      "mode": {"plane": "front", "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2551.9652, 2235.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"across": 0, "up": 0},
+      "expect": {"cannot": "Type a length more than 0"}
+    },
+    {
+      "name": "Every 15 degrees catches, and is not kept",
+      "sketch": "empty",
+      "from": {"start": "origin"},
+      "mode": {"plane": "front", "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2752.7657, 2634.6973, 3925.8042], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "expect": {"end": [494.9747, 494.9747, 0], "end_id": null, "relations": [{"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "z", "part": null}], "sizes": [], "words": "line at 45°", "keeps": "Will keep: on the Front plane"}
+    },
+    {
+      "name": "No angle near: round numbers across and up",
+      "sketch": "empty",
+      "from": {"start": "origin"},
+      "mode": {"plane": "front", "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2757.7657, 2489.6973, 3925.8042], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "expect": {"end": [500, 350, 0], "end_id": null, "relations": [{"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "z", "part": null}], "sizes": [], "words": "line at 35°", "keeps": "Will keep: on the Front plane"}
+    },
+    {
+      "name": "Only the length typed: the angle follows the cursor and is not kept",
+      "sketch": "empty",
+      "from": {"start": "origin"},
+      "mode": {"plane": "front", "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2747.7657, 2729.6973, 3925.8042], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"length": 900},
+      "expect": {"end": [578.5088, 689.44, 0], "end_id": null, "relations": [{"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "z", "part": null}], "sizes": [{"kind": "length", "points": [], "lines": ["*line"], "axis": "", "plane": "", "value": 900}], "words": "line at 50°", "keeps": "Will keep: on the Front plane, the length"}
+    },
+    {
+      "name": "Only the angle typed: down to level with the first foot",
+      "sketch": "one leg",
+      "from": {"start": "t"},
+      "mode": {"plane": "front", "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2717.7657, 2139.6973, 3925.8042], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"angle": 75},
+      "expect": {"end": [465.8743, 0, 0], "end_id": null, "relations": [{"kind": "same", "points": ["t", "*point"], "lines": [], "axes": "z", "part": null}, {"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "y", "part": null}], "sizes": [{"kind": "slope", "points": [], "lines": ["*line"], "axis": "", "plane": "front", "value": 75}], "words": "line at 75°, level with a point", "keeps": "Will keep: on the Front plane, level with the point, the angle"}
+    },
+    {
+      "name": "Only the angle typed: up to where it meets a line",
+      "sketch": "portal",
+      "from": {"start": "origin"},
+      "mode": {"plane": "front", "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2822.0567, 3141.2781, 3921.0729], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"angle": 60},
+      "expect": {"end": [577.3503, 1000, 0], "end_id": null, "relations": [{"kind": "on_line", "points": ["*point"], "lines": ["l2"], "axes": "", "part": null}], "sizes": [{"kind": "slope", "points": [], "lines": ["*line"], "axis": "", "plane": "front", "value": 60}], "words": "line at 60°, meets a line", "keeps": "Will keep: on that line, the angle"}
+    },
+    {
+      "name": "Along X on a plane",
+      "sketch": "empty",
+      "from": {"start": "origin"},
+      "mode": {"plane": "front", "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [3057.7657, 2139.6973, 3925.8042], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "expect": {"end": [800, 0, 0], "end_id": null, "relations": [{"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "yz", "part": null}], "sizes": [], "words": "line along X", "keeps": "Will keep: along X"}
+    },
+    {
+      "name": "On the Right plane, across is Z",
+      "sketch": "empty",
+      "from": {"start": "origin"},
+      "mode": {"plane": "right", "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2251.9652, 2435.4877, 4320.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"length": 500, "angle": 30},
+      "expect": {"end": [0, 250, 433.0127], "end_id": null, "relations": [{"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "x", "part": null}], "sizes": [{"kind": "length", "points": [], "lines": ["*line"], "axis": "", "plane": "", "value": 500}, {"kind": "slope", "points": [], "lines": ["*line"], "axis": "", "plane": "right", "value": 30}], "words": "line at 30°", "keeps": "Will keep: on the Right plane, the length, the angle"}
+    },
+    {
+      "name": "On the Top plane, up is Z",
+      "sketch": "empty",
+      "from": {"start": "origin"},
+      "mode": {"plane": "top", "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2551.9652, 2135.4877, 4220.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"across": 300, "up": 400},
+      "expect": {"end": [300, 0, 400], "end_id": null, "relations": [{"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "y", "part": null}], "sizes": [{"kind": "along", "points": ["origin", "*point"], "lines": [], "axis": "x", "plane": "", "value": 300}, {"kind": "along", "points": ["origin", "*point"], "lines": [], "axis": "z", "plane": "", "value": 400}], "words": "line at 53.1°", "keeps": "Will keep: on the Top plane, the distance"}
+    },
+    {
+      "name": "A plane that is edge on",
+      "sketch": "empty",
+      "from": {"start": "origin"},
+      "mode": {"plane": "right", "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [506.4, 306.4, 5000.0], "direction": [0.0, 0.0, -1.0], "right": [1.0, 0.0, 0.0], "up": [0.0, 1.0, 0.0], "reach_at_0": 64, "reach_per_mm": 0},
+      "expect": {"cannot": "The Right plane is edge on. Turn the view, or pick another plane."}
+    },
+    {
+      "name": "To a point off the plane",
+      "sketch": "a point off the plane",
+      "from": {"start": "origin"},
+      "mode": {"plane": "front", "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2851.9652, 2535.4877, 3020.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "expect": {"end": [600, 400, -900], "end_id": "d", "relations": [], "sizes": [], "words": "line to a point off the plane", "keeps": "Will keep: joined", "off_point": [600, 400, -900]}
+    },
+    {
+      "name": "G: stay on the plane, in line with it",
+      "sketch": "a point off the plane",
+      "from": {"start": "origin"},
+      "mode": {"plane": "front", "lock": null, "snap": true, "infer": true, "other": true},
+      "aim": {"origin": [2851.9652, 2535.4877, 3020.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "expect": {"end": [600, 400, 0], "end_id": null, "relations": [{"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "z", "part": null}, {"kind": "same", "points": ["d", "*point"], "lines": [], "axes": "xy", "part": null}], "sizes": [], "words": "line in line with a point off the plane", "keeps": "Will keep: on the Front plane, in line with the point", "off_point": [600, 400, -900]}
+    },
+    {
+      "name": "Axis locked: stay on it, in line with a point off it",
+      "sketch": "a point off the plane",
+      "from": {"start": "origin"},
+      "mode": {"plane": null, "lock": "x", "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2851.9652, 2535.4877, 3020.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "expect": {"end": [600, 0, 0], "end_id": null, "relations": [{"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "yz", "part": null}, {"kind": "same", "points": ["d", "*point"], "lines": [], "axes": "x", "part": null}], "sizes": [], "words": "line along X, in line with a point off the axis", "keeps": "Will keep: along X, level with the point", "off_point": [600, 400, -900]}
+    },
+    {
+      "name": "Axis locked, G: go to the point",
+      "sketch": "a point off the plane",
+      "from": {"start": "origin"},
+      "mode": {"plane": null, "lock": "x", "snap": true, "infer": true, "other": true},
+      "aim": {"origin": [2851.9652, 2535.4877, 3020.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "expect": {"end": [600, 400, -900], "end_id": "d", "relations": [], "sizes": [], "words": "line to a point off the axis", "keeps": "Will keep: joined", "off_point": [600, 400, -900]}
+    },
+    {
+      "name": "Where a line passes through the plane",
+      "sketch": "a line through the Front plane",
+      "from": {"start": "origin"},
+      "mode": {"plane": "front", "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [3051.9652, 2435.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "expect": {"end": [800, 300, 0], "end_id": null, "relations": [{"kind": "on_line", "points": ["*point"], "lines": ["l1"], "axes": "", "part": null}, {"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "z", "part": null}], "sizes": [], "words": "line to where a line passes through the plane", "keeps": "Will keep: on that line, on the Front plane"}
+    },
+    {
+      "name": "Parallel to a sloping line",
+      "sketch": "a sloping line",
+      "from": {"start": "b"},
+      "mode": {"plane": "front", "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [3620.0355, 2289.1972, 3925.8042], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "expect": {"end": [1369.2308, 153.8462, 0], "end_id": null, "relations": [{"kind": "same", "points": ["b", "*point"], "lines": [], "axes": "z", "part": null}, {"kind": "parallel", "points": [], "lines": ["*line", "l1"], "axes": "", "part": null}], "sizes": [], "words": "line parallel to a line", "keeps": "Will keep: on the Front plane, parallel"}
+    },
+    {
+      "name": "Square to a sloping line",
+      "sketch": "a sloping line",
+      "from": {"start": "a"},
+      "mode": {"plane": "front", "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2695.7426, 2755.0825, 3925.8042], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "expect": {"end": [446.1538, 619.2308, 0], "end_id": null, "relations": [{"kind": "same", "points": ["a", "*point"], "lines": [], "axes": "z", "part": null}, {"kind": "square", "points": [], "lines": ["*line", "l1"], "axes": "", "part": null}], "sizes": [], "words": "line square to a line", "keeps": "Will keep: on the Front plane, square"}
+    },
+    {
+      "name": "Across level with one point and up with another",
+      "sketch": "points here and there",
+      "from": {"start": "origin"},
+      "mode": {"plane": "front", "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2957.7657, 2679.6973, 3925.8042], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "expect": {"end": [700, 560, 0], "end_id": null, "relations": [{"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "z", "part": null}, {"kind": "same", "points": ["a", "*point"], "lines": [], "axes": "x", "part": null}, {"kind": "same", "points": ["b", "*point"], "lines": [], "axes": "y", "part": null}], "sizes": [], "words": "line at 38.7°, level with a point", "keeps": "Will keep: on the Front plane, level with the point"}
+    },
+    {
+      "name": "After a walk of 6000 along X, 1500 up: a rafter from two plain numbers",
+      "sketch": "a post 4000 high",
+      "from": {"start": "p", "base": [6000, 4000, 0], "holds": {"x": {"point": "p", "offset": 6000}, "y": {"point": "p", "offset": 0}, "z": {"point": "p", "offset": 0}}},
+      "mode": {"plane": null, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [8251.9652, 7135.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"length": 1500},
+      "expect": {"end": [6000, 5500, 0], "end_id": null, "relations": [{"kind": "same", "points": ["p", "*point"], "lines": [], "axes": "z", "part": null}], "sizes": [{"kind": "along", "points": ["p", "*point"], "lines": [], "axis": "x", "plane": "", "value": 6000}, {"kind": "along", "points": ["p", "*point"], "lines": [], "axis": "y", "plane": "", "value": 1500}], "words": "line sloping to here", "keeps": "Will keep: on the Front plane, the distance"}
+    },
+    {
+      "name": "After a walk by eye that coordinate is free",
+      "sketch": "a post 4000 high",
+      "from": {"start": "p", "base": [6000, 4000, 0], "holds": {"x": null, "y": {"point": "p", "offset": 0}, "z": {"point": "p", "offset": 0}}},
+      "mode": {"plane": null, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [8251.9652, 7145.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "expect": {"end": [6000, 5000, 0], "end_id": null, "relations": [{"kind": "same", "points": ["p", "*point"], "lines": [], "axes": "z", "part": null}], "sizes": [], "words": "line sloping to here", "keeps": "Will keep: on the Front plane"}
+    },
+    {
+      "name": "To a corner of the part",
+      "sketch": "empty",
+      "from": {"start": "origin"},
+      "mode": {"plane": null, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [3151.9652, 2635.4877, 3620.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "part": {"corners": [{"at": [900, 500, -300], "ref": {"body_id": "b1", "shape_type": "vertex", "index": 4}}], "middles": [], "centres": [{"at": [400, 700, 0], "ref": {"body_id": "b1", "shape_type": "edge", "index": 9}}], "edges": [{"a": [900, -600, -300], "b": [900, 500, -300], "ref": {"body_id": "b1", "shape_type": "edge", "index": 2}}], "faces": [{"at": [900, 0, 0], "normal": [1, 0, 0], "ref": {"body_id": "b1", "shape_type": "face", "index": 1}, "outline": [[900, -600, -300], [900, 500, -300], [900, 500, 300], [900, -600, 300]]}]},
+      "expect": {"end": [900, 500, -300], "end_id": null, "relations": [{"kind": "follow", "points": ["*point"], "lines": [], "axes": "", "part": {"vertex": {"body_id": "b1", "shape_type": "vertex", "index": 4}}}], "sizes": [], "words": "line to a corner of the part", "keeps": "Will keep: on the corner"}
+    },
+    {
+      "name": "To a place on an edge of the part",
+      "sketch": "empty",
+      "from": {"start": "origin"},
+      "mode": {"plane": null, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [3151.9652, 1925.4877, 3620.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "part": {"corners": [{"at": [900, 500, -300], "ref": {"body_id": "b1", "shape_type": "vertex", "index": 4}}], "middles": [], "centres": [{"at": [400, 700, 0], "ref": {"body_id": "b1", "shape_type": "edge", "index": 9}}], "edges": [{"a": [900, -600, -300], "b": [900, 500, -300], "ref": {"body_id": "b1", "shape_type": "edge", "index": 2}}], "faces": [{"at": [900, 0, 0], "normal": [1, 0, 0], "ref": {"body_id": "b1", "shape_type": "face", "index": 1}, "outline": [[900, -600, -300], [900, 500, -300], [900, 500, 300], [900, -600, 300]]}]},
+      "expect": {"end": [900, -200, -300], "end_id": null, "relations": [{"kind": "on_edge", "points": ["*point"], "lines": [], "axes": "", "part": {"edge": {"body_id": "b1", "shape_type": "edge", "index": 2}}}], "sizes": [], "words": "line to 400 mm from the end of an edge", "keeps": "Will keep: on that edge"}
+    },
+    {
+      "name": "Start at the centre of a hole",
+      "sketch": "empty",
+      "mode": {"plane": null, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2651.9652, 2835.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "part": {"corners": [{"at": [900, 500, -300], "ref": {"body_id": "b1", "shape_type": "vertex", "index": 4}}], "middles": [], "centres": [{"at": [400, 700, 0], "ref": {"body_id": "b1", "shape_type": "edge", "index": 9}}], "edges": [{"a": [900, -600, -300], "b": [900, 500, -300], "ref": {"body_id": "b1", "shape_type": "edge", "index": 2}}], "faces": [{"at": [900, 0, 0], "normal": [1, 0, 0], "ref": {"body_id": "b1", "shape_type": "face", "index": 1}, "outline": [[900, -600, -300], [900, 500, -300], [900, 500, 300], [900, -600, 300]]}]},
+      "expect": {"end": [400, 700, 0], "end_id": null, "relations": [{"kind": "follow", "points": ["*point"], "lines": [], "axes": "", "part": {"circle_centre": {"body_id": "b1", "shape_type": "edge", "index": 9}}}], "sizes": [], "words": "start at the centre of a hole", "keeps": "Will keep: on the centre"}
+    },
+    {
+      "name": "Start on a flat face",
+      "sketch": "empty",
+      "mode": {"plane": null, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [3147.7657, 2229.6973, 3975.8042], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "part": {"corners": [{"at": [900, 500, -300], "ref": {"body_id": "b1", "shape_type": "vertex", "index": 4}}], "middles": [], "centres": [{"at": [400, 700, 0], "ref": {"body_id": "b1", "shape_type": "edge", "index": 9}}], "edges": [{"a": [900, -600, -300], "b": [900, 500, -300], "ref": {"body_id": "b1", "shape_type": "edge", "index": 2}}], "faces": [{"at": [900, 0, 0], "normal": [1, 0, 0], "ref": {"body_id": "b1", "shape_type": "face", "index": 1}, "outline": [[900, -600, -300], [900, 500, -300], [900, 500, 300], [900, -600, 300]]}]},
+      "expect": {"end": [900, 100, 50], "end_id": null, "relations": [{"kind": "in_plane", "points": ["*point"], "lines": [], "axes": "", "part": {"plane": {"face_ref": {"body_id": "b1", "shape_type": "face", "index": 1}}}}], "sizes": [], "words": "start on a flat face", "keeps": "Will keep: on that face"}
+    },
+    {
+      "name": "Along X to a flat face",
+      "sketch": "empty",
+      "from": {"start": "origin"},
+      "mode": {"plane": null, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [3141.9652, 2135.4877, 3920.2585], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "part": {"corners": [{"at": [900, 500, -300], "ref": {"body_id": "b1", "shape_type": "vertex", "index": 4}}], "middles": [], "centres": [{"at": [400, 700, 0], "ref": {"body_id": "b1", "shape_type": "edge", "index": 9}}], "edges": [{"a": [900, -600, -300], "b": [900, 500, -300], "ref": {"body_id": "b1", "shape_type": "edge", "index": 2}}], "faces": [{"at": [900, 0, 0], "normal": [1, 0, 0], "ref": {"body_id": "b1", "shape_type": "face", "index": 1}, "outline": [[900, -600, -300], [900, 500, -300], [900, 500, 300], [900, -600, 300]]}]},
+      "expect": {"end": [900, 0, 0], "end_id": null, "relations": [{"kind": "in_plane", "points": ["*point"], "lines": [], "axes": "", "part": {"plane": {"face_ref": {"body_id": "b1", "shape_type": "face", "index": 1}}}}, {"kind": "same", "points": ["origin", "*point"], "lines": [], "axes": "yz", "part": null}], "sizes": [], "words": "line along X, meets a flat face", "keeps": "Will keep: on that face, along X"}
+    },
+    {
+      "name": "On a sloping face, from a point off it: beside it. A typed angle has no size there",
+      "sketch": "empty",
+      "from": {"start": "origin"},
+      "mode": {"plane": {"at": [0, 800, 0], "normal": [0, 0.707106781, 0.707106781], "ref": {"face_ref": {"body_id": "b1", "shape_type": "face", "index": 7}}}, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2551.9652, 2312.2644, 3743.4818], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"length": 500, "angle": 40},
+      "expect": {"end": [383.0222, 227.2597, -227.2597], "end_id": null, "relations": [{"kind": "beside", "points": [], "lines": ["*line"], "axes": "", "part": {"plane": {"face_ref": {"body_id": "b1", "shape_type": "face", "index": 7}}}}], "sizes": [{"kind": "length", "points": [], "lines": ["*line"], "axis": "", "plane": "", "value": 500}], "words": "line at 40°", "keeps": "Will keep: parallel to that plane, the length"}
+    },
+    {
+      "name": "On a sloping face, from a point on it: in it",
+      "sketch": "empty",
+      "from": {"start": "origin"},
+      "mode": {"plane": {"at": [0, 0, 0], "normal": [0, 0.707106781, 0.707106781], "ref": {"face_ref": {"body_id": "b1", "shape_type": "face", "index": 7}}}, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [2551.9652, 2312.2644, 3743.4818], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 64, "reach_per_mm": 0},
+      "typed": {"length": 500, "angle": 40},
+      "expect": {"end": [383.0222, 227.2597, -227.2597], "end_id": null, "relations": [{"kind": "in_plane", "points": ["*point"], "lines": [], "axes": "", "part": {"plane": {"face_ref": {"body_id": "b1", "shape_type": "face", "index": 7}}}}], "sizes": [{"kind": "length", "points": [], "lines": ["*line"], "axis": "", "plane": "", "value": 500}], "words": "line at 40°", "keeps": "Will keep: on that plane, the length"}
+    },
+    {
+      "name": "A camera, whose reach grows with depth",
+      "sketch": "portal with a point on the left post",
+      "from": {"start": "h"},
+      "mode": {"plane": null, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [3751.7027, 2535.1258, 3920.6051], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 0, "reach_per_mm": 0.012},
+      "expect": {"end": [1500, 400, 0], "end_id": null, "relations": [{"kind": "on_line", "points": ["*point"], "lines": ["l3"], "axes": "", "part": null}, {"kind": "same", "points": ["h", "*point"], "lines": [], "axes": "y", "part": null}], "sizes": [], "words": "line along X, meets a line", "keeps": "Will keep: on that line, along X"}
+    },
+    {
+      "name": "The tip of a controller, a little past the point",
+      "sketch": "portal",
+      "from": {"start": "origin"},
+      "mode": {"plane": null, "lock": null, "snap": true, "infer": true, "other": false},
+      "aim": {"origin": [1496.4036, 996.5925, -6.2813], "direction": [-0.449553131, -0.425939465, -0.785160846], "right": [0.86781918, 0.0, -0.496880138], "up": [-0.21164086, 0.904751663, -0.369638437], "reach_at_0": 30, "reach_per_mm": 0.02},
+      "expect": {"end": [1500, 1000, 0], "end_id": "p2", "relations": [], "sizes": [], "words": "line to an existing point", "keeps": "Will keep: joined"}
+    }
+  ]
+}

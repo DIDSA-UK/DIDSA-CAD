@@ -1,0 +1,714 @@
+import 'package:uuid/uuid.dart';
+import 'package:vector_math/vector_math_64.dart';
+
+import 'aim.dart';
+import 'geometry.dart';
+import 'proposal.dart';
+import 'sketch_3d_state.dart';
+import 'sketch_3d_steps.dart';
+import 'targets.dart';
+
+enum DrawTool { draw, pull, mirror }
+
+/// How the user points, for the words.
+enum Pointing {
+  finger('Tap', 'Swipe'),
+  mouse('Click', 'Move'),
+  controller('Pull the trigger', 'Point');
+
+  const Pointing(this.click, this.move);
+
+  final String click;
+  final String move;
+}
+
+/// Everything about the drawing that Undo puts back.
+class DrawingSnapshot {
+  const DrawingSnapshot._(this.state, this._from, this._walked, this._run, this._firstId, this._loose, this.selection, this._last, this._onPicked, this._beforeRun);
+
+  final Sketch3DState state;
+  final DrawFrom? _from;
+  final List<(Vector3, Vector3)> _walked;
+  final List<String> _run;
+  final String? _firstId;
+  final Set<String> _loose;
+  final Set<String> selection;
+  final String _last;
+  final bool _onPicked;
+  final (String, bool) _beforeRun;
+
+  DrawingSnapshot _on(Sketch3DState state) =>
+      DrawingSnapshot._(state, _from, _walked, _run, _firstId, _loose, selection, _last, _onPicked, _beforeRun);
+}
+
+/// One call to `/edit`. It remembers what to go back to when it is refused or undone.
+class DrawingEdit {
+  DrawingEdit._(this.steps, this._before);
+
+  final List<Sketch3DStep> steps;
+
+  /// Until the edits sent before this one are answered, their answers go in here too.
+  DrawingSnapshot get before => _before;
+  DrawingSnapshot _before;
+}
+
+/// Drawing in 3D, step by step: what a tap, a digit and each button do. It knows only an [Aim]; `pointer.dart` turns a finger or a mouse into
+/// one.
+///
+/// Whatever returns a [DrawingEdit] wants it sent to `/edit`. Lines are shown before the server answers, so the next one can be drawn at
+/// once: send the edits one after another, each when the one before it is answered, and pass every answer to [accepted] or [refused].
+class Drawing {
+  Drawing({Sketch3DState? state, String Function()? newId, this.part = PartTargets.none, this.pointing = Pointing.finger})
+      : _state = state ?? Sketch3DState(),
+        _newId = newId ?? const Uuid().v4 {
+    // An empty sketch has only the origin to start from.
+    if (_state.points.isEmpty) _startAt(originId);
+  }
+
+  final String Function() _newId;
+
+  /// Where the last action ended: a finger's cursor goes there.
+  Vector3 cursorPlace = Vector3.zero();
+
+  Sketch3DState _state;
+  Sketch3DState get state => _state;
+
+  /// What of the part can be caught. The screen keeps it up to date.
+  PartTargets part;
+
+  Pointing pointing;
+
+  DrawTool _tool = DrawTool.draw;
+  DrawTool get tool => _tool;
+
+  DrawFrom? _from;
+
+  /// Drawing a run: a line goes on from [base].
+  bool get isDrawing => _tool == DrawTool.draw && _from != null;
+  String? get startId => _from?.startId;
+
+  /// Where the next piece goes on from, or a pull starts. Null between runs.
+  Vector3? get base => _tool == DrawTool.pull ? _pullBase : _from?.base;
+
+  /// Each walk since the last line, from where to where.
+  List<(Vector3, Vector3)> get walked => List.unmodifiable(_walked);
+  List<(Vector3, Vector3)> _walked = [];
+
+  /// The lines of the run so far, and its first point: going back to that one closes it.
+  List<String> _run = [];
+  String? _firstId;
+
+  /// Points this run made without a line. Those still without one when it ends are taken away again.
+  Set<String> _loose = {};
+
+  /// The lines Pull and Mirror work on. A finished run is selected.
+  Set<String> selection = {};
+
+  /// What the last action has to say. Gone with the next move.
+  String note = '';
+
+  // Modes.
+
+  SketchPlane? _plane;
+  SketchPlane? get plane => _plane;
+
+  /// The first plane Tab turned on: back at it, the next Tab goes to the axes.
+  SketchPlane? _firstPlane;
+
+  /// Where the user was drawing last.
+  String _last = originId;
+
+  /// A picked plane was turned on between runs, and nothing has been drawn since.
+  bool _onPicked = false;
+
+  /// [_last] and [_onPicked] before this run, for one that comes to nothing.
+  (String, bool) _beforeRun = (originId, false);
+
+  /// The point the plane goes through between runs. Null for a picked plane, which is where it is until something is drawn on it.
+  String? get _through => _onPicked && _plane?.at != null ? null : _last;
+
+  /// Where the plane is drawn.
+  Vector3 get planeAt => _from?.base ?? (_through == null ? _plane?.at : _state.placeOf(_through!)) ?? Vector3.zero();
+
+  int? _lock;
+  int? get lock => _lock;
+
+  bool _snap = true;
+  bool get snap => _snap;
+  bool _infer = true;
+  bool get infer => _infer;
+  bool _other = false;
+
+  int _copies = 1;
+  int get copies => _copies;
+  bool _join = true;
+  bool get join => _join;
+  Vector3? _pullBase;
+
+  // Digits.
+
+  final List<String> _digits = ['', ''];
+  int _field = 0;
+  int get field => hasTwoFields ? _field : 0;
+  bool _acrossUp = false;
+
+  /// The first direction that was typed for, kept while the aim stays near it.
+  Aim? _latched;
+  Vector2? _latchedFrom;
+
+  /// The two number boxes: length and angle, or across and up. On the axes only the first.
+  List<String> get digits => List.unmodifiable(_digits);
+  bool get hasDigits => _digits.any((d) => d.isNotEmpty);
+  bool get hasTwoFields => _tool == DrawTool.draw && _plane != null && !_measuresLine;
+
+  /// Digits for a first point on a line are the distance from its nearer end, with a plane on too.
+  bool get _measuresLine {
+    final at = _latched;
+    if (at == null || _from != null || _plane == null || !hasDigits) return false;
+    // Any length will do that no line is shorter than.
+    final next = propose(_state, at, mode: mode, typed: const Typed(length: samePlace * 2), part: part, through: _through);
+    return next is Proposal && next.fromEnd != null;
+  }
+
+  /// A first point has no line to measure a length or an angle on.
+  bool get acrossUp => hasTwoFields && (_acrossUp || _from == null);
+
+  Typed get typed {
+    double? one(int i) => _digits[i].isEmpty ? null : double.parse(_digits[i]);
+    if (!hasTwoFields) return Typed(length: one(0));
+    return acrossUp ? Typed(across: one(0), up: one(1)) : Typed(length: one(0), angle: one(1));
+  }
+
+  DrawMode get mode => DrawMode(plane: _plane, lock: _lock, snap: _snap, infer: _infer, other: _other);
+
+  // Looking.
+
+  /// What the next tap does. Null when [aim] points nowhere, and when it is [still] on the end of the line just drawn.
+  Aimed? proposal(Aim aim, {bool still = false, bool walking = false}) {
+    if (still) return null;
+    final at = hasDigits ? _latched ?? aim : aim;
+    switch (_tool) {
+      case DrawTool.draw:
+        return propose(_state, at, from: _from, mode: mode, typed: typed, part: part, through: _through, walking: walking);
+      case DrawTool.pull:
+        return proposePull(_state, at, _pullBase!, lock: _lock, typed: typed.length, snap: _snap, lines: selection.length, part: part);
+      case DrawTool.mirror:
+        return proposeMirror(_state, at, selection, lock: _lock);
+    }
+  }
+
+  /// What the view says: the last [note], or what the next tap does.
+  String say(Aim aim, {bool still = false}) => note.isNotEmpty ? note : sayOf(proposal(aim, still: still), aim);
+
+  String sayOf(Aimed? next, Aim aim) {
+    final click = pointing.click;
+    if (next is CannotAim) return next.words;
+    if (next is Proposal && next.free && selection.isNotEmpty) return 'Pull or Mirror these, or ${click.toLowerCase()} to start here';
+    if (next != null) return '$click: ${next.words}';
+    if (_tool == DrawTool.mirror) return 'Move onto the point to mirror about';
+    if (_tool == DrawTool.pull) return '${pointing.move} the way to pull';
+    if (_from == null) return selection.isNotEmpty ? 'Pull or Mirror these, or move onto a point to draw more' : 'Move onto a point or a line to start';
+    if (_plane != null && isEdgeOn(_plane!, aim)) return edgeOn(_plane!);
+    if (hasDigits) return 'Now move in a direction';
+    return _canFinish ? '$click: finish here' : '${pointing.move} in a direction, then type a length';
+  }
+
+  /// "Will keep: along X, the length".
+  String keeps(Aim aim, {bool still = false}) =>
+      note.isEmpty && isDrawing ? switch (proposal(aim, still: still)) { final Proposal p => p.keepsWords, _ => '' } : '';
+
+  bool get _canFinish => _run.isNotEmpty || _state.points.isNotEmpty;
+
+  // The aim moved.
+
+  /// The user moved the cursor: what was typed keeps its direction until it has moved far enough to mean another.
+  void moved(Aim aim) {
+    note = '';
+    final b = base ?? planeAt;
+    if (hasDigits) {
+      final from = _latchedFrom;
+      if (from == null || aim.seenFrom(b).distanceTo(from) > Reach.turns) {
+        _latched = aim;
+        // It follows the cursor from here on.
+        _latchedFrom = null;
+      }
+    }
+    if (_other) {
+      final next = proposal(aim);
+      if (next is! Proposal || next.offPoint == null) _other = false;
+    }
+  }
+
+  /// The view moved under the cursor: nothing the user did, so nothing typed changes direction.
+  void viewChanged(Aim aim) {
+    final b = base ?? planeAt, latched = _latched;
+    if (hasDigits && latched != null && latched.gap(b) >= Reach.still) _latchedFrom = aim.seenFrom(b);
+  }
+
+  // Digits.
+
+  /// 0 to 9, a point, or `<` to take the last one off.
+  void key(String k, Aim aim, {bool still = false}) {
+    if (_tool == DrawTool.mirror) return;
+    note = '';
+    final had = hasDigits;
+    final box = field;
+    var d = _digits[box];
+    if (k == '<') {
+      if (d.isNotEmpty) d = d.substring(0, d.length - 1);
+    } else if (k == '.') {
+      if (d.contains('.') || d.length >= 7) return;
+      d = d.isEmpty ? '0.' : '$d.';
+    } else if (k.length == 1 && '0123456789'.contains(k)) {
+      if (d.length >= 7) return;
+      d = '$d$k';
+    } else {
+      return;
+    }
+    _digits[box] = d;
+    if (!hasDigits) {
+      _unlatch();
+    } else if (!had && !still) {
+      final b = base ?? planeAt;
+      _latched = aim;
+      _latchedFrom = aim.gap(b) < Reach.still && _from != null ? null : aim.seenFrom(b);
+    }
+  }
+
+  void _unlatch() {
+    _latched = null;
+    _latchedFrom = null;
+  }
+
+  void setField(int i) {
+    if (hasTwoFields) _field = i;
+  }
+
+  void swapFields() {
+    _acrossUp = !_acrossUp;
+    _clear();
+  }
+
+  void _clear() {
+    _other = false;
+    _digits.fillRange(0, 2, '');
+    _field = 0;
+    _unlatch();
+  }
+
+  // Switches.
+
+  void toggleSnap() {
+    _snap = !_snap;
+    _other = false;
+    note = _snap ? 'Snap on' : 'Snap off. Lines still follow the axes or the plane';
+  }
+
+  void toggleInfer() {
+    _infer = !_infer;
+    note = _infer ? 'Infer on' : 'Infer off. Only what you type is kept';
+  }
+
+  /// G: go to the point, or stay on the plane or the locked axis.
+  void toggleOther() {
+    _other = !_other;
+    note = '';
+  }
+
+  /// What G does now, for its button: null when there is no such choice.
+  String? otherWords(Aimed? next) {
+    if (_tool != DrawTool.draw || next is! Proposal || next.offPoint == null) return null;
+    if (_plane != null) return _other ? 'Go to the point' : 'Stay on the plane';
+    return _other ? 'Stay on the axis' : 'Go to the point';
+  }
+
+  /// For one line. Null: whichever axis is nearest.
+  void setLock(int? axis) {
+    note = '';
+    if (_plane != null && _tool == DrawTool.draw) return;
+    _lock = axis;
+    _other = false;
+  }
+
+  /// Null: along the axes.
+  void setPlane(SketchPlane? plane) {
+    note = '';
+    _plane = plane;
+    _firstPlane = plane;
+    _lock = null;
+    _clear();
+    _onPicked = plane?.at != null && _from == null;
+  }
+
+  /// Plane: on, starting with the one that faces the user most, and off.
+  void togglePlane(Aim aim) => setPlane(_plane == null ? facing(aim) : null);
+
+  /// Tab: the plane that faces the user most, the other two, then the axes again. With digits typed it goes to the other box.
+  void tab(Aim aim) {
+    if (_tool != DrawTool.draw) return;
+    if (_plane != null && hasDigits) {
+      if (hasTwoFields) _field = 1 - _field;
+      return;
+    }
+    final now = _plane;
+    if (now == null || now.at != null) return setPlane(facing(aim));
+    final next = SketchPlane.main[(SketchPlane.main.indexOf(now) + 1) % 3], first = _firstPlane;
+    setPlane(identical(next, first) ? null : next);
+    if (_plane != null) _firstPlane = first;
+  }
+
+  static SketchPlane facing(Aim aim) =>
+      SketchPlane.main.reduce((a, b) => b.normal.dot(aim.direction).abs() > a.normal.dot(aim.direction).abs() + 1e-9 ? b : a);
+
+  // Doing.
+
+  /// The tap, the trigger, Enter or the big button.
+  DrawingEdit? tap(Aim aim, {bool still = false}) {
+    note = '';
+    final next = proposal(aim, still: still);
+    if (next is CannotAim) {
+      note = next.words;
+      return null;
+    }
+    switch (_tool) {
+      case DrawTool.mirror:
+        if (next is! MirrorProposal) {
+          note = 'Move onto a point to mirror about';
+          return null;
+        }
+        cursorPlace = next.at;
+        return _copy(mirror(selection, axisKeys[next.axis], pointId: next.pointId, lineId: next.lineId), 'Mirrored');
+      case DrawTool.pull:
+        if (next is! Proposal) {
+          note = moveFirst;
+          return null;
+        }
+        cursorPlace = next.end;
+        final k = next.axis!, distance = double.parse((next.end[k] - _pullBase![k]).toStringAsFixed(6));
+        return _copy(pull(selection, axisKeys[k], distance, copies: _copies, join: _join), 'Pulled');
+      case DrawTool.draw:
+    }
+    if (_from == null) {
+      if (next is! Proposal) {
+        note = 'Nothing here yet. Move onto a point or a line to start from.';
+        return null;
+      }
+      return _start(next);
+    }
+    if (next is! Proposal) {
+      if (!hasDigits && _canFinish) return finish();
+      note = moveFirst;
+      return null;
+    }
+    return _line(next);
+  }
+
+  DrawingEdit? _start(Proposal at) {
+    final before = _snapshot(), steps = at.steps(newId: _newId), id = at.endId ?? steps.first['id'] as String;
+    if (steps.isNotEmpty) _add(steps);
+    _beforeRun = (_last, _onPicked);
+    _startAt(id);
+    if (at.endId == null) _loose = {id};
+    selection = {};
+    _clear();
+    return steps.isEmpty ? null : _edit(steps, before);
+  }
+
+  void _startAt(String id) {
+    _from = DrawFrom.point(id, _state.placeOf(id)!);
+    _firstId = id;
+    _run = [];
+    _walked = [];
+    _loose = {};
+    _last = id;
+    _onPicked = false;
+    cursorPlace = _from!.base;
+  }
+
+  DrawingEdit? _line(Proposal to) {
+    final before = _snapshot(), steps = to.steps(startId: _from!.startId, newId: _newId);
+    final id = to.endId ?? steps.first['id'] as String;
+    if (steps.isNotEmpty) _add(steps);
+    final drawn = [for (final s in steps) if (s['op'] == 'add_line') s['id'] as String];
+    _run = [..._run, ...drawn];
+    if (to.overLine != null && to.endId == null) _loose = {..._loose, id};
+    _from = DrawFrom.point(id, _state.placeOf(id)!);
+    _walked = [];
+    _last = id;
+    _lock = null;
+    _clear();
+    cursorPlace = _from!.base;
+    // Going back over lines that are there closes nothing.
+    if (drawn.isNotEmpty && _run.length > 1 && id == _firstId) {
+      steps.addAll(_finishRun());
+      note = 'Closed. The lines you just drew are selected.';
+    }
+    return steps.isEmpty ? null : _edit(steps, before);
+  }
+
+  /// Move without drawing. Nothing is sent: the line that follows keeps what was typed on the way.
+  void walk(Aim aim, {bool still = false}) {
+    note = '';
+    if (!isDrawing) return;
+    final next = proposal(aim, still: still, walking: true);
+    if (next is! Proposal) {
+      note = next?.words ?? moveFirst;
+      return;
+    }
+    _walked = [..._walked, (_from!.base, next.end)];
+    _from = DrawFrom(_from!.startId, next.end, next.holds, walked: true, caught: next.caught, onPlane: next.onPlane);
+    cursorPlace = next.end;
+    _lock = null;
+    _clear();
+  }
+
+  /// Start a new run where the walk has come to.
+  DrawingEdit? startHere() {
+    if (!isDrawing || !_from!.walked) return null;
+    note = '';
+    final before = _snapshot(), at = placeHere(_state, _from!, infer: _infer);
+    final steps = at.steps(newId: _newId), id = at.endId ?? steps.first['id'] as String;
+    if (steps.isNotEmpty) _add(steps);
+    // The new point may be measured from the one the walk began at, which then has to stay.
+    if (at.endId == null) _loose = {..._loose, id};
+    final loose = {..._loose};
+    steps.addAll(_finishRun(keep: id));
+    _beforeRun = (_last, _onPicked);
+    _startAt(id);
+    _loose = {for (final p in loose) if (_state.placeOf(p) != null) p};
+    selection = {};
+    return steps.isEmpty ? null : _edit(steps, before);
+  }
+
+  /// Done, Esc, or a tap on the spot. The run stays selected for Pull or Mirror. Gives an edit only to take loose points away.
+  DrawingEdit? finish() {
+    note = '';
+    if (_tool != DrawTool.draw) {
+      cancelTool();
+      return null;
+    }
+    if (_from == null) return null;
+    final before = _snapshot(), steps = _finishRun();
+    return steps.isEmpty ? null : _edit(steps, before);
+  }
+
+  /// Ends the run and gives the step that takes away the points nothing came of, all but [keep].
+  List<Sketch3DStep> _finishRun({String? keep}) {
+    final gone = {for (final p in _loose) if (p != keep && _state.placeOf(p) != null && !_state.usesPoint(p)) p};
+    // One that a point which stays is measured from (it comes first in the relation) stays too.
+    bool holds(List<String> points) => points.length == 2 && gone.contains(points[0]) && !gone.contains(points[1]) && points[1] != originId;
+    for (var again = true; again;) {
+      again = false;
+      for (final points in [for (final r in _state.relations) r.points, for (final s in _state.sizes) s.points]) {
+        if (holds(points)) again = gone.remove(points[0]) || again;
+      }
+    }
+    _last = _from?.startId ?? _last;
+    cursorPlace = _from?.base ?? cursorPlace;
+    _from = null;
+    _walked = [];
+    if (_run.isNotEmpty) selection = {..._run};
+    _run = [];
+    _firstId = null;
+    _loose = {};
+    _lock = null;
+    _clear();
+    if (gone.isEmpty) return [];
+    final steps = [delete(gone)];
+    _add(steps);
+    if (gone.contains(_last)) {
+      _last = _state.placeOf(_beforeRun.$1) == null ? originId : _beforeRun.$1;
+      _onPicked = _beforeRun.$2;
+    }
+    return steps;
+  }
+
+  // Pull and Mirror.
+
+  /// Pull [selection], from its point nearest the user. Like [finish] it may give an edit to send.
+  DrawingEdit? startPull(Aim aim) {
+    if (selection.isEmpty) return null;
+    final edit = _tool == DrawTool.draw ? finish() : null;
+    _tool = DrawTool.pull;
+    note = '';
+    _copies = 1;
+    _join = true;
+    _lock = null;
+    _clear();
+    Vector3? near;
+    for (final id in selection) {
+      final l = _state.lineById(id);
+      if (l == null) continue;
+      for (final p in [_state.placeOf(l.a)!, _state.placeOf(l.b)!]) {
+        if (near == null || p.dot(aim.direction) < near.dot(aim.direction) - 1e-9) near = p;
+      }
+    }
+    _pullBase = near;
+    if (near == null) {
+      _tool = DrawTool.draw;
+    } else {
+      cursorPlace = near;
+    }
+    return edit;
+  }
+
+  /// Mirror [selection]. Like [finish] it may give an edit to send.
+  DrawingEdit? startMirror() {
+    if (selection.isEmpty) return null;
+    final edit = _tool == DrawTool.draw ? finish() : null;
+    _pullBase = null;
+    _tool = DrawTool.mirror;
+    note = '';
+    _lock = null;
+    _clear();
+    return edit;
+  }
+
+  void cancelTool() {
+    _tool = DrawTool.draw;
+    _pullBase = null;
+    _lock = null;
+    _clear();
+  }
+
+  void setCopies(int n) => _copies = n.clamp(1, 20);
+
+  void toggleJoin() => _join = !_join;
+
+  DrawingEdit _copy(Sketch3DStep step, String done) {
+    final before = _snapshot();
+    // The plane stays where the user was drawing: it does not follow the copies to the back of the frame.
+    cancelTool();
+    note = done;
+    return _edit([step], before);
+  }
+
+  // The server.
+
+  final List<DrawingEdit> _waiting = [];
+
+  /// Edits sent and not answered yet.
+  int get waiting => _waiting.length;
+
+  void _add(List<Sketch3DStep> steps) => _state = withDrawn(_state, steps)!;
+
+  DrawingEdit _edit(List<Sketch3DStep> steps, DrawingSnapshot before) {
+    final edit = DrawingEdit._(steps, before);
+    _waiting.add(edit);
+    return edit;
+  }
+
+  /// The server did [edit], and [state] is what it made of the sketch. [made]: the ids of what each step made. The answer to an edit that has
+  /// been undone or refused meanwhile changes nothing.
+  void accepted(DrawingEdit edit, Sketch3DState state, {Map<int, List<String>> made = const {}}) {
+    if (!_waiting.contains(edit)) return;
+    _waiting.removeRange(0, _waiting.indexOf(edit) + 1);
+    _putUnder(state);
+    final op = edit.steps.first['op'];
+    if ((op == 'pull' || op == 'mirror') && _from == null) {
+      selection = {...selection, for (final id in made.values.expand((ids) => ids)) if (_state.lineById(id) != null) id};
+    }
+    _follow();
+  }
+
+  /// The server refused [edit]: back to before it, and everything after it goes too. Do not send those.
+  void refused(DrawingEdit edit, String why) {
+    if (!_waiting.contains(edit)) return;
+    _restore(edit.before);
+    note = why;
+  }
+
+  /// Takes back [edit] and everything after it. Edits sent before it that are not answered yet stay: pass their answers to [accepted] as usual.
+  /// When none is left ([waiting] is 0), put [state] back on the server.
+  void undo(DrawingEdit edit) {
+    final at = _waiting.indexOf(edit), earlier = at < 0 ? const <DrawingEdit>[] : _waiting.sublist(0, at);
+    _restore(edit.before);
+    _waiting.addAll(earlier);
+  }
+
+  /// The sketch changed some other way, such as a size or a drag. What was drawn since and is not answered yet stays.
+  void replaced(Sketch3DState state) {
+    _putUnder(state);
+    _follow();
+  }
+
+  /// [state] is what the server has: the edits still waiting go on top of it.
+  void _putUnder(Sketch3DState state) {
+    var now = state;
+    for (final later in _waiting) {
+      later._before = later._before._on(now);
+      now = withDrawn(now, later.steps) ?? now;
+    }
+    _state = now;
+  }
+
+  /// The points may have moved, or gone.
+  void _follow() {
+    _followPoints();
+    // With nothing left there is only the origin to start from.
+    if (_from == null && _tool == DrawTool.draw && _state.points.isEmpty && _waiting.isEmpty) _startAt(originId);
+  }
+
+  void _followPoints() {
+    selection = {for (final id in selection) if (_state.lineById(id) != null) id};
+    _run = [for (final id in _run) if (_state.lineById(id) != null) id];
+    if (_state.placeOf(_last) == null) _last = originId;
+    final f = _from;
+    if (f == null) return;
+    final at = _state.placeOf(f.startId);
+    if (at == null) {
+      _from = null;
+      _walked = [];
+      _loose = {};
+      _clear();
+    } else if (!f.walked || f.holds.any((h) => h != null && _state.placeOf(h.point) == null)) {
+      if (f.walked || at.distanceTo(f.base) > samePlace) cursorPlace = at;
+      _walked = [];
+      _from = DrawFrom.point(f.startId, at);
+    } else {
+      _moveWalk(f, at);
+    }
+  }
+
+  /// A walk goes with the points it is measured from.
+  void _moveWalk(DrawFrom f, Vector3 start) {
+    final base = f.base.clone();
+    for (var k = 0; k < 3; k++) {
+      if (f.holds[k] case final h?) base[k] = _state.placeOf(h.point)![k] + h.offset;
+    }
+    final by = base - f.base;
+    if (by.length <= samePlace && start.distanceTo(_walked.first.$1) <= samePlace) return;
+    _walked = [
+      for (final (i, (a, b)) in _walked.indexed) (i == 0 ? start : a + by, b + by),
+    ];
+    // What it came to may not have moved the same way.
+    _from = DrawFrom(f.startId, base, f.holds, walked: true, onPlane: f.onPlane);
+    cursorPlace = base;
+  }
+
+  DrawingSnapshot _snapshot() =>
+      DrawingSnapshot._(_state, _from, [..._walked], [..._run], _firstId, {..._loose}, {...selection}, _last, _onPicked, _beforeRun);
+
+  /// The sketch and the run as they were.
+  void _restore(DrawingSnapshot to) {
+    _waiting.clear();
+    _tool = DrawTool.draw;
+    _pullBase = null;
+    _state = to.state;
+    _from = to._from;
+    _walked = [...to._walked];
+    _run = [...to._run];
+    _firstId = to._firstId;
+    _loose = {...to._loose};
+    selection = {...to.selection};
+    _last = to._last;
+    _onPicked = to._onPicked;
+    _beforeRun = to._beforeRun;
+    _lock = null;
+    note = '';
+    _clear();
+    cursorPlace = planeAt;
+    // The sketch in it may be newer than the run.
+    _followPoints();
+  }
+}

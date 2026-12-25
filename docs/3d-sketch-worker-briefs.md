@@ -8,9 +8,9 @@ Written 25 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/3d-ske
 
 | Session | Work | Model, effort | Why | Repos | Starts when | State |
 |---|---|---|---|---|---|---|
-| **A** | Backend: the model, the solver, the steps | Strongest, high | A solver with known traps; everything stands on it | DIDSA-CAD | Documents merged | Built, PR open. Gate passed. What it adds to "Agreed": scope, section 4, "As built" |
+| **A** | Backend: the model, the solver, the steps | Strongest, high | A solver with known traps; everything stands on it | DIDSA-CAD | Documents merged | Merged, PR #559. Gate passed. What it adds to "Agreed": scope, section 4, "As built" |
 | **B** | Backend: the feature in a part, saved files, use by other tools | Strongest, high | A saved format and shared reference types | DIDSA-CAD | A merged | |
-| **C** | Flutter: the drawing rules, no screen; the shared cases | Strongest, high | A new way of working, and the reference for VR | DIDSA-CAD | Documents merged; beside A | |
+| **C** | Flutter: the drawing rules, no screen; the shared cases | Strongest, high | A new way of working, and the reference for VR | DIDSA-CAD | Documents merged; beside A | Merged, PR #558 |
 | **D** | Flutter: the screen; draw, walk, plane, type, undo, open again | Strongest, high | A new interaction in the largest files | DIDSA-CAD | B and C merged | |
 | **Owner** | **Tries D on a phone and with a mouse.** Changes go into E's brief | | | | D merged | |
 | **E** | Flutter: select, sizes, relations, drag, Pull, Mirror, the rest | Strongest, high | | DIDSA-CAD | The owner has tried D | Brief in outline |
@@ -89,7 +89,7 @@ sizes:     [{id, kind, points: [], lines: [], axis: "", plane: "", part: null, v
 | `POST` (takes `insert_before`) | `{state?}` | Makes one; an empty one is allowed |
 | `GET /{id}` | | |
 | `POST /{id}/edit` | `{steps: [...], dry_run: false}` | All or nothing. `dry_run` answers without saving |
-| `PUT /{id}/state` | `{state}` | Puts a whole state back, for Undo and Cancel. Checked, not solved |
+| `PUT /{id}/state` | `{state}` | Puts a whole state back, for Undo and Cancel. Checked, not solved; `index` is null in its errors |
 
 Deleting uses the ordinary feature delete. **The answer** to all of them:
 
@@ -117,6 +117,8 @@ Deleting uses the ordinary feature delete. **The answer** to all of them:
 | `box` | `at` (a point id), `width, depth, height` (x, z, y), `feet`: false leaves the four bottom lines out |
 
 `pull` and `mirror` keep the relation between copy and original as the investigation 3.2 did. `join` joins corners (points where two or more of the lines meet), never loose ends. No step ever lays a line over another: that part of the step does nothing.
+
+**No size kind** holds a typed distance along a *sloping* line, or a typed angle on a *sloping* plane: the point goes there, the number is not kept, and the app does not say it is. A typed 0 or square angle arrives as `same` with `inferred: true`, so it is dropped, never refused.
 
 **Errors,** 422 with `detail.type`; nothing is saved:
 
@@ -208,7 +210,7 @@ Then `grep -n` the three reference types' names in `backend/app/document/*.py` f
 
 **Build**
 1. `Sketch3DFeature` with the state as nested dataclasses, `Produces.SKETCH`. In a new `sketch_3d_routes.py`, not in `router.py` (follow `gears_routes.py`): the four calls.
-2. Resolve `part` references against the bodies **before** this feature, and hand A's solver numbers.
+2. Resolve `part` references against the bodies **before** this feature, and hand A's solver numbers. After a change of the part, give `steps.solve` the old planes too (`before`), or a `to_plane` size can end up on the wrong side. A's entry points: `steps.edit`, `steps.solve`, `steps.read`, `validate.check_state`; what it adds to "Agreed": the scope, section 4, "As built".
 3. When the part changes, the sketch follows: solve again during the rebuild on a **copy**, never by changing the saved sketch in a read. A lost reference keeps its last position and is reported as every other lost one is; a sketch that no longer solves keeps its last shape and carries a warning. `/mesh` always answers.
 4. Every reader (the answer, Sweep, planes, axes) gets the points through **one** function, `resolved_sketch_3d(part, feature, bodies, excluded)`.
 5. `sketch_3d_ref` in the three reference types, with their dependencies and cascade delete. Deleting a line that a later feature uses is that feature's lost reference, not an error.
@@ -267,6 +269,9 @@ the plane `onPl` 107-124; an axis `rail` 125-132; which of them `aim` 133-138; a
 **Goal.** The owner can make a 3D sketch on a phone and with a mouse: open, draw, walk, plane, type, undo, close, open again. **Not yours:** changing sizes and relations, Pull, Mirror and the rest (E); using a 3D line in other tools (E).
 
 **Read:** the scope, sections 1 and 2 (lines 9-39); C's and B's entries in `docs/status.md` (`grep -n "3D sketch" docs/status.md | tail -5`, then those lines); `docs/flutter-widget-test-lessons.md` before the widget tests (4k tokens).
+
+**What C built** (`client/lib/sketch3d/`): `Drawing` (`drawing.dart`) holds the run and gives a `DrawingEdit` for each action; `DrawingPointer` is the finger or mouse on it; `Sketch3DApi` makes the calls. Send edits **one at a time** and pass each answer to `accepted(edit, ...)` or `refused(edit, ...)`.
+`undo(edit)` takes it back and everything after it; put `Drawing.state` back on the server once `waiting` is 0. `finish`, `startPull`, `startMirror` and `startHere` can each return an edit to send. A line that would cover part of another is not drawn, and the view says so. C has only met a small fake server: test against the real one early. `cannot_solve` can come with an empty `blamed`: it needs a plain message of its own.
 
 **Where**
 
@@ -347,7 +352,7 @@ The manager completes this from what the owner says about D. Known now:
 
 ## Hand-over
 
-**25 Dec 2026, planner to manager.** Nothing is started. **Next:** section 5 of `docs/how-we-build.md`, then A and C, side by side. **The owner owes:** nothing for A and C.
+**25 Dec 2026, manager.** A and C are merged; the plan was checked against the code first. 264 edits from C's tests were run through A's real steps: all accepted, same lines. **Next:** B, then D and F side by side. **The owner owes:** nothing until D is merged; they confirmed on 25 Dec that the manager may merge.
 The planning session offered to check the finished work with the wider view it has; the whole-plan review is the place for it.
 
 ## Whole-plan review

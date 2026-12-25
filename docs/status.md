@@ -4903,6 +4903,15 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - Tests: `extrude_panel_ends_test`, `part_screen_test` (the Extrude group), and `test/live/extrude_direction_live_test.dart`: the screen on a real server, 1600 and 1200 mm3 as calculated.
 - Open: picking on a phone.
 
+## 2026-12-25 — 3D sketch: the drawing rules, without a screen (3D sketch session C)
+
+- **`client/lib/sketch3d/`, plain Dart:** `propose` (`proposal.dart`) says what a tap does and what is kept, from a ray and a mode only. `Drawing` holds the run, the digits, the plane, Pull and Mirror, and gives steps for `/edit`. `DrawingPointer` is the finger or mouse on it, and `view_fit.dart` says when to zoom.
+- `Sketch3DApi` (`client/lib/api/sketch_3d_api.dart`) has the four calls and their refusals. `PathRefDto` can name a line of a 3D sketch.
+- **`docs/3d-sketch-cases.json`: 75 worked cases** for the app and VR.
+- What is typed on a walk is kept as distances. A coordinate the sketch already holds is not kept again (`fixed_coordinates.dart`).
+- No size exists for a distance along a sloping line, or an angle on a sloping plane, so those are drawn but not kept, and the view does not say they are.
+- Tests: `client/test/sketch3d/`, with a small fake server that refuses what is not so. Open: the real server, any screen, a phone.
+
 ## 2026-12-25 — 3D sketch: the model, the solver and the steps (3D sketch session A)
 
 - **`backend/app/sketch3d/`,** in memory only: no route, file or part yet (session B). `steps.edit` does a list of steps and one solve, `steps.solve` solves again after the part changed, `steps.read` answers without solving, `validate.check_state` checks a whole state.
