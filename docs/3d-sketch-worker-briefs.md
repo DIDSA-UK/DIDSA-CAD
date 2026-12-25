@@ -13,9 +13,11 @@ Written 25 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/3d-ske
 | **C** | Flutter: the drawing rules, no screen; the shared cases | Strongest, high | A new way of working, and the reference for VR | DIDSA-CAD | Documents merged; beside A | Merged, PR #558 |
 | **D** | Flutter: the screen; draw, walk, plane, type, undo, open again | Strongest, high | A new interaction in the largest files | DIDSA-CAD | B and C merged | Merged, PR #563. Step 9 went to E |
 | **Owner** | **Tries D on a phone and with a mouse.** Changes go into E's brief | | | | D merged | |
-| **E** | Flutter: select, sizes, relations, drag, Pull, Mirror, the rest | Strongest, high | | DIDSA-CAD | The owner has tried D | Brief in outline |
+| **S** | Backend: no stray points after deleting lines (the owner found them) | Strongest, high | What a delete may take is a judgement, and it touches saved sketches | DIDSA-CAD | D merged | |
+| **E1** | Flutter: select, sizes, relations, drag; the owner's changes to the look | Strongest, high | A new interaction | DIDSA-CAD | The owner has tried D; beside S | |
+| **E2** | Flutter: Pull, Mirror, Box frame, Split, bends; faces and corners of the part; 3D lines in other tools | Strongest, high | The largest files | DIDSA-CAD | E1 merged | Brief in outline |
 | **F** | AI plans can make a 3D sketch | Mid-tier, high | The server's steps are settled | DIDSA-CAD | B and C merged | Merged, PR #562 |
-| **G** | VR: draw and change one on the table | Strongest, high | A new interaction | DIDSA-VR (DIDSA-CAD to run the backend) | E merged | Not yet briefed |
+| **G** | VR: draw and change one on the table | Strongest, high | A new interaction | DIDSA-VR (DIDSA-CAD to run the backend) | E2 merged | Not yet briefed |
 
 A and C can run side by side, and so can D and F: neither pair shares a file. **F is merged after D,** because D makes the app able to open a Sweep along a 3D line. Then the whole-plan review, then the owner's checks on real devices. **Only after those does Fabrications start.**
 
@@ -33,7 +35,7 @@ It does not replace the owner's try-out after D, or their device checks at the e
 - **Read only the line ranges your brief gives.** They are for `75c3859`. If a line has moved, `grep -n` the symbol and read as many lines from there.
 - **Files too big to read whole, besides those in `CLAUDE.md`:** `backend/app/document/` `schemas.py` (53k tokens), `extrude.py` (52k), `models.py` (49k), `native_format.py` (34k), `ai_plan.py` (24k), `gears_routes.py` (21k); `backend/app/sketch/solver.py` (19k);
   `client/lib/sketch/sketch_screen.dart` (49k), `client/lib/viewport3d/sketch_geometry_3d.dart` (27k), `client/lib/ai/ai_scoping_prompt.dart` (25k); `docs/3d-sketch-model/index.html` (12k, very long lines).
-- **Tests:** while working, only your own. A, C and F add files or touch little: leave the whole suite to CI, and wait for it before saying "done". B, D and E run it once at the end, because they touch shared code. `2>&1 | tail -30`.
+- **Tests:** while working, only your own. A, C and F add files or touch little: leave the whole suite to CI, and wait for it before saying "done". B, D, S, E1 and E2 run it once at the end, because they touch shared code. `2>&1 | tail -30`.
 
 ## Facts every worker needs
 
@@ -303,24 +305,77 @@ the plane `onPl` 107-124; an axis `rail` 125-132; which of them `aim` 133-138; a
 
 **Say what you could not verify.** Never that it works on a phone.
 
-## Brief E. Flutter: change it, and use it (outline)
+## Brief S. Backend: no stray points
 
-The manager completes this from what the owner says about D. Known now:
-1. Select: tap a line, box select, a list of its sizes and relations. A small mark for each relation; tap the mark, then Delete.
-2. Sizes: every kind in "Agreed", tapped and typed; shown on the drawing. Label placement as in the 2D sketcher, but in the view, not on a plane.
-3. Relations by hand: pick, and only what fits is offered. `already_implied` says what it is now and offers to replace nothing.
-4. Dragging a point: move all that `shared` ties to it, solve on release.
-5. Pull, Mirror, Box frame, Split, bend radius, construction.
-6. Pick a 3D line wherever a path, an axis or a point is picked: `_togglePathPick` (`part_screen.dart:9190-9225`), `PathRefDto` (C added its 3D line form), `PointRefDto` (`document_api_client.dart:575`), `AxisRefDto` (747), `SelectionEntityKind` (`selection_hit_test.dart:62`).
-7. **From D, its step 9:** any plane or flat face as the drawing plane, and catching the part's corners and edges. C's rules can do it: give `Drawing.part` a `PartTargets`, and `setPlane` a picked `SketchPlane`. What is missing is reading them from the part's mesh, and a way to pick a face in `Sketch3DScreen`.
-8. **D left ready:** `Sketch3DMode.select` with `pointedLine`, `Drawing.change(steps)` for any edit that is not the cursor's, `Drawing.offersCopies`, and test helpers (`client/test/sketch3d/screen_hand.dart`, `part_hand.dart`, `fake_sketch_http.dart`). `_tryHandleSketch3DTap` in `part_screen.dart` is what turns 3D lines away from the tools.
+**Goal.** Deleting lines leaves no points behind that the user did not ask for. **Not yours:** the app.
 
-**The owner's first words on D (25 Dec 2026, questions; not yet a verdict on drawing with it):**
-- "Front, right, top names may not make sense." **The drawing planes become XY, YZ and XZ** in every button and sentence, as everywhere else in the app (New Sketch, the tree, gears). The view cube keeps Front, Right and Top: those are views. The names in the file and the API (`front`, `right`, `top`) stay. Change the words in `docs/3d-sketch-cases.json` too, before G copies them.
-- "The sketch tab in the part lens start menu doesn't seem to serve a purpose." Right: on the phone New Sketch, 3D Sketch and Plane are also under Features, and Sketch on face is offered when a flat face is selected. **Take the tab out of the Start menu** (`_ribbonTabs`, `part_screen.dart`). The desktop ribbon shares the list: the owner is asked whether it goes there too.
-- "Does the 3d sketcher UI match the rest of the tools in the app." Not fully: it has its own top bar and a fixed number pad, where the 2D sketcher has the app bar, round floating buttons and a bar that comes up for each tool. The owner is asked how far to bring it in line.
+**What is wrong.** Draw four lines round a rectangle as the app sends them (`same` relations `inferred`, a `length` on two) and delete the lines one at a time: in **every** order three points stay. Two loose points with a relation between them keep each other alive, and in the app a point cannot be selected, so the user cannot remove them.
 
-**If this is more than one PR can hold, split it: 1 to 4, then 5 and 6.**
+**Where:** `backend/app/sketch3d/steps.py`, `_delete`, `delete` and `_holds_nothing` (339-385). The rule as it is: the scope, section 4, "As built (brief A)", "Deleting a line".
+
+**Build**
+1. **An end of a deleted line that no line uses any more goes,** with every relation and size on it, whoever added them (Pull, Mirror, Box frame and Split add relations that are not `inferred`). It stays only when it is `pinned` or follows the part, or when a size ties it to a point that a line still uses: a rafter measured from the foot of a walk keeps that point.
+2. **What the point passed on is kept.** If a, which goes, was level with b and with c, then b and c stay level with each other (and with the origin): put a `same`, `inferred`, between those that stay. No position may change and no freedom may appear among what stays, other than by a size that went.
+3. Points that `split` put on a line that goes: gone with it, unless a line uses them.
+4. Deleting only a relation or a size keeps today's rule.
+5. Change the "As built (brief A)" line in the scope and the `delete` row in "Agreed".
+
+**Tests** (`test_sketch3d_steps.py`): the rectangle, every order, ends with no points; a box frame, a pulled frame and a mirrored one, all lines deleted, in several orders and all at once; the middle line of a chain deleted: the rest does not move, and changing a size afterwards moves what it did before; the rafter's measured point stays; random deletes on the investigation's four frames never leave a point without a line except by rule 1, and never move one. Through the API: delete, then `PUT state` brings it all back.
+
+**Done when:** the tests and CI pass.
+
+**Say what you could not verify.**
+
+## Brief E1. Flutter: select and change
+
+**Goal.** The user can tap anything in a 3D sketch and change it: sizes, relations, positions. And the screen looks like the rest of the app. **Not yours:** Pull, Mirror, Box frame, Split, bends, faces of the part, 3D lines in other tools (E2); the server (S runs beside you, in `backend/`).
+
+**The owner on D** (25 Dec 2026): "Generally speaking I can draw the few examples I tried." So the drawing rules stay as they are. Their other remarks are steps 1 to 3.
+
+**Read:** the scope, section 4 (all) and section 5, "As built (brief D)"; the investigation, 4.1, "Relations and sizes" only (lines 180-194).
+
+**Where** (line numbers for `e0567fc`)
+
+| File | Lines |
+|---|---|
+| `client/lib/sketch3d/sketch_3d_screen.dart` (6k tokens) | whole |
+| `client/lib/sketch3d/sketch_3d_session.dart` | the modes 18, 109; `_select` to `_saysSelected` 167-200; `_do`, `_send` 243-251, 367 |
+| `client/lib/sketch3d/drawing.dart` | `selection`; `change` 605; `accepted` to `_putUnder` 640-684 |
+| `client/lib/sketch3d/sketch_3d_painter.dart` | `_sketch` 169-198; `_label` 275 |
+| `client/lib/sketch3d/geometry.dart` | `planeNames` 14; the three planes 64-66 |
+| `client/lib/viewport3d/part_screen.dart` | `_ribbonTabs`: the tab `sketch` 32459-32482, and the last lines of the method, which say what the phone shows |
+| `client/lib/sketch/sketch_screen.dart` | the 2D sketcher's frame: 950-1060 (app bar), 1140-1320 (floating buttons), 842-945 (desktop ribbon) |
+| `client/lib/sketch/sketch_dimension_bar.dart` | the bar that comes up for a tool |
+| `client/lib/viewport3d/sketch_constraint_overlay.dart` | 40-200: how the 2D sketcher shows sizes and relations in the 3D view |
+| `client/lib/api/dimension_label_placement.dart` | whole, for the way it places labels |
+
+**Build**
+1. **The drawing planes are XY, YZ and XZ** in every button and sentence, as in the rest of the app. The view cube keeps Front, Right, Top. In the file and the API they stay `front`, `right`, `top`. Change the words in `docs/3d-sketch-cases.json` with it: VR reads them.
+2. **The Sketch tab goes from the phone's Start menu.** Each of its four commands is elsewhere (Features; Sketch on face is New Sketch on a selected flat face: check that it is offered). The desktop ribbon keeps it until the owner says otherwise.
+3. **The screen's frame is that of the 2D sketcher:** its app bar (logo, name, undo, redo), its way out, floating round buttons with the app's icons for what is now text over the view (Snap, Infer, Fit), the tree and visibility buttons if they work here without much, the ribbon on a desktop. **The number pad, Line, Walk, Done and the row of axes or planes stay as they are:** they are what the owner tried and could draw with. Keep the word "Walk" in **one** constant: the owner is choosing another.
+4. **Select:** tap a line **or a point**; tap more to add; a box on a desktop. The bar that comes up lists what is selected with its sizes and relations, each with its name in plain words. Delete works on points, relations and sizes too, with the Delete key.
+5. **Sizes:** every kind in "Agreed", offered by what is selected, typed on the same pad; tap a size on the drawing to change it. `slope` in degrees or as 1 in n. Shown in the view, along the line, not over each other; hidden when too small. `already_implied` says what it is now (`measured`).
+6. **Relations by hand:** only what fits what is selected is offered. A small mark on the drawing for each relation; tap the mark, then Delete. `use_relation` (a size of 0) offers the relation that means the same. Relations to the part (`in_plane`, `follow` and the like) are shown and can be deleted; making them is E2.
+7. **`cannot_solve` with `blamed`** shows those sizes and relations on the drawing.
+8. **Dragging a point** in Select: all that `shared` ties to it moves with it; the server solves on release (`move`). A finger on empty space still moves the cursor, or the view with two fingers.
+9. **Construction:** a switch on the selected lines.
+10. Everything by touch and by mouse and keys, on one state, as in D.
+
+**If it gets too big for one PR, stop after 7, say so, and 8 and 9 go to E2.**
+
+**Tests:** widget tests with the fake server for each step; the live test gets: draw the portal, change its span and its slope, add an angle, delete a relation, drag a foot, undo it all, equal to the start. `part_screen_test` for the Start menu. Pictures at phone and desktop size beside the same of the 2D sketcher in the PR.
+
+**Done when:** the tests and the live test pass, and the PR lists what the owner should try, in a few plain lines.
+
+**Say what you could not verify.** Never that it works on a phone.
+
+## Brief E2. Flutter: copy, and use (outline)
+
+The manager completes this when E1 is merged. Known now:
+1. Pull, Mirror, Box frame, Split, bend radius (`Drawing.offersCopies` turns the words for Pull and Mirror on).
+2. Pick a 3D line wherever a path, an axis or a point is picked: `_togglePathPick` (`part_screen.dart:9214`), `_pointRefDtoFor` (22713), `_axisRefDtoForAxisEntity` (21434), `PathRefDto` (C added its 3D line form), `PointRefDto` (`document_api_client.dart:597`), `AxisRefDto` (769), `SelectionEntityKind` (`selection_hit_test.dart:62`). `_tryHandleSketch3DTap` (18561) is what turns 3D lines away from the tools now.
+3. Any plane or flat face as the drawing plane, and catching the part's corners and edges. C's rules can do it: give `Drawing.part` a `PartTargets`, and `setPlane` a picked `SketchPlane`. What is missing is reading them from the part's mesh, and a way to pick a face in `Sketch3DScreen`.
+4. If the owner wants it: a plane square to the end of a 3D line, for a tube's profile (server too).
 
 ## Brief F. AI plans
 
@@ -358,10 +413,12 @@ The manager completes this from what the owner says about D. Known now:
 
 - **G, VR.** Waits for E, because VR follows what the owner settles on the phone. Known: the rules of C in GDScript against the same cases file; the controller tip within reach, the laser beyond; the plane as a glass sheet; new files beside `sketch_session.gd` and `sketch_view.gd`, with small hooks in `table_editor.gd` and `table_tools.gd`.
 
+- **An idea of the owner's, not yet decided (25 Dec 2026): points from a file.** "A path to place points via CSV or importing ply [...] this would assist AI and allow imports from other software." What is known: CSV fits a 3D sketch well (`name, x, y, z`, and which points are joined); it has to ask for the unit and which way is up, because this app is Y up and much other software is Z up. A PLY is a mesh or a scan, often with very many points; a sketch holds 1,000 lines. The app reads PLY as a mesh today and refuses one without faces (`client/lib/mesh_viewer/mesh_data.dart:122-170`). AI plans can already place named points (F).
+
 ## Hand-over
 
-**25 Dec 2026, manager.** A, B, C and D are merged. The manager ran D's live test (7 cases) on a real server before merging. F (#562) is merged too. **In flight:** nothing.
-**The owner owes:** what they think of D on a phone and with a mouse. **Next:** complete E's brief from their answer, start E (split in two if it is too big), then write G's.
+**25 Dec 2026, manager.** A, B, C and D are merged. The manager ran D's live test (7 cases) on a real server before merging. F (#562) is merged too. **In flight:** S and E1.
+**The owner owes:** a better word for "Walk"; whether points come from a file, and which; a tube's profile square to a sloping line: E2 or Fabrications? None of it holds S or E1. **Next:** S and E1 side by side, then E2's brief.
 **The owner on merging,** 25 Dec, to the manager: "You are authorised to merge that and all other PRs in the 3d sketch plan".
 
 **To settle later:**
