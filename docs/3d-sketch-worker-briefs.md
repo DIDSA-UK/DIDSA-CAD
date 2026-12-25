@@ -477,7 +477,9 @@ the plane `onPl` 107-124; an axis `rail` 125-132; which of them `aim` 133-138; a
 
 **25 Dec 2026, manager.** A, B, C, D, F, S and E1 are merged. The manager ran the live tests of D and E1 (9 of 9) on a real server, and 30,000 random deletes on S's rule: nothing moved, and nothing was left when every line had gone. **In flight:** E2 and E3.
 **The owner owes:** a better word for "Walk" (one constant, `walkWord` in `client/lib/sketch3d/things.dart`; the pictures and the investigation keep the old one); whether points come from a CSV file; a tube's profile square to a sloping line: now or Fabrications? None of it holds E2 or E3. **They can try E1 now;** what they say goes to a small PR, or into the whole-plan fixes. **Next:** G's brief when E2 and E3 are merged (DIDSA-VR has to be attached first, and its base commit checked), then the whole-plan review.
-**The owner on merging,** 25 Dec, to the manager: "You are authorised to merge that and all other PRs in the 3d sketch plan".
+**The owner on merging,** 25 Dec, to the manager: "You are authorised to merge that and all other PRs in the 3d sketch plan". And later that day, about the edge numbers below: "You are authorised to merge fixes to existing bugs like the one found here."
+
+**An older fault E3 found, to be fixed in a PR of its own by E3's session, after its own PR:** the mesh response does not send `edge_ref_indices`, so the app takes an edge's place in the mesh for its `SubShapeRef.index`. They differ after a degenerate edge: a box with one corner rounded has 21 edges, wrong from id 19 (checked by the manager). Every edge pick in the app has this. Check of that PR: the edge picked is the edge that gets rounded, on such a body.
 
 **To settle later:**
 - There is no plane "square to a 3D line at its end" to draw a tube's profile on. A line that starts along an axis can use Front, Right or Top; a sloping one cannot. Ask the owner after D: in E, or left to Fabrications?
