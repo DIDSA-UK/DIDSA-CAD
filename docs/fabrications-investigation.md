@@ -1,7 +1,7 @@
 # 3D sketches and Fabrications: investigation
 
 24 Dec 2026, on `main` `75c3859` (DIDSA-VR `6b8808f`). **Nothing here is built.** It gathers what other CAD does, what our code gives us, what was tried, the proposals,
-and the owner's decisions (section 7; Q1 is still open). After that come two scopes, each with its own briefs: `3d-sketch` first, `fabrications` second. **Method:** `docs/how-we-build.md`.
+and the owner's decisions (section 7; Q1 has one point to confirm). After that come two scopes, each with its own briefs: `3d-sketch` first, `fabrications` second. **Method:** `docs/how-we-build.md`.
 
 **Fabrications:** pick a steel (or other) section, pick lines, get a frame with proper joints, a cut list and masses. SOLIDWORKS calls it weldments. **3D sketch:** lines that are not all on one plane.
 
@@ -90,7 +90,7 @@ Not tried: a joint with four or more skew members; copes on open sections (angle
 
 Two clickable models go with this document (links in the planning session): joints and cut list, and the 3D sketch from a blank screen. The first one's *drawing* is superseded by 4.1.
 
-### 4.1 Drawing in 3D (second version, after the owner's comments; **Q1 still open**)
+### 4.1 Drawing in 3D (third version; the owner: "feels quite good", draw / select / orbit works, but slopes needed a plane)
 
 The first version used direct taps, a tile to place loose points on, and Z up. All three were wrong for this app: touch already uses a swiped cursor with a tap anywhere to click
 (`SketchController.moveCursorRelative`, `_dispatchTap` in `sketch_canvas.dart`, `_moveSelectionCursor` in `part_viewport.dart`), loose points land at depths nobody meant, and the app is **Y up**.
@@ -99,7 +99,15 @@ The first version used direct taps, a tile to place loose points on, and Z up. A
 from finger to mouse half way through a line keeps the line and the digits. Back on a finger, the cursor returns to the end of the line.
 
 From the last point, coloured lines run along X, Y and Z. The cursor goes to the first of: an existing point, the middle of a line, a place on a line (typed number = distance from its nearer end),
-else the nearest axis by angle. Along an axis it also stops level with points already drawn. There is no free placing in space.
+else the nearest axis by angle. Along an axis it also stops level with points already drawn, and where it meets a line. Nothing is ever placed at a guessed depth.
+
+**Plane: any angle, with no geometry needed.** The owner's point: axes and snaps alone cannot draw a sloping line freely. The plane is one the user **picks and sees**, never one the app guesses:
+- **Plane** turns it on, starting with the one that faces you most; **Front, Right, Top** switch it, **Axes** turns it off. It passes through the last point and stays on from line to line. Edge on, it says so.
+- Draw by eye, or type **length and angle**, or **across and up**. Type only one, and the other follows the cursor: at 75 degrees it stops level with the first foot, or where it meets a line. Angles catch every 15 degrees.
+- While a line is being drawn only things *lying in the plane* catch the cursor, so nothing behind pulls the line out of it. Between lines anything can be picked, and the plane moves to it. A first point can go anywhere on it.
+- Keys: Tab turns it on and steps through; once a digit is typed Tab goes to the angle. Not `P`: that is perspective / orthographic.
+- For the solver: a line drawn on Front keeps "same Z" as a shared coordinate (3.1), so it can never over-define; only a typed length or angle is a real constraint.
+- **In the app, not in the model:** pick any plane or flat face of the part as the plane (roof bracing, a sloping plate).
 
 | | Finger | Mouse and keys | VR table |
 |---|---|---|---|
@@ -107,6 +115,7 @@ else the nearest axis by angle. Along an axis it also stops level with points al
 | Length | Small number pad that never moves | Just type | Number pad on the deck |
 | Draw / walk | Line, Walk | Enter, Shift+Enter | Deck buttons |
 | Lock | Auto, X, Y, Z buttons | Arrows, only while drawing: right X, up Y, left Z, down clears (X and Z keys are taken, and plain arrows turn the view today) | Right stick steps through, plus deck buttons |
+| Slopes | Plane, then Front / Right / Top; tap the box to type | Tab | Deck buttons; the plane drawn as a glass sheet through the last point |
 | Turn the view | Turn, then swipe (today's Orbit) | Middle drag | Grip, as now |
 | Finish | Tap again on the spot, or Done | Click again, or Esc | B, or Done |
 
@@ -119,6 +128,7 @@ Tried in a clickable model that starts with only the origin (link in the plannin
 
 | Frame | Lines | Actions (swipe, tap, digit and button each count one) |
 |---|---|---|
+| Trestle, 900 mm legs at 75 degrees, two stretchers (Plane only, no construction) | 7 | 33 |
 | Table, 1200 x 600 x 750, low rails at 150 | 12 | 30 |
 | Portal frame, 12 m span, 4 m eaves, 5.5 m apex, 5 frames at 5 m | 32 | 31 |
 | Support platform, 3000 x 2000 x 2500, 2 joists, 4 knee braces | 14 | 49 |
@@ -128,6 +138,8 @@ Tried in a clickable model that starts with only the origin (link in the plannin
 - In the true isometric start view the near top corner and the far bottom corner of a cube coincide, and so do whole directions. **A 3D sketch opens turned a little to one side.**
 - An axis pointing at the viewer cannot be picked; the view says to turn.
 - Mouse back to finger left the cursor at the mouse's place (this happened too).
+- With a mouse the view zooms under a still pointer, so "click again to finish" drew a stray line: until the mouse moves, a click means finish.
+- After a Pull the plane had moved to the back of the frame and the front could not be picked.
 
 **Also in version 1:** Box frame (width, depth, height), Split a line into bays, a bend radius on a corner, construction lines; along X / Y / Z, in plane, length, distance along an axis, angle, parallel, perpendicular,
 equal, midpoint, point on line, joined; live references to 2D sketches and the part. **Later:** free arcs and splines, tangency, drawing on curved faces.
@@ -219,7 +231,7 @@ Choosing a section offers the materials it is sold in. Names show both systems w
 
 | # | Question | Decision |
 |---|---|---|
-| Q1 | How 3D drawing works | **Open.** The owner: touch favours a trackpad cursor, moving between touch and mouse must feel smooth, and it must work from a blank screen with only an origin. Answer proposed in 4.1 |
+| Q1 | How 3D drawing works | One cursor for finger and mouse, starting from only an origin: the owner tried it and it feels good. **To confirm:** the switchable plane, added after that (4.1) |
 | Q2 | Which app first | Server, then Flutter, then VR, all inside the 3D sketch plan; fabrications starts after the owner has tried it on devices |
 | Q3 | Joints | A default for each kind, changed by tapping the joint |
 | Q4 | Sections | Europe and UK steel in full first; America and aluminium next; the rest later. **Custom sections must be possible,** perhaps with AI's help (4.4) |
