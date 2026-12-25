@@ -29,7 +29,7 @@ for i,d in enumerate(ds):
     for j,e in enumerate(ds):
         if j!=i: m=halfcut(m,(0,0,0),bis(d,e))
     ms.append(m)
-print('3-way cube corner mitre',[ok(m) for m in ms],'overlaps',K(ms[0],ms[1]),K(ms[1],ms[2]),K(ms[0],ms[2]))
+print('3-way cube corner mitre',[ok(m) for m in ms],'lengths of 1000',[round(vol(m)/area(F),2) for m in ms],'overlaps',K(ms[0],ms[1]),K(ms[1],ms[2]),K(ms[0],ms[2]))
 # bend: tube through a filleted 3D corner, hollow, one solid
 from OCC.Core.GC import GC_MakeArcOfCircle
 from OCC.Core.TopoDS import topods
