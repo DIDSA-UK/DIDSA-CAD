@@ -4938,6 +4938,12 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 - **A plan step `sketch_3d`** (points by name, lines, bends, sizes, or a `box_frame`); a Sweep's `path_refs` takes `"<local_id>/<name>-<name>"`. The prompt offers it only when the server lists `ai_plan.sketch_3d`.
 - Tests: `test_ai_plan_sketch_3d.py`, `ai_plan_sketch_3d_test.dart`; a hand-written reply in `tools/ai_eval/selftest/sketch_3d_frame`, run against a real server. Open: a real model's plans, any device.
 
+## 2026-12-25 — 3D sketch: deleting lines leaves no stray points (3D sketch session S)
+
+- **An end that no line uses goes with its line,** with every relation and size on it, unless something that stays needs it. Which stay, and what is kept of what they said (`backend/app/sketch3d/passed_on.py`): `docs/3d-sketch-scope.md`, section 4, "As built".
+- A `delete` can now add `inferred` relations; their ids are in `made`. No route or shape changed.
+- Tests: `test_sketch3d_steps.py` (from "Deleting lines leaves no stray points"), `test_sketch_3d_feature.py`. Open: the app and VR against it; stray points in sketches saved before this stay until something they are related to is deleted.
+
 ## 2026-12-25 — 3D sketch: select, sizes, relations, drag, and the look of the app (3D sketch session E1)
 
 - **Select** (`sketch_3d_session.dart`, `selection_bar.dart`): tap lines and points, or a box with a mouse; the bar lists their sizes and relations and offers those that fit (`things.dart`). Sizes are typed on the same pad, also from their label; a drag of a point is solved on release (`point_drag.dart`).

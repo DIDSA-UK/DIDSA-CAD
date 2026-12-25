@@ -61,7 +61,7 @@ def _cross(u, v):
     return [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
 
 
-def _from_line(p, a, b):
+def from_line(p, a, b):
     """How far p is from the line through a and b."""
     d = _unit([q - r for q, r in zip(b, a)])
     c = _cross([q - r for q, r in zip(p, a)], d)
@@ -81,7 +81,7 @@ def off(sketch: Sketch3D, resolved: Resolved | None = None) -> dict[str, float]:
         if r.kind == "same":
             error = max(abs(p[0]["xyz".index(k)] - p[1]["xyz".index(k)]) for k in r.axes)
         elif r.kind == "on_line":
-            error = _from_line(p[0], *ends(r.lines[0]))
+            error = from_line(p[0], *ends(r.lines[0]))
         elif r.kind == "middle":
             a, b = ends(r.lines[0]) if r.lines else p[1:]
             error = math.dist(p[0], [(q + s) / 2 for q, s in zip(a, b)])
@@ -90,7 +90,7 @@ def off(sketch: Sketch3D, resolved: Resolved | None = None) -> dict[str, float]:
         elif r.kind == "square":
             error = abs(_dot(along(r.lines[0]), along(r.lines[1])))
         elif r.kind == "in_line":
-            error = max(_from_line(q, *ends(r.lines[0])) for q in ends(r.lines[1]))
+            error = max(from_line(q, *ends(r.lines[0])) for q in ends(r.lines[1]))
         elif r.kind == "equal":
             error = max(long(i) for i in r.lines) - min(long(i) for i in r.lines)
         elif r.kind == "in_plane":
@@ -100,7 +100,7 @@ def off(sketch: Sketch3D, resolved: Resolved | None = None) -> dict[str, float]:
         elif r.kind == "square_to":
             error = max(map(abs, _cross(along(r.lines[0]), _unit(where.normal))))
         elif r.kind == "on_edge":
-            error = _from_line(p[0], where.point, [a + b for a, b in zip(where.point, where.direction)])
+            error = from_line(p[0], where.point, [a + b for a, b in zip(where.point, where.direction)])
         elif r.kind == "follow":
             error = math.dist(p[0], where.point)
         elif r.kind == "mirror":
@@ -128,7 +128,7 @@ def off(sketch: Sketch3D, resolved: Resolved | None = None) -> dict[str, float]:
             u, v = (_unit([q - r for q, r in zip(at[e[1]], at[e[0]])]) for e in (one, other))
             now = math.degrees(math.acos(max(-1, min(1, _dot(u, v)))))
         elif s.kind == "to_line":
-            now = _from_line(p[0], *ends(s.lines[0]))
+            now = from_line(p[0], *ends(s.lines[0]))
         else:
             where = resolved[s.id]
             now = abs(_dot([a - b for a, b in zip(p[0], where.point)], _unit(where.normal)))
