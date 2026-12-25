@@ -27,6 +27,7 @@ from app.sketch3d.models import (
     norm,
     sub,
 )
+from app.sketch3d.solver import HOLDS, own_size
 from app.sketch3d.validate import SMALLEST, check_number, check_point, refuse
 
 if TYPE_CHECKING:
@@ -55,14 +56,20 @@ class _Maker:
         nearest = int(away.argmin())
         return ids[nearest] if away[nearest] < SAME_PLACE else None
 
-    def point(self, place: Vec) -> tuple[str, bool]:
-        """A point at a place, and whether it is new."""
+    def is_at(self, point_id: str, place: Vec) -> bool:
+        """Whether a point is in a place as exactly as sketches are solved. One that is only near it (`there`) is used, but a relation
+        that says it is there might not hold."""
+        stored = np.array([(0.0, 0.0, 0.0), *(self.work.place(p) for p in self.work.points)])
+        return norm(sub(self.work.place(point_id), place)) <= 0.5 * HOLDS * own_size(stored, self.work.state())
+
+    def point(self, place: Vec) -> str:
+        """The point at a place, a new one if there is none."""
         if (there := self.there(place)) is not None:
-            return there, False
+            return there
         point = Point3D(self._id("p"), *place)
         check_point(point)
         self.work.points[point.id] = point
-        return point.id, True
+        return point.id
 
     def line(self, a: str, b: str, construction: bool) -> None:
         if a != b and self.work.line_between(a, b) is None and not self.work.lies_over(a, b):
@@ -143,16 +150,16 @@ def pull(work: Work, step: dict) -> None:
     copy_of: list[dict[str, str]] = [{p: p for p in originals}]
 
     for n in range(1, copies + 1):
-        before, now, new = copy_of[-1], {}, set()
+        before, now, used = copy_of[-1], {}, set()
         copy_of.append(now)
 
         def copy(p: str) -> str:
             if p not in now:
                 place = list(work.place(p))
                 place[k] += n * distance
-                now[p], is_new = make.point(tuple(place))
-                if is_new:
-                    new.add(p)
+                now[p] = make.point(tuple(place))
+                if make.is_at(now[p], tuple(place)):
+                    used.add(p)
             return now[p]
 
         def free(a: Vec, b: Vec) -> bool:
@@ -177,11 +184,11 @@ def pull(work: Work, step: dict) -> None:
             if p not in now and (there := make.there(moved(p, n))) is not None:
                 now[p] = there
 
+        # Points that were there already are tied to the original like the new ones; what that says twice, `Work.finish` takes out.
         base: str | None = None  # the point whose depth the rest of this copy goes by
-        for piece in _pieces(list(now), pairs):
-            piece = _from_an_old_point(piece, new, pairs)
+        for piece in _pieces(sorted(now, key=lambda p: p in used), pairs):
             for reached_from, p in piece:
-                if p not in new:
+                if p not in used:
                     base = base or p
                     continue
                 if reached_from is not None:
@@ -210,15 +217,6 @@ def _covered(work: Work, a: Vec, b: Vec) -> bool:
             del work.points[name]
 
 
-def _from_an_old_point(piece: list, new: set[str], pairs: list[tuple[str, str]]) -> list:
-    """The same piece reached from a point that was there already, if it has one: that point's place is known."""
-    old = next((p for _, p in piece if p not in new), None)
-    if old is None or piece[0][1] == old:
-        return piece
-    points = [old, *(p for _, p in piece if p != old)]
-    return _pieces(points, [pair for pair in pairs if pair[0] in points])[0]
-
-
 def _as_deep(work: Work, make: _Maker, level: list[int], k: int, pair: tuple[str, str], now: dict[str, str]) -> None:
     """Holds a copied point as far along the axis from the copy it is reached from as the original is from its own."""
     here, p = pair
@@ -227,7 +225,10 @@ def _as_deep(work: Work, make: _Maker, level: list[int], k: int, pair: tuple[str
         return
     original, copied = work.line_between(here, p), work.line_between(now[here], now[p])
     if original is not None and copied is not None:
-        make.relation("equal" if len(level) == 2 else "parallel", lines=[original.id, copied.id])
+        # Across the axis the copies have the same two coordinates already. For a line that runs mostly along it, "as long" then says
+        # as deep, and says nothing for one square to it; "parallel" is the other way round.
+        runs = sub(work.place(p), work.place(here))
+        make.relation("equal" if abs(runs[k]) > 0.7 * norm(runs) else "parallel", lines=[original.id, copied.id])
 
 
 def mirror(work: Work, step: dict) -> None:
@@ -260,7 +261,7 @@ def mirror(work: Work, step: dict) -> None:
         if _covered(work, across(line.a), across(line.b)):
             continue
         if middle is None:
-            middle, is_new = make.point(centre)
+            middle = make.point(centre)
             make.relation("middle", [middle], [about_line.id])
         for p in (line.a, line.b):
             if p in copy:
@@ -270,8 +271,8 @@ def mirror(work: Work, step: dict) -> None:
                 if p != middle and not shared.together(k, p, middle):
                     make.relation("same", [p, middle], axes=[k])
                 continue
-            copy[p], is_new = make.point(across(p))
-            if is_new:
+            copy[p] = make.point(across(p))
+            if make.is_at(copy[p], across(p)):
                 make.relation("mirror", [p, copy[p], middle], axes=[k])
         make.line(copy[line.a], copy[line.b], line.construction)
 
@@ -293,7 +294,7 @@ def split(work: Work, step: dict) -> None:
     make = _Maker(work)
     row = [line.a]
     for n in range(1, parts):
-        row.append(make.point(tuple(p + (q - p) * n / parts for p, q in zip(a, b)))[0])
+        row.append(make.point(tuple(p + (q - p) * n / parts for p, q in zip(a, b))))
     row.append(line.b)
     for n in range(1, parts):
         if parts == 2:
@@ -313,7 +314,7 @@ def box(work: Work, step: dict) -> None:
     make, start = _Maker(work), work.place(at)
     corner = {(0, 0, 0): at}
     for where in ((1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 1, 0), (1, 0, 1), (0, 1, 1), (1, 1, 1)):
-        corner[where] = make.point(tuple(s + r * w for s, r, w in zip(start, reach, where)))[0]
+        corner[where] = make.point(tuple(s + r * w for s, r, w in zip(start, reach, where)))
     for where in corner:
         for k in range(3):
             other = tuple(1 if n == k else w for n, w in enumerate(where))

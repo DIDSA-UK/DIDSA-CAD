@@ -68,6 +68,11 @@ class Shared:
                 return line.id
         return None
 
+    def snapped(self, place: Iterable[float]) -> tuple[float, float, float]:
+        """A place of the part with each coordinate that is as good as a fixed one made that one, so that the equations and the
+        shared coordinates mean the same number."""
+        return tuple(next((known for known, _ in self._values[k] if abs(known - c) <= SAME_MM), c) for k, c in enumerate(place))
+
     def _join(self, c1: Coordinate, c2: Coordinate) -> bool:
         r1, r2 = self.root(*c1), self.root(*c2)
         if r1 == r2:

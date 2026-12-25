@@ -341,7 +341,9 @@ def test_pull_never_lays_a_line_over_another():
     post = made(point("b", 0, 1000, 0), line("l", "origin", "b"), rel("up", "same", ["origin", "b"], axes="xz"))
     assert then(post, pull(["l"], "y", 400)).state == post.state  # half over itself
     chain = then(post, pull(["l"], "y", 1000))  # end to end
-    assert len(chain.state.lines) == 2 and len(chain.state.points) == 2 and chain.freedoms == post.freedoms
+    assert len(chain.state.lines) == 2 and len(chain.state.points) == 2
+    # The copy of the origin is b, so the distance of the pull now holds b as well.
+    assert chain.freedoms == 0 and at_place(then(chain, set_size(chain.state.sizes[0].id, 600)), 0, 1200, 0)
 
 
 def test_pull_of_two_points_in_one_place():
@@ -421,8 +423,8 @@ def test_delete_takes_what_is_on_it_and_what_then_holds_nothing():
     less = then(less, {"op": "delete", "ids": ["l2"]})
     assert "eq" not in {r.id for r in less.state.relations} and [p.id for p in less.state.points] == ["b", "c"]  # c has a size
     less = then(less, {"op": "delete", "ids": ["w"]})
-    assert [p.id for p in less.state.points] == ["b"]
-    assert then(less, {"op": "delete", "ids": ["b"]}).state == Sketch3D()
+    assert [p.id for p in less.state.points] == ["b", "c"]  # only the size was asked for
+    assert then(less, {"op": "delete", "ids": ["b", "c"]}).state == Sketch3D()
     assert refusal(answer, {"op": "delete", "ids": ["l1", "nothing"]})["reason"] == "unknown_id"
 
 
@@ -496,3 +498,58 @@ def test_a_whole_state_is_checked():
     with pytest.raises(Sketch3DError) as refused:
         check_state(state)
     assert refused.value.type == "collapses_line"
+
+
+# Found by the first review of the pull request.
+
+
+def test_two_moves_in_one_edit():
+    rod = made(point("a", 0, 0, 0), point("b", 100, 0, 0), line("l", "a", "b"), rel("x", "same", ["a", "b"], axes="yz"),
+               size("s", "length", 100, lines=["l"]))  # fmt: skip
+    answer = then(rod, {"op": "move", "points": {"a": [50, 0, 0]}}, {"op": "move", "points": {"b": [250, 0, 0]}})
+    assert near(places(answer.state)["a"], (150, 0, 0)) and near(places(answer.state)["b"], (250, 0, 0))
+
+
+def test_a_move_that_would_collapse_one_line_still_moves_the_rest():
+    start = made(point("b", 100, 0, 0), point("c", 0, 0, 500), line("l", "origin", "b"))
+    answer = then(start, {"op": "move", "points": {"b": [0, 0, 0], "c": [0, 0, 900]}})
+    assert places(answer.state) == {"origin": (0, 0, 0), "b": (100, 0, 0), "c": (0, 0, 900)}
+
+
+def test_deleting_a_size_or_a_relation_leaves_the_point_that_is_still_held():
+    answer = made(point("b", 900, 0, 0), line("l", "origin", "b"), point("p", 300, 0, 0), rel("on", "on_line", ["p"], ["l"]),
+                  size("s", "along", 300, ["origin", "p"], axis="x"))  # fmt: skip
+    less = then(answer, {"op": "delete", "ids": ["s"]})
+    assert [p.id for p in less.state.points] == ["b", "p"] and [r.id for r in less.state.relations] == ["on"]
+    assert [p.id for p in then(less, {"op": "delete", "ids": ["on"]}).state.points] == ["b"]
+
+
+def _post(*more):
+    return made(
+        point("b", 0, 700, 0), point("c", 900, 700, 0), point("d", 900, 0, 0),
+        line("l1", "origin", "b"), line("l2", "b", "c"), line("l3", "c", "d"),
+        rel("up", "same", ["origin", "b"], axes="xz"), rel("top", "same", ["b", "c"], axes="yz"),
+        rel("down", "same", ["c", "d"], axes="xz"), rel("floor", "same", ["origin", "d"], axes="y"),
+        size("h", "length", 700, lines=["l1"]), size("w", "length", 900, lines=["l2"]), *more,
+    )  # fmt: skip
+
+
+def test_a_copy_that_lands_on_a_point_is_tied_to_its_original():
+    there = _post(point("k", 0, 700, 600), point("far", -500, 90, 600), line("other", "far", "k"))
+    answer = then(there, pull(["l1", "l2", "l3"], "z", 600))
+    assert answer.freedoms == 3 and len(answer.state.sizes) == 3  # only the other line's far end is left
+    answer = then(answer, set_size("h", 500), set_size("w", 1200))
+    assert near(places(answer.state)["k"], (0, 500, 600)) and at_place(answer, 1200, 0, 600)
+
+    there = _post(point("k", 1800, 700, 0), point("far", 1800, 90, 600), line("other", "far", "k"))
+    answer = then(there, mirror(["l1", "l2"], "x", point_id="c"))
+    answer = then(answer, set_size("w", 1200))
+    assert near(places(answer.state)["k"], (2400, 700, 0)) and at_place(answer, 2400, 0, 0)
+
+
+def test_pull_of_a_line_that_only_lies_along_the_axis():
+    free = made(point("b", 0, 700, 0), line("l", "origin", "b"))
+    assert then(free, pull(["l"], "y", 1000)).freedoms == free.freedoms
+    answer = then(free, size("s", "length", 700, lines=["l"]), pull(["l"], "y", 1000))
+    answer = then(answer, set_size("s", 500))
+    assert at_place(answer, 0, 1000, 0) and at_place(answer, 0, 1500, 0)

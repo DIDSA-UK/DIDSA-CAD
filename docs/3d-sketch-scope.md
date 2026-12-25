@@ -73,7 +73,9 @@ The full rules, with the table of keys and buttons, are in the investigation, 4.
 - **The user's own come before what the cursor added.** A size that an inferred relation already gives is accepted, and that relation goes (`dropped`) or loses the axes that are said twice (warning `relation_narrowed`). `already_implied` is for what the user's own things say.
 - **`pull`'s later copies are held by `mirror`,** so one size spaces them all. What `pull`, `mirror`, `split` and `box` add is not `inferred`.
 - **An angle** is measured from the corner two lines share, or else each from its `a` to its `b`.
-- **Deleting a line** also deletes an end that is left with one single relation and nothing else, or every deleted line would leave a loose dot.
+- **Deleting a line** also deletes an end that is left with one single relation and nothing else, or every deleted line would leave a loose dot. Deleting only a size or a relation takes a point only when nothing at all is left on it.
+- **A copy that lands on a point that is there** (`pull`, `mirror`) uses that point and ties it to its original, so it also loses that freedom.
+- **Lines that start exactly in a row or square,** given an angle or a relation that turns them, could go either way: they always go the same one.
 - **`to_plane` and a face that moves past the point:** the state cannot say which side it was on. Whoever solves after a change of the part gives the old plane too (`steps.solve`, `before`).
 
 | Size | Kind | |

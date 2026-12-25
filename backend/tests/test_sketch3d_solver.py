@@ -9,7 +9,7 @@ from app.sketch3d.models import EdgeAt, Line3D, PlaneAt, Point3D, PointAt, Relat
 from app.sketch3d.slvs_system import SlvsSystem
 from app.sketch3d.solver import HOLDS, Problem
 from app.sketch3d.steps import edit, read, solve
-from tests.sketch3d_support import A_CORNER, A_PLANE, AN_EDGE, line, made, near, off, places, point, rel, set_size, size, then
+from tests.sketch3d_support import A_CORNER, A_PLANE, AN_EDGE, checked, line, made, near, off, places, point, rel, set_size, size, then
 
 # Two lines and a point, nowhere near holding anything. In space 15 freedoms; all in the plane z = 0, 10; line l along X, 13.
 PLACES = {"a": (100, 50, 20), "b": (900, 210, 90), "c": (150, 500, -60), "d": (800, 900, 300), "p": (420, 300, 160)}
@@ -366,3 +366,65 @@ def test_a_line_that_ends_up_with_no_length_is_a_collapse():
             start.state, [{"op": "set_line", "id": "m", "construction": True}, rel("x", "same", ["origin", "b"], axes="yz", inferred=True)]
         )
     assert refused.value.detail == {"type": "collapses_line", "index": 1, "line_id": "l"}
+
+
+# Found by the first review of the pull request.
+
+
+@pytest.mark.parametrize("short", [100, 20, 5, 1])
+def test_a_short_line_does_not_make_a_row_look_implied(short):
+    row = [
+        point("b", 20000, 0, 0), point("c", 40000, 0, 0), point("k", 20000, short, 0), point("r", 40000, 900, 0),
+        line("l", "origin", "b"), line("m", "b", "c"), line("n", "b", "k"), line("o", "c", "r"),
+        size("s", "length", 20000, lines=["l"]), size("t", "length", 20000, lines=["m"]), size("u", "length", short, lines=["n"]),
+    ]  # fmt: skip
+    answer = made(*row)
+    assert len(then(answer, size("w", "along", 40000, ["origin", "c"], axis="x")).state.sizes) == 4
+    held = then(answer, size("w", "along", 40000, ["origin", "r"], axis="x"))
+    level = then(held, rel("i", "same", ["c", "r"], axes="xz", inferred=True))
+    assert level.dropped == [] and level.warnings == [] and level.state.relations[0].axes == "xz"
+    # What is implied is still found.
+    with pytest.raises(Sketch3DError) as refused:
+        edit(answer.state, [size("again", "length", short, lines=["n"])])
+    assert refused.value.type == "already_implied"
+
+
+@pytest.mark.parametrize("noise", [1e-12, 1e-7, 9e-7, 2e-6])
+def test_the_noise_of_a_parts_coordinates(noise):
+    face = {"p": PlaneAt((0, noise, 0), (0, 1, 0))}
+    level = [point("a", 0, 5, 0), point("b", 30, 5, 0), line("l", "a", "b"), rel("y", "same", ["origin", "a"], axes="y"),
+             rel("p", "in_plane", ["b"], part=A_PLANE), size("s", "length", 30, lines=["l"])]  # fmt: skip
+    checked(edit(Sketch3D(), level, face), face, to=1.1e-6)  # what is nearer than a millionth of a mm is one place
+    corner = {"f": PointAt((0, noise, 0))}
+    level = [point("a", 1, 0, 0), point("b", 30, 0, 0), line("l", "a", "b"), rel("f", "follow", ["a"], part=A_CORNER),
+             rel("y", "same", ["origin", "b"], axes="y"), size("s", "length", 60, lines=["l"])]  # fmt: skip
+    answer = checked(edit(Sketch3D(), level, corner), corner, to=1.1e-6)
+    assert solve(answer.state, corner).solved
+
+
+IN_A_ROW = [point("b", 1000, 0, 0), point("c", 1800, 0, 0), line("l", "origin", "b"), line("m", "b", "c")]
+IN_AN_L = [point("b", 1000, 0, 0), point("c", 1000, 800, 0), line("l", "origin", "b"), line("m", "b", "c")]
+
+
+@pytest.mark.parametrize("flat", [True, False])
+@pytest.mark.parametrize(
+    ("drawn", "step"),
+    [
+        (IN_A_ROW, size("i", "angle", 135, lines=["l", "m"])), (IN_A_ROW, rel("i", "square", lines=["l", "m"])),
+        (IN_AN_L, rel("i", "parallel", lines=["l", "m"])), (IN_AN_L, rel("i", "in_line", lines=["l", "m"])),
+        ([*IN_A_ROW, point("p", 300, 0, 0)], size("i", "to_line", 50, ["p"], ["l"])),
+    ],
+)  # fmt: skip
+def test_lines_that_start_exactly_in_a_row_or_square(drawn, step, flat):
+    """Nothing says which way to turn, so it goes one way, and always the same one."""
+    level = [rel(f"z{i}", "same", ["origin", i], axes="z") for i in "bc"] if flat else []
+    answer = made(*drawn, *level, step)
+    assert made(*drawn, *level, step) == answer
+
+
+def test_what_brings_a_line_together_is_named():
+    apart = {"f": PointAt((0, 0, 0)), "g": PointAt((300, 0, 0))}
+    answer = made(point("p", 0, 0, 0), point("q", 300, 0, 0), line("l", "p", "q"), rel("f", "follow", ["p"], part=A_CORNER),
+                  rel("g", "follow", ["q"], part=A_CORNER), resolved=apart)  # fmt: skip
+    after = solve(answer.state, {**apart, "g": apart["f"]})
+    assert after.warnings[-1] == {"type": "cannot_solve", "blamed": ["f", "g"], "line_id": "l"} and after.state == answer.state

@@ -136,12 +136,12 @@ def off(sketch: Sketch3D, resolved: Resolved | None = None) -> dict[str, float]:
     return found
 
 
-def checked(answer: Answer, resolved: Resolved | None = None) -> Answer:
-    """The answer, once everything it says holds by `off`."""
+def checked(answer: Answer, resolved: Resolved | None = None, to: float = 1e-7) -> Answer:
+    """The answer, once everything it says holds by `off`, `to` so many mm."""
     assert answer.solved
     at = places(answer.state)
     span = max((abs(c) for p in at.values() for c in p), default=1.0)
-    wrong = {i: e for i, e in off(answer.state, resolved).items() if not e <= 1e-7 * max(1.0, span / 1000)}
+    wrong = {i: e for i, e in off(answer.state, resolved).items() if not e <= to * max(1.0, span / 1000)}
     assert not wrong, wrong
     for li in answer.state.lines:
         assert math.dist(at[li.a], at[li.b]) > 1e-6

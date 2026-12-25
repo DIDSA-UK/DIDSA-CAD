@@ -41,7 +41,6 @@ from app.sketch3d.slvs_system import SlvsSystem
 # In units of the sketch's size, and in radians. 1e-9 of a 40 m frame is 0.00004 mm.
 HOLDS = 1e-9
 _NEWTON_STOP = 1e-13
-_SHORTEST_LINE = 1e-8
 _SMALLEST_STAGE = 1 / 256
 # py-slvs's time grows with the cube of the equations (4 s at 1,000, where a Newton step takes 0.06 s), so a larger group goes without.
 _PY_SLVS_UP_TO = 200
@@ -126,7 +125,7 @@ class Problem:
         self.lines = {line.id: line for line in sketch.lines}
         self.ids = [ORIGIN, *(point.id for point in sketch.points)]
         stored = np.array([(0.0, 0.0, 0.0), *(point.at for point in sketch.points)])
-        self.scale = _scale(stored, sketch)
+        self.scale = own_size(stored, sketch)
         self.items: list[Item] = [i for i in (*sketch.sizes, *sketch.relations) if i.kind == "follow" or not is_lost(i, resolved)]
         self.lost = [i.id for i in (*sketch.sizes, *sketch.relations) if is_lost(i, resolved)]
 
@@ -173,7 +172,7 @@ class Problem:
         if item.kind == "pinned" or (item.kind == "follow" and where is None):
             where = PointAt(tuple(self.shared.points[item.points[0]]))
         if where is not None:
-            point = times(where.point, 1 / self.scale)
+            point = times(self.shared.snapped(where.point), 1 / self.scale)
             if isinstance(where, PlaneAt):
                 where = PlaneAt(point, where.normal)
             elif isinstance(where, EdgeAt):
@@ -281,14 +280,42 @@ class Problem:
         return failed or None
 
     def _solve_group(self, group: Group) -> bool:
-        x = self.x
+        found, came = self._go(group, self.x)
+        if found is None and self._dead_point(self.places(self.x), self.places(came)):
+            # Two lines in one direction do not say which way an angle opens. From a little to one side they do; always the same side,
+            # so the same steps give the same sketch.
+            aside = self.x.copy()
+            columns = np.array(group.columns)
+            aside[columns] += 0.1 * self._room()[columns] * np.random.default_rng(1).uniform(0.5, 1.0, size=len(columns))
+            found, _ = self._go(group, aside)
+            if found is not None and self._turned_over(self.places(self.x, 0.0), self.places(found)):
+                found = None
+        if found is None:
+            return False
+        self.x = found
+        return True
+
+    def _dead_point(self, start: np.ndarray, came: np.ndarray) -> bool:
+        """Whether a group that got from `start` to `came` and no further could not set out at all, or was on its way to turn a line
+        round through nothing."""
+        one, other = (np.linalg.norm(at[self.line_ends[:, 0]] - at[self.line_ends[:, 1]], axis=1) for at in (start, came))
+        return bool(np.abs(came - start).max() < HOLDS or (other < 0.1 * one).any())
+
+    def _room(self) -> np.ndarray:
+        """For every free coordinate the length of the shortest line at its points (1 where there is none)."""
+        room = np.ones(len(self.start))
+        np.minimum.at(room, self.index.ravel(), np.repeat(self._shortest_at(self.places(self.x)), 3))
+        return room[: self.free]
+
+    def _go(self, group: Group, x: np.ndarray) -> tuple[np.ndarray | None, np.ndarray]:
+        """`x` with the group solved, reached from `x` in as many stages as it takes, or None; and how far it came."""
         try:
             before = self.residuals(group.equations, self.at(self.places(x, 0.0)))
             now = self.residuals(group.equations, self.at(self.places(x)))
         except Collapsed:
-            return False
+            return None, x
         if np.abs(now).max() <= HOLDS:
-            return True  # a sketch that is solved does not move, not even by rounding
+            return x, x  # a sketch that is solved does not move, not even by rounding
         done, stage = 0.0, 1.0
         while done < 1.0:
             t = min(1.0, done + stage)
@@ -296,11 +323,10 @@ class Problem:
             if found is None:
                 stage /= 2
                 if stage < _SMALLEST_STAGE:
-                    return False
+                    return None, x
                 continue
             x, done, stage = found, t, stage * 2
-        self.x = x
-        return True
+        return x, x
 
     def _advance(self, group: Group, x: np.ndarray, done: float, t: float, before: np.ndarray) -> np.ndarray | None:
         """The solution of the stage `t` that is reached from `x` (the solution of the stage `done`), or None."""
@@ -385,29 +411,37 @@ class Problem:
         as well. So corners are compared with `pointed`, and every point must land near it: within half of the way it moved, and a
         tenth of its shortest line."""
         lengths = np.linalg.norm(found[self.line_ends[:, 0]] - found[self.line_ends[:, 1]], axis=1)
-        if len(lengths) and lengths.min() < _SHORTEST_LINE:
+        if len(lengths) and lengths.min() < SAME_PLACE / self.scale:
             return False
-        shortest = np.ones(len(found))
-        for places in (here, found):
-            size = np.linalg.norm(places[self.line_ends[:, 0]] - places[self.line_ends[:, 1]], axis=1)
-            for end in (0, 1):
-                np.minimum.at(shortest, self.line_ends[:, end], size)
+        shortest = np.minimum(self._shortest_at(here), self._shortest_at(found))
         missed = np.linalg.norm(found - pointed, axis=1)
         if (missed > 0.5 * np.linalg.norm(pointed - here, axis=1) + 0.1 * shortest).any():
             return False
+        return not self._turned_over(pointed, found)
+
+    def _shortest_at(self, places: np.ndarray) -> np.ndarray:
+        """The length of the shortest line at each point, 1 where there is none."""
+        shortest = np.ones(len(places))
+        size = np.linalg.norm(places[self.line_ends[:, 0]] - places[self.line_ends[:, 1]], axis=1)
+        for end in (0, 1):
+            np.minimum.at(shortest, self.line_ends[:, end], size)
+        return shortest
+
+    def _turned_over(self, one: np.ndarray, other: np.ndarray) -> bool:
+        """Whether two lines or three at some corner are the other way round. A corner that is flat in either is not."""
 
         def arms(places: np.ndarray, corners: np.ndarray) -> list[np.ndarray]:
             vectors = [places[corners[:, n]] - places[corners[:, 0]] for n in range(1, corners.shape[1])]
             return [v / np.maximum(np.linalg.norm(v, axis=1), 1e-300)[:, None] for v in vectors]
 
-        turned = [np.cross(*arms(places, self._pairs)) for places in (pointed, found)]
+        turned = [np.cross(*arms(places, self._pairs)) for places in (one, other)]
         if (np.einsum("ij,ij->i", *turned) < -1e-12).any():
-            return False
+            return True
         volumes = []
-        for places in (pointed, found):
+        for places in (one, other):
             u, v, w = arms(places, self._triples)
             volumes.append(np.einsum("ij,ij->i", np.cross(u, v), w))
-        return not (volumes[0] * volumes[1] < -1e-14).any()
+        return bool((volumes[0] * volumes[1] < -1e-14).any())
 
     def drag(self, targets: dict[str, Vec]) -> None:
         """From a solved sketch, brings these points as near to `targets` (mm) as what holds them allows. Always leaves it solved."""
@@ -420,9 +454,19 @@ class Problem:
         for group in self.groups():
             self._drag_group(group, wanted, moved)
         touched = {c for e in self.equations for c in e.columns}
-        for c in range(self.free):
-            if moved[c] and c not in touched:
-                self.x[c] = wanted[c]
+        before = self.x.copy()
+        loose = {c for c in range(self.free) if moved[c] and c not in touched}
+        for c in loose:
+            self.x[c] = wanted[c]
+        while (short := self.shortest_line())[1] < SAME_PLACE:  # a point taken onto the other end of its own line stays where it was
+            line = self.lines[short[0]]
+            back = loose & {*self.columns_of[line.a], *self.columns_of[line.b]}
+            if not back:
+                self.x = before
+                break
+            for c in back:
+                self.x[c] = before[c]
+            loose -= back
 
     def _drag_group(self, group: Group, wanted: np.ndarray, moved: np.ndarray) -> None:
         columns = np.array(group.columns)
@@ -516,7 +560,7 @@ class Problem:
         return count, can_move, all_add
 
 
-def _scale(stored: np.ndarray, sketch: Sketch3D) -> float:
+def own_size(stored: np.ndarray, sketch: Sketch3D) -> float:
     """The sketch's own size, in mm: what its points span, or the largest length asked for."""
     places = stored[1:] if len(stored) > 1 else stored  # the origin counts only through the points it holds
     spans = float(np.linalg.norm(places.max(axis=0) - places.min(axis=0)))

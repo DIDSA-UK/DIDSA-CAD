@@ -113,16 +113,45 @@ def _in_group(points: _Points, only: set[str], found: Implied) -> None:
             whole.append(e)
     if not whole and not partly:
         return
-    dropped = {e.item.id for e in whole}
-    kept = [e for e in points.equations if e.item.id not in dropped]
-    after = _moved_a_little(points, kept, span)
-    for e in whole:
-        if _still_holds(points, e, after, range(len(axes_of(e.item))) if e.item.kind == "same" else None):
+    out = {e.item.id for e in whole}
+    left_out = np.zeros(len(matrix), dtype=bool)
+    asked: list[tuple[Equation, list[int] | None, list[int]]] = []  # the item, the rows of a `same` to ask about, all as row numbers
+    for e, rows in zip(points.equations, slices):
+        spare = next((spare for one, spare in partly if one is e), None)
+        if e.item.id in out or spare is not None:
+            numbers = [rows.start + n for n in (range(rows.stop - rows.start) if spare is None else spare)]
+            left_out[numbers] = True
+            asked.append((e, spare, numbers))
+    bends = _bends_away(points, matrix, left_out, span)
+    for e, spare, numbers in asked:
+        if bends[numbers].any():
+            continue
+        if spare is None:
             found.whole.add(e.item.id)
-    for e, spare in partly:
-        if _still_holds(points, e, after, spare):
-            axes = axes_of(e.item)
-            found.axes[e.item.id] = "".join(AXES[k] for n, k in enumerate(axes) if n not in spare)
+        else:
+            found.axes[e.item.id] = "".join(AXES[k] for n, k in enumerate(axes_of(e.item)) if n not in spare)
+
+
+def _bends_away(points: _Points, matrix: np.ndarray, asked: np.ndarray, span: Span) -> np.ndarray:
+    """Which of the rows `asked` stop holding when the sketch moves as the other rows let it, though to first order they do not.
+
+    Each is a sum of the others, to first order: g = l . F. Along a way z that the others leave free, what g is off by is then half of
+    z . (g - l . F)'' . z, worked out from the exact derivatives a very little to either side. No step has to be solved, so a short
+    line in a long frame does not hide it."""
+    bends = np.zeros(len(matrix), dtype=bool)
+    try:
+        shares = least_change(matrix[~asked].T, matrix[asked].T) if (~asked).any() else np.zeros((0, int(asked.sum())))
+        random = np.random.default_rng(1)
+        step = 1e-4 * _shortest(points)
+        for _ in range(3):
+            way = random.normal(size=len(points.x))
+            way -= span.basis.T @ (span.basis @ way)
+            sides = [points.assemble(points.x + side * step * way)[1] @ way for side in (1, -1)]
+            off = (sides[0] - sides[1]) / (2 * step)
+            bends[asked] |= np.abs(off[asked] - shares.T @ off[~asked]) > 1e-3
+    except (Collapsed, np.linalg.LinAlgError):
+        bends[asked] = True  # in doubt it is kept
+    return bends
 
 
 def _shortest(points: _Points) -> float:
@@ -131,35 +160,6 @@ def _shortest(points: _Points) -> float:
     at[ORIGIN] = np.zeros(3)
     lengths = [float(np.linalg.norm(at[line.a] - at[line.b])) for line in lines if line.a in at and line.b in at]
     return min([1.0, *lengths])
-
-
-def _moved_a_little(points: _Points, kept: list[Equation], span: Span) -> tuple[np.ndarray, float] | None:
-    """The sketch after a small move in every way `kept` leaves free, and how small. None when that could not be worked out."""
-    any_way = np.random.default_rng(1).normal(size=len(points.x))
-    way = any_way - span.basis.T @ (span.basis @ any_way)
-    length = float(np.linalg.norm(way))
-    step = 0.01 * _shortest(points)
-    x = points.x + way * (step / length) if length > 1e-6 else points.x.copy()
-    try:
-        for _ in range(12):
-            residuals, matrix, _, _ = points.assemble(x, kept)
-            if not len(residuals) or np.abs(residuals).max() < 1e-13:
-                break
-            x = x - least_change(matrix, residuals)
-        residuals = points.assemble(x, kept)[0]
-    except (Collapsed, np.linalg.LinAlgError):
-        return None
-    return (x, step) if not len(residuals) or np.abs(residuals).max() < 1e-11 else None
-
-
-def _still_holds(points: _Points, e: Equation, after: tuple[np.ndarray, float] | None, rows) -> bool:
-    if after is None:
-        return False  # in doubt it is kept
-    try:
-        residuals = points.assemble(after[0], [e])[0]
-    except Collapsed:
-        return False
-    return bool(np.abs(residuals if rows is None else residuals[list(rows)]).max() < 1e-6 * after[1] + 1e-11)
 
 
 def blamed(problem: Problem, failed: list[Equation]) -> list[str]:

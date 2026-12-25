@@ -87,14 +87,35 @@ def solve(sketch: Sketch3D, resolved: Resolved | None = None, before: Resolved |
     resolved = resolved or {}
     copy = _copy(sketch)
     problem = Problem(copy, resolved, _sides(copy, {**resolved, **(before or {})}))
-    failed = problem.solve() if problem.shared.collapsed_line() is None else problem.equations
+    collapsed = problem.shared.collapsed_line()
+    failed = problem.solve() if collapsed is None else problem.equations
     if failed is not None or not problem.holds():
         answer = read(sketch, resolved)
         answer.solved = False
-        answer.warnings.append({"type": "cannot_solve", "blamed": blamed(problem, failed or problem.equations)})
+        if collapsed is None and failed is None and problem.shortest_line()[1] < SAME_PLACE:
+            collapsed = problem.shortest_line()[0]
+        if collapsed is None:
+            warning = {"type": "cannot_solve", "blamed": blamed(problem, failed or problem.equations)}
+        else:
+            warning = {"type": "cannot_solve", "blamed": _collapsing(problem, collapsed), "line_id": collapsed}
+        answer.warnings.append(warning)
         return answer
     _put(copy, problem.solved_places())
     return _answer(copy, problem)
+
+
+def _collapsing(problem: Problem, line_id: str) -> list[str]:
+    """The relations that bring a line's ends together: those without any one of which they would not be; else all that hold them."""
+    relations = [i for i in problem.items if isinstance(i, Relation3D)]
+    points = problem.sketch.points
+    needed = []
+    for one in relations:
+        without = Shared(points, problem.lines, [r for r in relations if r is not one], problem.resolved)
+        line = problem.lines[line_id]
+        if len(problem.shared.level_axes(line.a, line.b)) == 3 and len(without.level_axes(line.a, line.b)) < 3:
+            needed.append(one.id)
+    ends = {problem.lines[line_id].a, problem.lines[line_id].b}
+    return needed or [r.id for r in relations if ends & set(problem.points_of(r))]
 
 
 def read(sketch: Sketch3D, resolved: Resolved | None = None) -> Answer:
@@ -308,6 +329,8 @@ class Work:
             problem.drag(targets)
             if problem.holds():
                 _put(sketch, problem.solved_places())
+        # A point an earlier move took somewhere, and this one took along, has no target of its own any more.
+        self.targets = {p: t for p, t in self.targets.items() if p in self.points and norm(sub(self.place(p), t)) < SAME_PLACE}
         self.targets.update(targets)
 
     def _delete(self, step: dict) -> None:
@@ -323,14 +346,14 @@ class Work:
         """Deletes things, what is on them, and the points that then hold nothing. A relation between many (`equal`, `in_plane`)
         only loses the one that goes, while enough are left.
 
-        A point that is left with no line, no size and one single relation goes too: that relation says where the point is and
-        nothing about anything else (the end of a deleted line is "along X" from its start, and would stay as a loose dot)."""
-        gone, may_go = set(ids), set()
+        The end of a deleted line that is left with no line, no size and one single relation goes too: that relation says where the
+        point is and nothing about anything else (it is "along X" from the start, and would stay as a loose dot)."""
+        gone, may_go, ends = set(ids), set(), set()
         while gone:
             for line in [line for line in self.lines.values() if line.id in gone or line.a in gone or line.b in gone]:
                 del self.lines[line.id]
                 gone.add(line.id)
-                may_go |= {line.a, line.b}
+                ends |= {line.a, line.b}
                 for end in (line.a, line.b):
                     self.bends.pop(end, None)
             for things in (self.relations, self.sizes):
@@ -348,14 +371,12 @@ class Work:
                         del things[item.id]
             for point_id in gone & set(self.points):
                 del self.points[point_id]
-            may_go &= set(self.points)
-            gone = {p for p in may_go if self._holds_nothing(p)}
-            may_go -= gone
+            gone = {p for p in (may_go | ends) & set(self.points) if self._holds_nothing(p, spare_relations=int(p in ends))}
 
-    def _holds_nothing(self, point_id: str) -> bool:
+    def _holds_nothing(self, point_id: str, spare_relations: int) -> bool:
         if any(point_id in (line.a, line.b) for line in self.lines.values()) or any(point_id in s.points for s in self.sizes.values()):
             return False
-        return sum(point_id in r.points for r in self.relations.values()) <= 1
+        return sum(point_id in r.points for r in self.relations.values()) <= spare_relations
 
     # What the steps are made of; `shapes` uses these too.
 
@@ -448,7 +469,8 @@ class Work:
         if failed is not None or not problem.holds():
             raise self._why_not(problem, failed or problem.equations)
         _put(sketch, problem.solved_places())
-        if targets := {p: place for p, place in self.targets.items() if p in self.points and self.points[p].at != place}:
+        targets = {p: place for p, place in self.targets.items() if p in self.points}
+        if any(norm(sub(self.place(p), place)) > 0 for p, place in targets.items()):
             # The rest of this edit may have taken a dragged point along, or made room for it.
             before = problem.x.copy()
             problem.drag(targets)

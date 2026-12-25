@@ -4907,5 +4907,5 @@ For the VR client: a body saved hidden was left out of every mesh it got, so it 
 
 - **`backend/app/sketch3d/`,** in memory only: no route, file or part yet (session B). `steps.edit` does a list of steps and one solve, `steps.solve` solves again after the part changed, `steps.read` answers without solving, `validate.check_state` checks a whole state.
 - **Relations on axes and planes are shared coordinates** (`shared.py`); py-slvs solves the rest, and the module's own equations decide what counts as solved. The gate's result is in `docs/fabrications-investigation.md`, 3.2; what departs from the agreed text is in `docs/3d-sketch-scope.md`, section 4.
-- A change of size that would turn a corner over goes in stages, or is refused. 300 members: 60 to 80 ms for a changed size on the cloud machine; 1,000: about 0.4 s, and up to 6 s to refuse an impossible one.
+- A change of size that would turn a corner over goes in stages, or is refused. 300 members: 60 to 80 ms for a changed size on the cloud machine; 1,000: about 0.4 s, and up to 8 s to refuse an impossible one.
 - Tests: `test_sketch3d_solver.py`, `test_sketch3d_steps.py`. Open: speed on the Pi; a relation added to a very rough sketch is now and then refused although it could be met.
