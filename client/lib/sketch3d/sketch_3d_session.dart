@@ -611,10 +611,9 @@ class Sketch3DSession extends ChangeNotifier {
     if (z == null) return;
     if (z.digits.isEmpty && !z.isNew) return cancelSize();
     if (z.digits.isEmpty && drawing.isGuessed) {
-      // "As it is" is known when the server has answered.
-      unawaited(settled.then((_) {
-        if (!_disposed && identical(_sizing, z)) setSizing();
-      }));
+      // "As it is" is known when the server has answered. Never sent later by itself: the user may do something else first.
+      _tell('The last change is still being worked out: press Set again in a moment');
+      _changed();
       return;
     }
     var value = z.size.value;
@@ -946,7 +945,7 @@ class Sketch3DSession extends ChangeNotifier {
     final chosen = drawing.selection;
     drawing.refused(edit, '');
     // What the user picked while it was on its way stays picked.
-    if (mode == Sketch3DMode.select) drawing.selection = {for (final id in chosen) if (drawing.state.has(id)) id};
+    if (!_runSelected) drawing.selection = {for (final id in chosen) if (drawing.state.has(id)) id};
     _forgetTakenBack();
     final at = _done.indexWhere((d) => d.edit == edit);
     if (at >= 0) _done.removeRange(at, _done.length);

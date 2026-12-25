@@ -365,13 +365,38 @@ void main() {
     h.session
       ..startSize(to)
       ..setSizing();
+    expect(h.session.notice, contains('press Set again'));
     gate.complete();
     await h.answered();
-    // Only now it was sent, with what it is since the answer. The server knew that already.
+    // Nothing went by itself. The open size is what it is since the answer.
+    expect(server.steps.last['kind'], isNot('to_line'));
+    expect(h.session.sizing!.size.value, closeTo(750, 1e-3));
+    h.session.setSizing();
     await h.answered();
     expect(server.steps.last['kind'], 'to_line');
     expect(server.steps.last['value'], closeTo(750, 1e-3));
     expect(h.session.notice, 'The sketch already fixes that: Distance to a line, 750 mm');
+  });
+
+  testWidgets('while the server is slow: a refusal in Turn leaves the selection too', (tester) async {
+    final gate = Completer<void>();
+    final h = await open(tester);
+    server.before = (_) async {
+      await gate.future;
+      server.before = null;
+      return json({'detail': {'type': 'cannot_solve', 'index': 0, 'blamed': <String>[]}}, 422);
+    };
+    await h.tapOn(onBeam);
+    await h.type('750');
+    await h.press('size-set');
+    await h.press('select-none');
+    h.session.choose('right');
+    await h.settle();
+    await h.press('mode-turn');
+    gate.complete();
+    await h.answered();
+    await h.press('mode-select');
+    expect(h.drawing.selection, {'right'});
   });
 
   testWidgets('a size of 0 offers the relation that means the same', (tester) async {
