@@ -23,10 +23,11 @@ Base commits for the whole-plan review: to be recorded by the manager when sessi
 
 ## Reading as little as possible
 
-As in `docs/how-we-build.md`, section 8, and "Reading as little as possible" in `docs/3d-sketch-worker-briefs.md` (its list of big files, and tests). Do not read this document whole; for A:
-`awk '/^## /{p=/^## (Facts|Agreed|Brief A)/} p' docs/fabrications-worker-briefs.md`. Line numbers are for `75c3859`: **the manager brings them up to date before session A starts,** because the 3D sketch will have moved them.
-
-**Start line for a worker:** the one in `docs/3d-sketch-worker-briefs.md`, with this file's name.
+The rules are in `docs/how-we-build.md`, section 8. For this plan:
+- **Do not read this document whole.** The start line in `docs/how-we-build.md`, section 10, prints your part.
+- **Line numbers are for `75c3859`. The manager brings them up to date before session A starts,** because the 3D sketch will have moved them.
+- **Files too big to read whole:** those in `CLAUDE.md`, and the list in `docs/3d-sketch-worker-briefs.md` under this same heading.
+- **Tests:** only your own while working. A and B add new files: leave the whole suite to CI, and wait for it before saying "done".
 
 ## Facts every worker needs
 
@@ -91,7 +92,7 @@ What fails is refused for that joint, listed in the scope, and told to the owner
 
 **Tests:** `backend/tests/test_fabrication_shapes.py`, `test_fabrication_joints.py`: volumes by hand for every shape and joint; no two members overlap, and joined ones touch; each frame of the investigation's 4.1 built in square and in round tube; a member turned, mirrored and on each anchor; the pieces of a table are found to be alike.
 
-**Done when:** the gate's numbers are written down, and the tests and the core suite pass.
+**Done when:** the gate's numbers are written down, and the tests and CI pass.
 
 **Say what you could not verify,** the Pi above all: give the owner one command to time it there.
 

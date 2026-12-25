@@ -19,24 +19,21 @@ Written 25 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/3d-ske
 
 A and C can run side by side, and so can D and F: neither pair shares a file. Then the whole-plan review, then the owner's checks on real devices. **Only after those does Fabrications start.**
 
+**What the manager may do for this plan** (the owner, 25 Dec 2026: "authorised to merge, start workers, code review the full implementation"). This replaces "does not merge" and "the owner pastes the start line" in `docs/how-we-build.md`, for the 3D sketch only:
+- **Start workers,** one session for each brief, in the table's order.
+- **Merge a worker's PR** once every check in `docs/how-we-build.md` section 5 is met: CI passed on the last commit, both reviews done, important findings fixed.
+- **Run the whole-plan review** and start the session that fixes what it finds.
+
+It does not replace the owner's try-out after D, or their device checks at the end: the manager says what to try and waits.
+
 ## Reading as little as possible
 
 **The rules are in `docs/how-we-build.md`, section 8** ("Keep tokens down"). For this plan:
-- **Do not read this document whole.** Print the facts, the agreement and your own brief, here for B:
-  `awk '/^## /{p=/^## (Facts|Agreed|Brief B)/} p' docs/3d-sketch-worker-briefs.md`
+- **Do not read this document whole.** The start line in `docs/how-we-build.md`, section 10, prints your part.
 - **Read only the line ranges your brief gives.** They are for `75c3859`. If a line has moved, `grep -n` the symbol and read as many lines from there.
 - **Files too big to read whole, besides those in `CLAUDE.md`:** `backend/app/document/` `schemas.py` (53k tokens), `extrude.py` (52k), `models.py` (49k), `native_format.py` (34k), `ai_plan.py` (24k), `gears_routes.py` (21k); `backend/app/sketch/solver.py` (19k);
   `client/lib/sketch/sketch_screen.dart` (49k), `client/lib/viewport3d/sketch_geometry_3d.dart` (27k), `client/lib/ai/ai_scoping_prompt.dart` (25k); `docs/3d-sketch-model/index.html` (12k, very long lines).
 - **Tests:** while working, only your own. A, C and F add files or touch little: leave the whole suite to CI, and wait for it before saying "done". B, D and E run it once at the end, because they touch shared code. `2>&1 | tail -30`.
-
-**Start line for a worker** (put the letter in all three places):
-
-```
-You are a worker for brief <X> of docs/3d-sketch-worker-briefs.md. Do not read that file whole. Print your part with:
-awk '/^## /{p=/^## (Facts|Agreed|Brief <X>)/} p' docs/3d-sketch-worker-briefs.md
-Follow it and section 8 of docs/how-we-build.md. Read only what the brief names. You may commit and push to your session's branch and open the PR.
-Do both code reviews (how-we-build section 6) before you report back. Your brief is <X>.
-```
 
 ## Facts every worker needs
 
@@ -172,7 +169,7 @@ investigation, 3.2. **If a wrong answer can pass as solved, stop and ask.**
 - Two loose frames in one sketch; an impossible size is refused and nothing moves; a random walk of 500 changes never flips a corner.
 - 300 members under 0.5 s here (say what you measured).
 
-**Done when:** the tests and the core suite pass, and the gate's result is written down.
+**Done when:** the tests and CI pass, and the gate's result is written down.
 
 **Say what you could not verify.**
 
