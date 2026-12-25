@@ -17,8 +17,9 @@ Written 25 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/3d-ske
 | **E1** | Flutter: select, sizes, relations, drag; the owner's changes to the look | Strongest, high | A new interaction | DIDSA-CAD | The owner has tried D; beside S | Merged, PR #568. What it adds: scope, section 5, "As built (brief E1)" |
 | **E2** | Flutter: Pull, Mirror, Box frame, Split, bends | Strongest, high | A new interaction | DIDSA-CAD | E1 merged | |
 | **E3** | Flutter: faces and corners of the part in the sketch; 3D lines in other tools | Strongest, high | The largest files | DIDSA-CAD | E1 merged; beside E2 | |
+| **E4** | Flutter: drawing ends with a tick, and Walk becomes a plus sign, as the owner agreed | Strongest, high | Small; by E2's session, which knows the pad | DIDSA-CAD | E2's PR is ready | |
 | **F** | AI plans can make a 3D sketch | Mid-tier, high | The server's steps are settled | DIDSA-CAD | B and C merged | Merged, PR #562 |
-| **G** | VR: draw and change one on the table | Strongest, high | A new interaction | DIDSA-VR (DIDSA-CAD to run the backend) | E2 and E3 merged | Not yet briefed |
+| **G** | VR: draw and change one on the table | Strongest, high | A new interaction | DIDSA-VR (DIDSA-CAD to run the backend) | E2, E3 and E4 merged | Not yet briefed |
 
 A and C can run side by side, and so can D and F: neither pair shares a file. **F is merged after D,** because D makes the app able to open a Sweep along a 3D line. Then the whole-plan review, then the owner's checks on real devices. **Only after those does Fabrications start.**
 
@@ -435,6 +436,23 @@ the plane `onPl` 107-124; an axis `rail` 125-132; which of them `aim` 133-138; a
 
 **Say what you could not verify.** Never that it works on a phone.
 
+## Brief E4. Flutter: draw as the 2D line tool does
+
+**Goal.** Who knows the 2D line tool can draw here at once: tap, tap, tap, tick. The owner, 25 Dec 2026, on Walk: "This is a function that wasn't immediately clear. Some one entering the sketcher might not instinctively understand that." They then said yes to the following. **A PR of its own,** after E2's.
+
+**Where:** `client/lib/sketch3d/sketch_3d_screen.dart`, the pad's last row (Done, Walk, Line) and `_boxes`; `walkWord` in `things.dart`; `client/lib/viewport3d/keyboard_shortcuts.dart` 386; for the look, the tick of the 2D line tool, `client/lib/sketch/sketch_construction_method_bar.dart` 25-85.
+
+**Build**
+1. **Done becomes the 2D tool's tick:** same picture, same hint. What it does stays.
+2. **Walk leaves the main row.** While a line is under way and something has been typed, a small **plus** stands beside the number: 6000, plus, 1500, Line. Never typed, never seen. It must be big enough for a finger, and nothing else may move when it appears. Its hint: "Add another distance before drawing".
+3. **"Start here" stays** as it is, after a plus.
+4. **Shift+Enter stays,** typed or by eye. In the shortcut list: "Move without drawing (Enter draws)". Enter still draws here, though it ends the chain in 2D: a number is often typed first.
+5. **The word "Walk" is nowhere on the screen,** in hints and messages either. In the code it may stay. Check `docs/3d-sketch-cases.json` for it: VR reads those.
+
+**Tests:** widget tests by touch and by keys: tap, tap, tap, tick; the rafter with the plus (6000 along X, plus, 1500 along Y, Line: one line, both sizes kept); no plus before a digit and after the line; the plus on a drawing plane with two numbers. The live test uses the new buttons.
+
+**Done when:** the tests pass, CI passes, and the PR has a phone picture with and without the plus.
+
 ## Brief F. AI plans
 
 **Goal.** An AI plan can contain a 3D sketch and sweep along it. **Not yours:** fabrications.
@@ -475,8 +493,8 @@ the plane `onPl` 107-124; an axis `rail` 125-132; which of them `aim` 133-138; a
 
 ## Hand-over
 
-**25 Dec 2026, manager.** A, B, C, D, F, S and E1 are merged. The manager ran the live tests of D and E1 (9 of 9) on a real server, and 30,000 random deletes on S's rule: nothing moved, and nothing was left when every line had gone. **In flight:** E2 and E3.
-**The owner owes:** a better word for "Walk" (one constant, `walkWord` in `client/lib/sketch3d/things.dart`; the pictures and the investigation keep the old one); whether points come from a CSV file; a tube's profile square to a sloping line: now or Fabrications? None of it holds E2 or E3. **They can try E1 now;** what they say goes to a small PR, or into the whole-plan fixes. **Next:** G's brief when E2 and E3 are merged (DIDSA-VR has to be attached first, and its base commit checked), then the whole-plan review.
+**25 Dec 2026, manager.** A, B, C, D, F, S and E1 are merged. The manager ran the live tests of D and E1 (9 of 9) on a real server, and 30,000 random deletes on S's rule: nothing moved, and nothing was left when every line had gone. **In flight:** E2 and E3; then E4 by E2's session, and the edge numbers by E3's.
+**The owner owes:** whether points come from a CSV file; a tube's profile square to a sloping line: now or Fabrications? None of it holds E2 or E3. **They can try E1 now;** what they say goes to a small PR, or into the whole-plan fixes. **Next:** G's brief when E2 and E3 are merged (DIDSA-VR has to be attached first, and its base commit checked), then the whole-plan review.
 **The owner on merging,** 25 Dec, to the manager: "You are authorised to merge that and all other PRs in the 3d sketch plan". And later that day, about the edge numbers below: "You are authorised to merge fixes to existing bugs like the one found here."
 
 **An older fault E3 found, to be fixed in a PR of its own by E3's session, after its own PR:** the mesh response does not send `edge_ref_indices`, so the app takes an edge's place in the mesh for its `SubShapeRef.index`. They differ after a degenerate edge: a box with one corner rounded has 21 edges, wrong from id 19 (checked by the manager). Every edge pick in the app has this. Check of that PR: the edge picked is the edge that gets rounded, on such a body.
