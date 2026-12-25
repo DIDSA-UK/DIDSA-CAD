@@ -148,11 +148,11 @@ class Sketch3DScreenState extends State<Sketch3DScreen> implements SpaceCursor {
 
   /// The whole sketch, or else the part, or else room to draw in.
   void _firstLook() {
-    if (session.drawing.state.points.isEmpty && _bodies.isNotEmpty) {
+    final to = session.drawing.state.points.isEmpty && _bodies.isNotEmpty ? null : session.pointer!.fit(always: true);
+    if (to != null) {
+      _viewport.currentState?.animateToFit(to, duration: Duration.zero);
+    } else if (_bodies.isNotEmpty) {
       _viewport.currentState?.zoomToFit();
-    } else {
-      final to = session.pointer!.fit(always: true);
-      if (to != null) _viewport.currentState?.animateToFit(to, duration: Duration.zero);
     }
   }
 

@@ -703,7 +703,7 @@ class Drawing {
   /// The points may have moved, or gone.
   void _follow() {
     _followPoints();
-    if (startsAtOrigin && _from == null && _tool == DrawTool.draw && _state.points.isEmpty && _waiting.isEmpty) _startAt(originId);
+    if (startsAtOrigin && !_onPicked && _from == null && _tool == DrawTool.draw && _state.points.isEmpty && _waiting.isEmpty) _startAt(originId);
   }
 
   void _followPoints() {

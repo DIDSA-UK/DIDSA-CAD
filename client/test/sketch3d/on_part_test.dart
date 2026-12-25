@@ -317,4 +317,39 @@ void main() {
     h.session.set((_) {});
     expect(h.session.sizing!.size.value, closeTo(85, 1e-6));
   });
+
+  both('a plane feature goes through where a walk has come', null, (h, pick, mouse) async {
+    mouse ? await h.mouseTo(Vector3(90, 0, 0)) : await h.towards(Vector3(1, 0, 0), 90);
+    mouse ? await h.typeKeys('100') : await h.type('100');
+    await h.press('walk');
+    expect(h.drawing.walked, hasLength(1));
+    await h.press('plane');
+    await h.press('plane-pick');
+    await pick(Vector3(260, 230, 60));
+    expect(h.drawing.walked, hasLength(1));
+    expect(h.drawing.base, near(Vector3(100, 0, 0)));
+  }, plane: true, bodies: false);
+
+  both('an answer does not take a picked plane to the origin', null, (h, pick, mouse) async {
+    await h.press('plane');
+    await h.press('plane-pick');
+    await pick(Vector3(260, 230, 60));
+    h.drawing.replaced(Sketch3DState());
+    expect(h.drawing.isDrawing, isFalse);
+    expect(h.drawing.plane!.at!.y, 230);
+  }, plane: true, bodies: false);
+
+  both('one point: the part is shown, and digits do not lose the view', null, (h, pick, mouse) async {
+    await go(h, corner, mouse);
+    await h.answered();
+    final was = h.session.view!.mmPerPixel;
+    var part = 0;
+    h.session.onFitPart = () => part++;
+    await h.press('fit');
+    expect(part, 1);
+    mouse ? await h.mouseTo(corner + y * 60) : await h.towards(y, 60);
+    mouse ? await h.typeKeys('50') : await h.type('50');
+    await h.press('fit');
+    expect((part, h.session.view!.mmPerPixel), (1, was));
+  });
 }

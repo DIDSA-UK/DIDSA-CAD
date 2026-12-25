@@ -181,7 +181,7 @@ class Sketch3DSession extends ChangeNotifier {
     }
     _pickingPlane = false;
     // A plane goes through where a run is. The run that an empty sketch starts with is not the user's.
-    if (drawing.startsAtOrigin && drawing.state.points.isEmpty) drawing.finish();
+    if (drawing.startsAtOrigin && drawing.state.points.isEmpty && drawing.walked.isEmpty) drawing.finish();
     var at = plane?.at ?? found!.at;
     // Numbers on a face go from its nearest corner.
     if (face != null && face.corners.isNotEmpty) at = face.corners.reduce((a, b) => b.distanceTo(found!.at) < a.distanceTo(found.at) ? b : a);
@@ -879,7 +879,7 @@ class Sketch3DSession extends ChangeNotifier {
     final to = _pointer?.fit(always: true, covered: _covered);
     if (to != null) return _goTo(to);
     // One point has no size.
-    if (onPart) onFitPart?.call();
+    if (onPart && drawing.state.lines.isEmpty && !drawing.hasDigits) onFitPart?.call();
   }
 
   // Undo and Redo.

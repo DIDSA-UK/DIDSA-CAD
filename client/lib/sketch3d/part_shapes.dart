@@ -369,11 +369,16 @@ class _Read {
 
   /// The way a round face goes straight on: along a cylinder. Null for a face that is round in two ways, and when its triangles do not show it.
   static Vector3? _wayAlong(List<Vector3> triangles) {
-    final normals = <Vector3>[];
+    final normals = <Vector3>[], different = <Vector3>[];
     for (var i = 0; i < triangles.length; i += 3) {
       final n = (triangles[i + 1] - triangles[i]).cross(triangles[i + 2] - triangles[i]);
-      if (n.length2 > 1e-18) normals.add(n.normalized());
+      if (n.length2 <= 1e-18) continue;
+      n.normalize();
+      normals.add(n);
+      if (different.length < 3 && different.every((other) => other.distanceTo(n) > 1e-6)) different.add(n);
     }
+    // Any two are square to some one way.
+    if (different.length < 3) return null;
     var way = Vector3.zero();
     for (final n in normals) {
       final d = normals.first.cross(n);
