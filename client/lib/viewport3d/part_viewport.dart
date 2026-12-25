@@ -3447,7 +3447,7 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     // The sketch grid's corners count as sketch content: the camera's depth
     // range is fitted to these bounds, and the grid must not be clipped.
     final sketchPoints = [
-      ...widget.sketchGeometries.values.expand((geometry) => geometry.points),
+      ...widget.sketchGeometries.values.expand(_pointsAndEnds),
       ..._sketchGridCorners(),
     ];
     final sketchBounds = boundsOfPoints(sketchPoints);
@@ -7222,10 +7222,20 @@ class PartViewportState extends State<PartViewport> with TickerProviderStateMixi
     return _enclosingBounds(_enclosingBounds(placed, _assemblyInstanceBounds(forFraming: true)), sketches);
   }
 
+  /// The ends of the lines too: a line of a 3D sketch can begin at the origin, which is not one of its points.
+  static Iterable<vm.Vector3> _pointsAndEnds(SketchGeometry3D sketch) =>
+      sketch.points.followedBy(sketch.lineSegments.expand((l) => [l.$1, l.$2]));
+
   Iterable<vm.Vector3> _sketchPointsInWorld(String id) {
-    final points = widget.sketchGeometries[id]?.points ?? const <vm.Vector3>[], focus = widget.focusWorldTransformMatrix;
+    final sketch = widget.sketchGeometries[id], focus = widget.focusWorldTransformMatrix;
+    if (sketch == null) return const [];
+    final points = _pointsAndEnds(sketch);
     return focus == null ? points : points.map((p) => focus.transformed3(p));
   }
+
+  /// What Fit shows. A test has no GPU, and so no view to fit.
+  @visibleForTesting
+  MeshBounds? get debugFramingBounds => _framingBounds();
 
   /// Fits the view, not turned, unless all of the sketch [id] is in sight already.
   void showSketch(String id) {

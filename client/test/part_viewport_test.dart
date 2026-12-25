@@ -297,7 +297,7 @@ void main() {
     },
   );
 
-  testWidgets('a 3D sketch beside the body does not move the view after an edit that moved nothing', (tester) async {
+  testWidgets('a 3D sketch beside the body is part of what Fit shows, and does not move the view after an edit that moved nothing', (tester) async {
     final key = GlobalKey<PartViewportState>();
     await tester.pumpWidget(
       MaterialApp(
@@ -308,8 +308,9 @@ void main() {
             's': SketchGeometry3D(
               lineSegments: [(vm.Vector3.zero(), vm.Vector3(2000, 0, 0))],
               lineIds: const ['l'],
-              points: [vm.Vector3.zero(), vm.Vector3(2000, 0, 0)],
-              pointIds: const ['a', 'b'],
+              // The origin is not one of its points.
+              points: [vm.Vector3(2000, 0, 0)],
+              pointIds: const ['b'],
               circlePolygons: const [],
               circleIds: const [],
             ),
@@ -322,6 +323,10 @@ void main() {
       ),
     );
     await tester.pump();
+    final framed = key.currentState!.debugFramingBounds!;
+    for (final end in [vm.Vector3.zero(), vm.Vector3(2000, 0, 0), vm.Vector3(5, 5, 0)]) {
+      expect(framed.center.distanceTo(end), lessThanOrEqualTo(framed.boundingSphereRadius + 1e-3));
+    }
     key.currentState!.debugMarkFramedAt(boundsOfMesh(_boxMesh)!.center);
     final was = key.currentState!.debugCameraTarget.clone();
     key.currentState!.reframeCameraIfStillFollowing();
