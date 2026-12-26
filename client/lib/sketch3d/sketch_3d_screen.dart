@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -911,6 +912,12 @@ class _Box extends StatelessWidget {
   final double end;
   final VoidCallback? onTap;
 
+  /// With large text the name gives way, not the number.
+  double _nameRoom(BuildContext context, double all) {
+    final forUnit = unit.isEmpty ? 0.0 : MediaQuery.textScalerOf(context).scale(24);
+    return math.max(0, math.min(all * 0.6, all - 36 - forUnit));
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -924,9 +931,9 @@ class _Box extends StatelessWidget {
             border: Border.all(color: on || typed.isNotEmpty ? colors.primary : colors.outlineVariant, width: on ? 2 : 1),
             borderRadius: BorderRadius.circular(8),
           ),
-          child: LayoutBuilder(builder: (context, room) => Row(children: [
+          child: MediaQuery.withClampedTextScaling(maxScaleFactor: 1.5, child: LayoutBuilder(builder: (context, room) => Row(children: [
             ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: room.maxWidth * 0.6),
+              constraints: BoxConstraints(maxWidth: _nameRoom(context, room.maxWidth)),
               child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12)),
             ),
             Expanded(
@@ -948,7 +955,7 @@ class _Box extends StatelessWidget {
               const SizedBox(width: 4),
               Text(unit, style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12)),
             ],
-          ])),
+          ]))),
         ),
       ),
     );

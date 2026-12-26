@@ -431,6 +431,25 @@ void main() {
     }
   });
 
+  testWidgets('with large system text the number can still be read', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    for (final size in [phoneSize, const Size(320, 700)]) {
+      final h = await open(tester, size: size);
+      await h.press('plane');
+      await h.towards(x);
+      await h.type('6000');
+      final box = find.byKey(const ValueKey('sketch3d-box-0'));
+      expect(tester.getRect(find.descendant(of: box, matching: find.text('6000'))).width, greaterThan(28));
+      for (final e in find.descendant(of: box, matching: find.byType(RichText)).evaluate()) {
+        final at = tester.getRect(find.byWidget(e.widget)), all = tester.getRect(box);
+        expect(at.left >= all.left && at.right <= all.right, isTrue, reason: 'nothing sticks out of the box');
+      }
+      // The test font is twice as wide as the app's: the row with Draw, Select and Turn does not fit in it.
+      expect(tester.takeException().toString(), contains('overflowed by ${480 - size.width.round()} pixels'));
+    }
+  });
+
   testWidgets('no plus in a tool, which has its own numbers', (tester) async {
     final h = await open(tester);
     await h.press('tool-box');
