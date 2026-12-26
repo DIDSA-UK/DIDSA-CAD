@@ -24,7 +24,7 @@ Written 25 Dec 2026. **Method:** `docs/how-we-build.md`. **Scope:** `docs/3d-ske
 | **G2** | VR: draw and change one on the table | Strongest, high | A new interaction | DIDSA-VR | G1 and E4 merged | Merged, DIDSA-VR PR #141. Where it departs from the brief, and what G3 needs: that PR |
 | **G3** | VR: copies, the part, its lines in other tools | Strongest, high | Many hooks | DIDSA-VR | G2 merged || Merged, DIDSA-VR PRs #142 and #143. What VR still can not do: the second PR |
 | **G4** | A part with only sketches lives in the VR world, its lines can be gripped, and the user chooses which sketches show | Strongest, high | Parts without a mesh are new everywhere in the world | DIDSA-VR, DIDSA-CAD | G3's first PR merged; beside G3 and G5 | |
-| **G5** | VR: zoom to any size on the design table, cut off at its edges, turning about what is in view | Strongest, high | How the part is handled is felt all the time | DIDSA-VR | G3's first PR merged; beside G3 and G4 | |
+| **G5** | VR: zoom to any size on the design table, cut off at its edges, turning about what is in view | Strongest, high | How the part is handled is felt all the time | DIDSA-VR | G3's first PR merged; beside G3 and G4 || Merged, DIDSA-VR PR #144 |
 
 A and C can run side by side, and so can D and F: neither pair shares a file. **F is merged after D,** because D makes the app able to open a Sweep along a 3D line. Then the whole-plan review, then the owner's checks on real devices. **Only after those does Fabrications start.**
 
@@ -646,12 +646,13 @@ the plane `onPl` 107-124; an axis `rail` 125-132; which of them `aim` 133-138; a
 
 ## Hand-over
 
-**26 Dec 2026, manager.** A to F, S, E1 to E4, the edge numbers, G1, G2 and the lost second Undo (#578) are merged. Before each merge the manager ran the live tests on a real server, for G1 its headless tests, and compared its 75 cases with this repo's: the same. **In flight:** G4 and G5, which the owner asked for on 26 Dec: their words are in the briefs.
+**26 Dec 2026, manager.** A to F, S, E1 to E4, the edge numbers, G1, G2 and the lost second Undo (#578) are merged. Before each merge the manager ran the live tests on a real server, for G1 its headless tests, and compared its 75 cases with this repo's: the same. **In flight:** G4. It and G5 (merged) are what the owner asked for on 26 Dec: their words are in the briefs.
 **DIDSA-VR `6b8808f` was the head of its `main` when G1 started:** the plan's base is right for both repos.
-**The owner owes,** and nothing waits for it: whether points come from a CSV file; a tube's profile square to a sloping line (no plane for it, and the server refuses "across a 3D line"). Without an answer both wait for Fabrications or the roadmap. What they say after trying E1 to E4 goes to a small PR, or into the whole-plan fixes. **Next:** the whole-plan review when G4 and G5 are merged.
+**The owner owes,** and nothing waits for it: whether guests in a live session get the lines of a part with only sketches (asked 26 Dec; until then they do not, as `docs/live-sessions-scope.md` section 7 says); whether points come from a CSV file; a tube's profile square to a sloping line (no plane for it, and the server refuses "across a 3D line"). Without an answer both wait for Fabrications or the roadmap. What they say after trying E1 to E4 goes to a small PR, or into the whole-plan fixes. **Next:** the whole-plan review when G4 is merged.
 **The owner on merging,** 25 Dec, to the manager: "You are authorised to merge that and all other PRs in the 3d sketch plan". And later that day, about the edge numbers below: "You are authorised to merge fixes to existing bugs like the one found here."
 
 **To settle later:**
+- `tests/table_zoom.gd` in DIDSA-VR ("a Fit that is under way") takes the slab to be 60 cm wide, and fails when another test has left a smaller table in the test settings. For the whole-plan fixes.
 - There is no plane "square to a 3D line at its end" to draw a tube's profile on. A line that starts along an axis can use Front, Right or Top; a sloping one cannot. Ask the owner after D: in E, or left to Fabrications?
 - When server processes overlap, numpy's threads get in each other's way: a 300-member edit took 2.7 s instead of 50 ms, and `OPENBLAS_NUM_THREADS=1` cured it (75 ms). For the whole-plan fixes: set it in the Docker image, and check that nothing else slows down.
 - An AI plan with a very large frame and every member sized is slow to check (F's review: 298 sized lines 58 s, 118 lines 2.8 s): sizes that say nothing new are dropped one solve at a time. For the whole-plan fixes.
