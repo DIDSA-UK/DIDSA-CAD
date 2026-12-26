@@ -10723,7 +10723,8 @@ def get_assembly_mesh_glb(
     `include_sketches=true` (VR: a Part with only sketches stands in the world by its lines): the file's `extras.sketches` holds, for every
     Part in the answer with something drawn in it, its sketches with their lines (`mesh_export.sketch_extras`), and the nodes of such a Part
     carry `extras.part_id`. Every placed Part has a node with or without this; one that has no Body has no `mesh` on it. `hidden` on a sketch
-    says that it was hidden (saved, or by `hidden_feature_ids`) or that a Feature was made from it. The default is the answer as it was.
+    says that it was hidden (saved, or by `hidden_feature_ids`) or that a Body or Surface was made from it; an observer does not get those.
+    The default is the answer as it was.
 
     Live sessions (docs/live-sessions-scope.md section 5): an observer's request (a view token, `app.view_tokens`) is answered
     from a small per-session cache keyed by the document revision and the query, so six observers fetching after one edit cost
@@ -10778,12 +10779,21 @@ def get_assembly_mesh_glb(
     sketches: dict[str, list[dict]] = {}
     if include_sketches:
         for shown_part_id in dict.fromkeys(instance.part_id for instance in visible_instances):
-            own = shown_part_id == root_part.id  # the two sets are for the requested Part only
+            shown_part = document.parts[shown_part_id]
+            own = shown_part is root_part  # the two sets are for the requested Part only
+            hidden = shown_part.hidden_feature_ids | (frozenset(hidden_feature_ids) if own else frozenset())
+            makers = [f for f in shown_part.features if f.produces in (Produces.BODY, Produces.SURFACE)]
+            # A Body that is hidden, or that the coarse tier leaves out, is one all the same.
+            out_of_the_mesh = bool(makers) and (tier == "coarse" or any(f.id in hidden for f in makers))
             found = part_sketch_lines(
-                document.parts[shown_part_id],
+                shown_part,
+                has_body=bool(geometry_by_part_id[shown_part_id].vertices) or out_of_the_mesh,
                 excluded=frozenset(rollback_excluded_feature_ids) if own else frozenset(),
-                hidden=frozenset(hidden_feature_ids) if own else frozenset(),
+                hidden=hidden,
+                whole_part=tier == "full",
             )
+            if view_token is not None:  # what the presenter does not show is not an observer's to have
+                found = [sketch for sketch in found if not sketch.hidden]
             if found:
                 sketches[shown_part_id] = [sketch_extras(s.feature_id, s.is_3d, s.hidden, s.polylines) for s in found]
 

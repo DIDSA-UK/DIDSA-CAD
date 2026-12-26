@@ -319,6 +319,8 @@ def _bent(solved: SolvedSketch3D, index_of: dict[str, int]) -> Iterator[tuple[in
         at = places[corner]
         out = [_unit(sub(places[_other(line, corner)], at)) for line in pair]
         tangent = bend_tangent(radius, at, *(add(at, way) for way in out))
+        if tangent <= _SHORTEST_EDGE:  # the lines are as good as straight on: there is no arc to make, and OCCT refuses to
+            continue
         for line, way in zip(pair, out):
             cut[line.id, corner] = add(at, times(way, tangent))
         to_centre = norm((tangent, radius, 0.0))

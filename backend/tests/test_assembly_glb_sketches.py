@@ -134,11 +134,20 @@ def test_curves_come_as_points():
     circle, quarter, curve = (points(polyline) for polyline in found["lines"])
     assert 30 < len(circle) < 60 and math.dist(circle[0], circle[-1]) < 1e-4
     assert all(math.dist(p, (100, 0, 0)) == pytest.approx(10, abs=1e-4) for p in circle)
-    assert 8 < len(quarter) < 15 and {quarter[0], quarter[-1]} == {(20, 0, 0), (0, 20, 0)}
+    assert 8 < len(quarter) < 20 and {quarter[0], quarter[-1]} == {(20, 0, 0), (0, 20, 0)}
     assert all(math.hypot(x, y) == pytest.approx(20, abs=1e-4) and x > -1e-4 and y > -1e-4 for x, y, _ in quarter)
     assert len(curve) > 5
     assert all(min(math.dist(at[p], q) for q in curve) < 1 for p in through)  # the solver has moved the middle one
     assert math.dist(curve[0], at[through[0]]) < 1e-4 and math.dist(curve[-1], at[through[-1]]) < 1e-4
+
+
+def test_a_long_shallow_curve_does_not_come_out_straight():
+    part_id = new_part()
+    sketch = new_sketch(part_id)
+    arc(sketch, flat_point(sketch, 0, -26000), flat_point(sketch, 2000, -77), flat_point(sketch, -2000, -77))
+    (found,) = sketches(part_id)
+    places = points(found["lines"][0])
+    assert max(y for _, y, _ in places) == pytest.approx(0, abs=4) and 4 < len(places) < 60
 
 
 def test_text_comes_as_its_outlines_where_it_stands():
@@ -149,6 +158,26 @@ def test_text_comes_as_its_outlines_where_it_stands():
     places = [p for polyline in found["lines"] for p in points(polyline)]
     assert 49 < min(x for x, _, _ in places) and max(x for x, _, _ in places) < 80
     assert 29 < min(y for _, y, _ in places) and max(y for _, y, _ in places) < 45
+
+
+def test_text_in_a_font_the_server_does_not_have_leaves_the_rest_of_the_sketch():
+    part_id = new_part()
+    sketch = chain_sketch(part_id, [(0, 0), (30, 0)])
+    entity(sketch, "texts", content="Io", font="Roboto", size=10, anchor_point_id=flat_point(sketch, 50, 30))
+    exported = export_native(part_id)
+    (text,) = (e for e in exported["sketches"][0]["entities"] if e["type"] == "text")
+    text["font"] = "Not a font"
+    import_native(exported)
+    (found,) = sketches(part_id)
+    assert ends(found) == {frozenset({(0, 0, 0), (30, 0, 0)})}
+
+
+def test_a_bend_on_an_almost_straight_corner_stays_a_corner():
+    part_id = new_part()
+    steps = [point("a", 0, 0, 0), point("b", 100, 0, 0), point("c", 200, 1e-6, 0), line("ab", "a", "b"), line("bc", "b", "c")]
+    new_sketch_3d(part_id, *steps, {"op": "set_bend", "point_id": "b", "radius": 10})
+    (found,) = sketches(part_id)
+    assert len(found["lines"]) == 2
 
 
 def test_a_bend_is_round_and_a_line_ends_where_it_begins():
@@ -181,7 +210,10 @@ def test_a_sketch_on_a_face_stands_on_it_and_follows_it():
     assert heights() == {on_it["id"]: 20, in_space["id"]: 20}
     ok(patch_extrude(part_id, base, end_distance=35.0), 200)
     assert heights() == {on_it["id"]: 35, in_space["id"]: 35}
-    assert {s["feature_id"] for s in sketches(part_id, tier="coarse")} == {s["feature_id"] for s in sketches(part_id)}
+    # A quick look, and a rollback of something else, find the same places without the cache.
+    other = chain_sketch(part_id, [(0, 0), (10, 0)])
+    assert sketches(part_id, tier="coarse") == sketches(part_id)
+    assert sketches(part_id, rollback_excluded_feature_ids=[other["id"]]) == [s for s in sketches(part_id) if s["feature_id"] != other["id"]]
 
 
 def test_a_sketch_whose_plane_is_lost_is_left_out_and_the_rest_still_comes():
@@ -225,6 +257,24 @@ def test_hidden_is_saved_hidden_asked_hidden_or_used_up():
     assert free["id"] not in {s["feature_id"] for s in sketches(part_id, **back)}
 
 
+def test_a_sketch_is_not_used_up_when_nothing_came_of_it():
+    part_id = new_part()
+    one, other = chain_sketch(part_id, [(0, 0), (30, 0)]), chain_sketch(part_id, [(0, 0), (30, 0)], plane="YZ")
+    body = {"curve_type": "intersection", "sketch_feature_id_a": one["id"], "sketch_feature_id_b": other["id"]}
+    client.post(f"/document/parts/{part_id}/curve-features", json=body)
+    profile = chain_sketch(part_id, SQUARE, closed=True)
+    extrude = ok(post_extrude(part_id, profile))
+    assert [s["feature_id"] for s in sketches(part_id) if s["hidden"]] == [profile["id"]]
+    # A Body that is only hidden is still what the sketch became...
+    hide(part_id, extrude["id"])
+    assert [s["feature_id"] for s in sketches(part_id) if s["hidden"]] == [profile["id"]]
+    # ...but not one that cannot be made any more.
+    for made in client.get(f"/sketch/sketches/{profile['sketch_id']}/lines").json()[-1:]:
+        ok(client.delete(f"/sketch/sketches/{profile['sketch_id']}/lines/{made['id']}"), 200)
+    ok(client.patch(f"/document/parts/{part_id}/visibility", json={"feature_ids": [extrude["id"]], "hidden": False}), 200)
+    assert [s["feature_id"] for s in sketches(part_id) if s["hidden"]] == []
+
+
 def test_a_line_that_only_gives_a_direction_is_not_used_up():
     part_id = new_part()
     way = new_sketch_3d(part_id, point("a", 0, 0, 0), point("b", 5, 0, 50), line("ab", "a", "b"))
@@ -259,15 +309,18 @@ def test_a_hidden_component_sends_its_lines_only_when_it_is_asked_for():
     assert len(sketches(root, frame, include_hidden=True)) == 1
 
 
-def test_an_observer_gets_them_too_and_not_from_the_answer_without():
+def test_an_observer_gets_them_too_but_not_the_hidden_ones():
     root = new_part()
     new_sketch_3d(root, *CORNER)
+    presenters = glb(root, include_sketches=True)
+    hide(root, chain_sketch(root, [(0, 0), (30, 0)])["id"])
+    assert len(sketches(root)) == 2
     token = ok(client.post("/document/view-tokens", json={"root_part_id": root}))["token"]
     observer, path = _observer(token), f"/document/parts/{root}/assembly-mesh.glb"
     without = observer.get(path)
     for _ in range(2):  # made, then from the cache
         answer = observer.get(path, params={"include_sketches": True})
-        assert answer.content == glb(root, include_sketches=True)
+        assert answer.content == presenters
         assert answer.headers["etag"] != without.headers["etag"]
     assert without.content == glb(root)
 

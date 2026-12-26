@@ -3509,6 +3509,28 @@ def compute_part_bodies(
     return body_cache.compute_with_cache(part.id, order, features_by_id, _apply_step)
 
 
+def bodies_before_each(part: Part, feature_ids: set[str], excluded_feature_ids: frozenset[str]) -> dict[str, dict[str, TopoDS_Shape]]:
+    """The Bodies as each of `feature_ids` found them, in one walk through the history that stops at the last of them. Not cached: for a
+    rollback, or when the whole Part is not wanted (`subshape_identity.bodies_before_feature` is the one that uses the cache). Where the
+    walk cannot go on, those after it are missing."""
+    feature_index = {feature.id: i for i, feature in enumerate(part.features)}
+    bodies = PartBodies()
+    found: dict[str, dict[str, TopoDS_Shape]] = {}
+    for feature_id in topological_order(build_feature_graph(part)):
+        if feature_id in excluded_feature_ids:
+            continue
+        if feature_id in feature_ids:
+            found[feature_id] = PartBodies(bodies)
+        if len(found) == len(feature_ids):
+            break
+        try:
+            _apply_feature_to_bodies(part.get_feature(feature_id), part, bodies, feature_index, excluded_feature_ids)
+        except HTTPException:
+            logger.warning("Part %s cannot be built past Feature %s", part.id, feature_id)
+            break
+    return found
+
+
 def compute_part_bodies_coarse(
     part: Part, excluded_feature_ids: frozenset[str] = frozenset()
 ) -> dict[str, TopoDS_Shape]:
