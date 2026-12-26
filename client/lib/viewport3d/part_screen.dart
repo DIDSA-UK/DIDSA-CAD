@@ -3454,11 +3454,14 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         undoToggle?.kind != SelectionEntityKind.body &&
         undoToggle?.kind != SelectionEntityKind.component;
     // A tap that opened a 3D sketch, or was told no, selected nothing.
-    final nothing3D = undoToggle != null && _isOf3DSketch(undoToggle) && !_anyToolOpen && !_selects3D(undoToggle);
+    final nothing3D = undoToggle != null && undoToggle == _notSelected3D;
     if (undoToggle != null && !_selectOtherSheetOpen && !closedPick && !nothing3D) {
       // Desktop input D2: undone as a toggle whatever the first click was.
       _selectClick = SelectClick.toggle;
+      final ctrl = _ctrlClick;
+      _ctrlClick = true;
       _toggleSelectedEntity(undoToggle);
+      _ctrlClick = ctrl;
     }
     setState(() {
       _selectOtherCandidates = candidates;
@@ -18581,6 +18584,9 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
   /// The last click in the view was one with Ctrl. Not [_selectClick], which Select Other changes.
   bool _ctrlClick = false;
 
+  /// What of a 3D sketch the last tap was on, when it opened the sketch or was told no.
+  SelectionEntityRef? _notSelected3D;
+
   /// Whether a tap on this of a 3D sketch, with no tool open, selects it or lets it go.
   bool _selects3D(SelectionEntityRef entity) =>
       _gathering == entity.kind || _ctrlClick || _selectClick != SelectClick.replace && _selectedEntities.contains(entity);
@@ -18641,6 +18647,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
 
   /// A tap on a line or point of a 3D sketch opens the sketch. False when an open tool takes it, or it goes to what is selected.
   bool _tryHandleSketch3DTap(SelectionEntityRef entity) {
+    _notSelected3D = null;
     if (!_isOf3DSketch(entity)) return false;
     final what = entity.kind == SelectionEntityKind.sketchPoint ? 'point' : 'line';
     if (_anyToolOpen) {
@@ -18653,6 +18660,7 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
     } else if (!_busy) {
       unawaited(_onFeatureTap(_featureById(entity.sketchFeatureId)!));
     }
+    _notSelected3D = entity;
     return true;
   }
 
@@ -18827,8 +18835,12 @@ class _PartScreenState extends State<PartScreen> with SingleTickerProviderStateM
         onCancel: () => Navigator.of(sheetContext).pop(false),
       ),
     );
-    if (confirmed != true || !mounted) return;
-    _gathering = null;
+    if (!mounted) return;
+    if (confirmed != true) {
+      // Another line can be picked in place of a wrong one.
+      if (_selectedEntities.any(_isOf3DSketch)) _gathering = SelectionEntityKind.sketchLine;
+      return;
+    }
     await _runGuarded(() async {
       await _api.createFillSurfaceFeature(
         _focusPartId,

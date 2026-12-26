@@ -217,6 +217,32 @@ void main() {
     expect(p.viewport.selectedEntities, {for (final id in ['p', 'q', 's']) pointOf(three, id)});
   });
 
+  testWidgets('Fill Surface cancelled: one of its lines is swapped for another', (tester) async {
+    final p = await open(tester);
+    await startTool(p, 'Fill Surface');
+    for (final id in ['a', 'b', 'c']) {
+      await p.pick(lineOf(three, id));
+    }
+    await startTool(p, 'Fill Surface');
+    await tester.tap(find.text('Cancel'));
+    await p.settle();
+    await p.pick(lineOf(three, 'c'));
+    await p.pick(lineOf(three, 'd'));
+    expect(p.viewport.selectedEntities, {for (final id in ['a', 'b', 'd']) lineOf(three, id)});
+  });
+
+  testWidgets('Select Other after a tap that let a point go selects it again', (tester) async {
+    final p = await open(tester);
+    await planeThrough(p, three);
+    final points = {for (final id in ['p', 'q', 'r']) pointOf(three, id)};
+    expect(p.viewport.selectedEntities, points);
+    await p.pick(pointOf(three, 'r'));
+    expect(p.viewport.selectedEntities, isNot(contains(pointOf(three, 'r'))));
+    p.viewport.onSelectOtherRequested!(const [], Offset.zero, undoToggle: pointOf(three, 'r'));
+    await p.settle();
+    expect(p.viewport.selectedEntities, points);
+  });
+
   testWidgets('Select Other after a line that was not taken selects nothing', (tester) async {
     final p = await open(tester);
     await startTool(p, 'Plane');
